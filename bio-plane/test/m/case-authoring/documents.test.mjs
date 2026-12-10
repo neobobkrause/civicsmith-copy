@@ -11,6 +11,10 @@ import { world, V } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS } from "../../../src/case-authoring/index.mjs";
 import { materialsOf } from "../../../src/case-grammar/index.mjs";
 import { COPY_CLEANED_LABEL } from "../../../src/case-carriage/index.mjs";
+import { membersOf, itemsOf } from "./read.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Ratification } from "../../../src/ratification/index.mjs" */
+/** @import { DisclosureCode } from "../../../src/case-disclosures/checks.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
@@ -20,24 +24,34 @@ const COPY = "c".repeat(64);
    a receipt would make it a Grade B capture needing co-attestation, case-disclosures R2), its own `undetermined`
    answer, or a read that throws (`unread`). */
 const REFUSED = { code: "PDF_ENCRYPTED", detail: "the file is encrypted" };
-const ratified = (real) => new Proxy(real, { get: (t, p) => (p === "caseRatifyPreflight"
-  ? () => ({ ok: true, ready: true, refusals: [] }) : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
+/** Ratification with its pre-flight answering ready, every other member forwarded as `t[p]` reads it, a function bound
+ *  to `t`. @param {Ratification} real @returns {Ratification} */
+const ratified = (real) => new Proxy(real, { get: (t, p) => {
+  if (p === "caseRatifyPreflight") return () => ({ ok: true, ready: true, refusals: [] });
+  /** @type {unknown} */
+  const v = Reflect.get(t, p);
+  return typeof v === "function" ? v.bind(t) : v;
+} });
 
 /* Q rests on DOC, Q2 on DOC2, each a member document in the state `copies` gives it (default `clean`). */
+/** @param {{readonly [doc: string]: string}} [copies] */
 function setup(copies = {}) {
   const w = world({ ratification: ratified });
   w.member("alice");
+  /** @type {{[doc: string]: string}} */
   const shas = {};
   for (const ref of [DOC, DOC2]) {
     const state = copies[ref] ?? "clean";
-    shas[ref] = w.doc(ref, undefined, { copy: null });
-    stateOf(w, shas[ref], state);
+    const sha = w.doc(ref, undefined, { copy: null });
+    shas[ref] = sha;
+    stateOf(w, sha, state);
   }
   w.finding(Q, [{ target: DOC }]);
   w.finding(Q2, [{ target: DOC2 }]);
   const P = w.project("Team", "alice", [Q, Q2]);
   return { w, P, shas };
 }
+/** @param {World} w @param {string} sha @param {string} state */
 function stateOf(w, sha, state) {
   if (state === "clean") w.documentCopy(sha, "clean");
   else if (state === "copy") w.documentCopy(sha, "copy", { sha256: COPY });
@@ -47,17 +61,27 @@ function stateOf(w, sha, state) {
   else if (state === "undetermined") w.copies.set(sha, { state: "undetermined", copy: null, refused: null });
   else if (state === "unread") w.copies.set(sha, () => { throw new Error("the copies table could not be read"); });
 }
+/** @param {string} P @param {readonly string[]} targets @param {{readonly [target: string]: string}} [roles] */
 const args = (P, targets, roles) => ({ project: P, targets, viewer: V("alice"), author: "alice", scope: "s",
   statement: "It does not cover the amendments.", subjectPosition: "not_sought", subjectJustification: "A public record.",
   biasAcknowledgement: "We read the minutes as the account.", excluded: [], tieAttested: true,
   roles: roles || Object.fromEntries(targets.map((t) => [t, "load_bearing"])) });
 const SUPPORTING = { [Q]: "load_bearing", [Q2]: "supporting" };
-const rowsOf = (w, r) => Object.fromEntries(materialsOf(w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`,
-  r.caseId, r.edition).text)).materials.map((m) => [m.ref, m]));
+/** case-grammar R12's rows of the case document op=publish's answer `r` names, by ref: a document missing, or stating
+ *  none, throws, as reading it did. @param {World} w @param {unknown} r */
+const rowsOf = (w, r) => {
+  const doc = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, membersOf(r).caseId, membersOf(r).edition);
+  if (!doc) throw new TypeError("Cannot read properties of null (reading 'text')");
+  const rows = materialsOf(w.fm(doc.text))?.materials;
+  if (!rows) throw new TypeError("the case document states no materials");
+  return new Map(rows.map((m) => [m.ref, m]));
+};
 /* the refusal as case-disclosures R22's table holds it: its code, its check and its translation */
+/** @param {unknown} r op=publish's answer @param {DisclosureCode} code */
 function refused(r, code) {
-  assert.equal(r.ok, false, JSON.stringify(r).slice(0, 400));
-  assert.deepEqual([r.reason, r.code, r.check, r.translation],
+  const m = membersOf(r);
+  assert.equal(m.ok, false, JSON.stringify(r).slice(0, 400));
+  assert.deepEqual([m.reason, m.code, m.check, m.translation],
     [code, code, CASE_DISCLOSURE_CHECKS[code].check, CASE_DISCLOSURE_CHECKS[code].translation]);
 }
 test("R55, R18: a load-bearing member document whose publication copy is still being made — case-disclosures R6's DOCUMENT_COPY_PENDING, naming the document and each load-bearing member — is op=publish's answer exactly and the pre-flight's first (R34); the act writes nothing, R16's queueing taken back with it; a supporting member's only is listed included: false and publishes", () => {
@@ -65,7 +89,7 @@ test("R55, R18: a load-bearing member document whose publication copy is still b
   const before = w.snapshot();
   const pub = w.ca.publishCase(args(P, [Q]));
   refused(pub, "DOCUMENT_COPY_PENDING");
-  assert.deepEqual([pub.pending, pub.document], [[{ target: Q, materials: [{ ref: DOC, sha: shas[DOC] }] }], DOC]);
+  assert.deepEqual([membersOf(pub).pending, membersOf(pub).document], [[{ target: Q, materials: [{ ref: DOC, sha: shas[DOC] }] }], DOC]);
   assert.deepEqual(w.snapshot(), before, "nothing written: R16's queueing, made inside the act, is taken back with it");
   const pre = w.ca.publishPreflight(args(P, [Q]));
   assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
@@ -75,8 +99,8 @@ test("R55, R18: a load-bearing member document whose publication copy is still b
   const ok = sup.w.ca.publishCase(args(sup.P, [Q, Q2], SUPPORTING));
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 400));
   const rows = rowsOf(sup.w, ok);
-  assert.deepEqual([rows[DOC2].sha, rows[DOC2].included, rows[DOC2].obscured], [sup.shas[DOC2], false, null]);
-  assert.deepEqual([rows[DOC].included, rows[DOC].obscured], [true, null]);
+  assert.deepEqual([rows.get(DOC2)?.sha, rows.get(DOC2)?.included, rows.get(DOC2)?.obscured], [sup.shas[DOC2], false, null]);
+  assert.deepEqual([rows.get(DOC)?.included, rows.get(DOC)?.obscured], [true, null]);
   assert.deepEqual(sup.w.rows(`SELECT capture FROM document_copy_queue`), [{ capture: sup.shas[DOC2] }],
     "an act that commits keeps R16's queueing");
 });
@@ -86,7 +110,7 @@ test("R55, R18: a load-bearing member document doc-clean refused — case-disclo
   const before = w.snapshot();
   const pub = w.ca.publishCase(args(P, [Q]));
   refused(pub, "DOCUMENT_NOT_CLEANABLE");
-  assert.deepEqual([pub.not_cleanable, pub.document],
+  assert.deepEqual([membersOf(pub).not_cleanable, membersOf(pub).document],
     [[{ target: Q, materials: [{ ref: DOC, sha: shas[DOC], refused: "PDF_ENCRYPTED" }] }], DOC]);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   const pre = w.ca.publishPreflight(args(P, [Q]));
@@ -97,20 +121,22 @@ test("R55, R18: a load-bearing member document doc-clean refused — case-disclo
   const ok = sup.w.ca.publishCase(args(sup.P, [Q, Q2], SUPPORTING));
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 400));
   const rows = rowsOf(sup.w, ok);
-  assert.deepEqual([rows[DOC2].included, rows[DOC2].obscured], [false, null]);
+  assert.deepEqual([rows.get(DOC2)?.included, rows.get(DOC2)?.obscured], [false, null]);
 });
 
 test("R55, R18: a member document whose copy's state cannot be read — R16's undetermined, or a read that throws — is case-disclosures R6's DOCUMENT_COPY_UNDETERMINED, naming the document and the members reaching it, whichever chain reaches it (fail closed): op=publish's answer exactly and the pre-flight's first (R34), writing nothing", () => {
   for (const state of ["undetermined", "unread"]) {
-    for (const [roles, target] of [[undefined, Q], [SUPPORTING, Q2]]) {
+    /** @type {[{readonly [target: string]: string} | undefined, string][]} */
+    const chains = [[undefined, Q], [SUPPORTING, Q2]];
+    for (const [roles, target] of chains) {
       const ref = target === Q ? DOC : DOC2;
       const { w, P, shas } = setup({ [ref]: state });
       const before = w.snapshot();
       const pub = w.ca.publishCase(args(P, [Q, Q2], roles));
       refused(pub, "DOCUMENT_COPY_UNDETERMINED");
-      assert.deepEqual(pub.undetermined.map((u) => [u.ref, u.sha, u.members]), [[ref, shas[ref], [target]]], `${state}, ${target}`);
-      assert.equal(typeof pub.undetermined[0].why, "string");
-      assert.equal(pub.document, ref);
+      assert.deepEqual(itemsOf(membersOf(pub).undetermined).map(membersOf).map((u) => [u.ref, u.sha, u.members]), [[ref, shas[ref], [target]]], `${state}, ${target}`);
+      assert.equal(typeof membersOf(itemsOf(membersOf(pub).undetermined)[0]).why, "string");
+      assert.equal(membersOf(pub).document, ref);
       assert.deepEqual(w.snapshot(), before, "nothing written");
       const pre = w.ca.publishPreflight(args(P, [Q, Q2], roles));
       assert.deepEqual([pre.first, pre.ready, pre.blockers], [pub, false, []]);
@@ -131,7 +157,7 @@ test("R55: case-disclosures R6's document refusals reach op=publish in R6's orde
   refused(pub, "DOCUMENT_COPY_UNDETERMINED");
   const pre = w.ca.publishPreflight(args(P, [Q, Q2, Q3]));
   assert.deepEqual(pre.first, pub);
-  assert.deepEqual(pre.blockers.map((b) => b.reason), ["DOCUMENT_COPY_PENDING", "DOCUMENT_NOT_CLEANABLE"]);
+  assert.deepEqual(pre.blockers.map((b) => membersOf(b).reason), ["DOCUMENT_COPY_PENDING", "DOCUMENT_NOT_CLEANABLE"]);
   /* the bar refuses first: every document refusal is a blocker, in R6's order */
   const low = world({ ratification: ratified });
   low.member("alice");
@@ -139,8 +165,8 @@ test("R55: case-disclosures R6's document refusals reach op=publish in R6's orde
   low.finding(Q, [{ target: DOC }]);
   const LP = low.project("Team", "alice", [Q], { extra: ["required_strength:", "  capture: A"] });
   const early = low.ca.publishPreflight(args(LP, [Q]));
-  assert.equal(early.first.reason, "BELOW_PROJECT_STRENGTH");
-  assert.deepEqual(early.blockers.map((b) => b.reason), ["DOCUMENT_COPY_PENDING"]);
+  assert.equal(early.first?.reason, "BELOW_PROJECT_STRENGTH");
+  assert.deepEqual(early.blockers.map((b) => membersOf(b).reason), ["DOCUMENT_COPY_PENDING"]);
   assert.equal(low.ca.publishCase(args(LP, [Q])).reason, "BELOW_PROJECT_STRENGTH");
 });
 
@@ -150,9 +176,9 @@ test("R14: a member document carried as its cleaned copy is stated so — its ma
     const r = w.ca.publishCase(args(P, [Q, Q2]));
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
     const rows = rowsOf(w, r);
-    assert.deepEqual([rows[DOC].sha, rows[DOC].included, rows[DOC].obscured],
+    assert.deepEqual([rows.get(DOC)?.sha, rows.get(DOC)?.included, rows.get(DOC)?.obscured],
       [shas[DOC], false, { copy: COPY, label: COPY_CLEANED_LABEL, marked: true, kind: "document" }]);
-    assert.deepEqual([rows[DOC2].sha, rows[DOC2].included, rows[DOC2].obscured], [shas[DOC2], true, null], other);
-    assert.equal(w.row(`SELECT sig_armored FROM case_documents WHERE case_id=?`, r.caseId).sig_armored, null, "stored unsigned");
+    assert.deepEqual([rows.get(DOC2)?.sha, rows.get(DOC2)?.included, rows.get(DOC2)?.obscured], [shas[DOC2], true, null], other);
+    assert.equal(w.row(`SELECT sig_armored FROM case_documents WHERE case_id=?`, membersOf(r).caseId)?.sig_armored, null, "stored unsigned");
   }
 });
