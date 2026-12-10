@@ -284,7 +284,6 @@ const asJson = async (res) => { const txt = await res.text();
    address (`?token=`), the member binding its default. The CURRENT plane reads a credential only from the
    `Authorization` header, never the address, and retires the shared member key (`MEMBER_TOKEN_RETIRED`), so a call the
    released planes made with the member binding is made with the administrator's binding, in the header. */
-/** What a call sends past its credential: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} CallInit */
 /**
  * A plane's door as this suite drives it: raw SQL on the probe's store, an op read and an op posted, each answer read
  * as unknown.
@@ -294,13 +293,18 @@ const asJson = async (res) => { const txt = await res.text();
 /** @param {Miniflare} mf @param {{current?: boolean}} [o] @returns {Client} */
 const client = (mf, { current = false } = {}) => {
   const MEMBER = current ? TOK.ADMIN_TOKEN : TOK.MEMBER_TOKEN;
-  /** @param {string} op @param {string} qs @param {string | undefined} tok @param {CallInit} [init] */
-  const call = (op, qs, tok, init = {}) => {
+  /** What a call sends past its credential: none (a GET), or a method and a body.
+   *  @param {string} op @param {string} qs @param {string | undefined} tok @param {{method: string, body: string}} [init] */
+  const call = (op, qs, tok, init) => {
     const t = tok === undefined ? MEMBER : tok;
-    if (!current) return mf.dispatchFetch(`http://x/api/?op=${op}&token=${t}&${qs}`, init);
-    /** @type {CallInit} */
-    const sent = t ? { ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${t}` } } : init;
-    return mf.dispatchFetch(`http://x/api/?op=${op}&${qs}`, sent);
+    if (!current) {
+      const url = `http://x/api/?op=${op}&token=${t}&${qs}`;
+      return init === undefined ? mf.dispatchFetch(url, {}) : mf.dispatchFetch(url, { method: init.method, body: init.body });
+    }
+    const url = `http://x/api/?op=${op}&${qs}`;
+    if (!t) return init === undefined ? mf.dispatchFetch(url, {}) : mf.dispatchFetch(url, { method: init.method, body: init.body });
+    return init === undefined ? mf.dispatchFetch(url, { headers: { authorization: `Bearer ${t}` } })
+      : mf.dispatchFetch(url, { method: init.method, body: init.body, headers: { authorization: `Bearer ${t}` } });
   };
   return {
     raw: async (sql, ...args) => asJson(await mf.dispatchFetch("http://x/rawsql",

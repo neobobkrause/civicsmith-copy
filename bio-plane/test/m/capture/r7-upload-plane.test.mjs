@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const ADM = "adm-r7upl-0123456789abcdef", PASSWORD = "the founder's long password, upload", ORIGIN = "https://group.example";
@@ -27,10 +28,7 @@ const get = (v, ...path) => {
   }
   return at;
 };
-/** What this suite hands the door with a request: its method, body and headers.
- *  @typedef {{method?: string, body?: string | Uint8Array, headers?: SentHeaders}} Init */
-/** The headers this suite sends. @typedef {{authorization?: string, "content-type"?: string, range?: string}} SentHeaders */
-/** The founder's credential, as a header (the headers kind, so it is handed on as it is). @typedef {SentHeaders} Auth */
+/** The founder's credential, as the header that carries it. @typedef {{authorization: string}} Auth */
 /** @param {Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
@@ -43,7 +41,7 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-r7upl-0123456789abcdef", PROBE_TOKEN: "prb-r7upl-0123456789abcdef", VERSION: "4.7.7", INSTANCE_NAME: "r7upl-town" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {Init} [init] */
+/** @param {string} url @param {RequestInit} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {unknown} j @returns {unknown} */
 const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);
@@ -67,14 +65,14 @@ function lineText(bytes, tag) {
   return out;
 }
 /** @param {Auth} auth @param {string} digest */
-const heldWhole = async (auth, digest) => { const r = await plane(`/api/?op=capture&sha256=${digest}`, { headers: { ...auth, range: "bytes=0-9" } }); await r.arrayBuffer(); return r.status === 200 || r.status === 206; };
+const heldWhole = async (auth, digest) => { const r = await plane(`/api/?op=capture&sha256=${digest}`, { headers: { authorization: auth.authorization, range: "bytes=0-9" } }); await r.arrayBuffer(); return r.status === 200 || r.status === 206; };
 
 test("R103 (G79, platform L): a 24 MiB text in three parts is answered with its whole held and nothing owed; a 40 MB file in five parts is answered `keep_pending` and its whole is held after the alarm", { timeout: 600000 }, async () => {
   const auth = await founder();
   /** @param {Uint8Array} bytes @param {string} name */
   const upload = async (bytes, name) => {
     const t = Date.now();
-    const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=text%2Fplain`, { method: "POST", headers: auth, body: bytes });
+    const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=text%2Fplain`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes });
     const body = unwrap(await res.json());
     return { ms: Date.now() - t, body, status: res.status };
   };

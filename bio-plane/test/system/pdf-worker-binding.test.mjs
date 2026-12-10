@@ -24,6 +24,7 @@
 import "../stdio.mjs";                 /* D-282: a suite's own exit must not discard the suite's own output */
 import "../sandbox.mjs"; /* D-186: owns $TMPDIR for this process and removes it on exit */
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -121,9 +122,8 @@ const pdfWorker = {
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
-/** A session as the headers that carry it (`authorization`). @typedef {{[header: string]: string}} SessionHeaders */
-/** What this suite sends the plane: a method, the session's headers and a body. @typedef {{method?: string, headers?: SessionHeaders, body?: string | Uint8Array}} PlaneInit */
-/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {PlaneInit} init */
+/** A session as the header that carries it (`authorization`). @typedef {{authorization: string}} SessionHeaders */
+/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {RequestInit} init */
 const send = (mf, url, init) => mf.dispatchFetch(url, init);
 /** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();
@@ -133,8 +133,9 @@ const signIn = async (mf) => {
   if (kept) return kept;
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await send(mf, `http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
-      headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
+    const j = await (await (token
+      ? send(mf, `http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })
+      : send(mf, `http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: {} }))).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-bind-test");
@@ -149,9 +150,9 @@ const signIn = async (mf) => {
   return h;
 };
 /** @param {Miniflare} mf @param {Uint8Array} bytes @param {string} sha */
-const put = async (mf, bytes, sha) => send(mf, `http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
+const put = async (mf, bytes, sha) => send(mf, `http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: { authorization: (await signIn(mf)).authorization }, body: bytes });
 /** @param {Miniflare} mf @param {string} sha */
-const structure = async (mf, sha) => send(mf, `http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) });
+const structure = async (mf, sha) => send(mf, `http://x/api/pdfstructure?sha256=${sha}`, { headers: { authorization: (await signIn(mf)).authorization } });
 
 /* ---- WITH the binding: a CID/no-ToUnicode doc comes back with Tier-2 text ---- */
 console.log("\n--- plane WITH the pdf-worker binding: Tier 1 could not decode, Tier 2 (through the binding) does ---");

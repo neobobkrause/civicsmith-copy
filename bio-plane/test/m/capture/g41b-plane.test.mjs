@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const T = { admin: "cap-adm", member: "cap-mem" };
@@ -28,8 +29,6 @@ const get = (v, ...path) => {
   }
   return at;
 };
-/** What this suite hands the door with a request: its method, body and headers.
- *  @typedef {{method?: string, body?: string | Uint8Array, headers?: {authorization?: string, "content-type"?: string}}} Init */
 
 before(async () => {
   mf = new Miniflare({
@@ -49,7 +48,7 @@ before(async () => {
 });
 after(async () => { if (mf) await mf.dispose(); });
 
-/** @param {string} q @param {Init} [init] */
+/** @param {string} q @param {RequestInit} [init] */
 const send = async (q, init) => {
   const res = await plane().dispatchFetch(`http://x/api/?${q}`, init);
   const text = await res.text();
@@ -62,12 +61,10 @@ const send = async (q, init) => {
    (CREDENTIAL_IN_ADDRESS). */
 /** @type {unknown} */
 let session = null;
-/** @param {unknown} token @param {Init} [init] @returns {Init} */
-const bearer = (token, init = {}) => ({ ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${token}` } });
 const signedIn = async () => {
   if (session) return session;
   /** @param {string} q @param {unknown} token @param {unknown} body */
-  const post = async (q, token, body) => (await send(q, bearer(token, { method: "POST", body: JSON.stringify(body) }))).body;
+  const post = async (q, token, body) => (await send(q, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })).body;
   const add = await post("op=memberadd", T.admin, { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] });
   /** @param {unknown} j @returns {unknown} */
   const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);
@@ -79,9 +76,11 @@ const signedIn = async () => {
   if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
   return (session = get(lg, "token"));
 };
-/** @param {string} q @param {Init} [init] */
-const member = async (q, init = {}) => {
-  const res = await plane().dispatchFetch(`http://x/api/?${q}`, bearer(await signedIn(), init));
+/** What this suite hands the door with a member's request: its method, body and content type.
+ *  @param {string} q @param {{method: string, body: Uint8Array, headers: {"content-type": string}}} init */
+const member = async (q, init) => {
+  const res = await plane().dispatchFetch(`http://x/api/?${q}`,
+    { method: init.method, body: init.body, headers: { "content-type": init.headers["content-type"], authorization: `Bearer ${await signedIn()}` } });
   const text = await res.text();
   /** @type {unknown} */
   let body = null; try { body = JSON.parse(text); } catch { body = null; }

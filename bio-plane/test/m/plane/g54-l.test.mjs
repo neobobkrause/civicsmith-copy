@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
@@ -60,7 +61,7 @@ after(() => mf.dispose());
 const stub = async () => { const ns = namespace(await mf.getDurableObjectNamespace("STORE"), "ns"); return ns.get(ns.idFromName("bio")); };
 /** @param {string} path @returns {Promise<unknown>} the entry's answer */
 const doAsk = async (path) => { const r = await (await stub()).fetch(`http://do/${path}`); const t = await r.text(); assert.equal(r.status, 200, t); return JSON.parse(t); };
-/** @param {string} path @param {{method?: string, body?: string, signal?: AbortSignal}} [init] @returns {Promise<unknown>} the entry's answer */
+/** @param {string} path @param {RequestInit} [init] @returns {Promise<unknown>} the entry's answer */
 const workerAsk = async (path, init) => { const r = await mf.dispatchFetch(`http://plane/g54w/${path}`, init); const t = await r.text(); assert.equal(r.status, 200, t); return JSON.parse(t); };
 const FAR = () => Date.now() + 30 * 86_400_000;   /* the alarm's instant, after any backoff (the ledger stamps attempts with the object's clock) */
 const alarm = (at = FAR()) => doAsk(`g54p/alarm?at=${at}`);

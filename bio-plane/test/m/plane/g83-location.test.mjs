@@ -207,7 +207,8 @@ const ADM = { headers: { authorization: `Bearer ${TOKENS.ADMIN_TOKEN}` } };
  *  @param {Miniflare} mf @returns {Promise<Map<string, Listed>>} */
 async function walk(mf) {
   /** @param {string} path @param {typeof ADM} [init] */
-  const hit = (path, init) => mf.dispatchFetch("http://x" + path, init).then((r) => r.text());
+  const hit = (path, init) => (init === undefined ? mf.dispatchFetch("http://x" + path)
+    : mf.dispatchFetch("http://x" + path, { headers: { authorization: init.headers.authorization } })).then((r) => r.text());
   await mf.dispatchFetch("http://x/__g83/reset");
   /** @type {Map<string, Listed>} */
   const seen = new Map(/** @type {Array<[string, Listed]>} */ ([]));
@@ -253,7 +254,7 @@ test("R95 (G83) T2 on workerd, the whole Worker: `WNAM`: no hint", { timeout: 18
 
 test("R95 (G83) T-retired on workerd: the room `bio` of generation 1, after the deploy sets generation 2, refuses a request; removing the generation makes it current again", { timeout: 180_000 }, async () => {
   const first = boot({});
-  assert.equal((await first.mf.dispatchFetch("http://x/api/?op=whoami", ADM)).status, 200);
+  assert.equal((await first.mf.dispatchFetch("http://x/api/?op=whoami", { headers: { authorization: ADM.headers.authorization } })).status, 200);
   const ns1 = namespace(await first.mf.getDurableObjectNamespace("STORE"), "ns1");
   assert.equal((await ns1.get(ns1.idFromName("bio")).fetch("http://do/instancegroup")).status, 200, "the room serves while it is current");
   await first.mf.dispose();
@@ -262,7 +263,7 @@ test("R95 (G83) T-retired on workerd: the room `bio` of generation 1, after the 
   const old = await ns2.get(ns2.idFromName("bio")).fetch("http://do/instancegroup");
   assert.equal(old.status, 410, "generation 1's room is retired");
   assert.equal(get(await old.json(), "reason"), "ROOM_RETIRED");
-  assert.equal((await second.mf.dispatchFetch("http://x/api/?op=whoami", ADM)).status, 200, "the new room serves");
+  assert.equal((await second.mf.dispatchFetch("http://x/api/?op=whoami", { headers: { authorization: ADM.headers.authorization } })).status, 200, "the new room serves");
   await second.mf.dispose();
   const third = boot({}, first.persist);
   const ns3 = namespace(await third.mf.getDurableObjectNamespace("STORE"), "ns3");

@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { store, storage, Store, disclosed, assembledOver } from "./fixture.mjs";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { doorbellOf, doorbellOps } from "../../../src/doorbell/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { caseAccountOf } from "../../../src/case-account/index.mjs";
@@ -162,7 +163,7 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: "t42-adm", MEMBER_TOKEN: "t42-mem", VERSION: "test" },
 });
 after(() => mf.dispose());
-/** @param {string} q @param {{method: string, headers?: {[name: string]: string}, body?: string}} init */
+/** @param {string} q @param {RequestInit} init */
 const send = async (q, init) => {
   const res = await mf.dispatchFetch(`http://x/api/?${q}`, init);
   const text = await res.text();

@@ -214,8 +214,9 @@ const real = new Miniflare({
 /* The real plane is asked as an enrolled member signed in with their own password: the shared member token is retired
    (C-38.11), and a credential travels in the Authorization header only (C-38.10). */
 /** @param {string} op @param {string | null} token @param {object} body @returns {Promise<unknown>} */
-const realPost = async (op, token, body) => { const j = await (await real.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST",
-  headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) })).json();
+const realPost = async (op, token, body) => { const j = await (await (token
+  ? real.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  : real.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: {}, body: JSON.stringify(body) }))).json();
   return j && typeof j === "object" && "result" in j ? j.result : j; };
 const invited = await realPost("memberadd", "adm-req", { memberId: "rosa", cover: "c-rosa", role: "member", capabilities: ["contribute"] });
 await realPost("enroll", null, { invite: dig(invited, "invite"), handle: "rosa", password: "rosa-passphrase-1" });
@@ -1343,7 +1344,7 @@ section("R30, R31 · GET /version; anything else 404 UNKNOWN");
   /** @type {unknown[][]} */
   const got = [];
   for (const [method, path] of others) {
-    const r = await call(mf, path, method === "GET" ? { method } : { method, body: "{}" });
+    const r = method === "GET" ? await call(mf, path, { method }) : await call(mf, path, { method, body: "{}" });
     got.push([r.status, dig(r.out, "code")]);
   }
   t("R31: every other path or method -> 404 UNKNOWN", got, others.map(() => [404, "UNKNOWN"]));

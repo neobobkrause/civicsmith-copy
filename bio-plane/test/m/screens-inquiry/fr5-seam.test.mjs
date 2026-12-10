@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { RE_POINTS } from "../../../src/interface-shell/index.mjs";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
@@ -99,19 +100,11 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** What this file sends the door: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string | Buffer}} DoorInit */
-/** @param {string} url @param {DoorInit} [init] */
+/** @param {string} url @param {RequestInit} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
-/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
- *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
-const sendInit = (auth, body) => {
-  /** @type {{[header: string]: string}} */
-  const headers = { ...auth, "content-type": "application/json" };
-  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
-};
+/** @typedef {{authorization: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
 
 /** @returns {Promise<Auth>} */
 async function founder() {
@@ -128,7 +121,8 @@ async function founder() {
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
     const u = new URLSearchParams({ op, ...query });
-    return (await door(`/api/?${u}`, sendInit(auth, body))).json();
+    return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
 /** The page over a real door answers in real time: settle until `done()` holds or the time is up. The time is a guard against a hang, not a claim of speed:
     the real op=readheld takes about 0.1 s, but a loaded machine stretches every wait of this path (the plane's own start alone is 21 s quiet, 40-125 s starved),
@@ -144,7 +138,8 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body; try {
   const u = new URLSearchParams({ ...req.query, op });
-  const r = await door(`/api/?${u}`, sendInit(auth, body));
+  const r = await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   const j = await r.json().catch(() => null);
   return { status: r.status, json: j };
   } catch (e) { process.stderr.write("FWDERR " + op + " " + String(e && at(e, "stack")).slice(0, 400) + "\n"); throw e; } }]));
@@ -160,7 +155,7 @@ test("R129 N5 (the real plane) a copy stored with no reading (its upload promote
   const cs = screenCall(auth);
   const bytes = Buffer.from(`a photo's words filed unread ${Date.now()}\nline two of the photo\nline three of the photo\n`);
   const sha = createHash("sha256").update(bytes).digest("hex");
-  const up = at(await (await door("/api/?op=captureupload&statement=seam&name=notes.txt&type=text%2Fplain", { method: "POST", headers: auth, body: bytes })).json(), "result");
+  const up = at(await (await door("/api/?op=captureupload&statement=seam&name=notes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
   assert.equal(at(up, "existed"), false);
   /* the promotion request as an aborted one leaves it: the document filed WITHOUT its reading (the register names a home, the readings table holds nothing).
      Since control-plane R123 the door reads a document after its promotion, so the unread state is made at the plane's real shape: the store holds
@@ -176,7 +171,7 @@ test("R129 N5 (the real plane) a copy stored with no reading (its upload promote
   assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 300));
   const bundle = at(made, "bundleId") || at(made, "bundle_id") || (at(made, "result") && (at(made, "result", "bundleId") || at(made, "result", "bundle_id")));
   assert.ok(bundle, "the home is named: " + JSON.stringify(made).slice(0, 300));
-  const before = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const before = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   assert.equal(at(before, "found"), false, "the stored record holds no reading");
   const p = await boot({ screens: unstated(SCREENS), plane: forwarded(auth), path: "/app/document/" + bundle });
   await until(p, () => actsOf(mainOf(p, "querySelectorAll")).includes("readheld"));
@@ -184,7 +179,7 @@ test("R129 N5 (the real plane) a copy stored with no reading (its upload promote
   await captures.put(key, bytes);
   await press(p, "readheld", { reason: "filed before it could be read" });
   await until(p, () => mainOf(p, "textContent").textContent.includes("line two of the photo"));
-  const after = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const after = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   assert.equal(at(after, "found"), true, "the reading is stored");
   assert.ok(JSON.stringify(at(after, "text_units")).includes("line two of the photo"), "its units are the file's lines");
   assert.ok(mainOf(p, "textContent").textContent.includes("line two of the photo"), "and the page draws the reading");
@@ -218,7 +213,7 @@ test("R129 R3 (the real plane, citation R21; inquiry-grammar R68 as amended) a s
   /* three documents filed under the project with their readings (a question rests on a document by one leg, so the second passage is another document's) */
   /** @param {string} name @param {string} words */
   const fileOne = async (name, words) => {
-    const up = at(await (await door(`/api/?op=captureupload&statement=seam&name=${name}&type=text%2Fplain`, { method: "POST", headers: auth, body: Buffer.from(`${words} ${Date.now()}${Math.random()}\n`) })).json(), "result");
+    const up = at(await (await door(`/api/?op=captureupload&statement=seam&name=${name}&type=text%2Fplain`, { method: "POST", headers: { authorization: auth.authorization }, body: Buffer.from(`${words} ${Date.now()}${Math.random()}\n`) })).json(), "result");
     /** @type {unknown} screens-intake states no kind for the promotion's answer */
     const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project: projectId });
     assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 300));
@@ -238,7 +233,7 @@ test("R129 R3 (the real plane, citation R21; inquiry-grammar R68 as amended) a s
     await until(pg, () => !!byId(pg, "document-cite-question") && !!citeOf(pg));
     return pg;
   };
-  const img = async () => textOf(at(await (await door(`/api/?op=image&id=${encodeURIComponent(question)}`, { headers: auth })).json(), "result", "bundle.md"), "md.match");
+  const img = async () => textOf(at(await (await door(`/api/?op=image&id=${encodeURIComponent(question)}`, { headers: { authorization: auth.authorization } })).json(), "result", "bundle.md"), "md.match");
   /* the first document's passage is cited; the question's only citation is then grouped, as the question page's "What each passage carries" saves it */
   const first = await openDoc(docs[0]);
   await first.click(citeOf(first));

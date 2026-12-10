@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { ok, boot, counted } from "../interface-shell/harness.mjs";
@@ -157,19 +158,11 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-g41-0123456789abcdef", PROBE_TOKEN: "prb-g41-0123456789abcdef", VERSION: "4.6.0", INSTANCE_NAME: "g41-town" },
 });
 after(() => mf.dispose());
-/** What this file sends the door: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string | Buffer}} DoorInit */
-/** @param {string} url @param {DoorInit} [init] */
+/** @param {string} url @param {RequestInit} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, "https://group.example").href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
-/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
- *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
-const sendInit = (auth, body) => {
-  /** @type {{[header: string]: string}} */
-  const headers = { ...auth, "content-type": "application/json" };
-  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
-};
+/** @typedef {{authorization: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
 /** @returns {Promise<Auth>} */
 async function founder() {
   await (await door("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
@@ -181,18 +174,20 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, sendInit(auth, body))).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
 /** @param {Auth} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (/** @type {PageRequest} */ req) => {
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, sendInit(auth, body));
+  const r = await (body === undefined ? door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 /** @param {Auth} auth @param {Buffer} bytes @param {string} name @param {string} type @returns {Promise<unknown>} */
-const upload = async (auth, bytes, name, type) => get(await (await door(`/api/?op=captureupload&statement=g41&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json(), "result");
+const upload = async (auth, bytes, name, type) => get(await (await door(`/api/?op=captureupload&statement=g41&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
 /** @param {Page} p @param {() => boolean} done @param {number} [ms] */
 const until = async (p, done, ms = 60000) => {
   const end = Date.now() + ms;
@@ -212,7 +207,7 @@ const filedPage = async (auth, bytes, name) => {
   /** @type {unknown} */
   let r = null;
   for (const end = Date.now() + 120000; Date.now() < end;) {
-    r = get(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+    r = get(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
     if (r && get(r, "found") === true && get(r, "more") !== true) break;
     await pause(500);
   }

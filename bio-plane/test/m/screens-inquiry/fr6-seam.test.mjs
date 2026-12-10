@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { boot, counted } from "../interface-shell/harness.mjs";
@@ -99,19 +100,11 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** What this file sends the door: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string | Buffer}} DoorInit */
-/** @param {string} url @param {DoorInit} [init] */
+/** @param {string} url @param {RequestInit} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
-/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
- *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
-const sendInit = (auth, body) => {
-  /** @type {{[header: string]: string}} */
-  const headers = { ...auth, "content-type": "application/json" };
-  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
-};
+/** @typedef {{authorization: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
 
 /** @returns {Promise<Auth>} */
 async function founder() {
@@ -128,7 +121,8 @@ async function founder() {
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
   call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => {
     const u = new URLSearchParams({ op, ...query });
-    return (await door(`/api/?${u}`, sendInit(auth, body))).json();
+    return (await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
 /** @param {Page} p @param {() => boolean} done @param {number} [ms] */
 const until = async (p, done, ms = 30000) => {
@@ -141,13 +135,14 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
   const u = new URLSearchParams({ ...req.query, op });
-  const r = await door(`/api/?${u}`, sendInit(auth, body));
+  const r = await (body === undefined ? door(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) @param {Auth} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 /** @param {Auth} auth @param {Buffer} bytes @param {string} name @param {string} type @returns {Promise<unknown>} */
-const upload = async (auth, bytes, name, type) => at(await (await door(`/api/?op=captureupload&statement=seam&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json(), "result");
+const upload = async (auth, bytes, name, type) => at(await (await door(`/api/?op=captureupload&statement=seam&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
 /** `n` parts of 8 MiB less a little, bytes that are no document (a 40 MB file the reader is not handed). */
 /** @param {number} parts */
 const bulk = (parts) => { const n = parts * 8 * 1024 * 1024 - 1000; const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 2654435761) & 255; return b; };
@@ -172,7 +167,7 @@ test("R96 R129 G6 (the real plane) the walker's 40 MB upload, filed by the scree
   /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: "w40.pdf", locator: at(up, "document", "locator"), project: "" });
   assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 300));
-  const stored = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const stored = at(await (await door(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   assert.equal(at(stored, "found"), true, "the reading is stored under the whole's digest");
   assert.equal(at(stored, "reading", "failure"), "final", "as the plane's statement that it was not read");
   const p = await boot({ screens: unstated(SCREENS), plane: forwarded(auth), path: "/app/document/" + at(filed, "bundleId") });
@@ -241,7 +236,7 @@ test("R96 G13 (the real plane) a 3.46 MB text (119,600 lines) filed by the scree
   assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 300));
   /* K4847 (R-NOLOAD): the page is booted once the plane holds a reading that says more follows (the reading window is about 4 s), as the G38 test below waits;
      booted before it, the page rightly draws `unread` */
-  const readingOf = async () => at(await (await door(`/api/?op=reading&sha256=${at(up, "capture", "sha256")}`, { headers: auth })).json(), "result");
+  const readingOf = async () => at(await (await door(`/api/?op=reading&sha256=${at(up, "capture", "sha256")}`, { headers: { authorization: auth.authorization } })).json(), "result");
   let held = await readingOf();
   for (const end = Date.now() + 60000; !(held && at(held, "found") === true && at(held, "more") === true) && Date.now() < end;) { await pause(250); held = await readingOf(); }
   assert.ok(held && at(held, "found") === true && at(held, "more") === true, "the plane holds a reading that says more follows: " + JSON.stringify(held).slice(0, 200));
@@ -264,7 +259,7 @@ test("R3 R96 G38 (the real plane) a 10,000-line text the member filed, cited on 
   assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 300));
   const sha = at(up, "capture", "sha256");
   /** @param {unknown} [after] */
-  const page = async (after) => at(await (await door(`/api/?op=reading&sha256=${sha}${after === undefined ? "" : "&after=" + after}`, { headers: auth })).json(), "result");
+  const page = async (after) => at(await (await door(`/api/?op=reading&sha256=${sha}${after === undefined ? "" : "&after=" + after}`, { headers: { authorization: auth.authorization } })).json(), "result");
   /* the text is read in pieces by the plane's ledger (G13): wait until it says it is whole */
   let first = await page();
   for (const end = Date.now() + 90000; at(first, "more") === true && Date.now() < end;) { await pause(500); first = await page(); }

@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { ACQUIRE_GRADE_NOTE } from "../../../src/capture/index.mjs";
-/** What this suite hands the door with a request: its method, body and headers. @typedef {{method?: string, body?: string, headers?: {authorization?: string}}} Init */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const T = { admin: "cap-adm", member: "cap-mem" };
@@ -57,7 +57,7 @@ before(async () => {
 });
 after(async () => { if (mf) await mf.dispose(); });
 
-/** @param {string} q @param {Init} [init] */
+/** @param {string} q @param {RequestInit} [init] */
 const send = async (q, init) => {
   const res = await plane().dispatchFetch(`http://x/api/?${q}`, init);
   const text = await res.text();
@@ -70,12 +70,10 @@ const send = async (q, init) => {
    (CREDENTIAL_IN_ADDRESS). */
 /** @type {unknown} */
 let session = null;
-/** @param {unknown} token @param {Init} [init] @returns {Init} */
-const bearer = (token, init = {}) => ({ ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${token}` } });
 const signedIn = async () => {
   if (session) return session;
   /** @param {string} q @param {unknown} token @param {unknown} body */
-  const post = async (q, token, body) => (await send(q, bearer(token, { method: "POST", body: JSON.stringify(body) }))).body;
+  const post = async (q, token, body) => (await send(q, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })).body;
   const add = await post("op=memberadd", T.admin, { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] });
   /** @param {unknown} j @returns {unknown} */
   const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);
@@ -87,9 +85,11 @@ const signedIn = async () => {
   if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
   return (session = get(lg, "token"));
 };
-/** @param {string} q @param {Init} [init] */
-const member = async (q, init = {}) => {
-  const res = await plane().dispatchFetch(`http://x/api/?${q}`, bearer(await signedIn(), init));
+/** @param {string} q @param {{method: string, body: string}} [init] */
+const member = async (q, init) => {
+  const authorization = `Bearer ${await signedIn()}`;
+  const res = await (init === undefined ? plane().dispatchFetch(`http://x/api/?${q}`, { headers: { authorization } })
+    : plane().dispatchFetch(`http://x/api/?${q}`, { method: init.method, body: init.body, headers: { authorization } }));
   const text = await res.text();
   /** @type {unknown} */
   let body = null; try { body = JSON.parse(text); } catch { body = null; }
@@ -102,9 +102,9 @@ test("R21 R27 R73 (K649 (7)): op=capture, op=links, op=archivelookup and op=acqu
   assert.deepEqual([put.status, get(put.body, "ok"), get(put.body, "existed")], [200, true, false], put.text);
   /* capture's own read (R21) answers the binding classes; a member session's GET of bytes is file-safety's opening
      (control-plane R62, file-safety R8), so the read here is the administrator's */
-  const got = await send(`op=capture&sha256=${d}`, bearer(T.admin));
+  const got = await send(`op=capture&sha256=${d}`, { headers: { authorization: `Bearer ${T.admin}` } });
   assert.deepEqual([got.status, got.text], [200, bytes]);
-  const none = await send(`op=capture&sha256=${sha("never")}`, bearer(T.admin));
+  const none = await send(`op=capture&sha256=${sha("never")}`, { headers: { authorization: `Bearer ${T.admin}` } });
   assert.deepEqual([none.status, get(none.body, "reason")], [404, "EVIDENCE_NOT_HELD"]);
   const links = await member(`op=links&address=${encodeURIComponent("https://t.example/u")}`);
   assert.deepEqual([links.status, get(links.body, "ok"), get(links.body, "count")], [200, true, 0], links.text);

@@ -150,8 +150,11 @@ const send = (q, init = {}) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
   params.delete("token");
-  const headers = token === null ? {} : { authorization: `Bearer ${token}` };
-  return mf.dispatchFetch(`http://x/api/?${params}`, { ...init, headers });
+  const url = `http://x/api/?${params}`;
+  /* no method named is GET, as the host reads it */
+  const { method = "GET", body } = init;
+  if (body === undefined) return token === null ? mf.dispatchFetch(url, { method, headers: {} }) : mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` } });
+  return token === null ? mf.dispatchFetch(url, { method, headers: {}, body }) : mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` }, body });
 };
 /** @param {string} q @returns {Promise<unknown>} */
 const GET = async (q) => rP(await (await send(q)).json());

@@ -70,15 +70,18 @@ const planeWith = async (bindings, { r2 = true } = {}) => {
    address, so no answer carries control-plane R59's `deprecated: "CREDENTIAL_IN_ADDRESS"`. */
 /** A reply through the Worker: its status, its text and its JSON.
  *  @template T @typedef {{status: number, text: string, j: T}} Reply */
-/** @param {Miniflare} mf @param {string} q the query @param {{method?: string, body?: string, headers?: {[name: string]: string}}} [init]
+/** @param {Miniflare} mf @param {string} q the query @param {{method?: string, body?: string}} [init]
  *  @returns {Promise<Reply<unknown>>} */
 const call = async (mf, q, init = {}) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
   params.delete("token");
-  const headers = new Headers(init.headers || {});
-  if (token) headers.set("authorization", `Bearer ${token}`);
-  const r = await mf.dispatchFetch(`https://copy.example/api/?${params}`, { ...init, headers });
+  const url = `https://copy.example/api/?${params}`;
+  /* no method named is GET, as the host reads it */
+  const { method = "GET", body } = init;
+  const r = await (body === undefined
+    ? (token ? mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` } }) : mf.dispatchFetch(url, { method, headers: {} }))
+    : (token ? mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` }, body }) : mf.dispatchFetch(url, { method, headers: {}, body })));
   const text = await r.text();
   const j = JSON.parse(text);
   const deprecated = j !== null && typeof j === "object" && "deprecated" in j ? j.deprecated : undefined;

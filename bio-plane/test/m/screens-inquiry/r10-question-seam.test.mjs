@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { boot, counted } from "../interface-shell/harness.mjs";
@@ -76,19 +77,11 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** What this file sends the door: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string | Buffer}} DoorInit */
-/** @param {string} url @param {DoorInit} [init] */
+/** @param {string} url @param {RequestInit} [init] */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 /** @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** @typedef {{[header: string]: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
-/** The door's request as the kit and the forwarder send it: a GET with no body, else a POST of the body's JSON.
- *  @param {Auth} auth @param {unknown} body @returns {DoorInit} */
-const sendInit = (auth, body) => {
-  /** @type {{[header: string]: string}} */
-  const headers = { ...auth, "content-type": "application/json" };
-  return body === undefined ? { method: "GET", headers } : { method: "POST", headers, body: JSON.stringify(body) };
-};
+/** @typedef {{authorization: string}} Auth the founder's credential, as the header that carries it (`authorization`) */
 /** @returns {Promise<Auth>} */
 async function founder() {
   await (await door("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
@@ -100,7 +93,8 @@ async function founder() {
 /** A request the screens' kit sends: its query and, for a POST, its body. @typedef {{query?: {[name: string]: string}, body?: unknown}} KitRequest */
 /** @param {Auth} auth */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
-  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, sendInit(auth, body))).json() });
+  call: async (/** @type {string} */ op, /** @type {KitRequest} */ { query = {}, body } = {}) => (await (body === undefined ? door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json() });
 /* `slow` names ops whose answer is held back that many ms (a loaded machine answers some reads later than others; the page must not lose the member's press to a late redraw) */
 /* the harness's `settle` waits only for the calls of a world's counted door; these are real requests to Miniflare, which it does not see, so a page's late reads (themes, frozen
    editions, reminders, the queue, plans) can land after the test has ticked its radios and pressed, and the redraw takes the press with it. `quiet` waits for them (R-SEAM, K4966). */
@@ -117,14 +111,15 @@ const call = async (auth, slow, op, req) => {
   if (delay) await pause(delay);
   /** @type {unknown} the page's own body, of no kind the harness states */
   const body = req.body;
-  const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, sendInit(auth, body));
+  const r = await (body === undefined ? door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: r.status, json: await r.json().catch(() => null) };
 };
 /** waits until no forwarded request is in flight and none has started for 400 ms: the page has drawn everything it reads */
 /** @param {Page} p */
 const quiet = async (p) => { for (let seen = -1; busy > 0 || seen !== started;) { seen = started; await p.settle(20); await pause(400); } };
 /** @param {Auth} auth @param {Buffer} bytes @param {string} name @param {string} type @returns {Promise<unknown>} */
-const upload = async (auth, bytes, name, type) => at(await (await door(`/api/?op=captureupload&statement=r10seam&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json(), "result");
+const upload = async (auth, bytes, name, type) => at(await (await door(`/api/?op=captureupload&statement=r10seam&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
 /** @param {Page} p @param {() => boolean} done @param {number} [ms] */
 const until = async (p, done, ms = 30000) => {
   const end = Date.now() + ms;
@@ -186,7 +181,7 @@ async function scenario(slow = {}, title = "Partition seam") {
   const sent = q.byOp("inquiryground").at(-1);
   assert.deepEqual(at(sent, "body", "grounds"), [], "no ground is sent: both passages are necessary");
   /* the plane stored it: the question is no longer unanswered, and its partition holds no ground */
-  const part = at(await (await door(`/api/?op=inquirypartition&id=${encodeURIComponent(question)}`, { headers: auth })).json(), "result");
+  const part = at(await (await door(`/api/?op=inquirypartition&id=${encodeURIComponent(question)}`, { headers: { authorization: auth.authorization } })).json(), "result");
   assert.equal(at(part, "ok"), true, JSON.stringify(part).slice(0, 300));
   assert.deepEqual(at(part, "groups"), [], "the stored partition holds no ground");
   /* her own reading, concluded: no affirmation is asked, the plane accepts it */
@@ -203,7 +198,7 @@ async function scenario(slow = {}, title = "Partition seam") {
   let after = null;
   for (const end = Date.now() + 20000; Date.now() < end;) {
     await c.settle(20);
-    after = at(await (await door(`/api/?op=basisversions&id=${encodeURIComponent(question)}&project=${encodeURIComponent(String(project))}`, { headers: auth })).json(), "result");
+    after = at(await (await door(`/api/?op=basisversions&id=${encodeURIComponent(question)}&project=${encodeURIComponent(String(project))}`, { headers: { authorization: auth.authorization } })).json(), "result");
     if (after && at(after, "conclusion")) break;
     await pause(300);
   }
