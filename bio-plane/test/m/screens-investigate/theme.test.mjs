@@ -13,8 +13,8 @@ const dayIn = (iso) => dayOf(iso.slice(0, 10));
 
 /** The page at `path` over the world's door, one read answering never; not settled on (a read that never answers is "loading" for good). */
 const bootAs = async (world, me, path, plane) => {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, path, plane, door: counted(door), session });
+  const { door, session, now } = world.boot(me);
+  const p = await boot({ screens: SCREENS, path, plane, door: counted(door), session, now });
   await p.settle();
   await p.settle();
   return p;
