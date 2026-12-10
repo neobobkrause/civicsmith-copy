@@ -8,45 +8,79 @@ import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
 import { session, sink, immediateTimers, account, heldCopy, sequence, release, chosen, sha, armWith, restoreSigners, SIGNER, STRANGER, VERSION,
   RUNNER, SCANNER, DESCRIPTOR, SCANNER_CLASSES, SCANNER_WORKER, AGENT_OBJECTS, IMAGE, VPC_ID, realFetch, jres, cferr, MEMBER_SRC, WASM } from "./world.mjs";
+/** @import { Release, Loaded, LoadedMember, MemberLeftOut, FleetResult, FleetCtx, BindOpts, MemberObjects, ContainerClass } from "../../src/steps/kinds.mjs" */
+/** @import { Sink, ReleaseOpts, BuiltRelease, ReleaseExtra, AccountOpts, FakeAccount, FakeApp, ScriptPut, ScriptMeta, HeldBinding, SentCall, Recorder } from "./world.mjs" */
+/** @import { FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
+
+/** @typedef {{ source?: boolean, status?: number, lasting?: boolean, approveAgain?: boolean, message: string }} Thrown what these
+ *  tests read of an error the steps throw: `SourceUnavailable`'s `source`, a not-ok answer's `status`, installer-account's
+ *  `lasting` and `approveAgain` markers, and the message */
+/** @typedef {{ members: (LoadedMember | MemberLeftOut)[], fleet: Set<string> }} LoadedFleet a fleet `loadFleet` loaded, as
+ *  these tests read it back where it loaded */
+/** @typedef {{ label: string }} Said a step's last event, as these tests read back its words where it said some */
+/** @typedef {{ ok: false, why: string }} ReadRefused a read of a description that does not read, as these tests read it back */
 
 const NAMES = namesFor("grp");
 const ALL = FLEET_BINDINGS.map(([m]) => m);
+/** @type {FleetCtx} */
 const CTX = { names: NAMES, scope: "containers.write", plan: { plan: "paid" } };
+/** @type {() => void} */
 let restoreTimers;
 test.beforeEach(() => { restoreTimers = immediateTimers(); armWith(SIGNER.line); });
 test.afterEach(() => { restoreTimers(); restoreSigners(); globalThis.fetch = realFetch; });
 
 /* A fleet world: the account serving `rel`, the plane held; the chosen release; the loaded fleet and its install. */
+/**
+ * @typedef {Object} FleetOpts how a fleet world is made; every member absent is the good release, installed
+ * @property {ReleaseOpts} [rel] the release the repository serves
+ * @property {AccountOpts | undefined} [acct] the account, beside the plane held and the release
+ * @property {FleetCtx} [ctx] what `installFleet` is handed beside `CTX`
+ * @property {boolean} [install] false loads the fleet alone
+ * @property {ReleaseExtra} [relOverride] what the chosen release states otherwise than the repository's
+ */
+/**
+ * @typedef {Object} FleetWorld a fleet world, as these tests read it back
+ * @property {FakeAccount} w
+ * @property {BuiltRelease} rel
+ * @property {Release} release_ the chosen release
+ * @property {Loaded} loaded
+ * @property {Sink} emit the install's progress (read only where the world installed)
+ * @property {FleetResult} result what the install answered (read only where the world installed a fleet that loaded)
+ */
+/** @param {FleetOpts} [opts] @returns {Promise<FleetWorld>} */
 async function fleet({ rel: relOpts = {}, acct = {}, ctx = {}, install = true, relOverride = {} } = {}) {
   const rel = await release(relOpts);
   const w = account({ pre: { grp: [] }, rel, ...acct });
   const release_ = await chosen(rel, relOverride);
-  const out = { w, rel, release_ };
+  const out = /** @type {FleetWorld} */ ({ w, rel, release_ });
   out.loaded = await loadFleet(release_);
-  if (install) { out.emit = sink(); out.result = await installFleet(out.emit, session(), "A1", "grp", release_, out.loaded, { ...CTX, ...ctx }); }
+  if (install) { out.emit = sink(); out.result = /** @type {FleetResult} */ (await installFleet(out.emit, session(), "A1", "grp", release_, out.loaded, { ...CTX, ...ctx })); }
   return out;
 }
+/** @param {FakeAccount} w @param {string} name @returns {ScriptPut | undefined} the script's upload; none when it took none */
 const uploadOf = (w, name) => w.puts.find((p) => p.name === name);
+/** @param {ScriptMeta} meta @param {string} name @returns {HeldBinding | undefined} the binding of that name; none when the upload binds none */
 const byName = (meta, name) => meta.bindings.find((b) => b.name === name);
 
 test("R16: 503 three times then 200 answers the bytes; 503 for the whole bound throws SourceUnavailable naming what; a 404 throws as a 404; a changed byte throws the integrity error", async () => {
   const want = await sha("abc");
+  /** @type {number[]} */
   const waits = [];
   const down = new Response("unavailable", { status: 503 });
   let calls = sequence([down, down, down, new Response("abc")]);
-  assert.equal(new TextDecoder().decode(await fetchVerified("https://x.test/f", want, "pdf-worker", (w) => waits.push(w))), "abc");
+  assert.equal(new TextDecoder().decode(await fetchVerified("https://x.test/f", want, "pdf-worker", /** @type {(waited: number) => void} */ ((w) => waits.push(w)))), "abc");
   assert.equal(calls.length, 4);
   assert.equal(waits.length, 3);
   assert.equal(calls[0].init.headers["user-agent"], "bio-installer");
   assert.equal(calls[0].init.redirect, "follow");
   sequence([down]);
-  await assert.rejects(fetchVerified("https://x.test/f", want, "pdf-worker x"), (e) => e instanceof SourceUnavailable && e.source === true && e.message.startsWith("pdf-worker x") && e.cause.lasting === true);
+  await assert.rejects(fetchVerified("https://x.test/f", want, "pdf-worker x"), (/** @type {unknown} */ e) => e instanceof SourceUnavailable && e.source === true && e.message.startsWith("pdf-worker x") && /** @type {Error & Thrown} */ (e.cause).lasting === true);
   sequence([new Error("ENOTFOUND")]);
-  await assert.rejects(fetchVerified("https://x.test/f", want, "m"), (e) => e.source === true);
+  await assert.rejects(fetchVerified("https://x.test/f", want, "m"), (/** @type {unknown} */ e) => /** @type {Thrown} */ (e).source === true);
   sequence([new Response("nope", { status: 404 })]);
-  await assert.rejects(fetchVerified("https://x.test/f", want, "m"), (e) => !e.source && e.status === 404);
+  await assert.rejects(fetchVerified("https://x.test/f", want, "m"), (/** @type {unknown} */ e) => !/** @type {Thrown} */ (e).source && /** @type {Thrown} */ (e).status === 404);
   sequence([new Response("abd")]);
-  await assert.rejects(fetchVerified("https://x.test/f", want, "ocr-worker"), (e) => !e.source && e.message.includes("ocr-worker"));
+  await assert.rejects(fetchVerified("https://x.test/f", want, "ocr-worker"), (/** @type {unknown} */ e) => !/** @type {Thrown} */ (e).source && /** @type {Thrown} */ (e).message.includes("ocr-worker"));
 });
 
 test("R17: a signed fleet installs every member, container members first, and answers {done, left, imageLags, completed, containers}", async () => {
@@ -55,7 +89,7 @@ test("R17: a signed fleet installs every member, container members first, and an
   assert.deepEqual([...f.result.done].sort(), [...ALL].sort());
   assert.deepEqual(f.result.left, []);
   assert.deepEqual(f.result.done.slice(0, 2).sort(), [RUNNER, SCANNER].sort(), "container members first: a member bound to a class is refused while the class is not there");
-  assert.deepEqual(f.loaded.fleet, new Set(ALL));
+  assert.deepEqual(/** @type {LoadedFleet} */ (f.loaded).fleet, new Set(ALL));
   for (const m of ALL) assert.ok(uploadOf(f.w, `${m}-grp`), m);
   assert.equal(byName(uploadOf(f.w, "agent-worker-grp").meta, "PLANE").service, "grp", "a bio-plane service is bound to the slug");
   assert.equal(f.emit.last("fleet").k, "ok");
@@ -63,7 +97,11 @@ test("R17: a signed fleet installs every member, container members first, and an
   f.w.restore();
 });
 
+/** @typedef {{ relOverride?: ReleaseExtra, rel?: ReleaseOpts, before?: () => void }} SkipCase one condition under which no
+ *  member installs: what the chosen release or the release states otherwise, and what is done before */
+/** @returns {Promise<{ [name: string]: SkipCase }>} */
 const skipCases = async () => {
+  /** @type {{ [name: string]: SkipCase }} */
   const cases = {};
   cases.nomanifest = { relOverride: { man: null } };
   cases.nofleet = { rel: { fleet: false } };
@@ -78,16 +116,17 @@ const skipCases = async () => {
 
 test("R17: each failing condition installs none and says which; the install is not failed over it", async () => {
   const cases = await skipCases();
+  /** @type {Map<string, string | undefined>} */
   const skips = new Map();
   for (const [name, c] of Object.entries(cases)) {
     c.before?.();
     const rel = await release(c.rel || {});
-    if (name === "nostatement") delete rel.manifest.fleet[0].compat;
+    if (name === "nostatement") delete /** @type {{ fleet: [{ compat?: unknown }] }} */ (/** @type {unknown} */ (rel.manifest)).fleet[0].compat;
     const w = account({ pre: { grp: [] }, rel });
     const release_ = await chosen(rel, c.relOverride || {});
     const loaded = await loadFleet(release_);
     assert.equal(typeof loaded.skip, "string", name);
-    assert.ok(loaded.skip.length > 10, name);
+    assert.ok(/** @type {{ skip: string }} */ (loaded).skip.length > 10, name);
     skips.set(name, loaded.skip);
     const emit = sink();
     assert.equal(await installFleet(emit, session(), "A1", "grp", release_, loaded, CTX), undefined, name);
@@ -110,9 +149,9 @@ test("R17: an unknown part type leaves that member out alone; a failing member d
   f = await fleet({ rel: { missing: "pdf-worker" } });
   assert.deepEqual(f.result.left.map((l) => l.member), ["pdf-worker"]);
   assert.equal(f.result.left[0].why, word("installer.fleet.why.http", { status: 404 }));
-  assert.match(f.emit.last("fleet").label, new RegExp(word("installer.fleet.left.item", { member: "pdf-worker", why: word("installer.fleet.why.http", { status: 404 }) }).replace(/[()]/g, "\\$&")));
+  assert.match(/** @type {Said} */ (f.emit.last("fleet")).label, new RegExp(word("installer.fleet.left.item", { member: "pdf-worker", why: word("installer.fleet.why.http", { status: 404 }) }).replace(/[()]/g, "\\$&")));
   assert.equal(f.result.done.length, ALL.length - 1);
-  assert.match(f.emit.last("fleet").label, /pdf-worker/);
+  assert.match(/** @type {Said} */ (f.emit.last("fleet")).label, /pdf-worker/);
   f.w.restore();
   f = await fleet({ rel: { signedMembers: ALL.slice(1) }, install: false });
   assert.equal(typeof f.loaded.skip, "string");
@@ -125,14 +164,22 @@ test("R17: installFleet throws only for an approveAgain or a lasting error", asy
   const w = account({ pre: { grp: [] }, rel, expireAfter: 2 });
   const release_ = await chosen(rel);
   const loaded = await loadFleet(release_);
-  await assert.rejects(installFleet(sink(), session(), "A1", "grp", release_, loaded, CTX), (e) => e.approveAgain === true);
+  await assert.rejects(installFleet(sink(), session(), "A1", "grp", release_, loaded, CTX), (/** @type {unknown} */ e) => /** @type {Thrown} */ (e).approveAgain === true);
   w.restore();
   const lasting = account({ pre: { grp: [] }, rel, cfFlaky: { status: 503, times: 1000 } });
-  await assert.rejects(installFleet(sink(), session(), "A1", "grp", release_, loaded, CTX), (e) => e.lasting === true);
+  await assert.rejects(installFleet(sink(), session(), "A1", "grp", release_, loaded, CTX), (/** @type {unknown} */ e) => /** @type {Thrown} */ (e).lasting === true);
   lasting.restore();
 });
 
+/** @param {number} n @returns {string} a member's text padded by `n` bytes */
 const bigSrc = (n) => MEMBER_SRC + "/*" + "x".repeat(n) + "*/";
+/**
+ * Every path in `value`'s graph to a byte array or Blob of more than 1 KB (the test's own walk).
+ * @param {unknown} value
+ * @param {Set<unknown>} [seen]
+ * @param {string} [path]
+ * @returns {string[]}
+ */
 function bigBytes(value, seen = new Set(), path = "$") {
   if (value === null || typeof value !== "object" && typeof value !== "function") return [];
   if (seen.has(value)) return [];
@@ -146,9 +193,9 @@ function bigBytes(value, seen = new Set(), path = "$") {
 
 test("R18: after loadFleet the result holds no Uint8Array, ArrayBuffer or Blob of more than 1 KB anywhere in its graph, and nothing was created", async () => {
   const f = await fleet({ rel: { container: true, scanner: true, memberSrc: Object.fromEntries(ALL.map((m) => [m, bigSrc(5000)])) }, install: false });
-  assert.ok(f.loaded.members.length === ALL.length);
+  assert.ok(/** @type {LoadedFleet} */ (f.loaded).members.length === ALL.length);
   assert.deepEqual(bigBytes(f.loaded), []);
-  assert.equal(typeof f.loaded.members[0].bytes, "function");
+  assert.equal(typeof /** @type {LoadedMember} */ (/** @type {LoadedFleet} */ (f.loaded).members[0]).bytes, "function");
   assert.equal(f.w.puts.length, 0, "the whole fleet is verified before anything is created");
   assert.equal(f.w.calls.filter((c) => c.method !== "GET").length, 0);
   /* control: the walk does see a held byte array */
@@ -158,6 +205,7 @@ test("R18: after loadFleet the result holds no Uint8Array, ArrayBuffer or Blob o
 
 test("R18: the source is asked twice for each bundle and each non-description part and once for each description; the second read is the one just before that member's upload", async () => {
   const f = await fleet({ rel: { container: true, scanner: true, memberSrc: Object.fromEntries(ALL.map((m) => [m, bigSrc(2000)])) } });
+  /** @param {string} p */
   const asked = (p) => f.w.sourceRequests.filter((x) => x === p).length;
   for (const m of ALL) assert.equal(asked(`${m}.bundled.mjs`), 2, m);
   assert.equal(asked("ocr-worker/assets/x.wasm"), 2);
@@ -165,6 +213,7 @@ test("R18: the source is asked twice for each bundle and each non-description pa
   for (const p of ["container/FileScanner.json", "container/SafeViewRenderer.json", "worker.json"]) assert.equal(asked(`file-scanner/${p}`), 1, p);
   assert.equal(asked("bio-plane.bundled.mjs"), 0);
   /* order: every first read precedes every upload; each second read follows the first and precedes its member's own upload */
+  /** @param {(c: SentCall) => boolean} pred @returns {number[]} */
   const idx = (pred) => f.w.calls.map((c, i) => (pred(c) ? i : -1)).filter((i) => i >= 0);
   const firstPut = Math.min(...idx((c) => c.method === "PUT" && /\/workers\/scripts\//.test(c.u)));
   for (const m of ALL) {
@@ -199,7 +248,7 @@ test("R18 control: a source that fails at the second read leaves that member out
   f.w.restore();
   const rel = await release();
   const w = account({ pre: { grp: [] }, rel, sourceDown: true });
-  await assert.rejects(loadFleet(await chosen(rel)), (e) => e instanceof SourceUnavailable);
+  await assert.rejects(loadFleet(await chosen(rel)), (/** @type {unknown} */ e) => e instanceof SourceUnavailable);
   assert.equal(w.puts.length, 0);
   w.restore();
 });
@@ -212,13 +261,15 @@ test("R18: a part that cannot be completed at the first read ends the run; the o
 });
 
 test("R19: a member added gives one re-upload bound to all; none added and no hosts, none; hosts alone give one upload carrying OWN_HOSTS; a refused re-upload is named and the members stay", async () => {
+  /** @type {AccountOpts} */
   const held = heldCopy({ slug: "grp", version: VERSION, members: ["agent-worker", "pdf-worker", "ocr-worker"] });
   const rel = await release({ fleet: false });
   const release_ = await chosen(rel);
+  /** @type {BindOpts} */
   const opts = { withR2: true, names: NAMES, daemon: "d", ownHosts: ["grp.pfx.workers.dev"] };
   let w = account({ ...held, preClasses: {} });
   const emit = sink();
-  const r = await bindMembers(emit, session(), "A1", "grp", release_, ["agent-worker"], { done: ["pdf-worker"] }, { ...opts, writeHosts: false });
+  const r = await bindMembers(emit, session(), "A1", "grp", release_, ["agent-worker"], /** @type {FleetResult} */ (/** @type {unknown} */ ({ done: ["pdf-worker"] })), { ...opts, writeHosts: false });
   assert.deepEqual(r, { bound: ["agent-worker", "pdf-worker"], unbound: [], put: true, hosts: false });
   assert.equal(w.puts.length, 1);
   assert.deepEqual(w.puts[0].meta.bindings.filter((b) => b.type === "service" && b.name !== "SELF").map((b) => b.name), ["AGENT_WORKER", "PDF_WORKER"]);
@@ -226,17 +277,17 @@ test("R19: a member added gives one re-upload bound to all; none added and no ho
   assert.equal(emit.last("bind").k, "ok");
   w.puts.length = 0;
   const none = sink();
-  assert.deepEqual(await bindMembers(none, session(), "A1", "grp", release_, ["agent-worker"], { done: [] }, { ...opts, writeHosts: false }), { bound: ["agent-worker"], unbound: [] });
+  assert.deepEqual(await bindMembers(none, session(), "A1", "grp", release_, ["agent-worker"], /** @type {FleetResult} */ (/** @type {unknown} */ ({ done: [] })), { ...opts, writeHosts: false }), { bound: ["agent-worker"], unbound: [] });
   assert.equal(w.puts.length, 0);
   assert.equal(none.events.length, 0, "no upload, no step");
-  const hosts = await bindMembers(sink(), session(), "A1", "grp", release_, ["agent-worker"], { done: [] }, { ...opts, writeHosts: true });
+  const hosts = await bindMembers(sink(), session(), "A1", "grp", release_, ["agent-worker"], /** @type {FleetResult} */ (/** @type {unknown} */ ({ done: [] })), { ...opts, writeHosts: true });
   assert.deepEqual([hosts.put, hosts.hosts], [true, true]);
   assert.equal(w.puts.length, 1);
   assert.equal(byName(w.puts[0].meta, "OWN_HOSTS").text, "grp.pfx.workers.dev");
   w.restore();
   w = account({ ...held, preClasses: {}, refuseAllPlane: true });
   const refused = sink();
-  const bad = await bindMembers(refused, session(), "A1", "grp", release_, ["agent-worker"], { done: ["pdf-worker"] }, { ...opts, writeHosts: true });
+  const bad = await bindMembers(refused, session(), "A1", "grp", release_, ["agent-worker"], /** @type {FleetResult} */ (/** @type {unknown} */ ({ done: ["pdf-worker"] })), { ...opts, writeHosts: true });
   assert.deepEqual([bad.bound, bad.unbound, bad.hosts], [["agent-worker"], ["pdf-worker"], false]);
   assert.equal(refused.last("bind").k, "no");
   assert.ok(w.scripts.has("pdf-worker-grp"), "the members stay installed");
@@ -250,7 +301,7 @@ test("R20: a release whose container descriptors name ghcr.io images installs ev
   assert.ok(f.result.left.every((l) => l.out === true && l.why === word("installer.fleet.why.unpullable")));
   assert.equal(imageWhy(ghcr), IMAGE_UNPULLABLE);
   assert.equal(f.result.left.find((l) => l.member === SCANNER).lacks, lacksOf(SCANNER));
-  assert.ok(f.emit.last("fleet").label.includes(lacksOf(SCANNER)), "what the copy then lacks is said beside the reasons");
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.includes(lacksOf(SCANNER)), "what the copy then lacks is said beside the reasons");
   assert.equal(f.result.left.find((l) => l.member === RUNNER).lacks, undefined);
   assert.equal(lacksOf(RUNNER), "", "the assistant lacks nothing without agent-runner");
   assert.equal(f.result.done.length, ALL.length - 2);
@@ -277,6 +328,7 @@ test("R20 control: a docker.io descriptor installs; each container class gets an
 const FRAGMENT = { nopermission: word("installer.fleet.why.nopermission"), permissionunknown: word("installer.fleet.why.permissionunknown"),
   freeplan: word("installer.fleet.why.freeplan"), planunknown: word("installer.fleet.why.planunknown") };
 test("R20: each condition in turn leaves the container members out: no Containers scope, an unreadable Containers API, Workers Free, a plan not verified", async () => {
+  /** @type {{ ctx: FleetCtx, acct?: AccountOpts, why: "nopermission" | "permissionunknown" | "freeplan" | "planunknown" }[]} */
   const cases = [
     { ctx: { scope: "workers-scripts.write" }, why: "nopermission" },
     { ctx: { scope: null }, acct: { containers: "read" }, why: "permissionunknown" },
@@ -304,24 +356,27 @@ test("R20: a descriptor that does not read, a part not named for its class, or a
   const failed = f.result.left.find((l) => l.member === RUNNER);
   assert.ok(failed && failed.out === undefined, "an upload attempted and failed is a failure of the verdict, not a part left out");
   f.w.restore();
+  /** @param {unknown} o @returns {Uint8Array} */
   const enc = (o) => new TextEncoder().encode(JSON.stringify(o));
-  const why = (o) => containerDescriptor(enc(o)).why;
+  /** @param {unknown} o @returns {string} */
+  const why = (o) => /** @type {ReadRefused} */ (containerDescriptor(enc(o))).why;
   assert.equal(why({ ...DESCRIPTOR, scheduling_policy: "other" }), word("installer.fleet.why.container.policy"));
   assert.equal(why({ ...DESCRIPTOR, max_instances: 0 }), word("installer.fleet.why.container.size"));
   assert.equal(why({ ...DESCRIPTOR, instance_type: "Bad Size" }), word("installer.fleet.why.container.size"));
   assert.equal(why({ ...DESCRIPTOR, class_name: "1bad" }), word("installer.fleet.why.container.class"));
   assert.equal(why({ ...DESCRIPTOR, bind: [{ member: "m", binding: "lower" }] }), word("installer.fleet.why.container.bindings"));
   assert.equal(why([]), word("installer.fleet.why.container.parse"));
-  assert.equal(containerDescriptor(new TextEncoder().encode("{x")).why, word("installer.fleet.why.container.parse"));
+  assert.equal(/** @type {ReadRefused} */ (containerDescriptor(new TextEncoder().encode("{x"))).why, word("installer.fleet.why.container.parse"));
   assert.equal(why({ ...DESCRIPTOR, image: "docker.io/x/y:latest" }), word("installer.fleet.why.unpinned"));
   assert.equal(why({ ...DESCRIPTOR, image: "ghcr.io/x/y@sha256:" + "a".repeat(64) }), word("installer.fleet.why.unpullable"));
-  assert.deepEqual(containerDescriptor(enc(DESCRIPTOR)).d.bind, DESCRIPTOR.bind);
-  const parts = SCANNER_CLASSES.map((c) => ({ path: `container/${c.class_name}.json` }));
+  assert.deepEqual(/** @type {{ ok: true, d: ContainerClass }} */ (containerDescriptor(enc(DESCRIPTOR))).d.bind, DESCRIPTOR.bind);
+  /* each part as `containerClasses` reads it, by its path alone (it reads no other member) */
+  const parts = /** @type {[FleetPart, FleetPart]} */ (/** @type {unknown} */ (SCANNER_CLASSES.map((c) => ({ path: `container/${c.class_name}.json` }))));
   const bytes = Object.fromEntries(SCANNER_CLASSES.map((c) => [`container/${c.class_name}.json`, enc(c)]));
-  assert.equal(containerClasses(parts, (p) => bytes[p]).classes.length, 2);
-  assert.equal(containerClasses([{ path: "container/Other.json" }, parts[1]], (p) => bytes[p] ?? bytes["container/FileScanner.json"]).why, word("installer.fleet.why.container.path"));
-  assert.equal(containerClasses([{ path: "x.json" }, parts[1]], (p) => bytes[p]).why, word("installer.fleet.why.container.path"));
-  assert.equal(containerClasses([parts[0], parts[0]], (p) => bytes[p]).why, word("installer.fleet.why.container.duplicate"));
+  assert.equal(/** @type {{ ok: true, classes: ContainerClass[] }} */ (containerClasses(parts, (p) => bytes[p])).classes.length, 2);
+  assert.equal(/** @type {ReadRefused} */ (containerClasses(/** @type {FleetPart[]} */ (/** @type {unknown} */ ([{ path: "container/Other.json" }, parts[1]])), (p) => bytes[p] ?? bytes["container/FileScanner.json"])).why, word("installer.fleet.why.container.path"));
+  assert.equal(/** @type {ReadRefused} */ (containerClasses(/** @type {FleetPart[]} */ (/** @type {unknown} */ ([{ path: "x.json" }, parts[1]])), (p) => bytes[p])).why, word("installer.fleet.why.container.path"));
+  assert.equal(/** @type {ReadRefused} */ (containerClasses([parts[0], parts[0]], (p) => bytes[p])).why, word("installer.fleet.why.container.duplicate"));
   assert.equal(CONTAINER_PART, "Container"); assert.equal(WORKER_PART, "Worker");
 });
 
@@ -368,14 +423,15 @@ test("R22: a release without the Worker part installs the member without bucket 
   assert.ok(f.result.done.includes(SCANNER));
   assert.equal(byName(uploadOf(f.w, "file-scanner-grp").meta, "CAPTURES"), undefined);
   assert.equal(f.w.schedules.size, 0);
-  assert.match(f.emit.last("fleet").label, /file-scanner/);
+  assert.match(/** @type {Said} */ (f.emit.last("fleet")).label, /file-scanner/);
   const withPart = await fleet({ rel: { scanner: true } });
-  assert.ok(f.emit.last("fleet").label.length > withPart.emit.last("fleet").label.length, "what it lacks is said");
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.length > /** @type {Said} */ (withPart.emit.last("fleet")).label.length, "what it lacks is said");
   f.w.restore(); withPart.w.restore();
   f = await fleet({ rel: { scanner: true }, acct: { refuseSchedules: true } });
   assert.ok(f.result.done.includes(SCANNER));
-  assert.ok(f.emit.last("fleet").label.includes("17 4 * * *"), "the refused schedule is named");
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.includes("17 4 * * *"), "the refused schedule is named");
   f.w.restore();
+  /** @param {unknown} o @returns {Uint8Array} */
   const enc = (o) => new TextEncoder().encode(typeof o === "string" ? o : JSON.stringify(o));
   assert.deepEqual(workerDescriptor(enc(SCANNER_WORKER)), { ok: true, d: { r2_buckets: [{ binding: "CAPTURES", bucket: "captures" }], crons: ["17 4 * * *"] } });
   for (const bad of ["{x", "[]", { r2_buckets: [{ binding: "CAPTURES", bucket: "evidence" }] }, { r2_buckets: [{ binding: "lower", bucket: "captures" }] },
@@ -392,20 +448,20 @@ test("R23: a good VPC id binds SECURITY_VPC; a refused one installs the member w
   assert.equal(VPC_MEMBER, SCANNER);
   let f = await fleet({ rel: { scanner: true }, ctx: { vpc: VPC_ID } });
   assert.deepEqual(byName(uploadOf(f.w, "file-scanner-grp").meta, VPC_BINDING), { type: "vpc_service", name: VPC_BINDING, service_id: VPC_ID });
-  assert.ok(f.emit.last("fleet").label.includes(word("installer.fleet.note.vpc.connected", { member: SCANNER })), "the connection is said");
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.includes(word("installer.fleet.note.vpc.connected", { member: SCANNER })), "the connection is said");
   f.w.restore();
   f = await fleet({ rel: { scanner: true }, ctx: { vpc: VPC_ID }, acct: { refuseVpc: true } });
   assert.ok(f.result.done.includes(SCANNER));
   assert.equal(byName(f.w.puts.filter((p) => p.name === "file-scanner-grp").at(-1).meta, VPC_BINDING), undefined);
   assert.equal(f.w.puts.filter((p) => p.name === "file-scanner-grp").length, 2, "uploaded again without it");
-  assert.ok(f.emit.last("fleet").label.includes(word("installer.fleet.note.vpc.refused", { member: SCANNER, said: "VPC service not found or not permitted <b>by the fake</b>" })));
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.includes(word("installer.fleet.note.vpc.refused", { member: SCANNER, said: "VPC service not found or not permitted <b>by the fake</b>" })));
   f.w.restore();
   f = await fleet({ rel: { members: ALL.filter((m) => m !== SCANNER) }, ctx: { vpc: VPC_ID } });
-  assert.ok(f.emit.last("fleet").label.includes(word("installer.fleet.note.vpc.unused", { member: SCANNER })), "an id named when no scanner was installed is said");
+  assert.ok(/** @type {Said} */ (f.emit.last("fleet")).label.includes(word("installer.fleet.note.vpc.unused", { member: SCANNER })), "an id named when no scanner was installed is said");
   assert.equal(f.w.puts.some((p) => byName(p.meta, VPC_BINDING)), false);
   f.w.restore();
   f = await fleet({ rel: { scanner: true } });
-  assert.ok(!f.emit.last("fleet").label.includes(word("installer.fleet.note.vpc.unused", { member: SCANNER })) && !f.emit.last("fleet").label.includes(word("installer.fleet.note.vpc.connected", { member: SCANNER })));
+  assert.ok(!/** @type {Said} */ (f.emit.last("fleet")).label.includes(word("installer.fleet.note.vpc.unused", { member: SCANNER })) && !/** @type {Said} */ (f.emit.last("fleet")).label.includes(word("installer.fleet.note.vpc.connected", { member: SCANNER })));
   assert.equal(f.w.puts.some((p) => byName(p.meta, VPC_BINDING)), false);
   f.w.restore();
 });
@@ -459,6 +515,7 @@ test("R25: an instance_type in container.json is passed to the create call and t
 });
 
 test("R20 (F10): a class a later release adds to an installed container member is created by a migration from the tag it holds; none when it holds every class", async () => {
+  /** @param {string[]} classes @returns {AccountOpts} */
   const held = (classes) => ({ pre: { grp: [], "file-scanner-grp": [] }, preClasses: { "file-scanner-grp": classes }, preTags: { "file-scanner-grp": "v1" } });
   let f = await fleet({ rel: { scanner: true }, acct: held(["FileScanner"]) });
   assert.deepEqual(uploadOf(f.w, "file-scanner-grp").meta.migrations, { old_tag: "v1", new_tag: "v2", new_sqlite_classes: ["SafeViewRenderer"] });
@@ -470,7 +527,9 @@ test("R20 (F10): a class a later release adds to an installed container member i
 });
 
 test("R24 (F10): a member's Durable Objects are read from its signed Worker part when it states them; a malformed statement leaves the member out", async () => {
+  /** @type {MemberObjects} */
   const objects = { bindings: [{ name: "EXTRA", class_name: "ExtraObj" }], migrations: [{ tag: "v1", classes: ["FileScanner", "SafeViewRenderer"] }, { tag: "v2", classes: ["ExtraObj"] }] };
+  /** @type {AccountOpts} */
   const held = { pre: { grp: [], "file-scanner-grp": [] }, preClasses: { "file-scanner-grp": ["FileScanner", "SafeViewRenderer"] }, preTags: { "file-scanner-grp": "v1" } };
   let f = await fleet({ rel: { scanner: true, scannerWorker: { ...SCANNER_WORKER, durable_objects: objects } }, acct: held });
   const meta = uploadOf(f.w, "file-scanner-grp").meta;
@@ -486,21 +545,36 @@ test("R24 (F10): a member's Durable Objects are read from its signed Worker part
 });
 
 /* F5: whether the platform could pull the image, read from the application after the create or the rollout. */
-const waitsOf = () => { const waits = []; return { waits, onWait: (w, b) => waits.push([w, b]) }; };
+/** @returns {{ waits: [number, number][], onWait: (waited: number, bound: number) => void }} */
+const waitsOf = () => {
+  /** @type {[number, number][]} */
+  const waits = [];
+  return { waits, onWait: (w, b) => waits.push([w, b]) };
+};
+/**
+ * @typedef {Object} RunnerWorld a fleet world of agent-runner's release, installed, as these tests read it back
+ * @property {FakeAccount} w
+ * @property {Sink} emit
+ * @property {FleetResult} result what the install answered (the release's fleet loads)
+ * @property {Release} release_
+ */
+/** @param {AccountOpts} acct @param {Recorder} [onWait] @returns {Promise<RunnerWorld>} */
 async function runnerFleet(acct, onWait = null) {
   const rel = await release({ container: true });
   const w = account({ pre: { grp: [] }, rel, ...acct });
   const release_ = await chosen(rel);
   const loaded = await loadFleet(release_);
   const emit = sink();
-  const result = await installFleet(emit, session(onWait), "A1", "grp", release_, loaded, CTX);
+  const result = /** @type {FleetResult} */ (await installFleet(emit, session(onWait), "A1", "grp", release_, loaded, CTX));
   return { w, emit, result, release_ };
 }
+/** @type {FakeApp} */
 const OLD_APP = { id: "app1", name: "agent-runner-grp", durable_objects: { namespace_id: "ns-agent-runner-grp-AgentRunner" }, configuration: { image: "docker.io/civicos/agent-runner@sha256:" + "b".repeat(64) } };
+/** @type {AccountOpts} */
 const HELD_RUNNER = { preClasses: { "agent-runner-grp": ["AgentRunner"] }, pre: { grp: [], "agent-runner-grp": [] }, preApps: [OLD_APP] };
 
 test("R20 (F5): an instance that failed to start, or a rollout that failed, leaves the member out as pullfailed, named with what it lacks, after its upload was attempted", async () => {
-  for (const [how, acct] of [["health", { pullFails: "health" }], ["rollout", { ...HELD_RUNNER, pullFails: "rollout" }]]) {
+  for (const [how, acct] of /** @type {[string, AccountOpts][]} */ ([["health", { pullFails: "health" }], ["rollout", { ...HELD_RUNNER, pullFails: "rollout" }]])) {
     const f = await runnerFleet(acct);
     const left = f.result.left.find((l) => l.member === RUNNER);
     assert.ok(left, how);
@@ -509,7 +583,7 @@ test("R20 (F5): an instance that failed to start, or a rollout that failed, leav
     assert.equal(left.out, undefined, "the upload was attempted: a failure of the verdict, not a part left out");
     assert.ok(!f.result.done.includes(RUNNER), how);
     assert.ok(f.w.puts.some((p) => p.name === "agent-runner-grp"), "its Worker was uploaded");
-    assert.ok(!f.emit.last("fleet").label.includes("installer-steps"), how);
+    assert.ok(!/** @type {Said} */ (f.emit.last("fleet")).label.includes("installer-steps"), how);
     f.w.restore();
   }
   const ok = await runnerFleet({});
@@ -536,6 +610,7 @@ test("R20 (F5): it waits, drawn through onWait, only while the rollout is pendin
 });
 
 test("R20 (S9): placed applications are answered as {member, id, appName, config}, and a member still on the old build after placement is restarted by a further rollout and then confirmed", async () => {
+  /** @type {AccountOpts} */
   const VERSIONED = { pre: { grp: [{ type: "plain_text", name: "VERSION", text: VERSION }] } };
   const f = await runnerFleet({ ...VERSIONED, memberServes: { [RUNNER]: 1 } });
   assert.deepEqual(f.result.containers, [{ member: RUNNER, id: "app1", appName: "agent-runner-grp", config: { image: IMAGE } }]);
@@ -553,6 +628,7 @@ test("R20 (S9): placed applications are answered as {member, id, appName, config
 });
 
 test("R20 (S9): a member still old after the restart is the named lag 'still runs <version>', never success; a member the plane does not report is no reading and is not restarted", async () => {
+  /** @type {AccountOpts} */
   const VERSIONED = { pre: { grp: [{ type: "plain_text", name: "VERSION", text: VERSION }] } };
   const f = await runnerFleet({ ...VERSIONED, memberServes: { [RUNNER]: 99 } });
   const r = await confirmContainers(session(), "A1", "https://grp.grp.workers.dev", f.release_, f.result);

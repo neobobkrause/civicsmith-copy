@@ -11,11 +11,20 @@ import { word } from "../src/words.mjs";
 import { CONTAINERS_CODES, WORKER_SIZE_LIMIT } from "../src/ready.mjs";
 import { run, begin, release, armWith, restoreSigners, SIGNER, bump, CAPABLE_SRC, MEMBER_SRC } from "./fixture.mjs";
 import { RELEASE_VERSION } from "../src/release.mjs";
+/** @import { Calls, Binding } from "./fixture.mjs" */
+/** @import { Saved } from "../src/index.mjs" */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
 /* What the run wrote to the account: everything but the sign-in exchange and the plan probe the plan check itself makes (and deletes). */
+/** @param {{ readonly calls: Calls }} w @returns {string[]} */
 const writes = (w) => w.calls.filter((c) => c.method !== "GET" && c.u !== CFG.TOKEN && !/bio-plan-probe/.test(c.u)).map((c) => `${c.method} ${c.u.replace(CFG.API, "")}`);
+/**
+ * @param {{ readonly calls: Calls, readonly buckets: ReadonlySet<string>, readonly acct: ReadonlyMap<string, readonly Binding[]>,
+ *   readonly page: { readonly steps: readonly unknown[] } }} w a run's world: the page's steps are the page script's, unstated
+ * @param {string} why
+ * @param {readonly string[]} [before] the scripts the account held before the run
+ */
 const nothingCreated = (w, why, before = []) => {
   assert.deepEqual(writes(w), [], `${why}: before any write`);
   assert.deepEqual([...w.buckets], [], `${why}: no bucket`);
@@ -23,6 +32,8 @@ const nothingCreated = (w, why, before = []) => {
   assert.ok(!w.page.steps.includes("install") && !w.page.steps.includes("r2"), `${why}: no creating step began`);
 };
 /* The "Check again" the stop offers begins the run again through /begin with the choices kept. */
+/* `w`, a run's world, is left unstated: what it reads is the page script's retry, which the fixture does not state. */
+/** @param {string} slug @param {string} why */
 const checkAgain = async (w, slug, why) => {
   assert.ok(w.page.retry && w.page.retry.label.length > 0, `${why}: it offers Check again`);
   assert.equal(w.page.retry.body.slug, slug, why);
@@ -90,21 +101,21 @@ test("R84 (2) Containers: decided by Cloudflare's answer code, never its words: 
 });
 
 test("R84 (3) limits: Cloudflare's published ceilings of the plan (Workers 500, classes 500, buckets 1,000,000, cron triggers 250): 999 buckets pass, a Workers or cron count over its ceiling stops before any write naming the limit and offering Check again; controls: room passes", async () => {
-  const buckets = await run({ slug: "lm-buckets", preBuckets: [...Array(999)].map((_, i) => `other-bucket-${i}`) });
+  const buckets = await run({ slug: "lm-buckets", preBuckets: Array.from({ length: 999 }, (_, i) => `other-bucket-${i}`) });
   assert.equal(buckets.page.status("room"), "ok", "the old ceiling of 1000 is gone");
-  const held = [...Array(499)].map((_, i) => `other-${i}`);
+  const held = Array.from({ length: 499 }, (_, i) => `other-${i}`);
   const workers = await run({ slug: "lm-workers", pre: Object.fromEntries(held.map((k) => [k, []])) });
   assert.equal(workers.page.status("room"), "no");
   assert.ok(workers.page.failed.said.includes(word("installer.limit.workers.other", { n: 500 })));
   assert.equal(workers.page.failed.d, word("screen.install.stopped.limit.do"));
   nothingCreated(workers, "workers", held);
   await checkAgain(workers, "lm-workers", "workers");
-  const crons = await run({ slug: "lm-crons", pre: { "other-job": [] }, crons: { "other-job": [...Array(249)].map((_, i) => `${i % 60} 4 * * *`) } });
+  const crons = await run({ slug: "lm-crons", pre: { "other-job": [] }, crons: { "other-job": Array.from({ length: 249 }, (_, i) => `${i % 60} 4 * * *`) } });
   assert.equal(crons.page.status("room"), "no");
   assert.equal(crons.page.failed.d, word("screen.install.stopped.limit.do"));
   nothingCreated(crons, "crons", ["other-job"]);
   await checkAgain(crons, "lm-crons", "crons");
-  const roomy = await run({ slug: "lm-roomy", pre: { "other-job": [] }, crons: { "other-job": [...Array(100)].map((_, i) => `${i % 60} 4 * * *`) } });
+  const roomy = await run({ slug: "lm-roomy", pre: { "other-job": [] }, crons: { "other-job": Array.from({ length: 100 }, (_, i) => `${i % 60} 4 * * *`) } });
   assert.equal(roomy.page.status("room"), "ok", "a hundred scheduled jobs leave room");
 });
 
@@ -135,7 +146,8 @@ test("R84 (4) the address: with no workers.dev prefix the founder is shown the p
   /* The choice rides the cookie like the others, and a name Cloudflare could not register is refused by name at /begin. */
   assert.equal((await begin("ad-ask", "install", { subdomain: "Not A Name!" })).r.status, 400);
   const ok = await begin("ad-ask", "install", { subdomain: "My-Team" });
-  assert.equal(JSON.parse(Buffer.from(ok.cookie.split("=")[1], "base64url").toString()).sd, "my-team");
+  /* The installer's own cookie (its channel), decoded as it wrote it. */
+  assert.equal(/** @type {Saved} */ (JSON.parse(Buffer.from(ok.cookie.split("=")[1], "base64url").toString())).sd, "my-team");
   /* Control: an account that has a prefix is asked nothing. */
   const had = await run({ slug: "ad-had" });
   assert.equal(had.page.status("room"), "ok");
