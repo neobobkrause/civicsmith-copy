@@ -83,7 +83,7 @@ test("R94 What each stage needs: every unreached stage draws what it needs and w
   assert.ok(says(s, "screen.project.the.record.decides.the.stage.by") && says(s, "screen.project.nothing.here.is.a.button.when"));
   assert.ok(s.querySelector("h2").getAttribute("data-tip").includes(word("screen.project.help.for.each.stage.what.it.took")));
   const matured = rowOf(s, "matured"), closed = rowOf(s, "closed");
-  const at3 = (k) => real.stages.find((x) => x.stage === k);
+  const at3 = (/** @type {string} */ k) => real.stages.find((x) => x.stage === k);
   assert.ok(matured.querySelector("[data-why]").textContent.includes(at3("matured").why), "matured: why, as the record answers it");
   assert.ok(says(matured, "project-stage.project_concluded_none", { read: String(real.questions.read) }), "matured: why, by its word");
   assert.ok(says(matured, "screen.project.either.one.reaches.it.the.project", { held: String(real.questions.read) }), "matured: what it needs, either one");

@@ -30,7 +30,7 @@ const stateWorld = async ({ n = 0 } = {}) => {
 let runs = 0;
 const openRun = async (w, { who = w.ann, run = "RUN-" + String(++runs).padStart(4, "0") + "d".repeat(12) } = {}) => {
   await who.act("airunopen", { body: { run, contextType: "inquiry", contextId: w.id, skillVersion: "investigative-session@1", principalClaude: `member:${who.member}`, mode: "check" } });
-  return { run, tick: () => who.act("airuntick", { body: { run } }), /** @param {string} bound */ end: (bound) => who.act("airunclose", { body: { run, bound } }) };
+  return { run, tick: () => who.act("airuntick", { body: { run } }), end: (/** @type {string} */ bound) => who.act("airunclose", { body: { run, bound } }) };
 };
 /** a member besides ann, joined to her project, who can then open a run of her own over the question */
 /** @param {string} handle */
@@ -91,7 +91,7 @@ test("R45 while the run works, airuns is read again at most once every 10 second
   const p = await w.page({ plane: { airundispatch: ok({ run: "x", found: true, dispatched: true, status: "running" }) } });
   await press(p, "airunopen");
   const run = p.byOp("airunopen")[0].body.run;
-  const mineRun = { tick: () => w.ann.act("airuntick", { body: { run } }), /** @param {string} bound */ end: (bound) => w.ann.act("airunclose", { body: { run, bound } }) };
+  const mineRun = { tick: () => w.ann.act("airuntick", { body: { run } }), end: (/** @type {string} */ bound) => w.ann.act("airunclose", { body: { run, bound } }) };
   let d = section(p, "question.run.heading");
   assert.ok(d && says(d, "screen.assistant.run.running", { ticks: "1" }), "the run's ticks are drawn");
   assert.deepEqual(actsIn(d), ["airunclose"], "Stop the run, once the plane has answered");

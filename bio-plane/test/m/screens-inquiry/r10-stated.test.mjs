@@ -41,7 +41,9 @@ const mf = new Miniflare({ workers: [
 ] });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
+/** @param {string} url */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+/** @type {{authorization: string} | null} */
 let AUTH = null;
 async function founder() {
   if (AUTH) return AUTH;
@@ -51,16 +53,20 @@ async function founder() {
   assert.equal(signed.ok, true, JSON.stringify(signed).slice(0, 300));
   return (AUTH = { authorization: `Bearer ${signed.result.token}` });
 }
+/** @param {{authorization: string}} auth the founder's bearer header */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
   call: async (op, { query = {}, body } = {}) => (await door(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
     headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+/** @param {{authorization: string}} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (req) => {
   const r = await door(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: req.body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
     ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }) });
   return { status: r.status, json: await r.json().catch(() => null) };
 }]));
 /** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) */
+/** @param {{authorization: string}} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
+/** @param {{authorization: string}} auth @param {Uint8Array} bytes @param {string} name @param {string} type */
 const upload = async (auth, bytes, name, type) => (await (await door(`/api/?op=captureupload&statement=r10stated&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json()).result;
 const until = async (p, done, ms = 90000) => {
   const end = Date.now() + ms;
@@ -70,6 +76,7 @@ const text = (el) => String(el && el.textContent || "");
 const bytesOf = async (recipe) => Buffer.from(await generate(recipe).bytes());
 
 /** The member's own act: upload, filed by the screen's own promotion; then the plane's reading, waited for until it has said what it will say; then the page over the real door. */
+/** @param {Uint8Array} bytes @param {string} name @param {string} type */
 async function probe(bytes, name, type, { tried = false, ready = () => true } = {}) {
   const auth = await founder();
   const cs = screenCall(auth);
@@ -180,8 +187,11 @@ test("R9 R62 (the real plane) a PDF cut at 70 per cent: each recovery note the r
 });
 
 /* the figures a size refusal draws, each in the unit it measures; a unit's own row when held, else the exact count alone */
+/** @param {number} n */
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** @param {string} m a metric */
 const UNIT = (m) => "screen.document.reading.unit." + m;
+/** @param {number} n @param {string} metric @param {boolean} alike */
 const fig = (n, metric, alike) => (metric === "bytes" && !alike ? word("size.mb", { n: (n / 1048576).toFixed(1) }) : hasWord(UNIT(metric)) ? word(UNIT(metric), { n: grouped(n) }) : grouped(n));
 
 test("R2a R96 G1 (the real plane) an ODS whose content.xml is 31.7 MB (B2d): the page draws the reading's own size and limit, never the 2.0 MB the file is stored at", async () => {

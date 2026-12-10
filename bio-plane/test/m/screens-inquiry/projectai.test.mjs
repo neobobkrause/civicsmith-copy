@@ -11,6 +11,7 @@ const KEY = "sk-ant-api03-" + "7".repeat(40);
 /** The project's AI account over the real world (K5054): `ann` makes the project and is its only owner (`sole: false`: `dev` is invited and joins);
  *  `key` holds an API key for it (her password asked again first, as the page's re-ask does), switched on unless `on: false`; `keep` keeps its
  *  material away from AI with that reason; `hidden` hides the project from members who are not in it. All by real acts. */
+/** @param {{sole?: boolean, key?: boolean, on?: boolean, keep?: string | null, hidden?: boolean}} [options] */
 const worldOf = async ({ sole = true, key = true, on = true, keep = null, hidden = false } = {}) => {
   const world = await storeWorld({ ai: true });
   const ann = await world.signIn("ann", OWN);
@@ -56,6 +57,7 @@ const spend = async (w, { calls = 12, cost = 1.2 } = {}) => {
 };
 /* the project's own record, readable: the real image of a hidden project she is not in is empty, so the shell draws "nothing is here"; the screen's own unavailable state (R60) is
    drawn when the record reads and her sight of it is refused (needed: a state where a project reads but is neither listed nor hers; no act makes one), so the record alone is scripted */
+/** @param {string} project */
 const SEEN = (project) => ({ image: ok({ "bundle.md": `---\nid: ${project}\nobject_type: project\ntitle: "Pothole repairs"\n---\n` }) });
 /** Her sign-in connected, by the real acts of the sign-in door (store-request's `connectedSignIn`: the runner is the platform's stand-in). */
 const connect = (w, as = w.ann) => w.world.recipes.connectedSignIn(as);
@@ -63,6 +65,7 @@ const connect = (w, as = w.ann) => w.world.recipes.connectedSignIn(as);
 test("R14 reads: the project's account, its notice and keep-away, her sign-in, and the panel's four reads over owner project:<id>", async () => {
   const w = await worldOf({ sole: false });
   const p = await pageOf(w, w.ann);
+  /** @param {string} op */
   const q = (op) => p.byOp(op)[0] && p.byOp(op)[0].query;
   assert.equal(q("projectaccountstate").project, w.project);
   assert.equal(q("projectkeynotice").project, w.project);

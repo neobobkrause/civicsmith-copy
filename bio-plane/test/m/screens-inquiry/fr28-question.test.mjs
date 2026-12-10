@@ -21,14 +21,15 @@ const at = "/app/question/" + Q;
 const GROUNDS = [{ ground: "part 1", asserted_by: "member:dev", at: "2026-10-05T09:00:00Z" }];
 const grouped = (o = {}) => inquiryMd(P, INQUIRY_REFS, { legs: LEGS.map((l) => (l.target === D ? { ...l, ground: "part 1" } : l)), grounds: GROUNDS, ...o });
 const A = { images: { [Q]: { "bundle.md": grouped() } } };
+/** @param {string} target the document the leg cites */
 const legRow = (p, target) => section(p, "screen.question.supports.head").querySelectorAll(".cs-row").find((r) => r.querySelector(`a.cs-ref[href="/app/document/${target}"]`));
-const count = (text, part) => String(text).split(part).length - 1;
+const count = (text, /** @type {string} */ part) => String(text).split(part).length - 1;
 const PB = "PROJ-2026-0099";
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** A project of `ann`'s with a held document for each of `titles` and a question of hers resting on them, drawn into the project, by real acts. With `stand`, a reading stands for the project: she
  *  concluded the question (her own reading, named `reading-1`) and took the conclusion off again, so the reading is the project's CURRENT and the question is not concluded.
  *  Answers `{world, ann, project, targets, id, reading, page(opts, path)}`; `page` boots the question's page (or `path`) over the world's door. */
-const worldOf = async ({ titles = [POLICY, "Work orders"], legs = [], stand = false } = {}) => {
+const worldOf = async (/** @type {{ titles?: string[], legs?: { grade?: string, grade_axis?: string, grade_source?: string }[], stand?: boolean }} */ { titles = [POLICY, "Work orders"], legs = [], stand = false } = {}) => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
@@ -172,8 +173,9 @@ test("R88 control: a send without about is a mismatch of the owner's declaration
  *  axis earned by resolution), a held page graded on capture, a member's own observation (`testify`, the testimony axis), and, as asked, a held document with no grade on any axis (`left`: a title each) and a
  *  document the question holds only as a hunch (`hunch`, its author and date on the leg, which `recipes.question` does not take, so the question is promoted here by the real act, as the recipe does).
  *  Answers `{world, a, id, answer, titleOf, page}`: `answer` is the owner's own `inquirystrength` read, `titleOf(target)` the title a target was held under. */
+/** @type {("grade" | "grade_axis" | "grade_source" | "author" | "date")[]} */
 const LEG_KEYS = ["grade", "grade_axis", "grade_source", "author", "date"];
-const strengthWorld = async ({ left = [], hunch = false } = {}) => {
+const strengthWorld = async (/** @type {{ left?: string[], hunch?: boolean }} */ { left = [], hunch = false } = {}) => {
   const world = await storeWorld();
   const admin = await world.signIn("admin");
   const ann = await world.signIn("ann", OWN);
@@ -181,7 +183,8 @@ const strengthWorld = async ({ left = [], hunch = false } = {}) => {
   const made = await world.recipes.connection(admin, ann, { project });
   const a = made.as;
   const titles = new Map();
-  const held = async (title) => { const b = (await world.recipes.hold(a, title, title + " text.", project)).bundle; titles.set(b, title); return b; };
+  const held = async (/** @type {string} */ title) => { const b = (await world.recipes.hold(a, title, title + " text.", project)).bundle; titles.set(b, title); return b; };
+  /** @type {{ target: string, grade?: string, grade_axis?: string, grade_source?: string, author?: string, date?: string }[]} */
   const legs = [{ target: await held("Capture page"), grade: "B", grade_axis: "capture", grade_source: "capture" },
     { target: made.documents[0], grade: "C", grade_axis: "connection", grade_source: "resolution" },
     { target: (await a.act("testify", { body: { words: "I saw the pothole at 4th and Main.", observedAt: "2026-10-04T09:10:00Z" } })).bundle_id, grade: "D", grade_axis: "testimony", grade_source: "testimony" }];
@@ -203,7 +206,7 @@ const strengthWorld = async ({ left = [], hunch = false } = {}) => {
   await a.act("inquiryground", { body: { target: id, grounds: [{ ground: "part 1", legs: legs.map((_, i) => i) }], reason: "my reading" } });
   const answer = await a.read("inquirystrength", { query: { id } });
   const page = async () => { const p = await boot({ screens: SCREENS, ...world.boot(a), path: "/app/question/" + id }); await p.settle(); return p; };
-  return { world, a, id, answer, titleOf: (t) => titles.get(t) || "", page };
+  return { world, a, id, answer, titleOf: (/** @type {string} */ t) => titles.get(t) || "", page };
 };
 
 test("R89 the strength reading names what it leaves out: ungraded (legs not load-bearing) and hunches_left_out, each only above zero", async () => {
@@ -261,6 +264,12 @@ test("R116 the ungraded legs are named by their documents' titles, never their i
 test("R120 the strength sentences that take {legs} are drawn by key with the titles once: rests on nothing, no leg on any set, no leg on this axis, and listed but not counted", async () => {
   const axis = word("mark.scale.connection.name");
   /* the states of the connection axis nothing is graded on, by real acts: every citation taken out, two sets of reasons, one set */
+  /**
+   * @param {{ ground: string, legs: number[] }[]} grounds
+   * @param {number[]} sever the citations taken out, by their place
+   * @param {string} key a word key
+   * @param {import("../../../src/setup-words/index.mjs").WordVars} vars
+   */
   const sentence = async (grounds, sever, key, vars) => {
     const w = await worldOf();
     await w.ann.act("inquiryground", { body: { target: w.id, grounds, reason: "my reading" } });
@@ -313,7 +322,7 @@ test("R120 R116 R89 R88 R87 the keys this file uses are held (K874)", () => {
 
 test("R91 acts act for the question's home project: the address <question>/<project> carries the project part in conclude, versioncurrent and proposedispose; the bare address carries the home project", async () => {
   /* the real state: a question of hers whose reading stands for its project (her own, `reading-1`, concluded and taken off again), a second reading (her narrowing of its citation, accepted), and a second project of hers for the address's project part */
-  const run = async (part) => {
+  const run = async (/** @type {boolean} */ part) => {
     const world = await storeWorld();
     const ann = await world.signIn("ann", OWN);
     const project = await world.recipes.project(ann, "Pothole repairs");

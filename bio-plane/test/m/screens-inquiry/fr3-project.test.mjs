@@ -23,6 +23,7 @@ const roster = async () => {
   const rosa = await world.signIn("rosa", { capabilities: ["contribute", "create_projects"] });
   const ana = await world.signIn("ana", { capabilities: ["contribute"] });
   const project = await world.recipes.project(founder, "Pothole repairs");
+  /** @param {string} setting @param {string} [reason] */
   const vis = (as, setting, reason) => as.act("projectvisibilityset", { query: { projectId: project, setting, ...(reason ? { reason } : {}) }, body: {} });
   await vis(founder, "hidden");
   await founder.act("projectinvite", { query: { projectId: project, handle: "rosa" } });
@@ -37,11 +38,13 @@ const roster = async () => {
   await rosa.act("projectstakeset", { query: { projectId: project, stake: "Two members live nearby." }, body: {} });
   return { world, founder, rosa, ana, project };
 };
+/** @param {string} path */
 const pageOf = async (world, as, path, plane = {}) => { const { door, session } = world.boot(as); const b = await boot({ screens: SCREENS, door, session, path, plane }); await b.settle(); return b; };
 const NOHANDLE = /\badmin\b/;
 
 test("R29 R40 R54 C94 the members the project names from the record are drawn by handle, never by id: the participants, the visibility history's setters (the founder by her handle), the stake's, the owners' vote; control: a member who is no owner reads the same names", async () => {
   const { world, rosa, ana, project } = await roster();
+  /** @param {string} op */
   const read = (op) => rosa.read(op, { query: { projectId: project } });
   const history = (await read("projectvisibility")).history, vote = (await read("projectownervotes")).changes[0], stake = await read("projectstake");
   assert.deepEqual(history.map((h) => h.set_by), [WORLD_FOUNDER_HANDLE, WORLD_FOUNDER_HANDLE, "rosa", WORLD_FOUNDER_HANDLE], "the plane names the setters by handle");
@@ -80,6 +83,7 @@ test("R40 a founder who chose no handle is drawn by member.founder.unnamed, neve
   await founder.act("projectinvite", { query: { projectId: project, handle: "ana" } });
   await ana.act("projectjoin", { query: { projectId: project } });
   await founder.act("projectowneradd", { query: { projectId: project, handle: "ana" } }).then(() => assert.fail("the second owner's agreement is owed"), (e) => assert.match(String(e.message), /CONSENSUS_REQUIRED/));
+  /** @param {string} op */
   const read = (op) => mai.read(op, { query: { projectId: project } });
   const vote = (await read("projectownervotes")).changes[0], history = (await read("projectvisibility")).history, stake = await read("projectstake");
   const unnamed = word("member.founder.unnamed");
@@ -161,6 +165,7 @@ test("R128 a list the plane cuts (`truncated`, `next`) is read to its end, page 
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Pothole repairs");
+  /** @type {string[]} */
   const titles = [];
   for (let i = 1; i <= 201; i++) { const t = "Page " + String(i).padStart(3, "0"); titles.push(t); await world.recipes.hold(ann, t, "Document " + i + " of the city's records.", project); }
   const p = await pageOf(world, ann, "/app/project/" + project);
@@ -181,6 +186,7 @@ test("R128 a list the plane cuts (`truncated`, `next`) is read to its end, page 
 /* ------------------------------------------------------------------------------------------------------------------ C79 */
 
 /** A project started by the real `promote` with no setting chosen (so no history of who can find it, project-roster R28) and, by `created: false`, a record that states no start. Answers its id. */
+/** @param {string} title */
 const started = async (world, as, title, { created = true } = {}) => {
   const iso = new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const text = ["---", "object_type: project", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(title)}`, "current_state: forming", ...(created ? [`created: "${iso}"`] : []),

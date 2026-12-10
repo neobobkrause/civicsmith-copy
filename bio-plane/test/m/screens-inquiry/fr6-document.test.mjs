@@ -24,7 +24,8 @@ const stated = (o = {}) => ok({ ok: true, found: true, capture_sha: WHOLE, bundl
   at: "2026-10-22T15:22:10Z", reading: { content_type: "generic", reader_version: 1, found: false, basis: BASIS, failure: "final", reason: "TOO_LARGE", size: BYTES, bound: BOUND, key: "limit.pdf.bytes", metadata: null },
   text_units: [], bytes: BYTES, format: "undetermined", ...o });
 /** The page `path` as a member of a real world (the real store, a real sign-in, the page's own door): the bundles in `images` and the reading `reading`
- *  are the only answers the test scripts; every other op, `heldcaptures` among them, is the store's own for a copy it holds nothing of. */
+ *  are the only answers the test scripts; every other op, `heldcaptures` among them, is the store's own for a copy it holds nothing of.
+ *  @param {string} path */
 async function openIn(path, { images = {}, reading, world = null, as = null } = {}) {
   const w = world || await storeWorld();
   const me = as || await w.signIn("ann", { capabilities: ["contribute"] });
@@ -34,13 +35,15 @@ async function openIn(path, { images = {}, reading, world = null, as = null } = 
   await p.settle();
   return p;
 }
-/** The page of a document the world holds, as `as` sees it over the world's own door: nothing scripted. */
+/** The page of a document the world holds, as `as` sees it over the world's own door: nothing scripted.
+ *  @param {string} bundle */
 async function openRealDocument(world, as, bundle) {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path: "/app/document/" + bundle });
   await p.settle();
   return p;
 }
+/** @param {number} n a size in bytes */
 const mbOf = (n) => word("size.mb", { n: (n / 1048576).toFixed(1) });
 const sizeWord = () => mbOf(BYTES);
 /* a size refusal is drawn by its own figures (R96, fix round 10): the reading's size and its limit */
@@ -228,6 +231,7 @@ test("R56 G17 25 themes: 20 are drawn and the list says it is cut; the more cont
 /* ------------------------------------------------------------------------------------------------------------------ G19 (supporting files) */
 
 test("R3 G19 a web capture that skipped supporting files says how many were kept of all, with the reason by its code's sentence; control: none skipped says nothing (G110b: the plane's detail and the codes are not drawn)", async () => {
+  /** @param {Record<string, unknown>} sup what the capture kept beside its page */
   const doc = (sup) => ({ [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: SHA, supporting: sup } }] }) } });
   const DETAIL = "fixture detail the plane gave";
   const p = await open(at, { images: doc({ kept: 400, skipped: 50, total: 450, reasons: [{ reason: "TOO_LARGE", count: 50, limit: 8388608, detail: DETAIL }] }) });
@@ -243,6 +247,7 @@ test("R3 G19 a web capture that skipped supporting files says how many were kept
 
 test("R96 DEC-432 a refusal measured in characters (a `_chars` metric) draws its size and limit as the design's one unit `characters`, never as bytes", async () => {
   const UNIT = "screen.document.reading.unit.characters";
+  /** @param {number} n */
   const fig = (n) => (hasWord(UNIT) ? word(UNIT, { n: n.toLocaleString("en-US") }) : n.toLocaleString("en-US"));
   for (const metric of ["text_chars", "chars"]) {
     const p = await openIn(at, { images: five, reading: stated({ reading: { content_type: "generic", reader_version: 1, found: false, basis: BASIS, failure: "final", reason: "TOO_LARGE", size: 3200000, bound: 2000000, metric, metadata: null } }) });

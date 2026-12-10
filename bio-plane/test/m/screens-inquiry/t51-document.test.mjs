@@ -16,6 +16,7 @@ process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path, ...o });
@@ -33,7 +34,9 @@ async function member({ kind = "pdf" } = {}) {
   return { world, ann, project, question: q.id, document: held.bundle, sha: held.sha, at: "/app/document/" + held.bundle };
 }
 const one = (p) => p + 1;
-/** A moment as `time.at` draws it: the day by `date.*` and the 12-hour clock by `time.clock` (DEC-335 (3)), through the words. */
+/** A moment as `time.at` draws it: the day by `date.*` and the 12-hour clock by `time.clock` (DEC-335 (3)), through the words.
+ * @param {string} iso
+ */
 const stamp = (iso) => {
   const h = Number(/T(\d\d):/.exec(iso)[1]), m = /T\d\d:(\d\d)/.exec(iso)[1];
   return word("time.at", { date: day(iso), time: word("time.clock", { hour: String(h % 12 === 0 ? 12 : h % 12), minute: m, ampm: word(h < 12 ? "time.am" : "time.pm") }) });
@@ -44,8 +47,13 @@ const writes = (p) => p.requests.filter((r) => r.method === "POST" && r.op !== "
 
 /* ---- the record of a copy: three revisions of one document (promotion R58, record-core R15) ---- */
 const SHA_SET = "7".repeat(64);
+/**
+ * @param {string} state
+ * @param {string[][]} history each step: its time, from, to and author
+ */
 const mdOf = (state, history) => DOCUMENT_MD.replace("\nsource:", `\ncurrent_state: ${state}\nstate_history:\n${history.map(([ts, from, to, by]) =>
   `  - timestamp: "${ts}"\n    from_state: ${from}\n    to_state: ${to}\n    author: ${by}`).join("\n")}\nsource:`);
+/** @param {string} grade */
 const provJson = (grade, set = false) => JSON.stringify({ documents: [{ capture: { sha256: SHA, ...(grade ? { grade } : {}) },
   provenance_chain: [{ who: "instance civicsmith-test (Civicsmith/2026.10.2)" }] }, ...(set ? [{ capture: { sha256: SHA_SET } }] : [])] });
 const T1 = "2026-10-02T14:02:00Z", T2 = "2026-10-02T14:20:00Z", T3 = "2026-10-03T16:41:00Z";
@@ -58,6 +66,7 @@ const REVS = (extra = {}) => [
 const STATES = [{ at: T2, from: "collected", to: "verified", author: "dev", blurb: "It reads exactly as the site gave it." }];
 const HIST = (o = {}) => ok({ ok: true, bundle: D, revisions: REVS(), states: STATES, truncated: false, ...o });
 /* the live files, and the snapshots each replacing promotion archived under its own key */
+/** @param {{ set?: boolean }} [o] */
 const IMG = (o = {}) => ({ "bundle.md": mdOf("verified", H2), "data/provenance.json": provJson("B", o.set),
   "_history/bundle_K3.md": mdOf("verified", H2), "_history/bundle_K2.md": mdOf("collected", H1), "_history/data/provenance_K3.json": provJson("C", o.set) });
 const withHistory = (o = {}) => ({ images: { [D]: IMG(o) }, plane: { bundlehistory: HIST(o.hist), ...(o.plane || {}) } });
@@ -178,8 +187,9 @@ test("R66 the first fingerprint is the capture's digest, drawn in full with its 
   assert.equal(s.querySelector('[data-fingerprint="capture"]').textContent, SHA, "the digest `image` states, in full");
   assert.ok(says(s, "screen.document.a26.this_copy_s_words_and_file") && says(s, "screen.document.a26.computed_from_the_exact_bytes_of_this_co"));
   assert.ok(text(s.querySelector(".cs-row b").parentElement).includes(SHA.slice(0, 8) + "…" + SHA.slice(-4)), "its short form beside the title");
+  /** @type {string[]} */
   const copied = [];
-  p.win.navigator = { clipboard: { writeText: (t) => copied.push(t) } };
+  p.win.navigator = { clipboard: { writeText: (/** @type {string} */ t) => copied.push(t) } };
   const before = p.requests.length;
   await p.click(s.querySelector('button[data-act="hashcopy"]'));
   assert.deepEqual(copied, [SHA]);
@@ -224,6 +234,10 @@ test("R67 the links in five groups, in order, each only when it holds a link, ea
   const expected = [["inside", 1], ["beside", 1], ["held", 1], ["outside", 2], ["refused", 1]].map(([k, n]) => word("screen.document.links.group." + k, { n: String(n) }));
   assert.deepEqual(heads.filter((t) => expected.includes(t)), expected, "the five groups, their counts the groups' lengths, in the drawing's order");
   const rows = s.querySelectorAll(".cs-row");
+  /**
+   * @param {number} i
+   * @param {string} key
+   */
   const verdict = (i, key) => assert.ok(says(rows[i], "screen.document.links.verdict." + key), `${key} on row ${i}`);
   verdict(0, "final"); verdict(1, "checked"); verdict(2, "same"); verdict(3, "nocapture"); verdict(4, "nocapture"); verdict(5, "refused");
   assert.ok(says(rows[0], "screen.document.a30.a_pointer_into_this_very_copy_settled_wh") && says(rows[1], "screen.document.a64.captured_together_with_this_page_and_che"));
@@ -260,11 +274,12 @@ test("R67 control: a group with no link is not drawn, and the page with none dra
 });
 
 /* BROWSER ACT: `linkopen` (interface-shell R100) must be admitted for these two tests to pass */
-const ask = (p, address) => p.click(p.root().querySelector(`button[data-act="linkopen"][data-address="${address}"][data-step="ask"]`));
+const ask = (p, /** @type {string} */ address) => p.click(p.root().querySelector(`button[data-act="linkopen"][data-address="${address}"][data-step="ask"]`));
 test("R67 pressing an outside link opens the warning and not the address; \"Open it anyway\" opens it once in a new window with noopener; nothing is sent", async () => {
   const p = await open(at, { plane: { links: ok({ ok: true, links: LINKS }) } });
+  /** @type {string[][]} */
   const opened = [];
-  p.win.open = (...a) => opened.push(a);
+  p.win.open = (/** @type {string[]} */ ...a) => opened.push(a);
   const before = p.requests.length;
   await ask(p, "https://example.org/311");
   assert.deepEqual(opened, [], "the address is not opened by the press");
@@ -280,8 +295,9 @@ test("R67 pressing an outside link opens the warning and not the address; \"Open
 
 test("R67 \"Stay in the record\" closes the warning and opens nothing; a script address offers no way to open", async () => {
   const p = await open(at, { plane: { links: ok({ ok: true, links: LINKS }) } });
+  /** @type {string[][]} */
   const opened = [];
-  p.win.open = (...a) => opened.push(a);
+  p.win.open = (/** @type {string[]} */ ...a) => opened.push(a);
   await ask(p, "https://example.org/code");
   await p.click(main(p).querySelector('[data-dialog="leave"] button[data-step="stay"]'));
   assert.equal(main(p).querySelector('[data-dialog="leave"]'), null);
@@ -335,12 +351,17 @@ test("R68 control: a name whose grade or basis the read does not hold draws neit
 });
 
 /* ---- R69 ---- */
+/** @param {{ target: string, role: string, grade?: string, extent_page?: number }[]} legs */
 const QPROJECT = (legs) => ({ [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS, { legs }) }, [Q2]: { "bundle.md": inquiryMd(P, INQUIRY_REFS, { legs }).replace(Q, Q2).replace("Seven days", "Closed") } });
 const LEG = [{ target: D, role: "supports", grade: "B", extent_page: 2 }];
 const TWO = { [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: SHA } }] }) } };
 const backlinks2 = ok({ ok: true, target: D, backlinks: [{ from: Q, from_type: "inquiry", from_title: "Seven days?", rel: "cites" }, { from: Q2, from_type: "inquiry", from_title: "Does closed mean repaired?", rel: "cites" }], out_of_view: true });
 const legs = (p) => main(p).querySelectorAll("[data-leg-row]");
 const NOTICE_Q = { notice: "REN-1", holder: Q, ord: 0, target: D, capture_sha: SHA, newer_capture: NEWER, state: "open", affects: "unaffected" };
+/**
+ * @param {string} state
+ * @param {string | null} affects
+ */
 const ANSWER = (state, affects, extra = {}) => ok({ ok: true, target: Q, notices: [{ ord: 0, target: D, content_id: "c1", capture_sha: SHA, state, newer: state === "chain_unread" ? null : true, affects,
   candidates: [{ capture_sha: NEWER, first_retrieved: "2026-10-09T09:00:00Z" }], chains: [], ...extra }], count: 1, wrote: false });
 
@@ -501,7 +522,15 @@ test("R69 a keep or a move with no reason is drawn by its own key (a34.kept.nore
 });
 
 /* ---- R80 ---- */
+/** @typedef {{ seq: number, extent: { kind: string, page?: number, slide?: number }, reference: string, truncated: boolean, text: string }} Unit a reading's unit, as the test writes it */
+/**
+ * @param {number} seq
+ * @param {{ kind: string, page?: number, slide?: number }} extent
+ * @param {string} t
+ * @returns {Unit}
+ */
 const unit = (seq, extent, t) => ({ seq, extent, reference: "u" + seq, truncated: false, text: t });
+/** @param {Unit[]} units */
 const readingOf = (units, o = {}) => ok({ ...READING({ unread_pages: [], ...o }), text_units: units });
 const bar = (p) => main(p).querySelector("[data-pagebar]");
 const nextBox = (p) => p.doc.getElementById("document-read-page").querySelectorAll("label").find((l) => l.textContent.includes(word("document.read.next"))).querySelector("input");

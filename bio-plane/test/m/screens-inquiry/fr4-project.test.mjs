@@ -11,6 +11,7 @@ import { rerunReadAnswer } from "../case-import/fixtures.mjs";
 
 const at = "/app/project/" + P;
 const PROJECT = SCREENS.find((s) => s.id === "project");
+/** @param {string} id the field's id */
 const options = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
 
 /* ------------------------------------------------------------------------------------------------------------------ C35 */
@@ -29,6 +30,7 @@ const worldOf = async () => {
   return { world, ann, project, doc, q, q2, at: "/app/project/" + project };
 };
 /** The page at `path` as `as` reads it, over the world's door (`plane` overrides only the ops it names). */
+/** @param {string} path */
 const pageOf = async (world, as, path, o = {}) => {
   const { door, session } = world.boot(as);
   const p = await boot({ screens: SCREENS, door, session, path, ...o });
@@ -36,12 +38,14 @@ const pageOf = async (world, as, path, o = {}) => {
   return p;
 };
 /* `list`'s rows as retrieval R63 answers them: no project on a row */
+/** @param {string} id @param {string} title */
 const row = (id, title) => ({ bundle_id: id, object_type: "inquiry", current_state: "open", title, last_updated: "2026-10-05T09:00:00Z" });
 
 test("R16 R1 C35 'Draw on a question from elsewhere': two questions of two projects with the same title are told apart, each option naming its project (`screen.document.cite.option`); one option per question id; control: a question whose title is its own, and one no project draws on, are the title alone", async () => {
   /* fix round 4 (C14; R16, R1): a project is named where the project is known: a list row's `project`, else, for the questions that share a title, their own `image`'s;
      no `projectquestions` is read for any project but this one's. The two same-titled questions' own documents state their projects. */
   const w = await worldOf();
+  /** @param {string} title @param {string | null} project the project it is drawn into, none for null */
   const made = (title, project) => w.world.recipes.question(w.ann, project, { title, text: title, draw: Boolean(project) }).then((r) => r.id);
   const bridge = await w.world.recipes.project(w.ann, "Bridge repairs"), culvert = await w.world.recipes.project(w.ann, "Culvert repairs");
   await w.world.recipes.project(w.ann, "Empty one");
@@ -50,6 +54,7 @@ test("R16 R1 C35 'Draw on a question from elsewhere': two questions of two proje
   const list = ok({ bundles: [row(w.q, SEVEN), row(w.q2, "Does closed mean repaired?"), row(QA, SAME), row(QB, SAME), row(QA, SAME), row(QC, "A title only one has"), row(QO, "Nobody draws on this")] });
   const p = await pageOf(w.world, w.ann, w.at, { plane: { list } });
   const opts = options(p, "project-draw-question");
+  /** @param {string} id */
   const text = (id) => (opts.find(([v]) => v === id) || [])[1];
   assert.deepEqual(opts.map(([v]) => v), [QA, QB, QC, QO], "one option per question id (QA is listed twice and drawn once), the project's own two left out");
   assert.equal(text(QA), word("screen.document.cite.option", { question: SAME, project: "Bridge repairs" }), "the first, in its project");
@@ -119,6 +124,7 @@ const busy = async () => {
   const world = await storeWorld();
   const founder = await world.signIn(WORLD_FOUNDER_HANDLE);
   /* a member id is at most 41 characters (C-96.2): the longest the record allows */
+  /** @param {number} n */
   const HANDLE = (n) => LONG.slice(0, 40) + n;
   const handles = ["mai", "dev", HANDLE(1), HANDLE(2), "rosa", "ben", HANDLE(3), "ana"];
   const who = {};
@@ -132,6 +138,7 @@ const busy = async () => {
     owners.push(who[h]);
   }
   await founder.act("projectowneradd", { query: { projectId: project, handle: "ben" }, body: {} }).catch((e) => { if (!/CONSENSUS_REQUIRED/.test(String(e.message))) throw e; });
+  /** @param {string} title @param {string | null} projectId the project it is drawn into, none for null */
   const draw = (title, projectId) => world.recipes.question(founder, projectId, { title, text: title, draw: Boolean(projectId) }).then((r) => r.id);
   await draw("Is the city repairing reported potholes within seven days of the report, and recording it?", project);
   await draw("Does closed mean repaired " + LONG, project);
@@ -139,6 +146,7 @@ const busy = async () => {
   await world.recipes.project(founder, "Empty one");
   await draw(SAME, bridge); await draw(SAME, culvert); await draw("A title only one has", culvert); await draw("Nobody draws on this", null);
   const mai = who.mai;
+  /** @param {string} op */
   const read = (op, query = {}) => mai.read(op, { query });
   const at = "/app/project/" + project;
   /* every read the project screen makes is the world's own answer (the rerun comparison is case-import's, below) */
@@ -165,6 +173,7 @@ const ACTS = ["act.planopen.label.project", "act.projectowneradd.label.project",
   "act.projectbarset.label.project", "act.promote.label.project", "act.findin.label.project", "act.drawquestion.label.project", "act.heldcaptures.label.project", "act.projectvisibilityset.label.project",
   "screen.project.notice.change", "act.projectleave.label.project"].map((k) => word(k));
 /* the shared stylesheet's inline references (`a.cs-ref` in a row's text span) are measured by interface-shell, not here */
+/** @param {string} s */
 const notRef = (s) => !s.startsWith("a.cs-ref");
 
 test("R5 C81 the project page at 390 px: nothing past the screen and every button and summary at least 44 px, with a long title, long member names, many owners, a pending vote, the published notice, the vote to stand down and the rerun's comparison; control: at 1280 px nothing is past the viewport and the controls of the rows not touched keep their place", async () => {
@@ -174,8 +183,8 @@ test("R5 C81 the project page at 390 px: nothing past the screen and every butto
   assert.ok(base.mainScroll <= 390, "the main area does not scroll sideways: " + base.mainScroll);
   assert.deepEqual(base.over, [], "nothing runs past the screen");
   assert.deepEqual(base.small.filter(notRef), [], "every button and summary is at least 44 px");
-  for (let k = 0; k < ACTS.length; k++) assert.ok(base.boxes[ACTS[k]].length > 0, ACTS[k] + " is drawn and measured");
-  for (const k of [1, 2, 3, 5]) for (const b of base.boxes[ACTS[k]]) assert.ok(b.right <= 390 && b.left >= 0 && b.width >= 44 && b.height >= 44, ACTS[k] + " " + JSON.stringify(b));
+  for (let k = 0; k < ACTS.length; k++) assert.ok(base.boxes[ACTS[k] ?? ""].length > 0, ACTS[k] + " is drawn and measured");
+  for (const k of [1, 2, 3, 5]) for (const b of base.boxes[ACTS[k] ?? ""]) assert.ok(b.right <= 390 && b.left >= 0 && b.width >= 44 && b.height >= 44, ACTS[k] + " " + JSON.stringify(b));
   /* the vote to stand down, opened in place; the comparison with the original */
   const stand = await phone(async (page) => { await page.click('button[data-handle="mai"][data-act="projectownerremove"]'); });
   assert.ok(stand.mainScroll <= 390 && stand.over.length === 0 && stand.small.filter(notRef).length === 0, "the vote: " + JSON.stringify(stand));

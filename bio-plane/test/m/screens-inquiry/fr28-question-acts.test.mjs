@@ -30,7 +30,7 @@ const stateWorld = async ({ n = 3, world = null } = {}) => {
   const targets = [];
   for (let i = 0; i < n; i++) targets.push((await world.recipes.hold(ann, i ? "Passage " + (i + 1) : POLICY, "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?", legs: targets.map((target) => ({ target, role: "supports" })), draw: true })).id;
-  const join = async (handle) => {
+  const join = async (/** @type {string} */ handle) => {
     const m = await world.signIn(handle, { capabilities: ["contribute"] });
     await ann.act("projectinvite", { query: { projectId: project, handle } });
     await m.act("projectjoin", { query: { projectId: project } });
@@ -45,7 +45,7 @@ const stateWorld = async ({ n = 3, world = null } = {}) => {
   return { world, ann, project, targets, id, join, page };
 };
 /** a record's title, as its bundle holds it */
-const titleOf = async (as, id) => /^title: "?(.*?)"?$/m.exec((await as.read("image", { query: { id } }))["bundle.md"])[1];
+const titleOf = async (as, /** @type {string} */ id) => /^title: "?(.*?)"?$/m.exec((await as.read("image", { query: { id } }))["bundle.md"])[1];
 const CONCLUDED = (r) => ok(BASIS(r.query.project ? { conclusion: { claim: { text: "Yes." }, by: "member:dev", at: "2026-10-13T09:00:00Z" }, conclusion_stance: "concluded" } : {}));
 
 /* ------------------------------------------------------------------------------------------------------------------ R101 */
@@ -136,6 +136,10 @@ test("R102 Divide this question sends the reason, and two new questions, each nu
   assert.deepEqual(rawKeys(fold), [], "every sentence the divide fold draws is a held word");
   assert.ok(says(fold, "screen.question.divide.leg", { passage: DOC_TITLE }), "a choice for each passage, named by its document's title");
   fill(p, { "question-divide-reason": "It was two questions.", "question-divide-q1": "How many reported potholes were marked closed within seven days?", "question-divide-q2": "Were the potholes marked closed actually repaired?" });
+  /**
+   * @param {number} ord the passage
+   * @param {number} side the new question
+   */
   const check = (ord, side) => { p.doc.getElementById(`question-divide-leg-${ord}-${side}`).checked = true; };
   check(0, 0); check(1, 1); check(2, 0); check(2, 1);
   await press(p, "inquirydivide", { within: fold });
@@ -187,7 +191,7 @@ const changedWorld = async () => {
   };
   return { world, ...made, page };
 };
-const obligationsOf = async (w, id) => (await w.as.read("reevaluations", { query: { target: w.document } })).obligations.filter((o) => o.bundle_id === id);
+const obligationsOf = async (w, /** @type {string} */ id) => (await w.as.read("reevaluations", { query: { target: w.document } })).obligations.filter((o) => o.bundle_id === id);
 
 test("R103 what needs a second look is listed from the reminders the record holds for what this question rests on, and recording that one was looked at sends the dependent, the cause and the note", async () => {
   const w = await changedWorld();

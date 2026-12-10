@@ -11,14 +11,20 @@ const at = "/app/question/" + Q;
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** A project of `ann`'s with a held page for each of `docs` (`{title, paragraphs?}`) and questions of hers resting on the first `legsOf(targets)` (none: the first document, ungraded), by real acts.
  *  `page(id, opts)` boots a question's page over the world's door. `question(title, {draw})` makes another. */
+/** A leg as the world's question recipe takes it: a target held here (none past the last held) and its place.
+ *  @typedef {{target: string | undefined, role: string, extent_kind?: string, extent_para?: number, extent_page?: number}} RecipeLeg */
+/** @param {Array<{title: string, paragraphs?: string[]}>} [docs] */
 const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
+  /** @type {string[]} */
   const targets = [];
   for (const d of docs) targets.push((await world.recipes.page(ann, d.title, { paragraphs: d.paragraphs || ["The Director shall repair each reported pothole within seven calendar days of the report."], project })).bundle);
+  /** @param {string} [title] @param {{draw?: boolean, legs?: ((targets: string[]) => RecipeLeg[]) | null}} [o] */
   const question = async (title = "Seven days", { draw = true, legs = null } = {}) => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?",
     legs: legs ? legs(targets) : [{ target: targets[0], role: "supports" }], draw })).id;
+  /** @param {string} id */
   const page = async (id, o = {}) => {
     const { door, session } = world.boot(ann);
     const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
@@ -28,6 +34,7 @@ const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
   return { world, ann, project, targets, question, page };
 };
 /** the finding concluded within the project (its own state still open), by her real act */
+/** @param {string} id */
 const concludeIn = (w, id) => w.ann.act("conclude", { query: { target: id, project: w.project, reading: "Yes: repairs are made within seven days.", falsifier: "Work orders dated later show otherwise." } });
 
 /* ------------------------------------------------------------------------------------------------------------------ C34 */
@@ -52,6 +59,7 @@ test("R104 R62 a finding concluded within a project (its own state still open) i
 test("R104 a question whose own state is concluded, or a disposition, is reopened by the state move, and withdrawconclusion is not sent for it; control: an open, unconcluded one draws neither", async () => {
   const w = await worldOf();
   /* each state made by the real act: concluded by her conclusion with no project; deferred and dismissed by the disposition of a question no project draws on */
+  /** @type {Record<string, string>} */
   const made = { concluded: await w.question("Concluded on its own", { draw: false }), deferred: await w.question("Deferred", { draw: false }), dismissed: await w.question("Dismissed", { draw: false }) };
   await w.ann.act("conclude", { query: { target: made.concluded, reading: "Yes: repairs are made within seven days.", falsifier: "Work orders dated later show otherwise." } });
   for (const to of ["deferred", "dismissed"]) {
@@ -59,7 +67,7 @@ test("R104 a question whose own state is concluded, or a disposition, is reopene
     await w.ann.act("dispose", { query: { handle: sel.handle, to, reason: "waiting for the budget" } });
   }
   for (const state of ["concluded", "deferred", "dismissed"]) {
-    const p = await w.page(made[state]);
+    const p = await w.page(made[state] ?? "");
     const fold = main(p).querySelector("details[data-reopen]");
     assert.ok(fold, state + ": the fold is offered");
     fill(p, { "question-reopen-why": "new evidence" });

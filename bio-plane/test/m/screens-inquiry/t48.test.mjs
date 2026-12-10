@@ -10,6 +10,7 @@ import { open, storeWorld, WORLD_FOUNDER_HANDLE, main, plane, says, word, SCREEN
 
 const RUN = "RUN-" + "b".repeat(16);
 const text = (el) => el.textContent;
+/** @param {string} key */
 const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.querySelector("h2").textContent === word(key));
 const heads = (p) => main(p).querySelectorAll("section").map((s) => s.querySelector("h2").textContent);
 
@@ -49,7 +50,8 @@ const worldOf = async ({ own = false, key = false } = {}) => {
   }
   return { world, admin, ann, project, doc, id };
 };
-/** The page of `subject` as `as` reads it over the world's door (`plane` overrides only the ops it names), the dock opened. */
+/** The page of `subject` as `as` reads it over the world's door (`plane` overrides only the ops it names), the dock opened.
+ *  @param {string} subject */
 async function dock(w, subject, extra = {}, as = w.ann) {
   const screen = /^PROJ-/.test(subject) ? "project" : /^INFO-/.test(subject) ? "document" : "question";
   const { door, session } = w.world.boot(as);
@@ -114,6 +116,7 @@ const projectView = (plans) => ({ subject: P, ui: { plans }, data: {}, me: { han
 const PROJECT = SCREENS.find((s) => s.id === "project");
 
 test("R18 a plan opened in the project is a reference link to the plan screen, with the plan as subject; opening one sends nothing", () => {
+  /** @type {string[][]} */
   const refs = [];
   const html = PROJECT.render(kit(refs, (kind, id, label) => `<a class="cs-ref" href="/app/${kind}/${id}" data-nav>${label}</a>`),
     projectView([{ id: "PLAN-2026-0003", title: "Pothole options" }]));
@@ -122,6 +125,7 @@ test("R18 a plan opened in the project is a reference link to the plan screen, w
 });
 
 test("R18 R52 controls: a project with no plan still lists the plan kind (with the project as subject); a kind the shell does not link is drawn plain, never as a bare card", async () => {
+  /** @type {string[][]} */
   const none = [];
   PROJECT.render(kit(none, () => ""), projectView([]));
   assert.ok(none.some((r) => r[0] === "plan" && r[1] === P), "R52 (1): the first plan can be made");
@@ -159,7 +163,9 @@ test("R20 every labelled field is drawn with cs.field: no screen draws cs-form o
     await p.settle();
     return p;
   };
-  for (const [path, real] of [["/app/project/" + P, false], ["/app/question/" + Q, false], ["/app/document/" + D, false], ["/app/projectai/" + w.project, true]]) {
+  /** @type {Array<[string, boolean]>} */
+  const pages = [["/app/project/" + P, false], ["/app/question/" + Q, false], ["/app/document/" + D, false], ["/app/projectai/" + w.project, true]];
+  for (const [path, real] of pages) {
     const m = main(real ? await ai() : await open(path, { boot: { screens: OWN_ONLY } }));
     assert.equal(m.querySelectorAll(".cs-form").length, 0, path);
     for (const l of m.querySelectorAll("label")) assert.ok(String(l.parentElement.getAttribute("class")).split(/\s+/).includes("cs-field"), `${path}: ${l.textContent}`);
@@ -207,13 +213,15 @@ test("R20 controls: a read that failed is still drawn failed, beside the rest, i
 
 /* ---- R21: the subject guard ---- */
 test("R21 project, question, projectai and document mark their subject read, and drawn bare each draws nothing of its own", () => {
+  /** @type {Record<string, [string, string]>} */
   const SUBJECT = { project: ["stage", "projectstage"], question: ["inquiry", "image"], projectai: ["project", "image"], document: ["capture", "image"] };
   for (const [id, [key, op]] of Object.entries(SUBJECT)) {
     const s = SCREENS.find((x) => x.id === id);
     const r = s.reads({ subject: "X-1" });
     assert.deepEqual([r[key].subject, r[key].op], [true, op], `${id}: ${key} marks the subject`);
     assert.equal(Object.values(r).filter((x) => x.subject === true).length, 1, `${id}: only the subject read is marked`);
-    const refs = [];
+    /** @type {string[][]} */
+  const refs = [];
     assert.equal(s.render(kit(refs, () => ""), { subject: "", ui: {}, data: {}, me: {} }), "", `${id} bare draws no heading, refusal block or form`);
     assert.equal(s.render(kit(refs, () => ""), { subject: undefined, ui: {}, data: {}, me: {} }), "", `${id} with no subject`);
   }

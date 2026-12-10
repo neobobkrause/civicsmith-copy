@@ -33,12 +33,13 @@ const WATCHED_MD = DOCUMENT_MD.replace("\nsource:", "\nmonitoring:\n  enabled: t
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting
    only the ops it names; `answers(op)` are the door's own answers to that op, in order */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
   const { door, session } = world.boot(as);
   const kept = [];
   const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
+  p.answers = (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
   return p;
 }
 /** A copy captured from a public address for a question and brought back from aside (`recipes.setAside`, `heldrestore`): the world's network serves the address, so the copy
@@ -272,7 +273,7 @@ test("R3 release and retire act on a selection of this document, made first, and
   await p.click(dlg.querySelector('[data-shell="confirm"]'));
   await p.settle();
   assert.deepEqual([p.byOp("retire")[0].query.handle, p.byOp("retire")[0].query.reason], [p.answers("select").at(-1).handle, "superseded"]);
-  assert.ok(p.root().textContent.includes(word("screen.document.retire.refused.cited", { questions: "" }).split("  ")[0].slice(0, 20)), "R123: the refusal is drawn beside the act in its own sentence, by key");
+  assert.ok(p.root().textContent.includes((word("screen.document.retire.refused.cited", { questions: "" }).split("  ")[0] ?? "").slice(0, 20)), "R123: the refusal is drawn beside the act in its own sentence, by key");
 });
 
 test("R3 controls: a release, a transcription and a claim with nothing written are refused by their words; no question to cite in, no cite", async () => {
@@ -306,7 +307,7 @@ test("R15 R92 R118 Watch for changes sends monitorset with its frequency and Che
 
 test("R8 the question a passage is cited in, and an unread page, are choices among record data", async () => {
   const p = await open(at, { plane: { list: ok({ bundles: [{ bundle_id: Q, title: "screen.document.copy" }] }) } });
-  const opts = (id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
+  const opts = (/** @type {string} */ id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
   assert.deepEqual(opts("document-cite-question"), [["", word("screen.document.cite.choose")], [Q, word("screen.document.cite.option", { question: "screen.document.copy", project: "Pothole repairs" })]],
     "R49 R118: none preselected, the choose option first; a title is drawn as data, never read as a key, with its project");
   assert.deepEqual(opts("document-unread-page"), [7, 8, 9].map((r) => [String(one(r)), String(one(r))]), "R78: the picker draws each unread page from one");
