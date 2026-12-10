@@ -41,7 +41,8 @@ export default door;
 `;
 
 /** The scratch plane: `{ path, script, dispose }`, `path` and `script` the entry module Miniflare runs, `dispose()`
-    removing the copy. */
+    removing the copy.
+    @returns {{path: string, script: string, dispose: () => void}} */
 export function planeEntry() {
   const root = mkdtempSync(join(tmpdir(), "aw-plane-"));
   for (const name of readdirSync(REPO)) if (name !== "bio-plane") symlinkSync(join(REPO, name), join(root, name));
