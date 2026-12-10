@@ -139,7 +139,7 @@ async function run(p, rounds) {
 }
 /** @param {Page} p */
 const main = (p) => p.doc.getElementById("cs-main");
-/** @param {Element | null} el an element of the page (interface-shell's document stand-in) */
+/** @param {{textContent: string} | null} el an element of the page (interface-shell's document stand-in), read for its text */
 const text = (el) => (el ? el.textContent : "").replace(/\s+/g, " ").trim();
 /** @param {PageRequest} r */
 const bearer = (r) => r.headers.Authorization || r.headers.authorization || "";
@@ -209,11 +209,11 @@ test("R81 end to end: Home draws the group's projects from the real `projectlist
   /* the wait is on the busy project's own row, the thing asserted below (not any "2 questions" on the page), bounded generously */
   /* a project is referenced more than once on Home (a "Last change" line names it too): its ROW is the reference whose
      container draws the stage ladder, which only a project row does (screens-daily R8) */
-  /** @param {Element} a an element of the page (interface-shell's document stand-in) */
+  /** @param a an element of the page: interface-shell's document stand-in, whose element kind it leaves unstated */
   const containerOf = (a) => a.closest(".cs-row") || a.parentElement.parentElement;
   /* an id is matched as `includes` and `encodeURIComponent` read it: as text */
   /** @param {unknown} id */
-  const rowOf = (id) => main(p).querySelectorAll("a").find((/** @type {Element} */ a) => ((a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)))
+  const rowOf = (id) => main(p).querySelectorAll("a").find((a) => ((a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)))
     && containerOf(a).querySelector('[data-ladder="stage"]'));
   /** @param {unknown} id */
   const rowTextOf = (id) => { const a = rowOf(id); return a ? text(containerOf(a)) : ""; };
@@ -226,7 +226,7 @@ test("R81 end to end: Home draws the group's projects from the real `projectlist
   assert.equal(listedRows.length, 1, "the roster is read once for the load");
   const m = main(p);
   /** @param {unknown} id */
-  const row = (id) => rowOf(id) ?? m.querySelectorAll("a").find((/** @type {Element} */ a) => (a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)));
+  const row = (id) => rowOf(id) ?? m.querySelectorAll("a").find((a) => (a.getAttribute("href") || "").includes(encodeURIComponent(String(id))) || (a.getAttribute("href") || "").includes(String(id)));
   /** @type {[unknown, string][]} */
   const named = [[busy, "The dark streets"], [quiet, "The library hours"]];
   for (const [id, title] of named) {
@@ -265,12 +265,12 @@ test("R81 end to end: a wizard started from one of Home's front doors: the doors
   assert.ok(at, `the ${get(door, "door")} door is drawn`);
   /* screens-daily R9, R40 (T50): a door is a button that starts directly, pressing it sends `startfrom` for it and opens its
      offer in place; the door's scripts are drawn in that offer, so the door is pressed first */
-  const doorButton = at.querySelectorAll('button[data-act="startfrom"]').find((/** @type {Element} */ b) => !b.getAttribute("data-script"));
+  const doorButton = at.querySelectorAll('button[data-act="startfrom"]').find((b) => !b.getAttribute("data-script"));
   assert.ok(doorButton, "the door is a control");
   await p.click(doorButton);
   await until(p, () => main(p).querySelector(`[data-door="${get(door, "door")}"][data-open="true"]`));
   const button = main(p).querySelector(`[data-door="${get(door, "door")}"]`).querySelectorAll('button[data-act="startfrom"]')
-    .find((/** @type {Element} */ b) => b.getAttribute("data-script") === SCRIPT);
+    .find((b) => b.getAttribute("data-script") === SCRIPT);
   assert.ok(button, "the open door's script is a control");
   /* control: before the press, no wizard runs and no script was read */
   assert.equal(p.byOp("wizardread").length, 0);
