@@ -590,6 +590,12 @@ const fleetEntries = [];
 for (const e of entries) if (e.member !== "bio-plane" && e.compat) fleetEntries.push({ ...e, compat: e.compat });
 fleetEntries.sort((a, b) => a.member.localeCompare(b.member));
 
+/* A member's compat goes to the statement as the same object, its flags exactly as written: `fleetStatement` checks
+   them itself and refuses a flags value that is no list (MEMBER_FLAGS_UNSTATED), while signatures states them as a text
+   list. Left unstated until signatures states what it checks (ARCH, "A conversion leaves unstated what a provider
+   cannot yet take"). */
+const compatAsWritten = (compat) => compat;
+
 /* Built by the SHARED statement function, never here. */
 const payload = fleetStatement({
   version,
@@ -597,7 +603,7 @@ const payload = fleetStatement({
   /* carries services AND parts; both are signed. The statement renders each binding as its text and refuses a part
      whose type is no text (PART_TYPE_UNSTATED), so the copy below, in the kinds signatures states, renders and refuses
      exactly as the entries themselves; the entries are what RELEASE.json publishes. */
-  members: fleetEntries.map((e) => ({ member: e.member, sha256: e.sha256, bytes: e.bytes, asset: e.asset, compat: e.compat,
+  members: fleetEntries.map((e) => ({ member: e.member, sha256: e.sha256, bytes: e.bytes, asset: e.asset, compat: compatAsWritten(e.compat),
     services: e.services.map((x) => ({ binding: String(x.binding), service: String(x.service) })),
     parts: e.parts.map((p) => ({ path: p.path, type: typeof p.type === "string" ? p.type : "", sha256: p.sha256, bytes: p.bytes })) })),
 });

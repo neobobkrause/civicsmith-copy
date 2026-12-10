@@ -359,13 +359,21 @@ const wrangler = join(ROOT, "bio-plane", "node_modules", ".bin", "wrangler");
 /* R26: THE PROJECT'S OWN COPY OF THE IMAGE, pushed to Cloudflare's registry. The image is pulled BY DIGEST and tagged
    by its digest, so what is pushed is exactly the image the marker names and a re-run pushes the same tag. A failed
    step exits with its own status, and nothing is deployed after it. */
+/* A class's name in lower case, for its tag. The marker states it (bundler's `ContainerClass` holds it unchecked); a
+   name that is no text fails here exactly as calling its `toLowerCase` always did. */
+/** @param {unknown} name @returns {string} */
+const lowerOf = (name) => {
+  if (typeof name === "string") return name.toLowerCase();
+  throw new TypeError(name === null || name === undefined
+    ? `Cannot read properties of ${name} (reading 'toLowerCase')` : "img.class_name.toLowerCase is not a function");
+};
 if (CONTAINER) {
   /** @type {Map<unknown, string>} */
   const pushedOf = new Map();
   for (const img of images) {
     const short = img.digest.slice("sha256:".length, "sha256:".length + 12);
     /* One class keeps the member's own name; several are told apart by class (a tag is lower case). */
-    const tag = `${MULTI ? `${member}-${img.class_name.toLowerCase()}` : member}:${short}`;
+    const tag = `${MULTI ? `${member}-${lowerOf(img.class_name)}` : member}:${short}`;
     /** @type {Array<[string, string[], string]>} */
     const steps = [
       ["docker", ["pull", img.reference], `pull ${img.reference}`],

@@ -69,7 +69,8 @@ const authorizationOf = (h) => (typeof h === "object" && h !== null && "authoriz
 /** @param {unknown} h @returns {unknown} */
 const capitalAuthorizationOf = (h) => (typeof h === "object" && h !== null && "Authorization" in h ? h.Authorization : undefined);
 /** A part of the upload's form, as text. deploy.mjs sends a FormData of Blobs; anything else fails as reading it so did.
- *  @param {unknown} body @param {string} name @returns {Promise<string>} */
+ *  The body is left unstated: the tool describes no FormData or Blob (ARCH, "Language facilities the tool leaves
+ *  unclassified"). @param {string} name @returns {Promise<string>} */
 const partText = async (body, name) => {
   const part = body instanceof FormData ? body.get(name) : undefined;
   if (!(part instanceof Blob)) throw new TypeError(`stubfetch: the upload has no form part ${name}`);
@@ -79,7 +80,8 @@ const partText = async (body, name) => {
 const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, _ms, ...args) => realSetTimeout(fn, 1, ...args);
 
-/** @param {string | URL | Request} input @param {RequestInit} [init] */
+/* The stub takes the arguments `fetch` is called with, as the host's own `fetch` states them (the tool describes no
+   RequestInit by name, so none is named here). */
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input instanceof Request ? input.url : input);
   const method = (init.method || "GET").toUpperCase();
