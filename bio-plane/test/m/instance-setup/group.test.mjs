@@ -8,9 +8,12 @@ import { boot, stubOver, doAnswer } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { TRANSLATIONS_CHECKS } from "../../../src/translations/checks.mjs";
 import { GROUP_SLUG_RE, INSTANCE_SETUP_CHECKS, INSTANCE_SETUP_TABLES, NO_GROUP_RECORDED, instanceSetupOps } from "../../../src/setup.mjs";
+/** @import { InstanceSetup } from "../../../src/setup.mjs" */
 
+/** @param {InstanceSetup} m @param {string} path the route and its query @param {unknown} body */
 const post = async (m, path, body) => doAnswer(stubOver(m).fetch(new Request(`http://do/${path}`,
   { method: "POST", body: JSON.stringify(body) })));
+/** @param {InstanceSetup} m @param {string} path the route and its query */
 const get = async (m, path) => doAnswer(stubOver(m).fetch(`http://do/${path}`));
 
 test("R1 producingGroup: the recorded slug or null, registered with promotion as the fact producingGroup, read from the store only", async () => {
@@ -18,20 +21,27 @@ test("R1 producingGroup: the recorded slug or null, registered with promotion as
   assert.equal(w.m.producingGroup(), "river-town");
   /* a second registration of the fact is promotion's STEP_DECLARED, naming the module that provides it */
   assert.equal(w.prov.promotion.registerFact("producingGroup", "another-module", () => null).module, "instance-setup");
-  assert.equal(w.prov.promotion.fact("producingGroup").value, "river-town");
+  const fact = w.prov.promotion.fact("producingGroup");
+  assert.ok(fact.ok);
+  assert.equal(fact.value, "river-town");
   /* the store only, never the binding: a later boot with the binding moved still reads the recorded slug */
   const again = await boot({ st: w.st, env: { INSTANCE_NAME: "other-town" } });
   assert.equal(again.m.producingGroup(), "river-town");
-  assert.equal(again.prov.promotion.fact("producingGroup").value, "river-town");
+  const factAgain = again.prov.promotion.fact("producingGroup");
+  assert.ok(factAgain.ok);
+  assert.equal(factAgain.value, "river-town");
   const none = await boot({ env: {} });
   assert.equal(none.m.producingGroup(), null);
-  assert.equal(none.prov.promotion.fact("producingGroup").value, null);
+  const factNone = none.prov.promotion.fact("producingGroup");
+  assert.ok(factNone.ok);
+  assert.equal(factNone.value, null);
 });
 
 test("R2 at the first boot INSTANCE_NAME in the grammar is recorded (bootstrap, recorded_by null); malformed or absent records nothing; no later boot records or changes it", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "  river-town  " } });
   const g = w.m.instanceGroup();
   assert.deepEqual([g.group, g.source, g.recorded_by], ["river-town", "bootstrap", null]);
+  assert.ok(g.recorded_at !== null);
   assert.match(g.recorded_at, /^\d{4}-\d\d-\d\dT/);
   for (const bad of ["River-Town", "rt", "-river", "river_town", "x".repeat(41), ""]) {
     const b = await boot({ env: bad ? { INSTANCE_NAME: bad } : {} });
@@ -69,18 +79,24 @@ test("R4 instanceGroupSeed: GROUP_SLUG_MALFORMED (C-64.2), GROUP_ALREADY_RECORDE
     assert.equal(w.m.instanceGroup().group, null);
   }
   const ok = w.m.instanceGroupSeed({ slug: " late-town ", author: "class:admin" });
+  assert.ok("note" in ok);
   assert.deepEqual([ok.ok, ok.group, ok.source, ok.recorded_by], [true, "late-town", "seed", "class:admin"]);
   assert.equal(ok.note, word("setup.note.document_store_writes"));
   const anon = await boot({ env: {} });
-  assert.equal(anon.m.instanceGroupSeed({ slug: "anon-town" }).recorded_by, null);
+  const anonSeed = anon.m.instanceGroupSeed({ slug: "anon-town" });
+  assert.ok("recorded_by" in anonSeed);
+  assert.equal(anonSeed.recorded_by, null);
   const again = w.m.instanceGroupSeed({ slug: "other-town", author: "class:admin" });
+  assert.ok(again.ok === false && "group" in again);
   assert.deepEqual([again.ok, again.reason, again.check, again.group, again.source],
                    [false, "GROUP_ALREADY_RECORDED", "C-64.3", "late-town", "seed"]);
   assert.equal(again.recorded_at, ok.recorded_at);
   assert.equal(w.m.producingGroup(), "late-town");
   /* a store recorded at its first boot refuses a seed the same way */
   const b = await boot({ env: { INSTANCE_NAME: "river-town" } });
-  assert.equal(b.m.instanceGroupSeed({ slug: "late-town", author: "x" }).source, "bootstrap");
+  const held = b.m.instanceGroupSeed({ slug: "late-town", author: "x" });
+  assert.ok("source" in held);
+  assert.equal(held.source, "bootstrap");
 });
 
 test("R26 the slug is recorded once: no statement this module runs updates or deletes it, and a second value is refused", async () => {
@@ -95,12 +111,17 @@ test("R26 the slug is recorded once: no statement this module runs updates or de
 
 test("R28 R41 every table of INSTANCE_SETUP_TABLES (the seed ledgers apart) is declared to record-core exempt from purge, and a purge in either form clears none of them", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
+  assert.ok(w.started.started && w.started.purge);
   assert.equal(w.started.purge.ok, true);
   w.m.recordRuntimeObservation({ metric: "capture_work_bytes", ms: 10 });
   w.m.recordCpuProbeStep({ run: "r1", step: 1, elapsedMs: 5, iterations: 100000 });
   w.st.db.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                 VALUES ('INFO-1', 'information', 'river-town', 't', 'collected', 'x', 'x', 'x', 1)`);
-  const count = () => INSTANCE_SETUP_TABLES.map((t) => w.st.db.prepare(`SELECT count(*) n FROM ${t}`).get().n);
+  const count = () => INSTANCE_SETUP_TABLES.map((t) => {
+    const row = w.st.db.prepare(`SELECT count(*) n FROM ${t}`).get();
+    assert.ok(row);
+    return row.n;
+  });
   const before = count();
   assert.ok(before[0] === 1 && before[3] === 1 && before[5] === 1);
   const whole = w.record.purge({});
@@ -128,10 +149,14 @@ test("R29 by, author and origin are the control plane's stamps: a body naming it
   assert.equal(prof.result.reason, "PROFILES_NOT_ADMIN");
   /* every route that takes a stamp reads it from the query */
   const url = new URL("http://do/x?by=q-by&author=q-author&origin=https://q.example");
+  /** What a route handed the method it called: the stamps it read. @typedef {{by?: unknown, author?: unknown, origin?: unknown}} Stamped */
+  /** @type {{[method: string | symbol]: Stamped}} */
   const seen = {};
-  const spy = new Proxy({}, { get: (_, k) => (arg) => { seen[k] = arg; return {}; } });
+  const spy = new Proxy({}, { get: (_, k) => (/** @type {Stamped} */ arg) => { seen[k] = arg; return {}; } });
   const ops = instanceSetupOps(spy, url, { by: "b-by", author: "b-author", origin: "b-origin" });
+  assert.ok(ops.instancegroupseed && ops.groupnameset && ops.groupdomainset && ops.profilesset);
   ops.instancegroupseed(); ops.groupnameset(); ops.groupdomainset(); ops.profilesset();
+  assert.ok(seen.instanceGroupSeed && seen.groupNameSet && seen.groupDomainSet && seen.profilesSet);
   assert.equal(seen.instanceGroupSeed.author, "q-author");
   assert.equal(seen.groupNameSet.by, "q-by");
   assert.deepEqual([seen.groupDomainSet.by, seen.groupDomainSet.origin], ["q-by", "https://q.example"]);
@@ -156,7 +181,7 @@ test("R30 C-64.2, C-64.3, C-64.5, C-64.6 and C-64.7 are this module's rows, each
     w.m.groupNameSet({ name: "x", by: "nobody" }),
     w.m.groupNameSet({ name: "", by: "admin" }),
     await w.m.groupDomainSet({ domain: "https://x.org/", by: "admin" }),
-  ];
+  ].map((r) => { assert.ok(r.ok === false); return r; });
   assert.deepEqual(raised.map((r) => r.check), ["C-64.2", "C-64.3", "C-64.5", "C-64.6", "C-64.7"]);
   for (const r of raised) assert.equal(r.translation, INSTANCE_SETUP_CHECKS[r.reason].translation);
 });
@@ -170,12 +195,15 @@ test("Terms: the slug grammar is 3 to 40 of a-z, 0-9 and '-', beginning and endi
 
 test("R30 every row of this module's table that stays names, in its where, the function that holds its region, and the region inside it; no number is held twice and C-119.5 is held by none (T50: the translation workspace's rows are `translations`', R94)", () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../src/setup.mjs"), "utf8").split("\n");
+  /** @param {string} fn @returns {string[] | null} the function's lines, from its head to its closing brace */
   const body = (fn) => {
     const name = fn.replace(/[$#]/g, "\\$&");
     const def = new RegExp(`^(\\s*)(?:export\\s+)?(?:async\\s+)?(?:function\\s+|static\\s+)?${name}\\s*\\(`);
     for (let i = 0; i < src.length; i++) {
-      const m = def.exec(src[i]);
-      if (!m || /^\s*(?:return|if|for|while|const|let)\b/.test(src[i])) continue;
+      const line = src[i];
+      if (line === undefined) continue;
+      const m = def.exec(line);
+      if (!m || /^\s*(?:return|if|for|while|const|let)\b/.test(line)) continue;
       const close = src.findIndex((l, j) => j > i && l.startsWith(`${m[1]}}`));
       return close < 0 ? null : src.slice(i, close + 1);
     }
@@ -186,11 +214,13 @@ test("R30 every row of this module's table that stays names, in its where, the f
   for (const [code, row] of mine) {
     const m = /^src\/setup\.mjs (\S+) > (\S+)$/.exec(row.where);
     assert.ok(m, `${code}: ${row.where}`);
-    const b = body(m[1]);
-    assert.ok(b, `${code}: no function ${m[1]}`);
-    const open = b.findIndex((l) => l.includes(`/* DEC-49 REGION ${m[2]} */`));
-    const end = b.findIndex((l) => l.includes(`/* END DEC-49 REGION ${m[2]} */`));
-    assert.ok(open >= 0 && end > open, `${code}: ${m[1]} holds no region ${m[2]}`);
+    const [, fn, region] = m;
+    assert.ok(fn !== undefined && region !== undefined);
+    const b = body(fn);
+    assert.ok(b, `${code}: no function ${fn}`);
+    const open = b.findIndex((l) => l.includes(`/* DEC-49 REGION ${region} */`));
+    const end = b.findIndex((l) => l.includes(`/* END DEC-49 REGION ${region} */`));
+    assert.ok(open >= 0 && end > open, `${code}: ${fn} holds no region ${region}`);
   }
   const numbers = Object.values(INSTANCE_SETUP_CHECKS).map((r) => r.check);
   assert.equal(new Set(numbers).size, numbers.length);
@@ -203,11 +233,13 @@ test("R4 instanceGroupSeed records its instant on the instance clock: pinned by 
   const pinned = Date.parse("2031-03-04T05:06:07.000Z");
   const w = await boot({ env: { BIO_NOW_MS: String(pinned) } });
   const seeded = w.m.instanceGroupSeed({ slug: "pinned-town", author: "class:admin" });
+  assert.ok("recorded_at" in seeded);
   assert.equal(seeded.recorded_at, "2031-03-04T05:06:07.000Z");
   assert.equal(w.m.instanceGroup().recorded_at, "2031-03-04T05:06:07.000Z");
   const before = Date.now();
   const free = await boot({ env: {} });
   const wall = free.m.instanceGroupSeed({ slug: "wall-town", author: "class:admin" });
+  assert.ok("recorded_at" in wall);
   const at = Date.parse(wall.recorded_at);
   assert.ok(at >= before - 1000 && at <= Date.now() + 1000, wall.recorded_at);
 });
@@ -216,11 +248,17 @@ test("R4 instanceGroupSeed takes its instant from the clock handed in before env
   const handed = Date.parse("2032-07-08T09:10:11.000Z");
   const pinned = Date.parse("2031-03-04T05:06:07.000Z");
   const h = await boot({ env: { BIO_NOW_MS: String(pinned) }, now: () => handed });
-  assert.equal(h.m.instanceGroupSeed({ slug: "handed-town", author: "class:admin" }).recorded_at, "2032-07-08T09:10:11.000Z");
+  const handedSeed = h.m.instanceGroupSeed({ slug: "handed-town", author: "class:admin" });
+  assert.ok("recorded_at" in handedSeed);
+  assert.equal(handedSeed.recorded_at, "2032-07-08T09:10:11.000Z");
   const e = await boot({ env: { BIO_NOW_MS: String(pinned) } });
-  assert.equal(e.m.instanceGroupSeed({ slug: "env-town", author: "class:admin" }).recorded_at, "2031-03-04T05:06:07.000Z");
+  const envSeed = e.m.instanceGroupSeed({ slug: "env-town", author: "class:admin" });
+  assert.ok("recorded_at" in envSeed);
+  assert.equal(envSeed.recorded_at, "2031-03-04T05:06:07.000Z");
   const before = Date.now();
   const w = await boot({ env: {} });
-  const at = Date.parse(w.m.instanceGroupSeed({ slug: "free-town", author: "class:admin" }).recorded_at);
+  const freeSeed = w.m.instanceGroupSeed({ slug: "free-town", author: "class:admin" });
+  assert.ok("recorded_at" in freeSeed);
+  const at = Date.parse(freeSeed.recorded_at);
   assert.ok(at >= before - 1000 && at <= Date.now() + 1000);
 });
