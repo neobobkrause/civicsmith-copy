@@ -6,7 +6,7 @@ import { world, sha, infoMd, provDoc, storage } from "./fixture.mjs";
 import { migrateProvenance } from "../../../src/provenance/schema.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 
-/** @import { Storage, PromotionPort, ProvenanceDeps, ProvenanceService, Home, Holds, RegisteredRow, PartOf } from "../../../src/provenance/index.mjs" */
+/** @import { ProvenanceHost, Sql, PromotionPort, ProvenanceDeps, ProvenanceService, Home, Holds, RegisteredRow, PartOf } from "../../../src/provenance/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
@@ -14,7 +14,7 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 /**
  * The user's own modules a provenance is made over: `host` its `ctx` (the key of the instance), `now` a function
  * answering an ISO instant.
- * @typedef {{host: {storage: Storage}, record?: RecordCore | undefined, membership?: Membership | undefined,
+ * @typedef {{host: ProvenanceHost, record?: RecordCore | undefined, membership?: Membership | undefined,
  *            promotion?: PromotionPort | undefined, now?: (() => string) | undefined}} Own
  */
 /** A capture named to `many`: its digest (or a string to digest) and, where given, its file. @typedef {{sha: string, path?: string | undefined, bytes?: number | undefined, encoding?: string | undefined}} NamedCapture */
@@ -241,7 +241,7 @@ export function versionChainNoSuchVersion({ addressNorm = "e.org/a", at = sha("e
 /** @param {Own} own */
 export function homeOfOver({ host, record, membership, promotion, now }) {
   const sql = host.storage.sql;
-  /** @param {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly [column: string]: unknown}, undefined, undefined>}} q @param {string} t */
+  /** @param {Sql} q @param {string} t */
   const cols = (q, t) => [...q.exec(`PRAGMA table_info(${t})`)];
   const have = new Set(cols(sql, "register").map((c) => String(c.name)));
   if (have.size) {
