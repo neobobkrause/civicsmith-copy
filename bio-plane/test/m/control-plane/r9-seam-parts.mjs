@@ -94,10 +94,10 @@ export async function put(k, auth, bytes, { name, type, statement = name }) {
  * @returns {Promise<unknown>} the bundle's id
  */
 export async function fileIt(k, auth, up, { title, project = "" }) {
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(k.screenCall(auth), { doc: at(up, "document"), title, locator: at(up, "document", "locator"), project });
-  assert.equal(made.refused, undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
-  return made.bundleId;
+  assert.equal(at(made, "refused"), undefined, "promoted: " + JSON.stringify(made).slice(0, 400));
+  return at(made, "bundleId");
 }
 /** the reading by digest, waited for until it has ended (whole, or ended with a reason)
  * @param {Kit} k @param {Auth} auth @param {unknown} sha @param {number} [ms] @returns {Promise<unknown>}
@@ -247,9 +247,14 @@ export function sections(kit, counting) {
     const d = await filedDoc("r9p-ann", { kind: "docx", seed: 9138, size: { units: 3 }, parts: ["footnote"] }, "page.docx");
     /** an op of the page's plane, answered by the real door @param {string} op @returns {[string, (req: PageRequest) => Promise<PlaneAnswer>]} */
     const answering = (op) => [op, async (req) => {
-      const r = await k.plane(`/api/?${new URLSearchParams({ ...req.query, op })}`, req.body === undefined
-        ? { method: "GET", headers: { ...d.auth, "content-type": "application/json" } }
-        : { method: "POST", headers: { ...d.auth, "content-type": "application/json" }, body: JSON.stringify(req.body) });
+      /* the page's query, then the op, and her sign-in's headers, then the JSON body's type, as `{ ...req.query, op }` and `{ ...d.auth, "content-type": "application/json" }` write them */
+      const query = { ...req.query };
+      query.op = op;
+      const headers = { ...d.auth };
+      headers["content-type"] = "application/json";
+      const r = await (req.body === undefined
+        ? k.plane(`/api/?${new URLSearchParams(query)}`, { method: "GET", headers })
+        : k.plane(`/api/?${new URLSearchParams(query)}`, { method: "POST", headers, body: JSON.stringify(req.body) }));
       return { status: r.status, json: await r.json().catch(() => null) };
     }];
     const plane = Object.fromEntries(Object.keys(OPS).map(answering));
@@ -312,7 +317,7 @@ export function sections(kit, counting) {
   });
 
   test("R9 seam §11 (G135f, G126; R135 R130 R133) (red until the finished row carries the finishing pass's counters: it states written 0 and failed 1 `NO_HOME` for a read that wrote every unit): a scan read to its end: `op=reading`'s job state is finished, nothing owed, and its counters are the reading's own", { timeout: 900000 }, async () => {
-    const w = world(unstated({ tag: "r9p11b" }));   /* r9-seam-reading.mjs's `world` states no kind yet for its options */
+    const w = world({ tag: "r9p11b" });
     const ann = await w.person("r9p-ann");
     const bytes = Buffer.from(scanOf(8, uniq())), sha = w.sha(bytes);
     const up = await w.upload(ann, bytes, { name: "scan.pdf", type: "application/pdf" });

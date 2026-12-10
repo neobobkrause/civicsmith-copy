@@ -36,7 +36,10 @@ const GOLDEN_KEYS = ["caseId", "edition", "ok"];
 
 test("R60 (ratification; fix round 10): a vouched case signed in one sitting, through the door, awaits at most 12 calls one after another", { timeout: 900000 }, async () => {
   const e = await kit.preparedEdition("r10-ratify-ann", "r10case", { vouch: true });
-  e.auth = { ...e.auth, "x-wrap-events": "1" };
+  /* her sign-in's headers, then the one that asks the door to list its calls, as `{ ...e.auth, "x-wrap-events": "1" }` writes them */
+  const listing = { ...e.auth };
+  listing["x-wrap-events"] = "1";
+  e.auth = listing;
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
   assert.equal(at(res.body, "ok"), true, kit.gateLine(res));

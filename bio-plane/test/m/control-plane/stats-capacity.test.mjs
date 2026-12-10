@@ -44,7 +44,8 @@ const S = {};
 /** @param {string} q @param {unknown} [tok] @param {unknown} [body] @returns {Promise<unknown>} */
 const call = async (q, tok, body) => {
   /** @type {{[name: string]: string}} */
-  const headers = tok === undefined ? {} : { authorization: `Bearer ${tok}` };
+  const headers = {};
+  if (tok !== undefined) headers.authorization = `Bearer ${tok}`;
   const res = await must(mf, "dispatchFetch").dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body ?? {}), headers });
   const j = await res.json();
   return (j && typeof j === "object" && "result" in j) ? j.result : j;

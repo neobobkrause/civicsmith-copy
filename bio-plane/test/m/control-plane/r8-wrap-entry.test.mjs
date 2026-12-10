@@ -7,8 +7,14 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { wrapScript, readCalls, doCalls, r2Calls } from "./wrap-entry.mjs";
-/** @import { Auth, KitInit } from "./r8-kit.mjs" */
-/** @import { Response as MfResponse } from "miniflare" */
+/** @import { Auth } from "./r8-kit.mjs" */
+/** @import { Counted } from "./wrap-entry.mjs" */
+/** @import { Response as MfResponse, Headers as MfHeaders, RequestInit } from "miniflare" */
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -32,7 +38,7 @@ const mf = new Miniflare({
               INSTANCE_NAME: "r8wrap-town", GOVERNOR_APPETITE_PER_MIN: "600000" },
 });
 after(() => mf.dispose());
-/** @param {string} url @param {KitInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 /** @returns {Promise<Auth>} */
@@ -52,7 +58,7 @@ test("R-ONE (fix round 8): the counting door counts the Worker's calls to the ob
   const res = await plane("/api/?op=whoami", { headers: auth });
   await res.arrayBuffer();
   assert.equal(res.status, 200);
-  const calls = readCalls(res);
+  const calls = readCalls(countedOf(res.headers));
   const named = metricsOf(res).filter((m) => m.startsWith("do-")).length;
   assert.ok(named >= 1, "the op reached the object");
   assert.ok(Object.keys(calls.do).length === named, `one route for each do- metric: ${JSON.stringify(calls.do)} against ${res.headers.get("server-timing")}`);
@@ -63,7 +69,7 @@ test("R-ONE (fix round 8): the counting door counts the Worker's calls to the ob
   const up = await plane("/api/?op=captureupload&statement=wrap&name=wrap.txt&type=text%2Fplain", { method: "POST", headers: auth, body: bytes });
   await up.arrayBuffer();
   assert.equal(up.status, 200);
-  const upCalls = readCalls(up);
+  const upCalls = readCalls(countedOf(up.headers));
   const put = Object.entries(upCalls.object).filter(([k]) => k.endsWith(".put"));
   assert.ok(put.length >= 1 && put.reduce((n, [, e]) => n + e.n, 0) >= 1, `the object put the upload: ${JSON.stringify(upCalls.object)}`);
   assert.ok(put.reduce((n, [, e]) => n + e.bytes, 0) >= bytes.length, "and counted its bytes");
@@ -72,5 +78,5 @@ test("R-ONE (fix round 8): the counting door counts the Worker's calls to the ob
   assert.equal(r2Calls(calls, "put"), 0);
   const page = await plane("/nonesuch");
   await page.arrayBuffer();
-  assert.equal(doCalls(readCalls(page)), 0, "a page makes no call to the object");
+  assert.equal(doCalls(readCalls(countedOf(page.headers))), 0, "a page makes no call to the object");
 });

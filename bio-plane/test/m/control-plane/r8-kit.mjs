@@ -13,7 +13,7 @@ import { PARTS } from "../../../src/screens-publish/parts.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import "./register-declared.mjs";
 import { wrapScript } from "./wrap-entry.mjs";
-/** @import { Request as MfRequest, Response as MfResponse, Headers as MfHeaders } from "miniflare" */
+/** @import { Request as MfRequest, Response as MfResponse, Headers as MfHeaders, RequestInit as MfRequestInit } from "miniflare" */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 export const MB = 1024 * 1024;
@@ -87,7 +87,7 @@ export const BIAS = "This group holds that contracts should be adopted in public
  * @typedef {Object} Kit
  * @property {Miniflare} mf
  * @property {KitWorker} OPTIONS
- * @property {(url: string, init?: KitInit) => Promise<MfResponse>} plane
+ * @property {(url: string, init?: MfRequestInit<{}>) => Promise<MfResponse>} plane
  * @property {string} ADM
  * @property {string} PASSWORD
  * @property {() => Promise<Auth>} founder
@@ -140,6 +140,26 @@ const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
  * @param {Query} q
  */
 const searchOf = (q) => Object.fromEntries(Object.entries(q).map(([k, v]) => [k, String(v)]));
+/** An op's query: `op` first, then the caller's own, as `{ op, ...query }` writes them.
+ * @param {string} op
+ * @param {Query} query
+ * @returns {Query}
+ */
+const opQuery = (op, query) => {
+  /** @type {Query} */
+  const q = { op };
+  for (const [k, v] of Object.entries(query)) q[k] = v;
+  return q;
+};
+/** A sign-in's headers, then the JSON body's type, as `{ ...auth, "content-type": "application/json" }` writes them.
+ * @param {Auth} auth
+ * @returns {Auth}
+ */
+const jsonOf = (auth) => {
+  const headers = { ...auth };
+  headers["content-type"] = "application/json";
+  return headers;
+};
 
 /** The seam kit over a Miniflare plane of its own.
  * @param {KitOptions} [options]
@@ -195,10 +215,10 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     /* making an administrator is "changing administrators", which asks for the password again (C-29.42): the founder
        gives it first, as the screens do (`reauth`) */
     if (role === "admin") {
-      const ra = await (await plane("/api/?op=reauth", { method: "POST", headers: { ...adm, "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) })).json();
+      const ra = await (await plane("/api/?op=reauth", { method: "POST", headers: jsonOf(adm), body: JSON.stringify({ password: PASSWORD }) })).json();
       assert.equal(at(ra, "ok"), true, "the founder's password again: " + JSON.stringify(ra).slice(0, 300));
     }
-    const added = await (await plane("/api/?op=memberadd", { method: "POST", headers: { ...adm, "content-type": "application/json" },
+    const added = await (await plane("/api/?op=memberadd", { method: "POST", headers: jsonOf(adm),
       body: JSON.stringify({ memberId: handle, cover: `cover of ${handle}`, role, capabilities }) })).json();
     const invite = at(added, "result") && (at(added, "result", "invite") || (at(added, "result", "invitation") && at(added, "result", "invitation", "invite")));
     assert.ok(invite, "an invitation: " + JSON.stringify(added).slice(0, 400));
@@ -214,14 +234,14 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   }
   /** @param {Auth} auth @returns {ScreenCall} */
   const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, body === undefined
-      ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
-      : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() });
+    call: async (op, { query = {}, body } = {}) => (await (body === undefined
+      ? plane(`/api/?${new URLSearchParams(searchOf(opQuery(op, query)))}`, { method: "GET", headers: jsonOf(auth) })
+      : plane(`/api/?${new URLSearchParams(searchOf(opQuery(op, query)))}`, { method: "POST", headers: jsonOf(auth), body: JSON.stringify(body) }))).json() });
   /** @param {Auth} auth @param {Query} query @returns {Promise<unknown>} */
   const get = async (auth, query) => (await plane(`/api/?${new URLSearchParams(searchOf(query))}`, { headers: auth })).json();
   /** @param {Auth} auth @param {string} op @param {unknown} body @param {Query} [query] @returns {Promise<Posted>} */
   const post = async (auth, op, body, query = {}) => {
-    const res = await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await plane(`/api/?${new URLSearchParams(searchOf(opQuery(op, query)))}`, { method: "POST", headers: jsonOf(auth), body: JSON.stringify(body) });
     return { status: res.status, body: await res.json(), headers: res.headers };
   };
   /** The first truthy answer of `fn`, asked every `every` ms until `ms` have passed (else its last answer).
@@ -257,7 +277,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   /** @param {Auth} auth @param {unknown} body @returns {Promise<{ms: number, status: number, body: unknown}>} */
   const acquire = async (auth, body) => {
     const t = Date.now();
-    const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await plane("/api/?op=acquire", { method: "POST", headers: jsonOf(auth), body: JSON.stringify(body) });
     return { ms: Date.now() - t, status: res.status, body: await res.json() };
   };
   /** @param {Auth} auth @param {string} title @returns {Promise<unknown>} the project's id, as `promote` answers it */
@@ -373,10 +393,10 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     const up = at(await (await plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag + "-minutes")}&type=text%2Fplain`, { method: "POST", headers: auth, body: bytes })).json(), "result");
     assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
     assert.equal(at(up, "document", "file"), "snapshots/upload-" + sha(bytes), "the upload's own snapshot file is dotless");
-    /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+    /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
     const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: `${tag}-minutes`, locator: at(up, "document", "locator"), project });
-    assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
-    const bundle = filed.bundleId;
+    assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
+    const bundle = at(filed, "bundleId");
     if (vouch) {
       /* the Document screen's "Confirm": `select` the document, then `release` with the handle, her acknowledgment and her mitigation (document.mjs `release`) */
       const sel = R(await cs.call("select", { body: { ids: [bundle] } }));
@@ -465,14 +485,18 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
     return e.cs.call("publishpreflight", { body });
   }
   const entry = counting ? wrapScript() : { scriptPath: SRC, script: readFileSync(SRC, "utf8") };
+  /* the kit's own bindings, then the caller's, as `{ ADMIN_TOKEN: ..., ...bindings }` writes them */
+  /** @type {{[name: string]: string}} */
+  const bound = { ADMIN_TOKEN: ADM, MEMBER_TOKEN: `mem-${tag}-0123456789abcdef`, PROBE_TOKEN: `prb-${tag}-0123456789abcdef`, VERSION: "4.8.0",
+                  INSTANCE_NAME: `${tag}-town`, GOVERNOR_APPETITE_PER_MIN: "600000", GOVERNOR_SUBRESOURCE_STAGGER_MS: "0" };
+  for (const [name, value] of Object.entries(bindings)) bound[name] = value;
   /** @type {KitWorker} */
   const OPTIONS = {
     modules: true, modulesRoot: "/", scriptPath: entry.scriptPath, script: entry.script,
     modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
     compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
     durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
-    bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: `mem-${tag}-0123456789abcdef`, PROBE_TOKEN: `prb-${tag}-0123456789abcdef`, VERSION: "4.8.0",
-                INSTANCE_NAME: `${tag}-town`, GOVERNOR_APPETITE_PER_MIN: "600000", GOVERNOR_SUBRESOURCE_STAGGER_MS: "0", ...bindings },
+    bindings: bound,
     ...(serviceBindings ? { serviceBindings } : {}),
     outboundService: outbound ?? ((req) => {
       const name = new URL(req.url).pathname.split("/").pop() ?? "";   /* a split answers one part at least, so `pop` never answers undefined */
@@ -484,7 +508,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   };
   /* `workers`: other workers hosted beside the plane under the one Miniflare (a fleet member from its committed bundle, bound by name in `serviceBindings`) */
   const mf = new Miniflare(workers ? { workers: [{ name: "plane", ...OPTIONS }, ...workers] } : OPTIONS);
-  /** @param {string} url @param {KitInit} [init] */
+  /** @param {string} url @param {MfRequestInit<{}>} [init] */
   const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
   return { mf, OPTIONS, plane, ADM, PASSWORD, founder, person, screenCall, get, post, until, later, sha, te, serve, slowBody, upstream, pdfOf, acquire, projectOf, ownerOf, questionOf,
            preparedEdition, sitAndSign, gateLine, reviseUnnamed, profileSet, signStepOf, ceremonyPreflight, newKey, signText, R, MB };

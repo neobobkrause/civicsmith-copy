@@ -5,7 +5,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
-import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,13 +15,17 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 /** @import { Request as PlaneRequest } from "miniflare" */
 
+/** A value read by member: any value but undefined and null, as the language reads a member of it. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== undefined && v !== null;
+
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -31,7 +34,8 @@ const opt = (v, k) => (v === undefined || v === null ? undefined : field(v, k));
 /** A value the test's own steps guarantee present: absent, it throws a `TypeError`.
  *  @template T @param {T | undefined} v @param {string} what @returns {T} */
 const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is undefined`); return v; };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list the plane answered. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** A list as the code reads it: a value that is none throws a `TypeError`. @param {unknown} v @param {string} what
  *  @returns {readonly unknown[]} */
@@ -61,7 +65,7 @@ const HELD = ["https://src.example.org/a.pdf", "https://spine.example.org/spine.
 const PLANE = planeEntry();
 const mf = new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: PLANE.entry,
-  script: readFileSync(PLANE.entry, "utf8"), modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
+  script: PLANE.script, modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { ADMIN_TOKEN: "adm-cr", MEMBER_TOKEN: "mem-cr", PROBE_TOKEN: "prb-cr", DAEMON_TOKEN: "dmn-cr",
@@ -69,7 +73,7 @@ const mf = new Miniflare({
               CAPTURE_REQUEST_TICK_MS: "3600000", MONITOR_TICK_MS: "3600000",
               /* N585 (K1614): the seal secret the opener's account reference is kept under (credentials R23) */
               ACCOUNT_SEAL_SECRET: "cr-plane-seal-secret" },
-  outboundService(/** @type {PlaneRequest} */ request) {
+  outboundService(/** @type {PlaneRequest<{}>} */ request) {
     SEEN.push(request.url);
     AGENTS.set(request.url, request.headers.get("User-Agent"));
     /* R49 (T35): the page a member captures first, whose outbound links are the addresses the runs below ask for, so

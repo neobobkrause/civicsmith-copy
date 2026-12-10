@@ -682,7 +682,7 @@ test("R17 R37: with no target, the catalogue — each act decorated with applies
   assert.deepEqual(get(r, "act_help"), Object.assign({}, ACT_HELP));
   assert.deepEqual(idsOf(get(r, "catalog"), "catalog"), ACTS.map((a) => a.id));
   for (const [i, a] of list(get(r, "catalog"), "catalog").entries()) {
-    const d = decorate(ACTS[i], null);
+    const d = decorate(present(ACTS[i], `ACTS[${i}]`), null);
     assert.deepEqual(get(a, "appliesTo"), present(ACTS[i], `ACTS[${i}]`).types);
     for (const k of ["id", "label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(get(a, k), get(d, k), `${get(a, "id")}.${k}`);
     assert.ok(holds(["session", "admin-session", "machine"], get(a, "mode")));
@@ -740,7 +740,7 @@ test("R17: with a target, R13's refusal as given, else the target's type, state,
       assert.deepEqual([get(r, "target"), get(r, "object_type"), get(r, "current_state")], [get(f, "target"), get(f, "object_type"), get(f, "current_state")]);
       assert.deepEqual(idsOf(get(r, "acts"), "acts"), idsOf(deriveActs(f), "acts"), `${who} on ${id}`);
       for (const a of list(get(r, "acts"), "acts")) {
-        const d = decorate(ACTS.find((x) => x.id === get(a, "id")), null);
+        const d = decorate(present(ACTS.find((x) => x.id === get(a, "id")), "the act"), null);
         assert.deepEqual(keysOf(a).sort(), Object.keys(d).sort());
         for (const k of ["label", "weight", "rung", "rung_absence", "prompt"]) assert.deepEqual(get(a, k), get(d, k));
       }

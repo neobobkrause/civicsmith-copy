@@ -48,7 +48,7 @@ before(async () => {
 });
 after(async () => { if (mf) await mf.dispose(); });
 
-/** @param {string} q @param {RequestInit} [init] */
+/** @param {string} q @param {RequestInit<{}>} [init] */
 const send = async (q, init) => {
   const res = await plane().dispatchFetch(`http://x/api/?${q}`, init);
   const text = await res.text();

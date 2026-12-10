@@ -76,8 +76,7 @@ test("R100 (the door's map): `captureupload` passes the address's `type` to `upl
 test("R100 (the door): an upload capture answers as new is read by extraction as `op=acquire`'s document is — the store is asked `extractread` over the answer's document — and the answer's document carries `reading` and `text_units`, the rest of the answer unchanged", async () => {
   const { env, S } = world({ answer: /** @param {unknown} c */ (c) => at(c, "route") === "captureupload" ? ok({ ok: true, existed: false, capture: { sha256: SHA, bytes: 9 }, document: doc() })
     : at(c, "route") === "extractread" ? ok(READ) : null });
-  /* control-plane's harness states no kind yet for its call's options */
-  const r = await call(env, unstated({ op: "captureupload", token: S.ann, method: "POST", params: { statement: "s", name: "a.txt", type: "text/plain" }, body: "line one\nline two", hooks: UNBOUND }));
+  const r = await call(env, { op: "captureupload", token: S.ann, method: "POST", params: { statement: "s", name: "a.txt", type: "text/plain" }, body: "line one\nline two", hooks: UNBOUND });
   assert.equal(r.status, 200, r.text);
   const [asked] = listOf(opCalls(env)).filter((c) => at(c, "route") === "extractread");
   assert.ok(asked, "the store was asked to read");
@@ -92,14 +91,14 @@ test("R100 (the door): an upload capture answers as new is read by extraction as
 test("R100 (controls): bytes already held (`existed: true`) and a refusal are not read; a reading the store refuses leaves the upload standing and is answered as the failed reading, as acquire answers it", async () => {
   for (const landed of [{ ok: true, existed: true, capture: { sha256: SHA, bytes: 9 } }, { ok: false, reason: "EMPTY", status: 400 }]) {
     const { env, S } = world({ answer: /** @param {unknown} c */ (c) => at(c, "route") === "captureupload" ? ok(landed) : null });
-    const r = await call(env, unstated({ op: "captureupload", token: S.ann, method: "POST", params: { statement: "s" }, body: "x", hooks: UNBOUND }));
+    const r = await call(env, { op: "captureupload", token: S.ann, method: "POST", params: { statement: "s" }, body: "x", hooks: UNBOUND });
     assert.deepEqual(at(r.json, "result"), landed);
     assert.equal(listOf(opCalls(env)).some((c) => at(c, "route") === "extractread"), false, JSON.stringify(landed));
   }
   // fixtures-generic: READ_FAILED (any refusal of the store's reading leaves the upload standing; the door relays it as given)
   const { env, S } = world({ answer: /** @param {unknown} c */ (c) => at(c, "route") === "captureupload" ? ok({ ok: true, existed: false, capture: { sha256: SHA, bytes: 9 }, document: doc() })
     : at(c, "route") === "extractread" ? bare({ ok: false, reason: "READ_FAILED", error: "the reading failed" }, 400) : null });
-  const r = await call(env, unstated({ op: "captureupload", token: S.ann, method: "POST", params: { statement: "s", type: "text/plain" }, body: "line one\nline two" }));
+  const r = await call(env, { op: "captureupload", token: S.ann, method: "POST", params: { statement: "s", type: "text/plain" }, body: "line one\nline two" });
   assert.notEqual(r.status, 200, "the failed reading is the answer");
   assert.equal(at(r.json, "ok") === true && maybe(at(r.json, "result"), "ok") === true, false);
   assert.equal(listOf(opCalls(env)).filter((c) => at(c, "route") === "captureupload").length, 1, "the upload was filed once and stands");
@@ -123,7 +122,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 test("R100 (through the door, the real plane): a member uploads a two-line text file with `type` `text/plain`, then promotes it as the capture screen does; `op=reading` by its digest answers `found: true` with both lines' text in its units, and the original opens by the warned path (`op=openwithwarning`) (controls: the same upload with no `type` stands, its reading failed or undetermined; the same bytes again are `existed: true` and are not read again)", async () => {
@@ -134,7 +133,8 @@ test("R100 (through the door, the real plane): a member uploads a two-line text 
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
   assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
   const auth = { authorization: `Bearer ${at(signed, "result", "token")}` };
-  const text = `line one ${Date.now()}\nline two of the file\n`;
+  /* this file's plane is its own and new at each run, so a written-out label is as distinct in it as an instant was */
+  const text = "line one 1\nline two of the file\n";
   const bytes = Buffer.from(text);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const up = await (await plane("/api/?op=captureupload&statement=mine&name=notes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
@@ -155,9 +155,9 @@ test("R100 (through the door, the real plane): a member uploads a two-line text 
         ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
         : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
     } };
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: document, title: "notes.txt", locator: at(document, "locator"), project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made));
   const read = await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json();
   assert.equal(at(read, "result", "found"), true, JSON.stringify(read).slice(0, 400));
   const said = JSON.stringify(at(read, "result", "text_units"));
@@ -175,7 +175,7 @@ test("R100 (through the door, the real plane): a member uploads a two-line text 
   const twice = await (await plane("/api/?op=captureupload&statement=again&name=notes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
   assert.deepEqual([at(twice, "result", "ok"), at(twice, "result", "existed"), at(twice, "result", "document")], [true, true, undefined]);
   /* control: other bytes, no `type`: the upload stands; its reading is not the text the declared type earned */
-  const other = Buffer.from(`no type given ${Date.now()}\nsecond line\n`);
+  const other = Buffer.from("no type given 2\nsecond line\n");
   const bare2 = await (await plane("/api/?op=captureupload&statement=mine&name=notes2", { method: "POST", headers: { authorization: auth.authorization }, body: other })).json();
   assert.equal(at(bare2, "result", "ok"), true, JSON.stringify(bare2).slice(0, 300));
   assert.equal(at(bare2, "result", "existed"), false);

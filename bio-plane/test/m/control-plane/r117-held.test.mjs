@@ -15,6 +15,7 @@ import { M, world, call, opCalls, defaultHooks } from "./harness.mjs";
 import { ownerOps as controlPlaneOwnerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 /** @import { RequestInit } from "miniflare" */
+/** @import { FakeEnv, World } from "./harness.mjs" */
 /** @import { ScreenCall } from "./r8-kit.mjs" */
 
 /** A value the plane's door or the recording store answered, read as a record by member (read back by the plane's own tests).
@@ -59,7 +60,7 @@ const bare = (body, status = 200) => new Response(JSON.stringify(body), { status
 const doc = () => ({ file: `snapshots/upload-${SHA}`, locator: `upload:${SHA}`, retrieved: "2026-10-21T00:00:00Z", profile: {},
                      capture: { sha256: SHA, bytes: 9, method: "uploaded" } });
 const READ = { reading: { found: true, entities: 0 }, text_units: [{ extent: { kind: "document" }, text: "line one\nline two" }] };
-/** @param {unknown} env the recording world's env (control-plane's harness states no kind for it) @param {string} route @returns {unknown[]} */
+/** @param {FakeEnv} env the recording world's env @param {string} route @returns {unknown[]} */
 const asked = (env, route) => listOf(opCalls(env)).filter((c) => at(c, "route") === route);
 /* the plane's part of `acquire`: the hook answers what the object filed (acquire's answer is top-level, as acquisition answers it) */
 /* the door's bound is set far past this process's wall time: the file's real plane (part two) boots in this process while part one runs, which can hold the first request for
@@ -84,8 +85,7 @@ test("R117 (the door's map): `readheldfor` is extraction's `readHeld` over the d
   /* it is store-internal: no spec, so no caller reaches it (R2) and nothing is asked of the store */
   const w = world();
   for (const token of [w.env.ADMIN_TOKEN, w.S.ann, w.S.founder]) {
-    /* control-plane's harness states no kind yet for its call's options */
-    const r = await call(w.env, unstated({ op: "readheldfor", token, params: { sha: SHA } }));
+    const r = await call(w.env, { op: "readheldfor", token, params: { sha: SHA } });
     assert.equal(r.status, 400, r.text.slice(0, 200));
     assert.equal(at(r.json, "reason"), "UNKNOWN_OP");
   }
@@ -96,7 +96,7 @@ test("R117 (the door's map): `readheldfor` is extraction's `readHeld` over the d
 test("R117 (acquire): an `acquire` answered `existed: true` with a document asks `readHeld` for its digest, once, and the answer is relayed as it was; `existed: false`, a refusal and a continuation (no digest) ask none (negative controls: the question is asked of the digest the answer names, in the namespace it landed in)", async () => {
   const held = { ok: true, existed: true, document: doc(), note: "n" };
   const w = world({ answer: /** @param {unknown} c */ (c) => (at(c, "route") === "readheldfor" ? ok({ ok: true, read: true, bundle_id: "INFO-1", found: true }) : null) });
-  const r = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(held), body: { locator: "https://example.org/a" } }));
+  const r = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(held), body: { locator: "https://example.org/a" } });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual([at(r.json, "ok"), at(r.json, "existed"), at(r.json, "document", "capture", "sha256"), at(r.json, "note")], [true, true, SHA, "n"], "the answer is relayed as it was");
   const [q] = asked(w.env, "readheldfor");
@@ -108,7 +108,7 @@ test("R117 (acquire): an `acquire` answered `existed: true` with a document asks
                  ["continuation", { ok: true, existed: true, continued: { session: "s" } }]];
   for (const [label, answer] of cases) {
     const c = world({ answer: /** @param {unknown} x */ (x) => (at(x, "route") === "readheldfor" ? ok({ ok: true, read: true }) : null) });
-    const o = await call(c.env, unstated({ op: "acquire", token: c.S.ann, method: "POST", hooks: acquiring(answer), body: { locator: "https://example.org/a" } }));
+    const o = await call(c.env, { op: "acquire", token: c.S.ann, method: "POST", hooks: acquiring(answer), body: { locator: "https://example.org/a" } });
     assert.equal(o.status, 200, label);
     assert.equal(asked(c.env, "readheldfor").length, 0, `${label}: not asked`);
   }
@@ -117,7 +117,7 @@ test("R117 (acquire): an `acquire` answered `existed: true` with a document asks
 test("R117 (C5b, a capture of several parts): an `acquire` answered `existed: null` (the register names no row for the whole) with a document of parts asks `readHeld` for its digest, once, and relays the answer as it was; a single part answered `existed: false` and a continuation ask none", async () => {
   const parted = { ok: true, existed: null, existed_undetermined: "captured in 5 parts", document: { ...doc(), parts: [{ sha256: "e".repeat(64), bytes: 8 }, { sha256: "f".repeat(64), bytes: 1 }] }, parts: 2, note: "n" };
   const w = world({ answer: /** @param {unknown} c */ (c) => (at(c, "route") === "readheldfor" ? ok({ ok: true, read: true, bundle_id: "INFO-1", found: true }) : null) });
-  const r = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(parted), body: { locator: "https://example.org/a" } }));
+  const r = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(parted), body: { locator: "https://example.org/a" } });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual([at(r.json, "ok"), at(r.json, "existed"), at(r.json, "note"), at(r.json, "parts")], [true, null, "n", 2], "the answer is relayed as it was");
   assert.equal(asked(w.env, "readheldfor").length, 1);
@@ -126,7 +126,7 @@ test("R117 (C5b, a capture of several parts): an `acquire` answered `existed: nu
   const cases = [["one part, new", { ok: true, existed: false, document: doc() }], ["one part, undetermined without parts", { ok: true, existed: null, document: doc() }]];
   for (const [label, answer] of cases) {
     const c = world({ answer: /** @param {unknown} x */ (x) => (at(x, "route") === "readheldfor" ? ok({ ok: true, read: true }) : null) });
-    await call(c.env, unstated({ op: "acquire", token: c.S.ann, method: "POST", hooks: acquiring(answer), body: { locator: "https://example.org/a" } }));
+    await call(c.env, { op: "acquire", token: c.S.ann, method: "POST", hooks: acquiring(answer), body: { locator: "https://example.org/a" } });
     assert.equal(asked(c.env, "readheldfor").length, 0, `${label}: not asked`);
   }
 });
@@ -140,7 +140,7 @@ test("R117 (acquire, controls): a refusal or a silence of `readHeld`, and a thro
                  ["not ok", () => ok({ ok: false, reason: "NO" })], ["throws", () => { throw new Error("x"); }]];
   for (const [label, answer] of cases) {
     const w = world({ answer: /** @param {unknown} c */ (c) => (at(c, "route") === "readheldfor" ? answer() : null) });
-    const r = await call(w.env, unstated({ op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(held), body: { locator: "https://example.org/a" } }));
+    const r = await call(w.env, { op: "acquire", token: w.S.ann, method: "POST", hooks: acquiring(held), body: { locator: "https://example.org/a" } });
     assert.equal(r.status, 200, `${label}: ${r.text.slice(0, 200)}`);
     assert.deepEqual([at(r.json, "ok"), at(r.json, "existed"), at(r.json, "document", "capture", "sha256")], [true, true, SHA], label);
     assert.equal(asked(w.env, "readheldfor").length, 1, label);
@@ -148,11 +148,11 @@ test("R117 (acquire, controls): a refusal or a silence of `readHeld`, and a thro
 });
 
 /** A member's upload through the door, as the capture screen sends it.
- * @param {{readonly env: unknown, readonly S: {readonly ann: string}}} w a recording world (control-plane's harness states no kind for it)
+ * @param {World} w a recording world
  * @param {{[k: string]: string}} [params]
  */
 const upload = (w, params = { statement: "s", name: "a.txt" }) =>
-  call(w.env, unstated({ op: "captureupload", token: w.S.ann, method: "POST", params, body: "line one\nline two", hooks: { ...defaultHooks(), acquireBoundMs: NO_CLOCK } }));
+  call(w.env, { op: "captureupload", token: w.S.ann, method: "POST", params, body: "line one\nline two", hooks: { ...defaultHooks(), acquireBoundMs: NO_CLOCK } });
 
 test("R117 (a registered home): a second upload of bytes the record holds under a home answers `existed: true` with no document; `readHeld` is asked for the digest its `capture` names, and the answer is relayed as it was (the reading is the store's to write, not the answer's); a reading already held (`READING_HELD`) changes nothing and nothing is read by the door", async () => {
   const landed = { ok: true, existed: true, capture: { sha256: SHA, bytes: 9 }, receipt: { address: `upload:${SHA}` } };
@@ -259,7 +259,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
-/** @param {string} url @param {RequestInit} [init] */
+/** @param {string} url @param {RequestInit<{}>} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 /** @returns {Promise<{authorization: string}>} the founder's sign-in, as the door's requests carry it */
@@ -290,7 +290,8 @@ test("R117 (through the door, the real plane): a digest filed under a home that 
   /** @param {string} sha @returns {Promise<unknown>} */
   const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   const cs = screenCall(auth);
-  const now = Date.now();
+  /* this file's plane is its own and new at each run, so a written-out label is as distinct in it as an instant was */
+  const now = 1;
   /* C5: a home with no reading. The first upload is read at the door; its document is promoted WITHOUT the reading, as a record that
      was filed before bytes were held whole is, so the register names a home and the readings table holds nothing for the digest */
   const a = Buffer.from(`a home with no reading ${now}\nline two of the home\n`);
@@ -301,9 +302,9 @@ test("R117 (through the door, the real plane): a digest filed under a home that 
   const { reading: _r, text_units: _t, ...bare } = rec(at(first, "document"));
   /* R123: a document promoted without its reading is read by the door at the promotion, so a home with no reading is no longer what the
      screen's promotion leaves (the door-level suite above drives `readHeld` for a home that holds none: records filed before this fix) */
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: bare, title: "notes.txt", locator: bare.locator, project: "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made));
   const now1 = await readingOf(shaA);
   assert.equal(at(now1, "found"), true, "the door read the document at the promotion: " + JSON.stringify(now1).slice(0, 300));
   assert.ok(JSON.stringify(at(now1, "text_units")).includes("a home with no reading"), "its units are the file's lines");
@@ -323,9 +324,9 @@ test("R117 (through the door, the real plane): a digest filed under a home that 
   assert.ok(at(second, "document"), "an interrupted upload's second answer carries the document to file");
   assert.ok(at(second, "document", "reading"), "the door read it: " + JSON.stringify(at(second, "document")).slice(0, 300));
   assert.ok(JSON.stringify(at(second, "document", "text_units")).includes("bytes held with no home"));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /* what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(second, "document"), title: "notes.txt", locator: at(second, "document", "locator"), project: "" });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed));
   const kept = await readingOf(shaB);
   assert.equal(at(kept, "found"), true, JSON.stringify(kept).slice(0, 300));
   assert.ok(JSON.stringify(at(kept, "text_units")).includes("line two of the photo"));
