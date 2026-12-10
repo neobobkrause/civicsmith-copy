@@ -13,7 +13,8 @@
  *
  * The layout is the portal's own and stays in code; the address and the number forms are the view's (R15).
  * Nothing is followed; a paid document link is marked `fee`. */
-/** @import { AssessedReading, CourtType, FoundElement, PageElement, Party, Proceeding, RegisterAssessment, RegisterCtx, RegisterDetection, RegisterReading, RegisterRow, RowLink } from "./common.mjs" */
+/** @import { AssessedReading, CourtType, FoundElement, PageElement, Party, Proceeding, RegisterAssessment, RegisterDetection, RegisterReading, RegisterRow, RowLink } from "./common.mjs" */
+/** @import { DoctypeContext } from "../docprofile/doctypes/index.mjs" */
 /**
  * A labelled field of the case: its value as written, and where it was read.
  * @typedef {Object} CaseField
@@ -45,12 +46,14 @@ const LABEL = localize("court-doctypes.ecourt.label", "an eCourt register of act
 const MEMBER_ONLY = localize("court-doctypes.ecourt.member_only", "an account-gated register is read only from a member's own capture");
 const HEADING = /<(h[1-6]|caption|legend)\b[^>]*>\s*(?:<[^>]+>\s*)*Register\s+of\s+Actions\s*(?:<[^>]+>\s*)*<\/\1\s*>/i;
 
-/** Whether `ctx.origin` says this is a member's own capture made in their own browser (R2).
- *  @param {RegisterCtx | null | undefined} ctx
+/** Whether `ctx.origin` says this is a member's own capture made in their own browser (R2). docprofile states the origin
+ *  as any JSON value; this module's own kind of it is `"member"`, or an object whose `kind` is `"member"`, for a member's
+ *  own capture, and anything else (a fetch, none) is not one.
+ *  @param {DoctypeContext | null | undefined} ctx
  *  @returns {boolean} */
 export function memberCapture(ctx) {
   const o = ctx && ctx.origin;
-  return o === "member" || (o != null && typeof o === "object" && o.kind === "member");
+  return o === "member" || (o != null && typeof o === "object" && "kind" in o && o.kind === "member");
 }
 
 /** The register's table: the first table after the "Register of Actions" heading, with its columns.
@@ -72,7 +75,7 @@ function registerTable(html) {
   return { table: e, cols, heading: h.index };
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterDetection} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterDetection} */
 function detect(ctx) {
   const html = String((ctx && ctx.text) || "");
   const t = registerTable(html);
@@ -98,7 +101,7 @@ function caseFields(html) {
 }
 
 /** The parties table: a table under a "Parties" heading, its name and type columns.
- *  @param {RegisterCtx | null | undefined} ctx @param {string} html @returns {Party[]} */
+ *  @param {DoctypeContext | null | undefined} ctx @param {string} html @returns {Party[]} */
 function partiesOf(ctx, html) {
   const h = /<(h[1-6])\b[^>]*>\s*Parties\s*<\/\1\s*>/i.exec(html);
   if (!h) return [];
@@ -123,7 +126,7 @@ function partiesOf(ctx, html) {
   return out;
 }
 
-/** @param {RegisterCtx | null | undefined} ctx @returns {RegisterReading} */
+/** @param {DoctypeContext | null | undefined} ctx @returns {RegisterReading} */
 function parse(ctx) {
   const html = String((ctx && ctx.text) || "");
   const member = memberCapture(ctx);

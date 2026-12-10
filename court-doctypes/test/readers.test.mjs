@@ -4,9 +4,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { recognise } from "../../bio-plane/src/idspaces.mjs";
 import { CONTRACT } from "../../docprofile/doctypes/index.mjs";
+import { registerDoctype, doctypes } from "../../docprofile/registry.mjs";
 import { courtlistenerDocket as CL, cpucProceeding as CPUC, ecourtRoa as EC, COURT_TYPES, KEYS, registerCourtTypes } from "../index.mjs";
 import { fixture, viewFor, LOCATORS, ctxFor, FIRST, TEST } from "./helpers.mjs";
-/** @import { CaptureOrigin, CourtType, Locate } from "../common.mjs" */
+/** @import { CourtType } from "../index.mjs" */
+/** @import { JsonValue, Locate } from "../../docprofile/doctypes/index.mjs" */
 /** @import { View } from "../../jurisdictions/types.mjs" */
 /** @import { Locators } from "./helpers.mjs" */
 
@@ -42,7 +44,7 @@ test("R1 R15: each type matches its own captured page at CERTAIN only at an addr
   /** @type {Array<[string, View, Locators]>} */
   const profiles = [[FIRST, VIEWS[FIRST], LOCATORS[FIRST]], [TEST, VIEWS[TEST], LOCATORS[TEST]]];
   for (const [id, view, L] of profiles) {
-    /** @type {Array<[CourtType, string, string, CaptureOrigin | undefined]>} */
+    /** @type {Array<[CourtType, string, string, JsonValue | undefined]>} */
     const cases = [
       [CL, P2, L.courtlistener(2), undefined], [CL, P4, L.courtlistener(4), undefined],
       [CPUC, CARD, L.card, undefined], [CPUC, DOCS, L.documents, undefined], [EC, ROA, L.ecourt, "member"]];
@@ -55,7 +57,7 @@ test("R1 R15: each type matches its own captured page at CERTAIN only at an addr
 });
 
 test("R1 R15 R17: the same page at an address no active profile names under the key is not CERTAIN, and says why; the address is the view's, never code's", () => {
-  /** @type {Array<[CourtType, string, string, CaptureOrigin | undefined]>} */
+  /** @type {Array<[CourtType, string, string, JsonValue | undefined]>} */
   const cases = [[CL, P2, LOCATORS[FIRST].courtlistener(2), undefined], [CPUC, DOCS, LOCATORS[FIRST].documents, undefined], [EC, ROA, LOCATORS[FIRST].ecourt, "member"]];
   for (const [type, text, locator, origin] of cases) {
     /* the first profile's real address, read under the test profile's view: not its system */
@@ -96,7 +98,7 @@ test("R1 R17: a page of the right address without the register's structure is no
     assert.match(String(d.why), re, file);
   }
   /* no type matches another's register */
-  /** @type {Array<[CourtType, string, CaptureOrigin | undefined]>} */
+  /** @type {Array<[CourtType, string, JsonValue | undefined]>} */
   const others = [[CL, DOCS, undefined], [CL, ROA, "member"], [CPUC, P2, undefined], [CPUC, ROA, "member"], [EC, P2, "member"], [EC, CARD, "member"]];
   for (const [type, text, origin] of others) {
     const d = type.detect(ctxFor(text, { view: VIEWS[FIRST], locator: L.ecourt, origin }));
@@ -113,7 +115,7 @@ test("R1 R17: a page of the right address without the register's structure is no
 
 test("R2 R17: ecourt_roa matches only a member's own capture; any other origin is refused with K1492's why, and nothing is read from it", () => {
   const L = LOCATORS[FIRST];
-  /** @type {Array<CaptureOrigin | undefined>} */
+  /** @type {Array<JsonValue | undefined>} */
   const notMembers = [undefined, null, "fetch", "daemon", "acquisition", { kind: "fetch" }, "Member"];
   for (const origin of notMembers) {
     const d = EC.detect(ctxFor(ROA, { view: VIEWS[FIRST], locator: L.ecourt, origin }));
@@ -124,7 +126,7 @@ test("R2 R17: ecourt_roa matches only a member's own capture; any other origin i
     assert.deepEqual(r.parties, []);
     assert.match(String(r.failed), /an account-gated register is read only from a member's own capture/);
   }
-  /** @type {CaptureOrigin[]} */
+  /** @type {JsonValue[]} */
   const members = ["member", { kind: "member" }];
   for (const origin of members)
     assert.equal(EC.detect(ctxFor(ROA, { view: VIEWS[FIRST], locator: L.ecourt, origin })).confidence, "certain");
@@ -167,7 +169,7 @@ test("R3 R16 R17: the proceeding as each page states it, its number recognised t
   assert.equal(must(cl.proceeding.number).normal, "1:16-cv-00745");
   assert.equal(must(card.proceeding.number).normal, "A2106021");
   /* under the test profile, whose forms are other shapes, the same numbers are held as written, null, with why */
-  /** @type {Array<[CourtType, string, CaptureOrigin | undefined]>} */
+  /** @type {Array<[CourtType, string, JsonValue | undefined]>} */
   const underTest = [[CL, P2, undefined], [CPUC, CARD, undefined], [EC, ROA, "member"]];
   for (const [type, text, origin] of underTest) {
     const r = type.parse(ctxFor(text, { view: VIEWS[TEST], locator: LOCATORS[TEST].card, origin }));
@@ -361,7 +363,7 @@ test("R13 R15: pure and place-free: the same inputs give the same reading, the c
   Date.now = () => { throw new Error("the clock was read"); };
   globalThis.fetch = () => { throw new Error("the network was used"); };
   try {
-    /** @type {Array<[CourtType, string, CaptureOrigin | undefined]>} */
+    /** @type {Array<[CourtType, string, JsonValue | undefined]>} */
     const pure = [[CL, P2, undefined], [CPUC, DOCS, undefined], [CPUC, CARD, undefined], [EC, ROA, "member"]];
     for (const [type, text, origin] of pure) {
       const c = ctxFor(text, { view: VIEWS[FIRST], locator: LOCATORS[FIRST].documents, origin });
@@ -378,7 +380,7 @@ test("R17: a position is only what ctx.locate answers for where a part was read,
   /** @type {number[]} */
   const seen = [];
   /** @type {Locate} */
-  const locate = (offset) => { seen.push(offset); return offset < 50000 ? { kind: "doc-para", ref: "¶1", para: 0, run: null } : null; };
+  const locate = (offset) => { if (typeof offset !== "number") return null; seen.push(offset); return offset < 50000 ? { kind: "doc-para", ref: "¶1", para: 0, run: null } : null; };
   const r = CL.parse(ctxFor(P4, { view: VIEWS[FIRST], locate }));
   assert.ok(seen.length > r.rows.length);
   for (const x of r.rows) assert.ok(x.source === null || x.source.ref === "¶1");
@@ -401,4 +403,12 @@ test("R1 R2: the three types are registered through docprofile's seam in order, 
   const refused = registerCourtTypes(() => { throw new Error("refused"); });
   assert.deepEqual(refused.map((o) => o.registered), [false, false, false]);
   assert.equal(registerCourtTypes(null).every((o) => !o.registered && o.why), true);
+});
+
+test("R1 R2: docprofile's own registerDoctype takes the three types as they are, and its registry then holds them in order", () => {
+  const out = registerCourtTypes(registerDoctype);
+  assert.deepEqual(out.map((o) => [o.key, o.registered]), KEYS.map((k) => [k, true]));
+  const held = doctypes().filter((t) => KEYS.includes(t.key));
+  assert.deepEqual(held.map((t) => t.key), KEYS);
+  assert.deepEqual(held.map((t) => COURT_TYPES.some((c) => c === t)), [true, true, true]);
 });
