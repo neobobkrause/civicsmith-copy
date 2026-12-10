@@ -240,7 +240,7 @@
  * @property {string} [daemon] the `DAEMON_TOKEN` to restate
  * @property {boolean} [noSelf] leave out `SELF`
  * @property {readonly string[]} [profiles]
- * @property {readonly (string | null)[] | null} ownHosts the copy's own hosts; null or empty is none
+ * @property {readonly (string | null)[] | null} [ownHosts] the copy's own hosts; absent, null or empty is none
  * @property {boolean} [writeHosts] whether the hosts alone call for an upload
  */
 /**
