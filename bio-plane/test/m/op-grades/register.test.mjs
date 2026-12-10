@@ -7,27 +7,64 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hasWord, word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { collectDeclaredOps, declaredSentence } from "./declared.mjs";
+/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+
+/** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 let n = 0;
-const load = () => import(`../../../src/op-grades/index.mjs?instance=${n++}`);
+/** @returns {Promise<OpGrades>} */
+const load = async () => {
+  /** @type {OpGrades} */
+  const m = await import(`../../../src/op-grades/index.mjs?instance=${n++}`);
+  return m;
+};
+/** @returns {Promise<[OpGrades, OpGrades]>} */
 const twins = async () => [await load(), await load()];
+/** The hand reason an instance's NON_ACTS holds for `op`, which it must hold. @param {OpGrades} m @param {string} op @returns {string} */
+const handOf = (m, op) => {
+  const r = m.NON_ACTS[op];
+  assert.ok(r !== undefined, `${op} holds a hand reason`);
+  return r;
+};
 
-const KEY_A = WORD_ROWS[0][0];
-const KEY_B = WORD_ROWS[1][0];
+const KEY_A = String(WORD_ROWS[0]?.[0]);
+const KEY_B = String(WORD_ROWS[1]?.[0]);
 const MISSING_KEY = "op-grades.fixture.absent-key";
 const SENTENCE = "a fixture sentence that no list holds";
 
+/** An owner's row, with the members a case adds or changes.
+ *  @param {string} weight @param {string} description
+ *  @param {{readonly refusal?: string, readonly mutating?: boolean, readonly machineRefusal?: string, readonly consequence?: string,
+ *           readonly stamps?: readonly string[], readonly needs?: object, readonly machineClasses?: readonly string[]}} [extra] */
 const row = (weight, description, extra = {}) => ({
   classes: ["member"], mutating: weight !== "read", weight, description, fields: { accepts: [], requires: [] }, ...extra,
 });
 
 /** The four tables and the family list as plain data (this reads them). */
+/** @param {OpGrades} m @returns {unknown} */
 const state = (m) => JSON.parse(JSON.stringify({
   RUNGS: m.RUNGS, RUNG_ABSENT: m.RUNG_ABSENT, NON_ACTS: m.NON_ACTS, MACHINE_REFUSALS: m.MACHINE_REFUSALS, JUSTIFICATION_REFUSALS: m.JUSTIFICATION_REFUSALS,
 }));
-const added = (before, after) => Object.fromEntries(Object.keys(before).map((t) => [t,
-  Array.isArray(before[t]) ? after[t].slice(before[t].length) : Object.keys(after[t]).filter((op) => !(op in before[t])).sort()]));
-const refused = (code, op) => (e) => e.code === code && e.message.includes(op);
+/** What each table gained between two states. @param {unknown} before @param {unknown} after */
+const added = (before, after) => {
+  assert.ok(isAnswer(before) && isAnswer(after));
+  return Object.fromEntries(Object.keys(before).map((t) => {
+    const was = before[t], now = after[t];
+    if (isList(was)) {
+      assert.ok(isList(now), t);
+      return [t, now.slice(was.length)];
+    }
+    assert.ok(isAnswer(was) && isAnswer(now), t);
+    return [t, Object.keys(now).filter((op) => !(op in was)).sort()];
+  }));
+};
+/** Whether a thrown error is the refusal `code` naming `op`. @param {string} code @param {string} op */
+const refused = (code, op) => (/** @type {unknown} */ e) => e instanceof Error && "code" in e && e.code === code && e.message.includes(op);
 
 test("the fixture keys are real and distinct (the tests below read their words, they hold none)", () => {
   assert.ok(hasWord(KEY_A) && hasWord(KEY_B));
@@ -71,9 +108,17 @@ test("R49: an op with an owner row only is graded: a rung into RUNGS, a ground i
   /* control: everything the tables held is as it was, and only the five ops (and the code) were added */
   const before = state(ref);
   const after = state(m);
+  assert.ok(isAnswer(before) && isAnswer(after));
   for (const [table, content] of Object.entries(before)) {
-    if (Array.isArray(content)) assert.deepEqual(after[table].slice(0, content.length), content, table);
-    else for (const [op, value] of Object.entries(content)) assert.deepEqual(after[table][op], value, `${table}.${op}`);
+    /** @type {unknown} */
+    const now = after[table];
+    if (isList(content)) {
+      assert.ok(isList(now), table);
+      assert.deepEqual(now.slice(0, content.length), content, table);
+    } else {
+      assert.ok(isAnswer(content) && isAnswer(now), table);
+      for (const [op, value] of Object.entries(content)) assert.deepEqual(now[op], value, `${table}.${op}`);
+    }
   }
   assert.deepEqual(added(before, after), {
     RUNGS: ["fxreasoned", "fxrung", "fxterminal"],
@@ -104,6 +149,7 @@ test("R49: a description is a word key the list holds, or the sentence localize 
 test("R49: a weight the module cannot grade is refused naming the op, and nothing changes: irreversible, an unknown word, a "
    + "rung on a read, a read on a writing op, an absence on a read, none", async () => {
   const [m, ref] = await twins();
+  /** @type {[string, DeclaredRow][]} each op and its row; the last row's weight is deliberately absent */
   const cases = [
     ["fxirreversible", row("irreversible", KEY_A)],
     ["fxunknown", row("heavy", KEY_A)],
@@ -130,7 +176,7 @@ test("R49: a weight the module cannot grade is refused naming the op, and nothin
 test("R49: MACHINE_REFUSALS, CONSEQUENCE_STATEMENTS and IRREVERSIBLE_WEIGHT take nothing from a row", async () => {
   const [m, ref] = await twins();
   m.registerDeclaredOps({ fixture: { fxone: row("terminal", KEY_A, { machineRefusal: "MACHINE_CANNOT_FIXTURE", consequence: "x" }) } });
-  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const plain = (/** @type {unknown} */ x) => JSON.parse(JSON.stringify(x));
   assert.deepEqual(plain(m.MACHINE_REFUSALS), plain(ref.MACHINE_REFUSALS));
   assert.deepEqual(plain(m.CONSEQUENCE_STATEMENTS), plain(ref.CONSEQUENCE_STATEMENTS));
   assert.deepEqual([...m.IRREVERSIBLE_WEIGHT], [...ref.IRREVERSIBLE_WEIGHT]);
@@ -159,9 +205,11 @@ test("R49: with no registration two instances hold the same tables, and an empty
 test("R50: an owner row that disagrees with a hand row in weight is refused naming the op, for a rung, a ground and a read", async () => {
   const [, ref] = await twins();
   assert.equal(ref.RUNGS.cite, "reversible");
-  assert.equal(ref.RUNG_ABSENT.monitor.ground, "observational");
+  assert.equal(ref.RUNG_ABSENT.monitor?.ground, "observational");
   assert.equal(Object.hasOwn(ref.NON_ACTS, "holdsdue") && !Object.hasOwn(ref.RUNGS, "holdsdue") && !Object.hasOwn(ref.RUNG_ABSENT, "holdsdue"), true);
-  for (const [op, wrong, hand] of [["cite", "reasoned", ref.NON_ACTS.cite], ["monitor", "substrate", ref.NON_ACTS.monitor], ["holdsdue", "reversible", ref.NON_ACTS.holdsdue]]) {
+  /** @type {[string, string, string | undefined][]} each op, a weight that disagrees with its hand row, and the hand description */
+  const disagreeing = [["cite", "reasoned", ref.NON_ACTS.cite], ["monitor", "substrate", ref.NON_ACTS.monitor], ["holdsdue", "reversible", ref.NON_ACTS.holdsdue]];
+  for (const [op, wrong, hand] of disagreeing) {
     const [m, twin] = await twins();
     /* the description is the hand one, so the weight is all that disagrees */
     assert.throws(() => m.registerDeclaredOps({ fixture: { [op]: row(wrong, hand ?? SENTENCE) } }), refused("DECLARED_OP_DISAGREES", op), op);
@@ -178,7 +226,7 @@ test("R50: an owner row that disagrees with a hand row in description is refused
 
   const [m2, ref2] = await twins();
   const ok = m2.registerDeclaredOps({ fixture: {
-    monitor: row("observational", ref2.NON_ACTS.monitor), holdsdue: row("read", ref2.NON_ACTS.holdsdue), cite: row("reversible", SENTENCE),
+    monitor: row("observational", handOf(ref2, "monitor")), holdsdue: row("read", handOf(ref2, "holdsdue")), cite: row("reversible", SENTENCE),
   } });
   assert.deepEqual(ok.registered, [], "every op had a hand row, which stands (K4168)");
   assert.deepEqual(ok.agreed.sort(), ["cite", "holdsdue", "monitor"]);
@@ -190,7 +238,7 @@ test("R50: an op in the rows of two modules is refused naming it and both module
   assert.throws(() => m.registerDeclaredOps({
     "fixture-a": { fxuniq: row("reversible", KEY_A), fxtwice: row("reversible", KEY_A) },
     "fixture-b": { fxtwice: row("reversible", KEY_A) },
-  }), (e) => e.code === "DECLARED_OP_DUPLICATE" && e.message.includes("fxtwice") && e.message.includes("fixture-a") && e.message.includes("fixture-b"));
+  }), (/** @type {unknown} */ e) => e instanceof Error && "code" in e && e.code === "DECLARED_OP_DUPLICATE" && e.message.includes("fxtwice") && e.message.includes("fixture-a") && e.message.includes("fixture-b"));
   assert.deepEqual(state(m), state(ref));
   const [fresh] = await twins();
   fresh.registerDeclaredOps({ "fixture-a": { fxuniq: row("reversible", KEY_A) } });
@@ -198,6 +246,7 @@ test("R50: an op in the rows of two modules is refused naming it and both module
 });
 
 test("R50: a registration after a read of any of the four tables or of phoneOf, or after a registration, is refused naming the op", async () => {
+  /** @type {{readonly [name: string]: (m: OpGrades) => unknown}} */
   const reads = {
     RUNGS: (m) => m.RUNGS.cite,
     RUNG_ABSENT: (m) => Object.hasOwn(m.RUNG_ABSENT, "monitor"),
@@ -234,19 +283,26 @@ test("R50: a refused registration leaves the module open, so the corrected rows 
 /** Every owner's rows registered on a fresh instance, as `{ m, owed }`. An owner's own row the module cannot grade (a
     write-less op weighed as an act, `rung-on-read`) is that owner's to correct and is reported to BOB; the op is set aside
     so the rest are still checked against their hand rows. A disagreement is never set aside (R50). */
+/** @param {Record<string, DeclaredRow>} ops @param {Record<string, string>} owners */
 const registerOwners = async (ops, owners) => {
+  /** @type {Record<string, Record<string, DeclaredRow>>} */
   const byOwner = {};
-  for (const [op, d] of Object.entries(ops)) (byOwner[owners[op]] ??= {})[op] = d;
+  for (const [op, d] of Object.entries(ops)) (byOwner[String(owners[op])] ??= {})[op] = d;
+  /** @type {string[]} */
   const owed = [];
   for (let i = 0; i <= Object.keys(ops).length; i++) {
     const m = await load();
     try { m.registerDeclaredOps(byOwner); return { m, owed }; } catch (e) {
+      assert.ok(e instanceof Error && "code" in e && "op" in e, String(e));
       assert.notEqual(e.code, "DECLARED_OP_DISAGREES", e.message);
       assert.equal(e.code, "DECLARED_OP_BAD_WEIGHT", e.message);
       assert.ok(e.message.includes("rung-on-read"), e.message);
       assert.ok(e.op, e.message);
-      owed.push(e.op);
-      delete byOwner[owners[e.op]][e.op];
+      const op = String(e.op);
+      owed.push(op);
+      const rows = byOwner[String(owners[op])];
+      assert.ok(rows, op);
+      delete rows[op];
     }
   }
   throw new Error("registerOwners: no registration of the owners' rows was accepted");
@@ -261,7 +317,7 @@ test("R50 (B21): registering every owner's DECLARED_OPS meets no DECLARED_OP_DIS
 
 /* ---- R51 ----------------------------------------------------------------------------------------------------------- */
 /** A text as the owner declared it: a word key the list holds, or the sentence itself (R49's rule, read here). */
-const sentenceOf = (text) => (hasWord(text) ? word(text) : text);
+const sentenceOf = (/** @type {string} */ text) => (hasWord(text) ? word(text) : text);
 
 test("R51 (K4247): a declared op's NON_ACTS reason is its owner's word: after the owners register, each such reason equals the "
    + "owner's declared description; control: a read whose hand reason differs from its owner's is refused, and the owner's "
@@ -269,6 +325,7 @@ test("R51 (K4247): a declared op's NON_ACTS reason is its owner's word: after th
   /* The absences' `is` (RUNG_ABSENT) are not yet compared here: they disagree with their owners on 108 ops, open to BOB (K4247). */
   const { ops, owners } = await collectDeclaredOps(new URL("../../../../", import.meta.url).pathname);
   const { m, owed } = await registerOwners(ops, owners);
+  /** @type {string[]} */
   const compared = [];
   for (const [op, d] of Object.entries(ops)) {
     if (owed.includes(op) || !Object.hasOwn(m.NON_ACTS, op)) continue;
