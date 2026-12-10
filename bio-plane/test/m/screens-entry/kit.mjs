@@ -18,33 +18,175 @@ import { toSource } from "../../../src/interface-shell/index.mjs";
 import { storeWorld } from "../store-request/fixtures.mjs";
 import { scanner } from "../file-safety/fixture.mjs";
 export { SCREENS, SCREEN_WORDS, word, hasWord };
+/** @import { Kit, View, EntryScreen, EntryData, Read, OpAnswer, OpBody, Me, SessionView, Fragment, Fills, FieldValue, ChoiceOption, ActOptions, Ui, UiValue, Sent, After } from "../../../src/screens-entry/index.mjs" */
+
+/* ---- The kinds this kit states, for every test file of the module ---- */
+
+/**
+ * An element of the drawn HTML as `html` reads it: its tag (lower case; `#root` for the tree's root), its attributes by name
+ * (each unescaped), its children in order, and the element it is in (none for the root).
+ * @typedef {Object} HtmlElement
+ * @property {string} tag
+ * @property {{[name: string]: string}} attrs
+ * @property {HtmlNode[]} children
+ * @property {HtmlElement} [parent]
+ * @property {undefined} [text] an element holds no text of its own
+ */
+/**
+ * A run of text in the drawn HTML (unescaped), and the element it is in.
+ * @typedef {Object} HtmlText
+ * @property {string} text
+ * @property {HtmlElement} parent
+ * @property {undefined} [tag] text has no tag
+ */
+/** An element or a run of text. @typedef {HtmlElement | HtmlText} HtmlNode */
+/**
+ * An op's answer as the stand-in plane hands it on: the module's `OpAnswer` (the envelope `{ok, result}` or the result itself),
+ * and the `reason` a refusal may carry in place of its code.
+ * @typedef {OpAnswer & {reason?: string, result?: Answer}} Answer
+ */
+/**
+ * A fault a test's table answers an op with, in place of the world: `"none"` (no answer), `"pending"` (never answered), a
+ * refusal `{ok: false, code}` (the code may be left out), or an answer.
+ * @typedef {"none" | "pending" | null | Answer} Fault
+ */
+/** A table's entry: a fault, or a function of the request's body and query giving one. @typedef {Fault | ((body: OpBody | undefined, query: {[name: string]: string}) => Fault)} FaultEntry */
+/** The faults by op (`open`'s `table`). @typedef {{[op: string]: FaultEntry}} FaultTable */
+/**
+ * How the plane answered a request, as the shell reads it: no answer (`silent`), `pending`, `refused` (its code, and the
+ * refusal's own members), or `ok` (the result, `value`, and the envelope, `json`).
+ * @typedef {{kind: "silent"} | {kind: "pending"} | {kind: "refused", code: string, fields: Answer} | {kind: "ok", value: Answer, json: Answer}} Answered
+ */
+/** A request's parts as the stand-in sends them: the JSON body and the address's query, either left out. @typedef {{body?: OpBody | undefined, query?: {[name: string]: string} | undefined}} Asked */
+/**
+ * One request the screen made, as the plane saw it.
+ * @typedef {Object} SentRequest
+ * @property {string} op
+ * @property {{[name: string]: string}} query the address's query (`{}` for none)
+ * @property {OpBody | undefined} body
+ * @property {boolean} header whether it carried the session's token
+ * @property {string | null} token the token it carried
+ * @property {Answered | null} answer how the plane answered (null until it has)
+ */
+/**
+ * Who is signed in, as the stand-in shell reads `whoami` (interface-shell R12, R32): the module's `Me`, and what the shell's
+ * gate reads of it.
+ * @typedef {Me & {member?: string, capabilities?: string[], tokenClass?: string}} ShellMe
+ */
+/** The reads' answers by name, as `readAll` writes them. @typedef {{[name: string]: Read<object>}} Data */
+/** The screen's page memory by name, as the kit's `set` writes it. @typedef {{[name: string]: UiValue}} UiStore */
+/**
+ * The view the stand-in shell hands a screen (a `View`): who is signed in as the shell reads it, and the shell's parts (none here).
+ * @typedef {Object} ShellView
+ * @property {EntryData} data
+ * @property {Ui} ui
+ * @property {ShellMe | null} me
+ * @property {SessionView} session
+ * @property {Fragment} fragment
+ * @property {string | null} subject
+ * @property {string} origin
+ * @property {{[part: string]: string}} parts
+ */
+/** How a session was handed to the shell (`cs.signin`'s options as given). @typedef {{device?: string, handle?: string, stay?: boolean}} SignInGiven */
+/**
+ * The stand-in kit: the module's `Kit`, and what the stand-in adds (the shell's gate, `can`, and the page clock, `now`).
+ * @typedef {Kit & {can: (op: string) => boolean, now: () => number}} StandInKit
+ */
+/** A timer a screen set (`cs.later`): when it is due, and what it runs (none once run). @typedef {{at: number, fn: ((cs: Kit, view: View) => void) | null}} Timer */
+/** What was drawn beside a refused act: the key a screen refused with itself, or the plane's code, and the words drawn. @typedef {{key?: string, code?: string | undefined, text: string}} RefusedShown */
+/** `press`'s options: the button's `data-*` to match, the fields to fill. @typedef {{data?: {[name: string]: string | number | boolean}, values?: {[id: string]: FieldValue}}} PressOptions */
+/** `press`'s answer: the requests the act made, and whether it was refused. @typedef {{sent: SentRequest[], refused: boolean}} Pressed */
+/**
+ * `open`'s options.
+ * @typedef {Object} OpenOptions
+ * @property {FaultTable} [table] the faults only, by op
+ * @property {SessionView} [session] the session record's state (`view.session`)
+ * @property {Fragment} [fragment] what the shell took from the address
+ * @property {ShellMe | null} [me] who is signed in (else read from the world as `as`)
+ * @property {string | null} [subject] the address's subject
+ * @property {unknown} [world] the plane behind the screen: store-request's world (its `storeWorld()`)
+ * @property {{token: string | null} | null} [as] the member signed in: her token
+ * @property {boolean} [page] the screen as the served page holds it (`served`)
+ */
+/**
+ * A screen opened: what it was drawn from, what it asked and did, and what it drew.
+ * @typedef {Object} Opened
+ * @property {Readonly<EntryScreen>} spec
+ * @property {SentRequest[]} requests every request, in order
+ * @property {{answer: OpAnswer | null | undefined, opts: SignInGiven}[]} signins each session handed to the shell
+ * @property {string[]} gone each screen it went to (`screen/sub`)
+ * @property {[string, null, {joined: boolean}][]} wizards each wizard started
+ * @property {{name: string, text: string}[]} saves each file offered
+ * @property {string[]} copies each text offered to copy
+ * @property {Timer[]} timers
+ * @property {number} now the page clock
+ * @property {RefusedShown | null} refused the last act's refusal
+ * @property {string | null} token the session's token
+ * @property {ShellView} view
+ * @property {{[id: string]: FieldValue}} fields what the fields hold (filled by a test or the screen)
+ * @property {string} html the last drawing
+ * @property {HtmlElement} tree the last drawing, read
+ * @property {string} text the last drawing's text
+ * @property {boolean} [notFound] a read of the subject was refused as not found
+ * @property {(names: string[] | null) => Promise<void>} readAll the reads named (all for null) read again, and a redraw
+ * @property {(op: string, o?: PressOptions) => Promise<Pressed>} press
+ * @property {(ms: number) => Promise<void>} tick the page clock moved on
+ * @property {() => string} drawn every drawing, joined
+ */
+/** A screen drawn in one of its states (`scenes`). @typedef {{label: string, id: string, o: Opened}} Scene */
 
 /** A screen as the served page holds it (interface-shell R21, "self-contained"): every function by its own text, evaluated outside the
- *  module, so a name the module declares at its own scope is not there (a `ReferenceError` when the function runs, as in the page). */
+ *  module, so a name the module declares at its own scope is not there (a `ReferenceError` when the function runs, as in the page).
+ *  @param {Readonly<EntryScreen>} spec
+ *  @returns {Readonly<EntryScreen>} */
 export function served(spec) {
+  /** @param {unknown} v @returns {unknown} */
   const back = (v) => {
     if (typeof v === "function") return (0, eval)("(" + toSource(v) + ")");
-    if (Array.isArray(v)) return v.map(back);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)]));
+    if (Array.isArray(v)) {
+      /** @type {readonly unknown[]} */
+      const list = v;
+      return list.map(back);
+    }
+    if (v && typeof v === "object") {
+      /** @type {[string, unknown][]} */
+      const pairs = Object.entries(v);
+      return Object.fromEntries(pairs.map(([k, x]) => [k, back(x)]));
+    }
     return v;
   };
-  return back(spec);
+  // the page's own text evaluated has no type: the screen it was made from is what it holds (S9, listed)
+  return /** @type {Readonly<EntryScreen>} */ (back(spec));
 }
 
 /** A fresh world over the real store (store-request R16–R19): claimed by the founder, or unclaimed when a test walks the claim.
+ *  `env` the platform's bindings the world is given.
+ *  @param {{claimed?: boolean, env?: {[name: string]: unknown}}} [o]
  */
 export const worldOf = ({ claimed = true, ...o } = {}) => storeWorld({ claimed, ...o });
 /** The binding `FILE_SCANNER` as a platform double: file-safety's own scanner stand-in (its `fixture.mjs`, answering as `file-scanner`'s
  *  Provides state), reached by an address or a `Request` as a service binding is. `script` is that double's (`signatures`, `test`, ...). */
 export function scannerBinding(script = {}) {
   const s = scanner(script);
-  return { calls: s.calls, fetch: (input, init) => s.fetch(input instanceof Request ? input : new Request(input, init)) };
+  return {
+    calls: s.calls,
+    /**
+     * @param {Request | string | URL} input
+     * @param {{method?: string, headers?: Headers | {[name: string]: string} | readonly (readonly [string, string])[], body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} [init]
+     */
+    fetch: (input, init) => s.fetch(input instanceof Request ? input : new Request(input, init)),
+  };
 }
 /** The sealing secret a team's keys are kept under (a binding of the platform, which a world is given when a test keeps a key). */
 export const SEAL = "a-long-seal-secret-for-the-test-only";
 /** A member made by the founder's real acts on a team the page itself claimed (a world's own `signIn` needs a team the world claimed): her
  *  `memberadd` (an administrator's, with the password asked again first), the invitation's `enroll` with a password of her own, then
- *  `login`. Answers `{handle, token, password}`. */
+ *  `login`. Answers `{handle, token, password}`.
+ *  @param world store-request's world
+ *  @param {{token: string | null} | null} founder
+ *  @param {string} founderPassword
+ *  @param {string} handle
+ *  @param {{admin?: boolean}} [o] */
 export async function enrol(world, founder, founderPassword, handle, { admin = false } = {}) {
   await act(world, founder, "reauth", { body: { password: founderPassword } });
   const added = await act(world, founder, "memberadd", { body: { memberId: handle, cover: `the world's member ${handle}`, ...(admin ? { role: "admin" } : {}) } });
@@ -54,26 +196,43 @@ export async function enrol(world, founder, founderPassword, handle, { admin = f
   return { handle, token: login.token, password };
 }
 
-/** The founder's session on a team she claimed before the handle was asked (credentials R1: a claim with no handle holds none; she signs in as `admin`). */
+/** The founder's session on a team she claimed before the handle was asked (credentials R1: a claim with no handle holds none; she signs in as `admin`).
+ *  @param {{env?: {[name: string]: unknown}, password?: string}} [o] */
 export async function oldFounder({ env = {}, password = "founder long password" } = {}) {
   const world = await worldOf({ claimed: false, env: { ACCOUNT_SEAL_SECRET: SEAL, ...env } });
   await world.claim({ password });
   const login = await act(world, null, "login", { body: { handle: "admin", password, device: "own" } });
   return { world, as: { token: login.token }, password };
 }
-/** The password asked again before an act that keeps a key or changes administrators (credentials R66), as the shell asks it. */
+/** The password asked again before an act that keeps a key or changes administrators (credentials R66), as the shell asks it.
+ *  @param world store-request's world
+ *  @param {{token: string | null} | null} as
+ *  @param {string} [password] */
 export const reauth = (world, as, password) => act(world, as, "reauth", { body: { password: password ?? world.password } });
 
 // ---- every screen in its states, over a team with everything set and a team with nothing ----
-const memo = new Map();
+/**
+ * A function of `(full, page)` that runs once for each pair, its answer kept.
+ * @template T
+ * @param {(full: boolean, page: boolean) => T} build
+ * @returns {(full: boolean, page?: boolean) => T}
+ */
+const once = (build) => {
+  /** @type {Map<string, T>} */
+  const memo = new Map();
+  return (full, page = false) => {
+    const key = full + ":" + page;
+    let got = memo.get(key);
+    if (got === undefined) { got = build(full, page); memo.set(key, got); }
+    return got;
+  };
+};
 /** `scenes(full)`: each screen drawn in the states the module draws it, once (the pages are read-only; a test that presses opens its own),
  *  over the real store: a team with every part the founder can set already set (`full`), or with nothing set. Answers
- *  `{pages: [{label, id, o}], acted: [{label, id, o}] (after an act), places}`; `places` the plane's own place names, record data. */
-export function scenes(full, page = false) {
-  const key = full + ":" + page;
-  if (!memo.has(key)) memo.set(key, buildScenes(full, page));
-  return memo.get(key);
-}
+ *  `{pages: [{label, id, o}], acted: [{label, id, o}] (after an act), places}`; `places` the plane's own place names, record data.
+ *  (Its answer also holds the team's `world` and its founder `admin`, store-request's.) */
+export const scenes = once(buildScenes);
+/** @param {boolean} full @param {boolean} [served] */
 async function buildScenes(full, served = false) {
   const env = { ACCOUNT_SEAL_SECRET: SEAL, FILE_SCANNER: scannerBinding() };
   const FPW = "a founder long password";
@@ -103,7 +262,11 @@ async function buildScenes(full, served = false) {
   const reset = (await act(world, admin, "passwordresetlink", { body: { member: "mai" } })).link;
   const unclaimed = await worldOf({ claimed: false, env });
   const old = await oldFounder({ env });
-  const pages = [], acted = [];
+  /** @type {Scene[]} */
+  const pages = [];
+  /** @type {Scene[]} */
+  const acted = [];
+  /** @param {string} label @param {string} id @param {OpenOptions} opts */
   const page = async (label, id, opts) => { pages.push({ label, id, o: await open(id, { ...opts, page: served }) }); };
   await page("front", "front", { world });
   await page("front signedout", "front", { world, session: { state: "signedout", handle: "mai" } });
@@ -127,6 +290,7 @@ async function buildScenes(full, served = false) {
   await lockedTeam.world.tick(31 * 60e3);
   await page("front locked", "front", { world: lockedTeam.world, as: lou, session: { state: "locked", handle: "lou" } });
   // the states only an act reaches: the codes shown, a handle chosen, an administrator invited, a password set, a member enrolled
+  /** @param {string} label @param {string} id @param {OpenOptions} opts @param {string} op @param {{[id: string]: FieldValue}} values */
   const press = async (label, id, opts, op, values) => { const o = await open(id, { ...opts, page: served }); await o.press(op, { values }); acted.push({ label: id + " after " + op, id, o }); };
   const fresh = await worldOf({ claimed: false, env });
   await press("claim", "setup", { world: fresh, fragment: { boot: "otp" } }, "claim", { "su-handle": "rivera", "su-pw": "a long password!", "su-pw2": "a long password!" });
@@ -148,7 +312,8 @@ async function buildScenes(full, served = false) {
 /** A 1×1 PNG, the logo a team sets. */
 export const LOGO_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg==";
 /** The world's team as the founder's real acts make it: a name, a public description, a logo (each only when asked), the founder
- *  signed in (`admin`). */
+ *  signed in (`admin`).
+ *  @param {{name?: string | null, description?: {focus: string, purpose: string} | null, logo?: boolean, visibility?: string, claimed?: boolean}} [o] */
 export async function team({ name = "River Town Tenants", description = { focus: "Leases on public land", purpose: "We check the public body's own terms." }, logo = true, visibility = "public", claimed = true } = {}) {
   const world = await worldOf({ claimed });
   const admin = claimed ? await world.signIn("admin") : null;
@@ -158,13 +323,21 @@ export async function team({ name = "River Town Tenants", description = { focus:
   return { world, admin };
 }
 /** The page's request to the world's door, as the shell sends it (interface-shell `send`): the op and query in the address, a
- *  body as JSON, the bearer token only when the request is not public. */
+ *  body as JSON, the bearer token only when the request is not public. Answers the door's answer (store-request's).
+ *  @param world store-request's world
+ *  @param {string} op
+ *  @param {Asked} [req]
+ *  @param {string | null} [token] */
 export async function viaDoor(world, op, req = {}, token = null) {
   const qs = new URLSearchParams({ op, ...Object.fromEntries(Object.entries(req.query || {}).filter(([, v]) => v !== undefined && v !== null)) });
   const init = req.body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req.body) };
   return world.door({ url: `/api/?${qs}`, init }, token ? { token } : null);
 }
-/** An act or read made by real means, answered as the result it gave: `act(world, as, op, body)` (a refused one throws, naming the op). */
+/** An act or read made by real means, answered as the result it gave: `act(world, as, op, body)` (a refused one throws, naming the op).
+ *  @param world store-request's world
+ *  @param {{token: string | null} | null} as
+ *  @param {string} op
+ *  @param {Asked} [req] */
 export async function act(world, as, op, { body, query } = {}) {
   const a = await viaDoor(world, op, { body, query }, as ? as.token : null);
   const r = a.json && a.json.result !== undefined ? a.json.result : a.json;
@@ -173,7 +346,7 @@ export async function act(world, as, op, { body, query } = {}) {
 }
 
 // ---- the words: WORD_ROWS, as the shell carries them to the page (interface-shell R5) ----
-const WORDS = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
+const WORDS = new Map(WORD_ROWS.map(/** @returns {[string, string]} */ (r) => [r[0], r[1]]));
 export { WORDS };
 /** A key's sentence read through `word`, each placeholder given as its own `{name}`. */
 const NAMES = new Proxy({}, {
@@ -181,53 +354,74 @@ const NAMES = new Proxy({}, {
   has: () => true,
   getOwnPropertyDescriptor: (t, n) => ({ value: "{" + String(n) + "}", writable: false, enumerable: true, configurable: true }),
 });
+/** @param {string} key @returns {string} */
 export const sentence = (key) => word(key, NAMES);
 
-export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @type {{[c: string]: string}} */
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** @param {string | number | boolean | null | undefined} s @returns {string} */
+export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC[c] ?? c);
+/** @type {{[name: string]: string}} */
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'" };
-export const unescape = (s) => String(s).replace(/&(amp|lt|gt|quot|#39|apos);/g, (m, e) => ENT[e]);
+/** @param {string} s @returns {string} */
+export const unescape = (s) => String(s).replace(/&(amp|lt|gt|quot|#39|apos);/g, (m) => ENT[m.slice(1, -1)] ?? m);
+/** @param {string} s @returns {string} */
 export const squash = (s) => String(s).replace(/\s+/g, " ").trim();
+/** @type {Set<string | undefined>} */
 const usedKeys = new Set();
+/** The keys drawn so far (none for a save, copy or sign-out drawn with no label). @returns {Set<string | undefined>} */
 export const used = () => new Set(usedKeys);
 /** The shell's `w(key, fills)`: escaped, each `{name}` filled (a `{html}` fill inserted as it is); an unknown key draws
- *  as itself (interface-shell R5's fallback). */
+ *  as itself (interface-shell R5's fallback).
+ *  @param {string | undefined} key
+ *  @param {Fills} [fills]
+ *  @returns {string} */
 export function w(key, fills) {
   usedKeys.add(key);
-  const t = WORDS.has(key) ? WORDS.get(key) : key;
-  return esc(t).replace(/\{(\w+)\}/g, (m, n) => {
+  const t = key !== undefined && WORDS.has(key) ? WORDS.get(key) : key;
+  return esc(t).replace(/\{(\w+)\}/g, (m) => {
+    const n = m.slice(1, -1);
     if (!fills || !(n in fills)) return m;
     const v = fills[n];
     return v && typeof v === "object" && "html" in v ? v.html : esc(v);
   });
 }
-/** A word's text as the member reads it. */
+/** A word's text as the member reads it. @param {string} key @param {Fills} [fills] @returns {string} */
 export const said = (key, fills) => squash(unescape(w(key, fills)));
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+/** @param {string | null | undefined} iso @returns {string} */
 export function date(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
   if (!m) return "";
-  return w("date.daymonthyear", { day: String(+m[3]), month: { html: w("date.month." + MONTHS[+m[2] - 1]) }, year: m[1] });
+  return w("date.daymonthyear", { day: String(+(m[3] ?? "")), month: { html: w("date.month." + MONTHS[+(m[2] ?? "") - 1]) }, year: m[1] });
 }
+/** @param {string | null | undefined} iso @returns {string} */
 export const day = (iso) => squash(unescape(date(iso)));
 
 // ---- reading HTML (as screens-settings' kit reads it) ----
 const VOID = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+/** @param {string} s @returns {HtmlElement} */
 export function html(s) {
+  /** @type {HtmlElement} */
   const root = { tag: "#root", attrs: {}, children: [] };
   let cur = root;
   const re = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|(<)/g;
+  /** @type {RegExpExecArray | null} */
   let m;
   while ((m = re.exec(s))) {
     if (m[1]) {
       const tag = m[1].toLowerCase();
       let c = cur;
-      while (c !== root && c.tag !== tag) c = c.parent;
+      // every element but the root is in one: the root is never passed
+      while (c !== root && c.tag !== tag) c = c.parent ?? root;
       if (c === root) throw new Error(`a closing </${tag}> with no element open`);
-      cur = c.parent;
+      cur = c.parent ?? root;
     } else if (m[2]) {
       const tag = m[2].toLowerCase();
+      /** @type {{[name: string]: string}} */
       const attrs = {};
-      for (const a of m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attrs[a[1].toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      for (const a of (m[3] ?? "").matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attrs[(a[1] ?? "").toLowerCase()] = unescape(a[2] ?? a[3] ?? a[4] ?? "");
+      /** @type {HtmlElement} */
       const el = { tag, attrs, children: [], parent: cur };
       cur.children.push(el);
       if (!VOID.has(tag) && !m[4]) cur = el;
@@ -237,15 +431,23 @@ export function html(s) {
   if (cur !== root) throw new Error(`<${cur.tag}> left open`);
   return root;
 }
+/** Every node under `n`, in document order. @param {HtmlElement} n @returns {Generator<HtmlNode, void, undefined>} */
 export function* walk(n) { for (const c of n.children || []) { yield c; if (c.tag) yield* walk(c); } }
-export const all = (n, pred) => [...walk(n)].filter((c) => c.tag && pred(c));
+/** @param {HtmlElement} n @param {(e: HtmlElement) => unknown} pred @returns {HtmlElement[]} */
+export const all = (n, pred) => [...walk(n)].flatMap((c) => (c.tag && pred(c) ? [c] : []));
+/** @param {HtmlNode} n @returns {string} */
 export const textOf = (n) => (n.text !== undefined ? n.text : (n.children || []).map(textOf).join(""));
-export const texts = (n) => [...walk(n)].filter((c) => c.text !== undefined && c.text.trim()).map((c) => squash(c.text));
+/** @param {HtmlElement} n @returns {string[]} */
+export const texts = (n) => [...walk(n)].flatMap((c) => (c.text !== undefined && c.text.trim() ? [squash(c.text)] : []));
+/** @param {HtmlElement} n @returns {HtmlElement[]} */
 export const acts = (n) => all(n, (e) => e.tag === "button" && e.attrs["data-act"]);
-export const actOps = (n) => [...new Set(acts(n).map((e) => e.attrs["data-act"]))].sort();
+/** @param {HtmlElement} n @returns {string[]} */
+export const actOps = (n) => [...new Set(acts(n).flatMap((e) => { const op = e.attrs["data-act"]; return op === undefined ? [] : [op]; }))].sort();
+/** @param {HtmlElement} n @returns {(string | undefined)[]} */
 export const links = (n) => all(n, (e) => e.tag === "a").map((e) => e.attrs.href);
 
 // ---- the plane ----
+/** @param {Fault} a @returns {Answered} */
 const answerOf = (a) => {
   if (a === "none" || a === null) return { kind: "silent" };
   if (a === "pending") return { kind: "pending" };
@@ -255,25 +457,37 @@ const answerOf = (a) => {
   return { kind: "ok", value: a && a.result !== undefined ? a.result : a, json: a && a.result !== undefined ? a : { ok: true, result: a } };
 };
 const NOT_FOUND = /^NO_SUCH_|_NOT_FOUND$|^NOT_FOUND$/;
+/** One turn of the event loop. @returns {Promise<void>} */
+const turn = () => new Promise((r) => setImmediate(r));
 
 /**
  * Draws screen `id` as the shell would: `session` the record's state (`view.session`), `fragment` what the shell took
  * from the address (`view.fragment`), `world` the plane behind it and `as` the member signed in (her whoami is `view.me`),
  * `table` the faults only (op → `"pending"`, `"none"`), `subject` the address's subject.
+ * @param {string} id
+ * @param {OpenOptions} [options]
+ * @returns {Promise<Opened>}
  */
 export async function open(id, { table = {}, session = { state: "none" }, fragment = {}, me = null, subject = null, world = null, as = null, page = false } = {}) {
   const found = SCREENS.find((s) => s.id === id);
   if (!found) throw new Error("no screen " + id);
   const spec = page ? served(found) : found;
-  const o = { spec, requests: [], signins: [], gone: [], wizards: [], saves: [], copies: [], timers: [], now: 0, refused: null, token: as ? as.token : session.state === "live" || session.state === "locked" ? "tok-locked" : null };
+  /** @type {UiStore} */
   const ui = {};
+  /** @type {Data} */
   const data = {};
   if (world && as && !me) me = (await viaDoor(world, "whoami", {}, as.token)).json.result;
+  /** @type {ShellView} */
   const view = { subject, data, ui, me, session, fragment: { ...fragment }, origin: "https://group.example", parts: {} };
-  o.view = view;
+  /** @type {Opened} */
+  const o = { spec, requests: [], signins: [], gone: [], wizards: [], saves: [], copies: [], timers: [], now: 0, refused: null, token: as ? as.token : session.state === "live" || session.state === "locked" ? "tok-locked" : null,
+    view, fields: {}, html: "", tree: { tag: "#root", attrs: {}, children: [] }, text: "", readAll, press, tick, drawn: () => drawn.join("\n") };
+  /** @type {string[]} */
   let drawn = [];
+  /** @param {string} op @returns {boolean | undefined} */
   const isPublic = (op) => OPS[op] && OPS[op].classes === null;
   // interface-shell R12, R46: before a session only public ops are drawn; with one, R12's gate
+  /** @param {string} op @returns {boolean} */
   const can = (op) => {
     if (!OPS[op]) return false;
     if (!view.me) return isPublic(op) || (op === "unlock" && session.state === "locked");
@@ -284,23 +498,28 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
     return set.has(op) || op === "unlock";
   };
   let inflight = 0;
+  /** @param {string} op @param {Asked} [req] @returns {Promise<Answered>} */
   async function request(op, req = {}) {
     inflight++;
     try { return await send(op, req); } finally { inflight--; }
   }
+  /** @param {string} op @param {Asked} [req] @returns {Promise<Answered>} */
   async function send(op, req = {}) {
     const header = !!(o.token && !isPublic(op));
+    /** @type {SentRequest} */
     const rec = { op, query: req.query || {}, body: req.body, header, token: header ? o.token : null, answer: null };
     o.requests.push(rec);
-    let a = table[op];
-    if (typeof a === "function") a = a(req.body, req.query || {});
+    const given = table[op];
+    const a = typeof given === "function" ? given(req.body, req.query || {}) : given;
     if (a === undefined) {
       if (!world) throw new Error(`${id}: ${op} asked, and no plane behind the screen (open it with a world)`);
-      a = (await viaDoor(world, op, req, header ? o.token : null)).json;
+      return (rec.answer = answerOf((await viaDoor(world, op, req, header ? o.token : null)).json));
     }
     return (rec.answer = answerOf(a));
   }
+  /** @returns {StandInKit} */
   const kitOf = () => {
+    /** @type {StandInKit} */
     const cs = {
       w, esc, date: (iso) => date(iso),
       get me() { return view.me; },
@@ -312,10 +531,12 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       },
       set(k, v) { ui[k] = v; draw(); },
       fill(fid, v) { o.fields[fid] = v; },
+      /** @param {string} screen @param {string} [sub] */
       go(screen, sub) { o.gone.push(screen + (sub ? "/" + sub : "")); },
       later(ms, fn) { o.timers.push({ at: o.now + ms, fn }); },
       now: () => o.now,
       async call(op, req = {}) { const a = await request(op, req); return a.kind === "ok" ? a.json : a.kind === "refused" ? a.fields : null; },
+      /** @param {OpAnswer | null | undefined} answer @param {SignInGiven} [opts] */
       async signin(answer, opts = {}) {
         o.signins.push({ answer, opts }); if (!(answer && answer.token)) return false; o.token = answer.token;
         // the member the shell reads once the session is handed over (whoami, interface-shell R32): the world's own answer
@@ -325,22 +546,37 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       },
       wizard(...a) { o.wizards.push(a); },
       // interface-shell R47: each answers its own control, bound by the shell
+      /** @param {string} name @param {string} text @param {{label?: string}} [opt] */
       save(name, text, opt = {}) { o.saves.push({ name, text }); return `<button type="button" class="cs-btn" data-shell="save" data-name="${esc(name)}">${w(opt.label)}</button>`; },
+      /** @param {string} text @param {{label?: string}} [opt] */
       copy(text, opt = {}) { o.copies.push(text); return `<button type="button" class="cs-btn" data-shell="copy">${w(opt.label)}</button>`; },
+      /** @param {{label?: string}} [opt] */
       signout(opt = {}) { return `<button type="button" class="cs-btn" data-shell="signout">${w(opt.label)}</button>`; },
+      /**
+       * @template T
+       * @param {Read<T> | string | undefined} r a read, or a read's name
+       * @param {(value: T) => string} inner
+       * @param {{empty?: string}} [opt]
+       */
       state(r, inner, opt = {}) {
-        if (typeof r === "string") r = data[r];
+        // a read by name: the kit's own record, whose answer is the one that read's (the stand-in's wider form; no screen of this module uses it)
+        if (typeof r === "string") r = /** @type {Read<T> | undefined} */ (data[r]);
         if (!r || r.state === "loading") return `<p class="cs-state" data-state="loading">${w("state.loading")}</p>`;
-        if (r.state === "failed") return `<p class="cs-state" data-state="failed">${w("state.failed", { reason: { html: r.refusal ? r.refusal.words : "" } })}</p>`;
-        if (r.state === "empty") return `<p class="cs-state" data-state="empty">${w(opt.empty || "state.empty")}</p>`;
-        return inner(r.value);
+        if (r.state === "failed") return `<p class="cs-state" data-state="failed">${w("state.failed", { reason: { html: r.refusal ? r.refusal.words ?? "" : "" } })}</p>`;
+        const value = r.value;
+        // an answer of none is drawn empty (`readAll` records it so)
+        if (r.state === "empty" || value === null) return `<p class="cs-state" data-state="empty">${w(opt.empty || "state.empty")}</p>`;
+        return inner(value);
       },
+      /** @param {string} op @param {ActOptions & {fills?: Fills}} [opt] */
       act(op, opt = {}) {
         const a = spec.acts.find((x) => x.op === op);
         if (!a || !can(op)) return "";
         const dat = Object.entries(opt.data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
-        return `<button type="button" class="cs-btn" data-act="${op}"${dat}>${w(opt.label || a.label || "act." + op + ".label." + id, opt.fills)}</button>`;
+        const own = "label" in a && typeof a.label === "string" ? a.label : undefined;
+        return `<button type="button" class="cs-btn" data-act="${op}"${dat}>${w(opt.label || own || "act." + op + ".label." + id, opt.fills)}</button>`;
       },
+      /** @param {string | null} [t] */
       title(t) { return `<h1 class="t-title">${t === undefined || t === null ? w("screen." + id + ".name") : esc(t)}</h1>`; },
       sec(k, inner, opt = {}) { return `<section class="cs-section"><h2>${w(k, opt.fills)}</h2>${inner}</section>`; },
       field(fid, k, opt = {}) {
@@ -351,6 +587,7 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       },
       // interface-shell R27 (N986): options by key `[value, key]`, or record data `{value, text}` drawn escaped
       choice(fid, k, options, opt = {}) {
+        /** @param {[string, string, Fills?] | ChoiceOption} x @returns {[string, string]} */
         const opt1 = (x) => (Array.isArray(x) ? [x[0], w(x[1], x[2])] : [x.value, esc(x.text)]);
         return `<div class="cs-field"><label for="${esc(fid)}">${w(k)}</label><select id="${esc(fid)}" class="cs-input">${options.map((x) => { const [v, t] = opt1(x); return `<option value="${esc(v)}"${opt.value === v ? " selected" : ""}>${t}</option>`; }).join("")}</select></div>`;
       },
@@ -360,13 +597,13 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
     };
     return cs;
   };
-  o.fields = {};
   function draw() {
     o.html = spec.render(kitOf(), view);
     o.tree = html(o.html);
     o.text = squash(textOf(o.tree));
     drawn.push(o.html);
   }
+  /** @param {string[] | null} names */
   async function readAll(names) {
     const specs = spec.reads ? spec.reads(view) || {} : {};
     for (const [n, r] of Object.entries(specs)) {
@@ -374,65 +611,73 @@ export async function open(id, { table = {}, session = { state: "none" }, fragme
       const a = await request(r.op, { query: r.query, body: r.body });
       if (a.kind === "pending") { data[n] = { state: "loading", value: null, refusal: null }; continue; }
       if (a.kind === "ok") {
+        /** @type {object} */
         const v = a.value;
         const empty = r.empty ? !!r.empty(v) : v === null || v === undefined || (Array.isArray(v) && !v.length);
         data[n] = { state: empty ? "empty" : "ok", value: v, refusal: null };
-      } else if (a.kind === "refused") data[n] = { state: "failed", value: null, refusal: { code: a.code, get words() { return WORDS.has("refusal." + a.code) ? w("refusal." + a.code) : esc(a.code); } } };   // read, so drawn, only by a screen that draws the failure
+      } else if (a.kind === "refused") { const code = a.code; data[n] = { state: "failed", value: null, refusal: { code, get words() { return WORDS.has("refusal." + code) ? w("refusal." + code) : esc(code); } } }; }   // read, so drawn, only by a screen that draws the failure
       else data[n] = { state: "failed", value: null, refusal: { code: null, words: w("state.failed", { reason: "" }) } };
-      if (r.subject && a.kind === "refused" && NOT_FOUND.test(a.code)) o.notFound = true;
+      if ("subject" in r && r.subject && a.kind === "refused" && NOT_FOUND.test(a.code)) o.notFound = true;
     }
     draw();
   }
-  o.readAll = readAll;
   draw();
   await readAll(null);
   /** Runs act `op` as the shell does: the fields filled (`values`), the button's `data-*` matched (`data`). Answers the
-   *  requests it made, and whether it was refused (`o.refused` the words drawn beside it). */
-  o.press = async (op, { data: d = {}, values = {} } = {}) => {
+   *  requests it made, and whether it was refused (`o.refused` the words drawn beside it).
+   *  @param {string} op @param {PressOptions} [options] @returns {Promise<Pressed>} */
+  async function press(op, { data = {}, values = {} } = {}) {
     Object.assign(o.fields, values);
-    const btn = acts(o.tree).find((b) => b.attrs["data-act"] === op && Object.entries(d).every(([k, v]) => b.attrs["data-" + k] === String(v)));
-    if (!btn) throw new Error(`${id}: no ${op} drawn for ${JSON.stringify(d)}`);
+    const btn = acts(o.tree).find((b) => b.attrs["data-act"] === op && Object.entries(data).every(([k, v]) => b.attrs["data-" + k] === String(v)));
+    if (!btn) throw new Error(`${id}: no ${op} drawn for ${JSON.stringify(data)}`);
     const a = spec.acts.find((x) => x.op === op);
+    if (!a) throw new Error(`${id}: ${op} is drawn, and is none of the screen's acts`);
     const before = o.requests.length;
     o.refused = null;
-    const el = { dataset: Object.fromEntries(Object.entries(btn.attrs).filter(([k]) => k.startsWith("data-") && k !== "data-act").map(([k, v]) => [k.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase()), v])) };
+    const el = { dataset: Object.fromEntries(Object.entries(btn.attrs).filter(([k]) => k.startsWith("data-") && k !== "data-act").map(([k, v]) => [k.slice(5).replace(/-([a-z])/g, (m) => m.slice(1).toUpperCase()), v])) };
     const cs = kitOf();
+    /** @type {Sent | undefined} */
     let req;
-    try { req = a.send ? await a.send(view, el, cs, {}) : { body: {} }; } catch (e) { throw new Error(`${id}: ${op}'s send threw: ${e.message}`); }
+    try { req = a.send ? await a.send(view, el, cs) : { body: {} }; } catch (e) { throw new Error(`${id}: ${op}'s send threw: ${e instanceof Error ? e.message : undefined}`); }
     if (!req) return { sent: o.requests.slice(before), refused: false };
-    if (req.refuse) { o.refused = { key: req.refuse, text: said(req.refuse, req.fills) }; draw(); return { sent: o.requests.slice(before), refused: true }; }
-    const ans = await request(op, req);
+    if ("refuse" in req && req.refuse) { o.refused = { key: req.refuse, text: said(req.refuse, req.fills) }; draw(); return { sent: o.requests.slice(before), refused: true }; }
+    const ans = await request(op, "body" in req ? req : {});
     if (ans.kind !== "ok") {
-      const own = a.refusals && a.refusals[ans.code];
-      const words = typeof own === "function" ? own({ code: ans.code, ...(ans.fields || {}) }, cs) : typeof own === "string" ? w(own) : WORDS.has("refusal." + ans.code) ? w("refusal." + ans.code) : esc(ans.code);
-      o.refused = { code: ans.code, text: squash(unescape(String(words))) };
+      const code = ans.kind === "refused" ? ans.code : undefined;
+      const fields = ans.kind === "refused" ? ans.fields : undefined;
+      const own = code !== undefined && a.refusals ? a.refusals[code] : undefined;
+      const words = typeof own === "function" && code !== undefined ? own({ code, ...(fields || {}) }, cs) : typeof own === "string" ? w(own) : code !== undefined && WORDS.has("refusal." + code) ? w("refusal." + code) : esc(code);
+      o.refused = { code, text: squash(unescape(String(words))) };
       draw();
       return { sent: o.requests.slice(before), refused: true };
     }
     // interface-shell R21 (K3009): every password field cleared after a successful act
-    for (const e of all(o.tree, (x) => x.tag === "input" && x.attrs.type === "password")) delete o.fields[e.attrs.id];
+    for (const e of all(o.tree, (x) => x.tag === "input" && x.attrs.type === "password")) delete o.fields[String(e.attrs.id)];
+    /** @type {After | null} */
     let after = null;
     if (a.done) after = await a.done(view, ans.value, cs);
     if (after && after.stay) draw(); else await readAll(a.rereads || null);
     return { sent: o.requests.slice(before), refused: false };
-  };
-  /** The page clock moved on: `cs.later` timers due run in order. */
-  o.tick = async (ms) => {
+  }
+  /** The page clock moved on: `cs.later` timers due run in order. @param {number} ms */
+  async function tick(ms) {
     const end = o.now + ms;
     for (;;) {
       const due = o.timers.filter((t) => t.fn && t.at <= end).sort((x, y) => x.at - y.at)[0];
       if (!due) break;
       o.now = due.at; const fn = due.fn; due.fn = null;
+      if (!fn) break;   // never: only a timer not yet run is due
       await fn(kitOf(), view);
       // the real plane answers over several turns: wait until every request this timer made has been answered
-      for (let i = 0; i < 5 || inflight > 0; i++) await new Promise((r) => setImmediate(r));
+      for (let i = 0; i < 5 || inflight > 0; i++) await turn();
     }
     o.now = end;
     draw();
-  };
-  o.drawn = () => drawn.join("\n");
+  }
   return o;
 }
 
+/** @param {Opened} o @param {string} key @param {Fills} [fills] */
 export const has = (o, key, fills) => { if (!o.text.includes(said(key, fills))) throw new Error(`not drawn: ${key} "${said(key, fills)}"\nin: ${o.text.slice(0, 600)}`); };
+/** @param {Opened} o @param {string} key @param {Fills} [fills] */
 export const lacks = (o, key, fills) => { if (o.text.includes(said(key, fills))) throw new Error(`drawn: ${key}`); };
