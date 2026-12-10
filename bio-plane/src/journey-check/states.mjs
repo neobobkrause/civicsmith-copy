@@ -118,7 +118,7 @@ export async function walkStates(walk, b, mock, { out, page = null, base = null,
       const d = await mock.drawState(st.screen, st.control, st.option, width);
       if (d.why) { walk.fail(FAIL.DESIGN, localize("journey-check.states.name_why_the_design_mock_at", "{name}: {why} (the design mock at {commit})", { name: String(name), why: String(d.why), commit: String(mock.commit) })); break; }
       if (st.state === undefined) name = `${st.screen}, ${d.label}`;
-      design[width] = d.png;
+      if (d.png) design[width] = d.png;
     }
     if (!design[WIDTHS[0]] || !design[WIDTHS[1]]) continue;
     const reached = reach[name];

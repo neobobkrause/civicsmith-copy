@@ -238,7 +238,9 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
       return ok({});
     }
     if ((x = /^\/workers\/scripts\/([^/]+)\/settings$/.exec(rest)) && m === "GET")
-      return scripts.has(x[1]) ? ok({ bindings: scripts.get(x[1]).bindings.map(({ text, ...b }) => b) }) : no("not found", 404, 10007);
+      /* Cloudflare's answer also states the script's observability, as its upload set it (installer R40 reads it back) */
+      return scripts.has(x[1]) ? ok({ bindings: scripts.get(x[1]).bindings.map(({ text, ...b }) => b), observability: scripts.get(x[1]).meta?.observability })
+        : no("not found", 404, 10007);
     if ((x = /^\/workers\/scripts\/([^/]+)\/subdomain$/.exec(rest)) && m === "POST") {
       if (!scripts.has(x[1])) return no("not found", 404, 10007);
       enabled.add(x[1] ?? ""); return ok({ enabled: true });

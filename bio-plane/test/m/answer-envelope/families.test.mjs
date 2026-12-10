@@ -52,8 +52,8 @@ const reached = (files) => new Set(files.flatMap(([, ns]) => Object.entries(ns).
 /** @param {readonly (readonly [string, object])[]} files @returns {Promise<string[]>} */
 async function unreached(files) {
   /* plane R68: the start registration is the first import of the plane's graph, before any table is read (R81). The walk
-     imports plane files that reach it, so it runs here first. */
-  await import(join(REPO, "bio-plane/src/plane/register.mjs"));
+     imports plane files that reach it, so it runs here first. register.mjs is store-assembly's (its R83). */
+  await import(join(REPO, "bio-plane/src/store-assembly/register.mjs"));
   const have = reached(files);
   const missing = new Set(/** @type {string[]} */ ([]));
   for (const [p] of planeFiles()) {
