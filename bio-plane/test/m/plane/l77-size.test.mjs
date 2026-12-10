@@ -10,31 +10,51 @@ import { promisify } from "node:util";
 
 const CHILD = "file://" + new URL("./l77-size-child.mjs", import.meta.url).pathname;
 const HEADROOM_MB = 88, RUNS = 5;
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** The child's idle line (`l77-size-child.mjs`, this module's own test child, R2). @typedef {{kind: string, idleHeapMb: number}} IdleLine */
+/** The child's line for a read by the alarm (`l77-size-child.mjs`, R2): the file's pages and the ticks allowed, the cursor's total
+ *  (as its JSON held it), its moves and stalls, how far it read, the ticks run, the time, the ledger left, what the reading found,
+ *  and its units, words, basis and peak.
+ *  @typedef {{kind: string, pages: number, maxTicks: number, total: unknown, moves: number, stalled: number, lastReadThrough: number,
+ *    ticks: number, ms: number, left: unknown[], found: unknown, units: number, words: boolean, basis: unknown, peakAboveIdleMb: number}} AlarmLine */
+/** @param {string} kind @param {string} mode @param {number | null} [cap] @returns {Promise<unknown>} the child's last line, as JSON */
 const run = async (kind, mode, cap) => {
   const args = [...(cap ? [`--max-old-space-size=${cap}`] : []), "--expose-gc", "--input-type=module", "-e", `process.argv[1]=${JSON.stringify(kind)};process.argv[2]=${JSON.stringify(mode)};await import(${JSON.stringify(CHILD)})`];
-  const { stdout } = await promisify(execFile)(process.execPath, args, { maxBuffer: 1 << 24, timeout: 280000 });
-  return JSON.parse(stdout.trim().split("\n").at(-1));
+  /** @type {unknown} node's answer, its output as text (no encoding asked, utf8) */
+  const done = await promisify(execFile)(process.execPath, args, { maxBuffer: 1 << 24, timeout: 280000 });
+  return JSON.parse(String(String(at(done, "stdout")).trim().split("\n").at(-1)));   /* `JSON.parse` writes its argument as text; the output is text already */
 };
-for (const [kind, mb] of [["synthetic", 21], ["pdf22", 22]]) {
-  test(`R77 L (gate): the alarm reads a ${kind} PDF (${mb} MB) through the ledger in a child capped at the measured idle plus ${HEADROOM_MB} MB, ${RUNS} of ${RUNS}`, { timeout: 1_800_000 }, async () => {
-    const idle = (await run(kind, "idle")).idleHeapMb;
+/** The gate for one file: its idle measured, then RUNS reads capped at the idle plus HEADROOM_MB. @param {string} kind */
+const gate = (kind) => async () => {
+    const idle = (/** @type {IdleLine} the child's own line (R2) */ (await run(kind, "idle"))).idleHeapMb;
     const cap = Math.ceil(idle) + HEADROOM_MB;
     for (let i = 1; i <= RUNS; i++) {
+      /** @type {AlarmLine} */
       let r;
-      try { r = await run(kind, "alarm", cap); } catch (e) { assert.fail(`run ${i} of ${RUNS} died at the cap of ${cap} MB (idle ${idle} MB + ${HEADROOM_MB}): ${String(e.stderr || e.message).split("\n").find((l) => /FATAL|heap/.test(l)) || e.message}`); }
+      try { r = /** @type {AlarmLine} the child's own line (R2) */ (await run(kind, "alarm", cap)); } catch (e) { assert.fail(`run ${i} of ${RUNS} died at the cap of ${cap} MB (idle ${idle} MB + ${HEADROOM_MB}): ${String(at(e, "stderr") || at(e, "message")).split("\n").find((l) => /FATAL|heap/.test(l)) || at(e, "message")}`); }
       console.log(`# L77 ${kind} run ${i}/${RUNS}: idle ${idle} MB, cap ${cap} MB, ${r.ms} ms, peak above idle ${r.peakAboveIdleMb} MB, ${r.units} units`);
       /* R97/R101: the reading is done in pieces, one heavy piece for each tick; it completes inside the cap, each tick moves the cursor, and the ticks are bounded by the file's pages */
       assert.equal(r.stalled, 0, `run ${i}: every tick moved the cursor (${r.moves} moves, read through ${r.lastReadThrough} of ${r.total})`);
       assert.ok(r.ticks <= r.maxTicks, `run ${i}: ${r.ticks} ticks, within the ${r.maxTicks} the ${r.pages} pages allow`);
-      if (r.total != null) assert.ok(r.moves >= 1 && r.lastReadThrough >= r.total - 1 || r.left.length === 0, `run ${i}: the cursor reached the end`);
+      if (r.total != null) assert.ok(r.moves >= 1 && r.lastReadThrough >= Number(r.total) - 1 || r.left.length === 0, `run ${i}: the cursor reached the end`);   /* `-` reads its side as a number, as `Number` does */
       assert.deepEqual(r.left, [], `run ${i}: the ledger holds nothing after ${r.ticks} ticks (read through ${r.lastReadThrough} of ${r.total})`);
       assert.equal(r.found, true, `run ${i}: ${r.basis}`);
       assert.ok(r.units > 0 && r.words, `run ${i}: words in text_units (${r.units} units; ${r.basis})`);
     }
-  });
-}
+  };
+test("R77 L (gate): the alarm reads a synthetic PDF (21 MB) through the ledger in a child capped at the measured idle plus 88 MB, 5 of 5", { timeout: 1_800_000 }, gate("synthetic"));
+test("R77 L (gate): the alarm reads a pdf22 PDF (22 MB) through the ledger in a child capped at the measured idle plus 88 MB, 5 of 5", { timeout: 1_800_000 }, gate("pdf22"));
 test("R77 L: a 15.9 MB PDF of small objects is read by the alarm through the ledger (printed, no cap)", { timeout: 300_000 }, async () => {
-  const r = await run("manyobjects", "alarm", null);
+  const r = /** @type {AlarmLine} the child's own line (R2) */ (await run("manyobjects", "alarm", null));
   console.log(`# L77 manyobjects: ${r.ms} ms, peak above idle ${r.peakAboveIdleMb} MB, ${r.units} units`);
   assert.deepEqual(r.left, []);
   assert.ok(r.units > 0 && r.words);

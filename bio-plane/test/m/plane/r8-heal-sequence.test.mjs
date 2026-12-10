@@ -13,41 +13,56 @@ import { Scheduler } from "../../../src/scheduler/index.mjs";
 import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { readHeldAnswer } from "../extraction/fixtures.mjs";
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the fixture's object state handed
+   to extraction's `extractionOf`, whose `ExtractionContext` states an SQL handle taking any binding (record-core's `SqlHandle`)
+   where the fixture's `exec` states the bindings node:sqlite takes; it waits on extraction (or the fixture's own kind). */
+/** @param v */
+const unstated = (v) => v;
+/** The test's clock, set by the case's own mock of `Date.now` (the case hands its mock in). @typedef {(impl: () => number) => unknown} MockNow */
+
 const T = Date.parse("2026-10-26T04:20:00Z");
+/** @param {string} s */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 /* the platform's storage for the alarm and the heartbeat, in memory: the methods the scheduler calls */
 function platformStorage() {
-  const kv = new Map();
+  /** @type {Map<string, unknown>} */
+  const kv = new Map([]);
+  /** @type {number | null} */
   let alarm = null;
   return {
     get alarm() { return alarm; },
     async getAlarm() { return alarm; },
+    /** @param {number | null} t */
     async setAlarm(t) { alarm = t; },
     async deleteAlarm() { alarm = null; },
+    /** @param {string} k */
     async get(k) { return kv.has(k) ? structuredClone(kv.get(k)) : undefined; },
+    /** @param {string} k @param {unknown} v */
     async put(k, v) { kv.set(k, structuredClone(v)); },
   };
 }
 
 /* the plane's real job table, with the reader answering a read in pieces (the row stays live), and the scheduler over the platform double */
-async function world(t, { live }) {
+/** @param {MockNow} mockNow the case's own mock of `Date.now` @param {{live: boolean}} how */
+async function world(mockNow, { live }) {
   let now = T;
-  t.mock.method(Date, "now", () => now);
+  mockNow(() => now);
   const x = await store({ env: { CAPTURES: bucketStandIn() } });
   const piece = await readHeldAnswer.piece();   /* extraction's published answer: more to read, so the row stays live */
   // fixtures-own: harness the reader's answer for every digest the ledger asks: the published piece answer, the row's own registration is the test's
-  extractionOf(x.ctx).readHeld = async () => piece;
+  extractionOf(unstated(x.ctx)).readHeld = async () => piece;
   const jobs = pendingOf(x.ctx);
   if (live) jobs.registerJob({ kind: "reading", sha: sha("live"), member: "member:m1" });
   const st = platformStorage();
   const s = new Scheduler({ storage: st, env: x.env, owners: {}, zone: () => "UTC" });
   s.register("plane", jobs.consumer());
-  return { s, st, jobs, at: (ms) => { now = ms; } };
+  return { s, st, jobs, at: (/** @type {number} */ ms) => { now = ms; } };
 }
 
 test("R102 G93 (B116): the firing a request's look arms stays armed while a row is live, and a read inside the throttle is answered from it", async (t) => {
-  const w = await world(t, { live: true });
+  const w = await world((impl) => t.mock.method(Date, "now", impl), { live: true });
   assert.equal(await w.s.heal(T), T, "(1) the request's look finds no alarm and arms it for the owed row");
   w.at(T + 1000);
   await w.s.onAlarm(T + 1000);                  /* (2) the firing: the row runs, stays live */
@@ -59,7 +74,7 @@ test("R102 G93 (B116): the firing a request's look arms stays armed while a row 
 });
 
 test("R102 G93 (B116, control): with no live row the firing's end sets no alarm, and a read inside the throttle sets none", async (t) => {
-  const w = await world(t, { live: false });
+  const w = await world((impl) => t.mock.method(Date, "now", impl), { live: false });
   assert.equal(await w.s.heal(T), null, "no owed row: the look arms nothing");
   w.at(T + 1000);
   await w.s.onAlarm(T + 1000);

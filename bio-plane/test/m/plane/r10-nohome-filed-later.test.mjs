@@ -6,6 +6,20 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { startWorld, textBytes } from "./r8-wave-kit.mjs";
+/** @import { LedgerRun } from "./r8-wave-kit.mjs" */
+
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/* the ledger's rows and runs are read by member as the administrator's read answers them (the kit states a run's outcome only);
+   `>`, `<` and `-` read their sides as numbers (the object's instants are numbers), as `Number` does, and `Math.min` each of its own */
 
 const world = await startWorld({ tag: "r10nohome" });
 after(() => world.kit.mf.dispose());
@@ -13,24 +27,26 @@ after(() => world.kit.mf.dispose());
 test("R25 R97 L (characterisation): an unfiled upload's reading waits `NO_HOME` with a backoff ahead; filing the document through op=promote brings the row forward, before that backoff, and it is read", { timeout: 300_000 }, async () => {
   const up = await world.upload(textBytes(4_000_060), "minutes.txt", "text/plain");
   const sha = up.capture.sha256;
+  /** @type {unknown} */
   let waiting = null;
   for (let i = 0; i < 400 && !waiting; i++) {
-    const w = await world.owedwork(sha), row = (w.owed || []).find((e) => e.kind === "reading");
-    if (row && row.attempts >= 1 && row.why === "NO_HOME" && row.next_try > Date.now()) waiting = row;
+    const w = await world.owedwork(sha), row = (w.owed || []).find((e) => get(e, "kind") === "reading");
+    if (row && Number(get(row, "attempts")) >= 1 && get(row, "why") === "NO_HOME" && Number(get(row, "next_try")) > Date.now()) waiting = row;
     else await world.kit.later(250);
   }
   assert.ok(waiting, "the first pass found no home and the row waits, backed off");
-  const original = waiting.next_try;
+  const original = get(waiting, "next_try");
   await world.file(up);
+  /** @type {{row: unknown, runs: LedgerRun[]} | null} */
   let ran = null;
   for (let i = 0; i < 400 && !ran; i++) {
-    const w = await world.owedwork(sha), row = (w.owed || []).find((e) => e.kind === "reading");
-    const runs = (w.last || []).filter((l) => l.kind === "reading" && l.at > waiting.last_try);
-    if (runs.length || (row && row.next_try < original)) ran = { row, runs };
+    const w = await world.owedwork(sha), row = (w.owed || []).find((e) => get(e, "kind") === "reading");
+    const runs = (w.last || []).filter((l) => get(l, "kind") === "reading" && Number(get(l, "at")) > Number(get(waiting, "last_try")));
+    if (runs.length || (row && Number(get(row, "next_try")) < Number(original))) ran = { row, runs };
     else await world.kit.later(250);
   }
   assert.ok(ran, "the filing brought the waiting row forward");
-  const at = Math.min(...[(ran.row && ran.row.next_try) ?? Infinity, ...(ran.runs || []).map((r) => r.at)]);
-  console.log(`# R25 R97 L: backed off to ${original}; after the filing the row is due/ran at ${at} (${original - at} ms before the backoff ended)`);
-  assert.ok(at < original, `the row was due at ${at}, not at the backoff ${original}`);
+  const at = Math.min(...[Number((ran.row && get(ran.row, "next_try")) ?? Infinity), ...(ran.runs || []).map((r) => Number(get(r, "at")))]);
+  console.log(`# R25 R97 L: backed off to ${original}; after the filing the row is due/ran at ${at} (${Number(original) - at} ms before the backoff ended)`);
+  assert.ok(at < Number(original), `the row was due at ${at}, not at the backoff ${original}`);
 });
