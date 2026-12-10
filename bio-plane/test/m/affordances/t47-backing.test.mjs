@@ -21,12 +21,22 @@ import { storage } from "../strength/fixture.mjs";
 const DRIVEN = ["projectbarset"];
 const WHYLESS = [undefined, "", "   "];
 const GIVEN = "the member's own account of why";
+/** @import { ProjectBarSetAnswer } from "../../../src/strength/index.mjs" */
+/**
+ * The storage stand-in's SQL as the test reads it: a statement's rows, column to value.
+ * @typedef {{readonly exec: (q: string, ...args: unknown[]) => Iterable<{readonly [column: string]: string | number | bigint | null}, undefined, undefined>}} Sql
+ */
+/**
+ * A scene: a fresh world (its storage, whose tables are dumped) and the act driven on it, with or without the member's reason.
+ * @typedef {{w: {readonly st: {readonly sql: Sql}}, act: (why: string | undefined) => ProjectBarSetAnswer}} Scene
+ */
+/** @param {string} m @returns {string} */
 const V = (m) => `member:${m}`;
+/** @param {Sql} sql @returns {string} */
 const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
   .map(({ name }) => [name, [...sql.exec(`SELECT * FROM "${name}"`)]]));
-const reasoned = (why) => (why === undefined ? {} : { reason: why });
 
-/** @param {string} op the op driven, written out at each call */
+/** @param {string} op the op driven, written out at each call @param {string} code @param {() => Scene} scene */
 function backed(op, code, scene) {
   assert.ok(DRIVEN.includes(op), op);
   const named = T47_OPS.find((o) => o === op);
@@ -61,7 +71,7 @@ function barScene() {
   const promotion = promotionOf(host, { record, membership, now });
   promotion.registerFact("producingGroup", "instance-setup", () => "grp-one");
   const inquiry = { onGrounded: () => ({ ok: true }), restingOn: () => ({ ok: true, dependents: [] }),
-                    basisFor: (id) => ({ ok: true, bundleId: id, legs: [] }), earned: () => ({ earned: {} }),
+                    basisFor: /** @param {string} id */ (id) => ({ ok: true, bundleId: id, legs: [] }), earned: () => ({ earned: {} }),
                     legCapped: () => null, subjectEntityOf: () => null };
   const s = strengthOf(host, { record, membership, promotion, inquiry, now });
   for (const m of ["alice", "bob"])
@@ -76,8 +86,10 @@ function barScene() {
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   st.sql.exec(`INSERT OR REPLACE INTO project_participants (project_id, member_id, state, owner, created, updated)
                VALUES (?, 'bob', 'joined', 0, 't', 't')`, p.bundleId);
-  return { st, act: (why) => s.projectBarSet({ project: p.bundleId, capture: "B", connection: "C", ...reasoned(why),
-                                               author: "bob", viewer: V("bob"), identity: V("bob") }) };
+  return { st, act: /** @param {string | undefined} why */ (why) => (why === undefined
+    ? s.projectBarSet({ project: p.bundleId, capture: "B", connection: "C", author: "bob", viewer: V("bob"), identity: V("bob") })
+    : s.projectBarSet({ project: p.bundleId, capture: "B", connection: "C", reason: why,
+                        author: "bob", viewer: V("bob"), identity: V("bob") })) };
 }
 
 test("R19: strength's projectbarset, graded `reasoned` (op-grades R36), is refused without the member's reason with PROJECT_BAR_NO_REASON (strength R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", () => {

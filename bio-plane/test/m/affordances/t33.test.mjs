@@ -35,6 +35,8 @@ import { actionsOps } from "../../../src/actions/index.mjs";
 import { actionClocksOps } from "../../../src/action-clocks/index.mjs";
 import { aiRunsOps } from "../../../src/ai-runs/index.mjs";
 import { world as eventsWorld } from "../events/fixture.mjs";
+/** @import { Facts, FactsArgs, Gate, CatalogueRow, VocabularyWord } from "../../../src/affordances.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS } = A;
 const { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS } = G;
@@ -42,11 +44,20 @@ const url = new URL("http://x/");
 const keysOf = (f) => Object.keys(f({}, url, {}, {}));
 /** A line kind's roles as lines answers them, the test failing where it answers none. @param {string} k */
 const rolesOf = (k) => lines.roles(k) ?? assert.fail(`lines answers no roles for ${k}`);
+/** `x`, the test failing where it is absent. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const present = (x, what) => (x === undefined ? assert.fail(`${what} is absent`) : x);
+/** @param {string} op @returns {boolean} */
 const isMutating = (op) => Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op);
 
 /* ---- op-grades R13: each owner's T33 ops, writes with the grade its R3's rule gives them, reads apart ------------------
    The whole op map of each new module; of an earlier module, the ops T33 adds to it (K1549, K1550, K1571, K1572, K1601,
    K1604, K1609, K1640, K1657, K1658). A grade is the rung, or the ground of a stated absence. */
+/**
+ * An owner's T33 ops: its op map (read only through `keysOf`), whether T33 adds only part of an earlier module's map, its
+ * writes with their grades, and its reads, found below from the map.
+ * @typedef {{map: unknown, part?: true, writes: {[op: string]: string}, reads?: string[]}} Owner
+ */
+/** @type {{[module: string]: Owner}} */
 const T33 = {
   events: { map: events.eventsOps, writes: {
       datedfact: "observational", editacts: "observational", readoptin: "substrate", eventcreate: "undetermined",
@@ -91,6 +102,7 @@ const T33 = {
   "ai-runs": { map: aiRunsOps, part: true, writes: { airunverify: "reasoned" } } };
 /* The ops T33's requirements name whose owners serve them in process but whose route arm is the wiring jobs' (op-declarations
    R17, K1601; instance-setup R50, R53): graded now so the table is total when they are routed. */
+/** @type {{[op: string]: string}} */
 const UNROUTED = { clockpropose: "reversible", capturerequestplatformmark: "reversible",
   capturerequestplatformunmark: "reversible", officesseed: "substrate",
   /* B3 (K1689): the ops op-declarations declares beside them */
@@ -103,6 +115,7 @@ const RETIRED = ["assistantset", "accountswitchset", "aiceilingset", "aicopyceil
 /* A write op-declarations gives no NEEDS row (UNATTENDED_BY_DECISION): ranked, never named in NON_ACTS (R12). */
 const UNGATED_WRITES = ["askusage"];
 /* op-grades R3's `reversible`: the published act of the owner that takes each result back. */
+/** @type {{[op: string]: string}} */
 const TAKEN_BACK_BY = {
   eventgovern: "eventgovern", eventrelate: "eventrelationwithdraw", linerecord: "linewithdraw", moneyrecord: "moneywithdraw",
   moneydetectorswitch: "moneydetectorswitch", dutyadopt: "dutywithdraw", dutydeclare: "dutywithdraw",
@@ -110,7 +123,10 @@ const TAKEN_BACK_BY = {
   patternswitch: "patternswitch", workbookbind: "workbookunbind", followbody: "unfollow", followregister: "unfollow",
   followpersonquery: "unfollow", followportal: "unfollow", unfollow: "followbody", permeetingbody: "permeetingbody",
 };
-const ALL_WRITES = { ...Object.assign({}, ...Object.values(T33).map((m) => m.writes)), ...UNROUTED };
+/** @type {{[op: string]: string}} */
+const ALL_WRITES = {};
+for (const writes of [...Object.values(T33).map((m) => m.writes), UNROUTED])
+  for (const [op, grade] of Object.entries(writes)) ALL_WRITES[op] = grade;
 const published = () => new Set([...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].map((a) => a.id));
 
 /* K2049 (B4): the ops each of T33's new modules adds in T35, graded by op-grades in its `t35.mjs` (its R22, K2043) and held
@@ -157,14 +173,16 @@ for (const m of Object.values(T33))
   m.reads = keysOf(m.map).filter((op) => !isMutating(op) && !LATER_ADDS.has(op) && (!m.part || Object.hasOwn(T33_NON_ACTS, op)));
 /* The reads T33 grades whose owners are not among the maps above (capture-requests, instance-setup, standards' layer 9, ai-use's
    usage read, K1689, K2514): the reads of op-grades' T33 table that no listed owner's map serves. */
+/** An owner's reads, set above. @param {Owner} m @returns {string[]} */
+const readsOf = (m) => present(m.reads, "an owner's reads");
 const UNROUTED_READS = Object.keys(T33_NON_ACTS).filter((op) => !isMutating(op)
-  && !Object.values(T33).some((m) => m.reads.includes(op)));
-const ALL_READS = [...Object.values(T33).flatMap((m) => m.reads), ...UNROUTED_READS];
+  && !Object.values(T33).some((m) => readsOf(m).includes(op)));
+const ALL_READS = [...Object.values(T33).flatMap((m) => readsOf(m)), ...UNROUTED_READS];
 
 test("R12: each new module's op map holds exactly the ops graded for it — T33's, and the ops T35, T36, T41, T45, T47, T48 and T50 add — each earlier module's map holds the ops T33 adds to it, and no owner serves a retired op", () => {
   for (const [name, m] of Object.entries(T33)) {
     const keys = keysOf(m.map);
-    const mine = [...Object.keys(m.writes), ...m.reads, ...(T35_ADDS[name] ?? []), ...Object.keys(T36_ADDS[name] ?? {}),
+    const mine = [...Object.keys(m.writes), ...readsOf(m), ...(T35_ADDS[name] ?? []), ...Object.keys(T36_ADDS[name] ?? {}),
       ...Object.keys(T41_ADDS[name] ?? {}), ...(T45_ADDS[name] ?? []), ...(T47_ADDS[name] ?? []), ...(T48_ADDS[name] ?? []),
       ...(T50_ADDS[name] ?? [])];
     assert.deepEqual(Object.keys(m.writes).filter((op) => !isMutating(op)), [], `${name}: a write is graded`);
@@ -182,9 +200,9 @@ test("R12: each new module's op map holds exactly the ops graded for it — T33'
 });
 
 test("R19: each `reversible` T33 op is taken back by a published act of its own owner — an op its owner's map serves", () => {
-  const ownerOf = (op) => Object.values(T33).find((m) => Object.hasOwn(m.writes, op));
+  const ownerOf = /** @param {string} op */ (op) => Object.values(T33).find((m) => Object.hasOwn(m.writes, op));
   for (const [op, by] of Object.entries(TAKEN_BACK_BY))
-    assert.ok(keysOf(ownerOf(op).map).includes(by), `${op}: ${by} is its owner's op`);
+    assert.ok(keysOf(present(ownerOf(op), `${op}'s owner`).map).includes(by), `${op}: ${by} is its owner's op`);
 });
 
 /* R52 (T46): `clockadopt`, graded in T33, is offered on an action since T46, so it is the one T33 op that is an act. */
@@ -228,6 +246,13 @@ const R39_KEYS = ["event_kinds", "dated_fact_kinds", "event_statuses", "particip
 const EVENTS_KEYS = R39_KEYS.filter((k) => /^(event|dated|participant)/.test(k));
 const FORBIDDEN = /knows|network|conflict|suspicious|most connected|ledger|diverted|misused/i;
 /* R62 (K3366; DEC-253): the design's word for a value is read by key, `label.<set>.<value>` with a value's spaces written `_` */
+/**
+ * The R39 vocabularies whose kind is a `Vocabulary` (`values` and `words`), by key.
+ * @typedef {"event_kinds" | "dated_fact_kinds" | "event_statuses" | "participant_roles" | "event_relation_kinds" | "line_kinds"
+ *   | "line_capacities" | "money_kinds" | "money_phases" | "money_stages" | "money_bases" | "money_precisions"
+ *   | "identity_claim_kinds"} VocabularyKey
+ */
+/** @param {string} set @param {string} value @returns {string} */
 const labelKey = (set, value) => `label.${set}.${String(value).replace(/ /g, "_")}`;
 
 test("R39: a vocabulary whose owner is not composed answers absent, never empty — events' five before events registers with connection-grammar, present after", () => {
@@ -245,62 +270,75 @@ test("R39: a vocabulary whose owner is not composed answers absent, never empty 
 test("R39 R4: each vocabulary's values are the very objects its owner answers — the same reference, never a copy — and every value carries its word", () => {
   eventsWorld().ev.start();
   const v = A.vocabulariesFor(null);
+  /** @param {VocabularyKey} k */
+  const vocab = (k) => present(v[k], k);
+  /** @type {[VocabularyKey, readonly string[]][]} */
   const same = [["event_kinds", events.EVENT_KINDS], ["dated_fact_kinds", events.DATED_KINDS], ["event_statuses", events.STATUSES],
     ["participant_roles", events.ROLES], ["event_relation_kinds", events.RELATION_KINDS], ["line_kinds", lines.kinds()],
     ["line_capacities", lines.capacities()], ["money_kinds", money.kinds()], ["money_phases", money.phases()],
     ["money_stages", money.stages()], ["money_bases", money.bases()], ["money_precisions", money.precisions()],
     ["identity_claim_kinds", people.CLAIM_KINDS]];
-  assert.deepEqual(same.filter(([k, o]) => v[k].values !== o).map(([k]) => k), []);
+  assert.deepEqual(same.filter(([k, o]) => vocab(k).values !== o).map(([k]) => k), []);
   for (const [k, o] of same) {
-    assert.deepEqual(Object.keys(v[k].words), [...o], k);
-    for (const w of Object.values(v[k].words)) {
+    assert.deepEqual(Object.keys(vocab(k).words), [...o], k);
+    for (const w of Object.values(vocab(k).words)) {
       assert.ok(typeof w.word === "string" && w.word.length > 0, k);
       assert.ok(!FORBIDDEN.test(w.word), `${k}: ${w.word}`);
     }
   }
   /* line_roles: each kind's own array from roles(kind), and only kinds that take roles */
   const withRoles = lines.kinds().filter((k) => rolesOf(k).length);
-  assert.deepEqual(Object.keys(v.line_roles.values), withRoles);
+  const lineRoles = present(v.line_roles, "line_roles");
+  assert.deepEqual(Object.keys(lineRoles.values), withRoles);
   for (const k of withRoles) {
-    assert.equal(v.line_roles.values[k], lines.roles(k), k);
-    assert.deepEqual(Object.keys(v.line_roles.words[k]), [...rolesOf(k)], k);
+    assert.equal(lineRoles.values[k], lines.roles(k), k);
+    assert.deepEqual(Object.keys(present(lineRoles.words[k], `line_roles.words.${k}`)), [...rolesOf(k)], k);
   }
   /* connection_kinds (N695, K1864): every kind connection-grammar's owners() lists, carried once: `values` the kind
      names in owners()' order, `words` each kind's registered word, class and owner, and nothing else beside them */
-  const listed = owners().flatMap((o) => o.kinds.map((k) => [k.kind, { word: k.word, class: k.class, owner: o.owner }]));
-  assert.deepEqual(Object.keys(v.connection_kinds), ["values", "words"]);
-  assert.deepEqual(v.connection_kinds.values, listed.map(([k]) => k));
-  assert.ok(v.connection_kinds.values.every((k) => typeof k === "string"), "the values are kind names, not registry entries");
-  assert.equal(new Set(v.connection_kinds.values).size, v.connection_kinds.values.length, "each kind once");
+  const listed = owners().flatMap((o) => o.kinds.map(/** @returns {[string, {word: string, class: string, owner: string}]} */
+    (k) => [k.kind, { word: k.word, class: k.class, owner: o.owner }]));
+  const ck = present(v.connection_kinds, "connection_kinds");
+  assert.deepEqual(Object.keys(ck), ["values", "words"]);
+  assert.deepEqual(ck.values, listed.map(([k]) => k));
+  assert.ok(ck.values.every((k) => typeof k === "string"), "the values are kind names, not registry entries");
+  assert.equal(new Set(ck.values).size, ck.values.length, "each kind once");
   /* R59 adds each kind's design `group`, checked for totality in t48.test.mjs; R62 reads a kind's word by the design's key where the list
      holds one (a line kind `label.linekinds.*`, a post held `label.connectionkinds.holds` with its capacity, any other
      `label.connectionkinds.*`), else the owner's registered word */
+  /** @param {string} kind @returns {string | null} */
   const designWord = (kind) => {
     const held = /^line:holds:(.+)$/.exec(kind);
-    if (held) return hasWord(labelKey("linecapacities", held[1])) && hasWord("label.connectionkinds.holds")
-      ? word("label.connectionkinds.holds", { capacity: word(labelKey("linecapacities", held[1])) }) : null;
+    if (held) return hasWord(labelKey("linecapacities", present(held[1], kind))) && hasWord("label.connectionkinds.holds")
+      ? word("label.connectionkinds.holds", { capacity: word(labelKey("linecapacities", present(held[1], kind))) }) : null;
     const line = /^line:(.+)$/.exec(kind);
-    const key = line ? labelKey("linekinds", line[1]) : labelKey("connectionkinds", kind);
+    const key = line ? labelKey("linekinds", present(line[1], kind)) : labelKey("connectionkinds", kind);
     return hasWord(key) ? word(key) : null;
   };
-  assert.deepEqual(v.connection_kinds.words, Object.fromEntries(listed.map(([k, e]) =>
-    [k, { ...e, word: designWord(k) ?? e.word, group: v.connection_kinds.words[k].group }])));
+  assert.deepEqual(ck.words, Object.fromEntries(listed.map(([k, e]) =>
+    [k, { ...e, word: designWord(k) ?? e.word, group: present(ck.words[k], k).group }])));
   /* the design keys a word for these, and it is read by key, not the owner's (control: a registered word that differs is not answered) */
   const keyedKinds = listed.filter(([k]) => designWord(k) !== null);
   assert.ok(keyedKinds.length >= 19, "the design keys the connection kinds it names (DEC-253)");
-  assert.equal(v.connection_kinds.words.member_of.word, word("label.connectionkinds.member_of"));
-  assert.deepEqual(Object.keys(v.connection_kinds.words), v.connection_kinds.values);
+  assert.equal(present(ck.words.member_of, "member_of").word, word("label.connectionkinds.member_of"));
+  assert.deepEqual(Object.keys(ck.words), ck.values);
 });
 
 test("R39 R62 R63: each word is the design's, read by key through setup-words (DEC-253), else the owner's registered word where it holds one, else one plain word marked provisional; every key it reads is a word", (t) => {
   eventsWorld().ev.start();
   const v = A.vocabulariesFor(null);
+  /** @param {VocabularyKey} k */
+  const vocab = (k) => present(v[k], k);
+  /** @param {VocabularyKey} k @param {string} value @param {string | null} registeredKind @param {string} [set] @returns {string | null} */
   const expect = (k, value, registeredKind, set) => {
     const reg = registeredKind ? kindOf(registeredKind) : null;
     const key = set ? labelKey(set, value) : null;
-    const want = key && hasWord(key) ? { word: word(key) } : reg ? { word: reg.word }
-      : { word: plainWord(value), provisional: true };
-    assert.deepEqual(v[k].words[value], want, `${k}.${value}`);
+    /** @type {VocabularyWord} */
+    let want;
+    if (key && hasWord(key)) want = { word: word(key) };
+    else if (reg) want = { word: reg.word };
+    else want = { word: plainWord(value), provisional: true };
+    assert.deepEqual(vocab(k).words[value], want, `${k}.${value}`);
     return key;
   };
   for (const r of events.ROLES) expect("participant_roles", r, `event_${r}`);
@@ -308,12 +346,18 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
   for (const k of events.EVENT_KINDS) expect("event_kinds", k, null);
   for (const k of events.DATED_KINDS) expect("dated_fact_kinds", k, null);
   for (const k of events.STATUSES) expect("event_statuses", k, null);
+  /** @type {(string | null)[]} */
   const read = [];
+  const lineRoles = present(v.line_roles, "line_roles");
   for (const k of lines.kinds()) {
     read.push(expect("line_kinds", k, kindOf(`line:${k}`) ? `line:${k}` : null, "linekinds"));
     for (const r of rolesOf(k)) {
       const key = labelKey(`lineroles.${k}`, r);
-      assert.deepEqual(v.line_roles.words[k][r], hasWord(key) ? { word: word(key) } : { word: plainWord(r), provisional: true }, `${k}.${r}`);
+      /** @type {VocabularyWord} */
+      let want;
+      if (hasWord(key)) want = { word: word(key) };
+      else want = { word: plainWord(r), provisional: true };
+      assert.deepEqual(present(lineRoles.words[k], `line_roles.words.${k}`)[r], want, `${k}.${r}`);
       read.push(key);
     }
   }
@@ -326,40 +370,54 @@ test("R39 R62 R63: each word is the design's, read by key through setup-words (D
   for (const k of money.precisions()) read.push(expect("money_precisions", k, null, "moneyprecisions"));
   /* every value of the closed vocabularies the owners answer is keyed in the list: no provisional word remains for them */
   for (const key of read) assert.ok(hasWord(key), `${key} is a word`);
-  for (const k of ["line_kinds", "line_capacities", "money_kinds", "money_phases", "money_stages", "money_bases", "money_precisions",
-                   "identity_claim_kinds"])
-    assert.deepEqual(Object.values(v[k].words).filter((w) => w.provisional), [], `${k} has no provisional word`);
+  /** @type {VocabularyKey[]} */
+  const keyedSets = ["line_kinds", "line_capacities", "money_kinds", "money_phases", "money_stages", "money_bases", "money_precisions",
+                     "identity_claim_kinds"];
+  for (const k of keyedSets)
+    assert.deepEqual(Object.values(vocab(k).words).filter((w) => w.provisional), [], `${k} has no provisional word`);
   /* the plain word, worked: a status loses `Event`, joined words are spaced */
   assert.equal(plainWord("EventMovedOnline"), "moved online");
   assert.equal(plainWord("stated_cause"), "stated cause");
   assert.equal(plainWord("procuringEntity"), "procuring entity");
   /* a value the list keys is answered by its word, not provisional; a value it does not key stays provisional (the events' own) */
-  assert.equal(v.money_stages.words.encumbered.word, word("label.moneystages.encumbered"));
-  assert.equal(v.line_kinds.words.holds.provisional, undefined, "holds is keyed by the design");
-  assert.equal(v.line_kinds.words.holds.word, word("label.linekinds.holds"));
-  assert.equal(v.identity_claim_kinds.words.same_as.word, word("label.identityclaimkinds.same_as"));
-  assert.ok(events.EVENT_KINDS.every((k) => v.event_kinds.words[k].provisional === true), "the design keys none of the events' kinds yet");
+  /** A value's word in vocabulary `k`, the test failing where it has none. @param {VocabularyKey} k @param {string} value */
+  const wordOf = (k, value) => present(vocab(k).words[value], `${k}.${value}`);
+  assert.equal(wordOf("money_stages", "encumbered").word, word("label.moneystages.encumbered"));
+  assert.equal(wordOf("line_kinds", "holds").provisional, undefined, "holds is keyed by the design");
+  assert.equal(wordOf("line_kinds", "holds").word, word("label.linekinds.holds"));
+  assert.equal(wordOf("identity_claim_kinds", "same_as").word, word("label.identityclaimkinds.same_as"));
+  assert.ok(events.EVENT_KINDS.every((k) => wordOf("event_kinds", k).provisional === true), "the design keys none of the events' kinds yet");
   /* R63's control: the provisional words are named in the report, never drawn silently */
-  const provisional = Object.entries(v).flatMap(([set, voc]) => (set === "line_roles" ? [] : Object.entries(voc.words ?? {}))
-    .filter(([, w]) => w && w.provisional === true).map(([value]) => `${set}.${value}`));
+  const provisional = Object.entries(v).flatMap(([set, voc]) => {
+    /* a vocabulary that carries words (R39's), each read where it may be provisional */
+    if (set === "line_roles" || typeof voc !== "object" || !("words" in voc)) return [];
+    const words = voc.words;
+    if (typeof words !== "object" || Array.isArray(words)) return [];
+    return Object.keys(words ?? {}).filter((value) => {
+      const w = words?.[value];
+      return w && "provisional" in w && w.provisional === true;
+    }).map((value) => `${set}.${value}`);
+  });
   t.diagnostic(`R63: ${provisional.length} provisional words (no design key, no owner word): ${provisional.join(", ")}`);
   assert.ok(provisional.length > 0, "the instrument sees provisional words");
 });
 
 test("R63: a connection kind's word is the design's key first (label.linekinds.*, label.connectionkinds.holds with its capacity, any other label.connectionkinds.*), else the owner's registered word, never English held here; a kind with no design key draws its owner's word", () => {
   eventsWorld().ev.start();
-  const v = A.vocabulariesFor(null).connection_kinds;
+  const v = present(A.vocabulariesFor(null).connection_kinds, "connection_kinds");
+  /** @param {string} k @param {WordVars} [vars] @returns {string | null} */
   const keyed = (k, vars) => (hasWord(k) ? word(k, vars) : null);
   let byKey = 0, byOwner = 0;
   for (const kind of v.values) {
-    const owner = v.words[kind];
+    const owner = present(v.words[kind], kind);
     const held = /^line:holds:(.+)$/.exec(kind);
     const line = /^line:(.+)$/.exec(kind);
+    /** @type {string | null} */
     let design = null;
     if (held) {
-      const capacity = keyed(`label.linecapacities.${held[1].replace(/ /g, "_")}`);
+      const capacity = keyed(`label.linecapacities.${present(held[1], kind).replace(/ /g, "_")}`);
       design = capacity !== null ? keyed("label.connectionkinds.holds", { capacity }) : null;
-    } else if (line) design = keyed(`label.linekinds.${line[1].replace(/ /g, "_")}`);
+    } else if (line) design = keyed(`label.linekinds.${present(line[1], kind).replace(/ /g, "_")}`);
     else design = keyed(`label.connectionkinds.${kind.replace(/ /g, "_")}`);
     const reg = kindOf(kind);
     const want = design ?? (reg && typeof reg.word === "string" && reg.word ? reg.word : null);
@@ -369,7 +427,7 @@ test("R63: a connection kind's word is the design's key first (label.linekinds.*
   }
   assert.ok(byKey > 0 && byOwner > 0, "both the keyed words and the owners' own are exercised");
   /* control: a kind the design keys draws its word, not the owner's, when they differ */
-  assert.equal(v.words.proxy_for.word, word("label.connectionkinds.proxy_for"));
+  assert.equal(present(v.words.proxy_for, "proxy_for").word, word("label.connectionkinds.proxy_for"));
 });
 
 test("R39 R26: vocabulariesFor keeps every fixed vocabulary the same object and adds only R39's", () => {
@@ -380,9 +438,12 @@ test("R39 R26: vocabulariesFor keeps every fixed vocabulary the same object and 
 });
 
 /* ---- R41 ---------------------------------------------------------------------------------------------------------- */
+/** @type {Gate} */
 const GATE = { needs: (id) => (id === "conclude" ? "contribute" : null), mode: () => "session" };
 const ROWS = { NO_CONCLUSION: { check: "C-25.3", translation: "A conclusion says what was concluded." } };
+/** @param {string} c @returns {CatalogueRow | null} */
 const rowOf = (c) => (c === "NO_CONCLUSION" ? ROWS.NO_CONCLUSION : null);
+/** @type {Facts} */
 const inquiryFacts = { ok: true, target: "INQ-1", object_type: "inquiry", declared_type: "inquiry", current_state: "open",
   case_member: false, project_owner: true, basis_legs: 1, rested_on: { working: 0 }, basis_version_states: [],
   basis_versions: 0, contradiction_inquiry: false, actor_is_machine: false };
@@ -394,7 +455,7 @@ test("R41: a refusal is explained from its catalogue row as its owner holds it, 
   assert.equal(e.translation, ROWS.NO_CONCLUSION.translation);
   assert.equal(e.check, "C-25.3");
   assert.equal(e.detail, null);
-  const d = A.decorate(ACTS.find((a) => a.id === "conclude"), GATE);
+  const d = A.decorate(present(ACTS.find((a) => a.id === "conclude"), "conclude"), GATE);
   assert.deepEqual([e.rung, e.rung_absence, e.prompt, e.weight], [d.rung, d.rung_absence, d.prompt, d.weight]);
   assert.deepEqual(e.acts, A.deriveActs(inquiryFacts).map((a) => A.decorate(a, GATE)));
   assert.ok(e.acts.some((a) => a.id === "conclude") && e.acts.every((a) => typeof a.rung === "string" || a.rung_absence));
@@ -412,17 +473,19 @@ test("R41: a code no catalogue row holds answers translation null with the one s
     { facts: { ok: true, object_type: null }, op: "x" }, { gate: { needs: () => { throw new Error("g"); } }, op: "conclude" }])
     assert.doesNotThrow(() => A.explainRefusal(bad));
   /* R64: the sentence is the key `refusal.uncatalogued`, read through `word`; the module no longer composes it (NOT_CATALOGUED is gone) */
-  assert.equal(A.NOT_CATALOGUED, undefined);
+  assert.equal(Object.hasOwn(A, "NOT_CATALOGUED"), false);
   assert.equal(hasWord("refusal.uncatalogued"), true);
 });
 
 test("R41 R22: the instance's explainRefusal asks the target's facts as the acts would and writes nothing", () => {
   const host = {};
   const a = affordancesOf(host);
+  /** @type {(FactsArgs | undefined)[]} */
   const asked = [];
   a.affordanceFacts = (q) => { asked.push(q); return inquiryFacts; };
   const q = { target: "INQ-1", viewer: "member:ann", identity: "member:ann", author: "member:ann", by: "member:ann" };
-  const e = a.explainRefusal({ op: "conclude", code: "NO_CONCLUSION", ...q, gate: GATE, rowOf });
+  const e = a.explainRefusal({ op: "conclude", code: "NO_CONCLUSION", target: q.target, viewer: q.viewer, identity: q.identity,
+                               author: q.author, by: q.by, gate: GATE, rowOf });
   assert.deepEqual(asked, [q]);
   assert.deepEqual(e.acts, A.deriveActs(inquiryFacts).map((x) => A.decorate(x, GATE)));
   assert.equal(a.explainRefusal({ op: "conclude", code: "NO_CONCLUSION", gate: GATE, rowOf }).acts, null);
