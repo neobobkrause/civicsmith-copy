@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
-/** @import { KitInit } from "./r8-kit.mjs" */
+/** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { Response as MfResponse } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -43,6 +44,7 @@ const CEILING = { whoami: 1, projectlist: 2, groupidentity: 3, bootstrap: 4, que
 /** @type {{[op: string]: number}} the plan's targets, by op */
 const TARGET = { whoami: 1, projectlist: 1, groupidentity: 2, bootstrap: 2 };
 
+/** @returns {Promise<Auth>} */
 async function signedIn() {
   await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
@@ -51,7 +53,7 @@ async function signedIn() {
   return { authorization: `Bearer ${at(signed, "result", "token")}` };
 }
 /* a split answers one part at least, so its first part is never undefined (`?? ""` is never taken) */
-/** @param {{headers: {get(name: string): string | null}}} res @returns {string[]} */
+/** @param {MfResponse} res @returns {string[]} */
 const metricsOf = (res) => (res.headers.get("server-timing") || "").split(",").map((m) => m.trim().split(";")[0] ?? "").filter(Boolean);
 
 test("R121 E10: an op's calls to the object, counted in Server-Timing, are within today's ceiling (and the targets are named)", async () => {

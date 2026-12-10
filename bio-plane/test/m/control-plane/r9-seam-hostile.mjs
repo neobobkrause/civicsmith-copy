@@ -76,7 +76,7 @@ function ccittPdf(w, h, dataBytes) {
 function jpeg(w, h, total) {
   /** @param {number} n */
   const u16 = (n) => [(n >> 8) & 255, n & 255];
-  const dqt = [0xff, 0xdb, ...u16(67), 0, ...Array(64).fill(1)];
+  const dqt = [0xff, 0xdb, ...u16(67), 0, ...Array.from({ length: 64 }, () => 1)];
   const sof = [0xff, 0xc0, ...u16(17), 8, ...u16(h), ...u16(w), 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0];
   const sos = [0xff, 0xda, ...u16(12), 3, 1, 0, 2, 0, 3, 0, 0, 63, 0];
   const head = [0xff, 0xd8, ...dqt, ...sof, ...sos];

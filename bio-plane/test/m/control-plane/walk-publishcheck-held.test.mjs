@@ -14,7 +14,7 @@ after(() => kit.mf.dispose());
 const R = kit.R;
 /** @param {unknown} v */
 const text = (v) => JSON.stringify(v || {}).slice(0, 700);
-/** @import { Posted } from "./r8-kit.mjs" */
+/** @import { Posted, Query } from "./r8-kit.mjs" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -64,6 +64,7 @@ test("R17, R29 (case-check R1; store-request R19): the project's owner concludes
   const publish = { targets: [question], roles: { [String(doc)]: "supporting", [question]: "load_bearing" }, statement: "This case does not cover repairs made after the reports were closed.",
     scope: "Potholes reported in 2026.", subjectPosition: "not_sought", subjectJustification: "The question concerns the city's own repair policy.",
     biasAcknowledgement: "We favour prompt repairs.", excluded: [], tieAttested: true };
+  /** @type {Query} */
   const query = { project };
   /* the publication copy of the page is made by the scheduler's alarm: the pre-flight reads DOCUMENT_COPY_PENDING until it is made */
   let pre = /** @type {Posted | null} set by the first ask below */ (null);

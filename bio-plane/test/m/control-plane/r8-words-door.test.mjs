@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { wrapScript, readCalls, doCalls } from "./wrap-entry.mjs";
 /** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { Response as MfResponse } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -49,7 +50,7 @@ after(() => mf.dispose());
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 let claimed = false;
-/** @returns {Promise<{authorization: string}>} */
+/** @returns {Promise<Auth>} */
 async function signIn() {
   if (!claimed) { await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer(); claimed = true; }
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
@@ -65,7 +66,7 @@ const bootstrap = async (auth) => { const r = await (await plane("/api/?op=boots
 const words = (auth, { v, headers = {}, language } = {}) => plane(`/api/?op=interfacewords${v ? `&v=${encodeURIComponent(v)}` : ""}${language ? `&language=${language}` : ""}`, { headers: { "accept-encoding": "identity", ...auth, ...headers } });
 const YEAR = /max-age=31536000/;
 /* Miniflare's own front door re-encodes a body it forwards (`mf-content-encoding`); the bytes are the answer's, gunzipped when they are Miniflare's gzip, never the door's (these requests accept no compression) */
-/** @param {{arrayBuffer(): Promise<ArrayBuffer>}} res @returns {Promise<{text: string, json: () => unknown}>} */
+/** @param {MfResponse} res @returns {Promise<{text: string, json: () => unknown}>} */
 async function plain(res) {
   const bytes = new Uint8Array(await res.arrayBuffer());
   const text = bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b

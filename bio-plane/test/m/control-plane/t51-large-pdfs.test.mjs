@@ -16,7 +16,7 @@ import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const CACHE = fileURLToPath(new URL("./.cache/", import.meta.url));
-/** @import { KitInit } from "./r8-kit.mjs" */
+/** @import { Auth, KitInit } from "./r8-kit.mjs" */
 /** @import { Request as MfRequest } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
@@ -42,6 +42,11 @@ const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
  * @returns {T}
  */
 const must = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`); return v; };
+/** A pause of `ms`: the promise the loop below awaited, settled by the timer.
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+const later = (ms) => new Promise((x) => setTimeout(x, ms));
 
 /** @type {{[name: string]: {url: string, sha: string}}} the walker's files by name: each one's address and pinned SHA-256 */
 const FILES = {
@@ -95,6 +100,7 @@ test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 
   const claimed = await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) });
   await claimed.arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
+  /** @type {Auth} */
   const auth = { authorization: `Bearer ${at(signed, "result", "token")}` };
   /** @type {{now: () => number, digest: (s: string) => Promise<string>, call: (op: string, o?: {query?: {[name: string]: string}, body?: unknown}) => Promise<unknown>}} the screens' call the capture screen's promotion is handed: the clock, a digest, an op with its query and body */
   const cs = { now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
@@ -140,7 +146,7 @@ test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 
   const end = Date.now() + 240000;
   for (const name of pending) {
     let r = await readingOf(must(FILES[name], "sha").sha);
-    while (Date.now() < end && !(at(r, "found") && Array.isArray(at(r, "text_units")) && listOf(at(r, "text_units")).length > 0)) { await new Promise((x) => setTimeout(x, 3000)); r = await readingOf(must(FILES[name], "sha").sha); }
+    while (Date.now() < end && !(at(r, "found") && Array.isArray(at(r, "text_units")) && listOf(at(r, "text_units")).length > 0)) { await later(3000); r = await readingOf(must(FILES[name], "sha").sha); }
     assert.equal(at(r, "found"), true, `${name}: found after the alarm: ${JSON.stringify(r).slice(0, 300)}`);
     assert.ok(listOf(at(r, "text_units")).length > 0, `${name}: it has its text`);
   }

@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { ownerOps as controlPlaneOwnerOps } from "../../../src/store-assembly/owner-ops.mjs";
-/** @import { KitInit } from "./r8-kit.mjs" */
+/** @import { Auth, KitInit } from "./r8-kit.mjs" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -109,6 +109,7 @@ test("R118 (through the door, the real plane): `op=projectlist` answers each pro
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
   assert.equal(get(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
+  /** @type {Auth} */
   const auth = { authorization: `Bearer ${get(signed, "result", "token")}`, "content-type": "application/json" };
   /** @param {string} url @param {unknown} [body] @returns {Promise<unknown>} */
   const asFounder = async (url, body) => (await plane(url, { method: body === undefined ? "GET" : "POST", headers: auth,

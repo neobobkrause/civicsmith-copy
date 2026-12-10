@@ -7,7 +7,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { wrapScript, readCalls, doCalls, r2Calls } from "./wrap-entry.mjs";
-/** @import { KitInit } from "./r8-kit.mjs" */
+/** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { Response as MfResponse } from "miniflare" */
 
 /** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
  * @param {unknown} v
@@ -34,7 +35,7 @@ after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
-/** @returns {Promise<{authorization: string}>} */
+/** @returns {Promise<Auth>} */
 async function founder() {
   await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
@@ -43,7 +44,7 @@ async function founder() {
   return { authorization: `Bearer ${at(signed, "result", "token")}` };
 }
 /* a split answers one part at least, so its first part is never undefined (`?? ""` is never taken) */
-/** @param {{headers: {get(name: string): string | null}}} res @returns {string[]} */
+/** @param {MfResponse} res @returns {string[]} */
 const metricsOf = (res) => (res.headers.get("server-timing") || "").split(",").map((m) => m.trim().split(";")[0] ?? "").filter(Boolean);
 
 test("R-ONE (fix round 8): the counting door counts the Worker's calls to the object by route, as many as `Server-Timing` names, and the object's R2 calls", { timeout: 300000 }, async () => {
