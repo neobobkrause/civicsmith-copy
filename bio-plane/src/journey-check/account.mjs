@@ -21,9 +21,10 @@ import { fileURLToPath } from "node:url";
    else: `RELEASE.json` stays unanswered so the installer takes its built-in release, and the plane's own asset is the
    built-in's. */
 const RELEASE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "release");
+/** @param {string} url @returns {Response} */
 function released(url) {
   const m = /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^/]+\/release\/(.+)$/.exec(url.replace(/[?#].*$/, ""));
-  const rel = m && decodeURIComponent(m[1]);
+  const rel = m && decodeURIComponent(m[1] ?? "");
   const file = rel && normalize(join(RELEASE_DIR, rel));
   if (!file || !file.startsWith(RELEASE_DIR + sep) || rel === "RELEASE.json" || rel === "bio-plane.bundled.mjs" || !existsSync(file) || !statSync(file).isFile())
     return new Response("not found", { status: 404 });
@@ -31,10 +32,15 @@ function released(url) {
 }
 
 const enc = new TextEncoder();
+/** @param {ArrayBuffer | Uint8Array} buf @returns {string} */
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
+/** @param {string} s @returns {Promise<string>} */
 const s256 = async (s) => b64url(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+/** @param {unknown} o @param {number} [status] @returns {Response} */
 const jres = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** @param {unknown} result @returns {Response} */
 const ok = (result) => jres({ success: true, errors: [], result });
+/** @param {string} message @param {number} [status] @param {number} [code] @returns {Response} */
 const no = (message, status = 400, code = 0) => jres({ success: false, errors: [{ code, message }], result: null }, status);
 
 export const API = "https://api.cloudflare.com/client/v4";
@@ -47,14 +53,22 @@ export const RELEASES = "https://raw.githubusercontent.com/";
    account holds for the script, as the installer reads it, never taken from the installer. */
 export const WATCHDOG_CRON = "*/5 * * * *";
 const CRONS_TAG = "bio-plane-crons/1";
+/**
+ * What a plane's bytes state of its crons: the one statement's crons, or why there is none to read.
+ * @typedef {{ok: true, crons: string[]} | {ok: false, why: string}} StatedCrons
+ */
+/** @param {string} source the script's bytes, as text @returns {StatedCrons} */
 export function statedCrons(source) {
+  /** @type {Set<string>} */
   const bodies = new Set();
-  for (const m of String(source).matchAll(new RegExp("([\"'`])" + CRONS_TAG.replace("/", "\\/") + "( [^\"'`\\\\\\n]*)\\1", "g"))) bodies.add(m[2].trim());
-  return bodies.size === 1 ? { ok: true, crons: [[...bodies][0]] } : { ok: false, why: bodies.size ? "states more than one" : "states none" };
+  for (const m of String(source).matchAll(new RegExp("([\"'`])" + CRONS_TAG.replace("/", "\\/") + "( [^\"'`\\\\\\n]*)\\1", "g"))) bodies.add((m[2] ?? "").trim());
+  /* one statement: its crons are the one body held */
+  return bodies.size === 1 ? { ok: true, crons: [...bodies] } : { ok: false, why: bodies.size ? "states more than one" : "states none" };
 }
 
 /* What is wrong with the plane `slug`'s schedules in `account` (null when nothing is): its bytes state the watchdog cron
    and the script holds exactly it. Run after an install and after an update. */
+/** @param account a `fakeAccount` @param {string} slug @returns {string | null} */
 export function planeScheduleProblem(account, slug) {
   const held = account.scripts.get(slug);
   if (!held) return localize("journey-check.account.the_plane_s_script_slug_is_not", "the plane's script {slug} is not in the account", { slug: String(slug) });
@@ -78,28 +92,39 @@ export const READY_PREFIX = "jtest";
 export function fakeAccount({ name = "Journey test account", onScript = async () => {}, copyFetch = null, refuseSchedules = null, subdomain = READY_PREFIX } = {}) {
   const ACCT = "acct" + "0".repeat(28);
   const scripts = new Map();           /* name -> {bindings, source} */
+  /** @type {Set<string>} */
   const buckets = new Set();
+  /** @type {Set<string>} */
   const enabled = new Set();
-  const grants = new Map();            /* code -> {challenge, redirect, state} */
+  /** @type {Map<string | null, {challenge: string | null, method: string | null, redirect: string | null, client: string | null}>} */
+  const grants = new Map([]);            /* code -> {challenge, redirect, state} */
+  /** @type {Set<string>} */
   const tokens = new Set();
   const applications = [];
-  const classes = new Map();           /* script -> Set of Durable Object class names its migrations declared */
-  const schedules = new Map();
-  const deployments = new Map();       /* script -> deployments, newest first (an update reads the one it replaces, to put it back) */
+  /** @type {Map<string, Set<string>>} */
+  const classes = new Map([]);           /* script -> Set of Durable Object class names its migrations declared */
+  /** @type {Map<string, string[]>} */
+  const schedules = new Map([]);
+  /** @type {Map<string, {id: string, versions: {version_id: string, percentage: number}[]}[]>} */
+  const deployments = new Map([]);       /* script -> deployments, newest first (an update reads the one it replaces, to put it back) */
   const rollouts = [];
+  /** @type {string[]} */
   const unanswered = [];
+  /** @type {string[]} */
   const calls = [];
   let prefix = subdomain;              /* a ready account holds a workers.dev prefix (installer R84 (4)); null is an account that has none */
+  /** @param {string} script @returns {boolean} */
   const refused = (script) => refuseSchedules === true || (refuseSchedules instanceof RegExp ? refuseSchedules.test(script) : typeof refuseSchedules === "function" && refuseSchedules(script));
 
   /* The consent page Cloudflare would show: what is asked, and one "Allow" that returns to the installer. */
+  /** @param {string} url @returns {Promise<Response>} */
   async function consent(url) {
     const u = new URL(url);
     const q = u.searchParams;
     const code = "code-" + b64url(crypto.getRandomValues(new Uint8Array(12)));
     grants.set(code, { challenge: q.get("code_challenge"), method: q.get("code_challenge_method"), redirect: q.get("redirect_uri"),
       client: q.get("client_id") });
-    const back = new URL(q.get("redirect_uri"));
+    const back = new URL(String(q.get("redirect_uri")));
     back.searchParams.set("code", code);
     back.searchParams.set("state", q.get("state") || "");
     const scopes = (q.get("scope") || "").split(" ").filter(Boolean);
@@ -110,6 +135,7 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
       { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
   }
 
+  /** @param {Request} req @returns {Promise<Response>} */
   async function token(req) {
     const form = new URLSearchParams(await req.text());
     const g = grants.get(form.get("code"));
@@ -124,6 +150,7 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
       scope: "workers-scripts.write workers-r2.write account-settings.read containers.write connectivity-directory.bind" });
   }
 
+  /** @param {string} nameOf @param {Request} req @returns {Promise<Response>} */
   async function putScript(nameOf, req) {
     const form = await req.formData();
     const meta = JSON.parse(await form.get("metadata").text());
@@ -147,6 +174,7 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
     return ok({ id: nameOf });
   }
 
+  /** @param {Request} req @param {string} path @returns {Promise<Response | null>} */
   async function api(req, path) {
     const m = req.method;
     let x;
@@ -179,8 +207,8 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
     }
     if (rest === "/r2/buckets" && m === "GET") return ok({ buckets: [...buckets].map((n) => ({ name: n })) });
     if ((x = /^\/workers\/scripts\/([^/]+)$/.exec(rest))) {
-      if (m === "PUT") return putScript(x[1], req);
-      if (m === "DELETE") { scripts.delete(x[1]); classes.delete(x[1]); return ok({}); }
+      if (m === "PUT") return putScript(x[1] ?? "", req);
+      if (m === "DELETE") { scripts.delete(x[1]); classes.delete(x[1] ?? ""); return ok({}); }
       if (m === "GET") return scripts.has(x[1]) ? new Response(scripts.get(x[1]).source,
         { headers: { "content-type": "application/javascript+module" } }) : no("not found", 404, 10007);
     }
@@ -202,16 +230,16 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
       return scripts.has(x[1]) ? ok({ bindings: scripts.get(x[1]).bindings.map(({ text, ...b }) => b) }) : no("not found", 404, 10007);
     if ((x = /^\/workers\/scripts\/([^/]+)\/subdomain$/.exec(rest)) && m === "POST") {
       if (!scripts.has(x[1])) return no("not found", 404, 10007);
-      enabled.add(x[1]); return ok({ enabled: true });
+      enabled.add(x[1] ?? ""); return ok({ enabled: true });
     }
     if ((x = /^\/workers\/scripts\/([^/]+)\/deployments$/.exec(rest)) && m === "GET")
-      return scripts.has(x[1]) ? ok({ deployments: deployments.get(x[1]) || [] }) : no("not found", 404, 10007);
+      return scripts.has(x[1]) ? ok({ deployments: deployments.get(x[1] ?? "") || [] }) : no("not found", 404, 10007);
     if ((x = /^\/workers\/scripts\/([^/]+)\/deployments$/.exec(rest)) && m === "POST")
       return scripts.has(x[1]) ? ok({ id: "rolled-back" }) : no("not found", 404, 10007);
     if (rest === "/workers/subdomain" && m === "GET") return prefix ? ok({ subdomain: prefix }) : no("no subdomain", 404, 10007);
     if (rest === "/workers/subdomain" && m === "PUT") { prefix = (await req.json()).subdomain; return ok({ subdomain: prefix }); }
     if ((x = /^\/r2\/buckets\/([^/]+)$/.exec(rest)) && m === "GET")
-      return buckets.has(x[1]) ? ok({ name: x[1] }) : no("The specified bucket does not exist.", 404, 10006);
+      return buckets.has(x[1] ?? "") ? ok({ name: x[1] }) : no("The specified bucket does not exist.", 404, 10006);
     if (rest === "/r2/buckets" && m === "POST") {
       const { name: b } = await req.json();
       if (buckets.has(b)) return no("The bucket you tried to create already exists", 409, 10004);
@@ -223,14 +251,14 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
     /* the schedules a member's `Worker` part states (installer R44) */
     if ((x = /^\/workers\/scripts\/([^/]+)\/schedules$/.exec(rest)) && m === "GET") {
       if (!scripts.has(x[1])) return no("not found", 404, 10007);
-      return ok({ schedules: (schedules.get(x[1]) || []).map((cron) => ({ cron })) });
+      return ok({ schedules: (schedules.get(x[1] ?? "") || []).map((cron) => ({ cron })) });
     }
     if ((x = /^\/workers\/scripts\/([^/]+)\/schedules$/.exec(rest)) && m === "PUT") {
       if (!scripts.has(x[1])) return no("not found", 404, 10007);
-      if (refused(x[1]))
+      if (refused(x[1] ?? ""))
         return no(localize("journey-check.account.the_cron_triggers_of_this_script", "The cron triggers of this script could not be set."), 403, 10000);
       const body = await req.json();
-      schedules.set(x[1], body.map((t) => t.cron));
+      schedules.set(x[1] ?? "", body.map((t) => t.cron));
       return ok({ schedules: body });
     }
     return null;
@@ -238,6 +266,7 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
 
   /* Answers one outbound request of the installer (Miniflare's outbound service), or a browser's request to the consent
      page. Anything it does not know is recorded and refused. */
+  /** @param {Request} req @returns {Promise<Response>} */
   async function handle(req) {
     const url = req.url;
     calls.push(`${req.method} ${url.replace(/[?#].*$/, "")}`);
@@ -252,11 +281,11 @@ export function fakeAccount({ name = "Journey test account", onScript = async ()
     }
     const host = new URL(url).host;
     const at = /^([a-z0-9-]+)\.([a-z0-9-]+)\.workers\.dev$/.exec(host);
-    if (at && at[2] === prefix && enabled.has(at[1]) && copyFetch) return copyFetch(req);
+    if (at && at[2] === prefix && enabled.has(at[1] ?? "") && copyFetch) return copyFetch(req);
     unanswered.push(`${req.method} ${url}`);
     return new Response("the walk's fake account does not answer this", { status: 599 });
   }
 
   return { handle, scripts, buckets, applications, rollouts, schedules, unanswered, calls, account: ACCT, prefix: () => prefix,
-    addressOf: (slug) => (prefix && enabled.has(slug) ? `https://${slug}.${prefix}.workers.dev` : null) };
+    addressOf: (/** @type {string} */ slug) => (prefix && enabled.has(slug) ? `https://${slug}.${prefix}.workers.dev` : null) };
 }

@@ -13,11 +13,22 @@ import { pair, WIDTHS, viewportOf } from "./design.mjs";
 import { requireWord, byWord, wordPattern } from "./words.mjs";
 import { requireDrawn } from "./journeys.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Walk } from "./walker.mjs" */
+/** @import { DesignMock } from "./design.mjs" */
 
 export const PUBLISHED_ENV = "JOURNEY_PUBLISHED_CASE";
 /* the walk's own note where the instance holds no published case (harness text, no member reads it) */
 export const NO_PUBLISHED_NOTE = "published: no case on this instance";
 
+/**
+ * @param {Walk} walk
+ * @param b the Playwright browser
+ * @param {string} base the instance's address
+ * @param {DesignMock} mock
+ * @param {{path?: string | undefined, out: string}} options `path`, the published case's path on the instance (absent is
+ *   `JOURNEY_PUBLISHED_CASE`'s; empty is none); `out`, the arm's output directory
+ * @returns {Promise<void>}
+ */
 export async function walkPublished(walk, b, base, mock, { path = process.env[PUBLISHED_ENV], out }) {
   walk.journey = "R24 the published frame";
   if (!path) { walk.notes.push(NO_PUBLISHED_NOTE); return; }
@@ -42,7 +53,7 @@ export async function walkPublished(walk, b, base, mock, { path = process.env[PU
         const design = await mock.draw("published", width);
         if (!design) walk.fail(FAIL.DESIGN, localize("journey-check.published.published_the_design_mock_at", "published: the design mock at {commit} draws no such screen", { commit: String(mock.commit) }));
         else walk.pairs.push(relative(out, await pair(b, await p.screenshot(), design, join(out, "pairs", `published-${width}.png`), { title: `published, ${width}px, signed out` })));
-      }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+      }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
     }
     await page.setViewportSize(viewportOf(1280));
     await walk.step(page, "published: a minimum strength, the filtered view and the way back", async (p) => {
@@ -59,14 +70,14 @@ export async function walkPublished(walk, b, base, mock, { path = process.env[PU
         && !wordPattern("screen.published.no.finding.in.this.case").test(text)) throw new Error("the filtered view does not say it is part of the case");
       await requireWord(p, "screen.published.back.to.the.whole.case", { within: "#cs-main" });
       await byWord(p, "screen.published.back.to.the.whole.case", {}, "#cs-main").click(); await settle(p);
-    }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+    }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
     await walk.step(page, "published: a finding's page, and back", async (p) => {
       await p.goto(url); await settle(p);
       const link = p.locator("#cs-main a").filter({ hasText: wordPattern("screen.published.finding") }).first();
       try { await link.waitFor({ state: "visible", timeout: 8000 }); } catch { throw new Error("the case offers no finding's page (screen.published.finding)"); }
       await link.click(); await settle(p);
       await p.goBack(); await settle(p);
-    }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+    }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
     await walk.step(page, "published: Print the case, the browser's print stubbed", async (p) => {
       await p.goto(url); await settle(p);
       const before = sent;
@@ -76,6 +87,6 @@ export async function walkPublished(walk, b, base, mock, { path = process.env[PU
       if (sent !== before) throw new Error("printing sent a request");
       if ((await p.evaluate(() => window.__printed)) < 1) throw new Error("the press did not ask the browser to print");
       await requireWord(p, "screen.published.signed.for.lakeshore.tenants.by", { within: "body" });
-    }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+    }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
   } finally { await ctx.close().catch(() => {}); }
 }
