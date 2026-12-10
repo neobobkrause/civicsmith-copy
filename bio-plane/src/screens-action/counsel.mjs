@@ -15,7 +15,8 @@ export const counsel = Object.freeze({
       ? view.data.projects.value.bundles : [];
     const id = view.data.action && view.data.action.state === "ok" && view.data.action.value ? view.data.action.value.project : null;
     const hit = id ? rows.find(function (b) { return b.bundle_id === id; }) : null;
-    return hit ? { project: { id: id, title: hit.title || id } } : {};
+    if (hit) return { project: { id: id, title: hit.title || id } };
+    return {};
   },
 
   reads: function (view) {
@@ -39,6 +40,7 @@ export const counsel = Object.freeze({
   render: function (cs, view) {
     const P = view.parts;
     const head = P.readOnly(cs, "screen.counsel.name") + cs.title(null) + '<p class="mk-sub">' + cs.w("screen.counsel.sub") + "</p>";
+    /** @param {string} k a word key, written out */
     const twoHelp = function (k) { return '<p class="mk-small">' + cs.w(k) + "</p>"; };
     return head + cs.state("action", function (a) {
       const purpose = view.ui["choice:cp-purpose"] || "claim";
@@ -90,12 +92,13 @@ export const counsel = Object.freeze({
         const purpose = cs.value("cp-purpose") === "defence" ? "defence" : "claim";
         const reason = String(cs.value("cp-reason") || "").trim();
         const name = String(cs.value("cp-name") || "").trim(), org = String(cs.value("cp-org") || "").trim();
-        const body = { action: view.subject, reason: reason, purpose: purpose };
-        if (name || org) body.counsel = { name: name, organisation: org };
-        if (purpose === "defence") {
-          const said = String(cs.value("cp-chal-1") || "").trim();
-          if (said) body.challenged = [{ statement: said }];
-        }
+        const named = name || org ? { name: name, organisation: org } : null;
+        // a defense names the statement it must answer, as the member made it
+        const said = purpose === "defence" ? String(cs.value("cp-chal-1") || "").trim() : "";
+        const body = named && said ? { action: view.subject, reason: reason, purpose: purpose, counsel: named, challenged: [{ statement: said }] }
+          : named ? { action: view.subject, reason: reason, purpose: purpose, counsel: named }
+            : said ? { action: view.subject, reason: reason, purpose: purpose, challenged: [{ statement: said }] }
+              : { action: view.subject, reason: reason, purpose: purpose };
         return { body: body };
       },
       rereads: [],
