@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import { declaredOpsOf } from "../../declared-ops.mjs";
 import { registerDeclaredOps } from "../../../src/op-declarations/index.mjs";
 
+/** @import { DeclaredOps } from "../../declared-ops.mjs" */
+
 const { ops, owners, duplicates } = await declaredOpsOf(fileURLToPath(new URL("../../../../", import.meta.url)));
 if (duplicates.length) throw new Error(`an op declared by two owners: ${duplicates.map((d) => `${d.op} (${d.owners.join(", ")})`).join("; ")}`);
 
-/** The declarations registered, `{owner: {op: row}}`. */
+/** The declarations registered, `{owner: {op: row}}`. @type {{[owner: string]: DeclaredOps}} */
 export const REGISTERED = {};
-for (const [op, row] of Object.entries(ops)) (REGISTERED[owners[op]] ??= {})[op] = row;
+for (const [op, row] of Object.entries(ops)) (REGISTERED[String(owners[op])] ??= {})[op] = row;
 registerDeclaredOps(REGISTERED);

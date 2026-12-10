@@ -97,6 +97,12 @@ import { captureSourcesOps } from "../../../src/capture-sources/ops.mjs";
 import { credentialsOf as captureCredentialsOf } from "../../../src/capture-sources/credentials.mjs";
 import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
 
+/** @import { AssemblyHost, AssemblyEnv, RouteMap } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { FixtureStore } from "./fixture.mjs" */
+/** A module's own ops map on a host for one request: the host, the address, the body and the bindings, as the assembled
+ *  store's route map spreads it. @typedef {(c: AssemblyHost, u: URL, b: unknown, e: AssemblyEnv) => RouteMap} ModuleMap */
+
+/** @type {Array<[string, ModuleMap]>} */
 export const MODULE_MAPS = [
   ["membership", (c, u, b, e) => membershipOps(membershipOf(c), u, b, e)],
   ["project-roster", (c, u, b, e) => projectRosterOps(projectRosterOf(c), u, b, e)],   /* N783 (K2270): directly after membership's */
@@ -108,7 +114,7 @@ export const MODULE_MAPS = [
   /* K2042 (acquisition R43): the group's co-archive setting, acquisition's two acts. acquisition exports no ops map of
      its own (its ops are reached through capture's and control-plane's doors), so the pair is named here as the module's
      whose methods answer them: the plane adds no behaviour, only the entry (plane R9). */
-  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b ? b.on : undefined, by: u.searchParams.get("by") }),
+  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b && typeof b === "object" && "on" in b ? b.on : undefined, by: u.searchParams.get("by") }),
                                   coarchivestate: () => acquisitionOf(c).coArchiveState(),
                                   ...acquireTimingsOps(c, u) })],   /* R60 (K4231): acquisition's stage times of a running call */
   /* R62 (T51 fix round 4; K4429): the plane's own store-internal route, `pendingadd`, directly after acquisition's pair: the door's
@@ -208,26 +214,40 @@ export const MODULE_MAPS = [
   ["store-door", (c, u, b) => controlPlaneRoutes(c, u, b)],
 ];
 
-/** Each module's map on host `ctx` for one request, as `[module, map]`, in R6's order. */
+/** Each module's map on host `ctx` for one request, as `[module, map]`, in R6's order.
+ *  @param {AssemblyHost} ctx @param {URL} url @param {unknown} body @param {AssemblyEnv} [env]
+ *  @returns {Array<[string, RouteMap]>} */
 export const ownMaps = (ctx, url, body, env = {}) => MODULE_MAPS.map(([m, f]) => [m, f(ctx, url, body, env)]);
 
 /* K3268, R41, R43 (T51): a test never hand-lists an owner's ops. These read them from the owners' own maps (`ownMaps`), so an
    op added to an owner's map moves no list in a test. The ops below answer by a write the door's frame and a direct call
    cannot both make on a bare "nobody" address (a malformed internal row, a clock, an export's id, an empty body, a count each ask moves), so they
    are reached by their own tests and left out of the sweep. */
+/** @type {ReadonlySet<string>} */
 export const NOT_COMPARED = Object.freeze(new Set(["recordlinkverdict", "recordcpuprobestep", "grouplogo", "knock", "inboxlist", "export", "clockpropose", "renderadmit"]));
 
-/** The ops `owners` (module names, as `MODULE_MAPS` names them) serve: `[[op, owner]]`, each from the owner's own map. */
+/** The ops `owners` (module names, as `MODULE_MAPS` names them) serve: `[[op, owner]]`, each from the owner's own map.
+ *  @param {AssemblyHost} ctx @param {URL} url @param {AssemblyEnv} env @param {readonly string[]} owners
+ *  @returns {Array<[string, string]>} */
 export const opsServedBy = (ctx, url, env, owners) =>
-  ownMaps(ctx, url, null, env).filter(([m]) => owners.includes(m)).flatMap(([m, map]) => Object.keys(map).map((op) => [op, m]));
+  ownMaps(ctx, url, null, env).filter(([m]) => owners.includes(m)).flatMap(([m, map]) => Object.keys(map).map((op) => {
+    /** @type {[string, string]} */
+    const pair = [op, m];
+    return pair;
+  }));
 
 /** Every op `owners` serve is in the route map (once), and through control-plane's door answers what the owner's own map
- *  answers called directly, on a twin store (instants masked). Answers the ops served, and each op that did not. */
+ *  answers called directly, on a twin store (instants masked). Answers the ops served, and each op that did not.
+ *  @param {FixtureStore} x @param {FixtureStore} twin @param {readonly string[]} owners
+ *  @param {{readonly skip?: ReadonlySet<string>}} [options] @returns {Promise<{served: Array<[string, string]>, failed: string[]}>} */
 export async function servedThroughDoor(x, twin, owners, { skip = NOT_COMPARED } = {}) {
   const u = new URL("http://do/");
+  /** @param {string} text */
   const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
   const keys = Object.keys(x.s.routes(u, null));
-  const served = opsServedBy(x.ctx, u, x.env, owners), failed = [];
+  const served = opsServedBy(x.ctx, u, x.env, owners);
+  /** @type {string[]} */
+  const failed = [];
   for (const [op, owner] of served) {
     if (!keys.includes(op)) { failed.push(`${op}: not in the route map`); continue; }
     if (skip.has(op)) continue;
