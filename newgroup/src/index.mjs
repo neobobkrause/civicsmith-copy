@@ -589,7 +589,11 @@ async function assistantNotice(emit) {
 /* The release version an update from the "already holds a copy" page installs: the repository's newest when it is newer than
    the built-in, else the built-in (the update itself verifies it, R55). */
 async function newestVersion() {
-  try { const man = await patiently(async () => { const r = await fetch(CFG.RELEASE_LATEST + "/RELEASE.json", { redirect: "follow", headers: relHeaders });
+  try {
+    /* Left unstated on purpose: release offers no reader of RELEASE.json yet (ARCH's decision "A conversion leaves unstated what a
+       provider cannot yet take"). */
+    /** @type {any} */
+    const man = await patiently(async () => { const r = await fetch(CFG.RELEASE_LATEST + "/RELEASE.json", { redirect: "follow", headers: relHeaders });
       if (!r.ok) throw Object.assign(new Error("manifest http " + r.status), { status: r.status }); return r.json(); }, { minutes: 0.2 });
     if (man && versionOk(String(man.version)) && vcmp(man.version, RELEASE_VERSION) > 0) return String(man.version);
   } catch { /* the built-in stands */ }
@@ -607,7 +611,14 @@ const memberNamesOf = (release) => [...new Set([...BINDING_OF.keys(), ...RELEASE
    read is not a stop (R74 stops on what it finds); an application on another copy's Workers (R64) is not this copy's to judge. */
 async function foreignContainers(api, names, release, loaded) {
   const memberScripts = new Map(memberNamesOf(release).map((m) => [names.member(m), m]));
-  const [spaces, apps, scripts] = await Promise.all([listNamespaces(api), listApps(api), listScripts(api)]);
+  const listed = await Promise.all([listNamespaces(api), listApps(api), listScripts(api)]);
+  /* Left unstated on purpose: installer-account lists any JSON values, and the installer reads the members Cloudflare's answers
+     carry (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"). */
+  /** @type {any[]} */
+  const spaces = listed[0];
+  /** @type {any[]} */
+  const apps = listed[1];
+  const scripts = listed[2];
   const mine = new Map(spaces.filter((s) => s && (s.script === names.slug || memberScripts.has(s.script))).map((s) => [s.id, s]));
   const wanted = new Set((loaded?.members || []).flatMap((L) => (L.classes || []).map((c) => `${L.m.member}/${c.class_name}`)));
   /** @type {string[]} */
@@ -637,11 +648,22 @@ async function foreignContainers(api, names, release, loaded) {
 
 /* R62, R63: what the account already holds, drawn: each copy by its own worker's answers (stored nowhere), and the installer's
    own counts where the worker states none. */
+/* Left unstated on purpose: installer-steps' readCopyFacts states a fact's value as any JSON value, and the page draws the team's
+   name the copy answers (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param {{team: {known: boolean, value?: unknown}}} facts @returns {any} */
+const teamOf = (facts) => facts.team.known ? facts.team.value : null;
+
 /** @param {Session} token @param {string} acct @param {readonly string[]} memberNames @param {string | null} [only] @param {OnWait | null} [onWait] */
 async function describeHeld(token, acct, inv, memberNames, only = null, onWait = null) {
   const api = apiOf(token, acct);
   let prefix = null;
-  try { prefix = (await cf(token, `/accounts/${acct}/workers/subdomain`))?.subdomain || null; } catch (e) { if (special(e)) throw e; }
+  try {
+    /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): installer-account's cf
+     answers any JSON value, and the installer reads the members Cloudflare's answer carries. */
+    /** @type {any} */
+    const answer = await cf(token, `/accounts/${acct}/workers/subdomain`);
+    prefix = answer?.subdomain || null;
+  } catch (e) { if (special(e)) throw e; }
   const [spaces, apps] = await Promise.all([listNamespaces(api), listApps(api).catch((e) => { if (special(e)) throw e; return []; })]);
   const out = [];
   for (const copy of allCopies(inv)) {
@@ -650,7 +672,7 @@ async function describeHeld(token, acct, inv, memberNames, only = null, onWait =
     const facts = await readCopyFacts(address, onWait);
     const fallback = ["projects", "documents", "published", "members"].some((k) => facts[k].known) ? null
       : await countsViaApi(api, copy, memberNames, inv.scripts, spaces, apps);
-    out.push({ ...describeCopy(copy, address, facts, fallback), plane: copy.plane, team: facts.team.known ? facts.team.value : null });
+    out.push({ ...describeCopy(copy, address, facts, fallback), plane: copy.plane, team: teamOf(facts) });
   }
   return out;
 }
@@ -694,7 +716,7 @@ async function installRun(emit0, code, saved, guard) {
   await emit.step("acct", word("installer.step.acct"));
   let acct;
   try {
-    const accts = await cf(token, "/accounts");
+    /** @type {any} unstated on purpose: installer-account answers any JSON value (ARCH's decision "A conversion leaves unstated what a provider cannot yet take") */ const accts = await cf(token, "/accounts");
     if (!accts?.length) throw new Error(word("installer.account.none"));
     acct = await accountOf(emit, accts, saved.ac);
     if (!acct) return;
@@ -772,7 +794,7 @@ async function installRun(emit0, code, saved, guard) {
     emit.no("plan");
     return emit.fail(word("installer.install.stopped.planunknown", { said: planAnswer.detail }));
   }
-  emit.ok("plan", word("screen.install.progress.plan") + (planAnswer.leftover ? ". " + word("installer.probe.leftover", { name: PLAN_PROBE }) : ""));
+  emit.ok("plan", word("screen.install.progress.plan") + ("leftover" in planAnswer && planAnswer.leftover ? ". " + word("installer.probe.leftover", { name: PLAN_PROBE }) : ""));
 
   /* R84, R70 (F2, F3): the account ready before anything is created: its storage, its Containers, its limits, then its address,
      each unmet condition a walk-through that says nothing was created and offers "Check again". */
@@ -1187,7 +1209,7 @@ async function updateRun(emit00, code, saved, guard) {
   await emit.step("acct", word("installer.step.acct"));
   let acct;
   try {
-    const accts = await cf(token, "/accounts");
+    /** @type {any} unstated on purpose: installer-account answers any JSON value (ARCH's decision "A conversion leaves unstated what a provider cannot yet take") */ const accts = await cf(token, "/accounts");
     if (!accts?.length) throw new Error(word("installer.account.none"));
     acct = await accountOf(emit, accts, saved.ac);
     if (!acct) return;
@@ -1272,7 +1294,11 @@ async function updateRun(emit00, code, saved, guard) {
   let before = null, sub0 = null;
   await emit.step("read", word("installer.step.read"));
   try {
-    sub0 = (await cf(token, `/accounts/${acct.id}/workers/subdomain`))?.subdomain || null;
+    /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): installer-account's cf
+       answers any JSON value, and the installer reads the members Cloudflare's answer carries. */
+    /** @type {any} */
+    const answer = await cf(token, `/accounts/${acct.id}/workers/subdomain`);
+    sub0 = answer?.subdomain || null;
     if (sub0) {
       const r = await fetch(`https://${slug}.${sub0}.workers.dev/api/?op=bootstrap`);
       if (r.ok) before = (await r.json())?.version || null;
@@ -1330,7 +1356,11 @@ async function updateRun(emit00, code, saved, guard) {
   await emit.step("addr", word("installer.step.address.update"));
   let base = null;
   try {
-    const sub = (await cf(token, `/accounts/${acct.id}/workers/subdomain`))?.subdomain;
+    /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): installer-account's cf
+       answers any JSON value, and the installer reads the members Cloudflare's answer carries. */
+    /** @type {any} */
+    const answer = await cf(token, `/accounts/${acct.id}/workers/subdomain`);
+    const sub = answer?.subdomain;
     if (sub) base = `https://${slug}.${sub}.workers.dev`;
   } catch { /* said below: an address not found is not told to the copy */ }
   emit.ok("addr", ownHosts ? word("installer.update.address.found", { hosts: ownHosts.join(", ") }) : word("installer.update.address.none"));
@@ -1410,7 +1440,12 @@ async function runRemoveView(emit, code, saved) {
   try { const ex = await exchange(code, saved.v); token = new Session(ex.token); emit.ok("auth"); }
   catch (e) { emit.no("auth"); if (special(e)) throw e; return emit.fail(word("installer.remove.refused.permission", { said: e.message })); }
   await emit.step("acct", word("installer.step.acct"));
-  try { const accts = await cf(token, "/accounts"); if (!accts?.length) throw new Error(word("installer.account.none")); acct = await accountOf(emit, accts, saved.ac); if (!acct) return; }
+  try {
+    /** @type {any} unstated on purpose: installer-account answers any JSON value (ARCH's decision "A conversion leaves unstated what a provider cannot yet take") */
+    const accts = await cf(token, "/accounts");
+    if (!accts?.length) throw new Error(word("installer.account.none"));
+    acct = await accountOf(emit, accts, saved.ac); if (!acct) return;
+  }
   catch (e) { if (special(e)) throw e; emit.no("acct"); return emit.fail(word("installer.remove.refused.account", { said: e.message })); }
   await emit.step("read", word("installer.step.remove.read"));
   let held;
@@ -1447,7 +1482,12 @@ async function runRemove(emit0, code, saved, guard) {
   try { const ex = await exchange(code, saved.v); token = new Session(ex.token); emit.ok("auth"); }
   catch (e) { emit.no("auth"); if (special(e)) throw e; return emit.fail(word("installer.remove.refused.permission", { said: e.message })); }
   await emit.step("acct", word("installer.step.acct"));
-  try { const accts = await cf(token, "/accounts"); if (!accts?.length) throw new Error(word("installer.account.none")); acct = await accountOf(emit, accts, saved.ac); if (!acct) return; }
+  try {
+    /** @type {any} unstated on purpose: installer-account answers any JSON value (ARCH's decision "A conversion leaves unstated what a provider cannot yet take") */
+    const accts = await cf(token, "/accounts");
+    if (!accts?.length) throw new Error(word("installer.account.none"));
+    acct = await accountOf(emit, accts, saved.ac); if (!acct) return;
+  }
   catch (e) { if (special(e)) throw e; emit.no("acct"); return emit.fail(word("installer.remove.refused.account", { said: e.message })); }
   api = apiOf(token, acct.id);
   if (saved.ty !== slug) return emit.fail(word("installer.remove.refused.typed", { slug }));
