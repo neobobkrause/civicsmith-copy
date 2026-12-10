@@ -28,19 +28,41 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
+/* ------------------------------------------------------------------ reading what the op answers
+ *
+ * The plane's answers are its own (R2: what its own door answers its tests): read member by member, as the plain reads
+ * they replace read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
+
 const PLANE = fileURLToPath(new URL("../../src/plane/index.mjs", import.meta.url));
 const BUNDLE = fileURLToPath(new URL("../../../pdf-worker/dist/pdf-worker.bundled.mjs", import.meta.url));
+/** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
 
+/** @param {string[]} bodies */
 function buildPdf(bodies) {
   let pdf = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  /** @type {number[]} */
   const offsets = [];
   bodies.forEach((body, i) => { offsets[i] = pdf.length; pdf += `${i + 1} 0 obj\n${body}\nendobj\n`; });
   const xrefStart = pdf.length;
@@ -81,6 +103,7 @@ const TU = buildPdf([
 const TU_SHA = hex(TU);
 
 const MEM = "mem-bind-test";
+/** @param {boolean} services */
 const planeWorker = (services) => ({
   name: "plane", modules: true, modulesRoot: "/", scriptPath: PLANE, script: readFileSync(PLANE, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -98,45 +121,56 @@ const pdfWorker = {
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
+/** A session as the headers that carry it (`authorization`). @typedef {{[header: string]: string}} SessionHeaders */
+/** What this suite sends the plane: a method, the session's headers and a body. @typedef {{method?: string, headers?: SessionHeaders, body?: string | Uint8Array}} PlaneInit */
+/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {PlaneInit} init */
+const send = (mf, url, init) => mf.dispatchFetch(url, init);
+/** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();
+/** @param {Miniflare} mf @returns {Promise<SessionHeaders>} */
 const signIn = async (mf) => {
-  if (SESSIONS.has(mf)) return SESSIONS.get(mf);
+  const kept = SESSIONS.get(mf);
+  if (kept) return kept;
+  /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
+    const j = await (await send(mf, `http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
       headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-bind-test");
-  if (!add || !add.invite) throw new Error(`memberadd: ${JSON.stringify(add)}`);
-  const en = await post("op=enroll", { invite: add.invite, handle: "m1", password: "m1-passphrase-bind" });
-  if (!en || !en.ok) throw new Error(`enroll: ${JSON.stringify(en)}`);
+  if (!add || !get(add, "invite")) throw new Error(`memberadd: ${JSON.stringify(add)}`);
+  const en = await post("op=enroll", { invite: get(add, "invite"), handle: "m1", password: "m1-passphrase-bind" });
+  if (!en || !get(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = await post("op=login", { handle: "m1", password: "m1-passphrase-bind" });
-  if (!lg || !lg.token) throw new Error(`login: ${JSON.stringify(lg)}`);
-  const h = { authorization: `Bearer ${lg.token}` };
+  if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  /** @type {SessionHeaders} */
+  const h = { authorization: `Bearer ${get(lg, "token")}` };
   SESSIONS.set(mf, h);
   return h;
 };
-const put = async (mf, bytes, sha) => mf.dispatchFetch(`http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
-const structure = async (mf, sha) => mf.dispatchFetch(`http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) });
+/** @param {Miniflare} mf @param {Uint8Array} bytes @param {string} sha */
+const put = async (mf, bytes, sha) => send(mf, `http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
+/** @param {Miniflare} mf @param {string} sha */
+const structure = async (mf, sha) => send(mf, `http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) });
 
 /* ---- WITH the binding: a CID/no-ToUnicode doc comes back with Tier-2 text ---- */
 console.log("\n--- plane WITH the pdf-worker binding: Tier 1 could not decode, Tier 2 (through the binding) does ---");
 {
   const mf = new Miniflare({ workers: [planeWorker(true), pdfWorker] });
-  t("the CID fixture landed via op=capture", (await (await put(mf, CID, CID_SHA)).json()).ok, true);
+  t("the CID fixture landed via op=capture", get(await (await put(mf, CID, CID_SHA)).json(), "ok"), true);
   const res = await structure(mf, CID_SHA);
   t("200", res.status, 200);
   const out = await res.json();
-  t("ok", out.ok, true);
-  t("tier 2 answered (through the service binding)", out.tier, 2);
-  t("the plane returns the text Tier 1 could not decode", out.text.document, "Hello Oakland 2026");
+  t("ok", get(out, "ok"), true);
+  t("tier 2 answered (through the service binding)", get(out, "tier"), 2);
+  t("the plane returns the text Tier 1 could not decode", get(out, "text", "document"), "Hello Oakland 2026");
   t("served as JSON with the CORS header", res.headers.get("access-control-allow-origin"), "*");
 
   console.log("\n--- a doc Tier 1 fully decodes is NOT escalated (the free path stays common) ---");
   await put(mf, TU, TU_SHA);
   const tuOut = await (await structure(mf, TU_SHA)).json();
-  t("Tier 1 decoded the /ToUnicode doc", tuOut.text.document, "A");
-  t("no escalation: stays tier 1", tuOut.tier, 1);
+  t("Tier 1 decoded the /ToUnicode doc", get(tuOut, "text", "document"), "A");
+  t("no escalation: stays tier 1", get(tuOut, "tier"), 1);
   await mf.dispose();
 }
 
@@ -146,10 +180,10 @@ console.log("\n--- plane WITHOUT the binding: same CID doc degrades to Tier 1 (f
   const mf = new Miniflare({ workers: [planeWorker(false)] });
   await put(mf, CID, CID_SHA);
   const out = await (await structure(mf, CID_SHA)).json();
-  t("ok (no crash)", out.ok, true);
-  t("tier 1 only", out.tier, 1);
-  t("Tier 1 could not decode -> empty document, never guessed", out.text.document, "");
-  t("and it NAMES the cause (the font), first-class undetermined", out.text.undetermined[0].reason, "no_tounicode");
+  t("ok (no crash)", get(out, "ok"), true);
+  t("tier 1 only", get(out, "tier"), 1);
+  t("Tier 1 could not decode -> empty document, never guessed", get(out, "text", "document"), "");
+  t("and it NAMES the cause (the font), first-class undetermined", get(out, "text", "undetermined", "0", "reason"), "no_tounicode");
   await mf.dispose();
 }
 

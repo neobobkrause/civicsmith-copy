@@ -58,18 +58,56 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+/** @import { Response } from "miniflare" */
+
+/* ------------------------------------------------------------------ reading what the planes answer
+ *
+ * The planes' answers and the store's rows are this module's own (R2: what its own door answers its tests): read member
+ * by member, as the plain reads they replace read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let here = v;
+  for (const k of path) {
+    if (here === null || here === undefined) throw new TypeError(`Cannot read properties of ${here} (reading '${k}')`);
+    here = isMembers(here) ? here[k] : undefined;
+  }
+  return here;
+};
+/** `v?.k`: null or undefined reads undefined. @param {unknown} v @param {string} k @returns {unknown} */
+const atOpt = (v, k) => (v === null || v === undefined ? undefined : at(v, k));
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below walks or maps; anything else throws a TypeError, as walking it did.
+ *  @param {unknown} v @param {string} what @returns {unknown[]} */
+const listOf = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what} is not iterable`);
+  return v;
+};
+/** What `sha` hashes: a text or bytes; anything else throws a TypeError, as hashing it did.
+ *  @param {unknown} v @returns {string | Uint8Array} */
+const hashable = (v) => {
+  if (typeof v === "string" || v instanceof Uint8Array) return v;
+  throw new TypeError(`The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received ${v}`);
+};
 
 const LEGACY_DIR = new URL("../", import.meta.url);   /* moved to test/system/ (K612): its relative reads resolve from bio-plane/test/ */
 const ROOT = fileURLToPath(new URL("..", LEGACY_DIR));
+/** @param {string} f */
 const SRC = (f) => fileURLToPath(new URL("../../src/" + f, import.meta.url));
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${String(JSON.stringify(got)).slice(0, 1500)}`}`);
   ok ? pass++ : fail++;
 };
-const sha = (v) => createHash("sha256").update(v).digest("hex");
+/** @param {unknown} v */
+const sha = (v) => createHash("sha256").update(hashable(v)).digest("hex");
 const NOW = "2026-09-18T00:00:00Z";
 
 /* THE RELEASES A GROUP MAY HOLD. 0.58.0 is the last release that boots an existing
@@ -79,6 +117,7 @@ const NOW = "2026-09-18T00:00:00Z";
    holds that version's manifest. 0.58.0 is `db7589b8`, the manifest commit the row
    names — its bundle is byte-identical to the one at the `v0.58.0` tag (9ed18019),
    measured 2026-09-18. */
+/** @type {[string, string][]} each release's version and the commit whose `release/` holds it */
 const RELEASES = [
   ["0.58.0", "db7589b80c1d126e8d6345033b70319ef9d1e3a2"],
   ["0.59.0", "c53d9d926368ba75275bc2f641a9d337690914bb"],
@@ -171,6 +210,7 @@ const RELEASES = [
      installer's embed, whose release/ holds it. */
   ["0.86.0", "1a1715414958c6d99ca2ecd14b320b360266149f"],
 ];
+/** @param {string} commit @param {string} path */
 const gitShow = (commit, path) =>
   execFileSync("git", ["show", `${commit}:${path}`], { cwd: ROOT, maxBuffer: 64 << 20 });
 
@@ -180,6 +220,7 @@ const TOK = { ADMIN_TOKEN: "adm-rec143-migrate-fixture", MEMBER_TOKEN: "mem-rec1
 /* A probe beside the plane, so the store's own SQLite can be read. It subclasses the
    plane's Store and adds ONE route; every other request is the plane's own. The
    class name is the same for the old plane and the new, so both address ONE store. */
+/** @param {string} planeSpec @param {string} storeSpec */
 const probe = (planeSpec, storeSpec) => `
 import worker from ${JSON.stringify(planeSpec)};
 import { Store } from ${JSON.stringify(storeSpec)};
@@ -217,7 +258,9 @@ export default {
    store, so the absence is not an artifact of the binding going unread. A worker name, not a group's. */
 const INSTANCE = "released-store-worker";
 /* The first release that records a producing group at a store's first boot (D-436, IC-172). */
-const recordsGroup = (v) => { const [a, b, c] = v.split(".").map(Number); return a > 0 || b > 71 || (b === 71 && c >= 0); };
+/** @param {string} v */
+const recordsGroup = (v) => { const [a, b, c] = v.split(".").map(Number); return Number(a) > 0 || Number(b) > 71 || (b === 71 && Number(c) >= 0); };
+/** @param {string} scriptPath @param {string} script @param {string} persist @param {string} version */
 const boot = (scriptPath, script, persist, version) => new Miniflare({
   modules: true, modulesRoot: "/", scriptPath, script,
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -226,12 +269,14 @@ const boot = (scriptPath, script, persist, version) => new Miniflare({
   bindings: { ...TOK, VERSION: version, INSTANCE_NAME: INSTANCE },
   defaultPersistRoot: persist,
 });
+/** @param {string} persist */
 const bootCurrent = (persist) =>
   boot(SRC("rec143-migrate-probe.mjs"), probe("./plane/index.mjs", "./plane/index.mjs"), persist, "current");   /* T12 B6, 2026-09-29 (K414, INSTANCE-SETUP #1 J5): the store as the plane starts it, instance-setup registering promotion's producingGroup */
 
 /* A RESPONSE THAT IS NOT JSON IS AN ANSWER, NOT A CRASH — `content-chain-kind`'s rule:
    a bricked Durable Object answers with an error page, and `.json()` on it would end
    the module with no tally, which names nothing. */
+/** @param {Response} res @returns {Promise<unknown>} */
 const asJson = async (res) => { const txt = await res.text();
   // fixtures-own: harness the test's own report of a body that is not JSON (a bricked object's error page), made at the transport, never a module's answer
   try { return JSON.parse(txt); } catch { return { ok: false, status: res.status, error: `non-JSON ${res.status}: ${txt.slice(0, 300)}` }; } };
@@ -239,13 +284,23 @@ const asJson = async (res) => { const txt = await res.text();
    address (`?token=`), the member binding its default. The CURRENT plane reads a credential only from the
    `Authorization` header, never the address, and retires the shared member key (`MEMBER_TOKEN_RETIRED`), so a call the
    released planes made with the member binding is made with the administrator's binding, in the header. */
+/** What a call sends past its credential: a method, headers and a body. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} CallInit */
+/**
+ * A plane's door as this suite drives it: raw SQL on the probe's store, an op read and an op posted, each answer read
+ * as unknown.
+ * @typedef {{raw(sql: string, ...args: unknown[]): Promise<unknown>, get(op: string, qs?: string, tok?: string): Promise<unknown>,
+ *   post(op: string, body: unknown, tok?: string): Promise<unknown>}} Client
+ */
+/** @param {Miniflare} mf @param {{current?: boolean}} [o] @returns {Client} */
 const client = (mf, { current = false } = {}) => {
   const MEMBER = current ? TOK.ADMIN_TOKEN : TOK.MEMBER_TOKEN;
+  /** @param {string} op @param {string} qs @param {string | undefined} tok @param {CallInit} [init] */
   const call = (op, qs, tok, init = {}) => {
     const t = tok === undefined ? MEMBER : tok;
     if (!current) return mf.dispatchFetch(`http://x/api/?op=${op}&token=${t}&${qs}`, init);
-    return mf.dispatchFetch(`http://x/api/?op=${op}&${qs}`,
-      t ? { ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${t}` } } : init);
+    /** @type {CallInit} */
+    const sent = t ? { ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${t}` } } : init;
+    return mf.dispatchFetch(`http://x/api/?op=${op}&${qs}`, sent);
   };
   return {
     raw: async (sql, ...args) => asJson(await mf.dispatchFetch("http://x/rawsql",
@@ -254,32 +309,41 @@ const client = (mf, { current = false } = {}) => {
     post: async (op, body, tok = undefined) => asJson(await call(op, "", tok, { method: "POST", body: JSON.stringify(body) })),
   };
 };
-const errOf = (r) => r && (r.error || r.reason || r.code) ? String(r.error || r.reason || r.code) : null;
+/** @param {unknown} r */
+const errOf = (r) => r && (at(r, "error") || at(r, "reason") || at(r, "code")) ? String(at(r, "error") || at(r, "reason") || at(r, "code")) : null;
 /* op=instancegroup's answer, unwrapped as instance-group.test.mjs's `rP` does; null-tolerant, so a
    store that answers nothing NAMES the assertion instead of ending the module on a TypeError. */
+/** @param {Client} c @returns {Promise<unknown[]>} */
 const groupOf = async (c) => {
   const r = await c.get("instancegroup", "", TOK.ADMIN_TOKEN);
-  const g = (r && typeof r === "object" && r.result && typeof r.result === "object") ? r.result : r;
-  return [g?.ok ?? null, g?.group === undefined ? errOf(g) ?? "absent" : g.group, g?.source ?? null];
+  const g = (r && typeof r === "object" && at(r, "result") && typeof at(r, "result") === "object") ? at(r, "result") : r;
+  return [atOpt(g, "ok") ?? null, atOpt(g, "group") === undefined ? errOf(g) ?? "absent" : at(g, "group"), atOpt(g, "source") ?? null];
 };
 
 /* The store's SHAPE: every table (with every column, hidden ones included), every
    index and every trigger, by name. SQLite's own and Cloudflare's internal tables
    are not the schema's and are left out. */
+/** A store's shape: each table's columns by its name, and each index, trigger and view as `type:name`; or the error
+ *  that kept it from being read. @typedef {{tables?: {[table: string]: unknown[]}, others?: string[], error?: unknown}} Shape */
+/** @param {Client} c @returns {Promise<Shape>} */
 const shapeOf = async (c) => {
   const m = await c.raw(`SELECT type, name, tbl_name FROM sqlite_master
                           WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY type, name`);
-  if (!m.ok) return { error: m.error };
-  const tables = {}, others = [];
-  for (const r of m.rows) {
-    if (r.type === "table") {
-      const x = await c.raw(`PRAGMA table_xinfo(${r.name})`);
-      tables[r.name] = (x.rows || []).map((k) => k.name).sort();
-    } else if (r.type === "index" || r.type === "trigger" || r.type === "view") others.push(`${r.type}:${r.name}`);
+  if (!at(m, "ok")) return { error: at(m, "error") };
+  /** @type {{[table: string]: unknown[]}} */
+  const tables = {};
+  /** @type {string[]} */
+  const others = [];
+  for (const r of listOf(at(m, "rows"), "m.rows")) {
+    if (at(r, "type") === "table") {
+      const x = await c.raw(`PRAGMA table_xinfo(${at(r, "name")})`);
+      tables[String(at(r, "name"))] = listOf(at(x, "rows") || [], "x.rows").map((k) => at(k, "name")).sort();
+    } else if (at(r, "type") === "index" || at(r, "type") === "trigger" || at(r, "type") === "view") others.push(`${at(r, "type")}:${at(r, "name")}`);
   }
   return { tables, others: others.sort() };
 };
 
+/** @param {string} id */
 const infoMd = (id) => ["---",
   `id: ${id}`, "object_type: information", "schema: information@1",
   `title: "Info ${id}"`, "current_state: collected", "prior_state: null",
@@ -324,9 +388,13 @@ t(`D-436 POSITIVE: a store BORN on the current plane records the bound INSTANCE_
  * manifest that release shipped with.
  * ================================================================== */
 console.log("\n--- 1. the fixtures are the signed releases, read from git ---");
+/** @type {{[version: string]: string}} each release's folder, by its version */
 const PLANE = {};
 for (const [version, commit] of RELEASES) {
-  let bundle, manifest;
+  /** @type {string} the bundle as the host describes what `git show` hands back */
+  let bundle;
+  /** @type {unknown} */
+  let manifest;
   try {
     bundle = gitShow(commit, "release/bio-plane.bundled.mjs");
     manifest = JSON.parse(gitShow(commit, "release/RELEASE.json").toString("utf8"));
@@ -335,19 +403,23 @@ for (const [version, commit] of RELEASES) {
        exists for, and a green run that silently did not drive it is the failure the
        old battery's named-skip rule refused. */
     t(`${version}: the released bundle and manifest are readable from git at ${commit.slice(0, 8)}`,
-      String(e && e.message || e).slice(0, 200), "readable");
+      String(e && at(e, "message") || e).slice(0, 200), "readable");
     continue;
   }
   t(`${version}: the fixture IS the signed release — the manifest at ${commit.slice(0, 8)} names this version, and the bytes hash to its sha256`,
-    [manifest.version, manifest.asset, sha(bundle), bundle.length],
-    [version, "bio-plane.bundled.mjs", manifest.sha256, manifest.bytes]);
+    [at(manifest, "version"), at(manifest, "asset"), sha(bundle), bundle.length],
+    [version, "bio-plane.bundled.mjs", at(manifest, "sha256"), at(manifest, "bytes")]);
   const dir = mkdtempSync(join(tmpdir(), `rec143-plane-${version}-`));
   writeFileSync(join(dir, "plane.mjs"), bundle);
   PLANE[version] = dir;
 }
 t("ARMED: every release in the list is a fixture", Object.keys(PLANE).length, RELEASES.length);
-const bootRelease = (version, persist) =>
-  boot(join(PLANE[version], "probe.mjs"), probe("./plane.mjs", "./plane.mjs"), persist, version);
+/** @param {string} version @param {string} persist */
+const bootRelease = (version, persist) => {
+  const dir = PLANE[version];
+  if (dir === undefined) throw new TypeError('The "path" argument must be of type string. Received undefined');
+  return boot(join(dir, "probe.mjs"), probe("./plane.mjs", "./plane.mjs"), persist, version);
+};
 
 /* THE OLD PLANE writes the store: one document promoted THROUGH ITS OWN OP, and a
    basis leg and a version leg written in its own column set — the two tables whose
@@ -362,12 +434,16 @@ const ROWS_Q = [
   "SELECT count(*) AS n FROM manifest",
 ];
 let seq = 0;
+/** What a seeded store holds for the current plane to keep: the document, its text as submitted and as the old plane
+ *  served it, the producing group it recorded, and the rows it wrote.
+ *  @typedef {{DOC: string, text: string, served: unknown, groupBefore: unknown[], rows: unknown[]}} Seeded */
+/** @param {string} label @param {string} version @param {string} persist @returns {Promise<Seeded>} */
 const seed = async (label, version, persist) => {
   const mf = bootRelease(version, persist);
   /* From 0.82.0 a RELEASED plane reads its credential only from the `Authorization` header and retires the shared member
      key (admission R5, R20, K2166, shipped in 0.82.0), so it is driven as the current plane is; earlier ones as they shipped. */
   const [maj, min] = version.split(".").map(Number);
-  const c = client(mf, { current: maj > 0 || min >= 82 });
+  const c = client(mf, { current: Number(maj) > 0 || Number(min) >= 82 });
   const DOC = `INFO-2026-9143-${String(++seq).padStart(2, "0")}`;
   const text = infoMd(DOC);
   const pr = await c.post("promote", {
@@ -379,8 +455,9 @@ const seed = async (label, version, persist) => {
     files: [{ path: "bundle.md", text, bytes: text.length, sha256: sha(text) }], register: [] });
   /* The promotion's own verdict, inside the door's envelope when the release wraps it (`{ok, result: {ok, …}}`): the
      envelope's `ok` says only that the store answered, so it alone would arm this on a refused promotion (K1901). */
-  const promoted = pr && pr.result && typeof pr.result === "object" && "ok" in pr.result ? pr.result : pr;
-  t(`${label}: ARMED — ${version} promoted a document through its own op`, promoted.ok === true ? true : errOf(promoted) ?? promoted.ok, true);
+  const result = pr && at(pr, "result");
+  const promoted = result && typeof result === "object" && "ok" in result ? result : pr;
+  t(`${label}: ARMED — ${version} promoted a document through its own op`, at(promoted, "ok") === true ? true : errOf(promoted) ?? at(promoted, "ok"), true);
   const legs = [
     await c.raw(`INSERT INTO inquiry_basis (bundle_id,ord,target_id,target_type,role,grade,grade_axis,grade_source,note,at,ground)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?)`, "INQ-2026-9143", 0, DOC, "information", "supports",
@@ -389,7 +466,7 @@ const seed = async (label, version, persist) => {
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, "INQ-2026-9143", "v1", 0, DOC, "information", "supports",
                 null, null, null, "rec143 legacy version leg", NOW, "g1"),
   ];
-  t(`${label}: ARMED — ${version}'s store took a basis leg and a version leg`, legs.map((r) => r.ok ? true : r.error), [true, true]);
+  t(`${label}: ARMED — ${version}'s store took a basis leg and a version leg`, legs.map((r) => at(r, "ok") ? true : at(r, "error")), [true, true]);
   /* WHAT THE OLD PLANE STORED, read through its own op — the reference the upgrade must preserve.
      Corrected by DIST #5 at the 0.72.0 cut (the 0.71.0 row): this suite compared op=file after the
      upgrade against the text it SUBMITTED, which holds only while no release rewrites a document at
@@ -398,29 +475,33 @@ const seed = async (label, version, persist) => {
      `group: believe-in-oakland`, and every release 0.58.0-0.70.0 answers the submission unchanged).
      The claim is that the upgrade preserves the OLD PLANE's bytes, so that is what is compared. */
   const f0 = await c.get("file", `id=${DOC}&path=bundle.md`);
-  const served = (f0.result ?? f0).text ?? null;
+  const served = at(at(f0, "result") ?? f0, "text") ?? null;
   t(`${label}: ARMED — ${version} serves the document it stored through its own op=file`, typeof served, "string");
   /* D-436 on a store born on a release that ALREADY records a producing group (0.71.0 and later):
      that release recorded its bound name at the store's own first boot (decision (a)), so the
      current plane must KEEP that value — not clear it, not re-decide it. Before 0.71.0 no plane
      records one, and the current plane must record none (decision (b)). */
+  /** @type {unknown[]} */
   const groupBefore = recordsGroup(version) ? await groupOf(c) : [true, null, null];
   if (recordsGroup(version)) {
     t(`${label}: ARMED — ${version} recorded its bound name at the store's own first boot (decision (a))`,
       groupBefore, [true, INSTANCE, "bootstrap"]);
   }
   const before = await shapeOf(c);
+  /** @type {unknown[]} */
   const rows = [];
-  for (const q of ROWS_Q) rows.push((await c.raw(q)).rows ?? null);
+  for (const q of ROWS_Q) rows.push(at(await c.raw(q), "rows") ?? null);
   await mf.dispose();
   t(`${label}: ARMED — the rows ${version} wrote are there to survive (a bundle, a leg, a version leg, its files)`,
-    [rows[0]?.length, rows[1]?.length, rows[2]?.length, (rows[3]?.[0]?.n ?? 0) > 0], [1, 1, 1, true]);
+    [atOpt(rows[0], "length"), atOpt(rows[1], "length"), atOpt(rows[2], "length"), Number(atOpt(atOpt(rows[3], "0"), "n") ?? 0) > 0], [1, 1, 1, true]);
   /* Printed rather than asserted: what the old shape lacks is the migration's work
      list, and it moves with every release — the point is to SEE it. */
+  /** @type {string[]} */
   const missing = [];
   for (const [tb, cols] of Object.entries(FRESH.tables || {})) {
-    if (!before.tables?.[tb]) { missing.push(`${tb}(new table)`); continue; }
-    for (const col of cols) if (!before.tables[tb].includes(col)) missing.push(`${tb}.${col}`);
+    const had = before.tables?.[tb];
+    if (!had) { missing.push(`${tb}(new table)`); continue; }
+    for (const col of cols) if (!had.includes(col)) missing.push(`${tb}.${col}`);
   }
   console.log(`    ${version}'s store lacks, against a fresh current store: ${missing.join(", ") || "(nothing)"}`);
   return { DOC, text, served, groupBefore, rows };
@@ -428,21 +509,22 @@ const seed = async (label, version, persist) => {
 
 /* THE CURRENT PLANE on a store somebody else wrote: it answers, it has a fresh
    store's exact shape, the rows survive, and a second boot is clean. */
+/** @param {string} label @param {string} persist @param {Seeded} seeded */
 const verifyCurrent = async (label, persist, { DOC, served, groupBefore, rows }) => {
   let mf = bootCurrent(persist);
   let c = client(mf, { current: true });
   const bs = await c.get("bootstrap", "", "");
   t(`${label}: op=bootstrap REACHES THE STORE — never STORE_DID_NOT_ANSWER`,
-    [bs.ok !== false || errOf(bs), JSON.stringify(bs).includes("STORE_DID_NOT_ANSWER")], [true, false]);
+    [at(bs, "ok") !== false || errOf(bs), JSON.stringify(bs).includes("STORE_DID_NOT_ANSWER")], [true, false]);
   const up = await c.raw("SELECT 1 AS up");
   t(`${label}: the Durable Object ANSWERS — its #migrate completed (a thrown migration is named here)`,
-    up.ok ? true : up.error, true);
+    at(up, "ok") ? true : at(up, "error"), true);
   const st = await c.get("stats");
-  t(`${label}: op=stats answers from the store`, st.ok !== false ? true : errOf(st), true);
+  t(`${label}: op=stats answers from the store`, at(st, "ok") !== false ? true : errOf(st), true);
   const au = await c.get("audit", "", TOK.ADMIN_TOKEN);
-  t(`${label}: op=audit answers from the store`, au.ok !== false ? true : errOf(au), true);
+  t(`${label}: op=audit answers from the store`, at(au, "ok") !== false ? true : errOf(au), true);
   const sf = await c.get("selftest", "", TOK.PROBE_TOKEN);
-  t(`${label}: op=selftest answers`, [sf.ok, sf.service], [true, "bio-plane"]);
+  t(`${label}: op=selftest answers`, [at(sf, "ok"), at(sf, "service")], [true, "bio-plane"]);
   t(groupBefore[1] === null
       ? `${label}: D-436 DECISION (b) — the store a released plane wrote records NO producing group at the current `
         + `plane's first boot, though INSTANCE_NAME ('${INSTANCE}') is bound: only the root of trust's seed may decide it`
@@ -451,10 +533,14 @@ const verifyCurrent = async (label, persist, { DOC, served, groupBefore, rows })
     await groupOf(c), groupBefore);
 
   const after = await shapeOf(c);
-  const lacking = [], extra = [];
+  /** @type {string[]} */
+  const lacking = [];
+  /** @type {string[]} */
+  const extra = [];
   for (const [tb, cols] of Object.entries(FRESH.tables || {})) {
-    if (!after.tables?.[tb]) { lacking.push(`${tb}(table)`); continue; }
-    for (const col of cols) if (!after.tables[tb].includes(col)) lacking.push(`${tb}.${col}`);
+    const has = after.tables?.[tb];
+    if (!has) { lacking.push(`${tb}(table)`); continue; }
+    for (const col of cols) if (!has.includes(col)) lacking.push(`${tb}.${col}`);
   }
   for (const tb of Object.keys(after.tables || {})) if (!FRESH.tables?.[tb]) extra.push(tb);
   t(`${label}: the migrated store has EVERY table and column a fresh store has (table_xinfo)`, lacking, []);
@@ -465,21 +551,22 @@ const verifyCurrent = async (label, persist, { DOC, served, groupBefore, rows })
     [after.tables?.inquiry_basis?.includes("content_id"), (after.others || []).includes("index:inquiry_basis_content")],
     [true, true]);
 
+  /** @type {unknown[]} */
   const rowsAfter = [];
-  for (const q of ROWS_Q) rowsAfter.push((await c.raw(q)).rows ?? null);
+  for (const q of ROWS_Q) rowsAfter.push(at(await c.raw(q), "rows") ?? null);
   t(`${label}: every row the old plane wrote SURVIVES, value for value`, rowsAfter, rows);
   t(`${label}: and the legacy leg reads NULL for content_id — no backfill invented an extent`,
-    (await c.raw("SELECT content_id FROM inquiry_basis WHERE bundle_id='INQ-2026-9143'")).rows, [{ content_id: null }]);
+    at(await c.raw("SELECT content_id FROM inquiry_basis WHERE bundle_id='INQ-2026-9143'"), "rows"), [{ content_id: null }]);
   const got = await c.get("file", `id=${DOC}&path=bundle.md`);
   t(`${label}: THROUGH THE OP — op=file reads the old document's bytes exactly as the old plane stored them`,
-    sha((got.result ?? got).text ?? String(errOf(got))), sha(served));
+    sha(at(at(got, "result") ?? got, "text") ?? String(errOf(got))), sha(served));
   await mf.dispose();
 
   mf = bootCurrent(persist);
   c = client(mf, { current: true });
   const again = await c.raw("SELECT count(*) AS n FROM inquiry_basis");
   t(`${label}: a SECOND boot is clean — the store answers and holds the same rows`,
-    again.ok ? again.rows[0].n : again.error, 1);
+    at(again, "ok") ? at(again, "rows", "0", "n") : at(again, "error"), 1);
   t(`${label}: D-436 — and a SECOND boot leaves the producing group as it found it (no later boot reads the binding)`,
     await groupOf(c), groupBefore);
   await mf.dispose();
@@ -511,6 +598,7 @@ for (const [version] of RELEASES) {
    brick a 0.58.0 store. They do not, which is the point of 0.64.0 (and was measured live
    on biosmoke7). Corrected, not exempted: the withdrawn set is NAMED, and a release that
    boots is covered by section 2 as a store source. */
+/** @type {Set<string>} */
 const WITHDRAWN = new Set(["0.59.0", "0.60.0", "0.61.0", "0.62.0", "0.63.0"]);
 for (const [version] of RELEASES.filter(([v]) => WITHDRAWN.has(v))) {
   if (!PLANE[version] || !PLANE["0.58.0"]) continue;
@@ -525,7 +613,7 @@ for (const [version] of RELEASES.filter(([v]) => WITHDRAWN.has(v))) {
   const bs = await client(mf).get("bootstrap", "", "");
   await mf.dispose();
   t(`${label}: REPRODUCED — ${version}'s own bytes BRICK the 0.58.0 store: the Durable Object throws \`no such column: content_id\``,
-    [brick.ok, /no such column: content_id/.test(brick.error || "")], [false, true]);
+    [at(brick, "ok"), /no such column: content_id/.test(String(at(brick, "error") || ""))], [false, true]);
   t(`${label}: and ${version}'s op=bootstrap answers STORE_DID_NOT_ANSWER, as DIST measured on biosmoke7`,
     JSON.stringify(bs).includes("STORE_DID_NOT_ANSWER"), true);
 
@@ -533,7 +621,7 @@ for (const [version] of RELEASES.filter(([v]) => WITHDRAWN.has(v))) {
   const back = await client(mf).raw("SELECT count(*) AS n FROM inquiry_basis");
   await mf.dispose();
   t(`${label}: the ROLLBACK to 0.58.0 answers again — the failed upgrade left nothing 0.58.0 cannot read`,
-    back.ok ? back.rows[0].n : back.error, 1);
+    at(back, "ok") ? at(back, "rows", "0", "n") : at(back, "error"), 1);
 
   await verifyCurrent(label, persist, seeded);
 }
