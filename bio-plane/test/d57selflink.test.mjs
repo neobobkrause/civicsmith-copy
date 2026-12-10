@@ -136,9 +136,9 @@ console.log("\n--- a self-linking page, captured through op=acquire ---");
 const signIn = async () => {
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, token
-      ? { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } }
-      : { method: "POST", body: JSON.stringify(body), headers: {} })).json();
+    const j = await (await (token
+      ? mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })
+      : mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: {} }))).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-d57");

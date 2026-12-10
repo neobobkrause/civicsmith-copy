@@ -485,9 +485,7 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   /* `workers`: other workers hosted beside the plane under the one Miniflare (a fleet member from its committed bundle, bound by name in `serviceBindings`) */
   const mf = new Miniflare(workers ? { workers: [{ name: "plane", ...OPTIONS }, ...workers] } : OPTIONS);
   /** @param {string} url @param {KitInit} [init] */
-  const plane = (url, init = {}) => init.body === undefined
-    ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
-    : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
+  const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
   return { mf, OPTIONS, plane, ADM, PASSWORD, founder, person, screenCall, get, post, until, later, sha, te, serve, slowBody, upstream, pdfOf, acquire, projectOf, ownerOf, questionOf,
            preparedEdition, sitAndSign, gateLine, reviseUnnamed, profileSet, signStepOf, ceremonyPreflight, newKey, signText, R, MB };
 }

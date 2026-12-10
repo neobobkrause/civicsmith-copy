@@ -277,9 +277,9 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, body === undefined
-      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
-      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    return (await (body === undefined
+      ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
 
 test("R117 (through the door, the real plane): a digest filed under a home that holds no reading for it is uploaded again (`existed: true`) and `op=reading` by the digest then answers `found: true` with its units (C5); bytes held with no home and no reading, uploaded again and answered `existed: true`, carry their reading, and after the screen promotes the document `op=reading` answers `found: true` (C17) (controls: a digest that already has a reading is not read again; a new upload is read as R100 reads it)", async () => {

@@ -116,9 +116,9 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, body === undefined
-      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
-      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    return (await (body === undefined
+      ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+      : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
   } });
 
 test("R117 (C5b, through the door, the real plane): a document promoted with a reading that failed for want of the whole gets its text when the whole is held and the address is captured again; a reading with text is not replaced, and the failed one is replaced once", { timeout: 600000 }, async () => {

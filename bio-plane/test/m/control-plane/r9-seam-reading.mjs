@@ -409,9 +409,8 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const q = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) q.set(k, String(v));
-    const res = await plane(`/api/?${q}`, body === undefined
-      ? { method: "GET", headers: { ...auth, "content-type": "application/json", ...extra } }
-      : { method: "POST", headers: { ...auth, "content-type": "application/json", ...extra }, body: JSON.stringify(body) });
+    const res = await plane(`/api/?${q}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json", ...extra },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: res.status, body: await res.json(), calls: readCalls(countedOf(res.headers)), res };
   };
   /** @type {Auth | null} */

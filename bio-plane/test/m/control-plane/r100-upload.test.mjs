@@ -151,9 +151,9 @@ test("R100 (through the door, the real plane): a member uploads a two-line text 
       /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
       const u = new URLSearchParams({ op });
       for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-      return (await plane(`/api/?${u}`, body === undefined
-        ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
-        : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+      return (await (body === undefined
+        ? plane(`/api/?${u}`, { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } })
+        : plane(`/api/?${u}`, { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
     } };
   /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: document, title: "notes.txt", locator: at(document, "locator"), project: "" });

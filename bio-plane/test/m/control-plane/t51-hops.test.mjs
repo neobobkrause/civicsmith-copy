@@ -37,9 +37,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => init.body === undefined
-  ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
-  : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
+const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 /** @type {{[op: string]: number}} today's measured calls to the object, by op */
 const CEILING = { whoami: 1, projectlist: 2, groupidentity: 3, bootstrap: 4, queue: 2 };

@@ -93,9 +93,7 @@ const boot = () => {
 };
 after(() => mf && mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => init.body === undefined
-  ? must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
-  : must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
+const plane = (url, init = {}) => must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, init);
 
 test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 s with the capture kept and the reading pending, never an empty `timings`; once promoted, the alarm gives each its reading; the 140 KB IRS file is answered with its reading", { timeout: 900000 }, async () => {
   boot();
