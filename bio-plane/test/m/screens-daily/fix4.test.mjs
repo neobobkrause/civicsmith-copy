@@ -159,47 +159,51 @@ async function holder(titles) {
   return { w, mai, ids };
 }
 
-for (const [where, path] of [["queue", "/app/queue"], ["home", "/app"]]) {
-  test(`R17 R97 (C25; ${where}): a vouch to-do for one capture is the document named by its title, a reference to it, never the address it came from or "photo"; control: several captures at one place and a capture with no title keep the sentences`, { timeout: 240000 }, async () => {
-    const one = await holder(["2026 Form 1040-ES"]);
-    const p = await openW(one.w, one.mai, path, {}, { screens: withScreens("document") });
-    await settle(80);
-    const [row] = vouchRows(p);
-    assert.ok(row, "the to-do is drawn");
-    assert.ok(text(p, row).includes("2026 Form 1040-ES"), "named by the document's title");
-    assert.ok(row.querySelectorAll("a").some((a) => a.textContent === "2026 Form 1040-ES" && (a.getAttribute("href") || "").includes(one.ids[0])), "a reference to the document");
-    assert.ok(!text(p, row).includes(FORM) && !text(p, row).includes(word("screen.dash-project.next.vouch.one", { place: FORM })), "neither the address nor the photo sentence");
-    // Control: two captures at a place are told by their count and place; one with no title keeps the one-capture sentence.
-    const twoWorld = await holder(["2026 Form 1040-ES", "Form 1040-ES instructions"]);
-    const two = await openW(twoWorld.w, twoWorld.mai, path);
-    await settle(80);
-    assert.ok(text(two, vouchRows(two)[0]).includes(word("screen.home.todo.vouch", { count: "2", place: FORM })));
-    const bareWorld = await holder([""]);
-    const bare = await openW(bareWorld.w, bareWorld.mai, path);
-    await settle(80);
-    assert.ok(text(bare, vouchRows(bare)[0]).includes(word("screen.dash-project.next.vouch.one", { place: FORM })));
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const vouchNamed = (path) => async () => {
+  const one = await holder(["2026 Form 1040-ES"]);
+  const p = await openW(one.w, one.mai, path, {}, { screens: withScreens("document") });
+  await settle(80);
+  const [row] = vouchRows(p);
+  assert.ok(row, "the to-do is drawn");
+  assert.ok(text(p, row).includes("2026 Form 1040-ES"), "named by the document's title");
+  assert.ok(row.querySelectorAll("a").some((a) => a.textContent === "2026 Form 1040-ES" && (a.getAttribute("href") || "").includes(one.ids[0])), "a reference to the document");
+  assert.ok(!text(p, row).includes(FORM) && !text(p, row).includes(word("screen.dash-project.next.vouch.one", { place: FORM })), "neither the address nor the photo sentence");
+  // Control: two captures at a place are told by their count and place; one with no title keeps the one-capture sentence.
+  const twoWorld = await holder(["2026 Form 1040-ES", "Form 1040-ES instructions"]);
+  const two = await openW(twoWorld.w, twoWorld.mai, path);
+  await settle(80);
+  assert.ok(text(two, vouchRows(two)[0]).includes(word("screen.home.todo.vouch", { count: "2", place: FORM })));
+  const bareWorld = await holder([""]);
+  const bare = await openW(bareWorld.w, bareWorld.mai, path);
+  await settle(80);
+  assert.ok(text(bare, vouchRows(bare)[0]).includes(word("screen.dash-project.next.vouch.one", { place: FORM })));
+};
+test("R17 R97 (C25; queue): a vouch to-do for one capture is the document named by its title, a reference to it, never the address it came from or \"photo\"; control: several captures at one place and a capture with no title keep the sentences", { timeout: 240000 }, vouchNamed("/app/queue"));
+test("R17 R97 (C25; home): a vouch to-do for one capture is the document named by its title, a reference to it, never the address it came from or \"photo\"; control: several captures at one place and a capture with no title keep the sentences", { timeout: 240000 }, vouchNamed("/app"));
 
 /* ---------- R28, R49 (C25): an item whose subject has no title yet is named by the one rule from the address it came from ---------- */
 
 const AUTH = (o = {}) => ({ id: "TSK-9", class: "OBLIGATION", kind: "authority-undetermined", assignee: "mai", summary: FORM, case: { ungrouped: true, ancestors: [] },
   subject: { kind: "bundle", id: "INF-9", title: null }, age: { since: "2026-10-04T10:00:00Z" }, options: [], disposition: { instead: "taskdecide" }, ...o });
-for (const [where, path] of [["queue", "/app/queue"], ["home", "/app"]]) {
-  test(`R49 R97 (C25; ${where}): an item with a title is named by it; one with none and an address as its words is named by the host and the day (the one rule), never the file part of the address; control: no address, the untitled word`, { timeout: 240000 }, async () => {
-    // The member and her project are the real store's; the item is the queue's own answer (no act of the door raises an issuer question for a subject it does not hold).
-    const w = await world();
-    const mai = await w.signIn("mai", { capabilities: CREATE });
-    await mai.read("lookedsince");
-    await w.recipes.project(mai, "Tax help");
-    const refs = (p) => main(p).querySelectorAll("a.cs-ref").filter((a) => /document\/INF-9/.test(a.getAttribute("href") || "")).map((a) => a.textContent);
-    const has = async (it) => { const p = await openW(w, mai, path, { queue: ok({ items: [it], item_count: 1 }) }, { screens: withScreens("document") }); await settle(80); return refs(p); };
-    assert.deepEqual(await has(AUTH({ subject: { kind: "bundle", id: "INF-9", title: "2026 Form 1040-ES" } })), ["2026 Form 1040-ES"]);
-    const named = await has(AUTH());
-    assert.deepEqual(named, [word("document.untitled.web", { site: "www.irs.gov", date: dmy("2026-10-04") })], "host and day, not f1040es.pdf");
-    assert.deepEqual(await has(AUTH({ summary: "Who issued this?" })), [word("queue.source.untitled", { date: dmy("2026-10-04") })], "control");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const namedByTitle = (path) => async () => {
+  // The member and her project are the real store's; the item is the queue's own answer (no act of the door raises an issuer question for a subject it does not hold).
+  const w = await world();
+  const mai = await w.signIn("mai", { capabilities: CREATE });
+  await mai.read("lookedsince");
+  await w.recipes.project(mai, "Tax help");
+  const refs = (p) => main(p).querySelectorAll("a.cs-ref").filter((a) => /document\/INF-9/.test(a.getAttribute("href") || "")).map((a) => a.textContent);
+  const has = async (it) => { const p = await openW(w, mai, path, { queue: ok({ items: [it], item_count: 1 }) }, { screens: withScreens("document") }); await settle(80); return refs(p); };
+  assert.deepEqual(await has(AUTH({ subject: { kind: "bundle", id: "INF-9", title: "2026 Form 1040-ES" } })), ["2026 Form 1040-ES"]);
+  const named = await has(AUTH());
+  assert.deepEqual(named, [word("document.untitled.web", { site: "www.irs.gov", date: dmy("2026-10-04") })], "host and day, not f1040es.pdf");
+  assert.deepEqual(await has(AUTH({ summary: "Who issued this?" })), [word("queue.source.untitled", { date: dmy("2026-10-04") })], "control");
+};
+test("R49 R97 (C25; queue): an item with a title is named by it; one with none and an address as its words is named by the host and the day (the one rule), never the file part of the address; control: no address, the untitled word", { timeout: 240000 }, namedByTitle("/app/queue"));
+test("R49 R97 (C25; home): an item with a title is named by it; one with none and an address as its words is named by the host and the day (the one rule), never the file part of the address; control: no address, the untitled word", { timeout: 240000 }, namedByTitle("/app"));
 
 /* ---------- R95 (C70): the Queue says what each number counts, over the real shell in Chromium ---------- */
 

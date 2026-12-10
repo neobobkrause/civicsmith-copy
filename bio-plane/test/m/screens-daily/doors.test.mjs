@@ -22,34 +22,45 @@ const HELD = (n) => ok({ ok: true, held: Array.from({ length: n }, (_, i) => ({ 
 const KNOCKS = (...status) => ok({ ok: true, inbox: status.map((s, i) => ({ knock_id: "K-" + i, status: s })) });
 const doorsOf = (p) => main(p).querySelectorAll('a[href="/app/held"], a[href="/app/inbox"]');
 
-for (const [screen, path, base] of [["home", "/app", HOMEISH], ["queue", "/app/queue", HOMEISH]]) {
-  test(`R65: ${screen} draws the door to Held captures with the number held when heldcaptures answers any`, async () => {
-    const p = await open(path, { ...base, heldcaptures: HELD(3) });
-    const door = main(p).querySelector('a[href="/app/held"]');
-    assert.ok(door, "the door to held is drawn");
-    assert.equal(door.textContent, word(`act.release.label.${screen}`));
-    const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/held"]'));
-    assert.ok(row.textContent.includes("3") && row.textContent.includes(word("screen.held.name")));
-    assert.equal(p.byOp("heldcaptures").length > 0, true, "the held captures were read");
-  });
-  test(`R65: ${screen} draws no door to Held captures at zero (control), and none to the Inbox when no knock is new`, async () => {
-    const none = await open(path, { ...base, heldcaptures: HELD(0), inbox: KNOCKS("pulled", "discarded") });
-    assert.equal(doorsOf(none).length, 0);
-  });
-  test(`R65: ${screen} draws a failed heldcaptures read as failed in the door's place, never as none`, async () => {
-    const p = await open(path, { ...base, heldcaptures: refused("NOT_YET", "No.", 500) });
-    assert.equal(main(p).querySelector('a[href="/app/held"]'), null);
-    assert.equal(main(p).querySelectorAll('[data-state="failed"]').length, 1, "a failed state is drawn in the door's place");
-  });
-  test(`R65: ${screen} draws the door to the Inbox with the number of new knocks (two new, one pulled draws 2)`, async () => {
-    const p = await open(path, { ...base, inbox: KNOCKS("new", "pulled", "new") });
-    const door = main(p).querySelector('a[href="/app/inbox"]');
-    assert.ok(door);
-    assert.equal(door.textContent, word("screen.inbox.name"));
-    const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/inbox"]'));
-    assert.match(row.textContent, /\b2\b/);
-  });
-}
+/* Each case is run for Home and the queue, each named written out below. */
+/** @param {"home" | "queue"} screen @param {string} path @param {{}} base */
+const heldDrawn = (screen, path, base) => async () => {
+  const p = await open(path, { ...base, heldcaptures: HELD(3) });
+  const door = main(p).querySelector('a[href="/app/held"]');
+  assert.ok(door, "the door to held is drawn");
+  assert.equal(door.textContent, word(`act.release.label.${screen}`));
+  const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/held"]'));
+  assert.ok(row.textContent.includes("3") && row.textContent.includes(word("screen.held.name")));
+  assert.equal(p.byOp("heldcaptures").length > 0, true, "the held captures were read");
+};
+/** @param {string} path @param {{}} base */
+const noneAtZero = (path, base) => async () => {
+  const none = await open(path, { ...base, heldcaptures: HELD(0), inbox: KNOCKS("pulled", "discarded") });
+  assert.equal(doorsOf(none).length, 0);
+};
+/** @param {string} path @param {{}} base */
+const failedHeld = (path, base) => async () => {
+  const p = await open(path, { ...base, heldcaptures: refused("NOT_YET", "No.", 500) });
+  assert.equal(main(p).querySelector('a[href="/app/held"]'), null);
+  assert.equal(main(p).querySelectorAll('[data-state="failed"]').length, 1, "a failed state is drawn in the door's place");
+};
+/** @param {string} path @param {{}} base */
+const inboxDrawn = (path, base) => async () => {
+  const p = await open(path, { ...base, inbox: KNOCKS("new", "pulled", "new") });
+  const door = main(p).querySelector('a[href="/app/inbox"]');
+  assert.ok(door);
+  assert.equal(door.textContent, word("screen.inbox.name"));
+  const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/inbox"]'));
+  assert.match(row.textContent, /\b2\b/);
+};
+test("R65: home draws the door to Held captures with the number held when heldcaptures answers any", heldDrawn("home", "/app", HOMEISH));
+test("R65: home draws no door to Held captures at zero (control), and none to the Inbox when no knock is new", noneAtZero("/app", HOMEISH));
+test("R65: home draws a failed heldcaptures read as failed in the door's place, never as none", failedHeld("/app", HOMEISH));
+test("R65: home draws the door to the Inbox with the number of new knocks (two new, one pulled draws 2)", inboxDrawn("/app", HOMEISH));
+test("R65: queue draws the door to Held captures with the number held when heldcaptures answers any", heldDrawn("queue", "/app/queue", HOMEISH));
+test("R65: queue draws no door to Held captures at zero (control), and none to the Inbox when no knock is new", noneAtZero("/app/queue", HOMEISH));
+test("R65: queue draws a failed heldcaptures read as failed in the door's place, never as none", failedHeld("/app/queue", HOMEISH));
+test("R65: queue draws the door to the Inbox with the number of new knocks (two new, one pulled draws 2)", inboxDrawn("/app/queue", HOMEISH));
 
 test("R65: Home says how many wait for a member to look, held captures and Inbox items both shown, a zero as 0; the queue draws it too (R95: it tells the doors' numbers apart from its own items)", async () => {
   const some = await open("/app", { ...HOMEISH, heldcaptures: HELD(3), inbox: KNOCKS("new", "pulled", "new") });

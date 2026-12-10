@@ -14,9 +14,11 @@ export function itemWords() {
     "litigation-hold.docket", "project-invitation", "project-request"];
   // The screens a subject opens, by the kind of subject an item names, and by the id's own prefix.
   // R71, R73, R74: an escalation opens its matter, a key the account, a contradiction its screen; a subject kind with no screen opens nothing.
+  /** @type {{[subjectKind: string]: string}} the screen, by the kind of subject */
   const OPENS = { project: "project", inquiry: "question", question: "question", bundle: "document", information: "document", capture: "document", document: "document", action: "action",
     escalation: "matter", key: "account", contradiction_candidate: "contradiction", contradiction_notice: "contradiction" };
   // R73, R74: an item of these kinds opens the screen that settles it, whatever its subject is.
+  /** @type {{[itemKind: string]: string}} the screen, by the kind of item */
   const KIND_OPENS = { "bias-debt": "bias", tension: "contradiction", "contradiction-duty": "contradiction", "contradiction-duty-unseen": "contradiction",
     "contradiction-plurality": "contradiction", "contradiction-plurality-unseen": "contradiction" };
   const screenOf = function (s) {
@@ -28,7 +30,8 @@ export function itemWords() {
   const keyOf = function (it) {
     if (typeof it.word === "string") {
       const m = /^queue\.(.+)\.summary$/.exec(it.word);
-      if (m && KEYED.indexOf(m[1]) >= 0) return m[1];
+      const kind = m ? m[1] || "" : "";
+      if (KEYED.indexOf(kind) >= 0) return kind;
     }
     // The two project kinds (queue-producers R41, R42) carry no `fills`: their words are filled from the item's subject and basis.
     if (it.kind === "project-invitation" || it.kind === "project-request") return String(it.kind);

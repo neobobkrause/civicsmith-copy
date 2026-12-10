@@ -11,12 +11,14 @@ export function sourceItems() {
   const KINDS = ["source-modified", "source-removed"];
   const fold = function (items) {
     const out = [];
+    /** @type {{[kind: string]: number}} where each kind's one item stands in the list */
     const at = {};
     (items || []).forEach(function (it) {
       const k = it && KINDS.indexOf(String(it.kind)) >= 0 ? String(it.kind) : null;
       if (!k) { out.push(it); return; }
-      if (!(k in at)) { at[k] = out.length; out.push({ id: "sources:" + k, kind: k, class: it.class, sources: [] }); }
-      out[at[k]].sources.push(it);
+      let i = at[k];
+      if (i === undefined) { i = out.length; at[k] = i; out.push({ id: "sources:" + k, kind: k, class: it.class, sources: [] }); }
+      out[i].sources.push(it);
     });
     return out;
   };

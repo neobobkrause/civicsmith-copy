@@ -31,6 +31,7 @@ export const queue = Object.freeze({
   reads: function (view) {
     const SORTS = ["added", "due", "case", "kind"];
     const sub = String(view.subject || "");
+    /** @param {string} key the answer's list, written out */
     const none = function (key) { return function (v) { return !v || !Array.isArray(v[key]) || v[key].length === 0; }; };
     if (sub === "answered") {
       return {
@@ -39,9 +40,12 @@ export const queue = Object.freeze({
       };
     }
     const sort = SORTS.indexOf(sub) >= 0 ? sub : "";
+    /** @type {{sort?: string}} the queue's request: the sort chosen, else none */
+    const query = {};
+    if (sort) query.sort = sort;
     return {
       queue: {
-        op: "queue", query: sort ? { sort: sort } : {}, refresh: true,
+        op: "queue", query: query, refresh: true,
         empty: function (v) { return !v || !Array.isArray(v.items) || v.items.length === 0; },
       },
       // R50 (1): what the member has muted, `queue` R55's list, at the foot.
@@ -57,9 +61,11 @@ export const queue = Object.freeze({
 
   render: function (cs, view) {
     const SORTS = ["added", "due", "case", "kind"];
+    /** @type {{[itemClass: string]: string}} the kind an item is drawn as, by its class */
     const CLASS_KIND = { OBLIGATION: "todo", FINDING: "noticed", CONDITION: "status" };
     // The registry's twelve acts (R3, R13), under the names options and dispositions carry (OP_ALIASES' targets included);
     // `actionmove` is drawn only on the unsent-request item, by R13's own rule below.
+    /** @type {{[op: string]: string}} the act drawn, by the name an option or disposition carries */
     const REGISTERED = {
       taskresolve: "taskresolve", taskforward: "taskforward", proposedispose: "proposedispose", queuesnooze: "queuesnooze",
       queuemute: "queuemute", adoptversion: "adoptversion", versionadopt: "adoptversion", keepversion: "keepversion",
@@ -76,6 +82,7 @@ export const queue = Object.freeze({
     if (!choosing && ui.outcome) ui.outcome = null;
     // The fields an act needs from the member, drawn in place in a disclosure with the act (interface-shell R11's dialog is
     // a terminal or signed act's; these are not), each read by the act's `send` through `cs.value`.
+    /** @type {{[op: string]: [string, string][]}} each field an act asks, and its label, by the act */
     const FIELDS = {
       taskforward: [["to", "screen.queue.forward.to"]], adoptversion: [["why", "screen.queue.why"]],
       reminderanswer: [["on", "screen.queue.reminder.on"]], promote: [["question", "screen.queue.question"]],
@@ -84,6 +91,7 @@ export const queue = Object.freeze({
     // R79 (a): an item's own act (not putting it aside) carries `queue.act.dothis.help`; Open carries `queue.act.open.help`. The help
     // joins the explanation the button already has, never a second one around it.
     const OWN = ["adoptversion", "keepversion", "reminderanswer", "promote", "projectkeyset", "exploreapprove", "projectjoin", "projectrequestanswer"];
+    /** @param {string} key the help, a word key */
     const helped = function (html, key) {
       if (!html) return html;
       const add = cs.esc('<span class="why">' + cs.w(key) + "</span>");
@@ -93,6 +101,7 @@ export const queue = Object.freeze({
       return html.slice(0, j) + add + html.slice(j);
     };
     const own = function (html) { return helped(html, "queue.act.dothis.help"); };
+    /** @param {string} to the path it opens */
     const openLink = function (to) {
       return '<a class="cs-btn" data-tone="quiet" data-nav href="' + to + '" data-level="2" data-tip="' + cs.esc(cs.w("queue.act.open.help")) + '">' + cs.w("screen.queue.open") + "</a>";
     };
@@ -166,6 +175,7 @@ export const queue = Object.freeze({
     };
     // The acts an item offers (R3): its options and its disposition's door, each once, those registered drawn.
     const actsOf = function (it, cas) {
+      /** @type {string[]} */
       const ops = [];
       const add = function (op) { const r = REGISTERED[op]; if (r && ops.indexOf(r) < 0) ops.push(r); };
       let other = false;
@@ -224,6 +234,7 @@ export const queue = Object.freeze({
       return '<input type="checkbox" class="mk-pick" id="queue-pick-' + cs.esc(String(it.id)) + '" data-shell="pick" data-table="queue" data-id="' + cs.esc(String(it.id)) + '"'
         + (on ? " checked" : "") + ' aria-label="' + cs.w("screen.finder.pick", { title: name }) + '">';
     };
+    /** @param {boolean} picking drawn in the choosing state */
     const itemRow = function (it, picking) {
       // R17, C70: a to-do to vouch for the photos she captured, drawn with the list among what is in no case.
       if (it.vouch !== undefined) return it.vouch;
@@ -294,6 +305,7 @@ export const queue = Object.freeze({
     // C70: the vouch rows are a band the shell's number does not know: this screen reports how many it draws (once her captures are read),
     // whatever state it is in, and the masthead and the rail add it to the queue's own count.
     if (!todos.loading(view)) cs.band(choosingNow() ? todos.items(cs, view, "queue").length : vouch.length);
+    /** @param {boolean} picking drawn in the choosing state */
     const listOf = function (picking) {
       if (!picking && todos.loading(view)) return cs.state({ state: "loading" }, null);
       const draw = function (q) {
@@ -305,12 +317,14 @@ export const queue = Object.freeze({
         const rest = picking ? others : others.filter(function (it) { return !(it && it.snoozed); });
         const items = picking ? rest : todos.merge(src.fold(rest), vouch, sort);
         const groups = [];
+        /** @type {{[caseId: string]: number}} each case's place among `groups` */
         const at = {};
         items.forEach(function (it) {
           const c = caseOf(it.sources ? it.sources[0] : it);
           const key = c ? String(c.id) : "";
-          if (!(key in at)) { at[key] = groups.length; groups.push({ c: c, items: [] }); }
-          groups[at[key]].items.push(it);
+          let i = at[key];
+          if (i === undefined) { i = groups.length; at[key] = i; groups.push({ c: c, items: [] }); }
+          groups[i].items.push(it);
         });
         const n = typeof q.item_count === "number" ? q.item_count + vouch.length : items.length;
         // C73: the line says how the list is sorted: by case it is grouped by case, any other sort is named.
@@ -320,6 +334,7 @@ export const queue = Object.freeze({
           + "</span> · <span>" + how + "</span></p>";
         // R95 (C70): what the number counts, in the words the masthead's explanation holds: the items the list holds by their three kinds, the
         // member's own vouch to-dos among the to-dos. The doors' numbers (held captures, knocks) are told apart, with the doors, above.
+        /** @param {string} c the class, written out */
         const kindN = function (c) { return all.filter(function (x) { return x && x.class === c; }).length + (c === "OBLIGATION" && !picking ? vouch.length : 0); };
         const says = picking ? "" : '<p class="mk-small">' + cs.w("shell.queue.waiting", { n: String(kindN("OBLIGATION") + kindN("FINDING") + kindN("CONDITION")),
           todo: String(kindN("OBLIGATION")), noticed: String(kindN("FINDING")), status: String(kindN("CONDITION")) }) + "</p>";
@@ -438,7 +453,12 @@ export const queue = Object.freeze({
         const to = el.dataset.to === "deferred" ? "deferred" : "dismissed";
         // A-17 (DEC-299): the confirmation names the act of the button pressed, which the op's one label cannot say.
         view.ui.doneFor = { op: "proposedispose", label: to === "deferred" ? "screen.queue.defer" : "act.proposedispose.label.queue" };
-        if (el.dataset.key) return { body: Object.assign({ key: el.dataset.key, to: to }, el.dataset.version === "" ? {} : { definitionVersion: Number(el.dataset.version) }) };
+        if (el.dataset.key) {
+          /** @type {{key: string, to: string, definitionVersion?: number}} an instance row's request */
+          const body = { key: el.dataset.key, to: to };
+          if (el.dataset.version !== "") body.definitionVersion = Number(el.dataset.version);
+          return { body: body };
+        }
         return { body: { project: el.dataset.project, finding: el.dataset.finding || el.dataset.item, to: to } };
       },
       done: function (view, answer, cs) { cs.set("done", "proposedispose"); } },
@@ -473,6 +493,7 @@ export const queue = Object.freeze({
     { op: "reminderanswer", label: "act.reminderanswer.label.queue", rereads: ["queue"],
       send: function (view, el, cs) {
         const on = String(cs.value(el.dataset.f + "-on") || "").trim();
+        /** @type {{target: string, entry: number, on?: string}} the reminder's answer */
         const body = { target: el.dataset.subject, entry: Number(el.dataset.entry || 0) };
         if (on) body.on = on;
         return { body: body };
@@ -528,7 +549,10 @@ export const queue = Object.freeze({
         view.ui.doneFor = { op: "projectrequestanswer", label: el.dataset.answer === "decline" ? "screen.home.request.decline" : "screen.home.request.grant" };   // A-17: Grant or Decline, as pressed
         // R104: the member's word, when she wrote one, goes with the answer as `comment`.
         const comment = String(cs.value(el.dataset.f + "-comment") || "").trim();
-        return { query: Object.assign({ projectId: el.dataset.project, handle: el.dataset.who, answer: el.dataset.answer }, comment ? { comment: comment } : {}) };
+        /** @type {{projectId: string, handle: string, answer: string, comment?: string}} the answer's request */
+        const query = { projectId: el.dataset.project, handle: el.dataset.who, answer: el.dataset.answer };
+        if (comment) query.comment = comment;
+        return { query: query };
       },
       done: function (view, answer, cs) { cs.set("done", "projectrequestanswer"); } },
     // R19: Not now, for every administrator (instance-setup R90).
