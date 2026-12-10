@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
-/** @import { OpSpec, OpTable, NeedsTable, Citations } from "../../../src/op-declarations/index.mjs" */
+/** @import { OpSpec, OpTable, NeedsTable, Citations, SessionOps } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, PLAN_RUN_SCOPE } = O;
 const BINDING_CLASSES = ["admin", "member", "probe", "daemon"];
@@ -50,7 +50,7 @@ test("R2: OPS maps every op to a well-formed spec {classes, machineClasses?, mut
   assert.ok(ops.length >= 370, `${ops.length} specs`);
   for (const op of ops) {
     const s = specOf(op);
-    assert.equal(Object.getPrototypeOf(s), Object.prototype, op);
+    assert.equal(Reflect.getPrototypeOf(s), Object.prototype, op);
     assert.deepEqual(Object.keys(s).filter((k) => !["classes", "machineClasses", "mutating"].includes(k)), [], op);
     assert.equal(typeof s.mutating, "boolean", op);
     if (s.classes !== null) {
@@ -534,14 +534,13 @@ test("R9, R4: the act lists name each of T22's ops, so its stamps are named — 
 /* T31 (K1396): `wizardrefusaltally`, control-plane's call of wizard-scripts' refusal tally (its R16; control-plane R50),
    joins them. */
 const STORE_INTERNAL = ["monitorlook", "doorbellrefused", "wizardrefusaltally"];
-/** @typedef {{readonly has: (op: string) => boolean}} OpSet */
-/** @typedef {{OPS: OpTable, NEEDS: NeedsTable, UNATTENDED_BY_DECISION: Citations, member: OpSet, admin: OpSet}} Tables */
+/** @typedef {{OPS: OpTable, NEEDS: NeedsTable, UNATTENDED_BY_DECISION: Citations, sessions: SessionOps}} Tables */
 /** @param {Tables} t @returns {Array<[string, object]>} the three maps, by name */
 const mapsOf = (t) => [["OPS", t.OPS], ["NEEDS", t.NEEDS], ["UNATTENDED_BY_DECISION", t.UNATTENDED_BY_DECISION]];
 /** @param {string} op @param {Tables} [t] @returns {string[]} */
-const tablesNaming = (op, t = { OPS, NEEDS, UNATTENDED_BY_DECISION, member: SESSION_OPS.member, admin: SESSION_OPS.admin }) => [
+const tablesNaming = (op, t = { OPS, NEEDS, UNATTENDED_BY_DECISION, sessions: SESSION_OPS }) => [
   ...mapsOf(t).filter(([, v]) => Object.hasOwn(v, op)).map(([k]) => k),
-  ...(t.member.has(op) ? ["SESSION_OPS.member"] : []), ...(t.admin.has(op) ? ["SESSION_OPS.admin"] : []),
+  ...(t.sessions.member.has(op) ? ["SESSION_OPS.member"] : []), ...(t.sessions.admin.has(op) ? ["SESSION_OPS.admin"] : []),
   ...LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name),
   ...(PLAN_RUN_SCOPE.reads.includes(op) || PLAN_RUN_SCOPE.writes.includes(op) ? ["PLAN_RUN_SCOPE"] : [])];
 
@@ -551,8 +550,8 @@ test("R6, R9, R15: the store-internal routes monitorlook, doorbellrefused and wi
   /** @type {{[op: string]: OpSpec}} */
   const added = { ...OPS };
   added.doorbellrefused = { classes: ["admin", "member"], machineClasses: [], mutating: true };
-  assert.deepEqual(tablesNaming("doorbellrefused", { OPS: added, NEEDS, UNATTENDED_BY_DECISION,
-                                                     member: SESSION_OPS.member, admin: SESSION_OPS.admin }), ["OPS"]);
+  assert.deepEqual(tablesNaming("doorbellrefused", { OPS: added, NEEDS, UNATTENDED_BY_DECISION, sessions: SESSION_OPS }),
+                   ["OPS"]);
   /* ...and every T22 op is named by the tables, the totality R6 asks over the new specs. */
   for (const op of Object.keys(R9)) assert.ok(tablesNaming(op).includes("OPS") && tablesNaming(op).length >= 4, op);
 });
