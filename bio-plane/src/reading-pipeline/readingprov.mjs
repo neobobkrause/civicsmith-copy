@@ -101,6 +101,16 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {PageProvenance[] | null} pages null when the text has no page grain
  * @property {string | null} pages_why why there are no pages, when there are none
  * @property {string} [why] why `text_sha256` is null, when it is
+ * @property {TextScope} [text_scope] the stretch of the text a reading read in pieces digests, where that is not the whole:
+ *   written by the reading (`read`, G26, R50, K4868), never by `readingProvenance`
+ */
+/**
+ * The stretch of the text a reading read in pieces digests (G26, R50, K4868): the pages of the first range, or the bytes of
+ * the head and the whole's size.
+ * @typedef {object} TextScope
+ * @property {number[]} [pages]
+ * @property {number[]} [bytes]
+ * @property {number} [of]
  */
 /**
  * One side of a changed page in a comparison (R19): the tier and member, and every producer when there are two or more.
