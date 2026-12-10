@@ -7,19 +7,42 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, MEMBER_SCREEN_ACTS, memberMayDo, phoneOf } from "../../../src/op-grades/index.mjs";
 import { collectDeclaredOps } from "./declared.mjs";
+/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
+/** An owner's row as the test hands it: op-grades' row, with the classes the owner's declaration carries beside it.
+ *  @typedef {DeclaredRow & {readonly classes?: readonly string[]}} OwnerRow */
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An op's hand reason, which it must hold. @param {string} op @returns {string} */
+const reasonOf = (op) => must(NON_ACTS[op], `${op}'s reason`);
+/** Appends to a list as the language's own `push` does, which a frozen list refuses with a TypeError.
+ *  @param {readonly string[]} list @param {string} item */
+const pushOnto = (list, item) => {
+  /** @type {string[]} a list whose `push` is the language's */
+  const any = [];
+  return any.push.call(list, item);
+};
 
 const here = new URL("../../../../", import.meta.url).pathname;
 const owners = await collectDeclaredOps(here);
 /* the owners' declared rows, scripted until each owner has merged: `file-safety` R49, `entities` R64, `capture` R101 (descriptions word for word) */
+/** @type {{readonly [owner: string]: {readonly [op: string]: OwnerRow}}} */
 const DOUBLE = {
-  "file-safety": { scanmirror: { classes: ["admin", "member"], mutating: true, weight: "substrate", description: NON_ACTS.scanmirror } },
-  entities: { officeconfirm: { classes: ["admin", "member"], mutating: true, weight: "reversible", description: NON_ACTS.officeconfirm } },
-  capture: { captureseenin: { classes: ["admin", "member"], mutating: true, weight: "observational", description: NON_ACTS.captureseenin } },
+  "file-safety": { scanmirror: { classes: ["admin", "member"], mutating: true, weight: "substrate", description: reasonOf("scanmirror") } },
+  entities: { officeconfirm: { classes: ["admin", "member"], mutating: true, weight: "reversible", description: reasonOf("officeconfirm") } },
+  capture: { captureseenin: { classes: ["admin", "member"], mutating: true, weight: "observational", description: reasonOf("captureseenin") } },
 };
+/** @returns {Promise<OpGrades>} */
 async function registered() {
+  /** @type {OpGrades} */
   const m = await import(`../../../src/op-grades/index.mjs?cause3=${Math.random()}`);
+  /** @type {{[owner: string]: {[op: string]: OwnerRow}}} */
   const byOwner = {};
-  for (const [op, row] of Object.entries(owners.ops)) (byOwner[owners.owners[op]] ??= {})[op] = row;
+  for (const [op, row] of Object.entries(owners.ops)) (byOwner[String(owners.owners[op])] ??= {})[op] = row;
   for (const [mod, rows] of Object.entries(DOUBLE)) for (const [op, row] of Object.entries(rows)) if (!(op in owners.ops)) (byOwner[mod] ??= {})[op] = row;
   m.registerDeclaredOps(byOwner);
   return m;
@@ -32,13 +55,13 @@ test("C64 a member's entitycreate is admitted from the request screen and refuse
   assert.equal(memberMayDo("entityalias", "request"), false, "no other op is admitted by it");
   assert.equal(memberMayDo("scanmirror", "request"), false);
   assert.equal(RUNGS.entitycreate, "reasoned", "the grade of entitycreate itself is unchanged");
-  assert.throws(() => { MEMBER_SCREEN_ACTS.entitycreate.push("people"); }, TypeError, "frozen");
+  assert.throws(() => { pushOnto(MEMBER_SCREEN_ACTS.entitycreate, "people"); }, TypeError, "frozen");
 });
 
 test("R53 C64 (K4379, K4380) scanmirror is graded under the ground substrate, officeconfirm Reversible and captureseenin under the ground observational, each with its NON_ACTS publication row that agrees with its owner's declaration (a scripted double until the owner has merged); control: other ops' grades are unchanged", async () => {
-  assert.equal(RUNG_ABSENT.scanmirror.ground, "substrate");
+  assert.equal(must(RUNG_ABSENT.scanmirror, "scanmirror's ground").ground, "substrate");
   assert.equal(RUNGS.officeconfirm, "reversible");
-  assert.equal(RUNG_ABSENT.captureseenin.ground, "observational");
+  assert.equal(must(RUNG_ABSENT.captureseenin, "captureseenin's ground").ground, "observational");
   assert.equal(RUNGS.scanmirror, undefined, "an administrator's maintenance act has no rung");
   assert.equal(RUNG_ABSENT.officeconfirm, undefined);
   assert.equal(RUNGS.captureseenin, undefined);
@@ -56,23 +79,23 @@ test("R53 C64 (K4379, K4380) scanmirror is graded under the ground substrate, of
 });
 
 test("R53 B3 (money R28) moneysets, a read its owner declares beside moneyset, has a hand row that agrees with the owner's declaration (R49, R50; registration refuses a disagreement): a NON_ACTS read reason, no rung, no ground; control: moneyset's hand row is unchanged", async () => {
-  assert.ok(NON_ACTS.moneysets.startsWith("read: "));
+  assert.ok(reasonOf("moneysets").startsWith("read: "));
   const m = await registered();
   assert.equal(m.NON_ACTS.moneysets, NON_ACTS.moneysets);
-  assert.ok(m.NON_ACTS.moneysets.startsWith("read: ") && m.NON_ACTS.moneysets.endsWith("writes nothing"));
+  assert.ok(must(m.NON_ACTS.moneysets, "moneysets' reason").startsWith("read: ") && must(m.NON_ACTS.moneysets, "moneysets' reason").endsWith("writes nothing"));
   assert.equal(m.RUNGS.moneysets, undefined);
   assert.equal(m.RUNG_ABSENT.moneysets, undefined);
   assert.equal(m.phoneOf("moneysets"), true);
   assert.equal(m.NON_ACTS.moneyset, NON_ACTS.moneyset);
-  assert.ok(NON_ACTS.moneyset.startsWith("read: one money set"));
+  assert.ok(reasonOf("moneyset").startsWith("read: one money set"));
 });
 
 test("R53 B5 (action-clocks R26) remindersfor is a read: a NON_ACTS read reason that agrees with its owner's declaration, no rung, no ground, phone true; control: clocksrunning is unchanged", async () => {
-  assert.ok(NON_ACTS.remindersfor.startsWith("read: ") && NON_ACTS.remindersfor.includes("writes nothing"));
+  assert.ok(reasonOf("remindersfor").startsWith("read: ") && reasonOf("remindersfor").includes("writes nothing"));
   assert.equal(RUNGS.remindersfor, undefined);
   assert.equal(RUNG_ABSENT.remindersfor, undefined);
   assert.equal(phoneOf("remindersfor"), true);
   const m = await registered();
   assert.equal(m.NON_ACTS.remindersfor, NON_ACTS.remindersfor);
-  assert.ok(NON_ACTS.clocksrunning.startsWith("read: the clocks a member has running"));
+  assert.ok(reasonOf("clocksrunning").startsWith("read: the clocks a member has running"));
 });
