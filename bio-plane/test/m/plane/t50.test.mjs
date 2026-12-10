@@ -81,7 +81,7 @@ async function askWorld({ wait = 2000 } = {}) {
   assert.equal(r.ok, true, JSON.stringify(r));
   /* the door's arm asks the `bio` object over its RPC: here, this object. A Durable Object stub's `fetch` takes an address as
      well as a Request (the host does), as `groupIdentityOp` and `instanceGroupOp` ask it; the world answers the same. */
-  x.env.STORE.get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {RequestInit | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
+  x.env.STORE.get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string} | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
                                                                      : (() => { const v = memberOf(t, k); return isCallable(v) ? v.bind(t) : v; })()) });
   return { ...x, sent };
 }
