@@ -5,13 +5,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, openIn, planIn, colleague } from "./world-D.mjs";
 import { open, main, text, ok, W, D, DATA_PLANE, ROUTES, ACTION, ACTION_ID, PRESSURE, PROJECT, TEMPLATES, GUIDES, HOLDS_DUE, STAKE } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const ROSTER = ok({ members: [{ member_id: "admin", handle: "sparky", founder: true }, { member_id: "u-2", handle: "rosa" }, { member_id: "u-3", handle: null }] });
 const NOBODY = W("shell.card.member");
 const PLANE = { ...DATA_PLANE, memberlist: ROSTER };
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key + " " + JSON.stringify(vars));
+/** Asserts the page draws none of the member ids `ids` as a word of its own. @param {Page} p @param {readonly string[]} [ids] */
 const noIds = (p, ids = ["admin", "u-2", "u-3"]) => { const t = text(p); for (const id of ids) assert.ok(!new RegExp("(^|[^\\w-])" + id + "([^\\w-]|$)").test(t), "an id is drawn: " + id); };
-const links = (p) => main(p).querySelectorAll("a").map((a) => a.getAttribute("href"));
+/** The address of each link the main region draws. @param {Page} p */
+const links = (p) => main(p).querySelectorAll("a").map((/** @type {Element} */ a) => a.getAttribute("href"));
 
 test("R1, R25 (C94): the plan names who opened it by her handle, on its page and in the project's list", async () => {
   /* the founder's id is `admin`, her handle the world's; rosa opens a plan of her own: both are named by handle, in the plan and in the list */
@@ -53,7 +59,7 @@ test("R12, R17, R31 (C94): an action names who sent it, who marked pressure, who
 });
 
 test("R21, R32 (C94): the hold screen names who marked what wants a hold by handle, and the stake names who set it", async () => {
-  const items = HOLDS_DUE.items.map((m, i) => ({ ...m, marked_by: ["member:admin", "member:u-2", "member:u-3"][i] })).concat([{ ...HOLDS_DUE.items[1], marked_by: "member:u-3" }]);
+  const items = [...HOLDS_DUE.items.map((m, i) => ({ ...m, marked_by: ["member:admin", "member:u-2", "member:u-3"][i] })), { ...HOLDS_DUE.items[1], marked_by: "member:u-3" }];
   const h = await open(ROUTES.hold, { ...PLANE, holdsdue: ok({ ...HOLDS_DUE, items }) });
   said(h, "screen.hold.marked", { member: "sparky" });
   said(h, "screen.hold.marked", { member: "rosa" });

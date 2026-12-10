@@ -6,15 +6,21 @@ import assert from "node:assert/strict";
 import { open, main, text, ops, press, last, ok, refused, W, DATA_PLANE, ACTION_ID, PROJECT, PROFILES, ADMIN } from "./page.mjs";
 import { until } from "./real.mjs";
 import { naming, reach, BODY_NAME, DAYS } from "./naming.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 const HUD = "U.S. Department of Housing and Urban Development, San Francisco Regional Office";
 const FOIA = "5 U.S.C. § 552";
 const LAWS = [{ level: "state", name: "California Public Records Act", citation: "Gov. Code § 7920.000" }, { level: "federal", name: "Freedom of Information Act", citation: FOIA }];
 const WITH_LAWS = ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: LAWS } });
-/** A world with the team's one body: `{plane, body, path, x}` (naming.mjs). */
+/** A world with the team's one body: `{plane, body, path, x}` (naming.mjs); `base` answers ops beside the real providers', `over` in place of them.
+    @param {Readonly<{[op: string]: unknown}>} [base] @param {Readonly<{[op: string]: unknown}>} [over] */
 const world = (base = {}, over = {}) => { const w = naming({ ...DATA_PLANE, profiles: WITH_LAWS, ...base }); return { ...w, plane: { ...w.plane, ...over } }; };
-/** The world, the request page opened, and the fold that names an office reached. */
+/** The world, the request page opened, and the fold that names an office reached. `base` and `over` as `world` takes them.
+    @param {Readonly<{[op: string]: unknown}>} [base] @param {Readonly<{[op: string]: unknown}>} [over] */
 const start = async (base, over) => { const w = world(base, over); const p = await open(w.path, w.plane); await reach(p, w.body, until); return { ...w, p }; };
 
 test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold, then `entitycreate` with the office, where requests go and the law, the office drawn marked and chosen, and 'Start the request' addressed to it", async () => {
@@ -25,7 +31,7 @@ test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold,
     "screen.request.nameoffice.where.help", "screen.request.nameoffice.law", "screen.request.nameoffice.law.help", "screen.request.nameoffice.use.help",
     "screen.request.nameoffice.role", "screen.request.nameoffice.role.help", "screen.request.nameoffice.why", "screen.request.nameoffice.why.help"]) said(p, k);
   assert.deepEqual(ops(p), ["addresseesuggest", "entitycreate"], "the acts the dead end offers, the name asked about and the office named: no start and no later step");
-  assert.deepEqual(p.doc.getElementById("req-noff-law").querySelectorAll("option").map((o) => o.value), ["0", "1"], "the profile's records laws");
+  assert.deepEqual(p.doc.getElementById("req-noff-law").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["0", "1"], "the profile's records laws");
   assert.equal(p.doc.getElementById("req-what"), null);
   const bare = await press(p, "entitycreate", {});
   assert.equal(p.byOp("entitycreate").length, 0, "no name: refused in place, nothing sent");
@@ -34,7 +40,7 @@ test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold,
   assert.deepEqual(last(p, "entitycreate").body, { kind: "office", label: HUD, contact: { kind: "portal", value: "https://foiaonline.example/hud" }, law: FOIA,
     note: "It answers records requests for HUD in California." });
   assert.ok(main(p).querySelector('[data-named="1"]').textContent.includes(W("screen.request.nameoffice.mark")), "the office is drawn marked as named by a member");
-  assert.ok(text(p).includes(HUD.split(", ")[1]), "the office is chosen for this request, as the owner answers it");
+  assert.ok(text(p).includes(String(HUD.split(", ")[1])), "the office is chosen for this request, as the owner answers it");
   assert.deepEqual(ops(p), ["actioncreate"], "chosen: what is wanted is asked");
   await press(p, "actioncreate", { values: { "req-what": "Records of the regional office's housing inspections", "req-office": "0" }, reason: "x" });
   const doc = last(p, "actioncreate").body.document;

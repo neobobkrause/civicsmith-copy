@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { open, text, press, last, ok, choose, W, DATA_PLANE, DETERMINATION, QUESTION } from "./page.mjs";
 import { world as consWorld, V as CV } from "../consequences/fixture.mjs";
 /** @import { Consequences } from "../../../src/consequences/index.mjs" */
-/** @import { PlaneTable } from "../interface-shell/harness.mjs" */
+/** @import { PageRequest } from "../interface-shell/harness.mjs" */
 
 const S = "STD-2026-0001-law";
 const ALICE = CV("alice");
@@ -20,12 +20,12 @@ function setup() {
   return { c: w.c, P: w.P, D, base };
 }
 /** The plane of the matter page over the real `consequences`: `consequencesof` and `consequencerevise` answered by its owner as the door calls it.
- *  @param {{ c: Consequences, P: string, D: string }} w the matter (`setup`) @returns {PlaneTable} */
+ *  @param {{ c: Consequences, P: string, D: string }} w the matter (`setup`) */
 function plane(w) {
   return { ...DATA_PLANE,
     determination: ok({ ...DETERMINATION, id: w.D, project: w.P, standards: [{ standard: S, outcome: "noncompliant", in_force: true, rows: [{ requires: "a", did: "b" }] }] }),
     consequencesof: () => ok(w.c.consequencesOf({ determination: w.D, viewer: ALICE })),
-    consequencerevise: (req) => ok(w.c.consequenceRevise({ ...req.body, author: ALICE, viewer: ALICE })) };
+    consequencerevise: (/** @type {PageRequest} */ req) => ok(w.c.consequenceRevise({ ...req.body, author: ALICE, viewer: ALICE })) };
 }
 
 test("R50 (diagnosis 11 §4): a part recorded as not assessed is revised from the page to assessed, the page sending how it is known; control: a revise that changes neither sends neither", async () => {
@@ -77,6 +77,6 @@ test("R6 (diagnosis 11 §6): a part is drawn by what its label says and its caus
   assert.ok(!t.includes("[object Object]"));
   assert.ok(t.includes(part.label.says), "the label's own sentence");
   assert.equal(part.causation.state, "unproven");
-  assert.ok(t.includes(part.causation.why), "the causation not established says why, so the member sees it before an escalation is refused for it");
+  assert.ok(t.includes(String(part.causation.why)), "the causation not established says why, so the member sees it before an escalation is refused for it");
   assert.ok(t.includes(W("screen.matter.known.assessed")));
 });
