@@ -1,6 +1,14 @@
 /* R30: no Logpush job may keep a record of each request of the copy's Workers. */
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { cf } from "./api.mjs";
+/** @import { Session } from "./api.mjs" */
+/** @import { Emit, LogpushRead, LogsAnswer } from "./kinds.mjs" */
+/** @import { WordVars } from "../../../bio-plane/src/setup-words/index.mjs" */
+/**
+ * @typedef {Object} CfLogJob a Logpush job, as Cloudflare lists it (`cf`): only the members read here
+ * @property {unknown} [dataset]
+ * @property {unknown} [filter] as text or already read
+ */
 
 /* R46 (T36; K1892 "no log", K1946 T8) — NO LOG OF WHO OPENED WHICH FILE.
  *
@@ -13,7 +21,13 @@ import { cf } from "./api.mjs";
  * `!in` or `!eq` naming them all, or `in` or `eq` naming none of them. Anything else, a filter that does not parse
  * included, does not exclude them. A list the permission cannot read leaves the check UNDETERMINED, said so, never
  * passed (CFG.LOGPUSH_SCOPE: every Logpush API call needs "Logs Write", which R2 does not ask). */
+/** @type {string} */
 export const PER_REQUEST_DATASET = "workers_trace_events";
+/**
+ * @param {unknown} filter a job's filter, as text or already read; null, absent or empty excludes none
+ * @param {readonly string[]} names the copy's Workers, by script name
+ * @returns {boolean} whether it leaves every one of them out
+ */
 export function filterExcludes(filter, names) {
   if (filter === null || filter === undefined || filter === "") return false;
   let f;
@@ -30,19 +44,38 @@ export function filterExcludes(filter, names) {
     return false;
   });
 }
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {readonly string[]} names the copy's Workers, by script name
+ * @returns {Promise<LogpushRead>}
+ */
 async function logpushCheck(token, acct, names) {
   let jobs;
-  try { jobs = await cf(token, `/accounts/${acct}/logpush/jobs`); }
+  try { jobs = /** @type {CfLogJob[] | null | undefined} */ (await cf(token, `/accounts/${acct}/logpush/jobs`)); }
   catch (e) { return { state: "undetermined", why: e.message }; }
   if (!Array.isArray(jobs)) return { state: "undetermined", why: word("installer.logs.unreadable") };
   const named = jobs.filter((j) => j && j.dataset === PER_REQUEST_DATASET && !filterExcludes(j.filter, names));
   return named.length ? { state: "named", jobs: named } : { state: "clear" };
 }
+/**
+ * @param j a job, as Cloudflare lists it (`cf`; unstated)
+ * @param {readonly string[]} names the copy's Workers, by script name
+ * @returns {string} the lag that names it
+ */
 const logLag = (j, names) => {
+  /** @type {WordVars} */
   const vars = { name: String(j.name || word("installer.lag.logjob.unnamed")), id: j.id ?? word("installer.lag.logjob.unknownid"), dataset: PER_REQUEST_DATASET, programs: names.join(", ") };
   return j.enabled === false ? word("installer.lag.logjob.paused", vars) : word("installer.lag.logjob", vars);
 };
 /* The step itself: listed, said, and its named jobs returned as lags for the verdict (R15's rule: no success over one). */
+/**
+ * @param {Emit} emit
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {readonly string[]} names the copy's Workers, by script name
+ * @returns {Promise<LogsAnswer>}
+ */
 async function logsStep(emit, token, acct, names) {
   await emit.step("logs", word("installer.step.logs"));
   const r = await logpushCheck(token, acct, names);
