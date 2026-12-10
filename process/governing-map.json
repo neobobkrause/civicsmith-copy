@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5923,
+      "bytes": 6059,
       "header": null,
-      "lines": 55,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
@@ -400,6 +400,11 @@
           "subject": "The earlier process's one-off scripts leave the reader",
           "line": 55,
           "key": "process/decisions/arch.md§the earlier process s one off scripts leave"
+        },
+        {
+          "subject": "The Document screen's names section and its \"Find",
+          "line": 56,
+          "key": "process/decisions/arch.md§the document screen s names section and its"
         }
       ]
     },
@@ -944,6 +949,22 @@
           "subject": "The design mock the walk compares against",
           "line": 1,
           "key": "The design mock the walk compares against"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-document-screen-s-names-section-and-its-resolve-act.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1491,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The Document screen's names section and its \"Find the people\" act",
+          "line": 1,
+          "key": "The Document screen's names section and its \"Find the people\" act"
         }
       ]
     },
