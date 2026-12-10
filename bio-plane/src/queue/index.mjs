@@ -344,6 +344,31 @@ const clampLimit = (limit, dflt, max) => {
   return Number.isFinite(n) ? Math.max(1, Math.min(max, n)) : dflt;
 };
 
+/** @type {readonly ProducerDep[]} */
+const PRODUCER_KEYS = Object.freeze(["record", "membership", "governor", "provenance", "capture", "captureRequests",
+  "basisVersions", "progressions", "aiRuns", "bias", "publication", "corpusExport", "reevaluation", "intent", "monitoring",
+  "contradiction",
+  /* queue-producers R15–R19 (K608, K728; K899 (7)): the Action layer's providers, `actions` for R19's holds; from T45
+     `action-producers`' (its R1–R8, K2781 (1)), which `queue-producers` builds over these same deps. */
+  "actionClocks", "escalation", "actionPlans", "actions",
+  /* T45 (action-producers R5, R9, R10, R12): the hold read moved to `action-holds`, the watch question `following`'s,
+     the take-ups and review days `plan-work`'s; queue passes them and calls none of their reads. */
+  "actionHolds", "following", "planWork",
+  /* queue-producers R20, R21 (K921): the review requests and the facts due; queue passes them and calls neither. */
+  "filingTemplates", "localFacts",
+  /* queue-producers R2 (N483) and R27 (DEC-111): corpus-export's export log; network-notices' notices of a project. */
+  "networkNotices",
+  /* queue-producers R26 (N506, K1181): link-sweep's sweep conditions (its R11), since the sweep left monitoring. */
+  "linkSweep",
+  /* queue-producers R30 (N520, DEC-116): docket's required core (its R9); queue passes it and calls none of its reads. */
+  "docket",
+  /* queue-producers R35 and R32, R33 (N545; plane R20's hand-off): case-import's followed dockets, wizard-scripts'
+     breaks and submissions; queue passes them and calls none of their reads. */
+  "caseImport", "wizardScripts",
+  /* queue-producers R37 (K2484, K2582): publish-schedule's scheduled editions, read there directly since N823's split;
+     queue passes it and calls none of its reads. */
+  "publishSchedule"]);
+
 export class Queue {
   /** @type {QueueHost} */
   #host;
@@ -397,7 +422,7 @@ export class Queue {
     if (this.#deps.producers === undefined) {
       /** @type {ProducerDeps} */
       const handed = {};
-      for (const k of Queue.PRODUCER_DEPS) { const v = this.#deps[k]; if (v !== undefined) handed[k] = v; }
+      for (const k of PRODUCER_KEYS) { const v = this.#deps[k]; if (v !== undefined) handed[k] = v; }
       /** @type {QueueProducers} */
       const made = queueProducersOf(this.#host, handed);
       this.#deps.producers = made;
@@ -405,30 +430,8 @@ export class Queue {
     }
     return this.#deps.producers;
   }
-  /** @type {readonly ProducerDep[]} */
-  static PRODUCER_DEPS = Object.freeze(["record", "membership", "governor", "provenance", "capture", "captureRequests",
-    "basisVersions", "progressions", "aiRuns", "bias", "publication", "corpusExport", "reevaluation", "intent", "monitoring",
-    "contradiction",
-    /* queue-producers R15–R19 (K608, K728; K899 (7)): the Action layer's providers, `actions` for R19's holds; from T45
-       `action-producers`' (its R1–R8, K2781 (1)), which `queue-producers` builds over these same deps. */
-    "actionClocks", "escalation", "actionPlans", "actions",
-    /* T45 (action-producers R5, R9, R10, R12): the hold read moved to `action-holds`, the watch question `following`'s,
-       the take-ups and review days `plan-work`'s; queue passes them and calls none of their reads. */
-    "actionHolds", "following", "planWork",
-    /* queue-producers R20, R21 (K921): the review requests and the facts due; queue passes them and calls neither. */
-    "filingTemplates", "localFacts",
-    /* queue-producers R2 (N483) and R27 (DEC-111): corpus-export's export log; network-notices' notices of a project. */
-    "networkNotices",
-    /* queue-producers R26 (N506, K1181): link-sweep's sweep conditions (its R11), since the sweep left monitoring. */
-    "linkSweep",
-    /* queue-producers R30 (N520, DEC-116): docket's required core (its R9); queue passes it and calls none of its reads. */
-    "docket",
-    /* queue-producers R35 and R32, R33 (N545; plane R20's hand-off): case-import's followed dockets, wizard-scripts'
-       breaks and submissions; queue passes them and calls none of their reads. */
-    "caseImport", "wizardScripts",
-    /* queue-producers R37 (K2484, K2582): publish-schedule's scheduled editions, read there directly since N823's split;
-       queue passes it and calls none of its reads. */
-    "publishSchedule"]);
+  /** The providers handed on to `queue-producers` (its R8) when a caller gave them. @type {readonly string[]} */
+  static PRODUCER_DEPS = PRODUCER_KEYS;
   get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(this.#host, this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
   /* R51 (T33-83): `notice-producers`, read beside `queue-producers`. */
   get #notices() { if (this.#deps.notices === undefined) { /** @type {NoticeProducers} */ const made = noticeProducersOf(this.#host); this.#deps.notices = made; return made; } return this.#deps.notices; }
