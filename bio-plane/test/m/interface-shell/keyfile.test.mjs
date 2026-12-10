@@ -8,14 +8,25 @@ import assert from "node:assert/strict";
 import { verifySshsig } from "../../../src/sshsig.mjs";
 import { boot } from "./harness.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/**
+ * What the stand-in screen below draws of the signer's answers (`register`, `sign`, `held`: the shell's own), read back as JSON.
+ * @typedef {{file: string, keyB64: string, line: string, ok: boolean, signatures: readonly unknown[], held: boolean, kept: boolean}} Drawn
+ */
 
 const TEXT = "bio-ratify case-1 aaa\n";
 /* the ceremony's key-file step as `screens-publish` draws it: a file input, `cs.keyFile` on the press, then `sign` with what it answered */
+/** @satisfies {Screen} */
 const SIGNING = {
   id: "account", reads: () => ({}),
   acts: [
-    { op: "signerregisterown", async send(view, el, cs) { const r = await cs.signer.register({ keep: false, passphrase: cs.value("pp"), defer: true }); cs.set("reg", JSON.stringify(r)); return null; } },
-    { op: "signerrevokeown", async send(view, el, cs) {
+    { op: "signerregisterown",
+      /** @param {any} view @param {any} el @param {any} cs */
+      async send(view, el, cs) { const r = await cs.signer.register({ keep: false, passphrase: cs.value("pp"), defer: true }); cs.set("reg", JSON.stringify(r)); return null; } },
+    { op: "signerrevokeown",
+      /** @param {any} view @param {any} el @param {any} cs */
+      async send(view, el, cs) {
       cs.set("before", JSON.stringify(await cs.signer.held()));
       const k = await cs.keyFile("kf");
       if (!k.ok) return { refuse: k.word };
@@ -24,20 +35,28 @@ const SIGNING = {
       cs.set("after", JSON.stringify(await cs.signer.held()));
       return null; } },
   ],
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     return '<input id="pp"><input id="kf" type="file">' + cs.act("signerregisterown") + cs.act("signerrevokeown")
       + ["reg", "sig", "before", "after"].map((n) => '<pre id="' + n + '">' + cs.esc(view.ui[n] || "") + "</pre>").join("");
   },
 };
-const out = (p, id) => { const t = p.doc.getElementById(id).textContent; return t ? JSON.parse(t) : null; };
+/* the page drew it from the shell's own signer: this module's own answer, decoded where it is read back */
+/** @param {Page} p @param {string} id @returns {Drawn | null} */
+const out = (p, id) => { const t = p.doc.getElementById(id).textContent; return t ? /** @type {Drawn} */ (JSON.parse(t)) : null; };
+/** @param {string} text @param {{fail?: boolean}} [options] */
 const fileOf = (text, { fail = false } = {}) => ({ name: "bio-signing-key.txt", size: text.length, text: async () => { if (fail) throw new Error("denied"); return text; } });
+/** @param {Page} p @param {string} op */
 async function press(p, op) {
   await p.click(`button[data-act="${op}"]`);
   const go = p.root().querySelector('[data-shell="reason-send"], [data-shell="confirm"]');
   if (go) { const ta = p.root().querySelector("[data-slot] textarea"); if (ta) ta.value = "mine"; await p.click(go); }
 }
+/** @param {Page} p @param {() => unknown} f */
 async function until(p, f) { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); await p.settle(); }
+/** @param {Page} p @param {string} kind */
 const overlay = (p, kind) => p.root().querySelector(`[data-overlay="${kind}"]`);
+/** @param {string} pass */
 async function keyFileMade(pass) {
   const p = await boot({ screens: [SIGNING], path: "/app/account", idb: new Map() });
   p.doc.getElementById("pp").value = pass;
@@ -49,27 +68,27 @@ async function keyFileMade(pass) {
 test("R115 R116 (C51) a key file chosen in the page's file input is read and signed with: the dialog asks only its passphrase, the signatures verify, and the signer then holds the key; no key, file text or passphrase is sent or stored", async () => {
   const PASS = "SENTINEL-c51-pass";
   const reg = await keyFileMade(PASS);
-  assert.ok(reg.file.startsWith("BIOKEY1."));
+  assert.ok(reg?.file.startsWith("BIOKEY1."));
   const q = await boot({ screens: [SIGNING], path: "/app/account", idb: new Map() });
-  q.doc.getElementById("kf").files = [fileOf(reg.file)];
+  q.doc.getElementById("kf").files = [fileOf(String(reg?.file))];
   const sent = q.requests.length;
   await press(q, "signerrevokeown");
   const dlg = overlay(q, "sign");
   assert.ok(dlg, "the sign dialog is drawn");
   assert.equal(dlg.querySelector("#cs-key-file"), null, "no box for the file's text: the page handed it over");
   assert.ok(dlg.querySelector("#cs-key-filepass"), "the passphrase is asked");
-  assert.equal(out(q, "before").held, false, "before the passphrase opens it, the signer holds no key");
+  assert.equal(out(q, "before")?.held, false, "before the passphrase opens it, the signer holds no key");
   q.doc.getElementById("cs-key-filepass").value = PASS;
   await q.click('[data-shell="dialog-yes"]');
   await until(q, () => out(q, "sig"));
   const sig = out(q, "sig");
-  assert.equal(sig.ok, true);
-  assert.equal(sig.keyB64, reg.keyB64, "the key the file holds");
-  assert.equal((await verifySshsig(sig.signatures[0], new TextEncoder().encode(TEXT), "bio-ratify", [reg.line])).ok, true);
+  assert.equal(sig?.ok, true);
+  assert.equal(sig?.keyB64, reg?.keyB64, "the key the file holds");
+  assert.equal((await verifySshsig(sig?.signatures[0], new TextEncoder().encode(TEXT), "bio-ratify", [reg?.line])).ok, true);
   const after = out(q, "after");
-  assert.equal(after.held, true, "once the file is opened the signer holds the key for the sitting");
-  assert.equal(after.kept, false, "not kept on the device");
-  assert.equal(after.line, reg.line);
+  assert.equal(after?.held, true, "once the file is opened the signer holds the key for the sitting");
+  assert.equal(after?.kept, false, "not kept on the device");
+  assert.equal(after?.line, reg?.line);
   for (const v of [...q.local.values(), ...q.store.values()]) assert.ok(!String(v).includes("BIOKEY") && !String(v).includes(PASS), "nothing stored");
   for (const r of q.requests.slice(sent)) assert.ok(!JSON.stringify(r).includes("BIOKEY") && !JSON.stringify(r).includes(PASS), "nothing sent: " + r.op);
 });
