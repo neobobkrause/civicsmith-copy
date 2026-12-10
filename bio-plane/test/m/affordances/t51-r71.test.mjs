@@ -8,15 +8,34 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { DECLARED_OPS as CITATION_OPS } from "../../../src/citation/index.mjs";
 import { DECLARED_OPS as CREDENTIAL_OPS } from "../../../src/credentials/index.mjs";
 import { T51_STANDARD_OPS, T51_STANDIN_OPS, T51_STANDIN_HELP } from "../../../src/affordances/act-help.mjs";
+/** @import { Gate } from "../../../src/affordances.mjs" */
 
+/**
+ * A table by op as the module answers it (`ACT_HELP`, `ACT_HELP_KEYS`, the answer's `act_help`), its entries not yet read.
+ * @typedef {{readonly [op: string]: unknown}} ByOp
+ */
+/** @param {unknown} v @returns {v is ByOp} */
+const isByOp = (v) => typeof v === "object" && v !== null;
+/** The table, read as one; a failure naming what was answered where it is not an object.
+ *  @param {unknown} v @param {string} what @returns {ByOp} */
+const byOp = (v, what) => {
+  if (!isByOp(v)) assert.fail(`${what}: ${String(v)}`);
+  return v;
+};
+
+/** @type {Gate} */
 const gate = { needs: () => null, mode: () => "session" };
 const answered = () => affordancesHelp();
-const affordancesHelp = () => A.affordancesAnswer({ kinds: [], gate }).act_help;
+/** @returns {ByOp} */
+const affordancesHelp = () => byOp(A.affordancesAnswer({ kinds: [], gate }).act_help, "act_help");
+/** `ACT_HELP_KEYS`, each held name's word key. @returns {ByOp} */
+const helpKeys = () => byOp(A.ACT_HELP_KEYS, "ACT_HELP_KEYS");
 
 const STANDARD_OPS = T51_STANDARD_OPS;
+/** @param {string} op */
 const key = (op) => `act.${op}.does`;
-const LEG = ["leg", "grade"].join("");
-const SIGNER = ["signer", "known"].join("");
+const LEG = "leggrade";
+const SIGNER = "signerknown";
 
 test("R71: the answer with no target explains each of the five Standard acts (DEC-438) by its `act.<op>.does` word, none empty", () => {
   const help = answered();
@@ -24,7 +43,7 @@ test("R71: the answer with no target explains each of the five Standard acts (DE
   assert.ok(STANDARD_OPS.every((op) => op.startsWith("standard")));
   for (const op of STANDARD_OPS) {
     assert.ok(hasWord(`act.${op}.does`), `${op}: the word list holds its sentence`);
-    assert.equal(A.ACT_HELP_KEYS[op], `act.${op}.does`, op);
+    assert.equal(helpKeys()[op], `act.${op}.does`, op);
     assert.equal(help[op], word(`act.${op}.does`), op);
     assert.ok(typeof help[op] === "string" && help[op].trim().length > 0, op);
   }
@@ -32,7 +51,7 @@ test("R71: the answer with no target explains each of the five Standard acts (DE
 
 test("R71: `leggrade` (citation R24, merged) is explained under `act.leggrade.does`: the word list's sentence once it holds one, until then a plain default that names the grade, its ceiling and its reason", () => {
   const help = answered();
-  assert.equal(A.ACT_HELP_KEYS[LEG], key(LEG));
+  assert.equal(helpKeys()[LEG], key(LEG));
   assert.ok(typeof help[LEG] === "string" && help[LEG].trim().length > 0);
   if (hasWord(key(LEG))) assert.equal(help[LEG], word(key(LEG)));
   else {
@@ -47,7 +66,7 @@ test("R71: `leggrade` (citation R24, merged) is explained under `act.leggrade.do
 test("R71: `signerknown` (credentials R83, merged) is explained under `act.signerknown.does`: the word list's sentence once it holds one, until then a plain default naming the administrator, the self-registered key and that nothing else changes", () => {
   const help = answered();
   assert.ok(Object.hasOwn(CREDENTIAL_OPS, SIGNER), "credentials declares op=signerknown");
-  assert.equal(A.ACT_HELP_KEYS[SIGNER], key(SIGNER));
+  assert.equal(helpKeys()[SIGNER], key(SIGNER));
   if (hasWord(key(SIGNER))) assert.equal(help[SIGNER], word(key(SIGNER)));
   else {
     assert.ok(T51_STANDIN_OPS.includes(SIGNER));
@@ -61,6 +80,7 @@ test("R71 control: an op absent from the list answers none, and the table is one
   for (const op of ["strengthbar", "notanop", "standardinforcethroughx"]) assert.equal(Object.hasOwn(help, op), false, op);
   assert.deepEqual(Object.keys(help).filter((k) => k.startsWith("owed_")), []);
   assert.equal(new Set(Object.keys(help)).size, Object.keys(help).length);
-  assert.ok(Object.isFrozen(A.ACT_HELP));
-  assert.equal(help, A.ACT_HELP, "the very object (R49)");
+  const table = byOp(A.ACT_HELP, "ACT_HELP");
+  assert.ok(Object.isFrozen(table));
+  assert.equal(help, table, "the very object (R49)");
 });

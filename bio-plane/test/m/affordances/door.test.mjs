@@ -9,9 +9,13 @@ import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, VOCABULARIES, decorate
          affordancesAnswer, affordancesOp, ACT_HELP } from "../../../src/affordances.mjs";
 import { PRODUCT_KINDS } from "../../../src/action-grammar/index.mjs";
 import { VOCABULARY_NAMES } from "./vocabulary-names.mjs";
+/** @import { Facts, FactsAnswer, Gate, ProfileVocabularies, StoreAnswer, DoorStub, AffordancesDoor, AffordancesAnswer,
+    ComposedVocabularies, VocabulariesAnswer } from "../../../src/affordances.mjs" */
 
+/** @type {Gate} */
 const GATE = { needs: (op) => (op === "attest" ? "attest" : "contribute"), mode: (op) => (op === "adminremove" ? "admin-session" : "session") };
 const KINDS = [...PRODUCT_KINDS, "a_profile_kind"];
+/** @type {FactsAnswer} */
 const FACTS = { ok: true, target: "INQ-2026-0001-q", object_type: "inquiry", declared_type: "inquiry", current_state: "open",
   case_member: false, basis_legs: 1, rested_on: { working: 0, frozen: 0, severed: 0 }, basis_version_states: ["suggested"],
   basis_versions: 1, actor_is_machine: false, contradiction_inquiry: false };
@@ -46,7 +50,9 @@ test("R17 R37: with no target, the catalogue — every act decorated through the
   assert.match(r.detail, /keyed by a capture sha rather than by a record/);
   assert.doesNotMatch(r.detail, /bundle/i);
   /* a kind answer that is not a kind list publishes the product's kinds (R26) */
-  assert.equal(affordancesAnswer({ kinds: undefined, gate: GATE }).vocabularies.action_kind, PRODUCT_KINDS);
+  const unlisted = affordancesAnswer({ kinds: undefined, gate: GATE }).vocabularies;
+  if (!unlisted) assert.fail("the catalogue answers its vocabularies");
+  assert.equal(unlisted.action_kind, PRODUCT_KINDS);
 });
 
 test("R17 R11: with a target, its type, state, acts (R8–R10, decorated through the same gate by the one function) and vocabularies, and the capture acts never filtered by the target", () => {
@@ -60,8 +66,10 @@ test("R17 R11: with a target, its type, state, acts (R8–R10, decorated through
 });
 
 test("R17 R13: with a target, R13's refusal is answered as given, stated not ok", () => {
-  for (const f of [{ ok: false, reason: "NO_SUCH_BUNDLE", target: "X-1" }, { ok: false, reason: "NO_TARGET", detail: "d" },
-                   { reason: "SOMETHING" }])
+  /** @type {Facts[]} */
+  const refusals = [{ ok: false, reason: "NO_SUCH_BUNDLE", target: "X-1" }, { ok: false, reason: "NO_TARGET", detail: "d" },
+                    { reason: "SOMETHING" }];
+  for (const f of refusals)
     assert.deepEqual(affordancesAnswer({ target: "X-1", facts: f, kinds: KINDS, gate: GATE }), { ...f, ok: false });
 });
 
@@ -69,25 +77,108 @@ test("R17 R13: with a target, R13's refusal is answered as given, stated not ok"
 const SCREENS = { answered: true, result: { ok: true, screens: [{ id: "case-home", acts: ["casenote"] }],
   wizard_scripts: [{ id: "WIZ-1", version: "WIZ-1@1", name: "Note", steps: [], approver: "member:alice", finished: 2 }] } };
 /* R67, R68: what the active profiles add, as the store's `affordancevocab` answers it (record data: a kind's own label) */
+/** @type {ProfileVocabularies} */
 const PROFILE = { ok: true, proceeding_kinds: [{ kind: "zoning_appeal", label: "Zoning appeal", forum_kind: "court" },
   { kind: "ethics_complaint", label: null, forum_kind: "commission" }], action_kind_labels: { a_profile_kind: "A profile kind" } };
 const VOCAB = { answered: true, result: PROFILE };
+/* The stand-in store hands back, for each question, the reply the test wrote for it (`unknown` to the door: the door
+   hands it to the envelope reader unread), and the control plane's answers are plain recorders. */
+/**
+ * What the stand-in `json` records: the body the door answered in the envelope, and its status.
+ * @typedef {{body: object, status: number}} Json
+ */
+/**
+ * What the stand-in `storeSilent` records.
+ * @typedef {{silent: string, correlation: string | null}} Silent
+ */
+/**
+ * What the stand-in `storeRefusal` records: the envelope reader's answer, as given.
+ * @typedef {{refusal: StoreAnswer}} Refusal
+ */
+/**
+ * The stand-in: the store, the control plane's parts handed to the door, and the addresses the store was asked, in order.
+ * @typedef {Object} DoorStandIn
+ * @property {DoorStub<unknown>} stub
+ * @property {AffordancesDoor<unknown, Json, Silent, Refusal>} deps
+ * @property {string[]} asked
+ */
+/**
+ * The stand-in store's replies, one for each question; a reply not given is the one every test shares.
+ * @typedef {Object} Replies
+ * @property {unknown} [kinds] `actionkinds`
+ * @property {unknown} [facts] `affordancefacts`
+ * @property {unknown} [screens] `affordancescreens`
+ * @property {unknown} [vocab] `affordancevocab`
+ */
+/**
+ * The caller's four stamps the control plane hands the door (R15); a stamp not handed in is absent.
+ * @typedef {Object} Stamps
+ * @property {string | null} [viewer]
+ * @property {string | null} [identity]
+ * @property {string | null} [author]
+ * @property {string | null} [by]
+ */
+/** @type {Stamps} */
+const IRIS = { viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris" };
+/** The stand-in envelope reader reads a reply the test wrote, a store's answer as the control plane's reader hands it on.
+ *  @param {unknown} v @returns {v is StoreAnswer} */
+const isStoreAnswer = (v) => typeof v === "object" && v !== null;
+/** @param {Replies} [replies] @param {Stamps} [stamps] the stamps handed in, Iris's unless the test gives others
+ *  @returns {DoorStandIn} */
 const door = ({ kinds = { answered: true, result: { kinds: KINDS } }, facts = { answered: true, result: FACTS },
-                screens = SCREENS, vocab = VOCAB } = {}) => {
+                screens = SCREENS, vocab = VOCAB } = {}, stamps = IRIS) => {
+  /** @type {string[]} */
   const asked = [];
+  /** @type {DoorStub<unknown>} */
   const stub = { fetch: (u) => { asked.push(String(u)); const s = String(u);
     return s.startsWith("http://do/actionkinds") ? kinds : s.startsWith("http://do/affordancescreens") ? screens
       : s.startsWith("http://do/affordancevocab") ? vocab : facts; } };
+  /** @type {AffordancesDoor<unknown, Json, Silent, Refusal>} */
   const deps = {
     json: (body, status) => ({ body, status }),
-    doAnswer: async (r) => r,
+    doAnswer: async (r) => { const a = await r; if (!isStoreAnswer(a)) assert.fail(`a reply the test wrote: ${String(a)}`); return a; },
     storeSilent: (op, correlation) => ({ silent: op, correlation: correlation ?? null }),
     storeRefusal: (out) => ({ refusal: out }),
-    gate: GATE, viewer: "member:iris", identity: "member:iris", author: "iris", by: "iris", storeName: "bio", cls: "session",
+    gate: GATE, storeName: "bio", cls: "session",
   };
+  if (stamps.viewer !== undefined) deps.viewer = stamps.viewer;
+  if (stamps.identity !== undefined) deps.identity = stamps.identity;
+  if (stamps.author !== undefined) deps.author = stamps.author;
+  if (stamps.by !== undefined) deps.by = stamps.by;
   return { stub, deps, asked };
 };
+/** @param {string} q @returns {URL} */
 const at = (q) => new URL(`http://x/api/?op=affordances${q}`);
+/** The n-th address the store was asked; a failure naming those asked where there is none.
+ *  @param {string[]} asked @param {number} n @returns {string} */
+const askedAt = (asked, n) => {
+  const u = asked[n];
+  if (u === undefined) assert.fail(`no question ${n}: ${JSON.stringify(asked)}`);
+  return u;
+};
+/** What the door answered through the stand-in `json`; a failure naming what it answered instead.
+ *  @param {Json | Silent | Refusal} r @returns {Json} */
+const enveloped = (r) => {
+  if (!("body" in r)) assert.fail(JSON.stringify(r).slice(0, 400));
+  return r;
+};
+/** An envelope's body carrying the composition's answer (`result`).
+ *  @param {object} b @returns {b is {result: AffordancesAnswer}} */
+const carriesResult = (b) => "result" in b && typeof b.result === "object" && b.result !== null;
+/** The composition's answer the door answered in the envelope; a failure naming what it answered instead.
+ *  @param {Json | Silent | Refusal} r @returns {AffordancesAnswer} */
+const resultOf = (r) => {
+  const { body } = enveloped(r);
+  if (!carriesResult(body)) assert.fail(JSON.stringify(body).slice(0, 400));
+  return body.result;
+};
+/** The vocabularies of the composition's answer the door answered in the envelope; a failure where it carries none.
+ *  @param {Json | Silent | Refusal} r @returns {VocabulariesAnswer} */
+const vocabulariesOf = (r) => {
+  const v = resultOf(r).vocabularies;
+  if (!v) assert.fail("the answer carries its vocabularies");
+  return v;
+};
 
 test("R17 R37: the door answers the catalogue in the control plane's envelope, having asked the store the kinds and, for the stamped viewer, the screens and offered scripts, which it passes in unchanged", async () => {
   const { stub, deps, asked } = door();
@@ -99,13 +190,18 @@ test("R17 R37: the door answers the catalogue in the control plane's envelope, h
   assert.deepEqual(asked, ["http://do/actionkinds", "http://do/affordancescreens?viewer=member%3Airis", "http://do/affordancevocab"]);
   /* a targeted answer asks no screens and carries neither key */
   const t = door();
-  const tr = await affordancesOp(at(`&target=${FACTS.target}`), t.stub, t.deps);
-  assert.ok(!("screens" in tr.body.result) && !("wizard_scripts" in tr.body.result));
+  const tr = resultOf(await affordancesOp(at(`&target=${FACTS.target}`), t.stub, t.deps));
+  assert.ok(!("screens" in tr) && !("wizard_scripts" in tr));
   assert.ok(!t.asked.some((u) => u.includes("affordancescreens")));
   /* R15's reading of an absent stamp: with no viewer stamped, the screens are asked with none, never `viewer=` */
+  /* a stamp not handed in is null or absent (the door's stated kind): undefined is handed in as no viewer at all */
+  /** @type {Stamps} */
+  const nullViewer = { viewer: null, identity: "member:iris", author: "iris", by: "iris" };
+  /** @type {Stamps} */
+  const noViewer = { identity: "member:iris", author: "iris", by: "iris" };
   for (const viewer of [null, undefined]) {
-    const n = door();
-    await affordancesOp(at(""), n.stub, { ...n.deps, viewer });
+    const n = door({}, viewer === null ? nullViewer : noViewer);
+    await affordancesOp(at(""), n.stub, n.deps);
     assert.deepEqual(n.asked, ["http://do/actionkinds", "http://do/affordancescreens?", "http://do/affordancevocab"], String(viewer));
   }
 });
@@ -124,25 +220,28 @@ test("R17 R15: with a target, the door asks the facts with the four stamps exact
   const { stub, deps, asked } = door();
   const r = await affordancesOp(at(`&target=${FACTS.target}`), stub, { ...deps, viewer: "member:iris & co",
     identity: "member:pam", author: "token:member", by: "class:member" });
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.body.result, affordancesAnswer({ target: FACTS.target, facts: FACTS, kinds: KINDS, gate: GATE, profile: PROFILE }));
-  const q = new URL(asked[1]).searchParams;
+  assert.equal(enveloped(r).status, 200);
+  assert.deepEqual(resultOf(r), affordancesAnswer({ target: FACTS.target, facts: FACTS, kinds: KINDS, gate: GATE, profile: PROFILE }));
+  const q = new URL(askedAt(asked, 1)).searchParams;
   assert.deepEqual(asked.length, 3);
   assert.deepEqual([q.get("target"), q.get("viewer"), q.get("identity"), q.get("author"), q.get("by")],
     [FACTS.target, "member:iris & co", "member:pam", "token:member", "class:member"]);
   /* an absent stamp (undefined or null) is left off the query, so the facts read it null (R15): never sent as "", which
      actor_is_machine would read as no identity at all; a stamp handed in, "" included, is sent as given */
-  const b = door();
-  await affordancesOp(at(`&target=${FACTS.target}`), b.stub, { ...b.deps, identity: undefined, author: undefined, by: null });
-  const q2 = new URL(b.asked[1]).searchParams;
+  /* identity and author not handed in (absent), by handed in null */
+  const b = door({}, { viewer: "member:iris", by: null });
+  await affordancesOp(at(`&target=${FACTS.target}`), b.stub, b.deps);
+  const q2 = new URL(askedAt(b.asked, 1)).searchParams;
   assert.deepEqual([q2.has("identity"), q2.has("author"), q2.has("by"), q2.get("viewer")], [false, false, false, "member:iris"]);
   const c = door();
   await affordancesOp(at(`&target=${FACTS.target}`), c.stub, { ...c.deps, author: "" });
-  assert.equal(new URL(c.asked[1]).searchParams.get("author"), "");
+  assert.equal(new URL(askedAt(c.asked, 1)).searchParams.get("author"), "");
 });
 
 test("R17 R13: NO_SUCH_BUNDLE answers 404 and any other refusal 400, each as the store gave it, in the envelope", async () => {
-  for (const [f, status] of [[{ ok: false, reason: "NO_SUCH_BUNDLE", target: "X" }, 404], [{ ok: false, reason: "NO_TARGET" }, 400]]) {
+  /** @type {[Facts, number][]} */
+  const refusals = [[{ ok: false, reason: "NO_SUCH_BUNDLE", target: "X" }, 404], [{ ok: false, reason: "NO_TARGET" }, 400]];
+  for (const [f, status] of refusals) {
     const { stub, deps } = door({ facts: { answered: true, result: f } });
     const r = await affordancesOp(at("&target=X"), stub, deps);
     assert.deepEqual(r, { status, body: { ...f, store: "bio", tokenClass: "session" } });
@@ -181,36 +280,55 @@ test("R22: the door only reads — it asks the store's four read routes and noth
 test("R17 R22 (N630, K1717): the door asks its questions together — the second and the profiles' are asked before the kinds have answered — so an answer costs one store round trip, with or without a target", async () => {
   for (const q of ["", `&target=${FACTS.target}`]) {
     const d = door();
-    let release;
-    const held = new Promise((r) => { release = r; });
+    let release = () => {};
+    /** @type {Promise<void>} */
+    const held = new Promise((r) => { release = () => r(); });
     const fetch = d.stub.fetch;
     d.stub.fetch = (u) => (String(u).startsWith("http://do/actionkinds") ? held.then(() => fetch(u)) : fetch(u));
     const pending = affordancesOp(at(q), d.stub, d.deps);
     await Promise.resolve();
     assert.deepEqual(d.asked.length, 2, `${q}: the second and third questions are asked while the kinds are outstanding`);
     assert.ok(d.asked.every((u) => !u.startsWith("http://do/actionkinds")), q);
-    assert.ok(d.asked[1].startsWith("http://do/affordancevocab"), q);
+    assert.ok(askedAt(d.asked, 1).startsWith("http://do/affordancevocab"), q);
     release();
-    assert.equal((await pending).status, 200, q);
+    assert.equal(enveloped(await pending).status, 200, q);
   }
 });
 
 test("R67 R68: both arms of the door answer the profiles' proceeding kinds and action-kind labels as the store gave them, beside `action_kind` unchanged and every other vocabulary the same object; no vocabulary but those three moves with the profiles", async () => {
   for (const q of ["", `&target=${FACTS.target}`]) {
     const { stub, deps } = door();
-    const v = (await affordancesOp(at(q), stub, deps)).body.result.vocabularies;
+    const v = vocabulariesOf(await affordancesOp(at(q), stub, deps));
     assert.deepEqual(v.proceeding_kinds, PROFILE.proceeding_kinds, `${q}: in the store's order, each kind once`);
     assert.deepEqual(v.action_kind_labels, PROFILE.action_kind_labels, q);
     assert.deepEqual(v.action_kind, KINDS, `${q}: the list of kind names keeps its shape and order`);
     const bare = vocabulariesFor(KINDS);
     assert.deepEqual(Object.keys(v).filter((k) => !(k in bare)).sort(), ["action_kind_labels", "proceeding_kinds"], q);
-    for (const k of Object.keys(bare)) if (k !== "action_kind")
-      (k in VOCABULARIES ? assert.equal : assert.deepEqual)(v[k], bare[k], `${q}: ${k} is the same value without the profiles`);
+    /* every key the bare vocabularies carry is a vocabulary of VOCABULARIES or a composed owner's, each named (S3) */
+    assert.deepEqual(VOCABULARY_NAMES, Object.keys(VOCABULARIES), "every vocabulary is named");
+    assert.deepEqual(Object.keys(bare).filter((k) => !(k in VOCABULARIES) && !COMPOSED_NAMES.some((c) => c === k)), [],
+      `${q}: every composed vocabulary is named`);
+    for (const k of VOCABULARY_NAMES) if (k !== "action_kind")
+      assert.equal(v[k], bare[k], `${q}: ${k} is the same value without the profiles`);
+    for (const k of COMPOSED_NAMES) if (k in bare && !(k in VOCABULARIES))
+      assert.deepEqual(v[k], bare[k], `${q}: ${k} is the same value without the profiles`);
   }
 });
 
+/* The composed owners' vocabularies (ComposedVocabularies), written out so a test that reads each in turn names it by a
+   name the checker reads (S3); the test that walks them holds the bare vocabularies' keys to it first. */
+/** @type {Array<keyof ComposedVocabularies>} */
+const COMPOSED_NAMES = ["event_kinds", "dated_fact_kinds", "event_statuses", "participant_roles", "event_relation_kinds",
+  "line_kinds", "line_capacities", "line_roles", "money_kinds", "money_phases", "money_stages", "money_bases",
+  "money_precisions", "identity_claim_kinds", "connection_kinds"];
+
+/* The profiles' answers of another shape are handed to `vocabulariesFor` as written, their kind left unstated: its stated
+   `profile` (ProfileVocabularies) is narrower than the values it guards, so a stated `unknown` would be refused until that
+   kind admits them. */
+const shapedProfile = (profile) => vocabulariesFor(KINDS, profile);
+
 test("R67 R68: what the profiles add is shaped at `vocabulariesFor`: an entry without a string kind is left out, a label that is not a string is null, a labelled kind with an empty label is left out, and a key not answered as its shape is absent, never empty", () => {
-  const v = vocabulariesFor(KINDS, { proceeding_kinds: [{ kind: "a_kind", label: "A", forum_kind: "court" }, { label: "no kind" },
+  const v = shapedProfile({ proceeding_kinds: [{ kind: "a_kind", label: "A", forum_kind: "court" }, { label: "no kind" },
     { kind: 7 }, null, { kind: "b_kind", label: 4, forum_kind: "auditor" }],
   action_kind_labels: { with_label: "Labelled", empty: "", blank: "  ", number: 3 } });
   assert.deepEqual(v.proceeding_kinds, [{ kind: "a_kind", label: "A", forum_kind: "court" }, { kind: "b_kind", label: null, forum_kind: "auditor" }]);
@@ -218,7 +336,7 @@ test("R67 R68: what the profiles add is shaped at `vocabulariesFor`: an entry wi
   assert.deepEqual(vocabulariesFor(KINDS, { proceeding_kinds: [], action_kind_labels: {} }).proceeding_kinds, [], "no profile: []");
   assert.deepEqual(vocabulariesFor(KINDS, { proceeding_kinds: [], action_kind_labels: {} }).action_kind_labels, {}, "no profile: {}");
   for (const p of [undefined, null, {}, { proceeding_kinds: "x", action_kind_labels: [] }, { proceeding_kinds: {}, action_kind_labels: "y" }, "z"]) {
-    const w = vocabulariesFor(KINDS, p);
+    const w = shapedProfile(p);
     assert.equal(Object.hasOwn(w, "proceeding_kinds"), false, JSON.stringify(p));
     assert.equal(Object.hasOwn(w, "action_kind_labels"), false, JSON.stringify(p));
     assert.deepEqual(w.action_kind, KINDS, "every other vocabulary is unchanged");
@@ -231,8 +349,8 @@ test("R67 R68: a store that does not answer the profiles' read — a silence, a 
     for (const q of ["", `&target=${FACTS.target}`]) {
       const d = door({ vocab });
       const r = await affordancesOp(at(q), d.stub, d.deps);
-      assert.equal(r.status, 200, `${q}: ${JSON.stringify(vocab)}`);
-      const v = r.body.result.vocabularies;
+      assert.equal(enveloped(r).status, 200, `${q}: ${JSON.stringify(vocab)}`);
+      const v = vocabulariesOf(r);
       assert.equal(Object.hasOwn(v, "proceeding_kinds"), false);
       assert.equal(Object.hasOwn(v, "action_kind_labels"), false);
       assert.deepEqual(v, vocabulariesFor(KINDS));
