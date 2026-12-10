@@ -18,47 +18,51 @@ import { createHash } from "node:crypto";
 import { planeOptions } from "../../../src/journey-check/local.mjs";
 import { STEP_NAMES } from "../../../src/journey-check/investigation.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { WalkResult, LocalOptions } from "../../../src/journey-check/run.mjs" */
 
 const DIR = join(import.meta.dirname, "..", "..", "..", "src", "journey-check");
 
 /* that `--live <address>` selects the live arm is run, not read, in entry.test.mjs (R4's control) */
 test("R1: `npm run journey` runs the walk from its directory, on Playwright (Chromium) pinned exactly, with its lock", () => {
-  const pkg = JSON.parse(readFileSync(join(DIR, "package.json"), "utf8"));
+  const pkg = /** @type {{ scripts: { journey: string }, devDependencies: { "playwright-core": string } }} */ (JSON.parse(readFileSync(join(DIR, "package.json"), "utf8")));
   assert.equal(pkg.scripts.journey, "node journey.mjs");
   const v = pkg.devDependencies["playwright-core"];
   assert.match(v, /^\d+\.\d+\.\d+$/, "an exact version");
-  const lock = JSON.parse(readFileSync(join(DIR, "package-lock.json"), "utf8"));
+  const lock = /** @type {{ packages: { "node_modules/playwright-core": { version: string } } }} */ (JSON.parse(readFileSync(join(DIR, "package-lock.json"), "utf8")));
   assert.equal(lock.packages["node_modules/playwright-core"].version, v);
 });
 
 test("R1 (a): the fake Cloudflare account grants a token only for the PKCE verifier its consent was asked with, keeps bindings by type across uploads, and names every call it does not answer", async () => {
+  /** @type {unknown[]} */
   const uploads = [];
   const acct = fakeAccount({ onScript: async (name, s) => uploads.push([name, s.bindings.map((b) => b.name).sort()]) });
   const verifier = "v".repeat(43);
   const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url");
   const consent = await (await acct.handle(new Request(`${AUTHORIZE}?redirect_uri=${encodeURIComponent("https://i.test/callback")}&state=s1&code_challenge=${challenge}&code_challenge_method=S256&scope=a+b`))).text();
-  const back = new URL(/href="([^"]+)"/.exec(consent)[1].replace(/&amp;/g, "&"));
+  const back = new URL((/href="([^"]+)"/.exec(consent)?.[1] ?? assert.fail("the consent page links nowhere")).replace(/&amp;/g, "&"));
   assert.equal(back.searchParams.get("state"), "s1");
-  const exchange = (v) => acct.handle(new Request(TOKEN, { method: "POST", body: new URLSearchParams({ code: back.searchParams.get("code"), code_verifier: v, redirect_uri: "https://i.test/callback" }) }));
+  const exchange = (/** @type {string} */ v) => acct.handle(new Request(TOKEN, { method: "POST", body: new URLSearchParams({ code: back.searchParams.get("code"), code_verifier: v, redirect_uri: "https://i.test/callback" }) }));
   /* control: a wrong verifier is refused, and the code stays spent */
   assert.equal((await exchange("w".repeat(43))).status, 400);
   const consent2 = await (await acct.handle(new Request(`${AUTHORIZE}?redirect_uri=${encodeURIComponent("https://i.test/callback")}&state=s2&code_challenge=${challenge}&code_challenge_method=S256`))).text();
-  const back2 = new URL(/href="([^"]+)"/.exec(consent2)[1].replace(/&amp;/g, "&"));
+  const back2 = new URL((/href="([^"]+)"/.exec(consent2)?.[1] ?? assert.fail("the consent page links nowhere")).replace(/&amp;/g, "&"));
   const tok = await (await acct.handle(new Request(TOKEN, { method: "POST", body: new URLSearchParams({ code: back2.searchParams.get("code"), code_verifier: verifier, redirect_uri: "https://i.test/callback" }) }))).json();
   assert.ok(tok.access_token);
+  /** @type {Record<string, string>} */
   const auth = { authorization: "Bearer " + tok.access_token };
-  const put = (meta) => { const fd = new FormData(); fd.append("metadata", new Blob([JSON.stringify(meta)])); fd.append("index.mjs", new Blob(["export default {}"]), "index.mjs");
+  const put = (/** @type {unknown} */ meta) => { const fd = new FormData(); fd.append("metadata", new Blob([JSON.stringify(meta)])); fd.append("index.mjs", new Blob(["export default {}"]), "index.mjs");
     return acct.handle(new Request(`${API}/accounts/${acct.account}/workers/scripts/grp`, { method: "PUT", headers: auth, body: fd })); };
   assert.equal((await put({ bindings: [{ type: "secret_text", name: "ADMIN_TOKEN", text: "x" }, { type: "plain_text", name: "VERSION", text: "1" }] })).status, 200);
   assert.equal((await put({ bindings: [{ type: "plain_text", name: "VERSION", text: "2" }], keep_bindings: ["secret_text"] })).status, 200);
   assert.deepEqual(uploads.at(-1), ["grp", ["ADMIN_TOKEN", "VERSION"]], "the secret kept, the plain value restated");
   /* the lists the installer reads to know the account's copies and parts (installer R62, R69) are answered, not left unanswered */
-  const get = async (path) => (await acct.handle(new Request(`${API}/accounts/${acct.account}${path}`, { headers: auth }))).json();
+  const get = async (/** @type {string} */ path) => (await acct.handle(new Request(`${API}/accounts/${acct.account}${path}`, { headers: auth }))).json();
   assert.deepEqual((await get("/workers/scripts")).result.map((x) => x.id), ["grp"]);
   assert.equal((await acct.handle(new Request(`${API}/accounts/${acct.account}/r2/buckets`, { method: "POST", headers: auth, body: JSON.stringify({ name: "bio-captures-grp" }) }))).status, 200);
   assert.deepEqual((await get("/r2/buckets")).result.buckets, [{ name: "bio-captures-grp" }]);
   assert.deepEqual((await get("/containers/applications")).result, [], "the account runs no container application");
   /* a secret set on its own (installer R69): the script then holds it, restarted with it; one deleted is gone */
+  /** @param {string} path @param {string} method @param [body] sent as JSON; none sends no body */
   const call = async (path, method, body) => acct.handle(new Request(`${API}/accounts/${acct.account}${path}`, { method, headers: auth, body: body && JSON.stringify(body) }));
   assert.equal((await call("/workers/scripts/grp/secrets", "PUT", { name: "ADMIN_TOKEN", text: "second", type: "secret_text" })).status, 200);
   assert.deepEqual(uploads.at(-1), ["grp", ["ADMIN_TOKEN", "VERSION"]]);
@@ -71,7 +75,7 @@ test("R1 (a): the fake Cloudflare account grants a token only for the PKCE verif
 
 test("R1 (a): the fake account answers the release's member addresses from the repository's committed release, whose bytes the installer's manifest signs; RELEASE.json and the plane's own asset stay unanswered; control: an address outside it is 404", async () => {
   const acct = fakeAccount();
-  const at = (p) => acct.handle(new Request(`https://raw.githubusercontent.com/believeinoakland/bio/v${RELEASE_MANIFEST.version}/release/${p}`));
+  const at = (/** @type {string} */ p) => acct.handle(new Request(`https://raw.githubusercontent.com/believeinoakland/bio/v${RELEASE_MANIFEST.version}/release/${p}`));
   for (const m of RELEASE_MANIFEST.fleet) {
     const r = await at(m.asset);
     assert.equal(r.status, 200, m.asset);
@@ -84,12 +88,13 @@ test("R1 (a): the fake account answers the release's member addresses from the r
   /* the copy binds each capability member the upload gave it, to a worker that answers its version */
   const { opts } = planeOptions([{ type: "service", name: "PDF_WORKER", service: "pdf-worker-grp" }, { type: "plain_text", name: "VERSION", text: "9.9.9" }],
     { dir: "/tmp/x", name: "grp", outbound: () => new Response("") });
-  assert.equal(opts.workers[0].serviceBindings.PDF_WORKER, "pdf-worker-grp");
+  assert.equal((opts.workers[0] ?? assert.fail("no worker")).serviceBindings.PDF_WORKER, "pdf-worker-grp");
   assert.ok(opts.workers.some((w) => w.name === "pdf-worker-grp" && /"pdf-worker"/.test(w.script) && /9\.9\.9/.test(w.script)));
 });
 
 /* The local arm walked once, end to end, shared by the tests that name what it walks (R1 (a), R7, R9–R11, R13, R14). It is
    the tranche's acceptance test: it passes only when every module it walks through does what its steps assert. */
+/** @type {Promise<{ r: WalkResult, out: string, shots: string[] }> | null} */
 let localRun = null;
 const local = () => (localRun ||= (async () => {
   const out = mkdtempSync(join(tmpdir(), "jc-local-"));
@@ -97,20 +102,23 @@ const local = () => (localRun ||= (async () => {
   return { r, out, shots: readdirSync(out).filter((f) => f.endsWith(".png")) };
 })());
 after(async () => { if (localRun) rmSync((await localRun).out, { recursive: true, force: true }); });
+/** @param {WalkResult} r @param {string} journey */
 const stepsOf = (r, journey) => r.walk.steps.filter((s) => s.journey === journey);
+/** @param {WalkResult} r @param {string} journey */
 const numbered = (r, journey) => stepsOf(r, journey).filter((s) => /^\d+ · /.test(s.label));
 
 const NOT_READY = /draws an assistant control that cannot work while the assistant does not/;
+/** @param {WalkResult} r @param {string} name */
 const noted = (r, name) => r.walk.notes.includes(localize("journey-check.walker.name_not_walked_the_assistant", "{name}: not walked, the assistant does not work (K3717)", { name }));
 /* R20: the walk's steps that fail are only a screen that draws an assistant control that cannot work, by name */
-const stepFailures = (r) => r.walk.failures.filter((f) => f.kind === FAIL.STEP);
+const stepFailures = (/** @type {WalkResult} */ r) => r.walk.failures.filter((f) => f.kind === FAIL.STEP);
 
 test("R1 (a): the local arm, with no account: the installer over its fake account, the hand-over into a plane under Miniflare, journey 28, journey 3, the journeys to a conclusion and every registry screen drawn; each step screenshotted", { timeout: 2400000 }, async () => {
   const { r, shots } = await local();
   assert.deepEqual(r.walk.failures.filter((f) => !(f.kind === FAIL.STEP && NOT_READY.test(f.detail))), [], r.report);
   assert.equal(shots.length, r.walk.steps.length);
   const first = stepsOf(r, "journey 28").slice(0, 3).map((s) => s.label);
-  assert.ok(/^civicsmith\.org: /.test(first[0]) && /^civicsmith\.org: /.test(first[1]) && /^install: /.test(first[2]), "journey 28 starts at civicsmith.org: " + first.join(" | "));
+  assert.ok(/^civicsmith\.org: /.test(first[0] ?? "") && /^civicsmith\.org: /.test(first[1] ?? "") && /^install: /.test(first[2] ?? ""), "journey 28 starts at civicsmith.org: " + first.join(" | "));
   for (const j of ["journey 28", "journey 3", "R9 as administrator", "R10 as member", "R7 as the founder, her handle held"]) assert.ok(stepsOf(r, j).length, j);
 });
 
@@ -154,11 +162,11 @@ test("R11: the local arm binds agent-worker, the runner's stand-in with the fake
 });
 
 /* R20's one switch: with the assistant working, the walk tries R9's step 4; the plane has no sign-in route (K3718 (2)), so it fails there by name */
-const switched = async (opts) => {
+const switched = async (/** @type {LocalOptions} */ opts) => {
   const out = mkdtempSync(join(tmpdir(), "jc-switch-"));
   try { return await runLocal({ out, parts: [], assistant: true, ...opts }); } finally { rmSync(out, { recursive: true, force: true }); }
 };
-const stopsOrFailsAtNine = (r) => {
+const stopsOrFailsAtNine = (/** @type {WalkResult} */ r) => {
   const nine = r.walk.steps.find((s) => s.label.startsWith("9 · run the assistant"));
   if (nine) { assert.equal(nine.ok, false, r.report); return nine; }
   assert.ok(r.walk.failures.length > 0, "a walk that stopped before step 9 says why: " + r.report);
@@ -255,20 +263,25 @@ test("R27: the pseudo-locale walk draws every screen at both widths with the pse
 });
 
 test("R1 (b): the live arm reads the administrator's and a member's credentials from the environment and never prints them; control: without them it refuses before any request", async () => {
+  /** @type {string[]} */
   const seen = [];
   const server = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
-    if (req.url.startsWith("/api/?op=bootstrap")) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ ok: true, test_instance: true })); }
+    if ((req.url ?? assert.fail("a request with no address")).startsWith("/api/?op=bootstrap")) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ ok: true, test_instance: true })); }
     res.setHeader("content-type", "text/html");
     res.end(`<!doctype html><html><head><link rel="stylesheet" href="/app/assets/civicsmith.css"></head><body><main id="cs-main"><label>Handle <input name="h"></label><label>Password <input type="password" name="p"></label></main></body></html>`);
   });
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  /** @type {Promise<void>} */
+  const listening = new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  await listening;
+  const at = server.address();
+  const base = `http://127.0.0.1:${(at !== null && typeof at === "object" ? at : assert.fail("the server listens on no port")).port}`;
   const out = mkdtempSync(join(tmpdir(), "jc-live-"));
   try {
     const none = await runLive({ base, env: {}, out });
-    assert.match(none.walk.failures[0].detail, /NO_CREDENTIALS/);
-    assert.deepEqual(seen, [], "nothing asked of the instance without credentials");
+    assert.match((none.walk.failures[0] ?? assert.fail("no failure")).detail, /NO_CREDENTIALS/);
+    assert.deepEqual(seen, /** @type {string[]} */ ([]), "nothing asked of the instance without credentials");
+    /** @type {Record<string, string>} */
     const env = { JOURNEY_ADMIN_HANDLE: "ada-admin", JOURNEY_ADMIN_PASSWORD: "admin-secret-password", JOURNEY_MEMBER_HANDLE: "mai-k", JOURNEY_MEMBER_PASSWORD: "member-secret-password" };
     const r = await runLive({ base, env, out });
     assert.ok(seen.includes("GET /api/?op=bootstrap"), "the guard read bootstrap first");
@@ -284,6 +297,11 @@ test("R1 (b): the live arm reads the administrator's and a member's credentials 
 /* A child node process running `code` (an ES module, `RUN` and `LOCAL` the arm's modules); it must end by itself, with no
    open handles, within `deadline` ms. Answers whether it did, its exit code and what it printed. */
 const RUN = pathToFileURL(join(DIR, "run.mjs")).href, LOCAL = pathToFileURL(join(DIR, "local.mjs")).href;
+/**
+ * @param {string} code
+ * @param {number} deadline
+ * @returns {Promise<{ ended: boolean, status: number | null, out: string, err: string }>}
+ */
 function ends(code, deadline) {
   return new Promise((done) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", `const RUN = ${JSON.stringify(RUN)}, LOCAL = ${JSON.stringify(LOCAL)};\n${code}`],
@@ -295,9 +313,10 @@ function ends(code, deadline) {
     child.on("exit", (status, signal) => { clearTimeout(t); done({ ended: signal === null, status, out, err }); });
   });
 }
-const lastJson = (s) => JSON.parse(s.trim().split("\n").at(-1));
+/** @param {string} s */
+const lastJson = (s) => JSON.parse(s.trim().split("\n").at(-1) ?? "");
 /* the local arm forced to fail as `opts` say; prints what it answered and the handles left once it returned */
-const forced = (opts) => `const { runLocal } = await import(RUN);
+const forced = (/** @type {string} */ opts) => `const { runLocal } = await import(RUN);
 const { localWorld } = await import(LOCAL);
 const out = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "jc-dispose-"));
 const r = await runLocal({ out, ${opts} });
@@ -330,5 +349,5 @@ test("R1 (a): every way the local arm can stop closes its world, browser and ser
   assert.equal(stepThrows.ended, true, "the arm left handles open after a step threw: " + stepThrows.err);
   const c = lastJson(stepThrows.out);
   assert.equal(c.ok, false);
-  assert.ok(c.failures.some((f) => f.kind === FAIL.STEP && /^civicsmith\.org: /.test(f.step)), JSON.stringify(c.failures));
+  assert.ok(c.failures.some((f) => f.kind === FAIL.STEP && /^civicsmith\.org: /.test(f.step ?? "")), JSON.stringify(c.failures));
 });

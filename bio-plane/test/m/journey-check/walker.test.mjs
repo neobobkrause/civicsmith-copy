@@ -11,11 +11,14 @@ import { drawnState, sweepScreens, registryScreens, EXCEPTED, INSTALLER_SCREENS 
 import { browser } from "../../../src/journey-check/run.mjs";
 import { ABSENCE } from "../../../src/journey-check/journeys.mjs";
 import { assertDeclared, assertGiven } from "./tables.mjs";
+/** @import { Expected } from "../../../src/journey-check/walker.mjs" */
 
 const COPY = "https://grp.test.workers.dev";
+/** @param {string} body @param {string} [title] */
 const page = (body, title = "Civicsmith") => `<!doctype html><html><head><title>${title}</title><link rel="stylesheet" href="${INTERFACE_MARK}"></head><body>${body}</body></html>`;
 const SECRET = "the-member-password-123";
 const [SHA_A, SHA_B, SHA_C] = ["a", "b", "c"].map((c) => c.repeat(64));
+/** @type {Record<string, string>} the pages, by path */
 const WORLD = {
   "/app": page(`<main id="cs-main"><p>home</p><script>fetch("/api/?op=queue")</script></main>`),
   "/app/refused": page(`<main id="cs-main"><script>fetch("/api/?op=enroll")</script></main>`),
@@ -37,6 +40,7 @@ const WORLD = {
   "/": `<!doctype html><html><head><title>${SETUP_PAGE_TITLE}</title></head><body>setup</body></html>`,
   "/other": `<!doctype html><html><head><title>x</title></head><body>an old page</body></html>`,
 };
+/** @type {Record<string, { ok: boolean, items?: never[], code?: string, result?: object }>} */
 // fixtures-own: input a route map and answers handed to the walker's own dispatch (K5060), which reads them opaquely
 const API = { queue: { ok: true, items: [] }, enroll: { ok: false, code: "HANDLE_TAKEN" },
   /* D1: the own key refused, inside a 200 */
@@ -48,11 +52,15 @@ const API = { queue: { ok: true, items: [] }, enroll: { ok: false, code: "HANDLE
   /* D5: planning help refused, deeper in the answer */
   planask: { ok: true, result: { plan: { help: { ok: false, reason: "AI_RUN_NOT_PROJECT_MEMBER" } } } } };
 
-let B, dir;
+let B;
+/** @type {string} */
+let dir;
+/** @type {Set<string | null>} */
 const readOnce = new Set();
 before(async () => { B = await browser(); dir = mkdtempSync(join(tmpdir(), "jc-walker-")); });
 after(async () => { await B?.close(); rmSync(dir, { recursive: true, force: true }); });
 
+/** @param {string} path @param {{ expect?: readonly Expected[] }} [options] @returns {Promise<Walk>} */
 async function walked(path, { expect = [] } = {}) {
   const walk = new Walk({ out: join(dir, String(Math.random()).slice(2)), arm: "local" });
   walk.copyHost = new URL(COPY).host;
@@ -71,7 +79,7 @@ async function walked(path, { expect = [] } = {}) {
       const there = sha === SHA_C && !readOnce.has(sha) && readOnce.add(sha);
       return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, result: there ? { ok: true, reading: { found: true } } : { ok: true, reading: { found: false, capture_sha: sha } } }) });
     }
-    if (u.pathname === "/api/") { const j = API[u.searchParams.get("op")]; return r.fulfill({ status: j.ok ? 200 : 409, contentType: "application/json", body: JSON.stringify(j) }); }
+    if (u.pathname === "/api/") { const j = API[String(u.searchParams.get("op"))] ?? assert.fail("no answer for this op"); return r.fulfill({ status: j.ok ? 200 : 409, contentType: "application/json", body: JSON.stringify(j) }); }
     if (u.pathname === INTERFACE_MARK) return r.fulfill({ status: 200, contentType: "text/css", body: "main{}" });
     if (WORLD[u.pathname]) return r.fulfill({ status: 200, contentType: "text/html", body: WORLD[u.pathname] });
     return r.fulfill({ status: 404, body: "not found" });
@@ -81,14 +89,14 @@ async function walked(path, { expect = [] } = {}) {
   await ctx.close();
   return walk;
 }
-const kinds = (w) => w.failures.map((f) => f.kind);
+const kinds = (/** @type {Walk} */ w) => w.failures.map((f) => f.kind);
 
 test("R2: a clean step passes and is screenshotted into the output directory; its report is written beside it", async () => {
   const w = await walked("/app");
   assert.deepEqual(w.failures, []);
   assert.equal(w.steps.length, 1);
-  assert.ok(w.steps[0].ok);
-  assert.ok(existsSync(join(w.out, w.steps[0].screenshot)), "the screenshot is on disk");
+  assert.ok((w.steps[0] ?? assert.fail("no step")).ok);
+  assert.ok(existsSync(join(w.out, (w.steps[0] ?? assert.fail("no step")).screenshot)), "the screenshot is on disk");
   w.report();
   assert.ok(existsSync(join(w.out, "report.txt")));
 });
@@ -96,7 +104,7 @@ test("R2: a clean step passes and is screenshotted into the output directory; it
 test("R2: an `ok: false` the step does not expect fails the walk; control: the same refusal, expected by the step, does not", async () => {
   const w = await walked("/app/refused");
   assert.deepEqual(kinds(w), [FAIL.REFUSED]);
-  assert.match(w.failures[0].detail, /op=enroll answered ok: false \(HANDLE_TAKEN, HTTP 409\)/);
+  assert.match((w.failures[0] ?? assert.fail("no failure")).detail, /op=enroll answered ok: false \(HANDLE_TAKEN, HTTP 409\)/);
   assert.deepEqual((await walked("/app/refused", { expect: ["HANDLE_TAKEN"] })).failures, []);
   /* a pattern names a family of codes; control: one that does not match still fails */
   assert.deepEqual((await walked("/app/refused", { expect: [/^HANDLE_/] })).failures, []);
@@ -104,12 +112,14 @@ test("R2: an `ok: false` the step does not expect fails the walk; control: the s
 });
 
 test("R8 (D29): a refusal carried inside an HTTP 200 fails the step: fixtures of D1's, D3's and D5's answers each fail; control: the step that expects that refusal passes", async () => {
-  for (const [path, code, how] of [["/app/d1", "NOT_YOUR_ACCOUNT", "ok: false at result"], ["/app/d3", "AI_RUN_BOUND_NO_ALLOWANCE", "started: false at result"],
-    ["/app/d5", "AI_RUN_NOT_PROJECT_MEMBER", "ok: false at result.plan.help"]]) {
+  /** @type {[string, string, string][]} each path, its code and how it refuses */
+  const cases = [["/app/d1", "NOT_YOUR_ACCOUNT", "ok: false at result"], ["/app/d3", "AI_RUN_BOUND_NO_ALLOWANCE", "started: false at result"],
+    ["/app/d5", "AI_RUN_NOT_PROJECT_MEMBER", "ok: false at result.plan.help"]];
+  for (const [path, code, how] of cases) {
     const w = await walked(path);
     assert.deepEqual(kinds(w), [FAIL.REFUSED], path);
-    assert.ok(w.failures[0].detail.includes(`${how} (${code}, HTTP 200)`), w.failures[0].detail);
-    assert.equal(w.steps[0].ok, false);
+    assert.ok((w.failures[0] ?? assert.fail("no failure")).detail.includes(`${how} (${code}, HTTP 200)`), (w.failures[0] ?? assert.fail("no failure")).detail);
+    assert.equal((w.steps[0] ?? assert.fail("no step")).ok, false);
     /* control: the expected refusal is excused by its code wherever it sits */
     assert.deepEqual((await walked(path, { expect: [code] })).failures, [], path);
   }
@@ -118,7 +128,7 @@ test("R8 (D29): a refusal carried inside an HTTP 200 fails the step: fixtures of
 test("R8: a refusal on any line of a stream of JSON lines fails the step; control: expected, it passes", async () => {
   const w = await walked("/app/stream");
   assert.deepEqual(kinds(w), [FAIL.REFUSED]);
-  assert.match(w.failures[0].detail, /op=ask answered ok: false at \[1\] \(ASK_REFUSED, HTTP 200\)/);
+  assert.match((w.failures[0] ?? assert.fail("no failure")).detail, /op=ask answered ok: false at \[1\] \(ASK_REFUSED, HTTP 200\)/);
   assert.deepEqual((await walked("/app/stream", { expect: ["ASK_REFUSED"] })).failures, []);
 });
 
@@ -129,7 +139,7 @@ test("R8: an expected refusal is excused where the step names it, `{at, code}`, 
 });
 
 test("R8: every sign of a refusal, at any depth: ok, started, dispatched or found false, and a non-empty withheld; control: an answer that holds none, and an empty withheld, carry none", () => {
-  const codes = (b) => refusalsIn(b).map((r) => `${r.at}=${r.code}`);
+  const codes = (/** @type {unknown} */ b) => refusalsIn(b).map((r) => `${r.at}=${r.code}`);
   assert.deepEqual(codes({ ok: false, code: "A" }), ["=A"]);
   assert.deepEqual(codes({ ok: true, result: { dispatched: false } }), ["result=dispatched: false"]);
   assert.deepEqual(codes({ ok: true, result: { items: [{ found: false, reason: "GONE" }] } }), ["result.items[0]=GONE"]);
@@ -143,7 +153,7 @@ test("R8 (K4473): a reading read as `found: false` is excused only while the rec
   assert.deepEqual((await walked("/app/pending")).failures, [], "the digest the upload said pending");
   const other = await walked("/app/pending-other");
   assert.deepEqual(kinds(other), [FAIL.REFUSED], "a digest no upload of the step made");
-  assert.match(other.failures[0].detail, /op=reading answered found: false at result.reading/);
+  assert.match((other.failures[0] ?? assert.fail("no failure")).detail, /op=reading answered found: false at result.reading/);
   assert.deepEqual(kinds(await walked("/app/pending-none")), [FAIL.REFUSED], "no capture of the step at all");
   /* once the reading is there the pending state has ended: a later `found: false` for it is a refusal */
   assert.deepEqual(kinds(await walked("/app/pending-ended")), [FAIL.REFUSED]);
@@ -167,7 +177,7 @@ test("R8 (K4486): a reading's own `found` (whether the reader found entities) is
 test("R2: any 4xx or 5xx fails the walk; control: a status the step expects does not", async () => {
   const w = await walked("/app/missing");
   assert.deepEqual(kinds(w), [FAIL.HTTP]);
-  assert.match(w.failures[0].detail, /gone\.png answered HTTP 404/);
+  assert.match((w.failures[0] ?? assert.fail("no failure")).detail, /gone\.png answered HTTP 404/);
   assert.deepEqual((await walked("/app/missing", { expect: [404] })).failures, []);
 });
 
@@ -179,13 +189,13 @@ test("R2: a page whose script throws fails the walk", async () => {
 test("R2: the setup page or any other document that is not the interface, reached on the copy, fails as an old page; legacy-ui's address fails as one; any other address outside the walk fails", async () => {
   const setup = await walked("/");
   assert.deepEqual(kinds(setup), [FAIL.OLD_PAGE]);
-  assert.match(setup.failures[0].detail, /is the setup page/);
+  assert.match((setup.failures[0] ?? assert.fail("no failure")).detail, /is the setup page/);
   const other = await walked("/other");
   assert.deepEqual(kinds(other), [FAIL.OLD_PAGE]);
-  assert.match(other.failures[0].detail, /is not the interface page/);
+  assert.match((other.failures[0] ?? assert.fail("no failure")).detail, /is not the interface page/);
   const legacy = await walked("/app/legacy");
   assert.deepEqual(kinds(legacy), [FAIL.OLD_PAGE]);
-  assert.match(legacy.failures[0].detail, /legacy-ui/);
+  assert.match((legacy.failures[0] ?? assert.fail("no failure")).detail, /legacy-ui/);
   const foreign = await walked("/app/foreign");
   assert.deepEqual(kinds(foreign), [FAIL.ADDRESS]);
   /* control: the interface page itself is no old page */
@@ -216,6 +226,7 @@ const DRAWS = {
   blank: `<main id="cs-main"></main>`,
   marked: `<main id="cs-main" data-screen="members"><p>x</p></main>`,
 };
+/** @param {string} html @param {string} id */
 async function drawn(html, id) {
   const ctx = await B.newContext();
   const p = await ctx.newPage();
@@ -227,7 +238,9 @@ async function drawn(html, id) {
 
 test("R2: a registry screen the shell does not draw fails: its \"Nothing here\" for a screen it does not hold, a place that comes later, a failed draw, a blank page; control: a drawn screen holds", async () => {
   assert.equal((await drawn(DRAWS.drawn, "members")).drawn, true);
-  for (const k of ["unknown", "later", "failed", "blank"]) assert.equal((await drawn(DRAWS[k], "members")).drawn, false, k);
+  /** @type {readonly ("unknown" | "later" | "failed" | "blank")[]} */
+  const undrawn = ["unknown", "later", "failed", "blank"];
+  for (const k of undrawn) assert.equal((await drawn(DRAWS[k], "members")).drawn, false, k);
   /* the frame's own mark decides when it is drawn */
   assert.equal((await drawn(DRAWS.marked, "members")).drawn, true);
   assert.equal((await drawn(DRAWS.marked, "account")).drawn, false);
@@ -260,16 +273,16 @@ test("R25: the old pages stay failures after the old interface is deleted: the s
   assert.equal(SETUP_PAGE_TITLE, "Your accountability record");
   const setup = await walked("/");
   assert.deepEqual(kinds(setup), [FAIL.OLD_PAGE]);
-  assert.match(setup.failures[0].detail, /is the setup page/);
+  assert.match((setup.failures[0] ?? assert.fail("no failure")).detail, /is the setup page/);
   const legacy = await walked("/app/legacy");
   assert.deepEqual(kinds(legacy), [FAIL.OLD_PAGE]);
-  assert.match(legacy.failures[0].detail, /civicos\.grp\.workers\.dev is legacy-ui/);
+  assert.match((legacy.failures[0] ?? assert.fail("no failure")).detail, /civicos\.grp\.workers\.dev is legacy-ui/);
   assert.deepEqual((await walked("/app")).failures, []);
 });
 
 test("R8 (K5062): the ops and codes of the walker's modelled answers (D1, D3, D5) are the plane's: every op is declared and every code and check is given by a product file", () => {
   assertDeclared(API, "the walker's answers");
-  const codes = JSON.stringify(API).match(/"(?:code|reason|check)":"([^"]+)"/g).map((m) => m.replace(/^"[a-z]+":"|"$/g, ""));
+  const codes = (JSON.stringify(API).match(/"(?:code|reason|check)":"([^"]+)"/g) ?? assert.fail("no code in the answers")).map((m) => m.replace(/^"[a-z]+":"|"$/g, ""));
   assert.ok(codes.length >= 4, codes.join(", "));
   assertGiven(codes, "the walker's answers");
   /* every route the pages fetch is an op of the table or a declared op */
