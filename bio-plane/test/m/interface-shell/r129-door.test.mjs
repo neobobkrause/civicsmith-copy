@@ -13,6 +13,7 @@ test("R129 a boot with a recording door sends it every op the plane table does n
   const world = await storeWorld();
   const rosa = await world.signIn("rosa", { admin: true });
   const { door, session } = world.boot(rosa);
+  /** the ops the door was asked, in order @type {(string | null)[]} */
   const asked = [];
   const p = await boot({ screens: ALL, session, now: world.now(), path: "/app/held", plane: { heldcaptures: ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }] }) },
     door: async (req) => { asked.push(req.op); return door(req); } });
@@ -22,7 +23,7 @@ test("R129 a boot with a recording door sends it every op the plane table does n
   assert.equal(p.root().querySelector("#cs-main").getAttribute("data-screen"), "held");
   /* the answers are the world's: its team (`world-town`), not the frame table's `river-town`, and its member, not the frame's `mai` */
   assert.ok(!p.html.includes("River Town") && !p.root().textContent.includes("River Town"));
-  const mine = asked.filter((op) => FRAME_OPS.includes(op));
+  const mine = asked.filter((op) => op !== null && FRAME_OPS.includes(op));
   assert.ok(mine.length >= 2, "the frame's reads went to the door: " + mine);
   /* control: with no door the frame table answers as before, the plane table's entry first */
   const bare = await boot({ screens: ALL, path: "/app/held", plane: { heldcaptures: ok({ items: [] }) } });
