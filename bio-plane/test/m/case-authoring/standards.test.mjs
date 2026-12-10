@@ -13,6 +13,9 @@ import { materialsOf, passagesOf, memberSubjectOf } from "../../../src/case-gram
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { hasWord, word, localize } from "../../../src/setup-words/index.mjs";
 import { standardReadWorld } from "../standards/fixtures.mjs";
+import { membersOf, itemsOf } from "./read.mjs";
+/** @import { World, PublishAnswer } from "./fixture.mjs" */
+/** @import { BasisEvent } from "../../../src/reevaluation/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", SDOC = "INFO-2026-0002-std";
 const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
@@ -25,14 +28,19 @@ const VIOLATED = "It does not cover whether the turnout rule was violated after 
 /* standards' real refusal of an id it holds none of (its R5), made by its published fixture's real instance. */
 const noSuchStandard = standardReadWorld();
 
+/** A standard the stand-in holds: its access, its texts and the passages it requires.
+ *  @typedef {{access: string, texts: string[], requires: string[]}} HeldStandard */
 function standardsOf() {
+  /** @type {{[id: string]: HeldStandard}} */
   const table = {
     [FREE]: { access: "free", texts: [CID_F], requires: [CID_F] },
     [PAY]: { access: "paywalled", texts: [CID_P], requires: [CID_P] },
   };
+  /** @type {{[standardAndBody: string]: string}} */
   const binding = {};
   return {
     table, binding,
+    /** @param {{id: string}} ask */
     standardRead({ id }) {
       const s = table[id];
       if (!s) return noSuchStandard.standardRead({ id, viewer: noSuchStandard.member });
@@ -41,21 +49,30 @@ function standardsOf() {
                texts: s.texts.map((t) => ({ content_id: t, standing: null, newer: null })),
                requires_quoted: s.requires.map((t) => ({ content_id: t, text: null })), says: {} };
     },
+    /** @param {{standard: string, body: string, date: unknown}} ask */
     bindsAt({ standard, body, date }) {
       return { ok: true, standard, body, date, state: binding[`${standard}|${body}`] || "benchmark", why: "", rests_on: [] };
     },
   };
 }
 
+/** The stand-in handed to the world in place of standards: it answers only `standardRead` and `bindsAt`, so its kind
+ *  is left unstated past the world's stated `Standards`, as the fixture's own `unstated` leaves such a value. @param v */
+const unstated = (v) => v;
+
 function setup() {
   const standards = standardsOf();
-  const w = world({ standards });
+  const w = world({ standards: unstated(standards) });
   for (const m of ["alice", "bo"]) w.member(m);
+  /** @param {string} label @returns {string} */
   const ent = (label) => {
     const r = w.entities.createEntity({ kind: "institution", label, sector: "government", note: `${label}, as named.`,
                                         declaredBy: V("alice") });
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-    return r.entity_id ?? r.entity.entity_id;
+    /* entities R1 states the id as `entity_id`, and no other member holds it */
+    const id = "entity_id" in r ? r.entity_id : undefined;
+    assert.ok(typeof id === "string", "the entity's id");
+    return id;
   };
   w.doc(DOC);
   const capP = w.doc(SDOC);
@@ -64,18 +81,31 @@ function setup() {
                 CID_P, capP, SDOC, canonicalJson({ kind: "doc-para", para: 1 }));
   return { w, standards, capP, A: ent("Fire Department"), B: ent("Water Board") };
 }
+/** @param {string} id */
 const subject = (id) => [`subject_entity: ${id}`];
+/** The stored document's text of the act's answer's case and edition.
+ *  @param {World} w @param {{readonly caseId: unknown, readonly edition: unknown}} r @returns {string} */
+const docText = (w, r) => {
+  const text = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, r.caseId, r.edition)?.text;
+  assert.ok(typeof text === "string", "the stored document's text");
+  return text;
+};
 /* case-checker R26: each departure carries `says`, its key `refusal.<code>` and its own fields as vars. Each `says` is
    checked here and removed, so the departure's identifiers are compared as before. */
+/** @param {unknown} refusals the act's answer's `refusals` */
 function saidOf(refusals) {
-  return refusals.map(({ says, ...departure }) => {
-    assert.equal(says.key, `refusal.${departure.code}`);
-    assert.equal(hasWord(says.key), true, says.key);
-    assert.notEqual(word(says.key, says.vars).length, 0, says.key);
-    assert.deepEqual(says.vars, Object.fromEntries(Object.entries(departure).filter(([k]) => k !== "code")));
+  return itemsOf(refusals).map((refusal) => {
+    const { says, ...departure } = membersOf(refusal);
+    const said = membersOf(says), key = said.key;
+    assert.equal(key, `refusal.${String(departure.code)}`);
+    assert.ok(typeof key === "string", "a key");
+    assert.equal(hasWord(key), true, key);
+    assert.notEqual(word(key, membersOf(said.vars)).length, 0, key);
+    assert.deepEqual(said.vars, Object.fromEntries(Object.entries(departure).filter(([k]) => k !== "code")));
     return departure;
   });
 }
+/** @param {PublishAnswer} r */
 function refusedStandards(r) {
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 400));
   const row = PUBLISH_ACT_CHECKS.STANDARDS_USE_REFUSED;
@@ -97,8 +127,8 @@ test("R60: each case_roles row states the subject_entity its member's pinned byt
   assert.deepEqual([sent.ok, sent.reason, sent.fields], [false, "CASE_FIELD_NOT_ALLOWED", ["subjectEntity", "subject_entity", "subjects"]]);
   const r = w.publish(P, "alice", [Q, Q2]);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  const text = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, r.caseId, r.edition).text;
-  assert.deepEqual(w.fm(text).case_roles.map((x) => [x.target, x.subject_entity]), [[Q, A], [Q2, null]]);
+  const text = docText(w, r);
+  assert.deepEqual(itemsOf(w.fm(text).case_roles).map((x) => [membersOf(x).target, membersOf(x).subject_entity]), [[Q, A], [Q2, null]]);
   /* read back as case-grammar R22 reads it, the one reader case-checker R21 shares */
   assert.deepEqual([Q, Q2].map((m) => memberSubjectOf(w.fm(text), m)), [A, null]);
   /* the lines, one spelling: after each row's edition, the id bare or the literal null */
@@ -128,7 +158,7 @@ test("R61: a finding resting only on a benchmark, beside another body's binding 
   const pre = w.ca.publishPreflight({ ...publishArgs(P, [Q, Q2]), statement: VIOLATED });
   assert.deepEqual(pre.first, r);
   assert.equal(pre.ready, false);
-  assert.equal(pre.blockers.some((b) => b.reason === "STANDARDS_USE_REFUSED"), false, "named once, as first");
+  assert.equal(pre.blockers.some((b) => membersOf(b).reason === "STANDARDS_USE_REFUSED"), false, "named once, as first");
   assert.deepEqual(w.snapshot(), before);
   /* negative controls: the same words with no benchmark-only finding, and the same finding in other words */
   assert.equal(w.publish(P, "alice", [Q2], { statement: VIOLATED }).ok, true, "binding row: may say violated");
@@ -171,12 +201,14 @@ test("R61: a standard not free to read whose capture the case would carry whole 
   refusedStandards(r2);
   assert.deepEqual(saidOf(r2.refusals), [{ code: "COPYRIGHTED_TEXT_CARRIED", standard: PAY, sha: capP }]);
   /* negative control: free to read, the whole text travels */
-  standards.table[PAY].access = "free";
+  const pay = standards.table[PAY];
+  assert.ok(pay, "the stand-in holds PAY");
+  pay.access = "free";
   const r3 = w.publish(P, "alice", [Q]);
   assert.equal(r3.ok, true, JSON.stringify(r3).slice(0, 400));
-  const fm = w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, r3.caseId, r3.edition).text);
-  assert.ok(materialsOf(fm).materials.some((m) => m.sha === capP && m.included === true), "carried whole, as judged");
-  assert.deepEqual(passagesOf(fm)[Q].map((p) => [p.content_id, p.capture_sha]), [[CID_P, capP]]);
+  const fm = w.fm(docText(w, r3));
+  assert.ok(materialsOf(fm)?.materials?.some((m) => m.sha === capP && m.included === true), "carried whole, as judged");
+  assert.deepEqual(passagesOf(fm)?.[Q]?.map((p) => [p.content_id, p.capture_sha]), [[CID_P, capP]]);
 });
 
 test("R61: a standard the record no longer answers is a row stated not held: never refused, answered in unjudged beside an act that succeeds", () => {
@@ -199,6 +231,7 @@ test("R61, R15: a new member edition refused STANDARDS_USE_REFUSED tells no reev
   w.ratify(a1);
   assert.equal(w.publication.commitEdition({ bundleId: Q, edition: 1, bundleSha: w.head(Q), title: "q", attestorKey: "k",
     gateVersion: "1.37.0", sigArmored: "s-q-1", shas: [], edges: [], at: "2026-09-28T02:00:00Z" }).ok, true);
+  /** @type {BasisEvent[]} */
   const told = [];
   assert.equal(w.reevaluation.onBasisChanged("monitoring", (e) => { told.push(e); }).ok, true);
   w.finding(Q, [{ target: DOC }, { target: FREE }], { lines: subject(A) });
@@ -207,14 +240,15 @@ test("R61, R15: a new member edition refused STANDARDS_USE_REFUSED tells no reev
     biasAcknowledgement: "We read the minutes as the account of the meeting, as of this edition.",
     excluded: [{ description: "the amendments", reason: "requested and not yet held" }] };
   refusedStandards(w.publish(P, "alice", [Q], second));
-  assert.deepEqual(told, [], "an edition never made is heard of by nobody");
+  assert.deepEqual([...told], [], "an edition never made is heard of by nobody");
   standards.binding[`${FREE}|${A}`] = "binds";
   const a2 = w.publish(P, "alice", [Q], second);
   assert.equal(a2.ok, true, JSON.stringify(a2).slice(0, 300));
   assert.deepEqual([a2.findings[0].reevaluation.source, a2.findings[0].reevaluation.edition], ["edition", 2]);
-  assert.deepEqual(told.map((e) => [e.subject, e.edition]), [[Q, 2]]);
+  assert.deepEqual(told.map((e) => [e.subject, "edition" in e ? e.edition : undefined]), [[Q, 2]]);
 });
 
+/** @param {string} P @param {readonly string[]} targets */
 function publishArgs(P, targets) {
   return { scope: "Whether the contract was awarded as the minutes say.",
            statement: "It does not cover the award's later amendments.", subjectPosition: "not_sought",
