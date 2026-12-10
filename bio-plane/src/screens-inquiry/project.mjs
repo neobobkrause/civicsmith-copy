@@ -80,8 +80,9 @@ function place(view) {
   const named = st && st.refusal && st.refusal.name ? String(st.refusal.name) : "";
   if (typeof text !== "string") return { project: { id: String(view.subject || ""), title: named } };
   const m = /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "");
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw value is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  /* a value that opens with a quote parses to a string or throws */
+  try { if (title.startsWith("\"")) title = String(JSON.parse(title)); } catch { /* the raw value is drawn */ }
   return { project: { id: String(view.subject || ""), title: title || named } };
 }
 
@@ -92,13 +93,28 @@ function render(cs, view) {
   const ui = view.ui;
   const d = view.data || {};
   const P = view.parts;
+  /**
+   * @param {string} k a word key
+   * @param {Record<string, unknown>} [f] its fills
+   */
   const W = (k, f) => cs.w(k, f);
+  /**
+   * @param {string} k a word key
+   * @param {Record<string, unknown>} [f] its fills
+   */
   const T = (k, f) => P.plain(cs, k, f);
+  /**
+   * @param {string} key the read's own name on the page, written out
+   * @param {string} op the op it reads, written out
+   * @param {Record<string, string>} query its query
+   * @param {string} [token] its token
+   */
   const later = (key, op, query, token) => P.later(cs, ui, key, op, query, token);
   /* C94 (R40, R54): a member the reads name is drawn by her handle: a handle the roster holds as it is, any other id or stamp by the kit's
      `cs.memberName` (the founder with no handle known, and any member with none, by a plain word), never the id; `P.who` is the fallback
      where the kit holds no `memberName` */
   const rosterRows = d.participants && d.participants.state === "ok" && d.participants.value && Array.isArray(d.participants.value.participants) ? d.participants.value.participants : [];
+  /** @param {boolean} [founder] drawn as the founder */
   const whoIs = (x, founder) => {
     /* R40: project-roster names an actor by handle, and gives `null` only for the founder who chose none (index.mjs `#handleOf`: the root admin's handle, any other member by her handle or her id), so a null
        (or the empty stand-in for it) is the unnamed founder, drawn by her key, never blank */
@@ -334,7 +350,9 @@ function render(cs, view) {
            which draws no reason on the quiet axis), and an undetermined axis's reason has any record id put back into the plain
            word for a document, as the question page does for a leg with no title */
         const bare = (text) => String(text || "").replace(/\b(?:INQ|INFO|PROJ|EVT|CALC|STD|DET)-\d{4}-\d{4}[\w-]*/g, () => T("shell.card.document"));
+        /** @type {Set<string>} */
         const told = new Set();
+        /** @param {string} a the axis, written out */
         const ax = (a) => {
           if (s[a] && s[a].state === "graded") return cs.grade(a, s[a].grade);
           if (s[a] && s[a].state === "undetermined") { const why = bare(s[a].detail); const first = !told.has(why); told.add(why); return cs.mark("gap", "undetermined", { reason: first ? why : "" }); }
@@ -361,23 +379,28 @@ function render(cs, view) {
          project), the one its own `image` states: a read for each such question, never one `projectquestions` read for each project she may see
          (`list` rows carry no project; the project's name is `projectlist`'s, project-roster R26). A question whose project is not known is
          named by its title alone. */
+      /** @type {Set<string>} */
       const seen = new Set();
       const rows = (Array.isArray(v.bundles) ? v.bundles : []).filter((q) => q && q.bundle_id && !drawn.has(q.bundle_id) && q.title)
         .filter((q) => (seen.has(String(q.bundle_id)) ? false : (seen.add(String(q.bundle_id)), true)));
       if (!rows.length) return "";
+      /** @type {Map<string, string>} */
       const projectOf = new Map();
       const pl = later("projects", "projectlist", { limit: "200" });
+      /** @type {Map<string, string>} */
       const nameOf = new Map((pl.state === "ok" && pl.value && Array.isArray(pl.value.projects) ? pl.value.projects : []).filter((x) => x && x.id && x.name).map((x) => [String(x.id), String(x.name)]));
+      /** @type {Map<string, number>} */
       const sameTitle = new Map();
       for (const q of rows) sameTitle.set(String(q.title), (sameTitle.get(String(q.title)) || 0) + 1);
       for (const q of rows) {
         let pid = /^PROJ-/.test(String(q.project || "")) ? String(q.project) : "";
-        if (!pid && sameTitle.get(String(q.title)) > 1 && pl.state !== "loading") {
+        /* every row's title is counted above */
+        if (!pid && (sameTitle.get(String(q.title)) ?? 0) > 1 && pl.state !== "loading") {
           const qi = later("qimg:" + q.bundle_id, "image", { id: String(q.bundle_id) });
           const qf = qi.state === "ok" && qi.value && typeof qi.value["bundle.md"] === "string" ? P.front(qi.value["bundle.md"]) : null;
           pid = qf && /^PROJ-/.test(String(qf.project || "")) ? String(qf.project) : "";
         }
-        if (pid && nameOf.has(pid)) projectOf.set(String(q.bundle_id), nameOf.get(pid));
+        if (pid && nameOf.has(pid)) projectOf.set(String(q.bundle_id), nameOf.get(pid) ?? "");
       }
       const opts = rows.map((q) => (projectOf.has(String(q.bundle_id))
         ? { value: String(q.bundle_id), key: "screen.document.cite.option", fills: { question: String(q.title), project: projectOf.get(String(q.bundle_id)) } }
@@ -395,8 +418,12 @@ function render(cs, view) {
   const planList = d.plans && d.plans.state === "ok" ? (Array.isArray(d.plans.value.plans) ? d.plans.value.plans : d.plans.value.items || []) : [];
   const plans = planList.concat((Array.isArray(ui.plans) ? ui.plans : []).filter((p) => !planList.some((x) => x && (x.id || x.plan) === p.id)));
   const refs = doc ? (doc.lists.references || []).filter((r) => r && r.target && r.status !== "severed") : [];
+  /** @typedef {[string | null, string]} WorkItem a kind's row: what it opens (none for a calculation none is held of) and its label */
+  /** @type {[string, string | null, string][]} */
   const work = [];
+  /** @param {string} kind the kind of work, written out */
   const kindName = (kind) => T("screen." + kind + ".name");
+  /** @type {{plan: WorkItem[], timeline: WorkItem[], money: WorkItem[], calculation: WorkItem[], proceeding: WorkItem[], standard: WorkItem[], request: WorkItem[], matter: WorkItem[], action: WorkItem[], "case-editor": WorkItem[], "review-copy": WorkItem[], ceremony: WorkItem[]}} */
   const own = { plan: [], timeline: [], money: [], calculation: [], proceeding: [], standard: [], request: [], matter: [], action: [],
     "case-editor": [], "review-copy": [], ceremony: [] };
   for (const p of plans) if (p && (p.id || p.plan)) own.plan.push([String(p.id || p.plan), String(p.title || T("state.undetermined", { reason: "" }))]);
@@ -411,15 +438,17 @@ function render(cs, view) {
      calculation held the kind is listed and opens nothing. The Action row opens the actions dashboard. */
   const dl = d.dets && d.dets.state === "ok" && d.dets.value && Array.isArray(d.dets.value.items) ? d.dets.value.items : [];
   for (const x of dl) if (x && x.id) own.matter.push([String(x.id), String((x.act && (x.act.event || x.act.id)) || kindName("matter"))]);
-  for (const kind of Object.keys(own)) {
-    if (!own[kind].length) own[kind].push([kind === "action" ? "@dash-action" : kind === "calculation" ? null : id, kindName(kind)]);
-    for (const [sid, label] of own[kind]) work.push([kind, sid, label]);
+  for (const [kind, rowsOf] of Object.entries(own)) {
+    if (!rowsOf.length) rowsOf.push([kind === "action" ? "@dash-action" : kind === "calculation" ? null : id, kindName(kind)]);
+    for (const [sid, label] of rowsOf) work.push([kind, sid, label]);
   }
   /* R63: the published cases this project is the publisher of, read from the published editions (a case once however many
      editions it has); a read that fails is drawn failed, never as none */
   const pub = later("published", "publishedlist", {});
+  /** @type {string[]} */
   const caseIds = pub.state === "ok" && pub.value && Array.isArray(pub.value.cases)
     ? [...new Set(pub.value.cases.map((c) => c && c.case_id).filter(Boolean).map(String))] : [];
+  /** @type {string[]} */
   const ours = [];
   let pubPending = pub.state === "loading";
   for (const cid of caseIds) {
@@ -448,10 +477,13 @@ function render(cs, view) {
   if (reruns.length && ui.compare === true) {
     let n = 0;
     const title = (qid) => { const it = items.find((x) => String(x.inquiry) === String(qid)); return it && it.title ? String(it.title) : T("state.undetermined", { reason: "" }); };
+    /** @param {string} a the axis, written out */
     const grade = (pair, a) => { const g = pair && pair[a]; return g && g.state === "graded" && g.grade ? cs.grade(a, g.grade) : cs.mark("gap", g && g.state === "undetermined" ? "undetermined" : "unrated", { reason: (g && g.detail) || "" }); };
     const pairOf = (pair) => `<span class="cs-strength">${grade(pair, "capture")}${grade(pair, "connection")}</span>`;
+    /** @param {string} name the lens's side, written out */
     const list = (name, head, rows) => `<div data-lens="${name}"><b>${head}</b>${cs.sheet(rows.map((r) => cs.row(cs.icon("flagged"),
       `<span class="mk-data">${cs.esc([r.kind, r.subject].filter(Boolean).join(" \u00b7 "))}</span> <span class="rec">\u201c${cs.esc(r.text || "")}\u201d</span>`)).join(""))}</div>`;
+    /** @type {(string[] | {value: string, text: string})[]} */
     const pick = [{ value: "", key: "screen.project.cmp_pair_none" }].map((o) => [o.value, o.key]);
     const body = reruns.map((r) => {
       const diff = r.lens_difference && typeof r.lens_difference === "object" ? r.lens_difference : null;
@@ -682,8 +714,10 @@ function render(cs, view) {
     const rev = revs.length && revs[revs.length - 1] && typeof revs[revs.length - 1].json === "object" && revs[revs.length - 1].json ? revs[revs.length - 1].json : {};
     const tell = "screen.project.notice.heading";
     /* the five levels as the plane states them, each by its key (a table key is an identifier, never a sentence) */
+    /** @type {Record<string, string>} */
     const LEVEL = { "Very active": "network-notices.level.very_active", Active: "network-notices.level.active", "Some work": "network-notices.level.some_work",
       Quiet: "network-notices.level.quiet", Dormant: "network-notices.level.dormant" };
+    /** @type {Record<string, string>} */
     const STATUS = { open: "network-notices.status.open", stopped: "network-notices.status.stopped", closed: "network-notices.status.closed", lapsed: "network-notices.status.lapsed" };
     const dateOf = (iso) => (iso ? { html: cs.date(String(iso), { year: true }) } : "");
     const ack = Array.isArray(ui["pick:notice-ack"]) && ui["pick:notice-ack"].includes("ack");
@@ -729,7 +763,7 @@ function render(cs, view) {
           + `<p class="rec" data-notice="wording">${cs.esc(rv.wording || "")}</p>`
           + (rv.handoff ? `<p class="rec" data-notice="handoff">${cs.esc(rv.handoff)}</p>` : "")
           + `<p class="mk-small">${[rv.since ? W("screen.project.notice.working.on.it.since.3", { date: dateOf(rv.since) }) : "", rv.collaborate === true ? W("network-notices.others_working_welcome") : "",
-            STATUS[rv.status] ? W(STATUS[rv.status]) : ""].filter(Boolean).join(" · ")}</p>`
+            STATUS[rv.status] ? W(STATUS[rv.status] ?? "") : ""].filter(Boolean).join(" · ")}</p>`
           + `<div class="ends">${W("screen.project.notice.anyone.can.read.this.including")} ${W("screen.project.notice.stopping.the.notice.later.ends")}</div>`
           + (pr.caution === "two_open_without_published_work" ? `<p class="mk-small" data-notice="caution">${cs.mark("gap", "undetermined", { reason: `${W("screen.project.notice.your.team.has.two.other")} ${W("screen.project.notice.you.can.still.publish.readers")}` })}</p>` : "")
           + `<fieldset class="cs-field"><legend>${W("screen.project.notice.legend.sign")}</legend><label><input type="checkbox" id="project-notice-ack" data-shell="pick" data-table="notice-ack" data-id="ack"${ack ? " checked" : ""}> <span>${W("screen.project.notice.i.understand.that.this.is")}</span></label></fieldset>`
@@ -746,7 +780,7 @@ function render(cs, view) {
       const cases = att && att.json && Array.isArray(att.json.cases) ? att.json.cases.length : 0;
       const missed = Array.isArray(last.missed_monthlies) && last.missed_monthlies.length > 0;
       const rows = cs.row(cs.icon("clock"), `<span class="rec" data-notice="wording">${cs.esc(rev.wording || "")}</span>`, "",
-          `${published ? W("state.item.published.name") + " " + cs.date(String(published), { year: true }) : ""}${rev.since ? " · " + W("screen.project.notice.working.on.it.since.3", { date: dateOf(rev.since) }) : ""}${rev.collaborate === true ? " · " + W("network-notices.others_working_welcome") : ""} · ${W(STATUS.open)}`)
+          `${published ? W("state.item.published.name") + " " + cs.date(String(published), { year: true }) : ""}${rev.since ? " · " + W("screen.project.notice.working.on.it.since.3", { date: dateOf(rev.since) }) : ""}${rev.collaborate === true ? " · " + W("network-notices.others_working_welcome") : ""} · ${W(STATUS.open ?? "")}`)
         + (lv ? cs.row(lead, `${levelKey ? `<b data-notice="level">${W(levelKey)}</b> · ` : ""}${W("screen.project.notice.as.the.teams.civicsmith.worked", { date: dateOf(lv.as_of) })}`, "",
             `${last.next_monthly ? W("screen.project.notice.the.next.monthly.check.is", { date: dateOf(last.next_monthly) }) : ""}${last.lapse_date ? " " + W("screen.project.notice.a.notice.that.stays.dormant") : ""}`) : "")
         + (cases > 0 ? cs.row(lead, `<b>${W(cases === 1 ? "screen.project.notice.1.case.published.from.this" : "screen.project.notice.cases.published.from.this", { n: String(cases) })}</b>`, "") : "");
@@ -768,7 +802,7 @@ function render(cs, view) {
       parts.push(cs.sec(tell, `<p>${W("screen.project.notice.an.owner.can.publish.a")}</p><p>${W("screen.project.notice.it.is.public.and.it")}</p>`
         + (stopped ? `<div data-notice="last" data-status="${cs.esc(String(last.status || ""))}">${cs.sheet(cs.row(lead, `<span class="rec" data-notice="wording">${cs.esc(rev.wording || "")}</span>`, "",
             [revs.length && revs[revs.length - 1].published_at ? cs.date(String(revs[revs.length - 1].published_at), { year: true }) : "",
-              STATUS[String(last.status)] ? W(STATUS[String(last.status)]) : "",
+              STATUS[String(last.status)] ? W(STATUS[String(last.status)] ?? "") : "",
               last.status === "lapsed" && last.lapse_date ? W("screen.project.notice.lapsed.on", { date: dateOf(last.lapse_date) }) : ""].filter(Boolean).join(" · ")))}</div>` : "")
         + cs.act("noticeprepare", { label: "screen.project.notice.tell.the.network.we.are", data: { mode: "open" } })));
       parts.push(fold);
@@ -877,6 +911,7 @@ const acts = [
      refused `BAR_STALE` with the bar now held, which the page then draws and the next save names */
   { op: "projectbarset", label: "act.projectbarset.label.project", rereads: ["bar"],
     send(view, el, cs) {
+      /** @type {Record<string, unknown>} */
       const body = { project: String(view.subject || "") };
       for (const a of ["capture", "connection"]) {
         const g = String(cs.value("project-bar-" + a) || "");
@@ -1074,7 +1109,9 @@ const acts = [
         return revs.length && revs[revs.length - 1] && revs[revs.length - 1].json ? revs[revs.length - 1].json : {};
       };
       if (mode === "change") { cs.set("noticeRefusal", null); cs.set("pick:notice-ack", []); cs.set("notice", { mode: "change", notice: noticeId, prepared: null }); return null; }
+      /** @param {string} s a line she typed */
       const line = (s) => !/[\r\n]/.test(s);
+      /** @type {Record<string, string | boolean>} */
       let body;
       if (mode === "stop") {
         const cur = current();
