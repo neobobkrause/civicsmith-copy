@@ -891,7 +891,9 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
 
   /* R6: the one route map, every module's own ops map (the `membershipOps` pattern), then instance-setup's, then the owner
      map (R86), then store-door's, in this order; this module holds no route of its own but the owner map. */
-  /** @param {URL} url @param {unknown} body @param {string | null} [grant] @returns {RouteMap} */
+  /** R6: each owner's own ops map, as its owner states it; the map is read as the open-ended `RouteMap` where it is handed
+   *  back (`read`, the assembled store's `routes`).
+   *  @param {URL} url @param {unknown} body @param {string | null} [grant] */
   function routes(url, body, grant = null) {
     /* (T47; K3089; answers R35, R30; R33) a read under a grant: the use its read log opens with is the plane's, `draft`
        for a grant this object's draft path minted, else `ask`, stamped on the in-process address (answers' `rule` reads
@@ -1082,6 +1084,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   function read(op, params) {
     const u = new URL(`http://do/${op}`);
     for (const [k, v] of Object.entries(params || {})) if (v !== null && v !== undefined) u.searchParams.set(k, String(v));
+    /** @type {RouteMap} */
     const map = routes(u, null);
     return Object.hasOwn(map, op) ? map[op]() : null;
   }
