@@ -42,7 +42,7 @@ import { deflateSync } from "node:zlib";
 import { ocrWorkerDef } from "../../ocr-worker/test/memberworker.mjs";
 import { memberWorker } from "../../ocr-worker/test/fixtures.mjs";
 import { read } from "../src/reading-pipeline/index.mjs";
-/** @import { Request as PlaneRequest } from "miniflare" */
+/** @import { Request as PlaneRequest, HeadersInit } from "miniflare" */
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the Miniflare that ocr-worker's
@@ -139,7 +139,7 @@ const planeDef = (ocr) => ({
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
-const SESSIONS = new WeakMap(/** @type {[Miniflare, {authorization: string}][]} none yet */ ([]));
+const SESSIONS = new WeakMap(/** @type {[Miniflare, HeadersInit][]} none yet */ ([]));
 /** @param {Miniflare} mf */
 const signIn = async (mf) => {
   /* a plane's session, once made (each held is a headers object, never undefined) */
@@ -147,8 +147,10 @@ const signIn = async (mf) => {
   if (held !== undefined) return held;
   /** @param {string} q @param {unknown} body @param {unknown} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
-      headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
+    /* with a credential, its header; with none, no header */
+    const j = await (token
+      ? await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })
+      : await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body), headers: {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-606");
@@ -157,6 +159,7 @@ const signIn = async (mf) => {
   if (!en || !field(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = await post("op=login", { handle: "m1", password: "m1-passphrase-606" });
   if (!lg || !field(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  /** @type {HeadersInit} */
   const h = { authorization: `Bearer ${field(lg, "token")}` };
   SESSIONS.set(mf, h);
   return h;

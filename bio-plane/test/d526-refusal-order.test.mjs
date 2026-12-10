@@ -86,7 +86,10 @@ const rP = (r) => (r && typeof r === "object" && "result" in r) ? r.result : r;
 /* RE-READ 2026-10-08 (PROMOTION #35, T37): a credential travels in the Authorization header, never the address, which
    admission refuses CREDENTIAL_IN_ADDRESS (C-38.10, T36 L11); a call with no credential sends none. */
 /** @param {unknown} token @returns {RequestInit} */
-const auth = (token) => (token ? { headers: { Authorization: `Bearer ${token}` } } : {});
+const auth = (token) => {
+  if (token) return { headers: { Authorization: `Bearer ${token}` } };
+  return {};
+};
 /** @param {string} qs @param {unknown} [token] @returns {Promise<unknown>} */
 const get = async (qs, token = "adm-d526") =>
   rP(await (await mf.dispatchFetch(`http://x/api/?${qs}`, auth(token))).json());

@@ -16,6 +16,12 @@ import { RUNTIME_ASYMMETRY, FLEET_BINDINGS } from "../../../src/setup.mjs";
 /** @import { SelftestReport } from "../../../src/setup.mjs" */
 /** @import { LivefireReport } from "../../../src/livefire.mjs" */
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: Miniflare's record-object
+   namespace, which miniflare's types give only as `Request_2<any>` (the package's; left as it gives it). */
+/** @param v */
+const unstated = (v) => v;
+
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const SECRETS = fileURLToPath(new URL("../../../dist/SECRETS.txt", import.meta.url));
 /** @param {string} name a binding's name @returns {string} the value dist/SECRETS.txt publishes for it */
@@ -102,7 +108,7 @@ const cpuprobeOf = async (mf, q) => { const r = await call(mf, q); return { ...r
 /** @param {Miniflare} mf @param {string} store the room's name @param {string} path the route and its query @param {unknown} [body]
  *  @returns {Promise<unknown>} the route's `result` */
 const doRoute = async (mf, store, path, body) => {
-  const ns = await mf.getDurableObjectNamespace("STORE");
+  const ns = unstated(await mf.getDurableObjectNamespace("STORE"));
   const r = await ns.get(ns.idFromName(store)).fetch(`http://x/${path}`, body === undefined ? undefined
     : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return (/** @type {{result: unknown}} this module's own route's answer */ (await r.json())).result;

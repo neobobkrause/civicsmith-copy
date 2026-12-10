@@ -36,7 +36,9 @@ test("R14: the deployed configuration declares at most one cron trigger, the wat
   const bindings = objects === undefined || objects === null ? undefined : field(objects, "bindings");
   assert.ok(isList(bindings) && bindings.some((b) => field(b, "class_name") === "Store"),
     "the plane runs in the Durable Object whose alarm this is");
-  for (const env of Object.values(/** @type {{readonly [name: string]: unknown}} the configuration's environments */ (field(c, "env") || {})))
+  /* the configuration's environments, each read by its name as `Object.values` reads them */
+  const envs = field(c, "env") || {};
+  for (const env of Object.keys(envs).map((name) => field(envs, name)))
     assert.ok(list((field(env, "triggers") && field(env, "triggers", "crons")) || [], "crons").length <= 1);
 });
 
