@@ -35,20 +35,30 @@ export const matter = Object.freeze({
         empty: function (v) { return !v || !Array.isArray(v.parts) || v.parts.length === 0; } },
       status: { op: "escalationstatus", query: { determination: det }, empty: function () { return false; } },
       projects: { op: "list", query: { type: "project", limit: "500" } },
+      // the escalation is read only once one is opened (its id after the `~`), last of the reads
+      ...(esc ? { escalation: { op: "escalation", query: { id: esc } } } : {}),
     };
-    if (esc) r.escalation = { op: "escalation", query: { id: esc } };
     return r;
   },
 
   parts: {
     readOnly: readOnly, actName: actName, citeOf: citeOf,
     // R18 (fix round 10; diagnosis 11 §7a): a standard by its citation, as `standards` lists it; "" while that is not read or does not hold it
+    /**
+     * @param {string} id the standard's id
+     * @returns {string}
+     */
     cite: function (cs, view, id) {
       const sl = view.parts.later(cs, view, "standards", "standards", { limit: "200" }, "");
       return view.parts.citeOf(sl.state === "ok" && sl.value && Array.isArray(sl.value.items) ? sl.value.items : [], id);
     },
     det: function (view) { return String(view.subject || "").split("~")[0]; },
+    /**
+     * @param {string} o an outcome, as the determination records it
+     * @returns {string} one of the outcomes drawn, else "undetermined"
+     */
     outcome: function (o) { return ["compliant", "noncompliant", "unclear"].includes(o) ? o : "undetermined"; },
+    /** @returns {string} the part's measure, escaped */
     measure: function (cs, p) {
       if (p.state === "undetermined" || p.measure === null || p.measure === undefined) return cs.w("screen.matter.undetermined");
       const m = p.measure;
@@ -57,14 +67,17 @@ export const matter = Object.freeze({
     },
     // fix round 10 (diagnosis 11 §6): a part's label is the owner's `{machine_work, says}` (a plain sentence is read as it is); drawn by what it says,
     // never as the object. A causation not established is drawn by the owner's own `why` (record data), so a member sees it before an escalation is refused for it.
+    /** @returns {string} */
     labelOf: function (p) {
       const l = p && p.label;
       return typeof l === "string" ? l : l && typeof l === "object" && typeof l.says === "string" ? l.says : "";
     },
+    /** @returns {string} */
     causeOf: function (p) {
       const c = p && p.causation;
       return c && typeof c === "object" && c.state !== "established" && c.state !== "not_applicable" && typeof c.why === "string" ? c.why : "";
     },
+    /** @returns {string} who or what was affected, escaped */
     affected: function (cs, p) {
       const a = p.affected;
       if (!a) return "";
@@ -75,15 +88,39 @@ export const matter = Object.freeze({
     later: later,
     isProject: function (view) { return /^PROJ-/.test(String(view.subject || "")); },
     esc: function (view) { return String(view.subject || "").split("~")[1] || ""; },
+    /**
+     * @param {string | string[] | null} text a field's value: the ids ticked, or ids typed apart by spaces, commas or semicolons
+     * @returns {string[]}
+     */
     ids: function (text) { return Array.isArray(text) ? text : String(text || "").split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean); },
+    /**
+     * @param {string} key the note's word key
+     * @returns {string}
+     */
     note: function (cs, key) { return '<p class="mk-note">' + cs.w(key) + "</p>"; },
     // R51 (writinghelp): the assistant's help beside a field the design marks `rec`, drawn only while the assistant is reachable
+    /**
+     * @param {string} id the field's id
+     * @param {string} forop the act the field is part of
+     * @param {string} field the act's field the help is for
+     * @returns {string}
+     */
     help: function (cs, view, id, forop, field) {
       return view.reachable ? '<div class="mk-acts">' + cs.act("writinghelp", { data: { field: field, id: id, forop: forop } }) + "</div>" : "";
     },
     // an option the design words by a key the table holds, else the record's own value as data
+    /**
+     * @param {string} value the option's value
+     * @param {string} [key] the word key the option is drawn by
+     * @returns {string[] | { value: string, text: string }}
+     */
     opt: function (value, key) { return key ? [value, key] : { value: value, text: value }; },
     // R45: one amount as the owner reads a measure: a value, or a low and a high
+    /**
+     * @param {string} unit what the amount is measured in
+     * @param {unknown} text the amount as typed
+     * @returns {{ unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } } | null} null when nothing is typed
+     */
     amount: function (unit, text) {
       const t = String(text || "").replace(/[$,]/g, "").trim();
       if (!t) return null;
@@ -105,8 +142,11 @@ export const matter = Object.freeze({
       };
     },
     // the forms the member may open on this page, each one an act of this screen the member may do (R12)
+    /** @returns {[string, string][]} each form's act and its label's word key */
     modes: function (cs, view, k) {
+      /** @type {[string, string][]} */
       const out = [];
+      /** @param {string} op the act, written out */
       const add = function (op) { if (cs.can(op)) out.push([op, "act." + op + ".label.matter"]); };
       if (!k.d && !view.parts.isProject(view)) return out;
       if (view.parts.isProject(view) || k.live) add("determine");
@@ -123,6 +163,7 @@ export const matter = Object.freeze({
       return out;
     },
     // R45 (c, d): the determination's own form; revising names what it replaces
+    /** @returns {string} */
     detForm: function (cs, view, k) {
       const P = view.parts;
       const rev = !!k.d && !P.isProject(view);
@@ -166,7 +207,9 @@ export const matter = Object.freeze({
     heldDocs: function (cs, view, k) {
       const P = view.parts;
       const rows = [];
-      let after = null, state = "ok", more = false;
+      /** @type {unknown} the page's cursor, as the read answers it; null before the first page and after the last */
+      let after = null;
+      let state = "ok", more = false;
       for (let n = 0; n < 5; n++) {
         const q = { project: k.project, limit: "200", state: "held_and_vouched" };
         const st = P.later(cs, view, "docs" + (n ? ":" + n : ""), "heldcaptures", after ? Object.assign(q, { after: after }) : q, "");
@@ -184,12 +227,17 @@ export const matter = Object.freeze({
     // institution, body, movement; the issuer of a standard is usually an institution) the team holds (`entitieskind`, entities R51), the
     // entity id sent as the actor's body (conformance R27 binds a standard to the body entity, never to typed words). The body a recorded
     // determination names is kept as an option when the team's list does not hold it.
+    /**
+     * @param {string} current the body's entity id the recorded determination names, "" for none
+     * @returns {string}
+     */
     bodyChoice: function (cs, view, current) {
       const P = view.parts;
       const reads = ["office", "institution", "body", "movement"].map(function (kind) { return P.later(cs, view, "entities:" + kind, "entitieskind", { kind: kind, limit: "200" }, ""); });
       if (reads.some(function (r) { return r.state === "loading"; })) return "";
       const failed = reads.find(function (r) { return r.state === "failed"; });
       if (failed) return cs.state(failed);
+      /** @type {{ value: string, text: string }[]} */
       const opts = [];
       reads.forEach(function (r) {
         (r.value && Array.isArray(r.value.entities) ? r.value.entities : []).forEach(function (e) {
@@ -202,10 +250,15 @@ export const matter = Object.freeze({
         + P.note(cs, "screen.matter.f.body.help") + (opts.length ? "" : '<p class="mk-note">' + cs.w("screen.request.nooffice.admin") + "</p>");
     },
     // R45 (C6): the event the act was part of, chosen among the events the project's document follows (the timeline's own set), never typed
+    /**
+     * @param {string} current the event's id the recorded determination names, "" for none
+     * @returns {string}
+     */
     eventChoice: function (cs, view, k, current) {
       const P = view.parts;
       const doc = P.later(cs, view, "projdoc", "image", { id: k.project }, "");
       const text = doc.state === "ok" && doc.value && typeof doc.value["bundle.md"] === "string" ? doc.value["bundle.md"] : "";
+      /** @type {(string | undefined)[]} */
       const set = P.refsOf(text);
       // K4310 (events R53): the timeline answers by the project's captures too, so the event picker needs no set of ids
       const dl = P.heldDocs(cs, view, k);
@@ -214,12 +267,14 @@ export const matter = Object.freeze({
       const shas = all.slice(0, 200);
       const cut = all.length > shas.length || dl.more ? '<p class="mk-small">' + cs.w("screen.held.more", { count: shas.length }) + "</p>" : "";
       if (dl.state === "loading") return "";
+      /** @type {{ set?: string, captures?: string }} */
       const q = {};
       if (set.length) q.set = set.join(",");
       if (shas.length) q.captures = shas.join(",");
       const tl = set.length || shas.length ? P.later(cs, view, "events", "timeline", q, "") : { state: "ok", value: {} };
       const w = tl.state === "ok" && tl.value && tl.value.world ? tl.value.world : {};
       const items = (Array.isArray(w.items) ? w.items : []).concat(Array.isArray(w.placed_nowhere) ? w.placed_nowhere : []);
+      /** @type {{ value: string, text: string }[]} */
       const opts = items.filter(function (e) { return e && e.event_id; }).map(function (e) {
         const day = e.when && typeof e.when === "object" ? String(e.when.value || "").slice(0, 10) : "";
         return { value: e.event_id, text: [e.kind, day].filter(Boolean).join(" \u00b7 ") || e.event_id };
@@ -232,6 +287,7 @@ export const matter = Object.freeze({
         : cut + '<p class="mk-small">' + cs.w("screen.matter.the_event_it_was_part_of") + '</p><p class="cs-state" data-state="empty">' + cs.w("screen.matter.event.none") + "</p>";
     },
     // R45 (C6): the passages that show the act, chosen among the project's documents (a passage is a whole document, as `docChoice` offers it)
+    /** @returns {string} */
     passageChoice: function (cs, view, k) {
       const P = view.parts;
       const dl = P.heldDocs(cs, view, k);
@@ -243,16 +299,23 @@ export const matter = Object.freeze({
         : '<p class="mk-small">' + cs.w("screen.matter.the_evidence_that_the_act_happened") + '</p><p class="cs-state" data-state="empty">' + cs.w("state.empty") + "</p>";
     },
     // the targets a project's document references, those not severed, in order: its people, organisations and events (the timeline's own set)
+    /**
+     * @param {string} text the project's document, "" while it is not read
+     * @returns {(string | undefined)[]} the targets' ids
+     */
     refsOf: function (text) {
-      const head = String(text || "").replace(/^---\s*\n/, "").split(/\n---\s*(?:\n|$)/)[0];
+      const head = String(text || "").replace(/^---\s*\n/, "").split(/\n---\s*(?:\n|$)/)[0] || "";
+      /** @type {{ [field: string]: string }[]} */
       const refs = [];
-      let inRefs = false, cur = null;
+      let inRefs = false;
+      /** @type {{ [field: string]: string } | null} */
+      let cur = null;
       head.split("\n").forEach(function (line) {
         if (/^references:\s*$/.test(line)) { inRefs = true; return; }
         if (inRefs && /^\s+-\s*/.test(line)) { cur = {}; refs.push(cur); }
         if (inRefs && /^\s+/.test(line) && cur) {
           const m = /^\s+(?:-\s*)?(\w+):\s*(.*)$/.exec(line);
-          if (m) cur[m[1]] = m[2].trim();
+          if (m) cur[String(m[1])] = String(m[2]).trim();
           return;
         }
         inRefs = false;
@@ -263,14 +326,17 @@ export const matter = Object.freeze({
     // R45 (C6), R56 (walk C C-M11): the findings it rests on, chosen among those `conformance` accepts, never typed: a finding of a published case
     // (a concluded question that is one is offered by its question's title) and the findings a recorded determination already rests on. A
     // concluded question no published case holds is no finding yet: it is drawn apart, never tickable, so the member is not led to a refusal.
+    /** @returns {string} */
     findings: function (cs, view, k) {
       const P = view.parts;
       const ql = P.later(cs, view, "questions", "projectquestions", { project: k.project, limit: "200" }, "");
       const qs = ql.state === "ok" && ql.value && Array.isArray(ql.value.items) ? ql.value.items : [];
       const list = P.later(cs, view, "published", "publishedlist", {}, "");
       const rows = list.state === "ok" && list.value && Array.isArray(list.value.cases) ? list.value.cases : [];
+      /** @type {{ [caseId: string]: number }} the latest edition of each published case */
       const latest = {};
-      rows.forEach(function (r) { if (r && r.case_id && !(latest[r.case_id] >= Number(r.edition))) latest[r.case_id] = Number(r.edition); });
+      rows.forEach(function (r) { if (r && r.case_id && !((latest[r.case_id] ?? NaN) >= Number(r.edition))) latest[r.case_id] = Number(r.edition); });
+      /** @param {string} id a finding's id */
       const held = function (id) { return !!(k.d && Array.isArray(k.d.findings) && k.d.findings.some(function (x) { return (x.finding || x.id) === id; })); };
       const published = [];
       Object.keys(latest).slice(0, 12).forEach(function (c) {
@@ -279,8 +345,14 @@ export const matter = Object.freeze({
         fs.forEach(function (f) { if (f && f.bundle_id) published.push(f); });
       });
       if (ql.state === "loading" || list.state === "loading") return "";
+      /** @param {string} id a finding's id */
       const isPublished = function (id) { return published.some(function (f) { return f.bundle_id === id; }); };
+      /** @type {{ value: string, text: string, on: boolean }[]} */
       const opts = [];
+      /**
+       * @param {string} id the finding's id
+       * @param {string} title its title, "" for none
+       */
       const add = function (id, title) { if (id && !opts.some(function (o) { return o.value === id; })) opts.push({ value: id, text: title || id, on: held(id) }); };
       qs.forEach(function (q) { if (q && q.stance === "concluded" && (isPublished(q.inquiry) || held(q.inquiry))) add(q.inquiry, q.title); });
       published.forEach(function (f) { add(f.bundle_id, f.title); });
@@ -294,6 +366,7 @@ export const matter = Object.freeze({
         : '<p class="mk-small">' + cs.w("screen.matter.f.findings") + '</p><p class="cs-state" data-state="empty">' + cs.w("screen.matter.determine.needscase") + "</p>") + apart;
     },
     // R50: what the breach did, recorded
+    /** @returns {string} */
     consForm: function (cs, view, k) {
       const P = view.parts;
       const ql = P.later(cs, view, "questions", "projectquestions", { project: k.project, limit: "200" }, "");
@@ -319,6 +392,7 @@ export const matter = Object.freeze({
     },
     // R50: a recorded part revised, with the reason; what is left empty is kept as it was. It offers the same how-it-is-known controls and the
     // question as the record form (fix round 10, diagnosis 11 §4): a part recorded as not assessed can become assessed from here.
+    /** @returns {string} */
     reviseForm: function (cs, view, k) {
       const P = view.parts;
       const ql = P.later(cs, view, "questions", "projectquestions", { project: k.project, limit: "200" }, "");
@@ -337,6 +411,7 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("consequencerevise", {}) + "</div>");
     },
     // R50: whether a part was addressed, with evidence and a reason
+    /** @returns {string} */
     addressedForm: function (cs, view, k) {
       const P = view.parts;
       return cs.sec("act.addressedrecord.label.matter", P.note(cs, "screen.matter.one_part_at_a_time_with_evidence")
@@ -350,6 +425,7 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("addressedrecord", { tone: "primary" }) + "</div>");
     },
     // R50: a success recognised
+    /** @returns {string} */
     successForm: function (cs, view, k) {
       const P = view.parts;
       return cs.sec("act.successrecord.label.matter", P.note(cs, "screen.matter.a_change_the_matter_brought_about_in")
@@ -363,6 +439,7 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("successrecord", { tone: "primary" }) + "</div>");
     },
     // R51: an action attached to the stage the escalation stands at
+    /** @returns {string} */
     attachForm: function (cs, view, k) {
       const P = view.parts;
       const al = P.later(cs, view, "actions", "actions", { determination: k.det, limit: "200" }, "");
@@ -379,6 +456,7 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("escalationattach", { tone: "primary" }) + "</div>");
     },
     // R51: hold at the stage proposed, with a reason; a different act from declining to escalate at all
+    /** @returns {string} */
     holdForm: function (cs, view, k) {
       const P = view.parts;
       const to = Number(k.prop.to || k.prop.stage) || 1;
@@ -387,12 +465,14 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("escalationdecline", { data: { to: String(to) } }) + "</div>"
         + P.note(cs, "screen.matter.holding_keeps_the_proposal_in_view_with") + P.note(cs, "screen.matter.the_escalation_stays_open"));
     },
+    /** @returns {string} */
     suspendForm: function (cs, view, k) {
       const P = view.parts;
       return cs.sec("screen.matter.pause", cs.field("mt-p-why", "screen.matter.why_you_are_suspending_it", { rec: true }) + P.help(cs, view, "mt-p-why", "escalationsuspend", "reason")
         + '<div class="mk-acts">' + cs.act("escalationsuspend", {}) + "</div>"
         + P.note(cs, "screen.matter.a_suspended_escalation_proposes_no_stage") + P.note(cs, "screen.matter.it_is_not_ended_and_any_deadline"));
     },
+    /** @returns {string} */
     resumeForm: function (cs, view, k) {
       const P = view.parts;
       return cs.sec("act.escalationresume.label.matter", P.note(cs, "screen.matter.no_stage_is_proposed_while_it_is") + P.note(cs, "screen.matter.nothing_already_recorded_is_lost")
@@ -400,28 +480,37 @@ export const matter = Object.freeze({
         + '<div class="mk-acts">' + cs.act("escalationresume", { tone: "primary" }) + "</div>");
     },
     // R51: the government's response, read at the response evaluation stage; the replies are the received entries of the attached actions
+    /** @returns {string} */
     evalForm: function (cs, view, k) {
       const P = view.parts;
       const attached = Array.isArray(k.e.actions) ? k.e.actions : [];
+      /** @type {{ value: string, text: string }[]} */
       const opts = [];
       attached.forEach(function (a) {
         const r = P.later(cs, view, "reply:" + a.action, "action", { id: a.action }, "");
         const corr = r.state === "ok" && r.value && Array.isArray(r.value.correspondence) ? r.value.correspondence : [];
         corr.forEach(function (c) { if (c.direction === "received") opts.push({ value: a.action + "|" + c.ord, text: [c.party, c.at].filter(Boolean).join(", ") || a.action }); });
       });
-      return cs.sec("act.escalationevaluate.label.matter", cs.choice("mt-e-resp", "screen.matter.the_response_you_are_reading", [["none", "screen.matter.reading.none"]].concat(opts))
+      /** @type {(string[] | { value: string, text: string })[]} */
+      const none = [["none", "screen.matter.reading.none"]];
+      return cs.sec("act.escalationevaluate.label.matter", cs.choice("mt-e-resp", "screen.matter.the_response_you_are_reading", none.concat(opts))
         + cs.choice("mt-e-read", "question.conclude.own.field", [["complied", "screen.matter.reading.complied"], ["partial", "screen.matter.reading.partial"], ["denied", "screen.matter.reading.denied"], ["none", "screen.matter.no_response_by_the_deadline"]])
         + cs.field("mt-e-why", "shell.reason", { rec: true }) + P.help(cs, view, "mt-e-why", "escalationevaluate", "reason")
         + P.note(cs, "screen.matter.a_reading_of_complied_does_not_end") + P.note(cs, "screen.matter.it_ends_only_when_compliance_is_restored")
         + '<div class="mk-acts">' + cs.act("escalationevaluate", { tone: "primary" }) + "</div>");
     },
     // R45 (b): no determination yet: the acts that need one, each saying why
+    /** @returns {string} */
     unavailable: function (cs, view) {
       return cs.sec("screen.matter.unavailable", cs.sheet(cs.row("", "<b>" + cs.w("act.escalationopen.label.matter") + "</b>", "", cs.w("screen.matter.needs_a_recorded_determination_that_the_act"))
         + cs.row("", "<b>" + cs.w("screen.matter.saying_what_the_breach_did") + "</b>", "", cs.w("screen.matter.needs_the_same_determination"))
         + cs.row("", "<b>" + cs.w("screen.matter.attaching_an_action_holding_at_a_stage") + "</b>", "", cs.w("screen.matter.needs_an_escalation_which_needs_the_same"))));
     },
     // the chosen form, under the choice of what to do
+    /**
+     * @param {boolean} first whether the first form is open before the member chooses one
+     * @returns {string}
+     */
     doing: function (cs, view, k, first) {
       const P = view.parts;
       const list = P.modes(cs, view, k);
@@ -440,6 +529,7 @@ export const matter = Object.freeze({
 
   render: function (cs, view) {
     const P = view.parts;
+    /** @type {string | undefined} */
     const det = P.det(view);
     // R45 (b): a project's matter with no determination yet
     if (P.isProject(view)) return cs.state("determinations", function (l) {
@@ -588,18 +678,22 @@ export const matter = Object.freeze({
       done: function (view, answer, cs) { if (answer && typeof answer.id === "string" && answer.id) cs.go("matter", answer.id); return { stay: true }; },
       send: async function (view, el, cs) {
         const P = view.parts, k = P.ctx(view);
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
         const standard = line(cs.value("mt-d-std"));
         const outcome = (cs.value("mt-d-out") || [])[0] || "";
         // C6: the event, the passages and the findings are chosen; one not chosen is refused in the words of the refusal that names it
         const event = line(cs.value("mt-d-event"));
+        /** @type {string[]} */
         const chosen = P.ids(cs.value("mt-d-evidence"));
+        /** @type {string[]} */
         const findings = P.ids(cs.value("mt-d-findings"));
         const prior = k.d && k.d.act && Array.isArray(k.d.act.evidence) ? k.d.act.evidence : [];
         if (!event) return { refuse: "refusal.NO_SUCH_EVENT" };
         if (!chosen.length && !prior.length) return { refuse: "refusal.ACT_INCOMPLETE" };
         if (!findings.length) return { refuse: "refusal.NO_FINDINGS" };
         // each chosen document is marked citable as a whole passage; the content ids the plane answers are the act's evidence
+        /** @type {string[]} */
         const evidence = [];
         for (const doc of chosen) {
           const a = await cs.call("contentmint", { body: { bundleId: doc, extent: { kind: "document" } } }).then(function (x) { return x; }, function () { return null; });
@@ -608,6 +702,11 @@ export const matter = Object.freeze({
           if (!id) return { refuse: "refusal.ACT_INCOMPLETE" };
           evidence.push(String(id));
         }
+        /**
+         * @type {{ project: string, act: { event: string, actor: { role: string, body: string }, evidence: string[] }, findings: { finding: string }[],
+         *   standards: { standard: string, outcome: string }[], rows: { standard: string, requires: string, did: string, reading: string }[],
+         *   questions?: { question: string }[], cause?: { statement: string, evidence: string[] }, supersedes?: string }}
+         */
         const body = {
           project: k.project,
           act: { event: event, actor: { role: line(cs.value("mt-d-role")), body: line(cs.value("mt-d-body")) }, evidence: evidence.length ? evidence : prior },
@@ -631,9 +730,15 @@ export const matter = Object.freeze({
       op: "consequencerecord",
       send: function (view, el, cs) {
         const P = view.parts, k = P.ctx(view);
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
         const how = (cs.value("mt-c-basis") || [])[0] || "unknown";
+        /** @type {{ unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } } | null} */
         const measure = P.amount(line(cs.value("mt-c-unit")), cs.value("mt-c-amt"));
+        /**
+         * @type {{ determination: string, standard: string, affected: { kind: string, description: string }, period: { from: string, to: string },
+         *   measure?: { unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } }, basis?: { rationale: string, rests_on: [] } | { op: string, operands: [] } | { why: string }, causation?: string }}
+         */
         const body = {
           determination: k.det, standard: line(cs.value("mt-c-std")),
           affected: { kind: line(cs.value("mt-c-kind")), description: line(cs.value("mt-c-desc")) },
@@ -651,13 +756,19 @@ export const matter = Object.freeze({
       op: "consequencerevise", reasonField: "reason",
       send: function (view, el, cs) {
         const P = view.parts, k = P.ctx(view);
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
         const id = line(cs.value("mt-r-part"));
         const part = k.parts.find(function (p) { return p.id === id; }) || {};
+        /**
+         * @type {{ id: string, reason: string, affected?: { kind: string, description: string }, measure?: { unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } },
+         *   period?: { from: string, to: string }, basis?: { rationale: string, rests_on: [] } | { op: string, operands: [] } | { why: string }, causation?: string }}
+         */
         const body = { id: id, reason: line(cs.value("mt-r-why")) };
         const desc = line(cs.value("mt-r-desc"));
         if (desc) body.affected = { kind: (part.affected && part.affected.kind) || "other", description: desc };
         const unit = part.measure && typeof part.measure === "object" && part.measure.unit ? part.measure.unit : "money";
+        /** @type {{ unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } } | null} */
         const measure = P.amount(unit, cs.value("mt-r-amt"));
         if (measure) body.measure = measure;
         const from = line(cs.value("mt-r-from")), to = line(cs.value("mt-r-to"));
@@ -675,8 +786,10 @@ export const matter = Object.freeze({
       op: "addressedrecord", reasonField: "reason",
       send: function (view, el, cs) {
         const P = view.parts;
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
         const state = (cs.value("mt-a-state") || [])[0] || "";
+        /** @type {{ id: string, state: string, evidence: string[], reason: string, words?: string[] }} */
         const body = { id: line(cs.value("mt-a-part")), state: state, evidence: P.ids(cs.value("mt-a-ev")), reason: line(cs.value("mt-a-why")) };
         const words = cs.value("mt-a-words") || [];
         if (state === "addressed" && words.length) body.words = words;
@@ -688,8 +801,10 @@ export const matter = Object.freeze({
       op: "successrecord",
       send: function (view, el, cs) {
         const P = view.parts, k = P.ctx(view);
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
         const evidence = P.ids(cs.value("mt-s-ev"));
+        /** @type {{ project: string, statement: string, changed_on: string, evidence: string[], sequence?: string, cause?: { statement: string, evidence: string[] } }} */
         const body = { project: k.project, statement: line(cs.value("mt-s-st")), changed_on: line(cs.value("mt-s-on")), evidence: evidence };
         const seq = line(cs.value("mt-s-seq"));
         if (seq) body.sequence = seq;
@@ -702,7 +817,9 @@ export const matter = Object.freeze({
       // R51: an action attached to this stage; at the political accountability stage with its purpose and the rules it seeks enforced
       op: "escalationattach", reasonField: "reason",
       send: function (view, el, cs) {
+        /** @param {unknown} v a field's value, as the kit reads it */
         const line = function (v) { return String(v || "").replace(/\s+/g, " ").trim(); };
+        /** @type {{ id: string | undefined, action: string, reason: string, purpose?: string, standards?: string[] }} */
         const body = { id: String(view.subject).split("~")[1], action: line(cs.value("mt-t-act")), reason: line(cs.value("mt-t-why")) };
         const purpose = line(cs.value("mt-t-purpose"));
         if (purpose) body.purpose = purpose;
@@ -738,6 +855,7 @@ export const matter = Object.freeze({
       send: function (view, el, cs) {
         const reading = String(cs.value("mt-e-read") || "");
         const resp = String(cs.value("mt-e-resp") || "");
+        /** @type {{ id: string | undefined, reading: string, reason: string, response?: { action: string | undefined, ord: number } }} */
         const body = { id: String(view.subject).split("~")[1], reading: reading, reason: String(cs.value("mt-e-why") || "").trim() };
         if (reading !== "none" && resp && resp !== "none") body.response = { action: resp.split("|")[0], ord: Number(resp.split("|")[1]) };
         return { body: body };

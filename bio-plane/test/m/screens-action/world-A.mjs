@@ -7,26 +7,31 @@
 import { actionWorld, actionDoc, correspond, inWorld } from "./world.mjs";
 import { publicationOf } from "../../../src/publication/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+import assert from "node:assert/strict";
+/** @import { InWorldOptions } from "../interface-shell/world.mjs" */
 
 export { actionWorld, actionDoc, correspond, inWorld };
 
 const NOW = "2026-10-22T20:00:00Z";
 const KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIKEY";
-const SIG = (n) => `-----BEGIN SSH SIGNATURE-----\nsig${n}\n-----END SSH SIGNATURE-----`;
+const SIG = (/** @type {number} */ n) => `-----BEGIN SSH SIGNATURE-----\nsig${n}\n-----END SSH SIGNATURE-----`;
 export const ACT = { role: "City Administrator", body: "City of Oakland" };
 export const CITE = { a: "Lease §7.2", b: "Lease §9.1" };
 export const FINDING_TITLE = "Did the adjustments cause the higher rent?";
 
 const instant = (world) => new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** A document the project holds, its whole text a passage minted as citable. Answers `{bundle, sha, content}`. */
+/** A document the project holds, its whole text a passage minted as citable. Answers `{bundle, sha, content}`.
+ *  `world` and `me` as `inWorld` answers them. @param {string} project @param {string} name @param {string} text */
 export async function heldDoc(world, me, project, name, text) {
   const held = await world.recipes.hold(me, name, text, project);
   const minted = await me.act("contentmint", { body: { bundleId: held.bundle, extent: { kind: "document" } } });
   return { ...held, content: minted.content_id };
 }
 
-/** A question of `project` (an inquiry resting on `doc`), drawn into the project. With `conclude`, the project concludes it in its own words. Answers its id. */
+/** A question of `project` (an inquiry resting on `doc`), drawn into the project. With `conclude`, the project concludes it in its own words. Answers its id.
+ *  `doc` is `heldDoc`'s answer. @param world @param me @param {string} project @param doc @param {string} title
+ *  @param {{conclude?: string | null}} [options] */
 export async function question(world, me, project, doc, title, { conclude = null } = {}) {
   const now = instant(world);
   const slug = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "").slice(0, 20);
@@ -44,10 +49,14 @@ export async function question(world, me, project, doc, title, { conclude = null
 }
 
 /** The case that publishes `finding` for `project`, through publication's own commits as the store-assembly tests play them (a ratification signs with an
- *  SSH key, which no act of the door can); the world's `publishedlist` then lists it. Answers `{caseId, edition}`. */
+ *  SSH key, which no act of the door can); the world's `publishedlist` then lists it. Answers `{caseId, edition}`.
+ *  @param world @param {string} project @param {string} finding @param {{caseId?: string, edition?: number}} [options]
+ *  @returns {{caseId: string, edition: number}} */
 export function publish(world, project, finding, { caseId = "CASE-2026-0101", edition = 1 } = {}) {
   const pub = publicationOf(world.ctx), record = recordOf(world.ctx);
-  const pin = record.head(finding).bundleSha;
+  const head = record.head(finding);
+  assert.ok(head, `no bundle ${finding}`);
+  const pin = head.bundleSha;
   const text = ["---", "format: bio-case-document/6", `case_id: ${caseId}`, `case_edition: ${edition}`, `case_project: ${project}`, "case_roles:", `  - target: ${finding}`, `    version_sha: ${pin}`,
     "    edition: 1", "    role: load_bearing", "case_findings:", `  - ${finding}`, "case_strength: []", "completeness:", "  author: member:olive", `  at: "${NOW}"`, "completeness_excluded: []",
     "case_citations: []", "method:", '  grading: "grading/1"', '  checks: "1.0.0"', "materials: []", "material_attestations: []", "---", "", "## Scope", "", "The question.", "",
@@ -65,14 +74,16 @@ export function publish(world, project, finding, { caseId = "CASE-2026-0101", ed
   return { caseId, edition };
 }
 
-/** A standard the city issued, in force from 2020 to 2030, its text the passage `doc.content`. Answers its id. */
+/** A standard the city issued, in force from 2020 to 2030, its text the passage `doc.content`. Answers its id.
+ *  `doc` is `heldDoc`'s answer. @param {string} cite */
 export async function standard(me, doc, cite) {
   const r = await me.act("standarddeclare", { body: { cite, kind: "ordinance", issuer: ACT.body, reason: "the team holds the city to it", period: { from: "2020-01-01", to: "2030-12-31" }, text: [doc.content] } });
   return r.id;
 }
 
 /** The matter's world: `{world, me, project, docs: [minutes, lease], events: {dated, undated}, finding, other, std: {a, b}}`. `a` is the standard a determination finds
- *  noncompliant and `b` the one it finds compliant. `handle` is the member (the project's owner). */
+ *  noncompliant and `b` the one it finds compliant. `handle` is the member (the project's owner); the rest as `inWorld` takes them.
+ *  @param {InWorldOptions} [options] */
 export async function matterWorld({ handle = "olive", ...o } = {}) {
   const { world, me } = await inWorld({ handle, ...o });
   const project = await world.recipes.project(me, "Stormwater");
@@ -92,7 +103,9 @@ export async function matterWorld({ handle = "olive", ...o } = {}) {
 /** The act of the determination, as `determine` takes it. */
 export const actOf = (w) => ({ event: w.events.dated, actor: { ...ACT }, evidence: [w.docs[0].content] });
 
-/** A determination of the matter's act: `a` found noncompliant and `b` compliant (`outcomes` replaces them). Answers its id. */
+/** A determination of the matter's act: `a` found noncompliant and `b` compliant (`outcomes` replaces them). Answers its id.
+ *  `w` is `matterWorld`'s answer; `project` the project it is recorded in, `extra` more of `determine`'s body.
+ *  @param w @param {{outcomes?: Readonly<{[std: string]: string}>, project?: string, extra?: Readonly<{[part: string]: unknown}>}} [options] */
 export async function determine(w, { outcomes = { a: "noncompliant", b: "compliant" }, project = w.project, extra = {} } = {}) {
   const rows = { a: { requires: "a council vote", did: "adjusted without a vote", reading: "diverges" }, b: { requires: "notice within 30 days", did: "noticed on day 21", reading: "aligns" } };
   const keys = Object.keys(outcomes);
@@ -102,7 +115,7 @@ export async function determine(w, { outcomes = { a: "noncompliant", b: "complia
 }
 
 /** The consequences of `det` recorded as the screen records them: a class of tenants measured in money (assessed by the member), and a program not yet measured.
- *  Answers the two parts' ids. */
+ *  Answers the two parts' ids. `w` is `matterWorld`'s answer. @param {string} det */
 export async function consequences(w, det) {
   const class_ = await w.me.act("consequencerecord", { body: { determination: det, standard: w.std.a, affected: { kind: "class", description: "Tenants of the district" },
     period: { from: "2024-01-01", to: "2026-09-30" }, measure: { unit: "money", value: "38000" }, basis: { rationale: "from the rent roll", rests_on: [] } } });
@@ -111,7 +124,8 @@ export async function consequences(w, det) {
   return [class_.id, program.id];
 }
 
-/** A breach action of the matter: an action to the Town Clerk of the Town of Port Ellery that rests on `det`. Answers its id. */
+/** A breach action of the matter: an action to the Town Clerk of the Town of Port Ellery that rests on `det`. Answers its id.
+ *  `w` is `matterWorld`'s answer. @param w @param {string} det @param {string} [title] */
 export async function breachAction(w, det, title = "Inspection logs, 2025") {
   const doc = actionDoc(w.project, { title, extra: ["breach: true", "action_basis:", `  - target: ${det}`, "    kind: rests_on"] });
   return (await w.me.act("actioncreate", { body: { document: doc, project: w.project } })).id;
@@ -119,7 +133,8 @@ export async function breachAction(w, det, title = "Inspection logs, 2025") {
 
 /** An escalation of `det` opened and advanced by its acts to `stage` (1 to 7). Where the stage needs it: a breach action attached at stage 2 and sent, the reply to it received
  *  (its `ord` read back from the ledger), the evaluation at stage 4, and at stage 7 a second breach action left unattached. `attach: false` leaves the stage-2 action unattached
- *  (a spare is always made at stage 2). Answers `{esc, action (attached at 2), reply: {action, ord}, spare}`. */
+ *  (a spare is always made at stage 2). Answers `{esc, action (attached at 2), reply: {action, ord}, spare}`.
+ *  `w` is `matterWorld`'s answer. @param w @param {string} det @param {{stage?: number, attach?: boolean, sent?: boolean}} [options] */
 export async function escalate(w, det, { stage = 2, attach = true, sent = true } = {}) {
   const { me } = w;
   const out = { esc: null, action: null, reply: null, spare: null };
@@ -128,14 +143,15 @@ export async function escalate(w, det, { stage = 2, attach = true, sent = true }
   if (stage < 2) return out;
   await go(2);
   if (stage === 2 && !attach) { out.spare = await breachAction(w, det, "Spare breach action"); return out; }
-  out.action = await breachAction(w, det);
-  await me.act("escalationattach", { body: { id: out.esc, action: out.action, reason: "it states the breach" } });
-  if (stage === 2) { if (sent) await correspond(me, out.action, "sent"); out.spare = await breachAction(w, det, "Spare breach action"); return out; }
-  await correspond(me, out.action, "sent");
+  const action = await breachAction(w, det);
+  out.action = action;
+  await me.act("escalationattach", { body: { id: out.esc, action: action, reason: "it states the breach" } });
+  if (stage === 2) { if (sent) await correspond(me, action, "sent"); out.spare = await breachAction(w, det, "Spare breach action"); return out; }
+  await correspond(me, action, "sent");
   await go(3);
   if (stage === 3) return out;
-  const ord = await correspond(me, out.action, "received");
-  out.reply = { action: out.action, ord };
+  const ord = await correspond(me, action, "received");
+  out.reply = { action: action, ord };
   await go(4);
   if (stage === 4) return out;
   await me.act("escalationevaluate", { body: { id: out.esc, reading: "denied", reason: "it refuses", response: out.reply } });

@@ -3,6 +3,7 @@
    and every act runs through its friction, gate, refusals and re-reads. The fixtures are each op's answer as its owner
    documents it (action-plans, filings, actions, action-holds, conformance, consequences, escalation, instance-setup). */
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { SCREENS } from "../../../src/screens-action/index.mjs";
@@ -10,32 +11,41 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { wordsOf, interfacePage } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, refused, refusedIn, settle, textNodes, MEMBER, ADMIN } from "../interface-shell/harness.mjs";
 import { entitieskind as entitiesListing } from "../entities/fixtures.mjs";
+/** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 export { SCREENS, ok, refused, refusedIn, settle, textNodes, MEMBER, ADMIN, word, hasWord };
 /** A word read through `setup-words` as a drawn text node holds it (whitespace collapsed): the tests assert keys, never a sentence's text (R19). */
-/** The word as the page carries it for a key (the shell's own rows win over the list's until it reads `word` itself, `interface-shell` R70). */
+/** The word as the page carries it for a key (the shell's own rows win over the list's until it reads `word` itself, `interface-shell` R70).
+    @param {string} key @returns {string} */
 export const PAGE = (key) => String(new Map(wordsOf(SCREENS)).get(key)).replace(/\s+/g, " ").trim();
-/** A date as the kit draws it, by `date.daymonthyear` and `date.month.*` (interface-shell R6): `D("2026-10-02")`. */
+/** A date as the kit draws it, by `date.daymonthyear` and `date.month.*` (interface-shell R6): `D("2026-10-02")`.
+    `iso` is left unstated: tests hand it from lists of mixed cases. @returns {string} */
 export const D = (iso) => {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   const month = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"][m - 1];
   return word("date.daymonthyear", { day: String(d), month: word("date.month." + month), year: String(y) }).replace(/\s+/g, " ").trim();
 };
+/** @param {string} key @param {WordVars} [vars] @returns {string} */
 export const W = (key, vars) => String(word(key, vars)).replace(/\s+/g, " ").trim();
 /** What `escalation` says of the compliance exit when no compliant determination is live: its word, never a copy of it. */
 export const COMPLIANCE_SAYS = W("escalation.live_compliant_determination");
 /* R14: the classes a served stylesheet defines: the visual language's `civicsmith.css`, the design page's product rules (what
    interface-assets R7 serves as `shell.css`) and the shell's own `<style>` in the page. */
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/development/ux-substrate");
+/** @returns {Set<string>} */
 export function servedClasses() {
-  const css = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{[^{}]*\}/g, "{}").replace(/"[^"]*"/g, '""');
+  const css = (/** @type {string} */ t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{[^{}]*\}/g, "{}").replace(/"[^"]*"/g, '""');
   const page = readFileSync(join(DOCS, "screens/page.src.html"), "utf8");
   const parts = [readFileSync(join(DOCS, "visual-language/civicsmith.css"), "utf8"), ...[...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]),
     ...[...interfacePage(SCREENS).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])];
   return new Set(parts.flatMap((t) => [...css(t).matchAll(/\.([A-Za-z_][\w-]*)/g)].map((m) => m[1])));
 }
+/** The screen registered as `id`. @param {string} id */
 export const screen = (id) => SCREENS.find((s) => s.id === id);
-/** A change to a choice that drives its screen (`cs.choice` with `acts`): the select takes the value and the page redraws. */
+/** A change to a choice that drives its screen (`cs.choice` with `acts`): the select takes the value and the page redraws.
+    @param {Page} p @param {string} id @param {string} value @returns {Promise<void>} */
 export async function choose(p, id, value) {
   const el = p.doc.getElementById(id);
   if (!el) throw new Error(`no choice ${id}`);
@@ -48,17 +58,25 @@ export const READER = { ...MEMBER, capabilities: [] };
 
 /** The time, in milliseconds, a page `open` boots starts its clock at: the fixtures' own day, never the wall clock, so a date a
     fixture states as still to come stays to come whatever day the tests run (interface-shell's `boot` `now`). */
-export const NOW = Date.parse("2026-11-10T12:00:00Z");
+export const NOW = 1794312000000; // 2026-11-10T12:00:00Z
 /** The day `NOW` falls on, as an ISO date. */
-export const TODAY = new Date(NOW).toISOString().slice(0, 10);
+export const TODAY = "2026-11-10";
+/** The page booted at `path` over `plane` (each op's answer), on the fixtures' clock; `o` as `boot` takes it. `path`, `plane` and `o`
+    are left unstated, as `boot` leaves them: tests hand them from lists of mixed cases. */
 export const open = (path, plane = {}, o = {}) => boot({ screens: SCREENS, plane, path, now: NOW, ...o });
-/** The path's steps, as the kit draws them (a link or span per earlier step, the current page last). */
-export const crumbs = (p) => main(p).querySelector("nav.cs-crumbs").children.filter((e) => e.localName !== "i").map((e) => e.textContent.trim());
+/** The path's steps, as the kit draws them (a link or span per earlier step, the current page last). @param {Page} p @returns {string[]} */
+export const crumbs = (p) => main(p).querySelector("nav.cs-crumbs").children.filter((/** @type {Element} */ e) => e.localName !== "i").map((/** @type {Element} */ e) => e.textContent.trim());
+/** The page's main region. @param {Page} p */
 export const main = (p) => p.doc.getElementById("cs-main");
+/** The text `el` (the main region) draws, whitespace collapsed. @param {Page} p @param {Element | null} [el] @returns {string} */
 export const text = (p, el = main(p)) => (el ? el.textContent : "").replace(/\s+/g, " ").trim();
+/** Each act's button in the main region: its op and its `data-` attributes. @param {Page} p */
 export const acts = (p) => main(p).querySelectorAll("button[data-act]").map((b) => [b.getAttribute("data-act"), b.dataset]);
+/** The ops of the main region's act buttons, in order. @param {Page} p */
 export const ops = (p) => acts(p).map(([op]) => op);
+/** The `nth` button of `op` in the main region, or null. @param {Page} p @param {string} op @param {number} [nth] */
 export const button = (p, op, nth = 0) => main(p).querySelectorAll(`button[data-act="${op}"]`)[nth] || null;
+/** Sets each field `id` to its value (a box ticked by truth). @param {Page} p @param {Readonly<{[id: string]: unknown}>} values @returns {void} */
 export function fill(p, values) {
   for (const [id, v] of Object.entries(values)) {
     const el = p.doc.getElementById(id);
@@ -66,7 +84,10 @@ export function fill(p, values) {
     if (el.type === "checkbox" || el.type === "radio") el.checked = !!v; else el.value = v;
   }
 }
-/** Presses `op`'s `nth` button; a reasoned act's reason field is answered with `reason`, a dialog confirmed by `confirm`. */
+/** Presses `op`'s `nth` button; a reasoned act's reason field is answered with `reason`, a dialog confirmed by `confirm`.
+    `op` is an op, whose `nth` button is pressed, or the button itself; `values` the fields filled first. Answers the button.
+    The options are left unstated: tests hand them from lists of mixed cases.
+    @param {Page} p @param {string | Element} op */
 export async function press(p, op, { nth = 0, values = {}, reason, confirm = false } = {}) {
   fill(p, values);
   const b = typeof op === "string" ? button(p, op, nth) : op;
@@ -81,20 +102,30 @@ export async function press(p, op, { nth = 0, values = {}, reason, confirm = fal
   await settle();
   return b;
 }
+/** The text drawn in the slot beside the act button `b`. @param {Page} p @param {Element} b @returns {string} */
 export const beside = (p, b) => text(p, p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`));
-export const last = (p, op) => p.byOp(op).at(-1);
+/** The last request the page made of `op` (a test that finds none fails). @param {Page} p @param {string} op @returns {PageRequest} */
+export const last = (p, op) => {
+  const found = p.byOp(op).at(-1);
+  assert.ok(found, `no ${op} request`);
+  return found;
+};
 
-/* R7 (interface-shell R5): a drawn text node is a word (filled), a piece of one between its placeholders, or the
-   record's own data. */
+/** R7 (interface-shell R5): a drawn text node is a word (filled), a piece of one between its placeholders, or the
+   record's own data. `data` is the record's own text the page may draw.
+   @param {readonly string[]} [data] @returns {(t: string) => boolean} */
 export function wordChecker(data = []) {
-  const pats = [], pieces = new Set();
+  /** @type {RegExp[]} */
+  const pats = [];
+  /** @type {Set<string>} */
+  const pieces = new Set();
   for (const [, en] of wordsOf(SCREENS)) {
     const parts = en.split(/\{\w+\}/);
     if (!parts.some((x) => x.trim())) continue;
     pats.push(new RegExp("^" + parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$"));
     for (const x of parts) if (x.trim()) pieces.add(x.trim());
   }
-  const one = (t) => data.includes(t) || pieces.has(t) || pats.some((re) => re.test(t)) || [...pieces].some((x) => x.length > 3 && x.includes(t));
+  const one = (/** @type {string} */ t) => data.includes(t) || pieces.has(t) || pats.some((re) => re.test(t)) || [...pieces].some((x) => x.length > 3 && x.includes(t));
   // a text node may join a word or the record's data to its neighbour by the separator " · "
   return (t) => one(t) || t.split(/\s*·\s*/).filter((x) => x.trim()).every(one);
 }
@@ -270,5 +301,6 @@ export const ROUTES = {
   counsel: `/app/counsel/${ACTION_ID}`, "dash-action": "/app/dash-action",
 };
 
-/** The kit's read-only sentence for a screen (`interface-shell` R94): the screen's noun by its key, the path to Members as its word. */
+/** The kit's read-only sentence for a screen (`interface-shell` R94): the screen's noun by its key, the path to Members as its word.
+    @param {string} id @returns {string} */
 export const RO = (id) => W("shell.readonly", { noun: W(`shell.readonly.noun.${id}`), members: W("shell.readonly.members") });
