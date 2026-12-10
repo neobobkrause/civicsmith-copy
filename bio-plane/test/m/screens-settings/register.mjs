@@ -6,4 +6,10 @@ import { fileURLToPath } from "node:url";
 import { registerDeclaredOps } from "../../../src/op-declarations/index.mjs";
 import { registerDeclared } from "../../declared-ops.mjs";
 
-await registerDeclared(fileURLToPath(new URL("../../../../", import.meta.url)), registerDeclaredOps);
+/* test-support's `Registration` hands its rows as `OpDeclaration`, which op-declarations' `DeclaredOwners` does not take (it needs
+   `classes` and `mutating`): the two providers' stated kinds disagree, so the function is handed through a binding left unstated, with
+   no change at run time, until test-support states the rows it hands (ARCH, screens-settings #3; "A conversion leaves unstated what a
+   provider cannot yet take"). */
+/** @type {any} */
+const registration = registerDeclaredOps;
+await registerDeclared(fileURLToPath(new URL("../../../../", import.meta.url)), registration);

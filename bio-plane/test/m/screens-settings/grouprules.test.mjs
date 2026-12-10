@@ -11,7 +11,9 @@ import { env } from "./fixtures.mjs";
 import { team, SEAL, rulesTeam, holdDoc, draftRule, holdKey, vouch, pickerPages, RULES_TEXT } from "./seed-places.mjs";
 
 const item = (o, rule) => all(o.tree, (e) => e.tag === "li" && e.attrs["data-rule"] === rule)[0];
-const btn = (n, op) => acts(n).filter((b) => b.attrs["data-act"] === op);
+/** The rule's item, asserted drawn. */
+const drawn = (o, rule) => { const li = item(o, rule); assert.ok(li, "rule " + rule + " is drawn"); return li; };
+const btn = (n, /** @type {string} */ op) => acts(n).filter((b) => b.attrs["data-act"] === op);
 const rulesOf = async (as) => (await as.read("grouprules")).rules;
 const kindWord = (id) => (hasWord("screen.start-send.kind." + id) ? said("screen.start-send.kind." + id) : id);
 
@@ -22,7 +24,7 @@ test("R61 reads the rules and the roster; Waiting for a second member lists each
   assert.ok(a.p.requests.some((r) => r.op === "grouprules") && a.p.requests.some((r) => r.op === "memberlist"));
   has(a, "screen.grouprules.waiting"); has(a, "screen.grouprules.inforce"); has(a, "screen.grouprules.draft");
   for (const k of ["screen.grouprules.sub1", "screen.grouprules.sub2", "screen.grouprules.note", "screen.grouprules.note2", "screen.grouprules.inprofile", "screen.grouprules.inprofile2"]) has(a, k);
-  const r1 = by(ids.tier1), one = item(a, ids.tier1), t = textOf(one);
+  const r1 = by(ids.tier1), one = drawn(a, ids.tier1), t = textOf(one);
   assert.ok(t.includes(r1.entry.rule), "the rule's own words, as data");
   assert.ok(t.includes(said("screen.grouprules.deadline.for", { kind: kindWord(r1.applies_to) })), "what it is for");
   assert.ok(t.includes(said("screen.grouprules.drafted", { member: ana.handle, date: day(r1.drafted_at) })));
@@ -33,7 +35,7 @@ test("R61 reads the rules and the roster; Waiting for a second member lists each
   const src = all(one, (e) => (e.tag === "a" || /\bcs-card\b/.test(e.attrs.class || "")) && textOf(e) === r1.source.captureSha.slice(0, 8))[0];
   assert.ok(src, "its source is a reference to the document");
   // a legal fact for a kind names it, with its trigger and what it requires
-  const f = by(ids.mine), fact = textOf(item(a, ids.mine));
+  const f = by(ids.mine), fact = textOf(drawn(a, ids.mine));
   assert.ok(fact.includes(said("screen.grouprules.fact.for", { kind: kindWord(f.applies_to[0]) })));
   assert.ok(fact.includes(said("screen.grouprules.row.requires", { requires: f.entry.statement })));
   assert.ok(fact.includes(said("screen.grouprules.row.trigger", { trigger: said("screen.grouprules.trigger.fact." + f.entry.trigger) })));
@@ -46,8 +48,8 @@ test("R61 a rule the viewer drafted is told so and has no confirm act; every oth
   const { w, dev, ids } = await rulesTeam();
   const mine = (await rulesOf(dev)).find((r) => r.rule === ids.mine);
   const a = await open("grouprules", { world: w, as: dev });
-  assert.ok(textOf(item(a, ids.mine)).includes(said("screen.grouprules.drafted.you", { date: day(mine.drafted_at) })));
-  assert.ok(textOf(item(a, ids.mine)).includes(said("screen.grouprules.self")));
+  assert.ok(textOf(drawn(a, ids.mine)).includes(said("screen.grouprules.drafted.you", { date: day(mine.drafted_at) })));
+  assert.ok(textOf(drawn(a, ids.mine)).includes(said("screen.grouprules.self")));
   assert.equal(btn(item(a, ids.mine), "ruleconfirm").length, 0, "no confirm for one's own rule");
   for (const id of [ids.tier1, ids.tier2, ids.noKind]) assert.equal(btn(item(a, id), "ruleconfirm").length, 1, id);
   // the section that says what confirming asks, said once
@@ -60,12 +62,12 @@ test("R61 Confirm this rule: a tier 1 rule asks no statement; a tier 2, 3 or unk
   const a = await open("grouprules", { world: w, as: dev });
   const stateOf = async (id) => (await rulesOf(dev)).find((r) => r.rule === id);
   // tier 1: no field, the rule alone is sent
-  assert.equal(all(item(a, ids.tier1), (e) => e.tag === "input").length, 0, "no statement asked");
+  assert.equal(all(drawn(a, ids.tier1), (e) => e.tag === "input").length, 0, "no statement asked");
   const why = "I read the source and the rule matches it";
   assert.deepEqual((await a.press("ruleconfirm", { data: { rule: ids.tier1 }, reason: why })).sent[0].body, { rule: ids.tier1, reason: why });
   assert.equal((await stateOf(ids.tier1)).state, "confirmed", "the world holds it confirmed");
   // tier 2: the field, with its help and what becomes of it, and no request without it
-  const t2 = item(a, ids.tier2);
+  const t2 = drawn(a, ids.tier2);
   assert.ok(textOf(t2).includes(said("screen.grouprules.qual.label")) && textOf(t2).includes(said("screen.grouprules.confirm.kept")));
   assert.ok(textOf(t2).includes(said("screen.grouprules.qual.help")));
   const none = await a.press("ruleconfirm", { data: { rule: ids.tier2 }, values: { ["gr-q-" + ids.tier2]: "   " }, reason: why });
@@ -77,7 +79,7 @@ test("R61 Confirm this rule: a tier 1 rule asks no statement; a tier 2, 3 or unk
   assert.equal(second.state, "confirmed");
   assert.equal(second.statement, "I am a paralegal for tenants.", "kept with the confirmation");
   // a kind with no tier is asked too
-  assert.equal(all(item(a, ids.noKind), (e) => e.tag === "input").length, 1);
+  assert.equal(all(drawn(a, ids.noKind), (e) => e.tag === "input").length, 1);
   assert.deepEqual((await a.press("ruleconfirm", { data: { rule: ids.noKind }, values: { ["gr-q-" + ids.noKind]: "x".repeat(501) }, reason: why })).sent, [], "no more than 500 characters");
   assert.ok(a.p.requests.filter((r) => r.op === "grouprules").length >= 2, "the rules are read again after an act (R8)");
 });
@@ -86,14 +88,16 @@ test("R61 Rules in force: each confirmed rule with who drafted and confirmed it 
   const { w, dev, ana, lu, doc, ids } = await rulesTeam();
   const r = (await rulesOf(dev)).find((x) => x.rule === ids.inForce);
   const a = await open("grouprules", { world: w, as: dev });
-  const t = textOf(item(a, ids.inForce));
+  const t = textOf(drawn(a, ids.inForce));
   assert.ok(t.includes(said("screen.grouprules.confirmed", { member: lu.handle, date: day(r.confirmed_at) })));
   assert.ok(t.includes(said("screen.grouprules.drafted", { member: ana.handle, date: day(r.drafted_at) })));
   assert.ok(t.includes(said("screen.grouprules.applies")));
   has(a, "screen.grouprules.withdrawn");
   const wd = btn(item(a, ids.inForce), "rulewithdraw");
   assert.equal(wd.length, 1);
-  assert.equal(textOf(wd[0]).startsWith(said("act.rulewithdraw.label.grouprules")), true);
+  const withdraw = wd[0];
+  assert.ok(withdraw, "the withdraw act is drawn");
+  assert.equal(textOf(withdraw).startsWith(said("act.rulewithdraw.label.grouprules")), true);
   const sent = await a.press("rulewithdraw", { data: { rule: ids.inForce }, reason: "it was repealed" });
   assert.equal(sent.sent[0].body.rule, ids.inForce);
   const after = (await rulesOf(dev)).find((x) => x.rule === ids.inForce);
@@ -104,7 +108,7 @@ test("R61 Rules in force: each confirmed rule with who drafted and confirmed it 
   await lu.act("ruleconfirm", { body: { rule: later, statement: "I am a clerk." } });
   const f = await open("grouprules", { world: w, as: dev });
   assert.equal((await rulesOf(dev)).find((x) => x.rule === later).state, "confirmed");
-  assert.ok(!textOf(item(f, later)).includes(said("screen.grouprules.applies")));
+  assert.ok(!textOf(drawn(f, later)).includes(said("screen.grouprules.applies")));
 });
 
 test("R61 control: the assistant's note is drawn; a failed read is drawn failed, never as no rules; a read with no rules draws no section", async () => {
@@ -124,7 +128,7 @@ test("R61 control: the assistant's note is drawn; a failed read is drawn failed,
 const PASS0 = RULES_TEXT[0], PASS1 = RULES_TEXT[1];
 const form = (doc) => ({ "gr-kind": "deadline", "gr-name": "Parks Commission: comment cutoff", "gr-amount": "5", "gr-cite": "Parks Commission Rule 4(b)", "gr-eff": "2026-07-01", "gr-why": "We comment to it often", "gr-doc": doc.sha, "gr-pass": PASS0 });
 const PICK = { "gr-app": "request_for_comment", "gr-units": "days", "gr-count": "business", "gr-start": "hearing", "gr-dir": "backward", "gr-owed": "body", "gr-due": "cob" };
-const unitOf = (doc, passage) => doc.units.find((u) => u.text.includes(passage));
+const unitOf = (doc, /** @type {string} */ passage) => doc.units.find((u) => u.text.includes(passage));
 /** A team with dev holding a document the passages are found in. */
 async function drafting(o) {
   const t = await team(o);
@@ -144,12 +148,16 @@ test("R61 the draft form draws the design's fields: the kinds of action by their
   const fields = (await dev.read("rulefields", { query: { section: "deadlines" } })).fields;
   const choices = fields.find((f) => f.field === "applies_to").choices;
   assert.equal(choices[0], "claim", "claim first");
-  const kinds = all(all(a.tree, (e) => e.attrs.id === "gr-app")[0], (e) => e.tag === "option").map((o) => [o.attrs.value, textOf(o)]);
+  const app = all(a.tree, (e) => e.attrs.id === "gr-app")[0];
+  assert.ok(app, "the applies-to choice is drawn");
+  const kinds = all(app, (e) => e.tag === "option").map((o) => [o.attrs.value, textOf(o)]);
   assert.deepEqual(kinds, choices.map((id) => [id, id === "claim" ? said("screen.grouprules.app.claim") : hasWord("screen.action.kind." + id) ? said("screen.action.kind." + id) : id]));
   assert.ok(a.p.requests.some((r) => r.op === "rulefields" && r.query.section === "deadlines"));
   const held = (await pickerPages(dev))[0].held.map((h) => h.capture.sha256);
   assert.deepEqual(held.sort(), [doc.sha, second.sha].sort(), "the owner holds the held document and the vouched one");
-  const docs = all(all(a.tree, (e) => e.attrs.id === "gr-doc")[0], (e) => e.tag === "option").map((o) => o.attrs.value);
+  const docChoice = all(a.tree, (e) => e.attrs.id === "gr-doc")[0];
+  assert.ok(docChoice, "the document choice is drawn");
+  const docs = all(docChoice, (e) => e.tag === "option").map((o) => o.attrs.value);
   assert.deepEqual(docs.slice().sort(), held.slice().sort(), "the held documents and, R70, the vouched one");
   // writing help: only under What it says, only while the assistant is reachable
   assert.equal(btn(a.tree, "writinghelp").length, 1);
@@ -220,7 +228,7 @@ test("R61 writinghelp under What it says fills the draft into that field, labell
 
 /* ---- T51 FR-25: L2 (R70) ---- */
 
-const optionsOf = (o) => all(all(o.tree, (e) => e.attrs.id === "gr-doc")[0], (e) => e.tag === "option").map((x) => [x.attrs.value, textOf(x)]);
+const optionsOf = (o) => { const docChoice = all(o.tree, (e) => e.attrs.id === "gr-doc")[0]; assert.ok(docChoice, "the document choice is drawn"); return all(docChoice, (e) => e.tag === "option").map((x) => [x.attrs.value, textOf(x)]); };
 
 test("R70 the 'Which document' picker is read with state held_and_vouched: with one held and one vouched document it offers both, and a vouched one is chosen and drafted from; asked without that state it would list only the held (control)", async () => {
   const { w, dev } = await team();
@@ -270,7 +278,7 @@ test("R70 C14: the picker is read once when the screen opens, by the cheap picke
    201 take about a minute), so the owner's paging of a long list is scripted: capture R77's, `limit` rows from the cursor `after`, `truncated` and `next`
    while more remain. The last row of such a list is a document really held (the owner's own row), so a rule can be drafted from it. */
 const sha = (i) => i.toString(16).padStart(64, "0");
-const heldPaged = (total, real = null) => (q) => {
+const heldPaged = (/** @type {number} */ total, real = null) => (q) => {
   const from = q.after ? Number(q.after) : 0, n = Math.min(Number(q.limit) || 200, 1000), held = [];
   for (let i = from; i < Math.min(total, from + n); i++)
     held.push(real && i === total - 1 ? real : { bundle_id: "INFO-2026-" + String(i + 1).padStart(4, "0"), title: "Document " + (i + 1), capture: { sha256: sha(i + 1) } });
@@ -338,7 +346,7 @@ test("R70 G20: a page the cursor names that cannot be read leaves the first page
 test("R61 C87: Draft the rule with a required box empty sends nothing and names the box; filled, it sends (control)", async () => {
   const { w, dev, doc } = await drafting();
   const a = await open("grouprules", { world: w, as: dev });
-  const named = (label) => said("shell.field.needed", { field: label });
+  const named = (/** @type {string} */ label) => said("shell.field.needed", { field: label });
   const sent = (r) => r.sent.filter((x) => x.op === "ruledraft");
   for (const [box, label] of [["gr-name", "screen.grouprules.name.label"], ["gr-amount", "screen.grouprules.amount.label"], ["gr-cite", "screen.grouprules.cite.label"], ["gr-eff", "screen.grouprules.eff.label"], ["gr-pass", "screen.grouprules.pass.label"], ["gr-why", "screen.grouprules.why.label"]]) {
     const r = await a.press("ruledraft", { values: { ...form(doc), [box]: "  " }, choose: PICK });
@@ -355,7 +363,7 @@ test("R61 C87: Draft the rule with a required box empty sends nothing and names 
 
 test("R61 C94: a rule's drafter and confirmer are named by memberName: a member with no handle by the fallback word, a member the roster does not hold by it too, the founder by hers or the unnamed word, never an id; a member with a handle by it (control)", async () => {
   const { w, founder, dev, ana, lu, doc } = await (async () => { const t = await team(); t.ana = await t.w.signIn("ana"); t.lu = await t.w.signIn("lu"); t.doc = await holdDoc(t.w, t.ana); return t; })();
-  const fact = (key) => ({ key, trigger: "recording", statement: "Rule " + key, citation: "x", effective_from: "2026-01-01" });
+  const fact = (/** @type {string} */ key) => ({ key, trigger: "recording", statement: "Rule " + key, citation: "x", effective_from: "2026-01-01" });
   const one = (await draftRule(ana, doc, 0, "legal_facts", fact("rule_one"))).rule;
   const two = (await draftRule(ana, doc, 0, "legal_facts", fact("rule_two"))).rule;
   const three = (await draftRule(founder, doc, 0, "legal_facts", fact("rule_three"))).rule;
@@ -372,7 +380,7 @@ test("R61 C94: a rule's drafter and confirmer are named by memberName: a member 
   assert.ok(!roster.some((m) => m.member_id === "ghost-7"), "not on the roster");
   const rules = (await founder.read("grouprules")).rules, by = (id) => rules.find((r) => r.rule === id);
   const a = await open("grouprules", { world: w, as: dev });   // dev drafted none of these
-  const line = (id) => textOf(item(a, id));
+  const line = (id) => textOf(drawn(a, id));
   const fallback = (id) => said("screen.grouprules.drafted", { member: said("shell.card.member"), date: day(by(id).drafted_at) });
   assert.ok(line(one).includes(fallback(one)), "no handle: the fallback word");
   assert.ok(line(two).includes(fallback(two)), "unknown: the fallback word");
