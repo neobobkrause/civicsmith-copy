@@ -366,7 +366,7 @@ test("R11 each row's grade is one mark from capture.grade, never a received or a
   /* a page fetched from its address (a measured grade), a file brought in (received, not fetched), a member's own words (authored: testimony) */
   const fetched = await hold(t, t.mai, { name: "Fetched", address: "https://city.example/fetched.html", bytes: "<html><head><title>Fetched</title></head><body><p>The council met.</p></body></html>", type: "text/html" });
   const uploaded = await hold(t, t.mai, { name: "Uploaded" });
-  const seen = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-10-04T09:10:00Z" } })).bundle_id;
+  const seen = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-09-24T09:10:00Z" } })).bundle_id;
   const rows = await rowsOf(t.mai, [fetched.bundle, uploaded.bundle, seen]);
   const p = await everyone(await open(t));   /* a member's own words are filed by no capture of hers: the team's list holds them */
   const row = (id) => { const pick = main(p).querySelector(`#pick-held-${id}`); if (!pick) throw new Error(`no row ${id}: ${[...main(p).querySelectorAll("input")].map((i) => i.id).join(",")}`); return pick.parentNode.parentNode; };
@@ -403,7 +403,7 @@ test("R23 a held row's refusal is drawn by its words, never the catalogue's text
   const t = await desk({ mai: CAN }, { ai: true });
   t.ada = await t.world.signIn("ada", { admin: true });
   const crucial = await hold(t, t.mai, { name: "Lease amendment", criticality: "crucial" });
-  const incomplete = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-10-04T09:10:00Z" } })).bundle_id;
+  const incomplete = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-09-24T09:10:00Z" } })).bundle_id;
   const contested = (await t.world.recipes.contradiction(t.ada)).documents[0];
   const rows = await rowsOf(t.ada, [crucial.bundle, incomplete, contested]);
   assert.deepEqual([rows[crucial.bundle].class, rows[incomplete].class, rows[contested].class], ["CRUCIAL_IN_BATCH", "ENTRY_REQUIREMENTS", "CONTESTED_IN_BATCH"]);

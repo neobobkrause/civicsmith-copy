@@ -152,4 +152,5 @@ export const saysIn = (el, key, vars) => el.textContent.includes(word(key, vars)
 /* R54: a document with no title, no file name is named by its host and the day it was captured (`document.untitled.web`) */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 export const dayOf = (iso) => { const d = new Date(iso); return word("date.daymonthyear", { day: String(d.getUTCDate()), month: word(`date.month.${MONTHS[d.getUTCMonth()]}`), year: String(d.getUTCFullYear()) }); };
-export const untitled = (site = "www.example.gov") => word("document.untitled.web", { site, date: dayOf(Date.now()) });
+/* `at`: the instant of capture by the world's clock (`t.world.now()`), the clock the page and the store share */
+export const untitled = (at, site = "www.example.gov") => word("document.untitled.web", { site, date: dayOf(at) });

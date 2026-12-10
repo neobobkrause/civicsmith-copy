@@ -93,6 +93,8 @@ async function measure(path, width, interact = async () => {}, at = null) {
     await ctx.addInitScript((session) => localStorage.setItem("bio-session", session), JSON.stringify(at.as.session));
     const { door } = at.world.boot(at.as);
     const page = await ctx.newPage();
+    /* the browser's clock starts at the world's, so the session the world dated is current on the page (as interface-shell's boot takes `now`) */
+    await page.clock.install({ time: at.world.now() });
     await page.route("**/*", async (r) => {
       const u = new URL(r.request().url());
       if (u.pathname.startsWith("/app/assets/")) {
