@@ -6,9 +6,21 @@ import assert from "node:assert/strict";
 import { A, O, world, gate, refused, opCalls, hex64, aik, cred, member, arranged } from "./harness.mjs";
 /** @import { GateAsk, QueryParams, TestEnv } from "./harness.mjs" */
 /** @import { AiCredential, SessionKind } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS } = O;
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+/** An op's row in op-declarations' table, which every op asked here has. @param {string} op @returns {OpSpec} */
+const rowOf = (op) => { const spec = OPS[op]; assert.ok(spec, `${op}: a declared op`); return spec; };
+/** A gated op's classes, a list (a public op's are `null`). @param {string} op @returns {readonly string[]} */
+const classesOf = (op) => { const { classes } = rowOf(op); assert.ok(classes !== null, `${op}: a gated op`); return classes; };
+/** The classes a caller not arriving by a session is judged against, for an op whose row gives them.
+ *  @param {string} op @returns {readonly string[]} */
+const machineClassesOf = (op) => {
+  const { machineClasses } = rowOf(op);
+  assert.ok(machineClasses !== undefined, `${op}: its row gives machineClasses`);
+  return machineClasses;
+};
+const GATED = Object.keys(OPS).filter((k) => rowOf(k).classes !== null);
 /** @type {readonly (string | undefined)[]} the session gate's codes, asked of a refusal's code or of none */
 const SESSION_CODES = ["SESSION_ROLE_CANNOT_REACH_OP", "MACHINE_CREDENTIAL_REQUIRED", "SESSION_ROUTE_NOT_RECORDED"];
 /** @type {QueryParams} the namespace a probe's call names */
@@ -19,7 +31,7 @@ const NO_STORE = {};
 test("R8: a session reaching a mutating op outside its kind's set is refused 403 by why — SESSION_ROLE_CANNOT_REACH_OP (C-38.7) naming reachedBy, MACHINE_CREDENTIAL_REQUIRED (C-38.3) citing the decision, SESSION_ROUTE_NOT_RECORDED (C-38.8); capture's GET is a read; export is reached by the ADMIN_TOKEN bearer and the founder's session alone, and every other session is refused ROOT_OF_TRUST_REQUIRED (C-38.4)", async () => {
   const { env, S } = world();
   /* the founder's set alone (export apart: its own refusal, below): a member's session is told the founder's session reaches it */
-  const onlyAdmin = GATED.filter((k) => OPS[k].mutating && k !== "export" && SESSION_OPS.admin.has(k) && !SESSION_OPS.member.has(k));
+  const onlyAdmin = GATED.filter((k) => rowOf(k).mutating && k !== "export" && SESSION_OPS.admin.has(k) && !SESSION_OPS.member.has(k));
   assert.ok(onlyAdmin.includes("governorconfig"));
   for (const op of onlyAdmin) {
     env.calls.splice(0);
@@ -53,16 +65,16 @@ test("R8: a session reaching a mutating op outside its kind's set is refused 403
   /** @type {SessionKind[]} */
   const kinds = ["member", "admin"];
   for (const kind of kinds) {
-    const body = refused({ refusal: A.sessionOpGate(kind, "purge", OPS.purge, "POST", undecided) }, 403, "SESSION_ROUTE_NOT_RECORDED", "C-38.8");
+    const body = refused({ refusal: A.sessionOpGate(kind, "purge", rowOf("purge"), "POST", undecided) }, 403, "SESSION_ROUTE_NOT_RECORDED", "C-38.8");
     /* `recorded` as the body holds it (only MACHINE_CREDENTIAL_REQUIRED's kind states one) */
     assert.deepEqual(["recorded" in body ? body.recorded : undefined, body.op], [undefined, "purge"]);
   }
   refused(await gate(env, { op: "purge", token: S.ann, tables: arranged((m, a, d) => { delete d.purge; }) }), 403, "SESSION_ROUTE_NOT_RECORDED", "C-38.8");
-  refused({ refusal: A.sessionOpGate("member", "nosuchverb", { mutating: true }, "POST") }, 403, "SESSION_ROUTE_NOT_RECORDED", "C-38.8");
+  refused({ refusal: A.sessionOpGate("member", "nosuchverb", { classes: ["member"], mutating: true }, "POST") }, 403, "SESSION_ROUTE_NOT_RECORDED", "C-38.8");
   /* every mutating gated op, for both kinds: refused exactly when its kind's set lacks it, by the right code */
   /** @type {[SessionKind, string][]} each kind's session */
   const bySession = [["member", S.ann], ["admin", S.founder]];
-  for (const op of GATED.filter((k) => OPS[k].mutating && k !== "export")) for (const [kind, t] of bySession) {
+  for (const op of GATED.filter((k) => rowOf(k).mutating && k !== "export")) for (const [kind, t] of bySession) {
     const code = (await gate(env, { op, token: t })).refusal?.body.reason;
     const want = SESSION_OPS[kind].has(op) ? null
       : SESSION_OPS[kind === "member" ? "admin" : "member"].has(op) ? "SESSION_ROLE_CANNOT_REACH_OP"
@@ -71,7 +83,7 @@ test("R8: a session reaching a mutating op outside its kind's set is refused 403
     else assert.ok(!SESSION_CODES.includes(code), `${op}/${kind}`);
   }
   /* every non-mutating op passes this gate */
-  for (const op of GATED.filter((k) => !OPS[k].mutating))
+  for (const op of GATED.filter((k) => !rowOf(k).mutating))
     assert.ok(!SESSION_CODES.includes((await gate(env, { op, token: S.ann, method: "GET" })).refusal?.body.reason), op);
   /* capture's GET is a read (the tables arranged so no session set holds capture) */
   const noCapture = arranged((m, a) => { m.delete("capture"); a.delete("capture"); });
@@ -105,10 +117,10 @@ test("R9: a binding class not in the op's classes is refused 403 CLASS_FORBIDDEN
   /** @type {[string, string | undefined][]} each class and its binding's token */
   const bindings = [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN], ["daemon", env.DAEMON_TOKEN]];
   for (const op of GATED) {
-    const spec = OPS[op];
+    const spec = rowOf(op);
     for (const [c, token] of bindings) {
       const r = await gate(env, { op, token, params: c === "probe" ? IN_SCRATCH : NO_STORE });
-      const admitted = (Array.isArray(spec.machineClasses) ? spec.machineClasses : spec.classes).includes(c);
+      const admitted = (spec.machineClasses !== undefined ? spec.machineClasses : classesOf(op)).includes(c);
       if (admitted) assert.notEqual(r.refusal?.body.reason, "CLASS_FORBIDDEN", `${op}/${c}`);
       else {
         const body = refused(r, 403, "CLASS_FORBIDDEN", "C-38.2", [token]);
@@ -118,16 +130,16 @@ test("R9: a binding class not in the op's classes is refused 403 CLASS_FORBIDDEN
     }
   }
   /* a session is judged by classes, not machineClasses */
-  const mc = GATED.filter((k) => Array.isArray(OPS[k].machineClasses) && OPS[k].classes.includes("member")
-                               && !OPS[k].machineClasses.includes("member") && SESSION_OPS.member.has(k));
+  const mc = GATED.filter((k) => rowOf(k).machineClasses !== undefined && classesOf(k).includes("member")
+                               && !machineClassesOf(k).includes("member") && SESSION_OPS.member.has(k));
   assert.ok(mc.includes("memberadd"));
   for (const op of mc) {
-    for (const [c, token] of bindings.filter(([c]) => !OPS[op].machineClasses.includes(c)))
+    for (const [c, token] of bindings.filter(([c]) => !machineClassesOf(op).includes(c)))
       assert.equal((await gate(env, { op, token, params: c === "probe" ? IN_SCRATCH : NO_STORE })).refusal?.body.reason, "CLASS_FORBIDDEN", `${op}/${c}`);
     assert.notEqual((await gate(env, { op, token: S.ann })).refusal?.body.reason, "CLASS_FORBIDDEN", op);
   }
   /* a session whose kind the op's classes lack (a read, past R8) */
-  for (const op of GATED.filter((k) => !OPS[k].mutating && !OPS[k].classes.includes("member")))
+  for (const op of GATED.filter((k) => !rowOf(k).mutating && !classesOf(k).includes("member")))
     refused(await gate(env, { op, token: S.ann, method: "GET" }), 403, "CLASS_FORBIDDEN", "C-38.2");
   /* operator-attest, risk-tier, livefire: a bearer the row admits reaches the op as not a session, its class named */
   for (const op of ["ratify", "caseratify", "promote"]) for (const [c, token] of bindings.filter(([c]) => c === "admin" || c === "probe")) {
@@ -145,13 +157,13 @@ test("R10: an ai caller is refused AI_CREDENTIAL_REVOKED (C-29.7) when its crede
   for (const op of GATED) {
     const reach = A.aiReachesAsMember(OPS[op], op);
     if (GOVERNANCE_ACTIONS.includes(op) || IDENTITY_ACTIONS.includes(op)) assert.equal(reach, false, `${op}: D-586`);
-    if (!OPS[op].classes.includes("member") || Array.isArray(OPS[op].machineClasses)) assert.equal(reach, false, op);
+    if (!classesOf(op).includes("member") || rowOf(op).machineClasses !== undefined) assert.equal(reach, false, op);
     /** @type {[TestEnv, string, AiCredential][]} each world, its agent's token and the row that agent holds */
     const agents = [[env, K.ann, cred({ tokenId: "agent-ann", writes: [] })], [w2.env, wide, cred({ tokenId: "wide", taskScope: "everything", writes: GATED })]];
     for (const [e, token, c] of agents) {
       e.calls.splice(0);
       const r = await gate(e, { op, token });
-      if (!reach || ((OPS[op].mutating || ["sourceof", "sourcerung"].includes(op)) && !c.writes.includes(op))) { /* R26 amends R10: who a source is needs a declared scope too */
+      if (!reach || ((rowOf(op).mutating || ["sourceof", "sourcerung"].includes(op)) && !c.writes.includes(op))) { /* R26 amends R10: who a source is needs a declared scope too */
         const body = refused(r, 403, "AI_BEYOND_TASK_SCOPE", "C-29.6", [token]);
         assert.ok(body.reason === "AI_BEYOND_TASK_SCOPE");
         /* aicredential: the refusal names the op, the class, the credential, its task scope and its declared writes */
@@ -161,19 +173,19 @@ test("R10: an ai caller is refused AI_CREDENTIAL_REVOKED (C-29.7) when its crede
     }
   }
   assert.equal(A.aiReachesAsMember(undefined, "index"), false);
-  assert.equal(A.aiReachesAsMember({ classes: null }, "knock"), false);
+  assert.equal(A.aiReachesAsMember({ classes: null, mutating: false }, "knock"), false);
   const body = refused(await gate(env, { op: "index", token: K.revoked, method: "GET" }), 403, "AI_CREDENTIAL_REVOKED", "C-29.7", [K.revoked]);
   assert.ok(body.reason === "AI_CREDENTIAL_REVOKED");
   assert.deepEqual([body.tokenId, body.revokedAt, body.op, body.cls], ["agent-old", "2026-09-01", "index", "ai"]);
   /* negative control: the same op for a live credential; its viewer is its principal */
   assert.equal((await gate(env, { op: "index", token: K.ann, method: "GET" })).caller?.cls, "ai");
-  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", OPS.index), { ok: true, viewer: "member:ann" });
+  assert.deepEqual(A.aiTaskScope(cred({ principal: "member:ann" }), "index", rowOf("index")), { ok: true, viewer: "member:ann" });
 });
 
 test("R11: a session missing the op's capability is refused 403 NOT_CAPABLE (C-38.5) naming needs and held; a binding class holds no capabilities and is bounded by R9 alone; a session creating a project without create_projects is refused the same", async () => {
   const lack = hex64(), some = hex64();
   const { env, S } = world({ sessions: { [lack]: member("bea", []), [some]: member("cy", ["publish", "contribute"]) } });
-  const needing = GATED.filter((k) => NEEDS[k] && (SESSION_OPS.member.has(k) || !OPS[k].mutating) && OPS[k].classes.includes("member"));
+  const needing = GATED.filter((k) => NEEDS[k] && (SESSION_OPS.member.has(k) || !rowOf(k).mutating) && classesOf(k).includes("member"));
   assert.ok(needing.length > 5);
   for (const op of needing) {
     env.calls.splice(0);
@@ -214,8 +226,8 @@ test("R12: a bearer asking adminendorse, adminremove or membercaps is refused 40
   assert.ok(GOVERNANCE_ACTIONS.length > 0 && IDENTITY_ACTIONS.length > 0);
   /** @type {[string, string | undefined][]} each bearer class and its binding's token */
   const bearers = [["admin", env.ADMIN_TOKEN], ["probe", env.PROBE_TOKEN]];
-  for (const [op, code, check] of [...GOVERNANCE_ACTIONS.map(/** @param {string} o */ (o) => [o, "OPERATOR_TOKEN_CANNOT_GOVERN", "C-32.17"]),
-                                   ...IDENTITY_ACTIONS.map(/** @param {string} o */ (o) => [o, "GROUP_IDENTITY_NEEDS_SESSION", "C-64.4"])]) {
+  for (const [op, code, check] of [...GOVERNANCE_ACTIONS.map(/** @param {string} o @returns {[string, string, string]} */ (o) => [o, "OPERATOR_TOKEN_CANNOT_GOVERN", "C-32.17"]),
+                                   ...IDENTITY_ACTIONS.map(/** @param {string} o @returns {[string, string, string]} */ (o) => [o, "GROUP_IDENTITY_NEEDS_SESSION", "C-64.4"])]) {
     for (const [c, token] of bearers) {
       const body = refused(await gate(env, { op, token, params: c === "probe" ? IN_SCRATCH : NO_STORE }), 403, code, check, [token]);
       assert.ok(body.reason === "OPERATOR_TOKEN_CANNOT_GOVERN" || body.reason === "GROUP_IDENTITY_NEEDS_SESSION");
@@ -251,14 +263,14 @@ test("R5–R12, R20: the admission runs in one order — R1, R20's address gate,
   /* the public ops before R5–R7: an unknown token does not stop one */
   assert.equal((await gate(env, { op: "knock", token: "garbage" })).public, true);
   /* R8 before R9: a member session asking a founder-only op whose classes also lack member */
-  const both = GATED.find((k) => OPS[k].mutating && k !== "export" && SESSION_OPS.admin.has(k) && !SESSION_OPS.member.has(k) && !OPS[k].classes.includes("member"));
+  const both = GATED.find((k) => rowOf(k).mutating && k !== "export" && SESSION_OPS.admin.has(k) && !SESSION_OPS.member.has(k) && !classesOf(k).includes("member"));
   assert.ok(both);
   assert.equal(await code({ op: both, token: S.ann }), "SESSION_ROLE_CANNOT_REACH_OP");
   /* export's refusal before R9 and R11 for a session lacking every capability */
   assert.equal(await code({ op: "export", token: S.bare }), "ROOT_OF_TRUST_REQUIRED");
   /* R9 before R4's scope refusal: probe asking an op it lacks, in bio */
-  const notProbe = GATED.find((k) => !OPS[k].classes.includes("probe") && OPS[k].classes.includes("member") && OPS[k].classes.includes("admin")
-                                    && !Array.isArray(OPS[k].machineClasses));
+  const notProbe = GATED.find((k) => !classesOf(k).includes("probe") && classesOf(k).includes("member") && classesOf(k).includes("admin")
+                                    && rowOf(k).machineClasses === undefined);
   assert.ok(notProbe);
   assert.equal(await code({ op: notProbe, token: env.PROBE_TOKEN, params: { store: "bio" } }), "CLASS_FORBIDDEN");
   /* R10 before R12: an agent declaring a governance act; R9 before R12: the daemon */

@@ -6,9 +6,12 @@ import { A, O, world, gate, urlOf, presenting, refused, doAnswer, opCalls, sha, 
 import { PUBLISHED_TOKEN_HASHES } from "../../../src/tokens.mjs";
 /** @import { QueryParams, TestEnv } from "./harness.mjs" */
 /** @import { BindingClass } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS } = O;
-const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
+/** An op's row in op-declarations' table, which every op asked here has. @param {string} op @returns {OpSpec} */
+const rowOf = (op) => { const spec = OPS[op]; assert.ok(spec, `${op}: a declared op`); return spec; };
+const GATED = Object.keys(OPS).filter((k) => rowOf(k).classes !== null);
 /** @type {QueryParams} the namespace a probe's call names */
 const IN_SCRATCH = { store: "scratch" };
 /** @type {QueryParams} no namespace named */

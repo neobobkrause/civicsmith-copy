@@ -36,7 +36,9 @@ async function sweep() {
   await d({ op: "promote", token: lack });                                           /* C-38.5 */
   await d({ op: "index", token: env.PROBE_TOKEN, params: { store: "bio" }, method: "GET" }); /* C-38.6 */
   await d({ op: "governorconfig", token: S.ann });                                   /* C-38.7 */
-  out.push(A.sessionOpGate("member", "purge", O.OPS.purge, "POST", arranged((m, a, d) => { delete d.purge; })));               /* C-38.8 */
+  const purge = O.OPS.purge;
+  assert.ok(purge, "purge is a declared op");
+  out.push(A.sessionOpGate("member", "purge", purge, "POST", arranged((m, a, d) => { delete d.purge; })));               /* C-38.8 */
   await d({ op: "index", params: { store: "nope" } });                               /* C-78.1 */
   await d({ op: "knock", params: { store: "scratch" } });                            /* C-78.2 */
   await d({ op: "index", token: K.confined, params: { store: "bio" } });             /* C-78.3 */

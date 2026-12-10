@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, refused } from "./harness.mjs";
 /** @import { QueryParams } from "./harness.mjs" */
 /** @import { ConfinementRow } from "../../../src/admission/index.mjs" */
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS } = O;
-const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
+/** An op's row in op-declarations' table, which every op asked here has. @param {string} op @returns {OpSpec} */
+const rowOf = (op) => { const spec = OPS[op]; assert.ok(spec, `${op}: a declared op`); return spec; };
+const PUBLIC = Object.keys(OPS).filter((k) => rowOf(k).classes === null);
 
 test("R1: a store= present and not exactly bio or scratch is refused 400 NAMESPACE_UNKNOWN (C-78.1), naming the namespaces, for every caller and the page; nothing is read", async () => {
   const { env, S, K } = world();
@@ -61,7 +64,7 @@ test("R2: an ai credential minted confined to scratch is refused 403 NAMESPACE_C
 test("R3: a public op that answers only from bio refuses store=scratch 400 NAMESPACE_PINNED (C-78.2); the public ops that address scratch are exactly invitelook, enroll, instancegroup, groupidentity, websiteinvite, joinlinkinvite, groupdescription and (T41) handlecheck; every other public op is pinned", async () => {
   assert.deepEqual([...A.SCRATCH_ADDRESSING_PUBLIC_OPS].sort(),
                    ["enroll", "groupdescription", "groupidentity", "handlecheck", "instancegroup", "invitelook", "joinlinkinvite", "websiteinvite"]);
-  for (const op of A.SCRATCH_ADDRESSING_PUBLIC_OPS) assert.equal(OPS[op].classes, null, op);
+  for (const op of A.SCRATCH_ADDRESSING_PUBLIC_OPS) assert.equal(rowOf(op).classes, null, op);
   const { env } = world();
   for (const op of PUBLIC) {
     env.calls.splice(0);
@@ -78,8 +81,8 @@ test("R3: a public op that answers only from bio refuses store=scratch 400 NAMES
     }
   }
   /* a gated op is not pinned: it takes its namespace from R4 */
-  for (const op of Object.keys(OPS).filter((k) => OPS[k].classes !== null))
-    assert.equal(A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, OPS[op]), null, op);
+  for (const op of Object.keys(OPS).filter((k) => rowOf(k).classes !== null))
+    assert.equal(A.pinnedNamespaceGate(urlOf({ store: "scratch" }), op, rowOf(op)), null, op);
 });
 
 test("R4: probe lands in scratch (a named other namespace is refused 403 SCOPE_REFUSED, C-38.6); every other class lands in scratch when store=scratch is given, else bio", async () => {

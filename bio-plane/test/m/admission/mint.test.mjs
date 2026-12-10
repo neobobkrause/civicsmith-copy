@@ -3,8 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, refused, sha } from "./harness.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS } = O;
+/** An op's row in op-declarations' table, which every op asked here has. @param {string} op @returns {OpSpec} */
+const rowOf = (op) => { const spec = OPS[op]; assert.ok(spec, `${op}: a declared op`); return spec; };
 
 test("R13: an agent credential's scope is judged at the mint — AI_SCOPE_UNKNOWN_OP (C-29.8), AI_SCOPE_BEYOND_MEMBER_REACH (C-29.9, every op R12 refuses a bearer included), AI_CONFINEMENT_NOT_SCRATCH (C-29.10); the credential's value and a review grant's secret are generated here, returned once and passed on only as their SHA-256", async () => {
   for (const bad of ["nosuchop", "INDEX", "__proto__x", "constructor"]) {
@@ -20,9 +23,11 @@ test("R13: an agent credential's scope is judged at the mint — AI_SCOPE_UNKNOW
   for (const op of beyond) {
     const body = refused(A.aiScopeDeclaration(["index", op]), 403, "AI_SCOPE_BEYOND_MEMBER_REACH", "C-29.9");
     assert.ok(body.reason === "AI_SCOPE_BEYOND_MEMBER_REACH");
-    assert.deepEqual([body.op, body.classes], [op, Array.isArray(OPS[op].classes) ? OPS[op].classes : null]);
+    /* the row's classes, a list or (a public op's) null, and its machineClasses, a list or absent (op-declarations' OpSpec) */
+    const { classes, machineClasses } = rowOf(op);
+    assert.deepEqual([body.op, body.classes], [op, classes]);
     /* the two reasons are told apart: one detail for the ops a member reaches only from a session, another for the rest */
-    const shape = Array.isArray(OPS[op].machineClasses) ? "session" : "unreachable";
+    const shape = machineClasses !== undefined ? "session" : "unreachable";
     let forShape = details.get(shape);
     if (!forShape) details.set(shape, forShape = new Set());
     forShape.add(body.detail.split(op.slice(0, 60)).join("<op>"));
