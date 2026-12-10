@@ -51,7 +51,7 @@ export async function startWorld({ tag, handle = "wave-ann" }) {
   const { auth } = await kit.ownerOf(handle);
   const adm = await kit.founder();
   const cs = kit.screenCall(auth);
-  /** @param {NodeBodyInit} body @param {string} name @param {string} type @returns {Promise<Upload>} the upload's answer */
+  /** @param {string | Uint8Array} body the bytes, as the kit's `plane` takes them @param {string} name @param {string} type @returns {Promise<Upload>} the upload's answer */
   const upload = async (body, name, type) => {
     const r = await kit.plane(`/api?op=captureupload&statement=${encodeURIComponent("the clerk's file")}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
       { method: "POST", headers: { ...auth, "content-type": "application/octet-stream" }, body });
