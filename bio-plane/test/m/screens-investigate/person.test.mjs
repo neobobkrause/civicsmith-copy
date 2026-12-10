@@ -211,7 +211,7 @@ test("R1 personexpunge: the consequence statement (op-grades R21) filled with th
   const gone = await fact(me, chen, lease.sha);
   const p = await openAs(world, me, "/app/person/" + chen);
   const d = main(p).querySelector('[data-consequence="personexpunge"]');
-  const day = dayOf(new Date().toISOString().slice(0, 10));
+  const day = dayOf(new Date(world.now()).toISOString().slice(0, 10));
   assert.equal(d.querySelector(".ends").textContent, word("screen.person.expunge.statement", { date: day, member: me.handle }), "the statement, filled with the day and the member");
   const b = button(p, "personexpunge");
   assert.ok(b.textContent.includes(word("weight.irreversible.name")));
@@ -525,7 +525,8 @@ test("R41 an ordinance opens its own page: its note, kind and documents, \"Where
   const one = await holdNamed(world, me, "Council packet.txt", "The Tenant Notice Ordinance was adopted.", ["Tenant Notice Ordinance"]);
   const two = await holdNamed(world, me, "Staff report.txt", "Chapter 8.22 requires notice.", ["Chapter 8.22"]);
   await holdNamed(world, me, "Minutes.txt", "Chapter 8.22 was read a second time.", ["Chapter 8.22"]);
-  for (const [doc, ref] of [[one, "Tenant Notice Ordinance"], [two, "Chapter 8.22"]]) await me.act("resolve", { body: { captureSha: doc.sha, ref } });
+  await me.act("resolve", { body: { captureSha: one.sha, ref: "Tenant Notice Ordinance" } });
+  await me.act("resolve", { body: { captureSha: two.sha, ref: "Chapter 8.22" } });
   const concerns = await me.read("concerns", { query: { id: ordinance, limit: "200" } });
   assert.ok(concerns.count >= 1, "the store holds the documents that name it");
   const p = await openAs(world, me, "/app/person/" + ordinance);

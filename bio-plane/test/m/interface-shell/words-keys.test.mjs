@@ -10,6 +10,8 @@ import { WORD_ROWS, word, hasWord } from "../../../src/setup-words/index.mjs";
 import { boot, ok, refused, httpError, textNodes } from "./harness.mjs";
 import { ALL, FIXTURE_WORDS } from "./screens.fixture.mjs";
 import { inWorld, bootAs, obligations } from "./world.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 /* the keys the module reads: the design's list for it (`words-reads.json`, DEC-258: this module's own declaration of what it
    reads), and the families it builds a key from */
@@ -27,7 +29,10 @@ test("R70 each key the module reads is a word of setup-words (hasWord); control:
 });
 
 test("R70 the module holds no English of its own: it exports no word rows, and the words its page carries are setup-words' rows, word for word", () => {
-  assert.equal(shellModule.SHELL_WORDS, undefined);
+  /* the module's namespace, read for a member it must not have: that it has none is the test's point, so it is read untyped */
+  /** @type {any} */
+  const shellNamespace = shellModule;
+  assert.equal(shellNamespace.SHELL_WORDS, undefined);
   const rows = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
   const page = new Map(wordsOf([]));
   assert.equal(page.size, rows.size);
@@ -35,7 +40,9 @@ test("R70 the module holds no English of its own: it exports no word rows, and t
 });
 
 /* every text, label and explanation a fixture page draws */
+/** @param {Page} p @returns {Set<string>} */
 function drawn(p) {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const n of textNodes(p.root())) { const t = n.data.trim(); if (t) out.add(t); }
   for (const el of p.root().querySelectorAll("[aria-label], [data-tip]")) {
@@ -51,6 +58,7 @@ test("R70 over fixtures, what the page draws for a sample of its keys equals wor
   const items = await obligations(world, me, 2);
   const p = await bootAs(world, me, { screens: ALL });
   const seen = drawn(p);
+  /** @param {string} key @param {WordVars} [vars] */
   const has = (key, vars) => assert.ok(seen.has(word(key, vars)), key);
   for (const k of ["shell.sections", "shell.path", "shell.search", "shell.menu.signout", "shell.appearance", "shell.appearance.device", "shell.appearance.light", "shell.appearance.dark",
     "shell.width", "shell.level.button.prompt", "tab.more.name", "mark.path.working.name", "shell.band.working", "shell.mark"]) has(k);
@@ -64,12 +72,13 @@ test("R70 over fixtures: a list's picks, sort and row controls, the lock and the
   const p = await boot({ screens: ALL, path: "/app/held", plane: { heldcaptures: HELD } });
   await p.click('[data-shell="pick"]');
   const seen = drawn(p);
+  /** @param {string} key @param {WordVars} [vars] */
   const has = (key, vars) => assert.ok(seen.has(word(key, vars)), key);
   has("shell.picked", { n: 1 });
   has("shell.unpick");
   has("shell.pick", { name: "Minutes" });
   has("shell.row.open", { name: "Minutes" });
-  const column = FIXTURE_WORDS.find((r) => r[0] === "screen.held.t.col.name")[1];
+  const column = FIXTURE_WORDS.find((r) => r[0] === "screen.held.t.col.name")?.[1];
   has("shell.sort", { column });
   /* the unavailable states */
   const gone = await boot({ screens: ALL, path: "/app/document/c9", plane: { image: refused("NO_SUCH_CAPTURE", null, 404) } });

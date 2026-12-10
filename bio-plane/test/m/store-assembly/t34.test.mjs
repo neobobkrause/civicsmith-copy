@@ -9,6 +9,16 @@ import { store } from "./fixture.mjs";
 import { ratificationWorker } from "../../../src/store-assembly/wiring.mjs";
 import { answersOf } from "../../../src/answers/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The member `k` of an answer; undefined where it is no object. @param {unknown} v @param {string} k @returns {unknown} */
+const at = (v, k) => (isAnswer(v) ? v[k] : undefined);
 
 test("K1832 (ratification R42, R39, R6): the Worker's reach the plane hands ratification is the environment, a stub over this object's own door answering as a stub of the object answers, and the object's namespace read when asked", async () => {
   const x = await store();
@@ -27,7 +37,7 @@ test("K1832 (ratification R42, R39, R6): the Worker's reach the plane hands rati
     assert.deepEqual(await via.json(), await door.json(), path);
   }
   const posted = await w.stub.fetch("http://do/instancegroupseed", { method: "POST", body: "{not json" });
-  assert.equal((await posted.json()).reason, "BAD_JSON", "the init is carried");
+  assert.equal(at(await posted.json(), "reason"), "BAD_JSON", "the init is carried");
   /* a Request is carried as given */
   assert.equal((await w.stub.fetch(new Request("http://do/no-such-op"))).status, 400);
 });
@@ -50,7 +60,7 @@ test("K1868 (2) (queue-producers R38; instance-setup R62): the queue's producers
   assert.equal(again.ok, false, JSON.stringify(again));
   assert.equal(again.reason, "PLACE_ARRIVALS_REGISTERED");
   /* and it is the instance queue reads: a later caller asking for it with other deps gets the same one */
-  assert.equal(queueProducersOf(x.ctx, { docket: {} }), qp);
+  assert.equal(queueProducersOf(x.ctx, { docket: unstated({}) }), qp);
   /* negative control: a bare instance on another storage holds no registration */
   const { storage } = await import("./fixture.mjs");
   assert.equal(queueProducersOf(storage().ctx).registerPlaceArrivals(() => ({ arrivals: [] })).ok, true);

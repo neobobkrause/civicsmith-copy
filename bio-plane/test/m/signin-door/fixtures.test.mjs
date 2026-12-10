@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { signinRefusal, SIGNIN_REFUSAL_CODES, FIXTURE_MEMBER } from "./fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** The status each sign-in refusal is answered with. @type {{NO_SIGNIN_WAITING: number, SIGNIN_UNAVAILABLE: number, SIGNIN_ADDRESS_UNEXPECTED: number, AGENT_WORKER_UNBOUND: number, SIGNIN_REFUSED: number}} */
 const STATUS = { NO_SIGNIN_WAITING: 409, SIGNIN_UNAVAILABLE: 502, SIGNIN_ADDRESS_UNEXPECTED: 502, AGENT_WORKER_UNBOUND: 503, SIGNIN_REFUSED: 409 };
 
 test("R1, R3 signinRefusal answers each sign-in refusal as the door sends it: the code as `reason` and `code`, ok false, a `detail`, a `trace`, the runner's status relayed, and no code or token in it", async () => {

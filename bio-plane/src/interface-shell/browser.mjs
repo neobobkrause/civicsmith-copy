@@ -5,6 +5,14 @@
    the window and `GUIDE` the dock's wizard guide (R31) or null. It reads no table and writes nothing of the record: every
    read and act is an op the plane serves, under the session record this module keeps (R32); it keeps no log of reads or
    of screens visited (R24). */
+/* The comment below stands outside the function, so the served script, the function's own text, is unchanged. `win` is the
+   browser's window, a host the tool does not describe: it is left unstated (ARCH, 10 Dec 2026). */
+/**
+ * @import { PageData, Screen, Guide } from "./index.mjs"
+ * @param {PageData} D the page's frozen data
+ * @param {readonly Screen[]} SCREENS the registered screens (R21)
+ * @param {Guide | null} GUIDE the dock's wizard guide (R31), or null
+ */
 export function shellProgram(D, SCREENS, win, GUIDE) {
   "use strict";
   const doc = win.document;

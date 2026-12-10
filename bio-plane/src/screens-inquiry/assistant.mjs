@@ -36,7 +36,8 @@ export const MODE_BOUNDS = Object.freeze({
 });
 
 /** R33: the dispatch's withholdings the design words (`dock.withheld.<CODE>`), and the refusals `words.json` holds as
- *  `refusal.<CODE>` or `ai.refused.*`, each read by key; any other withholding is `dock.withheld.other`. */
+ *  `refusal.<CODE>` or `ai.refused.*`, each read by key; any other withholding is `dock.withheld.other`.
+ *  @type {ReadonlyArray<string>} */
 export const WITHHELD = Object.freeze(["MEMBER_PRINCIPAL_RUN", "AGENT_WORKER_UNBOUND", "NAMESPACE_UNDETERMINED", "CREDENTIAL_RECORD_SILENT"]);
 export const REFUSALS = Object.freeze({
   AI_RUN_MODE_NOT_DEPLOYED: "ai.refused.notdeployed", AI_KEPT_AWAY: "ai.refused.keptaway", PROJECT_AI_KEPT_AWAY: "ai.refused.projectkeptaway",
@@ -50,7 +51,10 @@ export const REFUSALS = Object.freeze({
 
 /** R13 (DEC-342): a refusal's words, as the shell draws one (interface-shell R13, R83): the screen's own key for its code, else
  *  `refusal.<CODE>` when `words.json` holds it, else the answer's own translation, else `refusal.uncatalogued` with the code
- *  as the act gave it; an answer with no code at all is `shell.unread`. The answer's builder `detail` is never drawn. */
+ *  as the act gave it; an answer with no code at all is `shell.unread`. The answer's builder `detail` is never drawn.
+ *  @param {string} code the refusal's code, written out ("" for none)
+ *  @param {string | null | undefined} own the screen's own word key for the code, if it has one
+ *  @returns {string} the refusal's words, as HTML */
 function refusalWords(cs, code, translation, own, fills) {
   const key = typeof own === "string" && own ? own : "refusal." + code;
   if (code && cs.w(key) !== cs.esc(key)) return cs.w(key, fills || {});
@@ -77,6 +81,12 @@ function render(cs, view) {
   const ui = view.ui;
   const d = view.data || {};
   const subject = String(view.subject || "");
+  /**
+   * @param {string} key the read's name in page memory
+   * @param {string} op the read's op name
+   * @param {Record<string, string>} query the read's query, as the dock writes it
+   * @param {string} [token] what makes the read be made again
+   */
   const later = (key, op, query, token) => {
     const L = ui.later || (ui.later = {});
     const q = JSON.stringify(query) + "#" + (token || "");
@@ -97,23 +107,26 @@ function render(cs, view) {
     }
     return L[key];
   };
+  /** @param {string} k a read's name */
   const ok = (k) => d[k] && d[k].state === "ok" && d[k].value;
+  /** @type {string[]} */
   const out = [];
   out.push(`<p class="mk-sub">${cs.w("screen.assistant.says")}</p>`);
 
   /* whose account serves her here (ai.account.*): a project's own account in a project that holds one switched on,
      else her own (a key or her Claude sign-in), else the group's key */
+  /** @type {{type: string, id: string, project?: string} | null} */
   let context = null;
   if (/^INQ-/.test(subject)) {
     const qi = later("qproject", "image", { id: subject });
     const qm = qi.state === "ok" && qi.value && typeof qi.value["bundle.md"] === "string" ? /^project:\s*(\S+)\s*$/m.exec(qi.value["bundle.md"].split(/\n---\s*\n/)[0] || "") : null;
-    context = { type: "inquiry", id: subject, project: qm ? qm[1] : "" };
+    context = { type: "inquiry", id: subject, project: qm ? qm[1] ?? "" : "" };
   }
   else if (/^PROJ-/.test(subject)) context = { type: "project", id: subject };
   else if (subject) {
     const im = later("context", "image", { id: subject });
     const m = im.state === "ok" && im.value && typeof im.value["bundle.md"] === "string" ? /^project:\s*(\S+)\s*$/m.exec(im.value["bundle.md"]) : null;
-    if (m) context = { type: "project", id: m[1] };
+    if (m) context = { type: "project", id: m[1] ?? "" };
   }
   const proj = context && context.type === "project" ? later("projectaccount", "projectaccountstate", { project: context.id }) : null;
   const ownHeld = (ok("own") && (d.own.value.reference || d.own.value.held || d.own.value.ref))
@@ -175,6 +188,7 @@ function render(cs, view) {
     const why = (c) => (c && typeof c === "object" ? String(c.bound || c.kind || "") : String(c || ""));
     const es = endedMine && endedMine.id ? later("ended", "airun", { run: String(endedMine.id) }) : null;
     const esess = es && es.state === "ok" && es.value && es.value.session ? es.value.session : null;
+    /** @param {string} b the ending's name */
     const endWords = (b) => { const k = ["cancelled", "mode-not-deployed", "fetches", "subsessions", "wallclock", "runtime", "mints", "surfaces", "proposals", "pages", "lease", "nothing-written"];
       return b === "completed" ? cs.w("ai.run.ending.completed") : cs.w(k.includes(b) ? "ai.run.ending." + b : "ai.run.ending.unknown"); };
     runPart = endedMine
@@ -214,6 +228,7 @@ function render(cs, view) {
     const prog = view.parts.progress(cs, entries, {});
     runPart += prog.html;
     for (const e of entries) if (e && typeof e.withheld === "string") { try { runPart += `<p class="mk-small" data-log="withheld">${cs.w("ai.log.withheld." + e.withheld)}</p>`; } catch { /* a code with no key is not drawn */ } }
+    /** @type {string[]} */
     const productions = [];
     for (const s of Array.isArray(ui.suggestions) ? ui.suggestions : []) productions.push(String(s));
     /* a section that holds nothing is not drawn (R20) */
@@ -244,6 +259,7 @@ function render(cs, view) {
 
   /* R42: where the assistant cannot work, the reasons the reads answer, each by key, and whose account serves her */
   if (ui.said || (context && noPack)) {
+    /** @type {string[]} */
     const reasons = [];
     const k = ok("keepaway") ? d.keepaway.value : null;
     if (k && k.on === true)
@@ -263,6 +279,7 @@ function render(cs, view) {
 const acts = [
   { op: "airunopen", label: "act.airunopen.label.assistant",
     send(view, el, cs) {
+      /** @param {number} n the count of hex digits */
       const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
       const res = (a) => (a && a.result !== undefined ? a.result : a);
       /* D29: an answer carrying `ok: false`, `started: false`, `dispatched: false` or a withholding is never success */
@@ -270,6 +287,7 @@ const acts = [
       const P = view.parts || {};
       const words = P.refusals || {};
       const withheldKeys = P.withheld || [];
+      /** @param {string} op the act's op name */
       const sayRefusal = (op, a) => {
         const r = res(a) || {};
         const code = String(r.code || r.reason || r.withheld || (a && (a.code || a.reason)) || (r.dispatched === false && r.status && r.status !== "running" ? "AI_RUN_NOT_RUNNING" : ""));
@@ -284,6 +302,7 @@ const acts = [
         cs.set("said", { op, code, html });
       };
       /* the segment started through the member-run door, `run` alone, under her session (R13) */
+      /** @param {string} run the run's id */
       const dispatch = (run) => cs.call("airundispatch", { body: { run } }).then((x) => {
         const xr = res(x);
         if (refused(x) || (xr && xr.found === false)) return sayRefusal("airundispatch", x);
@@ -374,5 +393,5 @@ const words = Object.freeze([
 
 /** The assistant dock (interface-shell R20, R21), with the screens-settings bars and R33's tables as its parts. */
 export const ASSISTANT_SCREEN = Object.freeze({ id: "assistant", reads, render, acts, words,
-  parts: Object.freeze({ ...(settingsPanel.aiUsageBars ? { aiUsageBars: settingsPanel.aiUsageBars } : {}),
+  parts: Object.freeze({ aiUsageBars: settingsPanel.aiUsageBars,
     bounds: MODE_BOUNDS, refusals: REFUSALS, withheld: WITHHELD, ending: COMMON.ending, costLine: COMMON.costLine, progress: COMMON.progress, refusalWords }) });

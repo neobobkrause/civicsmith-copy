@@ -7,6 +7,8 @@ import { containerPartsOf, DESCRIPTOR_PARTS, WORKER_PART, containerClasses, work
 import { PART_MIME, fetchVerified } from "./members.mjs";
 import { ARMED_SIGNERS } from "./signers.mjs";
 import { verifySshsig, NS_FLEET, fleetStatement } from "../../../bio-plane/src/sshsig.mjs";
+/** @import { FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
+/** @import { Release, OnWait, Loaded, LoadedMember, MemberLeftOut, MemberBytes, PartBytes, WorkerDescriptor, ContainerClass } from "./kinds.mjs" */
 
 /* R61, R71 — THE FLEET OF THE RELEASE R8 CHOSE, VERIFIED AND FETCHED IN FULL BEFORE ANYTHING IS CREATED.
  *
@@ -17,6 +19,13 @@ import { verifySshsig, NS_FLEET, fleetStatement } from "../../../bio-plane/src/s
  * parts are fetched and hashed against it. A source that is slow or down is waited on and then named (`SourceUnavailable`,
  * F5): the caller stops with nothing created. What cannot be loaded for one member leaves that member out, named (R11).
  * Answers `{skip}` (a sentence saying why no member is installed this time) or `{members, fleet}`. */
+/**
+ * @param {Release} release the release chosen
+ * @param {OnWait} [onWait] how a wait on the source is drawn; absent draws nothing
+ * @returns {Promise<Loaded>}
+ * @throws {Error} `SourceUnavailable` when a first read cannot be completed, or an `approveAgain` or `lasting` error, with
+ *   nothing created
+ */
 async function loadFleet(release, onWait = null) {
   const man = release.man;
   if (!man) return { skip: word("installer.fleet.skip.unreachable") };
@@ -26,6 +35,7 @@ async function loadFleet(release, onWait = null) {
      produced it at the cut — producer/verifier agreement, and the /2 facts
      (compat, part types) are required by construction: a manifest stripped of
      them, or a pre-/2 manifest, refuses BY NAME right here. */
+  /** @type {string} */
   let payload;
   try {
     payload = fleetStatement({ version: man.version,
@@ -43,6 +53,7 @@ async function loadFleet(release, onWait = null) {
   /* R38: container members first, because a member bound to a container's class is refused while the class is not there. */
   const fleet = [...man.fleet].sort((a, b) => (containerPartsOf(b).length ? 1 : 0) - (containerPartsOf(a).length ? 1 : 0));
   const base = release.base || RELEASE_LATEST;
+  /** @type {(LoadedMember | MemberLeftOut)[]} */
   const members = [];
   for (const m of fleet) {
     try {
@@ -56,16 +67,20 @@ async function loadFleet(release, onWait = null) {
       /* R39: read from the verified bytes; a statement that cannot be read leaves this member out, named. */
       const stated = memberLimits(bundle);
       if (!stated.ok) throw new Error(stated.why);
+      /** @type {PartBytes} */
       const partBytes = {};
+      /** @param {FleetPart} pp */
       const fetchPart = (pp) => fetchVerified(base + "/" + m.member + "/" + pp.path, pp.sha256, m.member + " " + pp.path, onWait);
       for (const pp of m.parts || []) partBytes[pp.path] = await fetchPart(pp);
       /* R44, R45: the member's own buckets, schedule and private-network binding, as its signed `Worker` part states them. */
+      /** @type {WorkerDescriptor} */
       let own = { r2_buckets: [], crons: [] };
       if (workerParts.length) {
         const w = workerDescriptor(partBytes[workerParts[0].path]);
         if (!w.ok) throw new Error(w.why);
         own = w.d;
       }
+      /** @type {ContainerClass[] | null} */
       let classes = null;
       if (box.length) {
         const read = containerClasses(box, (path) => partBytes[path]);
@@ -74,7 +89,9 @@ async function loadFleet(release, onWait = null) {
       }
       /* R18: what is kept is what the later steps read, parsed and small; the bundle and the parts' bytes are let go here and
          fetched again, and checked against the same hashes, at this member's upload (`bytes`). */
+      /** @returns {Promise<MemberBytes>} */
       const bytes = async () => {
+        /** @type {MemberBytes} */
         const again = { bundle: await fetchBundle(), partBytes: {} };
         for (const pp of m.parts || []) if (!DESCRIPTOR_PARTS.has(pp.type)) again.partBytes[pp.path] = await fetchPart(pp);
         return again;

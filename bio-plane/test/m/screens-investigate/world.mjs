@@ -17,8 +17,9 @@ export async function inWorld({ handle = "rosa", admin = true, capabilities = nu
 /** The screens of this module at `path`, as `me`, over the world's door; `plane` replaces an op's answer (a fault or an externally driven answer
  *  only: K5044 (1)). Settles until every read has answered. */
 export async function openAs(world, me, path, { plane = {}, ...options } = {}) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, path, plane, door: counted(door), session, ...options });
+  /* the page's clock is the world's: `now` is handed on with the door and the session */
+  const { door, session, now } = world.boot(me);
+  const p = await boot({ screens: SCREENS, path, plane, door: counted(door), session, now, ...options });
   await settled(p, { never: Object.values(plane).some((a) => a && a.pending) });
   return p;
 }

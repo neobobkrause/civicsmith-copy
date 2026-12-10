@@ -3,7 +3,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
 const KEY = "world-capture-credentials-key-7e2b4f90a1c6d385";
 
@@ -34,6 +36,7 @@ test("R19 recipes.largeSheet: the store's own acquire reads the served sheet int
   assert.ok(doc.reading, "the reading is in the document the owner answers");
   const now = new Date(w.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const minted = await mai.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } });
+  /** A provenance file's text and its length in bytes. @param {string} t */
   const text = (t) => ({ text: t, bytes: new TextEncoder().encode(t).length });
   const refused = await w.door({ url: "/api/?op=promote", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bundleId: minted.id + "-large", base: null,
     snapKey: now.replace(/[-:]/g, "") + "_large", meta: { object_type: "information", title: "Large", current_state: "collected", created: now, last_updated: now },

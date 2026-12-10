@@ -53,6 +53,7 @@ function render(cs, view) {
     return (r && r.title) || "";
   };
   /* each item cited, dated and graded: its passage a reference to the capture, its grade one mark */
+  /** @param {string} [label] the reference's label, where the caller names one */
   const cite = (c, label) => (c && (c.captureSha || c.capture_sha)
     ? P.refOf(cs, c.captureSha || c.capture_sha, label || docTitle(c.captureSha || c.capture_sha) || cs.w(S + "source"), [c.extent && c.extent.page !== undefined ? cs.w(S + "page", { page: String(Number(c.extent.page) + 1) }) : ""], "capture")
     : cs.mark("gap", "undetermined", { reason: cs.w(S + "nocitation") }));
@@ -74,6 +75,7 @@ function render(cs, view) {
       + cs.field("person-alias", org ? "entity.alias.label.org" : "entity.alias.label", { help: "entity.alias.help" })
       + cs.act("entityalias", { label: "entity.alias.add" }));
   };
+  /** @param {string} noneKey the word said when no tie stands, a word key */
   const tiesSec = (noneKey) => {
     const rels = ((ent && ent.relations) || []).filter((r) => !r.withdrawn);
     const relRow = (r) => {
@@ -139,8 +141,10 @@ function render(cs, view) {
     /* R1: "who holds it": a holder, her post's dates (the end optional) and what says so, a document or the member's own word (`recordline`, kind `holds`) */
     const srcNow = view.ui["choice:ho-src"] === "own" ? "own" : "doc";
     const CAPACITIES = ["employee", "elected", "appointed", "acting", "interim", "ex_officio", "board_member", "officer_or_director", "partner", "military_service", "volunteer", "contractor", "other"];
+    /** @type {Array<{ value: string, text: string } | string[]>} */
+    const capBlank = [{ value: "", text: "" }];
     o.push(cs.sec("screen.person.holds.heading", cs.choice("ho-who", "screen.person.holds.holder", [{ value: "", text: "" }].concat(who.filter((x) => x.value !== id)), {})
-      + cs.choice("ho-cap", "screen.person.holds.capacity", [{ value: "", text: "" }].concat(CAPACITIES.map((k) => [k, "label.linecapacities." + k])), {})
+      + cs.choice("ho-cap", "screen.person.holds.capacity", capBlank.concat(CAPACITIES.map((k) => [k, "label.linecapacities." + k])), {})
       + cs.choice("ho-src", S + "keeper.source.label", [["doc", S + "keeper.source.doc"], ["own", S + "keeper.source.own"]], { acts: {}, value: "doc" }) + `<p class="mk-small">${cs.w(S + "keeper.source.help.a")} ${cs.w(S + "keeper.source.help.b")}</p>`
       + (srcNow === "doc" ? P.docChoice(cs, view, "ho-doc", { label: S + "keeper.doc.label", passage: false }) : cs.field("ho-statement", S + "claim.note", { area: true, rec: true }))
       + cs.field("ho-from", S + "keeper.from.label", { type: "date" }) + cs.field("ho-to", S + "keeper.to.label", { type: "date" })
@@ -175,10 +179,12 @@ function render(cs, view) {
   const factRow = (f) => cs.row(gradeOf(f.grade), `<b>${kindWord(f)}</b> · ${cs.esc(f.value)}${span(f.valid) ? " · " + span(f.valid) : ""}`, cite(f.citation));
   const standing = p ? (p.facts || []).filter((f) => !f.withdrawn) : [];
   const undet = p ? (p.undetermined || []).filter((f) => f && f.fact_id && !f.withdrawn) : [];
+  /** @type {Set<unknown>} */
   const have = new Set(standing.map((f) => f.fact_id));
   const undetRows = undet.filter((f) => !have.has(f.fact_id));
   /* people R44: the withdrawn facts are answered apart from `facts` (`withdrawn_facts`) */
   const withdrawn = p ? (p.withdrawn_facts || []).concat(p.facts || [], p.undetermined || []).filter((f) => f && f.fact_id && f.withdrawn) : [];
+  /** @type {Set<unknown>} */
   const seen = new Set();
   const gone = withdrawn.filter((f) => (seen.has(f.fact_id) ? false : seen.add(f.fact_id)));
   const undetLine = (f) => {
@@ -221,6 +227,7 @@ function render(cs, view) {
     const offQ = P.later(cs, view, "offices", "entitieskind", { query: { kind: "office", limit: "200" } });
     const postQ = P.later(cs, view, "postin", "linesof", { query: { entity: id, kinds: "post_in", direction: "to", limit: "200" }, n: nonce });
     const subQ = P.later(cs, view, "subjects", "peopledirectory", { query: { show: "everything", limit: "200" } });
+    /** @type {Set<unknown>} */
     const inOrg = new Set((postQ.state === "ok" && postQ.value && Array.isArray(postQ.value.lines) ? postQ.value.lines : []).filter((l) => l && !l.withdrawn).map((l) => l.from));
     const offices = (offQ.state === "ok" && offQ.value && Array.isArray(offQ.value.entities) ? offQ.value.entities : []).filter((e) => e && inOrg.has(e.entity_id) && e.label)
       .map((e) => ({ value: e.entity_id, text: e.label }));
@@ -276,6 +283,7 @@ function render(cs, view) {
   const others = p && p.cluster && Array.isArray(p.cluster.members) ? p.cluster.members.filter((m) => m !== id) : [];
   const claims = p && Array.isArray(p.claims) ? p.claims.filter((c) => c && !c.withdrawn) : [];
   const bases = ["identifier", "corroborated_name", "name", "testimony"];
+  /** @param {number} i the row's place in the claims, counted here */
   const claimRow = (c, i) => {
     const kind = ["same_as", "not_same_as", "unsure"].includes(c.kind) ? c.kind : "unsure";
     const otherId = c.a === id ? c.b : c.a;
@@ -289,6 +297,7 @@ function render(cs, view) {
         + cs.act("withdrawidentityclaim", { label: "act.withdrawidentityclaim.label.person", data: { claim: c.claim_id, field: "person-wd-reason-" + i } }) + "</details>");
   };
   const cand = ent ? noPerson(P.later(cs, view, "cand", "samepersoncandidates", { query: { id }, n: nonce })) : pending;
+  /** @param {string} state the field state, written out */
   const fieldsWord = (c, state) => ["names", "identifiers", "posts", "life"].filter((k) => c.fields && c.fields[k] && c.fields[k].state === state).map((k) => P.plain(cs, S + "field." + k)).join(", ");
   const candList = cand && cand.state === "ok" && cand.value && Array.isArray(cand.value.candidates) ? cand.value.candidates : [];
   const candOptions = candList.map((c) => ({ value: c.entity_id, text: P.plain(cs, S + "claim.candidate", { record: nameOf(c.entity_id), agrees: fieldsWord(c, "agrees"), differs: fieldsWord(c, "differs") }) }));
@@ -364,7 +373,7 @@ const acts = rereading([
         const capacity = String(cs.value("ho-cap") || "").trim();
         if (!holder || !capacity || !basis) return { refuse: "screen.person.holds.empty" };
         const f = String(cs.value("ho-from") || "").trim(), t = String(cs.value("ho-to") || "").trim();
-        return { body: Object.assign({ kind: "holds", from: holder, to: String(view.subject || ""), capacity, basis }, f || t ? { valid: { from: f || null, to: t || null, precision: "day", zone: "UTC" } } : {}) };
+        return { body: { kind: "holds", from: holder, to: String(view.subject || ""), capacity, basis, ...(f || t ? { valid: { from: f || null, to: t || null, precision: "day", zone: "UTC" } } : {}) } };
       }
       const from = String(cs.value("kp-office") || "").trim(), to = String(cs.value("kp-subject") || "").trim();
       if (!from || !to) return { refuse: "screen.person.keeper.subject.help.a" };
@@ -374,7 +383,7 @@ const acts = rereading([
       if (!basis) return { refuse: "screen.person.keeper.refused.nobasis.b" };
       const f = String(cs.value("kp-from") || "").trim(), t = String(cs.value("kp-to") || "").trim();
       const kind = String(cs.value("kp-kind") || "custodian_of") === "responsible_for" ? "responsible_for" : "custodian_of";
-      return { body: Object.assign({ kind, from, to, basis }, f || t ? { valid: { from: f || null, to: t || null, precision: "day", zone: "UTC" } } : {}) };
+      return { body: { kind, from, to, basis, ...(f || t ? { valid: { from: f || null, to: t || null, precision: "day", zone: "UTC" } } : {}) } };
     },
     done(view, answer, cs) { cs.set("pn", (view.ui.pn || 0) + 1); } },
   /* R1 (diag2-020305 §5; K5178): "State it current through a day": a holder row's post, stated current through the day, on the holder form's source */
@@ -403,6 +412,7 @@ const acts = rereading([
       if (!b || !note) { cs.set("claimEmpty", true); return null; }
       view.ui.claimEmpty = false;
       const basis = String(cs.value("person-claim-basis") || "testimony");
+      /** @type {{ a: string, b: string, kind: string, basis: string, note: string, evidence?: { a: unknown, b: unknown } }} */
       const body = { a: String(view.subject || ""), b, kind: String(cs.value("person-claim-kind") || "same_as"), basis, note };
       if (basis !== "testimony") {
         const ea = view.parts.chosen(cs, "person-claim-doc-a"), eb = view.parts.chosen(cs, "person-claim-doc-b");
@@ -435,7 +445,7 @@ const acts = rereading([
       const reason = String((extra && extra.fields && extra.fields.reason) || "").trim();
       if (!id || !reason) return { refuse: "screen.person.expunge.empty" };
       if (ground === "court_order" && !order) return { refuse: "screen.person.expunge.noorder" };
-      return { body: Object.assign({ id, ground, reason }, ground === "court_order" ? { order } : {}) };
+      return { body: { id, ground, reason, ...(ground === "court_order" ? { order } : {}) } };
     },
     done(view, answer, cs) { cs.set("pn", (view.ui.pn || 0) + 1); } },
   /* R32 (1): another name, a declared tie, a document matched to them, and a name taken off, each with the owner's arguments */
@@ -476,6 +486,7 @@ const acts = rereading([
     send(view) { return { body: { entityId: String(view.subject || "") } }; },
     done(view, answer, cs) {
       const r = answer && answer.result !== undefined ? answer.result : answer;
+      /** @type {string[]} */
       const ends = [];
       for (const c of r && Array.isArray(r.connections) ? r.connections : []) for (const b of [c.a_bundle_id, c.b_bundle_id]) if (typeof b === "string" && b && !ends.includes(b)) ends.push(b);
       view.ui.connected = r && r.ok !== false ? { n: Number(r.documents) || 0, ends } : null;

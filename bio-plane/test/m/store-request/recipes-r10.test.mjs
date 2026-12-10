@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, olderInstallation, WORLD_RELEASE_KEY } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
 
 test("R19 olderInstallation: no producing team is recorded: `groupidentity` answers group null and the team's website claim has no file; a world that names its team answers both", async () => {

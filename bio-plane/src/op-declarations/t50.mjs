@@ -14,8 +14,16 @@
    `question`, `note`, `flag`, `kinds`, `only`, `since`, `after`, `limit`, `captureSha`, `id`, `set` are request fields,
    never stamps. This file is data only (R5, R7). */
 
-const QUERY = (key) => Object.freeze({ key, at: "query" });
+/** @param {string} key @returns {Stamp} */
+const QUERY = (key) => {
+  /** @type {Stamp} */
+  const st = { key, at: "query" };
+  Object.freeze(st);
+  return st;
+};
 
+/** @import { Shares, FamilyDecl, Stamp } from "./index.mjs" */
+/** @type {Shares} */
 const T50_SHARES = Object.freeze({
   /* following R32, R33 (R73): an item watched by the member for herself, and a second look asked of an item, kept and
      cleared by a member (MACHINE_CANNOT_FOLLOW); `by` from the query, `item`, `on`, `note` and `flag` the body's. */
@@ -40,6 +48,7 @@ const T50_SHARES = Object.freeze({
   filings: Object.freeze({ cite: "filings R62; R73", ops: Object.freeze({ stakeatpreparation: "read" }) }),
 });
 
+/** @type {readonly FamilyDecl[]} */
 const T50_FAMILIES = Object.freeze([
   /* action-records R17, R19 (R73): a stake recorded on an action and an inquiry opened on one, a joined member's acts
      (the owner refuses a machine by name), `author` from the query beside the viewer, `target`, `stake` and `action`,

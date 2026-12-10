@@ -6,15 +6,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, W, doAnswer, makeEnv, storeWorld, bridged } from "./harness.mjs";
+/** @import { RequestOrNot, WorkerEnv } from "../../../src/admission/index.mjs" */
+/** @import { DoorbellEnv } from "../../../src/doorbell/index.mjs" */
 
 const { OPS } = O;
 const T0 = Date.UTC(2026, 9, 8, 12, 0, 0);
+/** @param {string | undefined} address @returns {Request} */
 const reqFrom = (address) => new Request("https://plane.example/api", {
-  method: "POST", headers: address === undefined ? {} : { "cf-connecting-ip": address } });
+  method: "POST", headers: address === undefined ? new Headers() : new Headers({ "cf-connecting-ip": address }) });
+/** @template T @param {() => Promise<T>} fn @returns {Promise<{out: T, warned: string[]}>} */
 const quiet = async (fn) => {
+  /** @type {string[]} */
   const warned = [];
   const real = console.warn;
-  console.warn = (...a) => warned.push(a.join(" "));
+  console.warn = (/** @type {unknown[]} */ ...a) => warned.push(a.join(" "));
   try { return { out: await fn(), warned }; } finally { console.warn = real; }
 };
 
@@ -22,8 +27,16 @@ test("R21 (T38, both arms): for one address sourceOf equals the window's source 
   const addrs = ["203.0.113.9", "2001:db8::1", "198.51.100.4"];
   for (const key of [null, "bound-key-0123"]) {
     /* the store's env and the Worker's hold the same binding, or neither does (the installer sets both or none) */
-    const w = storeWorld({ env: key ? { KNOCK_FINGERPRINT_KEY: key } : {} });
-    const env = bridged(w, { env: key ? { KNOCK_FINGERPRINT_KEY: key } : {} });
+    /** @type {DoorbellEnv} */
+    let storeEnv = {};
+    /** @type {{readonly KNOCK_FINGERPRINT_KEY?: unknown}} */
+    let workerEnv = {};
+    if (key) {
+      storeEnv = { KNOCK_FINGERPRINT_KEY: key };
+      workerEnv = { KNOCK_FINGERPRINT_KEY: key };
+    }
+    const w = storeWorld({ env: storeEnv });
+    const env = bridged(w, { env: workerEnv });
     for (const addr of addrs) {
       const fp = await w.doorbell.sourceFingerprint(addr);
       /* login: the window's source, counted once */
@@ -31,7 +44,7 @@ test("R21 (T38, both arms): for one address sourceOf equals the window's source 
       assert.equal(login.source, fp, `${key ? "bound" : "unbound"}: the window's source is the doorbell's fingerprint`);
       const before = JSON.stringify(w.rows());
       /* setpassword: sourceOf's, the same source, nothing counted */
-      env.calls.length = 0;
+      env.calls.splice(0);
       const set = await A.sourceOf(reqFrom(addr), env);
       assert.equal(set, login.source, `${key ? "bound" : "unbound"}/${addr}: setpassword's source is login's`);
       assert.match(set, /^[0-9a-f]{32}$/);
@@ -41,14 +54,18 @@ test("R21 (T38, both arms): for one address sourceOf equals the window's source 
       else {
         assert.deepEqual(env.calls.map((c) => [c.ns, c.route, c.method, c.href, c.body]),
                          [["bio", "doorwindow", "POST", "http://do/doorwindow", { address: addr, count: false }]]);
-        assert.equal(env.calls[0].href.includes(addr), false, "the address is in the body, never the store request's address");
+        const [call] = env.calls;
+        assert.ok(call);
+        assert.equal(call.href.includes(addr), false, "the address is in the body, never the store request's address");
       }
     }
     /* negative control: two addresses are two sources */
     assert.notEqual(await A.sourceOf(reqFrom(addrs[0]), env), await A.sourceOf(reqFrom(addrs[2]), env));
     /* no address stated: the one shared source of its own, the store not asked */
-    env.calls.length = 0;
-    for (const r of [reqFrom(undefined), reqFrom(""), null, {}])
+    env.calls.splice(0);
+    /** @type {RequestOrNot[]} */
+    const unstated = [reqFrom(undefined), reqFrom(""), null, {}];
+    for (const r of unstated)
       assert.equal(await A.sourceOf(r, env), A.UNSTATED_SOURCE);
     assert.equal(env.calls.length, 0);
   }
@@ -57,7 +74,9 @@ test("R21 (T38, both arms): for one address sourceOf equals the window's source 
   const env = bridged(w);
   const addr = "203.0.113.50";
   for (let i = 0; i < 300; i++) await A.doorWindowGate({ req: reqFrom(addr), env, spec: OPS.login, doAnswer, now: T0 + i });
-  assert.equal((await A.doorWindowGate({ req: reqFrom(addr), env, spec: OPS.login, doAnswer, now: T0 + 400 })).refusal.status, 429);
+  const over = await A.doorWindowGate({ req: reqFrom(addr), env, spec: OPS.login, doAnswer, now: T0 + 400 });
+  assert.ok(over.refusal);
+  assert.equal(over.refusal.status, 429);
   const full = JSON.stringify(w.rows());
   assert.equal(await A.sourceOf(reqFrom(addr), env), await w.doorbell.sourceFingerprint(addr));
   assert.equal(JSON.stringify(w.rows()), full);
@@ -89,11 +108,13 @@ test("R21 (T38, the store side): doorwindow with count exactly false answers { s
 test("R21 (T38, no answer): when the store cannot be asked or does not answer, sourceOf answers null, never throws, and names the failure in the log by correlation id only", async () => {
   const addr = "203.0.113.77";
   const corr = "0123abcd-0123-4567-89ab-0123456789ab";
+  /** @param {string} body @param {number} [status] */
   const answering = (body, status = 200) => makeEnv({ answer: (c) => (c.route === "doorwindow" ? new Response(body, { status }) : null) });
+  /** @type {(WorkerEnv | null | undefined)[]} */
   const envs = [
     {}, null, undefined,                                                                         /* no store */
-    { STORE: { idFromName: (n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } },
-    { STORE: { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } },
+    { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } },
+    { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } },
     answering("<html>"),
     answering(JSON.stringify({ ok: false, reason: "STORE_INTERNAL_ERROR", correlation: corr }), 500),
     answering(JSON.stringify({ ok: false, reason: "unknown op: doorwindow" }), 404),
@@ -103,13 +124,14 @@ test("R21 (T38, no answer): when the store cannot be asked or does not answer, s
     answering(JSON.stringify({ ok: false, correlation: `${addr} leaked` }), 500),
   ];
   const { out, warned } = await quiet(async () => {
+    /** @type {(string | null)[]} */
     const got = [];
     for (const env of envs) got.push(await A.sourceOf(reqFrom(addr), env));
     return got;
   });
   assert.deepEqual(out, envs.map(() => null));
   assert.equal(warned.length, envs.length);
-  assert.ok(warned[6].includes(corr), "the store's correlation id is named");
+  assert.ok(warned[6]?.includes(corr), "the store's correlation id is named");
   for (const line of warned) {
     assert.equal(line.includes(addr), false, "the log names no address");
     assert.match(line, /correlation (none|[0-9a-f-]{36})\)$/);

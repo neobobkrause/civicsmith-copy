@@ -29,10 +29,11 @@ const recording = (t) => { if (!recorders.has(t)) recorders.set(t, recorded(t.w)
 /** The data of the record the page was handed by the owners, as one text. */
 const textsOf = (v, out = []) => { if (typeof v === "string") out.push(v); else if (v && typeof v === "object") { const pretty = JSON.stringify(v, null, 2); if (pretty.length < 2000) out.push(pretty); for (const x of Object.values(v)) textsOf(x, out); } return out; };
 /* an invitation and a join link are drawn as the address the member opens: the team's address, the mark that carries each, then the code the owner made */
+/** @param {string[]} strings */
 const addressed = (strings) => strings.filter((x) => /^[0-9a-f]{32,}$/.test(x)).flatMap((x) => ["https://group.example/#invite=" + x, "https://group.example/#join=" + x]);
 const dataOf = (rec, extra) => { const a = rec.answers.map((x) => x.answer); const strings = textsOf([a, extra]); return [...strings, ...addressed(strings)].join("\n") + JSON.stringify([a, extra || ""]) + JSON.stringify([a, extra || ""], null, 2) + LANGUAGES; };
 
-async function check(id, { t, who, subject, table = {}, screens }, what, extra) {
+async function check(id, { t, who, subject, table = {}, screens }, /** @type {string} */ what, extra) {
   const rec = recording(t);
   const o = await open(id, { world: rec.world, as: t[who], subject: subject ?? null, table: { ...marking, ...table }, ...(screens ? { screens } : {}) });
   const DATA = dataOf(rec, extra);

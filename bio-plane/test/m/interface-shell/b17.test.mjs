@@ -5,15 +5,27 @@ import assert from "node:assert/strict";
 import { boot, ok, ADMIN, MEMBER, fitSend } from "./harness.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { interfacePage } from "../../../src/interface-shell/index.mjs";
+/** @import { Screen, ScreenAct } from "../../../src/interface-shell/index.mjs" */
+/** @import { Page } from "./harness.mjs" */
 
 const caps = ["contribute", "administer", "create_projects", "publish"];
 const WHO = { ...ADMIN, capabilities: caps };
+/** @param {string} op @returns {ScreenAct} */
 const act = (op) => ({ op, send: fitSend(op) });
+/* each screen's render is called in the page with the kit (`cs`), a value of the page's own run-time, stated loosely */
+/** @satisfies {Screen} */
 const members = { id: "members", words: [], reads: () => ({}), acts: [act("memberadd"), act("memberset"), act("expertiseconfirm"), act("membercaps")],
+  /** @param {any} cs */
   render: (cs) => ["memberadd", "memberset", "expertiseconfirm", "membercaps"].map((op) => cs.act(op, { label: "act." + op + ".label.members", data: { who: "mai" } })).join("") };
+/** @satisfies {Screen} */
 const account = { id: "account", words: [], reads: () => ({}), acts: [act("memberlanguageset"), act("setpassword")],
+  /** @param {any} cs */
   render: (cs) => ["memberlanguageset", "setpassword"].map((op) => cs.act(op, { label: "act." + op + ".label.account" })).join("") };
-const project = { id: "project", words: [], reads: () => ({}), acts: [act("projectowneradd")], render: (cs) => cs.act("projectowneradd", { label: "act.projectowneradd.label.project" }) };
+/** @satisfies {Screen} */
+const project = { id: "project", words: [], reads: () => ({}), acts: [act("projectowneradd")],
+  /** @param {any} cs */
+  render: (cs) => cs.act("projectowneradd", { label: "act.projectowneradd.label.project" }) };
+/** @param {Page} p */
 const reasonBox = (p) => p.root().querySelector(".mk-slot textarea");
 
 test("R107 the weight marks are read by key: a marked act draws the name its key holds", async () => {
@@ -24,7 +36,9 @@ test("R107 the weight marks are read by key: a marked act draws the name its key
   assert.equal(mark.textContent, word("weight.reasoned.name"));
 });
 
-for (const [screen, ops, path] of [[members, ["memberadd", "memberset", "expertiseconfirm", "membercaps"], "/app/members"], [project, ["projectowneradd"], "/app/project/P1"]]) {
+/** each screen with its acts marked Reasoned, and the address it is drawn at @type {[Screen, string[], string][]} */
+const REASONED = [[members, ["memberadd", "memberset", "expertiseconfirm", "membercaps"], "/app/members"], [project, ["projectowneradd"], "/app/project/P1"]];
+for (const [screen, ops, path] of REASONED) {
   for (const op of ops) {
     test(`R107 ${op} (marked Reasoned, no weight) opens the reason box and sends nothing until a reason is given, then sends it as reason`, async () => {
       const p = await boot({ screens: [screen], path, plane: { whoami: ok(WHO) } });
@@ -39,7 +53,7 @@ for (const [screen, ops, path] of [[members, ["memberadd", "memberset", "experti
       box.value = "because the team asked";
       await p.click(p.root().querySelector('[data-shell="reason-send"]'));
       assert.equal(p.byOp(op).length, 1);
-      assert.equal(p.byOp(op)[0].body.reason, "because the team asked");
+      assert.equal(p.byOp(op)[0]?.body.reason, "because the team asked");
     });
   }
 }

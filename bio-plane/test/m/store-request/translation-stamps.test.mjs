@@ -7,7 +7,11 @@ import { storeWorld } from "./fixtures.mjs";
 import { innerRequest, TRANSLATION_ACTS as ACTS } from "../../../src/store-request/index.mjs";
 
 import { OPS } from "../../../src/op-declarations/index.mjs";
-const Q = (r) => new URL(r.url).searchParams;
+/** @import { InnerRequest } from '../../../src/store-request/index.mjs' */
+/** @import { Member } from './door.mjs' */
+/* `URL` reads its argument as text (`String`), whatever was handed in */
+/** @param {InnerRequest} r */
+const Q = (r) => new URL(String(r.url)).searchParams;
 
 test("R7: the translation acts carry `by` and `translations` carries `viewer` as the session's member id, a forged one dropped; a non-session caller carries `class:<cls>`", async () => {
   const w = await storeWorld();
@@ -25,6 +29,7 @@ test("R7: in a world, a second administrator grants a language and reads `transl
   const w = await storeWorld();
   const bea = await w.signIn("bea", { admin: true });
   const ruth = await w.signIn("ruth");
+  /** @param {Member} as */
   const read = (as) => w.door({ url: "/api/?op=translations&language=es", init: { method: "GET" } }, as);
   assert.equal((await read(bea)).json.result.ok, true);
   assert.equal((await read(ruth)).json.result.reason, "TRANSLATION_NOT_GRANTED", "control");

@@ -9,21 +9,45 @@ import { SESSION_MS } from "./limits.mjs";
 import * as ui from "./ui.mjs";
 import { StewardsStore } from "./store.mjs";
 
+/** @import { ConfigEnv, OpenConfig, Kind, Body, StewardKey } from "./config.mjs" */
+/** @import { OpName, IntakeAnswer, SigninAnswer, SessionRead, ListAnswer, GetAnswer, DecideAnswer, ReinstateAnswer, RegisterAnswer, PurgeAnswer } from "./store.mjs" */
+
 export { StewardsStore };
 export { KINDS, DECISIONS, SHARED_SERVICES, checkOpen, checkAccount } from "./config.mjs";
 
+/**
+ * The Worker's env: the vars and secrets config.mjs reads. Its two bindings, `STORE` (the store's Durable Object
+ * namespace) and `NOTIFY` (the mail binding), are hosts the tool has no description of: they are read, of no stated
+ * kind, only where `store` and `notify` take the env.
+ * @typedef {ConfigEnv} Env */
+/** A route the Worker answers: its path, its methods, and the page or report it names.
+ * @typedef {{path: string, methods: ReadonlyArray<string>, page?: number, ref?: string | undefined}} Route */
+/** The refusals the Worker answers with, each with its words.
+ * @typedef {"NOT_YET_OPEN"|"REPORT_BODY_TOO_LARGE"|"BODY_TOO_LARGE"|"REPORT_KIND_UNKNOWN"|"REPORT_CONCERNS_INVALID"|"REPORT_DESCRIPTION_INVALID"|"REPORT_CONTACT_INVALID"|"REPORT_RATE_LIMITED"|"INTAKE_FULL"|"INTAKE_UNAVAILABLE"|"STEWARD_SIGNIN_REFUSED"|"STEWARD_SIGNIN_LIMITED"|"STEWARD_SESSION_REQUIRED"|"CREDENTIAL_IN_ADDRESS"|"ORIGIN_REFUSED"|"NO_SUCH_REPORT"|"DECISION_UNKNOWN"|"NO_REASON"|"WITHDRAW_TARGET_INVALID"|"NOT_WITHDRAWN"|"NOT_FOUND"|"METHOD_NOT_ALLOWED"} RefusalCode */
+/** What a refusal adds to its answer: the seconds to wait, or the field refused.
+ * @typedef {{retryAfter?: number, field?: string}} RefusalExtra */
+/** A value as JSON carries it, for the canonical form (R22).
+ * @typedef {string | number | boolean | null | undefined | JsonList | JsonRecord} Json */
+/** @typedef {Json[]} JsonList */
+/** @typedef {{[key: string]: Json}} JsonRecord */
+
 const COOKIE = "steward_session";
 const enc = new TextEncoder();
+/** @param {ArrayBuffer | Uint8Array} buf @returns {string} */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** @param {string} s @returns {Promise<string>} */
 const sha256 = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 
 /* R4: the source, a keyed fingerprint of the connecting address; one shared source when none is stated. */
+/** @param {Request} request @param {OpenConfig} cfg @returns {Promise<string>} */
 async function sourceOf(request, cfg) {
   const ip = request.headers.get("cf-connecting-ip") || "";
   const key = await crypto.subtle.importKey("raw", enc.encode(cfg.sourceKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", key, enc.encode(ip)));
 }
 
+/* The Worker's call to its own store; the answer is decoded where each op's caller reads it. */
+/** @param env the Worker's env, whose store binding the tool has no description of @returns {(op: OpName, args: Record<string, unknown>) => Promise<unknown>} */
 function store(env) {
   const stub = env.STORE.get(env.STORE.idFromName("stewards"));
   return async (op, args) => {
@@ -33,6 +57,7 @@ function store(env) {
   };
 }
 
+/** @param {Request} request @returns {boolean} */
 const wantsJson = (request) => (request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")
   || (request.headers.get("accept") || "").toLowerCase().includes("application/json");
 
@@ -61,18 +86,21 @@ const WORDS = {
   METHOD_NOT_ALLOWED: localize("stewards.index.method_not_allowed", "That method is not allowed here."),
 };
 
+/** @param {Request} request @param {number} status @param {RefusalCode} code @param {RefusalExtra} [extra] @param {boolean} [steward] @returns {Response} */
 function refuse(request, status, code, extra = {}, steward = false) {
-  const headers = extra.retryAfter ? { "retry-after": String(extra.retryAfter) } : {};
+  /** @type {Record<string, string>} */
+  const headers = extra.retryAfter ? /** @type {Record<string, string>} */ ({ "retry-after": String(extra.retryAfter) }) : {};
   if (wantsJson(request)) return Response.json({ ok: false, code, message: WORDS[code], ...extra }, { status, headers: { "cache-control": "no-store", ...headers } });
   return ui.html(ui.refusedPage(status, code, WORDS[code], { steward }), status, headers);
 }
 
 /* A body read no further than `cap` bytes; null past it. */
+/** @param {Request} request @param {number} cap @returns {Promise<string | null>} */
 async function readCapped(request, cap) {
   const len = Number(request.headers.get("content-length"));
   if (Number.isFinite(len) && len > cap) return null;
   if (!request.body) return "";
-  const reader = request.body.getReader(), parts = [];
+  const reader = request.body.getReader(), parts = /** @type {Uint8Array[]} */ ([]);
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -87,12 +115,15 @@ async function readCapped(request, cap) {
   return new TextDecoder().decode(all);
 }
 
+/* The request's own body: its fields by name, of no known kind until each is checked where it is read. */
+/** @param {Request} request @param {string} text @returns {Body} */
 function parseBody(request, text) {
   const type = (request.headers.get("content-type") || "").toLowerCase();
   if (type.startsWith("application/json")) {
-    try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
+    try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? /** @type {Body} the request's own body, its fields read as unknown */ (v) : {}; } catch { return {}; }
   }
   if (type.startsWith("application/x-www-form-urlencoded")) {
+    /** @type {Body} */
     const out = {};
     for (const [k, v] of new URLSearchParams(text)) out[k] = v;
     if ("withdraw_service" in out || "withdraw_item" in out) {
@@ -104,6 +135,7 @@ function parseBody(request, text) {
   return {};
 }
 
+/** @type {Readonly<Record<string, ReadonlyArray<string>>>} */
 const ROUTES = {
   "/": ["GET"], "/report": ["POST"], "/guide": ["GET"], "/withdrawals": ["GET"],
   "/steward": ["GET"], "/steward/signin": ["POST"], "/steward/signout": ["POST"], "/steward/reports": ["GET"],
@@ -111,8 +143,9 @@ const ROUTES = {
 };
 export const ROUTE_PATHS = Object.freeze([...Object.keys(ROUTES), "/steward/reports/<n>", "/steward/report/<ref>"]);
 
+/** @param {string} path @returns {Route | null} */
 function routeOf(path) {
-  if (ROUTES[path]) return { path, methods: ROUTES[path] };
+  if (ROUTES[path]) return { path, methods: /** @type {ReadonlyArray<string>} present, as just read */ (ROUTES[path]) };
   let m = /^\/steward\/reports\/([1-9][0-9]{0,6})$/.exec(path);
   if (m) return { path: "/steward/reports", methods: ["GET"], page: Number(m[1]) };
   m = /^\/steward\/report\/([^/]{1,64})$/.exec(path);
@@ -120,11 +153,14 @@ function routeOf(path) {
   return null;
 }
 
+/** @param {Json} v @returns {string} */
 const canonical = (v) => Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
   : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`
   : JSON.stringify(v);
+/** @param {string} body @returns {Response} */
 const canonicalResponse = (body) => new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
+/** @param {Request} request @param {Env} env @returns {Promise<Response>} */
 async function handle(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
@@ -146,14 +182,16 @@ async function handle(request, env) {
 }
 
 /* R3, R4, R14. */
+/** @param {Request} request @param {Env} env @param {OpenConfig} cfg @returns {Promise<Response>} */
 async function intake(request, env, cfg) {
   const text = await readCapped(request, CAPS.body);
   if (text == null) return refuse(request, 400, "REPORT_BODY_TOO_LARGE", { field: "the whole report" });
   const v = validateReport(parseBody(request, text));
   if (v.code) return refuse(request, 400, v.code, { field: v.field });
+  /** @type {IntakeAnswer} */
   let answer;
   try {
-    answer = await store(env)("intake", { source: await sourceOf(request, cfg), now: Date.now(), report: v.report });
+    answer = /** @type {IntakeAnswer} the store's answer on the module's own channel */ (await store(env)("intake", { source: await sourceOf(request, cfg), now: Date.now(), report: v.report }));
   } catch {
     return refuse(request, 503, "INTAKE_UNAVAILABLE");
   }
@@ -164,6 +202,7 @@ async function intake(request, env, cfg) {
   return ui.html(ui.receivedPage(answer.ref, v.report.contact != null));
 }
 
+/** @param env the Worker's env, whose mail binding the tool has no description of @param {OpenConfig} cfg @param {Request} request @param {{ref: string, received: number, kind: Kind}} facts @returns {Promise<void>} */
 async function notify(env, cfg, request, { ref, received, kind }) {
   try {
     if (!cfg.address) return;
@@ -181,13 +220,15 @@ async function notify(env, cfg, request, { ref, received, kind }) {
 }
 
 /* R22. */
+/** @param {Request} request @param {Env} env @returns {Promise<Response>} */
 async function publicRegister(request, env) {
-  const { register } = await store(env)("register", {});
+  const { register } = /** @type {RegisterAnswer} the store's answer on the module's own channel */ (await store(env)("register", {}));
   const rows = register.map(({ service, item, since, kind }) => ({ service, item, since, kind }));
   if ((request.headers.get("accept") || "").toLowerCase().includes("application/json")) return canonicalResponse(canonical(rows));
   return ui.html(ui.publicRegisterPage(rows));
 }
 
+/** @param {Request} request @returns {string | null} */
 function cookieOf(request) {
   for (const part of (request.headers.get("cookie") || "").split(";")) {
     const [k, ...v] = part.trim().split("=");
@@ -195,8 +236,10 @@ function cookieOf(request) {
   }
   return null;
 }
+/** @param {string} value @param {number} maxAge @returns {string} */
 const setCookie = (value, maxAge) => `${COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/steward; Max-Age=${maxAge}`;
 
+/** @param {string} a @param {string} b @returns {boolean} */
 function equalHex(a, b) {
   if (a.length !== b.length) return false;
   let d = 0;
@@ -205,6 +248,7 @@ function equalHex(a, b) {
 }
 
 /* R8–R13. */
+/** @param {Request} request @param {Env} env @param {OpenConfig} cfg @param {Route} route @param {URL} url @returns {Promise<Response>} */
 async function steward(request, env, cfg, route, url) {
   const call = store(env);
   const json = wantsJson(request);
@@ -220,21 +264,23 @@ async function steward(request, env, cfg, route, url) {
     const same = equalHex(digest, entry ? entry.sha : "0".repeat(64));
     const match = !!entry && same && typeof key === "string" && key.length > 0;
     const session = hex(crypto.getRandomValues(new Uint8Array(32)));
-    const r = await call("signin", { source: await sourceOf(request, cfg), now, match, name: entry?.name ?? null,
-      hash: await sha256(session), expires: now + SESSION_MS });
+    const r = /** @type {SigninAnswer} the store's answer on the module's own channel */ (await call("signin", { source: await sourceOf(request, cfg), now, match, name: entry?.name ?? null,
+      hash: await sha256(session), expires: now + SESSION_MS }));
     if (r.refused === "STEWARD_SIGNIN_LIMITED") return refuse(request, 429, r.refused, { retryAfter: r.retryAfter }, true);
     if (r.refused) return refuse(request, 401, r.refused, {}, true);
+    /** @type {Record<string, string>} */
     const headers = { "set-cookie": setCookie(session, SESSION_MS / 1000), "cache-control": "no-store" };
-    if (json) return Response.json({ ok: true, name: entry.name }, { headers });
+    if (json) return Response.json({ ok: true, name: /** @type {StewardKey} signed in, so found */ (entry).name }, { headers });
     return new Response(null, { status: 303, headers: { ...headers, location: "/steward" } });
   }
 
   /* Every other steward route reads the session from the cookie only. */
   const value = cookieOf(request);
-  let name = null, hash = null;
+  /** @type {string | null} */
+  let name = null, hash = /** @type {string | null} */ (null);
   if (value) {
     hash = await sha256(value);
-    const s = await call("session", { hash, now });
+    const s = /** @type {SessionRead} the store's answer on the module's own channel */ (await call("session", { hash, now }));
     if (s.ok) {
       if (cfg.stewards.some((x) => x.name === s.name)) name = s.name;
       else await call("signout", { hash }); /* R10: a removed steward's session ends at its next use. */
@@ -246,21 +292,22 @@ async function steward(request, env, cfg, route, url) {
   if (route.path === "/steward") return ui.html(ui.stewardHome(name));
   if (route.path === "/steward/signout") {
     await call("signout", { hash });
+    /** @type {Record<string, string>} */
     const headers = { "set-cookie": setCookie("", 0), "cache-control": "no-store" };
     return json ? Response.json({ ok: true }, { headers }) : new Response(null, { status: 303, headers: { ...headers, location: "/steward" } });
   }
   if (route.path === "/steward/reports") {
     const n = route.page || 1;
-    const r = await call("list", { page: n });
+    const r = /** @type {ListAnswer} the store's answer on the module's own channel */ (await call("list", { page: n }));
     return json ? Response.json({ ok: true, page: n, more: r.more, reports: r.reports }) : ui.html(ui.reportsPage(r.reports, n, r.more));
   }
   if (route.path === "/steward/report") {
-    const r = await call("get", { ref: route.ref });
+    const r = /** @type {GetAnswer} the store's answer on the module's own channel */ (await call("get", { ref: route.ref }));
     if (r.refused) return refuse(request, 404, r.refused, {}, true);
     return json ? Response.json(r) : ui.html(ui.reportDetailPage(r));
   }
   if (route.path === "/steward/withdrawals") {
-    const { register } = await call("register", {});
+    const { register } = /** @type {RegisterAnswer} the store's answer on the module's own channel */ (await call("register", {}));
     const body = canonical(register);
     return canonicalResponse(canonical({ register, sha256: await sha256(body) }));
   }
@@ -268,17 +315,18 @@ async function steward(request, env, cfg, route, url) {
   if (text == null) return refuse(request, 413, "BODY_TOO_LARGE", {}, true);
   const b = parseBody(request, text);
   if (route.path === "/steward/decide") {
-    const r = await call("decide", { ref: b.ref, decision: b.decision, reason: b.reason, withdraw: b.withdraw, steward: name, now });
+    const r = /** @type {DecideAnswer} the store's answer on the module's own channel */ (await call("decide", { ref: b.ref, decision: b.decision, reason: b.reason, withdraw: b.withdraw, steward: name, now }));
     if (r.refused) return refuse(request, r.refused === "NO_SUCH_REPORT" ? 404 : 400, r.refused, {}, true);
     return json ? Response.json(r) : new Response(null, { status: 303, headers: { location: `/steward/report/${encodeURIComponent(r.ref)}` } });
   }
   /* /steward/reinstate */
-  const r = await call("reinstate", { service: b.service, item: b.item, reason: b.reason, steward: name, now });
+  const r = /** @type {ReinstateAnswer} the store's answer on the module's own channel */ (await call("reinstate", { service: b.service, item: b.item, reason: b.reason, steward: name, now }));
   if (r.refused) return refuse(request, 400, r.refused, {}, true);
   return json ? Response.json(r) : new Response(null, { status: 303, headers: { location: `/steward/report/${encodeURIComponent(r.ref)}` } });
 }
 
 export default {
+  /** @param {Request} request @param {Env} env @returns {Promise<Response>} */
   async fetch(request, env) {
     try {
       return await handle(request, env);
@@ -288,10 +336,11 @@ export default {
     }
   },
   /* R15: the daily purge. */
+  /** @param {unknown} _event @param {Env} env @returns {Promise<void>} */
   async scheduled(_event, env) {
     const cfg = readConfig(env);
     if (!cfg.open) return;
-    const r = await store(env)("purge", { now: Date.now(), contactDays: cfg.contactDays, reportDays: cfg.reportDays });
+    const r = /** @type {PurgeAnswer} the store's answer on the module's own channel */ (await store(env)("purge", { now: Date.now(), contactDays: cfg.contactDays, reportDays: cfg.reportDays }));
     console.log(`stewards: purge erased ${r.contactsErased} contacts and deleted ${r.reportsDeleted} reports`);
   },
 };

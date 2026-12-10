@@ -12,29 +12,35 @@ import { NOTICE_KINDS, NOTICE_PROJECTS_MAX, DUTIES_MAX, POLICY_CHANGES_MAX, POLI
   ACCOUNT_ITEMS_MAX, INVESTIGATION_ITEMS_MAX, WATCHED_ITEMS_MAX, FETCH_DONE_MAX, FETCH_DONE_DAYS, INGEST_NOTICE_MAX, INGEST_NOTICE_DAYS, READING_ENDED_MAX, READING_ENDED_DAYS } from "../../../src/notice-producers/index.mjs";
 import { SECURITY_DAYS } from "../../../src/credentials/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Membership, SqlBinding } from "../../../src/membership/index.mjs" */
+/** @import { World } from "../money-checks/fixture.mjs" */
+/** @import { NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
 
 const NOW = "2026-10-06T12:00:00Z";
+/** queue R1's class of each kind, as NOTICE_KINDS states it. */
+const KIND_CLASS = new Map(Object.entries(NOTICE_KINDS));
 const P = "PROJ-2026-0001-alpha", H = "PROJ-2026-0002-hidden";
-const day = (value) => ({ value, precision: "day", zone: "UTC" });
+const day = (/** @type {string} */ value) => ({ value, precision: "day", zone: "UTC" });
 
 /* One answer of each provider, for any project or member asked. */
+/** @param {[string, unknown][]} [calls] */
 function providers(calls = []) {
   return {
     people: { listChecks: () => ({ ok: true, checks: [{ check: "CHK-1", version: 1, condition: { from: { line: "holds" } } }] }),
-      checkResults: ({ project }) => { calls.push(["people", project]); return { ok: true, checks: [{ check: "CHK-1", version: 1, name: "a check", gated: false,
+      checkResults: (/** @type {{project?: unknown}} */ { project }) => { calls.push(["people", project]); return { ok: true, checks: [{ check: "CHK-1", version: 1, name: "a check", gated: false,
         denominator: "a set", results: [{ result_id: `r-${project}`, derivation: { rows: [] }, denominator: { label: "a set", counted: 3 }, at: NOW }], truncated: false }] }; } },
-    moneyChecks: { noticed: ({ project }) => { calls.push(["money-checks", project]); return { ok: true, project, truncated: false, items: [{ result_id: `m-${project}`,
+    moneyChecks: { noticed: (/** @type {{project?: unknown}} */ { project }) => { calls.push(["money-checks", project]); return { ok: true, project, truncated: false, items: [{ result_id: `m-${project}`,
       detector_id: "md-1", version: 1, label: "Noticed", detector_label: "a detector", subject: { kind: "pattern" }, numerator: { value: "1" },
       denominator: { value: "2" }, derivation: {}, inputs: [], at: NOW, gate: { gold_set: "g", false_alarm_rate: "0.1" } }] }; } },
     answers: { standingAnswersFor: () => ({ ok: true, cursor: null, entries: [{ question: { id: "STQ-1", question: "q?" }, run: 1, at: NOW,
       finds: { ids: ["x"] }, answer: null, held_back: { condition: "not_deployed" }, withheld: [] }] }) },
-    duties: { dutiesOf: ({ entity }) => ({ ok: true, entity, duties: [{ duty_id: "DUT-1", adoption: { by: "member:alice" }, performance: { act: "post it" } }], truncated: false }),
+    duties: { dutiesOf: (/** @type {{entity?: unknown}} */ { entity }) => ({ ok: true, entity, duties: [{ duty_id: "DUT-1", adoption: { by: "member:alice" }, performance: { act: "post it" } }], truncated: false }),
       occurrencesOf: () => ({ ok: true, occurrences: [{ key: "OCC-1", trigger: { kind: "date", ref: "2026-01-01" }, due: { date: day("2026-01-11"), basis_kind: "rule" },
         state: "overdue", why: "passed", evidence: [], question: "Was it done by 2026-01-11?" }] }) },
-    inquiry: { datedWaits: ({ member }) => ({ ok: true, member, waits: [{ inquiry: "INQ-1", index: 0, text: "a reply", description: "from the office",
+    inquiry: { datedWaits: (/** @type {{member?: unknown}} */ { member }) => ({ ok: true, member, waits: [{ inquiry: "INQ-1", index: 0, text: "a reply", description: "from the office",
       date: "2026-10-01", set_by: member, set_at: NOW, state: "due" }] }) },
     credentials: { securityLevel: () => ({ level: "High", levelAt: "2026-10-06T11:00:00Z" }),
-      securityMap: ({ from, to }) => { const f = Date.parse(from), t = Date.parse(to);
+      securityMap: (/** @type {{from: string, to: string}} */ { from, to }) => { const f = Date.parse(from), t = Date.parse(to);
         return { ok: true, from, to, step: "hour", buckets: Array.from({ length: Math.ceil((t - f) / 3600e3) }, (_, i) => {
           const start = new Date(f + i * 3600e3).toISOString().replace(/\.\d+Z$/, "Z");
           const n = start >= "2026-10-06T11:00:00Z" ? 40 : 0;
@@ -42,7 +48,7 @@ function providers(calls = []) {
     aiAccounts: { projectAccountsSuspended: () => [{ project: P, member: "alice", since: "2026-10-02T00:00:00Z", key: `${P}|alice|2026-10-02T00:00:00Z` }] },
     following: { policyChanges: () => ({ ok: true, cursor: null, changes: [{ watch: 7, standard: "STD-1", address: "https://example.org/p",
       before: { capture: "a".repeat(64), at: "2026-09-01T00:00:00Z" }, after: { capture: "b".repeat(64), at: "2026-10-01T00:00:00Z" }, amendment_held: false }] }) },
-    standards: { standardRead: ({ id }) => ({ ok: true, id, cite: "a policy", declared_by: "member:alice" }) },
+    standards: { standardRead: (/** @type {{id?: unknown}} */ { id }) => ({ ok: true, id, cite: "a policy", declared_by: "member:alice" }) },
     fileSafety: { scanFindings: () => ({ ok: true, truncated: false, cursor: "1", findings: [{ captureSha: "c".repeat(64), note_id: "FSN-1",
       tool: "clamav", engine: "clamav", findings: ["Xls.Downloader.Agent-917"], at: NOW }] }),
       securityToolEvents: () => ({ ok: true, truncated: false, cursor: "2", events: [{ tool_id: "scanii-1", event: "added", at: "2026-10-01T00:00:00Z" },
@@ -69,14 +75,18 @@ function providers(calls = []) {
   };
 }
 /* membership as the real one answers, with alice an administrator besides (R12's recipient). */
-const adminAlice = (m) => ({ participation: (...a) => m.participation(...a), projectOwners: (...a) => m.projectOwners(...a),
+/** @param {Membership} m */
+const adminAlice = (m) => ({ participation: (/** @type {SqlBinding} */ project, /** @type {SqlBinding} */ member) => m.participation(project, member),
+  projectOwners: (/** @type {SqlBinding} */ project) => m.projectOwners(project),
   memberFacts: () => ({ status: "active" }), activeAdmins: () => ["alice"] });
+/** @param {NoticeProducersDeps | ((w: World) => NoticeProducersDeps)} [over] */
 function setup(over = {}) {
   const w = world();
   w.project(P, ["alice"]);
   w.project(H, ["bob"]);
   w.st.sql.exec(`CREATE TABLE IF NOT EXISTS duties (duty_id TEXT, obligor TEXT)`);
   w.st.sql.exec(`INSERT INTO duties VALUES ('DUT-1', 'ENT-2026-0001')`);
+  /** @type {[string, unknown][]} */
   const calls = [];
   const n = fresh(w.host, { membership: w.membership, ...providers(calls), ...(typeof over === "function" ? over(w) : over) });
   return { w, n, calls, ...reader(n) };
@@ -99,13 +109,13 @@ test("R1: every item R2–R6, R12–R17 and R24 derive for this member and viewe
     "FINDING::milestone-overdue::k-ms", "OBLIGATION::milestone-reminder::k-msr", "FINDING::project-quiet::k-quiet",
     "FINDING::review-comment-left-out::CASE-1::1::alice"].sort());
   for (const it of r.items) {
-    assert.equal(it.class, NOTICE_KINDS[it.kind], it.kind);
+    assert.equal(it.class, KIND_CLASS.get(it.kind), it.kind);
     assert.ok(it.case && Array.isArray(it.case.ancestors), "a home set from the walk passed in");
     assert.ok(Array.isArray(it.options));
     assert.equal("disposition" in it, false, "queue's mint gives the disposition");
   }
   assert.deepEqual(asked.homes.filter((s) => s.includes(P)).length >= 2, true, "the walk asked from the projects");
-  assert.deepEqual(m["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"].options, [{ id: "opt", on: ["DUT-1"] }], "queue's options for the subject");
+  assert.deepEqual(m["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"]?.options, [{ id: "opt", label: "opt", weight: "single", on: ["DUT-1"] }], "queue's options for the subject");
   assert.deepEqual(r.facts, { projects: { bound: NOTICE_PROJECTS_MAX, truncated: false }, interest_check: { truncated: false },
     money_detector: { truncated: false }, standing_answer: { bound: 1000, truncated: false },
     temporal_expectation: { bound: DUTIES_MAX, truncated: false }, inquiry_recheck: { truncated: false },
@@ -133,7 +143,7 @@ test("R1: with no walk and no options passed, an item is ungrouped and carries o
   const { read } = setup();
   const r = read("alice", { now: NOW, homes: false, options: false });
   for (const it of r.items) assert.equal(it.case.ancestors.filter((a) => a.depth !== 0).length, 0);
-  assert.deepEqual(byId(r)["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"].options, []);
+  assert.deepEqual(byId(r)["FINDING::temporal-expectation-due::DUT-1::OCC-1::overdue"]?.options, []);
 });
 
 test("R1: writes nothing and never throws; a provider that throws contributes no item and is named in facts.failed, the others still answer", () => {
@@ -149,8 +159,8 @@ test("R1: writes nothing and never throws; a provider that throws contributes no
   assert.deepEqual(r.items.map((i) => i.kind).sort(), ["money-detector-noticed", "project-account-suspended", "standing-answer", "temporal-expectation-due"]);
   /* a provider throwing part-way contributes nothing at all */
   let calls = 0;
-  const part = setup({ duties: { dutiesOf: ({ entity }) => ({ ok: true, entity, truncated: false, duties: [{ duty_id: "DUT-1", adoption: { by: "member:alice" } },
-    { duty_id: "DUT-2", adoption: { by: "member:alice" } }] }), occurrencesOf: ({ dutyId }) => { if (++calls === 2) throw new Error("x");
+  const part = setup({ duties: { dutiesOf: (/** @type {{entity?: unknown}} */ { entity }) => ({ ok: true, entity, truncated: false, duties: [{ duty_id: "DUT-1", adoption: { by: "member:alice" } },
+    { duty_id: "DUT-2", adoption: { by: "member:alice" } }] }), occurrencesOf: (/** @type {{dutyId?: unknown}} */ { dutyId }) => { if (++calls === 2) throw new Error("x");
     return { ok: true, occurrences: [{ key: `OCC-${dutyId}`, state: "overdue", due: { date: day("2026-01-11") }, evidence: [] }] }; } } });
   const pr = part.read("alice", { now: NOW });
   assert.deepEqual(pr.items.filter((i) => i.kind === "temporal-expectation-due"), []);
@@ -174,7 +184,7 @@ test("R1: a projects bound of 50 in id order, stated with truncated when a furth
 
 test("R5: at most 500 duties derived a read, the cut stated", () => {
   const many = Array.from({ length: DUTIES_MAX + 1 }, (_, i) => ({ duty_id: `DUT-${i}`, adoption: { by: "member:zed" } }));
-  const { read } = setup({ duties: { dutiesOf: ({ entity }) => ({ ok: true, entity, duties: many, truncated: false }), occurrencesOf: () => ({ ok: true, occurrences: [] }) } });
+  const { read } = setup({ duties: { dutiesOf: (/** @type {{entity?: unknown}} */ { entity }) => ({ ok: true, entity, duties: many, truncated: false }), occurrencesOf: () => ({ ok: true, occurrences: [] }) } });
   assert.deepEqual(read("alice", { now: NOW }).facts.temporal_expectation, { bound: DUTIES_MAX, truncated: true });
 });
 

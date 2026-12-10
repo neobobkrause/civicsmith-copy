@@ -6,6 +6,8 @@
    This file is data only (R5, R7): `index.mjs`' `family()` merges each share into its owner's family (its `ops` and
    `extra` merged), as it merges `T45_SHARES`. */
 
+/** @import { Shares, FamilyDecl, Stamp } from "./index.mjs" */
+/** @type {Shares} */
 const T46_SHARES = Object.freeze({
   /* instance-setup R79 (R50; DEC-162, DEC-175): how much is explained to a member, set by the member alone as the screen
      language is (`memberlanguageset`'s posture, `sessionact`: a session's only, no working capability), `level` and

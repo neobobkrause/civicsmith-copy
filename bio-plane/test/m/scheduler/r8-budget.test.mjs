@@ -6,38 +6,105 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Scheduler } from "../../../src/scheduler/index.mjs";
 import { alarmDouble } from "../../alarm-double.mjs";
+/** @import { AlarmAnswer, BeatFields, Consumer, Fields, Instant, SchedulerStorage } from "../../../src/scheduler/index.mjs" */
+/** @import { AlarmDouble, AlarmStorage } from "../../alarm-double.mjs" */
+/** @import { ClockContext } from "./fixture.mjs" */
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const BUDGET = 50, SLOW = 20;
 
-/** A promise opened from outside. */
-const gate = () => { let open, fail; const p = new Promise((res, rej) => { open = res; fail = rej; }); return { p, open, fail }; };
-const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok(), "the condition came true"); };
+/** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined || x === null) assert.fail(`not found: ${what}`); return x; };
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A consumer's answer under its key (stated `unknown`), asserted an object to read by member.
+ *  @param {unknown} x @param {string} what @returns {Fields} */
+const fields = (x, what) => { if (!isFields(x)) assert.fail(`not an object: ${what}`); return x; };
+/** A member read as text, asserted text. @param {unknown} x @param {string} what @returns {string} */
+const text = (x, what) => { if (typeof x !== "string") assert.fail(`not text: ${what}`); return x; };
+/** Whether a value read back from `sched_beat` is the heartbeat the scheduler wrote there (its own channel).
+ *  @param {unknown} v @returns {v is BeatFields} */
+const isBeat = (v) => typeof v === "object" && v !== null;
+/** The heartbeat the scheduler stored, read back, asserted present. @param {unknown} v @returns {BeatFields} */
+const beatOf = (v) => { if (!isBeat(v)) assert.fail("no heartbeat stored"); return v; };
+/** The alarm double's storage at the members the scheduler uses, each call handed to the double as it is made.
+ *  @param {AlarmStorage} d @returns {SchedulerStorage} */
+const held = (d) => ({ get: (key) => d.get(key), put: (key, value) => d.put(key, value), getAlarm: () => d.getAlarm(),
+                       setAlarm: (at) => d.setAlarm(at), deleteAlarm: () => d.deleteAlarm() });
 
-/** A scheduler over the alarm double. `ticks` records each consumer's ticks as `[name, now, started]`. */
+/** A promise opened from outside. @typedef {{p: Promise<unknown>, open: (v?: unknown) => void}} Gate */
+/** @returns {Gate} */
+const gate = () => {
+  /** @type {(v?: unknown) => void} */
+  let open = () => {};
+  /** @type {Promise<unknown>} */
+  const p = new Promise((res) => { open = (v) => res(v); }); return { p, open };
+};
+/** @param {() => boolean} ok */
+const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await pause(5); assert.ok(ok(), "the condition came true"); };
+/** A real wait of `ms`. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** One tick a consumer was told: its name, the firing's instant, and the instant its own work began. @typedef {[string, number, number]} TickSeen */
+/** What `build` makes the scheduler with: the budget and slow threshold, the alarm double, and a storage in its place.
+ *  @typedef {{budgetMs?: number, slowMs?: number, double?: AlarmDouble, st?: SchedulerStorage | null}} BuildOptions */
+/** What a consumer `add` registers waits for (`hold`), and whether its tick throws. @typedef {{hold?: Gate | null, fail?: boolean}} AddOptions */
+/** A scheduler over the alarm double: the double, the scheduler, the ticks told, each consumer's dues asked, how a
+ *  consumer is added, and the heartbeat as stored.
+ *  @typedef {{d: AlarmDouble, s: Scheduler, ticks: TickSeen[], dues: {[name: string]: number},
+ *  add: (name: string, options?: AddOptions) => void, beat: () => BeatFields}} Built */
+
+/** A scheduler over the alarm double. `ticks` records each consumer's ticks as `[name, now, started]`.
+ *  @param {BuildOptions} [options] @returns {Built} */
 function build({ budgetMs = BUDGET, slowMs = SLOW, double = alarmDouble(), st = null } = {}) {
   const d = double;
-  const s = new Scheduler({ storage: st || d.storage, budgetMs, slowMs });
+  const s = new Scheduler({ storage: st || held(d.storage), budgetMs, slowMs });
+  /** @type {TickSeen[]} */
   const ticks = [];
+  /** @type {{[name: string]: number}} */
   const dues = {};
-  /** A consumer due until its tick has finished; the tick waits for `hold` when given, and answers `{done}` under its key. */
+  /** A consumer due until its tick has finished; the tick waits for `hold` when given, and answers `{done}` under its key.
+   *  @param {string} name @param {AddOptions} [options] */
   const add = (name, { hold = null, fail = false } = {}) => {
     let finished = false;
     dues[name] = 0;
-    s.register("scheduler-test", { name, key: name,
-      due: () => { dues[name]++; return finished ? null : NOW; }, wake: () => (finished ? null : NOW),
+    /** @type {Consumer} */
+    const c = { name, key: name,
+      due: () => { dues[name] = (dues[name] ?? 0) + 1; return finished ? null : NOW; }, wake: () => (finished ? null : NOW),
       tick: async (now, rank, started) => {
         ticks.push([name, now, started]);
         if (hold) await hold.p;
         finished = true;
         if (fail) throw new Error(`${name} broke`);
         return { [name]: { done: true } };
-      } });
+      } };
+    s.register("scheduler-test", c);
   };
-  return { d, s, ticks, dues, add, beat: () => d.storage.kv.get("sched_beat") };
+  return { d, s, ticks, dues, add, beat: () => beatOf(d.storage.kv.get("sched_beat")) };
 }
-const fire = (w, now = NOW) => { let r; return w.d.run(async () => { r = await w.s.onAlarm(now); }).then(() => r); };
-const captureLog = (t) => { const lines = []; t.mock.method(console, "log", (l) => lines.push(l)); return () => lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); };
+/** One firing inside the alarm double's run: `onAlarm`'s answer. @param {Built} w @param {number} [now] @returns {Promise<AlarmAnswer>} */
+const fire = (w, now = NOW) => {
+  /** @type {AlarmAnswer | undefined} */
+  let r;
+  return w.d.run(async () => { r = await w.s.onAlarm(now); }).then(() => found(r, "the firing's answer"));
+};
+/** A test's context, as `captureLog` uses it: its mock, replacing the console's `log`.
+ *  @typedef {{mock: {method: (object: typeof console, methodName: "log", implementation: (l: unknown) => number) => unknown}}} LogContext */
+/** The structured lines the scheduler writes to its operator's log while the test `t` runs, each parsed (its own channel).
+ *  @param {LogContext} t @returns {() => unknown[]} */
+const captureLog = (t) => {
+  /** @type {unknown[]} */
+  const lines = [];
+  t.mock.method(console, "log", (l) => lines.push(l));
+  return () => lines.map((l) => { try { return parsed(text(l, "a log line")); } catch { return null; } }).filter(Boolean);
+};
+/** A log line parsed, its members read where they are checked. @param {string} l @returns {unknown} */
+const parsed = (l) => JSON.parse(l);
+/** The consumer's call a structured line records (R30, `scheduler_consumer`), or undefined where the line is not one.
+ *  @param {unknown} l @returns {Fields | undefined} */
+const consumerLine = (l) => (isFields(l) && isFields(l.scheduler_consumer) ? l.scheduler_consumer : undefined);
+/** The lines recording calls of the consumer `name`, in order. @param {unknown[]} lines @param {string} name @returns {Fields[]} */
+const callsOf = (lines, name) => lines.flatMap((l) => { const c = consumerLine(l); return c && c.name === name ? [c] : []; });
 
 test("R30: a firing whose first consumer outlasts the budget starts no further consumer; the next firing begins at the consumer after it, so the later consumer ticks before the gate opens", async (t) => {
   const g = gate();
@@ -91,18 +158,20 @@ test("R30: every consumer a firing runs is one structured line, written before t
   w.add("scanlike", { hold: g });
   w.add("quick");
   await fire(w);
-  await new Promise((r) => setTimeout(r, SLOW + 20));   // the threshold has passed with the call still held
-  const mine = () => lines().filter((l) => l.scheduler_consumer && l.scheduler_consumer.name === "scanlike").map((l) => l.scheduler_consumer);
+  await pause(SLOW + 20);   // the threshold has passed with the call still held
+  const mine = () => callsOf(lines(), "scanlike");
+  /** Its line at `i`. @param {number} i */
+  const at = (i) => found(mine()[i], `its line ${i}`);
   assert.equal(mine().length, 1, "one line exists while the call is still running, written before it ended");
-  assert.deepEqual([mine()[0].outcome, mine()[0].ended], ["running", null]);
-  assert.ok(Number.isFinite(mine()[0].started));
-  assert.equal(lines().some((l) => l.scheduler_consumer && l.scheduler_consumer.name === "quick"), false, "reading did not start in that firing");
+  assert.deepEqual([at(0).outcome, at(0).ended], ["running", null]);
+  assert.ok(Number.isFinite(at(0).started));
+  assert.equal(callsOf(lines(), "quick").length > 0, false, "reading did not start in that firing");
   g.open();
   await until(() => mine().length === 2);
-  assert.deepEqual([mine()[1].outcome, Number.isFinite(mine()[1].ended)], ["ok", true], "and one when it ended");
-  assert.equal(w.beat().slowest.name, "scanlike", "the heartbeat names the last firing's slowest consumer");
+  assert.deepEqual([at(1).outcome, Number.isFinite(at(1).ended)], ["ok", true], "and one when it ended");
+  assert.equal(found(w.beat().slowest, "the slowest call").name, "scanlike", "the heartbeat names the last firing's slowest consumer");
   await fire(w, NOW + 1);
-  const quick = lines().filter((l) => l.scheduler_consumer && l.scheduler_consumer.name === "quick").map((l) => l.scheduler_consumer);
+  const quick = callsOf(lines(), "quick");
   assert.deepEqual(quick.map((q) => q.outcome), ["ok"], "a quick call is one line, written when it ended");
 });
 
@@ -112,14 +181,15 @@ test("R31: a consumer whose call outlasts the budget is in flight at the next fi
   w.add("scanlike", { hold: g });
   w.add("reading");
   await fire(w);
-  assert.deepEqual(w.beat().inflight && Object.keys(w.beat().inflight), ["scanlike"], "the call is recorded in flight");
+  const inflight = w.beat().inflight;
+  assert.deepEqual(inflight && Object.keys(inflight), ["scanlike"], "the call is recorded in flight");
   const dues = w.dues.scanlike;
   await fire(w, NOW + 1);
   await fire(w, NOW + 2);
   assert.equal(w.ticks.filter((x) => x[0] === "scanlike").length, 1, "started once");
   assert.equal(w.dues.scanlike, dues, "its due was not asked while the call was in flight");
   g.open();
-  await new Promise((r) => setTimeout(r, 10));
+  await pause(10);
   const third = await fire(w, NOW + 3);
   assert.deepEqual(third.scanlike, { done: true }, "the result the call kept is answered at the next firing");
   assert.equal(w.ticks.filter((x) => x[0] === "scanlike").length, 1, "a finished consumer is not due, so it did not tick again");
@@ -134,9 +204,9 @@ test("R31: a call that is rejected after its firing is that consumer's { error }
   await fire(w);
   await fire(w, NOW + 1);
   g.open();
-  await new Promise((r) => setTimeout(r, 10));
+  await pause(10);
   const next = await fire(w, NOW + 2);
-  assert.match(next.scanlike.error, /scanlike broke/);
+  assert.match(text(fields(next.scanlike, "scanlike's answer").error, "its error"), /scanlike broke/);
 });
 
 test("R31: control: a consumer that settles in budget is never in the in-flight set", async () => {
@@ -151,25 +221,44 @@ test("R32: a consumer is told the instant its own work began: one that starts 6 
   let clock = NOW;
   t.mock.method(Date, "now", () => clock);
   const w = build({ budgetMs: 10_000, slowMs: 60_000 });
-  w.s.register("scheduler-test", { name: "first", key: "first", due: () => NOW, wake: () => null,
-    tick: async (now, rank, started) => { w.ticks.push(["first", now, started]); clock += 6000; return {}; } });
-  w.s.register("scheduler-test", { name: "second", key: "second", due: () => NOW, wake: () => null,
-    tick: async (now, rank, started) => { w.ticks.push(["second", now, started]); return {}; } });
+  /** @type {Consumer} */
+  const first = { name: "first", key: "first", due: () => NOW, wake: () => null,
+    tick: async (now, rank, started) => { w.ticks.push(["first", now, started]); clock += 6000; return {}; } };
+  w.s.register("scheduler-test", first);
+  /** @type {Consumer} */
+  const later = { name: "second", key: "second", due: () => NOW, wake: () => null,
+    tick: async (now, rank, started) => { w.ticks.push(["second", now, started]); return {}; } };
+  w.s.register("scheduler-test", later);
   await fire(w);
   assert.deepEqual(w.ticks.map(([n, now, started]) => [n, now, started]), [["first", NOW, NOW], ["second", NOW, NOW + 6000]]);
-  const second = lines().map((l) => l.scheduler_consumer).filter(Boolean).find((l) => l.name === "second");
+  const second = found(lines().map(consumerLine).find((l) => l !== undefined && l.name === "second"), "second's line");
   assert.equal(second.started, NOW + 6000, "the line records the consumer's own start");
 });
 
+/** A due that never answers. @returns {Promise<Instant>} */
+const never = () => new Promise(() => {});
+/** No rows yet. @returns {Map<string, boolean>} */
+const noRows = () => new Map([]);
+/** What `rowed` is made with: the alarm double, whether the third consumer's due never answers, and the rows so far.
+ *  @typedef {{alarm?: AlarmDouble, hangThird?: boolean, rows?: Map<string, boolean>}} RowedOptions */
+/** A scheduler `mk` made over a storage, and the consumers' ticks, by name. @typedef {{s: Scheduler, ticks: string[]}} Made */
+/** A world of rows: the rows written, how a scheduler is made over a storage, and the alarm double.
+ *  @typedef {{rows: Map<string, boolean>, mk: (st: AlarmStorage) => Made, alarm: AlarmDouble}} Rowed */
+
 /* a world that records one row for each consumer and firing instant: rows are idempotent, as every consumer's are (R33) */
-function rowed({ alarm = alarmDouble(), hangThird = false, rows = new Map() } = {}) {
+/** @param {RowedOptions} [options] @returns {Rowed} */
+function rowed({ alarm = alarmDouble(), hangThird = false, rows = noRows() } = {}) {
+  /** @param {AlarmStorage} st @returns {Made} */
   const mk = (st) => {
-    const s = new Scheduler({ storage: st, budgetMs: 10_000, slowMs: 60_000 });
+    const s = new Scheduler({ storage: held(st), budgetMs: 10_000, slowMs: 60_000 });
+    /** @type {string[]} */
     const ticks = [];
     for (const name of ["one", "two", "three"]) {
-      s.register("scheduler-test", { name, key: name,
-        due: () => (name === "three" && hangThird ? new Promise(() => {}) : NOW), wake: () => null,
-        tick: async (now) => { ticks.push(name); rows.set(`${name}@${now}`, true); return { [name]: 1 }; } });
+      /** @type {Consumer} */
+      const c = { name, key: name,
+        due: () => (name === "three" && hangThird ? never() : NOW), wake: () => null,
+        tick: async (now) => { ticks.push(name); rows.set(`${name}@${now}`, true); return { [name]: 1 }; } };
+      s.register("scheduler-test", c);
     }
     return { s, ticks };
   };
@@ -183,7 +272,7 @@ test("R33: an alarm that completed and runs again ticks each due consumer again 
   assert.equal(r.ok, true);
   assert.deepEqual(ticks, ["one", "two", "three", "one", "two", "three"], "the re-run ticked each due consumer again");
   assert.deepEqual([...w.rows.keys()].sort(), [`one@${NOW}`, `three@${NOW}`, `two@${NOW}`], "one run's rows");
-  const beat = w.alarm.storage.kv.get("sched_beat");
+  const beat = beatOf(w.alarm.storage.kv.get("sched_beat"));
   assert.equal(beat.running_since, null);
   assert.deepEqual(beat.inflight, {});
 });
@@ -193,16 +282,16 @@ test("R33: a run cut after its second consumer and restarted ticks each due cons
   const { s: cut, ticks: first } = w.mk(w.alarm.storage);
   cut.onAlarm(NOW).catch(() => null);   // never ends: the third consumer's due never answers, as a run the platform cut
   await until(() => first.length === 2);
-  assert.equal(w.alarm.storage.kv.get("sched_beat").running_since, NOW, "the cut run left its running_since");
+  assert.equal(beatOf(w.alarm.storage.kv.get("sched_beat")).running_since, NOW, "the cut run left its running_since");
   /* the restart: a new object over the same storage, whose consumers now answer */
   const again = rowed({ alarm: w.alarm, rows: w.rows });
   const { s, ticks } = again.mk(w.alarm.storage);
   await s.start(NOW + 5);
-  assert.equal(w.alarm.storage.kv.get("sched_beat").running_since, null, "a start clears the cut run's running_since");
+  assert.equal(beatOf(w.alarm.storage.kv.get("sched_beat")).running_since, null, "a start clears the cut run's running_since");
   await s.onAlarm(NOW);
   assert.deepEqual(ticks, ["one", "two", "three"], "each due consumer ticked again");
   assert.deepEqual([...w.rows.keys()].sort(), [`one@${NOW}`, `three@${NOW}`, `two@${NOW}`], "one run's rows");
-  const beat = w.alarm.storage.kv.get("sched_beat");
+  const beat = beatOf(w.alarm.storage.kv.get("sched_beat"));
   assert.deepEqual([beat.running_since, beat.inflight], [null, {}]);
 });
 

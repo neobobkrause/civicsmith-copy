@@ -12,8 +12,17 @@ const child = fileURLToPath(new URL("./sa-plane-routes.mjs", import.meta.url));
 const preload = fileURLToPath(new URL("../../platform-sqlite.mjs", import.meta.url));
 /* plane's fixture, run in the child only: a path, never an import of a later module (P4) */
 const planeFixture = new URL(["..", "plane", "fixture.mjs"].join("/"), import.meta.url).href;
-const planeKeys = (path) => JSON.parse(execFileSync(process.execPath, ["--import", preload, child, planeFixture, path],
-  { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, env: { ...process.env, NODE_OPTIONS: "" } }));
+/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** a list of route keys, as this module's child prints them @param {unknown} v @returns {v is string[]} */
+const isKeys = (v) => isList(v) && v.every((k) => typeof k === "string");
+/** @param {string} path @returns {string[]} plane's route keys for `path`, as the child prints them */
+const planeKeys = (path) => {
+  const keys = JSON.parse(execFileSync(process.execPath, ["--import", preload, child, planeFixture, path],
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, env: { ...process.env, NODE_OPTIONS: "" } }));
+  assert.ok(isKeys(keys), `${path}: the child prints a list of route keys`);
+  return keys;
+};
 
 test("R6, R89: assembleStore's route keys equal plane's Store.routes over the same fixture ctx, for a plain address and for `rule`", async () => {
   const { routes } = await store();

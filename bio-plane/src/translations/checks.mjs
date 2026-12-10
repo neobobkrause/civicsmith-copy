@@ -11,11 +11,19 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * One refusal row of this module (R13): its check number, the one site in this module that raises it, and its
+ * translation, the word `refusal.<CODE>`.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} TranslationsRow
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/translations/index.mjs ${fn} > ${region}`;
 /* A row's `translation` is the word itself, never a copy. A placeholder the sentence names as an example (`{name}`, in
    TRANSLATION_TEXT_REFUSED's) is written back as itself, so the sentence reads as it always has. */
+/** @param {string} check @param {string} where @param {string} code @param {...string} names @returns {TranslationsRow} */
 const row = (check, where, code, ...names) => Object.freeze({ check, where,
-  translation: word(`refusal.${code}`, Object.fromEntries(names.map((n) => [n, `{${n}}`]))) });
+  translation: word(`refusal.${code}`, Object.fromEntries(names.map(/** @returns {[string, string]} */ (n) => [n, `{${n}}`]))) });
 
 /* R1–R10 (T37-30; N669; DEC-127 (2), (5), DEC-157, DEC-179; K2200, K2201, K2216; T48, N670): the group's translation of
    the interface. */

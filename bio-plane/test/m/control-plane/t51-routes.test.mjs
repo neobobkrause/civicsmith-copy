@@ -17,24 +17,41 @@ const { captureOps } = await import("../../../src/capture/index.mjs");
 const { actionClocksOps } = await import("../../../src/action-clocks/index.mjs");
 
 const here = new URL("http://do/");
-/* each op with the map its owner serves it from */
-const OWNERS = {
-  officeconfirm: ["entities R64", () => entitiesOps(null, here, null)],
-  scanmirror: ["file-safety R49", () => fileSafetyOps(null, here, null, {})],
-  moneysets: ["money R28", () => moneyOps(null, here, null)],
-  /* capture R115: a map handed the store's environment sets it on its owner (an empty stand-in lists the routes) */
-  captureseenin: ["capture R101", () => captureOps({}, here, null, {})],
-  remindersfor: ["action-clocks R26", () => actionClocksOps(null, here, null)],
+/* no instance: a map is only listed here, and no arm of it is run (as store-assembly's tests list the maps) */
+const NO_INSTANCE = /** @type {never} */ (null);
+/** Whether an op's row refuses every machine credential. @param {string} op @returns {boolean} */
+const refusesMachines = (op) => {
+  const spec = OPS[op];
+  assert.ok(spec, `${op} is declared`);
+  return spec.machineClasses !== undefined && spec.machineClasses.length === 0;
 };
-const refusesMachines = (op) => Array.isArray(OPS[op].machineClasses) && OPS[op].machineClasses.length === 0;
 
-for (const [op, [owner, map]] of Object.entries(OWNERS)) {
-  test(`R2, R26, R29 (K4364, K4371; ${owner}): \`${op}\` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)`, async () => {
-    if (map) {
-      assert.equal(typeof map()[op], "function", `${owner}: the owner's map serves ${op}`);
-      assert.equal(Object.hasOwn(map(), `${op}-nonesuch`), false, "a name the owner does not serve is no route");
-    }
-    assert.ok(Object.hasOwn(OPS, op), `${op} is declared by its owner (${owner}) in the plane's op table`);
-    await routesForSessions([op], () => ({}), { refuseMachines: () => refusesMachines(op) });
-  });
+/** One op with its owner: the map its owner serves it from, and that map's member of the op's own name.
+ *  @param {string} op @param {string} owner @param {() => object} map @param {() => unknown} served @returns {Promise<void>} */
+async function routed(op, owner, map, served) {
+  assert.equal(typeof served(), "function", `${owner}: the owner's map serves ${op}`);
+  assert.equal(Object.hasOwn(map(), `${op}-nonesuch`), false, "a name the owner does not serve is no route");
+  assert.ok(Object.hasOwn(OPS, op), `${op} is declared by its owner (${owner}) in the plane's op table`);
+  await routesForSessions([op], () => ({}), { refuseMachines: () => refusesMachines(op) });
 }
+
+test("R2, R26, R29 (K4364, K4371; entities R64): `officeconfirm` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
+  await routed("officeconfirm", "entities R64", () => entitiesOps(NO_INSTANCE, here, null), () => entitiesOps(NO_INSTANCE, here, null).officeconfirm);
+});
+
+test("R2, R26, R29 (K4364, K4371; file-safety R49): `scanmirror` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
+  await routed("scanmirror", "file-safety R49", () => fileSafetyOps(null, here, null, {}), () => fileSafetyOps(null, here, null, {}).scanmirror);
+});
+
+test("R2, R26, R29 (K4364, K4371; money R28): `moneysets` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
+  await routed("moneysets", "money R28", () => moneyOps(NO_INSTANCE, here, null), () => moneyOps(NO_INSTANCE, here, null).moneysets);
+});
+
+/* capture R115: a map handed the store's environment sets it on its owner (an empty stand-in lists the routes) */
+test("R2, R26, R29 (K4364, K4371; capture R101): `captureseenin` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
+  await routed("captureseenin", "capture R101", () => captureOps({}, here, null, {}), () => captureOps({}, here, null, {}).captureseenin);
+});
+
+test("R2, R26, R29 (K4364, K4371; action-clocks R26): `remindersfor` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
+  await routed("remindersfor", "action-clocks R26", () => actionClocksOps(NO_INSTANCE, here, null), () => actionClocksOps(NO_INSTANCE, here, null).remindersfor);
+});

@@ -156,33 +156,33 @@ const readsOf = (p) => p.requests.filter((r) => !frame.has(r.op) && r.op !== "me
 const count = (rs) => rs.reduce((m, r) => { m[r.op] = (m[r.op] || 0) + 1; return m; }, {});
 /* the reads of each screen of the module, as it opens over the world above (a per-item read is one for each item shown: money's `money` per figure, a theme's `image` per
    document placed in it; `entityidonly` is the one read for the unnamed nodes of a graph; `sequence` is asked for each order of the two meetings no date settles; `timeline` is asked for the set, then again with the project's documents for the events they attest) */
-const OWN = {
-  people: { peopledirectory: 1 },
-  person: { exploregraph: 1, affordances: 1, peopledirectory: 1, entity: 1, readingname: 1, heldcaptures: 1, reading: 1, entityidonly: 1, person: 1, samepersoncandidates: 1 },
-  theme: { themeread: 1 },
-  explore: { exploregraph: 1, affordances: 1, peopledirectory: 1, explorepreset: 1, entityidonly: 1, heldcaptures: 1 },
-  timeline: { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, reading: 1, timeline: 1, instances: 1, sequence: 2, event: 2 },
-  money: { exploregraph: 1, heldcaptures: 1, list: 1, peopledirectory: 1, moneyset: 1, reading: 1, image: 1, money: 3 },
-  calculation: { calculation: 1, heldcaptures: 1, spotcheck: 1 },
-  help: {},
-  proceeding: { entitieskind: 2, affordances: 1, entity: 1, partiesof: 1, proceedingdates: 1, follows: 1, heldcaptures: 1, peopledirectory: 1, standards: 1, dutiesof: 2, reading: 1 },
-  "due-date": { action: 1, clockproposals: 1, clocksics: 1 },
+const OWN = new Map([
+  ["people", { peopledirectory: 1 }],
+  ["person", { exploregraph: 1, affordances: 1, peopledirectory: 1, entity: 1, readingname: 1, heldcaptures: 1, reading: 1, entityidonly: 1, person: 1, samepersoncandidates: 1 }],
+  ["theme", { themeread: 1 }],
+  ["explore", { exploregraph: 1, affordances: 1, peopledirectory: 1, explorepreset: 1, entityidonly: 1, heldcaptures: 1 }],
+  ["timeline", { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, reading: 1, timeline: 1, instances: 1, sequence: 2, event: 2 }],
+  ["money", { exploregraph: 1, heldcaptures: 1, list: 1, peopledirectory: 1, moneyset: 1, reading: 1, image: 1, money: 3 }],
+  ["calculation", { calculation: 1, heldcaptures: 1, spotcheck: 1 }],
+  ["help", {}],
+  ["proceeding", { entitieskind: 2, affordances: 1, entity: 1, partiesof: 1, proceedingdates: 1, follows: 1, heldcaptures: 1, peopledirectory: 1, standards: 1, dutiesof: 2, reading: 1 }],
+  ["due-date", { action: 1, clockproposals: 1, clocksics: 1 }],
   /* R64: the offices beside the bodies (`entitieskind`), and the first held act's own standard with its passage's content and reading, which the adoption and the imposition choose a passage among; R66: the `timeline` of the held documents, whose dated events the adoption's act choice offers */
-  standard: { heldcaptures: 1, standard: 2, lawrelations: 1, standards: 1, content: 2, entitieskind: 3, reading: 3, timeline: 1 },
-  ties: { memberties: 1, peopledirectory: 1 },
-  themeOne: { themeread: 1, image: 3 },
-  matter: { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, instance: 1 },
-  progression: { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, progression: 1 },
-};
+  ["standard", { heldcaptures: 1, standard: 2, lawrelations: 1, standards: 1, content: 2, entitieskind: 3, reading: 3, timeline: 1 }],
+  ["ties", { memberties: 1, peopledirectory: 1 }],
+  ["themeOne", { themeread: 1, image: 3 }],
+  ["matter", { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, instance: 1 }],
+  ["progression", { image: 1, peopledirectory: 1, list: 1, heldcaptures: 1, affordances: 1, progression: 1 }],
+]);
 
 test("R4 R34 R52 C14 each screen of the module reads only what it draws, once: its own reads are exactly the set below, no read is asked twice with the same question, and the frame's `queue` and `bootstrap` are asked once", async () => {
   const t = await tour();
   await framed(t);
-  assert.deepEqual(Object.keys(t.PATHS).sort(), Object.keys(OWN).sort(), "every screen of the module is opened");
+  assert.deepEqual(Object.keys(t.PATHS).sort(), [...OWN.keys()].sort(), "every screen of the module is opened");
   for (const name of Object.keys(t.PATHS)) {
     const p = await openTour(t, name);
     const own = readsOf(p);
-    assert.deepEqual(count(own), OWN[name], `${name}: its reads`);
+    assert.deepEqual(count(own), OWN.get(name), `${name}: its reads`);
     const asked = own.map((r) => r.op + JSON.stringify(r.query) + JSON.stringify(r.body || null));
     assert.equal(new Set(asked).size, asked.length, `${name}: no read repeats`);
     for (const op of ["queue", "bootstrap"]) assert.ok(p.byOp(op).length <= 1, `${name}: ${op} once`);
@@ -204,7 +204,9 @@ test("R18 C14 a graph with no step to colour does not read the connection vocabu
   /* the trail's own answer, with the person's real nodes and steps grafted on (every other part of the answer is the world's) */
   const served = { exploregraph: rewrite(t.world, t.me, (req, a) => (a && a.json && a.json.result ? { ...a, json: { ...a.json, result: { ...a.json.result, nodes: graph.nodes, steps: graph.steps } } } : a)) };
   const bareAt = { money: "/app/money/" + trail, person: "/app/person/" + lone };
-  for (const name of ["money", "person"]) {
+  /** @type {("money" | "person")[]} */
+  const graphed = ["money", "person"];
+  for (const name of graphed) {
     const bare = await openAs(world, me, bareAt[name]);
     assert.equal(bare.byOp("exploregraph").length, 1, `${name}: the graph is read`);
     assert.equal(bare.byOp("affordances").length, 0, `${name}: no step, no vocabulary`);
@@ -224,12 +226,19 @@ test("R10 C59 N3 a read of any screen of the module that did not answer, or was 
   let drawn = 0;
   for (const name of Object.keys(t.PATHS)) {
     const reads = [...new Set(readsOf(await openTour(t, name)).map((r) => r.op))];
-    for (const op of reads) for (const [how, answer] of Object.entries(hows)) {
+    /** The screen with its read `op` answered `answer`, the member `how` of `hows`.
+     *  @param {string} how */
+    const answered = async (op, how, answer) => {
       const p = await openTour(t, name, { [op]: answer });
       const text = main(p).textContent;
       const at = ENTITY.exec(text);
       assert.equal(at, null, `${name}, ${op} ${how}: ${at && text.slice(Math.max(0, at.index - 70), at.index + 40)}`);
       if (text.includes("did not answer")) drawn++;
+    };
+    /* `hows`' members, in its order */
+    for (const op of reads) {
+      await answered(op, "silent", hows.silent);
+      await answered(op, "refused with no code", hows["refused with no code"]);
     }
   }
   assert.ok(drawn > 0, "the failed sentence was drawn somewhere in the sweep");

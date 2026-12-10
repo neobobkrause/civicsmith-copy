@@ -11,12 +11,17 @@ import { boot, ok, scriptOf } from "./harness.mjs";
 import { ALL, HOME, DOCUMENT } from "./screens.fixture.mjs";
 import { inWorld, bootAs, translated } from "./world.mjs";
 import { documentOf, textNodes } from "./dom.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
-const scripts = (html) => [...html.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
+/* each group below always takes part in its match, so it is never missing */
+/** @param {string} html @returns {string[]} */
+const scripts = (html) => [...html.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1] ?? "");
+/** @param {string} html @returns {string[]} */
 const handlers = (html) => {
+  /** @type {string[]} */
   const out = [];
-  for (const [tag, attrs] of [...String(html).matchAll(/<[a-z][\w-]*\b([^>]*)>/gi)].map((m) => [m[0], m[1]]))
-    for (const [, name, raw = ""] of attrs.matchAll(/([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
+  for (const [tag, attrs] of [...String(html).matchAll(/<[a-z][\w-]*\b([^>]*)>/gi)].map((m) => /** @type {const} */ ([m[0], m[1] ?? ""])))
+    for (const [, name = "", raw = ""] of attrs.matchAll(/([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
       const value = raw.replace(/^["']|["']$/g, "").trim();
       if (/^on/i.test(name) || (/^(?:href|src|action|formaction|xlink:href)$/i.test(name) && /^javascript:/i.test(value))) out.push(tag);
     }
@@ -31,11 +36,11 @@ test("R1 R56 one document: <html lang> en until the member's language is read, i
   assert.ok(html.indexOf("shell.css") < html.indexOf("<style>"), "both before the shell's own style");
   assert.doesNotMatch(html, /<symbol\b|<svg[^>]*>\s*<defs/, "no inline sprite");
   assert.equal(scripts(html).length, 1);
-  assert.match(scripts(html)[0].trim(), new RegExp(`^src="${scriptPath("0").replace(/[.]/g, "\\.")}" integrity="sha256-`));
+  assert.match(String(scripts(html)[0]).trim(), new RegExp(`^src="${scriptPath("0").replace(/[.]/g, "\\.")}" integrity="sha256-`));
   assert.equal(html.includes(NONCE_SLOT), false, "no nonce slot (R1, fix round 3)");
   const before = documentOf(html);
   assert.deepEqual(textNodes(before.body).map((t) => t.data.trim()).filter(Boolean), [], "no text but the script's words");
-  assert.equal(/<title>([^<]*)<\/title>/.exec(html)[1], "", "even the title is drawn from the words");
+  assert.equal(/<title>([^<]*)<\/title>/.exec(html)?.[1], "", "even the title is drawn from the words");
   const { world, me } = await inWorld({ founder: true });
   const words = await translated(me, "es", [["rail.home.name", "Inicio"]]);
   assert.equal(words.length, 1, "the store holds the one adopted word");
@@ -57,7 +62,7 @@ test("R1 no secret: the page holds no session token or key, and the session it r
 
 test("R2 no resource on another origin in any src, href, @import, url() or fetch, and no typeface but interface-assets' (the page loads none itself)", async () => {
   const html = interfacePage(ALL);
-  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/g)) assert.match(m[1], /^\/(?!\/)/, m[0]);
+  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/g)) assert.match(m[1] ?? "", /^\/(?!\/)/, m[0]);
   assert.doesNotMatch(html, /@import|@font-face|url\(\s*["']?(?:https?:|\/\/)/i);
   /* the words are data (a word may tell a member what an address starts with); the program and the screens name no origin */
   assert.doesNotMatch(scriptOf(html, ALL).replace(/"words":\[[\s\S]*?\],"ops":/, '"words":[],"ops":'), /https?:\/\/|["'`]\/\//, "the script names no other origin");
@@ -86,7 +91,7 @@ test("R2 (fix round 3) served as the door serves it, the page holds one script e
   assert.equal(a, b);
   const s = scripts(a);
   assert.equal(s.length, 1);
-  assert.match(s[0], new RegExp(`\\bsrc="${scriptPath("r1")}"`));
+  assert.match(String(s[0]), new RegExp(`\\bsrc="${scriptPath("r1")}"`));
   assert.equal(/<script\b[^>]*>[^<]/i.test(a), false, "no inline script");
   assert.equal(a.includes(NONCE_SLOT) || /\bnonce=/.test(a), false);
   assert.equal(interfaceScript(ALL), interfaceScript(ALL));
@@ -94,6 +99,7 @@ test("R2 (fix round 3) served as the door serves it, the page holds one script e
 });
 
 test("R21 interfacePage throws, naming the screen, for a screen whose id is not in SCREEN_REGISTRY, an act naming an op OPS does not hold, or an op neither the registry's for that screen nor a named re-point; a valid set passes", () => {
+  /** @param {any} s a screen malformed on purpose: its refusal is the test's point @param {RegExp} re */
   const bad = (s, re) => assert.throws(() => interfacePage([s]), re);
   bad({ ...HOME, id: "nowhere" }, /nowhere.*SCREEN_REGISTRY/);
   bad({ ...HOME, acts: [{ op: "notanop" }] }, /home.*notanop.*OPS/);
@@ -101,19 +107,25 @@ test("R21 interfacePage throws, naming the screen, for a screen whose id is not 
   bad({ ...HOME, id: "home", render: undefined }, /home/);
   assert.throws(() => interfacePage([HOME, HOME]), /home.*twice/);
   assert.ok(interfacePage(ALL).length > 1000);
+  /** @param {string} id @param {string} op @returns {Screen} */
   const r = (id, op) => ({ id, render: () => "", acts: [{ op }] });
   assert.throws(() => checkScreens([r("home", "captureupload")]), /home.*captureupload/);
   assert.equal(checkScreens([{ ...DOCUMENT }]), true);
 });
 
 test("R38 R21 (as R73 amends) admits an op on a screen only when the registry lists it there (acts, or owed under its op name), infolevelset, or the one named re-point; ratify on ceremony is no longer admitted; a screen naming an unlisted op throws at interfacePage", () => {
+  /** @param {string} id @param {...string} ops @returns {Screen} */
   const r = (id, ...ops) => ({ id, render: () => "", acts: ops.map((op) => ({ op })) });
+  /** @param {string} id */
   const reg = (id) => SCREEN_REGISTRY.find((s) => s.id === id);
-  const listed = (id, op) => !!reg(id) && (reg(id).acts.includes(op) || (reg(id).owed || []).some((o) => o.op === op));
+  /** @param {string} id @param {string} op */
+  const listed = (id, op) => { const s = reg(id); return !!s && (s.acts.includes(op) || (s.owed || []).some((o) => o.op === op)); };
   assert.equal(checkScreens([r("account", "infolevelset"), r("home", "infolevelset")]), true);
   /* R73: ratify goes (screens-publish sends caseratify); unlock on front and founderhandleset on setup are the registry's when it lists them */
   assert.throws(() => checkScreens([r("ceremony", "ratify")]), /ceremony.*ratify/);
-  for (const [id, op] of [["front", "unlock"], ["setup", "founderhandleset"], ["capture", "captureupload"], ["connect", "subscriptionsignin"], ["connect", "subscriptiondisconnect"], ["answers", "ask"], ["capture", "monitorset"], ["project", "projectbarset"], ["project", "drawquestion"], ["calculation", "spotcheckvisit"]]) {
+  /** @type {[string, string][]} */
+  const cases = [["front", "unlock"], ["setup", "founderhandleset"], ["capture", "captureupload"], ["connect", "subscriptionsignin"], ["connect", "subscriptiondisconnect"], ["answers", "ask"], ["capture", "monitorset"], ["project", "projectbarset"], ["project", "drawquestion"], ["calculation", "spotcheckvisit"]];
+  for (const [id, op] of cases) {
     if (listed(id, op)) assert.equal(checkScreens([r(id, op)]), true, id + " " + op);
     else assert.throws(() => checkScreens([r(id, op)]), new RegExp(id + ".*" + op), id + " " + op);
   }
@@ -124,12 +136,13 @@ test("R38 R21 (as R73 amends) admits an op on a screen only when the registry li
 });
 
 test("R30 a screen of the public or published frame naming an act that is not a public op throws at interfacePage", () => {
+  /** @param {string} id @param {string} op @returns {Screen} */
   const r = (id, op) => ({ id, render: () => "", acts: [{ op }] });
   assert.equal(checkScreens([r("doorbell", "knock")]), true);
   const pub = SCREEN_REGISTRY.find((s) => s.id === "published");
   const member = pub.acts.find((op) => OPS[op] && OPS[op].classes !== null);
   if (member) assert.throws(() => checkScreens([r("published", member)]), /published.*public/);
-  assert.equal(SCREEN_REGISTRY.find((s) => s.id === "doorbell").acts.includes("knock"), true);
+  assert.equal(SCREEN_REGISTRY.find((s) => s.id === "doorbell")?.acts.includes("knock"), true);
 });
 
 test("R23 no place is named in the shell's behaviour or words: its words, paths and program name none", () => {
@@ -142,7 +155,10 @@ test("R23 no place is named in the shell's behaviour or words: its words, paths 
 });
 
 test("R21 (K3297) a screen's functions may use Intl beside JSON, Math, String, Number, Array, Object and Date: composed and drawn, a language's name read through it", async () => {
-  const s = { id: "account", reads: () => ({}), acts: [], render: (cs) => "<p id=lang>" + cs.esc(new Intl.DisplayNames(["en"], { type: "language" }).of("es")) + "</p>" };
+  /** @satisfies {Screen} */
+  const s = { id: "account", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => "<p id=lang>" + cs.esc(new Intl.DisplayNames(["en"], { type: "language" }).of("es")) + "</p>" };
   assert.ok(interfacePage([s]).length > 1000);
   const p = await boot({ screens: [s], path: "/app/account" });
   assert.equal(p.doc.getElementById("lang").textContent, "Spanish");

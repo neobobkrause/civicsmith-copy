@@ -7,16 +7,32 @@ import { promotionOf } from "../../../src/promotion/index.mjs";
 import { publicationOf } from "../../../src/publication/index.mjs";
 import { materialsLines, materialAttestationLines } from "../../../src/case-grammar/index.mjs";
 
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** The published bucket the seed puts a material's and a finding's bytes in (`env.PUBLISHED`).
+ *  @typedef {{readonly PUBLISHED: {put(key: string, value: Uint8Array): Promise<unknown>}}} SeedEnv */
+/** A seeded edition: its case and edition, the finding, its pinned version, the project and the count of materials.
+ *  @typedef {{caseId: string, edition: number, finding: string, pin: string, project: string, materials: number}} Seed */
+/** The seed's options: the bindings (the published bucket, for `materials`), the count and size in KiB of the materials,
+ *  the finding's text and the suffix of its id.
+ *  @typedef {{readonly env?: SeedEnv | null, readonly materials?: number, readonly kib?: number,
+ *  readonly findingMd?: (id: string) => string, readonly findingSuffix?: string}} SeedOptions */
+
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
+/** @type {string} */
 export const NOW = "2026-10-22T20:00:00Z";
 const KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIKEY";
+/** @param {string} title */
 const projMd = (title) => ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
   "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
   "references: []", "state_history: []", 'objective: "Find out."', "---", "", "## Objective", "", "Find out.", ""].join("\n");
+/** @param {string} id */
 const inquiryMd = (id) => ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Is ${id} answered?"`,
   "current_state: open", "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
   "references: []", "state_history: []", "surfaced_by: human", 'disposition_reason: ""', "---", "", "## Question", "",
   `Is ${id} answered?`, "", "## Session Log", "", "## Review Notes", ""].join("\n");
+/** @param {string} caseId @param {number} edition @param {string} project @param {string} target @param {string} pin
+ *  @param {readonly unknown[]} [materials] the rows case-grammar writes as the `materials:` block */
 const caseDocText = (caseId, edition, project, target, pin, materials = []) => ["---", "format: bio-case-document/6", `case_id: ${caseId}`,
   `case_edition: ${edition}`, `case_project: ${project}`, "case_roles:", `  - target: ${target}`, `    version_sha: ${pin}`,
   "    edition: 1", "    role: load_bearing", "case_findings:", `  - ${target}`, "case_strength: []", "completeness:",
@@ -27,12 +43,15 @@ const caseDocText = (caseId, edition, project, target, pin, materials = []) => [
 let n = 0;
 const key = () => `k${Date.now()}-${++n}`;
 
+/** @param {ArrayBuffer} buf */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** @param {Uint8Array} bytes */
 const shaOf = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
 
 /** an owner, her project, one question and its case edition (document stored, commit made); the finding is not yet signed.
  *  `materials` documents of `kib` KiB (random bytes, so the edition is as heavy as stated) and their extracted texts are held in the published bucket
- *  (`env.PUBLISHED`) and listed in the case document, so the edition's case file has two files for each (ratification's L seed makes them the same way). */
+ *  (`env.PUBLISHED`) and listed in the case document, so the edition's case file has two files for each (ratification's L seed makes them the same way).
+ *  @param {AssemblyHost} ctx @param {string} caseId @param {number} [edition] @param {SeedOptions} [options] @returns {Promise<Seed>} */
 export async function seedEdition(ctx, caseId, edition = 1, { env = null, materials = 0, kib = 1, findingMd = inquiryMd, findingSuffix = "" } = {}) {
   const record = recordOf(ctx), promotion = promotionOf(ctx), pub = publicationOf(ctx), F = `INQ-2026-${caseId.slice(-4)}${findingSuffix}`;
   ctx.storage.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
@@ -43,7 +62,11 @@ export async function seedEdition(ctx, caseId, edition = 1, { env = null, materi
   const inq = promotion.promote({ bundleId: F, base: null, snapKey: key(), author: V("alice"),
     files: [{ path: "bundle.md", text: findingMd(F) }], meta: { object_type: "inquiry" } });
   if (!inq.ok) throw new Error("inquiry " + JSON.stringify(inq).slice(0, 300));
-  const pin = record.head(F).bundleSha, rows = [];
+  const head = record.head(F);
+  if (!head) throw new Error(`no head for ${F}`);
+  const pin = head.bundleSha;
+  /** @type {unknown[]} the rows case-grammar writes as the `materials:` block */
+  const rows = [];
   for (let i = 0; i < materials; i++) {
     const bytes = new Uint8Array(kib * 1024);
     for (let o = 0; o < bytes.length; o += 65536) crypto.getRandomValues(bytes.subarray(o, Math.min(o + 65536, bytes.length)));
@@ -65,9 +88,12 @@ export async function seedEdition(ctx, caseId, edition = 1, { env = null, materi
   return { caseId, edition, finding: F, pin, project: proj.bundleId, materials: rows.length };
 }
 
-/** the act that completes the edition: the finding's own commit, and its bytes in the published bucket */
+/** the act that completes the edition: the finding's own commit, and its bytes in the published bucket
+ *  @param {AssemblyHost} ctx @param {SeedEnv} env @param {Seed} s */
 export async function completeEdition(ctx, env, s) {
-  const record = recordOf(ctx), pub = publicationOf(ctx), F = s.finding, pin = record.head(F).bundleSha, text = record.readFile(F, "bundle.md").text;
+  const record = recordOf(ctx), pub = publicationOf(ctx), F = s.finding, head = record.head(F), file = record.readFile(F, "bundle.md");
+  if (!head || !file || !("text" in file)) throw new Error(`no finding's text for ${F}`);
+  const pin = head.bundleSha, text = file.text;
   const done = record.transact(() => pub.commitEdition({ bundleId: F, bundleSha: pin, title: `Finding ${F}`, completeness: null, strength: null,
     memberCarriesBlocks: false, group: "test-group", edges: [], shas: [{ sha256: pin, path: "bundle.md", kind: "bundle", bytes: text.length }],
     attestorKey: KEY, attestorMember: "olive", gateVersion: "plane-gate/test", sigArmored: "-----BEGIN SSH SIGNATURE-----\nsig9\n-----END SSH SIGNATURE-----",
@@ -77,5 +103,5 @@ export async function completeEdition(ctx, env, s) {
   return done;
 }
 
-/** the edition's state as publication holds it */
+/** the edition's state as publication holds it @param {AssemblyHost} ctx @param {Seed} s */
 export const stateOf = (ctx, s) => publicationOf(ctx).caseEditionState(s.caseId, s.edition, "test-group");

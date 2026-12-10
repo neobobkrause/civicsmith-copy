@@ -4,6 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { M } from "./load.mjs";
 import { planeHelpers, refusedAnswer, storeSilent, storeSilentParsed } from "./fixtures.mjs";
+/** @import { StoreSilentAnswer } from "../../../src/answer-envelope/index.mjs" */
+
+/* the silence's body, read once from its Response */
+/** @param {Response} res @returns {Promise<StoreSilentAnswer>} */
+const bodyOf = async (res) => /** @type {StoreSilentAnswer} */ (await res.json());
 
 test("R3, R8: planeHelpers is the real helpers, the very functions the plane binds, and the silence's constants", () => {
   assert.equal(planeHelpers.json, M.json);
@@ -33,7 +38,7 @@ test("R3: refusedAnswer is the real doAnswer's answer to a store's refusal, a fr
 test("R3, R8: storeSilent is the real 502 STORE_DID_NOT_ANSWER for the op, a Response each call, and storeSilentParsed reads its body", async () => {
   const r = storeSilent("publishedcase");
   assert.equal(r.status, 502);
-  const body = await r.json();
+  const body = await bodyOf(r);
   assert.equal(body.ok, false);
   assert.equal(body.reason, "STORE_DID_NOT_ANSWER");
   assert.equal(body.code, "STORE_DID_NOT_ANSWER");

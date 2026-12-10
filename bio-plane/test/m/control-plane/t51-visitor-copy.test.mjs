@@ -18,15 +18,24 @@ const { promotionOf } = await import("../../../src/promotion/index.mjs");
 const { record } = await import("./record.mjs");
 const { pendingOf } = await import("../../../src/store-assembly/pending.mjs");
 
+/* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): capture's instance (`captureOf`, stated by
+   capture), what it hands its ledger and its renderer binding, the screen's view the capture screen is handed (interface-shell's), and
+   the ledger's host (`pendingOf`'s, store-assembly's); and the renderer binding set on the record's environment, which the record's
+   `TestEnv` does not yet name (record.mjs). */
+/** @param v */
+const unstated = (v) => v;
+/** @param {string | Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 const SHELL = HTML("<div id=app></div>");
 const RENDERED = HTML("<p>the page as a visitor saw it</p>");
 const PG = "https://www.nps.gov/arch/index.htm";
+/** @param {unknown} url the page the renderer was asked for, echoed as where it navigated */
 const R_ANSWER = (url) => ({ ok: true, html: RENDERED, elapsed_ms: 12, engine: "Chrome", engine_version: "1", viewport: { width: 1280, height: 800 },
   dpr: 1, locale: "en-US", timezone: "UTC", navigated_to: url, status: 200, requests: [], scripts: [], wait: { asked: { until: "networkidle", timeout_ms: 15000 }, fired: "networkidle" } });
 const who = { author: "ann", actorMemberId: "ann", actorIdentity: "member:ann", actorViewer: "member:ann" };
 const screen = (ctx) => ({ now: () => Date.now(), digest: async (t) => hex(t), w: (k) => k, date: (d) => d,
   call: async (op, { query = {}, body } = {}) => (op === "allocid" ? { ok: true, ...recordOf(ctx).allocId(query.prefix, query.year) } : promotionOf(ctx).promote({ ...body, ...who })) });
+/** @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* store-assembly's ledger: the assembled store's real one (`pendingOf(ctx).owedLater`, on the record's own storage), the entries it was handed kept beside it for the alarm's run */
@@ -36,8 +45,12 @@ async function captured() {
   const r = await record();
   /* the opener takes part in the project the page is filed in, as one who captured into it does */
   r.ctx.storage.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?, 'ann', 'active', 0, '2026-10-22T00:00:00Z', '2026-10-22T00:00:00Z')`, PROJECT);
-  let open; const gate = new Promise((x) => (open = x));
-  r.env.RENDERER = { fetch: async (u, init) => { await gate; return new Response(JSON.stringify(R_ANSWER(JSON.parse(init.body).url))); } };
+  /** @type {() => void} */
+  let open = () => {};
+  /** @type {Promise<void>} */
+  const gate = new Promise((x) => (open = x));
+  unstated(r.env).RENDERER = { fetch: async (u, init) => { await gate; const asked = JSON.parse(init.body);
+    return new Response(JSON.stringify(R_ANSWER(typeof asked === "object" && asked !== null && "url" in asked ? asked.url : undefined))); } };
   const cap = captureOf(r.ctx);
   const L = ledger(r.ctx);
   cap.owedLater = (e) => L.owedLater(e);
@@ -51,9 +64,10 @@ async function captured() {
   /* the member's own act: the page as served is filed, as the capture screen files it */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screen(r.ctx), { doc, title: "Arches", locator: PG, project: PROJECT });
   assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 300));
-  return { r, cap, L, sid, doc, shellBundle: made.bundleId, open };
+  return { r, cap, L, sid, doc, shellBundle: "bundleId" in made ? made.bundleId : undefined, open };
 }
 const PROJECT = "INQ-2026-0001";
+/** @param cap capture's instance (left unstated: above) @param {string | null} [project] */
 const heldBundles = async (cap, project = null) => (await cap.heldCaptures({ limit: 100, viewer: "class:admin", ...(project ? { project } : {}) }));
 
 test("R104 R100 R99 (E8): a capture with the visitor view, the object restarted, \"Finish it\" whose answer is never filed, then the alarm: the visitor copy is a second document in the held list and in the record, once; control: nothing else changed", async () => {
@@ -70,7 +84,9 @@ test("R104 R100 R99 (E8): a capture with the visitor view, the object restarted,
      request from it (no second render, reservation or charge): "Finish it" answers the finished copy, not `pending`; with the ledger the session stays, owing the
      document, until the alarm has seen it filed or delivered it (R104) */
   const copySha = hex(RENDERED);
-  assert.deepEqual([cont.body.ok, cont.body.render && cont.body.render.state, cont.body.document && cont.body.document.capture.sha256],
+  const render = cont.body.render;
+  /* acquisition states `render` as any answer value; the run's answer carries an object or none, read as a plain read reads it */
+  assert.deepEqual([cont.body.ok, render && (typeof render === "object" && !Array.isArray(render) ? render.state : undefined), cont.body.document && cont.body.document.capture.sha256],
                    [true, undefined, copySha], "\"Finish it\" answers the finished copy from the answer kept in the session");
   /* that answer is never filed. Before the alarm: the held list holds the page as served alone */
   const before = await heldBundles(c.cap);

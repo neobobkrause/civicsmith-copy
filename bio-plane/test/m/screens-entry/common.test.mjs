@@ -4,24 +4,60 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { open, all, texts, WORDS, SCREENS, SCREEN_WORDS, word, hasWord, sentence, unescape, squash, used, scenes, team, act, worldOf } from "./kit.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
+/** @import { Opened, OpenOptions, FieldValue } from "./kit.mjs" */
 
+/* the design's JSON files are read as data, each value as the file holds it */
+/** A member of a value read from a file, none where it is no object or has no such member. @param {unknown} v @param {string} name @returns {unknown} */
+const member = (v, name) => {
+  if (!v || typeof v !== "object") return undefined;
+  /** @type {[string, unknown][]} */
+  const pairs = Object.entries(v);
+  return pairs.find(([k]) => k === name)?.[1];
+};
+/** A list read from a file; anything else is refused as the language refuses to iterate it. @param {unknown} v @returns {readonly unknown[]} */
+const listOf = (v) => {
+  if (!Array.isArray(v)) throw new TypeError(`${String(v)} is not iterable`);
+  /** @type {readonly unknown[]} */
+  const list = v;
+  return list;
+};
+
+/** A registry screen as registry.json lists it: its id, its frame, and its acts by op, each as the file holds it. @typedef {{id: unknown, frame: unknown, acts: {op: unknown}[]}} RegScreen */
+/** @type {unknown} */
 const REGISTRY = JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
-const REG = (REGISTRY.screens || REGISTRY);
+/** @type {RegScreen[]} */
+const REG = listOf(member(REGISTRY, "screens") || REGISTRY).map((r) => ({ id: member(r, "id"), frame: member(r, "frame"), acts: listOf(member(r, "acts")).map((x) => ({ op: member(x, "op") })) }));
 
 // the plane is the real store; every screen is drawn in its states over a team with everything set and over one with nothing (`scenes`)
 const SECRET = { otp: "sentinel-otp-4e5f", pw: "sentinel-pw-0a1b2c3d" };   // chosen by the test; the codes, links and invitations are the plane's own
 
 /* the record's own data: every string the page read or was typed, a drawn text that is none of the words is one of these */
+/** @param {Opened} o @returns {Set<string>} */
 const dataOf = (o) => {
+  /** @type {Set<string>} */
   const out = new Set();
-  const walk = (v) => { if (typeof v === "string") out.add(squash(v)); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
+  /** @param {unknown} v */
+  const walk = (v) => {
+    if (typeof v === "string") out.add(squash(v));
+    else if (Array.isArray(v)) {
+      /** @type {readonly unknown[]} */
+      const list = v;
+      list.forEach(walk);
+    } else if (v && typeof v === "object") {
+      /** @type {unknown[]} */
+      const values = Object.values(v);
+      values.forEach(walk);
+    }
+  };
   walk(o.view.data); walk(o.view.ui); walk(o.view.session); walk(o.view.me); walk(o.fields);
   return out;
 };
 
 /* interface-shell R5: a drawn text node is a word's text, filled, or the record's own data */
 const PATTERNS = [...WORDS.values()].filter((en) => en.replace(/\{\w+\}/g, "").replace(/[\s\p{P}]/gu, "").length >= 3).map((en) => new RegExp("^" + en.replace(/\s+/g, " ").trim().split(/\{\w+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$"));
+/** @param {string} t @returns {boolean} */
 const isWord = (t) => PATTERNS.some((p) => p.test(t));
+/** @param {string} t @returns {string[]} */
 const parts = (t) => t.split(/\s*[·›]\s*/).filter(Boolean);
 
 test("R9 every text a screen draws is a word by key, filled, or the record's own data (interface-shell R5)", async () => {
@@ -60,6 +96,7 @@ test("R8 sentinels across every flow: no password, one-time password, code, rese
   const link = (await act(world, admin, "joinlinkenable", { body: { capabilities: ["contribute"], dailyCap: 5 } })).link;
   const SECRETS = { ...SECRET, login: mai.password, code, reset, invite, join: link };
   const unclaimed = await worldOf({ claimed: false });
+  /** @type {[string, OpenOptions, string, {[id: string]: FieldValue}][]} */
   const flows = [
     ["front", { world }, "login", { "fs-handle": "mai", "fs-pw": SECRETS.login }],
     ["forgot", { world }, "recover", { "fg-handle": "founder", "fg-code": SECRETS.code, "fg-pw": SECRETS.pw, "fg-pw2": SECRETS.pw }],
@@ -70,13 +107,16 @@ test("R8 sentinels across every flow: no password, one-time password, code, rese
   // the requests whose body may carry the flow's secrets, read from the screens' own declarations (N1073): the acts the
   // flow presses, the reads its screen declares with a body, and front's sign-in act, which a claim and an enrolment
   // send next
-  const SIGN_IN = SCREENS.find((x) => x.id === "front").acts[0].op;
+  const signInAct = SCREENS.find((x) => x.id === "front")?.acts[0];
+  if (!signInAct) return assert.fail("front draws no act");
+  const SIGN_IN = signInAct.op;
   for (const [id, o, op, values] of flows) {
     const s = await open(id, o);
     const pressed = [op];
     if (id === "join") { await s.press("handlecheck", { values: { "jn-handle": "zed" } }); pressed.push("handlecheck"); }
     await s.press(op, { values });
     const spec = SCREENS.find((x) => x.id === id);
+    if (!spec) return assert.fail(`no screen ${id}`);
     const bodied = Object.values(spec.reads ? spec.reads(s.view) || {} : {}).concat(Object.values(spec.reads ? spec.reads({ ...s.view, ui: {}, me: null }) || {} : {})).filter((r) => r.body).map((r) => r.op);
     const own = new Set([...pressed, ...bodied, ...(["claim", "enroll"].includes(op) ? [SIGN_IN] : [])]);
     for (const r of s.requests) {
@@ -103,7 +143,7 @@ test("R10 no place is named in the words this module reads or in anything its sc
   const sc = await scenes(true);
   assert.ok(sc.places.length > 0 && sc.places.some((p) => PLACES.test(p)), "the plane does name places");
   for (const { label, o } of [...sc.pages, ...sc.acted]) {
-    const own = sc.places.reduce((text, place) => text.split(place).join(""), o.drawn());
+    const own = sc.places.reduce(/** @param {string} text */ (text, place) => text.split(place).join(""), o.drawn());
     assert.doesNotMatch(own, PLACES, label);
   }
   assert.match("the Coliseum lease", PLACES, "control");
@@ -124,10 +164,12 @@ test("R11 each screen is drawn at its address with or without a session record; 
 });
 
 /* a registry act's op: an owed one is spelled `owed:<op> <ruling>` (registry.json, K3265) */
+/** @param {{op: unknown}} x @returns {string | undefined} */
 const opOf = (x) => String(x.op).replace(/^owed:/, "").split(/\s/)[0];
 
 test("R9 the contract: six screens, each a registry screen in its frame; every act names an op OPS holds and the registry lists for it (an owed act by its op)", () => {
   assert.deepEqual(SCREENS.map((s) => s.id), ["front", "tour", "forgot", "reset", "setup", "join"]);
+  /** @type {{[id: string]: string}} */
   const FRAME = { front: "public", tour: "public", forgot: "public", reset: "public", setup: "setup", join: "setup" };
   for (const s of SCREENS) {
     const reg = REG.find((r) => r.id === s.id);
@@ -146,7 +188,7 @@ test("R9 the contract: six screens, each a registry screen in its frame; every a
 });
 
 /* R21: the keys this module reads, by key; R24 below: which list they are checked against */
-const READS = JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["screens-entry"];
+const READS = member(member(JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")), "modules"), "screens-entry");
 const NAMED = ["signin.handle.help", "forgot.handle.help", "screen.setup.handle", "screen.setup.handle.help", "refusal.NO_HANDLE", "refusal.BAD_HANDLE",
   "refusal.HANDLE_TAKEN", "refusal.HANDLE_FIXED", "refusal.ALREADY_CLAIMED", "founder.handle.title", "founder.handle.says", "founder.handle.choose",
   "founder.handle.later", "founder.handle.later.help", "founder.handle.done", "setup.member.heading", "setup.member.sub", "setup.member.home",
@@ -174,7 +216,9 @@ test("R21 words by key: no row of its own (SCREEN_WORDS is empty); every key eac
    lists neither the act labels these screens read nor T50's setup keys (DEC-279), so the second route R24 names is
    taken: the module's declared keys (each screen's `words`) are each held by hasWord, and every key a screen draws, in
    every state the tests below reach, is one of them. */
+/** @type {Set<string | undefined>} */
 const declared = new Set(SCREENS.flatMap((s) => s.words));
+/** @param {Iterable<string | undefined>} keys @returns {(string | undefined)[]} */
 const undeclared = (keys) => [...keys].filter((k) => !declared.has(k)).sort();
 test("R24 every key the module draws is one it declares and hasWord holds; the two retired keys are in neither; control: a key drawn but not declared fails", async () => {
   for (const k of declared) assert.ok(hasWord(k), `${k} is declared but no word holds it`);
@@ -193,18 +237,20 @@ test("R24 every key the module draws is one it declares and hasWord holds; the t
   // the dates are the shell's (`cs.date`), and the numbered sentences of HOSTING_CONTROL and FORGOT_HELP are read until
   // the first number the list does not hold, which is asked and not drawn
   const probe = /^screen\.(hosting|forgot\.help)\.s\d+$/;
-  const drawn = new Set([...used()].filter((k) => !/^date\./.test(k) && !(probe.test(k) && !hasWord(k))));
+  const drawn = new Set([...used()].filter((k) => !/^date\./.test(String(k)) && !(probe.test(String(k)) && !hasWord(k))));
   for (const k of drawn) assert.ok(hasWord(k), `${k} is drawn and no word holds it`);
-  for (const id of ["front", "tour", "forgot", "reset", "setup", "join"]) assert.ok(SCREENS.find((x) => x.id === id).words.length);
+  for (const id of ["front", "tour", "forgot", "reset", "setup", "join"]) assert.ok(SCREENS.find((x) => x.id === id)?.words.length);
   assert.deepEqual(undeclared(drawn), [], "drawn but not declared");
   for (const k of RETIRED) { assert.ok(!declared.has(k), k); assert.ok(!drawn.has(k), k); }
-  for (const k of READS.retired) { assert.ok(!declared.has(k), k); assert.ok(!drawn.has(k), k); }
+  for (const k of listOf(member(READS, "retired")).map(String)) { assert.ok(!declared.has(k), k); assert.ok(!drawn.has(k), k); }
   // control: a key drawn that is not declared is found
   assert.deepEqual(undeclared(new Set(["screen.setup.nonesuch.drawn"])), ["screen.setup.nonesuch.drawn"]);
 });
 
+/** @param {string} key @returns {string} */
 const said1 = (key) => squash(word(key));
 test("R21 over the real store, what the screens draw for a sample of their keys equals setup-words' word(key, vars)", async () => {
+  /** @param {Opened} s @returns {string} */
   const drawnText = (s) => squash(unescape(s.text));
   const { world, admin } = await team({ name: "River Town" });
   const front = await open("front", { world });

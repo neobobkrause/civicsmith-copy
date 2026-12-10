@@ -13,14 +13,16 @@ import assert from "node:assert/strict";
 import { openWorld, members, main, text, fill, press, idle, ok, says, DOCUMENT_STUB } from "./page.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 import { openCaptures } from "../../../src/acquisition/index.mjs";
+/* the listings are dated by the world's clock, which the page's clock starts at (a world opens at WORLD_NOW) */
+import { WORLD_NOW } from "../store-request/fixtures.mjs";
 
 const iso = (ms) => new Date(ms).toISOString().split(".")[0] + "Z";
 const ADDRESS = "https://www.govinfo.gov/content/pkg/BUDGET-2021-APP/pdf/BUDGET-2021-APP.pdf";
 const OTHER = "https://www.example.gov/other/page.html";
 const SESSION = "rs_n1";
-const sessionStore = (startedMs, failed = "CAPTURE_HELD_BY_ANOTHER_BUNDLE") => ({ liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: iso(startedMs), updated: iso(Date.now()), expires: iso(Date.now() + 29 * 86400000), primarySha: null,
-  state: { opened_by: "mai", queue: [], fetch_done: { since: iso(startedMs) }, fetch_pending: { since: iso(startedMs), declared_bytes: 17400000, why: "over_wait", failed } } }] });
-const listingAt = (startedMs, failed) => openCaptures(sessionStore(startedMs, failed), { by: "member:mai", now: iso(Date.now()) });
+const sessionStore = (startedMs, failed = "CAPTURE_HELD_BY_ANOTHER_BUNDLE") => ({ liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: iso(startedMs), updated: iso(WORLD_NOW), expires: iso(WORLD_NOW + 29 * 86400000),
+  state: { opened_by: "mai", queue: [], fetch_done: { since: iso(startedMs), sha256: "a".repeat(64), answer: {} }, fetch_pending: { since: iso(startedMs), declared_bytes: 17400000, why: "over_wait", failed } } }] });
+const listingAt = (startedMs, failed) => openCaptures(sessionStore(startedMs, failed), { by: "member:mai", now: iso(WORLD_NOW) });
 /* the world each page is opened over: mai, who captures; rosa, who has no capture (her listing is the owner's empty one) */
 let team = null;
 const open = async (path, plane = {}, serve = null) => {
@@ -31,7 +33,7 @@ const open = async (path, plane = {}, serve = null) => {
 const failedLines = (p) => main(p).querySelectorAll("[data-fetch-failed]");
 
 test("R58 (N1) the real listing's failed fetch is drawn with no press, in the refusal's words and naming its document by its address", async () => {
-  const listing = listingAt(Date.now() - 3600000);
+  const listing = listingAt(WORLD_NOW - 3600000);
   assert.equal(listing.captures[0].locator, ADDRESS, "the listing carries the address");
   const p = await open("/app/capture/address", { opencaptures: ok(listing) });
   const lines = failedLines(p);
@@ -42,7 +44,7 @@ test("R58 (N1) the real listing's failed fetch is drawn with no press, in the re
 });
 
 test("R58 (N1) beside an unrelated press the failed line still names its own document, not the press's", async () => {
-  const listing = listingAt(Date.now() - 3600000);
+  const listing = listingAt(WORLD_NOW - 3600000);
   const p = await open("/app/capture/address", { opencaptures: ok(listing) },
     { address: OTHER, body: "<html><head><title>An unrelated page</title></head><body><p>Unrelated.</p></body></html>" });
   fill(p, { "ci-address": OTHER });
@@ -54,13 +56,15 @@ test("R58 (N1) beside an unrelated press the failed line still names its own doc
 });
 
 test("R58 (N1) the failed line is listed for a day from the fetch and not after it; the listing of a day-old failure draws no line", async () => {
-  const fresh = await open("/app/capture/address", { opencaptures: ok(listingAt(Date.now() - 23 * 3600000)) });
+  const fresh = await open("/app/capture/address", { opencaptures: ok(listingAt(WORLD_NOW - 23 * 3600000)) });
   assert.equal(failedLines(fresh).length, 1, "control: 23 hours after the fetch, still listed");
-  const old = await open("/app/capture/address", { opencaptures: ok(listingAt(Date.now() - 26 * 3600000)) });
+  const old = await open("/app/capture/address", { opencaptures: ok(listingAt(WORLD_NOW - 26 * 3600000)) });
   assert.equal(failedLines(old).length, 0, "26 hours after: not drawn");
   assert.ok(!says(old, "refusal.CAPTURE_HELD_BY_ANOTHER_BUNDLE"));
-  const stated = listingAt(Date.now() - 26 * 3600000);
-  stated.captures[0].fetch_pending.failed_at = iso(Date.now() - 3600000);
+  const stated = listingAt(WORLD_NOW - 26 * 3600000);
+  const statedFirst = stated.captures[0];
+  assert.ok(statedFirst && statedFirst.fetch_pending, "the listing holds the session's owed fetch");
+  statedFirst.fetch_pending.failed_at = iso(WORLD_NOW - 3600000);
   const named = await open("/app/capture/address", { opencaptures: ok(stated) });
   assert.equal(failedLines(named).length, 1, "a failure instant the listing states governs: an hour ago");
 });

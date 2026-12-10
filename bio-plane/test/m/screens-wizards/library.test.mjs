@@ -9,20 +9,38 @@ import { decode } from "../interface-shell/dom.mjs";
 import { libraryTeam, refusalOf, copyOf } from "./world.mjs";
 import { SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
+/** @import { HtmlEl, HtmlRoot, Json, JsonObject, JsonList } from "./kit.mjs" */
 
+/** @param {HtmlEl | HtmlRoot} n @returns {(string | undefined)[]} the acts' ops under `n`, each once, sorted */
 const opsIn = (n) => [...new Set(acts(n).map((b) => b.attrs["data-act"]))].sort();
-const t = (n) => squash(decode(textOf(n)));
+/**
+ * The text under an element found, as a member reads it; an element not found has none to read.
+ * @param {HtmlEl | HtmlRoot | null | undefined} n
+ * @returns {string}
+ */
+const t = (n) => {
+  if (!n) throw new TypeError("no element found to read the text of");
+  return squash(decode(textOf(n)));
+};
+/** @param {string} vid a version's id @returns {string} it as the screen's field ids carry it */
 const K = (vid) => vid.replace(/[^A-Za-z0-9_-]/g, "_");
+/* `lt` (the world's library team) and `as` (a signed-in member) are store-request's world's, and a read's answer is its op owner's: unstated */
 const idsOf = (lt) => ({ civ: lt.civ.versions[0].id, copy: lt.copy.version, draft: lt.draft.version, sub: lt.submitted.version, changed: lt.changed.version });
-const stepsOf = async (as, vid) => (await as.read("wizardread", { query: { script: vid.slice(0, vid.lastIndexOf("@")), version: vid } })).version.steps;
+const stepsOf = async (as, /** @type {string} */ vid) => (await as.read("wizardread", { query: { script: vid.slice(0, vid.lastIndexOf("@")), version: vid } })).version.steps;
+/** @param {Json | undefined} body a request's body @returns {JsonObject | undefined} it, where it is an object */
+const objectOf = (body) => (body !== null && typeof body === "object" && !Array.isArray(body) ? body : undefined);
+/** @param {Json | undefined} body a request's body @returns {JsonList | undefined} the steps it carries, where it carries a list of them */
+const stepsIn = (body) => { const steps = objectOf(body)?.steps; return Array.isArray(steps) ? steps : undefined; };
 
 test("R1 the screen's acts are the registry's six for `wizards`, every one drawn where it applies", async () => {
   const reg = SCREEN_REGISTRY.find((s) => s.id === "wizards");
   assert.deepEqual(SCREENS.map((s) => s.id), ["wizards"]);
-  assert.deepEqual(SCREENS[0].acts.map((a) => a.op).sort(), [...reg.acts].sort());
+  assert.ok(reg);
+  assert.deepEqual(SCREENS[0]?.acts.map((a) => a.op).sort(), [...reg.acts].sort());
   const lt = await libraryTeam();
   const V = idsOf(lt);
   // the library of wizards in use, then the states a member chooses: together every act is drawn where it applies
+  /** @type {Set<string | undefined>} */
   const drawn = new Set();
   const a = await open("wizards", { team: lt, as: lt.mai });
   for (const op of opsIn(a.tree)) drawn.add(op);
@@ -43,7 +61,7 @@ test("R1 reads wizards, baseupdates and projectlist; each script a row with its 
   const lt = await libraryTeam();
   const V = idsOf(lt);
   const a = await open("wizards", { team: lt, as: lt.rosa });
-  assert.deepEqual(a.p.requests.map((r) => r.op).filter((op) => ["wizards", "baseupdates", "projectlist"].includes(op)), ["wizards", "baseupdates", "projectlist"]);
+  assert.deepEqual(a.p.requests.map((r) => r.op).filter((op) => op !== null && ["wizards", "baseupdates", "projectlist"].includes(op)), ["wizards", "baseupdates", "projectlist"]);
   // a Civicsmith script's name by its key `wizard.<id>.name`, as the store lists it
   const civ = rowOf(a.tree, V.civ);
   const cv = lt.civ.versions[0];
@@ -106,16 +124,16 @@ test("R1 wizards: a state pressed lists it; \"See the whole library\" lists the 
   const p = panelOf(b.tree, k, "ownproposals");
   assert.deepEqual(opsIn(p), ["wizarddraft", "wizardrevise"]);
   const drafted = await b.press("wizarddraft", { data: { from: k }, values: { [`wz-pn-${k}`]: "Search first" } });
-  assert.deepEqual(drafted.sent[0].body, { from: k, name: "Search first" });
+  assert.deepEqual(drafted.sent[0]?.body, { from: k, name: "Search first" });
   const mine = (await lt.mai.read("wizards", { query: { state: "draft" } })).scripts.find((s) => s.name === "Search first");
   assert.ok(mine, "the store holds the draft the proposal became");
   // a proposal is taken once: adopting the other into one of her drafts is the other way
   const c = await open("wizards", { team: lt, as: lt.mai });
   await c.press("wizards", { data: { state: "proposed" } });
   const adopted = await c.press("wizardrevise", { data: { adopt: lt.other.id }, reason: "adopting" });
-  const into = adopted.sent[0].body.version;
-  assert.ok([V.draft, mine.versions[0].id].includes(into), "into one of her own drafts");
-  assert.deepEqual(adopted.sent[0].body, { version: into, adopt: lt.other.id, reason: "adopting" });
+  const into = objectOf(adopted.sent[0]?.body)?.version;
+  assert.ok(typeof into === "string" && [V.draft, mine.versions[0].id].includes(into), "into one of her own drafts");
+  assert.deepEqual(adopted.sent[0]?.body, { version: into, adopt: lt.other.id, reason: "adopting" });
   assert.equal((await stepsOf(lt.mai, into)).at(-1).what, "Look first", "the store holds the adopted steps");
 });
 
@@ -125,19 +143,19 @@ test("R1 wizarddraft: \"Copy a wizard to change it\" sends the version, the proj
   const a = await open("wizards", { team: lt, as: lt.mai });
   const k = K(V.civ);
   const { sent } = await a.press("wizarddraft", { data: { mode: "copy", version: V.civ }, values: { ["wz-cp-" + k]: lt.P1, ["wz-cn-" + k]: "Get a record, our way" } });
-  assert.deepEqual(sent[0].body, { copy: V.civ, project: lt.P1, name: "Get a record, our way" });
+  assert.deepEqual(sent[0]?.body, { copy: V.civ, project: lt.P1, name: "Get a record, our way" });
   assert.ok(a.p.requests.some((r, i) => i > 0 && r.op === "wizards"), "R8: read again");
   // the store holds the draft, based on the original
   const made = (await lt.mai.read("wizards", { query: { state: "draft" } })).scripts.find((s) => s.name === "Get a record, our way");
   assert.equal(made.based_on.version, V.civ);
   // with no name typed, the copy keeps its original's name, never an empty one
   const kept = await a.press("wizarddraft", { data: { mode: "copy", version: V.civ }, values: { ["wz-cp-" + k]: lt.P1, ["wz-cn-" + k]: "" } });
-  assert.deepEqual(kept.sent[0].body, { copy: V.civ, project: lt.P1, name: lt.civ.name });
+  assert.deepEqual(kept.sent[0]?.body, { copy: V.civ, project: lt.P1, name: lt.civ.name });
   // control: with no project to choose, nothing is sent and the screen says why
   const n = await open("wizards", { team: lt, as: lt.ivy });
   const r = await n.press("wizarddraft", { data: { mode: "copy", version: V.civ } });
   assert.deepEqual(r.sent, []);
-  assert.equal(n.refused.key, "screen.wizards.project.none");
+  assert.equal(n.refused?.key, "screen.wizards.project.none");
 });
 
 test("R1 R3 \"Record a new wizard\" hands over to the guide and sends nothing from the screen", async () => {
@@ -146,14 +164,17 @@ test("R1 R3 \"Record a new wizard\" hands over to the guide and sends nothing fr
   const r = await a.press("wizarddraft", { data: { mode: "record" }, values: { "wz-project": lt.P1 } });
   assert.deepEqual(r.sent, []);
   // the screen calls `cs.wizard(null, null, {record: {project}})` (the guide's recording, J2 (10))
-  const rec = SCREENS[0].acts.find((x) => x.op === "wizarddraft");
+  const rec = SCREENS[0]?.acts.find((x) => x.op === "wizarddraft");
+  /** @typedef {[string | null, string | null, {record: {project: string}}]} WizardCall what the screen hands `cs.wizard(script, version, o)` */
+  /** @type {WizardCall[]} */
   const calls = [];
-  const out = rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => lt.P1, wizard: (...x) => calls.push(x) }, {});
+  const out = rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => lt.P1, wizard: (/** @type {WizardCall} */ ...x) => calls.push(x) }, {});
   assert.equal(out, null);
   assert.deepEqual(calls, [[null, null, { record: { project: lt.P1 } }]]);
   // control: with no project chosen, the guide is not started
+  /** @type {WizardCall[]} */
   const none = [];
-  assert.deepEqual(rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => "", wizard: (...x) => none.push(x) }, {}), { refuse: "screen.wizards.project.none" });
+  assert.deepEqual(rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => "", wizard: (/** @type {WizardCall} */ ...x) => none.push(x) }, {}), { refuse: "screen.wizards.project.none" });
   assert.deepEqual(none, []);
 });
 
@@ -174,9 +195,10 @@ test("R1 \"See its steps\" reads wizardread; the author's draft is reworded, reo
   const { sent, asked } = await a.press("wizardrevise", { data: { mode: "edit", version: V.draft }, reason: "clearer",
     values: { [`wz-w-${k}-0`]: "Search the record", [`wz-p-${k}-0`]: "2", [`wz-p-${k}-1`]: "1", [`wz-x-${k}-${was.length - 1}`]: true } });
   assert.equal(asked, true, "an undetermined act asks a reason (interface-shell R11)");
-  const keep = (st, over = {}) => ({ screen: st.screen, act: st.act, what: st.what, why: st.why, ...(st.draft ? { draft: st.draft } : {}), ...(st.via ? { via: st.via } : {}), ...over });
+  /* a step is the store's answer's (wizard-scripts'): unstated; `over` is the test's own change to it */
+  const keep = (st, /** @type {{what?: string}} */ over = {}) => ({ screen: st.screen, act: st.act, what: st.what, why: st.why, ...(st.draft ? { draft: st.draft } : {}), ...(st.via ? { via: st.via } : {}), ...over });
   const want = [keep(was[1]), keep(was[0], { what: "Search the record" }), ...was.slice(2, -1).map((st) => keep(st))];
-  assert.deepEqual(sent[0].body, { version: V.draft, reason: "clearer", steps: want });
+  assert.deepEqual(sent[0]?.body, { version: V.draft, reason: "clearer", steps: want });
   // the store holds the revision
   assert.deepEqual((await stepsOf(lt.mai, V.draft)).map((st) => [st.screen, st.act, st.what]), want.map((st) => [st.screen, st.act, st.what]));
   // control: an approved version is not editable, and another author's draft offers no revise
@@ -198,15 +220,17 @@ test("R1 wizardrevise adds a step with the advanced editor's fields; removing ev
   const k = K(V.draft);
   const { sent } = await a.press("wizardrevise", { data: { mode: "edit", version: V.draft }, reason: "more",
     values: { [`wz-as-${k}`]: "document", [`wz-aa-${k}`]: "cite", [`wz-aw-${k}`]: "Cite it", [`wz-ay-${k}`]: "So it counts" } });
-  assert.deepEqual(sent[0].body.steps.at(-1), { screen: "document", act: "cite", what: "Cite it", why: "So it counts" });
-  assert.equal(sent[0].body.steps.length, was.length + 1);
+  assert.deepEqual(stepsIn(sent[0]?.body)?.at(-1), { screen: "document", act: "cite", what: "Cite it", why: "So it counts" });
+  assert.equal(stepsIn(sent[0]?.body)?.length, was.length + 1);
   assert.deepEqual((await stepsOf(lt.mai, V.draft)).at(-1).what, "Cite it", "the store holds the added step");
   await a.press("wizards", { data: { open: V.draft } });
   const now = await stepsOf(lt.mai, V.draft);
-  const gone = Object.fromEntries(now.map((_, i) => [`wz-x-${k}-${i}`, true]));
+  /** @type {{[id: string]: string | boolean}} every step's box ticked */
+  const gone = {};
+  for (let i = 0; i < now.length; i++) gone[`wz-x-${k}-${i}`] = true;
   const none = await a.press("wizardrevise", { data: { mode: "edit", version: V.draft }, reason: "none", values: gone });
   assert.deepEqual(none.sent, []);
-  assert.equal(a.refused.key, "screen.wizards.edit.nosteps");
+  assert.equal(a.refused?.key, "screen.wizards.edit.nosteps");
 });
 
 test("R1 a copy whose base changed shows what changed and brings it across by adopt: {base}", async () => {
@@ -221,7 +245,7 @@ test("R1 a copy whose base changed shows what changed and brings it across by ad
   assert.ok(t(p).includes(upd.steps.copy[0].what.slice(0, 40)));
   assert.ok(!acts(p).some((x) => x.attrs["data-act"] === "wizardrevise"));
   const from = await b.press("wizarddraft", { data: { mode: "from", from: V.changed } });
-  assert.deepEqual(from.sent[0].body, { from: V.changed, name: lt.changed.name });
+  assert.deepEqual(from.sent[0]?.body, { from: V.changed, name: lt.changed.name });
   // a draft copy whose base changed brings the change across by `adopt: {base}`
   const fresh = await lt.mai.act("wizarddraft", { body: { copy: lt.bases.d.versions[0].id, project: lt.P1, name: "Fresh copy" } });
   lt.world.sql.exec("UPDATE wiz_copies SET based_on = ? WHERE script_id = ?", `${lt.bases.d.id}@${lt.bases.d.versions[0].version - 1}`, fresh.script);
@@ -231,31 +255,31 @@ test("R1 a copy whose base changed shows what changed and brings it across by ad
   const q = panelOf(a.tree, fresh.version, "own");
   assert.ok(t(q).includes(said("screen.wizards.changes.copy")) && t(q).includes(said("screen.wizards.changes.base")));
   const adopt = await a.press("wizardrevise", { data: { mode: "base", version: fresh.version }, reason: "the base changed" });
-  assert.deepEqual(adopt.sent[0].body, { version: fresh.version, adopt: { base: entry.base_version }, reason: "the base changed" });
+  assert.deepEqual(adopt.sent[0]?.body, { version: fresh.version, adopt: { base: entry.base_version }, reason: "the base changed" });
 });
 
 test("R1 wizardsubmit, wizardapprove (and widen), wizardretire (a script, or a version withdrawn) send their owner's arguments", async () => {
   const lt = await libraryTeam();
   const V = idsOf(lt);
-  const read = async (script, version) => (await lt.mai.read("wizardread", { query: { script, version } })).version.state;
+  const read = async (/** @type {string} */ script, /** @type {string} */ version) => (await lt.mai.read("wizardread", { query: { script, version } })).version.state;
   // the author submits her draft, then withdraws it; an owner approves a submitted one, and widens an approved one
   const m = await open("wizards", { team: lt, as: lt.mai, subject: "draft" });
-  assert.deepEqual((await m.press("wizardsubmit", { data: { version: V.draft }, reason: "ready" })).sent[0].body, { version: V.draft, reason: "ready" });
+  assert.deepEqual((await m.press("wizardsubmit", { data: { version: V.draft }, reason: "ready" })).sent[0]?.body, { version: V.draft, reason: "ready" });
   assert.equal(await read(lt.draft.script, V.draft), "submitted", "the store holds it submitted");
   const w = await open("wizards", { team: lt, as: lt.mai, subject: "submitted" });
-  assert.deepEqual((await w.press("wizardretire", { data: { version: V.draft }, values: { ["wz-r-" + K(V.draft)]: "not needed" } })).sent[0].body,
+  assert.deepEqual((await w.press("wizardretire", { data: { version: V.draft }, values: { ["wz-r-" + K(V.draft)]: "not needed" } })).sent[0]?.body,
     { script: lt.draft.script, version: V.draft, reason: "not needed" });
   assert.equal(await read(lt.draft.script, V.draft), "withdrawn", "the store holds it withdrawn");
   const a = await open("wizards", { team: lt, as: lt.rosa, subject: "submitted" });
-  assert.deepEqual((await a.press("wizardapprove", { data: { version: V.sub }, reason: "good" })).sent[0].body, { version: V.sub, reason: "good" });
+  assert.deepEqual((await a.press("wizardapprove", { data: { version: V.sub }, reason: "good" })).sent[0]?.body, { version: V.sub, reason: "good" });
   assert.equal(await read(lt.submitted.script, V.sub), "approved", "the store holds it approved");
   const b = await open("wizards", { team: lt, as: lt.rosa });
-  assert.deepEqual((await b.press("wizardapprove", { data: { version: V.copy, widen: "1" }, reason: "for all" })).sent[0].body, { version: V.copy, widen: true, reason: "for all" });
+  assert.deepEqual((await b.press("wizardapprove", { data: { version: V.copy, widen: "1" }, reason: "for all" })).sent[0]?.body, { version: V.copy, widen: true, reason: "for all" });
   const kc = K(V.copy);
   // control: a retirement with no reason sends nothing
   const none = await b.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: " " } });
   assert.deepEqual(none.sent, []);
-  assert.deepEqual((await b.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: "replaced" } })).sent[0].body,
+  assert.deepEqual((await b.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: "replaced" } })).sent[0]?.body,
     { script: lt.copy.script, reason: "replaced" });
   const retired = (await lt.rosa.read("wizards", { query: { state: "retired" } })).scripts.find((s) => s.id === lt.copy.script);
   assert.equal(retired.retired.reason, "replaced", "the store holds it retired");
@@ -280,11 +304,11 @@ test("R1 R14 every refusal is drawn beside its act, a check's refusal naming its
   await a.press("wizardsubmit", { data: { version: V.draft }, reason: "ready" });
   // R14: the words are the refusal's key, never the answer's own translation
   assert.ok(hasWord("refusal.WIZARD_ACT_UNKNOWN") && hasWord("refusal.WIZARD_NOT_THE_GROUPS"));
-  assert.equal(a.refused.text, said("screen.wizards.refusal.step", { step: String(stepRefusal.result.step), words: said("refusal.WIZARD_ACT_UNKNOWN") }));
+  assert.equal(a.refused?.text, said("screen.wizards.refusal.step", { step: String(stepRefusal.result.step), words: said("refusal.WIZARD_ACT_UNKNOWN") }));
   const c = await open("wizards", { team: lt, as: lt.rosa, faults: { wizardretire: notTheGroups.result } });
   const kc = K(V.copy);
   await c.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: "replaced" } });
-  assert.equal(c.refused.text, said("refusal.WIZARD_NOT_THE_GROUPS"));
+  assert.equal(c.refused?.text, said("refusal.WIZARD_NOT_THE_GROUPS"));
   assert.equal(c.b.doc.getElementById("wz-rr-" + kc).value, "replaced");
 });
 
@@ -316,5 +340,5 @@ test("R8 R14 the path Settings › Wizards, the four states of each read, and th
   assert.ok(m.p.requests.slice(before).map((r) => r.op).includes("wizards"));
   // a row's acts sit in its panel (interface-shell R19)
   const sub = acts(a.tree).find((b) => b.attrs["data-act"] === "wizardapprove");
-  assert.ok(ancestor(sub, (e) => /cs-panel/.test(e.attrs.class || "")));
+  assert.ok(sub && ancestor(sub, (e) => /cs-panel/.test(e.attrs.class || "")));
 });
