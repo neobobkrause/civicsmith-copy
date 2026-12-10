@@ -11,7 +11,19 @@ import { localize } from "../setup-words/index.mjs";
 import { pair, WIDTHS, viewportOf } from "./design.mjs";
 import { settle } from "./walker.mjs";
 /** @import { Walk } from './walker.mjs' */
+/** @import { DesignMock } from './design.mjs' */
 
+/**
+ * A carried state: its screen, its name (none: named by the label the mock gives its option), and the mock's control and
+ * the option of it that draws the state.
+ * @typedef {Object} CarriedState
+ * @property {string} screen
+ * @property {string} [state]
+ * @property {string} control the id of the mock's "In this mockup, show" select
+ * @property {string} option a pattern's source matching the option's label
+ */
+
+/** @type {readonly CarriedState[]} */
 export const CARRIED_STATES = Object.freeze([
   { screen: "document", state: "the held copy", control: "mk-dst", option: "held" },
   { screen: "project", state: "an owner standing down", control: "mk-eproject", option: "standing down" },
@@ -83,6 +95,14 @@ export const CARRIED_STATES = Object.freeze([
    `reach` is `{ "<screen>, <state>": async (page, base) => boolean }`. Answers the pairs written (relative to `out`). */
 /**
  * @param {Walk} walk
+ * @param b the browser, as Playwright hands it
+ * @param {DesignMock} mock
+ * @param {Object} drawn
+ * @param {string} drawn.out where the pairs are written
+ * @param [drawn.page] the live page, as Playwright hands it; none pairs no state
+ * @param {string | null} [drawn.base] the copy's address, handed to `reach`
+ * @param [drawn.reach] puts the live page in a state, by its name
+ * @param {readonly CarriedState[]} [drawn.states]
  * @returns {Promise<string[]>}
  */
 export async function walkStates(walk, b, mock, { out, page = null, base = null, reach = {}, states = CARRIED_STATES }) {

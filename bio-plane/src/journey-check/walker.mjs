@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { designRule, groupIn, senseKeys, withoutGroupSense } from "./group-words.mjs";
 import { wordPattern, pageZero } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { GroupRule } from "./group-words.mjs" */
 
 /* The interface page's mark: every document the copy serves to a browser is `interfacePage`, which links the shell's own
    stylesheet (interface-shell R1). A document without it is an old page. */
@@ -316,7 +317,8 @@ export class Walk {
       });
     } catch { return; }
     try {
-      this.group ||= { rule: designRule() };
+      /** @type {{ rule: GroupRule, patterns?: RegExp[] } | undefined} the design's rule, read once, and its rows' words */
+      this.group = this.group || { rule: designRule() };
       this.group.patterns ||= senseKeys({ rule: this.group.rule }).flatMap((k) => { try { return [wordPattern(k)]; } catch { return []; } });
       const found = groupIn(withoutGroupSense(text, this.group.patterns), { rule: this.group.rule });
       for (const f of found.slice(0, 5)) this.fail(FAIL.GROUP, localize("journey-check.walker.pathname_uses_the_retired_word", "{pathname} uses the retired word for a team: …{at}…", { pathname: String(url.pathname), at: String(f.at) }));

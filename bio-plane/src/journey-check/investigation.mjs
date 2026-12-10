@@ -15,6 +15,8 @@ import { NOTICE_ADDRESS, NOTICE_PASSAGE, HEAT_ADDRESS, HEAT_PASSAGE } from "./ci
 import { localize } from "../setup-words/index.mjs";
 /** @import { Walk } from './walker.mjs' */
 /** @import { Founder, Person } from './journeys.mjs' */
+/** @import { StepPlace } from './design.mjs' */
+/** @import { WordVars } from '../setup-words/index.mjs' */
 
 /**
  * Asks the person for the sign-in's code, shown on Anthropic's page at `address` (the live arm, R12): what she typed, or
@@ -61,7 +63,7 @@ const idOf = (page) => decodeURIComponent(where(page).split("/").filter(Boolean)
 /**
  * @param page the page, as Playwright hands it
  * @param {string} key
- * @param [vars] the word's values, as words.mjs's byWord takes them (unstated there)
+ * @param {WordVars} [vars] the word's values
  */
 async function follow(page, key, vars) {
   const l = byWord(page, key, vars, "#cs-main");
@@ -100,7 +102,7 @@ async function signinCode(walk, page, codeOf) {
 /* Step 4 (and R10's connection): the person's own Claude subscription, on `connect`, through its own controls: show what
    connecting means, open Anthropic's sign-in page, copy its code, connect. */
 /**
- * @param walk the walk (its step's expectations are unstated by walker.mjs)
+ * @param {Walk} walk
  * @param page the page, as Playwright hands it
  * @param {string} base
  * @param {{ password: string, codeOf?: CodeOf | null, label?: string }} connecting
@@ -130,7 +132,10 @@ export const START_PROJECT_VISIBILITY = "#projects-visibility-hidden";
  * @returns {Promise<{ project: string | null, question: string | null }>}
  */
 async function projectAndQuestion(walk, page, base, { title, question }) {
-  let project = null, q = null;
+  /** @type {string | null} */
+  let project = null;
+  /** @type {string | null} */
+  let q = null;
   await walk.step(page, "2 · start a project with a title, and open it", async (p) => {
     await open(walk, p, base, "/app/projects", "projects");
     const visibility = p.locator(START_PROJECT_VISIBILITY);
@@ -166,10 +171,11 @@ async function requireTitle(page, text) {
 /* Steps 5 and 6: from the question's "Add a document", a capture by address and one by upload, each into the question;
    both held; one vouched for. Answers the vouched document's address. */
 /**
- * @param walk the walk (its step's expectations are unstated by walker.mjs)
+ * @param {Walk} walk
  * @param page the page, as Playwright hands it
  * @param {string} base
  * @param {{ question: string | null, password: string }} captured
+ * @returns {Promise<string | null>} the vouched document's address
  */
 async function captureAndVouch(walk, page, base, { question, password }) {
   await walk.step(page, "5 · capture by address into the question, from its \"Add a document\"", async (p) => {
@@ -195,6 +201,7 @@ async function captureAndVouch(walk, page, base, { question, password }) {
     await act(p, "captureupload", { password });
     await requireWord(p, "screen.capture.file.done", { within: "#cs-main" });
   }, { expect: CAPTURE_EXPECTS });
+  /** @type {string | null} */
   let document = null;
   await walk.step(page, "6 · see both held, and vouch for one", async (p) => {
     await open(walk, p, base, "/app/held", "held");
@@ -251,7 +258,7 @@ export function pageNumbersProblem({ bar, place, picker }) {
   return null;
 }
 /**
- * @param walk the walk (its step's expectations are unstated by walker.mjs)
+ * @param {Walk} walk
  * @param page the page, as Playwright hands it
  * @param {string | null} document
  * @returns {Promise<void>}
@@ -270,6 +277,12 @@ export async function firstPage(walk, page, document) {
 /* Steps 7 and 8: the document opened and its words seen in its Passages (extraction R76, K3399); the passage found with
    Find-in (from the document's own "Find in this"), for the question, and cited from the result as supporting it
    (screens-daily R24: the role chosen, none preselected). The question then holds the passage. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {{ document: string | null, question: string | null, phrase?: string, passage?: string, prefix?: string }} cited
+ * @returns {Promise<void>}
+ */
 async function readAndCite(walk, page, { document, question, phrase = FIND_PHRASE, passage = NOTICE_PASSAGE, prefix = "" }) {
   await walk.step(page, localize("journey-check.investigation.v1_open_the_document_see", "{v1}open the document, see its words, and Find-in a passage", { v1: String(prefix ? prefix : "7 · ") }), async (p) => {
     await p.goto(document); await settle(p);
@@ -286,7 +299,7 @@ async function readAndCite(walk, page, { document, question, phrase = FIND_PHRAS
     if (await term.count() && !(await term.isChecked())) await term.check();
     await type(p, "findin-term", phrase);
     const pick = p.locator("#findin-question");
-    if (await pick.count()) await pick.selectOption(decodeURIComponent(String(new URL(question).pathname.split("/").pop())));
+    if (await pick.count()) await pick.selectOption(decodeURIComponent(String(new URL(String(question)).pathname.split("/").pop())));
     await act(p, "findin");
     if (!(await p.locator("#cs-main").textContent()).includes(phrase)) throw new Error("Find-in found no passage holding the phrase");
   }, { expect: READING_EXPECTS });
@@ -427,7 +440,7 @@ export async function notReady(walk, page, base, { label, path, screen, names, a
       const code = developerWords(t).find((w) => w.what === "a refusal code");
       if (code) throw new Error(`${screen} says why the assistant cannot work in a code, ${code.word}, not in the words of ${NOT_READY_KEYS.join(" or ")}`);
     }
-  }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+  }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
 }
 
 /* The conclusion on the member's own reading (R16, `screens-inquiry` R50): the choice "Write the reading yourself" beside
@@ -480,7 +493,7 @@ export async function walkAdministrator(walk, page, { base, founder, codeOf = nu
     await ask(walk, page, { words: "What did the city order the landlord to do, and by when?" });
     await concludeOn(walk, page, { question, project });
   } else {
-    await notReady(walk, page, base, { label: "assistant not ready: the question's dock", path: new URL(question).pathname, screen: "question", names: [STEP_NAMES.run, STEP_NAMES.read] });
+    await notReady(walk, page, base, { label: "assistant not ready: the question's dock", path: new URL(String(question)).pathname, screen: "question", names: [STEP_NAMES.run, STEP_NAMES.read] });
     await notReady(walk, page, base, { label: "assistant not ready: the Ask screen", path: "/app/answers", screen: "answers", names: [STEP_NAMES.ask] });
     /* step 12 on the member's own reading, which needs no assistant (R16, screens-inquiry R50) */
     await concludeOwn(walk, page, { label: "12 · conclude on her own reading, as the project's", question, reading: NOTICE_PASSAGE,
@@ -500,7 +513,18 @@ export const STEP_NAMES = Object.freeze({
 /** R10: the same journey as a member, invited to the group (journey 28 joined her) and to the project: her own Claude
  *  subscription connected, her own run dispatched on it, and the project's assistant page (`projectai`), plan help
  *  (`planask`) and Ask walked as hers. `inviter` is the administrator's page, which invites her to the project. */
-/** @param {Walk} walk */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {Object} joined
+ * @param {string} joined.base
+ * @param {Person} joined.member
+ * @param joined.inviter the administrator's page, as Playwright hands it
+ * @param {string | null | undefined} joined.project the project she is invited to
+ * @param {CodeOf | null} [joined.codeOf]
+ * @param {boolean | null} [joined.segments]
+ * @returns {Promise<{ question: string | null }>}
+ */
 export async function walkMemberJourney(walk, page, { base, member, inviter, project, codeOf = null, segments = null }) {
   walk.journey = "R10 as member";
   await walk.step(inviter, "the administrator invites her to the project", async (p) => {
@@ -515,6 +539,7 @@ export async function walkMemberJourney(walk, page, { base, member, inviter, pro
     await act(p, "projectjoin", { reason: "I was invited." });
     await p.locator('#cs-main [data-act="projectjoin"]:visible').waitFor({ state: "detached", timeout: 15000 }).catch(() => { throw new Error("the project still offers her to join after she joined it"); });
   });
+  /** @type {string | null} */
   let question = null;
   await walk.step(page, "she opens the project and a question of her own", async (p) => {
     await p.goto(project); await settle(p);
@@ -568,7 +593,7 @@ export const NO_ASSISTANT = "no assistant · ";
 const own = (label) => NO_ASSISTANT + label;
 
 /**
- * @param walk the walk (its step's expectations are unstated by walker.mjs)
+ * @param {Walk} walk
  * @param page the page, as Playwright hands it
  * @param {{ base: string, founder: Readonly<Founder> }} walked
  * @returns {Promise<{ project: string | null, question: string | null }>}
@@ -576,6 +601,7 @@ const own = (label) => NO_ASSISTANT + label;
 export async function walkUnassisted(walk, page, { base, founder }) {
   walk.journey = "R16 without the assistant (journey 29's search path)";
   /* a step that fails has said so; the steps after it do not depend on it, so the path is still walked to its conclusion */
+  /** @param {unknown} e */
   const stays = (e) => { if (!(e instanceof StepFailed)) throw e; };
   const { project, question } = await projectAndQuestion(walk, page, base, { title: OWN_PROJECT, question: OWN_QUESTION });
   await walk.step(page, own("nothing to conclude on yet: no citation"), async (p) => {
@@ -595,6 +621,7 @@ export async function walkUnassisted(walk, page, { base, founder }) {
     await act(p, "acquire", { fields: { "ci-address": HEAT_ADDRESS }, password: founder.password });
     await requireWord(p, "screen.capture.address.done", { within: "#cs-main" });
   }, { expect: CAPTURE_EXPECTS });
+  /** @type {string | null} */
   let document = null;
   await walk.step(page, own("see it held, and vouch for it"), async (p) => {
     await open(walk, p, base, "/app/held", "held");
@@ -640,6 +667,7 @@ export const JOURNEY_29_STEPS = Object.freeze({
    the table says. */
 /**
  * @param {Walk} walk
+ * @param {StepPlace} step
  * @returns {string | null}
  */
 export function journey29Live(walk, step) {

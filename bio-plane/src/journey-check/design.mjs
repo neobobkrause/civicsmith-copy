@@ -163,7 +163,14 @@ export async function pageLimits(page, { width, slugs = [] }) {
 
 /* The design mock: `layouts.html` at `commit`, written into `dir` and opened in its own browser context. `draw(id, width)`
    answers its drawing of screen `id` as PNG bytes, or `null` when the mock draws no such screen; drawings are kept. */
-/** @param b the Playwright browser @returns {Promise<DesignMock>} */
+/**
+ * @param b the Playwright browser
+ * @param {Object} [options]
+ * @param [options.dir] the directory the mock is written into; a call without it throws
+ * @param {string} [options.commit] the commit of `layouts.html` drawn; the interface's `ASSETS_COMMIT` by default
+ * @param {string} [options.root] the repository whose history holds it
+ * @returns {Promise<DesignMock>}
+ */
 export async function designMock(b, { dir, commit = assetsCommit(), root = ROOT } = {}) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `layouts-${commit}.html`);

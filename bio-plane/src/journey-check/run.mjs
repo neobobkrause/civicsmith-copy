@@ -25,6 +25,8 @@ import { GROUP_NAME, SLUG } from "./journeys.mjs";
 import { NOTICE_PASSAGE, HEAT_PASSAGE } from "./city.mjs";
 import { designMock, pageLimits, pair, WIDTHS, viewportOf, journeyPairs, JOURNEY_29, stepName } from "./design.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Made } from "./investigation.mjs" */
+/** @import { DesignMock } from "./design.mjs" */
 
 export const OUT = join(dirname(fileURLToPath(import.meta.url)), "out");
 
@@ -149,7 +151,8 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
   for (const p of [who.founder.password, who.member.password, who.newcomer.password]) walk.keepSecret(p);
   let world = null, b = null;
   /* the design mock, made once for the arm: R22's dashboards and R13's journey 29 are paired with its drawings */
-  let mock = null;
+  /* none until `mockOf` opens it, which the checker does not follow into the closure: the wider kind is written on the null */
+  let mock = /** @type {DesignMock | null} */ (null);
   const mockOf = async () => (mock ||= await designMock(b, { dir: join(out, "design") }));
   try {
     const started = await (makeWorld || localWorld)({ model, segments });
@@ -161,7 +164,9 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
     walk.journey = "journey 28";
     const founder = await device(walk, b, route);
     await walkSite(walk, founder.page, SITE_ORIGIN, INSTALLER_ORIGIN);
-    const { copy } = await walkInstaller(walk, founder.page, INSTALLER_ORIGIN);
+    const installed = await walkInstaller(walk, founder.page, INSTALLER_ORIGIN);
+    /* the copy's address, as text: `new URL` reads an address the installer did not answer as "null", and refuses it here */
+    const copy = String(installed.copy);
     walk.copyHost = new URL(copy).host;
     /* G1 (fix round 6): the plane's script holds the watchdog cron its signed statement states, after the install; a world with no account says nothing */
     const noCron = started.account ? planeScheduleProblem(started.account, SLUG) : null;
@@ -191,6 +196,7 @@ export async function runLocal({ out = join(OUT, "local"), world: makeWorld, lau
      * @returns {null}
      */
     const going = (e) => { if (!(e instanceof StepFailed)) throw e; return null; };
+    /** @type {Made} */
     const made = {};
     await walkAdministrator(walk, founder.page, { base: copy, founder: who.founder, made, segments: bound, assistant }).catch(going);
     if (parts.includes("R10")) {
@@ -285,9 +291,10 @@ export async function askCode(role, address) {
 /* R12: the administrator's journey (R9) and the member's (R10), each signed in by her own credentials on her own device,
    connecting her own subscription through the real sign-in. A journey that stops has said why. */
 /**
- * @typedef {Object} LiveSignIn one role's credentials, as the environment holds them
- * @property {string | undefined} handle
- * @property {string | undefined} password
+ * @typedef {Object} LiveSignIn one role's credentials, as the environment holds them (each present: `runLive` refuses a walk
+ *   without them before it signs in)
+ * @property {string} handle
+ * @property {string} password
  */
 /**
  * @param {Walk} walk
@@ -314,6 +321,7 @@ async function investigateLive(walk, b, base, { founder, member, codeOf, assista
   try {
     const admin = await device();
     walk.journey = "R9 as administrator";
+    /** @type {Made} */
     const made = {};
     await (async () => {
       await signInBy(walk, admin, base, founder, "1 · sign in by her handle");
@@ -404,15 +412,18 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
     /* the instance's own short name, never to be read on a screen */
     const slugs = walk.copyHost.split(".").slice(0, 1).filter((x) => !/^\d+$/.test(x) && x !== "localhost");
     const b = await launch({ direct: true });
+    /** @type {DesignMock | null} */
     let mock = null;
     try {
       mock = await designMock(b, { dir: join(out, "design"), ...(commit ? { commit } : {}) });
+      /* the mock as opened, for the sweep's pairs below */
+      const opened = mock;
       const working = screens || sweepScreens().filter((s) => s.frame === "working" || s.frame === "dock");
       const acts = { administrator: new Map(), member: new Map() };
       /**
        * @param {"administrator" | "member"} role
-       * @param {string | undefined} handle
-       * @param {string | undefined} password
+       * @param {string} handle
+       * @param {string} password
        * @param {boolean} administer whether `whoami` must answer the role as administering
        * @returns {Promise<void>}
        */
@@ -442,7 +453,7 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
             await walkDashboards(walk, page, base).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
             await walkSignGone(walk, page, base).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
           }
-          await sweep(walk, page, base, { screens: working, journey: `as ${role}`, each: async (p, s, drawn) => {
+          await sweep(walk, page, base, { screens: working, journey: `as ${role}`, each: async (p, s, /** @type {boolean} */ drawn) => {
             acts[role].set(s.id, await drawnActs(p));
             if (!drawn) return;
             for (const width of WIDTHS) {
@@ -451,8 +462,8 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
               /* R28 (DEC-340): the screen's title, the explanations, the masthead's name, Projects' controls */
               for (const l of await dec340Limits(p, s.id, { isPublic: false, phone: width <= 390 })) walk.fail(FAIL.DEC340, localize("journey-check.run.id_at_width_px_kind", "{id} at {width}px: {kind}: {detail}", { id: String(s.id), width: String(width), kind: String(l.kind), detail: String(l.detail) }));
               const live = await p.screenshot();
-              const design = await mock.draw(s.id, width);
-              if (!design) walk.fail(FAIL.DESIGN, localize("journey-check.run.id_the_design_mock_at", "{id}: the design mock at {commit} draws no such screen", { id: String(s.id), commit: String(mock.commit) }));
+              const design = await opened.draw(s.id, width);
+              if (!design) walk.fail(FAIL.DESIGN, localize("journey-check.run.id_the_design_mock_at", "{id}: the design mock at {commit} draws no such screen", { id: String(s.id), commit: String(opened.commit) }));
               else walk.pairs.push(relative(out, await pair(b, live, design, join(out, "pairs", `${role}-${s.id}-${width}.png`),
                 { title: `${s.id}, ${width}px, as ${role}` })));
             }
@@ -461,8 +472,9 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
         } catch (e) { if (!(e instanceof StepFailed)) throw e; }
         finally { await ctx.close().catch(() => {}); }
       };
-      await sweepAs("administrator", env.JOURNEY_ADMIN_HANDLE, env.JOURNEY_ADMIN_PASSWORD, true);
-      await sweepAs("member", env.JOURNEY_MEMBER_HANDLE, env.JOURNEY_MEMBER_PASSWORD, false);
+      /* each credential is present here (`missing` refused the walk above), so its text is itself */
+      await sweepAs("administrator", String(env.JOURNEY_ADMIN_HANDLE), String(env.JOURNEY_ADMIN_PASSWORD), true);
+      await sweepAs("member", String(env.JOURNEY_MEMBER_HANDLE), String(env.JOURNEY_MEMBER_PASSWORD), false);
       /* R28: the named public pages, signed out, at both widths */
       await publicPass(walk, b, base);
       /* R24: the published frame, where the instance holds a published case; R21: the carried states beside the design's */
@@ -470,8 +482,8 @@ export async function runLive({ base, env = process.env, out = join(OUT, "live")
       for (const f of await walkStates(walk, b, mock, { out })) walk.pairs.push(f);
       /* R12: R9 and R10 on the instance, each through its real subscription sign-in, whose code the person types */
       if (investigate) await investigateLive(walk, b, base, {
-        founder: { handle: env.JOURNEY_ADMIN_HANDLE, password: env.JOURNEY_ADMIN_PASSWORD },
-        member: { handle: env.JOURNEY_MEMBER_HANDLE, password: env.JOURNEY_MEMBER_PASSWORD }, codeOf, assistant });
+        founder: { handle: String(env.JOURNEY_ADMIN_HANDLE), password: String(env.JOURNEY_ADMIN_PASSWORD) },
+        member: { handle: String(env.JOURNEY_MEMBER_HANDLE), password: String(env.JOURNEY_MEMBER_PASSWORD) }, codeOf, assistant });
       /* R18 (K3747): journey 29's steps the design marks for the assistant, which the walk did not reach while the assistant does
          not work, are reported as not walked, never failed */
       walk.journey = "R18 design journey 29";
