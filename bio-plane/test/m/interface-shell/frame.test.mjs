@@ -9,16 +9,26 @@ import { fitSend, boot, ok, refused, silent, pending, httpError, STORE_KEY, tabs
 import { ALL, ASSISTANT, FRONT, DOORBELL, PUBLISHED, JOIN, PERSON } from "./screens.fixture.mjs";
 import { inWorld, bootAs, obligations } from "./world.mjs";
 import { countWithItem } from "../queue/fixtures.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @import { Page, BootOptions } from "./harness.mjs" */
+/** @import { Element } from "./dom.mjs" */
+/* A stand-in screen's functions are called in the page with the kit (`cs`) and the view: values of the page's own
+   run-time, of no kind the module states, so each one a function reads is stated loosely (`any`). */
+/** the unavailable states the shell draws @typedef {"nothing" | "notyours" | "unreachable"} Unavailable */
 
 const IMAGE = ok({ title: "A lease", pages: 3, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [{ n: 1, text: "Closed" }] });
 const HELDA = ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }] });
 const FRAME_ANSWERS = await frameAnswers();
 const PLANE = { image: IMAGE, heldcaptures: HELDA, projectdirectory: ok({ projects: [] }) };
+/** @param {string} k */
 const en = (k) => (WORD_ROWS.find((r) => r[0] === k) || [])[1];
+/** @param {Element[]} els */
 const texts = (els) => els.map((e) => e.textContent.trim());
 /* R8 (R56: the design's `mk-crumbs`): the path's steps, each earlier one a link, the screen's own name last */
-const crumbSteps = (root) => { const nav = root.querySelector(".cs-crumbs"); return nav ? nav.children.filter((e) => e.localName !== "i") : []; };
+/** @param {Element} root @returns {Element[]} */
+const crumbSteps = (root) => { const nav = root.querySelector(".cs-crumbs"); return nav ? nav.children.filter((/** @type {Element} */ e) => e.localName !== "i") : []; };
 /* an act pressed through whatever friction its weight asks (R11) */
+/** @param {Page} p @param {string} op */
 async function press(p, op) {
   await p.click(`button[data-act="${op}"]`);
   const go = p.root().querySelector('[data-shell="reason-send"], [data-shell="confirm"]');
@@ -55,10 +65,12 @@ test("R7 the band (mark.band.means with mark.path.working.*), the rail's seven p
   const band = p.root().querySelector(".cs-band");
   assert.equal(band.getAttribute("data-band"), "working");
   assert.equal(band.textContent, word("mark.path.working.name") + " " + word("shell.band.working"), "R57: the band as drawn");
-  assert.ok(band.querySelector("[data-tip]").getAttribute("data-tip").startsWith(en("mark.band.means").replace(/'/g, "&#39;")));
+  assert.ok(band.querySelector("[data-tip]").getAttribute("data-tip").startsWith(en("mark.band.means")?.replace(/'/g, "&#39;")));
   const rail = p.root().querySelectorAll(".cs-rail a");
-  assert.deepEqual(texts(rail), Object.keys(PLACE_SCREENS).map((k) => word("rail." + k + ".name") + (k === "queue" ? String(countWithItem().count) : "")), "the shell's places, in its order (R96: the queue's count on Queue alone)");
-  rail.forEach((a, i) => assert.ok(a.getAttribute("data-tip").length > 10, i));
+  /* queue's answer to a count ask: its count, read as the feed's count kind holds it */
+  const counted = countWithItem();
+  assert.deepEqual(texts(rail), Object.keys(PLACE_SCREENS).map((k) => word("rail." + k + ".name") + (k === "queue" ? String("count" in counted ? counted.count : undefined) : "")), "the shell's places, in its order (R96: the queue's count on Queue alone)");
+  rail.forEach((a, i) => assert.ok(a.getAttribute("data-tip").length > 10, String(i)));
   assert.equal(p.root().querySelectorAll("main").length, 1);
   const tabs = p.root().querySelectorAll(".cs-tabs a");
   assert.deepEqual(texts(tabs), [en("rail.home.name"), en("rail.queue.name"), en("rail.add.name"), en("rail.find.name"), en("tab.more.name")]);
@@ -77,9 +89,18 @@ test("R7 R37 a place none of whose screens is registered is shown and opens the 
 });
 
 test("R37 the People place opens people and the Settings place opens settings once registered; no working screen draws a link to / (control: before, the shell's settings list names no /)", async () => {
-  const people = { id: "people", reads: () => ({}), acts: [], render: (cs) => cs.title() };
-  const settings = { id: "settings", reads: () => ({}), acts: [], render: (cs) => cs.title() };
-  const p = await boot({ screens: [...ALL, people, settings] });
+  /** @satisfies {Screen} */
+  const people = { id: "people", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.title() };
+  /** @satisfies {Screen} */
+  const settings = { id: "settings", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.title() };
+  /** @type {readonly Screen[]} */
+  const withPlaces = [...ALL, people, settings];
+  const p = await boot({ screens: withPlaces });
+  /** @param {string} k */
   const rail = (k) => p.root().querySelector(".cs-rail a[href='/app/" + k + "']");
   assert.ok(rail("people") && rail("settings"));
   await p.click(rail("people"));
@@ -88,7 +109,7 @@ test("R37 the People place opens people and the Settings place opens settings on
   await p.click(rail("settings"));
   assert.equal(p.root().querySelector("#cs-main").getAttribute("data-screen"), "settings");
   for (const path of ["/app", "/app/held", "/app/document/c1", "/app/members", "/app/settings", "/app/people", "/app/more"]) {
-    const q = await boot({ screens: [...ALL, people, settings], path, plane: PLANE });
+    const q = await boot({ screens: withPlaces, path, plane: PLANE });
     assert.equal(q.root().querySelectorAll('a[href="/"]').length, 0, path);
   }
   const r = await boot({ screens: ALL, path: "/app/settings" });
@@ -103,11 +124,11 @@ test("R8 every screen opens its main area with its path, from its rail place to 
   assert.equal(nav.getAttribute("aria-label"), word("shell.path"));
   const steps = crumbSteps(p.root());
   assert.deepEqual(texts(steps), [word("rail.projects.name"), "Pothole repairs", word("screen.document.name")]);
-  assert.equal(steps[0].getAttribute("href"), "/app/projects");
-  assert.equal(steps[1].getAttribute("href"), "/app/project/P1");
+  assert.equal(steps[0]?.getAttribute("href"), "/app/projects");
+  assert.equal(steps[1]?.getAttribute("href"), "/app/project/P1");
   assert.equal(steps[2].localName === "a", false);
-  assert.equal(steps[2].getAttribute("aria-current"), "page");
-  assert.equal(steps[2].textContent, word("screen.document.name"));
+  assert.equal(steps[2]?.getAttribute("aria-current"), "page");
+  assert.equal(steps[2]?.textContent, word("screen.document.name"));
   assert.equal(p.root().querySelector("#cs-main").children[1].textContent, "A lease", "the heading below names the thing shown");
   const h = await boot({ screens: ALL, path: "/app/held", plane: PLANE });
   assert.deepEqual(texts(crumbSteps(h.root())), [word("rail.add.name"), word("screen.held.name")]);
@@ -115,19 +136,24 @@ test("R8 every screen opens its main area with its path, from its rail place to 
   assert.deepEqual(texts(crumbSteps(m.root())), [word("rail.settings.name"), word("screen.members.name")]);
 });
 
+/** mock-shell.js' PATH at `commit`: each screen's path, its steps' words @param {string} commit */
 const pathAt = (commit) => {
   const src = execFileSync("git", ["show", commit + ":docs/development/ux-substrate/screens/mock-shell.js"], { encoding: "utf8" });
-  return new Function(/(const PATH = \{[\s\S]*?\n\};)/.exec(src)[1] + "; return PATH;")();
+  return new Function(/(const PATH = \{[\s\S]*?\n\};)/.exec(src)?.[1] + "; return PATH;")();
 };
+/* the shell's paths, each a list of step words, read by a screen's id */
+/** @type {Readonly<{[id: string]: readonly string[]}>} */
+const PATH_OF = PATHS;
 const PROJECTS = new Set(["The Coliseum lease", "Pothole repairs", "Sewer fund transfers"]);
+/** @param {string} s @returns {string} */
 const step = (s) => (s === "@project" ? "@project" : /\.crumb$/.test(s) ? word(s, { name: "<name>" }) : /^(shell|screen)\./.test(s) ? word(s) : word("rail." + s + ".name"));
 const T46 = ["home", "queue", "inbox", "finder", "answers", "capture", "held", "open-file", "find-in", "project", "document", "question", "assistant", "members", "account", "connect", "notes"];
 
 test("R8 each screen's path is mock-shell.js' PATH for its id at 3f40899950, a project's step its title (members: Settings › Members; held: Add › Held captures; document: Projects › <project> › Document)", () => {
   const PATH = pathAt("3f40899950");
   for (const id of T46) {
-    const mock = id === "answers" ? ["Find", "Ask"] : PATH[id].map((x) => (PROJECTS.has(x) ? "@project" : x));
-    assert.deepEqual(PATHS[id].map(step), mock, id);
+    const mock = id === "answers" ? ["Find", "Ask"] : PATH[id].map((/** @type {string} */ x) => (PROJECTS.has(x) ? "@project" : x));
+    assert.deepEqual(PATH_OF[id]?.map(step), mock, id);
   }
   assert.deepEqual(PATHS.members.map(step), [word("rail.settings.name"), word("screen.members.name")]);
   assert.deepEqual(PATHS.held.map(step), [word("rail.add.name"), word("screen.held.name")]);
@@ -138,15 +164,16 @@ test("R28 every screen of the new screen modules has its path from mock-shell.js
   const A = pathAt("a0fab7abf0"), B = pathAt("f90b187c7b");
   const NEW = ["wizards", "person", "explore", "timeline", "money", "calculation", "proceeding", "due-date", "standard", "ties", "case-editor", "review-copy", "ceremony", "imported", "docket", "plan", "start-send", "request", "action", "matter", "archive", "group-identity", "security", "translations"];
   /* the design's PATH is in its words of the day; the interface says "team" where it said "group" (setup-words) */
+  /** @param {string} x */
   const team = (x) => x.replace(/\bgroup('s)?\b/g, "team$1");
   /* R110 (K4217): the standard's last step is the design's crumb word (DEC-384 entry 9), not its name; every step before it is the design's */
-  for (const id of NEW) assert.deepEqual(PATHS[id].map(step).map(team), A[id].map((x) => (PROJECTS.has(x) ? "@project" : x)).map(team).map((x, i, all) => (id === "standard" && i === all.length - 1 ? step("screen.standard.crumb") : x)), id);
-  for (const id of ["people", "settings", "projects", "group", "places", "recovery"]) assert.deepEqual(PATHS[id].map(step).map(team), B[id].map(team), id);
+  for (const id of NEW) assert.deepEqual(PATH_OF[id]?.map(step).map(team), A[id].map((/** @type {string} */ x) => (PROJECTS.has(x) ? "@project" : x)).map(team).map((/** @type {string} */ x, /** @type {number} */ i, /** @type {string[]} */ all) => (id === "standard" && i === all.length - 1 ? step("screen.standard.crumb") : x)), id);
+  for (const id of ["people", "settings", "projects", "group", "places", "recovery"]) assert.deepEqual(PATH_OF[id]?.map(step).map(team), B[id].map(team), id);
   assert.deepEqual(PATHS.plan.map(step), [word("rail.projects.name"), "@project", word("screen.plan.name")]);
   assert.deepEqual(PATHS.wizards.map(step), [word("rail.settings.name"), word("screen.wizards.name")]);
   assert.deepEqual(PATHS["due-date"].map(step), [word("rail.queue.name"), word("shell.step.due-date")]);
   assert.deepEqual(PATHS.person.map(step), [word("rail.people.name"), word("screen.person.name")]);
-  for (const [id, frame] of Object.entries(FRAMES)) if (frame !== "dock") assert.equal(PATHS[id], undefined, id);
+  for (const [id, frame] of Object.entries(FRAMES)) if (frame !== "dock") assert.equal(PATH_OF[id], undefined, id);
   /* drawn: a person's path with its place linked */
   const p = await boot({ screens: [...ALL, PERSON], path: "/app/person/x1", plane: { person: ok({ name: "Dana Ruiz" }) } });
   assert.deepEqual(texts(crumbSteps(p.root())), [word("rail.people.name"), word("screen.person.name")]);
@@ -160,9 +187,11 @@ test("R9 the router maps /app to home and /app/<screen>[/<subject>] to that scre
   await p.back("/app");
   assert.ok(p.root().querySelector("#cs-main h1").textContent.includes("home"));
   await p.back("/app/document/c1");
-  assert.equal(p.byOp("image").at(-1).query.id, "c1");
+  assert.equal(p.byOp("image").at(-1)?.query.id, "c1");
   assert.equal(p.root().querySelector("#cs-main h1").textContent, "A lease");
-  for (const [path, plane] of [["/app/nowhere", PLANE], ["/app/document/zz", { ...PLANE, image: refused("NO_SUCH_CAPTURE", "No such capture.") }], ["/app/document/zz", { ...PLANE, image: ok(null) }]]) {
+  /** each address, and the plane's answers it is drawn against @type {[string, object][]} */
+  const NOTHING = [["/app/nowhere", PLANE], ["/app/document/zz", { ...PLANE, image: refused("NO_SUCH_CAPTURE", "No such capture.") }], ["/app/document/zz", { ...PLANE, image: ok(null) }]];
+  for (const [path, plane] of NOTHING) {
     const q = await boot({ screens: ALL, path, plane });
     const main = q.root().querySelector("#cs-main");
     assert.ok(main.querySelector('[data-state="empty"]'), path);
@@ -174,6 +203,7 @@ test("R9 the router maps /app to home and /app/<screen>[/<subject>] to that scre
 });
 
 test("R20 the assistant is reachable when assistantstate answers on and the member's own reference, a connected subscription, or the group's key held and on serves; then the masthead's button opens the dock with screens-inquiry's panel beside the screen; otherwise no assistant control anywhere", async () => {
+  /** @param {object} plane the plane's answers, by op */
   const reach = async (plane) => boot({ screens: ALL, path: "/app/document/c1", plane: { ...PLANE, ...plane } });
   const ON = { assistantstate: ok({ on: true }) };
   for (const plane of [{ ...ON, accountreference: ok({ held: true }) }, { ...ON, subscriptionsignin: ok({ connected: true }) }, { ...ON, groupkeystate: ok({ held: true, on: true }) }, { ...ON, groupkeystate: ok({ on: true }) }]) {
@@ -187,7 +217,7 @@ test("R20 the assistant is reachable when assistantstate answers on and the memb
     assert.ok(p.root().querySelector("#cs-frame").classList.contains("with-dock"));
     assert.ok(p.root().querySelector("#cs-main"), "beside the screen it serves");
     await p.click(dock.querySelector('button[data-act="airunopen"]'));
-    assert.deepEqual([p.byOp("airunopen")[0].body.contextType, p.byOp("airunopen")[0].body.contextId], ["document", "c1"]);
+    assert.deepEqual([p.byOp("airunopen")[0]?.body.contextType, p.byOp("airunopen")[0]?.body.contextId], ["document", "c1"]);
   }
   const NOT = [{ assistantstate: ok({ on: false }), accountreference: ok({ held: true }) }, { ...ON }, { ...ON, groupkeystate: ok({ held: true, on: false }) },
     { ...ON, groupkeystate: ok({ held: false, on: true }) }, { assistantstate: silent, accountreference: ok({ held: true }) },
@@ -233,7 +263,9 @@ test("R26 the rail's width: 184 px by default, 64 to 320, set by the keyboard (a
   assert.equal(p.root().querySelector(".cs-tabs").getAttribute("style"), null);
   const q = await boot({ screens: ALL, local: { "cs-railw": "250" } });
   assert.match(q.root().querySelector("#cs-frame").getAttribute("style"), /--rail:250px/);
-  for (const bad of [{ local: { "cs-railw": "900" } }, { localThrows: true }]) {
+  /** a width out of bounds, and a storage that cannot be read @type {BootOptions[]} */
+  const BAD = [{ local: { "cs-railw": "900" } }, { localThrows: true }];
+  for (const bad of BAD) {
     const r = await boot({ screens: ALL, ...bad });
     assert.match(r.root().querySelector("#cs-frame").getAttribute("style"), /--rail:184px/);
   }
@@ -260,7 +292,10 @@ test("R132 (DEC-155) a double-click on the rail's edge restores 184 px and keeps
 });
 
 test("R9 /app/review maps to review-outside (screens-publish R17), drawn in its published frame", async () => {
-  const review = { id: "review-outside", reads: () => ({}), acts: [], render: (cs) => cs.title() };
+  /** @satisfies {Screen} */
+  const review = { id: "review-outside", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.title() };
   const p = await boot({ screens: [...ALL, review], path: "/app/review", session: null });
   assert.equal(p.root().querySelector("#cs-main").getAttribute("data-screen"), "review-outside");
   assert.equal(p.root().querySelector("#cs-frame").getAttribute("data-frame"), "published");
@@ -270,6 +305,7 @@ test("R9 /app/review maps to review-outside (screens-publish R17), drawn in its 
 });
 
 test("R35 unavailable: an unknown screen or subject draws Nothing is here; NOT_VISIBLE and NOT_A_PARTICIPANT draw You can't open this; no answer or a 5xx draws can't be reached, tried again every 30 seconds in the background, what was typed kept", async () => {
+  /** each address, the plane's answers it is drawn against, and the state it draws @type {[string, object, Unavailable][]} */
   const states = [["/app/nowhere", {}, "nothing"], ["/app/document/zz", { image: refused("NO_SUCH_CAPTURE") }, "nothing"], ["/app/document/zz", { image: ok(null) }, "nothing"],
     ["/app/document/zz", { image: refused("NOT_VISIBLE", "Not yours.") }, "notyours"], ["/app/document/zz", { image: refused("NOT_A_PARTICIPANT") }, "notyours"],
     ["/app/document/zz", { image: silent }, "unreachable"], ["/app/document/zz", { image: httpError(503) }, "unreachable"]];
@@ -282,7 +318,7 @@ test("R35 unavailable: an unknown screen or subject draws Nothing is here; NOT_V
     const main = p.root().querySelector("#cs-main");
     assert.equal(main.querySelector("h1").textContent, SAY[kind], kind);
     assert.equal(main.querySelector('[aria-current="page"]').textContent, SAY[kind], kind);
-    for (const other of Object.keys(SAY).filter((k) => k !== kind)) assert.ok(!main.textContent.toLowerCase().includes(SAY[other].toLowerCase()), kind + " draws none of " + other);
+    for (const [other, said] of Object.entries(SAY).filter(([k]) => k !== kind)) assert.ok(!main.textContent.toLowerCase().includes(said.toLowerCase()), kind + " draws none of " + other);
     assert.ok(!main.textContent.includes(word("screen.unavailable.name")), "control: the screen's name heads no state");
   }
   /* control: a read that failed for another reason is "could not read", not unavailable */
@@ -291,7 +327,11 @@ test("R35 unavailable: an unknown screen or subject draws Nothing is here; NOT_V
   assert.ok(f.root().querySelector('#cs-main [data-state="failed"]'));
   /* retried every 30 seconds, in the background; what was typed comes back with the screen */
   let up = false;
-  const form = { id: "document", reads: (view) => ({ d: { op: "image", query: { id: view.subject }, subject: true } }), acts: [],
+  /** @satisfies {Screen} */
+  const form = { id: "document",
+    /** @param {any} view */
+    reads: (view) => ({ d: { op: "image", query: { id: view.subject }, subject: true } }), acts: [],
+    /** @param {any} cs @param {any} view */
     render: (cs, view) => cs.state("d", view, (d) => cs.title(d.title)) + cs.field("note", "shell.reason") };
   const r = await boot({ screens: [form], path: "/app/document/c1", plane: { image: () => (up ? IMAGE : silent) } });
   assert.ok(r.root().querySelector('[data-unavailable="unreachable"]'));
@@ -300,7 +340,7 @@ test("R35 unavailable: an unknown screen or subject draws Nothing is here; NOT_V
   assert.ok(r.root().querySelector('[data-unavailable="unreachable"]'));
   await r.clock.tick(1);
   assert.equal(r.root().querySelector("[data-unavailable]"), null);
-  assert.equal(r.byOp("image").at(-1).query.background, "1");
+  assert.equal(r.byOp("image").at(-1)?.query.background, "1");
   r.doc.getElementById("note").value = "typed";
   up = false;
   await r.click('a[href="/app/document/c1"]') .catch(() => null);
@@ -310,7 +350,11 @@ test("R35 unavailable: an unknown screen or subject draws Nothing is here; NOT_V
 
 test("R35 what was typed is kept while the screen can't be reached and comes back with it", async () => {
   let up = true;
-  const s = { id: "document", reads: (view) => ({ d: { op: "image", query: { id: view.subject }, subject: true } }), acts: [{ op: "cite", send: fitSend("cite") }],
+  /** @satisfies {Screen} */
+  const s = { id: "document",
+    /** @param {any} view */
+    reads: (view) => ({ d: { op: "image", query: { id: view.subject }, subject: true } }), acts: [{ op: "cite", send: fitSend("cite") }],
+    /** @param {any} cs @param {any} view */
     render: (cs, view) => cs.state("d", view, (d) => cs.title(d.title)) + cs.field("note", "shell.reason") + cs.act("cite") };
   const p = await boot({ screens: [s], path: "/app/document/c1", plane: { image: () => (up ? IMAGE : silent) } });
   p.doc.getElementById("note").value = "kept words";
@@ -323,20 +367,23 @@ test("R35 what was typed is kept while the screen can't be reached and comes bac
 });
 
 test("R30 a screen of the public or published frame is drawn without a session: no session record asked, no whoami, no rail, tabs, dock or member menu, and only public ops, each with no Authorization header", async () => {
-  for (const [path, screen, session] of [["/app/doorbell", "doorbell", null], ["/app/doorbell", "doorbell", undefined], ["/app/published/c9", "published", null]]) {
+  /** each address, the screen it draws, and the session record held (null: none; undefined: the harness's) @type {[string, string, null | undefined][]} */
+  const PUBLIC = [["/app/doorbell", "doorbell", null], ["/app/doorbell", "doorbell", undefined], ["/app/published/c9", "published", null]];
+  for (const [path, screen, session] of PUBLIC) {
+    /** @type {BootOptions} */
     const opts = { screens: [...ALL, DOORBELL, PUBLISHED], path, plane: { publishedcase: ok({ title: "The case" }) } };
     if (session === null) opts.session = null;
     const p = await boot(opts);
     assert.equal(p.root().querySelector("#cs-main").getAttribute("data-screen"), screen, path);
     assert.equal(p.byOp("whoami").length, 0, path);
     for (const sel of [".cs-rail", ".cs-tabs", ".cs-dock", '[data-shell="menu"]', ".cs-mast"]) assert.equal(p.root().querySelector(sel), null, sel);
-    for (const r of p.requests.filter((x) => x.op !== "bootstrap")) assert.equal(r.headers.Authorization, undefined, r.op);
+    for (const r of p.requests.filter((x) => x.op !== "bootstrap")) assert.equal(r.headers.Authorization, undefined, r.op ?? undefined);
   }
   const p = await boot({ screens: [...ALL, DOORBELL], path: "/app/doorbell", session: null });
   p.doc.getElementById("d-what").value = "a leaked memo";
   await p.click('button[data-act="knock"]');
   assert.equal(p.byOp("knock")[0].headers.Authorization, undefined);
-  assert.deepEqual(p.byOp("knock")[0].body, { content: "a leaked memo" });
+  assert.deepEqual(p.byOp("knock")[0]?.body, { content: "a leaked memo" });
   /* control: /app/home with no record still draws front, never the working frame */
   const q = await boot({ screens: [...ALL, FRONT], path: "/app/home", session: null });
   assert.equal(q.root().querySelector("#cs-main").getAttribute("data-screen"), "front");
@@ -360,32 +407,43 @@ test("R45 a screen of the setup frame is drawn without rail, tabs or dock, with 
   assert.equal(p.byOp("login")[0].headers.Authorization, undefined);
   const token = JSON.parse(p.local.get(STORE_KEY)).t;
   assert.ok(token && !/^tok-/.test(token), "the world's own session token");
-  assert.equal(p.byOp("whoami")[0].headers.Authorization, "Bearer " + token);
+  assert.equal(p.byOp("whoami")[0]?.headers.Authorization, "Bearer " + token);
   assert.equal(p.location.pathname, "/app/join", "stays on the screen");
   assert.ok(p.root().querySelector('button[data-act="memberlanguageset"]'), "R12 now allows the member's act");
   await press(p, "memberlanguageset");
-  assert.equal(p.byOp("memberlanguageset")[0].headers.Authorization, "Bearer " + token);
+  assert.equal(p.byOp("memberlanguageset")[0]?.headers.Authorization, "Bearer " + token);
   /* control: R3's front does not apply: /app/join with no record draws join and sends no header */
   const q = await boot({ screens: [...ALL, JOIN, FRONT], path: "/app/join", session: null });
   assert.equal(q.root().querySelector("#cs-main").getAttribute("data-screen"), "join");
-  for (const r of q.requests) assert.equal(r.headers.Authorization, undefined, r.op);
+  for (const r of q.requests) assert.equal(r.headers.Authorization, undefined, r.op ?? undefined);
 });
 
 test("R36 /#invite= and /#join= forward to /app/join, /#boot= to /app/setup, the fragment carried (and read once, R46) and nothing else; no fragment reaches a request", async () => {
-  const setup = { id: "setup", reads: () => ({}), acts: [], render: (cs, view) => "<p id=frag>" + cs.esc(JSON.stringify(view.fragment)) + "</p>" };
-  const join = { id: "join", reads: () => ({}), acts: [], render: (cs, view) => "<p id=frag>" + cs.esc(JSON.stringify(view.fragment)) + "</p>" };
-  for (const [hash, to, frag] of [["#invite=INV-123", "/app/join", { invite: "INV-123" }], ["#join=JL-9", "/app/join", { join: "JL-9" }], ["#boot=BOOT-SECRET", "/app/setup", { boot: "BOOT-SECRET" }]]) {
+  /** @satisfies {Screen} */
+  const setup = { id: "setup", reads: () => ({}), acts: [],
+    /** @param {any} cs @param {any} view */
+    render: (cs, view) => "<p id=frag>" + cs.esc(JSON.stringify(view.fragment)) + "</p>" };
+  /** @satisfies {Screen} */
+  const join = { id: "join", reads: () => ({}), acts: [],
+    /** @param {any} cs @param {any} view */
+    render: (cs, view) => "<p id=frag>" + cs.esc(JSON.stringify(view.fragment)) + "</p>" };
+  /** each fragment, the address it forwards to, and what the screen is handed of it @type {[string, string, Readonly<{[name: string]: string}>][]} */
+  const FORWARDS = [["#invite=INV-123", "/app/join", { invite: "INV-123" }], ["#join=JL-9", "/app/join", { join: "JL-9" }], ["#boot=BOOT-SECRET", "/app/setup", { boot: "BOOT-SECRET" }]];
+  for (const [hash, to, frag] of FORWARDS) {
     const p = await boot({ screens: [...ALL, setup, join], path: "/", hash, session: null });
     assert.equal(p.location.pathname, to, hash);
     assert.equal(p.location.hash, "", "removed from the address");
     assert.deepEqual(JSON.parse(p.doc.getElementById("frag").textContent), frag);
-    for (const r of p.requests) { assert.ok(!r.url.includes(hash.slice(1)), r.url); assert.ok(!JSON.stringify(r).includes(Object.values(frag)[0])); }
-    for (const v of [...p.store.values(), ...p.local.values()]) assert.ok(!String(v).includes(Object.values(frag)[0]));
+    for (const r of p.requests) { assert.ok(!r.url.includes(hash.slice(1)), r.url); assert.ok(!JSON.stringify(r).includes(String(Object.values(frag)[0]))); }
+    for (const v of [...p.store.values(), ...p.local.values()]) assert.ok(!String(v).includes(String(Object.values(frag)[0])));
   }
 });
 
 test("R36 while bootstrap answers test_instance true every frame shows the test-instance band; otherwise none", async () => {
-  for (const [path, screens, session] of [["/app", ALL, undefined], ["/app/doorbell", [...ALL, DOORBELL], null], ["/app/join", [...ALL, JOIN], null]]) {
+  /** each address, the screens served, and the session record held (null: none; undefined: the harness's) @type {[string, readonly Screen[], null | undefined][]} */
+  const FRAMED = [["/app", ALL, undefined], ["/app/doorbell", [...ALL, DOORBELL], null], ["/app/join", [...ALL, JOIN], null]];
+  for (const [path, screens, session] of FRAMED) {
+    /** @type {BootOptions} */
     const opts = { screens, path, plane: { bootstrap: ok({ test_instance: true }) } };
     if (session === null) opts.session = null;
     const p = await boot(opts);
@@ -419,6 +477,7 @@ test("R43 every working screen's masthead opens with the mark (the plumb bob, be
 });
 
 test("R48 the main frame's root carries data-screen of the registered screen it drew; the shell's own fallbacks carry none", async () => {
+  /** each address, and the screen its main frame names (null: one of the shell's own) @type {[string, string | null][]} */
   const cases = [["/app", "home"], ["/app/held", "held"], ["/app/document/c1", "document"], ["/app/settings", null], ["/app/people", null], ["/app/nowhere", null], ["/app/more", null]];
   for (const [path, id] of cases) {
     const p = await boot({ screens: ALL, path, plane: { ...FRAME_ANSWERS, ...PLANE } });
@@ -431,10 +490,11 @@ test("R48 the main frame's root carries data-screen of the registered screen it 
 });
 
 test("R30 R32 a public screen asks no session record: the record is not read while it is drawn, and is read once a working screen needs it; another tab's sign-in leaves a public or setup screen as it is", async () => {
+  /** the keys read from the device's storage @type {string[]} */
   const reads = [];
   const p = await boot({ screens: [...ALL, DOORBELL], path: "/app/doorbell" });
   const get = p.win.localStorage.getItem;
-  p.win.localStorage.getItem = (k) => { reads.push(k); return get(k); };
+  p.win.localStorage.getItem = (/** @type {string} */ k) => { reads.push(k); return get(k); };
   await p.back("/app/doorbell");
   assert.ok(!reads.includes(STORE_KEY), "not read for the public frame");
   await p.back("/app/held");
@@ -457,6 +517,7 @@ test("R30 R32 a public screen asks no session record: the record is not read whi
 });
 
 test("R7 R4 R60 (K3177 (c)) the member's avatar is drawn from the signed-in member's handle: a founder's whoami answering no handle draws the handle signed in with; with none at all, the avatar's icon, never the member's record id; control: whoami's handle wins", async () => {
+  /** @param {Page} p */
   const you = (p) => p.root().querySelector('[data-shell="menu"]');
   const founder = await boot({ screens: ALL, session: { t: "tok-f", e: 0, d: "own", w: "admin" }, plane: { whoami: ok({ tokenClass: "admin", session: true, member: "m-1", handle: null, administer: true, rootOfTrust: true, capabilities: ["contribute"] }) } });
   assert.equal(you(founder).querySelector('span[aria-hidden="true"]').textContent, "A");

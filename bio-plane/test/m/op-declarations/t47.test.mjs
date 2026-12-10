@@ -19,22 +19,67 @@ import { sourcesOps } from "../../../src/sources/index.mjs";
 import { captureOps } from "../../../src/capture/index.mjs";
 import { captureRequestsOps } from "../../../src/capture-requests/index.mjs";
 import { tasksOps } from "../../../src/tasks/index.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** @import { ActRegistry } from "./browser.mjs" */
+/** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
+/** @typedef {{readonly query?: {readonly [key: string]: string}, readonly body?: Body}} Where  what a request carries */
+/**
+ * @typedef {(svc: never, url: URL, body: Body, env: never, h: never) => object} OpsMap
+ *   an owner's map, as the test drives it: over a stand-in for the owner's instance and environment
+ */
+/** A registry's act, by its status and op, with the screen that offers it. @typedef {{readonly status?: unknown, readonly op: string, readonly screen: string}} Act */
+/** The library as the design writes it: its scripts, each version's steps, each step by the act it names.
+ *  @typedef {{readonly scripts: ReadonlyArray<{readonly versions: ReadonlyArray<{readonly steps: ReadonlyArray<{readonly act?: unknown}>}>}>}} Library */
+/** An object, read member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is ActRegistry} */
+const isActRegistry = (v) => isFields(v) && isList(v.screens) && v.screens.every((s) => isFields(s) && typeof s.id === "string"
+  && isList(s.acts) && s.acts.every((a) => isFields(a) && typeof a.op === "string"));
+/** @param {unknown} v @returns {v is Library} */
+const isLibrary = (v) => isFields(v) && isList(v.scripts) && v.scripts.every((s) => isFields(s) && isList(s.versions)
+  && s.versions.every((ver) => isFields(ver) && isList(ver.steps) && ver.steps.every(isFields)));
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** the test's stand-in for an owner's instance and environment: a recording service (no instance of the owner's kind:
+ *  kept to this one place) @param {object} fake @returns {never} */
+const standIn = (fake) => /** @type {never} */ (fake);
 
 const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_FAMILIES, OP_ALIASES, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS,
         UNATTENDED_BY_DECISION, ACT_GATE, ACT_HELP_ABSENT } = O;
 const MP = ["admin", "member", "probe"];
 const SESSION = ["admin", "member"];
+/** @param {string} op @returns {OpSpec} */
+const specOf = (op) => must(OPS[op], op);
+/** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
+/** @param {string} op @returns {boolean} */
 const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
+/** @param {string} op @returns {boolean} */
 const neither = (op) => !SESSION_OPS.member.has(op) && !SESSION_OPS.admin.has(op);
-const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...OP_STAMPS[op]].sort() : null);
+/** @param {string} op @returns {string[] | null} */
+const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
+/** @param {string} op @returns {string[]} the op's stamps, a TypeError where it has no row */
+const stampsHeld = (op) => must(stamps(op), `${op}'s stamps`);
+/** @param {string} op @returns {string[]} */
 const familyOf = (op) => Object.values(OP_FAMILIES).filter((f) => Object.hasOwn(f.kinds, op)).map((f) => f.owner);
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** @type {Array<[string, readonly unknown[]]>} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
+/** @param {string} op @returns {string[]} */
 const listsOf = (op) => LISTS.filter(([, l]) => l.includes(op)).map(([n]) => n)
   .filter((n) => !["FAMILY_OPS", "FAMILY_SESSION_OPS"].includes(n)).sort();
+/** @param {string} op @returns {string[]} */
 const ground = (op) => Object.entries(ACT_HELP_ABSENT).filter(([, g]) => g.ops.includes(op)).map(([k]) => k);
 /* the conditions R55's, R57's and R59's ops share (none in a bearer fence or on a grant's list, no `ai` class, never
    unattended, no alias, frozen) */
+/** @param {string} op */
 const shared = (op) => {
   assert.ok(Object.hasOwn(OPS, op), `${op}: no spec`);
   assert.ok(!GOVERNANCE_ACTIONS.includes(op) && !IDENTITY_ACTIONS.includes(op), `${op}: in a bearer fence`);
@@ -45,26 +90,40 @@ const shared = (op) => {
   assert.ok(Object.isFrozen(OPS[op]), op);
 };
 /* An owner's map over a service that records each call and its arguments. */
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<Array<[string | symbol, unknown[]]>>} */
 const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   const url = new URL("http://plane/");
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  /** @type {Array<[string | symbol, unknown[]]>} */
   const calls = [];
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : (...args) => { calls.push([k, args]); return { ok: true }; }) });
-  try { await mapFn(svc, url, body, svc, svc)[op](); } catch { /* recorded already */ }
+  const svc = standIn(new Proxy({}, { get: (_, k) => (k === "then" ? undefined
+    : (/** @type {unknown[]} */ ...args) => { calls.push([k, args]); return { ok: true }; }) }));
+  /* the op's arm, named by the op the test drives (a computed member of the owner's answer) */
+  try { const arms = mapFn(svc, url, body, svc, svc); await Reflect.get(arms, op).call(arms); } catch { /* recorded already */ }
   return calls;
 };
+/** @param {OpsMap} mapFn @returns {string[]} */
 const keysOf = (mapFn) => {
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : () => ({ ok: true })) });
+  const svc = standIn(new Proxy({}, { get: (_, k) => (k === "then" ? undefined : () => ({ ok: true })) }));
   return Object.keys(mapFn(svc, new URL("http://plane/"), {}, svc, svc));
 };
 const SENT = "member:sentinel-47";
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<boolean>} */
 const reaches = async (mapFn, op, where) => JSON.stringify(await drive(mapFn, op, where)).includes(SENT);
 
 const ROOT = new URL("../../../../", import.meta.url);
-const registry = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
-const library = JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8"));
+/** @type {unknown} the registry at PR #33's head, kept in the tests' fixtures */
+const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
+assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
+const registry = registryRead;
+/** @type {unknown} the design's library */
+const libraryRead = JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8"));
+assert.ok(isLibrary(libraryRead), "the library's scripts, versions and steps");
+const library = libraryRead;
+/** @type {Act[]} */
 const regActs = registry.screens.flatMap((s) => s.acts.map((a) => ({ ...a, screen: s.id })));
-const owedOf = (acts) => [...new Set(acts.filter((a) => a.status === "owed").map((a) => a.op.replace(/^owed:/, "").split(" ")[0]))];
+/** @param {readonly Act[]} acts */
+const owedOf = (acts) => [...new Set(acts.filter((a) => a.status === "owed").map((a) => String(a.op.replace(/^owed:/, "").split(" ")[0])))];
 
 /* ---------- K3041 ---------- */
 
@@ -97,7 +156,9 @@ test("R55, R2–R4: projectlist and projectquestions are reads of admin, member 
     assert.ok(both(op), op);
     assert.equal(ACT_GATE.mode(op), "session", op);
   }
-  for (const [op, owner] of [["projectlist", "project-roster"], ["projectquestions", "basis-versions"]]) {
+  /** @type {Array<[string, string]>} */
+  const OWNED = [["projectlist", "project-roster"], ["projectquestions", "basis-versions"]];
+  for (const [op, owner] of OWNED) {
     assert.deepEqual(plain(OPS[op]), { classes: MP, mutating: false }, op);
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, op);
     assert.deepEqual(stamps(op), ["viewer"], op);
@@ -144,7 +205,7 @@ test("R56 (N980): sourceof and sourcerung are in SESSION_OPS.member and SESSION_
     assert.deepEqual(plain(OPS[op]), { classes: MP, mutating: false }, op);
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, op);
     assert.ok(O.SOURCE_READS.includes(op), op);
-    assert.ok(!OPS[op].classes.includes("ai"), op);
+    assert.ok(!must(specOf(op).classes, `${op}'s classes`).includes("ai"), op);
     assert.ok(keysOf(sourcesOps).includes(op), op);
     assert.ok(await reaches(sourcesOps, op, { query: { viewer: SENT } }), op);
   }
@@ -185,7 +246,7 @@ test("R57 (K3084; credentials R65, R66, R69, R71): unlock and reauth a session's
     assert.ok(!(await reaches(credentialsOps, op, { query: { link: SENT } })), op);
   }
   /* negative control */
-  assert.ok(!stamps("signout").includes("source"));
+  assert.ok(!stampsHeld("signout").includes("source"));
   assert.notDeepEqual(stamps("unlock"), stamps("signout"));
 });
 
@@ -198,19 +259,23 @@ test("R58, R62, R63 (K3061 D3, K3143, K3144; credentials R66): REAUTH_ACTS is fr
     "docketpost", "groupkeyset", "memberadd", "memberset", "projectkeyset", "projectsigninset", "publishat", "publishatmove",
     "ratify", "subscriptionsignin"]);
   for (const [op, arg] of Object.entries(REAUTH_ACTS)) {
-    assert.ok(Object.hasOwn(OPS, op) && OPS[op].mutating, `${op}: no mutating spec`);
+    assert.ok(Object.hasOwn(OPS, op) && specOf(op).mutating, `${op}: no mutating spec`);
     if (arg !== null) {
       assert.deepEqual(Object.keys(arg).sort(), ["field", "values"], op);
       assert.ok(Object.isFrozen(arg) && typeof arg.field === "string", op);
-      assert.ok(arg.values === null || (Array.isArray(arg.values) && Object.isFrozen(arg.values) && arg.values.length > 0), op);
+      assert.ok(arg.values === null || (isList(arg.values) && Object.isFrozen(arg.values) && arg.values.length > 0), op);
     }
   }
   assert.deepEqual(plain(REAUTH_ACTS.memberset), { field: "role", values: null });
   assert.deepEqual(plain(REAUTH_ACTS.memberadd), { field: "role", values: ["admin"] });
   assert.deepEqual(plain(REAUTH_ACTS.subscriptionsignin), { field: "step", values: ["start"] });
-  for (const op of ["caseratify", "publishat", "publishatmove", "ratify", "docketpost", "adminendorse", "adminremove",
-                    "accountreferenceset", "groupkeyset", "projectkeyset", "projectsigninset"]) assert.equal(REAUTH_ACTS[op], null, op);
-  assert.throws(() => { "use strict"; REAUTH_ACTS.signout = null; });
+  /** @type {Array<keyof typeof REAUTH_ACTS>} the acts that ask the password again with no argument */
+  const BARE = ["caseratify", "publishat", "publishatmove", "ratify", "docketpost", "adminendorse", "adminremove",
+                "accountreferenceset", "groupkeyset", "projectkeyset", "projectsigninset"];
+  for (const op of BARE) assert.equal(REAUTH_ACTS[op], null, op);
+  /** @type {{[op: string]: unknown}} a writable view, to show the frozen table refuses a write */
+  const writable = REAUTH_ACTS;
+  assert.throws(() => { "use strict"; writable.signout = null; });
   /* negative control */
   assert.ok(!Object.hasOwn(REAUTH_ACTS, "signout") && !Object.hasOwn(REAUTH_ACTS, "publish"));
 });
@@ -256,13 +321,13 @@ test("R55, R57, R59, R61, R5, R7: t47.mjs is frozen data — each share names an
     assert.ok(BASE.includes(owner), `${owner}: a share of no family`);
     for (const [op, k] of Object.entries(share.ops)) {
       assert.ok(Object.hasOwn(O.OP_KINDS, k), `${op}: ${k}`);
-      assert.equal(OP_FAMILIES[owner].kinds[op], k, op);
+      assert.equal(must(OP_FAMILIES[owner], `${owner}'s family`).kinds[op], k, op);
     }
   }
   for (const f of T47_FAMILIES) {
     assert.ok(Object.isFrozen(f) && Object.isFrozen(f.ops), f.owner);
     /* T51 (R77): a family T47 gave an owner also holds that owner's T51 share (`t51.mjs`: basis-versions' `versioncompare`) */
-    assert.deepEqual(plain(OP_FAMILIES[f.owner].kinds), plain({ ...f.ops, ...(T51_SHARES[f.owner]?.ops ?? {}) }), f.owner);
+    assert.deepEqual(plain(must(OP_FAMILIES[f.owner], `${f.owner}'s family`).kinds), plain({ ...f.ops, ...(T51_SHARES[f.owner]?.ops ?? {}) }), f.owner);
   }
   assert.ok(!readFileSync(new URL("bio-plane/src/op-declarations/t47.mjs", ROOT), "utf8").match(/\bimport\b/));
   /* negative control */
@@ -294,7 +359,7 @@ test("R54, R60 (K3062; DEC-198–DEC-217): R21 read against the registry at PR #
   for (const a of fns) assert.ok(Object.hasOwn(OPS, a.op), `${a.op}: a function act with no spec`);
   for (const al of Object.keys(OP_ALIASES)) assert.ok(fns.some((a) => a.op === al), `${al}: an alias of no registry function`);
   assert.ok(regActs.some((a) => a.op === "subscriptiondisconnect") && !Object.hasOwn(OP_ALIASES, "subscriptiondisconnect"));
-  const capture = registry.screens.find((s) => s.id === "capture");
+  const capture = must(registry.screens.find((s) => s.id === "capture"), "the capture screen");
   assert.ok(!capture.acts.some((a) => a.op === "capture") && capture.acts.some((a) => a.op === "captureupload"));
   const declared = regActs.filter((a) => a.status === "declared");
   assert.deepEqual(declared.filter((a) => !Object.hasOwn(OPS, a.op)).map((a) => a.op), []);
@@ -324,7 +389,7 @@ test("R54, R60 (K3062; DEC-198–DEC-217): R21 read against the registry at PR #
     assert.ok((declared.some((a) => a.op === op) || (["passwordreset", "unlock"].includes(op) && fns.some((a) => a.op === op)))
               && Object.hasOwn(OPS, op), `${op}: not a declared act with a spec`);
   for (const id of ["setup", "group"]) {
-    const sc = registry.screens.find((s) => s.id === id);
+    const sc = must(registry.screens.find((s) => s.id === id), `the ${id} screen`);
     assert.ok(sc.acts.some((a) => a.op === "hostingaccessset"), id);
     assert.ok(!sc.acts.some((a) => a.op === "hostingaccess"), id);
   }
@@ -339,7 +404,7 @@ test("R54, R60 (wizard-scripts R31, R35, R36): R27 read against the library at P
   assert.deepEqual(JSON.stringify(library).match(/owed:[a-z]+/g), ["owed:updatestart"]);
   /* T48 (R65): a step marked `owed:<op> <ref>` names the op R66 declares, read as served */
   const steps = library.scripts.flatMap((s) => s.versions.flatMap((v) => v.steps.map((st) => st.act))).filter(Boolean)
-    .map((act) => act.replace(/^owed:/, "").split(" ")[0]);
+    .map((act) => String(String(act).replace(/^owed:/, "").split(" ")[0]));
   assert.deepEqual([...new Set(steps)].filter((op) => !Object.hasOwn(OPS, op)), []);
   for (const op of ["actionscope", "itemtakeup", "escalationstoppursuing", "subscriptionsignin"])
     assert.ok(steps.includes(op) && both(op) && !Object.hasOwn(OP_ALIASES, op), op);
@@ -371,7 +436,7 @@ test("R62, R63, R6 (K3143, K3144): the store-internal routes T47 adds — store-
                     "bootstrapfacts",
                     /* T51 (R105, K5170; K5178): instance-setup's store-internal route for the migrations' counts, no spec, as bootstrapfacts */
                     "selftestmigrations"];
-  const inNoTable = (op) => !Object.hasOwn(OPS, op) && !Object.hasOwn(NEEDS, op) && neither(op) && !Object.hasOwn(OP_STAMPS, op)
+  const inNoTable = (/** @type {string} */ op) => !Object.hasOwn(OPS, op) && !Object.hasOwn(NEEDS, op) && neither(op) && !Object.hasOwn(OP_STAMPS, op)
     && !LISTS.some(([, l]) => l.includes(op)) && !Object.hasOwn(UNATTENDED_BY_DECISION, op) && !Object.hasOwn(REAUTH_ACTS, op);
   for (const op of INTERNAL) assert.ok(inNoTable(op), `${op} is in a table`);
   assert.deepEqual(plain(OPS.publishedlist), { classes: null, mutating: false });

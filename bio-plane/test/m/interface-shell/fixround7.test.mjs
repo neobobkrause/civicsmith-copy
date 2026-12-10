@@ -4,11 +4,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { boot } from "./harness.mjs";
+/** @import { Page, BootOptions } from "./harness.mjs" */
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
 /* the Document screen's "By page" control, as `screens-inquiry` draws it: [Previous?, Next?] in one radio group, a redraw choice `readpage`.
    A screen's functions are self-contained (R21), so the two screens below are written out: pages 1 to 8, and pages 4 to 8 (the first with text is 4) */
+/** @satisfies {Screen} */
 const STEPPER = {
   id: "home", words: [], reads: () => ({}), acts: [],
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     const total = 8, first = 1, asked = Number(view.ui.readpage), cur = Number.isInteger(asked) && asked >= first && asked <= total ? asked : first;
     return '<h1>x</h1><p id="at">' + cur + "</p>" + cs.checks("pager", { text: "Page " + cur + " of " + total },
@@ -16,17 +20,22 @@ const STEPPER = {
       { radio: true, redraw: "readpage" });
   },
 };
-const STEPPER_FROM_4 = { ...STEPPER, render(cs, view) {
+const STEPPER_FROM_4 = { ...STEPPER,
+  /** @param {any} cs @param {any} view */
+  render(cs, view) {
   const total = 8, first = 4, asked = Number(view.ui.readpage), cur = Number.isInteger(asked) && asked >= first && asked <= total ? asked : first;
   return '<h1>x</h1><p id="at">' + cur + "</p>" + cs.checks("pager", { text: "Page " + cur + " of " + total },
     (cur > first ? [{ value: String(cur - 1), text: "Previous page", on: false }] : []).concat(cur < total ? [{ value: String(cur + 1), text: "Next page", on: false }] : []),
     { radio: true, redraw: "readpage" });
 } };
+/** @param {Page} p */
 const boxes = (p) => p.doc.getElementById("pager").querySelectorAll("input");
+/** @param {Page} p @param {string} text */
 const boxOf = (p, text) => boxes(p).find((b) => b.parentElement.textContent.includes(text));
+/** @param {Page} p @returns {number} the page the stepper is at */
 const at = (p) => Number(p.doc.getElementById("at").textContent);
 
-for (const [name, screen, start] of [["pages 1 to 8", STEPPER, 1], ["the first page with text is 4", STEPPER_FROM_4, 4]]) {
+for (const [name, screen, start] of /** @satisfies {readonly (readonly [string, typeof STEPPER, number])[]} */ ([["pages 1 to 8", STEPPER, 1], ["the first page with text is 4", STEPPER_FROM_4, 4]])) {
   test(`G77 R80 R90 R109 "Next page" pressed again and again steps the page each time, and a redraw leaves no box of the group checked (${name})`, async () => {
     const p = await boot({ screens: [screen] });
     assert.equal(at(p), start);
@@ -43,8 +52,8 @@ for (const [name, screen, start] of [["pages 1 to 8", STEPPER, 1], ["the first p
 }
 
 test("G77 R109 control: a plain checkbox group (no redraw) still keeps what the member ticked across a redraw", async () => {
-  const BOXES = { id: "home", words: [], reads: () => ({}), acts: [],
-    render: (cs) => '<h1>x</h1><button type="button" id="again" data-shell="theme" data-theme-to="light">go</button>' + cs.checks("tick", { text: "Pick" }, [{ value: "a", text: "A", on: false }, { value: "b", text: "B", on: false }]) };
+  const BOXES = /** @satisfies {Screen} */ ({ id: "home", words: [], reads: () => ({}), acts: [],
+    render: /** @param {any} cs */ (cs) => '<h1>x</h1><button type="button" id="again" data-shell="theme" data-theme-to="light">go</button>' + cs.checks("tick", { text: "Pick" }, [{ value: "a", text: "A", on: false }, { value: "b", text: "B", on: false }]) });
   const p = await boot({ screens: [BOXES] });
   const a = p.doc.getElementById("tick").querySelectorAll("input")[0];
   a.checked = true;
@@ -70,13 +79,13 @@ test("G77 harness: `fire` unchecks the same-named radios of a chosen one (the br
    browser's own, which the stand-in only models. The group is the Document screen's, pressed with the real mouse, five times, on 8 pages. */
 import { inChromium } from "./chromium.mjs";
 test("G77 L (real Chromium): pressing \"Next page\" with the mouse steps the page every time, for five presses, and no box is left checked after a redraw", async () => {
-  const REAL = { id: "home", words: [], reads: () => ({}), acts: [],
-    render: new Function("cs", "view", `
+  const REAL = /** @satisfies {Screen} */ ({ id: "home", words: [], reads: () => ({}), acts: [],
+    render: /** @type {ScreenFn} */ (new Function("cs", "view", `
       const total = 8, first = 1, asked = Number(view.ui.readpage), cur = Number.isInteger(asked) && asked >= first && asked <= total ? asked : first;
       return '<h1>x</h1><p id="at">' + cur + "</p>" + cs.checks("pager", { text: "Page " + cur + " of " + total },
         (cur > first ? [{ value: String(cur - 1), text: "Previous page", on: false }] : []).concat(cur < total ? [{ value: String(cur + 1), text: "Next page", on: false }] : []),
         { radio: true, redraw: "readpage" });
-    `) };
+    `)) });
   const seen = await inChromium([REAL], { width: 1280, path: "/app/home", ready: "#at" }, async (page) => {
     const out = [];
     for (let n = 1; n <= 5; n++) {
@@ -96,18 +105,24 @@ import { inWorld, bootAs } from "./world.mjs";
 
 const KEY = STORE_KEY + ":frame";
 const TEAM = ["groupidentity", "infolevel"], REACH = ["assistantstate", "accountreference", "subscriptionsignin", "groupkeystate"];
-const HELD = { id: "held", words: [], reads: () => ({ h: { op: "heldcaptures", query: { limit: "5" } } }), acts: [],
-  render: (cs, view) => cs.state("h", view, () => '<p id="seen">held</p>') };
+const HELD = /** @satisfies {Screen} */ ({ id: "held", words: [], reads: () => ({ h: { op: "heldcaptures", query: { limit: "5" } } }), acts: [],
+  render: /** @param {any} cs @param {unknown} view */ (cs, view) => cs.state("h", view, () => '<p id="seen">held</p>') });
+/** @typedef {Page & {world: unknown, me: unknown}} Loaded a page booted in a world, with that world and its member (store-request's, held unread) */
+/** @param {object} [more] the further answers, by op */
 const plane = (more = {}) => ({ whoami: ok({ ...MEMBER, capabilities: ["contribute"] }), heldcaptures: ok({ items: [{ id: "h1" }] }), wizardsat: ok({ scripts: [] }), assistantstate: ok({ on: true }), accountreference: ok({ held: true }), ...more });
 /* the team's name and level are the world's: its administrator names the team by the real act, and a later load reads what the world then holds */
+/** @param {BootOptions} [o] */
 const load = async (o = {}) => {
   const { world, me } = await inWorld();
   await me.act("groupnameset", { body: { name: "River Town" } });
   return Object.assign(await bootAs(world, me, { screens: [HELD], path: "/app/held", plane: plane(), ...o }), { world, me });
 };
+/** @param {Loaded} a @param {object} [more] the further answers, by op @param {BootOptions} [o] @returns {Promise<Loaded>} */
 const again = async (a, more = {}, o = {}) => Object.assign(await bootAs(a.world, a.me, { screens: [HELD], path: "/app/held", tabStore: a.store, local: Object.fromEntries(a.local), plane: plane(more), ...o }), { world: a.world, me: a.me });
+/** @param {Page} p @returns {boolean} */
 const dock = (p) => !!p.root().querySelector('.cs-mast [data-shell="dock"]');
 /* the stored answer's time moved back by `ms`, as a load some time earlier would have left it */
+/** @param {Page} a @param {number} ms @returns {Map<string, string>} */
 const aged = (a, ms) => { const o = JSON.parse(a.store.get(KEY)); for (const n of Object.keys(o.at)) o.at[n] -= ms; return new Map([[KEY, JSON.stringify(o)]]); };
 
 test("G81 R124 a second load in the tab issues no `groupidentity` and no `infolevel` read at all, before or after the screen settles; the first load issues both", async () => {
@@ -125,10 +140,10 @@ test("G81 R124 control: the store keeps when each constant was answered, and no 
   const a = await load();
   const o = JSON.parse(a.store.get(KEY));
   assert.deepEqual(Object.keys(o.at).sort(), [...TEAM].sort());
-  for (const n of TEAM) assert.ok(Number.isFinite(o.at[n]) && Math.abs(o.at[n] - Date.now()) < 60 * 1000, n + " carries the time it was answered");
+  for (const n of TEAM) assert.ok(Number.isFinite(o.at[n]) && Math.abs(o.at[n] - a.world.now()) < 60 * 1000, n + " carries the time it was answered");
 });
 
-for (const [name, age] of [["a day old", 24 * 3600 * 1000 + 1000], ["two days old", 48 * 3600 * 1000]]) {
+for (const [name, age] of /** @satisfies {readonly (readonly [string, number])[]} */ ([["a day old", 24 * 3600 * 1000 + 1000], ["two days old", 48 * 3600 * 1000]])) {
   test(`G81 R124 a constant kept ${name} is asked again once, and the frame follows a changed answer`, async () => {
     const a = await load();
     const renamed = (await a.me.act("groupnameset", { body: { name: "New Name" } })).display_name;
@@ -145,7 +160,8 @@ test("G81 R124 a constant kept under a day is not asked; one kept with no time, 
   const young = await again(a, {}, { tabStore: aged(a, 23 * 3600 * 1000) });
   await settle();
   for (const op of TEAM) assert.equal(young.byOp(op).length, 0, op + ": 23 hours old is fresh");
-  for (const [what, edit] of [["no time", (o) => { delete o.at; }], ["not a number", (o) => { o.at = { groupidentity: "yesterday", infolevel: null }; }], ["the future", (o) => { for (const n of Object.keys(o.at)) o.at[n] += 3600 * 1000; }]]) {
+  /* each edit spoils the stored frame on purpose (the test's point), so the parsed frame it is handed is stated loosely (`any`) */
+  for (const [what, edit] of /** @satisfies {readonly (readonly [string, (o: any) => void])[]} */ ([["no time", (o) => { delete o.at; }], ["not a number", (o) => { o.at = { groupidentity: "yesterday", infolevel: null }; }], ["the future", (o) => { for (const n of Object.keys(o.at)) o.at[n] += 3600 * 1000; }]])) {
     const o = JSON.parse(a.store.get(KEY));
     edit(o);
     const p = await again(a, {}, { tabStore: new Map([[KEY, JSON.stringify(o)]]) });
@@ -166,12 +182,12 @@ test("G81 R124 the member's own change of the level makes the next load ask it a
 });
 
 /* the four that stay: each is asked once on the second load, and another actor's change is drawn (a characterization: green before the change and after) */
-const CASES = [
+const CASES = /** @satisfies {readonly (readonly [string, object, object, string])[]} */ ([
   ["assistantstate", { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) }, { assistantstate: ok({ on: false }) }, "the assistant turned off"],
   ["accountreference", { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) }, { accountreference: ok({ held: false }) }, "the member's own reference gone"],
   ["subscriptionsignin", { assistantstate: ok({ on: true }), accountreference: ok({ held: false }), subscriptionsignin: ok({ connected: true }) }, { subscriptionsignin: ok({ connected: false }) }, "a subscription lapsed"],
   ["groupkeystate", { assistantstate: ok({ on: true }), accountreference: ok({ held: false }), groupkeystate: ok({ on: true, held: true }) }, { groupkeystate: ok({ on: false }) }, "the group key turned off"],
-];
+]);
 for (const [op, first, change, what] of CASES) {
   test(`G81 R124 CHARACTERIZATION ${op}: asked once on the next load and never kept past it, so ${what} is drawn`, async () => {
     const a = await load({ plane: plane(first) });

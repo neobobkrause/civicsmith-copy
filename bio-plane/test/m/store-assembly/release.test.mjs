@@ -12,6 +12,10 @@ import { answersOf } from "../../../src/answers/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { requiredFailures, SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 test("R17 (K1869 (2)): every required script of the bundled Civicsmith library passes the checks against the bundled registration, the registry's screens among it (requiredFailures is empty)", () => {
   assert.equal(wizardRegistration().screens, SCREEN_REGISTRY, "the design stream's registry wizard-scripts carries");
@@ -34,14 +38,18 @@ test("R17: the suite fails when a required script fails, and only a required one
   assert.deepEqual(requiredFailures({ ...reg, screens, library: [...reg.library, ...fixed] }), []);
 });
 
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 const registryFile = new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url);
 const OLD_IDS = ["queue", "record", "finder", "subjects", "progressions", "themes", "projects", "review", "members", "add", "bundle",
                  "inquiry", "project", "action", "published", "review-copy", "published-case", "basis-versions", "accept-ceremony",
                  "inquiry-stance", "ai-session"];
 
 test("R23 (T51; K3807): the one registry is wizard-scripts' `SCREEN_REGISTRY`, every screen `{id, name, purpose, acts, owed}`, its count read from the design's file, and the release suite's `screenFailures` is empty for it", () => {
+  /** @type {unknown} the design's file, a list of screens or an object holding one under `screens` */
   const file = JSON.parse(readFileSync(fileURLToPath(registryFile), "utf8"));
-  const listed = Array.isArray(file) ? file : file.screens;
+  const listed = isList(file) ? file : file && typeof file === "object" && "screens" in file && isList(file.screens) ? file.screens : undefined;
+  assert.ok(listed, "the design's file holds a list of screens");
   assert.ok(SCREEN_REGISTRY.length >= 71 && SCREEN_REGISTRY.length <= listed.length, `${SCREEN_REGISTRY.length} screens of the file's ${listed.length}`);
   for (const s of SCREEN_REGISTRY) assert.deepEqual(Object.keys(s).sort(), ["acts", "id", "name", "owed", "purpose"], s.id);
   assert.deepEqual(screenFailures(SCREEN_REGISTRY, OPS), [], "a screen naming an op no spec holds fails the release");
@@ -55,7 +63,7 @@ test("R23 (T51): the assembly carries no registry of its own: `store-assembly/sc
   assert.equal(wizardRegistration().screens, SCREEN_REGISTRY);
   const { ctx } = storage();
   assembleStore(ctx, {});
-  assert.equal(answersOf(ctx).deps.screens, SCREEN_REGISTRY, "the composition hands answers the registry, no copy");
+  assert.equal(unstated(answersOf(ctx).deps).screens, SCREEN_REGISTRY, "the composition hands answers the registry, no copy");
 });
 
 test("R23 negative control: an entry naming an op no spec holds, a repeated id, or a missing purpose or name fails the suite; an owed act with no op is no failure; none of the 21 old screens that the registry lacks is invented", () => {

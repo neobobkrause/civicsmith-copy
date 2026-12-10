@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { storeWorld, WORLD_TOKENS } from "./fixtures.mjs";
 import { innerRequest, QUERY_STAMPS } from "../../../src/store-request/index.mjs";
 import { OPS, NEEDS, OP_STAMPS } from "../../../src/op-declarations/index.mjs";
+/** @import { InnerRequest, RequestCaller } from '../../../src/store-request/index.mjs' */
+/** @import { Member } from './door.mjs' */
 
+/** caller kind → admission's caller, as innerRequest takes it @type {{[kind: string]: RequestCaller}} */
 let C = {};
 before(async () => {
   const w = await storeWorld();
@@ -18,9 +21,12 @@ before(async () => {
         admin: await w.admitted(WORLD_TOKENS.ADMIN_TOKEN), probe: await w.admitted(WORLD_TOKENS.PROBE_TOKEN) };
 });
 const FORGED = "FORGED";
+/** @param {string} op @param {RequestCaller | null | undefined} c @returns {InnerRequest} */
 const make = (op, c) => innerRequest({ op, url: `http://h/api/?${new URLSearchParams({ op, token: "t", ...Object.fromEntries(QUERY_STAMPS.map((k) => [k, FORGED])) })}`,
                                        method: "POST", body: JSON.stringify({ author: FORGED }), caller: c });
-const Q = (r) => new URL(r.url).searchParams;
+/* `URL` reads its argument as text (`String`), whatever was handed in */
+/** @param {InnerRequest} r */
+const Q = (r) => new URL(String(r.url)).searchParams;
 const gradedAsPublish = () => Object.keys(OPS).filter((op) => NEEDS[op] === "publish" && (OP_STAMPS[op] || []).includes("author")
   && JSON.stringify(OPS[op]) === JSON.stringify(OPS.publish));
 
@@ -40,7 +46,8 @@ test("R25: for the founder, a member, an administrator token and a probe, every 
 
 test("R25: an agent's op graded as publish carries aiCred as publishpreflight does; a caller that is no agent carries none", () => {
   const want = Q(make("publishpreflight", C.ai));
-  assert.deepEqual(JSON.parse(want.get("aiCred")), { tokenId: C.ai.aiCred.tokenId, principal: C.ai.aiCred.principal });
+  /* JSON.parse reads its argument as text (`String`), whatever was handed in */
+  assert.deepEqual(JSON.parse(String(want.get("aiCred"))), { tokenId: C.ai.aiCred.tokenId, principal: C.ai.aiCred.principal });
   for (const op of gradedAsPublish()) {
     const got = Q(make(op, C.ai));
     assert.equal(got.get("aiCred"), want.get("aiCred"), op);
@@ -54,6 +61,7 @@ test("R25: the walker's case in a world: the project's owner, holding the publis
   const owner = await w.signIn("admin");
   const project = await w.recipes.project(owner, "Walker's project");
   const held = await w.recipes.hold(owner, "Minutes", "the council met on a Tuesday", project);
+  /** @param {string} op @param {Member} as */
   const ask = (op, as) => w.door({ url: `/api/?op=${op}&project=${project}`, init: { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ project, targets: [held.bundle], roles: { [held.bundle]: "load_bearing" }, scope: "s", statement: "It does not cover the amendments.",
       subjectPosition: "not_sought", subjectJustification: "A public record.", biasAcknowledgement: "Ours.", excluded: [], author: "FORGED" }) } }, as);
