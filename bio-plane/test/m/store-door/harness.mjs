@@ -3,6 +3,7 @@
    which runs a call with `console.error` captured, so R6's log line is read rather than printed. Nothing else is stubbed;
    every test drives the module at its interface. */
 import { registerHooks } from "node:module";
+/** @import { ExistenceReader } from "../../../src/store-door/dispatch.mjs" */
 
 /** What node's module loader hands a resolve hook beside the specifier (module.html, "Hooks"): read here by no member.
  *  @typedef {{readonly parentURL?: string}} ResolveContext */
@@ -10,17 +11,18 @@ import { registerHooks } from "node:module";
 /**
  * The store the door is asked over, as `dispatch(req, store)` reads it: the route map for the request (R1; the URL with
  * the headers' credentials handed on, the parsed body, and the ask's grant, R9, R11), and, each read only where a request
- * needs it, membership for a read naming a project (R2; a store whose requests never name one may answer null), the
- * object's own name and `actions`' hold reader at a purge (R4), and the grant's read log (R11).
+ * needs it, membership for a read naming a project (R2; a store whose requests never name one need not hand it, as the
+ * door's own `DoorStore` states), the object's own name and `actions`' hold reader at a purge (R4), and the grant's read
+ * log (R11).
  * @typedef {Object} DoorStore
  * @property {(url: URL, body: unknown, grant: string | null) => {readonly [op: string]: () => unknown}} routes
- * @property {() => DoorMembership | null} [membership]
+ * @property {() => DoorMembership} [membership]
  * @property {() => unknown} [namespace]
  * @property {(args: {bundleId: string | null}) => unknown} [purgeHeld]
  * @property {(entry: {grant: string, op: string, args: {readonly [name: string]: unknown}, answer: unknown, viewer: string | undefined}) => unknown} [logRead]
  */
-/** membership as the door's R2 asks it: the sight index's setting for an id, then C-70.1's existence answer.
- *  @typedef {{visibilityOf: (id: string) => unknown, existenceAct: (id: string, viewer: string) => unknown}} DoorMembership */
+/** membership as the door's R2 asks it: the sight index's setting for an id, then C-70.1's existence answer (the door's
+ *  own `ExistenceReader`). @typedef {ExistenceReader} DoorMembership */
 /** A request's method, headers and body, as a test asks the door (the rest of a request's init, which no test sets, as
  *  `Request` takes it). @typedef {{method?: string, headers?: {readonly [name: string]: string}, body?: string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream | URLSearchParams | null, signal?: AbortSignal, redirect?: string}} DoorInit */
 /** A value JSON text parses to. @typedef {null | boolean | number | string | JsonList | JsonObject} Json */
