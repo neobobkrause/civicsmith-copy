@@ -53,8 +53,12 @@ export async function startWorld({ tag, handle = "wave-ann" }) {
   const cs = kit.screenCall(auth);
   /** @param {string | Uint8Array} body the bytes, as the kit's `plane` takes them @param {string} name @param {string} type @returns {Promise<Upload>} the upload's answer */
   const upload = async (body, name, type) => {
+    /** @type {{[name: string]: string}} her sign-in's headers, then the body's type */
+    const headers = {};
+    for (const [header, value] of Object.entries(auth)) headers[header] = value;
+    headers["content-type"] = "application/octet-stream";
     const r = await kit.plane(`/api?op=captureupload&statement=${encodeURIComponent("the clerk's file")}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
-      { method: "POST", headers: Object.fromEntries([...Object.entries(auth), ["content-type", "application/octet-stream"]]), body });   /* her sign-in's headers, then the body's type */
+      { method: "POST", headers, body });
     const j = await r.json();
     if (r.status !== 200 || /** @type {{ok?: unknown}} the plane's own door's answer (R2) */ (R(j)).ok === false) throw new Error("the upload was refused: " + JSON.stringify(j).slice(0, 300));
     return /** @type {Upload} the plane's own door's answer (R2) */ (R(j));

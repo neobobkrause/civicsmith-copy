@@ -80,7 +80,7 @@ test("R96 (G106, G120): a handler reached through the door receives the `stateTi
 });
 
 test("R96 (G106, G120): every route answer of the object states `object-age;dur=<ms>` beside `object;dur`, the milliseconds since the instance started; it grows between two answers of one instance; a younger instance states less", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-26T04:20:00Z") });   /* the clock the object reads is the case's own, moved by the case */
+  t.mock.timers.enable({ apis: ["Date"], now: 1_792_988_400_000 });   /* the clock the object reads is the case's own, set at 2026-10-26T04:20:00Z and moved by the case */
   /** @param {(path: string) => Promise<Response>} ask the object's own door, asked a path @param {string} [path] */
   const age = async (ask, path = "/ailimits?cls=member&viewer=member:ann") => {
     const res = await ask(path);

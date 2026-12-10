@@ -18,22 +18,22 @@ import { parseJsonc } from "../../../scripts/jsonc.mjs";
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
-/** A value that is neither undefined nor null, read by member: the plane's own parsed config or the Store's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** An object, read by member: the plane's own parsed config or the Store's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
 /** @param {unknown} v @returns {v is Members} */
-const isMembers = (v) => v !== undefined && v !== null;
+const isMembers = (v) => v !== null && typeof v === "object";
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (!isMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = x[k];
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isMembers(x) ? x[k] : undefined;   /* a step from a value that is no object reads undefined (none here reads a text's own member) */
   }
   return x;
 };
 
-/** The instant each case's clock stands at: the runner's mock of `Date`, which the object reads too (no real clock is read). */
-const NOW = Date.parse("2026-10-26T04:20:00Z");
+/** The instant each case's clock stands at, 2026-10-26T04:20:00Z: the runner's mock of `Date`, which the object reads too (no real clock is read). */
+const NOW = 1_792_988_400_000;
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 

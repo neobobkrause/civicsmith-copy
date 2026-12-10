@@ -22,8 +22,8 @@ const host = (ctx) => ctx;
  *  @template T @param {T | undefined} v @param {string} what @returns {T} */
 const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (${what})`); return v; };
 
-/** The instant each case's clock stands at: the runner's mock of `Date`, which the object reads too (no real clock is read). */
-const NOW = Date.parse("2026-10-26T04:20:00Z");
+/** The instant each case's clock stands at, 2026-10-26T04:20:00Z: the runner's mock of `Date`, which the object reads too (no real clock is read). */
+const NOW = 1_792_988_400_000;
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @returns {Promise<void>} */
