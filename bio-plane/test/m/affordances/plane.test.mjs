@@ -128,6 +128,11 @@ const idsOf = (acts, what) => list(acts, what).map((a) => get(a, "id"));
 /** @param {unknown} v @returns {v is Namespace} */
 const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 /** @param {unknown} r @returns {unknown} */
@@ -908,9 +913,9 @@ test("R18: projectleave is offered to an owner only while another owner is commi
 });
 
 /* ============================================================ R19: the rung backing */
-test("R19: every `reasoned` op this fixture can reach, called well-formed but without its authored reason, is refused "
-   + "with a code in JUSTIFICATION_REFUSALS", async () => {
+test("R19: every `reasoned` op this fixture can reach, called well-formed but without its authored reason, is refused with a code in JUSTIFICATION_REFUSALS", async () => {
   const INQ = W.INQ, ACTN = W.ACTN;
+  /** @type {{readonly [op: string]: () => Promise<unknown>}} */
   const DRIVE = {
     release: async () => GET(`op=release&token=${W.IRIS}&handle=${await W.sel(W.IRIS, [W.INFO])}&mitigation=m`),
     dispose: async () => GET(`op=dispose&token=${W.IRIS}&handle=${await W.sel(W.IRIS, [INQ])}&to=deferred`),
@@ -936,24 +941,25 @@ test("R19: every `reasoned` op this fixture can reach, called well-formed but wi
     connectionassert: () => POST(`op=connectionassert&token=${W.IRIS}`, { a: W.INFO, b: W.INFO2 }),
     filemembershipjudge: () => POST(`op=filemembershipjudge&token=${W.IRIS}`, { id: 1, verdict: "confirm" }),
   };
+  /** @type {{[op: string]: unknown}} */
   const got = {};
   for (const [op, f] of Object.entries(DRIVE)) got[op] = codeOf(await f());
-  const off = Object.entries(got).filter(([, c]) => !JUSTIFICATION_REFUSALS.includes(c));
+  const off = Object.entries(got).filter(([, c]) => !holds(JUSTIFICATION_REFUSALS, c));
   assert.deepEqual(off, []);
   assert.deepEqual(Object.keys(DRIVE).filter((op) => RUNGS[op] !== "reasoned" && op !== "release"), []);
 });
 
-test("R19: the reasoned registry, progression and theme acts, and intent's three (at the durable object's route map, "
-   + "the plane's), refuse without the authored account", async () => {
+test("R19: the reasoned registry, progression and theme acts, and intent's three (at the durable object's route map, the plane's), refuse without the authored account", async () => {
   const theme = await POST(`op=themedeclare&token=${W.IRIS}`, { name: "Transfers", test: "the document concerns a transfer" });
   must("themedeclare", theme);
-  const themeId = theme.theme?.id ?? theme.theme_id ?? theme.id ?? theme.theme;
+  const themeId = opt(get(theme, "theme"), "id") ?? get(theme, "theme_id") ?? get(theme, "id") ?? get(theme, "theme");
   must("themeplace", await POST(`op=themeplace&token=${W.IRIS}`, { theme: themeId, target: W.INFO, note: "it concerns one" }));
   const iris = "member:iris";
   const goal = must("goaldeclare", await DO(`goaldeclare?viewer=${E(iris)}`, { statement: "A goal", bounds: "This year", author: iris }));
   const asp = must("aspirationdeclare", await DO(`aspirationdeclare?viewer=admin`,
     { scope: "group", statement: "An aspiration of the team", author: "member:ruth" }));
-  const goalId = goal.goal ?? goal.id, aspId = asp.aspiration ?? asp.id;
+  const goalId = get(goal, "goal") ?? get(goal, "id"), aspId = get(asp, "aspiration") ?? get(asp, "id");
+  /** @type {{readonly [op: string]: () => Promise<unknown>}} */
   const DRIVE = {
     relationdeclare: () => POST(`op=relationdeclare&token=${W.IRIS}`, { fromEntity: "ENT-a", toEntity: "ENT-b", relation: "proxy_for", citation: "c" }),
     aliaswithdraw: () => POST(`op=aliaswithdraw&token=${W.IRIS}`, { entityId: "ENT-a", alias: "A" }),
@@ -968,9 +974,10 @@ test("R19: the reasoned registry, progression and theme acts, and intent's three
     actionrisktier: () => POST(`op=actionrisktier&token=${W.IRIS}&target=${E(W.ACTN)}`, { tier: 2 }),
     reevaluationrecord: () => POST(`op=reevaluationrecord&token=${W.IRIS}`, { dependent: W.INQ2, target: W.INQ }),
   };
+  /** @type {{[op: string]: unknown}} */
   const got = {};
   for (const [op, f] of Object.entries(DRIVE)) got[op] = codeOf(await f());
-  assert.deepEqual(Object.entries(got).filter(([, c]) => !JUSTIFICATION_REFUSALS.includes(c)), []);
+  assert.deepEqual(Object.entries(got).filter(([, c]) => !holds(JUSTIFICATION_REFUSALS, c)), []);
 });
 
 test("R19: together the two drives reach every op RUNGS grades `reasoned`", () => {
@@ -1008,36 +1015,35 @@ test("R19: together the two drives reach every op RUNGS grades `reasoned`", () =
     /* R37: at wizard-scripts' interface over its fixture, t31.test.mjs */
     "wizardretire",
     /* R40 (T33-85): T33's, each at its owner's interface over its fixture, t33-backing.test.mjs */
-    ...Object.keys(T33_RUNGS).filter((op) => T33_RUNGS[op] === "reasoned"),
+    ...Object.keys(T33_RUNGS).filter((op) => get(T33_RUNGS, op) === "reasoned"),
     /* K2049 (B4): op-grades' T35 ops (its R22), each at its owner's interface over its fixture, t35-backing.test.mjs */
-    ...Object.keys(T35_RUNGS).filter((op) => T35_RUNGS[op] === "reasoned"),
+    ...Object.keys(T35_RUNGS).filter((op) => get(T35_RUNGS, op) === "reasoned"),
     /* K2121, K2156: op-grades' T36 ops (its R23–R25), each at its owner's interface over its fixture, t36-backing.test.mjs */
-    ...Object.keys(T36_RUNGS).filter((op) => T36_RUNGS[op] === "reasoned"),
+    ...Object.keys(T36_RUNGS).filter((op) => get(T36_RUNGS, op) === "reasoned"),
     /* K2322: op-grades' T38 op (its R28), at case-carriage's interface over its fixture, t38-backing.test.mjs */
-    ...Object.keys(T38_RUNGS).filter((op) => T38_RUNGS[op] === "reasoned"),
+    ...Object.keys(T38_RUNGS).filter((op) => get(T38_RUNGS, op) === "reasoned"),
     /* op-grades R30 (T41): T41's eight, each at its owner's interface over its fixture, t41-backing.test.mjs */
-    ...Object.keys(T41_RUNGS).filter((op) => T41_RUNGS[op] === "reasoned"),
+    ...Object.keys(T41_RUNGS).filter((op) => get(T41_RUNGS, op) === "reasoned"),
     /* op-grades R32 (T45): T45's eleven, each at its owner's interface over its fixture, t45-backing.test.mjs */
-    ...Object.keys(T45_RUNGS).filter((op) => T45_RUNGS[op] === "reasoned"),
+    ...Object.keys(T45_RUNGS).filter((op) => get(T45_RUNGS, op) === "reasoned"),
     /* op-grades R33 (T46): escalation's stop and reopening, at escalation's interface over its fixture, t46-backing.test.mjs */
-    ...Object.keys(T46_RUNGS).filter((op) => T46_RUNGS[op] === "reasoned"),
+    ...Object.keys(T46_RUNGS).filter((op) => get(T46_RUNGS, op) === "reasoned"),
     /* op-grades R36 (T47; K3147): strength's projectbarset, at strength's interface, t47-backing.test.mjs */
-    ...Object.keys(T47_RUNGS).filter((op) => T47_RUNGS[op] === "reasoned")];
+    ...Object.keys(T47_RUNGS).filter((op) => get(T47_RUNGS, op) === "reasoned")];
   /* R45: an alias is its op's handler (op-declarations R21, control-plane R55), so its op's drive is its backing */
-  driven.push(...Object.keys(OP_ALIASES).filter((a) => driven.includes(OP_ALIASES[a])));
+  driven.push(...Object.keys(OP_ALIASES).filter((a) => holds(driven, get(OP_ALIASES, a))));
   /* R45: tasks' checkrecord (CHECK_NO_REASON, tasks R15): tasks is later in the order (P4), so this module's tests cannot
      drive it; its refusal is tasks' own R15 test, and the code's place in the family is held in t34.test.mjs */
   const awaitingOwner = ["checkrecord"];
   assert.deepEqual(Object.keys(RUNGS).filter((op) => RUNGS[op] === "reasoned" && !driven.includes(op)), awaitingOwner);
 });
 
-test("R19: inquiryground is `reasoned` where it revises what stands — a FIRST grouping replaces nothing and asks no "
-   + "reason; a restructure without one is refused with a code in JUSTIFICATION_REFUSALS (K212)", async () => {
+test("R19: inquiryground is `reasoned` where it revises what stands — a FIRST grouping replaces nothing and asks no reason; a restructure without one is refused with a code in JUSTIFICATION_REFUSALS (K212)", async () => {
   const q = W.INQ2;
   const first = await POST(`op=inquiryground&token=${W.IRIS}&target=${E(q)}`, { grounds: [{ ground: "g1", legs: [0] }] });
   assert.equal(codeOf(first), "ok");
   const again = await POST(`op=inquiryground&token=${W.IRIS}&target=${E(q)}`, { grounds: [{ ground: "g2", legs: [0] }] });
-  assert.ok(JUSTIFICATION_REFUSALS.includes(codeOf(again)), codeOf(again));
+  assert.ok(holds(JUSTIFICATION_REFUSALS, codeOf(again)), `${codeOf(again)}`);
   const withWhy = await POST(`op=inquiryground&token=${W.IRIS}&target=${E(q)}`,
     { grounds: [{ ground: "g2", legs: [0] }], reason: "the second group says it better" });
   assert.equal(codeOf(withWhy), "ok");
@@ -1045,13 +1051,14 @@ test("R19: inquiryground is `reasoned` where it revises what stands — a FIRST 
 });
 
 /* ============================================================ R20: the machine map */
-test("R20: MACHINE_REFUSALS equals, both ways, the acts whose method answers a machine credential with a MACHINE_* "
-   + "code, and each code is that answer; a machine is offered none of them", async () => {
+test("R20: MACHINE_REFUSALS equals, both ways, the acts whose method answers a machine credential with a MACHINE_* code, and each code is that answer; a machine is offered none of them", async () => {
   /* the machine is the instance's administrator credential (`token:admin`, a machine identity): the shared member
      credential this drove before is retired (admission R5, K2166; its answer is pinned below), and an ai credential
      cannot be minted through the door until control-plane T37-33 hands its digest in the body (credentials R53) */
+  /** @param {unknown[]} ids */
   const sel = (ids) => W.sel(ADM, ids);
   const INQ = W.INQ, INFO = W.INFO, ACTN = W.ACTN, PA = W.PA;
+  /** @type {{readonly [act: string]: () => Promise<unknown>}} */
   const DRIVE = {
     release: async () => GET(`op=release&token=${ADM}&handle=${await sel([INFO])}&acknowledgment=a&mitigation=m`),
     retire: async () => GET(`op=retire&token=${ADM}&handle=${await sel([W.INFO2])}&reason=r`),
@@ -1104,35 +1111,35 @@ test("R20: MACHINE_REFUSALS equals, both ways, the acts whose method answers a m
      that one of them serves and this table does not drive */
   const ownerUrl = new URL("http://x/");
   const ownersOf = [sourcesOps, actionRepliesOps, planWorkOps, actionHoldsOps, actionRecordsOps, filingsOps, actionClocksOps]
-    .flatMap((ops) => Object.keys(ops({}, ownerUrl, {}, {})));
+    .flatMap((ops) => Object.keys(ops(unstated({}), ownerUrl, {})));
   const AT_OWNERS = ACTS.map((a) => a.id).filter((k) => ownersOf.includes(k) && !(k in DRIVE));
   assert.equal(AT_OWNERS.length, 15, "a new act an owner serves, left undriven here, is seen");
   const objectActs = ACTS.map((a) => a.id).filter((k) => !ROSTER.includes(k) && !AT_OWNERS.includes(k));
   assert.deepEqual(objectActs.filter((k) => !(k in DRIVE)), [], "every object-directed act is driven");
   /* the offer side first, before any drive moves an object */
-  const leak = [];
+  const leak = /** @type {string[]} */ ([]);
   for (const tok of [ADM]) for (const id of [INFO, INQ, ACTN, PA])
-    for (const k of await offered(tok, id)) if (k in MACHINE_REFUSALS || ROSTER.includes(k)) leak.push(`${id}:${k}`);
+    for (const k of await offered(tok, id)) if (inOf(String(k), MACHINE_REFUSALS) || holds(ROSTER, k)) leak.push(`${id}:${k}`);
   assert.deepEqual(leak, []);
   /* the over-strictness arm (d311's share): an act the store does not refuse a machine is still offered to it */
   const citeOffered = (await offered(ADM, INFO)).includes("cite");
+  /** @type {{[act: string]: unknown}} */
   const answered = {};
-  for (const k of objectActs) answered[k] = codeOf(await DRIVE[k]());
+  for (const k of objectActs) answered[k] = codeOf(await present(DRIVE[k], k)());
   assert.deepEqual([citeOffered, answered.cite], [true, "ok"], "a machine is offered cite and performs it");
   const refused = Object.fromEntries(Object.entries(answered).filter(([, c]) => /^MACHINE_/.test(String(c))));
-  assert.deepEqual(refused, Object.fromEntries(objectActs.filter((k) => k in MACHINE_REFUSALS).map((k) => [k, MACHINE_REFUSALS[k]])));
+  assert.deepEqual(refused, Object.fromEntries(objectActs.filter((k) => k in MACHINE_REFUSALS).map((k) => /** @type {[string, unknown]} */ ([k, get(MACHINE_REFUSALS, k)]))));
   assert.ok(Object.keys(refused).length > 0 && objectActs.some((k) => !(k in refused)));
 });
 
 /* admission R5 (T36-36, K2166): the shared member credential is retired, refused before any act or read, so it is
    offered nothing and performs nothing; this pins that answer where the suite used to drive it as a machine. */
-test("R18 R20: the retired shared member credential is refused MEMBER_TOKEN_RETIRED (admission R5) — op=affordances "
-   + "answers it no catalogue and no acts, and an act it asks for is refused before it runs", async () => {
+test("R18 R20: the retired shared member credential is refused MEMBER_TOKEN_RETIRED (admission R5) — op=affordances answers it no catalogue and no acts, and an act it asks for is refused before it runs", async () => {
   for (const q of ["op=affordances", `op=affordances&target=${E(W.INFO)}`]) {
     const r = await call(`${q}&token=${MEM}`);
     assert.equal(r.status, 401, q);
-    assert.equal(r.body.reason, "MEMBER_TOKEN_RETIRED", q);
-    assert.ok(!("result" in r.body), q);
+    assert.equal(get(r.body, "reason"), "MEMBER_TOKEN_RETIRED", q);
+    assert.ok(!inOf("result", r.body), q);
   }
   assert.deepEqual(await offered(MEM, W.INFO), []);
   assert.equal(codeOf(await POST(`op=projectjoin&token=${MEM}&projectId=${W.PA}`)), "MEMBER_TOKEN_RETIRED");
@@ -1153,9 +1160,9 @@ test("R22: asking for facts and affordances writes nothing — the store's count
 
 test("R24: no act in any answer carries a null rung without a stated absence", async () => {
   const r = await GET(`op=affordances&token=${W.IRIS}`);
-  const all = [...r.catalog, ...r.capture_acts, ...r.set_acts];
-  for (const id of [W.INFO, W.INQ, W.ACTN, W.PA]) all.push(...(await GET(`op=affordances&token=${W.IRIS}&target=${E(id)}`)).acts);
-  assert.deepEqual(all.filter((a) => a.rung === null && a.rung_absence === null).map((a) => a.id), []);
-  assert.ok(all.every((a) => a.rung === null || Object.hasOwn(RUNGS, a.id)));
-  assert.ok(all.every((a) => a.rung_absence === null || Object.hasOwn(RUNG_ABSENT, a.id)));
+  const all = [...list(get(r, "catalog"), "catalog"), ...list(get(r, "capture_acts"), "capture_acts"), ...list(get(r, "set_acts"), "set_acts")];
+  for (const id of [W.INFO, W.INQ, W.ACTN, W.PA]) all.push(...list(get(await GET(`op=affordances&token=${W.IRIS}&target=${E(id)}`), "acts"), "acts"));
+  assert.deepEqual(idsOf(all.filter((a) => get(a, "rung") === null && get(a, "rung_absence") === null), "acts"), []);
+  assert.ok(all.every((a) => get(a, "rung") === null || hasOwnOf(RUNGS, get(a, "id"))));
+  assert.ok(all.every((a) => get(a, "rung_absence") === null || hasOwnOf(RUNG_ABSENT, get(a, "id"))));
 });
