@@ -8,6 +8,35 @@ import { CHECK_FAMILIES, CHECK_FAMILY_FILES, dec49Row } from "./families.mjs";
 /* R8: the doors' own rows. */
 import { DISPATCH_CHECKS, BOOTSTRAP_CHECKS, REPLAY_CHECKS, REQUIRED_ARGUMENT_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { CatalogueRow, FamilyRow } from "./families.mjs" */
+
+/** A value JSON carries: what a store's reply parses to. @typedef {null | boolean | number | string | JsonList | JsonObject} JsonValue */
+/** @typedef {JsonValue[]} JsonList */
+/** @typedef {{[key: string]: JsonValue}} JsonObject */
+/** What `withPagePolicy` is told by the page's owner: the hashes of the page's versioned scripts (R6, K4380).
+ *  @typedef {{scriptHashes?: string[] | undefined}} PagePolicyOptions */
+/** A store's reply as `doAnswer` keeps it: its HTTP status and its JSON envelope. @typedef {{status: number, body: object}} StoreReply */
+/** The store answered (`ok: true`): its method's answer, and the reply a relay re-wraps at its status.
+ *  @typedef {{answered: true, refused?: undefined, result: JsonValue | undefined, reply: StoreReply, correlation?: undefined}} StoreAnswered */
+/** The store's own refusal (`ok: false` below 500, R3): its reply, relayed at its status by `storeRefusal`.
+ *  @typedef {{answered: false, refused: true, result: undefined, reply: StoreReply, correlation?: undefined}} StoreRefused */
+/** The store did not answer (R3): no reply, and the correlation id of the store's internal error where it gave one (R5).
+ *  @typedef {{answered: false, refused?: undefined, result: undefined, reply?: undefined, correlation?: string}} StoreSilence */
+/** What `doAnswer` reads of a store's reply (REC-52, R3). @typedef {StoreAnswered | StoreRefused | StoreSilence} StoreAnswer */
+/** A door's row for a code: the code, its check id and its canned translation (DEC-49).
+ *  @typedef {{code: string, check: string | null, translation: string}} DoorRow */
+/** The rows of one of the doors' tables, by code (R8). @typedef {Readonly<Record<string, {check: string, translation: string}>>} DoorTable */
+/** An answer as the D-262 decoration reads and completes it: a refusal's fields at its top level, and the store's answer
+ *  a relay carries under `result`. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown,
+ *  translation?: unknown, result?: unknown}} Decorated */
+/** The store's silence (R3, C-69.2), as `storeSilent` answers it. @typedef {{ok: false, reason: string, code: string,
+ *  check: string | null, translation: string, op: string, detail: string, correlation: string | undefined}} StoreSilentAnswer */
+/** The Worker's internal error (R5, C-69.3): the code, its row and the correlation id, never a stack.
+ *  @typedef {{ok: false, error: string, reason: string, code: string, check: string | null, translation: string,
+ *  correlation: string}} PlaneInternalAnswer */
+/** The argument complaint (C-61.1): the code, its row, the caller's own sentence, the op, the argument and its shape.
+ *  @typedef {{ok: false, reason: string, code: string, check: string | null, translation: string, error: string | undefined,
+ *  op: string, argument: string, shape: string, detail: string}} RequiredArgumentAnswer */
 
 /* R6 (was control-plane R51; DEC-122 (3); N528; F17, K1881): the policy every `text/html` response the plane serves
    carries, so a browser loads no script, style, font, image or connection from another origin and sends nothing
@@ -19,20 +48,25 @@ import { word, localize } from "../setup-words/index.mjs";
    no `'unsafe-inline'`, no `'unsafe-eval'`), the nonce fresh for every response (128 bits from the platform's CSPRNG),
    and every `<script>` element of the page served is given it here, so the pages run as before and a script they did
    not ship does not. Styles stay inline (`style-src` is not F17's). */
+/** @type {string} */
 const PAGE_POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; "
   + "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+/** @param {string} nonce @returns {string} */
 const pagePolicy = (nonce) => `${PAGE_POLICY}; script-src 'nonce-${nonce}'`;
 /* R6 (fix round 3, C15, P2.4; K4359): the interface page carries no inline script, so its policy names the shell's versioned script by
    its hash (`interface-shell` exports it) with this origin, and no nonce */
 const SCRIPT_HASH = /^sha256-[A-Za-z0-9+/]{43}=$/;
+/** @param {string[]} hashes @returns {string} */
 const hashPolicy = (hashes) => PAGE_POLICY + "; script-src " + ["'self'", ...hashes.map((h) => "'" + h + "'")].join(" ");
 
 /* `interfacePage`'s slot (`interface-shell` R1, R2; was `setup-page` R28, K2038): the literal the page holds in each
    script element's `nonce` attribute, which every HTML body served gets the response's nonce in place of, wherever it
    stands. */
+/** @type {"__CSP_NONCE__"} */
 const NONCE_SLOT = "__CSP_NONCE__";
 
 /* 16 bytes from `crypto.getRandomValues`, in base64 (CSP's nonce grammar). */
+/** @returns {string} */
 function pageNonce() {
   const b = crypto.getRandomValues(new Uint8Array(16));
   return btoa(String.fromCharCode(...b));
@@ -46,6 +80,7 @@ function pageNonce() {
 const MARKUP = /<!--|<\/?[A-Za-z][^\s/>]*/g;
 const RAW_TEXT = new Set(["script", "style", "textarea", "title"]);
 const NONCE_ATTR = /\snonce(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>])/gi;
+/** @param {string} html @param {string} nonce @returns {string} */
 function stampScripts(html, nonce) {
   let out = "", i = 0;
   for (;;) {
@@ -60,7 +95,9 @@ function stampScripts(html, nonce) {
       continue;
     }
     /* the tag runs to the first `>` outside a quoted attribute value */
-    let j = m.index + m[0].length, quote = null;
+    let j = m.index + m[0].length;
+    /** @type {string | null} */
+    let quote = null;
     for (; j < html.length; j++) {
       const ch = html[j];
       if (quote) { if (ch === quote) quote = null; }
@@ -86,7 +123,9 @@ function stampScripts(html, nonce) {
 /* An HTML answer leaves with a fresh nonce, its policy naming it and its script elements carrying it; any other answer
    leaves as it came. A body that cannot be read is the door's fault, answered as R5's. */
 /* whether an HTML text holds a script element with text of its own (no `src`), whatever its spelling */
+/** @param {string} html @returns {boolean} */
 const hasInlineScript = (html) => (html.replace(/<!--[\s\S]*?-->/g, "").match(/<script\b[^>]*>/gi) || []).some((tag) => !/\ssrc\s*=/i.test(tag)) || html.includes(NONCE_SLOT);
+/** @param {Response} res @param {PagePolicyOptions} [opts] @returns {Promise<Response>} */
 async function withPagePolicy(res, opts = {}) {
   const type = res && res.headers ? res.headers.get("content-type") || "" : "";
   if (!/^\s*text\/html\b/i.test(type)) return res;
@@ -96,7 +135,8 @@ async function withPagePolicy(res, opts = {}) {
   headers.delete("content-length");
   /* R6: hashes handed in by the page's owner, every one well formed, and a page with no inline script: the hash policy, no nonce, the
      page's bytes as shipped. Any other HTML keeps the nonce rule. */
-  const hashes = Array.isArray(opts && opts.scriptHashes) ? opts.scriptHashes : [];
+  const given = opts && opts.scriptHashes;
+  const hashes = Array.isArray(given) ? given : [];
   if (hashes.length && hashes.every((h) => typeof h === "string" && SCRIPT_HASH.test(h)) && !hasInlineScript(text)) {
     headers.set("content-security-policy", hashPolicy(hashes));
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
@@ -107,6 +147,7 @@ async function withPagePolicy(res, opts = {}) {
 }
 
 /* N630 (K1717, K1864 (1)): compact JSON, no indentation, so no answer carries whitespace it does not need. */
+/** @param {unknown} o the answer, decorated on the way out (R2) @param {number} [status] @returns {Response} */
 const json = (o, status = 200) =>
   new Response(JSON.stringify(dec49Attach(o)), {
     status, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
@@ -181,6 +222,7 @@ const json = (o, status = 200) =>
    of those would put a member-facing sentence on a success. A refusal shape that
    does NOT say `ok: false` is therefore out of reach here, and the instrument
    prints it rather than quietly covering for it. */
+/** @param {Decorated} r */
 function dec49Decorate(r) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return;
   if (r.ok !== false) return;
@@ -202,10 +244,13 @@ function dec49Decorate(r) {
    sub-objects that are DATA rather than refusals — `residue` entries, per-part
    verdicts, a run's steps — and put a member-facing sentence on something no
    member is being refused. Bounded on purpose. */
+/** @template T @param {T} o @returns {T} */
 function dec49Attach(o) {
   if (!o || typeof o !== "object" || Array.isArray(o)) return o;
-  dec49Decorate(o);
-  if (o.result && typeof o.result === "object") dec49Decorate(o.result);
+  /** the answer handed in, its fields read and completed here */
+  const answer = /** @type {Decorated} */ (o);
+  dec49Decorate(answer);
+  if (answer.result && typeof answer.result === "object") dec49Decorate(/** @type {Decorated} */ (answer.result));
   return o;
 }
 
@@ -273,21 +318,28 @@ const STORE_SILENT_DETAIL =
    at 500 or above is the store's catch, whose `error` is a stack (control-plane R30): a silence, never relayed. An
    answer carries its `reply` too, so a relay keeps the store's status and envelope without opening the reply a second
    time. */
+/** @param {Response | Promise<Response>} res @returns {Promise<StoreAnswer>} */
 async function doAnswer(res) {
-  let r = null, out = null;
-  try { r = await res; out = await r.json(); } catch { out = null; }
+  /** @type {Response | null} */
+  let r = null;
+  /** @type {unknown} */
+  let out = null;
+  try { const got = await res; r = got; out = await got.json(); } catch { out = null; }
   if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
-  const reply = { status: typeof r.status === "number" ? r.status : 200, body: out };
-  if (out.ok === true) return { answered: true, result: out.result, reply };
-  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  /** @type {StoreReply} */
+  const reply = { status: r && typeof r.status === "number" ? r.status : 200, body: out };
+  if ("ok" in out && out.ok === true)
+    return { answered: true, result: "result" in out ? /** @type {JsonValue | undefined} */ (out.result) : undefined, reply };
+  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
   /* R5 (N333): the store's own internal error carries a correlation id, which the silence carries on (and nothing else
      of the store's envelope), so an operator can find the logged stack. */
-  const correlation = out.reason === "STORE_INTERNAL_ERROR" && typeof out.correlation === "string"
+  const correlation = "reason" in out && out.reason === "STORE_INTERNAL_ERROR" && "correlation" in out && typeof out.correlation === "string"
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(out.correlation) ? out.correlation : undefined;
   return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
 }
 
 /* R3 (K421): the store's own refusal, relayed with its status, code and sentence; `extra` is what the relay adds (R1). */
+/** @param {{reply: StoreReply}} out @param {object} [extra] @returns {Response} */
 function storeRefusal(out, extra = {}) {
   return json({ ...out.reply.body, ...extra }, out.reply.status);
 }
@@ -302,10 +354,13 @@ function storeRefusal(out, extra = {}) {
    (the store did not answer), stated inside an answer rather than refused; the DEC-49 guard's arm G declares the two
    spellings one condition by name. The wire only GAINS `code`, `check` and `translation`. */
 /* R5 (N333): `correlation`, when `doAnswer` read one from the store's own internal error, is carried. */
+/** @param {string} op @param {string | undefined} [correlation] @returns {Response} */
 function storeSilent(op, correlation = undefined) {
   /* DEC-49 REGION is-store-silent */
-  return json({ ok: false, reason: "STORE_DID_NOT_ANSWER", ...dispatchRow("STORE_DID_NOT_ANSWER"),
-                op, detail: STORE_SILENT_DETAIL, correlation }, 502);
+  /** @type {StoreSilentAnswer} */
+  const answer = { ok: false, reason: "STORE_DID_NOT_ANSWER", ...dispatchRow("STORE_DID_NOT_ANSWER"),
+                   op, detail: STORE_SILENT_DETAIL, correlation };
+  return json(answer, 502);
   /* END DEC-49 REGION is-store-silent */
 }
 
@@ -314,6 +369,7 @@ function storeSilent(op, correlation = undefined) {
    anonymous caller "success" in the status line. An answer (a refusal the store returned inside `ok: true` included)
    is re-wrapped in the envelope the store answers, `{ok: true, result}`, at the store's own status; the store's own
    refusal (R3) is relayed at its status; anything else is `storeSilent`, never 200. */
+/** @param {Response | Promise<Response>} res @param {string} op @returns {Promise<Response>} */
 async function relayAnswer(res, op) {
   /* REC-52: the store's envelope is opened by `doAnswer` and nowhere else. */
   const out = await doAnswer(res);
@@ -327,18 +383,20 @@ async function relayAnswer(res, op) {
    is logged server-side with its stack under a CORRELATION id, and the caller receives the code, the canned
    translation and the id — no stack, no message, no path. A named refusal is RETURNED, never thrown, so none passes
    through here. */
+/** @param {unknown} e what was thrown @param {Request | null} req the request, where there is one @returns {Response} */
 function planeInternalError(e, req) {
   const correlation = crypto.randomUUID();
   let op = "";
-  try { const u = new URL(req.url); op = u.searchParams.get("op") || u.pathname; } catch { /* no op to name */ }
+  try { const u = new URL(req ? req.url : ""); op = u.searchParams.get("op") || u.pathname; } catch { /* no op to name */ }
   const answer = planeInternalAnswer(correlation);
   /* The log line names the code by READING the answer, never by a second literal. */
   try {
     console.error(JSON.stringify({ event: answer.reason, correlation, op: String(op).slice(0, 200),
-                                   stack: String(e && e.stack || e) }));
+                                   stack: String(e && typeof e === "object" && "stack" in e && e.stack || e) }));
   } catch { /* a log that cannot be written never changes what the caller is told */ }
   return json(answer, 500);
 }
+/** @param {string} correlation @returns {PlaneInternalAnswer} */
 function planeInternalAnswer(correlation) {
   /* DEC-49 REGION is-plane-internal-error */
   return { ok: false, error: "internal error", reason: "PLANE_INTERNAL_ERROR", ...dispatchRow("PLANE_INTERNAL_ERROR"),
@@ -346,9 +404,14 @@ function planeInternalAnswer(correlation) {
   /* END DEC-49 REGION is-plane-internal-error */
 }
 
+/* A door table's row for a code, as reading the table by the code reads it. @param {DoorTable} table @param {string} code */
+/** @param {DoorTable} table @param {string} code @returns {{check: string, translation: string} | undefined} */
+const rowIn = (table, code) => table[code];
+
 /* D-512: C-66.6's row — a replay the plane could not verify — on `identityFenceRow`'s shape and its refusal to invent. */
+/** @param {string} code @returns {DoorRow} */
 const replayRow = (code) => {
-  const row = REPLAY_CHECKS[code];
+  const row = rowIn(REPLAY_CHECKS, code);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`replayRow: ${code} has no REPLAY_CHECKS row with a canned translation `
                   + `(DEC-49). A code with no sentence behind it must not reach a member.`);
@@ -358,8 +421,9 @@ const replayRow = (code) => {
 /* D-270 / C-61 (control-plane R39; moved from legacy-index with the row, K621, K636): the argument complaint's row
    reader, `admissionRow`'s shape and its refusal to invent — a code with no sentence behind it throws here rather than
    reaching a member. */
+/** @param {string} code @returns {DoorRow} */
 const requiredArgumentRow = (code) => {
-  const row = REQUIRED_ARGUMENT_CHECKS[code];
+  const row = rowIn(REQUIRED_ARGUMENT_CHECKS, code);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`requiredArgumentRow: ${code} has no REQUIRED_ARGUMENT_CHECKS row with a canned `
                   + `translation (DEC-49). A code with no sentence behind it must not reach a member.`);
@@ -370,6 +434,8 @@ const requiredArgumentRow = (code) => {
  * `shape`, rather than a row per op — `AI_BEYOND_TASK_SCOPE` is the standing precedent for one code whose producers
  * are told apart by a field. A HELPER and not edited sites, for the `where` field's sake: a DEC-49 row holds ONE
  * `where` naming the SMALLEST SPAN. Every module that answers this complaint is handed this one function. */
+/** @param {string} op @param {string} argument @param {string} shape @param {string} [error] the caller's own sentence, kept
+ *  byte-identical @returns {RequiredArgumentAnswer} */
 function requiredArgument(op, argument, shape, error) {
   /* DEC-49 REGION is-required-argument
    * THE SPAN `REQUIRED_ARGUMENT_MISSING` names. Code a STRING LITERAL at its site. `error` is passed in BYTE-IDENTICAL
@@ -384,8 +450,9 @@ function requiredArgument(op, argument, shape, error) {
 /* D-278 / C-68 and C-69: the same reader again, one per family, and the same
    refusal to invent. */
 /* C-68.2–.4 are held here (R8; raised by `control-plane`, its R15). */
+/** @param {string} code @returns {DoorRow} */
 const installationRow = (code) => {
-  const row = BOOTSTRAP_CHECKS[code];
+  const row = rowIn(BOOTSTRAP_CHECKS, code);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`installationRow: ${code} has no BOOTSTRAP_CHECKS row with a canned translation `
                   + `(DEC-49). A code with no sentence behind it must not reach a member.`);
@@ -394,12 +461,13 @@ const installationRow = (code) => {
 /* R14 (T47; DEC-198 (3), K3030): C-69.6 retired. Until `control-plane` answers through `credentials.disclosureDue` (its
    R65, T47-65) its door still mints `DISCLOSURE_DUE` through this reader; the code's row is then the one R2 decorates it
    with (`credentials`' C-29.40, read from the families), never a row of this table. No other code is answered so. */
+/** @param {string} code @returns {DoorRow} */
 const dispatchRow = (code) => {
   if (code === "DISCLOSURE_DUE") {
     const held = dec49Row(code);
     if (held && held.check !== "C-69.6") return { code, check: held.check, translation: held.translation };
   }
-  const row = DISPATCH_CHECKS[code];
+  const row = rowIn(DISPATCH_CHECKS, code);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`dispatchRow: ${code} has no DISPATCH_CHECKS row with a canned translation `
                   + `(DEC-49). A code with no sentence behind it must not reach a member.`);
@@ -413,6 +481,7 @@ const dispatchRow = (code) => {
    refusal. A sentinel class and not a bare string, so a genuine crash on the
    same path is re-thrown instead of being reported as a polite silence. */
 class StoreSilent extends Error {
+  /** @param {string} op */
   constructor(op) { super(word("publication.super.store_did_answer", { op: String(op) })); this.op = op; }
 }
 
