@@ -51,41 +51,45 @@ async function screensOf(world, me) {
   return { project, docs, person, trail, fact, ord, pol, proc, calc };
 }
 
-/* one act per screen, one that re-reads by default (no `rereads`) and sends something; each with the read it must still re-read */
-const SCREENS = [
-  ["person", (W) => "/app/person/" + W.person, "person-fact-doc", async (p) => { fill(p, { "person-alias": "Lin C." }); await press(p, "entityalias"); }, "entityalias", "entity"],
-  ["timeline", (W) => "/app/timeline/" + W.project, "tl-doc", async (p, W) => { fill(p, { "tl-doc": W.docs[0].sha, "tl-date": "2024-05-01" }); await press(p, "recorddatedfact"); }, "recorddatedfact", "image"],
-  ["money", (W) => "/app/money/" + W.trail, "mf-doc", async (p, W) => {
+/** One act per screen, one that re-reads by default (no `rereads`) and sends something; each with the read it must still re-read: the screen at `pathOf(W)`, its
+ * document choice `field`, the act `act(p, W)` sends as `op`, and `reread`, the read the act changes
+ * @param {string} field @param {string} op @param {string} reread */
+const readsDocumentsOnce = async (pathOf, field, act, op, reread) => {
+  const { world, me } = await inWorld();
+  const W = await screensOf(world, me);
+  W.cite = (await me.read("standard", { query: { id: W.pol } })).texts[0].content_id;
+  const p = await openAs(world, me, pathOf(W));
+  const q = p.byOp("heldcaptures");
+  assert.equal(q.length, 1, "one list of documents for the screen");
+  assert.equal(q[0].query.fields, "picker", "the cheap read, a list to choose among");
+  assert.equal(q[0].query.state, "held_and_vouched");
+  const rows = (await me.read("heldcaptures", { query: { limit: "200", state: "held_and_vouched", fields: "picker" } })).held;
+  assert.deepEqual(optsOf(p, field).map(([v]) => v).sort(), rows.map((r) => r.capture.sha256).sort(), "filled from the picker's rows");
+  assert.ok(TITLES.every((t) => optsOf(p, field).some(([, x]) => x.split(" · ")[0].includes(t))), "each by its title");
+  const before = p.byOp(reread).length;
+  await act(p, W);
+  await settled(p);
+  assert.ok(p.byOp(op).length >= 1, "the act was sent");
+  assert.ok(p.byOp(reread).length > before, "what the act changed is read again");
+  assert.equal(p.byOp("heldcaptures").length, 1, "and the documents are not");
+};
+
+test("R34 R52 C14 person: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/person/" + W.person, "person-fact-doc", async (p) => { fill(p, { "person-alias": "Lin C." }); await press(p, "entityalias"); }, "entityalias", "entity"));
+test("R34 R52 C14 timeline: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/timeline/" + W.project, "tl-doc", async (p, W) => { fill(p, { "tl-doc": W.docs[0].sha, "tl-date": "2024-05-01" }); await press(p, "recorddatedfact"); }, "recorddatedfact", "image"));
+test("R34 R52 C14 money: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/money/" + W.trail, "mf-doc", async (p, W) => {
     const rowOf = () => main(p).querySelectorAll("tr.cs-r").find((r) => r.querySelector(`[data-id="${W.fact}"]`));
     await p.click(rowOf().querySelector('[data-shell="row"]'));
     fill(p, { "mf-expertise": "budgets" }); await press(p, "checkrequest", { within: rowOf().nextElementSibling, reason: "the budget figures" });
-  }, "checkrequest", "moneyset"],
-  ["standard", (W) => "/app/standard/" + W.pol, "st-doc", async (p, W) => { fill(p, { "st-type": "implements", "st-to": W.ord, "st-citation": W.cite }); await press(p, "lawrelate", { reason: "it implements the ordinance" }); }, "lawrelate", "standard"],
-  ["proceeding", (W) => "/app/proceeding/" + W.proc, "pr-doc", async (p) => { fill(p, { "pr-register": "https://court.example/register/RG26" }); await press(p, "followregister"); }, "followregister", "entity"],
-  ["calculation", (W) => "/app/calculation/" + W.calc, "calc-wb", async (p) => { await press(p, "calculationaccept", { reason: "checked twice" }); }, "calculationaccept", "calculation"],
-];
-
-for (const [name, pathOf, field, act, op, reread] of SCREENS) {
-  test(`R34 R52 C14 ${name}: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again`, async () => {
-    const { world, me } = await inWorld();
-    const W = await screensOf(world, me);
-    W.cite = (await me.read("standard", { query: { id: W.pol } })).texts[0].content_id;
-    const p = await openAs(world, me, pathOf(W));
-    const q = p.byOp("heldcaptures");
-    assert.equal(q.length, 1, "one list of documents for the screen");
-    assert.equal(q[0].query.fields, "picker", "the cheap read, a list to choose among");
-    assert.equal(q[0].query.state, "held_and_vouched");
-    const rows = (await me.read("heldcaptures", { query: { limit: "200", state: "held_and_vouched", fields: "picker" } })).held;
-    assert.deepEqual(optsOf(p, field).map(([v]) => v).sort(), rows.map((r) => r.capture.sha256).sort(), "filled from the picker's rows");
-    assert.ok(TITLES.every((t) => optsOf(p, field).some(([, x]) => x.split(" · ")[0].includes(t))), "each by its title");
-    const before = p.byOp(reread).length;
-    await act(p, W);
-    await settled(p);
-    assert.ok(p.byOp(op).length >= 1, "the act was sent");
-    assert.ok(p.byOp(reread).length > before, "what the act changed is read again");
-    assert.equal(p.byOp("heldcaptures").length, 1, "and the documents are not");
-  });
-}
+  }, "checkrequest", "moneyset"));
+test("R34 R52 C14 standard: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/standard/" + W.pol, "st-doc", async (p, W) => { fill(p, { "st-type": "implements", "st-to": W.ord, "st-citation": W.cite }); await press(p, "lawrelate", { reason: "it implements the ordinance" }); }, "lawrelate", "standard"));
+test("R34 R52 C14 proceeding: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/proceeding/" + W.proc, "pr-doc", async (p) => { fill(p, { "pr-register": "https://court.example/register/RG26" }); await press(p, "followregister"); }, "followregister", "entity"));
+test("R34 R52 C14 calculation: the documents are read once when the screen opens, as the cheap picker read (held and vouched), and an act that changes no document does not read them again; control: the screen's own read is read again",
+  () => readsDocumentsOnce((W) => "/app/calculation/" + W.calc, "calc-wb", async (p) => { await press(p, "calculationaccept", { reason: "checked twice" }); }, "calculationaccept", "calculation"));
 
 test("R4 C14 money's act that files a document (acquire) reads the documents again; control: no other act of the screen does", async () => {
   const { world, me } = await inWorld();

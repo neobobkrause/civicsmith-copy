@@ -9,10 +9,11 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 const DAY = 86400000;
-const page = (items, extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
-const ofKind = (r, kind) => r.items.filter((i) => i.kind === kind);
+const page = (/** @type {unknown[]} */ items, /** @type {object} */ extra = {}) => ({ ok: true, items, limit: 500, truncated: false, cursor: null, ...extra });
+const ofKind = (r, /** @type {string} */ kind) => r.items.filter((i) => i.kind === kind);
 
 /* Three members and an administrator; PRJ-1 owned by olga. */
+/** @param {object} [fakes] */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("olga");

@@ -10,6 +10,8 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 const { record } = await import("./record.mjs");
 const { credentialsOf } = await import("../../../src/credentials/index.mjs");
 const { membershipOf } = await import("../../../src/membership/index.mjs");
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { TestHost } from "./record.mjs" */
 
 const ANSWERS = [{ question: "Who are you?", text: "Tenants" }];
 
@@ -32,8 +34,12 @@ async function drafting() {
 
 /* the call as the door runs it: the op's route in the door's own map, the stamps in the address (`by` as the Worker stamps
    it, the bare member id) and the fields as the body; the route's answer as the door wraps it, unwrapped */
-const askedOf = (r) => async (fields) => D.controlPlaneRoutes(r.ctx,
-  new URL("http://do/groupdescriptiondraft?by=ann&viewer=ann"), fields).groupdescriptiondraft();
+/** @param {{ctx: TestHost}} r @returns {(fields: OpFields) => Promise<unknown>} */
+const askedOf = (r) => async (fields) => {
+  const map = D.controlPlaneRoutes(r.ctx, new URL("http://do/groupdescriptiondraft?by=ann&viewer=ann"), fields);
+  assert.ok(map.groupdescriptiondraft, "the door's map serves groupdescriptiondraft");
+  return map.groupdescriptiondraft();
+};
 
 test("R17 (K4206; op-declarations R80): `groupdescriptiondraft` is declared in DECLARED_OPS, its description the localized id `store-door.declared.groupdescriptiondraft`, and the declaration holds against the op as the door runs it — its requires alone raise no refusal naming a field, a call without `answers` is refused naming it, and `assistant` (resolved by the door, never read from the body) and `viewer` are dropped", async () => {
   const r = await drafting();
@@ -80,5 +86,5 @@ test("R17 control (K4247): the same row declared with a rung is refused by op-gr
   const G = await freshGrades();
   const reasoned = { ...D.DECLARED_OPS.groupdescriptiondraft, weight: "reasoned" };
   assert.throws(() => G.registerDeclaredOps({ "store-door": { groupdescriptiondraft: reasoned } }),
-    (e) => e.code === "DECLARED_OP_BAD_WEIGHT" && e.message.includes("groupdescriptiondraft") && e.message.includes("rung-on-read"));
+    (/** @type {unknown} */ e) => e instanceof Error && "code" in e && e.code === "DECLARED_OP_BAD_WEIGHT" && e.message.includes("groupdescriptiondraft") && e.message.includes("rung-on-read"));
 });

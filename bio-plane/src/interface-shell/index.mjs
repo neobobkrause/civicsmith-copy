@@ -12,27 +12,155 @@ import { RUNGS, RUNG_ABSENT, IRREVERSIBLE_WEIGHT, MARKS, phoneOf } from "../op-g
 import { SCREEN_REGISTRY, ADMIN_ACTS, ADMIN_SCREENS } from "../wizard-scripts/index.mjs";
 import { sha256HexSync } from "../record-grammar/index.mjs";
 import { shellProgram } from "./browser.mjs";
+/** @import { BrowserActs } from "../op-declarations/index.mjs" */
+
+/* R21: the screen contract's kinds. A screen's functions (`render`, `reads`, an act's `send`, `done` and the rest) are
+   serialised into the page and called there by the browser program, with values it makes (the kit `cs`, the view, an
+   element): their parameters and answers are the browser's, so each is stated as a function of parameters left open
+   (`ScreenFn`), and no more. */
+/**
+ * A screen's or the guide's own function (R21 1.): self-contained, serialised by its text, and called in the page by
+ * the browser program (`browser.mjs`) with the values it makes (the kit, the view, an element), which it hands as values of no
+ * stated kind; index.mjs never calls it.
+ * @typedef {(...args: unknown[]) => unknown} ScreenFn
+ */
+/**
+ * A word a screen or the guide may draw (R21 1., R5, R70): a key of `setup-words`' list (or the shell's), or the
+ * screen module's own row `[key, en, protected]`, whose English the shell takes.
+ * @typedef {string | readonly [key: string, en: string, protected?: boolean]} ScreenWord
+ */
+/**
+ * One read a screen's `reads(view)` names, under its name (R21 2., R35, R113, R123).
+ * @typedef {Object} ScreenRead
+ * @property {string} op the op it reads
+ * @property {Readonly<{[key: string]: unknown}>} [query] the request's query
+ * @property {unknown} [body] the request's body
+ * @property {ScreenFn} [empty] `empty(value)`: whether the answer is empty
+ * @property {boolean} [refresh] read again while the screen is open
+ * @property {unknown} [subject] the subject the read is of
+ * @property {readonly string[]} [after] the ops after whose success it is read again (R113)
+ */
+/**
+ * An act of a screen or of the guide (R21 4.): the one op it names and what the shell does around it.
+ * @typedef {Object} ScreenAct
+ * @property {string} op the op `OPS` holds (or a browser act, R100)
+ * @property {string} [label]
+ * @property {ScreenFn} [send] `send(view, el, cs, extra)` → `{query?, body?, raw?}`, `{refuse, fills?}` or null
+ * @property {ScreenFn} [done] `done(view, answer, cs)`, after success
+ * @property {ScreenFn} [failed] `failed(view, answer, cs)`, when refused or unanswered
+ * @property {ScreenFn} [ready] asked before the act is drawn ready
+ * @property {readonly string[] | "all"} [rereads] the reads named again after success (R113; all when absent)
+ * @property {Readonly<{[code: string]: string | ScreenFn}>} [refusals] a refusal's code to its word, or to a function drawing it
+ * @property {readonly Readonly<{name: string, label: string}>[]} [dialog] the dialog's fields
+ * @property {boolean} [outward] the act leaves the group (R11)
+ * @property {string} [reasonField] the field the member's own words are sent in as the reason (R87)
+ * @property {readonly string[]} [successCodes] the codes the act counts as its success (R112)
+ */
+/**
+ * A registered screen (R21): a screen module's `SCREENS` member. `id` is a `SCREEN_REGISTRY` screen's.
+ * @typedef {Object} Screen
+ * @property {string} id
+ * @property {ScreenFn} [reads] `reads(view)` → `{name: ScreenRead}`
+ * @property {ScreenFn} render `render(cs, view)` → HTML
+ * @property {readonly ScreenAct[]} acts
+ * @property {readonly ScreenWord[]} [words] the keys the screen may draw
+ * @property {Readonly<{[name: string]: ScreenFn}>} [parts] handed in as `view.parts` (K3002)
+ * @property {ScreenFn} [place] `place(view)` → the path's project step (R8, R110)
+ * @property {ScreenFn} [closed] `closed(cs, view)`, when the member leaves it (K2998)
+ * @property {ScreenFn} [printed] `printed(cs, view)`, when the page is printed
+ * @property {readonly string[]} [ABSENT_CODES] the codes it draws as "Nothing is here" (R61)
+ */
+/**
+ * The dock's wizard guide (R31, K3143; `screens-wizards`' `GUIDE`): its `id`, where it has one, is no registry id; `ops`
+ * are the ops it reads by `cs.call`.
+ * @typedef {Object} Guide
+ * @property {string} [id]
+ * @property {ScreenFn} render
+ * @property {readonly ScreenAct[]} acts
+ * @property {readonly string[]} [ops]
+ * @property {readonly ScreenWord[]} [words]
+ * @property {Readonly<{[name: string]: ScreenFn}>} [parts]
+ * @property {ScreenFn} [marks]
+ * @property {ScreenFn} [start]
+ * @property {ScreenFn} [entered]
+ * @property {ScreenFn} [pressed]
+ * @property {ScreenFn} [ring]
+ * @property {ScreenFn} [control] handles the guide's own `data-guide` controls (R51)
+ */
+/**
+ * What `interfacePage`, `interfaceScript` and `interfaceScriptHash` take beside the screens.
+ * @typedef {Object} PageOptions
+ * @property {string} [version] the release version, in the script's address and the page (R1, R5)
+ * @property {boolean} [testInstance] true serves the test band (R58)
+ * @property {Guide | null} [guide] the dock's wizard guide (R31)
+ */
+/**
+ * The page's data, `D`, that the page's script hands the browser program, written out by `toSource` (R5, R8, R11, R12, R30,
+ * R33, R35, R50, R64, R100, R102, R123): the words, the act gate's tables, the grades and marks, the paths and frames, and the idle limits. The
+ * per-op tables hold only the ops the screens, the guide and the shell name; a member is never `undefined` in fact.
+ * @typedef {Object} PageData
+ * @property {string} storeKey
+ * @property {number} phoneWidth
+ * @property {string} icons
+ * @property {[string, string][]} words `[key, en]`
+ * @property {Readonly<{[op: string]: boolean | undefined}>} ops
+ * @property {string[]} publicOps
+ * @property {string[]} readOps
+ * @property {Readonly<{[op: string]: string | null | undefined}>} needs
+ * @property {Readonly<{[op: string]: string[] | null | undefined}>} readClasses
+ * @property {{member: string[], admin: string[]}} sessionOps
+ * @property {string[]} adminActs
+ * @property {string[]} markAsks
+ * @property {Readonly<{[op: string]: string | undefined}>} rungs
+ * @property {Readonly<{[op: string]: string | undefined}>} marks
+ * @property {string[]} larger
+ * @property {Readonly<{[act: string]: string | undefined}>} browserActs `{act: screen}`
+ * @property {readonly string[]} publicPages
+ * @property {typeof PATHS} paths
+ * @property {typeof PLACE_SCREENS} placeScreens
+ * @property {typeof REF_SCREENS} refScreens
+ * @property {readonly string[]} cardWordOnly
+ * @property {Readonly<{[screen: string]: string}>} frames
+ * @property {readonly string[]} settingsScreens
+ * @property {typeof ADDRESSES} addresses
+ * @property {typeof PUBLIC_ADDRESSES} publicAddresses
+ * @property {readonly string[]} projectPart
+ * @property {string[]} places
+ * @property {number} idleLock
+ * @property {number} idleEnd
+ * @property {readonly string[]} notYours
+ * @property {number} retry
+ * @property {string} absence the source of `ABSENCE`
+ * @property {readonly string[]} adminScreens
+ */
 
 /* R32 (N999; K3052; replaces setup-page R31): the session record's key in the browser's `localStorage`, this module's:
    `{t, e, d, w}`, `t` the token `login` answered, `e` its expiry in milliseconds (0 when none), `d` the device kind
    (`own` or `shared`), `w` the handle signed in with. Every tab reads it; nothing else holds the token. */
+/** @type {string} */
 export const SESSION_STORE_KEY = "bio-session";
 
 /* R2 (setup-page R28's rule; answer-envelope R6): the literal each script element's nonce holds, filled per response. The interface
    page no longer holds it (R1: no inline script, no nonce slot, fix round 3); other pages' slots are `answer-envelope`'s. */
+/** @type {string} */
 export const NONCE_SLOT = "__CSP_NONCE__";
 
 /* The phone width (the Terms): `civicsmith.css`' breakpoint, a viewport of 760 px or less. */
+/** @type {number} */
 export const PHONE_WIDTH = 760;
 
 /* R1, R2: the stylesheet and the icon sprite, `interface-assets`' files, served on the page's own origin. */
+/** @param {string} name @returns {string} */
 const ASSET = (name) => {
   if (!Object.hasOwn(ASSET_FILES, name)) throw new Error(`interface-shell: interface-assets holds no ${name}`);
   return "/app/assets/" + name;
 };
+/** @type {string} */
 export const STYLESHEET = ASSET("civicsmith.css");
 /* R56 (K3254 (2); `interface-assets` R7): the design page's product rules, linked after the stylesheet */
+/** @type {string} */
 export const SHELL_STYLESHEET = ASSET("shell.css");
+/** @type {string} */
 export const ICONS = ASSET("icons.svg");
 
 /* R8 (DEC-154; N672): each screen's path, `mock-shell.js`' `PATH` at 3f40899950, from its rail place to its own name;
@@ -88,6 +216,7 @@ export const PLACE_SCREENS = Object.freeze({
 
 /* R37's fallback: the settings screens the shell lists while `settings` is not registered (R28's list; R54: `updates`
    after Security, drawn only while `whoami`'s `administer` is true, `ADMIN_SCREENS`; R106: `bias` last, the drawing's "For every member"). */
+/** @type {readonly string[]} */
 export const SETTINGS_SCREENS = Object.freeze(["members", "account", "connect", "notes", "ties", "group-identity", "security",
   "updates", "translations", "wizards", "group", "places", "recovery", "bias"]);
 
@@ -107,17 +236,20 @@ export const REF_SCREENS = Object.freeze({ document: "document", passage: "docum
      is drawn with the item's own facts alone, as `theme` is. */
   contradiction: "contradiction", "bias-debt": "bias", bias: "bias", source: "about-knocker", objective: "objective", leads: "leads", watching: "watching" });
 /* R81, R88: the kinds whose card is the kind's word alone (`shell.card.published`, `shell.card.archive`), not the item's facts */
+/** @type {readonly string[]} */
 export const CARD_WORD_ONLY = Object.freeze(["published", "archive"]);
 
 /* R30, R45: the frames of `registry.json` other than `working` that the shell draws: `public` and `published` without a
    session, `setup` with or without one; the dock's panel is `dock`. A screen not named here is drawn in the working
    frame. */
+/** @type {Readonly<{[screen: string]: string}>} */
 export const FRAMES = Object.freeze({
   front: "public", tour: "public", reset: "public", forgot: "public", doorbell: "public",
   published: "published", "review-outside": "published", "docket-public": "published",
   setup: "setup", join: "setup", site: "setup", install: "setup", update: "setup",
   assistant: "dock",
 });
+/** @param {string} id @returns {boolean} */
 const sessionless = (id) => FRAMES[id] === "public" || FRAMES[id] === "published";
 
 /* R9 (K3137): addresses whose first part is not the screen's id: `/app/review` is `review-outside` (`screens-publish` R17). */
@@ -125,6 +257,7 @@ export const ADDRESSES = Object.freeze({ review: "review-outside" });
 /* R105 (T51 fix round; C52): the screens whose address takes the project as a second part, `/app/<screen>/<id>/<project>`: the screen
    is handed `view.subject` the first part and `view.project` the second (`null` for the bare address); for every other screen the
    subject is the whole of what follows the screen's id. */
+/** @type {readonly string[]} */
 export const PROJECT_PART = Object.freeze(["question"]);
 /* R79 (N1174; DEC-299 (11); DEC-301 (3)): the two addresses outside `/app` that draw a screen in its public frame, at that
    address: `/doorbell` and `/tour`. Every other path outside `/` and `/app` draws `unavailable` in the public frame. */
@@ -132,14 +265,17 @@ export const PUBLIC_ADDRESSES = Object.freeze({ doorbell: "doorbell", tour: "tou
 
 /* R102 (T51; N1184 B-19, B-22; DEC-340): the nine named pages: the registry's `public` and `published` frames and the setup
    frame's `join`. The tab title of each is `page.title.public`, and none draws a weight mark, in the frame or the page. */
+/** @type {readonly string[]} */
 export const PUBLIC_PAGES = Object.freeze(["front", "tour", "reset", "forgot", "doorbell", "published", "docket-public", "review-outside", "join"]);
 
 /* R100 (T51; `op-declarations` R76): the acts done in the page alone, read from `op-declarations`' table (`{screen, census,
    registry}` per act; the table is that module's and none is kept here). An absent table is the empty one. */
+/** @returns {BrowserActs} */
 export function browserActs() {
   const t = DECLARATIONS.BROWSER_ACTS;
   return t && typeof t === "object" ? t : {};
 }
+/** @param {string} op @param {string | undefined} screenId @returns {boolean} */
 const isBrowserAct = (op, screenId) => Object.hasOwn(browserActs(), op) && browserActs()[op].screen === screenId;
 
 /* R21, R73 (T50): the ops a screen may name beyond the registry's acts (its declared, function and owed acts, each owed one
@@ -147,6 +283,7 @@ const isBrowserAct = (op, screenId) => Object.hasOwn(browserActs(), op) && brows
    needs that the registry does not list for it, until it does: `stepsourcewithdraw` on `explore` (R55). A test fails on an
    entry the registry lists for that screen. `unlock` on a screen drawn without a session is R46's, under the locked
    session's token (`LOCKED_OPS`), not a re-point. */
+/** @type {Readonly<{[screen: string]: readonly string[]}>} */
 export const RE_POINTS = Object.freeze({
   explore: Object.freeze(["stepsourcewithdraw"]),
   /* G53 (fix round 6; K4699): `scanmirror` (on `security`) and `officeconfirm` (on `places`), R117's two, left this table: the
@@ -163,25 +300,32 @@ export const RE_POINTS = Object.freeze({
   /* R134 (K5310; credentials R83, screens-daily R107): `signerknown` on `queue`, until the registry lists it there */
   queue: Object.freeze(["signerknown"]),
 });
+/** @type {readonly string[]} */
 export const LOCKED_OPS = Object.freeze(["unlock"]);
+/** @type {readonly string[]} */
 export const ANY_SCREEN_OPS = Object.freeze(["infolevelset"]);
 
 
 /* R107 (T51 fix round; K4197 T-07): the acts that carry the Reasoned mark and no weight (`op-grades` `MARKS`, R64) and that the
    walk found asking no reason: the administrator's acts on a member or the team (`ADMIN_ACTS`), a project's owner added, and a
    review granted. The shell asks their reason before they run, as it does for a Reasoned weight (R11). */
+/** @type {readonly string[]} */
 export const MARK_ASKS_EXTRA = Object.freeze(["projectowneradd", "reviewgrant"]);
 /* R11, R107: whether the shell asks the reason of an act drawn with the Reasoned mark and no weight */
+/** @param {string} op @returns {boolean} */
 const asksReason = (op) => ADMIN_ACTS.has(op) || MARK_ASKS_EXTRA.includes(op);
 
 /* The shell's own reads and acts (R3, R4, R7, R17, R20, R33, R34, R36). */
+/** @type {readonly string[]} */
 export const SHELL_OPS = Object.freeze(["whoami", "interfacewords", "groupidentity", "queue", "infolevel", "infolevelset",
   "assistantstate", "accountreference", "subscriptionsignin", "groupkeystate", "signout", "unlock", "reauth", "bootstrap"]);
 
 /* R21: the screen contract. Throws, naming the screen, for a screen whose id the registry does not hold, an act naming
    an op `OPS` does not hold, or an op that is neither the registry's for that screen nor a named re-point. */
+/** @param {readonly Screen[]} screens @returns {true} @throws {Error} naming the screen, for a broken one */
 export function checkScreens(screens) {
   if (!Array.isArray(screens)) throw new Error("interface-shell: screens is not a list");
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const s of screens) {
     const id = s && s.id;
@@ -209,11 +353,11 @@ export function checkScreens(screens) {
        names a `reasonField` that is no field's name supplies neither, so it is never served */
     for (const a of s.acts) if (a && a.reasonField !== undefined && !(typeof a.reasonField === "string" && a.reasonField)) throw new Error(`interface-shell: screen ${id}'s act ${String(a.op)} names a reasonField that is no field's name, so it would send without a reason`);
     /* R113: an act's `rereads` is a list of read names or "all"; a read's `after` is a list of ops */
-    for (const a of s.acts) if (a && a.rereads != null && a.rereads !== "all" && !(Array.isArray(a.rereads) && a.rereads.every((n) => typeof n === "string"))) throw new Error(`interface-shell: screen ${id}'s act ${String(a.op)} names rereads that are neither a list of reads nor "all"`);
+    for (const a of s.acts) if (a && a.rereads != null && a.rereads !== "all" && !(Array.isArray(a.rereads) && a.rereads.every((/** @type {string} */ n) => typeof n === "string"))) throw new Error(`interface-shell: screen ${id}'s act ${String(a.op)} names rereads that are neither a list of reads nor "all"`);
     /* R112: the codes an act names as its success are a list of codes */
-    for (const a of s.acts) if (a && a.successCodes !== undefined && !(Array.isArray(a.successCodes) && a.successCodes.every((c) => typeof c === "string" && c))) throw new Error(`interface-shell: screen ${id}'s act ${String(a.op)} names successCodes that are not a list of codes`);
+    for (const a of s.acts) if (a && a.successCodes !== undefined && !(Array.isArray(a.successCodes) && a.successCodes.every((/** @type {string} */ c) => typeof c === "string" && c))) throw new Error(`interface-shell: screen ${id}'s act ${String(a.op)} names successCodes that are not a list of codes`);
     if (s.words !== undefined && !Array.isArray(s.words)) throw new Error(`interface-shell: screen ${id}'s words is not a list`);
-    if (s.ABSENT_CODES !== undefined && !(Array.isArray(s.ABSENT_CODES) && s.ABSENT_CODES.every((c) => typeof c === "string"))) throw new Error(`interface-shell: screen ${id}'s ABSENT_CODES is not a list of codes`);
+    if (s.ABSENT_CODES !== undefined && !(Array.isArray(s.ABSENT_CODES) && s.ABSENT_CODES.every((/** @type {string} */ c) => typeof c === "string"))) throw new Error(`interface-shell: screen ${id}'s ABSENT_CODES is not a list of codes`);
   }
   return true;
 }
@@ -222,10 +366,11 @@ export function checkScreens(screens) {
    entered, pressed, ring, control}` (R51: `control` handles the guide's own `data-guide` controls): no registry id;
    `ops` (the ops it reads by `cs.call`) and its acts' ops each an op `OPS` holds, carried with their gate rows as a
    screen's. Throws, naming the guide, for one that is not. */
+/** @param {Guide | null | undefined} guide @returns {true} @throws {Error} naming the guide, for a broken one */
 export function checkGuide(guide) {
   if (guide === undefined || guide === null) return true;
   if (typeof guide !== "object" || typeof guide.render !== "function") throw new Error("interface-shell: the guide has no render");
-  for (const f of ["marks", "start", "entered", "pressed", "ring", "control"]) if (guide[f] !== undefined && typeof guide[f] !== "function") throw new Error(`interface-shell: the guide's ${f} is not a function`);
+  for (const f of /** @type {const} */ (["marks", "start", "entered", "pressed", "ring", "control"])) if (guide[f] !== undefined && typeof guide[f] !== "function") throw new Error(`interface-shell: the guide's ${f} is not a function`);
   if (!Array.isArray(guide.acts)) throw new Error("interface-shell: the guide has no acts list");
   if (guide.ops !== undefined && !Array.isArray(guide.ops)) throw new Error("interface-shell: the guide's ops is not a list");
   for (const op of [...(guide.ops || []), ...guide.acts.map((a) => a && a.op)]) if (!(typeof op === "string" && Object.hasOwn(OPS, op))) throw new Error(`interface-shell: the guide names ${String(op)}, which OPS does not hold`);
@@ -234,6 +379,7 @@ export function checkGuide(guide) {
 }
 
 /* The page's script holds the screens as JavaScript source: each function by its own text, every other value as JSON. */
+/** @param {unknown} v @returns {string} */
 export function toSource(v) {
   if (typeof v === "function") {
     const src = v.toString();
@@ -249,6 +395,7 @@ export function toSource(v) {
 
 /* R5, R70: every word the page may draw, `[key, en]`: `WORD_ROWS` (the shell's own keys are its rows) and each screen's
    own rows. A screen's own row under a key `WORD_ROWS` holds wins (DEC-149's conformed form, R5). */
+/** @param {readonly (Screen | Guide)[]} screens @returns {[string, string][]} */
 export function wordsOf(screens) {
   const m = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
   for (const s of screens) for (const x of s.words || []) if (Array.isArray(x)) m.set(x[0], x[1]);
@@ -259,34 +406,46 @@ export function wordsOf(screens) {
    each act's label and explanation, each registered screen's, and every key a screen (or the guide) names. */
 const FAMILIES = ["shell.", "rail.", "tab.", "state.", "weight.", "mark.", "level.", "date.", "refusal.", "ai.refused.", "session.",
   "signing.ceremony.", "instance.test.", "page.", "unavailable.", "list.", "form.choose.passage"];
+/** @param {readonly (Screen | Guide)[]} screens @param {ReadonlySet<string>} ops @returns {[string, string][]} */
 function pageWords(screens, ops) {
+  /** @type {Set<string>} */
   const named = new Set(screens.flatMap((s) => (s.words || []).map((x) => (Array.isArray(x) ? x[0] : x))));
   const ids = screens.map((s) => s.id).filter(Boolean).concat(Object.keys(PATHS), ["unavailable", "more"]);
+  /** @param {string} k @returns {boolean} */
   const keep = (k) => named.has(k) || FAMILIES.some((f) => k.startsWith(f))
     || ids.some((id) => k.startsWith("screen." + id + ".")) || [...ops].some((op) => k.startsWith("act." + op + ".") || k.startsWith("act.owed_" + op + "."));
   return wordsOf(screens).filter(([k]) => keep(k));
 }
 
 /* R33 (K3061 D3; `credentials` R65): the page's own idle limits, the plane's answer governing over them. */
+/** @type {number} */
 export const IDLE_LOCK_MS = 30 * 60 * 1000;
+/** @type {number} */
 export const IDLE_END_MS = 15 * 60 * 1000;
 /* R35 (DEC-201 (8)): a subject read refused with one of these is "You can't open this"; an absence code (R61: `NO_SUCH_*`,
    `*_NOT_FOUND`, `NOT_FOUND`, `NO_ENTITY`, `NO_CALC`, `NO_NODE`, and the codes a screen lists as its `ABSENT_CODES`), or an empty
    answer, is "Nothing is here"; no answer, or a 5xx, is "can't be reached", tried again every `RETRY_MS`. */
+/** @type {RegExp} */
 export const ABSENCE = /^NO_SUCH_|_NOT_FOUND$|^NOT_FOUND$|^NO_ENTITY$|^NO_CALC$|^NO_NODE$/;
+/** @type {readonly string[]} */
 export const NOT_YOURS = Object.freeze(["NOT_VISIBLE", "NOT_A_PARTICIPANT"]);
+/** @type {number} */
 export const RETRY_MS = 30 * 1000;
 
+/** @param {readonly (Screen | Guide)[]} screens @param {Guide | null} guide @returns {PageData} */
 function dataOf(screens, guide) {
   const all = guide ? screens.concat([guide]) : screens;
+  /** @type {Set<string>} */
   const ops = new Set(SHELL_OPS);
   for (const s of all) for (const a of s.acts) ops.add(a.op);
   if (guide) for (const op of guide.ops || []) ops.add(op);
+  /** @template V @param {(op: string) => V | undefined} f @returns {{[op: string]: V | undefined}} */
   const pick = (f) => Object.fromEntries([...ops].filter((op) => Object.hasOwn(OPS, op)).map((op) => [op, f(op)]).filter(([, v]) => v !== undefined));
   /* R11 (K3002, K3011): the weight from `RUNGS` (an alias carries its op's); an act that can never be undone weighs
      Irreversible (DEC-143, `op-grades` R21); a read (`OPS` declares it not mutating), or an op in `RUNG_ABSENT` under a
      ground other than `undetermined`, is not an act on the record: no weight (`none`), run on press; an undetermined or
      unnamed op is reasoned in the browser (DEC-87) */
+  /** @param {string} op @returns {string | undefined} */
   const rungOf = (op) => (OPS[op] && OPS[op].mutating === false ? "none" : IRREVERSIBLE_WEIGHT.includes(op) ? "irreversible"
     : Object.hasOwn(RUNG_ABSENT, op) ? (RUNG_ABSENT[op] && RUNG_ABSENT[op].ground !== "undetermined" ? "none" : undefined)
       : Object.hasOwn(RUNGS, op) ? RUNGS[op] : undefined);
@@ -371,7 +530,9 @@ export const HOOK_CLASSES = Object.freeze({
 
 /* R56: every class a served stylesheet defines: `civicsmith.css` (whose own elements' classes count with it), `shell.css`
    and the shell's `STYLE`. Comments and addresses are no selector. */
+/** @param {...(string | null | undefined)} sheets @returns {Set<string>} */
 export function stylesheetClasses(...sheets) {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const css of sheets) {
     const text = String(css || "").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/url\([^)]*\)/g, " ").replace(/"[^"\n]*"|'[^'\n]*'/g, " ");
@@ -379,14 +540,19 @@ export function stylesheetClasses(...sheets) {
   }
   return out;
 }
+/** @type {Set<string> | null} */
 let DEFINED = null;
+/** @returns {Set<string>} */
 const definedClasses = () => DEFINED || (DEFINED = stylesheetClasses(ASSET_FILES["civicsmith.css"].body, ASSET_FILES["shell.css"].body, STYLE));
 
 /* R56: the classes written as literals in `class` attributes (and the `class` set by `setAttribute` or `classList.add`) in
    a source text. A literal cut by a quote of the program's own string, `${` or a backslash keeps its last word unless
    that word ends open (`cs-tag-` + a kind), so a class made at run time is never taken for a written one. */
+/** @param {string} src @returns {Set<string>} */
 export function classLiterals(src) {
+  /** @type {Set<string>} */
   const out = new Set();
+  /** @param {string} body @param {boolean} closed @returns {void} */
   const take = (body, closed) => {
     const words = body.split(/\s+/).filter(Boolean);
     if (!closed && words.length && /[-_]$/.test(words[words.length - 1])) words.pop();
@@ -402,8 +568,10 @@ export function classLiterals(src) {
 }
 /* R56: throws, naming the screen (or the guide, or the shell) and the class, for a class no served stylesheet defines
    that is neither a hook class nor one of `civicsmith.css`' own. */
+/** @param {readonly Screen[]} screens @param {Guide | null | undefined} guide @param {string} program @returns {true} @throws {Error} naming who draws the class */
 export function checkClasses(screens, guide, program) {
   const defined = definedClasses();
+  /** @param {string} who @param {string} src @returns {void} */
   const check = (who, src) => {
     for (const c of classLiterals(src)) if (!defined.has(c) && !Object.hasOwn(HOOK_CLASSES, c)) throw new Error(`interface-shell: ${who} draws the class ${c}, which no served stylesheet defines`);
   };
@@ -414,6 +582,7 @@ export function checkClasses(screens, guide, program) {
 }
 
 /* the page's own escaping of a served word */
+/** @param {string} t @returns {string} */
 const escape = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* R1, R2 (fix round 3, C15; P2.4; fix round 6, G30, R126): the shell's script, composed from the shell's own functions and each screen's and the
@@ -425,8 +594,14 @@ const WORK = { scripts: 0, hashes: 0, checks: 0 };
 /* R126: how much work the page route has done in this isolate, as counts (the Worker's clock is frozen during synchronous work, so a time
    measured in it reads as nothing, R-CLOCK): the scripts composed, the hashes taken of one and the screen and guide checks run. For a release
    served by one isolate each is 1, however many pages and script fetches it has answered; control-plane's `page` log line states them. */
+/** @returns {{scripts: number, hashes: number, checks: number}} */
 export function pageWork() { return { ...WORK }; }
+/** @type {{screens: readonly Screen[], guide: Guide | null, source: string, hash: string | null} | null} */
 let SCRIPT = null;
+/**
+ * @param {readonly Screen[]} screens @param {PageOptions} options
+ * @returns {{screens: readonly Screen[], guide: Guide | null, source: string, hash: string | null}}
+ */
 function release(screens, options) {
   const guide = options && options.guide ? options.guide : null;
   if (SCRIPT && SCRIPT.screens === screens && SCRIPT.guide === guide) return SCRIPT;
@@ -440,18 +615,23 @@ function release(screens, options) {
   const source = `(${program})(${toSource(D)}, ${toSource(screens)}, window, ${toSource(guide)}).start();`;
   return (SCRIPT = { screens, guide, source, hash: null });
 }
+/** @param {readonly Screen[]} [screens] @param {PageOptions} [options] @returns {string} */
 export function interfaceScript(screens = [], options = {}) {
   return release(screens, options).source;
 }
+/** @param {string} hex @returns {string} */
 const base64 = (hex) => btoa(hex.match(/../g).map((h) => String.fromCharCode(parseInt(h, 16))).join(""));
 /* R1: the hash the page policy names in place of a nonce (`answer-envelope` R6): `sha256-<base64>` of the script's UTF-8 bytes */
+/** @param {readonly Screen[]} [screens] @param {PageOptions} [options] @returns {string} */
 export function interfaceScriptHash(screens = [], options = {}) {
   const made = release(screens, options);
   if (made.hash === null) { WORK.hashes++; made.hash = "sha256-" + base64(sha256HexSync(made.source)); }
   return made.hash;
 }
 /* R1: the address that carries the release version (`control-plane` R75 serves the script there, `immutable`) */
+/** @type {(version: string | null | undefined) => string} */
 export const scriptPath = (version) => "/app/shell-" + encodeURIComponent(String(version == null || version === "" ? "0" : version)) + ".js";
+/** @param {string | null | undefined} pathname @returns {string | null} */
 export function versionOfScriptPath(pathname) {
   const m = /^\/app\/shell-([^/]+)\.js$/.exec(String(pathname || ""));
   if (!m) return null;
@@ -466,6 +646,10 @@ export function versionOfScriptPath(pathname) {
  * stands outside the words. R28: `screens` are the nine screen modules' `SCREENS`; R31: `options.guide` is
  * `screens-wizards`' `GUIDE`, the dock's wizard guide; R58: `options.testInstance` true serves the test band in the page
  * itself, above the frame, from first paint (`control-plane` R95). R56: throws for a class no served stylesheet defines.
+ * @param {readonly Screen[]} [screens]
+ * @param {PageOptions} [options]
+ * @returns {string}
+ * @throws {Error} for a broken screen or guide, or a class no served stylesheet defines
  */
 export function interfacePage(screens = [], options = {}) {
   const hash = interfaceScriptHash(screens, options);

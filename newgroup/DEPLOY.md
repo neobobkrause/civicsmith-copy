@@ -20,8 +20,9 @@ any page of ours can explain it. Deploy the hello-world it offers.
 
 ## 2. Paste the module
 
-Open the Worker, Edit code. Select everything in the editor, delete it, and
-paste the entire contents of `dist/newgroup.bundled.mjs`. Deploy.
+Build the bundle first: `npm run build` in `newgroup/` writes `dist/newgroup.bundled.mjs`
+(it is built, never committed). Open the Worker, Edit code. Select everything in the editor,
+delete it, and paste the entire contents of `dist/newgroup.bundled.mjs`. Deploy.
 
 ## 3. Verify the page
 

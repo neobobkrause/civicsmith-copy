@@ -4,6 +4,10 @@
  * when the screen opens. An act that files a document (`filing`) leaves `rereads` unset and reads everything again; an act that
  * already names its reads keeps them. Data only: the screens are serialised into the page, and this runs once, at load. */
 
+/**
+ * @param {string[]} names the screen's other reads, written out: the reads each act re-reads
+ * @param {string[]} [filing] the ops of the acts that file a document, written out: those re-read everything
+ */
 export function rereading(acts, names, filing = []) {
   return acts.map((a) => (a.rereads !== undefined || filing.includes(a.op) ? a : Object.assign({}, a, { rereads: names })));
 }

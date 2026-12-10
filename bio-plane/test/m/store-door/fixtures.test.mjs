@@ -6,12 +6,15 @@ import assert from "node:assert/strict";
 import { internalErrorAnswer } from "./fixtures.mjs";
 import { D, UUID, go, quietly } from "./harness.mjs";
 import { DISPATCH_CHECKS } from "../../../src/answer-envelope/checks.mjs";
+/** @import { DoorInit, DoorStore, JsonObject } from "./harness.mjs" */
 
 test("fixtures internalErrorAnswer R6: the real dispatch over a throwing route is a 500 STORE_INTERNAL_ERROR with a fresh UUID correlation and its row, and no thrown text; overrides replace fields", async () => {
   const a = await internalErrorAnswer(), b = await internalErrorAnswer();
   for (const x of [a, b]) {
     assert.deepEqual([x.ok, x.reason, x.code, x.check], [false, "STORE_INTERNAL_ERROR", "STORE_INTERNAL_ERROR", "C-69.4"]);
-    assert.match(x.correlation, UUID);
+    const { correlation } = x;
+    assert.ok(typeof correlation === "string");
+    assert.match(correlation, UUID);
     assert.equal(x.translation, DISPATCH_CHECKS.STORE_INTERNAL_ERROR.translation);
     assert.doesNotMatch(JSON.stringify(x), /secret-value|store\.mjs|Error:/);
   }
@@ -42,8 +45,19 @@ test("fixtures-contract store-replies R1 R6 R19: the store's own replies are the
       check: "C-69.4", translation: DISPATCH_CHECKS.STORE_INTERNAL_ERROR.translation, correlation: "<uuid>" } },
     answered: { status: 200, body: { ok: true, result: { n: 1 } } },
   };
+  /** @type {DoorStore} */
   const store = { routes: () => ({ ok: () => ({ n: 1 }), boom: () => { throw new Error("secret-value /srv/store.mjs:1"); } }) };
-  const withUuid = (j) => (j.correlation === undefined ? j : (assert.match(j.correlation, UUID), { ...j, correlation: "<uuid>" }));
+  /** @param {JsonObject} j @returns {JsonObject} */
+  const withUuid = (j) => {
+    const c = j.correlation;
+    if (c === undefined) return j;
+    assert.ok(typeof c === "string");
+    assert.match(c, UUID);
+    /** @type {JsonObject} the correlation as the contract shows it */
+    const shown = { correlation: "<uuid>" };
+    return { ...j, ...shown };
+  };
+  /** @param {string} path @param {DoorInit} [init] */
   const seen = async (path, init) => { const { status, json } = await go(store, path, init); return { status, body: withUuid(json) }; };
   assert.deepEqual(await seen("ok", { method: "POST", body: "{not json" }), STORE_REPLIES.badJson);
   assert.deepEqual(await seen("nope"), STORE_REPLIES.unknownOp);

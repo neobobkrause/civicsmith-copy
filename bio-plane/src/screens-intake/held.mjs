@@ -27,6 +27,7 @@ function heldReads(view) {
 
 function renderHeld(cs, view) {
   const U = view.ui || {};
+  /** @param {string} k a word key */
   const said = (k, f) => `<p class="mk-note" role="status">${cs.w(k, f)}</p>`;
   /* R4 (C14; capture R102): the page was read as picker rows; the full fields are read once for each answer of it, for the documents it
      lists (at most 50, in its order, with the same project filter), kept in page memory (`full`, keyed by the answer it was asked for, so a
@@ -121,7 +122,7 @@ function renderHeld(cs, view) {
     if (!c || !g || typeof g !== "object") return `<span class="meta">${cs.w("state.undetermined", { reason: cs.w(c ? "screen.held.grade.unread" : "screen.held.grade.nocapture") })}</span>`;
     if (g.grade && g.determined === true) return cs.grade("capture", g.grade);
     if (g.grade) return `${cs.grade("capture", g.grade)} <span class="meta">${cs.w("screen.held.grade.stated")}</span>`;
-    const basis = { CAPTURE_RECEIVED_NOT_FETCHED: "screen.held.grade.received", CAPTURE_AXIS_AUTHORED: "screen.held.grade.testimony" }[g.basis];
+    const basis = g.basis === "CAPTURE_RECEIVED_NOT_FETCHED" ? "screen.held.grade.received" : g.basis === "CAPTURE_AXIS_AUTHORED" ? "screen.held.grade.testimony" : undefined;
     return `<span class="meta">${basis ? cs.w(basis) : cs.w("state.undetermined", { reason: cs.w("screen.held.grade.ungraded") })}</span>`;
   };
   /* R4 (C23; capture R77, R100): a document filed in the project from another project (`also_here`) is marked, and said to be held under its
@@ -139,6 +140,8 @@ function renderHeld(cs, view) {
      and a door back when the member is past the first; the doors are the page read again (`heldcaptures`), the next one from the answer's `next`. */
   const pg = U.heldPage && U.heldPage.who === (U.who === "all" ? "all" : "mine") ? U.heldPage : null;
   /* a word by its own key where the words table holds it, else the nearest held row (K4269); the rows owed: screen.held.who, .who.mine, .who.all, .next, .back, .empty.mine */
+  /** @param {string} k a word key
+   *  @param {string} alt the nearest held row's word key */
   const held_ = (k, alt) => (cs.w(k) !== k ? k : alt);
   const doors = (v) => {
     const next = v.truncated === true && typeof v.next === "string" && v.next ? v.next : "";
@@ -217,8 +220,13 @@ async function sendRelease(view, el, cs, extra) {
   if (!ids.length) return { refuse: "screen.held.none" };
   const missing = [!ack && "screen.held.ack", !mitigation && "screen.held.mitigation"].filter(Boolean);
   if (missing.length) return { refuse: "screen.held.vouchmissing", fills: { fields: missing.map((k) => cs.w(k)).join(", ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") } };
-  for (const [k, v] of [["screen.held.ack", ack], ["screen.held.mitigation", mitigation]])
-    if (Array.from(v).length > 500 || /["\\\r\n]/.test(v)) return { refuse: "screen.held.vouchbad", fills: { field: cs.w(k).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") } };
+  /** @param {string} k a word key
+   *  @param {string} v the member's words as typed, trimmed */
+  const vouchBad = (k, v) => Array.from(v).length > 500 || /["\\\r\n]/.test(v) ? { refuse: "screen.held.vouchbad", fills: { field: cs.w(k).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") } } : null;
+  const badAck = vouchBad("screen.held.ack", ack);
+  if (badAck) return badAck;
+  const badMitigation = vouchBad("screen.held.mitigation", mitigation);
+  if (badMitigation) return badMitigation;
   const sel = await cs.call("select", { body: { ids } });
   const s = sel && (sel.result || sel);
   if (!s || s.ok === false || typeof s.handle !== "string") return { refuse: "screen.held.selectfailed" };

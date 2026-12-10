@@ -16,8 +16,20 @@ export function forms() {
   const STAGES = ["assessed", "collected", "encumbered", "incurred", "paid"];
   const PRECISIONS = ["day", "minute", "second", "edtf"];
   const SEVEN = ["America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/New_York", "America/Anchorage", "Pacific/Honolulu"];
+  /**
+   * @param {string} prefix the word keys' stem, written out
+   * @param {string[]} list the choices, one of the lists above
+   */
   const opts = function (prefix, list) { return list.map(function (k) { return [k, prefix + k]; }); };
+  /**
+   * @param {string} id the field's id
+   * @param {string} label its word key, written out
+   * @param {string} prefix the choices' word keys' stem, written out
+   * @param {string[]} list the choices, one of the lists above
+   * @param {string} value the choice preselected, written out
+   */
   const pick = function (cs, id, label, prefix, list, value) { return cs.choice(id, label, opts(prefix, list), { value: value, acts: {} }); };
+  /** @param {string} id the field's id */
   const val = function (cs, id) { const v = cs.value(id); return v === null || v === undefined ? "" : String(v).trim(); };
 
   // The team's time zone as `factstatus` answers its own path (local-facts R21, R2): the zone that governs, stated or agreed by the profiles.
@@ -34,9 +46,14 @@ export function forms() {
       const parts = new Intl.DateTimeFormat("en", { timeZone: id, timeZoneName: "longGeneric" }).formatToParts(new Date());
       generic = parts.filter(function (p) { return p.type === "timeZoneName"; }).map(function (p) { return p.value; })[0] || "";
     } catch (e) { generic = ""; }
-    return cs.esc((generic ? generic + " " : "") + String(id).split("/").pop().replace(/_/g, " "));
+    const named = String(id);
+    return cs.esc((generic ? generic + " " : "") + named.slice(named.lastIndexOf("/") + 1).replace(/_/g, " "));
   };
 
+  /**
+   * @param {string} op the recording act, written out
+   * @param {string} f the form's field stem, `fr-<kind>-<item>`
+   */
   const draw = function (cs, view, op, f, it) {
     const ui = view.ui || {};
     const prefilled = function (v) { return v ? { value: String(v), help: "findin.prefilled" } : {}; };
@@ -76,8 +93,13 @@ export function forms() {
     return "";
   };
 
+  /**
+   * @param {string} key the field's word key, written out
+   * @param {string} value what the field holds
+   */
   const need = function (cs, key, value) { return value ? null : { refuse: "findin.fieldneeded", fills: { field: { html: cs.w(key) } } }; };
 
+  /** @param {string} op the recording act, written out */
   const body = function (cs, view, op, f, it) {
     const ui = view.ui || {};
     const q = ui.question ? { question: ui.question } : {};
@@ -87,6 +109,7 @@ export function forms() {
       const bad = need(cs, "screen.find-in.field.value", value);
       if (bad) return bad;
       const zone = zoneOf(view);
+      /** @type {{from: string | null, to: string | null, precision: string, zone?: string}} */
       const valid = { from: val(cs, f + "-from") || null, to: val(cs, f + "-to") || null, precision: val(cs, f + "-precision") || "day" };
       if (zone) valid.zone = zone;
       return { body: Object.assign({ person: it.entity || it.person || it.entity_id, kind: kind, value: value, valid: valid,

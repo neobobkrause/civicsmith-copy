@@ -12,6 +12,7 @@ export const tour = {
     const W = cs.w, S = "screen.tour.";
     const total = 6;
     const n = Math.min(total, Math.max(1, Math.floor(Number(view.subject) || 1)));
+    /** @param {number} k */
     const at = (k) => (k === 1 ? "/app/tour" : "/app/tour/" + k);
     const nav = (n > 1 ? `<a class="cs-btn" href="${at(n - 1)}" data-nav>${W(S + "back")}</a>` : "")
       + (n < total ? `<a class="cs-btn" data-tone="primary" href="${at(n + 1)}" data-nav>${W(S + "next")}</a>` : "")

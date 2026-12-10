@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { interfacePage, interfaceScript, interfaceScriptHash, scriptPath, versionOfScriptPath } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, refused, ADMIN, MEMBER, fitSend, scriptOf, settle, queueOf } from "./harness.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen, ScreenAct, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
 const WHO = { ...ADMIN, capabilities: ["contribute", "administer", "create_projects", "publish"] };
+/** @satisfies {Screen} */
 const SCREEN = { id: "members", words: [], reads: () => ({}), acts: [], render: () => "" };
 
 /* ---------- R1, R2: the versioned script ---------- */
@@ -44,22 +47,41 @@ test("R5 the page carries the release version and the shell asks interfacewords 
 });
 
 /* ---------- R113 ---------- */
+/** @param {readonly ScreenAct[]} acts @returns {Screen} */
 const THREE = (acts) => ({
   id: "members", words: [],
-  reads: (view) => ({
+  reads: /** @param {any} view */ (view) => ({
     a: { op: "memberlist" },
     b: { op: "browse", after: ["adminendorse"] },
     c: { op: "projectlist", query: view.ui.n ? { n: view.ui.n } : undefined },
   }),
   acts,
-  render: (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }),
+  render: /** @param {any} cs */ (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }),
 });
+/**
+ * The members a test sets on the act, each as `ScreenAct` states it.
+ * @typedef {Object} ActExtra
+ * @property {string} [label]
+ * @property {ScreenFn} [send]
+ * @property {ScreenFn} [done]
+ * @property {ScreenFn} [failed]
+ * @property {ScreenFn} [ready]
+ * @property {readonly string[] | "all"} [rereads]
+ * @property {Readonly<{[code: string]: string | ScreenFn}>} [refusals]
+ * @property {readonly Readonly<{name: string, label: string}>[]} [dialog]
+ * @property {boolean} [outward]
+ * @property {string} [reasonField]
+ * @property {readonly string[]} [successCodes]
+ */
+/** @param {ActExtra} [extra] @returns {ScreenAct} */
 const act = (extra = {}) => ({ op: "adminendorse", send: fitSend("adminendorse"), ...extra });
+/** @param {Page} p @param {string} [reason] */
 const press = async (p, reason = "because") => {
   await p.click(p.root().querySelector('button[data-act="adminendorse"]'));
   const box = p.root().querySelector(".mk-slot textarea");
   if (box) { box.value = reason; await p.click(p.root().querySelector('[data-shell="reason-send"]')); }
 };
+/** @param {Page} p */
 const counts = (p) => Object.fromEntries(["memberlist", "browse", "projectlist"].map((o) => [o, p.byOp(o).length]));
 const delta = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, b[k] - a[k]]));
 const plane = { whoami: ok(WHO), adminendorse: ok({ memberId: "x" }), memberlist: ok({ members: [] }), browse: ok({ items: [] }), projectlist: ok({ projects: [] }) };
@@ -76,7 +98,7 @@ test("R113 an act's own list adds to the declared dependants; a read whose reque
   let before = counts(listed);
   await press(listed);
   assert.deepEqual(delta(before, counts(listed)), { memberlist: 1, browse: 1, projectlist: 0 }, "the listed read and the declared dependant");
-  const changed = await boot({ screens: [THREE([act({ rereads: [], done: (view, answer, cs) => { view.ui.n = "7"; } })])], path: "/app/members", plane });
+  const changed = await boot({ screens: [THREE([act({ rereads: [], done: /** @param {any} view @param {unknown} answer @param {unknown} cs */ (view, answer, cs) => { view.ui.n = "7"; } })])], path: "/app/members", plane });
   before = counts(changed);
   await press(changed);
   assert.deepEqual(delta(before, counts(changed)), { memberlist: 0, browse: 1, projectlist: 1 }, "c's request changed");
@@ -88,8 +110,8 @@ test("R113 an act that says all re-reads every read; an act that declares nothin
   let before = counts(all);
   await press(all);
   assert.deepEqual(delta(before, counts(all)), { memberlist: 1, browse: 1, projectlist: 1 });
-  const undeclared = { id: "members", words: [], reads: () => ({ a: { op: "memberlist" }, b: { op: "browse" }, c: { op: "projectlist" } }), acts: [act()],
-    render: (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }) };
+  const undeclared = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: () => ({ a: { op: "memberlist" }, b: { op: "browse" }, c: { op: "projectlist" } }), acts: [act()],
+    render: /** @param {any} cs */ (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }) });
   const u = await boot({ screens: [undeclared], path: "/app/members", plane });
   before = counts(u);
   await press(u);
@@ -105,20 +127,21 @@ test("R113 control: a refused act sends no read", async () => {
 
 test("R113 (P2.1) loadReach makes no screen read: the assistant becoming reachable redraws and re-reads nothing; control: a read whose request now differs by reachability is read", async () => {
   const reach = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
-  const screen = { id: "members", words: [], reads: () => ({ a: { op: "memberlist" }, b: { op: "browse" } }), acts: [], render: () => "<p>x</p>" };
+  const screen = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: () => ({ a: { op: "memberlist" }, b: { op: "browse" } }), acts: [], render: () => "<p>x</p>" });
   const p = await boot({ screens: [screen], path: "/app/members", plane: { ...plane, ...reach } });
   assert.equal(p.root().querySelector('[data-shell="dock"]') !== null, true, "the assistant became reachable");
   assert.equal(p.byOp("memberlist").length, 1, "the screen was read once");
   assert.equal(p.byOp("browse").length, 1);
-  const dep = { id: "members", words: [], reads: (view) => ({ a: { op: "memberlist", query: view.reachable ? { r: "1" } : undefined } }), acts: [], render: () => "<p>x</p>" };
+  const dep = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: /** @param {any} view */ (view) => ({ a: { op: "memberlist", query: view.reachable ? { r: "1" } : undefined } }), acts: [], render: () => "<p>x</p>" });
   const q = await boot({ screens: [dep], path: "/app/members", plane: { ...plane, ...reach } });
   assert.ok(q.byOp("memberlist").some((r) => r.query.r === "1"), "its request changed, so it was read again");
 });
 
 /* ---------- R96 / C70: the badge ---------- */
+/** @param {Page} p @returns {string} the masthead's to-do badge */
 const badge = (p) => (p.root().querySelector('.mk-hide-phone[data-kind="todo"]') || { textContent: "" }).textContent;
 test("R114 R96 (C70) the number the masthead and the rail's Queue place draw is the queue's three kinds plus the count a screen reports with cs.band; control: with none reported it is unchanged", async () => {
-  const band = { id: "members", words: [], reads: () => ({}), acts: [], render: (cs) => { cs.band(28); return "<p>x</p>"; } };
+  const band = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: () => ({}), acts: [], render: /** @param {any} cs */ (cs) => { cs.band(28); return "<p>x</p>"; } });
   const queue = { queue: queueOf([{ id: "a", class: "OBLIGATION" }, { id: "b", class: "FINDING" }, { id: "c", class: "OBLIGATION" }]) };
   const none = await boot({ screens: [SCREEN], path: "/app/members", plane: queue });
   const base = none.root().querySelector('.cs-rail a .count').textContent;
@@ -130,7 +153,7 @@ test("R114 R96 (C70) the number the masthead and the rail's Queue place draw is 
 
 /* ---------- C78: the tip closes on the press and does not come back under a still pointer ---------- */
 test("R68 (C78) a press closes the open tip and a redraw under the still pointer does not open it again; control: hover opens it", async () => {
-  const s = { id: "members", words: [], reads: () => ({ a: { op: "memberlist" } }), acts: [act({ rereads: "all" })], render: (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }) };
+  const s = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: () => ({ a: { op: "memberlist" } }), acts: [act({ rereads: "all" })], render: /** @param {any} cs */ (cs) => cs.act("adminendorse", { label: "act.adminendorse.label.members" }) });
   const p = await boot({ screens: [s], path: "/app/members", plane });
   const tip = () => p.doc.getElementById("cs-tip");
   let btn = p.root().querySelector('button[data-act="adminendorse"]');
@@ -150,7 +173,7 @@ test("R68 (C78) a press closes the open tip and a redraw under the still pointer
 });
 
 /* ---------- R111 / C94 ---------- */
-const HREFS = { id: "home", words: [], reads: () => ({}), acts: [], render: new Function("cs", "return ['admin', 'u-2', 'nobody', ''].map(function (id) { return '<p data-h=\"1\">' + cs.esc(cs.memberHref(id)) + '</p>'; }).join('');") };
+const HREFS = /** @satisfies {Screen} */ ({ id: "home", words: [], reads: () => ({}), acts: [], render: /** @type {ScreenFn} */ (new Function("cs", "return ['admin', 'u-2', 'nobody', ''].map(function (id) { return '<p data-h=\"1\">' + cs.esc(cs.memberHref(id)) + '</p>'; }).join('');")) });
 test("R111 (C94) memberHref names a member by handle in the link, the founder included; an unknown id by the fallback, never the id; control: a member with a handle is unchanged", async () => {
   const p = await boot({ screens: [HREFS], plane: { whoami: ok({ ...MEMBER, member: "u-1", handle: "mai" }), memberlist: ok({ members: [{ member_id: "admin", handle: "rosa" }, { member_id: "u-2", handle: "bo" }] }) } });
   await settle();
@@ -163,8 +186,9 @@ test("R111 (C94) memberHref names a member by handle in the link, the founder in
 });
 
 /* ---------- the key-file helper ---------- */
-const KEYS = { id: "home", words: [], reads: () => ({}), acts: [],
-  render: new Function("cs", "window.__cs = cs; return cs.field('kf', 'shell.signer.loadfile', { type: 'file' });") };
+const KEYS = /** @satisfies {Screen} */ ({ id: "home", words: [], reads: () => ({}), acts: [],
+  render: /** @type {ScreenFn} */ (new Function("cs", "window.__cs = cs; return cs.field('kf', 'shell.signer.loadfile', { type: 'file' });")) });
+/** @param {string} text @param {{fail?: boolean}} [options] `fail`: reading it is refused */
 const fileOf = (text, { fail = false } = {}) => ({ name: "k.txt", size: text.length, text: async () => { if (fail) throw new Error("denied"); return text; } });
 test("R115 the key-file helper answers a chosen file's text and refuses an unchosen, unreadable or empty one in a word by key; control: it sends nothing and changes no screen", async () => {
   const p = await boot({ screens: [KEYS] });
@@ -184,8 +208,8 @@ test("R115 the key-file helper answers a chosen file's text and refuses an uncho
 
 test("R113 a partial re-read (a read that appears once the assistant is reachable) does not discard the answer of a full read still on its way", async () => {
   const reach = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
-  const screen = { id: "members", words: [], reads: (view) => (view.reachable ? { a: { op: "memberlist" }, b: { op: "browse" } } : { a: { op: "memberlist" } }), acts: [],
-    render: (cs) => cs.state("a", () => '<b id="drawn">a</b>') };
+  const screen = /** @satisfies {Screen} */ ({ id: "members", words: [], reads: /** @param {any} view */ (view) => (view.reachable ? { a: { op: "memberlist" }, b: { op: "browse" } } : { a: { op: "memberlist" } }), acts: [],
+    render: /** @param {any} cs */ (cs) => cs.state("a", () => '<b id="drawn">a</b>') });
   let release;
   const p = await boot({ screens: [screen], path: "/app/members", plane: { ...plane, ...reach, memberlist: () => new Promise((r) => { release = () => r(ok({ members: [] })); }) } });
   assert.equal(p.byOp("browse").length, 1, "the new read was read");

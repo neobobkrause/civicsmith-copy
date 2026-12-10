@@ -9,37 +9,56 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { caseDocumentFacts } from "../publication/fixtures.mjs";
 
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+/** @import { Viewer } from "./world.mjs" */
+
 const DAY = 86400000;
 /* publication's own answer for an edition with no document, or none the viewer has standing in (its published fixture) */
 const ABSENT = caseDocumentFacts().absent;
+/** @param {FeedAnswer} r */
 const ofKind = (r) => r.items.filter((i) => i.kind === "attribution-unchosen");
+/** @param {FeedAnswer} r */
 const ids = (r) => ofKind(r).map((i) => i.id).sort();
+/** The item of a read by id, which the test expects there. @param {FeedAnswer} r @param {string} id @returns {QueueItem} */
+const item = (r, id) => { const it = byId(r)[id]; if (!it) assert.fail(`no item ${id}`); return it; };
+/** A member read as a record, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(`not a record: ${what}`);
+  return v;
+};
 
 function cases() {
+  /** @type {[string, number, Viewer][]} */
   const asked = [];
   /* what each edition reaches, and the level in force for each observation (null: none chosen) */
+  /** @typedef {{ [observation: string]: string | null }} Reached the level in force for each observation an edition reaches */
+  /** @type {{ "CASE-1@1": Reached, "CASE-2@1": Reached, "CASE-3@1": Reached, "CASE-3@2": Reached, [edition: string]: Reached | undefined }} */
   const reach = {
     "CASE-1@1": { "OBS-A": null, "OBS-B": null, "OBS-A2": "cover" },
     "CASE-2@1": { "OBS-A": null },                       // signed: never an item
     "CASE-3@1": { "OBS-A": null },                       // replaced by edition 2
     "CASE-3@2": { "OBS-A": null },
   };
+  /** @type {{ readonly [viewer: string]: boolean }} */
   const standing = { "member:alice": true, "member:bob": true };   // carol has no standing in any case
   const w = world({ publication: { caseDocumentFacts: (c, e, viewer) => {
     asked.push([c, e, viewer]);
     const doc = w.db.prepare(`SELECT case_id, edition, authored_at, sig_armored FROM case_documents WHERE case_id=? AND edition=?`).get(c, e);
-    if (!doc || (!doc.sig_armored && !standing[viewer])) return { ...ABSENT, caseId: c, edition: e };
+    if (!doc || (!doc.sig_armored && !standing[viewer ?? ""])) return { ...ABSENT, caseId: c, edition: e };
     const r = reach[`${c}@${e}`] || {};
     return { ok: true, doc: { ...doc }, attribution: { reached: Object.keys(r), legacy: [], stated: [],
       current: Object.entries(r).map(([observation, level]) => ({ observation, level, shown: level ? "x" : null,
         chosen_at_edition: level ? e : null, why: level ? null : word("case-tensions.why.author_chosen_level") })) } };
   } } });
   for (const m of ["alice", "bob", "carol"]) w.member(m);
-  for (const [obs, author] of [["OBS-A", "alice"], ["OBS-A2", "alice"], ["OBS-B", "bob"]]) {
+  /** @type {[string, string][]} */
+  const authors = [["OBS-A", "alice"], ["OBS-A2", "alice"], ["OBS-B", "bob"]];
+  for (const [obs, author] of authors) {
     w.bundle(obs, "observation", { title: `observation ${obs}` });
     w.run(`INSERT INTO register (capture_sha, bundle_id, path, encoding, registered, bytes, authored, author) VALUES (?,?,?,?,?,1,1,?)`,
       `sha-${obs}`, obs, "snapshots/o", "utf8", iso(NOW), author);
   }
+  /** @param {string} c @param {number} e @param {string} at @param {string | null} [signed] */
   const doc = (c, e, at, signed = null) => w.run(`INSERT INTO case_documents (case_id, edition, authored_at, sig_armored) VALUES (?,?,?,?)`, c, e, at, signed);
   doc("CASE-1", 1, iso(NOW - 3 * DAY)); doc("CASE-2", 1, iso(NOW - DAY), "-----BEGIN SSH SIGNATURE-----");
   doc("CASE-3", 1, iso(NOW - 9 * DAY)); doc("CASE-3", 2, "not an instant");
@@ -56,14 +75,14 @@ test("R23: one OBLIGATION per (case edition, observation) a prepared, unsigned e
   assert.deepEqual(ids(w.read("bob")), ["OBLIGATION::attribution-unchosen::CASE-1@1::OBS-B"], "bob his own, and never alice's");
   assert.deepEqual(ids(w.read("carol")), [], "a member without standing in the case is asked nothing of it");
   assert.deepEqual(ids(w.read(null, "class:admin")), [], "a caller with no member authored nothing");
-  const it = byId(alice)["OBLIGATION::attribution-unchosen::CASE-1@1::OBS-A"];
+  const it = item(alice, "OBLIGATION::attribution-unchosen::CASE-1@1::OBS-A");
   assert.deepEqual([it.class, it.kind], ["OBLIGATION", "attribution-unchosen"]);
   assert.deepEqual(it.subject, { kind: "case_edition", id: "CASE-1@1", case: "CASE-1", edition: 1, observation: "OBS-A" },
     "its subject the case edition, naming the observation");
   assert.deepEqual(it.options, [{ id: "attribute", label: word("queue-producers.label.choose_how_case"), weight: "single" }],
     "offering the choice of level (publication R17, op=attribute)");
   assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 3 * DAY), ms: 3 * DAY }, "aged from the edition's preparation");
-  assert.equal(byId(alice)["OBLIGATION::attribution-unchosen::CASE-3@2::OBS-A"].age.state, "undetermined");
+  assert.equal(item(alice, "OBLIGATION::attribution-unchosen::CASE-3@2::OBS-A").age.state, "undetermined");
   assert.deepEqual(it.recipients, ["alice"]);
   assert.equal(it.basis.recipients_rule, "author");
   assert.deepEqual(it.case.of, ["OBS-A"], "homed through queue's walk from the observation");
@@ -108,5 +127,5 @@ test("R23: at most 200 prepared editions are read, and the cut is stated on each
     attribution: { current: [{ observation: "OBS-A", level: null }] } });
   const all = ofKind(w.read("alice"));
   assert.equal(all.length, 200);
-  assert.ok(all.every((i) => i.basis.bound.truncated === true && i.basis.bound.editions_limit === 200));
+  assert.ok(all.every((i) => { const bound = rec(i.basis.bound, "the item's bound"); return bound.truncated === true && bound.editions_limit === 200; }));
 });

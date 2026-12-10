@@ -7,12 +7,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, byId, NOW, iso, page, ofKind, DAY, day, escalationsAnswer, planAnswer, noSuchPlan } from "./world.mjs";
+/** @import { ProducerKind } from "../../../src/action-producers/index.mjs" */
 import { ACTION_KEYS, WORDS_CANON } from "../../../src/action-producers/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { WORD, FILLED } from "./words.mjs";
 
 /* ada an administrator; alice, bob, carl members; olga owns PRJ-1 (alice, bob, carl joined); PRJ-2 owned by olga too;
    PRJ-H hidden from everyone but its owner hank. */
+/** @param {object} [fakes] */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("carl"); w.member("olga"); w.member("hank");
@@ -25,14 +27,14 @@ function people(fakes) {
   w.bundle("ACT-H", "action"); w.run(`UPDATE bundles SET project='PRJ-H' WHERE bundle_id='ACT-H'`);
   return w;
 }
-const leave = (w, member, project) => w.run(`DELETE FROM project_participants WHERE project_id=? AND member_id=?`, project, member);
-const revoke = (w, member) => w.run(`UPDATE members SET status='revoked' WHERE member_id=?`, member);
+const leave = (w, /** @type {string} */ member, /** @type {string} */ project) => w.run(`DELETE FROM project_participants WHERE project_id=? AND member_id=?`, project, member);
+const revoke = (w, /** @type {string} */ member) => w.run(`UPDATE members SET status='revoked' WHERE member_id=?`, member);
 const takeUps = (...rows) => ({ takeUpsFor: () => ({ ok: true, truncated: false, cursor: null, limit: 500,
   items: rows.map(([item, member], i) => ({ take_up: i + 1, item, member, at: iso(NOW - 100 + i) })) }) });
 const entry = (x = {}) => ({ action: "ACT-1", ord: 0, date: day(NOW - 3 * DAY), basis: "the records act", text: "response due",
   status: "pending", past: true, project: "PRJ-1", created_by: "alice", owed_by: "body", basis_of: { kind: "rule", citation: "c" },
   steps: [], local_day: day(NOW), zone: "UTC", ...x });
-const ids = (r, kind) => ofKind(r, kind).map((i) => i.id).sort();
+const ids = (r, /** @type {string} */ kind) => ofKind(r, kind).map((i) => i.id).sort();
 
 test("R1 (T45): the item goes to the member who last took the entry up, else its creator, each while an active member who may see the action; else the project's active owners; else the administrators", () => {
   const w = people({ actionClocks: { overdueClocks: () => page([entry()]) } });
@@ -88,7 +90,7 @@ test("R1 (T45; v0.2 rule 6), R23: the words by basis, read by key: the addressee
     entry({ ord: 2, owed_by: "group", text: "file the reply brief" }),
     entry({ ord: 3, owed_by: "undetermined", basis_of: { kind: "stated", stated_by: "the city attorney", held_in: "CAP-1" }, text: "their date" })]) } });
   const m = byId(w.read("alice"));
-  const at = (n) => m[`CONDITION::action-clock-overdue::ACT-1::${n}`];
+  const at = (/** @type {number} */ n) => m[`CONDITION::action-clock-overdue::ACT-1::${n}`];
   assert.equal(at(0).summary_key, "queue.action-clock-overdue.noreply");
   assert.equal(at(0).summary, localize("action-producers.words.noreply_canon", "Noticed: no reply recorded by {date}", { date: "August 25" }),
     "canon's own words (v0.2 rule 6), unchanged (R23)");
@@ -126,7 +128,7 @@ test("R2, R3, R7 (T45): their recipients follow R1's rule", () => {
     localFacts: { factsDue: () => ({ ok: true, unknown: [], absent: [], due: [{ path: "profile:p/hours/clerk", fact: {}, status: "unconfirmed",
       due: true, why: "w", latest: null, due_from: "2026-08-01" }] }) } });
   const kinds = ["plan-checkpoint-due", "escalation-stage-proposed", "local-fact-due"];
-  const mine = (who) => kinds.flatMap((k) => ids(w.read(who), k));
+  const mine = (/** @type {string} */ who) => kinds.flatMap((k) => ids(w.read(who), k));
   assert.equal(mine("alice").length, 3, "control: the active author of each");
   /* take-ups route the checkpoint and the escalation (plan-work R11); a local fact is no item one takes up */
   Object.assign(w.fakes.planWork, takeUps([{ kind: "checkpoint", plan: "PLN-1", scenario: 1, phase: "p" }, "bob"],
@@ -380,6 +382,7 @@ function everyKind() {
   revoke(w, "carl");
   return w;
 }
+/** @type {ProducerKind[]} */
 const KINDS = ["action-clock-overdue", "plan-checkpoint-due", "escalation-stage-proposed", "action-reminder", "litigation-hold",
   "litigation-hold-released", "template-review-requested", "local-fact-due", "member-left-items", "watch-keep-or-stop",
   "plan-review-due", "plan-look-again", "request-unsent"];
@@ -422,7 +425,7 @@ test("R13, R25: actionItems answers every kind R1–R12 and R25 derive, with fac
     assert.ok(it.case && typeof it.case === "object", `${it.id} homed through queue's walk`);
     assert.ok(Array.isArray(it.options), it.id);
   }
-  for (const k of KINDS) assert.equal(typeof r.facts[k].truncated, "boolean", `facts.${k}`);
+  for (const k of KINDS) assert.equal(typeof r.facts[k]?.truncated, "boolean", `facts.${k}`);
   assert.deepEqual(r.facts.failed, []);
   assert.ok(w.asked.homes.length > 0 && w.asked.options.length > 0, "homesOf and optionsOf are the ones passed in");
   /* a provider that throws contributes nothing and is named; the rest stand */
@@ -466,8 +469,11 @@ test("R16: no place is named in this module's behaviour or outward text", () => 
 });
 
 /* Every string a member reads on an item: its summary and detail, the words of its options, and every sentence under it. */
+/** @param {object} item @returns {[string, string][]} */
 function memberWords(item) {
+  /** @type {[string, string][]} */
   const out = [];
+  /** @param {unknown} v @param {string} key */
   const walk = (v, key) => {
     if (typeof v === "string") { if (!["id", "class", "kind", "source", "reason", "summary_key", "words"].includes(key)) out.push([key, v]); return; }
     if (Array.isArray(v)) { for (const x of v) walk(x, key); return; }

@@ -9,7 +9,10 @@ import { doorbellOps } from "../../../src/doorbell/index.mjs";
 import { knockOp } from "../../../src/doorbell/door.mjs";
 
 const { json, doAnswer } = planeHelpers;
-const helpers = planeHelpers; // answer-envelope's published helpers, as the plane binds them (fixtures-run by their provider)
+/* answer-envelope's published helpers, as the plane binds them (fixtures-run by their provider). Unstated: doorbell's KnockHooks
+   cannot yet take answer-envelope's StoreAnswer (waits on doorbell, its stated `doAnswer` answer). */
+/** @type {any} */
+const helpers = planeHelpers;
 
 /* the real doorbell behind the page's `knock`: the control plane's own door handler over the module's store routes */
 function doorbell() {
@@ -25,6 +28,12 @@ function doorbell() {
   };
   return { f, knock };
 }
+/** doorbell's Inbox list, failing plainly where the real doorbell answers no page. @param {ReturnType<typeof doorbell>} d */
+function inboxOf(d) {
+  const list = d.f.c.inboxList(null);
+  if (!("inbox" in list)) throw new Error("doorbell answered no Inbox page: " + JSON.stringify(list));
+  return list.inbox;
+}
 const PUBLIC = { session: null };
 
 test("R9 C28 through the page into the real doorbell, a JPEG named notice.jpg is handed in and the Inbox row carries file_name and media_type image/jpeg; the detail carries them too", async () => {
@@ -32,14 +41,16 @@ test("R9 C28 through the page into the real doorbell, a JPEG named notice.jpg is
   const p = await open("/app/doorbell", { boot: PUBLIC, plane: { knock: d.knock } });
   choose(p, "db-file", new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), "notice.jpg", "image/jpeg");
   await press(p, "knock");
-  await until(p, () => d.f.c.inboxList(null).inbox.length > 0);
+  await until(p, () => inboxOf(d).length > 0);
   const sent = last(p, "knock").body;
   assert.equal(sent.fileName, "notice.jpg");
   assert.equal(sent.mediaType, "image/jpeg");
-  const id = d.f.c.inboxList(null).inbox[0];
+  const id = inboxOf(d)[0];
   assert.equal(id.file_name, "notice.jpg");
   assert.equal(id.media_type, "image/jpeg");
-  const got = d.f.c.inboxGet(id.knock_id).item;
+  const one = d.f.c.inboxGet(id.knock_id);
+  if (!("item" in one)) throw new Error("doorbell holds no such knock: " + JSON.stringify(one));
+  const got = one.item;
   assert.deepEqual([got.file_name, got.media_type], ["notice.jpg", "image/jpeg"]);
 });
 
@@ -48,11 +59,11 @@ test("R9 C28 control: a file that states no type sends no mediaType, and the row
   const p = await open("/app/doorbell", { boot: PUBLIC, plane: { knock: d.knock } });
   choose(p, "db-file", new Uint8Array([1, 2, 3]), "memo.bin");
   await press(p, "knock");
-  await until(p, () => d.f.c.inboxList(null).inbox.length > 0);
+  await until(p, () => inboxOf(d).length > 0);
   const sent = last(p, "knock").body;
   assert.equal(sent.fileName, "memo.bin");
   assert.ok(!("mediaType" in sent));
-  assert.equal(d.f.c.inboxList(null).inbox[0].media_type, null);
+  assert.equal(inboxOf(d)[0].media_type, null);
 });
 
 /* ---------- C47 (R80, R76): the evidence entry names the document and the paragraph; no stray separator ---------- */
@@ -100,6 +111,7 @@ function chain() {
   assert.equal(conclude({ target: OWN, conclusion: OWN_WORDS, falsifier: "A clerk's log dating the answer later.", version: "first" }).ok, true);
   const d = r.act({ act: "draft", author: "alice", project: P, targets: [Q, OWN] });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 200));
+  if (!("draftId" in d)) throw new Error("review's draft names no draftId: " + JSON.stringify(d).slice(0, 200));
   assert.equal(r.act({ act: "grant", author: "alice", draft: d.draftId, recipient: "Reader", secretSha: shaOf(SECRET) }).ok, true);
   const plane = {
     image: ok({ "bundle.md": w.text(P) }),
@@ -210,7 +222,9 @@ test("R13 R70 R77 C48 E4 a ceremony reloaded after 'Edition 1 is prepared' count
   await press(again, "caseratify");
   await answerSign(again, true, "caseratify");
   const sent = last(again, "caseratify").body;
-  assert.deepEqual(sent.members.map((m) => [m.id, m.sha]), [[Q, pinned[0].version_sha], [DOC, w.record.head(DOC).bundleSha]], "the finding is signed with the edition, with the sha the document pins, and the document at its head");
+  const docHead = w.record.head(DOC);
+  if (docHead === null) throw new Error("record-core holds no head for " + DOC);
+  assert.deepEqual(sent.members.map((m) => [m.id, m.sha]), [[Q, pinned[0].version_sha], [DOC, docHead.bundleSha]], "the finding is signed with the edition, with the sha the document pins, and the document at its head");
   assert.equal(sent.members[0].signature.length > 0, true);
 });
 
@@ -255,6 +269,7 @@ test("R73 C49 G12c (fix round 6, seam) the ceremony of a project with four draft
   for (const scope of ["Second scope", "Third scope", "Fourth scope"]) {
     const x = r.act({ act: "draft", author: "alice", project: P, targets: [Q], scope });
     assert.equal(x.ok, true, JSON.stringify(x).slice(0, 200));
+    if (!("draftId" in x)) throw new Error("review's draft names no draftId: " + JSON.stringify(x).slice(0, 200));
     made.push(x);
   }
   const ids = made.map((x) => x.draftId);
@@ -277,7 +292,9 @@ test("R13 G29 (seam) the real cite, conclude and prepare: the ceremony signs a l
   await press(first, "publish", { reason: "because" });
   const caseId = w.row(`SELECT case_id FROM case_documents`).case_id;
   const rows = w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, 1).text).case_citations;
-  const head = w.record.head(DOC).bundleSha;
+  const headOf = w.record.head(DOC);
+  if (headOf === null) throw new Error("record-core holds no head for " + DOC);
+  const head = headOf.bundleSha;
   assert.match(head, /^[0-9a-f]{64}$/);
   const row = rows.find((r) => r.target === DOC);
   assert.ok(row, "the cited document is a row");

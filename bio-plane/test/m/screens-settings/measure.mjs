@@ -10,7 +10,7 @@ import { interfacePage, interfaceScript, scriptPath } from "../../../src/interfa
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-settings/index.mjs";
 
-const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
+const root = (/** @type {string} */ p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
   const homes = ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"]);
   for (const home of homes) {
@@ -58,7 +58,7 @@ export async function measure({ path, width, door, session, ready, measure: fn, 
 
 /** Run in the page: every control (and ticked box's label) in the main area and masthead that is under 44 px, and every element
  *  whose box passes the screen's edge, outside a scroller `.tw`. */
-export const FIT = (W) => {
+export const FIT = (/** @type {number} */ W) => {
   const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const out = { mainScroll: document.getElementById("cs-main").scrollWidth, over: [], small: [] };
   for (const e of document.querySelectorAll("#cs-main *, .cs-mast *, .cs-tabs *")) {

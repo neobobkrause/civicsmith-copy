@@ -6,14 +6,23 @@ import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS } from "../../../src/affordances.mjs"
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
 
+/** @typedef {readonly unknown[]} List  a list met on a walk of the tables */
+/** @typedef {{readonly [k: string]: unknown}} Fields  an object met on a walk of the tables, read by its own members */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => Boolean(v) && typeof v === "object";
+/** @type {ReadonlyArray<"member" | "admin">} */
+const SESSION_KINDS = ["member", "admin"];
+
 test("R5: every table and list is frozen data: OPS to its leaves, each list, both session sets (which refuse add, delete and clear, and offer no set to Set.prototype), NEEDS, UNATTENDED_BY_DECISION, ACT_GATE and PLAN_RUN_SCOPE", () => {
   assert.ok(Object.isFrozen(OPS));
   for (const [op, s] of Object.entries(OPS)) {
     assert.ok(Object.isFrozen(s), op);
-    if (Array.isArray(s.classes)) assert.ok(Object.isFrozen(s.classes), op);
-    if (Array.isArray(s.machineClasses)) assert.ok(Object.isFrozen(s.machineClasses), op);
+    if (isList(s.classes)) assert.ok(Object.isFrozen(s.classes), op);
+    if (isList(s.machineClasses)) assert.ok(Object.isFrozen(s.machineClasses), op);
   }
-  for (const [name, v] of Object.entries(O)) if (Array.isArray(v)) assert.ok(Object.isFrozen(v), name);
+  for (const [name, v] of Object.entries(O)) if (isList(v)) assert.ok(Object.isFrozen(v), name);
   for (const t of [SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE, PLAN_RUN_SCOPE.reads, PLAN_RUN_SCOPE.writes])
     assert.ok(Object.isFrozen(t));
   /* Each change is refused, and nothing changes. */
@@ -27,7 +36,7 @@ test("R5: every table and list is frozen data: OPS to its leaves, each list, bot
   assert.throws(() => { NEEDS.purge = "contribute"; }, TypeError);
   assert.throws(() => { UNATTENDED_BY_DECISION.promote = "no"; }, TypeError);
   assert.throws(() => { ACT_GATE.mode = () => "session"; }, TypeError);
-  for (const kind of ["member", "admin"]) {
+  for (const kind of SESSION_KINDS) {
     const set = SESSION_OPS[kind];
     const size = set.size;
     assert.throws(() => set.add("purge"), TypeError);
@@ -48,19 +57,23 @@ test("R5: every table and list is frozen data: OPS to its leaves, each list, bot
 });
 
 test("R5: the tables are read as they are exported, the same on every load: a second, independent load of the module answers byte-identical tables", async () => {
+  /** @type {typeof O} */
   const again = await import(`../../../src/op-declarations/index.mjs?second=${Date.now()}`);
   assert.notEqual(again.OPS, OPS);
+  /** @param {typeof O} m @returns {string} */
   const view = (m) => JSON.stringify({ ops: m.OPS, needs: m.NEEDS, unattended: m.UNATTENDED_BY_DECISION, scope: m.PLAN_RUN_SCOPE,
     member: [...m.SESSION_OPS.member], admin: [...m.SESSION_OPS.admin],
-    lists: Object.entries(m).filter(([, v]) => Array.isArray(v)) });
+    lists: Object.entries(m).filter(([, v]) => isList(v)) });
   assert.equal(view(again), view(O));
 });
 
 test("R7: no I/O, no store, no network and no clock: loading the module and asking every gate and decoration it offers touches no network, clock, randomness, timer or environment", async () => {
+  /** @type {string[]} */
   const touched = [];
   const saved = { fetch: globalThis.fetch, now: Date.now, random: Math.random, setTimeout: globalThis.setTimeout,
                   setInterval: globalThis.setInterval, getRandomValues: crypto.getRandomValues, digest: crypto.subtle.digest,
                   env: process.env };
+  /** @param {string} name @returns {(...a: unknown[]) => never} */
   const trap = (name) => (...a) => { touched.push(name); throw new Error(`R7: ${name} called`); };
   const RealDate = Date;
   try {
@@ -75,6 +88,7 @@ test("R7: no I/O, no store, no network and no clock: loading the module and aski
                                             get(t, k) { if (k === "now") return trap("Date.now"); return Reflect.get(t, k); } });
     /* Node's own module loader reads `WATCH_REPORT_DEPENDENCIES` (and `NODE_*`) on every import; those are the
        runtime's reads, not the module's. */
+    /** @param {string} k @returns {boolean} */
     const runtimeOwn = (k) => k === "WATCH_REPORT_DEPENDENCIES" || k.startsWith("NODE_");
     process.env = new Proxy({}, { get(_, k) { if (typeof k === "string" && !runtimeOwn(k)) touched.push(`env.${k}`); return undefined; } });
     const m = await import("../../../src/op-declarations/index.mjs?r7");
@@ -89,14 +103,16 @@ test("R7: no I/O, no store, no network and no clock: loading the module and aski
 });
 
 test("R7: no place is named in the module's outward text — no spec, list, capability or citation names a jurisdiction", () => {
+  /** @type {string[]} */
   const strings = [];
+  /** @param {unknown} v @returns {void} */
   const walk = (v) => {
     if (typeof v === "string") strings.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    else if (isList(v)) v.forEach(walk);
+    else if (isFields(v)) Object.values(v).forEach(walk);
   };
   walk([OPS, NEEDS, UNATTENDED_BY_DECISION, PLAN_RUN_SCOPE, [...SESSION_OPS.member], [...SESSION_OPS.admin],
-        Object.entries(O).filter(([, v]) => Array.isArray(v)).map(([, v]) => v)]);
+        Object.entries(O).filter(([, v]) => isList(v)).map(([, v]) => v)]);
   assert.ok(strings.length > 1000);
   /* The places this repository's profiles and history name, and the forms a place takes in outward text. */
   const PLACE = /\b(oakland|alameda|california|berkeley|san francisco|bay area|city of|county of|state of)\b/i;

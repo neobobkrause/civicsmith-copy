@@ -180,7 +180,9 @@ const TWO = { casedrafts: ok({ kind: "review-drafts", project: P, drafts: [
     : COPY({ draft: DR, title: "Title of the newest draft", authored: { scope: "The scope of the newest draft." } })) };
 
 test("R73 C49 opened on the earlier draft, each screen's heading is that draft's and the chooser shows its scope and day chosen; the default draft's headings are unchanged (control)", async () => {
-  for (const [id, path] of [["ceremony", `/app/ceremony/${P}/${OLD}`], ["review-copy", `/app/review-copy/${P}/${OLD}`], ["case-editor", `/app/case-editor/${P}/${OLD}`]]) {
+  /** @type {Array<[string, string]>} */
+  const pages = [["ceremony", `/app/ceremony/${P}/${OLD}`], ["review-copy", `/app/review-copy/${P}/${OLD}`], ["case-editor", `/app/case-editor/${P}/${OLD}`]];
+  for (const [id, path] of pages) {
     const p = await open(path, { plane: TWO });
     const head = main(p).querySelector("h1").textContent;
     if (id !== "case-editor") assert.equal(norm(head), "Title of the earlier draft", id);

@@ -13,6 +13,36 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { Queue, QUEUE_MINT_CHECKS } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS } from "../../../src/queuestate.mjs";
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queue` answer holds, failing loudly where it answered.
+ * @param {QueueFeedAnswer} r
+ * @returns {QueueRefusal}
+ */
+function feedRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 const T31 = {
   "wizard-approval-requested": ["OBLIGATION", /a member submitted a wizard script's version that you may approve; approve it or leave it/],
@@ -59,7 +89,8 @@ function withT31(fakes = {}) {
   w.bundle("INQ-D", "inquiry"); w.cite("PRJ-A", "INQ-D");
   return w;
 }
-const ofKind = (feed, kind) => feed.items.filter((i) => i.kind === kind);
+/** The feed's items of one kind. @param {QueueFeedAnswer} feed @param {string} kind */
+const ofKind = (feed, kind) => feedOf(feed).items.filter((i) => i.kind === kind);
 
 test("R1: each of the eight T31 kinds answers its class, with its one sentence", () => {
   for (const [kind, [cls, says]] of Object.entries(T31)) {
@@ -103,12 +134,13 @@ test("R12, R19, R31: wizard-approval-requested is a to-do whose door is wizardap
   assert.equal(it.disposition.instead, "wizardapprove");
   assert.match(it.disposition.detail, /op=wizardapprove/);
   assert.equal(Queue.doorOf("wizard-approval-requested"), "wizardapprove");
-  const byItem = w.q.queueMute({ member: "alice", viewer: "member:alice", item: it.id });
+  const byItem = muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: it.id }));
   assert.deepEqual([byItem.ok, byItem.reason, byItem.check], [false, "KIND_NOT_PERSONAL", "C-33.27"]);
-  const byKind = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-A", kinds: ["wizard-approval-requested"] });
+  const byKind = muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-A", kinds: ["wizard-approval-requested"] }));
   assert.deepEqual([byKind.ok, byKind.reason], [false, "KIND_NOT_PERSONAL"]);
   // R28: the bridge names the same door
   const bridged = w.q.proposeDispose({ key: it.id, to: "dismissed", reason: "no", decidedBy: "alice", viewer: "member:alice" });
+  if (bridged.ok || !("instead" in bridged)) assert.fail(`not a refusal naming the door: ${JSON.stringify(bridged).slice(0, 300)}`);
   assert.deepEqual([bridged.ok, bridged.reason, bridged.instead], [false, "CLASS_NOT_DISPOSED", "wizardapprove"]);
   assert.equal(ofKind(w.feed("alice"), "wizard-approval-requested").length, 1);
 });
@@ -130,7 +162,7 @@ test("R12, R19: cited-docket-unreadable is a signal quieted only for its member;
     assert.deepEqual([ofKind(f, k)[0].disposition.available, ofKind(f, k)[0].disposition.reason], [false, "no_project_scope"], k);
   const m = w.q.queueMute({ member: "alice", viewer: "member:alice", item: sig.id });
   assert.equal(m.ok, true);
-  const after = w.feed("alice");
+  const after = feedOf(w.feed("alice"));
   assert.equal(ofKind(after, "cited-docket-unreadable").length, 0);
   assert.deepEqual(after.mute.suppressed.map((s) => [s.id, s.scope]), [[sig.id, "item"]]);
   const k = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-A", kinds: ["wizard-withdrawn", "cited-newer-edition"] });
@@ -143,6 +175,7 @@ test("R12, R50 (N547): cited-newer-edition and cited-edition-withdrawn take R12'
   for (const k of ["cited-newer-edition", "cited-edition-withdrawn"]) {
     const it = ofKind(f, k)[0];
     const d = it.disposition;
+    if (!d) assert.fail(`${k} has no disposition`);
     assert.deepEqual([d.available, d.op, d.scope, d.key, d.finding, d.projects, d.requires, d.acts, d.keyed_on],
       [true, "proposedispose", "project", null, it.id, ["PRJ-A"], ["project", "finding"], ["reevaluationrecord"],
        ["project", "finding"]], k);
@@ -155,12 +188,12 @@ test("R12, R50 (N547): cited-newer-edition and cited-edition-withdrawn take R12'
   for (const k of ["wizard-withdrawn", "wizard-restored", "followed-case-entry", "cited-docket-entry-refused"])
     assert.equal(ofKind(f, k)[0].disposition.acts, undefined, k);
   // filed under no project the viewer can see: no scope, the act still named (as edition-withdrawn, R50)
-  const lone = world({ producers: { feedItems: (a) => ({ facts: {}, items: ["cited-newer-edition", "cited-edition-withdrawn"]
+  const lone = world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: {}, items: ["cited-newer-edition", "cited-edition-withdrawn"]
     .map((kind) => ({ id: `FINDING::${kind}::INQ-L::IMP-1#4`, class: "FINDING", kind, case: a.homesOf(["INQ-L"]),
       subject: { kind: "bundle", id: "INQ-L" }, summary: kind, detail: null, basis: { source: "stub" },
       age: { state: "undetermined" }, assignee: null, assignee_role: null, options: [] })) }) } });
   lone.bundle("INQ-L", "inquiry");
-  for (const it of lone.feed(null, "class:admin").items)
+  for (const it of feedOf(lone.feed(null, "class:admin")).items)
     assert.deepEqual([it.disposition.available, it.disposition.reason, it.disposition.projects, it.disposition.acts],
       [false, "no_project_scope", [], ["reevaluationrecord"]], it.kind);
 });
@@ -170,6 +203,7 @@ test("R13, R27, R50 (N547): a project's set-aside of cited-edition-withdrawn age
   w.bundle("PRJ-B", "project"); w.join("PRJ-B", "alice"); w.cite("PRJ-B", "INQ-D");
   const it = ofKind(w.feed("alice"), "cited-edition-withdrawn")[0];
   assert.deepEqual(it.disposition.projects, ["PRJ-A", "PRJ-B"]);
+  /** @param {string} project */
   const pd = (project) => w.q.proposeDispose({ project, finding: it.id, kind: it.kind, to: "deferred",
     reason: "after re-reading", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
   assert.equal(pd("PRJ-A").ok, true);
@@ -181,20 +215,21 @@ test("R13, R27, R50 (N547): a project's set-aside of cited-edition-withdrawn age
   assert.equal(pd("PRJ-B").ok, true);
   f = w.feed("alice");
   assert.equal(byId(f)[it.id], undefined);
-  assert.equal(f.disposed.findings.filter((d) => d.finding === it.id).length, 2);
+  assert.equal(feedOf(f).disposed.findings.filter((d) => "finding" in d && d.finding === it.id).length, 2);
 });
 
 test("R11 (negative controls): each T31 kind minted under another class is KIND_MISCLASSED, a near-miss of its name NO_SUCH_KIND", () => {
-  const mint = (kind, cls) => world({ producers: { feedItems: (a) => ({ facts: {}, items: [{
+  /** @param {string} kind */
+  const mint = (kind, cls) => world({ producers: { feedItems: (/** @type {FeedAsk} */ a) => ({ facts: {}, items: [{
     id: `${cls}::${kind}::X`, class: cls, kind, case: a.homesOf([]), subject: { kind: "import", id: "X" }, summary: kind,
     detail: null, basis: { source: "stub" }, age: { state: "undetermined" }, assignee: null, assignee_role: null,
     options: [] }] }) } }).feed(null);
   for (const [kind, [cls]] of Object.entries(T31)) {
     for (const other of ["OBLIGATION", "FINDING", "CONDITION"].filter((c) => c !== cls)) {
-      const r = mint(kind, other);
+      const r = feedRefusalOf(mint(kind, other));
       assert.deepEqual([r.ok, r.reason, r.check, r.catalogued_as, r.minted_as], [false, "KIND_MISCLASSED", "C-31.3", cls, other], kind);
     }
-    const r = mint(`${kind}-x`, cls);
+    const r = feedRefusalOf(mint(`${kind}-x`, cls));
     assert.deepEqual([r.ok, r.reason, r.check, r.translation], [false, "NO_SUCH_KIND", "C-31.2", QUEUE_MINT_CHECKS.NO_SUCH_KIND.translation], kind);
     assert.equal(mint(kind, cls).ok, true, kind);
   }

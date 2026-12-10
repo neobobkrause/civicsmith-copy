@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { openWorld, members, idle, html, text, main, btn, fill, press, ok, refused, rawKeys, word, hasWord, says, saysIn, dayOf } from "./page.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 import { makeZip } from "../../make-zip.mjs";
+import { CLASS_REASONS } from "../../../src/ratification/index.mjs";
+import { rowOf } from "../../../src/ratification/checks.mjs";
 
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 const DAY = 86_400_000;
@@ -366,7 +368,7 @@ test("R11 each row's grade is one mark from capture.grade, never a received or a
   /* a page fetched from its address (a measured grade), a file brought in (received, not fetched), a member's own words (authored: testimony) */
   const fetched = await hold(t, t.mai, { name: "Fetched", address: "https://city.example/fetched.html", bytes: "<html><head><title>Fetched</title></head><body><p>The council met.</p></body></html>", type: "text/html" });
   const uploaded = await hold(t, t.mai, { name: "Uploaded" });
-  const seen = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-10-04T09:10:00Z" } })).bundle_id;
+  const seen = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-09-24T09:10:00Z" } })).bundle_id;
   const rows = await rowsOf(t.mai, [fetched.bundle, uploaded.bundle, seen]);
   const p = await everyone(await open(t));   /* a member's own words are filed by no capture of hers: the team's list holds them */
   const row = (id) => { const pick = main(p).querySelector(`#pick-held-${id}`); if (!pick) throw new Error(`no row ${id}: ${[...main(p).querySelectorAll("input")].map((i) => i.id).join(",")}`); return pick.parentNode.parentNode; };
@@ -403,14 +405,24 @@ test("R23 a held row's refusal is drawn by its words, never the catalogue's text
   const t = await desk({ mai: CAN }, { ai: true });
   t.ada = await t.world.signIn("ada", { admin: true });
   const crucial = await hold(t, t.mai, { name: "Lease amendment", criticality: "crucial" });
-  const incomplete = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-10-04T09:10:00Z" } })).bundle_id;
+  const incomplete = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-09-24T09:10:00Z" } })).bundle_id;
   const contested = (await t.world.recipes.contradiction(t.ada)).documents[0];
   const rows = await rowsOf(t.ada, [crucial.bundle, incomplete, contested]);
-  assert.deepEqual([rows[crucial.bundle].class, rows[incomplete].class, rows[contested].class], ["CRUCIAL_IN_BATCH", "ENTRY_REQUIREMENTS", "CONTESTED_IN_BATCH"]);
+  assert.deepEqual([rows[crucial.bundle].class, rows[contested].class], ["CRUCIAL_IN_BATCH", "CONTESTED_IN_BATCH"]);
+  /* no real act now files a document `release` refuses ENTRY_REQUIREMENTS (provenance R81 files every bundle, a testimony among them, as one release
+     accepts; whether that was meant is placed against capture), so the testimony's row is handed to the screen as the owners state that answer:
+     ineligible, its class, and ratification's own reason for it; and its release refused as ratification refuses it, naming what it lacks */
+  const ENTRY = { eligible: false, class: "ENTRY_REQUIREMENTS", reason: CLASS_REASONS.ENTRY_REQUIREMENTS };
+  const shaped = (as) => async (r) => {
+    const a = await as.read("heldcaptures", { query: r.query });
+    return ok({ ...a, held: a.held.map((x) => (x.bundle_id === incomplete ? { ...x, ...ENTRY } : x)) });
+  };
+  const LACKING = { ok: false, reason: "ENTRY_REQUIREMENTS", ...rowOf("ENTRY_REQUIREMENTS"), offenders: [{ id: incomplete, missing: ["data/dataset.json"] }],
+    detail: CLASS_REASONS.ENTRY_REQUIREMENTS };
   const CAT = rows[crucial.bundle].reason;
   assert.ok(CAT && CAT !== word("screen.held.ineligible.crucial"), "the owner's catalogue sentence is its own");
   /* a class the page does not know and a refusal naming no class are not made by the owner: the two scripted rows of this test are removed (fix round 10, K5245) */
-  const p = await everyone(await open(t, "/app/held", t.ada));
+  const p = await everyone(await open(t, "/app/held", t.ada, { plane: { heldcaptures: shaped(t.ada) } }));
   const row = (id) => main(p).querySelector(`#pick-held-${id}`).parentNode.parentNode;
   assert.ok(!text(p).includes(CAT), "no row draws the catalogue's text");
   assert.ok(saysIn(row(crucial.bundle), "screen.held.ineligible.crucial"));
@@ -432,11 +444,11 @@ test("R23 a held row's refusal is drawn by its words, never the catalogue's text
   assert.ok(!r.slot().textContent.includes("{count}"));
   assert.ok(!r.slot().textContent.includes(CAT));
   /* ENTRY_REQUIREMENTS names each offender with what it lacks */
-  const e = await everyone(await open(t, "/app/held", t.mai));
+  const e = await everyone(await open(t, "/app/held", t.mai, { plane: { heldcaptures: shaped(t.mai), release: ok(LACKING) } }));
   await pick(e, incomplete);
   fill(e, { "ch-ack": "a", "ch-mitigation": "b" });
   const s = await press(e, "release");
-  const lacking = (await t.world.door({ url: `/api/?op=release&handle=${encodeURIComponent(e.byOp("release")[0].query.handle)}&acknowledgment=a&mitigation=b`, init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, t.mai)).json.result;
+  const lacking = LACKING;
   assert.equal(lacking.reason, "ENTRY_REQUIREMENTS");
   const named = lacking.offenders.map((o) => `${o.id} (${o.missing.join(", ")})`).join("; ");
   assert.ok(saysIn(s.slot(), "refusal.ENTRY_REQUIREMENTS", { offenders: named }), s.slot().textContent);

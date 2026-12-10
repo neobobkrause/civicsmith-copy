@@ -5,7 +5,10 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { Member, SignInOptions } from './door.mjs' */
 
+/** A member signed in to the world who may contribute and create projects.
+ *  @param {{readonly signIn: (handle: string, options?: SignInOptions) => Promise<Member>}} w @param {string} [handle] @returns {Promise<Member>} */
 const member = async (w, handle = "ann") => w.signIn(handle, { capabilities: ["contribute", "create_projects"] });
 
 test("R19 recipes.page and recipes.pdf hold a file whose reading carries text units; a question promotes legs at a paragraph, a page and a footnote over them, and the same legs over a text/plain hold are refused CONTENT_EXTENT_NO_CHAIN", async () => {

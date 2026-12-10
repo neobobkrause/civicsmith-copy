@@ -5,16 +5,19 @@ import { interfacePage } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, refused, pending, controls, accessibleName, ADMIN } from "./harness.mjs";
 import { ALL } from "./screens.fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page } from "./harness.mjs" */
 
 const IMAGE = ok({ title: "A lease", pages: 3, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [{ n: 1, text: "Closed" }] });
 const HELDA = ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }, { id: "h2", title: "Budget", at: "2026-10-02" }] });
 const PLANE = { image: IMAGE, heldcaptures: HELDA, projectdirectory: ok({ projects: [{ id: "P1", title: "Pothole", questions: 2, due: "2026-10-20" }] }) };
 /* the dates of HELDA, as the date keys draw them (R6): never a literal in either order */
 const DAYS = ["1", "2"].map((day) => word("date.daymonthyear", { day, month: word("date.month.october"), year: "2026" }));
+/** @param {Page} p */
 const rowsOf = (p) => p.root().querySelectorAll("tr.cs-r");
 
 test("R19 each row's acts are in a panel opened beneath it, by its name or the keyboard, never elsewhere on the screen", async () => {
   const p = await boot({ screens: ALL, path: "/app/held", plane: PLANE });
+  /** @param {number} i */
   const panel = (i) => rowsOf(p)[i].nextElementSibling;
   assert.ok(panel(0).classList.contains("cs-panel"));
   assert.equal(panel(0).hidden, true);
@@ -37,6 +40,7 @@ test("R19 each row's acts are in a panel opened beneath it, by its name or the k
 test("R19 ticking rows brings the hold strip with its count, the acts that apply to every picked row, and Unpick all", async () => {
   const p = await boot({ screens: ALL, path: "/app/held", plane: PLANE });
   assert.equal(p.root().querySelector(".cs-hold"), null);
+  /** @param {string} id */
   const pick = async (id) => { const b = p.doc.getElementById("pick-held-" + id); b.checked = !b.checked; p.fire(b, "change"); await p.settle(); };
   await pick("h1");
   let hold = p.root().querySelector(".cs-hold");

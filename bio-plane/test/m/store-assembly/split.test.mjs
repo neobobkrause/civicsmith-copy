@@ -13,8 +13,27 @@ import { caseDisclosuresOf } from "../../../src/case-disclosures/index.mjs";
 import { filingsOf } from "../../../src/filings/index.mjs";
 import { networkNoticesOf } from "../../../src/network-notices/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { SignedReceipt, ReceiptRefusal } from "../../../src/attestation/index.mjs" */
+
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A route map's arm, called on its map as the door calls it; an op the map lacks throws a TypeError, as calling it would.
+ *  @param {{readonly [op: string]: () => unknown}} map @param {string} op @returns {unknown} */
+const arm = (map, op) => must(map[op], op).call(map);
+/** A receipt refusal's reason; a signed receipt has none. @param {SignedReceipt | ReceiptRefusal} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 /* An Ed25519 private key as the operator binds `RECEIPT_SIGNING_KEY`: PKCS#8, base64. */
+/** @returns {string} */
 const signingKey = () => generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
 const SHA = "ab".repeat(32);
 
@@ -22,12 +41,15 @@ test("R2 (N512): attestation is built once with the deployment's receipt-signing
   const x = await store({ env: { RECEIPT_SIGNING_KEY: signingKey(), INSTANCE_NAME: "oak-plane" } });
   const a = attestationOf(x.ctx);
   assert.equal(await a.instanceKeyBound(), true, "the key the deployment binds is the instance's");
-  for (const [who, held] of [["capture (`cap.attestation`)", captureOf(x.ctx).attestation],
+  /** @type {Array<[string, unknown]>} */
+  const HELD = [["capture (`cap.attestation`)", captureOf(x.ctx).attestation],
                              ["case-disclosures", caseDisclosuresOf(x.ctx).attestation],
                              ["filings", filingsOf(x.ctx).attestation],
-                             ["network-notices", networkNoticesOf(x.ctx).attestation]])
+                             ["network-notices", networkNoticesOf(x.ctx).attestation]];
+  for (const [who, held] of HELD)
     assert.equal(held, a, `${who} holds the plane's one attestation instance`);
   /* The acquisition act's receipt, signed through `cap.attestation`, names this instance and verifies. */
+  /** @type {SignedReceipt | ReceiptRefusal} */
   const r = await captureOf(x.ctx).attestation.signReceipt({ captureSha: SHA, retrievalLocator: "https://example.org/a",
                                                             retrieved: "2026-10-02T00:00:00Z" });
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -42,7 +64,7 @@ test("R2 (N512): with no key bound, the instance says so and signs nothing: `ins
   assert.equal(await a.instanceKeyBound(), false);
   assert.equal(captureOf(x.ctx).attestation, a);
   const r = await a.signReceipt({ captureSha: SHA, retrievalLocator: "https://example.org/a", retrieved: "2026-10-02T00:00:00Z" });
-  assert.equal(r.reason, "RECEIPT_NO_KEY");
+  assert.equal(reasonOf(r), "RECEIPT_NO_KEY");
   assert.deepEqual(a.instanceKeys(), []);
 });
 
@@ -52,7 +74,7 @@ test("R2, R3 (N512): before the first request provenance-routes holds its start 
   for (const t of ["receipt_keys", "signed_receipts", "provenance_route_marks"]) assert.ok(names.includes(t), `table ${t}`);
   /* The figure is in `op=stats`, after provenance's `register` (the modules' order). */
   const stats = await x.call("/stats");
-  const keys = Object.keys(stats);
+  const keys = Object.keys(fields(stats));
   assert.ok(keys.includes("routeMarks"), JSON.stringify(keys));
   assert.ok(keys.indexOf("register") < keys.indexOf("routeMarks"), "routeMarks follows register");
   /* The audit carries the route finding beside every page. */
@@ -65,14 +87,14 @@ test("R2, R3 (N512): before the first request provenance-routes holds its start 
 test("R6 (N512): `provenancechain`, `provenanceroute` and `provenanceroutes` are provenance-routes' arms in the route map, each answering what its service answers (the list without a `bundleId`; with one, that document's route, R13)", async () => {
   const x = await store();
   const routes = provenanceRoutesOf(x.ctx);
-  const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
+  const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
   /* the list form: a `bundleId` in the query answers one document instead (R15), so the list is asked without one */
   const list = x.routes("/x?viewer=member:nobody&author=member:nobody&limit=5");
-  same(await list.provenanceroutes(), routes.provenanceRoutesMarked({ after: null, limit: "5", viewer: "member:nobody" }));
+  same(await arm(list, "provenanceroutes"), routes.provenanceRoutesMarked({ after: null, limit: "5", viewer: "member:nobody" }));
   /* with a `bundleId`, the same arm answers that document's standing route, as `provenanceRouteOf` does */
   const one = x.routes("/x?bundleId=X-none&viewer=member:nobody&author=member:nobody&limit=5");
-  same(await one.provenanceroutes(), routes.provenanceRouteOf({ bundleId: "X-none", viewer: "member:nobody" }));
-  same(await one.provenanceroute(), routes.provenanceRouteAssess({ bundleId: "X-none", viewer: "member:nobody", author: "member:nobody" }));
-  same(await one.provenancechain(), routes.provenanceChainRebuild({ bundleId: "X-none", apply: false, viewer: "member:nobody",
+  same(await arm(one, "provenanceroutes"), routes.provenanceRouteOf({ bundleId: "X-none", viewer: "member:nobody" }));
+  same(await arm(one, "provenanceroute"), routes.provenanceRouteAssess({ bundleId: "X-none", viewer: "member:nobody", author: "member:nobody" }));
+  same(await arm(one, "provenancechain"), routes.provenanceChainRebuild({ bundleId: "X-none", apply: false, viewer: "member:nobody",
                                                                     author: "member:nobody" }));
 });

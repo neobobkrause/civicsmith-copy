@@ -6,17 +6,23 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { call, world } from "./harness.mjs";
+/** @import { JsonObject } from "./harness.mjs" */
 
 const LINE = "control-plane.page";
 
 /* the lines `console.log` receives while `run` goes, parsed; anything else printed is left to the real console */
+/** @param {() => Promise<void>} run @returns {Promise<JsonObject[]>} */
 async function logged(run) {
-  const real = console.log, lines = [];
-  console.log = (...a) => {
+  const real = console.log;
+  /** @type {JsonObject[]} */
+  const lines = [];
+  console.log = (/** @type {unknown[]} */ ...a) => {
     const s = a.length === 1 && typeof a[0] === "string" ? a[0] : null;
+    /** @type {unknown} */
     let o = null;
     try { o = s ? JSON.parse(s) : a.length === 1 && a[0] && typeof a[0] === "object" ? a[0] : null; } catch { o = null; }
-    if (o && o.event === LINE) lines.push(o); else real(...a);
+    /* the module's own log line (R2: its own channel), read as the JSON object it writes */
+    if (o && typeof o === "object" && "event" in o && o.event === LINE) lines.push(/** @type {JsonObject} the module's own log line */ (o)); else real(...a);
   };
   try { await run(); } finally { console.log = real; }
   return lines;
@@ -28,13 +34,14 @@ test("R126 (G30): twenty front pages through `GET /` log twenty `control-plane.p
     for (let i = 0; i < 20; i++) {
       const r = await call(env, { path: "/" });
       assert.equal(r.status, 200, `page ${i}`);
-      assert.match(r.headers.get("content-type"), /^text\/html/);
+      assert.match(r.headers.get("content-type") ?? "", /^text\/html/);
     }
   });
   assert.equal(lines.length, 20, "one line per front page");
   for (const [i, l] of lines.entries()) {
-    for (const k of ["scripts", "hashes", "checks"]) assert.ok(Number.isInteger(l[k]) && l[k] >= 0, `line ${i}: ${k} is a count`);
-    assert.ok(Number.isFinite(l.ms) && l.ms >= 0, `line ${i}: ms`);
+    for (const k of ["scripts", "hashes", "checks"]) { const n = l[k]; assert.ok(typeof n === "number" && Number.isInteger(n) && n >= 0, `line ${i}: ${k} is a count`); }
+    const ms = l.ms;
+    assert.ok(typeof ms === "number" && Number.isFinite(ms) && ms >= 0, `line ${i}: ms`);
     assert.equal(l.scripts, 1, `line ${i}: the script is composed once for the release`);
     assert.equal(l.hashes, 1, `line ${i}: its hash is taken once for the release`);
     assert.equal(l.checks, 1, `line ${i}: the screens and guide are checked once for the release`);

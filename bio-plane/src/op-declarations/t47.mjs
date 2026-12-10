@@ -7,6 +7,7 @@
    This file is data only (R5, R7): `index.mjs`' `family()` merges each share into its owner's family, as it merges
    `T45_SHARES` and `T46_SHARES`, and builds each of `T47_FAMILIES` as it builds `T45_FAMILIES`. */
 
+/** @type {Readonly<Record<string, {readonly cite?: string, readonly actor?: {readonly key: string, readonly at: "query" | "body"} | null, readonly proposer?: {readonly key: string, readonly at: "query" | "body"} | null, readonly extra?: Readonly<Record<string, readonly string[]>>, readonly ops: Readonly<Record<string, string>>}>>}  `index.mjs`' `Shares`, written out: this file imports nothing (R7) */
 const T47_SHARES = Object.freeze({
   /* credentials R65, R66, R69, R71 (R57; K3084): a locked session unlocked and a session's password asked again, each a
      session's own end (`signout`'s kind: a session's only, no working capability), stamped with the presenting
@@ -35,6 +36,7 @@ const T47_SHARES = Object.freeze({
   tasks: Object.freeze({ cite: "tasks R19; R59; DEC-207 (8)", ops: Object.freeze({ signrequest: "member" }) }),
 });
 
+/** @type {readonly {readonly owner: string, readonly cite: string, readonly actor?: {readonly key: string, readonly at: "query" | "body"} | null, readonly proposer?: {readonly key: string, readonly at: "query" | "body"} | null, readonly extra?: Readonly<Record<string, readonly string[]>>, readonly ops: Readonly<Record<string, string>>}[]}  `index.mjs`' `FamilyDecl` list, written out: this file imports nothing (R7) */
 const T47_FAMILIES = Object.freeze([
   /* basis-versions R50 (R55; N974): a project's questions, a read by the viewer's sight, `project`, `after` and `limit`
      the query's. */

@@ -6,27 +6,51 @@ import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+
+/** an export's value as a list, `null` for any other (the host's `Array.isArray` answers `any[]`: kept to this one place)
+ *  @param {unknown} v @returns {readonly string[] | null} */
+const listOf = (v) => (Array.isArray(v) ? v : null);
+/** @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** @type {Array<[string, readonly string[]]>} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) {
+  const list = listOf(v);
+  if (list !== null) LISTS.push([name, list]);
+}
+/** @param {string} op @returns {string[]} */
 const listsHolding = (op) => LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name).sort();
-const plain = (spec) => ({ ...spec, ...(Array.isArray(spec.classes) ? { classes: [...spec.classes] } : {}),
-                           ...(Array.isArray(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
+/** @param {OpSpec} spec @returns {unknown} */
+const plain = (spec) => ({ ...spec, ...(isList(spec.classes) ? { classes: [...(spec.classes ?? [])] } : {}),
+                           ...(isList(spec.machineClasses) ? { machineClasses: [...(spec.machineClasses ?? [])] } : {}) });
 const OP = "optionstartpreview";
 const SPEC = { classes: ["admin", "member", "probe"], mutating: false };
 /* The stamps each list confers at the door (control-plane reads the lists): `author`, the positional identity, for
    `QUERY_AUTHOR_ACTIONS`; `viewer` for the action layer's acts and reads. */
+/** @type {{readonly [list: string]: readonly string[]}} */
 const STAMPS = { QUERY_AUTHOR_ACTIONS: ["author"], ACTION_LAYER_ACTIONS: ["viewer"], ACTION_LAYER_READS: ["viewer"] };
+/** @param {string} op @param {readonly string[]} [lists] @returns {string[]} */
 const stampsOf = (op, lists = listsHolding(op)) => [...new Set(lists.flatMap((l) => STAMPS[l] ?? []))].sort();
 
 test("R11, R2: OPS holds a spec for optionstartpreview — a read (not mutating), classes admin, member and probe, no machineClasses, optionstart's classes — naming no ai (negative control: a mutating or fenced spec is seen)", () => {
   assert.ok(Object.hasOwn(OPS, OP), "no spec");
-  assert.deepEqual(plain(OPS[OP]), SPEC);
-  assert.deepEqual([...OPS[OP].classes], [...OPS.optionstart.classes]);
-  assert.equal(OPS.optionstart.mutating, true);
-  assert.ok(!("machineClasses" in OPS[OP]));
-  assert.ok(!JSON.stringify(OPS[OP]).includes('"ai"'));
-  assert.notDeepEqual(plain({ ...OPS[OP], mutating: true }), SPEC);
-  assert.notDeepEqual(plain({ ...OPS[OP], machineClasses: [] }), SPEC);
-  assert.notDeepEqual(plain({ ...OPS[OP], classes: ["admin", "member"] }), SPEC);
+  const spec = must(OPS[OP], OP);
+  assert.deepEqual(plain(spec), SPEC);
+  const start = must(OPS.optionstart, "optionstart");
+  assert.deepEqual([...must(spec.classes, `${OP}'s classes`)], [...must(start.classes, "optionstart's classes")]);
+  assert.equal(start.mutating, true);
+  assert.ok(!("machineClasses" in spec));
+  assert.ok(!JSON.stringify(spec).includes('"ai"'));
+  assert.notDeepEqual(plain({ ...spec, mutating: true }), SPEC);
+  assert.notDeepEqual(plain({ ...spec, machineClasses: [] }), SPEC);
+  assert.notDeepEqual(plain({ ...spec, classes: ["admin", "member"] }), SPEC);
 });
 
 test("R11, R3: optionstartpreview is in SESSION_OPS.member and SESSION_OPS.admin (the act gate answers session), with a present null NEEDS row (a read needs no capability; affordances names it in NON_ACTS), and is not unattended (negative control: optionstart, which it previews, needs contribute)", () => {

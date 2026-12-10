@@ -3,7 +3,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects", "publish"] };
 
 test("R19 recipes.projects: a team of 201 projects made by the real promotions: the store answers the first 200 and says it is cut, and the cursor reaches the last", async () => {

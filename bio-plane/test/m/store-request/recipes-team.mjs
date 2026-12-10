@@ -2,11 +2,16 @@
    handle, a project's world timeline, a project whose record states no title, a connection axis made undetermined, a member's connected sign-in, a project that is investigating, two documents
    mentioned together. None inserts a row; the world's network and the runner of a sign-in are the only doubles. */
 import { readFileSync } from "node:fs";
-import { hold, instant, signIn } from "./door.mjs";
+import { hold, instant, signIn, profiles } from "./door.mjs";
 import { question } from "./recipes.mjs";
+/** @import { World, Member } from './door.mjs' */
+/** @import { RecipeWorld } from './recipes.mjs' */
+/** @import { StoreWorldOptions } from './fixtures.mjs' */
 
 /** R19: a founder with no handle: an unclaimed world claimed with a password and no handle (`claim`), the founder signed in as `admin`. Takes the world factory (`storeWorld`), since the
- *  state is the claim's. Answers the world, with `founder` the signed-in member; `projectparticipants` names her `{founder: true, handle: null}`. */
+ *  state is the claim's. Answers the world, with `unnamed` the founder signed in; `projectparticipants` names her `{founder: true, handle: null}`. Other options are the world's.
+ *  @template {RecipeWorld} W
+ *  @param {(options: StoreWorldOptions) => Promise<W>} makeWorld @param {StoreWorldOptions} [opts] @returns {Promise<W & {unnamed: Member}>} */
 export async function unnamedFounder(makeWorld, opts = {}) {
   const world = await makeWorld({ ...opts, claimed: false });
   await world.claim({ password: "a-long-founder-passphrase" });
@@ -14,13 +19,16 @@ export async function unnamedFounder(makeWorld, opts = {}) {
   return Object.assign(world, { unnamed: founder });
 }
 
+/** @param {string} project @param {string} basis @returns {string} */
 const actionDoc = (project, basis) => ["---", "object_type: action", "title: Inspection logs, 2025", "current_state: planned", "action_kind: records_request", `project: ${project}`,
   "counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery", "action_basis:", `  - target: ${basis}`, "    kind: advances", "---", "", "An action.", ""].join("\n");
 
 /** R19: a project's world timeline, by real acts: five events (`eventcreate`, a testimony attestation each) whose times are an EDTF month, a day, a minute and a second (two EDTF items are of
  *  undetermined order), a question, and an action advancing it (`actioncreate`, then `actioncorrespond` sent), all named in the `set` `timeline` reads. `as` holds the actions' rights.
- *  Answers `{project, question, action, events, set, timeline}`: `timeline` the owner's answer for the set. */
+ *  Answers `{project, question, action, events, set, timeline}`: `timeline` the owner's answer for the set (unstated: its parts are the acts' answers).
+ *  @param {World} world @param {Member} as @param {string} projectId */
 export async function timeline(world, as, projectId) {
+  /** @param {string} kind @param {string} value @param {string} [precision] */
   const ev = async (kind, value, precision) => (await as.act("eventcreate", { body: { kind, attestations: [{ testimony: "so it was", value: precision ? { value, precision } : value }] } })).event_id;
   const events = [await ev("meeting", "2024-03", "edtf"), await ev("filing", "2024-04", "edtf"), await ev("hearing", "2024-01-12"), await ev("issuance", "2024-05-01T10:00"), await ev("order", "2024-05-01T10:00:30")];
   const q = await question(world, as, projectId, { title: "Fee timeline" });
@@ -31,7 +39,8 @@ export async function timeline(world, as, projectId) {
 }
 
 /** R19: a project whose record states no title: `promote` with the title in the promotion's meta only (a record the store accepts), so `image` has no `title:` line and `projectlist`
- *  names it from the meta. Answers its bundle id. */
+ *  names it from the meta. Answers its bundle id (unstated: it is the promotion's answer).
+ *  @param {World} world @param {Member} as @param {string} [title] */
 export async function titlelessProject(world, as, title = "Pothole repairs") {
   const now = instant(world);
   const text = `---\nobject_type: project\nobjective: "x"\ncurrent_state: forming\ncreated: "${now}"\nlast_updated: "${now}"\n---\n\n## Session Log\n\n### Session ${now} | Formation | interactive\nTrigger: test\nChanges: created.\n`;
@@ -41,7 +50,8 @@ export async function titlelessProject(world, as, title = "Pothole repairs") {
 }
 
 /** R19: a question whose connection axis is `undetermined`: a chain of `depth` (default nine) questions each resting on the one before, the first on a held document; the chain is longer than
- *  the arithmetic follows (depth bound 6, `strength/arithmetic.mjs:24`). Answers the chain's question ids, first to last. */
+ *  the arithmetic follows (depth bound 6, `strength/arithmetic.mjs:24`). Answers the chain's question ids, first to last (unstated, as `question`'s answer is).
+ *  @param {World} world @param {Member} as @param {string} projectId @param {{depth?: number}} [options] */
 export async function deepChain(world, as, projectId, { depth = 9 } = {}) {
   const doc = await hold(world, as, "Rule", "The fee rose.\n", projectId);
   const ids = [(await question(world, as, projectId, { title: "Q0", legs: [{ target: doc.bundle }] })).id];
@@ -51,7 +61,8 @@ export async function deepChain(world, as, projectId, { depth = 9 } = {}) {
 
 /** R19: a member's connected sign-in, by the real acts of the sign-in door: the runner (the platform's agent worker, bound as `AGENT_WORKER`; a stand-in that answers the codes it is given) accepts
  *  the code the member pastes (`subscriptionsignin`, `step: "code"`) and the connection is held. Needs `storeWorld({ ai: true })`. Answers `{connected, reference}` (the `state` step's and
- *  `accountreference`'s `subscription.connected`). */
+ *  `accountreference`'s `subscription.connected`; unstated: they are the owners' answers).
+ *  @param {RecipeWorld} world @param {Member} as @param {{code?: string}} [options] */
 export async function connectedSignIn(world, as, { code = "abc#def" } = {}) {
   world.env.AGENT_WORKER = { fetch: async (_url, init) => { const b = JSON.parse(init.body);
     return Response.json({ ok: true, member: b.member, step: b.step, connected: true, token: "sk-ant-oat01-" + "r".repeat(40), valid_for: 86400 }); } };
@@ -61,7 +72,8 @@ export async function connectedSignIn(world, as, { code = "abc#def" } = {}) {
 }
 
 /** R19: a project that is investigating: a document held in it and a question drawn into it resting on that document. `projectstage` reads `forming` before and `investigating` after. Answers
- *  `{question, document, before, after}`. */
+ *  `{question, document, before, after}` (unstated: its parts are the acts' answers).
+ *  @param {World} world @param {Member} as @param {string} projectId */
 export async function investigating(world, as, projectId) {
   const doc = await hold(world, as, "Doc", "text\n", projectId);
   const before = (await as.read("projectstage", { query: { project: projectId } })).stage;
@@ -72,10 +84,12 @@ export async function investigating(world, as, projectId) {
 const AGENDA = () => JSON.parse(readFileSync(new URL("../../../../doctypes/test/fixtures/fw18-doctypes.json", import.meta.url), "utf8")).documents.agenda.text.document;
 /** R19: two documents mentioned together: `admin` makes the Oakland profile active, `as` holds two agendas that print the same file numbers (read by the agenda reader), makes an entity, her
  *  testimony resolves one reference of each to it, and `connect` links them; `explore` from the first then has a hop `mentioned_together` to the second. Answers
- *  `{entity, documents: [a, b], explored}`. */
+ *  `{entity, documents: [a, b], explored}` (unstated: its parts are the acts' answers).
+ *  @param {World} world @param {Member} admin @param {Member} as @param {string} projectId */
 export async function mentionedTogether(world, admin, as, projectId) {
-  await world.recipes.profiles(admin, ["oakland-alameda"]);
+  await profiles(world, admin, ["oakland-alameda"]);
   const agenda = AGENDA();
+  /** @param {string} extra */
   const html = (extra) => "<html><head><title>Agenda</title></head><body><pre>" + (agenda + extra).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</pre></body></html>";
   const a = await hold(world, as, "Agenda A", html(""), projectId, { type: "text/html", read: true });
   const b = await hold(world, as, "Agenda B", html("\nAddendum.\n"), projectId, { type: "text/html", read: true });
