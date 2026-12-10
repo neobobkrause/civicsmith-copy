@@ -83,7 +83,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Registered, RegistrationRefused } from "../retrieval/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Conformance } from "../conformance/index.mjs" */
-/** @import { Consequences } from "../consequences/index.mjs" */
+/** @import { Consequences, Viewer as SuccessViewer } from "../consequences/index.mjs" */
 /** @import { Asked } from "../project-roster/index.mjs" */
 /** @import { LocalFacts, ViewAnswer } from "../local-facts/index.mjs" */
 /** @import { Entities, ReadEntityAnswer } from "../entities/index.mjs" */
@@ -1902,7 +1902,7 @@ export class Actions {
   /* R8 (e), R93 (T45): the live success record `id` names, as the viewer reads it (`consequences.successRecordRead`, its
      R20), or null when it names none the viewer may see, none is live, or no success record can be read here. Its answer
      nests the record under `success`, where `live` and `superseded_by` stand (a superseded record reads ok with live false). */
-  /** @param {unknown} id the id a leg names @param {unknown} viewer the viewer the act reads as
+  /** @param {unknown} id the id a leg names @param {SuccessViewer} viewer the viewer the act reads as, as consequences takes one
    *  @returns {object | null} the live success record as consequences answers it, or none */
   #successRecord(id, viewer) {
     const cons = this.consequences;
@@ -3615,8 +3615,10 @@ export class Actions {
       /* R8 (d): the live noncompliant determinations a breach action rests on, beside any override. */
       breach_rests_on: live.filter(({ d }) => !d.void && Actions.#noncompliant(d)).map(({ id: x }) => x),
       disclosures: this.#disclosures(fm, live, id),
-      basis_void: dets.filter(({ d }) => d.void).map(({ id: x, d }) => ({ determination: x,
-        causes: Array.isArray(d.void.causes) ? d.void.causes : [] })),
+      /* The filter keeps the void ones; `v` is that `void` read once, so the reader sees it held (conformance states it
+         as one that may be missing). */
+      basis_void: dets.filter(({ d }) => d.void).map(({ id: x, d }) => { const v = d.void; return { determination: x,
+        causes: v && Array.isArray(v.causes) ? v.causes : [] }; }),
       press_holder: cp && cp.kind === "press" && typeof cp.holder === "string" && cp.holder.trim() ? { name: cp.holder.trim() } : null,
       copied: Array.isArray(fm.copied) ? fm.copied : [],
       partners: Array.isArray(fm.partners) ? fm.partners : [],
@@ -3945,8 +3947,8 @@ export class Actions {
                          && fm.follows_action.action === follows)) continue;
         /* R76 (T45): the actions resting on a determination conformance answers void, derived on this read. */
         const voids = basis_void === true || basis_void === "true"
-          ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) =>
-              ({ determination: x, causes: Array.isArray(d.void.causes) ? d.void.causes : [] })) : null;
+          ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) => { const v = d.void;
+              return { determination: x, causes: v && Array.isArray(v.causes) ? v.causes : [] }; }) : null;
         if (voids && !voids.length) continue;
         if (out.length === max) { truncated = true; break; }
         /* A map, or null: a list or a scalar states no member, as a read of one by name never found any. */
