@@ -50,14 +50,13 @@ const unstated = (v) => v;
 /** @typedef {{json(): Promise<unknown>}} StubAnswer */
 /** @typedef {{fetch(url: string): Promise<StubAnswer>}} Stub */
 /** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
-/** @type {{getDurableObjectNamespace(bindingName: string, workerName?: string): Promise<unknown>}} */
-const namespaces = mf;
 /** @param {unknown} v @returns {v is Namespace} */
 const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
 /** The namespace Miniflare answers for STORE; anything else throws a TypeError, as calling its members would.
  *  @returns {Promise<Namespace>} */
 const storeNamespace = async () => {
-  const ns = await namespaces.getDurableObjectNamespace("STORE");
+  /** @type {unknown} */
+  const ns = await mf.getDurableObjectNamespace("STORE");
   if (!isNamespace(ns)) throw new TypeError("Miniflare answered no Durable Object namespace for STORE");
   return ns;
 };

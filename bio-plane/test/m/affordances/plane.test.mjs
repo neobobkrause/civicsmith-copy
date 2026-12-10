@@ -52,50 +52,169 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 
+/* The plane's answers (its door's JSON and its Durable Object's routes) are this module's own; this file reads them as
+   `unknown`, member by member, through the readers below. */
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** The value at `path`, member by member, as reading `v.a.b` reads it: a member of null or undefined throws a TypeError,
+ *  a member of any other value that is no object is undefined.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const get = (v, ...path) => {
+  let cur = v;
+  for (const k of path) {
+    if (cur === null || cur === undefined) throw new TypeError(`Cannot read properties of ${cur} (reading '${k}')`);
+    cur = isAnswer(cur) ? cur[k] : undefined;
+  }
+  return cur;
+};
+/** The value at `path` as `v?.a?.b` reads it: undefined from the first step that is null or undefined.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const opt = (v, ...path) => {
+  let cur = v;
+  for (const k of path) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = isAnswer(cur) ? cur[k] : undefined;
+  }
+  return cur;
+};
+/** A list the test reads on; anything else throws a TypeError, as calling a list's method on it would.
+ *  @param {unknown} v @param {string} what @returns {readonly unknown[]} */
+const list = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what} is not a list`);
+  return v;
+};
+/** A value the test reads on; absent, it throws a TypeError, as reading a member of it would.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** `Object.keys(v)`. @param {unknown} v @returns {string[]} */
+const keysOf = (v) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot convert undefined or null to object");
+  return Object.keys(v);
+};
+/** `Object.values(v)` of an answer's member. @param {unknown} v @returns {unknown[]} */
+const valuesOf = (v) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot convert undefined or null to object");
+  return isAnswer(v) ? Object.values(v) : typeof v === "string" ? v.split("") : [];
+};
+/** The members spreading `v` into an object copies. @param {unknown} v @returns {Answer} */
+const membersOf = (v) => (isAnswer(v) ? v : {});
+/** `l.includes(v)`, for a list of names and a value the plane answered. @param {readonly unknown[]} l @param {unknown} v */
+const holds = (l, v) => l.includes(v);
+/** The ids of a list of acts, `acts.map((a) => a.id)`. @param {unknown} acts @param {string} what */
+const idsOf = (acts, what) => list(acts, what).map((a) => get(a, "id"));
+
+/* The few members of Miniflare this test uses beside dispatchFetch (the tool's description of `miniflare` leaves the
+   namespace's kind unresolved): a Durable Object namespace by its binding, a stub by an id from a name, and the stub's
+   fetch, whose answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{fetch(url: string, init: {method: string, body: string}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
+
+/** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
-const unwrap = (r) => (r && typeof r === "object" && "result" in r ? r.result : r);
+/** @param {unknown} r @returns {unknown} */
+const unwrap = (r) => (isAnswer(r) && "result" in r ? r.result : r);
 /* admission R20 (T36-36, K2166): a credential is read only from the Authorization header or the body, never the
    address (`CREDENTIAL_IN_ADDRESS`, C-38.10). The suite still names its credential as `token=…` in each call, for
    readability, as membership's members.test.mjs does (K2182); `call` lifts it out of the address into
    `Authorization: Bearer …` before the request is sent, so no request here carries a credential in its address. */
+/** @param {string} q @param {unknown} [body] @returns {Promise<{status: number, body: unknown}>} */
 const call = async (q, body) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
   params.delete("token");
   const headers = token === null ? {} : { authorization: `Bearer ${token}` };
-  const r = await mf.dispatchFetch(`http://x/api/?${params}`,
-    body === undefined ? { headers } : { method: "POST", body: JSON.stringify(body), headers });
+  const url = `http://x/api/?${params}`;
+  const r = body === undefined ? await mf.dispatchFetch(url, { headers })
+    : await mf.dispatchFetch(url, { method: "POST", body: JSON.stringify(body), headers });
   return { status: r.status, body: await r.json() };
 };
+/** @param {string} q */
 const GET = async (q) => unwrap((await call(q)).body);
+/** @param {string} q @param {unknown} [body] */
 const POST = async (q, body) => unwrap((await call(q, body ?? {})).body);
+/** @param {string} path @param {unknown} [body] */
 const DO = async (path, body) => {
+  /** @type {unknown} */
   const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("Miniflare answered no Durable Object namespace for STORE");
   return unwrap(await (await ns.get(ns.idFromName("bio")).fetch(`http://x/${path}`,
     { method: "POST", body: JSON.stringify(body ?? {}) })).json());
 };
-const E = encodeURIComponent;
-const codeOf = (r) => (r && r.ok === true) ? "ok" : (r && typeof r.code === "string") ? r.code : (r && r.reason) || null;
-const must = (l, r) => { if (!r || r.ok === false) throw new Error(`${l}: ${JSON.stringify(r).slice(0, 500)}`); return r; };
+/** `encodeURIComponent`, of a value written out or one the plane answered. @param {unknown} v */
+const E = (v) => encodeURIComponent(String(v));
+/** @param {unknown} r @returns {unknown} */
+const codeOf = (r) => (r && get(r, "ok") === true) ? "ok" : (r && typeof get(r, "code") === "string") ? get(r, "code") : (r && get(r, "reason")) || null;
+/** @param {string} l @param {unknown} r @returns {unknown} */
+const must = (l, r) => { if (!r || get(r, "ok") === false) throw new Error(`${l}: ${JSON.stringify(r).slice(0, 500)}`); return r; };
 const NOW = "2026-07-01T00:00:00Z", LATER = "2026-07-02T00:00:00Z";
+/** @param {unknown} target @param {{viewer?: string, identity?: string, author?: string, by?: string}} [who] */
 const facts = (target, { viewer = "admin", identity, author, by } = {}) =>
   DO(`affordancefacts?target=${E(target)}&viewer=${E(viewer)}`
     + (identity !== undefined ? `&identity=${E(identity)}` : "")
     + (author !== undefined ? `&author=${E(author)}` : "") + (by !== undefined ? `&by=${E(by)}` : ""));
-const offered = async (tok, target) => ((await GET(`op=affordances&token=${tok}&target=${E(target)}`))?.acts ?? []).map((a) => a.id);
+/** @param {unknown} tok @param {unknown} target */
+const offered = async (tok, target) => idsOf(opt(await GET(`op=affordances&token=${tok}&target=${E(target)}`), "acts") ?? [], "acts");
 
-const W = {};
+/** The fixture's projects, by the names the tests give them. @typedef {"PA" | "PB" | "PC" | "PR" | "PH" | "PE" | "PD"} ProjectKey */
+/** A captured file a promotion registers. @typedef {{path: string, sha256: string, encoding: string, bytes: number}} Registered */
+/** A selection of bundles made by a caller: its handle. @typedef {(tok: unknown, ids: unknown[]) => Promise<unknown>} Select */
+/** A promotion, as the caller `as` makes it (a project's by the administrator).
+ *  @typedef {(id: string | null, text: string, type: string, state: string, register?: Registered[], as?: unknown) => Promise<unknown>} Promote */
+/**
+ * The fixture the tests share, made in `before` (PH, PE and PD by the tests that add them). A token or a project's id is
+ * the plane's answer, read as it came.
+ * @typedef {Object} World
+ * @property {unknown} FOUNDER
+ * @property {unknown} RUTH
+ * @property {unknown} IRIS
+ * @property {unknown} PAM
+ * @property {unknown} OLGA
+ * @property {unknown} ZED
+ * @property {unknown} VERA
+ * @property {unknown} NELL
+ * @property {unknown} PA
+ * @property {unknown} PB
+ * @property {unknown} PC
+ * @property {unknown} PR
+ * @property {unknown} PH
+ * @property {unknown} PE
+ * @property {unknown} PD
+ * @property {string} INFO
+ * @property {string} INFO2
+ * @property {string} INQ
+ * @property {string} INQ2
+ * @property {string} ACTN
+ * @property {(name: string) => Promise<unknown>} project
+ * @property {(p: ProjectKey, m: string) => Promise<unknown>} own
+ * @property {(p: ProjectKey, h: string, by: string) => Promise<unknown>} invite
+ * @property {Select} sel
+ * @property {Promote} promote
+ * @property {(id: string) => string} infoMd
+ * @property {(id: string, basis: string, reading: boolean) => string} inquiryMd
+ * @property {(id: string) => Registered[]} reg
+ */
+const W = /** @type {World} the fixture, which `before` fills */ ({});
 before(async () => {
   must("claim", await POST("op=claim", { bootstrapToken: ADM, password: "founder-passphrase-aff" }));
   /* control-plane R83 (T47; credentials R65): a sign-in names the handle, never a role; the founder's handle is `admin` */
-  W.FOUNDER = (await POST("op=login", { handle: "admin", password: "founder-passphrase-aff", device: "own" })).token;
+  W.FOUNDER = get(await POST("op=login", { handle: "admin", password: "founder-passphrase-aff", device: "own" }), "token");
+  /** @param {string} memberId @param {string} role */
   const enrol = async (memberId, role) => {
     const add = await POST(`op=memberadd&token=${ADM}`, { memberId, cover: `cover for ${memberId}`, role,
       capabilities: ["contribute", "publish", "create_projects"] });
-    must(`enroll ${memberId}`, await POST("op=enroll", { invite: add && add.invite, handle: memberId, password: `${memberId}-pass-aff` }));
+    must(`enroll ${memberId}`, await POST("op=enroll", { invite: add && get(add, "invite"), handle: memberId, password: `${memberId}-pass-aff` }));
     const lg = await POST("op=login", { handle: memberId, password: `${memberId}-pass-aff`, device: "own" });
-    if (!lg || !lg.token) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
-    return lg.token;
+    if (!lg || !get(lg, "token")) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
+    return get(lg, "token");
   };
   W.RUTH = await enrol("ruth", "admin");   // an administrator holding no position anywhere
   W.IRIS = await enrol("iris", "member");  // owns PA and PC; joined PB
@@ -105,19 +224,23 @@ before(async () => {
   W.VERA = await enrol("vera", "member");  // sole owner of PR, deactivated
   W.NELL = await enrol("nell", "member");  // on no roster; sees no hidden project
   let seq = 0;
+  /** @type {Promote} */
   const promote = async (id, text, type, state, register = [], as = W.RUTH) => must(`promote ${id ?? type}`, await POST(`op=promote&token=${type === "project" ? ADM : as}`, {
     ...(id ? { bundleId: id } : {}), base: null, snapKey: `aff-${++seq}-${sha(text).slice(0, 6)}`,
     files: [{ path: "bundle.md", text, bytes: text.length, sha256: sha(text) }], register,
     meta: { object_type: type, group: "aff-plane", current_state: state, created: NOW, last_updated: LATER } }));
+  /** @param {string} name */
   const projectMd = (name) => ["---", "object_type: project", `title: "${name}"`, "current_state: forming",
     `created: "${NOW}"`, `last_updated: "${LATER}"`, `objective: "Establish what ${name} is for."`, "references: []",
     "required_strength:", "  capture: B", "  connection: C", "---", "", "## Summary", "", "A project.", "",
     "## Session Log", ""].join("\n");
-  for (const p of ["PA", "PB", "PC", "PR"]) W[p] = (await promote(null, projectMd(`Affordances project ${p}`), "project", "forming")).bundleId;
-  W.project = async (name) => (await promote(null, projectMd(name), "project", "forming")).bundleId;
+  for (const p of /** @type {const} */ (["PA", "PB", "PC", "PR"])) W[p] = get(await promote(null, projectMd(`Affordances project ${p}`), "project", "forming"), "bundleId");
+  W.project = async (name) => get(await promote(null, projectMd(name), "project", "forming"), "bundleId");
+  /** @param {ProjectKey} p @param {string} m */
   const own = (p, m) => DO("projectclaimowner", { projectId: W[p], memberId: m });
   /* D54 (K2408): the founder's viewer sees a hidden project it is neither invited nor joined to only at EXISTENCE, so the
      invitation is asked with the inviting owner's own viewer, as the control plane stamps it */
+  /** @param {ProjectKey} p @param {string} h @param {string} by */
   const invite = (p, h, by) => DO(`projectinvite?projectId=${W[p]}&handle=${h}&by=${by}&viewer=${E(`member:${by}`)}`, {});
   W.own = own; W.invite = invite;
   must("iris owns PA", await own("PA", "iris")); must("pam owns PB", await own("PB", "pam"));
@@ -133,14 +256,18 @@ before(async () => {
   must("pam second owner of PC", await POST(`op=projectowneradd&token=${W.IRIS}&projectId=${W.PC}&handle=pam`));
   must("vera deactivated", await POST(`op=memberset&token=${ADM}`, { memberId: "vera", status: "revoked" }));
 
+  /** @param {string} id @param {string} type @param {string} state @param {string[]} [extra] */
   const fm = (id, type, state, extra = []) => ["---", `id: ${id}`, `object_type: ${type}`, `schema: ${type}@1`,
     `title: "${type} ${id}"`, `current_state: ${state}`, "prior_state: null", `created: "${NOW}"`, `last_updated: "${LATER}"`,
     "produced_by:", "  mode: agent", "  capability_tier: high", "group: aff-plane", ...extra];
   const tail = ["state_history: []", "annotations_open: 0", "reeval_pending:", "  flag: false", "  since: null",
     "  source: null", "visuals: []"];
+  /** @param {string} k @param {string | boolean | null} v */
   const sc = (k, v) => v === null ? [`    ${k}: null`] : typeof v === "boolean" ? [`    ${k}: ${v}`] : [`    ${k}: "${String(v)}"`];
+  /** @param {string} id */
   const infoMd = (id) => [...fm(id, "information", "collected", ["references: []"]), ...tail, "---", "", "## Summary", "",
     "A captured document.", "", "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
+  /** @param {string} id @param {string} basis @param {boolean} reading */
   const inquiryMd = (id, basis, reading) => [...fm(id, "inquiry", "open", ["references:", `  - target: ${basis}`,
     "    rel: cites", "    status: confirmed"]), ...tail, "surfaced_by: agent", 'disposition_reason: ""',
     "basis:", `  - target: ${basis}`, "    role: supports",
@@ -152,11 +279,13 @@ before(async () => {
       ...sc("ground", "g1"), ...sc("grade", "B"), ...sc("grade_axis", "capture"), ...sc("grade_source", "capture")] : []),
     "---", "", "## Question", "", "Did it?", "", word("conformance.rests"), "", "## Conclusion", "",
     word("conformance.falsify"), "", "## Session Log", "", "## Review Notes", ""].join("\n");
+  /** @param {string} id */
   const actnMd = (id) => [...fm(id, "action", "planned", ["references: []"]), ...tail, "action_kind: records_request",
     "target_body:", "  name: The records office", "---", "", "## Request", "", "Records.", "", "## Session Log", "",
     "## Review Notes", ""].join("\n");
   W.INFO = "INFO-2026-9400-ledger"; W.INFO2 = "INFO-2026-9401-minutes";
   W.INQ = "INQ-2026-9400-transfer"; W.INQ2 = "INQ-2026-9401-follow"; W.ACTN = "ACTN-2026-9400-request";
+  /** @param {string} id @returns {Registered[]} */
   const reg = (id) => [{ path: "snapshots/doc.bin", sha256: sha(`capture-of-${id}`), encoding: "binary", bytes: 10 }];
   await promote(W.INFO, infoMd(W.INFO), "information", "collected", reg(W.INFO));
   await promote(W.INFO2, infoMd(W.INFO2), "information", "collected", reg(W.INFO2));
@@ -164,7 +293,10 @@ before(async () => {
   await promote(W.INQ2, inquiryMd(W.INQ2, W.INQ, false), "inquiry", "open");   // a working inquiry resting on INQ
   await promote(W.ACTN, actnMd(W.ACTN), "action", "planned");
   /* iris's project PA cites both documents; the second citation is then severed. */
-  const sel = async (tok, ids) => must("select", await POST(`op=select&token=${tok}&kind=enumerated`, { ids })).handle;
+  /** @type {Select} */
+
+  const sel = async (tok, ids) => get(must("select", await POST(`op=select&token=${tok}&kind=enumerated`, { ids })), "handle");
+
   W.sel = sel;
   Object.assign(W, { promote, infoMd, inquiryMd, reg });
   must("PA cites INFO", await GET(`op=cite&token=${W.IRIS}&project=${W.PA}&handle=${await sel(W.IRIS, [W.INFO])}&note=basis`));
@@ -174,14 +306,14 @@ before(async () => {
 
 /* ============================================================ R13–R16, R23: the facts */
 test("R13: no target is NO_TARGET; an absent bundle and one the viewer may not see are both NO_SUCH_BUNDLE, alike", async () => {
-  assert.equal((await DO("affordancefacts?viewer=admin")).reason, "NO_TARGET");
+  assert.equal(get(await DO("affordancefacts?viewer=admin"), "reason"), "NO_TARGET");
   const absent = await facts("PRJ-2026-9999-nowhere", { viewer: "member:nell" });
   const hidden = await facts(W.PA, { viewer: "member:nell" });
-  assert.equal(absent.reason, "NO_SUCH_BUNDLE"); assert.equal(hidden.reason, "NO_SUCH_BUNDLE");
-  assert.deepEqual(Object.keys(hidden).sort(), Object.keys(absent).sort());
-  assert.deepEqual({ ...hidden, target: null }, { ...absent, target: null });
+  assert.equal(get(absent, "reason"), "NO_SUCH_BUNDLE"); assert.equal(get(hidden, "reason"), "NO_SUCH_BUNDLE");
+  assert.deepEqual(keysOf(hidden).sort(), keysOf(absent).sort());
+  assert.deepEqual({ ...membersOf(hidden), target: null }, { ...membersOf(absent), target: null });
   const seen = await facts(W.PA, { viewer: "member:iris" });
-  assert.equal(seen.ok, true);
+  assert.equal(get(seen, "ok"), true);
 });
 
 const FACT_KEYS = ["ok", "target", "object_type", "declared_type", "current_state", "criticality", "case_member",
@@ -197,73 +329,74 @@ const ACTION_KEYS = ["clock", "closed", "drafts", "entries", "escalation", "hold
 test("R14 R51 R52: the answer carries exactly R14's facts, with their sub-keys, and an action's own facts only on an action", async () => {
   for (const id of [W.INFO, W.INQ, W.ACTN, W.PA]) {
     const f = await facts(id, { viewer: "member:iris", identity: "member:iris", author: "member:iris", by: "iris" });
-    assert.deepEqual(Object.keys(f).sort(), FACT_KEYS, id);
-    assert.deepEqual(Object.keys(f.rested_on).sort(), ["frozen", "severed", "working"]);
-    assert.deepEqual(Object.keys(f.cites_in).sort(), ["confirmed", "severed"]);
-    assert.deepEqual(Object.keys(f.cites_out).sort(), ["confirmed", "severed", "severed_reinstatable"]);
-    assert.deepEqual(Object.keys(f.cited_by_case).sort(), ["confirmed", "severed"]);
-    assert.deepEqual(Object.keys(f.legs_in).sort(), ["live", "severed"]);
-    if (id !== W.INFO) assert.deepEqual(f.legs_in, { live: null, severed: null }, `R55: ${id} is no information`);
-    assert.equal(f.target, id);
+    assert.deepEqual(keysOf(f).sort(), FACT_KEYS, `${id}`);
+    assert.deepEqual(keysOf(get(f, "rested_on")).sort(), ["frozen", "severed", "working"]);
+    assert.deepEqual(keysOf(get(f, "cites_in")).sort(), ["confirmed", "severed"]);
+    assert.deepEqual(keysOf(get(f, "cites_out")).sort(), ["confirmed", "severed", "severed_reinstatable"]);
+    assert.deepEqual(keysOf(get(f, "cited_by_case")).sort(), ["confirmed", "severed"]);
+    assert.deepEqual(keysOf(get(f, "legs_in")).sort(), ["live", "severed"]);
+    if (id !== W.INFO) assert.deepEqual(get(f, "legs_in"), { live: null, severed: null }, `R55: ${id} is no information`);
+    assert.equal(get(f, "target"), id);
     if (id === W.ACTN) {
-      assert.deepEqual(Object.keys(f.action).sort(), ACTION_KEYS);
-      assert.deepEqual(Object.keys(f.action.entries).sort(), ["all", "received", "received_unmarked", "sent"]);
+      assert.deepEqual(keysOf(get(f, "action")).sort(), ACTION_KEYS);
+      assert.deepEqual(keysOf(get(f, "action", "entries")).sort(), ["all", "received", "received_unmarked", "sent"]);
       /* R52: the standing dated proposals' keys, and escalation's stop, reopening and stage-7 purposes */
-      assert.deepEqual(Object.keys(f.action.clock).sort(), ["dated", "entries", "proposals", "reminders_room"]);
-      assert.deepEqual(Object.keys(f.action.escalation).sort(),
+      assert.deepEqual(keysOf(get(f, "action", "clock")).sort(), ["dated", "entries", "proposals", "reminders_room"]);
+      assert.deepEqual(keysOf(get(f, "action", "escalation")).sort(),
         ["attach_purposes", "attachable", "openable", "reopenable", "stoppable"]);
-    } else assert.equal(f.action, null, id);
+    } else assert.equal(get(f, "action"), null, `${id}`);
   }
 });
 
 test("R14: declared_type, basis_legs and the reading states come from the document's own front matter", async () => {
   const q = await facts(W.INQ);
-  assert.deepEqual([q.object_type, q.declared_type, q.current_state, q.basis_legs, q.basis_version_states, q.basis_versions],
+  assert.deepEqual([get(q, "object_type"), get(q, "declared_type"), get(q, "current_state"), get(q, "basis_legs"),
+    get(q, "basis_version_states"), get(q, "basis_versions")],
     ["inquiry", "inquiry", "open", 1, ["suggested"], 1]);
   const q2 = await facts(W.INQ2);
-  assert.deepEqual([q2.basis_legs, q2.basis_version_states, q2.basis_versions], [1, [], 0]);
+  assert.deepEqual([get(q2, "basis_legs"), get(q2, "basis_version_states"), get(q2, "basis_versions")], [1, [], 0]);
   /* N345: neither document carries `contradiction`; a type that is not an inquiry reads null (the true arm is driven
      over contradiction's fixture, contradiction.test.mjs) */
-  assert.deepEqual([q.contradiction_inquiry, q2.contradiction_inquiry], [false, false]);
-  for (const id of [W.INFO, W.ACTN, W.PA]) assert.equal((await facts(id, { viewer: "member:iris" })).contradiction_inquiry, null, id);
+  assert.deepEqual([get(q, "contradiction_inquiry"), get(q2, "contradiction_inquiry")], [false, false]);
+  for (const id of [W.INFO, W.ACTN, W.PA]) assert.equal(get(await facts(id, { viewer: "member:iris" }), "contradiction_inquiry"), null, `${id}`);
   /* N365: contradiction_sides_seen is null wherever contradiction_inquiry is not true (its true and false arms are
      driven over contradiction's fixture) */
-  for (const id of [W.INQ, W.INQ2, W.INFO, W.ACTN, W.PA]) assert.equal((await facts(id, { viewer: "member:iris" })).contradiction_sides_seen, null, id);
+  for (const id of [W.INQ, W.INQ2, W.INFO, W.ACTN, W.PA]) assert.equal(get(await facts(id, { viewer: "member:iris" }), "contradiction_sides_seen"), null, `${id}`);
 });
 
-test("R14: the citation facts are the ones the acts refuse on — a live and a severed citation from a project, counted "
-   + "on both ends, and a severed edge onto a live target reinstatable", async () => {
+test("R14: the citation facts are the ones the acts refuse on — a live and a severed citation from a project, counted on both ends, and a severed edge onto a live target reinstatable", async () => {
   const pa = await facts(W.PA, { viewer: "member:iris", identity: "member:iris", by: "iris" });
-  assert.deepEqual(pa.cites_out, { confirmed: 1, severed: 1, severed_reinstatable: 1 });
+  assert.deepEqual(get(pa, "cites_out"), { confirmed: 1, severed: 1, severed_reinstatable: 1 });
   const i1 = await facts(W.INFO), i2 = await facts(W.INFO2);
-  assert.deepEqual([i1.cited_by_case, i2.cited_by_case], [{ confirmed: 1, severed: 0 }, { confirmed: 0, severed: 1 }]);
+  assert.deepEqual([get(i1, "cited_by_case"), get(i2, "cited_by_case")], [{ confirmed: 1, severed: 0 }, { confirmed: 0, severed: 1 }]);
   /* agreement: sever is offered on INFO and reinstate on INFO2, and each act is accepted there. */
   assert.ok((await offered(W.IRIS, W.INFO)).includes("sever"));
   assert.ok((await offered(W.IRIS, W.INFO2)).includes("reinstate"));
   assert.ok(!(await offered(W.IRIS, W.INFO)).includes("reinstate"));
   /* each offered act performed by the caller it was offered to, and taken back, so the scene the later tests read stands */
+  /** @param {string} op @param {string} id @param {string} why */
   const move = async (op, id, why) => codeOf(await GET(`op=${op}&token=${W.IRIS}&project=${W.PA}`
     + `&handle=${await W.sel(W.IRIS, [id])}&reason=${E(why)}`));
   assert.equal(await move("sever", W.INFO, "checked offer"), "ok");
   assert.equal(await move("reinstate", W.INFO, "restored"), "ok");
   assert.equal(await move("reinstate", W.INFO2, "checked offer"), "ok");
   assert.equal(await move("sever", W.INFO2, "no longer relied on"), "ok");
-  assert.deepEqual([(await facts(W.INFO)).cited_by_case, (await facts(W.INFO2)).cited_by_case],
+  assert.deepEqual([get(await facts(W.INFO), "cited_by_case"), get(await facts(W.INFO2), "cited_by_case")],
     [{ confirmed: 1, severed: 0 }, { confirmed: 0, severed: 1 }]);
 });
 
 test("R14: what rests on an inquiry is counted through inquiry's live-leg predicate — the working inquiry resting on it", async () => {
   const q = await facts(W.INQ);
-  assert.equal(q.rested_on.working, 1);
-  assert.equal((await facts(W.INQ2)).rested_on.working, 0);
+  assert.equal(get(q, "rested_on", "working"), 1);
+  assert.equal(get(await facts(W.INQ2), "rested_on", "working"), 0);
   /* and divide, which refuses while a working leg rests on the question, is withheld there (R8's condition) */
   assert.ok(!(await offered(W.IRIS, W.INQ)).includes("inquirydivide"));
 });
 
 test("R14 R15: machine is asked of `author` through isMachineIdentity, null when no author was sent", async () => {
-  assert.equal((await facts(W.INQ, { author: "member:iris" })).actor_is_machine, false);
-  assert.equal((await facts(W.INQ, { author: "token:member" })).actor_is_machine, true);
-  assert.equal((await facts(W.INQ)).actor_is_machine, null);
+  assert.equal(get(await facts(W.INQ, { author: "member:iris" }), "actor_is_machine"), false);
+  assert.equal(get(await facts(W.INQ, { author: "token:member" }), "actor_is_machine"), true);
+  assert.equal(get(await facts(W.INQ), "actor_is_machine"), null);
 });
 
 test("R15: positional facts are asked of who the caller is (identity), not of what it may see (viewer)", async () => {
@@ -271,51 +404,52 @@ test("R15: positional facts are asked of who the caller is (identity), not of wh
      PA); D54: an administrator's sight of hidden PA is EXISTENCE, driven in its own test below */
   const asOlga = await facts(W.PA, { viewer: "member:pam", identity: "member:olga" });
   const asIris = await facts(W.PA, { viewer: "member:pam", identity: "member:iris" });
-  assert.deepEqual([asOlga.project_owner, asOlga.project_target_owner, asOlga.project_participant], [false, false, false]);
-  assert.deepEqual([asIris.project_owner, asIris.project_target_owner, asIris.project_participant], [true, true, true]);
+  assert.deepEqual([get(asOlga, "project_owner"), get(asOlga, "project_target_owner"), get(asOlga, "project_participant")], [false, false, false]);
+  assert.deepEqual([get(asIris, "project_owner"), get(asIris, "project_target_owner"), get(asIris, "project_participant")], [true, true, true]);
   /* identity absent: the viewer's own member answers */
   const viewerOnly = await facts(W.PA, { viewer: "member:iris" });
-  assert.deepEqual([viewerOnly.project_owner, viewerOnly.project_target_owner], [true, true]);
+  assert.deepEqual([get(viewerOnly, "project_owner"), get(viewerOnly, "project_target_owner")], [true, true]);
   /* a caller with no roster position (a class credential) reads null */
   const cls = await facts(W.PA, { viewer: "member:pam", identity: "class:member" });
-  assert.deepEqual([cls.project_owner, cls.project_target_owner, cls.project_participant], [null, null, null]);
+  assert.deepEqual([get(cls, "project_owner"), get(cls, "project_target_owner"), get(cls, "project_participant")], [null, null, null]);
 });
 
 test("R15: roster is asked of `by`, never of identity", async () => {
   const f = await facts(W.PA, { viewer: "member:pam", identity: "member:olga", by: "iris" });
-  assert.deepEqual([f.roster.owner, f.roster.state], [true, "joined"]);
+  assert.deepEqual([get(f, "roster", "owner"), get(f, "roster", "state")], [true, "joined"]);
   const g = await facts(W.PA, { viewer: "member:pam", identity: "member:iris", by: "olga" });
-  assert.deepEqual([g.roster.owner, g.roster.state], [false, "invited"]);
-  assert.equal((await facts(W.PA, { viewer: "member:pam", identity: "member:iris" })).roster, null);
+  assert.deepEqual([get(g, "roster", "owner"), get(g, "roster", "state")], [false, "invited"]);
+  assert.equal(get(await facts(W.PA, { viewer: "member:pam", identity: "member:iris" }), "roster"), null);
+
 });
 
 /* N874 (K2726; T44-9): plane's T44-13 stamps an `ai` caller's `by` as control-plane R17's `class:ai/<tokenId>`, where
    the generic forward stamped `class:ai`. A credential's stamp names no participation row, so the roster is null for
    both forms, alike, on every project and at a hidden project's EXISTENCE (R15), and both are offered the same acts,
    none of them a roster act (R10, R18); the members' rosters, read beside them, are not null (negative control). */
-test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<tokenId>` exactly as `class:ai` and a bearer's "
-   + "`class:<cls>` — on every project and at a hidden one's EXISTENCE, so the two forms answer alike and are offered no "
-   + "roster act; a member's `by` still reads a roster", async () => {
+test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<tokenId>` exactly as `class:ai` and a bearer's `class:<cls>` — on every project and at a hidden one's EXISTENCE, so the two forms answer alike and are offered no roster act; a member's `by` still reads a roster", async () => {
   const ROSTER = ["projectinvite", "projectjoin", "projectleave", "projectremove", "projectowneradd",
     "projectownerremove", "projectownerrescue"];   /* projectvisibilityset is asked of identity, not `by` (R15) */
   const STAMPS = ["class:ai", "class:ai/tok-aff-1", "class:ai/9f2c", "class:member", "token:member"];
-  const cases = [...["PA", "PB", "PC"].map((p) => [W[p], { viewer: "member:pam", identity: "member:pam", author: "member:pam" }]),
+  /** @type {[unknown, {viewer: string, identity: string, author: string}][]} */
+  const cases = [.../** @type {const} */ (["PA", "PB", "PC"]).map((p) => /** @type {[unknown, {viewer: string, identity: string, author: string}]} */ ([W[p], { viewer: "member:pam", identity: "member:pam", author: "member:pam" }])),
     /* PR at EXISTENCE: hidden, its sole owner deactivated, seen by an administrator neither invited nor joined (D54) */
     [W.PR, { viewer: "member:ruth", identity: "member:ruth", author: "member:ruth" }]];
   for (const [p, who] of cases) {
     const base = await facts(p, { ...who, by: "class:ai" });
-    assert.equal(base.ok, true, JSON.stringify(base).slice(0, 300));
+    assert.equal(get(base, "ok"), true, JSON.stringify(base).slice(0, 300));
     for (const by of STAMPS) {
       const f = await facts(p, { ...who, by });
-      assert.equal(f.roster, null, `${p} ${by}`);
+      assert.equal(get(f, "roster"), null, `${p} ${by}`);
+
       assert.deepEqual(f, base, `${p}: ${by} answers as class:ai`);
-      assert.deepEqual(deriveActs(f).map((a) => a.id).filter((id) => ROSTER.includes(id)), [], `${p} ${by}`);
+      assert.deepEqual(idsOf(deriveActs(f), "acts").filter((id) => holds(ROSTER, id)), [], `${p} ${by}`);
     }
   }
   /* negative control: the same projects asked with a member's `by` read a roster, and ruth's rescue of PR is open */
-  assert.deepEqual([(await facts(W.PA, { viewer: "member:pam", by: "iris" })).roster.owner,
-                    (await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" })).roster.rescue_open], [true, true]);
-  assert.ok(deriveActs(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" })).some((a) => a.id === "projectownerrescue"));
+  assert.deepEqual([get(await facts(W.PA, { viewer: "member:pam", by: "iris" }), "roster", "owner"),
+                    get(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" }), "roster", "rescue_open")], [true, true]);
+  assert.ok(list(deriveActs(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" })), "acts").some((a) => get(a, "id") === "projectownerrescue"));
   /* and the act agrees (R18): a credential stamp is no administrator, so the rescue the null withholds is refused it */
   for (const by of ["class:ai", "class:ai/tok-aff-1"])
     assert.equal(codeOf(await DO(`projectownerrescue?projectId=${W.PR}&handle=ruth&by=${E(by)}&viewer=admin`,
@@ -324,28 +458,29 @@ test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<toke
 
 test("R15: each positional fact is null on a target of the wrong type", async () => {
   const inq = await facts(W.INQ, { identity: "member:iris", by: "iris" });
-  assert.deepEqual([inq.project_target_owner, inq.project_participant, inq.roster], [null, null, null]);
+  assert.deepEqual([get(inq, "project_target_owner"), get(inq, "project_participant"), get(inq, "roster")], [null, null, null]);
   const pa = await facts(W.PA, { viewer: "member:iris", identity: "member:iris", by: "iris" });
-  assert.deepEqual([pa.concludes_for_project, pa.concluded_for_project, pa.edition_warranted_for_project], [null, null, null]);
+  assert.deepEqual([get(pa, "concludes_for_project"), get(pa, "concluded_for_project"), get(pa, "edition_warranted_for_project")], [null, null, null]);
   for (const id of [W.INFO, W.ACTN]) {
     const f = await facts(id, { identity: "member:iris", by: "iris" });
-    assert.deepEqual([f.project_target_owner, f.project_participant, f.roster, f.concludes_for_project,
-      f.concluded_for_project, f.edition_warranted_for_project], [null, null, null, null, null, null], id);
+    assert.deepEqual([get(f, "project_target_owner"), get(f, "project_participant"), get(f, "roster"), get(f, "concludes_for_project"),
+      get(f, "concluded_for_project"), get(f, "edition_warranted_for_project")], [null, null, null, null, null, null], id);
   }
+
 });
 
-test("R16 R14: facts are counts, never ids — cites_in, cited_by_case, cites_out and rested_on are numbers, and no "
-   + "fact names a bundle other than the target", async () => {
-  const counts = (o) => Object.values(o).every((v) => Number.isInteger(v) && v >= 0);
+test("R16 R14: facts are counts, never ids — cites_in, cited_by_case, cites_out and rested_on are numbers, and no fact names a bundle other than the target", async () => {
+  /** @param {unknown} o */
+  const counts = (o) => valuesOf(o).every((v) => Number.isInteger(v) && typeof v === "number" && v >= 0);
   const i1 = await facts(W.INFO), i2 = await facts(W.INFO2);
   /* INFO is cited by PA and by INQ's basis leg (a question writes `rel: cites` too); INFO2's one citation was severed */
-  assert.deepEqual([i1.cites_in, i2.cites_in], [{ confirmed: 2, severed: 0 }, { confirmed: 0, severed: 1 }]);
+  assert.deepEqual([get(i1, "cites_in"), get(i2, "cites_in")], [{ confirmed: 2, severed: 0 }, { confirmed: 0, severed: 1 }]);
   for (const id of [W.INFO, W.INFO2, W.INQ, W.INQ2, W.ACTN, W.PA]) {
     const f = await facts(id, { viewer: "member:iris", identity: "member:iris", by: "iris", author: "member:iris" });
-    for (const k of ["cites_in", "cited_by_case", "cites_out", "rested_on"]) assert.ok(counts(f[k]), `${id}.${k}: ${JSON.stringify(f[k])}`);
-    for (const k of ["basis_legs", "basis_versions"]) assert.ok(Number.isInteger(f[k]), `${id}.${k}`);
-    const text = JSON.stringify({ ...f, target: null });
-    for (const other of [W.INFO, W.INFO2, W.INQ, W.INQ2, W.ACTN, W.PA, W.PB, W.PC, W.PR]) assert.ok(!text.includes(other), `${id}: ${other}`);
+    for (const k of ["cites_in", "cited_by_case", "cites_out", "rested_on"]) assert.ok(counts(get(f, k)), `${id}.${k}: ${JSON.stringify(get(f, k))}`);
+    for (const k of ["basis_legs", "basis_versions"]) assert.ok(Number.isInteger(get(f, k)), `${id}.${k}`);
+    const text = JSON.stringify({ ...membersOf(f), target: null });
+    for (const other of [W.INFO, W.INFO2, W.INQ, W.INQ2, W.ACTN, W.PA, W.PB, W.PC, W.PR]) assert.ok(!text.includes(`${other}`), `${id}: ${other}`);
   }
 });
 
@@ -353,17 +488,17 @@ test("R23: the joined-project predicates are asked only for the caller's own mem
   /* PA (iris owns and joined it; hidden) cites INFO, which INQ rests on — PA does not cite INQ, so iris concludes nothing yet */
   const own = await facts(W.INQ, { viewer: "member:iris", identity: "member:iris" });
   const olga = await facts(W.INQ, { viewer: "member:olga", identity: "member:olga" });
-  assert.equal(olga.concludes_for_project, false);
-  assert.equal(typeof own.concludes_for_project, "boolean");
+  assert.equal(get(olga, "concludes_for_project"), false);
+  assert.equal(typeof get(own, "concludes_for_project"), "boolean");
   /* PA cites INQ: iris, who joined PA, now concludes for a project; olga (invited, never joined) does not;
      and iris's identity asked under nell's sight (who sees no hidden project) concludes nothing */
   must("PA cites INQ", await GET(`op=cite&token=${W.IRIS}&project=${W.PA}&handle=${await W.sel(W.IRIS, [W.INQ])}&note=basis`));
-  assert.equal((await facts(W.INQ, { viewer: "member:iris", identity: "member:iris" })).concludes_for_project, true);
-  assert.equal((await facts(W.INQ, { viewer: "member:olga", identity: "member:olga" })).concludes_for_project, false);
-  assert.equal((await facts(W.INQ, { viewer: "member:nell", identity: "member:iris" })).concludes_for_project, false);
-  assert.equal((await facts(W.INQ, { viewer: "admin", identity: "member:olga" })).concludes_for_project, false);
+  assert.equal(get(await facts(W.INQ, { viewer: "member:iris", identity: "member:iris" }), "concludes_for_project"), true);
+  assert.equal(get(await facts(W.INQ, { viewer: "member:olga", identity: "member:olga" }), "concludes_for_project"), false);
+  assert.equal(get(await facts(W.INQ, { viewer: "member:nell", identity: "member:iris" }), "concludes_for_project"), false);
+  assert.equal(get(await facts(W.INQ, { viewer: "admin", identity: "member:olga" }), "concludes_for_project"), false);
   /* D54: the founder's sight of hidden PA is EXISTENCE, so iris's identity under it concludes for no project there */
-  assert.equal((await facts(W.INQ, { viewer: "admin", identity: "member:iris" })).concludes_for_project, false);
+  assert.equal(get(await facts(W.INQ, { viewer: "admin", identity: "member:iris" }), "concludes_for_project"), false);
 });
 
 /* D54 (K2408; membership R44, R60; J1's reading of R13, R14): an administrator, the founder included, neither invited
@@ -371,9 +506,7 @@ test("R23: the joined-project predicates are asked only for the caller's own mem
    positions and the rescue's one fact, so the rescue is the one act offered there, exactly where it is accepted (R18).
    Negative controls (K874): a member who is no administrator is answered NO_SUCH_BUNDLE as for an absent id; the same
    administrator on a discoverable project, and an invited administrator, see it whole (R14's facts in full). */
-test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hidden project is answered at EXISTENCE — "
-   + "no content fact, the rescue offered exactly where it is accepted and nothing else; a discoverable project, or an "
-   + "invited administrator, is seen whole; a member who is no administrator gets NO_SUCH_BUNDLE", async () => {
+test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hidden project is answered at EXISTENCE — no content fact, the rescue offered exactly where it is accepted and nothing else; a discoverable project, or an invited administrator, is seen whole; a member who is no administrator gets NO_SUCH_BUNDLE", async () => {
   const PH = await W.project("Affordances project PH"), PE = await W.project("Affordances project PE");
   W.PH = PH; must("iris owns PH", await W.own("PH", "iris"));
   W.PE = PE; must("iris owns PE", await W.own("PE", "iris"));
@@ -385,20 +518,20 @@ test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hi
   for (const viewer of ["admin", "member:ruth"]) {
     const by = viewer === "admin" ? "admin" : "ruth";
     const f = await facts(PH, { viewer, identity: viewer, author: viewer, by });
-    assert.deepEqual(Object.keys(f).sort(), FACT_KEYS, viewer);
-    assert.deepEqual([f.ok, f.target, f.object_type], [true, PH, "project"], viewer);
-    for (const k of CONTENT) assert.equal(f[k], null, `${viewer}: ${k}`);
-    for (const k of COUNTS) assert.ok(Object.values(f[k]).every((v) => v === null), `${viewer}: ${k}`);
-    assert.deepEqual([f.project_target_owner, f.project_participant], [false, false], viewer);
-    assert.deepEqual(f.roster, { owner: false, state: null, owner_floor_clear: null, other_owner_committed: null,
+    assert.deepEqual(keysOf(f).sort(), FACT_KEYS, viewer);
+    assert.deepEqual([get(f, "ok"), get(f, "target"), get(f, "object_type")], [true, PH, "project"], viewer);
+    for (const k of CONTENT) assert.equal(get(f, k), null, `${viewer}: ${k}`);
+    for (const k of COUNTS) assert.ok(valuesOf(get(f, k)).every((v) => v === null), `${viewer}: ${k}`);
+    assert.deepEqual([get(f, "project_target_owner"), get(f, "project_participant")], [false, false], viewer);
+    assert.deepEqual(get(f, "roster"), { owner: false, state: null, owner_floor_clear: null, other_owner_committed: null,
                                  rescue_open: false }, viewer);
-    assert.deepEqual(deriveActs(f).map((a) => a.id), [], `${viewer}: PH's owner is active, so no rescue`);
+    assert.deepEqual(idsOf(deriveActs(f), "acts"), [], `${viewer}: PH's owner is active, so no rescue`);
   }
   /* PR: hidden, its sole owner deactivated — the rescue is open to ruth, offered, and accepted (a parameter's refusal) */
   const pr = await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", author: "member:ruth", by: "ruth" });
-  assert.equal(pr.current_state, null);
-  assert.equal(pr.roster.rescue_open, true);
-  assert.deepEqual(deriveActs(pr).map((a) => a.id), ["projectownerrescue"]);
+  assert.equal(get(pr, "current_state"), null);
+  assert.equal(get(pr, "roster", "rescue_open"), true);
+  assert.deepEqual(idsOf(deriveActs(pr), "acts"), ["projectownerrescue"]);
   assert.deepEqual(await offered(W.RUTH, W.PR), ["projectownerrescue"]);
   assert.equal(codeOf(await POST(`op=projectownerrescue&token=${W.RUTH}&projectId=${W.PR}&handle=__nobody__&reason=${E("stranded")}`)),
     "NO_SUCH_HANDLE");
@@ -406,23 +539,24 @@ test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hi
   assert.equal(codeOf(await GET(`op=cite&token=${W.RUTH}&project=${W.PR}&handle=${await W.sel(W.RUTH, [W.INFO])}&note=basis`)),
     "PROJECT_SEEN_NOT_A_PARTICIPANT");
   /* R16: nothing names a bundle but the target, and nothing of the project's contents (its title) is told */
-  assert.ok(!JSON.stringify({ ...pr, target: null }).includes(W.PR));
+  assert.ok(!JSON.stringify({ ...membersOf(pr), target: null }).includes(`${W.PR}`));
   /* negative control: a member who is no administrator sees the hidden project not at all */
   const nell = await facts(PH, { viewer: "member:nell", identity: "member:nell", by: "nell" });
   const absent = await facts("PRJ-2026-9999-nowhere", { viewer: "member:nell" });
-  assert.deepEqual({ ...nell, target: null }, { ...absent, target: null });
-  assert.equal(nell.reason, "NO_SUCH_BUNDLE");
+  assert.deepEqual({ ...membersOf(nell), target: null }, { ...membersOf(absent), target: null });
+  assert.equal(get(nell, "reason"), "NO_SUCH_BUNDLE");
   /* negative control: discoverable, the administrator is at FULL, R14's facts in full */
   for (const viewer of ["admin", "member:ruth"]) {
     const f = await facts(PE, { viewer, identity: viewer, by: viewer === "admin" ? "admin" : "ruth" });
-    assert.deepEqual([f.ok, f.current_state, f.cites_out], [true, "forming", { confirmed: 0, severed: 0, severed_reinstatable: 0 }], viewer);
-    assert.equal(typeof f.roster.owner_floor_clear, "boolean", viewer);
+    assert.deepEqual([get(f, "ok"), get(f, "current_state"), get(f, "cites_out")], [true, "forming", { confirmed: 0, severed: 0, severed_reinstatable: 0 }], viewer);
+    assert.equal(typeof get(f, "roster", "owner_floor_clear"), "boolean", viewer);
   }
   /* negative control: invited, the administrator is at FULL on the hidden project too */
   must("invite ruth to PH", await W.invite("PH", "ruth", "iris"));
   const invited = await facts(PH, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" });
-  assert.deepEqual([invited.current_state, invited.roster.state, typeof invited.roster.owner_floor_clear],
+  assert.deepEqual([get(invited, "current_state"), get(invited, "roster", "state"), typeof get(invited, "roster", "owner_floor_clear")],
     ["forming", "invited", "boolean"]);
+
   assert.ok((await offered(W.RUTH, PH)).includes("projectjoin"));
 });
 
@@ -432,17 +566,16 @@ test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hi
    and reinstated by the act with that question as its citing object; R9 keeps the inquiry target's offer to the case
    citations, and R55 offers the leg acts on an information target, so here the leg act is accepted and not offered — a
    withholding R18 allows (it forbids offering what is refused), never an offer the act refuses. */
-test("R14 R9 R18 R55: on an inquiry target, sever and reinstate track the case citations counted in cited_by_case — a "
-   + "question cited only by another question's leg is offered neither, the leg's own sever and reinstate are accepted "
-   + "(citation R15), and every offer agrees with the act", async () => {
+test("R14 R9 R18 R55: on an inquiry target, sever and reinstate track the case citations counted in cited_by_case — a question cited only by another question's leg is offered neither, the leg's own sever and reinstate are accepted (citation R15), and every offer agrees with the act", async () => {
   const QX = "INQ-2026-9402-shared", QY = "INQ-2026-9403-citer";
   await W.promote(QX, W.inquiryMd(QX, W.INFO, false), "inquiry", "open");
   await W.promote(QY, W.inquiryMd(QY, QX, false), "inquiry", "open");   // a question resting on QX writes `rel: cites`
   const at = async () => {
     const f = await facts(QX, { viewer: "member:iris", identity: "member:iris", by: "iris" });
     const acts = await offered(W.IRIS, QX);
-    return [f.cites_in, f.cited_by_case, acts.includes("sever"), acts.includes("reinstate")];
+    return [get(f, "cites_in"), get(f, "cited_by_case"), acts.includes("sever"), acts.includes("reinstate")];
   };
+  /** @param {string} op @param {unknown} project @param {string} [reason] */
   const act = async (op, project, reason) => codeOf(await GET(`op=${op}&token=${W.IRIS}&project=${E(project)}`
     + `&handle=${await W.sel(W.IRIS, [QX])}${reason ? `&reason=${E(reason)}` : "&note=basis"}`));
   /* cited by a question alone: neither offered (no case cites it, R9); the question's own leg is severed and reinstated
@@ -473,11 +606,10 @@ test("R14 R9 R18 R55: on an inquiry target, sever and reinstate track the case c
    `sever` and `reinstate` with the question as citing object, so each is offered where a question the viewer may see
    holds a leg on it, live for `sever` and severed for `reinstate` (`legs_in`, R14), and every offer agrees with the act.
    A question that belongs to project PB (`project:`, membership R43) is seen by iris, who joined PB, and not by nell. */
-test("R55 R14 R16 R18: on an information target, sever is offered where a visible question holds a live leg on it and "
-   + "reinstate where one holds a severed leg, each accepted from that caller; a question the viewer may not see offers "
-   + "neither and is not counted; the facts are counts, naming no question", async () => {
+test("R55 R14 R16 R18: on an information target, sever is offered where a visible question holds a live leg on it and reinstate where one holds a severed leg, each accepted from that caller; a question the viewer may not see offers neither and is not counted; the facts are counts, naming no question", async () => {
   const D = "INFO-2026-9403-memo", DH = "INFO-2026-9404-note";
   const QL = "INQ-2026-9404-open", QH = "INQ-2026-9405-held", QH2 = "INQ-2026-9406-held";
+  /** @param {string} md */
   const inPB = (md) => md.replace("group: aff-plane", `group: aff-plane\nproject: ${W.PB}`);
   await W.promote(D, W.infoMd(D), "information", "collected", W.reg(D));
   await W.promote(DH, W.infoMd(DH), "information", "collected", W.reg(DH));
@@ -485,24 +617,28 @@ test("R55 R14 R16 R18: on an information target, sever is offered where a visibl
   /* promotion R53 (G74): a document stating a project is filed by a member of it; iris joined PB */
   await W.promote(QH, inPB(W.inquiryMd(QH, D, false)), "inquiry", "open", [], W.IRIS);
   await W.promote(QH2, inPB(W.inquiryMd(QH2, DH, false)), "inquiry", "open", [], W.IRIS);
+  /** @type {{iris: [unknown, string], nell: [unknown, string]}} */
   const who = { iris: [W.IRIS, "member:iris"], nell: [W.NELL, "member:nell"] };
+  /** @param {string} target @param {"iris" | "nell"} m */
   const at = async (target, m) => {
     const [tok, viewer] = who[m];
     const f = await facts(target, { viewer, identity: viewer, by: m });
     const acts = await offered(tok, target);
-    return [f.legs_in, f.cited_by_case, acts.includes("sever"), acts.includes("reinstate")];
+    return [get(f, "legs_in"), get(f, "cited_by_case"), acts.includes("sever"), acts.includes("reinstate")];
   };
+  /** @param {"iris" | "nell"} m @param {string} op @param {string} q @param {string} target @param {string} reason */
   const act = async (m, op, q, target, reason) => codeOf(await GET(`op=${op}&token=${who[m][0]}&project=${E(q)}`
     + `&handle=${await W.sel(who[m][0], [target])}&reason=${E(reason)}`));
   /* the instrument: nell sees QL and not the questions that belong to PB */
-  assert.equal((await facts(QL, { viewer: "member:nell" })).ok, true);
-  assert.equal((await facts(QH, { viewer: "member:nell" })).reason, "NO_SUCH_BUNDLE");
-  assert.equal((await facts(QH, { viewer: "member:iris" })).ok, true);
+  assert.equal(get(await facts(QL, { viewer: "member:nell" }), "ok"), true);
+  assert.equal(get(await facts(QH, { viewer: "member:nell" }), "reason"), "NO_SUCH_BUNDLE");
+  assert.equal(get(await facts(QH, { viewer: "member:iris" }), "ok"), true);
   /* two live legs, no case citation: sever offered to iris (both counted) and to nell (QL alone), reinstate to neither */
   assert.deepEqual(await at(D, "iris"), [{ live: 2, severed: 0 }, { confirmed: 0, severed: 0 }, true, false]);
   assert.deepEqual(await at(D, "nell"), [{ live: 1, severed: 0 }, { confirmed: 0, severed: 0 }, true, false]);
   /* R16: counts only; no question is named */
-  const named = JSON.stringify({ ...(await facts(D, { viewer: "member:iris", identity: "member:iris", by: "iris" })), target: null });
+  const named = JSON.stringify({ ...membersOf(await facts(D, { viewer: "member:iris", identity: "member:iris", by: "iris" })), target: null });
+
   for (const q of [QL, QH]) assert.ok(!named.includes(q), q);
   /* nell severs QL's leg, as offered: accepted */
   assert.equal(await act("nell", "sever", QL, D, "no longer relied on"), "ok");
