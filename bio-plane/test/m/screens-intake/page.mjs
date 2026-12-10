@@ -82,13 +82,15 @@ export async function open(path, { plane = {}, me = MEMBER, reachable = false, s
    real modules from what real acts made. `plane` keeps only faults (a refusal, a silence, a delay) a real act cannot make. A test
    makes its state by `as.act(op, {query, body})` or a recipe, and reads values from those answers, never from a literal. */
 export async function openWorld(path, { world, as, plane = {}, screens = SCREENS, ...rest } = {}) {
-  const { door: worlds, session } = world.boot(as);
+  /* the page's clock starts at the world's (interface-shell boot's `now`, store-request bootOf's `now`), so the sessions the world dates are current on the page */
+  const booted = world.boot(as);
+  const worlds = booted.door, session = booted.session, now = booted.now;
   /* the sign-in is the member's `as` (a member who signed in again, `lapse`, goes on as hers): the page's own header is dropped and the door adds hers */
   const dropAuth = (h) => (h && !(h instanceof Headers) ? Object.fromEntries(Object.entries(h).filter(([k]) => k.toLowerCase() !== "authorization")) : h);
   const door = (req) => (req && typeof req === "object" && !(req instanceof Request)
     ? worlds({ ...req, ...(req.headers ? { headers: dropAuth(req.headers) } : {}), ...(req.init ? { init: { ...req.init, ...(req.init.headers ? { headers: dropAuth(req.init.headers) } : {}) } } : {}) })
     : worlds(req));
-  const p = await boot({ screens, path, door, session, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])), ...rest });
+  const p = await boot({ screens, path, door, session, now, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])), ...rest });
   await p.settle();
   await idle(p);
   return p;
