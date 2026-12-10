@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, O, doAnswer, refused, storeWorld, bridged } from "./harness.mjs";
+/** @import { AdmissionEnv, RequestOrNot } from "../../../src/admission/index.mjs" */
 
 const W = await import("../../../src/admission/window.mjs");
 const { OPS } = O;
@@ -11,8 +12,13 @@ const PUBLIC = Object.keys(OPS).filter((k) => OPS[k].classes === null);
 const GATED = Object.keys(OPS).filter((k) => OPS[k].classes !== null);
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);   /* a bucket's start: 10-minute buckets divide the hour */
 
-const reqFrom = (address, extra = {}) => new Request("https://plane.example/api", {
-  method: "POST", headers: address === undefined ? {} : { "cf-connecting-ip": address }, ...extra });
+/** A request from `address` (none: no CF-Connecting-IP header). @param {string | undefined} address @returns {Request} */
+const reqFrom = (address) => {
+  /** @type {{[name: string]: string}} */
+  const headers = {};
+  if (address !== undefined) headers["cf-connecting-ip"] = address;
+  return new Request("https://plane.example/api", { method: "POST", headers });
+};
 
 test("R21 (store side): one window per source over the requests to public ops — at most 300 in any 10 minutes by the two-bucket estimate, refused at ≥ 300 counting nothing, with stated and retryAfter; the fingerprint is doorbell R12's under the same key; rows hold the fingerprint, the bucket and the count only, and are dropped once both buckets have passed; a request with no address is one shared source; the table is admission's own, declared with its classes; doorwindow is a store-internal route with no spec", async () => {
   for (const env of [{ KNOCK_FINGERPRINT_KEY: "bound-key-0123" }, {}]) {
@@ -48,7 +54,7 @@ test("R21 (store side): one window per source over the requests to public ops �
     const later = await w.ops({ address: other, now: T0 + 3 * 600000 }).doorwindow();
     assert.equal(later.refused, false);
     const held = w.rows();
-    assert.ok(held.every((r) => r.bucket >= Math.floor(T0 / 600000) + 2), JSON.stringify(held));
+    assert.ok(held.every((r) => Number(r.bucket) >= Math.floor(T0 / 600000) + 2), JSON.stringify(held));
     /* what a row holds: the fingerprint, the bucket, the count; never the address */
     for (const r of held) assert.deepEqual(Object.keys(r).sort(), ["bucket", "count", "source"]);
     const all = JSON.stringify(w.sql.exec(`SELECT * FROM ${W.DOOR_WINDOW_TABLE}`));
@@ -76,7 +82,9 @@ test("R21 (Worker side): sourceOf answers doorbell R12's fingerprint of CF-Conne
   }
   assert.notEqual(await A.sourceOf(reqFrom("203.0.113.9"), { KNOCK_FINGERPRINT_KEY: key }),
                   await A.sourceOf(reqFrom("203.0.113.10"), { KNOCK_FINGERPRINT_KEY: key }));
-  for (const r of [reqFrom(undefined), reqFrom(""), null, {}, { headers: { get() { throw new Error("x"); } } }])
+  /** @type {RequestOrNot[]} */
+  const unstated = [reqFrom(undefined), reqFrom(""), null, {}, { headers: { get() { throw new Error("x"); } } }];
+  for (const r of unstated)
     assert.equal(await A.sourceOf(r, { KNOCK_FINGERPRINT_KEY: key }), A.UNSTATED_SOURCE);
 });
 
@@ -86,16 +94,20 @@ test("R21 (the gate): every request to a public op, whoever calls and whatever i
   const addr = "203.0.113.77";
   /* every public op is counted once per request, through one store-internal route */
   for (const op of PUBLIC) {
-    env.calls.length = 0;
+    env.calls.splice(0);
     const r = await A.doorWindowGate({ req: reqFrom(addr), env, op, spec: OPS[op], doAnswer, now: T0 });
     assert.equal(r.refusal, undefined, op);
     assert.equal(r.source, await w.doorbell.sourceFingerprint(addr), op);
     assert.equal(env.calls.length, 1, op);
     const [c] = env.calls;
-    assert.deepEqual([c.ns, c.route, c.method, c.href, c.body.address], ["bio", "doorwindow", "POST", "http://do/doorwindow", addr], op);
+    assert.ok(c, op);
+    /* the fake store's own record of the body it was sent (`StoreCall.body`), read for its address */
+    const sent = c.body;
+    assert.ok(typeof sent === "object" && sent !== null && "address" in sent, op);
+    assert.deepEqual([c.ns, c.route, c.method, c.href, sent.address], ["bio", "doorwindow", "POST", "http://do/doorwindow", addr], op);
   }
   /* a gated op is never counted or refused, whatever is presented */
-  env.calls.length = 0;
+  env.calls.splice(0);
   for (const op of GATED) assert.deepEqual(await A.doorWindowGate({ req: reqFrom(addr), env, op, spec: OPS[op], doAnswer, now: T0 }), { source: null });
   assert.deepEqual(await A.doorWindowGate({ req: reqFrom(addr), env, op: "nosuch", spec: undefined, doAnswer }), { source: null });
   assert.equal(env.calls.length, 0);
@@ -112,17 +124,19 @@ test("R21 (the gate): every request to a public op, whoever calls and whatever i
   assert.equal((await A.doorWindowGate({ req: reqFrom("198.51.100.1"), env: env2, spec: OPS.login, doAnswer, now: T0 + 400 })).refusal, undefined);
   /* fail open: an unreadable answer, the store's catch with its correlation id, a throwing store, no env */
   const corr = "0123abcd-0123-4567-89ab-0123456789ab";
+  /** @type {string[]} */
   const warned = [];
   const realWarn = console.warn;
-  console.warn = (...a) => warned.push(a.join(" "));
+  console.warn = /** @param {...unknown} a */ (...a) => warned.push(a.join(" "));
   try {
+    /** @type {(AdmissionEnv | null)[]} */
     const silent = [bridged(fill, { answer: () => new Response("<html>") }),
                     bridged(fill, { answer: () => new Response(JSON.stringify({ ok: false, correlation: corr }), { status: 500 }) }),
-                    { STORE: { idFromName: (n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } }, null];
+                    { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: () => { throw new Error("down"); } }) } }, null];
     for (const e of silent)
       assert.deepEqual(await A.doorWindowGate({ req: reqFrom(addr), env: e, spec: OPS.login, doAnswer, now: T0 + 400 }), { source: null });
   } finally { console.warn = realWarn; }
   assert.equal(warned.length, 4);
-  assert.ok(warned[1].includes(corr));
+  assert.ok(warned[1]?.includes(corr));
   for (const line of warned) assert.equal(line.includes(addr), false, "the log names no address");
 });

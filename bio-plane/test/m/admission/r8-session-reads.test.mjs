@@ -7,10 +7,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { A, world, makeEnv, doAnswer, requestOf, urlOf, hex64, member } from "./harness.mjs";
+/** @import { StoreCall } from "./harness.mjs" */
 
+/** The store's `session` reads made so far. @param {{readonly calls: readonly StoreCall[]}} env @returns {StoreCall[]} */
 const reads = (env) => env.calls.filter((c) => c.route === "session");
 
 /* The door's frame for one request: one `credential` (presentedCredential's answer), handed to every gate. */
+/** @param {string} _op the op asked, read for nothing @param {string} token @param {{method?: string, background?: boolean}} [how] */
 function frame(_op, token, { method = "GET", background } = {}) {
   const { url, req, body } = requestOf({ token, method });
   if (background) url.searchParams.set("background", "1");
@@ -40,7 +43,7 @@ test("R32: a gated op reads its session once through the reader and the admissio
   assert.equal(reader.viewer, "member:ann");
   const a = await A.admit({ url: f.url, env, op: "index", spec, method: "GET", presented: { cred: null }, doAnswer,
                             credential: f.credential, body: f.body });
-  assert.equal(a.caller.viewer, "member:ann");
+  assert.equal(a.caller?.viewer, "member:ann");
   assert.equal(reads(env).length, 1, "the session is read once for the request (red before G119: two)");
 });
 
@@ -71,10 +74,14 @@ test("R32 (control): a background request and a foreground one are different rea
   await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential, { background: true });
   await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential, { background: true });
   assert.equal(reads(env).length, 1);
-  assert.equal(reads(env)[0].params.background, "1", "a background read stays no activity");
+  const [backgroundRead] = reads(env);
+  assert.ok(backgroundRead);
+  assert.equal(backgroundRead.params.background, "1", "a background read stays no activity");
   await A.readerOf(f.url, env, "bio", undefined, doAnswer, f.credential, { background: false });
   assert.equal(reads(env).length, 2, "the foreground read is its own");
-  assert.equal(reads(env)[1].params.background, undefined);
+  const [, foregroundRead] = reads(env);
+  assert.ok(foregroundRead);
+  assert.equal(foregroundRead.params.background, undefined);
 });
 
 test("R32 (control): a session the store does not know is read once and answered as no one both times", async () => {
@@ -92,7 +99,7 @@ test("R32 (control): a store that does not answer the session read is one silenc
   const f = frame("index", hex64());
   const first = await A.readerOf(f.url, silentEnv, "bio", undefined, doAnswer, f.credential);
   const second = await A.readerOf(f.url, silentEnv, "bio", undefined, doAnswer, f.credential);
-  assert.equal(first.silent.op, "session");
+  assert.equal(first.silent?.op, "session");
   assert.deepEqual(second, first);
   assert.equal(reads(silentEnv).length, 1);
 });
@@ -123,5 +130,9 @@ test("R32 (control): the locked and ended state of a session are as one read giv
   assert.equal(g.refusal, undefined);
   assert.equal(reads(env).length, 1);
   const doorwindow = env.calls.find((c) => c.route === "doorwindow");
-  assert.equal(doorwindow.body.session, undefined, "a locked session is counted by source, as before");
+  assert.ok(doorwindow);
+  /* the fake store's own record of the body it was sent (`StoreCall.body`), read for its session */
+  const sent = doorwindow.body;
+  assert.ok(typeof sent === "object" && sent !== null);
+  assert.equal("session" in sent ? sent.session : undefined, undefined, "a locked session is counted by source, as before");
 });
