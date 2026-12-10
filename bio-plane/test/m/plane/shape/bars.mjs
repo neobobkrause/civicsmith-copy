@@ -4,6 +4,16 @@
  * own counters, deterministic for a file). The figures are PROPOSED (a tick that reads the file whole eight times, or writes a piece's worth of units, is the shape's limit); the stated bound on units
  * is reading-pipeline's own `PIECE_UNITS_MAX`. A bar is a number a test can move; a test that moves it shows what a regression looks like. */
 import { PIECE_UNITS_MAX } from "../../../../src/reading-pipeline/index.mjs";
+/** @import { TickCounts } from "./harness.mjs" */
+
+/** The bars a tick's counts are judged against. A later tick's bytes are judged only where the bars name a bound for them.
+ *  @typedef {{readonly gets: number, readonly bytesServedPerFileByte: number, readonly unitsWritten: number, readonly sql: number,
+ *    readonly laterTickBytes?: number}} Bars */
+/** A tick as the bars read it: its number, and its counts where it stated them.
+ *  @typedef {{readonly n: number, readonly counts?: TickCounts | null | undefined}} CountedTick */
+/** What the extents are judged by: the generator's row for each mark, and the text rows each mark is found in.
+ *  @typedef {{readonly gen?: {readonly markRows?: {readonly [mark: string]: number}} | null | undefined,
+ *    readonly markExtents?: {readonly [term: string]: readonly (readonly [number, number] | null)[]} | undefined}} ExtentsSeen */
 
 export const TICK_COUNT_BARS = Object.freeze({
   gets: 8,                       /* evidence-store reads in one tick */
@@ -17,7 +27,9 @@ export const TICK_COUNT_BARS = Object.freeze({
 });
 
 /** the failures of the counts of every tick of a run against the bars (empty: pass); `fileBytes` is the file's length */
+/** @param {readonly CountedTick[]} ticks @param {number} fileBytes @param {Bars} [bars] @returns {string[]} */
 export function tickCountFailures(ticks, fileBytes, bars = TICK_COUNT_BARS) {
+  /** @type {string[]} */
   const f = [];
   for (const t of ticks) {
     const c = t.counts;
@@ -32,8 +44,11 @@ export function tickCountFailures(ticks, fileBytes, bars = TICK_COUNT_BARS) {
 }
 
 /** the rows a mark is found in (the child's `markExtents`: [[from, to], ...]) against the row the generator put it on (`gen.markRows`): search is judged by extent (G123b), never by `total >= 1` */
+/** @param {ExtentsSeen} done @returns {string[]} */
 export function markExtentFailures(done) {
-  const f = [], truth = (done.gen && done.gen.markRows) || {};
+  /** @type {string[]} */
+  const f = [];
+  const truth = (done.gen && done.gen.markRows) || {};
   for (const [term, row] of Object.entries(truth)) {
     const ext = (done.markExtents && done.markExtents[term]) || [];
     if (!ext.some((e) => e && e[0] <= row && row <= e[1])) f.push(`${term} is on row ${row} and no text row of the index holds it (${JSON.stringify(ext)})`);
