@@ -17,9 +17,10 @@ export async function inWorld({ handle = "rosa", admin = true, capabilities = nu
   return { world, me };
 }
 
-/** `boot` of the page as `me`, over the world's door and the session its sign-in made; `options` as `boot`'s. */
+/** `boot` of the page as `me`, over the world's door and the session its sign-in made; `options` as `boot`'s. The page's clock
+    starts at the world's (`world.now()`), on which its sessions were signed in, unless `options` gives a `now`. */
 export function bootAs(world, me, options = {}) {
-  return boot({ ...options, ...doorAs(world, me) });
+  return boot({ now: world.now(), ...options, ...doorAs(world, me) });
 }
 
 /** `world.boot(me)` with its door counted, so `settle` waits for the world's work behind a test's wrapper of it. */
