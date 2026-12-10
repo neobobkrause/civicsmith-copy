@@ -132,6 +132,7 @@ import { ownerOps } from "./owner-ops.mjs";
 /** @import { StoreEnv, PlaceEnv } from "../store-place.mjs" */
 /** @import { RecordContext, EvidenceBucket } from "../record-core/index.mjs" */
 /** @import { SheetWorker } from "./wiring.mjs" */
+/** @import { DeliveredAnswer } from "../acquisition/index.mjs" */
 /** @import { Storage as CredentialsStorage, StoreEnv as CredentialsEnv } from "../credentials/index.mjs" */
 /** @import { SqlStore as AiAccountsSql } from "../ai-accounts/index.mjs" */
 /** @import { DoState as MoneyState } from "../money/index.mjs" */
@@ -240,8 +241,9 @@ import { ownerOps } from "./owner-ops.mjs";
  *  readonly ACCOUNT_SEAL_SECRET?: string, readonly RECEIPT_SIGNING_KEY?: unknown, readonly INSTANCE_NAME?: string,
  *  readonly FILE_SCANNER?: unknown, readonly CAPTURE_CREDENTIALS_KEY?: unknown, readonly OWN_HOSTS?: unknown}} AssemblyEnv */
 /** R1: what `deliver` is handed for one owed row: the object's state and bindings and its namespace (R4), beside the
- *  row's own members, the owed-work ledger's. @typedef {{readonly ctx: AssemblyHost, readonly env: AssemblyEnv,
- *  readonly storeName: string}} OwedRender */
+ *  row's own members the owed-work ledger hands on from acquisition's run: the finished `answer` to promote and the
+ *  `session` it was owed under. @typedef {{readonly ctx: AssemblyHost, readonly env: AssemblyEnv,
+ *  readonly storeName: string, readonly answer: DeliveredAnswer, readonly session: string}} OwedRender */
 /** R1: `assembleStore`'s options: `deliver`, `control-plane`'s owed-render delivery (`deliverOwedRender`), handed to the
  *  owed-work ledger (absent, a row that needs it stays owed, R67); `releaseKeys`, a test's keys a release notice is
  *  verified with, handed to `instance-setup` (the class hands none).

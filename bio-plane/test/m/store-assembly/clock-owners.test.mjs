@@ -59,7 +59,7 @@ test("R5 (K5200): ai-use's first construction takes the store's clock: a limit s
   await w.tick(60_000);
   assert.equal(setAtOf(use.aiLimitSet({ owner: "group", scope: "overall", unit: "calls", period: "day", amount: 6, by: "admin" })), second(WORLD_NOW + 60_000), "moved by tick");
   /* control: unpinned, the wall answers */
-  const bare = await storeWorld({ env: {} });   /* `now` absent, as undefined was: the default pin, removed below */
+  const bare = await storeWorld({ now: undefined, env: {} });
   delete bare.env.BIO_NOW_MS;
   const before = Date.now() - 1000;
   const wall = Date.parse(String(setAtOf(aiUseOf(bare.ctx).aiLimitSet({ owner: "group", scope: "ask", unit: "calls", period: "day", amount: 7, by: "admin" }))));

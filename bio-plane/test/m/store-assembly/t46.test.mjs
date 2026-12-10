@@ -50,12 +50,6 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
-/** An answer the test reads as the HTTP answer it is: a TypeError otherwise, as reading its members would be.
- *  @param {unknown} v @returns {Response} */
-const response = (v) => {
-  if (!(v instanceof Response)) throw new TypeError("the answer is not a Response");
-  return v;
-};
 /** A value the test matches as text: a TypeError otherwise, as `assert.match` throws for any other.
  *  @param {unknown} v @returns {string} */
 const text = (v) => {
@@ -120,8 +114,8 @@ async function doors({ gate = null, parts = [], env: extra = {}, account = "apik
   /* R47 (T47; credentials R70): a sign-in serves only while its token is held */
   if (account === "signin") assert.equal((await c.subscriptionTokenHold({ member: "member:ann", token: SIGNIN_TOKEN })).ok, true);
   const grants = () => must([...sql.exec(`SELECT count(*) c FROM ai_grants`)][0], "the count").c;
-  const ask = async () => { const r = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })); return { status: r.status, r }; };
-  const draft = async (/** @type {Fields | undefined} */ a) => { const r = response(await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a })); return { status: r.status, body: fields(await r.json()) }; };
+  const ask = async () => { const r = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }); return { status: r.status, r }; };
+  const draft = async (/** @type {Fields | undefined} */ a) => { const r = await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a }); return { status: r.status, body: fields(await r.json()) }; };
   return { ...x, asks, grants, ask, draft };
 }
 const WRITING = { op: "writinghelp", told: "t", act: "conclude", field: "reason" };

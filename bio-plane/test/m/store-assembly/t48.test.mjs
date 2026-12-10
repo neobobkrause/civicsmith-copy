@@ -45,8 +45,6 @@ const list = (v) => { assert.ok(isList(v), "the member is a list"); return v; };
 /** A member of a value read as `v && v[key]` reads it: the value itself where it is falsy.
  *  @param {unknown} v @param {string} key @returns {unknown} */
 const memberOf = (v, key) => (isFields(v) ? v[key] : v && undefined);
-/** An RPC's answer, asserted a Response. @param {unknown} v @returns {Response} */
-const response = (v) => { assert.ok(v instanceof Response, "the answer is a Response"); return v; };
 /** A refusal's reason; an answer that is no refusal has none. @param {object} a */
 const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
 /** A route map's arm, called on its map as the door calls it; an op the map lacks throws a TypeError, as calling it would.
@@ -105,7 +103,7 @@ async function doors({ gate = { flags: READ_FLAGS, testSet: GATE_SET }, parts = 
   const setup = instanceSetupOf(x.ctx, x.env);
   if (language) assert.equal(setup.memberLanguageSet({ language, by: "member:ann" }).ok, true);
   /** @param {Fields} a @returns {Promise<DraftAnswer>} */
-  const draft = async (a) => { const r = response(await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a })); return { status: r.status, body: fields(await r.json()) }; };
+  const draft = async (a) => { const r = await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a }); return { status: r.status, body: fields(await r.json()) }; };
   return { ...x, posts, draft, member };
 }
 /** @param {FixtureStore} x @param {string} table */
@@ -368,9 +366,9 @@ test("R40 (T48; N996): the route map spreads ai-accounts' ops directly before cr
     assert.equal(st.ok, true, JSON.stringify(st));
     assert.equal(typeof (await arm(map, "groupkeystate")), "object");
     /* an ask and a draft still run, their account reads being ai-accounts' */
-    const r = response(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason", pack: { layers: [] } }));
+    const r = await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason", pack: { layers: [] } });
     assert.equal(r.status, 200, await r.text());
-    const a = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+    const a = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
     assert.equal(a.status, 200);
   } finally { for (const [name, d] of saved) if (d) Object.defineProperty(proto, name, d); }
   const again = aiAccountsOf(x.ctx).registerDisclosureRead("zz-probe", () => ({ shown: true }));
@@ -384,11 +382,11 @@ test("R55 (T48; N1015): the door's trace and member ref reach agent-worker as x-
   const x = await doors();
   /** @param {Post | undefined} p */
   const keep = (p) => ({ trace: must(p, "the post").headers[TRACE_HEADER], ref: must(p, "the post").headers[MEMBER_REF_HEADER] });
-  const a = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q", trace: TRACE, memberRef: REF }));
+  const a = await x.s.ask({ member: "member:ann", session: SESSION, question: "q", trace: TRACE, memberRef: REF });
   assert.equal(a.status, 200);
   assert.deepEqual(keep(x.posts.at(-1)), { trace: TRACE, ref: REF });
-  const d = response(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason",
-                              pack: { layers: [] }, trace: TRACE, memberRef: REF }));
+  const d = await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason",
+                              pack: { layers: [] }, trace: TRACE, memberRef: REF });
   assert.equal(d.status, 200);
   assert.deepEqual(keep(x.posts.at(-1)), { trace: TRACE, ref: REF });
   const n = hypothesesOf(x.ctx).noteWrite({ text: "A note.", by: "member:ann" });

@@ -162,7 +162,9 @@ test("R93: an owed row comes due by the passage of the world's time: registered 
   assert.equal(after.attempts, 1, "asked at the first firing");
   const dueAt = after.due_at;
   assert.ok(typeof dueAt === "number" && dueAt > WORLD_NOW, "backed off from the pinned instant");
-  const wait = dueAt - w.now();
+  const now = w.now();
+  assert.ok(now !== undefined, "the world's clock is pinned");
+  const wait = dueAt - now;
   await w.tick(wait - 1);
   assert.equal(rowOf().attempts, 1, "not asked before its due");
   await w.tick(1);

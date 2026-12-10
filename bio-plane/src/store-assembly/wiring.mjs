@@ -118,7 +118,8 @@ export function officePorts(instanceSetup) {
 /** K1569 (duties R9; civil-time R9): the `factOf` civil-time reads a calendar entry's status through: a closure-list
  *  entry is the profile's list, never a local fact (K1519); an office-calendar entry is local-facts' answer, read as
  *  action-clocks' `factReader` reads it (its R12). */
-/** @param {() => LocalFacts} localFacts @returns {FactOf} */
+/** @param {() => LocalFacts | null | undefined} localFacts local-facts' instance, asked at each read; none, an
+ *  office-calendar entry is absent @returns {FactOf} */
 export function dutiesFactOf(localFacts) {
   return (h) => {
     if (h && typeof h === "object" && h.list !== undefined && h.list !== null) return { status: "profile_list" };
