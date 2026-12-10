@@ -8,7 +8,7 @@ import { SCREENS, acts, all, day, has, lacks, open, said, textOf } from "./kit.m
 import * as S from "./seed-connect.mjs";
 
 // a section by its heading, or a part (R48, R49) by its title
-const section = (o, key) => all(o.tree, (e) => (e.tag === "section" && all(e, (h) => h.tag === "h2")[0] && textOf(all(e, (h) => h.tag === "h2")[0]) === said(key))
+const section = (o, /** @type {string} */ key) => all(o.tree, (e) => (e.tag === "section" && all(e, (h) => h.tag === "h2")[0] && textOf(all(e, (h) => h.tag === "h2")[0]) === said(key))
   || (e.tag === "details" && /\bcs-part\b/.test(e.attrs.class || "") && all(e, (h) => h.attrs.class === "t")[0] && textOf(all(e, (h) => h.attrs.class === "t")[0]) === said(key)))[0];
 const group = (query) => ({ query: { owner: "group", ...query } });
 const dollars = (d) => "$" + Number(d || 0).toFixed(2);
@@ -163,7 +163,7 @@ const bars = (o) => all(o.tree, (e) => e.attrs.class === "mk-bars")[0];
 const meters = (o) => all(o.tree, (e) => /\bmk-meter\b/.test(e.attrs.class || ""));
 
 /** The team's key, or `dev`'s own, used for ten dollars today against a limit for the month (a sixth of it) and one for the day (five sixths of it). */
-async function used(kind) {
+async function used(/** @type {string} */ kind) {
   const cost = 10;
   if (kind === "team") {
     const t = await keyed([{ scope: "overall", unit: "usd", period: "month", amount: 60 }, { scope: "overall", unit: "usd", period: "day", amount: 12 }]);

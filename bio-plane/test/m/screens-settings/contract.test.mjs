@@ -58,7 +58,7 @@ test("the shell serves the screens: interfacePage passes its R21 check, and the 
   const t = await teamNamed("full");
   const tables = { translations: { translations: t.only } };
   for (const s of SCREENS) {
-    const o = await open(s.id, { world: t.w, as: t.founder, table: tables[s.id], subject: s.id === "translations" ? "es" : null });
+    const o = await open(s.id, { world: t.w, as: t.founder, table: s.id === "translations" ? tables.translations : undefined, subject: s.id === "translations" ? "es" : null });
     assert.ok(o.text.includes(said(`screen.${s.id}.name`)), `${s.id} drawn`);
     assert.ok(!o.tree.children.some((c) => c.attrs && c.attrs["data-state"] === "failed"), `${s.id}'s render ran from its source`);
   }

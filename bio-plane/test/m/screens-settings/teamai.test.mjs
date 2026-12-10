@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { acts, all, ancestor, day, has, lacks, open, said, textOf, registryOps, SCREENS } from "./kit.mjs";
 import { SHELL_OPS } from "../../../src/interface-shell/index.mjs";
 import { SEAL, team, handleOf, holdKey, spend } from "./seed-security.mjs";
+/** @import { Holder } from "./kit.mjs" */
 /** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 
 const parts = (o) => all(o.tree, (e) => e.tag === "details" && /\bcs-part\b/.test(e.attrs.class || ""));
 const titles = (o) => parts(o).map((d) => textOf(all(d, (h) => h.attrs.class === "t")[0]));
-const btn = (tree, op) => acts(tree).filter((b) => b.attrs["data-act"] === op);
+const btn = (/** @type {Holder} */ tree, /** @type {string} */ op) => acts(tree).filter((b) => b.attrs["data-act"] === op);
 
 test("R48 the reads: the key, the keep-away and the team's account (owner group) for an administrator; the page is the registry's six acts", async () => {
   const { w, founder } = await team();

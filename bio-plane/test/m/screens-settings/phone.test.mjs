@@ -21,7 +21,7 @@ const places = async () => { const t = await teamNamed("full"); return doorOf(t.
  * @param {string} path the screen's address */
 const fits = (path, world) => async () => {
   const door = await world();
-  const at = (width) => measure({ path, width, ...door, ready: "#cs-main h1", measure: FIT });
+  const at = (/** @type {number} */ width) => measure({ path, width, ...door, ready: "#cs-main h1", measure: FIT });
   const phone = await at(390);
   assert.ok(phone.mainScroll <= 390, `the page is no wider than the screen: ${phone.mainScroll}`);
   assert.deepEqual(phone.over, [], "nothing passes the screen's edge");

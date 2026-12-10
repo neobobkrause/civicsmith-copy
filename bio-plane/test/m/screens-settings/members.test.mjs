@@ -205,7 +205,7 @@ test("R2 the row acts send their owners' arguments: membercaps, memberset, admin
   assert.equal(btn(panelOf(a.tree, "ana"), "expertiseconfirm")[0].attrs["data-label"], "CPA");
   assert.equal(btn(panelOf(a.tree, "dev"), "memberset")[0].attrs["data-status"], "revoked");
   assert.equal(btn(panelOf(a.tree, "old"), "memberset")[0].attrs["data-status"], "active");
-  const body = async (op, opt) => (await a.press(op, opt)).sent[0].body;
+  const body = async (/** @type {string} */ op, opt) => (await a.press(op, opt)).sent[0].body;
   assert.deepEqual(await body("membercaps", { data: { member: "dev" }, values: { "mc-dev-contribute": true, "mc-dev-create_projects": true } }), { memberId: "dev", capabilities: ["contribute", "create_projects"] });
   assert.deepEqual((await t.founder.read("memberlist")).members.find((m) => m.member_id === "dev").capabilities.sort(), ["contribute", "create_projects"], "the owner holds them");
   assert.deepEqual(await body("memberset", { data: { member: "dev", status: "revoked" } }), { memberId: "dev", status: "revoked" });
@@ -305,7 +305,7 @@ test("R23 More for administrators links group, places and recovery; a member's r
 
 /* R55 (T51; K3807; DEC-330 A74, B5; DEC-332 (4); DEC-335, DEC-336 (7)): the members' signing keys, withdrawn and reactivated, and one registered for a member */
 const keysSection = (o) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2").some((h) => textOf(h) === said("screen.members.keys.heading")))[0];
-const keyRow = (o, id) => all(keysSection(o), (e) => e.tag === "li" && e.attrs["data-member"] === id)[0];
+const keyRow = (o, /** @type {string} */ id) => all(keysSection(o), (e) => e.tag === "li" && e.attrs["data-member"] === id)[0];
 
 test("R55 the keys section lists a row for each active member and the founder: who registered each active key and when, the founder named as R51 names her, and no key says so", async () => {
   const t = await keyed(await team());
@@ -335,7 +335,7 @@ test("R55 the keys section lists a row for each active member and the founder: w
 test("R55 Withdraw is offered on another member's active key and never on the viewer's own (she revokes it on account); it sends signerset revoked for that key", async () => {
   const t = await keyed(await team());
   const a = await open("members", { world: t.w, as: t.founder });
-  const withdraw = (id) => btn(keyRow(a, id), "signerset").filter((b) => b.attrs["data-status"] === "revoked");
+  const withdraw = (/** @type {string} */ id) => btn(keyRow(a, id), "signerset").filter((b) => b.attrs["data-status"] === "revoked");
   assert.equal(withdraw("admin").length, 0, "not on her own key");
   for (const id of ["dev", "lu", "rosa"]) assert.equal(withdraw(id).length, 1, id);
   assert.ok(textOf(withdraw("dev")[0]).startsWith(said("screen.members.signer.withdraw", { handle: "dev" })));

@@ -11,7 +11,7 @@ import { sized } from "./seed-group.mjs";
 
 const G = "screen.group.storage.";
 const FACTORS = ["plan", "pare", "latency", "limits"].map((k) => G + "factors." + k);
-const drawn = (o, state) => all(o.tree, (e) => e.attrs["data-state"] === state).length;
+const drawn = (o, /** @type {string} */ state) => all(o.tree, (e) => e.attrs["data-state"] === state).length;
 /** The founder (class admin: the exact figure) reads the gauge over a world whose storage states `bytes`; the real `stats` answers it as `dbBytes`. */
 async function gauge(bytes, { table } = {}) {
   const w = await storeWorld();

@@ -13,7 +13,7 @@ import { writingHelp } from "./seed-account.mjs";
 
 const SECRET = "SENTINEL-SECRET-0123456789";
 const TOOL_SECRET = "SENTINEL-intelix-client_secret";
-const iso = (w, days) => new Date(w.now() - days * 86400000).toISOString().slice(0, 10);
+const iso = (w, /** @type {number} */ days) => new Date(w.now() - days * 86400000).toISOString().slice(0, 10);
 
 /* Every act of every screen, pressed so that it is sent: { team, screen, op, who, press, table, setup, secret }. `team` names the world it is pressed over
    (`seed-common`'s TEAMS), `who` the member who presses it; `press` is `{data, values, reason, choose, wait}` (or a function of the team, for what the
@@ -21,7 +21,7 @@ const iso = (w, days) => new Date(w.now() - days * 86400000).toISOString().slice
    session); `secret` the text typed that must be kept nowhere. Acts of one team are pressed in the order listed, over one world. */
 const again = async (t) => { t.dev = await t.w.signIn("dev"); };
 const asked = async (t) => { await reauth(t.founder); };
-const P = (team, screen, op, press = {}, o = {}) => ({ team, screen, op, press, who: "founder", ...o });
+const P = (/** @type {string} */ team, /** @type {string} */ screen, /** @type {string} */ op, press = {}, o = {}) => ({ team, screen, op, press, who: "founder", ...o });
 const PRESSES = [
   P("full", "members", "memberadd", { values: { "mi-id": "x1", "mi-cover": "X", "mi-caps-0": true } }),
   P("full", "members", "membercaps", { data: { member: "dev" }, values: { "mc-dev-contribute": true } }),
@@ -115,7 +115,7 @@ async function eachPress(body, opts = {}) {
   }
 }
 const readOnly = new Map();
-function teamNamedOf(name) { if (!readOnly.has(name)) readOnly.set(name, name === "rules" ? rulesTeam() : teamNamed(name)); return readOnly.get(name); }
+function teamNamedOf(/** @type {string} */ name) { if (!readOnly.has(name)) readOnly.set(name, name === "rules" ? rulesTeam() : teamNamed(name)); return readOnly.get(name); }
 
 /* The reads an act changes (R8), named by what each owner's act writes. */
 /** @type {Map<string, string[]>} each act's op, and the reads it changes */
@@ -195,12 +195,12 @@ test("R10 no key, code or password typed is kept in the browser's storage, put i
 import { readFileSync } from "node:fs";
 
 const rootOf = new URL("../../../../", import.meta.url);
-const styleOf = (src) => (/<style[^>]*>([\s\S]*?)<\/style>/.exec(src) || [, ""])[1];
+const styleOf = (/** @type {string} */ src) => (/<style[^>]*>([\s\S]*?)<\/style>/.exec(src) || [, ""])[1];
 // the served stylesheets: `civicsmith.css`, `shell.css` (the design page's product rules, interface-assets R7; the design's own
 // source until that file is served) and the shell's own `STYLE`
 const served = (() => {
   // the design's two stylesheets as `interface-assets` serves them (R1, R7: byte-identical to these files), and the shell's own `STYLE`
-  const read = (p) => readFileSync(new URL(p, rootOf), "utf8");
+  const read = (/** @type {string} */ p) => readFileSync(new URL(p, rootOf), "utf8");
   const css = read("docs/development/ux-substrate/visual-language/civicsmith.css");
   const shell = styleOf(read("docs/development/ux-substrate/screens/page.src.html"));
   const own = /const STYLE = `([\s\S]*?)`;/.exec(read("bio-plane/src/interface-shell/index.mjs"));
@@ -272,7 +272,7 @@ test("R27 R73 C94: updates names who allowed or skipped a release by memberName:
   S.shipped(w, { version: "0.83.1", date: "2026-10-01" });
   await founder.act("updateskip", { body: { version: "0.83.1", reason: "We wait." } });
   // SEED, no act makes it: the decisions' recorder is a member the roster knows by another handle (a session of the world acts under her handle as id)
-  const by = (id) => w.sql.exec("UPDATE update_decisions SET by_member = ?, by_name = NULL", "member:" + id);
+  const by = (/** @type {string} */ id) => w.sql.exec("UPDATE update_decisions SET by_member = ?, by_name = NULL", "member:" + id);
   by("m-7");
   const a = await open("updates", { world: w, as: founder });
   const n = await founder.read("updatenotice"), skipped = n.earlier.find((e) => e.skipped_at);
@@ -290,7 +290,7 @@ test("R48 C94: teamai names who set the key, and who made each change, by member
   await named(t);
   const { w, founder } = t;
   // SEED, no act makes it: the key was set, and the changes made, by members the roster knows by another handle
-  const by = (id) => { w.sql.exec("UPDATE group_key SET set_by = ?", "member:" + id); w.sql.exec("UPDATE account_changes SET by = ?", "member:" + id); };
+  const by = (/** @type {string} */ id) => { w.sql.exec("UPDATE group_key SET set_by = ?", "member:" + id); w.sql.exec("UPDATE account_changes SET by = ?", "member:" + id); };
   by("m-7");
   const a = await open("teamai", { world: w, as: founder });
   const key = await founder.read("groupkeystate");
@@ -310,7 +310,7 @@ test("R57 C94: a key an administrator registered for the member names the regist
   const mine = (await dev.read("signerlist")).signers.find((s) => s.key_b64 === KEYS.devOld);
   assert.equal(mine.origin, "admin");
   // SEED, no act makes it: the registrar is a member the roster knows by another handle
-  const by = (id) => w.sql.exec("UPDATE signers SET registered_by = ? WHERE key_b64 = ?", id, KEYS.devOld);
+  const by = (/** @type {string} */ id) => w.sql.exec("UPDATE signers SET registered_by = ? WHERE key_b64 = ?", id, KEYS.devOld);
   by("m-7");
   const a = await open("account", { world: w, as: dev });
   has(a, "screen.account.registered.for.you.by.rosa", { member: "luisa", date: day(mine.added) });

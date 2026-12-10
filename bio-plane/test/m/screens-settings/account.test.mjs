@@ -119,7 +119,7 @@ test("R3 setpassword: current and new, the new typed twice alike, sent only when
   has(a, "screen.account.password.changed");
   assert.ok(!a.html.includes("a new long password") && !a.html.includes(dev.password));
   // changed by the owner: the new password signs her in, the old one does not
-  const login = (password) => w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: dev.handle, password, device: "own" }) } });
+  const login = (/** @type {string} */ password) => w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: dev.handle, password, device: "own" }) } });
   assert.equal((await login("a new long password")).json.result.ok, true);
   assert.equal((await login(dev.password)).json.result.ok, false);
 });
@@ -302,7 +302,7 @@ test("R42 account draws the Sounds choice (off by default) beside Language and A
   // the kit's own control (`cs.sounds()`, interface-shell R74): a labeled pair of buttons, on and off
   const group = all(a.tree, (e) => e.attrs.role === "group" && e.attrs["aria-label"] === said("screen.account.sounds"))[0];
   assert.ok(group, "the Sounds choice is drawn, named by screen.account.sounds");
-  const btn = (to) => all(group, (e) => e.tag === "button" && e.attrs["data-sounds-to"] === to)[0];
+  const btn = (/** @type {string} */ to) => all(group, (e) => e.tag === "button" && e.attrs["data-sounds-to"] === to)[0];
   assert.equal(textOf(btn("on")), said("screen.account.sounds.on"));
   assert.equal(textOf(btn("off")), said("screen.account.sounds.off"));
   assert.equal(btn("off").attrs["aria-pressed"], "true", "off by default");
@@ -376,11 +376,11 @@ test("R67 control: a member the pairings do not hold (the founder, who has no co
 function keyFile() {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const seed = privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), pub = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
-  const u32 = (n) => Buffer.from([0, 0, 0, n]);
+  const u32 = (/** @type {number} */ n) => Buffer.from([0, 0, 0, n]);
   return { text: "BIOKEY-RAW1.bio-ratify." + seed.toString("base64"), keyB64: Buffer.concat([u32(11), Buffer.from("ssh-ed25519"), u32(32), pub]).toString("base64") };
 }
-const chooseFile = (o, content) => { o.b.doc.getElementById("ma-keyfile").files = [{ name: "bio-signing-key.txt", size: content.length, text: async () => content }]; };
-const untilRequest = async (o, op) => { for (let i = 0; i < 400 && !o.b.requests.some((r) => r.op === op); i++) { await new Promise((r) => setTimeout(r, 10)); await o.b.settle(10); } };
+const chooseFile = (o, /** @type {string} */ content) => { o.b.doc.getElementById("ma-keyfile").files = [{ name: "bio-signing-key.txt", size: content.length, text: async () => content }]; };
+const untilRequest = async (o, /** @type {string} */ op) => { for (let i = 0; i < 400 && !o.b.requests.some((r) => r.op === op); i++) { await new Promise((r) => setTimeout(r, 10)); await o.b.settle(10); } };
 
 test("R22 R57 C51: the key section offers the member's key file, and a file chosen is read by the kit, handed to the signer (the dialog asks only the passphrase) and the key it holds is the one registered; nothing of the file is stored or sent", async () => {
   const f = keyFile();

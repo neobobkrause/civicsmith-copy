@@ -214,12 +214,12 @@ const SIGNIN_CODES = ["ATTEMPT_SUPERSEDED", "BAD_BODY", "BAD_CODE", "BAD_MEMBER"
 const DOOR_CODES = ["AI_KEPT_AWAY", "DISCLOSURE_DUE", "AGENT_WORKER_UNBOUND", "AGENT_WORKER_SILENT"];
 /** A member ready to connect, whose sign-in meets `code`: a code the runner answers (an external answer), or one the door itself gives (the binding gone, the runner
  *  silent, the team keeping its material away, the disclosure lost), made after the page is drawn. Answers the team and the step to press. */
-async function meets(code, runner = { detail: "the runner's detail", translation: "untranslated " + code, trace: "abcdef0123456789" }, o = {}) {
+async function meets(/** @type {string} */ code, runner = { detail: "the runner's detail", translation: "untranslated " + code, trace: "abcdef0123456789" }, o = {}) {
   const t = await S.connecting(o);
   if (!DOOR_CODES.includes(code)) t.worker.refuse(code, runner);
   return t;
 }
-async function pressed(t, code, CODE) {
+async function pressed(t, /** @type {string} */ code, /** @type {string} */ CODE) {
   const a = await page(t);
   if (code === "AGENT_WORKER_UNBOUND") delete t.w.env.AGENT_WORKER;
   if (code === "AGENT_WORKER_SILENT") t.worker.signin = () => new Error("the runner is gone");
