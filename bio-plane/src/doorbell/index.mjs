@@ -39,7 +39,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * column as stored, read by this module only where it decodes its own tables.
  * - `exec`: SQLite judges each binding
  * @typedef {{
- *   exec: (query: string, ...bindings: unknown[]) => Iterable<Record<string, unknown>, unknown, unknown>
+ *   readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Record<string, unknown>, unknown, unknown>
  * }} DoorbellSql
  */
 /**
@@ -47,7 +47,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * record (R22).
  * - `storage`: a storage is not a Durable Object's state
  * @typedef {{
- *   sql: DoorbellSql,
+ *   readonly sql: DoorbellSql,
  *   readonly transactionSync: <T>(fn: () => T) => T,
  *   readonly storage?: undefined
  * }} DoorbellStorage
@@ -284,7 +284,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
 /** R2, R3, R10, R11, R14: `knock`'s answer. @typedef {KnockAccepted | BadContent | SecretWeak | RateRefusal | NotStored} KnockAnswer */
 /** R14: a secret's digest and pseudonym, or both null with the reason. @typedef {{knocker_digest: string | null, pseudonym: string | null, basis?: string}} KnockerDigest */
 /** R3: whether a discarded knock may be cleared, and why. @typedef {{may: boolean, basis: string}} MayClear */
-/** R3: the reader's registration. @typedef {{ok: false, reason: "UNKNOWN_READER", slot: unknown} | ListenerRefused | {ok: true, slot: string, module: unknown}} ReaderRegistration */
+/** R3: the reader's registration; an unknown slot's refusal names no module. @typedef {{ok: false, reason: "UNKNOWN_READER", slot: unknown, module?: undefined} | ListenerRefused | {ok: true, slot: string, module: unknown}} ReaderRegistration */
 /** R19: one kept day. @typedef {{day: string, refused: number, limit_reached: number}} TallyDay */
 /** R19: the tally, or the member-session refusal. @typedef {{ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403, detail: string} | {ok: true, days: TallyDay[], last_limit_reached: string | null}} TallyAnswer */
 /** R3: the inbox, one page. @typedef {{inbox: ListedKnock[], sort: string, dir: string, limit: number, truncated: boolean, next: string | null}} InboxPage */
@@ -310,6 +310,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * @property {{text: string, words_of: "the knocker", evidence_of_truth: false}} knocker_note
  * @property {{kind: "doorbell", knock_id: string}} origin
  * @property {never[]} attestation_attempts
+ * @property {undefined} [reading] none: a document this module builds carries no reading
  */
 /** R13: no puller named. @typedef {{ok: false, reason: "NO_PULLER", status: 400, detail: string}} NoPuller */
 /** R13 (C-118.4). @typedef {{ok: false, reason: "KNOCK_DISCARDED", code: "KNOCK_DISCARDED", check: string, translation: string, knockId: string, status: 409}} KnockDiscarded */
@@ -322,9 +323,9 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
 /** R13: a knock already pulled. @typedef {{ok: true, existed: true, knockId: string, capture: {sha256: string, bytes: number}, pulled_by: string | null, pulled_at: string | null, document?: PulledDocument}} AlreadyPulled */
 /** R13 (T50): a knock whose bytes the record already holds. @typedef {{ok: true, existed: true, knockId: string, capture: {sha256: string, bytes: number}, holder: string | null, pulled_by: string, pulled_at: string}} HeldPull */
 /**
- * R13, R28: a knock brought in: its capture, its receipt, its document, what `within` answered (when it was given one), and
- * the reading not registered for want of a registrar.
- * @typedef {Object} Pulled
+ * R13, R28: a knock brought in, without what `within` answered: its capture, its receipt, its document, and the reading not
+ * registered for want of a registrar.
+ * @typedef {Object} PulledCore
  * @property {true} ok
  * @property {false} existed
  * @property {string} knockId
@@ -333,10 +334,19 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * @property {string} pulled_at
  * @property {{address: string, via: *, retrieved: string, observation: unknown}} receipt
  * @property {PulledDocument} document
- * @property {unknown} [within]
  * @property {{not_registered: Array<{kind: "reading", reason: "NO_REGISTRAR"}>}} [jobs]
  */
-/** R13: the pull's answer; capture R63's absence is capture's (`evidenceAbsent`). @typedef {NoSuchKnock | PullRefusal | WithinRefusal | AlreadyPulled | HeldPull | Pulled} PullAnswer */
+/**
+ * R13, R28: a knock brought in, with what `within` answered when it was given one: `W`, what the caller's `within` hands
+ * back, or null where it answered null or nothing (an `{ok: false, …}` answer is the pull's refusal instead).
+ * @template [W=unknown]
+ * @typedef {PulledCore & {within?: W | null}} Pulled
+ */
+/**
+ * R13: the pull's answer; capture R63's absence is capture's (`evidenceAbsent`). `W` is what the caller's `within` hands back.
+ * @template [W=unknown]
+ * @typedef {NoSuchKnock | PullRefusal | WithinRefusal | AlreadyPulled | HeldPull | Pulled<W>} PullAnswer
+ */
 /**
  * R2: the two windows one knock is asked against, with how far into the current window it is, and the limits.
  * @typedef {{ipBucket: string, ipPrevBucket: string, globalBucket: string, globalPrevBucket: string, elapsedFrac: number,
@@ -374,11 +384,12 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
 /**
  * R13, R28: what the pull is asked: the knock, its puller (the control plane's stamp), the instant, the act run inside the
  * pull (`within`, synchronous), the viewer, and the registrar and armer when capture's instance holds none.
+ * @template [W=unknown]
  * @typedef {{
  *   readonly knockId?: unknown,
  *   readonly by?: unknown,
  *   readonly at?: unknown,
- *   readonly within?: WithinAct | null,
+ *   readonly within?: WithinAct<W> | null,
  *   readonly viewer?: unknown,
  *   readonly registerJob?: Registrar | null,
  *   readonly armJobs?: (() => unknown) | null
@@ -422,7 +433,11 @@ function matchedOf(text, re) {
 
 /* N380: what a throw of `pullKnock`'s `within` is carried out of the transaction as. */
 class WithinFault {}
-/** R13: the caller's act run inside the pull's transaction. @typedef {(document: PulledDocument) => unknown} WithinAct */
+/**
+ * R13: the caller's act run inside the pull's transaction; what it hands back, `W`, is carried in the pull's answer.
+ * @template [W=unknown]
+ * @typedef {(document: PulledDocument) => W} WithinAct
+ */
 /** R3: the litigation-hold reader a later module registers. @typedef {() => unknown} HoldReader */
 /** @param {unknown} v @returns {v is HoldReader} */
 function isHoldReader(v) { return typeof v === "function"; }
@@ -1027,8 +1042,9 @@ export class Doorbell {
    *  one act with its promotion (control-plane R36) and the reason lands on the row inside it; the other arms ignore
    *  them. T50 (N1194, R13): it takes `viewer`, the control plane's stamp, and passes it to the pull, which names the holder of
    *  bytes the record already holds only to a viewer who may see it. */
-  /** @param {PullAsked & {status?: unknown, reason?: unknown}} [asked]
-   *  @returns {BadStatus | NoSuchKnock | ResolveNoReason | Resolved | Promise<PullAnswer>} */
+  /** @template W
+   *  @param {PullAsked<W> & {status?: unknown, reason?: unknown}} [asked]
+   *  @returns {BadStatus | NoSuchKnock | ResolveNoReason | Resolved | Promise<PullAnswer<W>>} */
   inboxResolve({ knockId, status, by, reason, at = null, within = null, viewer = null, registerJob = null, armJobs = null } = {}) {
     if (typeof status !== "string" || !["pulled", "discarded", "new"].includes(status)) return { ok: false, reason: "BAD_STATUS" };
     if (typeof knockId !== "string" || !knockId || !storedRow("inbox", this.#sql, `SELECT knock_id FROM inbox WHERE knock_id=?`, knockId))
@@ -1061,12 +1077,12 @@ export class Doorbell {
    *  an answer that is not synchronous (a promise would outlive the transaction), rolls it back as `PULL_WITHIN_FAILED`.
    *  Any other answer is carried as `within`. A knock already pulled does not call it: its pull is not being made. The
    *  bytes put under their own digest before the transaction stay, content-addressed and already held as the knock's. */
-  /** @param {PullAsked} [asked] @returns {Promise<PullAnswer>} */
+  /** @template W @param {PullAsked<W>} [asked] @returns {Promise<PullAnswer<W>>} */
   pullKnock({ knockId, by, at = null, within = null, viewer = null, registerJob = null, armJobs = null } = {}) { return this.#pull({ knockId, by, at, within, viewer, registerJob, armJobs }, null); }
 
   /* R13, and R3's `pulled` arm: the pull, with the resolve's admitted reason recorded on the row beside it (null for a
      pull asked directly, which takes no reason). */
-  /** @param {PullAsked} asked @param {string | null} reason @returns {Promise<PullAnswer>} */
+  /** @template W @param {PullAsked<W>} asked @param {string | null} reason @returns {Promise<PullAnswer<W>>} */
   async #pull({ knockId, by, at = null, within = null, viewer = null, registerJob = null, armJobs = null } = {}, reason) {
     if (typeof by !== "string" || !by.trim())
       return { ok: false, reason: "NO_PULLER", status: 400,
@@ -1181,7 +1197,7 @@ export class Doorbell {
         : { ok: false, reason: "JOB_NOT_REGISTERED", status: 502, knockId, job: { kind: "reading", reason: String((r && r.reason) || "REGISTRAR_REFUSED").slice(0, 80) },
             detail: localize("doorbell.index.job_not_registered", "the reading this knock owes could not be registered, so the knock stays as it was and nothing was filed") };
     };
-    /** @type {{ok: true, receipt: ReceiptAnswer, within?: unknown} | PullFailed | JobNotRegistered | WithinRefusal} */
+    /** @type {{ok: true, receipt: ReceiptAnswer, within?: W | null} | PullFailed | JobNotRegistered | WithinRefusal} */
     let done;
     try {
       done = this.#tx(() => {
@@ -1237,9 +1253,9 @@ export class Doorbell {
   /* N380 (R13, capture R86): the caller's act, called inside the act's own transaction with its own copy of the document. Its
      throw is tagged so a fault of the act's own still throws; an answer that is not synchronous (a promise would outlive
      the transaction, its outcome dropped with it) is tagged likewise. Answers what `within` answered. */
-  /** @param {WithinAct} within @param {PulledDocument} document @returns {unknown} @throws {WithinFault} */
+  /** @template W @param {WithinAct<W>} within @param {PulledDocument} document @returns {W} @throws {WithinFault} */
   static #callWithin(within, document) {
-    /** @type {unknown} */
+    /** @type {W} */
     let w;
     try { w = within(structuredClone(document)); } catch { throw new WithinFault(); }
     if (isThenable(w)) {
