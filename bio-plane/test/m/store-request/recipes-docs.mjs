@@ -6,7 +6,7 @@ import { generate } from "../../pdfgen.mjs";
 import { fileDocument, hold, instant, hex, signIn, resultOf, doorOf, project as startProject, profiles } from "./door.mjs";
 import { question, page, setAside } from "./recipes.mjs";
 /** @import { World, Member } from './door.mjs' */
-/** @import { RecipeWorld, RecipeSlots } from './recipes.mjs' */
+/** @import { RecipeWorld, RecipeSlots, HeldAt, NewerCapture, Connection, PartialPdf, UnmatchedPerson, Attested, PaperFile, Unretirable } from './fixtures.mjs' */
 
 /** @param {string} t @returns {string} */
 const pageHtml = (t) => `<html><head><title>Council minutes</title></head><body>\n<h1>Council minutes</h1>\n<p>${t}</p>\n</body></html>`;
@@ -15,7 +15,7 @@ const serve = (world, address, html) => world.script(address, async () => new Re
 
 /** R19: a document held from an address, as a member's capture of a public page is filed: the world's network serves `html` at `address`, `acquire` captures it and `promote` files it at
  *  `collected` (under `project` when given). Answers `{sha, bundle, address}` (unstated, as `fileDocument`'s answer is).
- *  @param {RecipeWorld} world @param {Member} as @param {string} name @param {string} address @param {string} html @param {string} [project] */
+ *  @param {RecipeWorld} world @param {Member} as @param {string} name @param {string} address @param {string} html @param {string} [project] @returns {Promise<HeldAt>} */
 export async function holdAt(world, as, name, address, html, project = "") {
   serve(world, address, html);
   const doc = (await as.act("acquire", { body: { locator: address, ...(project ? { project } : {}) } })).document;
@@ -26,7 +26,7 @@ export async function holdAt(world, as, name, address, html, project = "") {
  *  document monitored daily, the source changed and `monitor` run (the changed bytes are a newer capture in the same document), and the clock moved on for the notice sweep. The question's
  *  re-evaluation notice is open and the queue holds the finding `newer-capture-affects-reference`. With `decide: "adopt"` or `"keep"` the notice is answered (`adoptversion`, `keepversion`).
  *  Answers `{as, project, question, document, address, notice, finding, done}`: `as` the member signed in again (unstated: its parts are the acts' answers).
- *  @param {RecipeWorld} world @param {Member} as @param {{address?: string, decide?: string | null, project?: string | null}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{address?: string, decide?: string | null, project?: string | null}} [options] @returns {Promise<NewerCapture>} */
 export async function newerCapture(world, as, { address = "https://records.example.org/minutes-newer.html", decide = null, project = null } = {}) {
   /** @type {RecipeWorld & RecipeSlots} the same world, with the slots the recipes keep on it */
   const slots = world;
@@ -59,7 +59,7 @@ const pre = (t) => `<html><head><title>Minutes</title></head><body><pre>${t}</pr
 /** R19: two captures naming one entity: `admin` makes the team's profile active (`profilesset`, the file-number shape), `as` holds two sets of minutes naming one ordinance (read), makes the
  *  entity, `resolve`s both, and the connection sweep finds it; with `choose` (default) she picks the connection (`connectionchoose`); a progression of the entity is defined and both
  *  captures threaded through it. Answers `{as, entity, documents: [a, b], connection, chose, instances}` (unstated: its parts are the acts' answers).
- *  @param {RecipeWorld} world @param {Member} admin @param {Member} as @param {{project?: string, choose?: boolean}} [options] */
+ *  @param {RecipeWorld} world @param {Member} admin @param {Member} as @param {{project?: string, choose?: boolean}} [options] @returns {Promise<Connection>} */
 export async function connection(world, admin, as, { project = "", choose = true } = {}) {
   await profiles(world, admin, ["oakland-alameda"]);
   const a = await hold(world, as, "Minutes one", pre(minutes(1)), project, { type: "text/html", read: true });
@@ -81,7 +81,7 @@ export async function connection(world, admin, as, { project = "", choose = true
 
 /** R19: a PDF held and read in part: three pages of which the second is set in a font with no map to text, so the reading holds the first and third and `unread_pages` is `[1]`; with
  *  `transcribe` (default) the member transcribes page 1 by the real act. Answers `{sha, bundle, read, unread, transcribed}` (unstated: its parts are the acts' answers).
- *  @param {World} world @param {Member} as @param {string} name @param {{project?: string, transcribe?: boolean}} [options] */
+ *  @param {World} world @param {Member} as @param {string} name @param {{project?: string, transcribe?: boolean}} [options] @returns {Promise<PartialPdf>} */
 export async function partialPdf(world, as, name, { project = "", transcribe = true } = {}) {
   const bytes = await generate({ kind: "pdf", seed: "partial", size: { pages: 3, lines: 4 }, fonts: ["type0", "type0-nounicode", "type0"], kinds: ["text"] }).bytes();
   const held = await hold(world, as, name, bytes, project, { type: "application/pdf", read: true });
@@ -93,7 +93,7 @@ export async function partialPdf(world, as, name, { project = "", transcribe = t
 /** R19: names a reading found and no subject matched: a staff directory of six people held and read, one person entity whose alias is the first row (`resolve` matches that row; five stay
  *  unresolved), a second entity, and with `testify` (default) the member's testimony that an unresolved name is the second entity (`resolvetestify`) and the claim that the two entities are one
  *  person (`identityclaim`). Answers `{sha, bundle, unresolved, people: [a, b], claim}` (unstated: its parts are the acts' answers).
- *  @param {World} world @param {Member} as @param {{project?: string, testify?: boolean}} [options] */
+ *  @param {World} world @param {Member} as @param {{project?: string, testify?: boolean}} [options] @returns {Promise<UnmatchedPerson>} */
 export async function unmatchedPerson(world, as, { project = "", testify = true } = {}) {
   const rows = ["Dana Whitfield", "Luis Ortega", "Priya Nair", "Tom Becker", "Mei Chen", "Omar Haddad"].map((n, i) => `${n}  ${(n.split(" ")[0] ?? "").toLowerCase()}@oaklandca.gov  510-238-45${10 + i}`);
   const html = `<html><head><title>Staff Directory</title></head><body><pre>Neighborhood Services Staff Directory\n${rows.join("\n")}\n</pre></body></html>`;
@@ -113,7 +113,7 @@ export async function unmatchedPerson(world, as, { project = "", testify = true 
 /** R19: a copy attested with the authority and archive the world's network stands up: a document set aside and restored (`setAside`, `heldrestore`), the time-stamping authority and the archive
  *  scripted to answer as `tsa` and `archive` say (both default true; one world, many asks: `ask(tsa, archive)` asks again with the network changed), and the member's `attest` of it. Answers
  *  `{sha, document, address, ask, answer}`: `answer` is the owner's answer for the first ask (`{ok, attestation?, archive?, reason?}`; unstated: it is the owner's).
- *  @param {RecipeWorld} world @param {Member} as @param {{tsa?: boolean, archive?: boolean}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{tsa?: boolean, archive?: boolean}} [options] @returns {Promise<Attested>} */
 export async function attested(world, as, { tsa = true, archive = true } = {}) {
   const made = await setAside(world, as);
   await as.act("heldrestore", { body: { ids: [made.document], reason: "brought back" } });
@@ -139,7 +139,7 @@ export async function attested(world, as, { tsa = true, archive = true } = {}) {
 
 /** R19: a document whose route cannot be shown: a clerk's paper file promoted as an information bundle with no provenance file, so `provenanceroute` finds it `LOOKED_INDETERMINATE`, marked, its
  *  register `absent`. Answers `{bundle, route}` (unstated: they are the acts' answers).
- *  @param {World} world @param {Member} as @param {string} projectId */
+ *  @param {World} world @param {Member} as @param {string} projectId @returns {Promise<PaperFile>} */
 export async function paperFile(world, as, projectId) {
   const now = instant(world), id = (await as.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } })).id + "-paper-file";
   const front = ["---", "id: " + id, "object_type: information", "schema: information@2", 'title: "A clerk\'s paper file"', "current_state: collected", "prior_state: null", "created: " + now, "last_updated: " + now,
@@ -155,7 +155,7 @@ export async function paperFile(world, as, projectId) {
 
 /** R19: a copy the store refuses to retire: a page held, selected, and `retire` asked while it was never vouched for (`ILLEGAL_TRANSITION`, the offenders naming the copy and its state). The
  *  recipe answers the refusal, not a throw: it is the state. Answers `{bundle, refused}` (unstated: they are the acts' answers).
- *  @param {World} world @param {Member} as @param {string} projectId */
+ *  @param {World} world @param {Member} as @param {string} projectId @returns {Promise<Unretirable>} */
 export async function unretirable(world, as, projectId) {
   const doc = await page(world, as, "Memo", { project: projectId });
   const sel = await as.act("select", { body: { ids: [doc.bundle] } });

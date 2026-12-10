@@ -6,12 +6,16 @@ import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
 /** @import { WorldDoor, Presenter } from './door.mjs' */
 
+/* The world's bindings, written as the test unbinds one: store-assembly states its world's `CAPTURES` always bound (`WorldEnv`), where this test leaves it
+   unbound to read the owner's answer for that state. The write is left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+const unstated = (v) => v;
+
 /** @param {{readonly door: WorldDoor}} w the world, as its door is asked @param {Presenter | null} f */
 const selftest = async (w, f) => (await w.door({ url: "/api/?op=selftest" }, f));
 
 test("R17: selftest through the door: the captures bucket unbound answers ok and says the optional storage is off; both bound answers ok; one without the other is the owner's refusal", async () => {
   const none = await storeWorld(), f = await none.signIn("admin");
-  none.env.CAPTURES = undefined;
+  unstated(none.env).CAPTURES = undefined;
   const off = await selftest(none, f);
   assert.equal(off.status, 200, JSON.stringify(off.json).slice(0, 300));
   assert.equal(off.json.ok, true);

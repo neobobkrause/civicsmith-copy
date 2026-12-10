@@ -75,6 +75,6 @@ test("R19 mentionedTogether: `explore` from one agenda has a mentioned_together 
   const made = await w.recipes.mentionedTogether(f, f, await w.recipes.project(f, "Co-mention"));
   assert.ok(made.explored.paths.some((p) => p.hops.some((h) => h.kind === "mentioned_together" && h.to === made.documents[1])));
   const lone = await w.recipes.hold(f, "Lone", "<html><body><p>Nothing.</p></body></html>", "", { type: "text/html", read: true });
-  const away = await f.act("explore", { body: { from: lone.bundle, at: new Date(w.now()).toISOString() } });
+  const away = await f.act("explore", { body: { from: lone.bundle, at: new Date(Number(w.now())).toISOString() } });
   assert.ok(!(away.paths || []).some((p) => p.hops.some((h) => h.kind === "mentioned_together")));
 });

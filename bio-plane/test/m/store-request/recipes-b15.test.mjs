@@ -34,7 +34,7 @@ test("R19 recipes.largeSheet: the store's own acquire reads the served sheet int
   const prov = JSON.stringify({ documents: [doc] }, null, 1);
   assert.ok(prov.length > 1048576, `the provenance file is ${prov.length} bytes`);
   assert.ok(doc.reading, "the reading is in the document the owner answers");
-  const now = new Date(w.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const now = new Date(Number(w.now())).toISOString().replace(/\.\d{3}Z$/, "Z");
   const minted = await mai.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } });
   /** A provenance file's text and its length in bytes. @param {string} t */
   const text = (t) => ({ text: t, bytes: new TextEncoder().encode(t).length });
