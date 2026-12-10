@@ -9,6 +9,24 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { startWorld, textBytes } from "./r8-wave-kit.mjs";
 
+/** An object, read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isMembers(x) ? x[k] : undefined;   /* a step from a value that is no object reads undefined (none here reads a text's own member) */
+  }
+  return x;
+};
+/** Whether a run states a figure, as `Object.hasOwn` reads it: of undefined it throws the `TypeError` it threw.
+ *  @param {object | undefined} v @param {string} k */
+const hasOwn = (v, k) => { if (v === undefined) throw new TypeError("Cannot convert undefined or null to object"); return Object.hasOwn(v, k); };
+/* a ledger run is read by member as the administrator's read states it (the kit states its outcome only) */
+
 const FIGURES = ["max_stretch_ms", "rows_read", "rows_written", "units"];
 const world = await startWorld({ tag: "r8lag" });
 after(() => world.kit.mf.dispose());
@@ -18,16 +36,17 @@ const filed = await world.file(up);
 test("R105 G123g L: the ledger's last run of a 12 MB text, read by the object's alarm, states max_stretch_ms, rows_read, rows_written and units, each a number or NULL (red: no field)", { timeout: 600_000 }, async () => {
   const last = await world.untilRun(filed.sha);
   assert.ok(last.length >= 1, "the alarm ran the reading's tick");
-  const run = last.find((l) => l.kind === "reading") || last[0];
-  const missing = FIGURES.filter((k) => !Object.hasOwn(run, k));
-  console.log(`# R105 G123g L: the last run of the 12 MB text: ${JSON.stringify(Object.fromEntries(["kind", "outcome", "last_ms", ...FIGURES].map((k) => [k, run[k]])))}`);
+  const run = last.find((l) => at(l, "kind") === "reading") || last[0];
+  const missing = FIGURES.filter((k) => !hasOwn(run, k));
+  console.log(`# R105 G123g L: the last run of the 12 MB text: ${JSON.stringify(Object.fromEntries(["kind", "outcome", "last_ms", ...FIGURES].map((k) => [k, at(run, k)])))}`);
   assert.deepEqual(missing, [], `the run states no ${missing.join(", ")}: ${JSON.stringify(run)}`);
-  for (const k of FIGURES) assert.ok(run[k] === null || (Number.isFinite(run[k]) && run[k] >= 0), `${k} is NULL or a non-negative number: ${run[k]}`);
+  for (const k of FIGURES) assert.ok(at(run, k) === null || (Number.isFinite(at(run, k)) && Number(at(run, k)) >= 0), `${k} is NULL or a non-negative number: ${at(run, k)}`);
 });
 
 test("R105 G123g L (control): `last_mem` is still NULL under workerd, never 0 (R92), and the figures the instruments add do not replace the row's own times", { timeout: 600_000 }, async () => {
   const last = await world.untilRun(filed.sha);
-  const run = last.find((l) => l.kind === "reading") || last[0];
-  assert.equal(run.last_mem, null, "workerd reports no memory: NULL");
-  assert.equal(run.last_ms, run.own_ms + run.wait_ms, "the row's time is its own plus its waits (R91)");
+  const run = last.find((l) => at(l, "kind") === "reading") || last[0];
+  assert.equal(at(run, "last_mem"), null, "workerd reports no memory: NULL");
+  /* `+` of the row's two times, each a number or NULL, adds them as `Number` reads them */
+  assert.equal(at(run, "last_ms"), Number(at(run, "own_ms")) + Number(at(run, "wait_ms")), "the row's time is its own plus its waits (R91)");
 });

@@ -73,8 +73,8 @@ import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { mock } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { CONTROL_FLOW, FIRST_STEP, LEVELS, MODES, BUDGET_BOUNDS, SPENT_NOT_WATCHED, NOT_OUR_BOUNDS, JUDGEABLE, NOT_JUDGEABLE, nextStep, stopBecause, stepLog, applyJudgement, adjustedFrom, canonical, emptyLevelCandidates } from "../../agent-harness/src/harness.mjs";
 import { PLANE_OPS } from "../src/ops.mjs";
@@ -96,7 +96,14 @@ import { captureRequestBranch } from "../../agent-steps/test/plane-capturereques
 import { REPORTING_LEVEL } from "../../agent-harness/src/harness.mjs";
 /* agent-harness R18 (T50): an absence is written only for a level the shell shows was read over a document, so these
    direct calls state it the way the shell does: one read of each level, three documents in scope. */
-const SCOPE = Object.fromEntries(LEVELS.map((l) => [l, { reads: 1, documents: 3 }]));
+/** @returns {Json} */
+const scopeOfEveryLevel = () => {
+  /** @type {JsonObject} */
+  const scope = {};
+  for (const l of LEVELS) scope[l] = { reads: 1, documents: 3 };
+  return scope;
+};
+const SCOPE = scopeOfEveryLevel();
 import { MEANING_ARM } from "../../agent-steps/src/index.mjs";
 /* FL-8 / IC-67 — THE PLANE'S STATUS KEYING, TAKEN FROM THE PLANE INSTEAD OF
    REPRODUCED HERE, AND THE CORRECTION IS A MEASURED DEFECT RATHER THAN A TIDY-UP.
@@ -120,17 +127,85 @@ import { driveMember, SUBSESSION_LIMIT } from "./inprocess.mjs";
 import { planeEntry } from "./plane-world.mjs";
 import { PLANE_OPS_PINNED } from "./owners.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Json, JsonList, JsonObject, RunState, RunSession, JudgementResult } from "../../agent-harness/src/harness.mjs" */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
 
+/* READING WHAT THE OP, THE MOCK AND THE REAL PLANE ANSWER. Every answer this suite reads back is this suite's own: the
+   member's answer to its own `POST /run`, its own mock's state and the plane it starts (R2, case 6). Each is read member
+   by member, as the plain reads they replace read it: a read through null or undefined still throws its TypeError. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
+/** `v?.a`: undefined from null or undefined, else `v.a` as `get` reads it. @param {unknown} v @param {string} member
+ *  @returns {unknown} */
+const maybe = (v, member) => (v === null || v === undefined ? undefined : get(v, member));
+/** `v[v.length - 1]`, as that read reads it. @param {unknown} v @returns {unknown} */
+const lastOf = (v) => get(v, String(Number(get(v, "length")) - 1));
+/** A list an answer holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls a list method on; anything else throws a TypeError, as calling it did.
+ *  @param {unknown} v @param {string} what @returns {Listed} */
+const list = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what} is not a list`);
+  return v;
+};
+/** `v?.find(...)` and its kin: undefined from null or undefined, else the list `list` reads.
+ *  @param {unknown} v @param {string} what @returns {Listed | undefined} */
+const maybeList = (v, what) => (v === null || v === undefined ? undefined : list(v, what));
+/** `xs.includes(v)`, over any value. @param {readonly unknown[]} xs @param {unknown} v */
+const includes = (xs, v) => xs.includes(v);
+/** `k in v`: of a value that is no object it throws the TypeError the operator threw. @param {string} k @param {unknown} v */
+const holds = (k, v) => {
+  if (!isMembers(v)) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${v}`);
+  return k in v;
+};
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here the mock's recorded request
+   body, which agent-harness's `canonical` states it takes only as its own `Json`. */
+/** @param {*} v @returns {*} */
+const unstated = (v) => v;
+/** A value the code below reads a member of: null or undefined throws the TypeError reading a member of it threw.
+ *  @template T @param {T | null | undefined} v @param {string} member @returns {T} */
+const must = (v, member) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
+  return v;
+};
+/** `{ ...state, ...more }`: a run state with the members `more` writes over it, as the spread it replaces wrote them.
+ *  @param {RunState} state @param {RunState} more @returns {RunState} */
+const withState = (state, more) => ({ ...state, ...more });
+/* applyJudgement's answer is one of two kinds; each member is read where that kind holds it, as reading it did. */
+/** @param {JudgementResult} r */
+const overreachOf = (r) => ("overreach" in r ? r.overreach : undefined);
+/** @param {JudgementResult} r */
+const detailOf = (r) => ("detail" in r ? r.detail : undefined);
+/** @param {JudgementResult} r */
+const stateOf = (r) => ("state" in r ? r.state : undefined);
+
 /* R37, R53: the op declaration this member exports, pinned here floor and ceiling (N402: never parsed from the plane). */
 /* R78 (T45): a re-examination run's reads, action, reading and procedureguides. */
 const [PINNED_READS, PINNED_WRITES] = PLANE_OPS_PINNED;  /* N1073: ai-runs', capture-requests' and action-plans' ops read from them (owners.mjs) */
+/* The member's op declaration, read by op name: agent-worker states no kind for `PLANE_OPS`, so its rows are read here
+   as the one shape every row has. */
+/** @type {{readonly [op: string]: {mutating: boolean, why: string}}} */
+const OPS = PLANE_OPS;
 const WORKER_SRC_PATH = fileURLToPath(new URL("../src/index.mjs", import.meta.url));
 const WORKER_SRC = readFileSync(WORKER_SRC_PATH, "utf8");
 const PLANE_INDEX = readFileSync(fileURLToPath(new URL("../../bio-plane/src/plane/index.mjs", import.meta.url)), "utf8");
@@ -156,18 +231,27 @@ const PLANE_INDEX = readFileSync(fileURLToPath(new URL("../../bio-plane/src/plan
 async function harnessPurity() {
   const H = HARNESS;
   const steps = [...Object.keys(H.CONTROL_FLOW), ...Object.keys(H.PLAN_FLOW), "nowhere"];
+  /** @type {Json[]} */
   const budgets = [null, {}, { fetches: { allowed: 1, consumed: 1 } }, { proposals: { allowed: 2, consumed: 2 } },
                    { wallclock: { allowed: 0, consumed: 9 } }];
+  /* The queues and refusals each loop walks, written fresh at each walk as the literals they replace were. */
+  /** @returns {JsonList[]} */
+  const queues = () => [[], [{ name: "a" }]];
+  /** @returns {Array<JsonObject | null>} */
+  const refusals = () => [null, { code: "X" }];
+  /** @type {RunState[]} */
   const states = [];
   for (const step of steps) for (const mode of ["check", "plan", "investigate", "", undefined])
-    for (const budget of budgets) for (const pass of [0, 1, 3]) for (const queue of [[], [{ name: "a" }]])
-      for (const refusal of [null, { code: "X" }]) for (const resumeAt of [null, "collect", "dedup"])
+    for (const budget of budgets) for (const pass of [0, 1, 3]) for (const queue of queues())
+      for (const refusal of refusals()) for (const resumeAt of [null, "collect", "dedup"])
         states.push({ step, mode, budget, pass, maxPasses: 3, queue, refusal, adjusted: refusal == null, resumeAt,
                       reports: [{ level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1" }],
                       candidates: [{ summary: "s", category: "c", subjects: [] }], observed: "PRESENT", level: "meaning" });
+  /** @type {JsonObject} */
   const plan = { project: "P", subjects: [{ subject: { kind: "outcome", determination: "D", standard: "S" } },
                                           { kind: "inquiry", inquiry: "I", standards: ["S2"] }],
                  options: [{ summary: "s", category: "c", subjects: [] }], proposals: [] };
+  /** Each exported function's walk, by its name. @type {{[name: string]: () => unknown}} */
   const corpus = {
     nextStep: () => states.map((x) => H.nextStep(x)),
     nextPlanStep: () => states.map((x) => H.nextPlanStep(x)),
@@ -180,9 +264,13 @@ async function harnessPurity() {
     stepLog: () => states.map((x) => H.stepLog(x, H.nextStep(x))),
     applyJudgement: () => states.map((x) => H.applyJudgement(x, { candidates: [], pass: x.pass ? 1 : undefined })),
     applyPlanJudgement: () => states.map((x) => H.applyPlanJudgement(x, { candidates: [{ summary: "s", score: 1 }] })),
-    emptyLevelCandidates: () => states.map((x) => H.emptyLevelCandidates({ ...x, scope: SCOPE }, "INQ-1")),
-    runContextTarget: () => [{ context: { type: "inquiry", id: "I" } }, { context: { type: "project", id: "P", questions: ["A"] } },
-                             { context: null }].map((x) => H.runContextTarget(x)),
+    emptyLevelCandidates: () => states.map((x) => H.emptyLevelCandidates(withState(x, { scope: SCOPE }), "INQ-1")),
+    runContextTarget: () => {
+      /** @type {RunSession[]} */
+      const sessions = [{ context: { type: "inquiry", id: "I" } }, { context: { type: "project", id: "P", questions: ["A"] } },
+                        { context: null }];
+      return sessions.map((x) => H.runContextTarget(x));
+    },
     resumableState: () => states.map((x) => H.resumableState(x)),
     stateBytes: () => states.map((x) => H.stateBytes(x)),
     publishableState: () => states.map((x) => H.publishableState(x, 300, x.mode === "plan" ? H.PLAN_FLOW : H.CONTROL_FLOW)),
@@ -190,9 +278,9 @@ async function harnessPurity() {
     resumeTargets: () => [H.resumeTargets(H.CONTROL_FLOW), H.resumeTargets(H.PLAN_FLOW)],
     flowFor: () => ["check", "plan", "x"].map((m) => Object.keys(H.flowFor(m))),
     canonical: () => states.map((x) => H.canonical(x)),
-    adjustedFrom: () => states.map((x) => H.adjustedFrom(x.refusal, x.queue[0] ?? null)),
-    proposalKey: () => states.map((x) => H.proposalKey(x.candidates[0])),
-    planDedup: () => [H.planDedup(states[0].candidates, plan), H.planDedup([], null)],
+    adjustedFrom: () => states.map((x) => H.adjustedFrom(x.refusal, must(x.queue, "0")[0] ?? null)),
+    proposalKey: () => states.map((x) => H.proposalKey(must(x.candidates, "0")[0])),
+    planDedup: () => [H.planDedup(must(states[0], "candidates").candidates, plan), H.planDedup([], null)],
     planSubjectReads: () => [H.planSubjectReads(plan), H.planSubjectReads(null)],
     earlierPlans: () => [H.earlierPlans({ plans: [{ id: "A", project: "P" }, { id: "B", project: "Q" }] }, "P", "B")],
     whyWithUndetermined: () => [H.whyWithUndetermined("why", [{ op: "plan", id: "X", code: "C" }]),
@@ -201,27 +289,30 @@ async function harnessPurity() {
     levelsWithoutScope: () => states.map((x) => H.levelsWithoutScope(x)),
     disagreementKey: () => [{ record: "R", levels: ["meaning", "content"] }, { record: "R", levels: ["content", "meaning"] }]
       .map((p) => H.disagreementKey(p)),
-    disagreementsToSettle: () => states.map((x) => H.disagreementsToSettle({ ...x, disagreements: [{ record: "R", levels: ["meaning", "content"] }] })),
+    disagreementsToSettle: () => states.map((x) => H.disagreementsToSettle(withState(x, { disagreements: [{ record: "R", levels: ["meaning", "content"] }] }))),
   };
   const exported = Object.entries(H).filter(([, v]) => typeof v === "function").map(([k]) => k);
   const uncalled = exported.filter((k) => !corpus[k]);
   const trapped = { fetch: 0, clock: 0, random: 0, process: 0 };
-  const saved = { fetch: globalThis.fetch, now: Date.now, Date: globalThis.Date, random: Math.random,
-                  process: globalThis.process };
+  const saved = { process: globalThis.process };
   const RealDate = Date;
   let calls = 0;
-  const pass = () => JSON.stringify(Object.keys(corpus).map((k) => { const r = corpus[k](); calls += Array.isArray(r) ? r.length : 1; return r; }));
-  let first, second;
+  const pass = () => JSON.stringify(Object.keys(corpus).map((k) => { const r = must(corpus[k], k)(); calls += isList(r) ? r.length : 1; return r; }));
+  /** @type {string | undefined} */
+  let first;
+  /** @type {string | undefined} */
+  let second;
   try {
-    globalThis.fetch = () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); };
-    Date.now = () => { trapped.clock += 1; return 0; };
-    globalThis.Date = new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } });
-    Math.random = () => { trapped.random += 1; return 0.5; };
-    globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return t[k]; } });
+    /* the network, the clock and randomness are replaced through the runner's mock, and put back by it */
+    mock.property(globalThis, "fetch", () => { trapped.fetch += 1; throw new Error("the harness may not fetch"); });
+    mock.method(Date, "now", () => { trapped.clock += 1; return 0; });
+    mock.property(globalThis, "Date", new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } }));
+    mock.property(Math, "random", () => { trapped.random += 1; return 0.5; });
+    globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return Reflect.get(t, k); } });
     first = pass();
     second = pass();
   } finally {
-    globalThis.fetch = saved.fetch; Date.now = saved.now; globalThis.Date = saved.Date; Math.random = saved.random;
+    mock.restoreAll();
     globalThis.process = saved.process;
   }
   return { calls, uncalled, trapped, first, second };
@@ -237,17 +328,17 @@ console.log("\n--- A1 · the table is DATA, and its edges are the enforcement --
   const steps = Object.keys(CONTROL_FLOW);
   t("every row declares what it does, whether it judges, that it logs, and where it may go",
     steps.filter((s) => {
-      const r = CONTROL_FLOW[s];
+      const r = must(CONTROL_FLOW[s], "does");
       return typeof r.does !== "string" || !("judged" in r) || r.logs !== true || !Array.isArray(r.to);
     }), []);
   t("every `to` target is itself a row (no edge points at nothing)",
-    steps.flatMap((s) => CONTROL_FLOW[s].to.filter((x) => !CONTROL_FLOW[x])), []);
-  t("`close` is the only terminal row", steps.filter((s) => CONTROL_FLOW[s].to.length === 0), ["close"]);
+    steps.flatMap((s) => must(CONTROL_FLOW[s], "to").to.filter((x) => !CONTROL_FLOW[x])), []);
+  t("`close` is the only terminal row", steps.filter((s) => must(CONTROL_FLOW[s], "to").to.length === 0), ["close"]);
   t("the first step is a row", CONTROL_FLOW[FIRST_STEP] != null, true);
   t("every row is reachable from the first step", (() => {
     const seen = new Set([FIRST_STEP]);
     const stack = [FIRST_STEP];
-    while (stack.length) for (const n of CONTROL_FLOW[stack.pop()].to) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+    while (stack.length) for (const n of must(CONTROL_FLOW[String(stack.pop())], "to").to) if (!seen.has(n)) { seen.add(n); stack.push(n); }
     return steps.filter((s) => !seen.has(s));
   })(), []);
 
@@ -261,7 +352,7 @@ console.log("\n--- A1 · the table is DATA, and its edges are the enforcement --
   /* R11, N153 (T10): `resume` reaches `submit` too, and ONLY to continue a queue a previous segment's `dedup`
      formed — the state the run's own last tick published at `submit`. It never reaches it on its own. */
   t("`dedup` is the only row that can reach `submit` other than `submit`, `adjust` and a resumed `resume`",
-    Object.keys(CONTROL_FLOW).filter((s) => CONTROL_FLOW[s].to.includes("submit")).sort(),
+    Object.keys(CONTROL_FLOW).filter((s) => must(CONTROL_FLOW[s], "to").to.includes("submit")).sort(),
     ["adjust", "dedup", "resume", "submit"]);
   t("…and `resume` goes to `submit` only when the run's published state is AT `submit`",
     [null, "plan", "compose", "dedup", "adjust", "submit"]
@@ -275,6 +366,7 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
      fields any row reads. This is the arm that makes the table load-bearing:
      without it, `to` is a comment. */
   const bools = [false, true];
+  /** @type {Json[]} */
   const budgets = [
     null,
     { fetches: { allowed: 10, consumed: 0 }, subsessions: { allowed: 10, consumed: 0 }, wallclock: { allowed: 10, consumed: 0 } },
@@ -282,8 +374,16 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
     { subsessions: { allowed: 2, consumed: 5 } },
     { wallclock: { allowed: 0, consumed: 0 } },
   ];
+  /** @type {{step: string, to: string, declared: string[]}[]} */
   const illegal = [];
   let walked = 0;
+  /** @param {unknown} _ @param {number} i @returns {Json} */
+  const named = (_, i) => ({ name: `c${i}` });
+  /** @param {boolean} has @returns {JsonObject | null} */
+  const refusalIf = (has) => {
+    if (has) return { code: "X" };
+    return null;
+  };
   for (const step of Object.keys(CONTROL_FLOW))
     for (const mode of ["check", "investigate", "", "nonsense"])
       for (const budget of budgets)
@@ -293,14 +393,15 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
               for (const wasAdjusted of bools)
                 for (const queueLen of [0, 1, 2]) {
                   walked += 1;
+                  /** @type {RunState} */
                   const state = { step, mode, budget, pass: passN, maxPasses,
-                                  refusal: hasRefusal ? { code: "X" } : null,
+                                  refusal: refusalIf(hasRefusal),
                                   adjusted: wasAdjusted,
-                                  queue: Array.from({ length: queueLen }, (_, i) => ({ name: `c${i}` })),
+                                  queue: Array.from({ length: queueLen }, named),
                                   reports: [], candidates: [], resumedFrom: 0 };
                   const d = nextStep(state);
-                  if (!CONTROL_FLOW[step].to.includes(d.step) && !(step === "close" && d.step === "close"))
-                    illegal.push({ step, to: d.step, declared: CONTROL_FLOW[step].to });
+                  if (!must(CONTROL_FLOW[step], "to").to.includes(d.step) && !(step === "close" && d.step === "close"))
+                    illegal.push({ step, to: d.step, declared: must(CONTROL_FLOW[step], "to").to });
                 }
   /* GUARDED AGAINST AN EMPTY CORPUS — a walk over nothing reports its verdict
      triumphantly, which is a receipt this project has collected. */
@@ -313,6 +414,7 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
 
 console.log("\n--- A3 · F10: a refusal routes to ADJUST, never to a verbatim retry ---");
 {
+  /** @type {RunState} */
   const refusedAt = { step: "submit", mode: "check", pass: 0, maxPasses: 3,
                       refusal: { code: "SUGGEST_BOILERPLATE" }, queue: [{ name: "a" }, { name: "b" }] };
   t("a refused submit goes to `adjust`", nextStep(refusedAt).step, "adjust");
@@ -322,8 +424,9 @@ console.log("\n--- A3 · F10: a refusal routes to ADJUST, never to a verbatim re
      refusal must still route to adjust. An arm that only fired when the budget
      was tight would be measuring the backstop. */
   t("with the budget wide open it still routes to adjust",
-    nextStep({ ...refusedAt, budget: { fetches: { allowed: 1e6, consumed: 0 } } }).step, "adjust");
+    nextStep(withState(refusedAt, { budget: { fetches: { allowed: 1e6, consumed: 0 } } })).step, "adjust");
 
+  /** @type {RunState} */
   const adjusted = { step: "adjust", mode: "check", pass: 0, maxPasses: 3, adjusted: true, queue: [{ name: "a" }] };
   t("an ADJUSTED submission may re-enter `submit`", nextStep(adjusted).step, "submit");
   /* CORRECTED 2026-09-24 (D-452), AND THE OLD ASSERTION WAS WRONG RATHER THAN OLD. It read "an UNADJUSTED
@@ -331,13 +434,14 @@ console.log("\n--- A3 · F10: a refusal routes to ADJUST, never to a verbatim re
      asserted that one dropped candidate ends the PASS, which is the defect: every candidate queued behind the
      dropped one (the table-made level-empty ones included) was never written. A drop drops ONE candidate. The
      dropped one is already off the queue (`submit` shifted it), so `submit` here writes the rest, never it. */
-  const dropped = { ...adjusted, adjusted: false };
+  /** @type {RunState} */
+  const dropped = withState(adjusted, { adjusted: false });
   t("an UNADJUSTED one with candidates queued behind it goes on to `submit` the REST", nextStep(dropped).step, "submit");
-  t("an UNADJUSTED one with NOTHING behind it ends the pass", nextStep({ ...dropped, queue: [] }).step, "next-pass");
-  t("and a missing queue is read as empty, not as a reason to write", nextStep({ ...dropped, queue: undefined }).step,
+  t("an UNADJUSTED one with NOTHING behind it ends the pass", nextStep(withState(dropped, { queue: [] })).step, "next-pass");
+  t("and a missing queue is read as empty, not as a reason to write", nextStep(withState(dropped, { queue: undefined })).step,
     "next-pass");
   t("and says why in the record's terms, naming PL-3's counter — whether or not anything is behind it",
-    [/repeats/.test(nextStep(dropped).why), /repeats/.test(nextStep({ ...dropped, queue: [] }).why)], [true, true]);
+    [/repeats/.test(nextStep(dropped).why), /repeats/.test(nextStep(withState(dropped, { queue: [] })).why)], [true, true]);
 
   console.log("\n  -- `adjustedFrom` answers by the BYTES, and key order is not a change --");
   t("identical objects are not an adjustment", adjustedFrom({ a: 1, b: 2 }, { a: 1, b: 2 }), false);
@@ -379,14 +483,14 @@ console.log("\n--- A4 · loop termination and the pass count are the TABLE's, ne
   console.log("\n  -- SK-2's review criterion, as CODE: a judgement may not touch control flow --");
   for (const field of NOT_JUDGEABLE) {
     const r = applyJudgement({ pass: 0 }, { [field]: 99 });
-    t(`a judgement setting \`${field}\` is REFUSED and NAMED`, [r.ok, r.overreach], [false, [field]]);
+    t(`a judgement setting \`${field}\` is REFUSED and NAMED`, [r.ok, overreachOf(r)], [false, [field]]);
   }
   t("the refusal cites the measurement rather than a preference",
-    /TREC 2011/.test(applyJudgement({}, { maxPasses: 99 }).detail), true);
+    /TREC 2011/.test(String(detailOf(applyJudgement({}, { maxPasses: 99 })))), true);
   t("a judgement setting only judgeable fields is accepted",
     applyJudgement({ pass: 0 }, { candidates: [{ name: "x" }] }).ok, true);
   t("and it changes ONLY what it named",
-    applyJudgement({ pass: 7, candidates: [] }, { candidates: [1] }).state, { pass: 7, candidates: [1] });
+    stateOf(applyJudgement({ pass: 7, candidates: [] }, { candidates: [1] })), { pass: 7, candidates: [1] });
   t("a mixed judgement is refused whole, never partly applied",
     applyJudgement({ pass: 7 }, { candidates: [1], pass: 0 }).ok, false);
   t("JUDGEABLE and NOT_JUDGEABLE are disjoint", JUDGEABLE.filter((k) => NOT_JUDGEABLE.includes(k)), []);
@@ -410,6 +514,7 @@ console.log("\n--- A6 · SK-4's gate is a ROW in this table, not a sentence in a
 {
   t("CHECK is deployed", MODES.check.deployed, true);
   t("investigate-fresh is NOT deployed", MODES.investigate.deployed, false);
+  /** @param {Json | undefined} mode */
   const gate = (mode) => nextStep({ step: "gate-mode", mode, pass: 0, maxPasses: 3 });
   t("a CHECK run passes the gate to `resume`", gate("check").step, "resume");
   t("an investigate run is CLOSED at the gate", gate("investigate").step, "close");
@@ -472,11 +577,12 @@ console.log("\n--- A6b · THE GATE'S ENDING AND THE PLANE'S CATALOGUE AGREE, FOR
      produces is the one ending the catalogue gives a launch nobody started. */
   t("the plane's RUN_ENDINGS was actually read — an empty import would pass everything",
     RUN_ENDINGS != null && typeof RUN_ENDINGS === "object", true);
+  /** The catalogue's endings, asked whether an ending the gate gave (or none) is among them. @type {readonly (string | undefined)[]} */
   const planeEndings = Object.keys(RUN_ENDINGS || {});
   t("REACH: the catalogue is non-trivial (floor 3), so neither direction below is vacuous", planeEndings.length >= 3, true);
   /* Every input the gate refuses: each held mode not deployed, a word the table does not hold, absent, empty, and a
      deployed mode mis-spelled. */
-  const refusedModes = [...Object.keys(MODES).filter((m) => !MODES[m].deployed), "wat", undefined, "", "CHECK", "check "];
+  const refusedModes = [...Object.keys(MODES).filter((m) => !must(MODES[m], "deployed").deployed), "wat", undefined, "", "CHECK", "check "];
   const endings = refusedModes.map((mode) => nextStep({ step: "gate-mode", mode, pass: 0, maxPasses: 3 }).bound);
   t("REACH: the gate refused every one of those inputs (and there are several)",
     [refusedModes.length >= 6, endings.every((b) => b != null)], [true, true]);
@@ -515,7 +621,7 @@ console.log("\n--- A7 · §9's empty-level kind is DERIVED BY THE TABLE (VF-1's 
      one-per-level claim the arm is actually about is unchanged and is now
      asserted over the wire's four. */
   t("all four empty produce four candidates, one per level — absence at one level is not absence at the next",
-    emptyLevelCandidates({ reports: LEVELS.map((l) => ({ level: l, state: "LOOKED_ABSENT", observed_at: "x" })), scope: SCOPE }, "I")
+    emptyLevelCandidates({ reports: LEVELS.map(/** @param {string} l @returns {Json} */ (l) => ({ level: l, state: "LOOKED_ABSENT", observed_at: "x" })), scope: SCOPE }, "I")
       .map((c) => c.level), LEVELS.map((l) => REPORTING_LEVEL[l]));
   t("no reports at all produce nothing (an unrun search is not an absence)",
     emptyLevelCandidates({ reports: [] }, "I"), []);
@@ -525,11 +631,11 @@ console.log("\n--- A7 · §9's empty-level kind is DERIVED BY THE TABLE (VF-1's 
 console.log("\n--- A8 · log-always: every row logs, and the entry is in the PLANE's vocabulary ---");
 {
   t("every row declares `logs: true`",
-    Object.keys(CONTROL_FLOW).filter((s) => CONTROL_FLOW[s].logs !== true), []);
+    Object.keys(CONTROL_FLOW).filter((s) => must(CONTROL_FLOW[s], "logs").logs !== true), []);
   const e = stepLog({ step: "fanout", level: "document", observed: "LOOKED_ABSENT" },
                     { step: "collect", why: "four sub-sessions spawned" });
-  t("the entry names the transition it records", e.subject, "fanout -> collect");
-  t("and carries D-129's state", e.state, "LOOKED_ABSENT");
+  t("the entry names the transition it records", must(e, "subject").subject, "fanout -> collect");
+  t("and carries D-129's state", must(e, "state").state, "LOOKED_ABSENT");
   /* CORRECTED BY R26 (K148), NEVER EXEMPTED: this read "a control-flow entry that observed nothing is
      NEVER_LOOKED", and the record refuses NEVER_LOOKED from every member entry (observation-log R3). A step that
      looked at nothing sends no entry at all. */
@@ -537,9 +643,9 @@ console.log("\n--- A8 · log-always: every row logs, and the entry is in the PLA
     [stepLog({ step: "plan" }, { step: "fanout", why: "w" }),
      stepLog({ step: "plan", observed: "NEVER_LOOKED" }, { step: "fanout", why: "w" })], [null, null]);
   const term = stepLog({ step: "next-pass", observed: "LOOKED_ABSENT" }, { step: "close", why: "done", bound: "completed" });
-  t("the terminal entry is marked terminal and names the bound", [term.terminal, term.bound], [true, "completed"]);
+  t("the terminal entry is marked terminal and names the bound", [must(term, "terminal").terminal, must(term, "bound").bound], [true, "completed"]);
   t("a non-terminal entry names no bound",
-    [e.terminal, e.bound], [false, null]);
+    [must(e, "terminal").terminal, must(e, "bound").bound], [false, null]);
   /* D-104's split travels: our governor holding a host is a fact about US. */
   t("a governed observation carries the flag the plane's C-22.2 reads",
     stepLog({ step: "plan", governed: true, observed: "LOOKED_INDETERMINATE" }, { step: "fanout", why: "w" })?.governed, true);
@@ -550,8 +656,8 @@ console.log("\n--- A8 · log-always: every row logs, and the entry is in the PLA
                          { step: "compose", why: "the reports are in" });
   t("A8 (REC-100): a model-judged PRESENT is recorded LOOKED_INDETERMINATE, carries no invented "
     + "referent, and STATES the judgement in its detail",
-    [judged.state, "result_ref" in judged, "result_kind" in judged,
-     judged.detail.startsWith("the model judged PRESENT"), judged.detail.endsWith("the reports are in")],
+    [must(judged, "state").state, "result_ref" in must(judged, "result_ref"), "result_kind" in must(judged, "result_kind"),
+     must(judged, "detail").detail.startsWith("the model judged PRESENT"), must(judged, "detail").detail.endsWith("the reports are in")],
     ["LOOKED_INDETERMINATE", false, false, true, true]);
   t("every state this harness can emit is in the plane's D-129 vocabulary",
     ["NEVER_LOOKED", "LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial"]
@@ -565,10 +671,10 @@ console.log("\n--- A9 · query-never-load: the ops are PINNED, and every one is 
      The cross-check (every op in the plane's table, the flag agreeing, every write in `AI_RUN_ACTIONS`) is
      control-plane's pin of this export (layer 11), which a layer-6 suite may not import. */
   t("R37: every declared op states `mutating` as a boolean and a reason",
-    Object.entries(PLANE_OPS).filter(([, d]) => typeof d.mutating !== "boolean" || !(typeof d.why === "string" && d.why))
+    Object.entries(OPS).filter(([, d]) => typeof d.mutating !== "boolean" || !(typeof d.why === "string" && d.why))
       .map(([op]) => op), []);
   t("R37, R53: the reads are exactly those R37 and R53 list",
-    Object.keys(PLANE_OPS).filter((op) => PLANE_OPS[op].mutating === false).sort(), PINNED_READS);
+    Object.keys(PLANE_OPS).filter((op) => must(OPS[op], "mutating").mutating === false).sort(), PINNED_READS);
   /* FLOOR AND CEILING BOTH, exactly as FL-2 pinned `{whoami}`. A call this
      member gains is a call somebody decided to give it, and a call it loses is
      visible too. */
@@ -580,24 +686,24 @@ console.log("\n--- A9 · query-never-load: the ops are PINNED, and every one is 
      T36 (N695) it is `agentpack`, the pack and its fences served apart, and `affordances` is no op of this member.
      R53 (K660) adds mode `plan`'s: `plan`, `plans`, its reads (R51) and the write `optionpropose`. */
   t("R37, R53: the pinned op set is exactly the reads and the writes, nothing else",
-    Object.keys(PLANE_OPS).sort(), [...PINNED_READS, ...PINNED_WRITES].sort());
+    Object.keys(PLANE_OPS).sort(), [...must(PINNED_READS, "PINNED"), ...must(PINNED_WRITES, "PINNED")].sort());
   /* CONVERTED BY N421 (T19): these two arms read op names out of `src/index.mjs`' TEXT (`call("…")`, `askPlane(env,
      "…")`). They are measured now at the interface: the member's own handler driven in this process through a supplied
      run, a model run and a plan run (`test/inprocess.mjs`), and every op that reached its PLANE binding counted. */
   const { drives: D, all: ALL } = await driveMember();
   const reached = [...new Set(ALL.planeCalls.map((c) => c.op))].sort();
   t("every op the DRIVER actually sent the plane, across a supplied, a model and a plan run, is in the pinned set",
-    [reached.length > 10, reached.filter((op) => !PLANE_OPS[op])], [true, []]);
+    [reached.length > 10, reached.filter((op) => !OPS[op])], [true, []]);
   t("and the round trip's own op is too, and it is the first thing every run asks",
-    [PLANE_OPS.whoami != null, [D.supplied, D.model, D.plan].map((d) => d.planeCalls[0]?.op)],
+    [OPS.whoami != null, [D.supplied, D.model, D.plan].map((d) => d.planeCalls[0]?.op)],
     [true, ["whoami", "whoami", "whoami"]]);
   t("R37: and the writes are exactly the five the plane makes for it (control-plane pins them to AI_RUN_ACTIONS)",
-    Object.keys(PLANE_OPS).filter((op) => PLANE_OPS[op].mutating === true).sort(), PINNED_WRITES);
+    Object.keys(PLANE_OPS).filter((op) => must(OPS[op], "mutating").mutating === true).sort(), PINNED_WRITES);
 
   /* QUERY, NEVER LOAD. The meaning-grain read is PL-9's op and this item
      CONSUMES it — there must be exactly one meaning reader named anywhere in
      this member, and no second one built beside it. */
-  t("the meaning-grain read is PL-9's op", PLANE_OPS.meaningrows != null, true);
+  t("the meaning-grain read is PL-9's op", OPS.meaningrows != null, true);
   /* CONVERTED BY N421: this counted the literal "meaningrows" in the driver's TEXT (one occurrence = one reader). At the
      interface, ONE READER means every meaning-grain read the run makes reaches the plane as PL-9's op: the parent's at
      the one arm it declares, and a sub-session's through the same door — and no other op is asked for rows. */
@@ -621,7 +727,7 @@ console.log("\n--- A9 · query-never-load: the ops are PINNED, and every one is 
   t("no token class is named in what the harness exports", /"class"\s*:\s*"ai"|class:ai/.test(EXPORTED), false);
   t("no credential is compiled into it", /aik-/.test(EXPORTED), false);
   t("PLANE_OPS grants nothing: each row is a flag and a reason, with no scope, class or allow-list beside them",
-    [...new Set(Object.values(PLANE_OPS).map((d) => Object.keys(d).sort().join(",")))], ["mutating,why"]);
+    [...new Set(Object.values(OPS).map((d) => Object.keys(d).sort().join(",")))], ["mutating,why"]);
   const purity = await harnessPurity();
   t("REACH: the purity walk called the harness's functions over a corpus (and every one of them was called)",
     [purity.calls > 5000, purity.uncalled], [true, []]);
@@ -637,13 +743,32 @@ console.log("\n--- A9 · query-never-load: the ops are PINNED, and every one is 
  * ================================================================ */
 console.log("\n=== PART B · the same table driven through the op, over a real service binding ===");
 
-const { Miniflare } = await (async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  const resolved = createRequire(planePkg).resolve("miniflare");
-  return await import(pathToFileURL(resolved).href);
-})();
+/* MINIFLARE, AS THIS SUITE USES IT. The member has no packages of its own, so the module is the plane's install;
+   it is read as unknown and its class
+   and instances guarded to the few members this suite uses: a run through `POST /run`, a worker's own `fetch`, and
+   `dispose`. Each answer's JSON is this suite's own to read (R2, case 6). */
+/** An answer, read as the members used. @typedef {{status: number, json(): Promise<unknown>}} MfAnswer */
+/** A request this suite sends. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} MfInit */
+/** A worker as `getWorker` hands it. @typedef {{fetch(url: string, init?: MfInit): Promise<MfAnswer>}} MfWorker */
+/** A Miniflare instance. @typedef {{dispatchFetch(url: string, init: MfInit): Promise<MfAnswer>, getWorker(name: string): Promise<MfWorker>, dispose(): Promise<void>}} Mf */
+/** The options this suite builds an instance from. @typedef {{workers: object[]}} MfOptions */
+/** @typedef {new (options: MfOptions) => unknown} MfClass */
+/** @param {unknown} v @returns {v is MfClass} */
+const isMfClass = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is Mf} */
+const isMf = (v) => isMembers(v) && typeof v.dispatchFetch === "function" && typeof v.getWorker === "function"
+  && typeof v.dispose === "function";
+const Miniflare = get(await import("../../bio-plane/node_modules/miniflare/dist/src/index.js"), "Miniflare");
+/** A new instance: a class that is none throws the TypeError constructing it threw, and an instance without the members
+ *  used throws one too. @param {MfOptions} options @returns {Mf} */
+const miniflare = (options) => {
+  if (!isMfClass(Miniflare)) throw new TypeError("Miniflare is not a constructor");
+  const mf = new Miniflare(options);
+  if (!isMf(mf)) throw new TypeError("mf.dispatchFetch is not a function");
+  return mf;
+};
 
+/** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 const AIK = "aik-" + "a".repeat(64);
 
@@ -822,7 +947,11 @@ console.log("\n--- A6c · the plane mock's status table is the PLANE's, built no
     [true, true, false]);
 }
 
-const newMf = (cfg = {}) => new Miniflare({
+/** What the mock is configured with, as its source reads it. @typedef {{readonly [key: string]: unknown}} MockConfig */
+/** `{ ...a, ...b }`, as the spread it replaces wrote it. @param {MockConfig} a @param {MockConfig} b @returns {MockConfig} */
+const configWith = (a, b) => ({ ...a, ...b });
+/** @param {MockConfig} [cfg] */
+const newMf = (cfg = {}) => miniflare({
   workers: [
     { name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC_PATH, script: WORKER_SRC,
       modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -835,8 +964,10 @@ const newMf = (cfg = {}) => new Miniflare({
   ],
 });
 
+/** @param {Mf} mf @param {unknown} body */
 const runOp = (mf, body) =>
   mf.dispatchFetch("http://agent-worker/run", { method: "POST", body: JSON.stringify(withAccount(body)) });
+/** @param {Mf} mf @returns {Promise<unknown>} */
 const mockState = async (mf) =>
   (await (await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/state")).json());
 const base = { run_id: "run-1", store: "scratch", credential: AIK };
@@ -849,49 +980,49 @@ console.log("\n--- B1 · a CHECK run walks the table and the plane holds the who
   const res = await runOp(mf, base);
   t("200", res.status, 200);
   const out = await res.json();
-  t("ok", out.ok, true);
-  t("the stage says the HARNESS ran, not a round trip", out.stage, "harness");
+  t("ok", get(out, "ok"), true);
+  t("the stage says the HARNESS ran, not a round trip", get(out, "stage"), "harness");
   console.log("\n  -- and it still says WHICH HALF ran: no model turns, FL-6's cascade unresolved --");
-  t("zero model turns, stated", out.turns_run, 0);
-  t("R28: the judgement source is named rather than implied: the body's, on the stubbed path", out.judgement_source, "body");
-  t("the mode is the RECORD's", out.mode, "check");
-  t("the run ended and named its bound", out.ended?.bound ?? null, "completed");
+  t("zero model turns, stated", get(out, "turns_run"), 0);
+  t("R28: the judgement source is named rather than implied: the body's, on the stubbed path", get(out, "judgement_source"), "body");
+  t("the mode is the RECORD's", get(out, "mode"), "check");
+  t("the run ended and named its bound", maybe(get(out, "ended"), "bound") ?? null, "completed");
 
   const st = await mockState(mf);
   console.log("\n  -- LOG-ALWAYS: every step ticks, and the last entry is the plane's TERMINAL one --");
-  t("the plane's observation log is not empty", st.runlog.length > 0, true);
+  t("the plane's observation log is not empty", Number(get(st, "runlog", "length")) > 0, true);
   /* CORRECTED BY R26 (K148): "every step produced a log entry" meant one NEVER_LOOKED entry per step, which the
      record refuses. Every step still TICKS; no step here judged a look, so the log holds only the plane's own
      terminal entry. */
   t("every step the trace names ticked, and none that looked at nothing sent an entry",
     /* R91 (R085): a segment also sends one closing tick, `segment_end`, beside its step ticks; this counts step ticks. */
-    [st.log.filter((l) => l.op === "airuntick" && !("segment_end" in (l.body || {}))).length, st.runlog.length],
-    [(out.trace || []).length, 1]);
-  t("the last entry is terminal", st.runlog[st.runlog.length - 1]?.terminal ?? null, 1);
-  t("and names the bound", st.runlog[st.runlog.length - 1]?.bound ?? null, "completed");
+    [list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "airuntick" && !holds("segment_end", get(l, "body") || {})).length, get(st, "runlog", "length")],
+    [get(get(out, "trace") || [], "length"), 1]);
+  t("the last entry is terminal", maybe(lastOf(get(st, "runlog")), "terminal") ?? null, 1);
+  t("and names the bound", maybe(lastOf(get(st, "runlog")), "bound") ?? null, "completed");
 
   console.log("\n  -- THE FOUR-LEVEL FAN-OUT: four sub-sessions, one per level, per pass --");
-  t("four spawn payloads were taken", st.spawns, LEVELS.length);
-  t("the sub-session count was charged to the budget", st.budget.subsessions.consumed, LEVELS.length);
+  t("four spawn payloads were taken", get(st, "spawns"), LEVELS.length);
+  t("the sub-session count was charged to the budget", get(st, "budget", "subsessions", "consumed"), LEVELS.length);
 
   console.log("\n  -- the table's order is the table's: dedup ALWAYS falls between compose and submit --");
-  const edges = (out.trace || []).map((x) => `${x.step}>${x.to}`);
-  t("the run started at the gate", out.trace?.[0]?.step ?? null, "gate-mode");
+  const edges = list(get(out, "trace") || [], "out.trace").map((x) => `${get(x, "step")}>${get(x, "to")}`);
+  t("the run started at the gate", maybe(maybe(get(out, "trace"), "0"), "step") ?? null, "gate-mode");
   t("the gate went to `resume` before anything else was done", edges[0] ?? null, "gate-mode>resume");
   t("compose is followed by dedup, every time",
-    (out.trace || []).filter((x) => x.step === "compose").every((x) => x.to === "dedup"), true);
+    list(get(out, "trace") || [], "out.trace").filter((x) => get(x, "step") === "compose").every((x) => get(x, "to") === "dedup"), true);
   t("no step in the trace went anywhere its row does not declare",
-    (out.trace || []).filter((x) => !(CONTROL_FLOW[x.step]?.to || []).includes(x.to) && x.step !== "close"), []);
+    list(get(out, "trace") || [], "out.trace").filter((x) => !includes(CONTROL_FLOW[String(get(x, "step"))]?.to || [], get(x, "to")) && get(x, "step") !== "close"), []);
 
   console.log("\n  -- ONE credential, the one it was handed, and never echoed --");
-  const tokens = [...new Set(st.log.map((l) => l.token))];
+  const tokens = [...new Set(list(get(st, "log"), "st.log").map((l) => get(l, "token")))];
   t("exactly one distinct credential reached the plane", tokens.length, 1);
   t("and it is the one handed in", tokens[0], AIK);
   t("the response body does not contain the credential", JSON.stringify(out).includes(AIK), false);
 
   console.log("\n  -- every op named is in the pinned set, and NO other op was reached --");
   t("the ops actually named are a subset of the pinned set",
-    [...new Set(st.log.map((l) => l.op))].filter((op) => !PLANE_OPS[op]), []);
+    [...new Set(list(get(st, "log"), "st.log").map((l) => get(l, "op")))].filter((op) => !OPS[String(op)]), []);
 
   /* PL-12's FENCE MOVED TO `fanout.test.mjs` AT FL-5, AND THE OLD ARM IS
      CORRECTED HERE RATHER THAN DELETED — it was measured VACUOUS and the
@@ -915,7 +1046,7 @@ console.log("\n--- B1 · a CHECK run walks the table and the plane holds the who
      appear in ZERO bytes of what any sub-session was handed. */
   console.log("\n  -- the fan-out spawned per level; FL-5's fence arms live in fanout.test.mjs --");
   t("four sub-session contracts were composed, one per level",
-    (out.fanout?.contracts || []).map((c) => c.level), LEVELS);
+    list(maybe(get(out, "fanout"), "contracts") || [], "out.fanout.contracts").map((c) => get(c, "level")), LEVELS);
   await mf.dispose();
 }
 
@@ -925,23 +1056,23 @@ console.log("\n--- B2 · §14b.7 — A RESUMED RUN READS ITS OWN LOG AND CONTINU
     subject: "earlier segment", terminal: 0, bound: null }));
   const mf = newMf({ mode: "check", maxPasses: 1, budget: wide, priorLog: prior });
   const out = await (await runOp(mf, base)).json();
-  t("it read its own log and says how much of it there was", out.resumed_from, 7);
-  const resume = out.trace.find((x) => x.step === "resume");
-  t("the resume step says it is CONTINUING rather than restarting", /continuing rather than restarting/.test(resume?.why ?? ""), true);
-  t("and names how many observations it carried", /7 observation/.test(resume?.why ?? ""), true);
+  t("it read its own log and says how much of it there was", get(out, "resumed_from"), 7);
+  const resume = list(get(out, "trace"), "out.trace").find((x) => get(x, "step") === "resume");
+  t("the resume step says it is CONTINUING rather than restarting", /continuing rather than restarting/.test(String(maybe(resume, "why") ?? "")), true);
+  t("and names how many observations it carried", /7 observation/.test(String(maybe(resume, "why") ?? "")), true);
 
   const st = await mockState(mf);
   t("the prior entries are still there — the log is APPENDED, never rewritten",
-    st.runlog.slice(0, 7).map((e) => e.subject), prior.map((e) => e.subject));
-  t("and this segment's entries came after them", st.runlog.length > 7, true);
+    list(get(st, "runlog"), "st.runlog").slice(0, 7).map((e) => get(e, "subject")), prior.map((e) => e.subject));
+  t("and this segment's entries came after them", Number(get(st, "runlog", "length")) > 7, true);
 
   /* THE ARM THAT MAKES IT A RESUMPTION AND NOT A COINCIDENCE: a run with an
      EMPTY log says the opposite thing, so the sentence tracks the log rather
      than being printed either way. */
   const mf2 = newMf({ mode: "check", maxPasses: 1, budget: wide, noScope: true });
   const out2 = await (await runOp(mf2, base)).json();
-  t("a run with no prior log says its log is EMPTY, not that it resumed", out2.resumed_from, 0);
-  t("and says so in words", /log is empty/.test(out2.trace?.find((x) => x.step === "resume")?.why ?? ""), true);
+  t("a run with no prior log says its log is EMPTY, not that it resumed", get(out2, "resumed_from"), 0);
+  t("and says so in words", /log is empty/.test(String(maybe(maybeList(get(out2, "trace"), "out2.trace")?.find((x) => get(x, "step") === "resume"), "why") ?? "")), true);
   await mf2.dispose();
   await mf.dispose();
 }
@@ -957,16 +1088,16 @@ console.log("\n--- B3 · A BUDGET EXHAUSTION WRITES `runtime-ceiling-reached` --
     budget: [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed: 50 },
              { bound: "wallclock", allowed: 500000 }, { bound: "runtime", allowed: 6 }] });
   const out = await (await runOp(mf, base)).json();
-  t("the run ended on the runtime bound", out.ended?.bound ?? null, "runtime");
-  t("and the CONDITION is the record's own word", out.ended?.condition ?? null, "runtime-ceiling-reached");
-  t("the ending was the PLANE's, not the table's", out.ended?.by ?? null, "the plane's own exit");
+  t("the run ended on the runtime bound", maybe(get(out, "ended"), "bound") ?? null, "runtime");
+  t("and the CONDITION is the record's own word", maybe(get(out, "ended"), "condition") ?? null, "runtime-ceiling-reached");
+  t("the ending was the PLANE's, not the table's", maybe(get(out, "ended"), "by") ?? null, "the plane's own exit");
 
   const st = await mockState(mf);
-  const term = st.runlog.filter((e) => e.terminal === 1);
+  const term = list(get(st, "runlog"), "st.runlog").filter((e) => get(e, "terminal") === 1);
   t("exactly one terminal entry was written", term.length, 1);
-  t("it names the bound", term[0]?.bound ?? null, "runtime");
-  t("and carries `runtime-ceiling-reached` in the observation log itself", term[0]?.condition ?? null, "runtime-ceiling-reached");
-  t("the run is stopped, not finished", st.status, "stopped");
+  t("it names the bound", maybe(term[0], "bound") ?? null, "runtime");
+  t("and carries `runtime-ceiling-reached` in the observation log itself", maybe(term[0], "condition") ?? null, "runtime-ceiling-reached");
+  t("the run is stopped, not finished", get(st, "status"), "stopped");
 
   /* THE WORD IS THE PLANE'S AND THIS MEMBER NEVER EMITS IT. A second producer
      inside a fleet member would be a copy of the plane's rule (DEC-8's drift
@@ -981,7 +1112,7 @@ console.log("\n--- B3 · A BUDGET EXHAUSTION WRITES `runtime-ceiling-reached` --
      arm than the source scan it replaces — it would also catch the word arriving
      by concatenation, which a literal scan cannot see. */
   t("this member sent the word to the plane exactly ZERO times",
-    st.log.filter((l) => /runtime-ceiling-reached/.test(JSON.stringify(l.body ?? null))).length, 0);
+    list(get(st, "log"), "st.log").filter((l) => /runtime-ceiling-reached/.test(JSON.stringify(get(l, "body") ?? null))).length, 0);
   /* CONVERTED BY N421: this read the member's TEXT for an assignment of the word. At the interface: the table's own
      log entry, over every bound it can close on, carries no condition it was not handed by a judgement. */
   t("and the table never produces it: stepLog's terminal entry, over every bound the table closes on, carries no condition",
@@ -989,14 +1120,14 @@ console.log("\n--- B3 · A BUDGET EXHAUSTION WRITES `runtime-ceiling-reached` --
       .map((bound) => stepLog({ step: "next-pass", observed: "LOOKED_INDETERMINATE" }, { step: "close", why: "w", bound }))
       .filter((e) => e && e.condition != null).length, 0);
   t("the word nevertheless reached the observation log — written by the PLANE",
-    st.runlog.some((e) => e.condition === "runtime-ceiling-reached"), true);
+    list(get(st, "runlog"), "st.runlog").some((e) => get(e, "condition") === "runtime-ceiling-reached"), true);
   /* R91 (R085): the one tick after its exit is the segment's `segment_end`, telling the plane how it ended, and no step. */
   t("a run that ended is not ticked again after its exit — one tick per step taken, the last one the tick that ended it; "
     + "then only the segment's own segment_end, naming the plane's exit",
-    [st.log.filter((l) => l.op === "airuntick" && !("segment_end" in (l.body || {}))).length,
-     st.log.filter((l) => l.op === "airuntick" && "segment_end" in (l.body || {})).map((l) => l.body.segment_end.by),
-     st.log[st.log.length - 1]?.body?.segment_end?.done],
-    [(out.trace || []).length, ["the plane's own exit"], true]);
+    [list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "airuntick" && !holds("segment_end", get(l, "body") || {})).length,
+     list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "airuntick" && holds("segment_end", get(l, "body") || {})).map((l) => get(l, "body", "segment_end", "by")),
+     maybe(maybe(maybe(lastOf(get(st, "log")), "body"), "segment_end"), "done")],
+    [get(get(out, "trace") || [], "length"), ["the plane's own exit"], true]);
   await mf.dispose();
 }
 
@@ -1035,13 +1166,13 @@ console.log("\n--- B4 · F10 — A REFUSAL IS FOLLOWED BY AN ADJUSTED SUBMISSION
     ],
   });
   const out = await res.json();
-  t("the run completed", out.ok, true);
-  const edges = (out.trace || []).map((x) => `${x.step}>${x.to}`);
+  t("the run completed", get(out, "ok"), true);
+  const edges = list(get(out, "trace") || [], "out.trace").map((x) => `${get(x, "step")}>${get(x, "to")}`);
   t("the refusal routed to ADJUST", edges.includes("submit>adjust"), true);
   t("and the adjust routed BACK to submit", edges.includes("adjust>submit"), true);
-  t("there is NO submit>submit edge carrying a refusal — no verbatim retry", out.verbatim_resubmits, 0);
-  t("exactly one adjustment was made", out.adjusted, 1);
-  t("the refusal is on the wire, in the PLANE's words", out.refusals[0]?.code ?? null, "SUGGEST_BOILERPLATE");
+  t("there is NO submit>submit edge carrying a refusal — no verbatim retry", get(out, "verbatim_resubmits"), 0);
+  t("exactly one adjustment was made", get(out, "adjusted"), 1);
+  t("the refusal is on the wire, in the PLANE's words", maybe(get(out, "refusals", "0"), "code") ?? null, "SUGGEST_BOILERPLATE");
   /* CORRECTED 2026-09-13 (D-324), and the old pair was a DEFECT IN THE FIXTURE
      rather than a stale expectation. The mock answered EVERY staged refusal with
      C-27.13's number and C-27.13's translation whatever code it was asked for —
@@ -1050,20 +1181,20 @@ console.log("\n--- B4 · F10 — A REFUSAL IS FOLLOWED BY AN ADJUSTED SUBMISSION
      "unchanged, to the byte" over bytes the plane has never sent. Both are now
      READ OUT OF THE CATALOG BY CODE (`plane-suggest.mjs`), so the two cannot
      come apart again. */
-  t("with the plane's C-number unchanged", out.refusals[0]?.plane?.check ?? null,
-    WIRE_CHECKS.SUGGEST_BOILERPLATE.check);
+  t("with the plane's C-number unchanged", maybe(maybe(get(out, "refusals", "0"), "plane"), "check") ?? null,
+    must(WIRE_CHECKS.SUGGEST_BOILERPLATE, "check").check);
   t("and the plane's canned translation unchanged, to the byte",
-    out.refusals[0]?.plane?.translation ?? null,
-    WIRE_CHECKS.SUGGEST_BOILERPLATE.translation);
+    maybe(maybe(get(out, "refusals", "0"), "plane"), "translation") ?? null,
+    must(WIRE_CHECKS.SUGGEST_BOILERPLATE, "translation").translation);
 
   const st = await mockState(mf);
-  const submits = st.log.filter((l) => l.op === "suggest");
+  const submits = list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest");
   t("the endpoint was called twice: the refused one and the adjusted one", submits.length, 2);
   t("and the SECOND submission differs from the first — byte for byte, canonically",
-    canonical(submits[0]?.body ?? null) !== canonical(submits[1]?.body ?? null), true);
+    canonical(unstated(maybe(submits[0], "body") ?? null)) !== canonical(unstated(maybe(submits[1], "body") ?? null)), true);
   t("PL-3's `repeats` counter stayed at ZERO, which is what a table rather than a budget buys",
-    st.repeats, [0]);
-  t("the adjusted version LANDED", st.suggested.map((s) => s.name), ["v1"]);
+    get(st, "repeats"), [0]);
+  t("the adjusted version LANDED", list(get(st, "suggested"), "st.suggested").map((s) => get(s, "name")), ["v1"]);
   await mf.dispose();
 }
 
@@ -1090,16 +1221,16 @@ console.log("\n--- B5 · F10's other half: an unanswerable refusal DROPS the can
                       description: "the reading this run composed, as it stands" } },
     ],
   })).json();
-  const edges = (out.trace || []).map((x) => `${x.step}>${x.to}`);
+  const edges = list(get(out, "trace") || [], "out.trace").map((x) => `${get(x, "step")}>${get(x, "to")}`);
   t("the refusal still routed to ADJUST", edges.includes("submit>adjust"), true);
   t("and the adjust DROPPED the candidate rather than resending it", edges.includes("adjust>next-pass"), true);
-  t("nothing was adjusted", out.adjusted, 0);
-  t("and nothing was resent", out.verbatim_resubmits, 0);
+  t("nothing was adjusted", get(out, "adjusted"), 0);
+  t("and nothing was resent", get(out, "verbatim_resubmits"), 0);
   const st = await mockState(mf);
   t("the endpoint was called ONCE — the same bytes were never sent twice",
-    st.log.filter((l) => l.op === "suggest").length, 1);
-  t("so PL-3's `repeats` counter never moved", st.repeats, [0]);
-  t("and nothing landed", st.suggested, []);
+    list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest").length, 1);
+  t("so PL-3's `repeats` counter never moved", get(st, "repeats"), [0]);
+  t("and nothing landed", get(st, "suggested"), []);
   await mf.dispose();
 }
 
@@ -1130,12 +1261,13 @@ console.log("\n--- B5b · D-452: a DROPPED candidate drops ONE candidate — the
   })).json();
   const st = await mockState(mf);
   const behind = ["v2", "v3", ...lookedAbsent.map((l) => `level-empty-${REPORTING_LEVEL[l]}`)];
-  const count = (names) => (want) => names.filter((n) => n === want).length;
-  const sentN = count(st.log.filter((l) => l.op === "suggest").map((l) => String(l.body?.name ?? "")));
-  const landedN = count(st.suggested.map((x) => String(x.name)));
+  /** @param {readonly string[]} names */
+  const count = (names) => /** @param {string} want */ (want) => names.filter((n) => n === want).length;
+  const sentN = count(list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest").map((l) => String(maybe(get(l, "body"), "name") ?? "")));
+  const landedN = count(list(get(st, "suggested"), "st.suggested").map((x) => String(get(x, "name"))));
   t("B5b: the fixture is what it claims — the dropped candidate is FIRST and four stand behind it",
-    [st.log.find((l) => l.op === "suggest")?.body?.name ?? null, behind.length,
-     (out.trace || []).some((x) => x.step === "submit" && x.to === "adjust")], ["v1", 4, true]);
+    [maybe(maybe(list(get(st, "log"), "st.log").find((l) => get(l, "op") === "suggest"), "body"), "name") ?? null, behind.length,
+     list(get(out, "trace") || [], "out.trace").some((x) => get(x, "step") === "submit" && get(x, "to") === "adjust")], ["v1", 4, true]);
   t("D-452: the rest of the pass is written — EVERY candidate behind the dropped one landed EXACTLY ONCE",
     behind.map((n) => `${n}×${landedN(n)}`), behind.map((n) => `${n}×1`));
   t("D-452: …and each was SENT exactly once, so no candidate behind it was retried either",
@@ -1143,12 +1275,12 @@ console.log("\n--- B5b · D-452: a DROPPED candidate drops ONE candidate — the
   t("D-452: the DROPPED candidate was sent ONCE and never landed — not re-queued, not resent",
     [sentN("v1"), landedN("v1")], [1, 0]);
   t("D-452: the drop went on to `submit` and not to `next-pass`, and it was not an adjustment",
-    [(out.trace || []).some((x) => x.step === "adjust" && x.to === "submit"),
-     (out.trace || []).some((x) => x.step === "adjust" && x.to === "next-pass"), out.adjusted],
+    [list(get(out, "trace") || [], "out.trace").some((x) => get(x, "step") === "adjust" && get(x, "to") === "submit"),
+     list(get(out, "trace") || [], "out.trace").some((x) => get(x, "step") === "adjust" && get(x, "to") === "next-pass"), get(out, "adjusted")],
     [true, false, 0]);
   t("D-452: nothing was resent verbatim, so PL-3's `repeats` counter never moved",
-    [out.verbatim_resubmits, st.repeats], [0, [0]]);
-  t("D-452: the run counts what it wrote — four, the refused one not among them", out.submitted, 4);
+    [get(out, "verbatim_resubmits"), get(st, "repeats")], [0, [0]]);
+  t("D-452: the run counts what it wrote — four, the refused one not among them", get(out, "submitted"), 4);
   await mf.dispose();
 }
 
@@ -1173,9 +1305,9 @@ console.log("\n--- B6 · THE EMPTY RUN (VF-1's owed control 7): proposes NOTHING
     ],
   })).json();
   const st = await mockState(mf);
-  t("no legged version was proposed", st.suggested.filter((s) => s.kind !== "level-empty"), []);
+  t("no legged version was proposed", list(get(st, "suggested"), "st.suggested").filter((s) => get(s, "kind") !== "level-empty"), []);
   t("but FOUR level-empty suggestions were written — one per level",
-    st.suggested.map((s) => s.kind), ["level-empty", "level-empty", "level-empty", "level-empty"]);
+    list(get(st, "suggested"), "st.suggested").map((s) => get(s, "kind")), ["level-empty", "level-empty", "level-empty", "level-empty"]);
   /* D-323 — THE COLON FORM WAS WRONG, NOT MERELY OLD, AND THIS ARM IS THE ONE THE
      ITEM EXISTS FOR. It read ``LEVELS.map((l) => `level-empty:${l}`)`` and passed
      only because this suite's mock wrote whatever it was handed. `VERSION_NAME_RE`
@@ -1187,14 +1319,14 @@ console.log("\n--- B6 · THE EMPTY RUN (VF-1's owed control 7): proposes NOTHING
      SECOND refusal — `SUGGEST_EMPTY_LEVEL_UNSTATED` / C-27.6 — at an earlier
      check that no live run ever reached. Derived from `REPORTING_LEVEL` rather
      than re-typed, so a respelling on either side fails here. */
-  t("each names its level, in the spelling the WIRE holds", st.suggested.map((s) => s.name),
+  t("each names its level, in the spelling the WIRE holds", list(get(st, "suggested"), "st.suggested").map((s) => get(s, "name")),
     LEVELS.map((l) => `level-empty-${REPORTING_LEVEL[l]}`));
   t("and not one of them carries the colon the version grammar refuses",
-    st.suggested.filter((s) => String(s.name).includes(":")), []);
+    list(get(st, "suggested"), "st.suggested").filter((s) => String(get(s, "name")).includes(":")), []);
   t("and each carries the observation-log address that establishes it",
-    st.log.filter((l) => l.op === "suggest").every((l) => typeof l.body.observed_at === "string" && l.body.observed_at), true);
+    list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest").every((l) => typeof get(l, "body", "observed_at") === "string" && get(l, "body", "observed_at")), true);
   t("the run is therefore COUNTABLE: an empty run and a silent failure are different objects",
-    [st.suggested.length > 0, out.submitted], [true, 4]);
+    [Number(get(st, "suggested", "length")) > 0, get(out, "submitted")], [true, 4]);
 
   /* AND THE CONTRAST THAT MAKES IT A MEASUREMENT: a run whose levels were
      NEVER_LOOKED emits nothing, because an unrun search is not an absence. */
@@ -1207,8 +1339,8 @@ console.log("\n--- B6 · THE EMPTY RUN (VF-1's owed control 7): proposes NOTHING
                  {}],
   })).json();
   const st2 = await mockState(mf2);
-  t("a run that never looked emits NO empty-level claim", st2.suggested, []);
-  t("and submits nothing", out2.submitted, 0);
+  t("a run that never looked emits NO empty-level claim", get(st2, "suggested"), []);
+  t("and submits nothing", get(out2, "submitted"), 0);
   await mf2.dispose();
   await mf.dispose();
 }
@@ -1227,22 +1359,22 @@ console.log("\n--- B7 · SK-4's gate through the op: an investigate run stops be
      returned, not asserted at a store or off `nextStep`'s return value. */
   t("the run was closed at the gate, carrying an ending that NAMES WHAT HAPPENED — a machine refused the "
     + "launch, and the record no longer names a member as the one who stopped it",
-    out.ended?.bound ?? null, "mode-not-deployed");
+    maybe(get(out, "ended"), "bound") ?? null, "mode-not-deployed");
   /* THE MISATTRIBUTION ARM, stated as its own assertion so a regression NAMES
      the defect instead of failing an equality: whatever else changes, the word
      that means "a member did this" must never come out of this gate. */
   t("and it is NOT `cancelled` — the member-attribution assertion, which must fail naming it if the gate "
     + "ever closes a refused run under a member's word again",
-    out.ended?.bound === "cancelled" ? "MISATTRIBUTED: a gate refusal recorded as a member cancellation" : "ok",
+    maybe(get(out, "ended"), "bound") === "cancelled" ? "MISATTRIBUTED: a gate refusal recorded as a member cancellation" : "ok",
     "ok");
-  t("it took exactly one step", (out.trace || []).length, 1);
-  t("which was the gate", out.trace?.[0]?.step ?? null, "gate-mode");
+  t("it took exactly one step", get(get(out, "trace") || [], "length"), 1);
+  t("which was the gate", maybe(maybe(get(out, "trace"), "0"), "step") ?? null, "gate-mode");
   const st = await mockState(mf);
-  t("no sub-session was spawned", st.spawns, 0);
-  t("nothing was suggested", st.suggested, []);
-  t("no fetch was requested", st.budget.fetches.consumed, 0);
+  t("no sub-session was spawned", get(st, "spawns"), 0);
+  t("nothing was suggested", get(st, "suggested"), []);
+  t("no fetch was requested", get(st, "budget", "fetches", "consumed"), 0);
   t("and the refusal IS in the log — a gate that closed silently would be unauditable",
-    st.runlog.length > 0, true);
+    Number(get(st, "runlog", "length")) > 0, true);
   /* FL-8 / IC-67 — WHAT THIS MEMBER'S REFUSED LAUNCH IS RECORDED AS, AND THE ARM
      IS DELIBERATELY MODEST ABOUT WHAT IT PROVES. The mock is not the plane, so
      this is evidence that the member's gate produces a close the PLANE'S OWN
@@ -1257,7 +1389,7 @@ console.log("\n--- B7 · SK-4's gate through the op: an investigate run stops be
      had disagreed with the plane's `finished` since FL-7 landed. */
   t("FL-8: and the run the gate refused is recorded as one that NEVER STARTED — the plane's own keying, "
     + "looked up rather than reproduced here, and the real-plane proof is ai-runs' R14 test",
-    st.status ?? null, "never-started");
+    get(st, "status") ?? null, "never-started");
   await mf.dispose();
 }
 
@@ -1281,12 +1413,12 @@ console.log("\n--- B8 · DEDUP-BEFORE-WRITE, observed at the plane ---");
   })).json();
   const st = await mockState(mf);
   t("the record was READ before anything was written",
-    st.log.findIndex((l) => l.op === "basisversions") < st.log.findIndex((l) => l.op === "suggest"), true);
+    list(get(st, "log"), "st.log").findIndex((l) => get(l, "op") === "basisversions") < list(get(st, "log"), "st.log").findIndex((l) => get(l, "op") === "suggest"), true);
   t("the candidate the record already holds was never submitted",
-    st.suggested.map((s) => s.name), ["v3"]);
-  t("and exactly one write reached the endpoint", st.log.filter((l) => l.op === "suggest").length, 1);
+    list(get(st, "suggested"), "st.suggested").map((s) => get(s, "name")), ["v3"]);
+  t("and exactly one write reached the endpoint", list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest").length, 1);
   t("the trace says what dedup compared", /compared against 2 on the record/.test(
-    out.trace?.find((x) => x.step === "dedup")?.note ?? ""), true);
+    String(maybe(maybeList(get(out, "trace"), "out.trace")?.find((x) => get(x, "step") === "dedup"), "note") ?? "")), true);
   await mf.dispose();
 }
 
@@ -1307,20 +1439,20 @@ console.log("\n--- B8b · D-276: THE MEANING READ SUCCEEDED, AND THE OBSERVATION
     ...base,
     judgements: [{ targets: [] }, { reports: [] }, { candidates: [] }, {}],
   })).json();
-  const compose = out.trace?.find((x) => x.step === "compose") ?? null;
+  const compose = maybeList(get(out, "trace"), "out.trace")?.find((x) => get(x, "step") === "compose") ?? null;
   /* PRINTED, because the SENTENCE is the subject here and an arm that could only
      report `want true / got false` would tell a later reader that something
      about the note changed and never WHAT. The negative control reads this line
      to check that the false zero is really back. */
-  console.log(`  observation entry: ${JSON.stringify(compose?.note ?? null)}`);
+  console.log(`  observation entry: ${JSON.stringify(maybe(compose, "note") ?? null)}`);
   t("ARMED: the run reached the step that reads the meaning layer", compose != null, true);
   t("the observation entry COUNTS the rows the record answered with, at the arm's own grain",
     new RegExp(`^${rows.length} meaning-grain row\\(s\\) queried at the '${MEANING_ARM}' grain;`)
-      .test(compose?.note ?? ""), true);
+      .test(String(maybe(compose, "note") ?? "")), true);
   t("...and it does not say the meaning layer went UNREAD",
-    /NOT READ/.test(compose?.note ?? ""), false);
+    /NOT READ/.test(String(maybe(compose, "note") ?? "")), false);
   t("...and the run published no meaningrows refusal",
-    (out.refusals || []).filter((r) => r && r.at === "meaningrows"), []);
+    list(get(out, "refusals") || [], "out.refusals").filter((r) => r && get(r, "at") === "meaningrows"), []);
   t("the arm this member sends is one the PLANE's registry holds, not a spelling of it",
     MEANING_ARMS.includes(String(MEANING_ARM).trim().toLowerCase()), true);
   await mf.dispose();
@@ -1341,16 +1473,16 @@ console.log("\n--- B9 · VERSIONS ARE WRITTEN AS FORMED, NEVER BATCHED ---");
   })).json();
   const st = await mockState(mf);
   t("three candidates produced THREE separate calls, not one batch",
-    st.log.filter((l) => l.op === "suggest").length, 3);
-  t("each call carried exactly one version", st.log.filter((l) => l.op === "suggest")
-    .every((l) => typeof l.body.name === "string" && !Array.isArray(l.body.versions)), true);
+    list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest").length, 3);
+  t("each call carried exactly one version", list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest")
+    .every((l) => typeof get(l, "body", "name") === "string" && !Array.isArray(get(l, "body", "versions"))), true);
   t("and each was followed by its own tick, so a death after any one keeps what it found",
     (() => {
-      const ops = st.log.map((l) => l.op);
+      const ops = list(get(st, "log"), "st.log").map((l) => get(l, "op"));
       return ops.filter((o, i) => o === "suggest" && ops[i + 1] === "airuntick").length;
     })(), 3);
-  t("all three landed", st.suggested.map((s) => s.name), ["a", "b", "c"]);
-  t("the driver reports the same count", out.submitted, 3);
+  t("all three landed", list(get(st, "suggested"), "st.suggested").map((s) => get(s, "name")), ["a", "b", "c"]);
+  t("the driver reports the same count", get(out, "submitted"), 3);
   await mf.dispose();
 }
 
@@ -1359,17 +1491,17 @@ console.log("\n--- B10 · a judgement that reaches for control flow is REFUSED t
   const mf = newMf({ mode: "check", maxPasses: 1, budget: wide });
   const res = await runOp(mf, { ...base, judgements: [{ targets: [], maxPasses: 9999 }] });
   const out = await res.json();
-  t("400 JUDGEMENT_OVERREACH", [res.status, out.reason], [400, "JUDGEMENT_OVERREACH"]);
-  t("the field is named", out.fields, ["maxPasses"]);
-  t("and the step it was offered at is named", out.step, "plan");
+  t("400 JUDGEMENT_OVERREACH", [res.status, get(out, "reason")], [400, "JUDGEMENT_OVERREACH"]);
+  t("the field is named", get(out, "fields"), ["maxPasses"]);
+  t("and the step it was offered at is named", get(out, "step"), "plan");
   const st = await mockState(mf);
-  t("nothing was suggested", st.suggested, []);
+  t("nothing was suggested", get(st, "suggested"), []);
   await mf.dispose();
 }
 
 console.log("\n--- B11 · REC-52 one layer out, and the FL-2 fences that did not move ---");
 {
-  const noPlane = new Miniflare({
+  const noPlane = miniflare({
     workers: [{ name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC_PATH, script: WORKER_SRC,
       modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
       compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"], bindings: { VERSION: "test" } }],
@@ -1377,8 +1509,8 @@ console.log("\n--- B11 · REC-52 one layer out, and the FL-2 fences that did not
   const res = await noPlane.dispatchFetch("http://agent-worker/run",
     { method: "POST", body: JSON.stringify(base) });
   const out = await res.json();
-  t("no plane binding -> 503 PLANE_NOT_CONFIGURED", [res.status, out.reason], [503, "PLANE_NOT_CONFIGURED"]);
-  t("it does NOT convert its own failure into a claim about the run", out.reason === "NO_SUCH_RUN", false);
+  t("no plane binding -> 503 PLANE_NOT_CONFIGURED", [res.status, get(out, "reason")], [503, "PLANE_NOT_CONFIGURED"]);
+  t("it does NOT convert its own failure into a claim about the run", get(out, "reason") === "NO_SUCH_RUN", false);
   await noPlane.dispose();
 
   /* A RUN THE PLANE DOES NOT HOLD. This member opens no run — a run's identity
@@ -1387,15 +1519,16 @@ console.log("\n--- B11 · REC-52 one layer out, and the FL-2 fences that did not
   const mf = newMf({ mode: "check", maxPasses: 1, budget: wide });
   const st0 = await mockState(mf);
   const bad = await runOp(mf, { ...base, credential: "hunter2" });
-  t("a malformed credential is refused before any plane call", (await bad.json()).reason, "BAD_CREDENTIAL_SHAPE");
+  t("a malformed credential is refused before any plane call", get(await bad.json(), "reason"), "BAD_CREDENTIAL_SHAPE");
   const st1 = await mockState(mf);
   t("and that refusal wrote NOTHING — the record is byte-identical",
-    sha(JSON.stringify(st1.record)), sha(JSON.stringify(st0.record)));
+    sha(JSON.stringify(get(st1, "record"))), sha(JSON.stringify(get(st0, "record"))));
   await mf.dispose();
 }
 
 console.log("\n--- B12 · OVER-STRICTNESS: correct work in a spelling the guard did not anticipate must PASS ---");
 {
+  /** Each case: its label, and what it adds to the body. @type {Array<[string, {readonly [field: string]: unknown}]>} */
   const cases = [
     ["no judgements at all", { }],
     ["more judgements than judged steps", { judgements: [{}, {}, {}, {}, {}, {}, {}, {}] }],
@@ -1413,15 +1546,16 @@ console.log("\n--- B12 · OVER-STRICTNESS: correct work in a spelling the guard 
     const mf = newMf({ mode: "check", maxPasses: 1, budget: wide });
     const res = await runOp(mf, { ...base, ...extra });
     const out = await res.json();
-    t(`${label} -> accepted`, [res.status, out.ok], [200, true]);
+    t(`${label} -> accepted`, [res.status, get(out, "ok")], [200, true]);
     await mf.dispose();
   }
   /* AND THE TABLE IS DETERMINISTIC END TO END: the same input twice produces the
      same trace. A control-flow table whose walk varied would not be one. */
+  /** @type {string[][]} */
   const traces = [];
   for (let i = 0; i < 2; i++) {
     const mf = newMf({ mode: "check", maxPasses: 2, budget: wide });
-    traces.push((await (await runOp(mf, base)).json()).trace.map((x) => `${x.step}>${x.to}`));
+    traces.push(list(get(await (await runOp(mf, base)).json(), "trace"), "trace").map((x) => `${get(x, "step")}>${get(x, "to")}`));
     await mf.dispose();
   }
   t("two identical runs produce the identical trace", traces[0], traces[1]);
@@ -1446,41 +1580,45 @@ console.log("\n--- FT0 · FL-11/FL-12: the mock itself REFUSES by name what the 
 {
   const mf = newMf({ mode: "check", maxPasses: 1, budget: wide, target: "INQ-FL11" });
   const mock = await mf.getWorker("plane-mock");
+  /** @param {string} op @param {unknown} body @param {string} [token] */
   const ask = async (op, body, token = AIK) =>
-    (await (await mock.fetch(`http://plane/?op=${op}&store=scratch`,
-      { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json()).result ?? {};
+    get(await (await mock.fetch(`http://plane/?op=${op}&store=scratch`,
+      { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json(), "result") ?? {};
+  /* The catalogue's rows by code, asked which code holds a row: plane-suggest states no index over `WIRE_CHECKS`. */
+  /** @type {{readonly [code: string]: unknown}} */
+  const WIRE_ROWS = WIRE_CHECKS;
   const good = { kind: "basis-version", name: "v1", description: "a reading the record does not hold yet", run: "run-1" };
   const codes = [
-    (await ask("suggest", { ...good })).code,
-    (await ask("suggest", { ...good, target: "PROJ-FL11" })).code,
-    (await ask("suggest", { ...good, target: "INQ-ELSEWHERE" })).code,
-    (await ask("suggest", { ...good, target: "INQ-FL11" }, "aik-" + "c".repeat(64))).code,
-    (await ask("suggest", { ...good, target: "INQ-FL11", run: "" })).code,
+    get(await ask("suggest", { ...good }), "code"),
+    get(await ask("suggest", { ...good, target: "PROJ-FL11" }), "code"),
+    get(await ask("suggest", { ...good, target: "INQ-ELSEWHERE" }), "code"),
+    get(await ask("suggest", { ...good, target: "INQ-FL11" }, "aik-" + "c".repeat(64)), "code"),
+    get(await ask("suggest", { ...good, target: "INQ-FL11", run: "" }), "code"),
   ];
   t("FT0 (FL-11): the suggest mock refuses no target, a project id, a question outside the run's context, "
     + "another principal and no run — each by the PLANE's code",
     codes, [WIRE_CHECKS.SUGGEST_NO_TARGET, WIRE_CHECKS.SUGGEST_NOT_AN_INQUIRY, WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT]
-      .map((row) => Object.keys(WIRE_CHECKS).find((k) => WIRE_CHECKS[k] === row))
-      .concat([NOT_PRINCIPAL.code, Object.keys(WIRE_CHECKS).find((k) => WIRE_CHECKS[k] === WIRE_CHECKS.SUGGEST_NO_RUN)]));
+      .map((row) => Object.keys(WIRE_CHECKS).find((k) => WIRE_ROWS[k] === row))
+      .concat([must(NOT_PRINCIPAL, "code").code, Object.keys(WIRE_CHECKS).find((k) => WIRE_ROWS[k] === WIRE_CHECKS.SUGGEST_NO_RUN)]));
   const outside = await ask("suggest", { ...good, target: "INQ-ELSEWHERE" });
   t("FT0b (FL-11): …and SUGGEST_OUTSIDE_RUN_CONTEXT carries the catalog's C-number and translation, not a lookalike",
-    [outside.check, outside.translation, outside.wrote], [WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT.check,
-     WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT.translation, false]);
+    [get(outside, "check"), get(outside, "translation"), get(outside, "wrote")], [must(WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT, "check").check,
+     must(WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT, "translation").translation, false]);
   const inside = await ask("suggest", { ...good, target: "INQ-FL11" });
   t("FT0c (over-strictness): the same suggestion aimed at the run's own question, by its principal, LANDS",
-    inside.wrote, true);
+    get(inside, "wrote"), true);
   const req = { run: "run-1", target: "INQ-FL11" };
   const creq = [
-    (await ask("capturerequest", { ...req, url: "https://example.org/minutes" })).code,
-    (await ask("capturerequest", { ...req, address: "http://example.org/minutes" })).code,
-    (await ask("capturerequest", { ...req, address: "https://example.org/minutes" }, "aik-" + "c".repeat(64))).code,
-    (await ask("capturerequest", { ...req, address: "https://example.org/minutes", run: "" })).code,
+    get(await ask("capturerequest", { ...req, url: "https://example.org/minutes" }), "code"),
+    get(await ask("capturerequest", { ...req, address: "http://example.org/minutes" }), "code"),
+    get(await ask("capturerequest", { ...req, address: "https://example.org/minutes" }, "aik-" + "c".repeat(64)), "code"),
+    get(await ask("capturerequest", { ...req, address: "https://example.org/minutes", run: "" }), "code"),
   ];
   t("FT0d (FL-12): the capture-request mock refuses a locator sent as `url`, a non-https address, another "
     + "principal and no run — each by the PLANE's code (C-28.2 for the first two)",
     creq, ["CAPTURE_REQUEST_NOT_PUBLIC", "CAPTURE_REQUEST_NOT_PUBLIC", "AI_RUN_NOT_PRINCIPAL", "CAPTURE_REQUEST_NO_RUN"]);
   t("FT0e (over-strictness): a public https `address` under the caller's own running run is QUEUED",
-    (await ask("capturerequest", { ...req, address: "https://example.org/minutes" })).state, "queued");
+    get(await ask("capturerequest", { ...req, address: "https://example.org/minutes" }), "state"), "queued");
   await mf.dispose();
 }
 
@@ -1513,21 +1651,21 @@ console.log("\n--- FT1 · FL-11: a run over a QUESTION seeds its target, and its
   })).json();
   const stOut = await mockState(mfOut);
   t("FT1 (FL-11): the run publishes its target as the context question, and says why",
-    [out.target?.id ?? null, out.target?.basis ?? null], ["INQ-FL11", localize("agent-harness.harness.the_runs_context_question", "the run's context question")]);
+    [maybe(get(out, "target"), "id") ?? null, maybe(get(out, "target"), "basis") ?? null], ["INQ-FL11", localize("agent-harness.harness.the_runs_context_question", "the run's context question")]);
   t("FT1b (FL-11): dedup read `op=basisversions` under the RUN's target, never under an empty id",
-    st.bvIds, ["INQ-FL11"]);
+    get(st, "bvIds"), ["INQ-FL11"]);
   t("FT1c (FL-11): the table-made level-empty candidate AND the untargeted reading LANDED on the run's question",
-    st.suggested.map((x) => `${x.name}@${x.target}`).sort(),
+    list(get(st, "suggested"), "st.suggested").map((x) => `${get(x, "name")}@${get(x, "target")}`).sort(),
     ["level-empty-internet@INQ-FL11", "untargeted@INQ-FL11"]);
-  const outsideRef = (outOut.refusals || []).filter((r) => r.at === "suggest");
+  const outsideRef = list(get(outOut, "refusals") || [], "outOut.refusals").filter((r) => get(r, "at") === "suggest");
   t("FT1d (FL-11): the reading aimed OUTSIDE the context was refused by the plane's name and routed to ADJUST, "
     + "never retried verbatim, and nothing landed",
-    [outsideRef.map((r) => r.code), outsideRef.map((r) => r.plane?.check ?? null), outOut.verbatim_resubmits,
-     (outOut.trace || []).some((x) => x.step === "submit" && x.to === "adjust"), stOut.suggested],
-    [["SUGGEST_OUTSIDE_RUN_CONTEXT"], [WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT.check], 0, true, []]);
+    [outsideRef.map((r) => get(r, "code")), outsideRef.map((r) => maybe(get(r, "plane"), "check") ?? null), get(outOut, "verbatim_resubmits"),
+     list(get(outOut, "trace") || [], "outOut.trace").some((x) => get(x, "step") === "submit" && get(x, "to") === "adjust"), get(stOut, "suggested")],
+    [["SUGGEST_OUTSIDE_RUN_CONTEXT"], [must(WIRE_CHECKS.SUGGEST_OUTSIDE_RUN_CONTEXT, "check").check], 0, true, []]);
   t("FT1e (FL-11): …and dedup SAID it did not compare the candidate aimed elsewhere",
     /1 named a question other than the run's target and were NOT compared/.test(
-      outOut.trace?.find((x) => x.step === "dedup")?.note ?? ""), true);
+      String(maybe(maybeList(get(outOut, "trace"), "outOut.trace")?.find((x) => get(x, "step") === "dedup"), "note") ?? "")), true);
   await mfOut.dispose();
   await mf.dispose();
 }
@@ -1540,8 +1678,9 @@ console.log("\n--- FT2 · FL-11 / D-451: a run over a PROJECT never lands on the
    a project run citing exactly one question seeds it as the target, so its level-empty candidate LANDS. The
    UNDETERMINED arms move to the cases where it is still true: several questions (FT2e) and a plane that
    publishes no set (FT2f). What FT2 was for — never the project id — is kept (FT2b). */
+/** @param {MockConfig} cfg @param {JsonList} candidates */
 const projectRun = async (cfg, candidates) => {
-  const mf = newMf({ mode: "check", maxPasses: 1, budget: wide, target: "PROJ-FL11", contextType: "project", ...cfg });
+  const mf = newMf(configWith({ mode: "check", maxPasses: 1, budget: wide, target: "PROJ-FL11", contextType: "project" }, cfg));
   const out = await (await runOp(mf, {
     ...base,
     judgements: [
@@ -1561,19 +1700,19 @@ const projectRun = async (cfg, candidates) => {
        description: "a reading of a question the project confirmed-cites" }]);
   t("FT2 (D-451): a project run citing ONE question seeds THAT question as its target, and says why — never "
     + "the project id",
-    [out.target?.id ?? null, out.target?.basis ?? null],
+    [maybe(get(out, "target"), "id") ?? null, maybe(get(out, "target"), "basis") ?? null],
     ["INQ-CITED", localize("agent-harness.harness.the_one_question_the_runs", "the one question the run's project confirmed-cites")]);
   t("FT2b (FL-11): no call this run made named the project as a suggestion's target",
-    st.log.filter((l) => l.op === "suggest" && l.body?.target === "PROJ-FL11").length, 0);
+    list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "suggest" && maybe(get(l, "body"), "target") === "PROJ-FL11").length, 0);
   t("FT2c (FL-11): a reading aimed at a question the project confirmed-cites LANDS",
-    st.suggested.filter((x) => x.name === "cited").map((x) => `${x.name}@${x.target}`), ["cited@INQ-CITED"]);
+    list(get(st, "suggested"), "st.suggested").filter((x) => get(x, "name") === "cited").map((x) => `${get(x, "name")}@${get(x, "target")}`), ["cited@INQ-CITED"]);
   t("FT2d (D-451): the table-made level-empty candidate is FILED on the project's one question, and nothing "
     + "was refused SUGGEST_NO_TARGET",
-    [st.suggested.filter((x) => x.name === "level-empty-internet").map((x) => x.target),
-     (out.refusals || []).filter((r) => r.at === "suggest").map((r) => r.code)],
+    [list(get(st, "suggested"), "st.suggested").filter((x) => get(x, "name") === "level-empty-internet").map((x) => get(x, "target")),
+     list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "suggest").map((r) => get(r, "code"))],
     [["INQ-CITED"], []]);
   t("FT2g (D-451): dedup compared against the project's one question, never an empty id",
-    st.bvIds, ["INQ-CITED"]);
+    get(st, "bvIds"), ["INQ-CITED"]);
 }
 {
   const { out, st } = await projectRun({ cites: ["INQ-CITED-A", "INQ-CITED-B"] },
@@ -1582,17 +1721,17 @@ const projectRun = async (cfg, candidates) => {
   t("FT2e (D-451): a project run citing SEVERAL questions does not pick one — its target is UNDETERMINED, "
     + "the count stated, and the level-empty candidate is refused by the PLANE's words while the candidate "
     + "naming its own question LANDS",
-    [out.target?.id ?? null, /^UNDETERMINED: .* 2 questions/.test(out.target?.basis ?? ""),
-     (out.refusals || []).filter((r) => r.at === "suggest").map((r) => r.code),
-     st.suggested.map((x) => `${x.name}@${x.target}`)],
+    [maybe(get(out, "target"), "id") ?? null, /^UNDETERMINED: .* 2 questions/.test(String(maybe(get(out, "target"), "basis") ?? "")),
+     list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "suggest").map((r) => get(r, "code")),
+     list(get(st, "suggested"), "st.suggested").map((x) => `${get(x, "name")}@${get(x, "target")}`)],
     [null, true, ["SUGGEST_NO_TARGET"], ["cited@INQ-CITED-B"]]);
 }
 {
   const { out } = await projectRun({ cites: ["INQ-CITED"], noQuestions: true }, []);
   t("FT2f (D-451): a plane that publishes NO question set leaves a project run's target UNDETERMINED and "
     + "STATED — the member never derives the set itself",
-    [out.target?.id ?? null, /^UNDETERMINED: .*does not publish that set/.test(out.target?.basis ?? ""),
-     (out.refusals || []).filter((r) => r.at === "suggest").map((r) => r.code)],
+    [maybe(get(out, "target"), "id") ?? null, /^UNDETERMINED: .*does not publish that set/.test(String(maybe(get(out, "target"), "basis") ?? "")),
+     list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "suggest").map((r) => get(r, "code"))],
     [null, true, ["SUGGEST_NO_TARGET"]]);
 }
 
@@ -1609,7 +1748,7 @@ console.log("\n--- FT3 · FL-11: the principal gate reaches the suggestion, thro
   const st = await mockState(mf);
   t("FT3 (FL-11): a suggestion under a run whose principal is not the caller is refused AI_RUN_NOT_PRINCIPAL "
     + "(C-22.12) and nothing lands",
-    [(out.refusals || []).filter((r) => r.at === "suggest").map((r) => `${r.code}/${r.plane?.check}`), st.suggested],
+    [list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "suggest").map((r) => `${get(r, "code")}/${maybe(get(r, "plane"), "check")}`), get(st, "suggested")],
     [["AI_RUN_NOT_PRINCIPAL/C-22.12"], []]);
   await mf.dispose();
 }
@@ -1625,11 +1764,11 @@ console.log("\n--- FT4 · FL-12: an internet-level target files a request naming
   })).json();
   const st = await mockState(mf);
   t("FT4 (FL-12, the ADDRESS arm): the public locator was QUEUED, named by `address`, under the run's target",
-    st.requests, [{ run: base.run_id, target: "INQ-FL12", address: "https://example.org/council/minutes" }]);
+    get(st, "requests"), [{ run: base.run_id, target: "INQ-FL12", address: "https://example.org/council/minutes" }]);
   t("FT4b (FL-12): no request body carried the locator in `url`, the field the plane never reads",
-    st.log.filter((l) => l.op === "capturerequest" && l.body && "url" in l.body).length, 0);
+    list(get(st, "log"), "st.log").filter((l) => get(l, "op") === "capturerequest" && get(l, "body") && holds("url", get(l, "body"))).length, 0);
   t("FT4c (FL-12): the non-public locator was refused by the plane's name and C-number, and published",
-    (out.refusals || []).filter((r) => r.at === "capturerequest").map((r) => `${r.code}/${r.check}`),
+    list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "capturerequest").map((r) => `${get(r, "code")}/${get(r, "check")}`),
     ["CAPTURE_REQUEST_NOT_PUBLIC/C-28.2"]);
   await mf.dispose();
 }
@@ -1752,7 +1891,8 @@ export default {
     return post("airuntick", { run: body.run, log: body.log, leaseMs: 3600000 });
   },
 };`;
-  const realMf = (cfg) => new Miniflare({
+  /** @param {MockConfig} cfg */
+  const realMf = (cfg) => miniflare({
     workers: [
       { name: "agent-worker", modules: true, modulesRoot: "/", scriptPath: WORKER_SRC_PATH, script: WORKER_SRC,
         modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -1774,13 +1914,14 @@ export default {
                     ACCOUNT_SEAL_SECRET: "rec100-aw-seal-secret" } },
     ],
   });
+  /** @param {Mf} mf @returns {Promise<unknown>} */
   const realLog = async (mf) => {
     const w = await mf.getWorker("real-plane");
     /* Read as Ruth, signed in with her own password (the front enrolled her): the shared member token is retired
        (C-38.11), and a credential travels in the Authorization header only (C-38.10). */
     const login = await (await w.fetch("http://real/api/?op=login", { method: "POST",
       body: JSON.stringify({ handle: RUTH_ID, password: RUTH_ID + "-passphrase-1" }) })).json();
-    const session = (login && typeof login === "object" && "result" in login ? login.result : login)?.token;
+    const session = maybe(login && typeof login === "object" && "result" in login ? login.result : login, "token");
     const j = await (await w.fetch(`http://real/api/?op=airunlog&run=${base.run_id}&limit=500`,
       { headers: { authorization: `Bearer ${session}` } })).json();
     return (j && typeof j === "object" && "result" in j ? j.result : j) || {};
@@ -1794,20 +1935,20 @@ export default {
     const out = await (await runOp(mf, { ...base,
       judgements: [{ targets: [], level: "document", observed: "PRESENT" }] })).json();
     const log = await realLog(mf);
-    const entries = Array.isArray(log.entries) ? log.entries : [];
+    const entries = isList(get(log, "entries")) ? list(get(log, "entries"), "log.entries") : [];
     t("REC100-0: the fixture ARMED — the run completed and the REAL plane holds this run's entries (a real "
       + "log with nothing in it would make every assertion below free)",
-      [out.ok, log.found, entries.length > 0, (out.present_unbacked ?? 0) > 0], [true, true, true, true]);
+      [get(out, "ok"), get(log, "found"), entries.length > 0, Number(get(out, "present_unbacked") ?? 0) > 0], [true, true, true, true]);
     t("REC100-1: a model-judged PRESENT is CARRIED — the REAL plane refused NONE of this run's step entries, "
       + "and not one of them is a bare PRESENT the record would have had to take on the model's word",
-      [out.log_refused ?? "(not published)", entries.filter((e) => e.state === "PRESENT").length],
+      [get(out, "log_refused") ?? "(not published)", entries.filter((e) => get(e, "state") === "PRESENT").length],
       [[], 0]);
     t("REC100-1b: …it is recorded as LOOKED_INDETERMINATE with the judgement STATED, once per judged step, "
       + "and `logged` equals what the record actually holds — nothing counted that did not land",
-      [entries.filter((e) => e.state === "LOOKED_INDETERMINATE"
-                        && String(e.detail || "").startsWith("the model judged PRESENT")).length,
-       out.logged],
-      [out.present_unbacked, entries.length]);
+      [entries.filter((e) => get(e, "state") === "LOOKED_INDETERMINATE"
+                        && String(get(e, "detail") || "").startsWith("the model judged PRESENT")).length,
+       get(out, "logged")],
+      [get(out, "present_unbacked"), entries.length]);
     await mf.dispose();
   }
 
@@ -1828,11 +1969,11 @@ export default {
       /* R26 (K148): only a step that states a look sends an entry, so the bad state rides on a judged look. */
       judgements: [{ targets: [], level: "document", observed: "NO_SUCH_STATE_REC100" }] })).json();
     const log = await realLog(mf);
-    const entries = Array.isArray(log.entries) ? log.entries : [];
-    const lr = Array.isArray(out.log_refused) ? out.log_refused : [];
+    const entries = isList(get(log, "entries")) ? list(get(log, "entries"), "log.entries") : [];
+    const lr = isList(get(out, "log_refused")) ? list(get(out, "log_refused"), "out.log_refused") : [];
     t("REC100-2: every step entry the REAL plane refused is SURFACED in the run's own output — named by the "
       + "plane's code and C-number and the step it came from — and none is silently dropped",
-      [lr.length > 0, [...new Set(lr.map((r) => `${r.code}/${r.check}`))], lr.every((r) => typeof r.step === "string")],
+      [lr.length > 0, [...new Set(lr.map((r) => `${get(r, "code")}/${get(r, "check")}`))], lr.every((r) => typeof get(r, "step") === "string")],
       [true, ["AI_LOG_STATE_UNKNOWN/C-22.1"], true]);
     /* THE EXPECTATION IS COUNTED OFF THE RECORD AND THE TRACE, NOT OFF `log_refused`.
        The first draft compared `refusals` against `log_refused` — two fields the
@@ -1844,10 +1985,10 @@ export default {
     const sent = 1;
     t("REC100-2b: …and they are in `refusals` too, while `logged` counts ONLY what landed — every entry "
       + "SENT (one, the judged look) is either held by the REAL plane or named as refused, none neither",
-      [sent > entries.length, (out.refusals || []).filter((r) => r.at === "airuntick.log").length, out.logged],
+      [sent > entries.length, list(get(out, "refusals") || [], "out.refusals").filter((r) => get(r, "at") === "airuntick.log").length, get(out, "logged")],
       [true, sent - entries.length, entries.length]);
     t("REC100-2c: …and the one step that looked is the only one that sent — no NEVER_LOOKED entry reached the plane",
-      [entries.length + lr.length, entries.filter((e) => e.state === "NEVER_LOOKED").length], [sent, 0]);
+      [entries.length + lr.length, entries.filter((e) => get(e, "state") === "NEVER_LOOKED").length], [sent, 0]);
     await mf.dispose();
   }
 
@@ -1860,14 +2001,14 @@ export default {
       judgements: [{ targets: [], level: "document", observed: "LOOKED_ABSENT", governed: true,
                      condition: "the source answered slowly, so we stopped" }] })).json();
     const log = await realLog(mf);
-    const entries = Array.isArray(log.entries) ? log.entries : [];
-    const e = entries.find((x) => String(x.detail || "").includes("condition stated as")) || {};
+    const entries = isList(get(log, "entries")) ? list(get(log, "entries"), "log.entries") : [];
+    const e = entries.find((x) => String(get(x, "detail") || "").includes("condition stated as")) || {};
     t("REC100-3 (R92): a judged look with a free condition and a governed definitive state LANDS at the REAL plane — "
       + "nothing refused, logged > 0 and equal to what the record holds",
-      [out.log_refused, out.logged > 0, out.logged], [[], true, entries.length]);
+      [get(out, "log_refused"), Number(get(out, "logged")) > 0, get(out, "logged")], [[], true, entries.length]);
     t("REC100-3b (R92): …in the record's words: no condition, LOOKED_INDETERMINATE (D-104), and what the model said is "
       + "stated in detail, never dropped",
-      [e.condition ?? null, e.state, /the source answered slowly/.test(e.detail || ""), /LOOKED_ABSENT/.test(e.detail || "")],
+      [get(e, "condition") ?? null, get(e, "state"), /the source answered slowly/.test(String(get(e, "detail") || "")), /LOOKED_ABSENT/.test(String(get(e, "detail") || ""))],
       [null, "LOOKED_INDETERMINATE", true, true]);
     await mf.dispose();
   }

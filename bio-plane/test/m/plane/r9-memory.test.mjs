@@ -11,8 +11,14 @@ import { shapeRun, csvDoc, report } from "./shape/harness.mjs";
 import { capFor, PLATFORM_FIGURES } from "./shape/cap.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
 
+/** @import { ShapeRun, DoneEvent } from "./shape/harness.mjs" */
+
+/** The run's end, read as `r.done` was: none throws the `TypeError` reading its member threw. @param {ShapeRun} r @returns {DoneEvent} */
+const done = (r) => { if (r.done === null) throw new TypeError("Cannot read properties of null (reading 'left')"); return r.done; };
+
 const MiB = 1048576;
 /** R100: what a run did against the object's total: the failures (empty: it held) */
+/** @param {ShapeRun} r @returns {string[]} */
 export function heldInside(r) {
   if (r.died) return [`the child died: ${r.error || r.stderr || r.signal || "exit " + r.code}`];
   const total = capFor(0);
@@ -24,7 +30,7 @@ test("R100: the largest CSV the alpha accepts, read by the real plane's ledger i
   const r = await shapeRun({ doc: csvDoc(bytes), maxTicks: 200, readingFor: false }, { capMB: capFor(bytes / MiB) });
   console.log(report(`R100 ${(bytes / MiB).toFixed(1)} MiB CSV`, r));
   assert.deepEqual(heldInside(r), []);
-  assert.deepEqual(r.done.left, [], "read to its end");
+  assert.deepEqual(done(r).left, [], "read to its end");
   assert.equal(PLATFORM_FIGURES.isolate_memory_bytes.value, 268435456, "the total is the platform's figure (K4838 (3)), counted whole");
 });
 

@@ -42,21 +42,21 @@ export class Store extends PlaneStore {
 export default door;
 `;
 
-/** The scratch plane: `{ entry, dispose }`, `entry` the module path Miniflare runs, `dispose()` removing the copy.
- *  @returns {{entry: string, dispose: () => void}} */
+/** The scratch plane: `{ entry, script, dispose }`, `entry` the module path Miniflare runs, `script` the text written
+ *  there, `dispose()` removing the copy.
+ *  @returns {{entry: string, script: string, dispose: () => void}} */
 export function planeEntry() {
   const root = mkdtempSync(join(tmpdir(), "cr-plane-"));
   for (const name of readdirSync(REPO)) if (name !== "bio-plane") symlinkSync(join(REPO, name), join(root, name));
   const plane = join(root, "bio-plane");
   mkdirSync(plane);
   for (const name of readdirSync(PLANE_DIR)) if (name !== "src") symlinkSync(join(PLANE_DIR, name), join(plane, name));
-  const src = join(plane, "src");
-  cpSync(join(PLANE_DIR, "src"), src, { recursive: true });
-  const setPath = join(src, "run-rules", "test-set.mjs");
+  cpSync(join(PLANE_DIR, "src"), join(root, "bio-plane", "src"), { recursive: true });
+  const setPath = join(root, "bio-plane", "src", "run-rules", "test-set.mjs");
   const text = readFileSync(setPath, "utf8");
   if (text.split(EMPTY).length !== 2) throw new Error("plane-world: Civicsmith's test set no longer reads as one empty set");
   writeFileSync(setPath, text.replace(EMPTY, ONE_MATTER));
-  const entry = join(src, "plane", "test-world.mjs");
+  const entry = join(root, "bio-plane", "src", "plane", "test-world.mjs");
   writeFileSync(entry, ENTRY);
-  return { entry, dispose: () => rmSync(root, { recursive: true, force: true }) };
+  return { entry, script: ENTRY, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }

@@ -16,9 +16,14 @@
  */
 import { planeMember, writeMember } from "./fleet-bundle.mjs";
 
-const plane = planeMember();
-const { built, manifest } = await writeMember(plane);
-console.log(`bio-plane: built ${plane.bundle.outfile}`
-  + ` — ${built.bytes.length} B, sha256 ${built.sha256}`);
-console.log(`bio-plane: wrote ${plane.bundle.manifest}`
-  + ` — ${manifest.inputs.length} first-party input(s), ${manifest.vendoredInputs.length} vendored`);
+/** The build, and its two lines of what it wrote. @returns {Promise<void>} */
+async function build() {
+  const plane = planeMember();
+  const { built, manifest } = await writeMember(plane);
+  console.log(`bio-plane: built ${plane.bundle.outfile}`
+    + ` — ${built.bytes.length} B, sha256 ${built.sha256}`);
+  console.log(`bio-plane: wrote ${plane.bundle.manifest}`
+    + ` — ${manifest.inputs.length} first-party input(s), ${manifest.vendoredInputs.length} vendored`);
+}
+
+await build();

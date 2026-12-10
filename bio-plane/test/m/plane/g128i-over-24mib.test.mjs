@@ -18,27 +18,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
+/** @import { ShapeRun, DoneEvent } from "./shape/harness.mjs" */
+
+/** The run's end, read as `r.done` was: none throws the `TypeError` reading its member threw. @param {ShapeRun} r @returns {DoneEvent} */
+const done = (r) => { if (r.done === null) throw new TypeError("Cannot read properties of null (the run's end)"); return r.done; };
 
 const MiB = 1048576;
 const WHOLE = boundOf("pdf", "bytes");   /* 25,165,824 */
-const run = (doc, extra = {}) => shapeRun({ doc, maxTicks: 400, pageAll: false, ...extra }, { capMB: capFor(doc.bytes / MiB) });
+/* each run below states its whole spec at the call: the document, 400 ticks at most, no paging of all, and what that case alone asks */
 
 test("G128i over-24MiB: a text one byte over the whole-read ceiling is under the text tier, so it is read whole and its last line is found, never stated 'not read'", { timeout: 3_600_000 }, async () => {
   const bytes = WHOLE + 1;
   assert.ok(bytes <= boundOf("text", "bytes"), "the text tier is above the whole-read ceiling");
-  const r = await run(textDoc(bytes), { search: ["ENDMARKER"] });
+  const doc = textDoc(bytes);
+  const r = await shapeRun({ doc, maxTicks: 400, pageAll: false, search: ["ENDMARKER"] }, { capMB: capFor(doc.bytes / MiB) });
   console.log(report(`text ${bytes} B`, r));
   whole(r, "text over 24 MiB");
-  assert.ok(r.done.found.ENDMARKER >= 1, "the last line's mark is in the index");
+  assert.ok(Number(done(r).found.ENDMARKER) >= 1,   /* `>=` with a number reads its side as a number */ "the last line's mark is in the index");
 });
 
 test("G128i over-24MiB: a CSV one byte over the whole-read ceiling is under the CSV tier, so it is read whole and its last row is found", { timeout: 3_600_000 }, async () => {
   const bytes = WHOLE + 1;
   assert.ok(bytes <= boundOf("csv", "bytes"), "the CSV tier is above the whole-read ceiling");
-  const r = await run(csvDoc(bytes));
+  const doc = csvDoc(bytes);
+  const r = await shapeRun({ doc, maxTicks: 400, pageAll: false }, { capMB: capFor(doc.bytes / MiB) });
   console.log(report(`csv ${bytes} B`, r));
   whole(r, "csv over 24 MiB");
-  assert.ok(r.done.found.LASTROWMARK >= 1, "the last row's mark is in the index");
+  assert.ok(Number(done(r).found.LASTROWMARK) >= 1, "the last row's mark is in the index");
 });
 
 test("G128i over-24MiB: a PDF one byte over the heavy kinds' ceiling is stated at once with its size and its limit, nothing owed", { timeout: 3_600_000 }, async () => {
@@ -50,12 +56,13 @@ test("G128i over-24MiB: a PDF one byte over the heavy kinds' ceiling is stated a
   const r = await shapeRun({ doc, maxTicks: 60, pageAll: false }, { capMB: capFor(2) });
   console.log(report(`pdf ${doc.bytes} B`, r));
   refused(r, "pdf over 24 MiB", WHOLE + 1, WHOLE);
-  assert.deepEqual(r.done.left, [], "nothing is owed to the ledger for a file that will not be read");
+  assert.deepEqual(done(r).left, [], "nothing is owed to the ledger for a file that will not be read");
 });
 
 test("G128i over-24MiB: a text one byte over the text tier is stated with its size and its limit", { timeout: 3_600_000 }, async () => {
   const tier = boundOf("text", "bytes"), bytes = tier + 1;
-  const r = await run(textDoc(bytes), { keepLater: "ledger" });
+  const doc = textDoc(bytes);
+  const r = await shapeRun({ doc, maxTicks: 400, pageAll: false, keepLater: "ledger" }, { capMB: capFor(doc.bytes / MiB) });
   console.log(report(`text ${bytes} B`, r));
   refused(r, "text over its tier", bytes, tier);
 });

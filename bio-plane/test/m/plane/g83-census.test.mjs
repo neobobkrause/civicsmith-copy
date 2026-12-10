@@ -13,10 +13,12 @@ const SRC = fileURLToPath(new URL("../../../src/", import.meta.url));
 const HELPER = "store-place.mjs";
 const EXCLUDED = ["stewards"];
 
-/** `text` with comments and the insides of string, template (outside `${}`) and regex-free literals blanked, so a match is code. */
+/** `text` with comments and the insides of string, template (outside `${}`) and regex-free literals blanked, so a match is code.
+ *  @param {string} text @returns {string} */
 export function codeOnly(text) {
   let out = "", i = 0;
   const n = text.length;
+  /** @type {number[]} */
   const stack = [];   /* template-literal nesting: each entry counts the open braces of a `${` */
   while (i < n) {
     const c = text[i], d = text[i + 1];
@@ -43,6 +45,7 @@ export function codeOnly(text) {
   void stack;
   return out;
 }
+/** @param {string} dir @returns {string[]} */
 const sources = (dir) => readdirSync(dir).flatMap((f) => {
   const p = join(dir, f);
   if (statSync(p).isDirectory()) return f === "node_modules" || EXCLUDED.includes(f) ? [] : sources(p);
@@ -50,6 +53,7 @@ const sources = (dir) => readdirSync(dir).flatMap((f) => {
 });
 
 test("R95 (G83) T1: the scanner reads code only: a call is found, the same words in a comment, a string or a typeof check are not", () => {
+  /** @param {string} t */
   const c = (t) => /\bidFromName\s*\(/.test(codeOnly(t));
   assert.equal(c("const a = env.STORE.get(env.STORE.idFromName(n));"), true);
   assert.equal(c("x // idFromName(\"bio\")\ny"), false);
@@ -63,7 +67,7 @@ test("R95 (G83) T1: the scanner reads code only: a call is found, the same words
 test("R95 (G83) T1: no file under bio-plane/src calls idFromName outside store-place.mjs (the census of the team's room); the helper's file does", () => {
   const files = sources(SRC);
   assert.ok(files.length > 100, "the walk found the product");
-  const sites = files.flatMap((f) => codeOnly(readFileSync(f, "utf8")).split("\n").map((l, i) => /\bidFromName\s*\(/.test(l) ? `${relative(SRC, f)}:${i + 1}` : null).filter(Boolean));
+  const sites = files.flatMap((f) => codeOnly(readFileSync(f, "utf8")).split("\n").map((l, i) => /\bidFromName\s*\(/.test(l) ? `${relative(SRC, f)}:${i + 1}` : null).filter((s) => s !== null));   /* a site is never empty text: dropping the nulls drops what Boolean dropped */
   const helper = sites.filter((s) => s.startsWith(HELPER + ":"));
   assert.ok(helper.length >= 1, "control: the helper's file does call it");
   assert.deepEqual(sites.filter((s) => !s.startsWith(HELPER + ":")), [], "every site goes through storeId/storeStub");

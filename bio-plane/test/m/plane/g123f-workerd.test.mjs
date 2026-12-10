@@ -15,6 +15,24 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+/** A value read by member: the plane's own answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
+  }
+  return x;
+};
+/** A value an assertion's message is made of: the assertion writes a message as text (`String`), and none as its own.
+ *  @param {unknown} v @returns {string | undefined} */
+const said = (v) => (v == null ? undefined : String(v));
+
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
 const BYTES = Number(process.env.G123F_BYTES || 3 * 1048576);
 
@@ -131,21 +149,23 @@ test("G123f on workerd: a CSV's last row, a cited block-edge range and a cited o
   });
   try {
     const res = await mf.dispatchFetch(`http://x/__g123f?bytes=${BYTES}`, { signal: AbortSignal.timeout(840_000) });
+    /** @type {unknown} the probe's own route's answer (R2) */
     const out = await res.json();
     console.log("G123f workerd: " + JSON.stringify(out, null, 1));
-    assert.equal(out.error, undefined, out.error);
-    assert.equal(out.state && out.state.state, "whole", `the reading is whole: ${JSON.stringify(out.state)}`);
-    assert.equal(out.last_row.wrong, null, `last row: ${JSON.stringify(out.last_row)}`);
-    assert.ok(out.blocks >= 2 && out.edge, "the reading has block edges to cross");
-    assert.equal(out.edge_range.wrong, null, `edge range: ${JSON.stringify(out.edge_range)}`);
-    assert.equal(out.edge_range.truncated, false, "the edge range is cited whole");
-    assert.equal(out.edge_range.lastRow, out.edge_range.to);
-    const b = out.bound_range;
-    assert.equal(b.wrong, null, `over-bound range: ${JSON.stringify(b)}`);
-    assert.ok(b.calls.length >= 2 && b.calls[0].truncated === true, "an over-bound cited range is cut with cells_truncated, then read on");
-    assert.equal(b.calls[0].next_row, b.calls[0].lastRow + 1, "next_row is the first row not delivered");
-    assert.equal(b.calls[b.calls.length - 1].truncated, false, "read on to the range's end");
-    assert.equal(out.declare_document.ok, true, JSON.stringify(out.declare_document));
-    assert.equal(out.declare_bound_range.ok, true, `the over-bound cited range is declared as a table, read on by next_row: ${JSON.stringify(out.declare_bound_range)}`);
+    assert.equal(at(out, "error"), undefined, said(at(out, "error")));
+    assert.equal(at(out, "state") && at(out, "state", "state"), "whole", `the reading is whole: ${JSON.stringify(at(out, "state"))}`);
+    assert.equal(at(out, "last_row", "wrong"), null, `last row: ${JSON.stringify(at(out, "last_row"))}`);
+    /* `>=` and `+` with a number read the other side as a number (the probe's counts are numbers), as `Number` does */
+    assert.ok(Number(at(out, "blocks")) >= 2 && at(out, "edge"), "the reading has block edges to cross");
+    assert.equal(at(out, "edge_range", "wrong"), null, `edge range: ${JSON.stringify(at(out, "edge_range"))}`);
+    assert.equal(at(out, "edge_range", "truncated"), false, "the edge range is cited whole");
+    assert.equal(at(out, "edge_range", "lastRow"), at(out, "edge_range", "to"));
+    const b = at(out, "bound_range");
+    assert.equal(at(b, "wrong"), null, `over-bound range: ${JSON.stringify(b)}`);
+    assert.ok(Number(at(b, "calls", "length")) >= 2 && at(b, "calls", "0", "truncated") === true, "an over-bound cited range is cut with cells_truncated, then read on");
+    assert.equal(at(b, "calls", "0", "next_row"), Number(at(b, "calls", "0", "lastRow")) + 1, "next_row is the first row not delivered");
+    assert.equal(at(b, "calls", String(Number(at(b, "calls", "length")) - 1), "truncated"), false, "read on to the range's end");
+    assert.equal(at(out, "declare_document", "ok"), true, JSON.stringify(at(out, "declare_document")));
+    assert.equal(at(out, "declare_bound_range", "ok"), true, `the over-bound cited range is declared as a table, read on by next_row: ${JSON.stringify(at(out, "declare_bound_range"))}`);
   } finally { await mf.dispose(); }
 });

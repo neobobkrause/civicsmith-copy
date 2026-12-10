@@ -64,18 +64,11 @@ import "../../bio-plane/test/sandbox.mjs";
 
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-/* Prefer this directory's own install; fall back to the PLANE's, which is
-   present wherever the plane's own tests can run at all. Neither path is a guess: both are
-   resolved and the one that answers is used. */
-const { Miniflare } = await (async () => {
-  try { return await import("miniflare"); } catch { /* fall through */ }
-  const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
-  const resolved = createRequire(planePkg).resolve("miniflare");
-  return await import(pathToFileURL(resolved).href);
-})();
+/* The PLANE's install, which is present wherever the plane's own tests can run at all (this directory has none of
+   its own: its package declares no dependency). */
+const { Miniflare } = await import("../../bio-plane/node_modules/miniflare/dist/src/index.js");
 
 /* FL-3: the pinned op set lives in `harness.mjs`, beside the table rows that
    use it, rather than being retyped here where a copy would age separately —
@@ -107,10 +100,61 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { driveMember, AIK as INPROCESS_AIK, AIK_SECOND as INPROCESS_AIK_SECOND,
          CLAUDE_TOKEN as INPROCESS_CLAUDE } from "./inprocess.mjs";
 /* The writes this member declares: exactly the mutating members of `PLANE_OPS`, pinned floor and ceiling (R37). */
+/** @import { RunContext } from "../../agent-harness/src/harness.mjs" */
 const DECLARED_WRITES = ["airunclose", "airuntick", "capturerequest", "optionpropose", "suggest"];
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the member's, the mock's and the plane's answers, read back by this suite). @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (!hasMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
+  }
+  return x;
+};
+/** A value read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Whether a member can be read of a value: of any but undefined and null. @param {unknown} v @returns {v is Members} */
+function hasMembers(v) { return v !== undefined && v !== null; }
+/** A member by its path, read as `v?.a?.b` reads it: undefined at the first undefined or null.
+ *  @param {unknown} v @param {...string} path @returns {unknown} */
+const chain = (v, ...path) => {
+  let x = v;
+  for (const k of path) { if (x === undefined || x === null) return undefined; x = field(x, k); }
+  return x;
+};
+/** A list the code below calls a list's method on or spreads; anything else throws a `TypeError`, as that did.
+ *  @param {unknown} v @param {string} what @returns {readonly unknown[]} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what} is not a function`); return v; };
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+function isList(v) { return Array.isArray(v); }
+/** A text the code below calls a text's method on; anything else throws a `TypeError`, as that call did.
+ *  @param {unknown} v @param {string} what @returns {string} */
+const text = (v, what) => { if (typeof v !== "string") throw new TypeError(`${what} is not a function`); return v; };
+/* The few members of Miniflare this suite uses:
+   a request to a worker and its answer, a worker by its name, and the runtime's disposal. Guarded where it is made. */
+/** An answer, as this suite reads one. @typedef {{status: number, json(): Promise<unknown>}} Answer */
+/** A request, as this suite sends one. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} Sent */
+/** A worker the runtime hosts. @typedef {{fetch(url: string, init?: Sent): Promise<Answer>}} Hosted */
+/** @typedef {{dispatchFetch(url: string, init?: Sent): Promise<Answer>, getWorker(name: string): Promise<Hosted>, dispose(): Promise<void>}} Runtime */
+/** @param {unknown} v @returns {v is Runtime} */
+const isRuntime = (v) => typeof v === "object" && v !== null && "dispatchFetch" in v && typeof v.dispatchFetch === "function"
+  && "getWorker" in v && typeof v.getWorker === "function" && "dispose" in v && typeof v.dispose === "function";
+/** The runtime made, guarded to the members used: one that is none throws the `TypeError` calling them threw.
+ *  @param {unknown} mf @returns {Runtime} */
+const runtimeOf = (mf) => { if (!isRuntime(mf)) throw new TypeError("mf.dispatchFetch is not a function"); return mf; };
+/** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 
 let pass = 0, fail = 0;
+/** This member's exported op table, read by an op's name: each row whether it mutates, and why it is here (its kind
+ *  states no index of its own; every row is of the one kind read here).
+ *  @type {{readonly [op: string]: {readonly mutating: boolean, readonly why: string} | undefined}} */
+const OPS = PLANE_OPS;
+/** Whether a value holds a member, as `in` asks it: a value that is not an object throws the `TypeError` `in` threw.
+ *  @param {unknown} v @param {string} k */
+const has = (v, k) => { if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${v}`); return k in v; };
+
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -199,7 +243,8 @@ export default {
 };
 `;
 
-const newMf = (vars = {}, opts = {}) => new Miniflare({
+/** @param {{[name: string]: string}} [vars] @param {{noPlane?: boolean}} [opts] @returns {Runtime} */
+const newMf = (vars = {}, opts = {}) => runtimeOf(new Miniflare({
   workers: [
     {
       name: "agent-worker",
@@ -214,10 +259,12 @@ const newMf = (vars = {}, opts = {}) => new Miniflare({
       compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
     },
   ],
-});
+}));
 
+/** @param {Runtime} mf @param {unknown} body */
 const run = (mf, body) =>
   mf.dispatchFetch("http://agent-worker/run", { method: "POST", body: JSON.stringify(withAccount(body)) });
+/** @param {Runtime} mf @returns {Promise<unknown>} the mock's own state */
 const mockState = async (mf) => {
   const w = await mf.getWorker("plane-mock");
   return (await (await w.fetch("http://plane/__mock/state")).json());
@@ -231,12 +278,12 @@ console.log("\n--- 1 · the round trip: the member asks the plane and reports wh
   const res = await run(mf, { run_id: "run-1", store: "scratch", credential: AIK });
   t("200", res.status, 200);
   const out = await res.json();
-  t("ok", out.ok, true);
-  t("the run identity is echoed, not minted here", out.run_id, "run-1");
-  t("the namespace is echoed", out.store, "scratch");
-  t("the class comes from the PLANE's answer", out.plane_says?.token_class ?? null, "ai");
-  t("the namespace the PLANE confined the call to", out.plane_says?.store ?? null, "scratch");
-  t("it names its own build (fleet rule 4)", out.worker ?? null, { name: "agent-worker", version: "test" });
+  t("ok", field(out, "ok"), true);
+  t("the run identity is echoed, not minted here", field(out, "run_id"), "run-1");
+  t("the namespace is echoed", field(out, "store"), "scratch");
+  t("the class comes from the PLANE's answer", chain(field(out, "plane_says"), "token_class") ?? null, "ai");
+  t("the namespace the PLANE confined the call to", chain(field(out, "plane_says"), "store") ?? null, "scratch");
+  t("it names its own build (fleet rule 4)", field(out, "worker") ?? null, { name: "agent-worker", version: "test" });
 
   console.log("\n  -- what was actually DONE is NAMED, so it cannot be read as a finished run --");
   /* CORRECTED BY FL-3, NEVER EXEMPTED, AND THE OLD ASSERTION WAS RIGHT WHEN IT
@@ -249,15 +296,16 @@ console.log("\n--- 1 · the round trip: the member asks the plane and reports wh
      came from is named rather than implied (`judgement_source`). That third one
      is new here because FL-3 introduced the thing it guards: a table-driven walk
      presented without it would be indistinguishable from a model run. */
-  t("the stage says the HARNESS ran", out.stage, "harness");
-  t("zero model turns were run, stated", out.turns_run, 0);
-  t("R28: and the judgement source is NAMED rather than implied: the body's", out.judgement_source, "body");
+  t("the stage says the HARNESS ran", field(out, "stage"), "harness");
+  t("zero model turns were run, stated", field(out, "turns_run"), 0);
+  t("R28: and the judgement source is NAMED rather than implied: the body's", field(out, "judgement_source"), "body");
   /* R40 moved the sentence: model turns now run when an account resolves, so the note says which happened. */
-  t("with the missing model half stated in words", /no model turn was taken/.test(out.judgement_note ?? ""), true);
+  /* a pattern's `test` reads its argument as text, as `String` writes it (here and below) */
+  t("with the missing model half stated in words", /no model turn was taken/.test(String(field(out, "judgement_note") ?? "")), true);
 
   console.log("\n  -- the principal is UNDETERMINED and SAYS SO (never guessed, never dropped) --");
-  t("principal is null", out.principal, null);
-  t("and the reason is on the wire", /UNPUBLISHED/.test(out.principal_source), true);
+  t("principal is null", field(out, "principal"), null);
+  t("and the reason is on the wire", /UNPUBLISHED/.test(String(field(out, "principal_source"))), true);
 
   console.log("\n  -- WRITES NOTHING ITSELF: every change to the record went through the PLANE --");
   /* CORRECTED BY FL-3, NEVER EXEMPTED. FL-2's arm hashed the plane's record
@@ -279,11 +327,12 @@ console.log("\n--- 1 · the round trip: the member asks the plane and reports wh
            the property FL-2's hash was really protecting and is kept verbatim
            below in section 3. */
   const after = await mockState(mf);
-  const wrote = [...new Set(after.record.rows.map((r) => r.op))].sort();
+  /* an op read off the record names its row by the text it is, as a member name writes it (`String`, here and below) */
+  const wrote = [...new Set(list(field(after, "record", "rows"), "after.record.rows.map").map((r) => field(r, "op")))].sort();
   t("the record moved only through ops in the pinned set",
-    wrote.filter((op) => !PLANE_OPS[op]), []);
+    wrote.filter((op) => !OPS[String(op)]), []);
   t("R37: and every op that moved it is one this member declares a WRITE (control-plane pins those to AI_RUN_ACTIONS)",
-    wrote.filter((op) => !(PLANE_OPS[op] && PLANE_OPS[op].mutating === true)), []);
+    wrote.filter((op) => !(OPS[String(op)] && field(OPS[String(op)], "mutating") === true)), []);
   /* NULL-TOLERANT, AND THE CLASS WAS SWEPT ACROSS BOTH SUITES RATHER THAN THE
      SITE THAT BIT. Measured: with control arm A3 armed (the binding replaced by
      a bare global fetch) NO request reaches the mock, so `after.log` is EMPTY
@@ -293,23 +342,23 @@ console.log("\n--- 1 · the round trip: the member asks the plane and reports wh
      An assertion that throws cannot name what it broke and takes every arm
      behind it with it (FL-2's own A3 note, one file over). */
   t("nothing was written before the run object was read (identity first, always)",
-    after.log[0]?.op === "whoami" && after.record.rows.length > 0
-      ? after.log.findIndex((l) => l.op === after.record.rows[0]?.op) > 0 : true, true);
-  t("the record was empty before the run", before.record, { rows: [] });
+    chain(field(after, "log", "0"), "op") === "whoami" && Number(field(after, "record", "rows", "length")) > 0
+      ? list(field(after, "log"), "after.log.findIndex").findIndex((l) => field(l, "op") === chain(field(after, "record", "rows", "0"), "op")) > 0 : true, true);
+  t("the record was empty before the run", field(before, "record"), { rows: [] });
 
   console.log("\n  -- ONE credential, the one it was handed, and no other --");
-  const tokens = [...new Set(after.log.map((l) => l.token))];
+  const tokens = [...new Set(list(field(after, "log"), "after.log.map").map((l) => field(l, "token")))];
   t("exactly one distinct credential reached the plane", tokens.length, 1);
   t("and it is the one handed in", tokens[0], AIK);
-  const ops = [...new Set(after.log.map((l) => l.op))].sort();
+  const ops = [...new Set(list(field(after, "log"), "after.log.map").map((l) => field(l, "op")))].sort();
   /* CORRECTED BY FL-3, NEVER EXEMPTED. `["whoami"]` was FL-2's exact truth and
      is now a floor that no longer describes the endpoint. The RULE — an exact
      set, floor and ceiling both — is unchanged, and the set itself is declared
      in `harness.mjs`'s `PLANE_OPS` where the rows that use it live, rather than
      retyped here where it would age separately. */
   t("every op named is in the pinned set, and no other op was reached",
-    ops.filter((op) => !PLANE_OPS[op]), []);
-  t("and the round trip's own op is still the FIRST thing asked", after.log[0]?.op ?? null, "whoami");
+    ops.filter((op) => !OPS[String(op)]), []);
+  t("and the round trip's own op is still the FIRST thing asked", chain(field(after, "log", "0"), "op") ?? null, "whoami");
 
   console.log("\n  -- the credential is never echoed back --");
   t("the response body does not contain the credential", JSON.stringify(out).includes(AIK), false);
@@ -321,7 +370,7 @@ console.log("\n--- 2 · the segment bound, and the ceiling it keeps clear of: CP
 {
   const mf = newMf();
   const out = await (await run(mf, { run_id: "r", store: "scratch", credential: AIK })).json();
-  const bound = out.segment?.turns_bound ?? null;
+  const bound = chain(field(out, "segment"), "turns_bound") ?? null;
   /* THE ASSERTION THAT MAKES THE SIZING FALSIFIABLE. The value is pinned; its REASON
      was corrected by D-312 (2026-09-25, measurements/M-168.md). This comment used to
      read FL-1's 120.4 MB with 128 MB as its denominator, and say a bound sized on CPU
@@ -330,27 +379,28 @@ console.log("\n--- 2 · the segment bound, and the ceiling it keeps clear of: CP
      invocation `success`. What binds is CPU, ~1,000 turns at FL-1's payload size under
      the 30 s default, so 1,100 is not "10x too long for memory" but AT the CPU ceiling
      with no margin — which is why a default outside 100–150 still fails here. */
-  t("the default bound is inside FL-1's measured 100-150 band", bound >= 100 && bound <= 150, true);
+  /* `>=` and `<=` with a number read the bound as a number, as `Number` does */
+  t("the default bound is inside FL-1's measured 100-150 band", Number(bound) >= 100 && Number(bound) <= 150, true);
   t("the default bound is 120", bound, 120);
   /* CORRECTED, NOT EXEMPTED (D-312): these two asserted /memory curve/ and /not the CPU curve/,
      which pinned the misreading into the shipped string. They now pin the re-checked basis. */
-  t("the answer names which measurement set it", /M-168/.test(out.segment?.bound_source ?? ""), true);
-  t("and names that CPU binds, not memory", /CPU binds, not memory/i.test(out.segment?.bound_source ?? ""), true);
-  t("omitting turns takes the bound", out.segment?.turns_requested ?? null, 120);
+  t("the answer names which measurement set it", /M-168/.test(String(chain(field(out, "segment"), "bound_source") ?? "")), true);
+  t("and names that CPU binds, not memory", /CPU binds, not memory/i.test(String(chain(field(out, "segment"), "bound_source") ?? "")), true);
+  t("omitting turns takes the bound", chain(field(out, "segment"), "turns_requested") ?? null, 120);
 
   console.log("\n  -- over the bound is REFUSED, never silently clamped --");
   const over = await run(mf, { run_id: "r", store: "scratch", credential: AIK, turns: 400 });
   t("400 turns is 400", over.status, 400);
   const ob = await over.json();
-  t("reason SEGMENT_OVER_BOUND", ob.reason, "SEGMENT_OVER_BOUND");
-  t("the refusal states what was asked and what is allowed", [ob.turns_requested, ob.turns_bound], [400, 120]);
-  t("and names the measurement behind the bound", /FL-1/.test(ob.bound_source), true);
+  t("reason SEGMENT_OVER_BOUND", field(ob, "reason"), "SEGMENT_OVER_BOUND");
+  t("the refusal states what was asked and what is allowed", [field(ob, "turns_requested"), field(ob, "turns_bound")], [400, 120]);
+  t("and names the measurement behind the bound", /FL-1/.test(String(field(ob, "bound_source"))), true);
 
   console.log("\n  -- the bound is overridable, and the override is honoured --");
   const mf2 = newMf({ MAX_TURNS_PER_SEGMENT: "40" });
   const tight = await (await run(mf2, { run_id: "r", store: "scratch", credential: AIK, turns: 41 })).json();
-  t("41 over an override of 40 is refused", tight.reason, "SEGMENT_OVER_BOUND");
-  t("naming the override", tight.turns_bound, 40);
+  t("41 over an override of 40 is refused", field(tight, "reason"), "SEGMENT_OVER_BOUND");
+  t("naming the override", field(tight, "turns_bound"), 40);
   await mf2.dispose();
   await mf.dispose();
 }
@@ -379,32 +429,32 @@ console.log("\n--- 3 · every refusable condition is STATED, with a code, and ne
   for (const [label, body, status, reason] of cases) {
     const res = await run(mf, body);
     const out = await res.json();
-    t(`${label} -> ${status} ${reason}`, [res.status, out.reason, out.code], [status, reason, reason]);
-    t(`  ${label}: the code is on the wire as \`code\` as well as \`reason\``, out.code, reason);
-    t(`  ${label}: a detail a reader can act on`, (out.detail ?? "").length > 40, true);
+    t(`${label} -> ${status} ${reason}`, [res.status, field(out, "reason"), field(out, "code")], [status, reason, reason]);
+    t(`  ${label}: the code is on the wire as \`code\` as well as \`reason\``, field(out, "code"), reason);
+    t(`  ${label}: a detail a reader can act on`, Number(field(field(out, "detail") ?? "", "length")) > 40, true);
   }
   console.log("\n  -- D-462: the unknown namespace is refused BY NAME, and this member's set IS the plane's --");
   {
     const res = await run(mf, { run_id: "r", store: "biosmoke", credential: AIK });
     const out = await res.json();
     t("store=biosmoke -> 400 NAMESPACE_UNKNOWN, naming what was asked and what exists",
-      [res.status, out.reason, out.asked, out.namespaces], [400, "NAMESPACE_UNKNOWN", "biosmoke", ["bio", "scratch"]]);
+      [res.status, field(out, "reason"), field(out, "asked"), field(out, "namespaces")], [400, "NAMESPACE_UNKNOWN", "biosmoke", ["bio", "scratch"]]);
     /* R4, N402: the member's set is the one it EXPORTS, pinned exactly here; control-plane pins that export to its
        namespace gate (layer 11). The refusal is held to the export, not to a literal kept beside it. */
     t("R4: the exported namespace set is exactly bio, scratch, frozen",
       [[...NAMESPACES], Object.isFrozen(NAMESPACES)], [["bio", "scratch"], true]);
-    t("R4: and the refusal lists exactly the exported set", out.namespaces, [...NAMESPACES]);
+    t("R4: and the refusal lists exactly the exported set", field(out, "namespaces"), [...NAMESPACES]);
   }
   const bad = await mf.dispatchFetch("http://agent-worker/run", { method: "POST", body: "{{{" });
-  t("an unreadable body -> 400 BAD_BODY", (await bad.json()).reason, "BAD_BODY");
+  t("an unreadable body -> 400 BAD_BODY", field(await bad.json(), "reason"), "BAD_BODY");
   const nope = await mf.dispatchFetch("http://agent-worker/nope", { method: "GET" });
-  t("an unknown path -> 404 UNKNOWN", [nope.status, (await nope.json()).reason], [404, "UNKNOWN"]);
+  t("an unknown path -> 404 UNKNOWN", [nope.status, field(await nope.json(), "reason")], [404, "UNKNOWN"]);
   const getRun = await mf.dispatchFetch("http://agent-worker/run", { method: "GET" });
   t("GET /run is not a route", getRun.status, 404);
 
   console.log("\n  -- a refusal writes nothing either --");
   const st = await mockState(mf);
-  t("the plane's record is still empty after every refusal above", st.record, { rows: [] });
+  t("the plane's record is still empty after every refusal above", field(st, "record"), { rows: [] });
   await mf.dispose();
 }
 
@@ -415,11 +465,11 @@ console.log("\n--- 4 · a plane refusal is PASSED THROUGH VERBATIM, and a silent
   const res = await run(mf, { run_id: "r", store: "scratch", credential: "aik-" + "c".repeat(64) });
   t("403", res.status, 403);
   const out = await res.json();
-  t("the member names its own role in the failure", out.reason, "PLANE_REFUSED");
-  t("the plane's code is UNCHANGED", out.plane?.reason ?? null, "AI_CREDENTIAL_REVOKED");
-  t("the plane's C-number is UNCHANGED", out.plane?.check ?? null, "C-29.7");
+  t("the member names its own role in the failure", field(out, "reason"), "PLANE_REFUSED");
+  t("the plane's code is UNCHANGED", chain(field(out, "plane"), "reason") ?? null, "AI_CREDENTIAL_REVOKED");
+  t("the plane's C-number is UNCHANGED", chain(field(out, "plane"), "check") ?? null, "C-29.7");
   t("the plane's canned translation is UNCHANGED, to the byte",
-    out.plane?.translation ?? null,
+    chain(field(out, "plane"), "translation") ?? null,
     "This agent credential has been withdrawn by a member of the group, so it no longer reaches anything here.");
   await mf.dispose();
 }
@@ -430,8 +480,8 @@ console.log("\n--- 4 · a plane refusal is PASSED THROUGH VERBATIM, and a silent
   const mf = newMf({}, { noPlane: true });
   const res = await run(mf, { run_id: "r", store: "scratch", credential: AIK });
   const out = await res.json();
-  t("no plane binding -> 503 PLANE_NOT_CONFIGURED", [res.status, out.reason], [503, "PLANE_NOT_CONFIGURED"]);
-  t("it does NOT answer with a claim about the credential", out.reason === "NO_CREDENTIAL", false);
+  t("no plane binding -> 503 PLANE_NOT_CONFIGURED", [res.status, field(out, "reason")], [503, "PLANE_NOT_CONFIGURED"]);
+  t("it does NOT answer with a claim about the credential", field(out, "reason") === "NO_CREDENTIAL", false);
   await mf.dispose();
 }
 
@@ -442,7 +492,7 @@ console.log("\n--- 5 · GET /version — fleet rule 4: a verification must estab
   const res = await mf.dispatchFetch("http://agent-worker/version", { method: "GET" });
   const out = await res.json();
   t("200", res.status, 200);
-  t("it names itself and its build", [out.ok, out.name, out.version], [true, "agent-worker", "0.1.0-probe"]);
+  t("it names itself and its build", [field(out, "ok"), field(out, "name"), field(out, "version")], [true, "agent-worker", "0.1.0-probe"]);
   t("POST /version is not a route", (await mf.dispatchFetch("http://agent-worker/version", { method: "POST", body: "{}" })).status, 404);
   await mf.dispose();
 }
@@ -491,16 +541,16 @@ console.log("\n--- 6 · WRITES NOTHING, HOLDS NOTHING, REACHES NOTHING BUT THE P
      somebody decided to give it, and a call it loses is visible too. D-199 (2): what an agent may reach is a row a
      member authored and read at the plane's gate — never a list compiled into a Worker. */
   const reached = [...new Set(all.planeCalls.map((c) => c.op))].sort();
-  t("every op that reached the plane is in the pinned set", reached.filter((op) => !PLANE_OPS[op]), []);
+  t("every op that reached the plane is in the pinned set", reached.filter((op) => !OPS[op]), []);
   t("and the pinned set has no member the three runs never reached", declared.filter((op) => !reached.includes(op)), []);
   t("and no answer the stub gave was an unknown op", all.answers.filter((a) => /unknown op/.test(a.text)).length, 0);
-  const mutatingReached = reached.filter((op) => PLANE_OPS[op]?.mutating === true);
+  const mutatingReached = reached.filter((op) => OPS[op]?.mutating === true);
   t("the member does name mutating ops, so the write arms below have a subject", mutatingReached.length > 0, true);
   t("R37: and the writes it declares are exactly airuntick, suggest, capturerequest, airunclose, optionpropose",
-    Object.keys(PLANE_OPS).filter((op) => PLANE_OPS[op].mutating === true).sort(), DECLARED_WRITES);
+    Object.keys(PLANE_OPS).filter((op) => field(OPS[op], "mutating") === true).sort(), DECLARED_WRITES);
   t("R37: and every write that reached the plane is one of them", mutatingReached, DECLARED_WRITES);
   t("R53: a plan-mode run writes nothing but optionpropose, airuntick and airunclose, and spawns, requests and suggests nothing",
-    [[...new Set(drives.plan.planeCalls.filter((c) => PLANE_OPS[c.op]?.mutating).map((c) => c.op))].sort(),
+    [[...new Set(drives.plan.planeCalls.filter((c) => OPS[c.op]?.mutating).map((c) => c.op))].sort(),
      drives.plan.planeCalls.filter((c) => ["airunspawn", "capturerequest", "suggest"].includes(c.op)).length],
     [["airunclose", "airuntick", "optionpropose"], 0]);
 
@@ -522,11 +572,13 @@ console.log("\n--- 6 · WRITES NOTHING, HOLDS NOTHING, REACHES NOTHING BUT THE P
   const cfg = readFileSync(WRANGLER, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   t("account_id is PINNED to this project's account", /"account_id":\s*"20b533579290b9b93168345edd3b7f72"/.test(cfg), true);
   /* R35 (K1601 (6)): its one Durable Object binding is the agent runner's Container, cross-script; no STORE. */
-  const dos = (JSON.parse(cfg).durable_objects?.bindings) || [];
+  /** @type {unknown} this member's own wrangler file, read as JSON */
+  const wrangler = JSON.parse(cfg);
+  const dos = list((chain(field(wrangler, "durable_objects"), "bindings")) || [], "dos.map");
   /* R91 (R085): and its own segment driver, one object per run, holding nothing of the record. */
   t("R35, R91, R109, R110: no durable_objects binding but the remote class (REMOTE, cross-script to agent-runner), the "
     + "segment driver (SEGMENTS, this member's own SegmentDriver, migrated as a SQLite class); no STORE",
-    [dos.map((b) => [b.name, b.class_name, b.script_name]), JSON.parse(cfg).migrations],
+    [dos.map((b) => [field(b, "name"), field(b, "class_name"), field(b, "script_name")]), field(JSON.parse(cfg), "migrations")],
     [[["REMOTE", "RemoteSession", "agent-runner"], ["SEGMENTS", "SegmentDriver", undefined], ["CHECKS", "CheckRecord", undefined]],
      [{ tag: "v1", new_sqlite_classes: ["SegmentDriver"] }, { tag: "v2", new_sqlite_classes: ["CheckRecord"] }]]);
   t("no r2_buckets declared at all", /r2_buckets/.test(cfg), false);
@@ -536,9 +588,10 @@ console.log("\n--- 6 · WRITES NOTHING, HOLDS NOTHING, REACHES NOTHING BUT THE P
   t("exactly one binding, and it is the plane", services, ["PLANE"]);
 
   console.log("\n  -- the fleet manifest is what makes this member countable (D-117/VF-3) --");
+  /** @type {unknown} this member's own fleet manifest */
   const meta = JSON.parse(readFileSync(MANIFEST, "utf8"));
   t("it declares its name, entry, surface table and test dir",
-    [meta.name, meta.entry, meta.surface, meta.testDir],
+    [field(meta, "name"), field(meta, "entry"), field(meta, "surface"), field(meta, "testDir")],
     ["agent-worker", "src/index.mjs", "SURFACE", "test"]);
   /* N421: the entry's export itself, never its text. */
   t("the SURFACE table it points at is the entry's export", SURFACE != null && typeof SURFACE === "object"
@@ -567,7 +620,7 @@ console.log("\n--- 7 · OVER-STRICTNESS: correct work in a spelling the guard di
   for (const [label, body] of okCases) {
     const res = await run(mf, body);
     const out = await res.json();
-    t(`${label} -> accepted`, [res.status, out.ok], [200, true]);
+    t(`${label} -> accepted`, [res.status, field(out, "ok")], [200, true]);
   }
   const st = await mockState(mf);
   /* CORRECTED BY FL-3, NEVER EXEMPTED — the same correction as section 1's, and
@@ -579,9 +632,9 @@ console.log("\n--- 7 · OVER-STRICTNESS: correct work in a spelling the guard di
      pinned set moved it, and that no version was proposed by a run whose
      judgement composed none. */
   t("and none of them wrote through an op outside the pinned set",
-    [...new Set(st.record.rows.map((r) => r.op))].filter((op) => !PLANE_OPS[op]), []);
+    [...new Set(list(field(st, "record", "rows"), "st.record.rows.map").map((r) => field(r, "op")))].filter((op) => !OPS[String(op)]), []);
   t("and none of them proposed a version, because none of them composed one",
-    st.record.rows.filter((r) => r.op === "suggest"), []);
+    list(field(st, "record", "rows"), "st.record.rows.filter").filter((r) => field(r, "op") === "suggest"), []);
   await mf.dispose();
 }
 
@@ -611,21 +664,24 @@ console.log("\n--- 7 · OVER-STRICTNESS: correct work in a spelling the guard di
 console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in workerd ---");
 {
   const PLANE_ENTRY = fileURLToPath(new URL("../../bio-plane/src/plane/index.mjs", import.meta.url));
-  const plane = new Miniflare({
+  const plane = runtimeOf(new Miniflare({
     modules: true, modulesRoot: "/", scriptPath: PLANE_ENTRY, script: readFileSync(PLANE_ENTRY, "utf8"),
     compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
     durableObjects: { STORE: { className: "Store", useSQLite: true } },
     r2Buckets: ["CAPTURES", "PUBLISHED"],
     bindings: { ADMIN_TOKEN: "adm-d276", PROBE_TOKEN: "prb-d276", VERSION: "test" },
-  });
+  }));
   /* Asked as an enrolled member signed in with their own password: the shared member token is retired (C-38.11), and
      a credential travels in the Authorization header only (C-38.10). */
-  const post = async (op, token, body) => { const j = await (await plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST",
-    headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) })).json();
+  /** @param {string} op @param {string | null} token @param {unknown} body @returns {Promise<unknown>} the plane's own answer */
+  const post = async (op, token, body) => { const j = await (await (token
+    ? plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    : plane.dispatchFetch(`http://x/api/?op=${op}`, { method: "POST", headers: {}, body: JSON.stringify(body) }))).json();
     return j && typeof j === "object" && "result" in j ? j.result : j; };
   const invited = await post("memberadd", "adm-d276", { memberId: "dana", cover: "c-dana", role: "member", capabilities: ["contribute"] });
-  await post("enroll", null, { invite: invited.invite, handle: "dana", password: "dana-passphrase-1" });
-  const session = (await post("login", null, { handle: "dana", password: "dana-passphrase-1" })).token;
+  await post("enroll", null, { invite: field(invited, "invite"), handle: "dana", password: "dana-passphrase-1" });
+  const session = field(await post("login", null, { handle: "dana", password: "dana-passphrase-1" }), "token");
+  /** @param {string} spelling @returns {Promise<unknown>} the plane's own answer */
   const askArm = async (spelling) => (await (await plane.dispatchFetch(
     `http://x/api/?op=meaningrows&limit=1&rows=${encodeURIComponent(spelling)}`,
     { headers: { authorization: `Bearer ${session}` } })).json());
@@ -647,29 +703,30 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
      plane, asked with the member's own exported constant, ANSWERS. */
   const good = await askArm(MEANING_ARM);
   t("THE REAL PLANE ANSWERS the arm this member sends: envelope ok, and the answer's own ok",
-    [good?.ok, good?.result?.ok, good?.result?.arm], [true, true, ARM_NORM]);
+    [chain(good, "ok"), chain(good, "result", "ok"), chain(good, "result", "arm")], [true, true, ARM_NORM]);
   t("...and it answers with a rows collection, which is what the run note counts",
-    Array.isArray(good?.result?.rows), true);
+    Array.isArray(chain(good, "result", "rows")), true);
 
   /* THE NEGATIVE POLE, AND IT IS WHAT STOPS THE ARM ABOVE FROM BEING FREE. If
      the plane accepted anything, the positive arm would pass over a subject that
      could not fail. This is D-276's exact defect, reproduced live. */
   const bad = await askArm("legs");
   t("D-276 REPRODUCED: the spelling this member used to send is REFUSED by the real plane",
-    [bad?.ok, bad?.result?.ok, bad?.result?.reason, bad?.result?.check],
+    [chain(bad, "ok"), chain(bad, "result", "ok"), chain(bad, "result", "reason"), chain(bad, "result", "check")],
     [true, false, "MEANING_ROWS_UNKNOWN_ARM", "C-23.2"]);
   /* AND WHERE THE REFUSAL SITS IS ITSELF THE FINDING. HTTP 200, top-level
      `ok: true`, the refusal nested in `result` — so a member that checked the
      ENVELOPE's `ok` would have read this as a successful call, which is the same
      defect one layer in from the `.reached` check that shipped. */
   t("...at HTTP 200 with a TOP-LEVEL ok:true — checking the envelope alone would NOT have seen it",
-    [bad?.ok, "reason" in (bad ?? {}), bad?.result?.reason != null], [true, false, true]);
+    [chain(bad, "ok"), has(bad ?? {}, "reason"), chain(bad, "result", "reason") != null], [true, false, true]);
   t("...and the caller's old arithmetic over that body still computes ZERO, which is the defect",
-    Array.isArray(bad?.result?.rows) ? bad.result.rows.length : 0, 0);
+    Array.isArray(chain(bad, "result", "rows")) ? field(bad, "result", "rows", "length") : 0, 0);
 
   /* THE MOCK AND THE PLANE MUST AGREE ABOUT BOTH POLES, or this file's other
      seven sections are measuring a plane that does not exist. */
   const mf = newMf();
+  /** @param {string} spelling @returns {Promise<unknown>} the mock's own answer */
   const mockAsk = async (spelling) => {
     const w = await mf.getWorker("plane-mock");
     return (await (await w.fetch(
@@ -678,13 +735,13 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
   const mockBad = await mockAsk("legs");
   const mockGood = await mockAsk(MEANING_ARM);
   t("THE MOCK CAN REFUSE, and refuses the same spelling with the same code and the same C-number",
-    [mockBad?.ok, mockBad?.result?.ok, mockBad?.result?.reason, mockBad?.result?.check],
-    [bad?.ok, bad?.result?.ok, bad?.result?.reason, bad?.result?.check]);
+    [chain(mockBad, "ok"), chain(mockBad, "result", "ok"), chain(mockBad, "result", "reason"), chain(mockBad, "result", "check")],
+    [chain(bad, "ok"), chain(bad, "result", "ok"), chain(bad, "result", "reason"), chain(bad, "result", "check")]);
   t("...and it accepts the same arm the plane accepts",
-    [mockGood?.ok, mockGood?.result?.ok, mockGood?.result?.arm],
-    [good?.ok, good?.result?.ok, good?.result?.arm]);
+    [chain(mockGood, "ok"), chain(mockGood, "result", "ok"), chain(mockGood, "result", "arm")],
+    [chain(good, "ok"), chain(good, "result", "ok"), chain(good, "result", "arm")]);
   t("...and it refuses a MISSING arm too, as C-23.1 does, so no default can creep back in",
-    [(await mockAsk(""))?.result?.reason, (await mockAsk(""))?.result?.check],
+    [chain(await mockAsk(""), "result", "reason"), chain(await mockAsk(""), "result", "check")],
     ["MEANING_ROWS_NO_ARM", "C-23.1"]);
 
   /* AND THROUGH THE MEMBER: a whole run, and the observation entry it wrote.
@@ -692,20 +749,20 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
      an AI run's log must say rows were QUERIED, and the run must publish no
      `meaningrows` refusal. */
   const out = await (await run(mf, { run_id: "run-d276", store: "scratch", credential: AIK })).json();
-  const compose = (out.trace || []).find((x) => x.step === "compose");
+  const compose = list(field(out, "trace") || [], "(out.trace || []).find").find((x) => field(x, "step") === "compose");
   /* PRINTED — the SENTENCE that lands in an AI run's observation entries is this
      item's actual subject, and a reader (or a control) that could only see
      `want true / got false` would know something moved and never what. */
-  console.log(`  observation entry: ${JSON.stringify(compose?.note ?? null)}`);
+  console.log(`  observation entry: ${JSON.stringify(chain(compose, "note") ?? null)}`);
   t("ARMED: the run really reached the step that reads the meaning layer",
     compose != null, true);
   t("THE OBSERVATION ENTRY SAYS THE RECORD WAS QUERIED, at the grain it was asked at",
-    new RegExp(`meaning-grain row\\(s\\) queried at the '${MEANING_ARM}' grain`).test(compose?.note ?? ""),
+    new RegExp(`meaning-grain row\\(s\\) queried at the '${MEANING_ARM}' grain`).test(String(chain(compose, "note") ?? "")),
     true);
   t("...and it does NOT say the meaning layer went unread, which is what a refused arm writes",
-    /NOT READ/.test(compose?.note ?? ""), false);
+    /NOT READ/.test(String(chain(compose, "note") ?? "")), false);
   t("...and the run published no meaningrows refusal at all",
-    (out.refusals || []).filter((r) => r && r.at === "meaningrows"), []);
+    list(field(out, "refusals") || [], "(out.refusals || []).filter").filter((r) => r && field(r, "at") === "meaningrows"), []);
   await mf.dispose();
   await plane.dispose();
 }
@@ -719,6 +776,7 @@ console.log("\n--- 8 · D-276: the meaning ARM, driven against the REAL plane in
 console.log("\n--- D-451: runContextTarget over a project run's published questions ---");
 {
   const { runContextTarget } = await import("../../agent-harness/src/harness.mjs");
+  /** @param {RunContext} ctx */
   const at = (ctx) => runContextTarget({ context: ctx });
   const P = "PROJ-2026-9451-d451";
   t("D-451a: a project run publishing ONE question seeds it, and says why",

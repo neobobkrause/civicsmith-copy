@@ -8,22 +8,20 @@ import assert from "node:assert/strict";
 import { runCase, CASES } from "./shape/g44.probe.mjs";
 import { report } from "./shape/harness.mjs";
 
-const WHAT = {
-  add10: "the add of a short-row workbook past the 250,000-cell row is refused WORKBOOK_TOO_LARGE with its count and the bound, nothing written, the child alive (WORKBOOKS; K4945)",
-  hold10: "the add of the 10 MiB-declared short-row workbook (221,529 cells, a 1.4 MB file) is held whole, the child alive (WORKBOOKS, G137e; K4945)",
-  view10: "the safe view of the same workbook answers kind data within its bound, the first sheet's truncated, next_row and total_rows stated, the child alive (FILE-SAFETY)",
-  small: "a workbook of about 20,000 cells is added, read, linted, its inputs read and previewed, the cut stated",
-  sheets: "a 60-sheet workbook's safe view states the sheet total and what it shows (FILE-SAFETY)",
-  ods: "an ODS of 25 MiB declared is refused a preview with its size and bound, never ok without cells (FILE-SAFETY)",
-  odssmall: "an ODS inside file-safety's bound is previewed cut, the cut stated",
-  big26: "a workbook of 26.2 MB declared is refused the add (WORKBOOK_FILE_TOO_LARGE with size and bound) and a preview (PREVIEW_NOT_DRAWN with size and bound)",
-  csv4: "a 4 MB CSV's safe view is answered alive with the cut stated (FILE-SAFETY)",
-  csv17: "a 17.7 MB CSV's safe view is answered alive with the cut stated (FILE-SAFETY)",
-};
-for (const name of Object.keys(CASES)) {
-  test(`R85 G44: ${WHAT[name]}`, { timeout: 1_800_000 }, async () => {
+/* each of the probe's cases (`CASES`, in its order), named in full */
+/** One case at the platform's shape. @param {string} name */
+const atShape = (name) => async () => {
     const out = await runCase(name);
     console.log(report(out.label, out.r));
     assert.deepEqual(out.failed, [], `${out.label} at cap ${out.cap} MB`);
-  });
-}
+  };
+test("R85 G44: the add of a short-row workbook past the 250,000-cell row is refused WORKBOOK_TOO_LARGE with its count and the bound, nothing written, the child alive (WORKBOOKS; K4945)", { timeout: 1_800_000 }, atShape("add10"));
+test("R85 G44: the add of the 10 MiB-declared short-row workbook (221,529 cells, a 1.4 MB file) is held whole, the child alive (WORKBOOKS, G137e; K4945)", { timeout: 1_800_000 }, atShape("hold10"));
+test("R85 G44: the safe view of the same workbook answers kind data within its bound, the first sheet's truncated, next_row and total_rows stated, the child alive (FILE-SAFETY)", { timeout: 1_800_000 }, atShape("view10"));
+test("R85 G44: a workbook of about 20,000 cells is added, read, linted, its inputs read and previewed, the cut stated", { timeout: 1_800_000 }, atShape("small"));
+test("R85 G44: a 60-sheet workbook's safe view states the sheet total and what it shows (FILE-SAFETY)", { timeout: 1_800_000 }, atShape("sheets"));
+test("R85 G44: an ODS of 25 MiB declared is refused a preview with its size and bound, never ok without cells (FILE-SAFETY)", { timeout: 1_800_000 }, atShape("ods"));
+test("R85 G44: an ODS inside file-safety's bound is previewed cut, the cut stated", { timeout: 1_800_000 }, atShape("odssmall"));
+test("R85 G44: a workbook of 26.2 MB declared is refused the add (WORKBOOK_FILE_TOO_LARGE with size and bound) and a preview (PREVIEW_NOT_DRAWN with size and bound)", { timeout: 1_800_000 }, atShape("big26"));
+test("R85 G44: a 4 MB CSV's safe view is answered alive with the cut stated (FILE-SAFETY)", { timeout: 1_800_000 }, atShape("csv4"));
+test("R85 G44: a 17.7 MB CSV's safe view is answered alive with the cut stated (FILE-SAFETY)", { timeout: 1_800_000 }, atShape("csv17"));

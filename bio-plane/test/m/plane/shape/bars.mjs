@@ -4,6 +4,16 @@
  * own counters, deterministic for a file). The figures are PROPOSED (a tick that reads the file whole eight times, or writes a piece's worth of units, is the shape's limit); the stated bound on units
  * is reading-pipeline's own `PIECE_UNITS_MAX`. A bar is a number a test can move; a test that moves it shows what a regression looks like. */
 import { PIECE_UNITS_MAX } from "../../../../src/reading-pipeline/index.mjs";
+/** @import { TickCounts } from "./harness.mjs" */
+
+/** The bars a tick's counts are judged against. A later tick's bytes are judged only where the bars name a bound for them.
+ *  @typedef {{readonly gets: number, readonly bytesServedPerFileByte: number, readonly unitsWritten: number, readonly sql: number,
+ *    readonly laterTickBytes?: number}} Bars */
+/** A tick as the bars read it: its number, and its counts where it stated them.
+ *  @typedef {{readonly n: number, readonly counts?: TickCounts | null | undefined}} CountedTick */
+/** What the extents are judged by: the generator's row for each mark, and the text rows each mark is found in.
+ *  @typedef {{readonly gen?: {readonly markRows?: {readonly [mark: string]: number}} | null | undefined,
+ *    readonly markExtents?: {readonly [term: string]: readonly (readonly number[] | null)[]} | undefined}} ExtentsSeen */
 
 export const TICK_COUNT_BARS = Object.freeze({
   gets: 8,                       /* evidence-store reads in one tick */
@@ -17,26 +27,32 @@ export const TICK_COUNT_BARS = Object.freeze({
 });
 
 /** the failures of the counts of every tick of a run against the bars (empty: pass); `fileBytes` is the file's length */
-export function tickCountFailures(ticks, fileBytes, bars = TICK_COUNT_BARS) {
+/** @param {readonly CountedTick[]} ticks @param {number} fileBytes @param {Bars} [bars] @returns {string[]} */
+export function tickCountFailures(ticks, fileBytes, bars) {
+  /** @type {string[]} */
   const f = [];
+  const b = bars === undefined ? TICK_COUNT_BARS : bars;   /* absent: the stated bars */
   for (const t of ticks) {
     const c = t.counts;
     if (!c) { f.push(`tick ${t.n} states no counts`); continue; }
-    if (c.gets > bars.gets) f.push(`tick ${t.n} read the evidence store ${c.gets} times, over ${bars.gets}`);
-    if (c.bytesServed > bars.bytesServedPerFileByte * fileBytes) f.push(`tick ${t.n} served ${c.bytesServed} B of a ${fileBytes} B file, over ${bars.bytesServedPerFileByte} times it`);
-    if (t.n >= 2 && bars.laterTickBytes !== undefined && c.bytesServed > bars.laterTickBytes) f.push(`tick ${t.n} served ${c.bytesServed} B, over the ${bars.laterTickBytes} B a later tick's windows need`);
-    if (c.unitsWritten > bars.unitsWritten) f.push(`tick ${t.n} wrote ${c.unitsWritten} units, over ${bars.unitsWritten}`);
-    if (c.sql > bars.sql) f.push(`tick ${t.n} ran ${c.sql} statements, over ${bars.sql}`);
+    if (c.gets > b.gets) f.push(`tick ${t.n} read the evidence store ${c.gets} times, over ${b.gets}`);
+    if (c.bytesServed > b.bytesServedPerFileByte * fileBytes) f.push(`tick ${t.n} served ${c.bytesServed} B of a ${fileBytes} B file, over ${b.bytesServedPerFileByte} times it`);
+    if (t.n >= 2 && b.laterTickBytes !== undefined && c.bytesServed > b.laterTickBytes) f.push(`tick ${t.n} served ${c.bytesServed} B, over the ${b.laterTickBytes} B a later tick's windows need`);
+    if (c.unitsWritten > b.unitsWritten) f.push(`tick ${t.n} wrote ${c.unitsWritten} units, over ${b.unitsWritten}`);
+    if (c.sql > b.sql) f.push(`tick ${t.n} ran ${c.sql} statements, over ${b.sql}`);
   }
   return f;
 }
 
 /** the rows a mark is found in (the child's `markExtents`: [[from, to], ...]) against the row the generator put it on (`gen.markRows`): search is judged by extent (G123b), never by `total >= 1` */
+/** @param {ExtentsSeen} done @returns {string[]} */
 export function markExtentFailures(done) {
-  const f = [], truth = (done.gen && done.gen.markRows) || {};
+  /** @type {string[]} */
+  const f = [];
+  const truth = (done.gen && done.gen.markRows) || {};
   for (const [term, row] of Object.entries(truth)) {
     const ext = (done.markExtents && done.markExtents[term]) || [];
-    if (!ext.some((e) => e && e[0] <= row && row <= e[1])) f.push(`${term} is on row ${row} and no text row of the index holds it (${JSON.stringify(ext)})`);
+    if (!ext.some((e) => e && Number(e[0]) <= row && row <= Number(e[1]))) f.push(`${term} is on row ${row} and no text row of the index holds it (${JSON.stringify(ext)})`);
   }
   return f;
 }

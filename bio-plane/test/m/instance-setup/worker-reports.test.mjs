@@ -16,6 +16,16 @@ import { RUNTIME_ASYMMETRY, FLEET_BINDINGS } from "../../../src/setup.mjs";
 /** @import { SelftestReport } from "../../../src/setup.mjs" */
 /** @import { LivefireReport } from "../../../src/livefire.mjs" */
 
+/* The few members of Miniflare this suite uses past the door (the tool's description of `miniflare` leaves the
+   namespace's kind unresolved): a record-object namespace by its binding, a room's stub by an id from a name, and the
+   stub's fetch, whose answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{method: string, headers: {"content-type": string}, body: string}} StubPost */
+/** @typedef {{fetch(url: string, init: StubPost | undefined): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => typeof v === "object" && v !== null && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const SECRETS = fileURLToPath(new URL("../../../dist/SECRETS.txt", import.meta.url));
 /** @param {string} name a binding's name @returns {string} the value dist/SECRETS.txt publishes for it */
@@ -64,15 +74,18 @@ const planeWith = async (bindings, { r2 = true } = {}) => {
    address, so no answer carries control-plane R59's `deprecated: "CREDENTIAL_IN_ADDRESS"`. */
 /** A reply through the Worker: its status, its text and its JSON.
  *  @template T @typedef {{status: number, text: string, j: T}} Reply */
-/** @param {Miniflare} mf @param {string} q the query @param {{method?: string, body?: string, headers?: {[name: string]: string}}} [init]
+/** @param {Miniflare} mf @param {string} q the query @param {{method?: string, body?: string}} [init]
  *  @returns {Promise<Reply<unknown>>} */
 const call = async (mf, q, init = {}) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
   params.delete("token");
-  const headers = new Headers(init.headers || {});
-  if (token) headers.set("authorization", `Bearer ${token}`);
-  const r = await mf.dispatchFetch(`https://copy.example/api/?${params}`, { ...init, headers });
+  const url = `https://copy.example/api/?${params}`;
+  /* no method named is GET, as the host reads it */
+  const { method = "GET", body } = init;
+  const r = await (body === undefined
+    ? (token ? mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` } }) : mf.dispatchFetch(url, { method, headers: {} }))
+    : (token ? mf.dispatchFetch(url, { method, headers: { authorization: `Bearer ${token}` }, body }) : mf.dispatchFetch(url, { method, headers: {}, body })));
   const text = await r.text();
   const j = JSON.parse(text);
   const deprecated = j !== null && typeof j === "object" && "deprecated" in j ? j.deprecated : undefined;
@@ -102,10 +115,26 @@ const cpuprobeOf = async (mf, q) => { const r = await call(mf, q); return { ...r
 /** @param {Miniflare} mf @param {string} store the room's name @param {string} path the route and its query @param {unknown} [body]
  *  @returns {Promise<unknown>} the route's `result` */
 const doRoute = async (mf, store, path, body) => {
+  /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
   const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
   const r = await ns.get(ns.idFromName(store)).fetch(`http://x/${path}`, body === undefined ? undefined
     : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return (/** @type {{result: unknown}} this module's own route's answer */ (await r.json())).result;
+  return field(await r.json(), "result");
+};
+
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
+  }
+  return x;
 };
 
 /** @type {Promise<Miniflare> | null} */
@@ -140,8 +169,12 @@ test("R18 op=selftest through the Worker: every binding reported, the store's st
                    [200, true, "bio-plane", "test", true, false]);
   const m = await bootstrapOf(mf, "op=bootstrap&members=1");
   /* T46 (R17): agent-runner is read through agent-worker's binding, unbound here too */
-  assert.deepEqual(m.j.memberVersions, Object.fromEntries(FLEET_BINDINGS.map(([n, binding]) => [n, n === "agent-runner"
-    ? { binding: "AGENT_WORKER", via: "agent-worker", state: "UNBOUND" } : { binding, state: "UNBOUND" }])));
+  /** @param {string} n @param {string} binding @returns {{binding: string, via?: string, state: string}} */
+  const unbound = (n, binding) => {
+    if (n === "agent-runner") return { binding: "AGENT_WORKER", via: "agent-worker", state: "UNBOUND" };
+    return { binding, state: "UNBOUND" };
+  };
+  assert.deepEqual(m.j.memberVersions, Object.fromEntries(FLEET_BINDINGS.map(([n, binding]) => [n, unbound(n, binding)])));
   /* R80, R82: a plane with no test-instance pair and no parts bound, the parts as three flat keys and no `parts` */
   assert.deepEqual([b.j.test_instance, b.j.part_signin, b.j.part_scanner, b.j.part_safe_view, "parts" in b.j],
                    [false, false, false, false, false]);
@@ -193,13 +226,14 @@ test("R42 R34 R33 on the real plane: an acquire's compute measurement reaches th
   const mf = await plane();
   const acq = await call(mf, `op=acquire&token=${ADM}`, { method: "POST",
     body: JSON.stringify({ locator: "https://records.example.org/page.html", authority: "A records office", subresources: true }) });
-  assert.equal(acq.j.ok, true, acq.text.slice(0, 400));
-  const work = acq.j.snapshot.compute.work_bytes;
-  assert.ok(work > 0);
+  assert.equal(field(acq.j, "ok"), true, acq.text.slice(0, 400));
+  /* capture's measurement as the door answers it, compared as a number, as `>` and `>=` compare it */
+  const work = field(acq.j, "snapshot", "compute", "work_bytes");
+  assert.ok(Number(work) > 0);
   const obs = /** @type {{metrics: MetricRead[]}} the module's own route's answer */ (await doRoute(mf, "bio", "runtimeobservations"));
   const cw = obs.metrics.find((x) => x.metric === "capture_work_bytes");
   assert.ok(cw, JSON.stringify(obs));
-  assert.deepEqual([cw.unit, cw.peak >= work, Object.keys(cw).filter((k) => /_ms$/.test(k))], ["bytes", true, []]);
+  assert.deepEqual([cw.unit, cw.peak >= Number(work), Object.keys(cw).filter((k) => /_ms$/.test(k))], ["bytes", true, []]);
   assert.ok(cw.samples > 0 && Math.abs(Number(cw.mean) - cw.total / cw.samples) < 1e-9);
   /* op=runtime serves the same measurements, the probe state and the subrequest ceiling through one surface */
   const rt = await runtimeOf(mf, `op=runtime&token=${ADM}`);

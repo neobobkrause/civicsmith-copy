@@ -8,6 +8,23 @@
    with one more boot migration, which makes a `TEMP` table. */
 import { Store } from "../../../src/plane/store.mjs";
 export { default } from "../../../src/plane/index.mjs";
+/** @import { PlaneHost, PlaneEnv } from "../../../src/plane/store.mjs" */
+
+/** An object, read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isMembers(x) ? x[k] : undefined;   /* a step from a value that is no object reads undefined (none here reads a text's own member) */
+  }
+  return x;
+};
+/** The object's SQL as this entry runs it: a statement and its bindings, its rows read by column.
+ *  @typedef {{exec(q: string, ...bindings: unknown[]): Iterable<{readonly [column: string]: unknown}, unknown, undefined>}} Sql */
 
 const NOTES = `CREATE TABLE member_notes (note_id INTEGER PRIMARY KEY AUTOINCREMENT, member TEXT NOT NULL, text TEXT NOT NULL,
   at TEXT NOT NULL, revised TEXT)`;
@@ -31,6 +48,7 @@ const SEED_TURNS = [
   [5, "outsider", "question", "INQ-2026-0003-q"],
 ];
 
+/** @param {Sql} sql */
 function seed(sql) {
   if ([...sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'member_notes'`)].length) return;
   sql.exec(NOTES);
@@ -45,20 +63,26 @@ function seed(sql) {
              note, member, into, id, "2026-10-08T00:00:00.000Z");
 }
 
+/** @param {Sql} sql @param {string} q @param {...unknown} a */
 const rows = (sql, q, ...a) => [...sql.exec(q, ...a)].map((r) => ({ ...r }));
+/** @param {unknown} v */
 const json = (v) => new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } });
 
 export class Seeded extends Store {
+  /** @param {PlaneHost} ctx @param {PlaneEnv} env */
   constructor(ctx, env) {
     seed(ctx.storage.sql);   /* before the plane's constructor: the store an earlier release left */
     super(ctx, env);
   }
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname !== "/r42") return super.fetch(req);
+    /** @type {Sql} */
     const sql = this.ctx.storage.sql;
+    /** @type {string} */
     let temp;
-    try { sql.exec(`CREATE TEMP TABLE r42_probe (a INTEGER)`); temp = "allowed"; } catch (e) { temp = String(e && e.message ? e.message : e); }
+    try { sql.exec(`CREATE TEMP TABLE r42_probe (a INTEGER)`); temp = "allowed"; } catch (e) { temp = String(e && at(e, "message") ? at(e, "message") : e); }
     return json({
       notes: rows(sql, `SELECT member, note_id, text FROM member_notes ORDER BY member, note_id`),
       turns: rows(sql, `SELECT note_id, member, turned_into, made_id FROM member_note_turns ORDER BY seq`),
@@ -70,6 +94,7 @@ export class Seeded extends Store {
 
 /* The negative control: one more boot migration, run as R3's pass runs, that makes a TEMP table. */
 export class TempBoot extends Store {
+  /** @param {PlaneHost} ctx @param {PlaneEnv} env */
   constructor(ctx, env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => { ctx.storage.sql.exec(`CREATE TEMP TABLE r42_map (a INTEGER)`); });

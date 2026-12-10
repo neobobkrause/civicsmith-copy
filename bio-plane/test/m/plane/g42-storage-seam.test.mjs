@@ -9,10 +9,40 @@ import assert from "node:assert/strict";
 /* The kit registers every owner's declared ops once, before the op tables are read (op-declarations R81); the plane's own start does the same
    (`src/store-assembly/register.mjs`), and a second registration is refused. Here the kit's registration is the one, so the plane's start-up import is answered
    by an empty module (the tables it would have registered are the kit's); everything else of the plane is loaded for real. */
+/** A value read by member: the plane's own door's answers and the resolver's context, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
+  }
+  return x;
+};
+/** A list a value holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls `filter` on; anything else throws a `TypeError`, as calling it did.
+ *  @param {unknown} v @param {string} what @returns {Listed} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what}.filter is not a function`); return v; };
+/** `k in v`, as the language answers it: of a value that is no object it throws the `TypeError` it threw.
+ *  @param {unknown} v @param {string} k @returns {boolean} */
+const holds = (v, k) => { if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${v}`); return k in v; };
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the options handed to
+   screens-settings' test kit's `open`, whose options state no `me`, and the tree of the screen it answers, which it
+   sets after the screen is made, handed to the kit's `all` (the kit states no kind for either; waits on
+   screens-settings). */
+/** @param v */
+const unstated = (v) => v;
 const { registerHooks } = await import("node:module");
 registerHooks({
+  /** @param {string} spec @param {unknown} ctx @param {(spec: string, ctx: unknown) => unknown} next */
   resolve(spec, ctx, next) {
-    if (/(^|\/)register\.mjs$/.test(spec) && String(ctx.parentURL || "").includes("/src/plane/")) return { url: "data:text/javascript,", shortCircuit: true };
+    if (/(^|\/)register\.mjs$/.test(spec) && String(at(ctx, "parentURL") || "").includes("/src/plane/")) return { url: "data:text/javascript,", shortCircuit: true };
     return next(spec, ctx);
   },
 });
@@ -20,7 +50,6 @@ const { all, has, lacks, open } = await import("../screens-settings/kit.mjs");
 const { env: envelope } = await import("../screens-settings/fixtures.mjs");
 const { store } = await import("./fixture.mjs");
 const worker = (await import("../../../src/plane/index.mjs")).default;
-const { randomBytes } = await import("node:crypto");
 
 /* the three callers as the shell's `whoami` states them (the sessions the door below is given) */
 const VOCAB = ["contribute", "publish", "create_projects"];
@@ -29,17 +58,23 @@ const MEMBER = Object.freeze({ member: "dev", handle: "dev", administer: false, 
 const FOUNDER = Object.freeze({ member: "admin", handle: "founder", administer: true, capabilities: VOCAB, vocabulary: VOCAB, tokenClass: "admin" });
 
 const G = "screen.group.storage.";
-const drawn = (o, state) => all(o.tree, (e) => e.attrs["data-state"] === state).length;
+
+/** @param {unknown} o the screen opened @param {string} state */
+const drawn = (o, state) => all(unstated(at(o, "tree")), (e) => e.attrs["data-state"] === state).length;
 
 /* the plane: the Worker the product deploys (the door and its hooks) over one real object, whose database size is the test's to set. Only the
    session lookup is scripted (a session's row, as the sign-in leaves it); every other route, `stats` included, is the object's own. */
-const hex64 = () => randomBytes(32).toString("hex");
+/** @returns {string} */
+const hex64 = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");   /* 32 random bytes, as hex */
+/** A session's row, as the sign-in leaves it. @param {string} id @param {{readonly [field: string]: unknown}} [extra] */
 const SESSION = (id, extra = {}) => ({ role: `member:${id}`, capabilities: ["contribute"], administer: false, rootOfTrust: false, handle: id, ...extra });
 async function plane() {
   const x = await store();
+  /** @type {{v: number | null}} the database's reported size, the test's to set */
   const size = { v: 0 };
   Object.defineProperty(x.ctx.storage.sql, "databaseSize", { get: () => size.v });
   const tokens = { admin: hex64(), founder: hex64(), member: hex64() };
+  /** @type {{[token: string]: unknown}} each token's session */
   const sessions = {
     [tokens.admin]: SESSION("rosa", { capabilities: ["contribute", "publish", "create_projects"], administer: true }),
     [tokens.founder]: { role: "admin", capabilities: ["contribute"], administer: true, rootOfTrust: true, handle: "founder" },
@@ -47,26 +82,30 @@ async function plane() {
   };
   const env = {
     ADMIN_TOKEN: hex64(), MEMBER_TOKEN: hex64(), PROBE_TOKEN: hex64(), DAEMON_TOKEN: hex64(), VERSION: "9.9.9", INSTANCE_NAME: "storage-seam",
-    STORE: { idFromName: (n) => n, get: () => ({ async fetch(input, init) {
+    STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ async fetch(/** @type {unknown} */ input, /** @type {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string} | undefined} the request's options, as the fixture's own door takes them */ init) {
       const req = input instanceof Request ? input : new Request(String(input), init);
       const u = new URL(req.url);
-      if (u.pathname === "/session") return new Response(JSON.stringify({ ok: true, result: { session: sessions[req.headers.get("x-bio-session") ?? u.searchParams.get("t")] ?? null } }), { status: 200 });
+      if (u.pathname === "/session") return new Response(JSON.stringify({ ok: true, result: { session: sessions[String(req.headers.get("x-bio-session") ?? u.searchParams.get("t"))] ?? null } }), { status: 200 });   /* a key is read as its text */
       return x.s.fetch(req);
     } }) },
   };
+  /** @param {string} token @returns {Promise<unknown>} the door's answer */
   const stats = async (token) => {
-    const res = await worker.fetch(new Request("https://plane.example/api?op=stats", { headers: { authorization: `Bearer ${token}` } }), env);
+    const res = await worker.fetch(new Request("https://plane.example/api?op=stats", { headers: { authorization: `Bearer ${token}` } }), env, undefined);   /* no runtime context, as before */
     return res.json();
   };
   return { env, size, tokens, stats };
 }
 
 /* the screen, whose `stats` read is the door's answer to the caller the screen's `me` stands for (the session's token) */
+/** @param {{stats: (token: string) => Promise<unknown>}} p @param {object} me the shell's `whoami` @param {string} token
+ *  @returns {Promise<unknown>} the screen opened, as the kit makes it */
 const screenAs = async (p, me, token) => {
   const answer = await p.stats(token);   /* made at the door before the page boots, so the page's own read waits on no timer */
-  return open("group", { me, table: { stats: envelope(answer.result) } });
+  return open("group", unstated({ me, table: { stats: envelope(at(answer, "result")) } }));
 };
-const asked = (o) => o.p.all.filter((r) => r.op === "stats").length;
+/** @param {unknown} o the screen opened */
+const asked = (o) => list(at(o, "p", "all"), "o.p.all").filter((r) => at(r, "op") === "stats").length;
 
 const CASES = [
   { bytes: 0, used: "0.0", percent: "0", warn: 0 },
@@ -82,7 +121,7 @@ test("R79 G42 (S): the administering member's screen, through the real door and 
   for (const c of CASES) {
     p.size.v = c.bytes;
     const answer = await p.stats(p.tokens.admin);
-    assert.equal(answer.result.dbBytes, Math.floor(c.bytes / 1e8) * 1e8, `${c.bytes}: the door answers an administering member the figure floored to a whole 100 MB (CONTROL-PLANE #50)`);
+    assert.equal(at(answer, "result", "dbBytes"), Math.floor(c.bytes / 1e8) * 1e8, `${c.bytes}: the door answers an administering member the figure floored to a whole 100 MB (CONTROL-PLANE #50)`);
     const o = await screenAs(p, ADMIN, p.tokens.admin);
     assert.equal(asked(o), 1, "stats read once");
     has(o, G + "size", { used: c.used, limit: "10", percent: c.percent });
@@ -94,7 +133,7 @@ test("R79 G42 (S): the administering member's screen, through the real door and 
 test("R79 G42 (S): the founder is shown the exact figure through the same door", async () => {
   const p = await plane();
   p.size.v = 7_000_000_000;
-  assert.equal((await p.stats(p.tokens.founder)).result.dbBytes, 7_000_000_000);
+  assert.equal(at(await p.stats(p.tokens.founder), "result", "dbBytes"), 7_000_000_000);
   const o = await screenAs(p, FOUNDER, p.tokens.founder);
   has(o, G + "size", { used: "7.0", limit: "10", percent: "70" });
   assert.equal(drawn(o, "storagewarn1"), 1);
@@ -104,8 +143,8 @@ test("R79 G42 (S) control: a member's session is answered no figure by the door,
   const p = await plane();
   p.size.v = 9_500_000_000;
   const answer = await p.stats(p.tokens.member);
-  assert.equal(answer.ok, true);
-  assert.equal("dbBytes" in answer.result, false, "the door answers a member no dbBytes");
+  assert.equal(at(answer, "ok"), true);
+  assert.equal(holds(at(answer, "result"), "dbBytes"), false, "the door answers a member no dbBytes");
   const o = await screenAs(p, MEMBER, p.tokens.member);
   assert.equal(asked(o), 0, "a member's screen sends no stats");
   lacks(o, G + "head"); lacks(o, G + "warn2");
@@ -115,7 +154,7 @@ test("R79 G42 (S): an object that states no size (null) is drawn `not stated`, t
   const p = await plane();
   p.size.v = null;
   const answer = await p.stats(p.tokens.founder);
-  assert.equal(answer.result.dbBytes, null, "record-core answers null for a storage that states none");
+  assert.equal(at(answer, "result", "dbBytes"), null, "record-core answers null for a storage that states none");
   const o = await screenAs(p, FOUNDER, p.tokens.founder);
   has(o, G + "unstated");
   lacks(o, G + "size", { used: "0.0", limit: "10", percent: "0" });

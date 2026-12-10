@@ -9,8 +9,23 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { sha256HexSync } from "../../../src/record-grammar/index.mjs";
 export { default } from "./g54-l-entry.mjs";
 
+/** A value read by member: the plane's own answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
+ *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
+  }
+  return x;
+};
+
 const TITLE = "Was the transfer authorised";
 /* a finding the ratify gate admits (ratification's own `cleanInqMd`) */
+/** @param {string} id */
 const cleanInqMd = (id) => ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "${TITLE} ${id}?"`,
   "current_state: open", "prior_state: null", `created: "2026-07-01T00:00:00Z"`, `last_updated: "2026-07-01T00:00:00Z"`,
   "produced_by:", "  mode: human", "  capability_tier: none", "group: test-group", "references: []",
@@ -19,11 +34,13 @@ const cleanInqMd = (id) => ["---", `id: ${id}`, "object_type: inquiry", "schema:
   "    description: The adopted budget may restate the transfer basis.",
   "---", "", "## Question", "", `${TITLE} ${id}?`, "", word("conformance.rests"), "", "## Conclusion", "",
   word("conformance.falsify"), "", "## Session Log", "", "## Review Notes", ""].join("\n");
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class G57Plane extends G54Plane {
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
-    const url = new URL(req.url), p = url.pathname, q = (k) => url.searchParams.get(k);
+    const url = new URL(req.url), p = url.pathname, q = (/** @type {string} */ k) => url.searchParams.get(k);
     if (!p.startsWith("/g57/")) return super.fetch(req);
     try {
       const ctx = this.ctx, sql = ctx.storage.sql;
@@ -37,6 +54,6 @@ export class G57Plane extends G54Plane {
         return json({ ...s, token });
       }
       return json({ error: "unknown g57 step" }, 404);
-    } catch (e) { return json({ error: String((e && e.stack) || e).slice(0, 1500) }, 500); }
+    } catch (e) { return json({ error: String((e && at(e, "stack")) || e).slice(0, 1500) }, 500); }
   }
 }

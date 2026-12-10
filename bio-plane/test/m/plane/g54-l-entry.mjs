@@ -9,8 +9,33 @@ import { publicationOf } from "../../../src/publication/index.mjs";
 import { seedEdition, completeEdition } from "./g54-seed.mjs";
 import ratificationWorker from "../ratification/g54-entry.mjs";
 import plane from "../../../src/plane/index.mjs";
+/** @import { PlaneEnv } from "../../../src/plane/store.mjs" */
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the case and the finding as a
+   request names them (none when the request names none), handed on as they came to publication's `caseEditionState` and
+   to the seed's `completeEdition`, which state a text (narrowing them would change what an absent one does). */
+/** @param v */
+const unstated = (v) => v;
+/** A value read by member: the Store's own alarm's answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
+  }
+  return x;
+};
+
+/** A promise that never settles. @returns {Promise<void>} */
+const never = () => new Promise(() => {});
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+/** @param {unknown} value */
 const isManifest = (value) => { const t = value instanceof Uint8Array ? new TextDecoder().decode(value.slice(0, 80)) : ""; return t.trimStart().startsWith("{") && t.includes("\"format\""); };
 
 export class G54Plane extends Store {
@@ -21,9 +46,11 @@ export class G54Plane extends Store {
   async alarm() { if (this.#hold) { await this.ctx.storage.deleteAlarm(); return; } return super.alarm(); }
   #counts = { get: 0, head: 0, put: 0, bytes: 0 };
   #mode = { mode: "none", n: 0 };
+  /** @type {PlaneEnv | null} the published bucket, as the Worker's bindings carry it (the plane states them unstated) */
   #real = null;
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
-    const url = new URL(req.url), p = url.pathname, q = (k) => url.searchParams.get(k);
+    const url = new URL(req.url), p = url.pathname, q = (/** @type {string} */ k) => url.searchParams.get(k);
     if (this.#silent && p === "/recordcasemanifest") return new Response("down", { status: 500 });
     if (!p.startsWith("/g54/") && !p.startsWith("/g54p/")) return super.fetch(req);
     const ctx = this.ctx, pub = publicationOf(ctx);
@@ -31,15 +58,15 @@ export class G54Plane extends Store {
     if (p === "/g54/fault") { this.#silent = q("mode") === "record_silent"; return json({ silent: this.#silent }); }
     if (p === "/g54/seed") return json(await seedEdition(ctx, caseId, edition, { env: this.env, materials: Number(q("materials") || 0), kib: Number(q("kib") || 1) }));
     if (p === "/g54/finding") {
-      const s = { finding: q("finding") }; await completeEdition(ctx, this.env, s);
+      const s = { finding: q("finding") }; await completeEdition(ctx, this.env, unstated(s));
       /* `disarm=1`: the completing act arms the alarm for the edition it owes (its first-attempt grace is past), and the runtime then fires that alarm ON ITS OWN, at once, beside the test's own ticks: a
          tick of the object that a test did not ask for. A test that asserts what ITS tick built takes the alarm back before the request is answered, so the only tick is the one it asks (`/g54p/alarm`). */
       if (q("disarm") === "1") await ctx.storage.deleteAlarm();
       return json({ ok: true });
     }
-    if (p === "/g54/cs") return json(pub.caseEditionState(caseId, edition, "test-group"));
+    if (p === "/g54/cs") return json(pub.caseEditionState(unstated(caseId), edition, "test-group"));
     if (p === "/g54/state") {
-      const cs = pub.caseEditionState(caseId, edition, "test-group");
+      const cs = pub.caseEditionState(unstated(caseId), edition, "test-group");
       const row = [...ctx.storage.sql.exec(`SELECT * FROM published_cases WHERE case_id=? AND edition=?`, caseId, edition)][0] || {};
       const listed = await (this.#real || this.env.PUBLISHED).list({ prefix: "bio/published/" });
       return json({ complete: !!(cs && cs.complete), manifest_sha: cs ? cs.manifest_sha ?? null : null, awaiting: cs ? cs.awaiting ?? null : null, objects: listed.objects.length,
@@ -47,7 +74,7 @@ export class G54Plane extends Store {
     }
     if (p === "/g54p/alarm") {
       const at = Number(q("at")) || Date.now(), ans = await this.onAlarm(at);
-      return json({ sweep: ans && ans.casefilesweep ? ans.casefilesweep : null, keys: Object.keys(ans || {}), alarm: await ctx.storage.getAlarm(), counts: { ...this.#counts } });
+      return json({ sweep: ans && field(ans, "casefilesweep") ? field(ans, "casefilesweep") : null, keys: Object.keys(ans || {}), alarm: await ctx.storage.getAlarm(), counts: { ...this.#counts } });
     }
     if (p === "/g54p/hold") { this.#hold = q("on") === "1"; if (this.#hold) await ctx.storage.deleteAlarm(); return json({ hold: this.#hold }); }
     if (p === "/g54p/wake") return json({ alarm: await ctx.storage.getAlarm() });
@@ -59,15 +86,15 @@ export class G54Plane extends Store {
       const real = this.#real, counts = this.#counts, st = this.#mode; let puts = 0, thrown = false;
       const wrapped = new Proxy(real, { get(t, k) {
         const v = t[k];
-        if (k === "put") return async (key, value, opts) => {
+        if (k === "put") return async (/** @type {unknown} */ key, /** @type {unknown} */ value, /** @type {unknown} */ opts) => {
           counts.put++; puts++;
           if (st.mode === "put_throws_once" && !thrown) { thrown = true; throw new Error("bucket refused (injected)"); }
           if (st.mode === "manifest_put_throws_once" && !thrown && isManifest(value)) { thrown = true; throw new Error("bucket refused (injected)"); }
-          if (st.mode === "hang_after" && puts > st.n) await new Promise(() => {});
+          if (st.mode === "hang_after" && puts > st.n) await never();
           return t.put(key, value, opts);
         };
-        if (k === "get") return async (...a) => { counts.get++; const o = await t.get(...a); if (o && typeof o.size === "number") counts.bytes += o.size; return o; };
-        if (k === "head") return async (...a) => { counts.head++; return t.head(...a); };
+        if (k === "get") return async (/** @type {unknown[]} */ ...a) => { counts.get++; const o = await t.get(...a); if (o && typeof o.size === "number") counts.bytes += o.size; return o; };
+        if (k === "head") return async (/** @type {unknown[]} */ ...a) => { counts.head++; return t.head(...a); };
         return typeof v === "function" ? v.bind(t) : v;
       } });
       Object.defineProperty(this.env, "PUBLISHED", { value: wrapped, configurable: true, writable: true, enumerable: true });
@@ -78,6 +105,8 @@ export class G54Plane extends Store {
 }
 
 export default {
-  async fetch(req, env, ctx) { return new URL(req.url).pathname.startsWith("/g54w/") ? ratificationWorker.fetch(req, env, ctx) : plane.fetch(req, env, ctx); },
+  /** @param {Request} req @param {PlaneEnv} env the Worker's bindings @param {unknown} ctx the runtime's context */
+  async fetch(req, env, ctx) { return new URL(req.url).pathname.startsWith("/g54w/") ? ratificationWorker.fetch(req, env) : plane.fetch(req, env, ctx); },   /* ratification's entry takes no context */
+
   scheduled: plane.scheduled,
 };

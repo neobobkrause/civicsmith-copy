@@ -4,13 +4,10 @@
 import "../../../src/store-assembly/register.mjs";   /* R68: the start's registration before any op table is read */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { storage } from "./fixture.mjs";
 import { SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
 
-const fixture = (rel) => new Uint8Array(readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
 const SENTINEL = "sk-ant-SENTINEL-T43-0000";
 
 /* ===== R24 ===== */
@@ -22,12 +19,21 @@ const SENTINEL = "sk-ant-SENTINEL-T43-0000";
 
 /* The evidence bucket, in memory. */
 function bucket() {
-  const held = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const held = new Map([]);
+  /** The bytes held under a key the bucket holds; none throws the `TypeError` reading their length threw.
+   *  @param {string} k @returns {Uint8Array} */
+  const bytesOf = (k) => { const b = held.get(k); if (b === undefined) throw new TypeError("Cannot read properties of undefined (reading 'length')"); return b; };
+  /** @param {string} k @param {Uint8Array} b */
   const object = (k, b) => ({ key: k, size: b.length, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) });
   return { held,
+    /** @param {string} k @param {Uint8Array} v */
     async put(k, v) { held.set(k, v); return { key: k, size: v.length }; },
-    async get(k) { return held.has(k) ? object(k, held.get(k)) : null; },
-    async head(k) { return held.has(k) ? { key: k, size: held.get(k).length } : null; },
+    /** @param {string} k */
+    async get(k) { return held.has(k) ? object(k, bytesOf(k)) : null; },
+    /** @param {string} k */
+    async head(k) { return held.has(k) ? { key: k, size: bytesOf(k).length } : null; },
+    /** @param {string} k */
     async delete(k) { held.delete(k); },
     async list() { return { objects: [...held.keys()].map((key) => ({ key })), truncated: false }; } };
 }

@@ -8,6 +8,25 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { readEvents, depth } from "./wrap-entry.mjs";
+/** @import { Counted } from "./wrap-entry.mjs" */
+/** @import { Headers as MfHeaders } from "miniflare" */
+/** What wrap-entry reads a counted answer from: its header, read through the answer's own headers, so no host value is
+ *  handed as a kind of this folder's (R15).
+ * @param {MfHeaders} headers @returns {Counted}
+ */
+const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
+
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
 
 const kit = makeKit({ tag: "r10chain", counting: true });
 after(() => kit.mf.dispose());
@@ -17,11 +36,14 @@ const GOLDEN_KEYS = ["caseId", "edition", "ok"];
 
 test("R60 (ratification; fix round 10): a vouched case signed in one sitting, through the door, awaits at most 12 calls one after another", { timeout: 900000 }, async () => {
   const e = await kit.preparedEdition("r10-ratify-ann", "r10case", { vouch: true });
-  e.auth = { ...e.auth, "x-wrap-events": "1" };
+  /* her sign-in's headers, then the one that asks the door to list its calls, as `{ ...e.auth, "x-wrap-events": "1" }` writes them */
+  const listing = { ...e.auth };
+  listing["x-wrap-events"] = "1";
+  e.auth = listing;
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
-  assert.equal(res.body.ok, true, kit.gateLine(res));
-  const events = readEvents({ headers: res.headers });
+  assert.equal(at(res.body, "ok"), true, kit.gateLine(res));
+  const events = readEvents(countedOf(res.headers));
   assert.ok(events.length > 0, "the request listed its calls");
   const chain = depth(events, (x) => x.kind === "do" || x.kind === "r2");
   assert.ok(chain <= CHAIN_BAR, `the longest chain awaited one after another is ${chain} of ${events.length} calls (bar ${CHAIN_BAR}: admission 1 + ratification 6 + the assembly 4 + its second window of puts 1); the first two are ${events.slice(0, 2).map((x) => x.name).join(", ")}`);
@@ -31,10 +53,10 @@ test("R60 control (ratification; fix round 10): the answer is the one as before:
   const e = await kit.preparedEdition("r10-ratify-bea", "r10caseb", { vouch: true });
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
-  const body = res.body.result ?? res.body;
+  const body = rec(at(res.body, "result") ?? res.body);
   for (const k of GOLDEN_KEYS) assert.ok(k in body, `the answer states ${k}`);
   assert.ok("materials_copied" in body && "container" in body, `the answer states materials_copied and container: ${Object.keys(body).join(",")}`);
-  const pub = kit.R(await kit.get(e.auth, { op: "publishedcase", id: e.prepared.caseId }));
-  assert.equal(pub.caseId, e.prepared.caseId);
-  assert.equal(pub.complete, true);
+  const pub = kit.R(await kit.get(e.auth, { op: "publishedcase", id: at(e.prepared, "caseId") }));
+  assert.equal(at(pub, "caseId"), at(e.prepared, "caseId"));
+  assert.equal(at(pub, "complete"), true);
 });

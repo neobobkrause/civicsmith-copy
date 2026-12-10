@@ -5,10 +5,30 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+/** @import { RequestInit } from "miniflare" */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const T = { admin: "cap-adm", member: "cap-mem" };
+/** @type {Miniflare | undefined} */
 let mf;
+/** The plane, once `before` has made it: none throws the `TypeError` reading a member of undefined threw.
+ *  @returns {Miniflare} */
+const plane = () => { if (mf === undefined) throw new TypeError("Cannot read properties of undefined (reading 'dispatchFetch')"); return mf; };
+
+/* The plane's own door's answers, read member by member (R2, a module's own door's answer). */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
 
 before(async () => {
   mf = new Miniflare({
@@ -18,6 +38,7 @@ before(async () => {
     durableObjects: { STORE: { className: "Store", useSQLite: true } },
     r2Buckets: ["CAPTURES", "PUBLISHED"],
     bindings: { ADMIN_TOKEN: T.admin, MEMBER_TOKEN: T.member, VERSION: "test" },
+    /** @param {{url: string}} req the outbound request, read for its address */
     outboundService(req) {
       if (new URL(req.url).hostname === "docs.example.org")
         return new Response("the minutes of the meeting", { headers: { "content-type": "text/plain" } });
@@ -27,39 +48,48 @@ before(async () => {
 });
 after(async () => { if (mf) await mf.dispose(); });
 
+/** @param {string} q @param {RequestInit<{}>} [init] */
 const send = async (q, init) => {
-  const res = await mf.dispatchFetch(`http://x/api/?${q}`, init);
+  const res = await plane().dispatchFetch(`http://x/api/?${q}`, init);
   const text = await res.text();
+  /** @type {unknown} */
   let body = null; try { body = JSON.parse(text); } catch { body = null; }
   return { status: res.status, body, text };
 };
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password. Every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). */
+/** @type {unknown} */
 let session = null;
-const bearer = (token, init = {}) => ({ ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${token}` } });
 const signedIn = async () => {
   if (session) return session;
-  const post = async (q, token, body) => (await send(q, bearer(token, { method: "POST", body: JSON.stringify(body) }))).body;
+  /** @param {string} q @param {unknown} token @param {unknown} body */
+  const post = async (q, token, body) => (await send(q, { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })).body;
   const add = await post("op=memberadd", T.admin, { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] });
+  /** @param {unknown} j @returns {unknown} */
   const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);
-  const invite = unwrap(add) && unwrap(add).invite;
+  const invite = unwrap(add) && get(unwrap(add), "invite");
   if (!invite) throw new Error(`memberadd: ${JSON.stringify(add)}`);
   const en = unwrap((await send("op=enroll", { method: "POST", body: JSON.stringify({ invite, handle: "m1", password: "m1-passphrase-capture" }) })).body);
-  if (!en || !en.ok) throw new Error(`enroll: ${JSON.stringify(en)}`);
+  if (!en || !get(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = unwrap((await send("op=login", { method: "POST", body: JSON.stringify({ handle: "m1", password: "m1-passphrase-capture" }) })).body);
-  if (!lg || !lg.token) throw new Error(`login: ${JSON.stringify(lg)}`);
-  return (session = lg.token);
+  if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  return (session = get(lg, "token"));
 };
-const member = async (q, init = {}) => {
-  const res = await mf.dispatchFetch(`http://x/api/?${q}`, bearer(await signedIn(), init));
+/** What this suite hands the door with a member's request: its method, body and content type.
+ *  @param {string} q @param {{method: string, body: Uint8Array, headers: {"content-type": string}}} init */
+const member = async (q, init) => {
+  const res = await plane().dispatchFetch(`http://x/api/?${q}`,
+    { method: init.method, body: init.body, headers: { "content-type": init.headers["content-type"], authorization: `Bearer ${await signedIn()}` } });
   const text = await res.text();
+  /** @type {unknown} */
   let body = null; try { body = JSON.parse(text); } catch { body = null; }
   return { status: res.status, body, text };
 };
 
 
 const MiB = 1024 * 1024;
+/** @param {number} size @returns {Uint8Array} */
 const csvOf = (size) => {
   const out = new Uint8Array(size);
   let at = 0, n = 0;
@@ -75,17 +105,21 @@ const statement = encodeURIComponent("a spreadsheet export the clerk handed me a
 
 test("R107 G41 (platform L): a 9 MB CSV in two parts uploaded through the plane is stored csv, declared text/csv or named x.csv; control: the same bytes with neither stay undetermined", async () => {
   const bytes = csvOf(9 * MiB);
+  /** @type {{declared?: unknown, named?: unknown, neither?: unknown}} */
   const seen = {};
-  for (const [why, extra] of [["declared", "&type=text%2Fcsv&name=x.dat"], ["named", "&name=x.csv"], ["neither", "&name=x.dat"]]) {
+  /** Each case: why the type is told (a fixed set of names), and the request's end. @type {Array<["declared" | "named" | "neither", string]>} */
+  const cases = [["declared", "&type=text%2Fcsv&name=x.dat"], ["named", "&name=x.csv"], ["neither", "&name=x.dat"]];
+  for (const [why, extra] of cases) {
     /* a different last byte for each, so each is a new document and not a second sighting */
     const body = bytes.slice(); body[body.length - 2] = 48 + Object.keys(seen).length;
     const r = await member(`op=captureupload&statement=${statement}${extra}`, { method: "POST", body, headers: { "content-type": "application/octet-stream" } });
+    /** @param {unknown} j @returns {unknown} */
     const unwrap = (j) => (j && typeof j === "object" && "result" in j ? j.result : j);
     const out = unwrap(r.body);
     assert.equal(r.status, 200, r.text.slice(0, 400));
-    assert.equal(out.ok, true, r.text.slice(0, 400));
-    assert.equal(out.document.parts.length, 2, `${why}: two parts`);
-    seen[why] = out.document.profile.format.format;
+    assert.equal(get(out, "ok"), true, r.text.slice(0, 400));
+    assert.equal(get(out, "document", "parts", "length"), 2, `${why}: two parts`);
+    seen[why] = get(out, "document", "profile", "format", "format");
   }
   assert.deepEqual(seen, { declared: "csv", named: "csv", neither: "undetermined" });
 });

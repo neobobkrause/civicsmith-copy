@@ -5,16 +5,26 @@ import { Headline } from "./r8-headofline-entry.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { caseCarriageOf } from "../../../src/case-carriage/index.mjs";
 export { default } from "../../../src/plane/index.mjs";
+/** @import { ReadHeldCall, Fields } from "../../../src/extraction/index.mjs" */
 
 export class Stalled extends Headline {
+  /** @type {((opts?: ReadHeldCall) => Promise<Fields>) | null} */
   #real = null;
   #mode = "real";
   #hook() {
     if (this.#real !== null) return;   /* once: \`Headline\` wraps whatever \`readHeld\` is at its first request, to count the passes */
     const ex = extractionOf(this.ctx), real = (this.#real = ex.readHeld.bind(ex));
     // fixtures-own: synthetic the stall study isolates the plane's own work from the reading by a reader that answers at once; extraction's published fixture is not yet merged, and no test asserts what the answer says
-    ex.readHeld = async (...a) => (this.#mode === "read" ? { ok: true, read: true, done: true } : real(...a));
+    ex.readHeld = async (/** @type {ReadHeldCall | undefined} */ opts) => {
+      if (this.#mode === "read") {
+        /** @type {Fields} */
+        const answered = { ok: true, read: true, done: true };
+        return answered;
+      }
+      return real(opts);
+    };
   }
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url);
     this.#hook();
