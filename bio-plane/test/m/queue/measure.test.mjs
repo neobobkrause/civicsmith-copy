@@ -4,9 +4,41 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./world.mjs";
 import { Queue } from "../../../src/queue/index.mjs";
+/** @import { QueueFeedAnswer, FeedList, FeedRow } from "../../../src/queue/index.mjs" */
+/** @import { JsonValue, JsonRecord } from "../../../src/record-core/index.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item's subject, failing loudly where it is not a record.
+ * @param {JsonValue | undefined} v
+ * @returns {JsonRecord}
+ */
+function subjectOf(v) {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) assert.fail(`not a subject: ${JSON.stringify(v)}`);
+  return v;
+}
 
 const FACTS = { dispositions: [], unattributed: { count: 0, inquiries: [] } };
-const row = (f, id) => f.feeds.find((x) => x.feed === id);
+/**
+ * One feed's row of the answer, failing loudly where the answer names none.
+ * @param {QueueFeedAnswer} f
+ * @param {string} id
+ * @returns {FeedRow}
+ */
+const row = (f, id) => {
+  const found = feedOf(f).feeds.find((x) => x.feed === id);
+  if (!found) assert.fail(`no row for ${id}`);
+  return found;
+};
+/** @param {unknown} v */
 const isMs = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 function setup({ facts = {}, items = [], fakes = {}, notices = null } = {}) {
@@ -18,7 +50,7 @@ function setup({ facts = {}, items = [], fakes = {}, notices = null } = {}) {
 
 test("R91: every feed's row states its milliseconds: this module's measure for tasks and notice-producers, the producers' for theirs, null where none is stated; feeds_ms is the producers' call", () => {
   const w = setup({ facts: { ms: { proposals: 12.5, sources: 0, machinery: 3, leads: -1, exports: "slow", places: Infinity } } });
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.equal(f.ok, true);
   assert.ok(isMs(row(f, "tasks").ms) && isMs(row(f, "notice-producers").ms), "the two this module reads itself");
   assert.ok(isMs(f.feeds_ms));
@@ -31,15 +63,15 @@ test("R91: every feed's row states its milliseconds: this module's measure for t
 });
 
 test("R91: a producer that states no facts.ms leaves every one of its feeds null (control); a feed id R45 does not know is a row that carries its stated time", () => {
-  const f = setup().feed("alice");
+  const f = feedOf(setup().feed("alice"));
   assert.deepEqual(f.feeds.filter((x) => x.feed !== "tasks" && x.feed !== "notice-producers").map((x) => x.ms), Array(20).fill(null));
   const g = setup({ facts: { failed: [{ feed: "a-new-feed", reason: "threw" }], ms: { "a-new-feed": 7 } } }).feed("alice");
   assert.deepEqual([row(g, "a-new-feed").answered, row(g, "a-new-feed").ms], [false, 7]);
 });
 
 test("R91 (control): a feed that throws still carries its time: notice-producers throwing, and a producer feed named failed", () => {
-  const threw = setup({ notices: { noticeItems: () => { throw new Error("boom"); } },
-                        facts: { failed: [{ feed: "sources", reason: "threw" }], ms: { sources: 41.25 } } }).feed("alice");
+  const threw = feedOf(setup({ notices: { noticeItems: () => { throw new Error("boom"); } },
+                               facts: { failed: [{ feed: "sources", reason: "threw" }], ms: { sources: 41.25 } } }).feed("alice"));
   assert.equal(row(threw, "notice-producers").answered, false);
   assert.ok(isMs(row(threw, "notice-producers").ms), "the notice read that threw was timed");
   assert.deepEqual([row(threw, "sources").answered, row(threw, "sources").ms], [false, 41.25]);
@@ -49,7 +81,8 @@ test("R91 (control): a feed that throws still carries its time: notice-producers
 test("R91: the timings are how long this ask took and nothing else: the items, counts and blocks are the answer's without them", () => {
   const w = setup();
   w.bundle("DOC-1"); w.task("TASK-2026-0001-a", "DOC-1", { assignee: "alice" });
-  const a = w.feed("alice"), b = w.feed("alice");
+  const a = feedOf(w.feed("alice")), b = feedOf(w.feed("alice"));
+  /** @param {FeedList} f */
   const strip = ({ feeds_ms: _, derivation: __d, feeds, ...rest }) => ({ ...rest, feeds: feeds.map(({ ms: __, ...r }) => r) });
   assert.deepEqual(strip(a), strip(b));
   assert.equal(a.items.length, 1);
@@ -68,7 +101,7 @@ function fixture({ projects, docs, tasks }) {
   for (let t = 0; t < tasks; t += 1) w.task(`TASK-2026-${String(t).padStart(4, "0")}-a`, `DOC-${t % docs}`, { assignee: "alice", kind: KINDS[Math.floor(t / docs) % KINDS.length] });
   return w;
 }
-const statementsOf = (w) => { const n = w.statements.length; const f = w.feed("alice"); assert.equal(f.ok, true); return { n: w.statements.length - n, f }; };
+const statementsOf = (w) => { const n = w.statements.length; const f = feedOf(w.feed("alice")); assert.equal(f.ok, true); return { n: w.statements.length - n, f }; };
 
 test("R91: the reads of an ask do not grow with items x homes: forty tasks cost what ten do over the same subjects, and twelve projects cost a fixed number of reads each, shown at two sizes", () => {
   const small = statementsOf(fixture({ projects: 3, docs: 5, tasks: 10 }));
@@ -92,12 +125,13 @@ test("R91 (control): the memoised walk answers what the unmemoised one did: home
   w.bundle("INQ-1", "inquiry"); w.leg("INQ-1", "DOC-1"); w.bundle("PRJ-1", "project"); w.join("PRJ-1", "alice"); w.cite("PRJ-1", "INQ-1");
   w.bundle("PRJ-HIDDEN", "project"); w.cite("PRJ-HIDDEN", "DOC-2");
   for (let i = 0; i < 3; i += 1) { w.task(`TASK-2026-000${i}-a`, "DOC-1", { assignee: "alice", kind: KINDS[i] }); w.task(`TASK-2026-001${i}-a`, "DOC-2", { assignee: "alice", kind: KINDS[i] }); }
-  const f = w.feed("alice");
-  const homes = (id) => f.items.filter((i) => i.subject.id === id).map((i) => i.case);
+  const f = feedOf(w.feed("alice"));
+  /** @param {string} id */
+  const homes = (id) => f.items.filter((i) => subjectOf(i.subject).id === id).map((i) => i.case);
   for (const c of homes("DOC-1")) assert.deepEqual([c.state, c.ancestors.map((a) => a.id)], ["determined", ["INQ-1", "PRJ-1"]]);
   for (const c of homes("DOC-2")) assert.deepEqual([c.state, c.reasons, c.ancestors], ["undetermined", ["out_of_view"], []]);
   /* items of one subject share no object: a change to one item's homes is not seen in another's */
-  const same = f.items.filter((i) => i.subject.id === "DOC-1");
+  const same = f.items.filter((i) => subjectOf(i.subject).id === "DOC-1");
   assert.equal(same.length, 3);
   assert.notEqual(same[0].case, same[1].case);
   assert.notEqual(same[0].case.ancestors, same[1].case.ancestors);

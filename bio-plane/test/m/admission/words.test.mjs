@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { A, C, world, gate, refused, member, hex64 } from "./harness.mjs";
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/* the design lane's list, read by path until setup-words offers an accessor for it (S5); its shape is setup-words',
+   so it is read here unstated, with no hand check of another module's data */
 const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
   .modules.admission.reads;
 const SESSION_KEY = "refusal.DOOR_RATE_LIMITED.session";
@@ -27,6 +30,7 @@ const NAMED_NOT_READ = Object.freeze({
   "refusal.TABLE_DECLARED": "the generator's join over-reaches to it: a record-core refusal this module never answers",
 });
 /* a code the module answers with no key in the list: the keys that are missing, by name */
+/** @param {readonly string[]} codes @param {readonly string[]} reads @returns {string[]} */
 const keysMissing = (codes, reads) => codes.map((code) => `refusal.${code}`).filter((key) => !reads.includes(key));
 
 test("R31 (R28): the key list is the design's regenerated one, 31 keys: every key is a word (hasWord); every code this module's rows hold is among them as refusal.<CODE>; so is the session window's own; the other eight are each named here with their reason; a code answered with no key in the list fails by name", () => {
@@ -49,12 +53,16 @@ test("R31 (R28): the key list is the design's regenerated one, 31 keys: every ke
   assert.deepEqual(keysMissing(ROW_CODES, READS.filter((k) => k !== "refusal.NOT_CAPABLE")), ["refusal.NOT_CAPABLE"]);
   /* control: a key nobody holds is no word, and reading it is a loud failure, never a fallback */
   assert.equal(hasWord("refusal.NO_SUCH_CODE_ANYWHERE"), false);
-  assert.throws(() => word("refusal.NO_SUCH_CODE_ANYWHERE"), (e) => e.code === "UNKNOWN_WORD" || /UNKNOWN_WORD/.test(String(e.message)));
+  assert.throws(() => word("refusal.NO_SUCH_CODE_ANYWHERE"),
+    /** @param {unknown} e what `word` throws, read for its code or its message */
+    (e) => typeof e === "object" && e !== null
+      && (("code" in e && e.code === "UNKNOWN_WORD") || /UNKNOWN_WORD/.test(String("message" in e ? e.message : undefined))));
 });
 
 test("R28: over fixtures, what each gate answers as `translation` equals word(key, vars) — the wire carries the word of its code, DOOR_RATE_LIMITED's {minutes} filled from the wait — and a row's sentence is read once from the one key (the same code answered at two sites gives one sentence)", async () => {
   const lack = hex64();
   const { env, S, K } = world({ sessions: { [lack]: member("bea", []) } });
+  /** @param {{readonly translation: string}} r @param {string} code @param {WordVars} [vars] */
   const expectWord = (r, code, vars = {}) => assert.equal(r.translation, word(`refusal.${code}`, vars), code);
   expectWord(refused(await gate(env, { op: "index" }), 401, "NOT_AUTHENTICATED", "C-38.1"), "NOT_AUTHENTICATED");
   expectWord(refused(await gate(env, { op: "index", params: { store: "nope" } }), 400, "NAMESPACE_UNKNOWN", "C-78.1"), "NAMESPACE_UNKNOWN");
@@ -64,7 +72,9 @@ test("R28: over fixtures, what each gate answers as `translation` equals word(ke
   const capable = refused(await gate(env, { op: "promote", token: lack }), 403, "NOT_CAPABLE", "C-38.5");
   expectWord(capable, "NOT_CAPABLE");
   /* the same code from its second site is the same sentence */
-  assert.equal(refused({ refusal: A.projectCreationGate(new Set()) }, 403, "NOT_CAPABLE", "C-38.5").translation, capable.translation);
+  /** @type {Set<string>} */
+  const noCaps = new Set();
+  assert.equal(refused({ refusal: A.projectCreationGate(noCaps) }, 403, "NOT_CAPABLE", "C-38.5").translation, capable.translation);
   /* the one placeholder: whole minutes of the wait */
   for (const [seconds, minutes] of [[1, 1], [60, 1], [61, 2], [225, 4], [600, 10], [0, 1]]) {
     const body = refused({ refusal: A.doorRateLimited(seconds) }, 429, "DOOR_RATE_LIMITED", "C-38.9");
