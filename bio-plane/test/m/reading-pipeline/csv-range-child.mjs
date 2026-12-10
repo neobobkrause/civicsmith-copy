@@ -9,14 +9,42 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
+/** @import { PipelineReading } from "../../../src/reading-pipeline/index.mjs" */
+/**
+ * The marks' rows (1-based, the header row 1), and the rows in all once the CSV is made.
+ * @typedef {{FIRSTMARK: number, MIDMARK: number | null, LASTMARK: number | null, ROWS?: number}} CsvMarks
+ */
+/** @typedef {{range: unknown, from: number | undefined, to: number | undefined}} FoundMark a mark found: its unit's extent range, and the unit's own first and last rows */
+/**
+ * What this child prints, one JSON line.
+ * @typedef {object} CsvRangeOut
+ * @property {string | undefined} shape
+ * @property {number} size
+ * @property {CsvMarks} marks
+ * @property {number} ticks
+ * @property {number} units
+ * @property {number} maxGets
+ * @property {number} words
+ * @property {number} rows
+ * @property {number} dup
+ * @property {{[mark: string]: FoundMark}} found
+ * @property {PipelineReading | null} facts
+ * @property {{failure: string | undefined, basis: string | undefined, units: number} | null} notInPieces
+ * @property {{[fact: string]: unknown}} [first] the first answer's facts
+ * @property {true} [stuck]
+ * @property {number} [peakMB]
+ * @property {number | undefined} [expectedRows]
+ */
 
 registerDoctypes(registerDoctype);
 const [shape, mibArg] = process.argv.slice(2);
 const MIB = Number(mibArg);
 const gc = () => { global.gc(); global.gc(); };
+/** @type {CsvMarks} */
 const MARKS = { FIRSTMARK: 2, MIDMARK: null, LASTMARK: null };
 
-/* the CSV, as 1 MiB byte chunks (never one string), with three marks; its rows counted as they are made */
+/** the CSV, as 1 MiB byte chunks (never one string), with three marks; its rows counted as they are made
+ * @returns {Generator<Uint8Array, void, unknown>} */
 function* csvChunks() {
   const enc = new TextEncoder();
   let rows = 1, bytes = 0, buf = ["id,name,amount,note\n"];
@@ -34,8 +62,11 @@ function* csvChunks() {
 }
 const w = fresh();
 const hash = createHash("sha256");
+/** @type {{sha256: string, bytes: number}[]} */
 const parts = [];
-let all = null, size = 0;
+/** @type {Uint8Array | null} */
+let all = null;
+let size = 0;
 if (shape === "whole") {
   const chunks = [...csvChunks()];
   size = chunks.reduce((n, c) => n + c.length, 0);
@@ -43,7 +74,9 @@ if (shape === "whole") {
   let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
   chunks.length = 0;
 } else {
-  let pending = [], held = 0;
+  /** @type {Uint8Array[]} */
+  let pending = [];
+  let held = 0;
   const flush = async () => {
     if (!held) return;
     const part = new Uint8Array(held); let at = 0; for (const c of pending) { part.set(c, at); at += c.length; }
@@ -59,16 +92,20 @@ if (all) { await hold(w.evidence, all); all = null; }
 const document = doc({ digest, bytes: size, ct: "text/csv", format: shape === "undetermined" ? "undetermined" : "csv", ...(parts.length ? { parts } : {}) });
 const store = evidenceStore(w.evidence);
 gc();
+/** @type {unknown[]} */
 const reads = []; const base = w.evidence.calls.length;
 let peak = 0; const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().heapUsed); }, 5);
 
+/** @type {CsvRangeOut} */
 const out = { shape, size, marks: MARKS, ticks: 0, units: 0, maxGets: 0, words: 0, rows: 0, dup: 0, found: {}, facts: null, notInPieces: null };
 /* a read that is not in pieces says it is read in pieces and reads none of it */
 {
   const n = await read(document, { evidence: store, view: w.view(), env: {} });
   out.notInPieces = { failure: n.reading.failure, basis: n.reading.basis, units: (n.text_units || []).length };
 }
-let cursor = null, rowsSeen = new Uint8Array(MARKS.ROWS + 2);
+/** @type {string | null | undefined} */
+let cursor = null;
+const rowsSeen = new Uint8Array(Number(MARKS.ROWS) + 2);
 for (;;) {
   const g0 = w.evidence.calls.length;
   const r = await read(document, { evidence: store, view: w.view(), env: {}, cursor, maxUnits: 4096, unitsBudget: 2 * 1024 * 1024 });
@@ -76,9 +113,10 @@ for (;;) {
   out.maxGets = Math.max(out.maxGets, w.evidence.calls.slice(g0).filter((c) => c[0] === "get").length);
   if (out.ticks === 1) {
     const rd = r.reading;
+    const tu = r.text_units || [];
     out.first = { failure: rd.failure ?? null, words_total: rd.words_total, words_read: rd.words_read, cells: rd.cells, cells_held: rd.cells_held, dialect: rd.dialect && rd.dialect.delimiter,
-                  scope: rd.provenance && rd.provenance.text_scope, extent: rd.container_extent && rd.container_extent.sheets, more: r.more, total: r.total, first_unit_range: (r.text_units || [])[0] && r.text_units[0].extent.range,
-                  first_lines: (r.text_units || [])[0] && r.text_units[0].text.split("\n").slice(0, 2) };
+                  scope: rd.provenance && rd.provenance.text_scope, extent: rd.container_extent && rd.container_extent.sheets, more: r.more, total: r.total, first_unit_range: tu[0] && tu[0].extent.range,
+                  first_lines: tu[0] && tu[0].text.split("\n").slice(0, 2) };
   }
   if (r.reading && !r.reading.content_type) out.facts = r.reading;
   for (const u of r.text_units || []) {

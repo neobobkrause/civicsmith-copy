@@ -11,9 +11,17 @@ import { join, basename } from "node:path";
 import { densePdf } from "./dense.mjs";
 import { smallObjectsPdf } from "./smallobjects.mjs";
 
+/**
+ * What the worker this probe writes answers a read (R2: its own channel).
+ * @typedef {{ok: boolean, found?: boolean, failure: string | null, pages: number | null, units: number}} IndexAnswer
+ */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, ...specs] = process.argv.slice(2);
 if (!dir || !specs.length) { console.error("usage: workerd-index.probe.mjs <dir> dense:<pages>:<lines> | small:<shape> | file:<path>..."); process.exit(2); }
+/** the scratch folder the command line names (present: checked just above) */
+const DIR = dir;
 const BUDGET = process.env.PROBE_BUDGET ?? String(2 * 1024 * 1024);
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "pdfs"), { recursive: true });
@@ -38,26 +46,28 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @param {string} file @param {number} oldSpaceMB @returns {Promise<IndexAnswer | null>} */
 async function run(file, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
-  writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+  writeFileSync(join(DIR, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(dir, "pdfs"))}, writable = false))],
+  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(DIR, "pdfs"))}, writable = false))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
   v8Flags = ["--max-old-space-size=${oldSpaceMB}"]);
 const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker.bundle.mjs")],
   compatibilityDate = "2026-07-01", compatibilityFlags = ["nodejs_compat"], bindings = [(name = "DISK", service = "disk")]);
 `);
-  const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
+  const p = spawn(BIN + "workerd", ["serve", join(DIR, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 200)); } }
     if (!up) return null;
-    return await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => x.json()).catch(() => null);
+    return await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => /** @type {Promise<IndexAnswer>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json())).catch(() => null);
   } finally { p.kill("SIGKILL"); }
 }
 for (const spec of specs) {
   const [kind, a, b] = spec.split(":");
+  /** @type {string} */
   let file;
   if (kind === "dense") { file = `d${a}-${b}.pdf`; writeFileSync(join(dir, "pdfs", file), densePdf({ pages: Number(a), linesPerPage: Number(b) })); }
   else if (kind === "small") { file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(a)); }

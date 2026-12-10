@@ -9,12 +9,14 @@ import { createHash } from "node:crypto";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { fresh, hold, doc } from "./fixture.mjs";
+/** @import { ReadAnswer } from "../../../src/reading-pipeline/index.mjs" */
 
 registerDoctypes(registerDoctype);
 const [mode, file] = process.argv.slice(2);
 /* A text judged from a sample says so after the basis (R52); the sentence is the sentence-owner's wording and tests never hold its text (K3810), so it is
    taken off by name before hashing and every other byte stays pinned (B52). The figures in it are the sample's and are cut with it. */
 const SAMPLE = / — (?:the kind of document|What kind of document this is) was judged from a sample of its text.*$/;
+/** @param {ReadAnswer} made */
 const withoutSampleSentence = (made) => (made && made.reading && typeof made.reading.basis === "string" && SAMPLE.test(made.reading.basis)
   ? { ...made, reading: { ...made.reading, basis: made.reading.basis.replace(SAMPLE, "") } } : made);
 const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
@@ -23,6 +25,7 @@ if (mode === "idle") {
   gc();
   console.log(JSON.stringify({ baseHeapMB: process.memoryUsage().heapUsed / 1048576 }));
 } else {
+  /** @type {Uint8Array | null} the capture's bytes, let go once they are stored */
   let bytes;
   if (file === "synth") {
     const { synthPdf } = await import("./bigpdf.mjs");
