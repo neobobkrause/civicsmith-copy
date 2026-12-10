@@ -1309,12 +1309,14 @@ export class CaseAuthoring {
       const now = { ...completenessFields({ completeness: { statement: stmt, subject_justification: just },
                                             completeness_excluded: rows }),
                     bias_acknowledgement: back };
-      /** @type {{statement?: unknown, subject_justification?: unknown, excluded?: unknown, bias_acknowledgement: unknown}} */
-      const was = { ...priorCompleteness, bias_acknowledgement: priorCase.bias_acknowledgement ?? null };
+      /* the prior edition's fields, each as its stored completeness holds it, and its bias acknowledgement its own column's */
+      const wasBias = priorCase.bias_acknowledgement ?? null;
+      /** @param {"statement" | "subject_justification" | "excluded" | "bias_acknowledgement"} k */
+      const was = (k) => (k === "bias_acknowledgement" ? wasBias : priorCompleteness[k]);
       const LABEL = { statement: "statement", subject_justification: word("case-authoring.label.subject_position_justification"),
                       excluded: word("case-authoring.label.exclusion_list") };
       /** @param {"statement" | "subject_justification" | "excluded" | "bias_acknowledgement"} k */
-      const carried = (k) => now[k] != null && was[k] != null && now[k] === was[k];
+      const carried = (k) => now[k] != null && was(k) != null && now[k] === was(k);
       for (const k of /** @type {const} the keys of `LABEL`, in its order */ (["statement", "subject_justification", "excluded"]))
         if (carried(k))
           return { ok: /** @type {const} */ (false), reason: "COMPLETENESS_CARRIED_FORWARD", field: k, edition,
@@ -2153,7 +2155,7 @@ export class CaseAuthoring {
           ? [{ capture: c.capture, reason: c.acknowledgement.reason }] : [])) : [];
       const disclosed = need.tensions ? (tensionsOfDocument(docText).tensions || [])
         .filter((t) => t.candidate && bare(t.acknowledged_by) === bare(who))
-        .map((t) => (t.owner_words ? { candidate: t.candidate, words: t.owner_words.text } : { candidate: t.candidate })) : [];
+        .map((t) => ({ candidate: t.candidate, ...(t.owner_words ? { words: t.owner_words.text } : {}) })) : [];
       return { ...(need.tie ? { tieAttested: true } : {}), ...(need.bias && stored ? { biasAcknowledgement: stored } : {}),
                ...(reasons.length ? { selfAttested: reasons } : {}), ...(disclosed.length ? { tensionsDisclosed: disclosed } : {}) };
     } catch { return {}; }
@@ -2497,8 +2499,8 @@ export class CaseAuthoring {
       if (pin) return { target: t, version: "pinned", capture: pin, bundle_sha };
       const h = held.get(t);
       if (!h || !h.n) return { target: t, version: "no_capture", capture: null, bundle_sha };
-      return h.n === 1 ? { target: t, version: "only_capture", capture: h.one, bundle_sha }
-                       : { target: t, version: "undetermined", capture: null, bundle_sha };
+      if (h.n === 1) return { target: t, version: "only_capture", capture: h.one, bundle_sha };
+      return { target: t, version: "undetermined", capture: null, bundle_sha };
     });
   }
 
