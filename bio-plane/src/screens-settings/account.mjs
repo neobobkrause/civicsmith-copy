@@ -182,11 +182,12 @@ export const account = {
         }
         if (!r || r.ok === false) return { refuse: "screen.account.key.declined" };
         const parts = String(r.line || "").trim().split(/\s+/);
-        if (parts[0] !== "ssh-ed25519" || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1] || "")) return { refuse: "screen.account.key.declined" };
+        const keyB64 = parts[1] || "";
+        if (parts[0] !== "ssh-ed25519" || !/^AAAA[A-Za-z0-9+/=]+$/.test(keyB64)) return { refuse: "screen.account.key.declined" };
         // held until the plane answers (R8); never stored, drawn again or sent (R10)
-        view.ui.madePending = { line: parts.join(" "), file: r.kept ? null : typeof r.file === "string" ? r.file : null, tail: "…" + parts[1].slice(-8), at: new Date(typeof cs.now === "function" ? cs.now() : Date.now()).toISOString() };
+        view.ui.madePending = { line: parts.join(" "), file: r.kept ? null : typeof r.file === "string" ? r.file : null, tail: "…" + keyB64.slice(-8), at: new Date(typeof cs.now === "function" ? cs.now() : Date.now()).toISOString() };
         const comment = parts.slice(2).join(" ");
-        return { body: comment ? { keyB64: parts[1], comment } : { keyB64: parts[1] } };
+        return { body: comment ? { keyB64, comment } : { keyB64 } };
       },
       done(view, answer, cs) {
         const pending = view.ui && view.ui.madePending;

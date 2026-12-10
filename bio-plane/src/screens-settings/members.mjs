@@ -362,15 +362,16 @@ export const members = {
       ready(view, el, cs) {
         const parts = String(cs.value("ms-line") || "").trim().split(/\s+/);
         if (!String(cs.value("ms-who") || "").trim()) return { refuse: "refusal.NO_SUCH_MEMBER" };
-        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0]) || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1])) return { refuse: "refusal.BAD_KEY" };
+        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0] || "") || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1] || "")) return { refuse: "refusal.BAD_KEY" };
       },
       send(view, el, cs) {
         const memberId = String(cs.value("ms-who") || "").trim();
         const parts = String(cs.value("ms-line") || "").trim().split(/\s+/);
         if (!memberId) return { refuse: "refusal.NO_SUCH_MEMBER" };
-        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0]) || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1])) return { refuse: "refusal.BAD_KEY" };
+        const keyB64 = parts[1] || "";
+        if (parts.length < 2 || !/^[a-z][a-z0-9@.-]*$/.test(parts[0] || "") || !/^AAAA[A-Za-z0-9+/=]+$/.test(keyB64)) return { refuse: "refusal.BAD_KEY" };
         const comment = parts.slice(2).join(" ");
-        return { body: comment ? { memberId, keyB64: parts[1], comment } : { memberId, keyB64: parts[1] } };
+        return { body: comment ? { memberId, keyB64, comment } : { memberId, keyB64 } };
       },
       // the public line is not kept in the field once it is registered
       done(view, answer, cs) { cs.fill("ms-line", ""); } },
