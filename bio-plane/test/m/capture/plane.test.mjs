@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { Miniflare } from "miniflare";
 import { ACQUIRE_GRADE_NOTE } from "../../../src/capture/index.mjs";
-/** What this suite hands the door with a request: its method, body and headers. @typedef {{method?: string, body?: string, headers?: {[name: string]: string}}} Init */
+/** What this suite hands the door with a request: its method, body and headers. @typedef {{method?: string, body?: string, headers?: {authorization?: string}}} Init */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const T = { admin: "cap-adm", member: "cap-mem" };

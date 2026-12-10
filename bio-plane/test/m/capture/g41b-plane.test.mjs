@@ -29,7 +29,7 @@ const get = (v, ...path) => {
   return at;
 };
 /** What this suite hands the door with a request: its method, body and headers.
- *  @typedef {{method?: string, body?: string | Uint8Array, headers?: {[name: string]: string}}} Init */
+ *  @typedef {{method?: string, body?: string | Uint8Array, headers?: {authorization?: string, "content-type"?: string}}} Init */
 
 before(async () => {
   mf = new Miniflare({

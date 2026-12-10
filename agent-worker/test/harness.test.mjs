@@ -96,9 +96,14 @@ import { captureRequestBranch } from "../../agent-steps/test/plane-capturereques
 import { REPORTING_LEVEL } from "../../agent-harness/src/harness.mjs";
 /* agent-harness R18 (T50): an absence is written only for a level the shell shows was read over a document, so these
    direct calls state it the way the shell does: one read of each level, three documents in scope. */
-/** @type {JsonObject} */
-const SCOPE = {};
-for (const l of LEVELS) SCOPE[l] = { reads: 1, documents: 3 };
+/** @returns {Json} */
+const scopeOfEveryLevel = () => {
+  /** @type {JsonObject} */
+  const scope = {};
+  for (const l of LEVELS) scope[l] = { reads: 1, documents: 3 };
+  return scope;
+};
+const SCOPE = scopeOfEveryLevel();
 import { MEANING_ARM } from "../../agent-steps/src/index.mjs";
 /* FL-8 / IC-67 — THE PLANE'S STATUS KEYING, TAKEN FROM THE PLANE INSTEAD OF
    REPRODUCED HERE, AND THE CORRECTION IS A MEASURED DEFECT RATHER THAN A TIDY-UP.
@@ -183,6 +188,9 @@ const must = (v, member) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
   return v;
 };
+/** `{ ...state, ...more }`: a run state with the members `more` writes over it, as the spread it replaces wrote them.
+ *  @param {RunState} state @param {RunState} more @returns {RunState} */
+const withState = (state, more) => ({ ...state, ...more });
 /* applyJudgement's answer is one of two kinds; each member is read where that kind holds it, as reading it did. */
 /** @param {JudgementResult} r */
 const overreachOf = (r) => ("overreach" in r ? r.overreach : undefined);
@@ -256,7 +264,7 @@ async function harnessPurity() {
     stepLog: () => states.map((x) => H.stepLog(x, H.nextStep(x))),
     applyJudgement: () => states.map((x) => H.applyJudgement(x, { candidates: [], pass: x.pass ? 1 : undefined })),
     applyPlanJudgement: () => states.map((x) => H.applyPlanJudgement(x, { candidates: [{ summary: "s", score: 1 }] })),
-    emptyLevelCandidates: () => states.map((x) => H.emptyLevelCandidates({ ...x, scope: SCOPE }, "INQ-1")),
+    emptyLevelCandidates: () => states.map((x) => H.emptyLevelCandidates(withState(x, { scope: SCOPE }), "INQ-1")),
     runContextTarget: () => {
       /** @type {RunSession[]} */
       const sessions = [{ context: { type: "inquiry", id: "I" } }, { context: { type: "project", id: "P", questions: ["A"] } },
@@ -281,7 +289,7 @@ async function harnessPurity() {
     levelsWithoutScope: () => states.map((x) => H.levelsWithoutScope(x)),
     disagreementKey: () => [{ record: "R", levels: ["meaning", "content"] }, { record: "R", levels: ["content", "meaning"] }]
       .map((p) => H.disagreementKey(p)),
-    disagreementsToSettle: () => states.map((x) => H.disagreementsToSettle({ ...x, disagreements: [{ record: "R", levels: ["meaning", "content"] }] })),
+    disagreementsToSettle: () => states.map((x) => H.disagreementsToSettle(withState(x, { disagreements: [{ record: "R", levels: ["meaning", "content"] }] }))),
   };
   const exported = Object.entries(H).filter(([, v]) => typeof v === "function").map(([k]) => k);
   const uncalled = exported.filter((k) => !corpus[k]);
@@ -289,8 +297,6 @@ async function harnessPurity() {
   const saved = { fetch: globalThis.fetch, now: Date.now, Date: globalThis.Date, random: Math.random,
                   process: globalThis.process };
   const RealDate = Date;
-  /** The trapped process's member, read as the language's own read of it reads it. @type {(target: object, key: string | symbol) => unknown} */
-  const memberOf = Reflect.get;
   let calls = 0;
   const pass = () => JSON.stringify(Object.keys(corpus).map((k) => { const r = must(corpus[k], k)(); calls += isList(r) ? r.length : 1; return r; }));
   /** @type {string | undefined} */
@@ -302,7 +308,7 @@ async function harnessPurity() {
     Date.now = () => { trapped.clock += 1; return 0; };
     globalThis.Date = new Proxy(RealDate, { construct() { trapped.clock += 1; return new RealDate(0); } });
     Math.random = () => { trapped.random += 1; return 0.5; };
-    globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return memberOf(t, k); } });
+    globalThis.process = new Proxy(saved.process, { get(t, k) { trapped.process += 1; return Reflect.get(t, k); } });
     first = pass();
     second = pass();
   } finally {
@@ -373,6 +379,11 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
   let walked = 0;
   /** @param {unknown} _ @param {number} i @returns {Json} */
   const named = (_, i) => ({ name: `c${i}` });
+  /** @param {boolean} has @returns {JsonObject | null} */
+  const refusalIf = (has) => {
+    if (has) return { code: "X" };
+    return null;
+  };
   for (const step of Object.keys(CONTROL_FLOW))
     for (const mode of ["check", "investigate", "", "nonsense"])
       for (const budget of budgets)
@@ -384,7 +395,7 @@ console.log("\n--- A2 · nextStep NEVER leaves a row except by an edge that row 
                   walked += 1;
                   /** @type {RunState} */
                   const state = { step, mode, budget, pass: passN, maxPasses,
-                                  refusal: hasRefusal ? { code: "X" } : null,
+                                  refusal: refusalIf(hasRefusal),
                                   adjusted: wasAdjusted,
                                   queue: Array.from({ length: queueLen }, named),
                                   reports: [], candidates: [], resumedFrom: 0 };
@@ -413,7 +424,7 @@ console.log("\n--- A3 · F10: a refusal routes to ADJUST, never to a verbatim re
      refusal must still route to adjust. An arm that only fired when the budget
      was tight would be measuring the backstop. */
   t("with the budget wide open it still routes to adjust",
-    nextStep({ ...refusedAt, budget: { fetches: { allowed: 1e6, consumed: 0 } } }).step, "adjust");
+    nextStep(withState(refusedAt, { budget: { fetches: { allowed: 1e6, consumed: 0 } } })).step, "adjust");
 
   /** @type {RunState} */
   const adjusted = { step: "adjust", mode: "check", pass: 0, maxPasses: 3, adjusted: true, queue: [{ name: "a" }] };
@@ -424,13 +435,13 @@ console.log("\n--- A3 · F10: a refusal routes to ADJUST, never to a verbatim re
      dropped one (the table-made level-empty ones included) was never written. A drop drops ONE candidate. The
      dropped one is already off the queue (`submit` shifted it), so `submit` here writes the rest, never it. */
   /** @type {RunState} */
-  const dropped = { ...adjusted, adjusted: false };
+  const dropped = withState(adjusted, { adjusted: false });
   t("an UNADJUSTED one with candidates queued behind it goes on to `submit` the REST", nextStep(dropped).step, "submit");
-  t("an UNADJUSTED one with NOTHING behind it ends the pass", nextStep({ ...dropped, queue: [] }).step, "next-pass");
-  t("and a missing queue is read as empty, not as a reason to write", nextStep({ ...dropped, queue: undefined }).step,
+  t("an UNADJUSTED one with NOTHING behind it ends the pass", nextStep(withState(dropped, { queue: [] })).step, "next-pass");
+  t("and a missing queue is read as empty, not as a reason to write", nextStep(withState(dropped, { queue: undefined })).step,
     "next-pass");
   t("and says why in the record's terms, naming PL-3's counter — whether or not anything is behind it",
-    [/repeats/.test(nextStep(dropped).why), /repeats/.test(nextStep({ ...dropped, queue: [] }).why)], [true, true]);
+    [/repeats/.test(nextStep(dropped).why), /repeats/.test(nextStep(withState(dropped, { queue: [] })).why)], [true, true]);
 
   console.log("\n  -- `adjustedFrom` answers by the BYTES, and key order is not a change --");
   t("identical objects are not an adjustment", adjustedFrom({ a: 1, b: 2 }, { a: 1, b: 2 }), false);
@@ -942,6 +953,8 @@ console.log("\n--- A6c · the plane mock's status table is the PLANE's, built no
 }
 
 /** What the mock is configured with, as its source reads it. @typedef {{readonly [key: string]: unknown}} MockConfig */
+/** `{ ...a, ...b }`, as the spread it replaces wrote it. @param {MockConfig} a @param {MockConfig} b @returns {MockConfig} */
+const configWith = (a, b) => ({ ...a, ...b });
 /** @param {MockConfig} [cfg] */
 const newMf = (cfg = {}) => miniflare({
   workers: [
@@ -1672,7 +1685,7 @@ console.log("\n--- FT2 · FL-11 / D-451: a run over a PROJECT never lands on the
    publishes no set (FT2f). What FT2 was for — never the project id — is kept (FT2b). */
 /** @param {MockConfig} cfg @param {JsonList} candidates */
 const projectRun = async (cfg, candidates) => {
-  const mf = newMf({ mode: "check", maxPasses: 1, budget: wide, target: "PROJ-FL11", contextType: "project", ...cfg });
+  const mf = newMf(configWith({ mode: "check", maxPasses: 1, budget: wide, target: "PROJ-FL11", contextType: "project" }, cfg));
   const out = await (await runOp(mf, {
     ...base,
     judgements: [
