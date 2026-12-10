@@ -23,14 +23,19 @@
  *
  * ---- THE THREE REFUSALS ----------------------------------------------------
  *
- *  1. EVERY ASSET IS PROVED FRESH, by FL-9/FL-10's guard rather than by a
- *     second implementation of it (D-112: one path, no drift). `verifyFresh`
- *     builds each member from source with write:false and byte-compares against
- *     the artifact read from disk BEFORE the build. A stale artifact REFUSES.
- *     It also answers, from the build's own metafile, whether the output still
- *     imports anything a one-part script upload cannot resolve — which is
- *     precisely the installer's constraint, so the guard that protects the
- *     repository is the same one that protects the install.
+ *  1. EVERY ASSET IS BUILT AFRESH FROM THIS CHECKOUT (R46; ARCH's decision
+ *     "Committed built files"). Each bundle, the plane's and each member's, is
+ *     built by bundler's `writeMember` into its own `dist/`, and the release
+ *     uses THOSE bytes, held in memory from the build: no step reads, compares
+ *     with or copies a committed bundle, so there is no committed artifact that
+ *     can be stale. A build that fails REFUSES by name (BUILD_FAILED). Each
+ *     build is then given to FL-9/FL-10's guard rather than to a second
+ *     implementation of it (D-112: one path, no drift): `verifyFresh` builds the
+ *     member again with write:false and byte-compares it with the first build,
+ *     so two builds from one checkout must give the same bytes, and it answers,
+ *     from the build's own metafile, whether the output still imports anything a
+ *     one-part script upload cannot resolve — precisely the installer's
+ *     constraint. Either finding REFUSES (STALE_OR_UNINSTALLABLE).
  *
  *  2. THE SIGNATURE COVERS THE SET, NOT EACH FILE. One signature per asset
  *     would let anyone who can serve the manifest DROP a member: every
@@ -56,6 +61,9 @@
  *
  * An installer that finds NO `fleet` key installs the plane and MUST SAY SO
  * (D-106's class). It must never treat absence as "no members exist".
+ *
+ * The controls below were run against the committed-artifact guard R46 retired: arms (a) and (b) and
+ * MANIFEST_DISAGREES no longer arise (a missing install is now BUILD_FAILED; a committed artifact is never read).
  *
  * NEGATIVE CONTROL: RUN 2026-09-10, five arms, every refusal DRIVEN rather than
  * described, and every on-disk arm restored BYTE-IDENTICALLY (verified by hash
@@ -106,10 +114,10 @@
  *
  *   1. npm ci                                                  (in bio-plane/: the library's esbuild)
  *   2. node bio-plane/scripts/bundles.mjs --install-dirs
- *        the directories the byte guard needs installed, one per line, the plane's first (R22)
+ *        the directories each fresh build needs installed, one per line, the plane's first (R22, R46)
  *      npm ci                                                  (in each directory it printed after the plane's)
  *   3. node bio-plane/scripts/release-assemble.mjs --version <V> --dry-run
- *        every R22 check; writes nothing; no seed
+ *        every R22 check; writes nothing but each bundle's fresh build in its own dist/ (R46); no seed
  *   4. node bio-plane/scripts/release-assemble.mjs --version <V> --sign
  *        in the environment holding BIO_RELEASE_SEED: re-runs every check on this commit, takes the release's
  *        signer from the seed's own key (refusing SIGNER_DISAGREES when RELEASE.json names another), signs the plane
@@ -134,10 +142,9 @@
 import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
-import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import {
-  REPO_ROOT, discoverMembers, planeMember, verifyFresh, freshBuildRunnable, sha256, isContainer, containerParts,
+  REPO_ROOT, discoverMembers, planeMember, writeMember, verifyFresh, assetsOf, sha256, isContainer, containerParts,
   workerPart, WORKER_PART_PATH, containerImageFindings, bundleExports, bindingFindings,
 } from "./fleet-bundle.mjs";
 /* The statement and its namespace come from the module the INSTALLER also
@@ -147,7 +154,7 @@ import { NS_FLEET, fleetStatement, NS_RELEASE_NOTICE, releaseNoticeStatement } f
 import { parseJsonc } from "./jsonc.mjs";
 import { resolveVersion } from "./resolve-version.mjs";
 import { signSshsig, signerPublicLine } from "./sign-sshsig.mjs";   /* signatures' release signer (its R33, R35) */
-/** @import { FleetMember, BundledMember, BindingUnit } from "./fleet-bundle.mjs" */
+/** @import { FleetMember, BundledMember, BindingUnit, Built, Manifest } from "./fleet-bundle.mjs" */
 /** @import { JsonValue, JsonArray } from "./jsonc.mjs" */
 /** @import { FleetCompat } from "../src/sshsig.mjs" */
 
@@ -166,8 +173,9 @@ import { signSshsig, signerPublicLine } from "./sign-sshsig.mjs";   /* signature
  *   | {path: string, type: JsonValue, sha256: string, bytes: number, data: Uint8Array, from?: undefined}} PartEntry
  */
 /**
- * One asset of the release, the plane's or a member's, as it is proved, signed and published.
- * @typedef {{member: string, asset: string, sha256: string, bytes: number, from: string, services: ServiceEntry[],
+ * One asset of the release, the plane's or a member's, as it is built, signed and published: `built` is the fresh
+ * build's own bytes (R46), held from the build and never read back from a file.
+ * @typedef {{member: string, asset: string, sha256: string, bytes: number, built: Buffer, services: ServiceEntry[],
  *   parts: PartEntry[], compat?: CompatEntry}} AssetEntry
  */
 /**
@@ -258,7 +266,7 @@ const discovered = discoverMembers();
 for (const m of discovered) {
   if (!m.bundle && !isContainer(m))
     die("NO_ARTIFACT", `${m.name} is a fleet member and declares no \`bundle\` block, so it has no artifact to release.`,
-      "Every member a release names ships a guarded bundle. Restore the member's `bundle` block, rebuild, and commit.");
+      "Every member a release names ships a bundle built afresh from its `bundle` block (R46). Restore the block, then assemble again.");
 }
 
 /* ---- A CONTAINER MEMBER'S DESCRIPTOR (R25, R27; N610, K1678 (1), K1730, K1881) ----
@@ -352,57 +360,54 @@ for (const m of members) {
     bytes: w.part.bytes.length, data: w.part.bytes });
 }
 
-/** @param {BundledMember} m @returns {Buffer} */
-function committedArtifact(m) {
-  const p = join(m.abs, m.bundle.outfile);
-  /* The fleet's one rebuild command (N31, bundler R21), as every staleness finding names it: it builds
-     each member by its own `npm run build`, pre-steps included, and says which it rebuilt. */
-  if (!existsSync(p)) die("NO_ARTIFACT", `${m.name} has no committed ${m.bundle.outfile}.`,
-    "Run `node bio-plane/scripts/bundles.mjs` from the repository root, and commit the artifacts.");
-  return readFileSync(p);                      // read BEFORE any build runs
+/** The first lines of a caught error's message, as a refusal names it. @param {unknown} e @returns {string} */
+const firstLines = (e) => (e instanceof Error ? e.message : String(e)).split("\n").slice(0, 3).join("\n  ");
+
+/** R46: build `m` afresh from this checkout into its own `dist/`, by bundler's one writing path, and hand back that
+ *  build and the manifest written with it; a build that fails refuses BUILD_FAILED, naming the member.
+ *  @param {BundledMember} m @returns {Promise<{built: Built, manifest: Manifest}>} */
+async function buildAfresh(m) {
+  try { return await writeMember(m); }
+  catch (e) {
+    return die("BUILD_FAILED",
+      `${m.name}: a fresh build of ${m.bundle.entry} into ${m.bundle.outfile} failed, and a release is assembled only from bundles built from this checkout.`,
+      `  ${firstLines(e)}\n`
+      + "Install what the build needs (`node bio-plane/scripts/bundles.mjs --install-dirs` names each directory to `npm ci` in),\n"
+      + "or correct the source, then assemble again.");
+  }
 }
 
 console.log("assets discovered:");
 for (const m of all) console.log(`   ${m.name.padEnd(14)} ${m.bundle.outfile}`);
 
-/* ---- REFUSAL 1: every asset proved fresh, by the landed guard -------------- */
+/* ---- REFUSAL 1: every asset BUILT AFRESH from this checkout, and the build passes the landed guard (R46) ------- */
 
 /** @type {AssetEntry[]} */
 const entries = [];
 /** @type {BindingUnit[]} */
 const bindingUnits = [];   /* R39: each member's configuration and the names its fresh bundle exports */
 for (const m of all) {
-  const committed = committedArtifact(m);
-  const manifestPath = join(m.abs, m.bundle.manifest);
-  const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : null;
-  if (!manifest) die("NO_MANIFEST", `${m.name} has no ${m.bundle.manifest}.`,
-    "The bundle manifest carries the input hashes the guard reads. Rebuild the member.");
-
-  const runnable = freshBuildRunnable(m, manifest);
-  if (!runnable.runnable) {
-    /* A GUARD THAT SKIPS IS NOT A GUARD — FL-9's own words, and a release is the
-       last place to accept one. The fleet gate (`test/system/fleetbundles.test.mjs`)
-       may legitimately skip this arm; an assembler may not, because the artifact
-       is about to be SIGNED. */
-    die("GUARD_CANNOT_RUN",
-      `${m.name}: the byte-identity arm cannot run here, and a release will not be assembled on a skipped guard.`,
-      runnable.reason);
+  /* A declared part that is not in the tree is refused BEFORE the build, which would otherwise write a manifest
+     recording it unread. */
+  for (const rel of assetsOf(m)) {
+    if (!existsSync(join(m.abs, rel)))
+      die("MEMBER_PART_MISSING",
+        `${m.name} declares the upload part ${rel}, and it is not in the tree.`,
+        "A member's declared parts are what an installer must ship beside its bundle.\n"
+        + "Releasing without one publishes a member that cannot run.");
   }
 
-  const { checked, reason, findings, built } = await verifyFresh(m, committed);
-  /* The build itself can fail here with every vendored input present: that is
-     the same skipped guard, never a pass (R7). */
-  if (!checked) die("GUARD_CANNOT_RUN",
-    `${m.name}: the byte-identity arm could not run here, and a release will not be assembled on a skipped guard.`,
-    reason);
-  if (findings.length) {
-    die("STALE_OR_UNINSTALLABLE", `${m.name} did not pass the fleet build guard.`,
-      findings.map((f) => "  - " + f).join("\n"));
-  }
-  if (sha256(committed) !== manifest.sha256) {
-    die("MANIFEST_DISAGREES", `${m.name}: ${m.bundle.manifest} records ${manifest.sha256.slice(0, 16)}… `
-      + `but the artifact hashes ${sha256(committed).slice(0, 16)}….`,
-      "The manifest and the artifact must be written by the same build.");
+  const { built, manifest } = await buildAfresh(m);
+  /* A GUARD THAT SKIPS IS NOT A GUARD — FL-9's own words, and a release is the last place to accept one: the second
+     build failing is the same refusal as the first (R7). */
+  const guard = await verifyFresh(m, built.bytes);
+  if (!guard.checked)
+    die("BUILD_FAILED", `${m.name}: a second build of ${m.bundle.entry} from this checkout could not run here, and a release `
+      + "will not be assembled on a skipped guard.", guard.reason);
+  if (guard.findings.length) {
+    die("STALE_OR_UNINSTALLABLE", `${m.name} did not pass the fleet build guard: two builds of it from this checkout `
+      + "differ, or its build imports what a one-part script upload cannot resolve.",
+      guard.findings.map((f) => "  - " + f).join("\n"));
   }
   /* The member's DECLARED service bindings, taken from its own config and
      carried into the signed statement exactly as written — phantom and all.
@@ -455,8 +460,8 @@ for (const m of all) {
      hashes them. An installer that uploaded only the bundle would deploy a
      member that fails at runtime with no engine, and the release would have
      SAID it was complete. Each part is hashed HERE and the hash is required to
-     match the committed manifest, so the guard's reading and the release's
-     reading cannot diverge. */
+     match the manifest its fresh build wrote (R46), so the guard's reading and
+     the release's reading cannot diverge. */
   /** @type {PartEntry[]} */
   const parts = [];
   for (const part of declaredParts(m.bundle.assets || [])) {
@@ -509,11 +514,12 @@ for (const m of all) {
       + parts.map((x) => `${x.path} (${x.bytes} B)`).join(", "));
   }
   /** @type {AssetEntry} */
-  const entry = { member: m.name, asset: `${m.name}.bundled.mjs`, sha256: sha256(committed),
-                 bytes: committed.length, from: join(m.abs, m.bundle.outfile), services, parts };
+  const entry = { member: m.name, asset: `${m.name}.bundled.mjs`, sha256: built.sha256,
+                 bytes: built.bytes.length, built: built.bytes, services, parts };
   if (compat) entry.compat = compat;   /* the last member, as it always was */
   entries.push(entry);
-  console.log(`guard: ${m.name} fresh — ${built.bytes.length} B, sha256 ${sha256(committed).slice(0, 16)}…`);
+  console.log(`guard: ${m.name} built afresh into ${m.bundle.outfile} — ${built.bytes.length} B, sha256 ${built.sha256.slice(0, 16)}…; `
+    + "a second build from this checkout gives the same bytes");
 }
 
 /* ---- REFUSAL 1b: THE RELEASE IS COHERENT (R39; K4176) --------------------------------------------------------
@@ -695,13 +701,13 @@ if (SIGN) {
 
 if (EMIT) { writeFileSync(EMIT, payload); console.log(`payload written to ${EMIT}`); }
 /* R30: the other thing to be signed, the plane asset the payload names, byte for byte. */
-if (EMIT_PLANE) { copyFileSync(planeEntry.from, EMIT_PLANE); console.log(`plane asset written to ${EMIT_PLANE}`); }
+if (EMIT_PLANE) { writeFileSync(EMIT_PLANE, planeEntry.built); console.log(`plane asset written to ${EMIT_PLANE}`); }
 /* R32: the third thing to be signed, the notice's statement, byte for byte. */
 if (EMIT_NOTICE) { writeFileSync(EMIT_NOTICE, noticeStatement); console.log(`notice statement written to ${EMIT_NOTICE}`); }
 
 if (DRY) {
   console.log(`\n--dry-run: nothing written. A release cut now would carry ${entries.length} assets `
-    + `at ${version}, all proved fresh against this tree, and its notice from ${notesRel}.`);
+    + `at ${version}, all built afresh from this tree, and its notice from ${notesRel}.`);
   process.exit(0);
 }
 
@@ -758,7 +764,7 @@ let planeSig = planeSigFile ? readFileSync(planeSigFile, "utf8") : (existing.sig
 const noticeSigFile = flag("--notice-sig");
 /** @type {string | null} */
 let noticeSig = noticeSigFile ? readFileSync(noticeSigFile, "utf8") : null;
-const planeBytes = readFileSync(planeEntry.from);
+const planeBytes = planeEntry.built;   /* R46: the fresh build's own bytes, never a file read back */
 
 if (SIGN) {
   fleetSig = signWith(Buffer.from(payload, "utf8"), NS_FLEET);   /* the payload's bytes, as signSshsig reads its text */
@@ -817,7 +823,7 @@ if (!noticeSig) die("NO_NOTICE_SIG", "no release notice signature supplied.",
 /* ---- write the release ---------------------------------------------------- */
 
 mkdirSync(RELEASE_DIR, { recursive: true });
-for (const e of entries) copyFileSync(e.from, join(RELEASE_DIR, e.asset));   /* the plane's is bio-plane.bundled.mjs */
+for (const e of entries) writeFileSync(join(RELEASE_DIR, e.asset), e.built);   /* the fresh build's bytes (R46); the plane's is bio-plane.bundled.mjs */
 /* Parts are published under the member's own name so two members declaring the
    same relative path cannot collide in one flat directory. */
 for (const e of entries) {
