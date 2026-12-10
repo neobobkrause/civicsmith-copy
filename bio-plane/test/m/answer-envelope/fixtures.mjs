@@ -16,7 +16,7 @@ export const planeHelpers = {
 /** @returns {Promise<StoreRefused>} */
 export const refusedAnswer = async () => {
   const out = await M.doAnswer(new Response(JSON.stringify({ ok: false, reason: "BAD_JSON", detail: "d" }), { status: 400 }));
-  if (!("refused" in out)) throw new Error("refusedAnswer: doAnswer did not read the store's own refusal");
+  if (!out.refused) throw new Error("refusedAnswer: doAnswer did not read the store's own refusal");
   return out;
 };
 
