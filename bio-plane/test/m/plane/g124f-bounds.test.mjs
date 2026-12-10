@@ -42,7 +42,10 @@ async function read(rec) {
 }
 /* each ladder's three cases, named in full: the bound in each name is the table's (`boundOf`), as the case reads it */
 /** The file of a ladder whose figure is `n`. @param {BoundCase} c @param {number} n @returns {ExactRecipe} */
-const rec = ({ kind, figure }, n) => (figure === "declared" ? { kind, declared: n } : { kind, declared: 1_000_000, padTo: n });
+const rec = ({ kind, figure }, n) => {
+  if (figure === "declared") return { kind, declared: n };
+  return { kind, declared: 1_000_000, padTo: n };
+};
 /** C03: the bound less two, read whole. @param {string} name */
 const c03 = (name) => async () => { const { bound } = ladder(name); const { r } = await read(rec(ladder(name), bound - 2)); whole(r, `C03 ${name}`); };
 /** C04: the bound itself, read whole. @param {string} name */

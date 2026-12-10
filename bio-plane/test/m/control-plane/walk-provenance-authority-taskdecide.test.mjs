@@ -42,10 +42,10 @@ async function filed(auth, cs, file, words, project) {
   const got = await kit.acquire(auth, { locator: `https://docs.example.org/authority/${file}`, project });
   const a = R(got.body);
   assert.ok(a && at(a, "document"), "the capture is held: " + JSON.stringify(got.body).slice(0, 500));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(a, "document"), title: file.replace(/\.pdf$/, ""), locator: at(a, "document", "locator"), project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
-  return made.bundleId;
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
+  return at(made, "bundleId");
 }
 /** @param {Auth} auth @param {unknown} bundle @returns {Promise<unknown>} */
 const taskFor = (auth, bundle) => kit.until(async () => listOf(at(R(await kit.get(auth, { op: "tasks", refers: bundle })), "tasks") || [])[0] || null, 120000, 2000);

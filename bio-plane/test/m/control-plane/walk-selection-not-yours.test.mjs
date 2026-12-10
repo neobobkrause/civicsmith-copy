@@ -30,10 +30,10 @@ test("R17, R29 (retrieval R99): another member's selection is refused SELECTION_
   const bytes = kit.te("The clerk stamped the amended contract RECEIVED before the council voted, wselect.");
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=wselect&name=wselect-minutes&type=text%2Fplain`, { method: "POST", headers: ann.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: "wselect-minutes", locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
-  const sel = R(await cs.call("select", { body: { ids: [filed.bundleId] } }));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
+  const sel = R(await cs.call("select", { body: { ids: [at(filed, "bundleId")] } }));
   assert.ok(sel && at(sel, "handle"), "Ann's selection: " + JSON.stringify(sel).slice(0, 300));
 
   /* control: Ann reads her own */

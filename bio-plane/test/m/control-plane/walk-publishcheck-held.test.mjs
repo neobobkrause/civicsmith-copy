@@ -44,10 +44,10 @@ test("R17, R29 (case-check R1; store-request R19): the project's owner concludes
   const bytes = kit.te(html);
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=wpubheld&name=wpubheld-source&type=text%2Fhtml`, { method: "POST", headers: own.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, text(up));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: "wpubheld-source", locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, text(filed));
-  const doc = filed.bundleId;
+  assert.equal(at(filed, "refused"), undefined, text(filed));
+  const doc = at(filed, "bundleId");
   const question = await kit.questionOf(own.auth, project, "Is the city repairing reported potholes within seven days?");
   const found = R(await cs.call("findin", { body: { scope: { capture: at(up, "capture", "sha256") }, kinds: ["term"], term: "repaired within seven days" } }));
   const item = at(found, "kinds", "0", "items", "0");

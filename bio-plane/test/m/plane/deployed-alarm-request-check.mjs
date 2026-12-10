@@ -5,13 +5,16 @@
    It waits up to PLANE_WAIT_S seconds (default 600) for a firing in progress (`op=owedwork`, the administrator's `running_since` set: alarm() is running), and meanwhile sends one `whoami` each
    PLANE_EVERY_MS (default 250) ms to the object; every request is recorded with its start, its end, its status and, on a failure, the error's `cause` code. The check PASSES when at least one request
    was sent during a firing and every request in that window was answered 200; it says INCONCLUSIVE (exit 2) when no firing was seen; it FAILS (exit 1) on any request closed or refused in a firing. */
+/** A value read by member: the plane's own answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };

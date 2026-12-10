@@ -64,13 +64,14 @@ async function chainOf(handle, { bytes, name, type }) {
   const own = await kit.ownerOf(handle);
   const cs = kit.screenCall(own.auth);
   const project = await kit.projectOf(own.auth, `Photo walk ${handle}`);
-  const q = new URLSearchParams({ statement: handle, name, ...(type ? { type } : {}) });
+  const q = new URLSearchParams({ statement: handle, name });
+  if (type) q.set("type", type);   /* after the two above, as the literal held it */
   const up = at(await (await kit.plane(`/api/?op=captureupload&${q}`, { method: "POST", headers: own.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
-  const bundle = filed.bundleId;
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
+  const bundle = at(filed, "bundleId");
   const question = await kit.questionOf(own.auth, project, "Does the photograph show the stamp on the counter?");
   /* "Cite in the question" the whole document: `select` it, then `cite` by the handle (a picture has no passage to find) */
   const sel = R(await cs.call("select", { body: { ids: [bundle] } }));
@@ -86,7 +87,9 @@ async function chainOf(handle, { bytes, name, type }) {
   assert.ok(at(draft, "draftId"), "a draft: " + JSON.stringify(draft).slice(0, 300));
   const copy = R(await cs.call("reviewcopy", { query: { draft: at(draft, "draftId") } }));
   assert.ok(copy && at(copy, "case"), "the draft's copy: " + JSON.stringify(copy).slice(0, 300));
-  const body = Object.assign({}, PARTS.caseArgs(copy, at(draft, "draftId")), { biasAcknowledgement: BIAS });
+  /** @type {{draft: unknown, project: unknown}} what screens-publish's `caseArgs` answers: the draft and its project */
+  const args = PARTS.caseArgs(copy, at(draft, "draftId"));
+  const body = { ...args, biasAcknowledgement: BIAS };
   const pre = await cs.call("publishpreflight", { body });
   return { own, cs, bundle, pre, photos: at(listOf(at(R(pre), "steps") || []).find((s) => s && typeof s === "object" && "photos" in s) || {}, "photos") };
 }

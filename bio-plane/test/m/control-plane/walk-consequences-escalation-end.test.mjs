@@ -45,14 +45,14 @@ async function documentFound(e, tag, sentence, term) {
   const bytes = kit.te(`${sentence}\n\nThe clerk filed the register ${tag} on Tuesday, and it was signed by the chair.`);
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag + "-doc")}&type=text%2Fplain`, { method: "POST", headers: e.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(e.cs, { doc: at(up, "document"), title: `${tag}-doc`, locator: at(up, "document", "locator"), project: e.project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
   const capture = kit.sha(bytes);
   const found = R(await e.cs.call("findin", { body: { scope: { capture }, kinds: ["term"], term } }));
   const item = at(found, "kinds", "0", "items", "0");
   assert.equal(at(item, "words"), sentence, JSON.stringify(item).slice(0, 300));
-  const minted = R(await e.cs.call("contentmint", { body: { bundleId: filed.bundleId, extent: { kind: "document" } } }));
+  const minted = R(await e.cs.call("contentmint", { body: { bundleId: at(filed, "bundleId"), extent: { kind: "document" } } }));
   assert.ok(at(minted, "content_id") || at(minted, "id"), "the document is citable: " + JSON.stringify(minted).slice(0, 300));
   return { capture, item, content: String(at(minted, "content_id") || at(minted, "id")) };
 }

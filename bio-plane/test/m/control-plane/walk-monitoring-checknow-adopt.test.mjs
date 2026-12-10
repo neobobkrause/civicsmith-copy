@@ -40,10 +40,10 @@ test("R17, R29, R123 (monitoring R9, R79; reevaluation R15): a watched page that
   const got = await kit.acquire(own.auth, { locator: "https://docs.example.org/wmonck/wmonck-register.txt", project });
   const a = R(got.body);
   assert.ok(a && at(a, "document"), "the capture is held: " + JSON.stringify(got.body).slice(0, 500));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(a, "document"), title: "wmonck-register", locator: at(a, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
-  const bundle = filed.bundleId;
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
+  const bundle = at(filed, "bundleId");
   /* vouched, as the Document screen's "Confirm" does */
   const sel = R(await cs.call("select", { body: { ids: [bundle] } }));
   const rel = await cs.call("release", { query: { handle: at(sel, "handle"), acknowledgment: "I checked this is the register page.", mitigation: "Nothing in it names a private person." } });

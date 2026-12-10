@@ -24,13 +24,16 @@ const S = await import("../../../src/setup.mjs");
    (`PlaneHost`, which store-assembly leaves unstated). */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -40,12 +43,14 @@ const must = (v, what) => { if (v === undefined) throw new TypeError(`${what} is
 
 /** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
 /** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} Row */
+/** The cursor `sql.exec` answers, as workerd's: read row by row, as a list, or as its one row; it is its own iterator.
+ *  @typedef {{next(): IteratorResult<Row | undefined, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[], one(): Row | undefined}} Cursor */
 /** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** @param {Row[]} rows */
 function cursor(rows) {
   let i = 0;
-  /** @type {{next(): IteratorResult<Row | undefined, undefined>, [Symbol.iterator](): Iterator<Row | undefined, undefined>, toArray(): Row[], one(): Row | undefined}} */
+  /** @type {Cursor} */
   const c = {
     next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
@@ -68,7 +73,8 @@ function object() {
     exec(q, ...args) {
       if (fail && fail(q)) throw new Error("SQLITE_IOERR secret-value /srv/plane/src/setup.mjs:4242");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => Object.fromEntries(Object.entries(r)))   /* each row copied to a plain object, column by column */
+         : (st.run(...args.map(bind)), []));
     },
     get databaseSize() { return 0; },
   };
@@ -87,7 +93,13 @@ function object() {
 /** @param {TestObject} o @param {URL} url @param {unknown} body */
 const routesOf = (o, url, body) => assembledOver(o.ctx, o.env).routes(url, body);
 /** @param {TestObject} o */
-const settle = async (o) => { const out = []; for (const p of o.blocked) out.push(await p); o.blocked.length = 0; return out; };
+const settle = async (o) => {
+  /** @type {unknown[]} */
+  const out = [];
+  for (const p of o.blocked) out.push(await p);
+  o.blocked.splice(0);
+  return out;
+};
 /** @param {unknown[]} outs */
 const started = (outs) => outs.filter((x) => x && typeof x === "object" && "started" in x);
 
@@ -249,17 +261,19 @@ test("R1: an instance-setup route passes the door's body read — a non-JSON POS
   assert.equal(field(await ok.json(), "result", "ok"), true);
 });
 
-test("R1: a throwing instance-setup route answers STORE_INTERNAL_ERROR (C-69.4) with a correlation id and no stack, message, path or line", async () => {
+test("R1: a throwing instance-setup route answers STORE_INTERNAL_ERROR (C-69.4) with a correlation id and no stack, message, path or line", async (t) => {
   const o = object();
   const store = new Store(o.ctx, o.env);
   await settle(o);
   o.failWith((q) => /instance_group/.test(q));
   /** @type {string[]} */
   const logged = [];
-  const was = console.error;
-  console.error = (...a) => logged.push(a.join(" "));
-  let r, text;
-  try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { console.error = was; }
+  t.mock.method(console, "error", /** @param {...unknown} a */ (...a) => { logged.push(a.join(" ")); });
+  /** @type {Response} */
+  let r;
+  /** @type {string} */
+  let text;
+  try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { t.mock.restoreAll(); }
   assert.equal(r.status, 500);
   const j = JSON.parse(text);
   assert.deepEqual([field(j, "ok"), field(j, "reason"), field(j, "code"), field(j, "check")], [false, "STORE_INTERNAL_ERROR", "STORE_INTERNAL_ERROR", "C-69.4"]);
@@ -276,7 +290,7 @@ test("R1: a throwing instance-setup route answers STORE_INTERNAL_ERROR (C-69.4) 
   }, /secret-value/);
 });
 
-test("R1: the class alone is the frame — constructed without any wrapper it starts instance-setup once, and instance-setup's routes pass R26's body read and R25's catch", async () => {
+test("R1: the class alone is the frame — constructed without any wrapper it starts instance-setup once, and instance-setup's routes pass R26's body read and R25's catch", async (t) => {
   const o = object();
   const store = new Store(o.ctx, o.env);
   const s = started(await settle(o));
@@ -284,10 +298,12 @@ test("R1: the class alone is the frame — constructed without any wrapper it st
   const bad = await store.fetch(new Request("http://do/instancegroupseed?author=token:admin", { method: "POST", body: "{" }));
   assert.deepEqual([bad.status, field(await bad.json(), "reason")], [400, "BAD_JSON"]);
   o.failWith((q) => /instance_group/.test(q));
-  const was = console.error;
-  console.error = () => {};
-  let r, text;
-  try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { console.error = was; }
+  t.mock.method(console, "error", () => {});
+  /** @type {Response} */
+  let r;
+  /** @type {string} */
+  let text;
+  try { r = await store.fetch(new Request("http://do/instancegroup")); text = await r.text(); } finally { t.mock.restoreAll(); }
   assert.deepEqual([r.status, field(JSON.parse(text), "reason")], [500, "STORE_INTERNAL_ERROR"]);
   assert.equal(/secret-value|SQLITE/.test(text), false);
 });

@@ -28,12 +28,14 @@ export const assembledOver = (ctx, env) => assembleStore(ctx, env, { deliver: de
 
 /** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
 /** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} FixtureRow */
+/** The cursor `sql.exec` answers, as workerd's: read row by row, as a list, or as its one row; it is its own iterator.
+ *  @typedef {{next(): IteratorResult<FixtureRow | undefined, undefined>, [Symbol.iterator](): FixtureCursor, toArray(): FixtureRow[], one(): FixtureRow | undefined}} FixtureCursor */
 /** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** @param {FixtureRow[]} rows */
 function cursor(rows) {
   let i = 0;
-  /** @type {{next(): IteratorResult<FixtureRow | undefined, undefined>, [Symbol.iterator](): Iterator<FixtureRow | undefined, undefined>, toArray(): FixtureRow[], one(): FixtureRow | undefined}} */
+  /** @type {FixtureCursor} */
   const c = {
     next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
@@ -50,7 +52,8 @@ export function storage(db = new DatabaseSync(":memory:")) {
     /** @param {string} q @param {...(SqlValue | boolean | undefined)} args */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => Object.fromEntries(Object.entries(r)))   /* each row copied to a plain object, column by column */
+         : (st.run(...args.map(bind)), []));
     },
     get databaseSize() { return 0; },
   };

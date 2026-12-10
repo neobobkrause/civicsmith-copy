@@ -47,9 +47,9 @@ async function held(own, project, tag, body, term) {
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag)}&type=text%2Fplain`, { method: "POST", headers: own.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, text(up));
   const cs = kit.screenCall(own.auth);
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: tag, locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, text(filed));
+  assert.equal(at(filed, "refused"), undefined, text(filed));
   const found = R(await cs.call("findin", { body: { scope: { capture: kit.sha(bytes) }, kinds: ["term"], term } }));
   const item = at(found, "kinds", "0", "items", "0");
   assert.ok(item && at(item, "extent"), "the passage is found: " + text(found));

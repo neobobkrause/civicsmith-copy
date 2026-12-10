@@ -4,7 +4,7 @@
    alarm (R75). Driven through the real door's hook (`gatedOp`) and the real object over a scripted network; the filed document is the
    one acquisition files. Controls: no hook, and a hook answering false, read as before. */
 import "../../../src/store-assembly/register.mjs";   /* R68: the start's registration before any op table is read */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { store } from "./fixture.mjs";
 import { bucketStandIn } from "../case-carriage/fixture.mjs";
@@ -22,13 +22,16 @@ const unstated = (v) => v;
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
+/** A value read by member: the plane's own door's answer and what its hook was handed, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own door's answer and what its hook was handed, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -45,22 +48,20 @@ async function press(x, locator, extra = {}) {
   const stub = { fetch: (/** @type {string | URL | Request} */ r, /** @type {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string} | undefined} the request's options, as the fixture's own door takes them */ init) => x.s.fetch(r instanceof Request ? r : new Request(r, init)) };
   const env = { ...x.env, STORE: { idFromName: () => "bio", get: () => stub } };
   const u = new URL("http://w/acquire");
-  const real = globalThis.fetch;
-  globalThis.fetch = async () => new Response("<html><head><title>Notice 2026-118</title></head><body><p>The board approved the minutes.</p></body></html>",
-    { headers: { "content-type": "text/html" } });
+  /* the scripted network, in place of `fetch` until the door has answered (the read's spy, which only counts, goes with it) */
+  mock.method(globalThis, "fetch", async () => new Response("<html><head><title>Notice 2026-118</title></head><body><p>The board approved the minutes.</p></body></html>",
+    { headers: { "content-type": "text/html" } }));
   try {
     const res = answered(await gatedOp(unstated({ req: new Request(u, { method: "POST", body: JSON.stringify({ locator }) }), url: u, env, op: "acquire", cls: "admin",
       viaSession: false, storeName: "bio", stub, trace: "T-76", timings: {}, ...extra })));
     return await res.json();
-  } finally { globalThis.fetch = real; }
+  } finally { mock.restoreAll(); }
 }
-/** @param {{readonly ctx: unknown}} x the fixture's object */
+/** The readings the object's extraction is asked for while the door is pressed: `length` counts them.
+ *  @param {{readonly ctx: unknown}} x the fixture's object @returns {{readonly length: number}} */
 const counting = (x) => {
-  const ex = extractionOf(host(x.ctx)), real = ex.read.bind(ex);
-  /** @type {unknown[]} each read's arguments */
-  const calls = [];
-  ex.read = (...a) => { calls.push(a); return real(...a); };
-  return calls;
+  const spy = mock.method(extractionOf(host(x.ctx)), "read");
+  return { get length() { return spy.mock.callCount(); } };
 };
 
 test("R75 (control-plane R120): an `acquire` the door defers is answered with the filed document, `reading_pending: true` and no reading, and nothing is read; the hook is asked once, of the document filed", async () => {

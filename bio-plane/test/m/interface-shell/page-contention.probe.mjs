@@ -38,8 +38,9 @@ export default { async fetch(req) {
   if (u.pathname === "/upload") { let n = 0; for await (const c of req.body) n += c.length; return Response.json({ bytes: n }); }
   return new Response("no", { status: 404 });
 } };`);
-const BIN = here("../../../node_modules/.bin/");
-execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
+const ESBUILD = fileURLToPath(new URL("../../../node_modules/.bin/esbuild", import.meta.url));
+const WORKERD = fileURLToPath(new URL("../../../node_modules/.bin/workerd", import.meta.url));
+execFileSync(ESBUILD, [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", "--external:cloudflare:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 const port = 19000 + Math.floor(Math.random() * 900);
 writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -50,7 +51,7 @@ const config :Workerd.Config = (
 const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker.bundle.mjs")],
   compatibilityDate = "2026-07-01", compatibilityFlags = ["nodejs_compat"]);
 `);
-const child = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
+const child = spawn(WORKERD, ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
 const base = `http://127.0.0.1:${port}`;
 /** One measure: the wall-clock time of a GET, its status and the length of its text.
  *  @typedef {{ms: number, status: number, bytes: number}} Timed */

@@ -39,9 +39,9 @@ test("R17, R29 (calculations R1, R51): a table found in a filed CSV is declared 
   const bytes = kit.te(CSV);
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=wtabdecl&name=wtabdecl-payments&type=text%2Fcsv`, { method: "POST", headers: own.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: "wtabdecl-payments", locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
   const capture = kit.sha(bytes);
   const found = R(await cs.call("findin", { body: { scope: { capture }, kinds: ["term"], term: "Paving Fund 3" } }));
   const item = at(found, "kinds") && at(found, "kinds", "0") && at(found, "kinds", "0", "items") && at(found, "kinds", "0", "items", "0");
