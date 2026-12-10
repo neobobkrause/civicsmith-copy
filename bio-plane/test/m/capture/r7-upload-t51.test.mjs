@@ -111,6 +111,7 @@ test("R103 (G79): a 40 MB upload in five parts is answered once its parts are st
   /** @param {unknown} k */
   c.keepLater = async (k) => { given.push(k); return { ok: true }; };
   const real = core.evidenceStore();
+  assert.ok(real !== null);
   let asked = 0;
   core.evidenceStore = () => ({ ...real, putFromParts: async (d, p) => { asked++; return new Promise(() => {}); } });
   const big = varied(39867294, 7);

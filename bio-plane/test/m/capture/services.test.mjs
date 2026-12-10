@@ -9,7 +9,7 @@ import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
-/** @import { CaptureEvent, ObservationRow } from '../../../src/capture/index.mjs' */
+/** @import { CaptureEvent, ObservationRow, CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
 /** @import { SqlValue } from '../../../src/record-core/index.mjs' */
 /** A link as these tests file it: every member `recordLinks` reads of one (R27).
  *  @typedef {{ref?: string | null | undefined, address?: string | null | undefined, address_norm?: string | null | undefined, citation_norm?: string | null | undefined,
@@ -74,7 +74,9 @@ test("R8 R43: each attempt is recorded by kind, governed counted apart, eligibil
   assert.deepEqual(t.c.sourceReachability({ addressNorm: addr }).thresholds, { failures: 1, days: 0, minForAge: 2 });
   const z = fresh(); z.core.setSetting(REACHABILITY_SETTINGS.failures, 0, "member:admin");
   assert.equal(z.c.reachabilityThresholds().failures, 3, "a figure below its floor falls back");
-  assert.equal(fresh({ env: { FALLBACK_CONSECUTIVE_FAILURES: "1" } }).c.reachabilityThresholds().failures, 3, "a binding is not the setting");
+  /** @type {CaptureInstanceEnv & {readonly FALLBACK_CONSECUTIVE_FAILURES: string}} the instance's settings with a binding of the figure's name, which capture never reads */
+  const bound = { FALLBACK_CONSECUTIVE_FAILURES: "1" };
+  assert.equal(fresh({ env: bound }).c.reachabilityThresholds().failures, 3, "a binding is not the setting");
 });
 
 test("R44 (N202): listeners for source outcomes and tasks are called after the write, in registration order, and a failing one fails nothing; a malformed or repeated registration is membership's refusal", async () => {
@@ -90,7 +92,7 @@ test("R44 (N202): listeners for source outcomes and tasks are called after the w
   assert.deepEqual(c.on("source-outcome", "a", () => {}), listenerRefusal([{ module: "a" }], "a", () => {}, { event: "source-outcome" }));
   const again1 = c.on("source-outcome", "a", () => {}), again2 = c.on("source-outcome", "a", () => {});
   assert.deepEqual(["code" in again1 ? again1.code : undefined, again2.event], ["LISTENER_DECLARED", "source-outcome"]);
-  /** @type {[string | null, unknown][]} */
+  /** @type {*} registrations deliberately malformed (a module that is no name, a listener that is no function), for the refusal under test */
   const malformed = [["", () => {}], [null, () => {}], ["z", "not a function"]];
   for (const [m, fn] of malformed) {
     const bad = c.on("task", m, fn);

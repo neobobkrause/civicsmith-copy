@@ -9,6 +9,7 @@ import { storage, provenance, fresh, bucket, H, unreachedGovernor } from "./fixt
 import { Capture, captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 /** @import { SqlHandle } from '../../../src/record-core/index.mjs' */
+/** @import { CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
 
 /* doorbell R25: the tables doorbell creates and declares. */
 const DOORBELL_TABLES = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
@@ -31,7 +32,9 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   const ctx = { storage: s };
   const record = recordOf(ctx, {});
   record.migrate();
-  const c = captureOf(ctx, { record, governor: unreachedGovernor(), provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
+  /** @type {CaptureInstanceEnv & {readonly KNOCK_FINGERPRINT_KEY: string}} the instance's settings with doorbell's bound key, which capture never reads */
+  const env = { KNOCK_FINGERPRINT_KEY: "bound" };
+  const c = captureOf(ctx, { record, governor: unreachedGovernor(), provenance: provenance(s), env });
   c.migrate();
   assert.equal(fingerprintOf(c), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);

@@ -121,8 +121,11 @@ export function bucket() {
 /* host-governor's R1–R14 as capture reaches them (`governorOf(ctx)`'s methods), each call recorded; `refuse` names
    hosts to refuse and `held` hosts cooling off. */
 /** One call of the governor: its name, the host, and a report's status and cool-off. @typedef {[op: string, host: string, status?: unknown, retry_after_ms?: unknown]} GovernorCall */
-/** What the stand-in answers an admission: refused while the host is named in `refuse`, else admitted at once.
- *  @typedef {{admitted: false, reason: "cooling_off", retry_in_ms: number} | {admitted: true, wait_ms: number, appetite_per_min: number}} GovernorAdmission */
+/** What the stand-in answers an admission: refused while the host is named in `refuse` (cooling off after one refusal whose
+ *  status it does not know, as host-governor's R4 answers), else admitted at once.
+ *  @typedef {{admitted: false, reason: "cooling_off", retry_in_ms: number, refusals: number, last_refusal_status: number | null} | {admitted: true, wait_ms: number, appetite_per_min: number}} GovernorAdmission */
+/** What the stand-in answers a report: recorded with no refusal counted, as host-governor's R8 answers a success; it cools no
+ *  host off on a report. @typedef {{recorded: true, refusals: 0}} GovernorReported */
 /** An appetite set (host-governor R12), as handed in. @typedef {{readonly host?: unknown, readonly appetite_per_min?: unknown}} GovernorConfigAsk */
 /**
  * The governor stand-in: its calls and the appetites set.
@@ -130,12 +133,12 @@ export function bucket() {
  * @property {GovernorCall[]} calls
  * @property {GovernorConfigAsk[]} configured
  * @property {(q: {readonly host: string}) => GovernorAdmission} governorAdmit
- * @property {(r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}} governorReport
+ * @property {(r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => GovernorReported} governorReport
  * @property {(c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk} governorConfig answers `{configured: true}` and what was asked
  * @property {(host: string) => boolean} isHeld
  */
 /** What capture reaches of a governor a test hands `fresh` (its admission, report and hold, and the appetite set it hands on), the stand-in's or a test's own.
- *  @typedef {{governorAdmit: (q: {readonly host: string}) => GovernorAdmission, governorReport: (r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}, governorConfig: (c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk, isHeld: (host: string) => boolean}} GovernorStandIn */
+ *  @typedef {{governorAdmit: (q: {readonly host: string}) => GovernorAdmission, governorReport: (r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => GovernorReported, governorConfig: (c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk, isHeld: (host: string) => boolean}} GovernorStandIn */
 /** What a test sets of the governor: the hosts it refuses, and those it holds cooling off. @typedef {{readonly refuse?: readonly string[] | undefined, readonly held?: readonly string[] | undefined}} GovernorOptions */
 /** @param {GovernorOptions} [options] @returns {FixtureGovernor} */
 export function governor({ refuse = [], held = [] } = {}) {
@@ -144,8 +147,8 @@ export function governor({ refuse = [], held = [] } = {}) {
   return {
     calls, configured: [],
     governorAdmit({ host }) { calls.push(["admit", host]); return refuse.includes(host)
-      ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000 } : { admitted: true, wait_ms: 0, appetite_per_min: 12 }; },
-    governorReport(r) { calls.push(["report", r.host, r.status, r.retry_after_ms]); return { recorded: true }; },
+      ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000, refusals: 1, last_refusal_status: null } : { admitted: true, wait_ms: 0, appetite_per_min: 12 }; },
+    governorReport(r) { calls.push(["report", r.host, r.status, r.retry_after_ms]); return { recorded: true, refusals: 0 }; },
     governorConfig(c) { this.configured.push(c); return { configured: true, ...c }; },
     isHeld(host) { calls.push(["isHeld", host]); return held.includes(host); },
   };
