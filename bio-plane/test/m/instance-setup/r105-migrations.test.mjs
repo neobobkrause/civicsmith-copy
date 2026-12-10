@@ -9,7 +9,7 @@ import { N26_MIGRATION, N439_MIGRATION, REPAIR_MIGRATION, PART_MIGRATION, OWED_M
 
 /* op=selftest's answer is this module's own (R105), read back as the op wrote it. */
 /** One migration's counts as op=selftest states them (R105), each member read here as it came.
- *  @typedef {{migration: unknown, examined: unknown, migrated: unknown, done: unknown, at: unknown, retry: unknown, counts: unknown}} MigrationRead */
+ *  @typedef {{migration: string, examined: unknown, migrated: unknown, done: unknown, at: unknown, retry: unknown, counts: unknown}} MigrationRead */
 /** op=selftest's answer, the member read here: the migrations, stated for an administrator only.
  *  @typedef {{migrations?: MigrationRead[]}} SelftestRead */
 /** op=selftest's answer, its status and its body. @param {Response} res @returns {Promise<{status: number, body: SelftestRead}>} */

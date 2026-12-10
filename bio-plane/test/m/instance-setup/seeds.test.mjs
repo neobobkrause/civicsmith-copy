@@ -114,7 +114,7 @@ async function world({ view = profileView(), env = {} } = {}) {
   const prov = providers({ admins: ["admin"] });
   const w = await boot({ env, prov, now: () => Date.parse("2026-10-06T12:00:00Z"),
     more: { jurisdictions: jurisOver(() => views), entities: reg.entities, lines: reg.lines,
-            readCapture: async (sha) => CAPS[sha] || null } });
+            readCapture: async (/** @type {string} */ sha) => CAPS[sha] || null } });
   if (!env.JURISDICTION_PROFILES) w.record.setSetting("jurisdiction_profiles", [PID], "test");
   return { ...w, reg, setView: (v) => { views = { [PID]: v }; } };
 }
@@ -417,7 +417,7 @@ test("R50 R51 R52 on the first profile as held (N613), measured: each body the p
   const { caps, shas } = heldCaptures();
   const reg = await registryOver(() => ({ identifier_schemes: held.identifier_schemes || [], spaces: held.spaces || {} }), Object.keys(caps));
   const w = await boot({ prov: providers({ admins: ["admin"] }), now: () => Date.parse("2026-10-06T12:00:00Z"),
-    more: { entities: reg.entities, lines: reg.lines, readCapture: async (sha) => caps[sha] || null } });
+    more: { entities: reg.entities, lines: reg.lines, readCapture: async (/** @type {string} */ sha) => caps[sha] || null } });
   w.record.setSetting("jurisdiction_profiles", [real.id], "test");
   const o = w.m.officesSeed({ by: "admin" });
   assert.ok(o.ok === true);   /* its items are read below */
