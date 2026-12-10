@@ -213,7 +213,10 @@ try {
         return { size: held.length, arrayBuffer: async () => held.buffer.slice(held.byteOffset + at, held.byteOffset + end) }; };
       const evidence = { head: async () => ({ size: must(bytes, path).length }), get };
       /** @type {unknown} reading-pipeline's answer, whose kind it does not yet state */
-      const out = await read(field(r, "document"), { evidence: unstated(evidence), env: { OCR_WORKER: await bindingsOf(mf).getWorker("ocr-stub") }, storeName: "bio" });
+      /* the document is the plane's own answer, handed back to reading-pipeline as it came: reading-pipeline states its
+         `ReadDocument` and offers no reader of one, so the answer's kind is left unstated, as is the Miniflare worker handed as
+         its `MemberBinding`; both wait on reading-pipeline */
+      const out = await read(unstated(field(r, "document")), { evidence: unstated(evidence), env: { OCR_WORKER: unstated(await bindingsOf(mf).getWorker("ocr-stub")) }, storeName: "bio" });
       const log = await logOf();
       return { r, rd: field(out, "reading") || {}, log, doc: field(out, "reading"), inline, inlineRd: opt(field(r, "document"), "reading") || {} };
     } finally { await mf.dispose(); }
