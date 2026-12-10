@@ -6,8 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, body, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 import { FOLLOWING_CHECKS, followRefusal } from "../../../src/following/index.mjs";
-/** @import { Following } from "../../../src/following/index.mjs" */
+/** @import { Following, FollowRecorded, FollowHeld, MeetingBodyNamed } from "../../../src/following/index.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
+/** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
 
 const REG = "https://registry.ellery.example/permits";
 const PORTAL = "https://data.ellery.example/resource/permits.json";
@@ -40,9 +41,14 @@ const follow = (w, x = {}) => w.f.followBody({ body: theBody(w), from: "2026-09-
 /** @param {ChecksWorld} w @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [x] */
 const reg = (w, x = {}) => w.f.followRegister({ address: REG, author: MEMBER, viewer: MEMBER, ...x });
 const cred = { kind: "login", credential: "CRD-1", supplied_by: MEMBER };
+/** The `follow` a follow act answers, read as `answer.follow` reads it (a refusal holds none).
+ *  @param {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | FollowRecorded | FollowHeld} answer */
+const followOf = (answer) => ("follow" in answer ? answer.follow : undefined);
 
+/** What a case's act answers: a refusal, or, where the act did not refuse, any answer with `ok: true`.
+ *  @typedef {FollowRefusal | NoSuchEntityRefusal | NotAProceedingRefusal | {ok: true}} CaseAnswer */
 /* Each code, and the act that refuses with it. */
-/** @type {{[code: string]: (w: ChecksWorld) => Promise<FollowRefusal[]>}} */
+/** @type {{[code: string]: (w: ChecksWorld) => Promise<CaseAnswer[]>}} */
 const CASES = {
   MACHINE_CANNOT_FOLLOW: async (w) => [follow(w, { author: MACHINE }),
     w.f.perMeetingBody({ address: AGENDA, body: theBody(w), author: MACHINE })],
@@ -54,7 +60,7 @@ const CASES = {
     w.f.followPortal({ address: PORTAL, key: "id", cadence: "hourly", author: MEMBER, viewer: MEMBER })],
   NO_SUCH_FOLLOW: async (w) => [w.f.unfollow({ follow: 99, author: MEMBER }), await w.f.refreshRegister({ follow: 99, author: MEMBER }),
     w.f.snapshotDiff({ follow: 99, from: 1, to: 2, viewer: MEMBER }), w.f.snapshots({ follow: 99, viewer: MEMBER })],
-  NOT_THE_AUTHOR: async (w) => [w.f.unfollow({ follow: reg(w).follow, author: OUTSIDER })],
+  NOT_THE_AUTHOR: async (w) => [w.f.unfollow({ follow: followOf(reg(w)), author: OUTSIDER })],
   NO_LOCATOR: async (w) => [reg(w, { address: "http://registry.ellery.example/p" }),
     w.f.followPortal({ address: "ftp://data.ellery.example/x", key: "id", author: MEMBER, viewer: MEMBER })],
   BAD_RENDER: async (w) => [reg(w, { render: "yes" })],
@@ -68,20 +74,20 @@ const CASES = {
     return [w.f.perMeetingBody({ address: "https://ellery.example/other", body: theBody(w), author: MEMBER, viewer: MEMBER })];
   },
   NO_SUCH_SNAPSHOT: async (w) => {
-    const f = w.f.followPortal({ address: PORTAL, key: "id", author: MEMBER, viewer: MEMBER }).follow;
+    const f = followOf(w.f.followPortal({ address: PORTAL, key: "id", author: MEMBER, viewer: MEMBER }));
     w.serve(PORTAL, [{ id: "1" }]);
     await w.f.followTick(T0);
     return [w.f.snapshotDiff({ follow: f, from: 1, to: 9, viewer: MEMBER })];
   },
-  NOT_GATED: async (w) => [await w.f.refreshRegister({ follow: reg(w).follow, author: MEMBER })],
+  NOT_GATED: async (w) => [await w.f.refreshRegister({ follow: followOf(reg(w)), author: MEMBER })],
   NOT_THE_FOLLOWER: async (w) => {
-    const f = reg(w, { gated: { kind: "account" } }).follow;
+    const f = followOf(reg(w, { gated: { kind: "account" } }));
     return [await w.f.refreshRegister({ follow: f, author: BOB, credential: cred }), await w.f.refreshRegister({ follow: f, author: MACHINE, credential: cred })];
   },
-  PRICE_FIRST: async (w) => [await w.f.refreshRegister({ follow: reg(w, { gated: { kind: "fee", price: "$4.00" } }).follow, author: MEMBER, price: "$3.00" })],
-  NO_CREDENTIAL: async (w) => [await w.f.refreshRegister({ follow: reg(w, { gated: { kind: "account" } }).follow, author: MEMBER })],
+  PRICE_FIRST: async (w) => [await w.f.refreshRegister({ follow: followOf(reg(w, { gated: { kind: "fee", price: "$4.00" } })), author: MEMBER, price: "$3.00" })],
+  NO_CREDENTIAL: async (w) => [await w.f.refreshRegister({ follow: followOf(reg(w, { gated: { kind: "account" } })), author: MEMBER })],
   /* the address answers nothing, so the member's refresh reads nothing */
-  NOT_READ: async (w) => [await w.f.refreshRegister({ follow: reg(w, { gated: { kind: "account" } }).follow, author: MEMBER, credential: cred })],
+  NOT_READ: async (w) => [await w.f.refreshRegister({ follow: followOf(reg(w, { gated: { kind: "account" } })), author: MEMBER, credential: cred })],
   /* R22–R25: the watches a plan set running (one plan, PL-1, of the project; set up once per world) */
   WATCH_END_REFUSED: async (w) => {
     const s = watched(w);
@@ -121,7 +127,7 @@ function watched(w) {
   w.plan("PL-1", { project: "PRJ-2026-0001-a" });
   w.plan("PL-C", { project: "PRJ-2026-0001-a" });
   /** @param {string} n */
-  const mk = (n) => w.f.followRegister({ address: `${REG}/${n}`, author: MEMBER, viewer: MEMBER }).follow;
+  const mk = (n) => followOf(w.f.followRegister({ address: `${REG}/${n}`, author: MEMBER, viewer: MEMBER }));
   /** @param {string} plan @param {unknown} id */
   const ln = (plan, id) => w.f.watchLink({ plan, watch: { kind: "follow", id }, author: MEMBER, viewer: MEMBER }).link;
   const follow = mk("a"), other = mk("b"), shared = mk("c"), ended = mk("d");
@@ -180,6 +186,10 @@ test("R18 (DEC-149): no row's translation names a place, and none names the grou
   }
 });
 
+/** A per-meeting act's answer's `code` and `check`, read as `[answer.code, answer.check]` reads them (a named body holds neither).
+ *  @param {FollowRefusal | MeetingBodyNamed} answer */
+const codeAndCheck = (answer) => ["code" in answer ? answer.code : undefined, "check" in answer ? answer.check : undefined];
+
 test("R4 the per-meeting link's refusals: MACHINE_CANNOT_FOLLOW, NO_SUCH_MEETING_ADDRESS (its own code, never monitoring's C-18.12), NO_SUCH_BODY, each with its C-137 row", () => {
   const w = world();
   const b = body(w);
@@ -187,12 +197,12 @@ test("R4 the per-meeting link's refusals: MACHINE_CANNOT_FOLLOW, NO_SUCH_MEETING
   w.watched.push({ bundle: "INFO-2026-0100-agenda", address: AGENDA });
   for (const author of [MACHINE, ""]) {
     const m = w.f.perMeetingBody({ address: AGENDA, body: b, author, viewer: MEMBER });
-    assert.deepEqual([m.code, m.check], ["MACHINE_CANNOT_FOLLOW", "C-137.1"]);
+    assert.deepEqual(codeAndCheck(m), ["MACHINE_CANNOT_FOLLOW", "C-137.1"]);
   }
   assert.equal(w.rows(`SELECT count(*) AS n FROM per_meeting_links`)[0].n, 0, "nothing written");
   const a = w.f.perMeetingBody({ address: "https://ellery.example/none", body: b, author: MEMBER, viewer: MEMBER });
-  assert.deepEqual([a.code, a.check], ["NO_SUCH_MEETING_ADDRESS", "C-137.14"]);
+  assert.deepEqual(codeAndCheck(a), ["NO_SUCH_MEETING_ADDRESS", "C-137.14"]);
   const n = w.f.perMeetingBody({ address: AGENDA, body: "ENT-2026-0999", author: MEMBER, viewer: MEMBER });
-  assert.deepEqual([n.code, n.check], ["NO_SUCH_BODY", "C-137.3"]);
+  assert.deepEqual(codeAndCheck(n), ["NO_SUCH_BODY", "C-137.3"]);
   assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MEMBER, viewer: MEMBER, at: T0 + DAY }).ok, true);
 });

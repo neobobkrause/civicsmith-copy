@@ -50,6 +50,9 @@ const fieldsOf = (v) => (typeof v === "object" && v !== null && !Array.isArray(v
 const valuesOf = (v) => Object.values(v);
 /** A value's own entries, as `Object.entries(v || {})` reads them. @param {unknown} v @returns {[string, unknown][]} */
 const entriesOf = (v) => Object.entries(v || {});
+/** A list, as `Array.isArray` tells one. @typedef {readonly unknown[]} List */
+/** Whether `v` is a list, as `Array.isArray` reads it. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
 
 test("R3 docketOf: every entry on all three shelves, oldest first, each record entry's state, the core and a contesting entry's prompts", async () => {
   const w = seeded();
@@ -404,7 +407,7 @@ test("R22 no code of this module's table is a code another module's table holds 
   /** @param {unknown} v @returns {v is {check: string}} */
   const isRow = (v) => typeof v === "object" && v !== null && "check" in v && typeof v.check === "string";
   /** @type {Map<string, string>} */
-  const held = new Map();
+  const held = new Map(/** @type {[string, string][]} */ ([]));
   for (const f of files) {
     /** @type {{readonly [name: string]: unknown}} */
     const ns = await import(pathToFileURL(join(src, f)).href);
@@ -442,7 +445,7 @@ test("R23 every address the module answers is the house form `op=…` with no `?
   /** @param {unknown} v @returns {void} */
   const walk = (v) => {
     if (typeof v === "string") { if (/(^|[?&])op=/.test(v) && !v.includes("<")) found.push(v); }
-    else if (Array.isArray(v)) v.forEach(walk);
+    else if (isList(v)) v.forEach(walk);
     else if (v && typeof v === "object") valuesOf(v).forEach(walk);
   };
   const answers = [await w.docket.docketPublic({ case: CASE }), await w.docket.docketPublic({ case: ODD }),
@@ -503,7 +506,7 @@ test("R6 R1 R2 R4 the vocabularies and the ops map pass a call's fields through,
   const p = prepared(ops({ by: A, viewer: A }, { case: CASE, kind: "response", entry: f.entry, shelf: "listed" }).docketprepare());
   assert.equal(p.ok, true);
   assert.equal(ops({ viewer: A, case: CASE }).docket().ok, true);
-  assert.equal(ops({ by: A, viewer: A }, { digest: p.digest, signature: "x", acknowledged: true }).docketpost instanceof Function, true);
+  assert.equal(typeof ops({ by: A, viewer: A }, { digest: p.digest, signature: "x", acknowledged: true }).docketpost === "function", true);
   assert.equal(refused(await ops({ by: A, viewer: A }, { digest: p.digest, signature: "x", acknowledged: true }).docketpost()).reason, "DOCKET_SIGNATURE_REFUSED");
   assert.equal(ops({ author: "member:bob", viewer: "member:bob" }, { entry: fromQuery.entry, pressure: { kind: "other" } }).docketpressure().ok, true);
   assert.equal(ops({ by: A, viewer: A }, { entry: fromQuery.entry, reason: "redactions" }).docketdecline().ok, true);
