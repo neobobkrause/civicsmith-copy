@@ -6,17 +6,38 @@ import { fileURLToPath } from "node:url";
 import * as scheduler from "../../../src/scheduler/index.mjs";
 import { world, consumer, NOW } from "./fixture.mjs";
 
-const config = (p) => JSON.parse(readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8")
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+  }
+  return x;
+};
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list as the code iterates it: a value that is none throws a `TypeError`. @param {unknown} v @param {string} what
+ *  @returns {readonly unknown[]} */
+const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what} is not iterable`); return v; };
+
+/* the plane's own deployed configuration, its own file (R2) read as JSON with its comments and trailing commas removed */
+/** @returns {unknown} */
+const config = () => JSON.parse(readFileSync(fileURLToPath(new URL("../../../wrangler.jsonc", import.meta.url)), "utf8")
   .replace(/"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => (m[0] === '"' ? m : "")).replace(/,\s*([}\]])/g, "$1"));
 
 test("R14: the deployed configuration declares at most one cron trigger, the watchdog's every five minutes; the Durable Object's alarm is the one periodic mechanism", () => {
-  const c = config("../../../wrangler.jsonc");
-  const crons = (c.triggers && c.triggers.crons) || [];
+  const c = config();
+  const crons = list((field(c, "triggers") && field(c, "triggers", "crons")) || [], "crons");
   assert.ok(crons.length <= 1, "one cron at most: the plane's watchdog (K4566)");
   for (const cron of crons) assert.equal(cron, "*/5 * * * *", "the watchdog's cycle is five minutes (R28, R29)");
-  assert.ok(Array.isArray(c.durable_objects?.bindings) && c.durable_objects.bindings.some((b) => b.class_name === "Store"),
+  const objects = field(c, "durable_objects");
+  const bindings = objects === undefined || objects === null ? undefined : field(objects, "bindings");
+  assert.ok(isList(bindings) && bindings.some((b) => field(b, "class_name") === "Store"),
     "the plane runs in the Durable Object whose alarm this is");
-  for (const env of Object.values(c.env || {})) assert.ok((((env.triggers && env.triggers.crons) || []).length) <= 1);
+  for (const env of Object.values(/** @type {{readonly [name: string]: unknown}} the configuration's environments */ (field(c, "env") || {})))
+    assert.ok(list((field(env, "triggers") && field(env, "triggers", "crons")) || [], "crons").length <= 1);
 });
 
 test("R14: no consumer sets an alarm of its own: each firing and each arm sets the one alarm at most once, to the earliest wake", async () => {
@@ -50,6 +71,7 @@ test("R19: it raises no queue item and holds no notification kind of its own: no
 
 test("R20: no place is named in this module's behaviour or outward text; a consumer named after one is scheduled like any other", async () => {
   const places = /oakland|alameda|california|\bbay area\b|san francisco|berkeley|\bCA\b/i;
+  /** @type {string[]} */
   const said = [];
   const { s } = world({ "ai-run-reap": { due: 1, throws: "tick" } }, { SCHED_PROBE: "[{\"name\":\"p\",\"period\":1,\"fires\":1}]" });
   said.push(JSON.stringify(await s.probeArm(NOW)), JSON.stringify(await s.onAlarm(NOW + 1)));
