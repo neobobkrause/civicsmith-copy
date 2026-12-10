@@ -80,11 +80,14 @@ export const SHIPPED_CHECKS = Object.freeze([
   }),
 ]);
 
-/** @param {unknown} v @returns {v is string} */
+/** An object read member by member. @typedef {{ readonly [member: string]: unknown }} Members */
+/** A list read entry by entry. @typedef {ReadonlyArray<unknown>} List */
+/* Whether `v` is a string with something written in it; where its kind is needed, `typeof` narrows it beside. */
+/** @param {unknown} v @returns {boolean} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
-/** @param {unknown} v @returns {v is Record<string, unknown>} */
+/** @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown} v @returns {v is ReadonlyArray<unknown>} */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 
 /* Every string inside a value, for R22's hypothesis refusal. */
@@ -146,6 +149,9 @@ export function conditionError(c) {
 
 /** What a lines read is asked (lines R1's `linesOf`). @typedef {{ entity: unknown, kinds: ReadonlyArray<string>,
  *  direction?: "from", limit: number, viewer: string }} LinesAsk */
+/** What a check reads of an events read's answer (events R27): its placed events and those placed nowhere, each read
+ *  member by member. @typedef {{ readonly ok?: boolean, readonly events?: ReadonlyArray<Members>,
+ *  readonly placed_nowhere?: ReadonlyArray<Members> }} EventsRead */
 /** The lines a lines read answers, none when it refuses. @param {Readers} readers @param {LinesAsk} ask */
 const linesRead = (readers, ask) => {
   const r = readers.lines.linesOf(ask);
@@ -174,21 +180,23 @@ function factsAt(readers, entity, sel, viewer) {
       if (sel.sector !== undefined && (typeof to !== "string" || !readers.sectorIs(to, sel.sector))) continue;
       const v = isObj(l.valid) ? l.valid : null;
       const id = l.line_id ?? null;
-      if (!filled(id)) continue;
+      if (typeof id !== "string" || !filled(id)) continue;
       out.push({ row: { module: "lines", id }, counterparty: to, from: (v && "from" in v ? v.from : undefined) ?? null,
                  to: (v && "to" in v ? v.to : undefined) ?? null, precision: (v && "precision" in v ? v.precision : undefined) || "day",
                  zone: (v && "zone" in v ? v.zone : undefined) || "UTC" });
     }
   } else if (sel.event_role !== undefined) {
     const r = readers.events.eventsFor({ entity, limit: 500, viewer });
-    const placed = !r || r.ok === false || !("events" in r) ? [] : Array.isArray(r.events) ? r.events : [];
-    for (const e of [...placed, ...(r && "placed_nowhere" in r && Array.isArray(r.placed_nowhere) ? r.placed_nowhere : [])]) {
+    /** @type {EventsRead | null} */
+    const read = r && ("events" in r || "placed_nowhere" in r) ? r : null;
+    const placed = !read || read.ok === false || !("events" in read) ? [] : isList(read.events) ? read.events : [];
+    for (const e of [...placed, ...(read && "placed_nowhere" in read && isList(read.placed_nowhere) ? read.placed_nowhere : [])]) {
       if (!roleNames(e.roles).includes(sel.event_role)) continue;
-      /** @type {Record<string, unknown>} */
+      /** @type {Members} */
       const w = isObj(e.when) ? e.when : {};
       /** @type {unknown} */
       const id = e.event_id ?? e.id ?? null;
-      if (!filled(id)) continue;
+      if (typeof id !== "string" || !filled(id)) continue;
       out.push({ row: { module: "events", id }, counterparty: id, from: w.start ?? null, to: w.end ?? w.start ?? null,
                  precision: w.precision || "day", zone: w.zone || "UTC" });
     }
@@ -198,14 +206,14 @@ function factsAt(readers, entity, sel, viewer) {
       const payer = partyEntity(f.from), payee = partyEntity(f.to);
       const mine = sel.side === "payer" ? payer : payee;
       if (mine !== entity) continue;
-      /** @type {Record<string, unknown>} */
-      const p = isObj(f.period) ? f.period : {};
+      const p = isObj(f.period) ? f.period : null;
       /* money's facts always carry `fact_id` (its FactView; money's #view_ never writes an `id`). */
       /** @type {unknown} */
       const id = f.fact_id ?? null;
-      if (!filled(id)) continue;
+      if (typeof id !== "string" || !filled(id)) continue;
       out.push({ row: { module: "money", id }, counterparty: sel.side === "payer" ? payee : payer,
-                 from: p.from ?? null, to: p.to ?? null, precision: p.precision || "day", zone: p.zone || "UTC" });
+                 from: (p ? p.from : undefined) ?? null, to: (p ? p.to : undefined) ?? null,
+                 precision: (p ? p.precision : undefined) || "day", zone: (p ? p.zone : undefined) || "UTC" });
     }
   }
   return out;
@@ -225,7 +233,7 @@ function reach(readers, entity, hops, viewer) {
         if (l.withdrawn) continue;
         const a = l.from, b = l.to;
         const other = a === p ? b : a;
-        if (!filled(other) || seen.has(other)) continue;
+        if (typeof other !== "string" || !filled(other) || seen.has(other)) continue;
         seen.set(other, [...(seen.get(p) ?? []), { module: "lines", id: l.line_id ?? null }]);
         next.push(other);
       }
@@ -258,7 +266,7 @@ function joined(readers, cf, ct, join, viewer) {
 /** @param {Fact} f @param {Fact} t @param {Order | null | undefined} order @returns {boolean} */
 function ordered(f, t, order) {
   if (!order) return true;
-  if (!filled(f.to) || !filled(t.from)) return false;
+  if (typeof f.to !== "string" || !filled(f.to) || typeof t.from !== "string" || !filled(t.from)) return false;
   /* civil-time refuses (throws) a date-time whose precision or zone is not a string: no match, as the catch below answers */
   if (typeof f.precision !== "string" || typeof f.zone !== "string" || typeof t.precision !== "string" || typeof t.zone !== "string") return false;
   const a = { value: f.to, precision: f.precision, zone: f.zone }, b = { value: t.from, precision: t.precision, zone: t.zone };
@@ -298,7 +306,7 @@ export function evaluatePerson(readers, person, condition, viewer) {
         const cf = f.counterparty, ct = t.counterparty;
         const j = joined(readers, cf, ct, condition.join, viewer);
         /* a join is found only between two named counterparties (`joined`), so the second test refuses nothing more */
-        if (j === null || !filled(cf) || !filled(ct)) continue;
+        if (j === null || typeof cf !== "string" || !filled(cf) || typeof ct !== "string" || !filled(ct)) continue;
         const rows = [f.row, ...via, t.row, ...j];
         matches.push({ person, rows, derivation: { person, through: other === person ? null : other, from: f.row,
           to: t.row, hops: via, join: j, from_counterparty: cf, to_counterparty: ct } });

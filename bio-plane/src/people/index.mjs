@@ -53,8 +53,9 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 
 /** A value in one of this module's own SQL rows, as the store hands it over @typedef {string | number | bigint | null} SqlValue */
 /** One row the store's SQL reads, column name to value. @typedef {{ readonly [column: string]: SqlValue }} SqlRow */
-/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
- *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
+/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in); `databaseSize`, where the host
+ *  gives it, is read by the modules made over the same host (duties, record-core), never by this one.
+ *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>, readonly databaseSize?: number }} SqlHandle */
 /** A Durable Object's storage: its SQL handle, and the transaction record-core runs its work in. `storage` reads
  *  undefined on it, telling it from a state.
  *  @typedef {{ sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined }} PeopleStorage */
@@ -72,6 +73,7 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
  *   readonly now?: (() => string) | null }} PeopleDeps
  */
 /** An object read member by member. @typedef {{ readonly [member: string]: unknown }} Members */
+/** A list read entry by entry. @typedef {ReadonlyArray<unknown>} List */
 
 /**
  * A reason (R40): a word's key and its fills, drawn through `word(key, vars)`. @typedef {{ key: string, vars: WhyVars }} Why
@@ -307,11 +309,12 @@ const EDGES = ["start", "end"];
 /* The machine's reading viewer: a machine credential sees every row (membership R43), for evaluating checks. */
 const MACHINE_VIEWER = "class:daemon";
 
-/** @param {unknown} v @returns {v is string} */
+/* Whether `v` is a string with something written in it; where its kind is needed, `typeof` narrows it beside. */
+/** @param {unknown} v @returns {boolean} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown} v @returns {v is ReadonlyArray<unknown>} */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 /* Whether `v` is one of `list` (`includes`, which never matches a value of another type). */
 /** @template {string | number} T @param {ReadonlyArray<T>} list @param {unknown} v @returns {v is T} */
@@ -335,7 +338,7 @@ const answered = (w) => filled(w) || isKeyed(w);
    owner's reason as text); an owner's sentence is itself, and a key `word` cannot read is null. */
 /** @param {unknown} w @returns {string | null} */
 const sentenceOf = (w) => {
-  if (filled(w)) return w;
+  if (typeof w === "string" && filled(w)) return w;
   try { return isKeyed(w) ? word(w.key, isObj(w.vars) ? w.vars : {}) : null; } catch { return null; }
 };
 /* R40 (connection-grammar R6): a hop's undetermined reason is a `{key, vars}`; an owner's reason that is no key is the
@@ -368,7 +371,7 @@ const factIdOf = (f) => f.fact_id ?? f.id ?? null;
 /** @param {unknown} p @returns {unknown} */
 const partyEntity = (p) => (isObj(p) ? p.entity ?? null : typeof p === "string" ? p : null);
 /** @param {unknown} roles @returns {string[]} */
-const roleNames = (roles) => (isList(roles) ? roles.map((r) => (isObj(r) ? r.role : r)).filter(filled) : []);
+const roleNames = (roles) => (isList(roles) ? roles.map((r) => (isObj(r) ? r.role : r)).filter((v) => typeof v === "string").filter(filled) : []);
 /* The `by` of an act as a member id: a machine stamp names no member. */
 /** @param {unknown} by @returns {string | null} */
 const memberOf = (by) => (typeof by !== "string" || !by.trim() || isMachineIdentity(by) ? null
@@ -627,7 +630,7 @@ export class People {
   /** @param {unknown} id @param {string | null} [end] */
   #personRefusal(id, end = null) {
     const extra = end ? { end } : {};
-    if (!filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
+    if (typeof id !== "string" || !filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
     const e = this.#entity(id);
     if (!e || e.kind !== "person") {
       const detail = `${id} is registered as ${e ? `a ${e.kind}` : "something"}, not a person`;
@@ -640,7 +643,7 @@ export class People {
   /** @param {unknown} id @param {string | null} [end] */
   #claimableRefusal(id, end = null) {
     const extra = end ? { end } : {};
-    if (!filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
+    if (typeof id !== "string" || !filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
     const e = this.#entity(id);
     if (!e || !oneOf(CLAIM_ENTITY_KINDS, e.kind)) {
       const detail = localize("people.index.registered_no_claim_joins", "{id} is registered as {what}, which no identity claim joins (a person or an organisation)", { id: String(id), what: String(e ? `a ${e.kind}` : "something") });
@@ -678,7 +681,7 @@ export class People {
     const out = [];
     for (const x of listOf(r)) {
       const scheme = x.scheme;
-      if (!x.withdrawn && filled(scheme) && (filled(x.id) || filled(x.normal)))
+      if (!x.withdrawn && typeof scheme === "string" && filled(scheme) && (filled(x.id) || filled(x.normal)))
         out.push({ scheme, id: x.id ?? x.normal, normal: String(x.normal ?? x.id).trim().toLowerCase(), valid: isObj(x.valid) ? x.valid : null });
     }
     return out;
@@ -721,7 +724,7 @@ export class People {
       } catch { return { undetermined: true, why: why("people.why.owner_settle_validity") }; }
     };
     const r = judge(v);
-    if (r === "in" || r === "out" || !filled(currentThrough) || v.to !== null) return r;
+    if (r === "in" || r === "out" || typeof currentThrough !== "string" || !filled(currentThrough) || v.to !== null) return r;
     if (judge({ ...v, to: currentThrough, precision: "day" }) === "in") return "in";
     /* lines R21's composed reason takes its owner's as text; an owner's key is passed on as it answered (R40) */
     const owner = sentenceOf(r.why);
@@ -733,7 +736,7 @@ export class People {
     if (!isObj(valid)) return { refused: "valid", why: "a validity is {from, to, precision, zone}" };
     const precision = valid.precision || "day";
     if (!oneOf(PRECISIONS, precision)) return { refused: "precision", why: word("people.why.precision", { precision: String(precision) }) };
-    const zone = filled(valid.zone) ? valid.zone : "UTC";
+    const zone = typeof valid.zone === "string" && filled(valid.zone) ? valid.zone : "UTC";
     /** @type {ReadonlyArray<"from" | "to">} */
     const sides = ["from", "to"];
     for (const side of sides) {
@@ -770,7 +773,7 @@ export class People {
   /* A citation `{captureSha, extent}`: a capture the record holds, and an extent content judges (R9; R1's evidence). */
   /** @param {unknown} c @param {string} what @returns {CitationRefusal | null} */
   #citationRefusal(c, what) {
-    if (!isObj(c) || !filled(c.captureSha) || !isObj(c.extent))
+    if (!isObj(c) || typeof c.captureSha !== "string" || !filled(c.captureSha) || !isObj(c.extent))
       return { reason: "NO_CITATION", detail: `${what} cites a captured document and a part of it: {captureSha, extent}` };
     if (!this.#homeOf(c.captureSha))
       return { reason: "NO_CITATION", detail: `${what} names no captured document the record holds` };
@@ -779,7 +782,8 @@ export class People {
     let bad;
     try {
       canonicalExtent(c.extent);
-      const ctx = this.#content && typeof this.#content.contentContextFor === "function" ? this.#content.contentContextFor(c.captureSha) : {};
+      /* no context read: content's own default one */
+      const ctx = this.#content && typeof this.#content.contentContextFor === "function" ? this.#content.contentContextFor(c.captureSha) : undefined;
       bad = checkContentExtent(c.extent, ctx);
     } catch (e) { bad = { reason: "CONTENT_EXTENT_UNREADABLE", detail: String((isObj(e) && e.message) || e) }; }
     if (isObj(bad)) return { ...bad, reason: bad.reason || bad.code || "NO_CITATION", detail: bad.detail || `${what}'s extent is not a part of that capture` };
@@ -801,7 +805,7 @@ export class People {
   /** R1–R3. A claim between two registered entities of one kind, its grade earned from its basis.
    *  @param {ClaimArgs} [args] */
   claimIdentity({ a, b, kind, basis, evidence = null, project = null, note, by = null } = {}) {
-    if (!filled(a) || !filled(b)) return refuse("NO_ENDS", "a claim names two person records by id: a and b");
+    if (typeof a !== "string" || !filled(a) || typeof b !== "string" || !filled(b)) return refuse("NO_ENDS", "a claim names two person records by id: a and b");
     if (a === b) return refuse("SELF_CLAIM", "a claim is between two distinct person records");
     /** @type {Array<[string, string]>} */
     const ends = [[a, "a"], [b, "b"]];
@@ -826,7 +830,7 @@ export class People {
       return refuse("NO_EVIDENCE", `a ${basis} claim carries its evidence: each end's cited record and what it rests on`);
     const why = clean(note);
     if (!why) return refuse("NO_NOTE", "a claim carries a note in the claimant's own words");
-    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project"))
+    if (typeof project === "string" && filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project"))
       return noSuchProject(project);
     for (const end of ["a", "b"]) {
       if (!given || !hasEvidence || given[end] === undefined) continue;
@@ -902,7 +906,7 @@ export class People {
        each, valid at its record's date (civil-time.validAt). */
     if (!shared) return { failed: word("people.two_records_share") };
     const ls = isObj(ev.lines) ? ev.lines : null;
-    if (!ls || !filled(ls.a) || !filled(ls.b)) return { failed: localize("people.index.evidence_names_cited_line", "the evidence names the cited line held by each record (lines: {a, b})") };
+    if (!ls || typeof ls.a !== "string" || !filled(ls.a) || typeof ls.b !== "string" || !filled(ls.b)) return { failed: localize("people.index.evidence_names_cited_line", "the evidence names the cited line held by each record (lines: {a, b})") };
     /** @param {string} id @returns {Members | null} */
     const read = (id) => {
       try {
@@ -1072,7 +1076,7 @@ export class People {
   /** R5: the identity cluster of a person as the viewer sees it, every link a recorded claim.
    *  @param {{ entityId?: unknown, viewer?: unknown }} [args] */
   identityOf({ entityId, viewer = null } = {}) {
-    if (!filled(entityId)) return noEntity("an identity cluster is read for one person, by its entity id");
+    if (typeof entityId !== "string" || !filled(entityId)) return noEntity("an identity cluster is read for one person, by its entity id");
     if (this.#denied(viewer)) return People.#noViewer();
     if (!this.#entities.has(entityId)) return { ok: true, found: false, entity_id: entityId };
     const c = this.#cluster(entityId, viewer);
@@ -1182,7 +1186,7 @@ export class People {
    *  @param {PersonFactArgs} [args] */
   recordPersonFact({ person, kind, value, valid, citation: given, question = null, by = null } = {}) {
     const citation = People.#cited(given);
-    if (!filled(person)) return noSuchEntity(person ?? null);
+    if (typeof person !== "string" || !filled(person)) return noSuchEntity(person ?? null);
     /* R9: a person or an organisation; an organisation takes only ORGANISATION_FACT_KINDS (C7, K4303) */
     const bad = this.#claimableRefusal(person);
     /* a claimable refusal of NOT_A_PERSON is of an entity no claim joins, which `#personRefusal` refuses too */
@@ -1230,7 +1234,7 @@ export class People {
     if (!why) return refuse("NO_REASON", "a withdrawal says why the fact was wrong; it is kept beside the fact");
     const table = this.#factTable(factId);
     /* `#factTable` answers a table only for a filled id */
-    if (!table || !filled(factId)) return refuse("NO_SUCH_FACT", "no person fact with that id is held", { fact_id: factId ?? null });
+    if (!table || typeof factId !== "string" || !filled(factId)) return refuse("NO_SUCH_FACT", "no person fact with that id is held", { fact_id: factId ?? null });
     /** @type {FactRow | null} */
     const f = this.#one(`SELECT * FROM ${table} WHERE fact_id=?`, factId);
     if (f?.withdrawn_at)
@@ -1243,7 +1247,7 @@ export class People {
   /* R9: the viewer an act's stamp reads as: a member's session, or the machine's own credential. */
   /** @param {unknown} by @returns {string | null} */
   static #actorViewer(by) {
-    if (!filled(by)) return null;
+    if (typeof by !== "string" || !filled(by)) return null;
     if (isMachineIdentity(by)) return by;
     const m = memberOf(by);
     return m ? `member:${m}` : null;
@@ -1252,7 +1256,7 @@ export class People {
      an unseen one answer alike. */
   /** @param {unknown} id @param {unknown} viewer @returns {boolean} */
   #questionSeen(id, viewer) {
-    if (!filled(id) || this.#denied(viewer)) return false;
+    if (typeof id !== "string" || !filled(id) || this.#denied(viewer)) return false;
     const b = this.#record.bundleInfo(id);
     return !!b && b.type === "inquiry" && this.#membership.inSight(id, viewer) === true;
   }
@@ -1368,11 +1372,11 @@ export class People {
   }
   /** @param {unknown} id @returns {ExpungeTarget | null} */
   #expungeTarget(id) {
-    if (isObj(id) && filled(id.source) && filled(id.person)) {
+    if (isObj(id) && typeof id.source === "string" && filled(id.source) && typeof id.person === "string" && filled(id.person)) {
       return this.#has(`SELECT 1 AS x FROM source_person_links WHERE source=? AND person=?`, id.source, id.person)
         ? { table: "source_person_links", key: { source: id.source, person: id.person } } : null;
     }
-    if (!filled(id)) return null;
+    if (typeof id !== "string" || !filled(id)) return null;
     const t = this.#factTable(id);
     if (t) return { table: t, key: { fact_id: id } };
     if (this.#has(`SELECT 1 AS x FROM identity_claims WHERE claim_id=?`, id)) return { table: "identity_claims", key: { claim_id: id } };
@@ -1400,7 +1404,7 @@ export class People {
   recordedBy({ captureSha, extent = null, limit = null, viewer = null } = {}) {
     if (viewer === undefined || viewer === null || (typeof viewer === "string" && viewer.trim() === ""))
       return People.#shapeRefusal("VIEWER_MISSING", "a read names the member reading, stamped by the control plane; with none, nothing is answered");
-    if (!filled(captureSha)) return refuse("NO_SHA", "the read names the capture whose passages were cited (captureSha)");
+    if (typeof captureSha !== "string" || !filled(captureSha)) return refuse("NO_SHA", "the read names the capture whose passages were cited (captureSha)");
     const want = extent === undefined || extent === null ? null : extent;
     if (want !== null && !(isObj(want) && typeof want.kind === "string" && Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, want.kind)))
       return People.#shapeRefusal("EXTENT_MALFORMED", `an extent is one of content's kinds (${Object.keys(CONTENT_EXTENT_KINDS).join(", ")}) with its fields`);
@@ -1469,7 +1473,7 @@ export class People {
   /* The common opening of a read: the entity named, the viewer stamped, the person registered. */
   /** @param {unknown} entityId @param {unknown} viewer @param {string} what */
   #readOpen(entityId, viewer, what) {
-    if (!filled(entityId)) return { refusal: noEntity(`${what} is read for one person, by its entity id`) };
+    if (typeof entityId !== "string" || !filled(entityId)) return { refusal: noEntity(`${what} is read for one person, by its entity id`) };
     if (this.#denied(viewer)) return { refusal: People.#noViewer() };
     /** @type {{ ok: true, found: false, entity_id: string }} the person not registered */
     const absent = { ok: true, found: false, entity_id: entityId };
@@ -1487,10 +1491,10 @@ export class People {
   /* R15 (N573): a holds line's title as its basis words it (lines' `title`), or null, "not stated"; never one composed
      from the office or the capacity. */
   /** @param {Members} l @returns {string | null} */
-  static #title(l) { return l.kind === "holds" && filled(l.title) ? l.title : null; }
+  static #title(l) { return l.kind === "holds" && typeof l.title === "string" && filled(l.title) ? l.title : null; }
   /* lines R21: the day an open-ended holds line is stated current through, as its owner answers it to this viewer. */
   /** @param {unknown} l @returns {string | null} */
-  static #through(l) { return isObj(l) && isObj(l.current_through) && filled(l.current_through.day) ? l.current_through.day : null; }
+  static #through(l) { return isObj(l) && isObj(l.current_through) && typeof l.current_through.day === "string" && filled(l.current_through.day) ? l.current_through.day : null; }
   /* Every unwithdrawn line of the members, of these kinds, from the member's end; `truncated` when an owner's list was cut. */
   /** @param {ReadonlyArray<string>} members @param {ReadonlyArray<string>} kinds @param {unknown} viewer
    *  @returns {{ items: LineItem[], truncated: boolean }} */
@@ -1714,7 +1718,7 @@ export class People {
     /** @param {Members} e @param {string} m @param {ReadonlyArray<string>} as */
     const put = (e, m, as) => {
       const id = eventId(e);
-      if (!filled(id)) return;
+      if (typeof id !== "string" || !filled(id)) return;
       const held = byId.get(id) || { event_id: id, kind: e.kind ?? null, when: e.when ?? null, members: [], as: [] };
       if (!held.members.includes(m)) held.members.push(m);
       for (const r of as) if (!held.as.includes(r)) held.as.push(r);
@@ -1792,7 +1796,7 @@ export class People {
     if (!absent(office) && !(filled(office) && oneOf(ORG_KINDS, this.#entity(office)?.kind)))
       return bad("office", "the entity id of a body the record follows (an organisation)");
     const named = absent(namedIn) ? "any" : namedIn;
-    if (!filled(named)) return bad("namedIn", "any, mine, or a project's id");
+    if (typeof named !== "string" || !filled(named)) return bad("namedIn", "any, mine, or a project's id");
     const days = absent(since) ? null : Number(since);
     if (days !== null && !oneOf(DIRECTORY_SINCE, days)) return bad("since", `one of ${DIRECTORY_SINCE.join(", ")} days`);
     const cap = absent(limit) ? DIRECTORY_DEFAULT : Number(limit);
@@ -1835,7 +1839,7 @@ export class People {
       if (m.object_type === "inquiry") t.questions.add(m.bundle_id);
       const project = m.object_type === "project" ? m.bundle_id : filled(m.project) ? m.project : null;
       if (project && projectSeen(project)) t.projects.add(project);
-      const ms = filled(m.registered) ? Date.parse(m.registered) : NaN;
+      const ms = typeof m.registered === "string" && filled(m.registered) ? Date.parse(m.registered) : NaN;
       const at = Number.isNaN(ms) ? null : new Date(ms).toISOString();
       if (at && (t.newest === null || at > t.newest)) t.newest = at;
     }
@@ -1901,7 +1905,7 @@ export class People {
     try { k = JSON.parse(Buffer.from(c, "base64url").toString("utf8")); } catch { return false; }
     if (!isList(k) || k.length !== 3) return false;
     const [mine, newest, entity] = k;
-    if (!oneOf([0, 1], mine) || !(newest === null || typeof newest === "string") || !filled(entity)) return false;
+    if (!oneOf([0, 1], mine) || !(newest === null || typeof newest === "string") || typeof entity !== "string" || !filled(entity)) return false;
     return { mine: mine === 1, newest_added: newest, entity };
   }
 
@@ -1913,11 +1917,11 @@ export class People {
     const ent = this.#entity(e.entity_id) || {};
     const name = ent.label ?? null;
     const words = [name, ...(isList(ent.aliases) ? ent.aliases.filter((a) => !(isObj(a) && a.withdrawn)).map((a) => (isObj(a) ? a.alias : undefined)) : [])]
-      .filter(filled).map((s) => s.trim().replace(/\s+/g, " ").toLowerCase());
+      .filter((v) => typeof v === "string").filter(filled).map((s) => s.trim().replace(/\s+/g, " ").toLowerCase());
     /* R38 (N1050): beside the note, who wrote it (entities' declared_by) and whether that author is a machine identity,
        so a screen tells setup's seeding from a member's words without reading the note's text */
     if (e.kind !== "person") {
-      const noteBy = filled(ent.declared_by) ? ent.declared_by : null;
+      const noteBy = typeof ent.declared_by === "string" && filled(ent.declared_by) ? ent.declared_by : null;
       return { name, words, posts: [], today: { kind: e.kind, sector: ent.sector ?? null, note: ent.note ?? null, note_by: noteBy,
                                                 machine: isMachineIdentity(noteBy) === true },
                ...(e.kind === "office" ? { holders: this.#holdersOf(e.entity_id, today, viewer) } : undefined) };
@@ -1941,7 +1945,7 @@ export class People {
         if (lineFrom(u) === office.entity && heldOn(u)) { body = label(lineTo(u)); if (body) break; }
       posts.push({ line_id: lineId(l), title: People.#title(l), capacity: l.capacity ?? null, office, body });
     }
-    for (const x of posts) for (const s of [x.office.label, x.body?.label, x.title]) if (filled(s)) words.push(s.trim().replace(/\s+/g, " ").toLowerCase());
+    for (const x of posts) for (const s of [x.office.label, x.body?.label, x.title]) if (typeof s === "string" && filled(s)) words.push(s.trim().replace(/\s+/g, " ").toLowerCase());
     return { name, words, posts, today: { posts } };
   }
 
@@ -1954,7 +1958,7 @@ export class People {
     const held = this.#lines ? this.#lines.linesOf({ entity: office, kinds: ["holds"], direction: "to", limit: READ_LIST_MAX, viewer }) : null;
     for (const l of listOf(held)) {
       const who = lineFrom(l);
-      if (l.withdrawn || l.kind !== "holds" || lineTo(l) !== office || !filled(who) || found.has(who)) continue;
+      if (l.withdrawn || l.kind !== "holds" || lineTo(l) !== office || typeof who !== "string" || !filled(who) || found.has(who)) continue;
       if (People.#judge(l.valid, today, People.#through(l)) === "out") continue;
       const e = this.#entity(who);
       if (e && e.kind === "person") found.set(who, { entity: who, label: e.label ?? null });
@@ -1997,7 +2001,7 @@ export class People {
    *  answer with its level. Roster rows are never copied into lines.
    *  @param {{ organisation?: unknown, at?: unknown, viewer?: unknown }} [args] */
   staffingAt({ organisation, at, viewer = null } = {}) {
-    if (!filled(organisation)) return noEntity("staffing is read for one organisation, by its entity id");
+    if (typeof organisation !== "string" || !filled(organisation)) return noEntity("staffing is read for one organisation, by its entity id");
     if (this.#denied(viewer)) return People.#noViewer();
     if (!this.#entities.has(organisation)) return noSuchEntity(organisation);
     if (at === undefined || at === null || at === "") return refuse("NO_DATE", "staffing is read as of a date (at)");
@@ -2005,7 +2009,7 @@ export class People {
     /** @type {unknown} */
     const s = this.#lines.structureAt({ entity: organisation, at, kinds: ["part_of"], viewer });
     const parts = isObj(s) ? (isList(s.held) ? s.held.filter(isObj) : listOf(s)) : [];
-    for (const l of parts) { const from = lineFrom(l); if (l.kind === "part_of" && lineTo(l) === organisation && filled(from) && !units.includes(from)) units.push(from); }
+    for (const l of parts) { const from = lineFrom(l); if (l.kind === "part_of" && lineTo(l) === organisation && typeof from === "string" && filled(from) && !units.includes(from)) units.push(from); }
     /** @type {StaffItem[]} */
     const held = [];
     /** @type {Array<StaffItem & { undetermined: { why: Why | OwnerWhy } }>} */
@@ -2093,8 +2097,8 @@ export class People {
    *  @param {{ member?: unknown, viewer?: unknown }} [args]
    *  @returns {{ ok: true, member: string | null, count: number, ties: TieView[], truncated?: boolean }} */
   tiesOf({ member, viewer = null } = {}) {
-    const m = filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : viewerMember(viewer);
-    if (!filled(m) || !this.#seesTies(m, viewer)) return { ok: true, member: m ?? null, count: 0, ties: [] };
+    const m = typeof member === "string" && filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : viewerMember(viewer);
+    if (typeof m !== "string" || !filled(m) || !this.#seesTies(m, viewer)) return { ok: true, member: m ?? null, count: 0, ties: [] };
     /** @type {TieRow[]} */
     const rows = this.#rows(`SELECT * FROM member_ties WHERE member=? ORDER BY at, tie_id LIMIT ?`, m, READ_LIST_MAX + 1);
     return { ok: true, member: m, count: Math.min(rows.length, READ_LIST_MAX), ties: rows.slice(0, READ_LIST_MAX).map(People.#tieView),
@@ -2105,7 +2109,7 @@ export class People {
    *  @param {{ entities?: unknown, member?: unknown, viewer?: unknown }} [args]
    *  @returns {{ ok: true, member: string | null, ties: TieView[] }} */
   tiesConcerning({ entities, member, viewer = null } = {}) {
-    const m = filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : null;
+    const m = typeof member === "string" && filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : null;
     const want = isList(entities) ? entities.filter(filled) : [];
     if (!m || !this.#seesTies(m, viewer) || !want.length) return { ok: true, member: m, ties: [] };
     /** @type {TieRow[]} */
@@ -2122,13 +2126,13 @@ export class People {
    *  @param {{ source?: unknown, person?: unknown, evidence?: unknown, sight?: unknown, by?: unknown }} [args] */
   linkSourceToPerson({ source, person, evidence, sight, by = null } = {}) {
     if (!memberOf(by)) return refuse("MEMBER_ACT_ONLY", "a source is linked to a person only by a member's own act");
-    if (!filled(source) || !this.#sourceHeld(source, by)) return refuse("NO_SUCH_SOURCE", "no source with that id is held", { source: source ?? null });
+    if (typeof source !== "string" || !filled(source) || !this.#sourceHeld(source, by)) return refuse("NO_SUCH_SOURCE", "no source with that id is held", { source: source ?? null });
     if (!filled(person)) return noSuchEntity(person ?? null);
     const bad = this.#personRefusal(person);
     if (bad) return bad;
     const ev = clean(evidence);
     if (!ev) return refuse("NO_EVIDENCE", "a link from a source to a person carries its evidence");
-    const list = isList(sight) ? [...new Set(sight.filter(filled).map((s) => (s.startsWith("member:") ? s.slice(7) : s)))] : [];
+    const list = isList(sight) ? [...new Set(sight.filter((v) => typeof v === "string").filter(filled).map((s) => (s.startsWith("member:") ? s.slice(7) : s)))] : [];
     if (!list.length) return refuse("NO_SIGHT_LIST", "a link from a source to a person names the members who may read it");
     const at = this.#now(), stamp = String(by);
     /* N617: a later link of the same pair governs; the one it replaces is kept, with who replaced it and when */
@@ -2186,7 +2190,7 @@ export class People {
       let admitted = null;
       for (const r of rows) {
         const l = json(r.sight_json);
-        const list = (isList(l) ? l : []).filter(filled);
+        const list = (isList(l) ? l : []).filter((v) => typeof v === "string").filter(filled);
         admitted = admitted === null ? [...new Set(list)] : admitted.filter((m) => list.includes(m));
       }
       return admitted === null ? [] : admitted.sort();
@@ -2208,18 +2212,18 @@ export class People {
     if (err) return refuse("BAD_CONDITION", err);
     const den = clean(denominator, 400);
     if (!den) return refuse("NO_DENOMINATOR", "a check names the set it counts against");
-    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project")) return noSuchProject(project);
+    if (typeof project === "string" && filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project")) return noSuchProject(project);
     if (!filled(by)) return noBy("a check");
     const machine = isMachineIdentity(by) ? 1 : 0;
     const at = this.#now(), stamp = String(by);
-    const proj = filled(project) ? project : null;
-    if (filled(check)) {
+    const proj = typeof project === "string" && filled(project) ? project : null;
+    if (typeof check === "string" && filled(check)) {
       /** @type {{ v: number | null, m: number | null } | null} */
       const prior = this.#one(`SELECT MAX(version) AS v, MAX(machine) AS m FROM interest_checks WHERE check_id=?`, check);
       if (!prior || prior.v == null) return refuse("NO_SUCH_CHECK", "no check with that id is held", { check });
       const v = Number(prior.v) + 1;
       this.#sql.exec(`INSERT INTO interest_checks (check_id,version,name,condition_json,denominator,project,machine,by_actor,at)
-                      VALUES (?,?,?,?,?,?,?,?,?)`, check, v, n, JSON.stringify(condition), den, filled(project) ? project : null,
+                      VALUES (?,?,?,?,?,?,?,?,?)`, check, v, n, JSON.stringify(condition), den, typeof project === "string" && filled(project) ? project : null,
                      Number(prior.m) ? 1 : machine, stamp, at);
       this.#changed(check, proj);
       return { ok: true, check, version: v, at };
@@ -2263,10 +2267,10 @@ export class People {
    *  @param {{ check?: unknown, project?: unknown, on?: unknown, by?: unknown }} [args]
    *  @returns {Refusal | NoSuchProjectRefusal<unknown> | { ok: true, check: string, project: string, on: boolean, at: string }} */
   switchCheck({ check, project, on, by = null } = {}) {
-    if (!filled(check) || !this.#has(`SELECT 1 AS x FROM interest_checks WHERE check_id=?`, check))
+    if (typeof check !== "string" || !filled(check) || !this.#has(`SELECT 1 AS x FROM interest_checks WHERE check_id=?`, check))
       return refuse("NO_SUCH_CHECK", "no check with that id is held", { check: check ?? null });
     const who = memberOf(by);
-    if (!filled(project) || !who || !this.#membership.inSight(project, `member:${who}`)) return noSuchProject(project ?? null);
+    if (typeof project !== "string" || !filled(project) || !who || !this.#membership.inSight(project, `member:${who}`)) return noSuchProject(project ?? null);
     if (typeof on !== "boolean") return refuse("NO_SWITCH", "a switch says on: true or on: false");
     const at = this.#now();
     this.#sql.exec(`INSERT INTO interest_check_switches (check_id,project,is_on,by_actor,at) VALUES (?,?,?,?,?)`, check, project, on ? 1 : 0, String(by), at);
@@ -2527,7 +2531,7 @@ export class People {
       const ev = isObj(evidenceOf) ? evidenceOf : {};
       /** @type {Array<{ source: string, extent: unknown, end: string }>} */
       const cited = [];
-      for (const e of ["a", "b"]) { const x = ev[e]; if (isObj(x) && filled(x.captureSha)) cited.push({ source: x.captureSha, extent: x.extent ?? null, end: e }); }
+      for (const e of ["a", "b"]) { const x = ev[e]; if (isObj(x) && typeof x.captureSha === "string" && filled(x.captureSha)) cited.push({ source: x.captureSha, extent: x.extent ?? null, end: e }); }
       const evidence = cited.length ? cited : [{ source: `testimony:${c.by_actor ?? "a member"}`, statement: c.note }];
       /* R40 (N1226; connection-grammar R6): an undetermined hop's reason is its `{key, vars}`, passed on as civil-time answers it */
       items.push({ id: c.claim_id, from: c.a, to: c.b, kind: c.kind, owner: MODULE, valid, evidence,
