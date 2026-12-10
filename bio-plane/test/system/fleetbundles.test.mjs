@@ -80,8 +80,10 @@ import {
   planeMember, assetsOf, optionsFor, isContainer, isGuarded,
   BUDGET, MIB, sizeVerdict, startVerdict, measureStart, budgetReport, releaseBindingFindings, ASCII_RECIPE,
 } from "../../scripts/fleet-bundle.mjs";
+/** @import { Block, BundleBlock, FleetMember, BundledMember, Manifest, Built, FreshResult } from "../../scripts/fleet-bundle.mjs" */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -90,7 +92,32 @@ const t = (label, got, want) => {
 /* A finding is a failure. Printing them is not decoration: the item's acceptance
    is that the gate FAILS **NAMING THE MEMBER**, and a reader who cannot see the
    name cannot act on the red. */
+/** @param {string[]} findings */
 const show = (findings) => { for (const f of findings) console.log(`         ! ${f}`); };
+
+/* The member kinds `fleet-bundle.mjs` states, narrowed here where this suite already relies on them: a member it
+   builds declares its bundle, a container member it lists has its image, and a fresh build it reads did run. Where
+   one does not hold, the suite stops, as reading the missing part did. */
+/** @param {FleetMember | undefined} m @returns {BundledMember} m, with its bundle */
+const bundledOf = (m) => {
+  if (!m || !m.bundle) throw new TypeError(`${m ? m.name : "the member"} declares no bundle`);
+  return { ...m, bundle: m.bundle };
+};
+/** The members that declare a bundle, in order. @param {FleetMember[]} list @returns {BundledMember[]} */
+const bundledIn = (list) => list.flatMap((m) => (m.bundle ? [{ ...m, bundle: m.bundle }] : []));
+/** @param {Block | null | undefined} b @returns {Block} */
+const blockOf = (b) => {
+  if (!b) throw new TypeError("the member has no image block");
+  return b;
+};
+/** @param {FreshResult} r @returns {{findings: string[], built: Built}} r, a build that ran */
+const ranFresh = (r) => {
+  if (!r.checked) throw new TypeError(r.reason);
+  return r;
+};
+/** `freshBuildRunnable`, where a member with no committed manifest names no vendored input and so is runnable.
+ *  @param {FleetMember} m @param {Manifest | null | undefined} manifest */
+const runnableHere = (m, manifest) => (manifest ? freshBuildRunnable(m, manifest) : { runnable: true, reason: null });
 
 /* THE FLOOR, and it is a ratchet rather than a count. The member walk is
    DISCOVERY-driven (D-117), which is right and has one hole: a member that stops
@@ -121,7 +148,7 @@ t("members discovered by their own marker file, never a list kept here",
   members.map((m) => m.name), ["agent-runner", "agent-worker", "file-scanner", "ocr-worker", "pdf-worker", "sheet-worker"]);
 t("agent-runner and file-scanner are listed as container members, each with its images (R24)",
   members.filter(isContainer).map((m) => [m.name, m.kind,
-    ...(m.containers ? m.containers.map((c) => c.image.repository) : [m.image.repository])]),
+    ...(m.containers ? m.containers.map((c) => c.image.repository) : [blockOf(m.image).repository])]),
   [["agent-runner", "container", "docker.io/civicsmith/agent-runner"],
    ["file-scanner", "container", "docker.io/civicsmith/file-scanner-scanner", "docker.io/civicsmith/file-scanner-renderer"]]);
 
@@ -136,7 +163,7 @@ const off = new Set(prov.off.map((r) => r.path));
 const reproducible = members.filter((m) => {
   if (!m.bundle) return false;
   const p = memberPaths(m);
-  return !prov.verified || [p.marker, p.artifact, p.manifest].every((x) => !off.has(x));
+  return !prov.verified || [p.marker, p.artifact, p.manifest].every((x) => x === null || !off.has(x));   /* `off` holds paths only, never null */
 }).length;
 const counted = members.filter((m) => m.bundle).length;
 if (reproducible !== counted)
@@ -150,7 +177,8 @@ t("every discovered member declares one — a member with no `bundle` block is N
 
 /* The committed bytes are taken HERE, before a single build runs anywhere in
    this file. Everything downstream compares against this snapshot. */
-const committedOf = new Map();
+/** @type {Map<string, Buffer | null>} */
+const committedOf = new Map([]);
 for (const m of members) {
   if (!m.bundle) continue;
   try { committedOf.set(m.name, readFileSync(join(m.abs, m.bundle.outfile))); }
@@ -158,7 +186,8 @@ for (const m of members) {
 }
 
 console.log("\n--- 2 · THE DEPENDENCY-FREE ARM: the committed artifact against the sources it was built from ---");
-const manifests = new Map();
+/** @type {Map<string, Manifest | null>} */
+const manifests = new Map([]);
 for (const m of members) {
   const { findings, manifest } = verifyStatic(m);
   manifests.set(m.name, manifest);
@@ -190,10 +219,11 @@ console.log("\n--- 2a · the manifest records the inputs it actually has, includ
      against a list: the committed manifest records exactly the first-party files a fresh build of the member reaches
      (esbuild's own metafile, nothing written), each with its size, and the manifest's recipe names the member's entry
      as one of them. */
-  const agentMember = members.find((m) => m.name === "agent-worker");
+  const agentMember = bundledOf(members.find((m) => m.name === "agent-worker"));
   const reached = (await buildMember(agentMember, { write: false })).inputs
     .filter((i) => !i.path.split("/").includes("node_modules"));
   const recorded = agent?.inputs || [];
+  /** @param {{path: string}} a @param {{path: string}} b @returns {number} */
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   t("agent-worker's recorded inputs are exactly the first-party files a fresh build of it reaches — none missing, none extra",
     recorded.map((i) => i.path).sort(), reached.map((i) => i.path).sort());
@@ -223,7 +253,8 @@ console.log("\n--- 2a · the manifest records the inputs it actually has, includ
   /* T50-1 (BUNDLER #19; B2/B3, OCR-WORKER #6's R23; K3268): asserted against what a fresh build reaches, never a hand
      list: the cross-tree inputs the manifest records are exactly those the build reaches, and they still span both the
      renderer's tree and the plane's. */
-  const ocrMember = members.find((m) => m.name === "ocr-worker");
+  const ocrMember = bundledOf(members.find((m) => m.name === "ocr-worker"));
+  /** @param {ReadonlyArray<{readonly path: string}>} list @returns {string[]} */
   const ocrCross = (list) => list.map((i) => i.path).filter((p) => p.startsWith("../")).sort();
   const ocrReached = (await buildMember(ocrMember, { write: false })).inputs.filter((i) => !i.path.split("/").includes("node_modules"));
   t("ocr-worker's recorded cross-tree inputs are exactly those a fresh build of it reaches — none missing, none extra",
@@ -273,15 +304,16 @@ console.log("\n--- 3 · THE BYTE-IDENTITY ARM: a fresh build of the SOURCE again
    pdf-worker's boundary comments and this arm read 84/3 on identical source. The flag is asserted HERE, on the
    recipe, because a real install has no symlink and the byte arm below cannot see the defect on it: this line
    is what fails on EVERY layout when the flag is dropped (fleetbundles.control.mjs arm 9). */
-for (const m of [...members.filter((x) => x.bundle), planeMember()])
+for (const m of [...bundledIn(members), planeMember()])
   t(`${m.name}: its build recipe preserves symlinks, so the install layout cannot reach the bytes`,
     optionsFor(m).preserveSymlinks, true);
+/** @type {string[]} */
 const freshRan = [];
 for (const m of members) {
   if (!m.bundle) continue;
   const committed = committedOf.get(m.name);
   if (!committed) { t(`${m.name}: the committed artifact is readable`, false, true); continue; }
-  const { runnable, reason } = freshBuildRunnable(m, manifests.get(m.name) || {});
+  const { runnable, reason } = runnableHere(m, manifests.get(m.name));
   if (!runnable) {
     /* SKIPPED LOUDLY AND BY NAME — D-93's treatment, never a silent pass and
        never folded into the green figure. The arm above still covered this
@@ -290,7 +322,7 @@ for (const m of members) {
     console.log(`        (the dependency-free input-hash arm in section 2 DID run for ${m.name})`);
     continue;
   }
-  const { findings, built } = await verifyFresh(m, committed);
+  const { findings, built } = ranFresh(await verifyFresh(m, committed));
   show(findings);
   t(`${m.name}: a fresh build of ${m.bundle.entry} is byte-identical to the committed ${m.bundle.outfile}`,
     findings, []);
@@ -321,8 +353,9 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
         manifest: "dist/probe-worker.bundle.json", external: ["cloudflare:workers", "node:*"],
       },
     }));
-    const probe = discoverMembers(root).find((m) => m.name === "probe-worker");
-    t("the synthetic member is discovered by the same walk the real ones are", !!probe, true);
+    const discovered = discoverMembers(root).find((m) => m.name === "probe-worker");
+    t("the synthetic member is discovered by the same walk the real ones are", !!discovered, true);
+    const probe = bundledOf(discovered);
 
     await writeMember(probe);
     t("(a) freshly built and freshly manifested, it verifies GREEN", verifyStatic(probe).findings, []);
@@ -339,7 +372,7 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
       armed.some((f) => f.includes("STALE BUNDLE")), true);
     const armedFresh = await verifyFresh(probe, readFileSync(join(dir, probe.bundle.outfile)));
     t("(b) the byte-identity arm fails on the same change, independently",
-      armedFresh.findings.length > 0, true);
+      ranFresh(armedFresh).findings.length > 0, true);
 
     /* RESTORE, verified by CONTENT and by sha256 — never by "I wrote it back". */
     writeFileSync(depPath, before);
@@ -361,10 +394,12 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
     t("(d) GREEN again", verifyStatic(probe).findings, []);
 
     /* ARM: the guard DELETED. */
+    /** @type {FleetMember} */
     const noBundle = { ...probe, bundle: null };
     const gone = verifyStatic(noBundle).findings;
+    const [goneFirst] = gone;   /* there when there is one */
     t("(e) a member that stops declaring a `bundle` block is NAMED, not silently dropped",
-      gone.length === 1 && gone[0].startsWith("probe-worker:") && /no .bundle. block/.test(gone[0]), true);
+      gone.length === 1 && goneFirst !== undefined && goneFirst.startsWith("probe-worker:") && /no .bundle. block/.test(goneFirst), true);
 
     /* ---- CPDF-10's ARM, PROVED ON A SUBJECT THIS SUITE FULLY CONTROLS -------
      * The upload-part arm gets the same treatment every other arm here gets:
@@ -375,7 +410,12 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
     mkdirSync(join(dir, "assets"), { recursive: true });
     const assetPath = join(dir, "assets/model.bin");
     writeFileSync(assetPath, Buffer.from("MODEL-v1"));
-    const withAsset = { ...probe, bundle: { ...probe.bundle, assets: ["assets/model.bin"] } };
+    /** The parts the member declares, as its `bundle` block holds them. @type {unknown} */
+    const oneAsset = ["assets/model.bin"];
+    /** @type {BundleBlock} */
+    const oneAssetBundle = { ...probe.bundle, assets: oneAsset };
+    /** @type {BundledMember} */
+    const withAsset = { ...probe, bundle: oneAssetBundle };
     await writeMember(withAsset);
     t("(f) a member declaring an upload part builds and verifies GREEN",
       verifyStatic(withAsset).findings, []);
@@ -410,7 +450,12 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
        have: a member that GAINS a part the manifest never recorded. Without it
        a member could acquire an unhashed upload part simply by being rebuilt
        against an older library, and every other arm would stay green. */
-    const gainsOne = { ...probe, bundle: { ...probe.bundle, assets: ["assets/model.bin", "assets/extra.bin"] } };
+    /** @type {unknown} */
+    const twoAssets = ["assets/model.bin", "assets/extra.bin"];
+    /** @type {BundleBlock} */
+    const twoAssetBundle = { ...probe.bundle, assets: twoAssets };
+    /** @type {BundledMember} */
+    const gainsOne = { ...probe, bundle: twoAssetBundle };
     writeFileSync(join(dir, "assets/extra.bin"), Buffer.from("EXTRA"));
     t("(i) a member that DECLARES a part its manifest does not record is named — the direction that would otherwise fail open",
       verifyStatic(gainsOne).findings.some((f) => /records NO hash for it/.test(f) && f.includes("assets/extra.bin")), true);
@@ -482,11 +527,10 @@ console.log("\n--- 4 · THE GUARD PROVES IT CAN FAIL, on a subject this suite fu
 }
 
 console.log("\n--- 5 · the REAL members: the comparison is sensitive to their real sources ---");
-for (const m of members) {
-  if (!m.bundle) continue;
+for (const m of bundledIn(members)) {
   const committed = committedOf.get(m.name);
   if (!committed) continue;
-  if (!freshBuildRunnable(m, manifests.get(m.name) || {}).runnable) {
+  if (!runnableHere(m, manifests.get(m.name)).runnable) {
     console.log(`  SKIP  ${m.name}: needs its own install to rebuild (see section 3)`);
     continue;
   }
@@ -531,13 +575,16 @@ console.log("\n--- 7 · and the committed bytes really are a Worker: each boots 
   /* The property `newgroup` needs, driven rather than argued. A static scan says
      nothing resolves; this says the runtime agrees. Both members expose a GET
      `/version` that needs no plane and no bytes. */
-  for (const [name, extra] of [["agent-worker", { serviceBindings: { PLANE: () => new Response("{}") } }],
-                               ["pdf-worker", { r2Buckets: ["CAPTURES"] }],
-                               ["ocr-worker", { r2Buckets: ["CAPTURES"] }],
-                               /* T33-18a (K1515): the fourth member boots the same way, with its wasm part. */
-                               ["sheet-worker", { r2Buckets: ["CAPTURES"] }]]) {
+  /** What each member boots with beside its bundle. @type {Array<[string, {serviceBindings: {PLANE: () => Response}} | {r2Buckets: string[]}]>} */
+  const boots = [["agent-worker", { serviceBindings: { PLANE: () => new Response("{}") } }],
+                 ["pdf-worker", { r2Buckets: ["CAPTURES"] }],
+                 ["ocr-worker", { r2Buckets: ["CAPTURES"] }],
+                 /* T33-18a (K1515): the fourth member boots the same way, with its wasm part. */
+                 ["sheet-worker", { r2Buckets: ["CAPTURES"] }]];
+  for (const [name, extra] of boots) {
     const m = members.find((x) => x.name === name);
-    if (!m || !m.bundle || !committedOf.get(name)) { t(`${name}: present to boot`, false, true); continue; }
+    const committed = committedOf.get(name);
+    if (!m || !m.bundle || !committed) { t(`${name}: present to boot`, false, true); continue; }
     const p = join(m.abs, m.bundle.outfile);
     /* CPDF-10: A MEMBER WITH UPLOAD PARTS BOOTS WITH THEM, and the modules array
        is how a boot expresses that — `modules:true` cannot. The parts are typed
@@ -548,14 +595,15 @@ console.log("\n--- 7 · and the committed bytes really are a Worker: each boots 
        parts were missing would boot and then fail on its first page, which is
        why the version arm below asks the engine whether it is really there. */
     const assets = assetsOf(m);
+    /** @param {string} rel @returns {"CompiledWasm" | "Data"} */
     const wasmType = (rel) => (rel.endsWith(".wasm") ? "CompiledWasm" : "Data");
     const mf = new Miniflare({
       ...(assets.length
         ? { modulesRoot: m.abs,
-            modules: [{ type: "ESModule", path: p, contents: committedOf.get(name).toString("utf8") },
+            modules: [{ type: "ESModule", path: p, contents: committed.toString("utf8") },
                       ...assets.map((rel) => ({ type: wasmType(rel), path: join(m.abs, rel),
                                                 contents: readFileSync(join(m.abs, rel)) }))] }
-        : { modules: true, modulesRoot: "/", scriptPath: p, script: committedOf.get(name).toString("utf8") }),
+        : { modules: true, modulesRoot: "/", scriptPath: p, script: committed.toString("utf8") }),
       compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
       bindings: { VERSION: "bundle-gate" }, ...extra,
     });
@@ -590,6 +638,7 @@ console.log("\n--- 8 · THE PLANE ITSELF (FL-10, D-298): the same guard, because
 
   /* The committed bytes are read from disk BEFORE any plane build runs — the
      same independence rule the members get at line one of this file. */
+  /** @type {Buffer | null} */
   let planeCommitted = null;
   try { planeCommitted = readFileSync(join(plane.abs, plane.bundle.outfile)); } catch { /* named below */ }
   t("bio-plane: the committed artifact is readable", !!planeCommitted, true);
@@ -616,12 +665,12 @@ console.log("\n--- 8 · THE PLANE ITSELF (FL-10, D-298): the same guard, because
     (planeManifest?.vendoredInputs || []).length, 0);
 
   if (planeCommitted) {
-    const { runnable, reason } = freshBuildRunnable(plane, planeManifest || {});
+    const { runnable, reason } = runnableHere(plane, planeManifest);
     /* No vendored inputs was asserted above, so a skip here is impossible by
        construction — asserted rather than assumed. */
     t(`bio-plane: the byte-identity arm is runnable (${reason || "no vendored inputs"})`, runnable, true);
     if (runnable) {
-      const { findings, built } = await verifyFresh(plane, planeCommitted);
+      const { findings, built } = ranFresh(await verifyFresh(plane, planeCommitted));
       show(findings);
       t(`bio-plane: a fresh build of ${plane.bundle.entry} is byte-identical to the committed ${plane.bundle.outfile}`,
         findings, []);
@@ -655,8 +704,9 @@ console.log("\n--- 9 · R31: every member's SIZE and START-UP against the fleet'
      here so BOB reports them at each layer close. The plane is measured beside the members: it is the one near a limit. */
   t("R31: the budget is the one the requirement states — warn past 32 MiB, fail past 48 MiB, warn past 500 ms",
     [BUDGET.sizeWarn, BUDGET.sizeFail, BUDGET.startWarnMs], [32 * 1024 * 1024, 48 * 1024 * 1024, 500]);
+  /** @type {string[]} */
   const measured = [];
-  for (const m of [...members.filter((x) => x.bundle), planeMember(REPO_ROOT)]) {
+  for (const m of [...bundledIn(members), planeMember(REPO_ROOT)]) {
     const r = await budgetReport(m);
     console.log(`        ${r.line}`);
     for (const w of r.warnings) console.log(`  WARN  ${w}`);
@@ -674,10 +724,10 @@ console.log("\n--- 9a · R31's NEGATIVE CONTROL: synthetic artifacts that a budg
   /* K874: the check is seen to fail on a subject this suite fully controls, on every run. Each arm names what must
      fail and what must not. */
   t("R31: past is strictly greater — 48 MiB exactly warns, one byte more fails; 32 MiB exactly passes, one byte more warns",
-    [48 * MIB, 48 * MIB + 1, 32 * MIB, 32 * MIB + 1].map((n) => sizeVerdict({ name: "x", bundle: null }, n).verdict),
+    [48 * MIB, 48 * MIB + 1, 32 * MIB, 32 * MIB + 1].map((n) => sizeVerdict({ dir: "x", name: "x", abs: "x", bundle: null }, n).verdict),
     ["warn", "fail", "ok", "warn"]);
   t("R31: start-up past 500 ms warns and is never a failure; 500 ms exactly passes",
-    [startVerdict({ name: "x" }, 500).verdict, startVerdict({ name: "x" }, 500.5).verdict], ["ok", "warn"]);
+    [startVerdict({ dir: "x", name: "x", abs: "x" }, 500).verdict, startVerdict({ dir: "x", name: "x", abs: "x" }, 500.5).verdict], ["ok", "warn"]);
 
   const root = mkdtempSync(join(tmpdir(), "r31-budget-"));
   try {
@@ -706,8 +756,10 @@ console.log("\n--- 9a · R31's NEGATIVE CONTROL: synthetic artifacts that a budg
     ].join("\n");
     const artifact = body + "/*" + "x".repeat(4000) + "*/\n";
     writeFileSync(join(dir, "dist/probe.bundled.mjs"), artifact);
-    const probe = { name: "r31-probe", abs: dir,
-      bundle: { outfile: "dist/probe.bundled.mjs", assets: ["assets/engine.wasm", "assets/model.bin"] } };
+    /* `dir`, `entry` and `manifest` complete the member's kind; the budget reads none of them. */
+    const probe = { dir: "r31-probe", name: "r31-probe", abs: dir,
+      bundle: { entry: "src/index.mjs", outfile: "dist/probe.bundled.mjs", manifest: "dist/probe.bundle.json",
+        assets: ["assets/engine.wasm", "assets/model.bin"] } };
     const size = Buffer.byteLength(artifact);
 
     const failing = await budgetReport(probe, { sizeWarn: 1000, sizeFail: 2000, startWarnMs: 60_000 });
@@ -725,23 +777,23 @@ console.log("\n--- 9a · R31's NEGATIVE CONTROL: synthetic artifacts that a budg
 
     const slow = await budgetReport(probe, { sizeWarn: 10 * MIB, sizeFail: 20 * MIB, startWarnMs: 10 });
     t("R31: (d) a global scope slower than its budget warns, naming the member and the time, and never fails",
-      [slow.start, slow.findings, slow.ms >= SLOW_FLOOR_MS, slow.warnings.some((w) => w.startsWith("r31-probe:") && /global scope took \d+ ms/.test(w))],
+      [slow.start, slow.findings, slow.ms !== null && slow.ms >= SLOW_FLOOR_MS, slow.warnings.some((w) => w.startsWith("r31-probe:") && /global scope took \d+ ms/.test(w))],
       ["warn", [], true, true]);
     t("R31: (e) the import really evaluated the artifact's global scope, with its cloudflare: names and its upload parts as the platform hands them",
       globalThis.__r31Seen, ["function", "object", true, 5]);
     const before = globalThis.__r31Probe;
     const again = await measureStart(probe);
     t("R31: (f) every measurement is a FRESH import — the global scope ran again, so no module cache can make it free",
-      [again.measured, globalThis.__r31Probe, again.ms >= SLOW_FLOOR_MS], [true, before + 1, true]);
+      [again.measured, globalThis.__r31Probe, again.measured && again.ms >= SLOW_FLOOR_MS], [true, before + 1, true]);
     t("R31: (f) and the import hooks were removed after it — a cloudflare: import outside a measurement is Node's own refusal again",
       await import("cloudflare:workers").then(() => "resolved", () => "refused"), "refused");
 
     writeFileSync(join(dir, "dist/throws.bundled.mjs"), 'throw new Error("r31 boom");\nexport default {};\n');
-    const throws = await budgetReport({ ...probe, bundle: { outfile: "dist/throws.bundled.mjs" } });
+    const throws = await budgetReport({ ...probe, bundle: { entry: "src/index.mjs", outfile: "dist/throws.bundled.mjs", manifest: "dist/throws.bundle.json" } });
     t("R31: (g) an artifact whose global scope throws is UNMEASURED and fails by name — never a fast start by omission",
       [throws.ms, throws.findings.length, throws.findings.some((f) => /r31 boom/.test(f) && /start-up time is unmeasured/.test(f))],
       [null, 1, true]);
-    const gone = await budgetReport({ ...probe, bundle: { outfile: "dist/absent.bundled.mjs" } });
+    const gone = await budgetReport({ ...probe, bundle: { entry: "src/index.mjs", outfile: "dist/absent.bundled.mjs", manifest: "dist/absent.bundle.json" } });
     t("R31: (h) an artifact that is missing fails on its size and its start-up, never passes unmeasured",
       [gone.bytes, gone.ms, gone.findings.length], [null, null, 2]);
   } finally {
@@ -755,7 +807,7 @@ console.log("\n--- 9 · the release is coherent: every binding names a class or 
   /* A member bound to a class another member's bundle does not export is refused by Cloudflare at deploy (10061), so the
      release is checked here, against the bundles that would ship (built, not read from source). Red by name until
      agent-runner exports `RemoteSession` (agent-worker's REMOTE). */
-  const { findings, unchecked } = await releaseBindingFindings([planeMember(), ...members.filter((m) => m.bundle)]);
+  const { findings, unchecked } = await releaseBindingFindings([planeMember(), ...bundledIn(members)]);
   show(findings.map((f) => f.text));
   t("R39: every service and Durable Object binding, container class and migration class of the plane and each member is exported by the release's bundles", findings.map((f) => f.text), []);
   t("R39: every bundle was built here to read its exports", unchecked.map((u) => `${u.name}: ${u.reason}`), []);
@@ -764,10 +816,10 @@ console.log("\n--- 9 · the release is coherent: every binding names a class or 
 console.log("\n--- 10 · every committed fleet bundle is pure ASCII (R2; G39), and its manifest records the recipe ---");
 {
   /* One character above U+007F anywhere makes V8 hold the whole script two bytes a character (36 MB of the plane's 86 MB idle). */
-  for (const m of [planeMember(), ...members.filter((x) => x.bundle)]) {
+  for (const m of [planeMember(), ...bundledIn(members)]) {
     const bytes = readFileSync(join(m.abs, m.bundle.outfile));
     let at = -1;
-    for (let i = 0; i < bytes.length; i++) if (bytes[i] > 0x7f) { at = i; break; }
+    for (let i = 0; i < bytes.length; i++) if ((bytes[i] ?? 0) > 0x7f) { at = i; break; }
     t(`R2: ${m.name}'s committed bundle holds no byte over 0x7F`, at, -1);
     t(`R2: ${m.name}'s manifest records the ASCII recipe`, JSON.parse(readFileSync(join(m.abs, m.bundle.manifest), "utf8")).recipe.ascii, { ...ASCII_RECIPE });
   }
