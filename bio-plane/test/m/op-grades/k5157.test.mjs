@@ -9,27 +9,33 @@ import { collectDeclaredOps } from "./declared.mjs";
 
 const here = new URL("../../../../", import.meta.url).pathname;
 const owners = await collectDeclaredOps(here);
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
 
-test("R13 (K5157): ruleservicesstate is a read: answers declares it `read`, not mutating; NON_ACTS names it with the owner's "
-   + "sentence; no rung, no ground, not a machine refusal, phone true; control: ruleservicesswitch, the same owner's write, keeps its ground", () => {
+test("R13 (K5157): ruleservicesstate is a read: answers declares it `read`, not mutating; NON_ACTS names it with the owner's sentence; no rung, no ground, not a machine refusal, phone true; control: ruleservicesswitch, the same owner's write, keeps its ground", () => {
   assert.equal(owners.owners.ruleservicesstate, "answers");
-  assert.equal(owners.ops.ruleservicesstate.weight, "read");
-  assert.equal(owners.ops.ruleservicesstate.mutating, false);
-  assert.equal(NON_ACTS.ruleservicesstate, owners.ops.ruleservicesstate.description);
+  const row = must(owners.ops.ruleservicesstate, "ruleservicesstate's row");
+  assert.equal(row.weight, "read");
+  assert.equal(row.mutating, false);
+  assert.equal(NON_ACTS.ruleservicesstate, row.description);
   assert.equal(Object.hasOwn(RUNGS, "ruleservicesstate"), false);
   assert.equal(Object.hasOwn(RUNG_ABSENT, "ruleservicesstate"), false);
   assert.equal(Object.hasOwn(MACHINE_REFUSALS, "ruleservicesstate"), false);
   assert.equal(phoneOf("ruleservicesstate"), true);
   /* control: the owner's write beside it is graded as before, a ground and no sentence of a read */
-  assert.equal(RUNG_ABSENT.ruleservicesswitch.ground, "substrate");
-  assert.equal(NON_ACTS.ruleservicesswitch.startsWith("read: "), false);
+  assert.equal(must(RUNG_ABSENT.ruleservicesswitch, "ruleservicesswitch's absence").ground, "substrate");
+  assert.equal(must(NON_ACTS.ruleservicesswitch, "ruleservicesswitch's reason").startsWith("read: "), false);
 });
 
 test("R13 (K5157): every read answers declares is named in NON_ACTS with its owner's sentence, and none holds a grade", () => {
-  const reads = Object.keys(owners.ops).filter((op) => owners.owners[op] === "answers" && owners.ops[op].weight === "read");
+  const reads = Object.keys(owners.ops).filter((op) => owners.owners[op] === "answers" && must(owners.ops[op], op).weight === "read");
   assert.ok(reads.length > 0);
   for (const op of reads) {
-    assert.equal(NON_ACTS[op], owners.ops[op].description, op);
+    assert.equal(NON_ACTS[op], must(owners.ops[op], op).description, op);
     assert.equal(Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op), false, op);
   }
 });

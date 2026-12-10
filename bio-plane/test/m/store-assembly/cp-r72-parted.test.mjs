@@ -10,48 +10,88 @@ import { store } from "./fixture.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { ownerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { PARTED_PART_BYTES } from "../../../src/capture/index.mjs";
+/** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
 
 const MiB = 1024 * 1024;
 const OVER = 104857601;
 const MEMBER = "member:ann";
 const FORGED = "member:forged-by-caller";
 const STATEMENT = "a file the clerk handed me";
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+/** A request's address parameters, as the door sets them (an absent one left off).
+ *  @typedef {{readonly [key: string]: unknown}} Query */
+/** An upload of the stand-in's multipart store: its key, its parts by number, and its state.
+ *  @typedef {{key: string, parts: Map<number, Uint8Array>, state: string}} Upload */
+
+/** @param {number} n @param {number} [seed] */
 const varied = (n, seed = 1) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (seed + (i % 251) + Math.floor(i / 997)) & 255; return b; };
+/** @param {string} op @param {Query} query */
 const url = (op, query) => {
   const u = new URL(`http://do/${op}`);
-  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, v);
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
   return u;
 };
 
 /* R2's multipart upload, as much of it as the arms reach */
 function r2() {
-  const b = bucket(), ups = new Map(); let seq = 0;
+  /** @type {Array<[string, Upload]>} none at first */
+  const none = [];
+  const b = bucket(), ups = new Map(none); let seq = 0;
+  /** @type {Array<[number, Uint8Array]>} */
+  const noPart = [];
   b.mp = { created: [], completed: [], aborted: [] };
+  /** @param {string} id */
   const handle = (id) => { const u = ups.get(id);
+    if (u === undefined) throw new TypeError(`no upload ${id}`);
+    /** @param {number} n */
+    const part = (n) => { const bytes = u.parts.get(n); if (bytes === undefined) throw new TypeError(`no part ${n}`); return bytes; };
     return { key: u.key, uploadId: id,
+      /** @param {number} n @param {Uint8Array | ArrayBuffer} v */
       async uploadPart(n, v) { u.parts.set(n, new Uint8Array(v)); return { partNumber: n, etag: `e-${id}-${n}` }; },
-      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => u.parts.get(p.partNumber))))); u.state = "done"; b.mp.completed.push(id); },
+      /** @param {ReadonlyArray<{readonly partNumber: number}>} list */
+      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => part(p.partNumber))))); u.state = "done"; b.mp.completed.push(id); },
       async abort() { u.state = "aborted"; b.mp.aborted.push(id); } }; };
-  b.createMultipartUpload = async (key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(), state: "open" }); b.mp.created.push(id); return handle(id); };
-  b.resumeMultipartUpload = (key, id) => handle(id);
+  b.createMultipartUpload = async (/** @type {string} */ key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(noPart), state: "open" }); b.mp.created.push(id); return handle(id); };
+  b.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => handle(id);
   return b;
 }
 /* the job registrar is this module's own: the assembled store's real one (`pendingOf(ctx).registerJob`), on the store's own storage */
 const setup = async () => {
   const b = r2();
   const w = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-  w.c.evidenceKey = (d) => `bio/captures/${d}`;
+  w.c.evidenceKey = (/** @type {string} */ d) => `bio/captures/${d}`;
   const x = await store({});
   const j = pendingOf(x.ctx);
   w.c.registerJob = j.registerJob; w.c.armJobs = j.armJobs;
   const real = w.core.transact.bind(w.core);
   w.core.transact = (fn) => {
-    try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
-    catch (e) { if (e && e.refused) return e.refused; throw e; }
+    try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && at(out, "ok") === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
+    catch (e) { const refused = e instanceof Error ? at(e, "refused") : undefined; if (refused) return refused; throw e; }
   };
-  return { ...w, b, j, of: { capture: () => w.c } };
+  /* the owner map's getters, capture's alone: no whole `OwnerGetters`, so handed unstated */
+  return { ...w, b, j, of: unstated({ capture: () => w.c }) };
 };
-const arm = (w, op, query, body) => ownerOps(w.of, url(op, query), body)[op]();
+/** The arm `op` of the owner map over `w`'s capture, run; its answer read member by member.
+ *  @param {{readonly of: OwnerGetters}} w @param {string} op @param {Query} query @param {unknown} body @returns {unknown} */
+const arm = (w, op, query, body) => {
+  const f = new Map(Object.entries(ownerOps(w.of, url(op, query), body))).get(op);
+  assert.ok(f, `the owner map holds ${op}`);
+  return f();
+};
+/** @param {{readonly c: {readonly provenance: {readonly receipts: readonly unknown[]}}}} w */
 const captures = (w) => w.c.provenance.receipts.length;
 
 test("R87 (the upload's declared length): an upload declaring 104,857,601 bytes in the address is refused 413 with {size, bound} before a byte is read, and nothing is written (controls: a declared length equal to the real size lands, none declared lands as before, a garbled one is not a declaration)", async () => {
@@ -59,33 +99,36 @@ test("R87 (the upload's declared length): an upload declaring 104,857,601 bytes 
   let pulled = 0;
   const tiny = new ReadableStream({ pull(c) { pulled++; c.enqueue(new TextEncoder().encode("tiny")); c.close(); } }, { highWaterMark: 0 });
   const r = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, name: "big.bin", declared: String(OVER) }, tiny);
-  assert.deepEqual([r.ok, r.reason, r.status, r.size, r.bound], [false, "TOO_LARGE", 413, OVER, 104857600]);
+  assert.deepEqual([at(r, "ok"), at(r, "reason"), at(r, "status"), at(r, "size"), at(r, "bound")], [false, "TOO_LARGE", 413, OVER, 104857600]);
   assert.equal(pulled, 0, "no byte was read");
   assert.deepEqual([captures(w), w.b.held.size, w.j.list().length], [0, 0, 0], "nothing written");
   const bytes = new TextEncoder().encode("a page of notes " + Date.now());
   const sized = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, declared: String(bytes.length) }, bytes);
-  assert.equal(sized.ok, true, JSON.stringify(sized).slice(0, 200));
+  assert.equal(at(sized, "ok"), true, JSON.stringify(sized).slice(0, 200));
   const none = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT }, new TextEncoder().encode("another page " + Date.now()));
-  assert.equal(none.ok, true);
+  assert.equal(at(none, "ok"), true);
   for (const bad of ["12x", "-5", "1e9", "", "0x10"]) {
     const g = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, declared: bad }, new TextEncoder().encode("garbled " + bad + Date.now()));
-    assert.equal(g.ok, true, `declared=${bad} is no declaration`);
+    assert.equal(at(g, "ok"), true, `declared=${bad} is no declaration`);
   }
 });
 
 test("R87 (the upload's ledger): `uploadCapture` is handed a byte ledger per request, and the declared length arrives as a number only when it is a whole number", () => {
+  /** @type {unknown[]} */
   const calls = [];
-  const of = { capture: () => ({ uploadCapture: (a) => { calls.push(a); return { ok: true }; } }) };
-  const run = (query) => ownerOps(of, url("captureupload", query), new ReadableStream()).captureupload();
+  const of = unstated({ capture: () => ({ uploadCapture: (/** @type {unknown} */ a) => { calls.push(a); return { ok: true }; } }) });
+  const run = (/** @type {Query} */ query) => ownerOps(of, url("captureupload", query), new ReadableStream()).captureupload();
   run({ by: MEMBER, statement: "s", declared: "104857601" });
   run({ by: MEMBER, statement: "s" });
   run({ by: MEMBER, statement: "s", declared: "abc" });
-  assert.equal(calls[0].declared, 104857601);
-  assert.equal(typeof calls[0].ledger?.hold, "function");
-  assert.equal(typeof calls[0].ledger?.release, "function");
-  assert.equal("declared" in calls[1], false);
-  assert.equal("declared" in calls[2], false);
-  assert.notEqual(calls[0].ledger, calls[1].ledger, "one ledger for each request");
+  const [c0, c1, c2] = calls;
+  assert.ok(isAnswer(c0) && isAnswer(c1) && isAnswer(c2), "each request handed capture its arguments");
+  assert.equal(c0.declared, 104857601);
+  assert.equal(typeof at(c0, "ledger", "hold"), "function");
+  assert.equal(typeof at(c0, "ledger", "release"), "function");
+  assert.equal("declared" in c1, false);
+  assert.equal("declared" in c2, false);
+  assert.notEqual(c0.ledger, c1.ledger, "one ledger for each request");
 });
 
 test("R87 (parted upload): begin, part, part, complete lands ONE capture under the whole digest with ONE job row; the ledger is back to nothing held", async () => {
@@ -93,20 +136,21 @@ test("R87 (parted upload): begin, part, part, complete lands ONE capture under t
   const file = varied(PARTED_PART_BYTES + 1000, 5), whole = sha(file);
   const q = { by: MEMBER };
   const b = await arm(w, "captureuploadbegin", q, { sha256: whole, bytes: file.length, statement: STATEMENT, name: "big.bin", by: FORGED });
-  assert.deepEqual([b.ok, b.parts, b.part_bytes, b.next, b.held], [true, 2, PARTED_PART_BYTES, 0, false], JSON.stringify(b).slice(0, 300));
+  assert.deepEqual([at(b, "ok"), at(b, "parts"), at(b, "part_bytes"), at(b, "next"), at(b, "held")], [true, 2, PARTED_PART_BYTES, 0, false], JSON.stringify(b).slice(0, 300));
   const ps = [file.subarray(0, PARTED_PART_BYTES), file.subarray(PARTED_PART_BYTES)];
+  /** @type {unknown[][]} */
   const seen = [];
-  for (let i = 0; i < 2; i++) {
-    const r = await arm(w, "captureuploadpart", { ...q, upload: b.upload, index: String(i), sha256: sha(ps[i]), declared: String(ps[i].length) }, ps[i]);
-    seen.push([r.ok, r.existed, r.next]);
+  for (const [i, p] of ps.entries()) {
+    const r = await arm(w, "captureuploadpart", { ...q, upload: at(b, "upload"), index: String(i), sha256: sha(p), declared: String(p.length) }, p);
+    seen.push([at(r, "ok"), at(r, "existed"), at(r, "next")]);
   }
   assert.deepEqual(seen, [[true, false, 1], [true, false, 2]]);
-  const done = await arm(w, "captureuploadcomplete", q, { upload: b.upload, parts: ps.map(sha), by: FORGED });
-  assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
-  assert.equal(done.capture.sha256, whole);
-  assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [whole], "one capture");
-  assert.deepEqual(w.j.list().map((r) => [r.kind, r.sha]), [["reading", whole]], "one job row");
-  assert.deepEqual(w.c.captureAccountsOf(whole).actors.map((a) => a.actor), ["member:ann"], "by the door's stamp, never the body's");
+  const done = await arm(w, "captureuploadcomplete", q, { upload: at(b, "upload"), parts: ps.map(sha), by: FORGED });
+  assert.equal(at(done, "ok"), true, JSON.stringify(done).slice(0, 300));
+  assert.equal(at(done, "capture", "sha256"), whole);
+  assert.deepEqual(w.c.provenance.receipts.map((/** @type {unknown} */ r) => at(r, "captureSha")), [whole], "one capture");
+  assert.deepEqual(w.j.list().map((/** @type {unknown} */ r) => [at(r, "kind"), at(r, "sha")]), [["reading", whole]], "one job row");
+  assert.deepEqual(w.c.captureAccountsOf(whole).actors.map((a) => at(a, "actor")), ["member:ann"], "by the door's stamp, never the body's");
 });
 
 test("R87 (parted upload, abort): abort removes the session and the R2 upload, answered {ok, aborted}; a second abort is idempotent; nothing is held", async () => {
@@ -114,14 +158,14 @@ test("R87 (parted upload, abort): abort removes the session and the R2 upload, a
   const file = varied(PARTED_PART_BYTES + 10, 7);
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { sha256: sha(file), bytes: file.length, statement: STATEMENT });
   const first = file.subarray(0, PARTED_PART_BYTES);
-  await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: sha(first) }, first);
-  const a = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: b.upload });
-  assert.deepEqual([a.ok, a.aborted], [true, true]);
+  await arm(w, "captureuploadpart", { by: MEMBER, upload: at(b, "upload"), index: "0", sha256: sha(first) }, first);
+  const a = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: at(b, "upload") });
+  assert.deepEqual([at(a, "ok"), at(a, "aborted")], [true, true]);
   assert.deepEqual([w.b.mp.aborted.length, w.b.held.size, captures(w)], [1, 0, 0]);
-  const again = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: b.upload });
-  assert.equal(again.ok, true, "idempotent");
-  const late = await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "1", sha256: sha(first) }, first);
-  assert.equal(late.ok, false, "a part for an aborted upload is refused");
+  const again = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: at(b, "upload") });
+  assert.equal(at(again, "ok"), true, "idempotent");
+  const late = await arm(w, "captureuploadpart", { by: MEMBER, upload: at(b, "upload"), index: "1", sha256: sha(first) }, first);
+  assert.equal(at(late, "ok"), false, "a part for an aborted upload is refused");
 });
 
 test("R87 (parted upload, who): a caller's `by` in the body names nobody; another member cannot use a member's upload; a machine stamp and an ai stamp are refused by capture's member-session fence (controls: the owner's own stamp is served)", async () => {
@@ -130,17 +174,17 @@ test("R87 (parted upload, who): a caller's `by` in the body names nobody; anothe
   const begin = { sha256: sha(file), bytes: file.length, statement: STATEMENT };
   for (const by of ["class:ai", "class:probe", undefined]) {
     const r = await arm(w, "captureuploadbegin", { by }, { ...begin, by: MEMBER });
-    assert.deepEqual([r.ok, r.reason, r.status], [false, "MEMBER_SESSION_REQUIRED", 403], String(by));
+    assert.deepEqual([at(r, "ok"), at(r, "reason"), at(r, "status")], [false, "MEMBER_SESSION_REQUIRED", 403], String(by));
   }
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { ...begin, by: "member:bea" });
-  assert.equal(b.ok, true);
+  assert.equal(at(b, "ok"), true);
   const first = file.subarray(0, PARTED_PART_BYTES);
-  const other = await arm(w, "captureuploadpart", { by: "member:bea", upload: b.upload, index: "0", sha256: sha(first) }, first);
-  assert.deepEqual([other.ok, other.reason, other.status], [false, "UPLOAD_UNKNOWN", 404]);
-  const abortOther = await arm(w, "captureuploadabort", { by: "member:bea" }, { upload: b.upload });
+  const other = await arm(w, "captureuploadpart", { by: "member:bea", upload: at(b, "upload"), index: "0", sha256: sha(first) }, first);
+  assert.deepEqual([at(other, "ok"), at(other, "reason"), at(other, "status")], [false, "UPLOAD_UNKNOWN", 404]);
+  const abortOther = await arm(w, "captureuploadabort", { by: "member:bea" }, { upload: at(b, "upload") });
   assert.equal(w.b.mp.aborted.length, 0, "bea's abort left ann's upload standing");
-  const mine = await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: sha(first) }, first);
-  assert.equal(mine.ok, true);
+  const mine = await arm(w, "captureuploadpart", { by: MEMBER, upload: at(b, "upload"), index: "0", sha256: sha(first) }, first);
+  assert.equal(at(mine, "ok"), true);
   assert.ok(abortOther);
 });
 
@@ -150,34 +194,42 @@ test("R87 (parted upload, part bound): a part whose declared length is over the 
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { sha256: sha(file), bytes: file.length, statement: STATEMENT });
   let pulled = 0;
   const body = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(4)); c.close(); } }, { highWaterMark: 0 });
-  const r = await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: "a".repeat(64), declared: String(PARTED_PART_BYTES + 1) }, body);
-  assert.deepEqual([r.ok, r.reason], [false, "PART_SIZE"]);
-  assert.ok([400, 413].includes(r.status));
-  assert.equal(r.size, PARTED_PART_BYTES + 1);
-  assert.equal(r.bound, PARTED_PART_BYTES);
+  const r = await arm(w, "captureuploadpart", { by: MEMBER, upload: at(b, "upload"), index: "0", sha256: "a".repeat(64), declared: String(PARTED_PART_BYTES + 1) }, body);
+  assert.deepEqual([at(r, "ok"), at(r, "reason")], [false, "PART_SIZE"]);
+  const status = at(r, "status");
+  assert.ok(typeof status === "number" && [400, 413].includes(status));
+  assert.equal(at(r, "size"), PARTED_PART_BYTES + 1);
+  assert.equal(at(r, "bound"), PARTED_PART_BYTES);
   assert.equal(pulled, 1);   /* capture R113 (G176): the body is drained, never left unread */
   const first = file.subarray(0, PARTED_PART_BYTES);
-  const ok = await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: sha(first), declared: String(first.length) }, first);
-  assert.equal(ok.ok, true);
+  const ok = await arm(w, "captureuploadpart", { by: MEMBER, upload: at(b, "upload"), index: "0", sha256: sha(first), declared: String(first.length) }, first);
+  assert.equal(at(ok, "ok"), true);
 });
 
 test("R87 (parted upload, the arms' hand to capture): each arm passes its fields by name, `by` from the address alone, `bytes` the part's raw body unread, `declared` only when the length is a whole number, and a ledger on the part", () => {
+  /** @type {Array<[string, unknown]>} */
   const log = [];
-  const rec = (m) => (a) => { log.push([m, a]); return { ok: true }; };
-  const of = { capture: () => ({ beginPartedUpload: rec("begin"), putUploadPart: rec("part"), completePartedUpload: rec("complete"), abortPartedUpload: rec("abort") }) };
+  const rec = (/** @type {string} */ m) => (/** @type {unknown} */ a) => { log.push([m, a]); return { ok: true }; };
+  const of = unstated({ capture: () => ({ beginPartedUpload: rec("begin"), putUploadPart: rec("part"), completePartedUpload: rec("complete"), abortPartedUpload: rec("abort") }) });
   const stream = new ReadableStream();
-  const run = (op, query, body) => ownerOps(of, url(op, query), body)[op]();
+  /** @param {string} op @param {Query} query @param {unknown} body */
+  const run = (op, query, body) => {
+    const f = new Map(Object.entries(ownerOps(of, url(op, query), body))).get(op);
+    assert.ok(f, `the owner map holds ${op}`);
+    return f();
+  };
   run("captureuploadbegin", { by: MEMBER }, { sha256: "a".repeat(64), bytes: 5, statement: "s", name: "n", type: "text/plain", by: FORGED });
   run("captureuploadpart", { by: MEMBER, upload: "U1", index: "3", sha256: "b".repeat(64), declared: "77" }, stream);
   run("captureuploadpart", { by: MEMBER, upload: "U1", index: "3", sha256: "b".repeat(64), declared: "x7" }, stream);
   run("captureuploadcomplete", { by: MEMBER }, { upload: "U1", parts: ["p"], by: FORGED });
   run("captureuploadabort", { by: MEMBER }, { upload: "U1", by: FORGED });
   const [begin, part, bad, complete, abort] = log.map((l) => l[1]);
-  assert.deepEqual([begin.by, begin.sha256, begin.bytes, begin.statement, begin.name, begin.type], [MEMBER, "a".repeat(64), 5, "s", "n", "text/plain"]);
-  assert.deepEqual([part.by, part.upload, part.index, part.sha256, part.declared, part.bytes === stream], [MEMBER, "U1", 3, "b".repeat(64), 77, true]);
-  assert.equal(typeof part.ledger?.hold, "function");
+  assert.deepEqual([at(begin, "by"), at(begin, "sha256"), at(begin, "bytes"), at(begin, "statement"), at(begin, "name"), at(begin, "type")], [MEMBER, "a".repeat(64), 5, "s", "n", "text/plain"]);
+  assert.deepEqual([at(part, "by"), at(part, "upload"), at(part, "index"), at(part, "sha256"), at(part, "declared"), at(part, "bytes") === stream], [MEMBER, "U1", 3, "b".repeat(64), 77, true]);
+  assert.equal(typeof at(part, "ledger", "hold"), "function");
+  assert.ok(isAnswer(bad), "the part was handed its arguments");
   assert.equal("declared" in bad, false);
-  assert.deepEqual([complete.by, complete.upload, complete.parts], [MEMBER, "U1", ["p"]]);
-  assert.deepEqual([abort.by, abort.upload], [MEMBER, "U1"]);
-  assert.equal(begin.by === FORGED || complete.by === FORGED, false);
+  assert.deepEqual([at(complete, "by"), at(complete, "upload"), at(complete, "parts")], [MEMBER, "U1", ["p"]]);
+  assert.deepEqual([at(abort, "by"), at(abort, "upload")], [MEMBER, "U1"]);
+  assert.equal(at(begin, "by") === FORGED || at(complete, "by") === FORGED, false);
 });

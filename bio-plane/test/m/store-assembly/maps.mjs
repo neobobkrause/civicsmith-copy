@@ -97,9 +97,24 @@ import { captureSourcesOps } from "../../../src/capture-sources/ops.mjs";
 import { credentialsOf as captureCredentialsOf } from "../../../src/capture-sources/credentials.mjs";
 import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
 
+/** @import { AssemblyHost, AssemblyEnv, RouteMap } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { FixtureStore } from "./fixture.mjs" */
+/** A module's own ops map on a host for one request: the host, the address, the body and the bindings, as the assembled
+ *  store's route map spreads it. The body is left unstated, as the assembled store's route map leaves it: the owners' maps
+ *  state the bodies they read each as its own kind (it waits on each owner whose map states one).
+ *  @typedef {(c: AssemblyHost, u: URL, b, e: AssemblyEnv) => RouteMap} ModuleMap */
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
+   the bindings, for project-roster's ops (its fourth argument is not the bindings; it waits on project-roster), and
+   ratification's `publishSchedule`, for publish-schedule's ops (ratification states its `ScheduleServices`, publish-schedule
+   its class; it waits on ratification and publish-schedule). */
+/** @param v */
+const unstated = (v) => v;
+
+
+/** @type {Array<[string, ModuleMap]>} */
 export const MODULE_MAPS = [
   ["membership", (c, u, b, e) => membershipOps(membershipOf(c), u, b, e)],
-  ["project-roster", (c, u, b, e) => projectRosterOps(projectRosterOf(c), u, b, e)],   /* N783 (K2270): directly after membership's */
+  ["project-roster", (c, u, b, e) => projectRosterOps(projectRosterOf(c), u, b, unstated(e))],   /* N783 (K2270): directly after membership's */
   /* R40 (T48; ai-accounts R32): ai-accounts' map directly before credentials' */
   ["ai-accounts", (c, u, b, e) => aiAccountsOps(aiAccountsOf(c), u, b, e)],
   ["credentials", (c, u, b, e) => credentialsOps(credentialsOf(c), u, b, e)],
@@ -108,7 +123,7 @@ export const MODULE_MAPS = [
   /* K2042 (acquisition R43): the group's co-archive setting, acquisition's two acts. acquisition exports no ops map of
      its own (its ops are reached through capture's and control-plane's doors), so the pair is named here as the module's
      whose methods answer them: the plane adds no behaviour, only the entry (plane R9). */
-  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b ? b.on : undefined, by: u.searchParams.get("by") }),
+  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b && typeof b === "object" && "on" in b ? b.on : undefined, by: u.searchParams.get("by") }),
                                   coarchivestate: () => acquisitionOf(c).coArchiveState(),
                                   ...acquireTimingsOps(c, u) })],   /* R60 (K4231): acquisition's stage times of a running call */
   /* R62 (T51 fix round 4; K4429): the plane's own store-internal route, `pendingadd`, directly after acquisition's pair: the door's
@@ -156,7 +171,7 @@ export const MODULE_MAPS = [
   /* R16 (T37; K2226): case-carriage's map, over the one instance publication's factory made */
   ["case-carriage", (c, u, b) => caseCarriageOps(publicationOf(c).caseCarriage, u, b)],
   /* R30 (N823): publish-schedule's map, over the one instance ratification's factory made */
-  ["publish-schedule", (c, u, b) => publishScheduleOps(ratificationOf(c).publishSchedule, u, b)],
+  ["publish-schedule", (c, u, b) => publishScheduleOps(unstated(ratificationOf(c).publishSchedule), u, b)],
   ["docket", (c, u, b) => docketOps(docketOf(c), u, b)],
   ["public-read", (c, u) => publicReadOps(publicReadOf(c), u)],
   ["project-stage", (c, u) => projectStageOps(projectStageOf(c), u)],
@@ -184,7 +199,7 @@ export const MODULE_MAPS = [
   ["action-replies", (c, u, b) => actionRepliesOps(actionRepliesOf(c), u, b)],   /* R34: after action-clocks' */
   /* R34 (T46; N935; local-facts R15): its own map, `grouprules` among it */
   ["local-facts", (c, u, b) => localFactsOps(localFactsOf(c), u, b)],
-  ["standards", (c, u, b) => standardsOps(standardsOf(c), u, b)],
+  ["standards", (c, u, b) => standardsOps(standardsOf(c, undefined), u, b)],
   ["conformance", (c, u, b) => conformanceOps(conformanceOf(c), u, b)],
   ["consequences", (c, u, b) => consequencesOps(consequencesModule(c), u, b)],
   ["filings", (c, u, b) => filingsOps(filingsOf(c), u, b)],
@@ -208,32 +223,47 @@ export const MODULE_MAPS = [
   ["store-door", (c, u, b) => controlPlaneRoutes(c, u, b)],
 ];
 
-/** Each module's map on host `ctx` for one request, as `[module, map]`, in R6's order. */
+/** Each module's map on host `ctx` for one request, as `[module, map]`, in R6's order.
+ *  @param {AssemblyHost} ctx @param {URL} url @param {unknown} body @param {AssemblyEnv} [env]
+ *  @returns {Array<[string, RouteMap]>} */
 export const ownMaps = (ctx, url, body, env = {}) => MODULE_MAPS.map(([m, f]) => [m, f(ctx, url, body, env)]);
 
 /* K3268, R41, R43 (T51): a test never hand-lists an owner's ops. These read them from the owners' own maps (`ownMaps`), so an
    op added to an owner's map moves no list in a test. The ops below answer by a write the door's frame and a direct call
    cannot both make on a bare "nobody" address (a malformed internal row, a clock, an export's id, an empty body, a count each ask moves), so they
    are reached by their own tests and left out of the sweep. */
+/** @type {ReadonlySet<string>} */
 export const NOT_COMPARED = Object.freeze(new Set(["recordlinkverdict", "recordcpuprobestep", "grouplogo", "knock", "inboxlist", "export", "clockpropose", "renderadmit"]));
 
-/** The ops `owners` (module names, as `MODULE_MAPS` names them) serve: `[[op, owner]]`, each from the owner's own map. */
+/** The ops `owners` (module names, as `MODULE_MAPS` names them) serve: `[[op, owner]]`, each from the owner's own map.
+ *  @param {AssemblyHost} ctx @param {URL} url @param {AssemblyEnv} env @param {readonly string[]} owners
+ *  @returns {Array<[string, string]>} */
 export const opsServedBy = (ctx, url, env, owners) =>
-  ownMaps(ctx, url, null, env).filter(([m]) => owners.includes(m)).flatMap(([m, map]) => Object.keys(map).map((op) => [op, m]));
+  ownMaps(ctx, url, null, env).filter(([m]) => owners.includes(m)).flatMap(([m, map]) => Object.keys(map).map((op) => {
+    /** @type {[string, string]} */
+    const pair = [op, m];
+    return pair;
+  }));
 
 /** Every op `owners` serve is in the route map (once), and through control-plane's door answers what the owner's own map
- *  answers called directly, on a twin store (instants masked). Answers the ops served, and each op that did not. */
+ *  answers called directly, on a twin store (instants masked). Answers the ops served, and each op that did not.
+ *  @param {FixtureStore} x @param {FixtureStore} twin @param {readonly string[]} owners
+ *  @param {{readonly skip?: ReadonlySet<string>}} [options] @returns {Promise<{served: Array<[string, string]>, failed: string[]}>} */
 export async function servedThroughDoor(x, twin, owners, { skip = NOT_COMPARED } = {}) {
   const u = new URL("http://do/");
+  /** @param {string} text */
   const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
   const keys = Object.keys(x.s.routes(u, null));
-  const served = opsServedBy(x.ctx, u, x.env, owners), failed = [];
+  const served = opsServedBy(x.ctx, u, x.env, owners);
+  /** @type {string[]} */
+  const failed = [];
   for (const [op, owner] of served) {
     if (!keys.includes(op)) { failed.push(`${op}: not in the route map`); continue; }
     if (skip.has(op)) continue;
     const path = `${op}?viewer=member:nobody&by=member:nobody&author=member:nobody&project=PROJ-2026-none&case=CASE-2026-none&edition=1&language=es&id=X-none&plan=PLAN-2026-none`;
     const res = await x.fetch(`/${path}`, { method: "POST", body: "{}" });
     const fn = MODULE_MAPS.find(([m]) => m === owner)[1];
+    /** @type {unknown} */
     let direct;
     try { direct = await fn(twin.ctx, new URL(`http://do/${path}`), {}, twin.env)[op](); } catch (e) { direct = { threw: String(e) }; }
     const got = JSON.parse(mask(await res.text())), want = JSON.parse(mask(JSON.stringify({ ok: true, result: direct ?? null })));
