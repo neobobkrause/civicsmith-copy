@@ -94,6 +94,12 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+/** @import { FleetMember } from './fleet-bundle.mjs' */
+
+/** The sha256 and size of a member's artifact and the sha256 of its manifest, `null` where the file is absent.
+ *  @typedef {{artifact: string | null, bytes: number | null, manifest: string | null}} ArtifactState */
+/** One guarded bundle as the dependency-free arm found it.
+ *  @typedef {{name: string, dir: string, member: FleetMember, findings: string[], stale: boolean}} SurveyRow */
 
 /* The library needs `esbuild` from `bio-plane/node_modules` (its header says
    why), so it is imported LAZILY and its absence is NAMED: a fresh checkout
@@ -111,11 +117,14 @@ export async function library() {
   }
 }
 
+/** @param {Buffer} buf @returns {string} */
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
+/** @param {string} p @returns {Buffer | null} */
 const readOrNull = (p) => { try { return readFileSync(p); } catch { return null; } };
 
 /** The sha256 of the two files a rebuild writes. `null` where the file is absent,
- *  which is a legitimate before-state (a bundle that was never built). */
+ *  which is a legitimate before-state (a bundle that was never built).
+ *  @param {FleetMember} member @returns {ArtifactState} */
 export function artifactState(member) {
   const b = member.bundle;
   const a = b ? readOrNull(join(member.abs, b.outfile)) : null;
@@ -129,7 +138,8 @@ export function artifactState(member) {
  *  probe would drop the plane SILENTLY on the day its entry moved — and the
  *  plane going quietly missing from this set is the exact defect the command
  *  exists for. The CLI always passes `true`; only a suite driving a synthetic
- *  repository root passes `false`, and it says so where it does. */
+ *  repository root passes `false`, and it says so where it does.
+ *  @param {string | null} [repoRoot] @param {{plane?: boolean}} [options] @returns {Promise<FleetMember[]>} */
 export async function guardedBundles(repoRoot, { plane = true } = {}) {
   const lib = await library();
   const root = repoRoot || lib.REPO_ROOT;
@@ -138,13 +148,15 @@ export async function guardedBundles(repoRoot, { plane = true } = {}) {
   return all.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The members discovery lists that the bundle guard does not cover (R24). */
+/** The members discovery lists that the bundle guard does not cover (R24).
+ *  @param {string | null} [repoRoot] @returns {Promise<FleetMember[]>} */
 export async function unguardedMembers(repoRoot) {
   const lib = await library();
   return lib.discoverMembers(repoRoot || lib.REPO_ROOT).filter((m) => !lib.isGuarded(m));
 }
 
-/** Ask the dependency-free arm of the gate about every guarded bundle. */
+/** Ask the dependency-free arm of the gate about every guarded bundle.
+ *  @param {FleetMember[]} members @returns {Promise<SurveyRow[]>} */
 export async function survey(members) {
   const lib = await library();
   return members.map((m) => {
@@ -155,7 +167,9 @@ export async function survey(members) {
 
 /** Run the member's OWN build. Returns its exit status and its output, both
  *  read from the process rather than from a wrapper (a `&&` chain reports the
- *  wrapper's status, which is how a killed test run reads green). */
+ *  wrapper's status, which is how a killed test run reads green).
+ *  @param {FleetMember} member @param {{log?: typeof console.log}} [options]
+ *  @returns {{status: number | null, error: string | null, out: string}} */
 export function rebuildMember(member, { log = console.log } = {}) {
   const r = spawnSync("npm", ["run", "build"], { cwd: member.abs, encoding: "utf8" });
   const out = [r.stdout || "", r.stderr || ""].join("").trimEnd();
@@ -163,6 +177,8 @@ export function rebuildMember(member, { log = console.log } = {}) {
   return { status: r.status, error: r.error ? r.error.message : null, out };
 }
 
+/** Rebuild every stale guarded bundle (or, with `check`, only report them); the exit status.
+ *  @param {{repoRoot?: string | null, check?: boolean, plane?: boolean, log?: typeof console.log}} [options] @returns {Promise<number>} */
 export async function run({ repoRoot = null, check = false, plane = true, log = console.log } = {}) {
   const members = await guardedBundles(repoRoot, { plane });
   log(`bundles: ${members.length} guarded bundle(s) — ${members.map((m) => m.name).join(", ")}`);
@@ -188,7 +204,12 @@ export async function run({ repoRoot = null, check = false, plane = true, log = 
   /* Rebuild, and MEASURE the rebuild: a build command that exits 0 having
      changed nothing has not rebuilt anything, and saying otherwise is the
      mechanism-believed-on-its-existence claim this estate meets most. */
-  const moved = [], unmoved = [], failed = [];
+  /** @type {Array<{name: string, was: ArtifactState, now: ArtifactState, artifactMoved: boolean, manifestMoved: boolean}>} */
+  const moved = [];
+  /** @type {Array<{name: string, was: ArtifactState, now: ArtifactState, artifactMoved: boolean, manifestMoved: boolean}>} */
+  const unmoved = [];
+  /** @type {Array<{name: string, why: string}>} */
+  const failed = [];
   for (const r of stale) {
     if (!r.member.bundle) { failed.push({ name: r.name, why: "declares no `bundle` block, so no build step of its own" }); continue; }
     const was = artifactState(r.member);
@@ -231,7 +252,8 @@ export async function run({ repoRoot = null, check = false, plane = true, log = 
  *  assembled — each guarded bundle's member that has a `package-lock.json` (its vendored inputs are what the byte
  *  guard rebuilds from), repository-relative, the plane first, then in discovery's order. Derived from discovery
  *  (R1), never listed by hand in the workflow. The library needs the plane's own install (esbuild), so the plane's
- *  `npm ci` comes first. */
+ *  `npm ci` comes first.
+ *  @param {string | null} [repoRoot] @returns {Promise<string[]>} */
 export async function installDirs(repoRoot = null) {
   const lib = await library();
   const root = repoRoot || lib.REPO_ROOT;
@@ -240,7 +262,8 @@ export async function installDirs(repoRoot = null) {
 }
 
 /** R37: the state of every container member's classes, one line each for those not current, and the exit status:
- *  0 when every image is provably built from the code now in the tree, 1 otherwise. Writes nothing. */
+ *  0 when every image is provably built from the code now in the tree, 1 otherwise. Writes nothing.
+ *  @param {{repoRoot?: string | null, log?: typeof console.log}} [options] @returns {Promise<number>} */
 export async function containerImages({ repoRoot = null, log = console.log } = {}) {
   const lib = await library();
   let bad = 0, classes = 0;
@@ -257,13 +280,19 @@ export async function containerImages({ repoRoot = null, log = console.log } = {
 }
 
 /** R36: record the digest the workflow's build produced for one class. Returns the exit status; a refusal prints
- *  `REFUSED [CODE]: …` and writes nothing. */
+ *  `REFUSED [CODE]: …` and writes nothing.
+ *  @param {string | undefined} memberName
+ *  @param className its kind left unstated: the command line can hand it absent, and `recordContainerDigest` states
+ *  it takes text
+ *  @param {unknown} digest
+ *  @param {{repoRoot?: string | null, log?: typeof console.log, err?: typeof console.error}} [options] @returns {Promise<number>} */
 export async function recordImage(memberName, className, digest, { repoRoot = null, log = console.log, err = console.error } = {}) {
   const lib = await library();
   const member = lib.discoverMembers(repoRoot || lib.REPO_ROOT).find((m) => m.name === memberName);
   const r = member ? lib.recordContainerDigest(member, className, digest)
     : { refused: "CONTAINER_UNDESCRIBED", message: `${JSON.stringify(memberName)} is not a fleet member` };
-  if (r.refused) { err(`REFUSED [${r.refused}]: ${r.message}`); return 1; }
+  /* A refusal always names its code, so `refused` is present exactly when it is not empty. */
+  if (r.refused !== undefined) { err(`REFUSED [${r.refused}]: ${r.message}`); return 1; }
   log(`recorded: ${memberName} ${className} ${digest} — ${r.files.join(", ")}`);
   return 0;
 }
