@@ -465,7 +465,7 @@ test("R12: no place is named in this module's behaviour or outward text — ever
   const texts = [];
 // fixtures-own: input a route map handed to the door under test; its routes throw or answer as the test states
   /** @type {DoorStore} */
-  const s = { routes: () => ({ boom: () => { throw new Error("x"); }, purge: () => ({ ok: true }) }), membership: () => null,
+  const s = { routes: () => ({ boom: () => { throw new Error("x"); }, purge: () => ({ ok: true }) }),
               namespace: () => "bio", purgeHeld: () => true };
   texts.push((await go(s, "x", { method: "POST", body: "{" })).json, (await go(s, "nosuch")).json,
              (await quietly(() => go(s, "boom"))).value.json, (await go(s, "purge")).json, (await go(s, "purge?bundleId=B-1")).json);
