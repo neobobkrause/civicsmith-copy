@@ -116,7 +116,8 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
    address (`CREDENTIAL_IN_ADDRESS`). The suite still names its credential as `token=…` in each call, for readability;
    these helpers lift it out of the address into `Authorization: Bearer …` before the request is sent. */
 /* A POST's method and body are handed to Miniflare beside the headers as members written out, the object the spread
-   of `init` made, so no value of an open kind is spread into its request (R6); the headers are name-value pairs, the
+   of `init` made, each a literal handed straight to dispatchFetch, so no value of an open kind is spread or
+   handed into its request (R6); the headers are name-value pairs, the
    request the object made (R17). */
 /** What a call hands Miniflare past the address: a POST's method and body. @typedef {{method: string, body: string}} Init */
 /** @param {string} q @param {Init} [init] */
@@ -126,7 +127,8 @@ const send = (q, init) => {
   params.delete("token");
   /** @type {Array<[string, string]>} the credential, as a name-value pair */
   const headers = token === null ? [] : [["authorization", `Bearer ${token}`]];
-  return mf.dispatchFetch("http://x/api/?" + params, init ? { method: init.method, body: init.body, headers } : { headers });
+  const url = "http://x/api/?" + params;
+  return init ? mf.dispatchFetch(url, { method: init.method, body: init.body, headers }) : mf.dispatchFetch(url, { headers });
 };
 /** @param {string} q @returns {Promise<unknown>} */
 const GET = async (q) => (await send(q)).json();

@@ -128,7 +128,8 @@ const rP = (r) => (isMembers(r) && "result" in r) ? r.result : r;
 /* A credential travels in the Authorization header, never the address (C-38.10): the suite writes `token=` in its
    queries for brevity, and this lifts it out into the header before the request is sent. */
 /* A call's method and body are handed to Miniflare beside the headers as members written out, the object the spread
-   of `init` made, so no value of an open kind is spread into its request (R6). No call hands headers of its own. */
+   of `init` made, each a literal handed straight to dispatchFetch, so no value of an open kind is spread or
+   handed into its request (R6). No call hands headers of its own. */
 /** What a call hands Miniflare past the address: a method and a body. @typedef {{method: string, body: string | Uint8Array}} Init */
 /** The credential header for `token`, where there is one. @param {string | null} token
  *  @returns {Array<[string, string]>} */
@@ -137,8 +138,9 @@ const auth = (token) => token ? [["Authorization", `Bearer ${token}`]] : [];
 const send = (q, init) => {
   const p = new URLSearchParams(q), token = p.get("token");
   p.delete("token");
-  return mf.dispatchFetch(`http://x/api/?${p}`,
-    init ? { method: init.method, body: init.body, headers: auth(token) } : { headers: auth(token) });
+  const url = `http://x/api/?${p}`;
+  return init ? mf.dispatchFetch(url, { method: init.method, body: init.body, headers: auth(token) })
+              : mf.dispatchFetch(url, { headers: auth(token) });
 };
 /** @param {string} q @param {unknown} body @returns {Promise<unknown>} */
 const POST = async (q, body) => rP(await (await send(q, { method: "POST", body: JSON.stringify(body ?? {}) })).json());

@@ -125,13 +125,17 @@ const t = (label, got, want) => {
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 /* A credential travels in the Authorization header, never the address (admission R20, `CREDENTIAL_IN_ADDRESS`; K2166). */
 /* A POST's method and body are handed to Miniflare beside the headers as members written out, the object the spread
-   of `init` made, so no value of an open kind is spread into its request (R6). No call hands headers of its own. */
+   of `init` made, each a literal handed straight to dispatchFetch, so no value of an open kind is spread or
+   handed into its request (R6). No call hands headers of its own. */
 /** What a call hands Miniflare past the address: a POST's method and body. @typedef {{method: string, body: string}} Init */
 /** The credential header for `tok`, where there is one. @param {unknown} tok @returns {Array<[string, string]>} */
 const auth = (tok) => tok ? [["authorization", `Bearer ${tok}`]] : [];
 /** @param {string} op @param {string} qs @param {unknown} tok @param {Init} [init] @returns {Promise<unknown>} */
-const raw = async (op, qs, tok, init) => (await mf.dispatchFetch(`http://x/api/?op=${op}${qs ? `&${qs}` : ""}`,
-  init ? { method: init.method, body: init.body, headers: auth(tok) } : { headers: auth(tok) })).json();
+const raw = async (op, qs, tok, init) => {
+  const url = `http://x/api/?op=${op}${qs ? `&${qs}` : ""}`;
+  return (await (init ? mf.dispatchFetch(url, { method: init.method, body: init.body, headers: auth(tok) })
+                      : mf.dispatchFetch(url, { headers: auth(tok) }))).json();
+};
 /** @param {unknown} r @returns {unknown} */
 const rP = (r) => (isMembers(r) && "result" in r) ? r.result : r;
 /** @param {string} op @param {unknown} body @param {unknown} [tok] @param {string} [qs] @returns {Promise<unknown>} */
