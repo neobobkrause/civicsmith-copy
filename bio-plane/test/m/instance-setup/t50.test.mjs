@@ -14,6 +14,11 @@ import { InstanceSetup, INSTANCE_SETUP_TABLES, INSTANCE_SETUP_TABLE_DECLARATIONS
 import { translationsOf, translationsOps, interfaceWords as translationsWords } from "../../../src/translations/index.mjs";
 import { list as jList, get as jGet, combine as jCombine } from "../../../../jurisdictions/index.mjs";
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 const TABLES = ["translation_grants", "translation_drafts", "translation_adoptions", "translation_confirmations",
                 "translation_undos", "translation_marks", "translation_readings"];
 const ORDINARY = interfaceWords().find((w) => !w.protected && !/\{/.test(w.en));
@@ -90,7 +95,7 @@ function bare() {
   const record = recordOf(ctx);
   applyRecordSchema(store);
   const p = providers();
-  return { store, ctx, m: new InstanceSetup(ctx, {}, { record, membership: p.membership, aiAccounts: p.aiAccounts, jurisdictions }) };
+  return { store, ctx, m: new InstanceSetup(unstated(ctx), {}, { record, membership: unstated(p.membership), aiAccounts: unstated(p.aiAccounts), jurisdictions }) };
 }
 
 test("R94 an InstanceSetup built and not started registers no member-language read (its start does), so the translations answer every word in English until then; the first registration stands", async () => {

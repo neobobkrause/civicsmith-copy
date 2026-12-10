@@ -10,6 +10,11 @@ import { TRANSLATIONS_CHECKS } from "../../../src/translations/checks.mjs";
 import { GROUP_SLUG_RE, INSTANCE_SETUP_CHECKS, INSTANCE_SETUP_TABLES, NO_GROUP_RECORDED, instanceSetupOps } from "../../../src/setup.mjs";
 /** @import { InstanceSetup } from "../../../src/setup.mjs" */
 
+/* A stand-in past this module's stated kind, handed as it is: a spy that is no instance, its kind left unstated (ARCH,
+   "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {InstanceSetup} m @param {string} path the route and its query @param {unknown} body */
 const post = async (m, path, body) => doAnswer(stubOver(m).fetch(new Request(`http://do/${path}`,
   { method: "POST", body: JSON.stringify(body) })));
@@ -67,7 +72,9 @@ test("R3 instanceGroup answers the row or the stated absence; instanceGroupPubli
   assert.deepEqual(w.m.instanceGroupPublic(), { ok: true, group: "river-town" });
   /* the same over the Durable Object's routes */
   assert.deepEqual((await get(w.m, "instancegrouppublic")).result, { ok: true, group: "river-town" });
-  assert.equal((await get(w.m, "instancegroup")).result.source, "bootstrap");
+  const group = (await get(w.m, "instancegroup")).result;
+  assert.ok(group && typeof group === "object" && "source" in group);
+  assert.equal(group.source, "bootstrap");
 });
 
 test("R4 instanceGroupSeed: GROUP_SLUG_MALFORMED (C-64.2), GROUP_ALREADY_RECORDED (C-64.3) naming the held group, when and how; else recorded as seed by the stamped author", async () => {
@@ -139,13 +146,17 @@ test("R28 R41 every table of INSTANCE_SETUP_TABLES (the seed ledgers apart) is d
 test("R29 by, author and origin are the control plane's stamps: a body naming its own is overwritten by the query's", async () => {
   const w = await boot({ env: {} });
   const seeded = await post(w.m, "instancegroupseed?author=class:admin", { slug: "late-town", author: "someone-else" });
+  assert.ok(seeded.result && typeof seeded.result === "object" && "recorded_by" in seeded.result);
   assert.equal(seeded.result.recorded_by, "class:admin");
   w.prov.admins = new Set(["admin"]);
   const named = await post(w.m, "groupnameset?by=member:mallory", { name: "Late Town", by: "admin" });
+  assert.ok(named.result && typeof named.result === "object" && "reason" in named.result);
   assert.equal(named.result.reason, "GROUP_IDENTITY_NOT_ADMIN");
   const dom = await post(w.m, "groupdomainset?by=admin&origin=https://late.example", { domain: "late.example.org", origin: "https://evil.example" });
+  assert.ok(dom.result && typeof dom.result === "object" && "instance_address" in dom.result);
   assert.equal(dom.result.instance_address, "https://late.example");
   const prof = await post(w.m, "profilesset?by=member:mallory", { profiles: [], by: "admin" });
+  assert.ok(prof.result && typeof prof.result === "object" && "reason" in prof.result);
   assert.equal(prof.result.reason, "PROFILES_NOT_ADMIN");
   /* every route that takes a stamp reads it from the query */
   const url = new URL("http://do/x?by=q-by&author=q-author&origin=https://q.example");
@@ -153,7 +164,7 @@ test("R29 by, author and origin are the control plane's stamps: a body naming it
   /** @type {{[method: string | symbol]: Stamped}} */
   const seen = {};
   const spy = new Proxy({}, { get: (_, k) => (/** @type {Stamped} */ arg) => { seen[k] = arg; return {}; } });
-  const ops = instanceSetupOps(spy, url, { by: "b-by", author: "b-author", origin: "b-origin" });
+  const ops = instanceSetupOps(unstated(spy), url, { by: "b-by", author: "b-author", origin: "b-origin" });
   assert.ok(ops.instancegroupseed && ops.groupnameset && ops.groupdomainset && ops.profilesset);
   ops.instancegroupseed(); ops.groupnameset(); ops.groupdomainset(); ops.profilesset();
   assert.ok(seen.instanceGroupSeed && seen.groupNameSet && seen.groupDomainSet && seen.profilesSet);

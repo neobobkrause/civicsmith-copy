@@ -4564,7 +4564,7 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
  *  @property {DoorSilence} storeSilent
  *  @property {DoorRead} doAnswer
  *  @property {DoorRefusal | undefined} [storeRefusal]
- *  @property {BootstrapCaller | null} [caller]
+ *  @property {BootstrapCaller | null | undefined} [caller] absent or undefined: none, as null is
  *  @property {TimingSink | null} [stateTiming]
  *  @property {() => number} [now] */
 /** The facts a caller is told (`BOOTSTRAP_FACT_KEYS`, `BOOTSTRAP_VIEWER_KEYS`), each a value or `null`.

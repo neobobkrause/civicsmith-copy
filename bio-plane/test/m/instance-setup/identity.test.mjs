@@ -5,6 +5,7 @@ import { boot, providers } from "./fixture.mjs";
 import { GROUP_DOMAIN_CHECKS_MAX, GROUP_WELL_KNOWN_MAX_BYTES, NO_GROUP_RECORDED } from "../../../src/setup.mjs";
 import { civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
 /** @import { SetupEnv } from "../../../src/setup.mjs" */
+/** @import { TestFetched } from "./fixture.mjs" */
 
 /** What the domain answers a fetch of `url`, as the providers' stand-in calls it.
  *  @typedef {(url?: string, init?: unknown) => Response} DomainAnswer */
@@ -112,11 +113,13 @@ const checkOver = async (byFile, env) => {
 /* Each fetch as the requirement says it is made: no redirect followed, acquisition's one agent, and governed as admit
    then report its status (a fetch that did not complete has no status, so no report). */
 /** What `assertGoverned` reads of a world: each fetch the module made, with its init, and each governor call in order.
- *  @typedef {{prov: {fetched: {init: {redirect?: string, headers: {readonly [name: string]: string}}}[], governed: unknown[][]}}} Governed */
+ *  @typedef {{prov: {fetched: TestFetched[], governed: unknown[][]}}} Governed */
 /** @param {Governed} w @param {string} why */
 const assertGoverned = (w, why) => {
   let g = 0;
   for (const f of w.prov.fetched) {
+    /* each fetch is asked with its init, whose headers are a plain object (the agent is read from it below) */
+    assert.ok(f.init && f.init.headers && !(f.init.headers instanceof Headers), why);
     assert.equal(f.init.redirect, "manual", why);
     assert.equal(f.init.headers["user-agent"], civicsmithUserAgent(undefined, "river-town", "group-domain"), why);
     assert.deepEqual(w.prov.governed[g++], ["admit", "river.example.org"], why);
@@ -135,6 +138,9 @@ test("R8 the check fetches /.well-known/civicsmith-group.json through the govern
     assert.match(check.checked_at, /^\d{4}-\d\d-\d\dT/);
     assertGoverned(w, want);
     const t = await w.prov.consumers[0].tick(Date.now());
+    /* the consumer's tick answers this module's `groupDomainTick`, read as the object it is (scheduler states no kind) */
+    assert.ok(t && typeof t === "object" && "groupdomain" in t && t.groupdomain && typeof t.groupdomain === "object"
+      && "verdict" in t.groupdomain && "trigger" in t.groupdomain);
     assert.deepEqual([t.groupdomain.verdict, t.groupdomain.trigger], [want, "alarm"]);
   }
 });
@@ -162,6 +168,8 @@ test("R8 when /.well-known/civicsmith-group.json is absent (404, 410 or a redire
   /* on the alarm too: a group that published only the file from before T31 stays verified */
   const old = await checkOver({ [OLD_FILE]: file(GOOD) });
   const t = await old.w.prov.consumers[0].tick(Date.now());
+  assert.ok(t && typeof t === "object" && "groupdomain" in t && t.groupdomain && typeof t.groupdomain === "object"
+    && "verdict" in t.groupdomain && "trigger" in t.groupdomain);
   assert.deepEqual([t.groupdomain.verdict, t.groupdomain.trigger], ["verified", "alarm"]);
 });
 
@@ -201,8 +209,9 @@ test("R9 the current claim is re-checked on the reconciling alarm one interval a
   const w = await world();
   const c = w.prov.consumers.find((x) => x.name === "group-domain-recheck");
   assert.deepEqual([c.module, c.key], ["instance-setup", "groupdomain"]);
-  assert.equal(c.wake(Date.now()), null);
-  assert.equal(c.due(Date.now()), null);
+  /* the consumer's `due` and `wake` read no argument (each is this module's `groupDomainWake`) */
+  assert.equal(c.wake(), null);
+  assert.equal(c.due(), null);
   w.prov.answer = file({ instance: ADDR, group: "river-town" });
   const set = await w.m.groupDomainSet({ domain: "river.example.org", by: "admin", origin: ADDR });
   assert.ok(set.ok && set.check);
@@ -210,6 +219,8 @@ test("R9 the current claim is re-checked on the reconciling alarm one interval a
   assert.equal(c.due(), c.wake());
   w.prov.answer = file("", 404);
   const t = await c.tick(Date.now());
+  assert.ok(t && typeof t === "object" && "groupdomain" in t && t.groupdomain && typeof t.groupdomain === "object"
+    && "trigger" in t.groupdomain && "verdict" in t.groupdomain && "checked_at" in t.groupdomain && typeof t.groupdomain.checked_at === "string");
   assert.equal(t.groupdomain.trigger, "alarm");
   assert.equal(t.groupdomain.verdict, "absent");
   assert.equal(c.wake(), Date.parse(t.groupdomain.checked_at) + 86_400_000);

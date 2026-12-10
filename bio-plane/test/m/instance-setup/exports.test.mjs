@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { GROUP_SLUG_RE, FLEET_BINDINGS, memberVersions } from "../../../src/setup.mjs";
 import * as leaf from "../../../src/setup-fleet.mjs";
+import { boot } from "./fixture.mjs";
 
 test("N234 (K405, R98): the installer's names come from a leaf whose only import is setup-words, and setup.mjs re-exports the same values; R47's block is held there too", async () => {
   /* The leaf's import is setup-words (R98), which the installer already carries: loaded as the module it is, not as a data: module. */
@@ -86,7 +87,9 @@ test("N348 this module holds no Durable Object door or class of its own: its rou
   assert.equal("instanceSetupRoute" in S, false);
   assert.equal("instanceSetupStore" in S, false);
   assert.equal(typeof S.instanceSetupOps, "function");
-  const ops = S.instanceSetupOps(null, new URL("http://do/"), null);
+  /* the map's keys are its routes whatever the instance; none is called here */
+  const { m } = await boot();
+  const ops = S.instanceSetupOps(m, new URL("http://do/"), null);
   assert.deepEqual(Object.keys(ops).sort(), ["adminrecoverystep", "assistantstate", "cpuprobeend", "cpuprobestart", "cpuprobestate", "disclosureof",
     "disclosureshown", "groupdomainset", "groupidentity", "groupidentitypublic",
     "groupnameset", "instancegroup", "instancegrouppublic", "instancegroupseed", "memberlanguage",

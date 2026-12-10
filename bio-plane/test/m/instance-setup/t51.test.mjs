@@ -109,9 +109,11 @@ test("R95 control: the same store asked with no credential (or one of another cl
   /* through the door's own entry point as well */
   const viaOp = await read(await bootstrapOp(new URL("http://plane/api/?op=bootstrap"), { VERSION: "plane-9" }, "fp",
     { stub: stubOver(w.m, { bootstrap: () => storeAnswer }), ...io, caller: ADMIN }));
+  assert.ok(viaOp.body && typeof viaOp.body === "object" && "count_members" in viaOp.body);
   assert.equal(viaOp.body.count_members, 3);
   const viaOpNone = await read(await bootstrapOp(new URL("http://plane/api/?op=bootstrap"), { VERSION: "plane-9" }, "fp",
     { stub: stubOver(w.m, { bootstrap: () => storeAnswer }), ...io }));
+  assert.ok(viaOpNone.body && typeof viaOpNone.body === "object");
   assert.equal("count_members" in viaOpNone.body, false);
 });
 

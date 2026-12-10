@@ -13,6 +13,11 @@ import { world as aiAccountsWorld } from "../ai-accounts/fixture.mjs";
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { Profile } from "../../../../jurisdictions/types.mjs" */
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 /** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
 const isFields = (v) => typeof v === "object" && v !== null;
 /**
@@ -222,7 +227,7 @@ test("R85 refusals, each writing nothing: a member or a machine NOT_AN_ADMIN; no
 
 test("R54 (T47; T48, N996) disclosureReadOf(m) is the one read ai-accounts asks: registered by the composition root with the real ai-accounts (its R23), a member with no disclosure recorded is refused DISCLOSURE_DUE at accountreferenceset, and her key is held once disclosureShown records it; this module registers nothing with ai-accounts itself", async () => {
   const c = await aiAccountsWorld().group("ann");
-  const m = new InstanceSetup(c.ctx, {}, { record: c.core, membership: c.m, aiAccounts: c.a });
+  const m = new InstanceSetup(unstated(c.ctx), {}, { record: unstated(c.core), membership: c.m, aiAccounts: c.a });
   m.migrate();
   assert.equal(DISCLOSURE_READER, "instance-setup");
   assert.equal(c.a.disclosureDue({ member: "ann" }), null, "nothing registered: this module registered nothing itself");
@@ -241,7 +246,7 @@ test("R54 (T47; T48, N996) disclosureReadOf(m) is the one read ai-accounts asks:
   assert.ok(ok.ok === true);
   assert.deepEqual([ok.ok, ok.kind], [true, "apikey"]);
   /* an earlier version shown is not the current one */
-  const n = new InstanceSetup((await aiAccountsWorld().group("bea")).ctx, {}, {});
+  const n = new InstanceSetup(unstated((await aiAccountsWorld().group("bea")).ctx), {}, {});
   n.migrate();
   n.disclosureShown({ member: "bea", version: "D311-0", by: "bea" });
   assert.equal(disclosureReadOf(n)({ member: "bea" }).shown, false);

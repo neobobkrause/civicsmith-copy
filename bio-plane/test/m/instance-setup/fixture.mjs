@@ -13,7 +13,7 @@ import { registrars } from "../promotion/fixtures.mjs";
 import { groupIdentityRegistrar } from "../public-read/fixtures.mjs";
 import { linesWorld } from "../lines/fixtures.mjs";
 /** @import { DatabaseSync as Database } from "node:sqlite" */
-/** @import { SetupDeps, SetupEnv, DoorRead, DoorJson, DoorIo, RoomStub, ReportEnv, DeploymentEnv } from "../../../src/setup.mjs" */
+/** @import { SetupEnv, DoorRead, DoorJson, DoorIo, RoomStub, ReportEnv, DeploymentEnv } from "../../../src/setup.mjs" */
 /** @import { Bucket } from "../../../src/livefire.mjs" */
 /** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
 /** @import { Refusal as AiRefusal } from "../../../src/ai-accounts/index.mjs" */
@@ -113,8 +113,10 @@ const registration = groupIdentityRegistrar();
 
 /**
  * A consumer as this module registers it with scheduler (its name and key, and its three arms), recorded with its
- * module. scheduler states no kind yet, so this is what the stand-in holds.
- * @typedef {{name: string, key: string, due: () => unknown, wake: () => unknown, tick: (now?: number) => unknown}} TestRegistration
+ * module. scheduler states no kind yet, so this is what the stand-in holds: this module's two consumers, whose `due` and
+ * `wake` answer the instant of the next run (null for none) and whose `tick` answers the run, `group-domain-recheck`'s
+ * (`groupDomainTick`) or `update-check`'s (`updateCheckTick`), which a test reads as the object it is.
+ * @typedef {{name: string, key: string, due: () => number | null, wake: () => number | null, tick: (now?: number) => Promise<unknown>}} TestRegistration
  */
 /** @typedef {TestRegistration & {module: string}} TestConsumer */
 /** What capture hands a `compute` listener, each member as given. @typedef {{metric?: unknown, value?: unknown, detail?: unknown} | null | undefined} TestComputeEvent */
@@ -146,15 +148,18 @@ const registration = groupIdentityRegistrar();
  * @property {Set<string>} admins
  * @property {{isAdministrator: (id: string) => boolean, memberList?: () => object, hostingAccess?: () => object}} membership
  * @property promotion promotion's instance over its own doubles (promotion names no kind for its instance yet)
- * @property {{register: (module: string, c: TestRegistration) => {ok: true, module: string, name: string, key: string},
- *             arm: () => Promise<null>, start: () => Promise<null>}} scheduler
+ * @property {{register: (module: string, c: TestRegistration) => unknown, arm: () => Promise<unknown>,
+ *             start: () => Promise<unknown>}} scheduler the stand-in, or a test's own (the real scheduler, whose answers
+ *   state no kind yet)
  * @property {{on: (event: string, module: string, fn: (m: TestComputeEvent) => unknown) => {ok: true, event: string, module: string}}} capture
  * @property {string | null} governorHold
  * @property {{governorAdmit: (q: {host: string}) => {admitted: false, reason: string} | {admitted: true, wait_ms: number},
  *             governorReport: (q: {host: string, status: number}) => {recorded: true}}} governor
  * @property {TestKeepAway} keepAway
  * @property {{accountReferenceState?: () => object}} credentials
- * @property {{aiKeepAwayState: () => TestKeepAway, aiKeptAway: () => AiRefusal | null}} aiAccounts
+ * @property {{aiKeepAwayState?: () => unknown, aiKeptAway?: () => AiRefusal | null}} aiAccounts ai-accounts' two reads, as
+ *   the stand-in answers them (the keep-away setting and its refusal); a test may hand its own setting, which may
+ *   answer anything, or leave out either read
  * @property {(() => unknown)[]} identities
  * @property {{registerGroupIdentity: (source?: {readonly identity?: () => unknown}) => {ok: true} | {ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", detail: string},
  *             publishedList?: () => object}} publicRead
@@ -229,14 +234,30 @@ export function providers({ admins = ["admin", "member:ada"] } = {}) {
   return p;
 }
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"): the test's storage, which answers
+   the plane's cursor but is not the providers' stated storage, and the stand-ins a test hands in `more`. */
+/** @param v */
+const unstated = (v) => v;
+
+/**
+ * How a test boots the module: the storage to boot again, the bindings, the stand-ins, the clock, and `more`, handed to
+ * the module beside the stand-ins, each in place of the one of its name (a test's partial stand-ins for providers, so
+ * its kind is left unstated: see `unstated` above).
+ * @typedef {Object} BootOptions
+ * @property {TestStorage | null} [st]
+ * @property {SetupEnv} [env]
+ * @property {TestProviders | null} [prov]
+ * @property {(() => number) | null} [now]
+ * @property [more]
+ */
 /**
  * Boot the module on a storage, as the plane does: record-core is made (and witnesses the first boot) before the
  * record's schema pass, then the module starts. `st` given boots the SAME database again, as a new Durable Object
  * instance over it (a later boot). Answers the module (`m`), the storage and the state it is on (`st`, `ctx`), the real
  * record-core, the stand-ins (`prov`), what `start` answered (`started`, the module's `StartAnswer`, which `setup.mjs`
  * keeps inside its class, so it is not named here) and the bindings.
- * @param {{st?: TestStorage | null, env?: SetupEnv, prov?: TestProviders | null, now?: (() => number) | null, more?: SetupDeps}} [options]
- *   `more` is handed to the module beside the stand-ins, each in place of the one of its name
+ * @param {BootOptions} [options]
  */
 export async function boot({ st = null, env = {}, prov = null, now = null, more = {} } = {}) {
   const store = st ? storage(st.db) : storage();
@@ -246,7 +267,7 @@ export async function boot({ st = null, env = {}, prov = null, now = null, more 
   const p = prov || providers();
   const deps = { record, membership: p.membership, credentials: p.credentials, aiAccounts: p.aiAccounts, promotion: p.promotion, scheduler: p.scheduler, capture: p.capture,
                  governor: p.governor, publicRead: p.publicRead, fetch: p.fetch, sleep: async () => {}, ...(now ? { now } : {}), ...more };
-  const m = new InstanceSetup(ctx, env, deps);
+  const m = new InstanceSetup(unstated(ctx), env, deps);
   const started = await m.start();
   return { m, st: store, ctx, record, prov: p, started, env };
 }

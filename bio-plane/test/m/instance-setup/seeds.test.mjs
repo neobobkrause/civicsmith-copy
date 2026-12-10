@@ -14,6 +14,11 @@ import { INSTANCE_SETUP_CHECKS, LEGISTAR_SCHEMES, SEED_MACHINE } from "../../../
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { BASIS as LEGISTAR_BASIS } from "../../../../legistar-reader/index.mjs";
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
 const PID = "t-seeding";
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const base = clone(heldProfile("test-port-ellery"));
@@ -498,10 +503,10 @@ test("R51 R52 (N756) a held capture is read with its earliest receipt asked of p
     let views = { [PID]: profileView() };
     const reg = await registryOver(() => viewOf(Object.values(views)), Object.keys(CAPS));
     const prov = providers({ admins: ["admin"] });
-    const m = new InstanceSetup(ctx, {}, { record, membership: prov.membership, credentials: prov.credentials,
-      promotion: prov.promotion, scheduler: prov.scheduler, capture: prov.capture, governor: prov.governor,
+    const m = new InstanceSetup(unstated(ctx), {}, { record, membership: unstated(prov.membership), credentials: unstated(prov.credentials),
+      promotion: prov.promotion, scheduler: prov.scheduler, capture: prov.capture, governor: unstated(prov.governor),
       fetch: prov.fetch, sleep: async () => {}, now: () => Date.parse("2026-10-06T12:00:00Z"),
-      jurisdictions: jurisOver(() => views), entities: reg.entities, lines: reg.lines, provenance });
+      jurisdictions: unstated(jurisOver(() => views)), entities: reg.entities, lines: unstated(reg.lines), provenance: unstated(provenance) });
     await m.start({ firstBoot: false });
     real.setSetting("jurisdiction_profiles", [PID], "test");
     m.officesSeed({ by: "admin" });

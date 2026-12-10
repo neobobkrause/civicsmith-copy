@@ -116,7 +116,9 @@ test("R102 control: a store binding answering its own fetch is read as before, s
   const stub = stubOver(w.m);
   const { env } = recordingEnv(stub, { STORE_LOCATION: "wnam", STORE_GENERATION: "2" });
   const r = await read(await instanceGroupOp(env, "bio", { viewer: "admin", cls: "member" }, io));
+  assert.ok(r.body && typeof r.body === "object" && "ok" in r.body && "store" in r.body);
   assert.deepEqual([r.status, r.body.ok, r.body.store], [200, true, "bio"]);
   const lf = await read(await instanceGroupOp(env, "bio", { viewer: "" }, ioLegacy));
+  assert.ok(lf.body && typeof lf.body === "object" && "ok" in lf.body);
   assert.deepEqual([lf.status, lf.body.ok], [200, true]);
 });

@@ -93,12 +93,15 @@ test("R43 a reply that is no answer behind each relay is 502 STORE_DID_NOT_ANSWE
   for (const relay of RELAYS) for (const [label, handed] of [["storeRefusal handed", io], ["storeRefusal not handed", ioLegacy]]) {
     const at = `${relay[0]}, ${label}`;
     const stack = await drive(relay, "stack", handed);
+    assert.ok(stack.body && typeof stack.body === "object" && "ok" in stack.body && "reason" in stack.body, at);
     assert.deepEqual([stack.status, stack.body.ok, stack.body.reason], [502, false, "STORE_DID_NOT_ANSWER"], at);
     assert.equal(JSON.stringify(stack.body).includes("the store threw"), false, `${at}: the stack left`);
     assert.equal("correlation" in stack.body, false, at);
     const corr = await drive(relay, "correlated", handed);
+    assert.ok(corr.body && typeof corr.body === "object" && "reason" in corr.body && "correlation" in corr.body, at);
     assert.deepEqual([corr.status, corr.body.reason, corr.body.correlation], [502, "STORE_DID_NOT_ANSWER", CORRELATION], at);
     const none = await drive(relay, "uncorrelated", handed);
+    assert.ok(none.body && typeof none.body === "object" && "reason" in none.body, at);
     assert.deepEqual([none.status, none.body.reason], [502, "STORE_DID_NOT_ANSWER"], at);
     assert.equal("correlation" in none.body, false, at);
   }
@@ -108,6 +111,7 @@ test("R43 with nothing wrong behind them, the same relays answer as before: 200 
   for (const [name, , , call] of RELAYS) {
     const s = { ...(await relayStore("none", REPLIES.refused)), burned: { n: 0 } };
     const r = await read(await call(s, io));
+    assert.ok(r.body && typeof r.body === "object" && "ok" in r.body, name);
     assert.deepEqual([r.status, r.body.ok], [200, true], name);
   }
 });
@@ -134,10 +138,12 @@ test("R43 N348 through the frame this module's routes pass: a route that throws 
   assert.deepEqual([thrown.ok, thrown.reason], [false, "STORE_INTERNAL_ERROR"]);
   assert.ok(typeof thrown.correlation === "string");
   assert.match(thrown.correlation, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.ok(r.body && typeof r.body === "object" && "reason" in r.body && "correlation" in r.body);
   assert.deepEqual([r.status, r.body.reason, r.body.correlation], [502, "STORE_DID_NOT_ANSWER", thrown.correlation]);
   assert.equal(/SQLITE|setup\.mjs|srv/.test(JSON.stringify(r.body)), false, JSON.stringify(r.body));
   /* negative control: with the storage answering, the same relay answers the row */
   const ok = await read(await instanceGroupOp(env, "bio", { viewer: "admin", cls: "member" }, io));
+  assert.ok(ok.body && typeof ok.body === "object" && "ok" in ok.body);
   assert.deepEqual([ok.status, ok.body.ok], [200, true]);
   /* a body that is not JSON never reaches the route */
   for (const bad of ["{", "not json"]) {

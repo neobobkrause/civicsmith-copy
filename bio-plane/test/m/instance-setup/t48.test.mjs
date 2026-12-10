@@ -127,6 +127,9 @@ test("R88 the check is due once a day at the group's minute: the first run is th
   w.serve("", 404);
   w.clock.t = at("2026-10-15T10:15:07Z");
   const out = await w.consumer().tick();
+  /* the consumer's tick answers this module's `updateCheckTick`, read as the object it is (scheduler states no kind) */
+  assert.ok(out && typeof out === "object" && "updatecheck" in out && out.updatecheck && typeof out.updatecheck === "object"
+    && "outcome" in out.updatecheck);
   assert.equal(out.updatecheck.outcome, "unreachable");
   assert.equal(w.consumer().due(), at("2026-10-16T10:15:00Z"));
   /* a run that came late (the alarm was lost) is followed a day after the run, not on the old schedule's next slot */
@@ -149,6 +152,7 @@ test("R88 a notice signed by a release key in the list, newer than the running r
   assert.equal(w.prov.fetched.length, 1);
   const { url, init } = w.prov.fetched[0];
   assert.equal(url, RELEASE_NOTICE_ADDRESS);
+  assert.ok(init);
   assert.equal(init.method, "GET");
   assert.equal(init.redirect, "manual");
   assert.deepEqual(Object.keys(init).sort(), ["headers", "method", "redirect"], "no body, no credentials option");
@@ -696,6 +700,7 @@ test("R92 the update-check consumer's tick hands the alarm's now to the check: t
   const alarm = T0 + 3 * DAY + 12_345;
   assert.notEqual(alarm, w.clock.t);
   const r = await w.consumer().tick(alarm);
+  assert.ok(r && typeof r === "object" && "updatecheck" in r && r.updatecheck && typeof r.updatecheck === "object" && "at" in r.updatecheck);
   assert.equal(r.updatecheck.at, new Date(alarm).toISOString());
   assert.equal(w.lastCheck().at, new Date(alarm).toISOString());
   /* control: no now handed, the clock is read */

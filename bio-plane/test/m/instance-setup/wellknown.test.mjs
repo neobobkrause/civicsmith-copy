@@ -7,6 +7,7 @@ import { boot } from "./fixture.mjs";
 import { GROUP_WELL_KNOWN_PATH } from "../../../src/setup.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { SetupEnv, WellKnownFile } from "../../../src/setup.mjs" */
+/** @import { TestAnswer, TestConsumer } from "./fixture.mjs" */
 
 const ADDR = "https://river.example";
 const DOMAIN = "river.example.org";
@@ -17,8 +18,7 @@ const world = async (env = { INSTANCE_NAME: "river-town" }) => {
   return w;
 };
 /** What the helpers below use of a world: the domain's answer, and the scheduler's consumers this module registered.
- *  @typedef {{prov: {answer: (url: string) => Response,
- *                    consumers: {tick(now: number): Promise<{groupdomain: {verdict: string} | null}>}[]}}} Planted */
+ *  @typedef {{prov: {answer: TestAnswer, consumers: TestConsumer[]}}} Planted */
 /* The domain publishes exactly `body` at the path the answer names, and nothing else. */
 /** @param {Planted} w @param {WellKnownFile} wk @param {unknown} [body] */
 const plant = (w, wk, body = wk.body) => {
@@ -30,7 +30,10 @@ const verdictAfterPlanting = async (w, wk, body) => {
   const consumer = w.prov.consumers[0];
   assert.ok(consumer);
   const t = await consumer.tick(Date.now());
+  /* the consumer's tick answers this module's `groupDomainTick`, read as the object it is (scheduler states no kind) */
+  assert.ok(t && typeof t === "object" && "groupdomain" in t);
   assert.ok(t.groupdomain);
+  assert.ok(typeof t.groupdomain === "object" && "verdict" in t.groupdomain && typeof t.groupdomain.verdict === "string");
   return t.groupdomain.verdict;
 };
 

@@ -50,6 +50,13 @@ async function theObject(now, more = {}, silent = []) {
 }
 /** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
 const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
+/** The door's `result`, from an envelope that carries one: each route read here answers an object.
+ *  @param {Response} res @returns {Promise<object>} */
+const resultOf = async (res) => {
+  const j = (await read(res)).body;
+  assert.ok(j && typeof j === "object" && "result" in j && j.result && typeof j.result === "object");
+  return j.result;
+};
 
 test("R104 two different environments (two isolates) over one object within a minute ask each fleet binding once in all; past the minute, once more", async () => {
   const now = clockAt(Date.parse("2026-10-24T10:00:00Z"));
@@ -123,15 +130,18 @@ test("R104 the object keeps three flat values with the object's own time: refuse
   /* the route: the default answer is unchanged; the parts are asked for, and then none of the seven is answered */
   w.m.keepFleetParts({ part_signin: true, part_scanner: true, part_safe_view: true });
   const stub = stubOver(w.m, { bootstrap: () => storeAnswer });
-  const plain = (await read(await stub.fetch("http://do/bootstrapfacts"))).body.result;
+  const plain = await resultOf(await stub.fetch("http://do/bootstrapfacts"));
   assert.equal("kept_parts" in plain, false);
   assert.deepEqual(Object.keys(plain).sort(), [...BOOTSTRAP_FACT_KEYS].sort());
-  const only = (await read(await stub.fetch("http://do/bootstrapfacts?facts=0&parts=1"))).body.result;
+  const only = await resultOf(await stub.fetch("http://do/bootstrapfacts?facts=0&parts=1"));
   assert.deepEqual(Object.keys(only), ["kept_parts"]);
+  assert.ok("kept_parts" in only);
   assert.deepEqual(only.kept_parts, { part_signin: true, part_scanner: true, part_safe_view: true, age_ms: 0 });
   /* a write that is no keep is read as the facts: a body with no `keep` writes nothing */
   const post = await stub.fetch(new Request("http://do/bootstrapfacts?facts=0&parts=1", { method: "POST", body: JSON.stringify({ keep: { part_signin: "x" } }) }));
-  assert.equal((await read(post)).body.result.ok, false);
+  const notKept = await resultOf(post);
+  assert.ok("ok" in notKept);
+  assert.equal(notKept.ok, false);
 });
 
 test("R104 (K4870) a stranger keeps per isolate and makes no visit to the object for it, told none of the seven; a fleet bound to nothing is not told to the object; an object that does not answer the keep costs only a later ask", async () => {
