@@ -5,6 +5,7 @@
    owners' `migrate()` where this module uses the owner, else created here with exactly the contracted columns
    (`schema.mjs` holds no fragment since T19, so nothing is read from it). */
 import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
@@ -15,7 +16,12 @@ import { homeOfEmpty } from "../provenance/fixtures.mjs";
 import { disposeProposalRefusal } from "../progressions/fixtures.mjs";
 import { monitoringReads } from "../monitoring/fixtures.mjs";
 import { coreDue } from "../docket/fixtures.mjs";
-/** @import { QueueFeedAnswer } from "../../../src/queue/index.mjs" */
+/** @import { QueueFeedAnswer, FeedList, FeedCount, MuteAnswer, SnoozeAnswer, DisposeAnswer } from "../../../src/queue/index.mjs" */
+/**
+ * Any refusal an op of queue answers, its own or a provider's passed on (progressions', membership's, record-core's set's),
+ * its `reason` and every other field read as a test compares it.
+ * @typedef {{ok: false, reason: string, readonly [field: string]: unknown}} Refused
+ */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
 /** An instant as the store writes it: ISO 8601 to the second. @param {number} ms @returns {string} */
@@ -214,6 +220,26 @@ export function defaultFakes() {
     affordances: { affordanceFacts: () => ({ ok: false }) },
     scheduler: { arm: async () => null, register: () => ({ ok: true }) },
   };
+}
+
+/** The feed list an answer is, failing where it is another answer (a count, another list, a refusal).
+ *  @param {QueueFeedAnswer} r @returns {FeedList} */
+export function listOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed list: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** The count an answer is, failing where it is another answer. @param {QueueFeedAnswer} r @returns {FeedCount} */
+export function countOf(r) {
+  if (!r.ok || !("count" in r) || !("derivation" in r)) assert.fail(`not a count: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** The refusal an op answered, failing where it answered anything else.
+ *  @param {QueueFeedAnswer | MuteAnswer | SnoozeAnswer | DisposeAnswer} r @returns {Refused} */
+export function refusalOf(r) {
+  if (r.ok !== false) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
 }
 
 /** The items of a feed by id. */

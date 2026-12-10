@@ -2,21 +2,31 @@
    refusals (R27), the class bridge (R28), and the catalogued no-scope refusal (R29). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW } from "./world.mjs";
+import { world, NOW, refusalOf } from "./world.mjs";
 import { QUEUE_ACT_CHECKS } from "../../../src/queue/index.mjs";
 import { disposeProposalOk } from "../progressions/fixtures.mjs";
 import { notADisposition } from "../../../src/progressions/index.mjs";
+/** @import { DisposeAnswer, DisposeAsk } from "../../../src/queue/index.mjs" */
+/** @import { PerItemOutcome } from "../../../src/record-core/index.mjs" */
+/** What a set's answer (record-core's perItem, every item applied or some retained) is read for here. @typedef {{ok: boolean, weight?: unknown, count?: unknown, applied?: unknown, items?: readonly PerItemOutcome[]}} SetRead */
+
+/** A set's answer, failing where the act answered anything else. @param {DisposeAnswer} r @returns {SetRead} */
+function setOf(r) {
+  if (!("weight" in r) || r.weight !== "per-item") assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 function setup() {
+  /** @type {DisposeAsk[]} */
   const calls = [];
-  const w = world({ progressions: { disposeProposal: (a) => { calls.push(a); return disposeProposalOk(a); } } });
+  const w = world({ progressions: { disposeProposal: (/** @type {DisposeAsk} */ a) => { calls.push(a); return disposeProposalOk(a); } } });
   w.member("alice"); w.member("bob");
   w.bundle("PRJ-1", "project"); w.join("PRJ-1", "alice"); w.join("PRJ-1", "bob", { state: "invited" });
   w.bundle("PRJ-H", "project"); w.bundle("INQ-1", "inquiry");
   w.calls = calls;
   return w;
 }
-const pd = (w, a) => w.q.proposeDispose({ decidedBy: "alice", viewer: "member:alice", identity: "member:alice", ...a });
+const pd = (w, /** @type {DisposeAsk} */ a) => w.q.proposeDispose({ decidedBy: "alice", viewer: "member:alice", identity: "member:alice", ...a });
 const F = "FINDING::stance-changed-here-not-elsewhere::INQ-1::PRJ-1";
 
 test("R27: a call naming neither project nor finding goes to progressions.disposeProposal, by key or by the pair", () => {
@@ -41,8 +51,8 @@ test("R27: the project arm's refusals in order, as progressions R21 words the sh
   const notp = pd(w, { project: "INQ-1", finding: F, to: "deferred", reason: "r" });
   for (const r of [absent, hidden, notp]) { assert.equal(r.reason, "NO_SUCH_PROJECT"); assert.equal(r.finding, F); }
   assert.equal(absent.detail, hidden.detail);
-  const inv = w.q.proposeDispose({ project: "PRJ-1", finding: F, to: "deferred", reason: "r", decidedBy: "bob",
-                                   viewer: "member:bob", identity: "member:bob" });
+  const inv = refusalOf(w.q.proposeDispose({ project: "PRJ-1", finding: F, to: "deferred", reason: "r", decidedBy: "bob",
+                                   viewer: "member:bob", identity: "member:bob" }));
   assert.equal(inv.reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
   assert.equal(w.all(`SELECT count(*) c FROM finding_dispositions`)[0].c, 0, "a refusal writes nothing");
 });
@@ -62,11 +72,11 @@ test("R27: success keeps one decision per (project, finding), replaced on re-dec
 
 test("R27: with items, each item on its own through record-core's perItem, the decider, viewer and identity forced onto every item", () => {
   const w = setup();
-  const r = w.q.proposeDispose({ items: [{ project: "PRJ-1", finding: F, decidedBy: "mallory" }, { key: "CONDITION::x::y" },
+  const r = setOf(w.q.proposeDispose({ items: [{ project: "PRJ-1", finding: F, decidedBy: "mallory" }, { key: "CONDITION::x::y" },
                                          { project: "PRJ-1", finding: "FINDING::other" }],
-                                 to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" });
+                                 to: "deferred", reason: "r", decidedBy: "alice", viewer: "member:alice", identity: "member:alice" }));
   assert.equal(r.weight, "per-item"); assert.equal(r.count, 3); assert.equal(r.applied, 2);
-  assert.deepEqual(r.items.map((i) => i.outcome), ["applied", "retained", "applied"]);
+  assert.deepEqual(r.items?.map((i) => i.outcome), ["applied", "retained", "applied"]);
   assert.deepEqual(w.all(`SELECT decided_by FROM finding_dispositions`).map((x) => x.decided_by), ["alice", "alice"]);
 });
 

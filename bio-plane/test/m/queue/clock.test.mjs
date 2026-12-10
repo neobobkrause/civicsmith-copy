@@ -3,8 +3,11 @@
    `queueOf`'s clock option, over the queue's test world. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW, iso, byId, untimed } from "./world.mjs";
+import { world, NOW, iso, byId, untimed, listOf } from "./world.mjs";
 import { queueOf, queueOps } from "../../../src/queue/index.mjs";
+
+/** A storage's transaction as the tests' bare storages run it: the work, at once. @template T @param {() => T} fn @returns {T} */
+const inline = (fn) => fn();
 
 const DAY = 86400000;
 const YEAR_AHEAD = NOW + 365 * DAY;
@@ -12,8 +15,9 @@ const YEAR_AHEAD = NOW + 365 * DAY;
 /** A world with one task on a document an inquiry rests on, a member's snooze on that inquiry for ten days, and a
  *  notice producer that records the instant it was handed. */
 function clocked() {
+  /** @type {number[]} */
   const asked = [];
-  const w = world({ notices: { noticeItems: (a) => { asked.push(a.now); return { items: [], facts: {} }; } } });
+  const w = world({ notices: { noticeItems: (/** @type {{now: number}} */ a) => { asked.push(a.now); return { items: [], facts: {} }; } } });
   w.member("alice");
   w.bundle("INF-1"); w.bundle("INQ-1", "inquiry"); w.leg("INQ-1", "INF-1");
   w.task("TASK-2026-0001-a", "INF-1", { created: iso(NOW - 3600000) });
@@ -22,14 +26,14 @@ function clocked() {
   return { w, asked };
 }
 
-const ask = (w, query, body) => {
+const ask = (w, /** @type {string} */ query, /** @type {{readonly [field: string]: unknown}} */ body = {}) => {
   const url = new URL(`http://do/queue?member=alice&viewer=member%3Aalice${query}`);
   return queueOps(w.q, url, body).queue();
 };
 
 test("R53: op=queue with now a year ahead, in the query or the body, answers the same items, ages and snoozes as without it", () => {
   const { w, asked } = clocked();
-  const plain = ask(w, "");
+  const plain = listOf(ask(w, ""));
   assert.equal(plain.ok, true, JSON.stringify(plain));
   /* each ask is made afresh (a write of this member's own moves the signature, R94), so the instant the producers were handed is
      the one of each ask and not of a kept derivation */
@@ -49,7 +53,7 @@ test("R53: op=queue with now a year ahead, in the query or the body, answers the
   assert.deepEqual(asked, [NOW, NOW, NOW]);
   /* Control: the clock moved a year ahead moves the answer, so the sameness above is the request being ignored. */
   w.now = YEAR_AHEAD;
-  const later = ask(w, `&now=${NOW}`);
+  const later = listOf(ask(w, `&now=${NOW}`));
   assert.equal(byId(later)["TASK-2026-0001-a"].age.ms, YEAR_AHEAD - NOW + 3600000);
   assert.equal(byId(later)["TASK-2026-0001-a"].snoozed, undefined, "the snooze has lapsed at the module's clock");
   assert.deepEqual(later.mute.snoozed_until, {});
@@ -71,7 +75,7 @@ test("R53: queueOf's now is adopted from the first caller that supplies one; the
   w.bundle("INF-1"); w.task("TASK-2026-0001-a", "INF-1", { created: iso(NOW - 3600000) });
   assert.equal(byId(w.feed())["TASK-2026-0001-a"].age.ms, 3600000, "the refused clock changed nothing");
   /* A storage whose first caller supplied no clock: the first later caller's is adopted, the same one accepted again. */
-  const host = { storage: { sql: w.sql, transactionSync: (fn) => fn() } };
+  const host = { storage: { sql: w.sql, transactionSync: inline } };
   const deps = { record: w.record, membership: w.membership, tasks: w.tasks, start: false, ...w.fakes };
   const q = queueOf(host, deps);
   assert.equal(q.clock, null);
@@ -88,7 +92,7 @@ test("R53: queueOf's now is adopted from the first caller that supplies one; the
 test("R53: a clock that throws or answers no finite instant reads the wall clock, never the epoch", () => {
   for (const bad of [() => { throw new Error("clock at fault"); }, () => NaN]) {
     const w = world();
-    const host = { storage: { sql: w.sql, transactionSync: (fn) => fn() } };
+    const host = { storage: { sql: w.sql, transactionSync: inline } };
     const q = queueOf(host, { record: w.record, membership: w.membership, tasks: w.tasks, start: false, ...w.fakes, now: bad });
     w.bundle("INF-1"); w.task("TASK-2026-0001-a", "INF-1", { created: iso(NOW - 3600000) });
     const before = Date.now();
