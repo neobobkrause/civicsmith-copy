@@ -216,14 +216,18 @@ export function deriveLimits(cfg) {
  *  answers and no fourth: MATCH, MISMATCH (a value that is not ours — the deploy
  *  must not report success), or UNDETERMINED (the settings did not state the
  *  field, or could not be read — never read as a match).
- *  @param {{limits?: {subrequests?: unknown} | null} | null | undefined} settings
+ *  `settings` is whatever answer was read back, of any shape: anything but an object is unreadable.
+ *  @param {unknown} settings
  *  @param {{subrequests: unknown}} want
  *  @returns {LimitsVerdict} */
 export function limitsReadBack(settings, want) {
   if (!settings || typeof settings !== "object") {
     return { verdict: "UNDETERMINED", why: "the script settings could not be read" };
   }
-  const got = settings.limits && settings.limits.subrequests;
+  const lim = "limits" in settings ? settings.limits : undefined;
+  /* As `settings.limits && settings.limits.subrequests` reads: a falsy `limits` is itself the answer, and a value that is
+     not an object has no `subrequests`. */
+  const got = !lim ? lim : (typeof lim === "object" || typeof lim === "function") && "subrequests" in lim ? lim.subrequests : undefined;
   if (got === undefined || got === null) {
     return { verdict: "UNDETERMINED", why: "the script settings state no limits.subrequests" };
   }

@@ -11,9 +11,26 @@ import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/case-import/word
 import { CASE_IMPORT_CHECKS, STATEMENT, SOURCE_BAR, SOURCE_LENS, OWN_LENS, NO_OWN_BAR, LENS_LIMIT, LENS_UNDETERMINED,
          LENS_NOT_REWEIGHED, NOT_ACCEPTED_WHY, SOURCE_CALCULATION, GROUP_FIELDS_LABEL, GROUP_FIELDS_NONE, NO_MOVE_SEEN } from "../../../src/case-import/index.mjs";
 import { seeded, imp, caseFile, V, bytes, F1, F2, F3 } from "./fixture.mjs";
+/** @import { ImportAnswer, Imported } from "../../../src/case-import/index.mjs" */
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
-  .modules["case-import"].reads;
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A value the test reads a member of: present, else the test fails.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const must = (v) => { assert.ok(v !== null && v !== undefined); return v; };
+/** An edition imported now, with its recreation, else the test fails. @param {ImportAnswer} r @returns {Imported} */
+const fresh = (r) => { if (r.ok !== true || r.existed !== false) assert.fail(JSON.stringify(r)); return r; };
+/** The owner's list's reads for case-import, as the file states them. @param {unknown} doc @returns {unknown[]} */
+const readsOf = (doc) => {
+  assert.ok(isObj(doc) && isObj(doc.modules));
+  const m = doc.modules["case-import"];
+  assert.ok(isObj(m) && isList(m.reads));
+  return m.reads;
+};
+
+const READS = readsOf(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")));
 
 test("R14 R4 R19 R21 (plan rule 6): the module's keys are the owner's declared list for case-import, every one held by the word list", () => {
   /* the owner's list, which names R25's `caseimport.stake.unreadable` among its reads (K3727, DEC-323) */
@@ -61,7 +78,7 @@ test("R6 R22 an acceptance answers the list's sentence for 'grades unchanged', a
   const r = w.ci.acceptImported({ import: a.import, edition: 1, findings: "all", checked: "the transfers", reason: "they hold", by: V("alice"), viewer: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(r.grades, word("case-import.grades"));
-  const why = Object.fromEntries(r.not_accepted.map((x) => [x.finding, x.why]));
+  const why = Object.fromEntries(must(r.not_accepted).map((x) => [x.finding, x.why]));
   assert.equal(why[F3], word("case-import.did_not_recreate"));
   assert.equal(why[F2], word("case-import.gaps_unstated"));
 });
@@ -69,22 +86,27 @@ test("R6 R22 an acceptance answers the list's sentence for 'grades unchanged', a
 test("R1 R3 R21 (plan rule 6): the reasons a case file could not be read, and the checker that gave no answer, are the list's words filled with what happened", async () => {
   const w = seeded();
   const r = await w.ci.importCaseFile({ parts: [bytes("not a case file")], by: V("alice"), viewer: V("alice") });
+  if (r.ok !== false) assert.fail(JSON.stringify(r));
   assert.equal(r.reason, "IMPORT_NOT_A_CASE_FILE");
-  assert.ok(r.departures.length >= 1);
+  const departures = r.departures;
+  assert.ok(isList(departures) && departures.length >= 1);
   /* each departure of the file's own bytes draws the list's sentence for it, `notbytes` counting its part from 1 */
   const none0 = await w.ci.importCaseFile({ parts: [], by: V("alice"), viewer: V("alice") });
+  if (none0.ok !== false) assert.fail(JSON.stringify(none0));
   assert.deepEqual(none0.departures, [word("refusal.IMPORT_NOT_A_CASE_FILE.noparts")]);
   const notBytes = await w.ci.importCaseFile({ parts: [bytes("ok"), {}], by: V("alice"), viewer: V("alice") });
+  if (notBytes.ok !== false) assert.fail(JSON.stringify(notBytes));
   assert.deepEqual(notBytes.departures, [word("refusal.IMPORT_NOT_A_CASE_FILE.notbytes", { n: 2 })]);
   /* the checker down: the edition is imported and every finding unread, the reason the list's sentence with the fault */
   w.checker.throws = true;
   const a = await imp(w);
   assert.equal(a.ok, true);
-  assert.equal(a.recreation.unread, word("case-import.unread.case_checker_failed", { e: "checker down" }));
+  assert.ok(a.existed === false);
+  assert.equal(must(a.recreation).unread, word("case-import.unread.case_checker_failed", { e: "checker down" }));
   const none = seeded();
   none.checker.throws = false;
-  const ok = await imp(none);
-  assert.equal(ok.recreation.unread, undefined, "control: a checker that answers leaves nothing unread");
+  const ok = fresh(await imp(none));
+  assert.equal(must(ok.recreation).unread, undefined, "control: a checker that answers leaves nothing unread");
 });
 
 test("R4 (plan rule 6, N1068, N1160): the module says \"labeled\", never \"labelled\", and none of its words calls the team's Civicsmith the group's", () => {

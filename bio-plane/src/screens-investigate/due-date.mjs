@@ -99,7 +99,7 @@ const acts = [
       const p = view.data.proposals && view.data.proposals.state === "ok" ? (view.data.proposals.value.proposals || [])[0] : null;
       const a = view.data.action && view.data.action.state === "ok" ? view.data.action.value : null;
       const chosen = String(cs.value("dd-rule") || "").trim();
-      return { body: Object.assign({ target: id }, chosen ? { rule: chosen } : p && p.rule ? { rule: p.rule } : a && a.kind ? { rule: a.kind } : {}) };
+      return { body: { target: id, ...(chosen ? { rule: chosen } : p && p.rule ? { rule: p.rule } : a && a.kind ? { rule: a.kind } : {}) } };
     } },
   /* "Confirm this due date": only on a standing proposal, naming it */
   { op: "clockadopt", label: "act.clockadopt.label.due-date", reasonField: "why",

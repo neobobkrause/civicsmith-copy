@@ -27,10 +27,14 @@
  * to the runner. Every answer carries `trace`, and every refusal this member makes carries a `detail` written for the
  * member in DEC-149's words (R64). */
 
-import { remoteOf } from "./remote.mjs";
+import { remoteOf, isObject } from "./remote.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Env, Obj, SigninDeps } from "./remote.mjs" */
 
-/** The steps, and the `agent-runner` route each is sent to (its R17, R18, R19, R20). */
+/** A sign-in step (R66).
+ *  @typedef {"start" | "code" | "state" | "signout"} SigninStep */
+/** The steps, and the `agent-runner` route each is sent to (its R17, R18, R19, R20).
+ *  @type {Readonly<{start: string, code: string, state: string, signout: string}>} */
 export const SIGNIN_ROUTES = Object.freeze({
   start: "/signin",
   code: "/signin/code",
@@ -67,20 +71,34 @@ const MEMBER_REF_SHAPE = /^[\x21-\x7e]{1,200}$/;
    most this many characters; another shape is not passed, and the runner's own check answers. */
 const ATTEMPT_MAX = 200;
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A step `SIGNIN_ROUTES` names.
+ *  @param {unknown} v
+ *  @returns {v is SigninStep} */
+const isStep = (v) => typeof v === "string" && Object.hasOwn(SIGNIN_ROUTES, v);
+
+/** The door's trace and member reference, each present only when sent in its shape (R87).
+ *  @typedef {{trace?: string, memberRef?: string}} Traced */
 
 /** R87 (T48; N1015) — the door's two headers on `/ask`, `/run`, `/draft` and `/transcribe`, read in R83's shapes for
  *  `agent-model` (`converse({…, trace, memberRef})`, its R16): each present only when the door sent it in its shape,
- *  else absent. Unlike `/signin`, nothing is minted and nothing is refused for want of one. */
+ *  else absent. Unlike `/signin`, nothing is minted and nothing is refused for want of one.
+ *  @param {Request} req
+ *  @returns {Traced} */
 export function doorTrace(req) {
   const t = req.headers.get(TRACE_HEADER);
   const r = req.headers.get(MEMBER_REF_HEADER);
-  return { ...(typeof t === "string" && TRACE_SHAPE.test(t) ? { trace: t } : {}),
-           ...(typeof r === "string" && MEMBER_REF_SHAPE.test(r) ? { memberRef: r } : {}) };
+  /** @type {Traced} */
+  const traced = {};
+  if (typeof t === "string" && TRACE_SHAPE.test(t)) traced.trace = t;
+  if (typeof r === "string" && MEMBER_REF_SHAPE.test(r)) traced.memberRef = r;
+  return traced;
 }
 
 /** R83 (`agent-runner` R29's scrub): text with every copy of the code, every URL query and anything token-shaped
- *  (`sk-ant-…`, a JWT, any run of 32 or more `[A-Za-z0-9._-]`) removed. */
+ *  (`sk-ant-…`, a JWT, any run of 32 or more `[A-Za-z0-9._-]`) removed.
+ *  @param {unknown} text
+ *  @param {unknown} code
+ *  @returns {string} */
 export function scrub(text, code) {
   let s = String(text ?? "");
   if (typeof code === "string" && code) s = s.split(code).join("[the code]");
@@ -90,6 +108,7 @@ export function scrub(text, code) {
     .replace(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, "[token]")
     .replace(/[A-Za-z0-9._-]{32,}/g, "[token]");
 }
+/** @param {unknown} text @param {unknown} code @returns {string} */
 const textHead = (text, code) => scrub(text, code).slice(0, TEXT_HEAD_MAX);
 
 /* R84: the member's words for this member's own refusals (DEC-149: "your group's Civicsmith", never the place). */
@@ -102,7 +121,27 @@ const WORDS = {
   RUNNER_SILENT: localize("agent-worker.signin.your_teams_civicsmith_could_not_3", "Your team's Civicsmith could not reach the part that runs your Claude sign-in, so what happened to this step is not known. Wait a minute and try again; if it keeps happening, tell an administrator the reference."),
 };
 
-/** `POST /signin`. `deps` are the shell's own pieces (index.mjs): the refusal and answer helpers. */
+/** This member's own refusals of `/signin` (R84).
+ *  @typedef {"RUNNER_NOT_CONFIGURED" | "BAD_BODY" | "BAD_MEMBER" | "BAD_STEP" | "BAD_CODE" | "RUNNER_SILENT"} OwnCode */
+/** What an own refusal adds to its answer and its line (R83).
+ *  @typedef {{runner_status?: number | null, detail_from_binding?: string, runner_text_head?: string}} OwnExtra */
+/** R83's one line, before a step's own fields are added.
+ *  @typedef {Object} SigninLine
+ *  @property {string} event
+ *  @property {string} trace
+ *  @property {string | null} step
+ *  @property {string | null} member_ref
+ *  @property {string | null} outcome
+ *  @property {number | null} runner_status
+ *  @property {string | null} runner_content_type
+ *  @property {number | null} ms_runner
+ *  @property {number | null} runner_text_bytes */
+
+/** `POST /signin`. `deps` are the shell's own pieces (index.mjs): the refusal and answer helpers.
+ *  @param {Request} req
+ *  @param {Env} env
+ *  @param {SigninDeps} deps
+ *  @returns {Promise<Response>} */
 export async function handleSignin(req, env, deps) {
   const { refusal, json, now = () => Date.now(), log = (line) => console.log(line), mint = () => crypto.randomUUID() } = deps;
   /* R83: the door's two headers, read once; the trace minted when none usable arrived. */
@@ -111,12 +150,16 @@ export async function handleSignin(req, env, deps) {
   const memberRef = sent.memberRef ?? null;
 
   /* R83: exactly one line per request, of these fields only: never the code, address, token, body or another header. */
+  /** @type {SigninLine} */
   const line = { event: "signin.worker", trace, step: null, member_ref: memberRef, outcome: null,
                  runner_status: null, runner_content_type: null, ms_runner: null, runner_text_bytes: null };
+  /** @param {Response} response @param {object} fields @returns {Response} */
   const written = (response, fields) => { log(JSON.stringify({ ...line, ...fields })); return response; };
   /* R84: this member's own refusal, with its member's words and the trace; `failed` when the step's outcome is unknown. */
+  /** @param {OwnCode} code @param {number} status @param {OwnExtra} [extra] @param {string} [outcome] @returns {Response} */
   const own = (code, status, extra = {}, outcome = "refused") =>
     written(refusal(code, WORDS[code], status, { trace, ...extra }), { outcome, code, ...lineOf(extra) });
+  /** @param {OwnExtra} extra @returns {{runner_text_head?: string}} */
   const lineOf = (extra) => ("runner_text_head" in extra ? { runner_text_head: extra.runner_text_head } : {});
 
   /* R109: the one road to a runner is `REMOTE`. */
@@ -127,7 +170,7 @@ export async function handleSignin(req, env, deps) {
   const { member, step } = body;
   if (!(typeof member === "string" && member.trim().length > 0 && member.length <= MEMBER_MAX))
     return own("BAD_MEMBER", 400);
-  if (!Object.hasOwn(SIGNIN_ROUTES, step)) return own("BAD_STEP", 400);
+  if (!isStep(step)) return own("BAD_STEP", 400);
   line.step = step;
   const code = step === "code" ? body.code : undefined;
   if (step === "code" && !(typeof code === "string" && code.length > 0)) return own("BAD_CODE", 400);
@@ -140,7 +183,10 @@ export async function handleSignin(req, env, deps) {
     ? { member, code, ...(typeof body.attempt === "string" && body.attempt.length <= ATTEMPT_MAX ? { attempt: body.attempt } : {}) }
     : { member };
   const headers = { "content-type": "application/json", [TRACE_HEADER]: trace, ...(memberRef ? { [MEMBER_REF_HEADER]: memberRef } : {}) };
-  let res, text;
+  /** @type {Response | undefined} */
+  let res;
+  /** @type {string} */
+  let text;
   const started = now();
   try {
     const stub = runner.get(runner.idFromName(member));
@@ -148,7 +194,8 @@ export async function handleSignin(req, env, deps) {
     text = await res.text();
   } catch (e) {
     line.ms_runner = Math.max(0, now() - started);
-    return own("RUNNER_SILENT", 502, { runner_status: res?.status ?? null, detail_from_binding: textHead(e?.message ?? e, code) },
+    const said = (typeof e === "object" && e !== null && "message" in e ? e.message : undefined) ?? e;
+    return own("RUNNER_SILENT", 502, { runner_status: res?.status ?? null, detail_from_binding: textHead(said, code) },
       "failed");
   }
   line.ms_runner = Math.max(0, now() - started);
@@ -156,6 +203,7 @@ export async function handleSignin(req, env, deps) {
   line.runner_content_type = (res.headers.get("content-type") ?? "").slice(0, 100) || null;
   line.runner_text_bytes = new TextEncoder().encode(text).length;
 
+  /** @type {unknown} */
   let answer;
   try { answer = JSON.parse(text); } catch { answer = undefined; }
   /* R84: an answer this member cannot add `trace` to (not JSON, or JSON that is not an object) is not one it can relay;
@@ -164,12 +212,18 @@ export async function handleSignin(req, env, deps) {
     return own("RUNNER_SILENT", 502, { runner_status: res.status, runner_text_head: textHead(text, code) }, "failed");
 
   /* R81: a token is relayed only under the door's hold; without it, it and its validity are removed, `held: false`. */
-  let out = answer, held;
+  /** @type {Obj} */
+  let out = answer;
+  /** @type {boolean | undefined} */
+  let held;
   if (step === "code" && Object.hasOwn(answer, "token")) {
     if (hold) held = true;
     else {
       const { token: _token, valid_for: _validFor, ...rest } = answer;
-      out = { ...rest, held: false };
+      /** @type {Obj} */
+      const dropped = { ...rest };
+      dropped.held = false;
+      out = dropped;
       held = false;
     }
   }

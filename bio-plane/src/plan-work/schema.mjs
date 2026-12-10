@@ -5,6 +5,9 @@
  * record its item belongs to), so a single-bundle purge of either clears its rows (K23). No row holds a cost, hours,
  * assignee or score (R12). */
 
+/** @import { SqlHandle } from '../record-core/index.mjs' */
+
+/** @type {string} */
 export const PLAN_WORK_SCHEMA = `
 -- R1: each statement of a matter's intended outcome; the latest per matter is in force, the earlier its history.
 CREATE TABLE IF NOT EXISTS pw_outcomes (
@@ -100,7 +103,9 @@ CREATE TABLE IF NOT EXISTS pw_reexam_runs (
 );
 `;
 
-/** R12: the tables, as record-core's `declarePurge` takes them. */
+/** R12: a table this module declares, and the columns keying a row to the bundle it belongs to.
+ *  @typedef {{name: string, keys: string[]}} PlanWorkTable */
+/** R12: the tables, as record-core's `declarePurge` takes them. @type {ReadonlyArray<PlanWorkTable>} */
 export const PLAN_WORK_TABLES = Object.freeze([
   { name: "pw_outcomes", keys: ["plan_id"] },
   { name: "pw_rhythms", keys: ["plan_id"] },
@@ -113,6 +118,10 @@ export const PLAN_WORK_TABLES = Object.freeze([
   { name: "pw_reexam_runs", keys: ["plan_id"] },
 ]);
 
+/** R12: the module's tables, each created where it is not held; safe to run again.
+ *  @param {SqlHandle} sql the storage's SQL handle
+ *  @returns {void}
+ *  @throws {Error} what the storage throws for a statement it cannot run */
 export function migratePlanWork(sql) {
   const bare = PLAN_WORK_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

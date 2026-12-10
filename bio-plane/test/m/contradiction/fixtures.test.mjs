@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import { candidateReads, flaggedRead, readRefusals } from "./fixtures.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
+/** An answer's refusal code, or undefined where it holds none. @param {object} r */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** An answer's refusal check, or undefined where it holds none. @param {object} r */
+const checkOf = (r) => ("check" in r ? r.check : undefined);
+
 test("R25: candidateReads answers the real candidate read in each shape: a clean one, a truncated page, an undetermined read and no subject", () => {
   const r = candidateReads();
   assert.equal(r.clean.ok, true);
@@ -25,10 +30,10 @@ test("R25: candidateReads answers the real candidate read in each shape: a clean
 test("R50, R19: readRefusals answers the real refusals and undetermined answers of conflictNotices and candidatesFor for a project", () => {
   const r = readRefusals();
   assert.equal(r.unknownProject.ok, false);
-  assert.equal(r.unknownProject.code, "NO_SUCH_PROJECT");
+  assert.equal(codeOf(r.unknownProject), "NO_SUCH_PROJECT");
   assert.equal(r.notAParticipant.ok, false);
-  assert.equal(r.notAParticipant.code, "NOT_A_PARTICIPANT");
-  assert.equal(r.notAParticipant.check, MEMBERSHIP_CHECKS.NOT_A_PARTICIPANT.check);
+  assert.equal(codeOf(r.notAParticipant), "NOT_A_PARTICIPANT");
+  assert.equal(checkOf(r.notAParticipant), MEMBERSHIP_CHECKS.NOT_A_PARTICIPANT.check);
   assert.equal(r.noticesUndetermined.ok, true);
   assert.equal(r.noticesUndetermined.undetermined, true);
   assert.deepEqual(r.noticesUndetermined.notices, []);
@@ -42,11 +47,11 @@ test("R50, R19: readRefusals answers the real refusals and undetermined answers 
 
 test("R25, R61: flaggedRead answers the real read of a member's flag: the candidate carries flagged_by and no machine judgement", () => {
   const r = flaggedRead();
-  assert.equal(r.flagged.ok, true);
+  assert.equal(r.flagged?.ok, true);
   assert.equal(r.read.ok, true);
   assert.ok(r.candidate, "the flagged candidate is listed to its flagger");
-  assert.equal(r.candidate.candidate, r.flagged.candidate);
-  assert.deepEqual(r.candidate.flagged_by, { member: "member:m1", at: r.candidate.flagged_by.at, reason: r.candidate.flagged_by.reason });
+  assert.equal(r.candidate.candidate, r.flagged?.candidate);
+  assert.deepEqual(r.candidate.flagged_by, { member: "member:m1", at: r.candidate.flagged_by?.at, reason: r.candidate.flagged_by?.reason });
   assert.equal(typeof r.candidate.flagged_by.at, "string");
   assert.equal(r.candidate.machine, null, "a member's flag is never labelled machine work");
 });

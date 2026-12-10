@@ -7,44 +7,52 @@ import assert from "node:assert/strict";
 import { fitSend } from "./harness.mjs";
 import { inChromium } from "./chromium.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
 const ROWS = 30;
 const LONG = "legislation:26-0788 and the quoted passage it cites, a sentence long enough to fill most of the width of a phone and wrap onto a second line";
 
 /* the case editor's cites list (screens-publish `case-editor.mjs`:176) and the review copy's readers (`review-copy.mjs`:64), as the screens call the kit */
+/** @satisfies {Screen} */
 const EDITOR = {
   id: "case-editor", words: [], reads: () => ({}),
-  render: new Function("cs", "view", `
+  render: /** @type {ScreenFn} */ (new Function("cs", "view", `
     const rows = Array.from({ length: ${ROWS} }, function (_, i) {
       return cs.row("", '<span class="rec" data-cited="c' + i + '">' + cs.esc(${JSON.stringify(LONG)} + " " + i) + "</span>", "", cs.act("sever", { data: { handle: "c" + i } }));
     }).join("");
     return cs.title("Case") + cs.sec("screen.case-editor.the_passages_this_case_cites", cs.sheet(rows));
-  `),
+  `)),
   acts: [{ op: "sever", send: fitSend("sever") }],
 };
+/** @satisfies {Screen} */
 const COPY = {
   id: "review-copy", words: [], reads: () => ({}),
-  render: new Function("cs", "view", `
+  render: /** @type {ScreenFn} */ (new Function("cs", "view", `
     const rows = Array.from({ length: ${ROWS} }, function (_, i) {
       return cs.row("", "<b>" + cs.esc("A named reader " + i) + "</b>", '<span class="meta" data-grant-until="open">can read until 3 November, ' + cs.esc(${JSON.stringify(LONG)}) + '</span>',
         cs.act("reviewrevoke", { data: { grant: "g" + i } }));
     }).join("");
     return cs.title("Review copy") + cs.sec("screen.review-copy.readers", cs.sheet(rows));
-  `),
+  `)),
   acts: [{ op: "reviewrevoke", send: fitSend("reviewrevoke") }],
 };
 /* a row WITH a first part (the control): an icon leads, then the text and the act */
+/** @satisfies {Screen} */
 const LED = {
   id: "case-editor", words: [], reads: () => ({}),
-  render: new Function("cs", "view", `
+  render: /** @type {ScreenFn} */ (new Function("cs", "view", `
     return cs.title("Case") + cs.sheet(Array.from({ length: 3 }, function (_, i) {
       return cs.row(cs.icon("sever"), cs.esc(${JSON.stringify(LONG)}), "", cs.act("sever", { data: { handle: "c" + i } }));
     }).join(""));
-  `),
+  `)),
   acts: [{ op: "sever", send: fitSend("sever") }],
 };
 
+/** @typedef {{left: number, right: number, top: number, width: number, height: number}} Box a border box on screen, in whole px */
+/** @typedef {{row: Box, text: Box, btn: Box, btnLines: number, label: string, tracks: number}} RowMeasure */
+/** @typedef {{mainScroll: number, rows: RowMeasure[], W: number}} Measured */
 /* each row's text, its act button and the row, measured; every box is the border box on screen */
+/** @param {{W: number, sel: string}} at the width and the rows' selector @returns {Measured} */
 function measureRows({ W, sel }) {
   {
     const box = (e) => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
@@ -59,9 +67,12 @@ function measureRows({ W, sel }) {
     };
   }
 }
+/** @param {Screen} screen @param {number} width @param {string} [sel] @returns {Promise<Measured>} */
 const measure = (screen, width, sel = ".cs-main .cs-row") => inChromium([screen], { width, path: "/app/" + screen.id + "/P1", ready: "#cs-main .cs-row" }, (page) => page.evaluate(measureRows, { W: width, sel }));
 
-for (const [screen, name] of [[EDITOR, word("act.sever.label.case-editor")], [COPY, word("act.reviewrevoke.label.review-copy")]]) {
+/** @type {[Screen, string][]} */
+const CASES = [[EDITOR, word("act.sever.label.case-editor")], [COPY, word("act.reviewrevoke.label.review-copy")]];
+for (const [screen, name] of CASES) {
   test(`R120 (C81) at 390 px the ${screen.id}'s "${name}" is one line, over 200 px wide, inside the screen and as tall as its text, in each of ${ROWS} rows`, { timeout: 120000 }, async () => {
     const natural = (await measure(screen, 1280)).rows[0];
     const m = await measure(screen, 390);

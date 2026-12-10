@@ -9,16 +9,47 @@ import { readFileSync } from "node:fs";
 import { ESCALATION_CHECKS, ESCALATION_WORDS } from "../../../src/escalation/index.mjs";
 import { STATES } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { StateArgs } from "../../../src/escalation/index.mjs" */
+/** @import { EscalationCode, EscalationWordKey } from "../../../src/escalation/checks.mjs" */
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { OpenableWorld } from "./fixture.mjs" */
 
+/** words.json as its bytes parse, read below entry by entry. @type {unknown} */
 const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-const WORD = (key) => { const w = LIST.words.find((x) => x.key === key); if (!w) throw new Error(`words.json holds no ${key}`); return w.en; };
+/** A list of words.json, read entry by entry. @typedef {readonly unknown[]} Entries */
+/** @param {unknown} v @returns {v is Entries} */
+const isEntries = (v) => Array.isArray(v);
+/** words.json's `en` for the word `key`; a key the file does not hold fails the test.
+ *  @param {string} key @returns {unknown} */
+const WORD = (key) => {
+  const words = typeof LIST === "object" && LIST !== null && "words" in LIST && isEntries(LIST.words) ? LIST.words : [];
+  const w = words.find((x) => typeof x === "object" && x !== null && "key" in x && x.key === key);
+  if (!w) throw new Error(`words.json holds no ${key}`);
+  return typeof w === "object" && "en" in w ? w.en : undefined;
+};
+/** @param {FrontMap | null} m @returns {FrontMap} a document's frontmatter; a document without one fails the test */
+const held = (m) => m ?? assert.fail("the document has no frontmatter");
+/** @param {FrontValue | undefined} v @returns {FrontValue[]} the list `v` is; anything else fails the test */
+const listOf = (v) => (Array.isArray(v) ? v : assert.fail(`not a list: ${JSON.stringify(v)}`));
+/** @param {FrontValue} v @returns {FrontMap} the entry `v` is, or no members where it is not one */
+const entryOf = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v : {});
 /* C-116.27's translation as it stands (R35: kept in T46) */
 const NOT_OPEN_KEPT = localize("escalation.checks.the_escalations_stage_moves_only", "The escalation's stage moves only while it is open. A suspended one is resumed first; an ended one never moves again. Nothing was written.");
 
-const by = (who) => ({ author: V(who), viewer: V(who) });
-const stop = (w, extra = {}) => w.esc.escalationStopPursuing({ id: w.E, reason: "The group has stopped pursuing it.", ...by("bob"), ...extra });
-const reopen = (w, extra = {}) => w.esc.escalationReopen({ id: w.E, reason: "New evidence; we pick it up again.", ...by("bob"), ...extra });
-const read = (w, nowMs) => w.esc.escalationRead({ id: w.E, viewer: V("bob"), ...(nowMs ? { nowMs } : {}) });
+/** An act's arguments, `b`'s fields set after `a`'s. @param {StateArgs} a @param {StateArgs} b @returns {StateArgs} */
+const merged = (a, b) => ({ ...a, ...b });
+/** An act's arguments, `who` the author and the viewer, set after the fields given. @param {string} who @param {StateArgs} [args] @returns {StateArgs} */
+const by = (who, args = {}) => merged(args, { author: V(who), viewer: V(who) });
+/** @param {OpenableWorld} w @param {StateArgs} [extra] */
+const stop = (w, extra = {}) => w.esc.escalationStopPursuing(merged(by("bob", { id: w.E, reason: "The group has stopped pursuing it." }), extra));
+/** @param {OpenableWorld} w @param {StateArgs} [extra] */
+const reopen = (w, extra = {}) => w.esc.escalationReopen(merged(by("bob", { id: w.E, reason: "New evidence; we pick it up again." }), extra));
+/** The read of `w`'s escalation by bob, which every read here expects answered. @param {OpenableWorld} w @param {number} [nowMs] */
+const read = (w, nowMs) => {
+  const r = nowMs ? w.esc.escalationRead({ id: w.E, viewer: V("bob"), nowMs }) : w.esc.escalationRead({ id: w.E, viewer: V("bob") });
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  return r;
+};
 
 test("R31 R33 escalationStopPursuing refuses in order MACHINE_CANNOT_STOP, NO_SUCH_ESCALATION, NOT_OPEN (ended or already stopped), ESCALATION_NO_REASON; otherwise the state is stopped_pursuing at the stage, with the reason, who and when; a suspended one may be stopped; nothing refused is written", () => {
   const w = seeded();
@@ -31,19 +62,25 @@ test("R31 R33 escalationStopPursuing refuses in order MACHINE_CANNOT_STOP, NO_SU
   for (const reason of [undefined, "", "  ", "x".repeat(2001)]) assert.equal(stop(w, { reason }).reason, "ESCALATION_NO_REASON");
   assert.deepEqual(w.snapshot(), before, "no refusal writes anything");
   /* a suspended one may be stopped */
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "Hold.", ...by("bob") }).ok, true);
+  assert.equal(w.esc.escalationSuspend(by("bob", { id: w.E, reason: "Hold." })).ok, true);
   w.clock.now = "2026-09-29T00:00:00Z";
   const r = stop(w);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.ok, r.state, r.stage, r.reason, r.author, r.at],
     [true, "stopped_pursuing", 3, "The group has stopped pursuing it.", V("bob"), "2026-09-29T00:00:00Z"]);
   assert.match(r.says, /not ended and not a success/);
   const h = read(w).history.at(-1);
+  assert.ok(h);
   assert.deepEqual([h.kind, h.from, h.reason, h.author, h.at], ["stopped_pursuing", 3, r.reason, V("bob"), r.at]);
-  assert.equal(w.fm(w.E).current_state, "stopped_pursuing");
-  assert.equal(w.record.head(w.E).currentState, "stopped_pursuing");
+  assert.ok(w.E);
+  assert.equal(held(w.fm(w.E)).current_state, "stopped_pursuing");
+  const head = w.record.head(w.E);
+  assert.ok(head);
+  assert.equal(head.currentState, "stopped_pursuing");
   /* already stopped: NOT_OPEN, naming the state; the widened translation */
   const again = stop(w);
   const machine = stop(w, { author: MACHINE });
+  assert.ok(!again.ok && !machine.ok);
   assert.deepEqual([machine.code, machine.check, machine.translation],
     ["MACHINE_CANNOT_STOP", "C-116.47", WORD("refusal.MACHINE_CANNOT_STOP")]);
   assert.deepEqual([again.reason, again.code, again.state, again.check, again.translation],
@@ -54,10 +91,12 @@ test("R31 R33 escalationStopPursuing refuses in order MACHINE_CANNOT_STOP, NO_SU
   const x = seeded();
   x.clock.now = "2026-09-20T00:00:00Z";
   opened(x);
-  x.determine({ project: x.P, act: x.determinations.get(x.D).act.id, at: "2026-09-21T00:00:00Z",
+  const xd = x.determinations.get(x.D);
+  assert.ok(xd);
+  x.determine({ project: x.P, act: xd.act.id, at: "2026-09-21T00:00:00Z",
                 outcomes: [{ standard: "STD-2026-0001-a", outcome: "compliant" }, { standard: "STD-2026-0002-b", outcome: "compliant" }] });
   x.addressedBy.set(x.D, { state: "addressed", parts: [{ id: "CONS-2026-0001-p" }] });
-  assert.equal(x.esc.escalationEnd({ id: x.E, ...by("bob") }).ok, true);
+  assert.equal(x.esc.escalationEnd(by("bob", { id: x.E })).ok, true);
   assert.deepEqual([stop(x).reason, stop(x).state], ["NOT_OPEN", "ended"]);
 });
 
@@ -72,24 +111,32 @@ test("R31 a stopped escalation proposes nothing (proposed [], its triggers answe
   const r = read(w);
   assert.deepEqual([r.state, r.stage, r.proposed], ["stopped_pursuing", 1, []]);
   assert.deepEqual(r.triggers.map((t) => [t.to, t.met]), [[2, true]], "the trigger is a fact of the record still");
+  assert.ok(r.stopped);
   assert.equal(r.stopped.stage, 1);
   assert.match(r.stopped.says, /not ended and it is not a success/);
   assert.equal(r.ended, undefined);
   /* the edges and the end are refused, nothing written */
   const before = w.snapshot();
-  assert.equal(w.esc.escalationAdvance({ id: w.E, to: 2, reason: "Go.", ...by("bob") }).reason, "NOT_OPEN");
-  assert.equal(w.esc.escalationDecline({ id: w.E, to: 2, reason: "No.", ...by("bob") }).reason, "NOT_OPEN");
+  assert.equal(w.esc.escalationAdvance(by("bob", { id: w.E, to: 2, reason: "Go." })).reason, "NOT_OPEN");
+  assert.equal(w.esc.escalationDecline(by("bob", { id: w.E, to: 2, reason: "No." })).reason, "NOT_OPEN");
   w.addressedBy.set(w.D, { state: "addressed", parts: [{ id: "CONS-2026-0001-p" }] });
-  assert.equal(w.esc.escalationEnd({ id: w.E, ...by("bob") }).reason, "NOT_OPEN");
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "Hold.", ...by("bob") }).reason, "NOT_OPEN");
-  assert.equal(w.esc.escalationResume({ id: w.E, ...by("bob") }).reason, "NOT_SUSPENDED");
+  const end = w.esc.escalationEnd(by("bob", { id: w.E }));
+  assert.ok(!end.ok);
+  assert.equal(end.reason, "NOT_OPEN");
+  assert.equal(w.esc.escalationSuspend(by("bob", { id: w.E, reason: "Hold." })).reason, "NOT_OPEN");
+  const resume = w.esc.escalationResume(by("bob", { id: w.E }));
+  assert.ok(!resume.ok);
+  assert.equal(resume.reason, "NOT_SUSPENDED");
   /* R1, R27: the determination's escalation still stands */
-  const o = w.esc.escalationOpen({ reason: "Again.", determination: w.D, ...by("alice") });
+  const o = w.esc.escalationOpen(by("alice", { reason: "Again.", determination: w.D }));
+  assert.ok(!o.ok && "escalation" in o);
   assert.deepEqual([o.reason, o.escalation], ["ALREADY_OPEN", w.E]);
-  assert.equal(w.esc.declineToEscalate({ reason: "Not now.", determination: w.D, ...by("alice") }).reason, "ALREADY_OPEN");
+  assert.equal(w.esc.declineToEscalate(by("alice", { reason: "Not now.", determination: w.D })).reason, "ALREADY_OPEN");
   assert.deepEqual(w.snapshot(), before, "nothing written");
   /* R22 answers it with its state */
-  assert.deepEqual(w.esc.escalationsFor({ determination: w.D, viewer: V("bob") }).items.map((x) => x.state), ["stopped_pursuing"]);
+  const listed = w.esc.escalationsFor({ determination: w.D, viewer: V("bob") });
+  assert.ok(listed.ok);
+  assert.deepEqual(listed.items.map((x) => x.state), ["stopped_pursuing"]);
 });
 
 test("R31 R33 escalationReopen returns a stopped escalation to open at the stage where it stopped; MACHINE_CANNOT_STOP first, NO_SUCH_ESCALATION, NOT_STOPPED (open, suspended or ended), ESCALATION_NO_REASON; both acts append-only (R18); reopened, it proposes again", () => {
@@ -99,11 +146,13 @@ test("R31 R33 escalationReopen returns a stopped escalation to open at the stage
   assert.equal(reopen(w, { author: MACHINE, id: "ESC-none" }).reason, "MACHINE_CANNOT_STOP");
   assert.equal(reopen(w, { id: "ESC-2026-0999-escalation" }).reason, "NO_SUCH_ESCALATION");
   const ns = reopen(w);
+  assert.ok(!ns.ok);
   assert.deepEqual([ns.reason, ns.code, ns.state, ns.check, ns.translation], ["NOT_STOPPED", "NOT_STOPPED", "open", "C-116.48",
     WORD("refusal.NOT_STOPPED")]);
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "Hold.", ...by("bob") }).ok, true);
+  assert.equal(w.esc.escalationSuspend(by("bob", { id: w.E, reason: "Hold." })).ok, true);
   assert.equal(reopen(w).reason, "NOT_STOPPED", "suspended is not stopped");
-  w.esc.escalationResume({ id: w.E, ...by("bob") });
+  w.esc.escalationResume(by("bob", { id: w.E }));
+  assert.ok(w.E);
   const texts = [w.text(w.E)];
   w.clock.now = "2026-09-29T00:00:00Z";
   assert.equal(stop(w).ok, true);
@@ -113,17 +162,23 @@ test("R31 R33 escalationReopen returns a stopped escalation to open at the stage
   assert.deepEqual(w.snapshot(), mid);
   w.clock.now = "2026-09-30T00:00:00Z";
   const r = reopen(w, by("alice"));
+  assert.ok(r.ok);
   assert.deepEqual([r.ok, r.state, r.stage, r.author, r.at], [true, "open", 2, V("alice"), "2026-09-30T00:00:00Z"]);
   texts.push(w.text(w.E));
-  const logOf = (t) => t.slice(t.indexOf("## Escalation Log"), t.indexOf("## Session Log")).trimEnd();
+  /** @param {string | null | undefined} t */
+  const logOf = (t) => {
+    const text = t ?? assert.fail("the escalation's text is held");
+    return text.slice(text.indexOf("## Escalation Log"), text.indexOf("## Session Log")).trimEnd();
+  };
   for (let i = 1; i < texts.length; i++) assert.ok(logOf(texts[i]).startsWith(logOf(texts[i - 1])), `act ${i}`);
   assert.deepEqual(read(w).history.slice(-2).map((h) => [h.kind, h.from, h.author]),
     [["stopped_pursuing", 2, V("bob")], ["reopened", 2, V("alice")]]);
   assert.deepEqual(w.rows(`SELECT kind FROM escalation_moves WHERE kind IN ('stopped_pursuing','reopened') ORDER BY seq`).map((x) => x.kind),
     ["stopped_pursuing", "reopened"]);
-  assert.deepEqual(w.fm(w.E).state_history.slice(-2).map((h) => [h.from_state, h.to_state]),
+  assert.deepEqual(listOf(held(w.fm(w.E)).state_history).slice(-2).map(entryOf).map((h) => [h.from_state, h.to_state]),
     [["open", "stopped_pursuing"], ["stopped_pursuing", "open"]]);
   /* reopened, its met edge is proposed again */
+  assert.ok(w.N);
   w.correspond(w.N, "sent", "2026-09-02");
   assert.deepEqual(read(w).proposed.map((p) => p.to), [3]);
   void before;
@@ -133,7 +188,11 @@ test("R16 escalationsDue never lists an escalation stopped_pursuing; control: th
   const w = seeded();
   opened(w);
   const at = ms("2026-10-01T00:00:00Z");
-  const due = () => w.esc.escalationsDue({ nowMs: at, viewer: V("bob") }).items.map((x) => [x.id, x.to]);
+  const due = () => {
+    const d = w.esc.escalationsDue({ nowMs: at, viewer: V("bob") });
+    assert.ok(d.ok);
+    return d.items.map((x) => [x.id, x.to]);
+  };
   assert.deepEqual(due(), [[w.E, 2]], "control: open with 1→2 met is listed");
   assert.equal(stop(w).ok, true);
   assert.deepEqual(due(), []);
@@ -145,43 +204,53 @@ test("R25 the ops map's escalationstoppursuing and escalationreopen arms answer 
   const { escalationOps } = await import("../../../src/escalation/index.mjs");
   const w = seeded();
   opened(w);
+  /** @param {Record<string, string>} q */
   const url = (q) => new URL(`https://plane.test/op?${new URLSearchParams(q)}`);
   const q = url({ author: V("bob"), viewer: V("bob") });
   const s = escalationOps(w.esc, q, { id: w.E, reason: "Stopped.", author: V("mallory") }).escalationstoppursuing();
+  assert.ok(s.ok, JSON.stringify(s).slice(0, 300));
   assert.deepEqual([s.ok, s.state, s.author], [true, "stopped_pursuing", V("bob")], JSON.stringify(s).slice(0, 300));
   const machine = escalationOps(w.esc, url({ author: "class:ai", viewer: V("bob") }), { id: w.E, reason: "Go." }).escalationreopen();
   assert.equal(machine.reason, "MACHINE_CANNOT_STOP");
   const r = escalationOps(w.esc, q, { id: w.E, reason: "Again." }).escalationreopen();
+  assert.ok(r.ok);
   assert.deepEqual([r.ok, r.state, r.author], [true, "open", V("bob")]);
 });
 
 test("R33 R21 the stop and the reopening are the document's state: stopping writes stopped_pursuing along record-grammar R57's edge from open or suspended, with prior_state and a state_history entry, and the head, the escalation's row and every read answer the document's state; reopened, open at the stage where it stopped; record-grammar holds no edge from stopped_pursuing but to open (control: an open escalation's document reads open)", async () => {
   assert.deepEqual(STATES.escalation.edges.stopped_pursuing, ["open"]);
-  assert.ok(STATES.escalation.edges.open.includes("stopped_pursuing") && STATES.escalation.edges.suspended.includes("stopped_pursuing"));
+  assert.ok(STATES.escalation.edges.open?.includes("stopped_pursuing") && STATES.escalation.edges.suspended?.includes("stopped_pursuing"));
   const w = seeded();
   toStage(w, 4);
-  assert.deepEqual([w.fm(w.E).current_state, w.record.head(w.E).currentState], ["open", "open"], "control");
+  assert.ok(w.E);
+  const head = w.record.head(w.E);
+  assert.ok(head);
+  assert.deepEqual([held(w.fm(w.E)).current_state, head.currentState], ["open", "open"], "control");
   w.clock.now = "2026-09-29T00:00:00Z";
   assert.equal(stop(w).ok, true);
-  const fm = w.fm(w.E);
+  const fm = held(w.fm(w.E));
   assert.deepEqual([fm.current_state, fm.prior_state, fm.stage], ["stopped_pursuing", "open", 4]);
-  assert.deepEqual(fm.state_history.map((h) => [h.from_state, h.to_state]), [["open", "stopped_pursuing"]]);
-  assert.equal(w.record.head(w.E).currentState, "stopped_pursuing");
+  assert.deepEqual(listOf(fm.state_history).map(entryOf).map((h) => [h.from_state, h.to_state]), [["open", "stopped_pursuing"]]);
+  const stopped = w.record.head(w.E);
+  assert.ok(stopped);
+  assert.equal(stopped.currentState, "stopped_pursuing");
   assert.deepEqual(w.rows(`SELECT state, stage, state_since FROM escalations WHERE escalation_id=?`, w.E),
     [{ state: "stopped_pursuing", stage: 4, state_since: "2026-09-29T00:00:00Z" }]);
   const r = read(w);
+  assert.ok(r.stopped);
   assert.deepEqual([r.state, r.stopped.since, r.stopped.stage], ["stopped_pursuing", "2026-09-29T00:00:00Z", 4]);
   w.clock.now = "2026-09-30T00:00:00Z";
   assert.equal(reopen(w).ok, true);
-  const back = w.fm(w.E);
+  const back = held(w.fm(w.E));
   assert.deepEqual([back.current_state, back.prior_state, back.stage], ["open", "stopped_pursuing", 4]);
   assert.deepEqual([read(w).state, read(w).stage, read(w).stopped], ["open", 4, undefined]);
   /* a suspended one is stopped along suspended → stopped_pursuing */
   const x = seeded();
   opened(x);
-  assert.equal(x.esc.escalationSuspend({ id: x.E, reason: "Hold.", ...by("bob") }).ok, true);
+  assert.equal(x.esc.escalationSuspend(by("bob", { id: x.E, reason: "Hold." })).ok, true);
   assert.equal(stop(x).ok, true);
-  assert.deepEqual(x.fm(x.E).state_history.map((h) => [h.from_state, h.to_state]),
+  assert.ok(x.E);
+  assert.deepEqual(listOf(held(x.fm(x.E)).state_history).map(entryOf).map((h) => [h.from_state, h.to_state]),
     [["open", "suspended"], ["suspended", "stopped_pursuing"]]);
   /* the record's audit finds every move along a declared edge */
   for (const v of [w, x]) {
@@ -196,10 +265,11 @@ test("R33 the two rows take C-116's next numbers, minted with their translations
   /* R36 (T47) adds C-116.41's and C-116.14's words beside R33's two (t47.test.mjs) */
   assert.deepEqual(Object.keys(ESCALATION_WORDS).sort(), ["refusal.ALREADY_ATTACHED", "refusal.ESCALATION_BY_ACT_ONLY",
                                                           "refusal.MACHINE_CANNOT_STOP", "refusal.NOT_STOPPED"]);
-  const rows = { MACHINE_CANNOT_STOP: "C-116.47", NOT_STOPPED: "C-116.48" };
-  for (const [code, check] of Object.entries(rows)) {
+  /** each code, its row's number and its word's key (`refusal.<code>`) @type {[EscalationCode, string, EscalationWordKey][]} */
+  const rows = [["MACHINE_CANNOT_STOP", "C-116.47", "refusal.MACHINE_CANNOT_STOP"], ["NOT_STOPPED", "C-116.48", "refusal.NOT_STOPPED"]];
+  for (const [code, check, key] of rows) {
     const row = ESCALATION_CHECKS[code];
-    assert.deepEqual([row.check, row.translation], [check, ESCALATION_WORDS[`refusal.${code}`]], code);
+    assert.deepEqual([row.check, row.translation], [check, ESCALATION_WORDS[key]], code);
     assert.equal(Object.values(ESCALATION_CHECKS).filter((r) => r.check === check).length, 1, check);
   }
   assert.equal(ESCALATION_CHECKS.MACHINE_CANNOT_STOP.where, "src/escalation/index.mjs #stopArgs > is-stop-member");
@@ -216,12 +286,15 @@ test("R35 C-116.27 NOT_OPEN keeps its present translation in T46 (words.json's r
   assert.equal(Object.values(ESCALATION_CHECKS).filter((r) => r.check === "C-116.27").length, 1);
   const w = seeded();
   opened(w);
-  assert.equal(w.esc.escalationSuspend({ id: w.E, reason: "Hold.", ...by("bob") }).ok, true);
-  const edge = w.esc.escalationAdvance({ id: w.E, to: 2, reason: "Go.", ...by("bob") });
+  assert.equal(w.esc.escalationSuspend(by("bob", { id: w.E, reason: "Hold." })).ok, true);
+  const edge = w.esc.escalationAdvance(by("bob", { id: w.E, to: 2, reason: "Go." }));
+  assert.ok(!edge.ok);
   assert.deepEqual([edge.reason, edge.check, edge.translation, edge.state], ["NOT_OPEN", "C-116.27", NOT_OPEN_KEPT, "suspended"]);
   assert.equal(stop(w).ok, true, "a suspended one is stopped directly");
-  for (const r of [w.esc.escalationAdvance({ id: w.E, to: 2, reason: "Go.", ...by("bob") }), stop(w)])
+  for (const r of [w.esc.escalationAdvance(by("bob", { id: w.E, to: 2, reason: "Go." })), stop(w)]) {
+    assert.ok(!r.ok);
     assert.deepEqual([r.reason, r.check, r.translation, r.state], ["NOT_OPEN", "C-116.27", NOT_OPEN_KEPT, "stopped_pursuing"]);
+  }
 });
 
 test("R30 the timeline source answers the stop and the reopening, kind stopped_pursuing and reopened, dated, public, and never with their reasons; control: the opening is answered as before", () => {
@@ -234,7 +307,14 @@ test("R30 the timeline source answers the stop and the reopening, kind stopped_p
   assert.equal(stop(w, { reason: "SECRET-stop-reason" }).ok, true);
   w.clock.now = "2026-09-30T00:00:00Z";
   assert.equal(reopen(w, { reason: "SECRET-reopen-reason" }).ok, true);
-  const items = w.source.fn({ set: [w.clerk], viewer: V("bob") }).items;
+  /* the source escalation registered with events answers as escalation's own timelineSource: its items read from that */
+  const fn = w.source.fn;
+  assert.ok(fn, "escalation registered its source");
+  const answered = fn({ set: [w.clerk], viewer: V("bob") });
+  const timeline = w.esc.timelineSource({ set: [w.clerk], viewer: V("bob") });
+  assert.deepEqual(answered, timeline, "the registered source answers as timelineSource");
+  assert.ok("items" in timeline);
+  const items = timeline.items;
   assert.deepEqual(items.map((x) => [x.kind, x.at, x.public]), [["open", "2026-09-28T01:00:00Z", true],
     ["stopped_pursuing", "2026-09-29T00:00:00Z", true], ["reopened", "2026-09-30T00:00:00Z", true]]);
   assert.equal(JSON.stringify(items).includes("SECRET"), false);

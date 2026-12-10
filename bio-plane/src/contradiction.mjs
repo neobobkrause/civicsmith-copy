@@ -68,20 +68,61 @@ export const JUDGEMENT_PROMPT_SHA256 = "aad3ac9e557fba904331c788a946d42e7b5c59b3
 /* §5: the machine sees ONLY the two sides and their immediate context. A side's fields are the ones the pairing
    read carries for it: a claim's text, or a passage with the doctype, date and role its reader states. A field the
    record does not state is OMITTED, never filled (§4: an undetermined date is not invented). */
+/**
+ * What the judgement is shown of one side: each of the four fields the side states, in this order, as the side holds it.
+ * A field is present only where the side holds a value for it other than null or absent, so no member is ever null.
+ * @typedef {Object} JudgementSide
+ * @property {{}} [text] a claim's text, or a passage's
+ * @property {{}} [doctype] the kind of document a passage is in, as its reader states it
+ * @property {{}} [date] the passage's date, as its reader states it
+ * @property {{}} [role] how the passage bears on the inquiry (supports, cuts against)
+ */
+/**
+ * @param {unknown} side a side as the pairing read carries it; any other value, an object or not, shows what it holds
+ *   of the four fields, which for a value that is not an object is nothing
+ * @returns {JudgementSide}
+ */
 export function judgementSide(side) {
+  /** @type {JudgementSide} */
   const out = {};
+  if (side === null || (typeof side !== "object" && typeof side !== "function")) return out;
   /* K5 (N345): a stance side is shown to the judgement as the claim its project adopted, the one text it has; a stance
      that states no claim shows none. */
-  const src = side && side.kind === "stance" && (side.text === null || side.text === undefined)
-    ? { ...side, text: side.claim } : side;
-  for (const k of ["text", "doctype", "date", "role"]) if (src && src[k] !== null && src[k] !== undefined) out[k] = src[k];
+  /** @type {object} */
+  const src = "kind" in side && side.kind === "stance" && (!("text" in side) || side.text === null || side.text === undefined)
+    ? { ...side, text: "claim" in side ? side.claim : undefined } : side;
+  if ("text" in src && src.text !== null && src.text !== undefined) out.text = src.text;
+  if ("doctype" in src && src.doctype !== null && src.doctype !== undefined) out.doctype = src.doctype;
+  if ("date" in src && src.date !== null && src.date !== undefined) out.date = src.date;
+  if ("role" in src && src.role !== null && src.role !== undefined) out.role = src.role;
   return out;
 }
 
 /* The run's whole input: the prompt, then each pair numbered from 1, its key, its context when there is one (K3's
    passage both claims rest on), and its two sides. The answer names each pair by that number. */
+/**
+ * One formed pair as the judgement's input reads it. Each member is shown as it is held; a pair that is null or absent
+ * has no members to read, and rendering it fails.
+ * @typedef {Object} JudgementPair
+ * @property {unknown} [key] why the two were paired (K1 to K5)
+ * @property {unknown} [context] K3's source passage both claims rest on; shown only when truthy
+ * @property {unknown} [a] the first side, shown through judgementSide
+ * @property {unknown} [b] the second side, shown through judgementSide
+ */
+/**
+ * @param {unknown} v
+ * @returns {v is readonly JudgementPair[]}
+ */
+function isPairList(v) {
+  return Array.isArray(v);
+}
+/**
+ * @param {unknown} pairs the formed pairs, in order; a value that is not an array renders no pairs
+ * @returns {string} the prompt, then `PAIRS:`, then each pair numbered from 1
+ * @throws {TypeError} when an element of the array is null or absent
+ */
 export function renderJudgementInput(pairs) {
-  const body = (Array.isArray(pairs) ? pairs : []).map((p, i) => `PAIR ${i + 1} · key ${p.key}`
+  const body = (isPairList(pairs) ? pairs : []).map((p, i) => `PAIR ${i + 1} · key ${p.key}`
     + (p.context ? `\n  context (the source passage both claims rest on): ${JSON.stringify(p.context)}` : "")
     + `\n  A: ${JSON.stringify(judgementSide(p.a))}\n  B: ${JSON.stringify(judgementSide(p.b))}`).join("\n\n");
   return `${JUDGEMENT_PROMPT}\nPAIRS:\n\n${body}\n`;

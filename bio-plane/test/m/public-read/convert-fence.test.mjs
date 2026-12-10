@@ -9,6 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, stubOf, sha } from "./fixture.mjs";
 import { publicReadDoorOp } from "../../../src/public-read/door.mjs";
+/** @import { DoorHelpers, DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
 
 const SECRET_TITLE = "Sewer Service Fund transfer series";
 const SECRET_ID = "INFO-2026-7100-fence";
@@ -16,23 +18,34 @@ const F = "INQ-2026-0001";
 
 /* The door's helpers, as the control plane hands them in (json, requiredArgument, storeSilent, storeRefusal,
    doAnswer), reduced to the envelope they read. */
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** What spreading `v` into an object copies: an object's own members, a string's characters by index, nothing of any
+ *  other value. @param {unknown} v @returns {object} */
+const spreadOf = (v) => (typeof v === "string" ? { ...v.split("") } : v && typeof v === "object" ? v : {});
+/** @type {DoorHelpers} */
 const helpers = {
   json,
   requiredArgument: (op, argument, shape) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape }),
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
-  storeRefusal: (out) => json({ ok: false, ...out.result }, out.status || 409),
+  storeRefusal: /** @param {DoorAnswer & {status?: number}} out */ (out) => json({ ok: false, ...spreadOf(out.result) }, out.status || 409),
   doAnswer: async (res) => {
+    /** @type {unknown} */
     let out = null; try { out = await (await res).json(); } catch { out = null; }
-    if (out && out.ok === true) return { answered: true, result: out.result };
+    if (out && typeof out === "object" && "ok" in out && out.ok === true) return { answered: true, result: "result" in out ? out.result : undefined };
     return { answered: false };
   },
 };
+/** @param {World} w @param {string} op @param {{[name: string]: string}} [q] */
 const door = async (w, op, q = {}) => {
   const url = new URL(`https://plane/api/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   const res = await publicReadDoorOp(op, url, {}, stubOf(w), helpers);
-  return { status: res.status, body: await res.json() };
+  /* as reading a member of nothing, a TypeError where the door answered null */
+  if (!res) throw new TypeError(`the door answered null for op=${op}`);
+  /** @type {unknown} */
+  const body = await res.json();
+  return { status: res.status, body };
 };
 
 /* A working bundle whose title is the thing that must not leak, and beside it a ratified, published case, so the
@@ -86,5 +99,9 @@ test("R1 (fence) the door's verify arm answers with no credential at all, publis
   assert.deepEqual((await door(w, "verify", { sha256: secretSha.toUpperCase() })).body, r.body);
   /* positive control through the same door */
   const p = await door(w, "verify", { sha256: pin });
-  assert.deepEqual([p.status, p.body.ok, p.body.published], [200, true, true]);
+  /* as reading a member of nothing, a TypeError where the door's body is null */
+  if (p.body === null || p.body === undefined) throw new TypeError("the door's body is null");
+  const pb = p.body;
+  assert.deepEqual([p.status, typeof pb === "object" && "ok" in pb ? pb.ok : undefined,
+                    typeof pb === "object" && "published" in pb ? pb.published : undefined], [200, true, true]);
 });

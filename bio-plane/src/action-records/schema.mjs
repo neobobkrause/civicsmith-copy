@@ -5,6 +5,9 @@
  * and declared to record-core's purge (R11; K23), so a purge of that action clears its rows. A requirement id in a copied
  * comment is `actions`' as it was written there. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** The DDL of the module's seven tables, comments kept. @type {string} */
 export const ACTION_RECORDS_SCHEMA = `
 -- REC-195 (D-149's remaining half, BIO_Case_Making_v0_1.md §2): A MACHINE'S
 -- PROPOSAL OF THE LAWS GOVERNING AN ACTION, STORED APART FROM THE MEMBER'S LIST.
@@ -130,12 +133,14 @@ CREATE TABLE IF NOT EXISTS action_stakes (
 );
 `;
 
-/** R11: the tables, each keyed to the action by `bundle_id` (record-core R21, R46). */
+/** R11: the tables, each keyed to the action by `bundle_id` (record-core R21, R46). @type {readonly string[]} */
 export const ACTION_RECORDS_TABLES = Object.freeze(["action_law_proposals", "action_risk_proposals",
   "action_seeks_proposals", "action_receipts", "action_scopes", "action_promises", "action_stakes"]);
 
 /** R15: creates the tables (idempotent) and adds `action_law_proposals`' `standard` column where a table created before
- *  it had the column lacks it (`actions`' `migrate()` did the same), so a running store's rows are kept. */
+ *  it had the column lacks it (`actions`' `migrate()` did the same), so a running store's rows are kept.
+ *  @param {SqlHandle} sql the store's SQL
+ *  @returns {void} */
 export function migrateActionRecords(sql) {
   const bare = ACTION_RECORDS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

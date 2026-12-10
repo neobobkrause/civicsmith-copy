@@ -9,9 +9,24 @@ import { world, M, BOB, MACHINE, INQ, INQ3, INFO, RFC, REQ, PROJ, PROJ2, PLAN, P
 import { ACTION_REPLY_CHECKS, bearingProposalLabel } from "../../../src/action-replies/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { LinkArgs, Laid, Proposed, Linked, Bearings, BearingEntry, Arisen, ArisenItem, NoProject, ReplyRefusal }
+ *  from "../../../src/action-replies/index.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+/** One row of words.json as R7 reads it: its key and its English. @typedef {{key: string, en: string}} WordRow */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} x @returns {x is WordRow} */
+const isWordRow = (x) => typeof x === "object" && x !== null && "key" in x && typeof x.key === "string" && "en" in x
+  && typeof x.en === "string";
+/** words.json's rows as the file holds them, each checked to be a key and its English. @param {unknown} json @returns {WordRow[]} */
+const wordRows = (json) => {
+  const words = typeof json === "object" && json !== null && "words" in json ? json.words : undefined;
+  assert.ok(isList(words), "words.json holds its words");
+  return words.map((x) => { assert.ok(isWordRow(x), JSON.stringify(x)); return x; });
+};
+const WORDS = wordRows(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8")));
+/** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
@@ -26,6 +41,15 @@ function answered() {
   const got = w.say(RFC, "received", "2026-09-20");
   return { w, got };
 }
+/** A refusal's code as the test reads it: an act that answered has none.
+ *  @param {{ok: true} | ReplyRefusal | NoProject} r @returns {string | undefined} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** The entries a read answers, the read asserted to answer (a refusal holds none to read).
+ *  @param {Bearings | ReplyRefusal} r @returns {BearingEntry[]} */
+const entriesOf = (r) => { assert.ok(r.ok, JSON.stringify(r)); return r.entries; };
+/** The responses a project or matter arose from, the read asserted to answer (a refusal holds none to read).
+ *  @param {Arisen | ReplyRefusal | NoProject} r @returns {ArisenItem[]} */
+const arisenItems = (r) => { assert.ok(r.ok, JSON.stringify(r)); return r.items; };
 /* A records request sent and answered; PROJ shared by alice and bob, PROJ2 alice's alone, a plan in each. */
 function linked() {
   const w = world();
@@ -52,10 +76,12 @@ test("R5 control: a machine's proposal reads machine_proposed with record-gramma
   assert.deepEqual([label.state, label.machine_work, pc], ["machine_proposed", true, claims]);
   w.clock.ms += 1000;
   assert.equal(w.r.actionBearingPropose({ target: RFC, ord: got, claims, proposer: BOB, viewer: BOB }).ok, true);
-  const items = w.r.bearingsOf({ target: RFC, viewer: M }).entries[0].proposals.items;
+  const entry = entriesOf(w.r.bearingsOf({ target: RFC, viewer: M }))[0];
+  assert.ok(entry);
+  const items = entry.proposals.items;
   for (const it of items) {
     const { at: _a, claims: _c, ...l } = it;
-    assert.deepEqual(l, proposalLabel(it.by, "bearing"), it.by);
+    assert.deepEqual(l, proposalLabel(it.by, "bearing"), it.by ?? undefined);
   }
   assert.deepEqual(items.map((x) => x.state).sort(), ["machine_proposed", "member_proposed"]);
   /* the exported label is the subject's in every state; the three states are unchanged */
@@ -68,18 +94,20 @@ test("R5 control: a machine's proposal reads machine_proposed with record-gramma
 
 test("R6 control: a well-formed link to a project the author sees at FULL lands; the same project unseen is refused NO_SUCH_PROJECT through membership, absent and unseen alike", () => {
   const w = linked();
+  /** @param {LinkArgs} args @returns {Linked | ReplyRefusal | NoProject} */
   const link = (args) => w.r.aroseFromLink({ target: REQ, ord: 1, arising: { project: PROJ2 }, author: M, viewer: M, ...args });
   /* bob sees the action but not PROJ2 */
   const unseen = link({ author: BOB, viewer: BOB });
   const absent = link({ author: BOB, viewer: BOB, arising: { project: "PROJ-2026-0099-none" } });
+  assert.ok("project" in unseen && !absent.ok, JSON.stringify([unseen, absent]));
   assert.deepEqual([unseen.reason, unseen.code, unseen.project, absent.reason], ["NO_SUCH_PROJECT", "NO_SUCH_PROJECT", PROJ2, "NO_SUCH_PROJECT"]);
   assert.deepEqual([unseen.check, unseen.detail, unseen.translation], [absent.check, absent.detail, absent.translation], "not a hint either way");
   /* judged by the author's sight, not the viewer's: alice's viewer stamp with bob as author is refused */
-  assert.equal(link({ author: BOB, viewer: M }).reason, "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(link({ author: BOB, viewer: M })), "NO_SUCH_PROJECT");
   /* a project seen only at EXISTENCE (discoverable, not a participant) is NO_SUCH_PROJECT too */
   w.st.db.prepare(`INSERT OR REPLACE INTO project_sight (project_id, setting) VALUES (?, 'discoverable')`).run(PROJ2);
   assert.equal(w.membership.sight(PROJ2, BOB), "existence");
-  assert.equal(link({ author: BOB, viewer: BOB }).reason, "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(link({ author: BOB, viewer: BOB })), "NO_SUCH_PROJECT");
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_arose_from`)[0].n, 0, "nothing written");
   /* the control */
   const ok = link({});
@@ -90,7 +118,8 @@ test("R6 aroseFromLink's refusals in order, each writing nothing: machine, no ta
   const w = linked();
   assert.equal(w.r.aroseFromLink({ target: REQ, ord: 1, arising: { project: PROJ }, author: M, viewer: M }).ok, true);
   const before = w.counts();
-  const code = (args) => w.r.aroseFromLink({ target: REQ, ord: 1, arising: { project: PROJ }, author: M, viewer: M, ...args }).reason;
+  /** @param {LinkArgs} args @returns {string | undefined} */
+  const code = (args) => reasonOf(w.r.aroseFromLink({ target: REQ, ord: 1, arising: { project: PROJ }, author: M, viewer: M, ...args }));
   /* each refusal with everything after it also wrong */
   const unseen = { project: "PROJ-2026-0099-none" };
   assert.equal(code({ author: MACHINE, target: null, ord: 0, arising: "x" }), "MACHINE_CANNOT_LINK");
@@ -102,6 +131,7 @@ test("R6 aroseFromLink's refusals in order, each writing nothing: machine, no ta
   for (const arising of ["x", { project: "x" }, { project: PROJ, plan: PLAN }, { plan: "PROJ-2026-0001-roads", matter: "m" },
                          { plan: PLAN, matter: "two\nlines" }, { plan: PLAN, matter: " " }]) {
     const r = w.r.aroseFromLink({ target: REQ, ord: 1, arising, author: BOB, viewer: BOB });
+    assert.ok(!r.ok, JSON.stringify(arising));
     assert.deepEqual([r.reason, r.check, r.translation], ["AROSE_FROM_REFUSED", "C-150.7", ACTION_REPLY_CHECKS.AROSE_FROM_REFUSED.translation],
       JSON.stringify(arising));
   }
@@ -119,21 +149,24 @@ test("R6 arisenFrom refuses a malformed arising AROSE_FROM_REFUSED, a project th
   assert.equal(w.r.aroseFromLink({ target: REQ, ord: 1, arising: { plan: PLAN2, matter: "m" }, author: M, viewer: M }).ok, true);
   for (const bad of [null, "x", {}, { project: "x" }, { plan: PLAN2 }, { project: PROJ2, plan: PLAN2, matter: "m" }]) {
     const r = w.r.arisenFrom(bad, M);
+    assert.ok(!r.ok, JSON.stringify(bad));
     assert.deepEqual([r.ok, r.reason, r.check], [false, "AROSE_FROM_REFUSED", "C-150.7"], JSON.stringify(bad));
   }
   const p = w.r.arisenFrom({ project: PROJ2 }, BOB);
+  assert.ok("project" in p, JSON.stringify(p));
   assert.deepEqual([p.reason, p.code, p.project], ["NO_SUCH_PROJECT", "NO_SUCH_PROJECT", PROJ2]);
   w.st.db.prepare(`INSERT OR REPLACE INTO project_sight (project_id, setting) VALUES (?, 'discoverable')`).run(PROJ2);
-  assert.equal(w.r.arisenFrom({ project: PROJ2 }, BOB).reason, "NO_SUCH_PROJECT", "existence is not FULL");
+  assert.equal(reasonOf(w.r.arisenFrom({ project: PROJ2 }, BOB)), "NO_SUCH_PROJECT", "existence is not FULL");
   assert.deepEqual(w.r.arisenFrom({ plan: PLAN2, matter: "m" }, BOB), { ok: false, reason: "NO_SUCH_BUNDLE", target: PLAN2 });
   /* the controls: alice sees both */
-  assert.deepEqual(w.r.arisenFrom({ project: PROJ2 }, M).items.map((x) => x.action), [REQ]);
-  assert.deepEqual(w.r.arisenFrom({ plan: PLAN2, matter: "m" }, M).items.map((x) => x.action), [REQ]);
+  assert.deepEqual(arisenItems(w.r.arisenFrom({ project: PROJ2 }, M)).map((x) => x.action), [REQ]);
+  assert.deepEqual(arisenItems(w.r.arisenFrom({ plan: PLAN2, matter: "m" }, M)).map((x) => x.action), [REQ]);
 });
 
 /* ============================================================ R7 */
 
 /* The six rows R7 reads by key, with the numbers and `where`s it does not move. */
+/** @param {string} fn @param {string} region @returns {string} */
 const AT = (fn, region) => `src/action-replies/index.mjs ${fn} > ${region}`;
 const TAKEN = {
   MACHINE_CANNOT_RECORD_BEARING: ["C-150.1", AT("actionReplyBearing", "is-machine-bearing")],
@@ -143,6 +176,9 @@ const TAKEN = {
   AROSE_FROM_NOT_A_RESPONSE: ["C-150.5", AT("aroseFromLink", "is-arose-response")],
   AROSE_FROM_LINKED: ["C-150.6", AT("aroseFromLink", "is-arose-linked")],
 };
+/** @typedef {keyof typeof TAKEN} TakenCode */
+/** @param {string} k @returns {k is TakenCode} */
+const isTaken = (k) => Object.hasOwn(TAKEN, k);
 /* The six as T45 worded them: none is answered any longer. */
 const T45 = [
   "A reply is laid out claim by claim by a member.", "Only a reply received to a request for comment is laid out claim by claim.",
@@ -152,6 +188,7 @@ const T45 = [
 
 test("R7 the seven rows take their translations from words.json's refusal.<CODE>, read by key; codes, numbers and wheres unmoved", () => {
   for (const [code, [check, where]] of Object.entries(TAKEN)) {
+    assert.ok(isTaken(code), code);
     const row = ACTION_REPLY_CHECKS[code];
     assert.deepEqual([row.check, row.where], [check, where], code);
     assert.equal(row.translation, en(`refusal.${code}`), `${code}: the row answers words.json's sentence`);
@@ -167,7 +204,9 @@ test("R7 the seven rows take their translations from words.json's refusal.<CODE>
 test("R7 each act answers the re-worded row's words beside its control, BEARING_REFUSED at its one site here", () => {
   const { w, got } = answered();
   /* R9 (T47) amends R7 for BEARING_REFUSED: the act answers the key's sentence with its `{item}` filled (t47.test.mjs) */
+  /** @param {Laid | Proposed | Linked | ReplyRefusal | NoProject} r @param {TakenCode} code @param {string | null} [item] @returns {void} */
   const tr = (r, code, item = null) => {
+    assert.ok(!r.ok, JSON.stringify(r).slice(0, 300));
     assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, code, code, TAKEN[code][0]], JSON.stringify(r).slice(0, 300));
     assert.equal(r.translation, item === null ? en(`refusal.${code}`) : en(`refusal.${code}`).replace("{item}", item), code);
   };

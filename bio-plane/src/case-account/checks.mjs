@@ -10,16 +10,27 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** One of this module's catalogue rows: its check number, the site that answers with it, and the member's words.
+ *  @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+/** C-153's rows, by code.
+ *  @typedef {{readonly ACCOUNT_CITES_COUNSEL_MATTER: CheckRow, readonly ADVOCACY_NOT_OWN_PROJECT: CheckRow,
+ *             readonly MACHINE_CANNOT_CHECK_ADVOCACY: CheckRow}} CaseAccountChecks */
+/** The words this module's rows translate by, by key.
+ *  @typedef {{readonly 'refusal.ADVOCACY_NOT_OWN_PROJECT': string}} AdvocacyWords */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-account/index.mjs ${fn} > ${region}`;
 
 /* R16 (T46; DEC-194; N913; N1132): the refusal words of `words.json` (`docs/development/ux-substrate/screens/words.json`)
    this module's rows translate by, read by key (`refusal.<CODE>`) through setup-words' `word`, as membership's
    `HANDLE_WORDS` and extraction's `TRANSCRIBE_WORDS` are. The list holds all three of C-153's codes, so no row keeps a
    sentence of its own. */
+/** @type {AdvocacyWords} */
 export const ADVOCACY_WORDS = Object.freeze({
   'refusal.ADVOCACY_NOT_OWN_PROJECT': word('refusal.ADVOCACY_NOT_OWN_PROJECT'),
 });
 
+/** @type {CaseAccountChecks} */
 export const CASE_ACCOUNT_CHECKS = Object.freeze({
   /* R14 (v0.2 rule 15): a counsel matter is never evidence outside it. */
   ACCOUNT_CITES_COUNSEL_MATTER: Object.freeze({

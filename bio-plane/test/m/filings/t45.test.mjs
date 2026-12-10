@@ -15,6 +15,10 @@ import { RFC_QUOTING_SENTENCE, rfcQuotingRefusal } from "../../../src/filing-tem
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
 const CLAIM = "The works order was let without the vote the bylaw requires.";
 const NEGATED = "The works order was not let without the vote the bylaw requires.";
@@ -123,7 +127,9 @@ test("R23 a communication is drafted from the findings and inquiries the member 
   const docks = x.project("Docks", "cy");
   const H = "INQ-2026-0003-docks";
   x.inquiry(H, { legs: [{ target: DOC }] });
-  assert.equal(x.promote(H, x.text(H).replace(`id: ${H}\n`, `id: ${H}\nproject: ${docks}\n`)).ok, true);
+  const hText = x.text(H);
+  ensure(hText);
+  assert.equal(x.promote(H, hText.replace(`id: ${H}\n`, `id: ${H}\nproject: ${docks}\n`)).ok, true);
   const hidden = comm(f, A, { from: [H] });
   const absent = comm(f, A, { from: ["INQ-2026-0999"] });
   assert.deepEqual([hidden.reason, hidden.check], [absent.reason, absent.check]);
@@ -209,7 +215,10 @@ test("R39 when the member marks that a text names a pending measure or a candida
   const x = world();
   const f = f45(x);
   const A = x.action();
-  const fact = combine([PROFILE]).view.legal_facts.find((l) => l.trigger === "pending_measure_or_candidate");
+  const { view } = combine([PROFILE]);
+  ensure(view && view.legal_facts);
+  const fact = view.legal_facts.find((l) => l.trigger === "pending_measure_or_candidate");
+  ensure(fact);
   const d = prep(f, A, { names_pending: true });
   const el = d.notices.filter((n) => n.kind === "election");
   assert.deepEqual(el.map((n) => [n.key, n.citation]), [["filings.election.notice", fact.citation]]);
@@ -247,6 +256,7 @@ test("R40 a draft or communication for a request for comment carries the sentenc
   assert.ok(d.text.endsWith(RFC_QUOTING_SENTENCE));
   const r = await approve(f, d.id, { text: "Please comment on the works order." });
   assert.deepEqual(r, rfcQuotingRefusal("Please comment on the works order.", { filing: d.id }), "R57: the provider's refusal, as it gives it");
+  ensure(r, "refused");
   assert.deepEqual([r.reason, r.check], ["RFC_QUOTING_MISSING", "C-115.47"]);
   assert.equal((await approve(f, d.id)).ok, true, "control: with it");
   assert.equal(comm(f, x.action(), { text: "A letter." }).text.includes(RFC_QUOTING_SENTENCE), false, "another kind carries none");
@@ -259,9 +269,15 @@ test("R41 templatesForAction answers the offered file versions for the action's 
   assert.equal(r.ok, true);
   assert.ok(r.versions.some((v) => v.template === "TPL-test-bylaw-complaint"));
   assert.ok(r.versions.every((v) => v.template !== "TPL-test-commitment-brief"));
-  assert.equal(x.f.templatesForAction({ viewer: V("bo") }).reason, "NO_SUCH_ACTION", "no action");
-  assert.equal(x.f.templatesForAction({ action: "bylaw_complaint", viewer: V("bo") }).reason, "NO_SUCH_ACTION", "a kind is no action");
-  assert.equal(x.f.templatesForAction({ action: A, viewer: STRANGER }).reason, "NO_SUCH_ACTION");
+  const none = x.f.templatesForAction({ viewer: V("bo") });
+  ensure("reason" in none, "no action");
+  assert.equal(none.reason, "NO_SUCH_ACTION", "no action");
+  const kind = x.f.templatesForAction({ action: "bylaw_complaint", viewer: V("bo") });
+  ensure("reason" in kind, "a kind is no action");
+  assert.equal(kind.reason, "NO_SUCH_ACTION", "a kind is no action");
+  const unseen = x.f.templatesForAction({ action: A, viewer: STRANGER });
+  ensure("reason" in unseen);
+  assert.equal(unseen.reason, "NO_SUCH_ACTION");
   assert.deepEqual(x.f.templatesForAction({ action: x.action({ kind: "commitment_claim" }), viewer: V("bo") }).versions, []);
   assert.equal(x.op("templatesforaction", { action: A, viewer: V("bo") }).ok, true);
 });
@@ -368,6 +384,7 @@ test("R46 a press action's review copy carries the embargo and release times on 
 test("R47 holdNoticePrepare: for a hold in place (action-holds R2), a plain notice telling members what to keep outside Civicsmith (the place, the reason, the date, the kinds of material), labelled, naming no recipient; a released hold prepares nothing (HOLD_NOT_IN_PLACE, action-holds' own); no module answering holds: refused, never passed", async () => {
   const x = world();
   const h = x.f.actionHolds;
+  ensure(h, "action-holds is answering");
   const A = x.action(), R = x.action();
   for (const id of [A, R])
     assert.equal(h.actionHold({ target: id, hold: "in_place", reason: "a solicitor's letter", author: V("olive"), viewer: V("olive") }).ok, true);
@@ -376,6 +393,7 @@ test("R47 holdNoticePrepare: for a hold in place (action-holds R2), a plain noti
   assert.equal(n.ok, true, JSON.stringify(n).slice(0, 300));
   assert.ok(n.text.includes(word("filings.reason_stated", { reason: "a solicitor's letter" })));
   const [placePre, placePost] = word("filings.hold_place", { where: localize("filings.index.the_action_a", "the action {action}", { action: A }), at: "\u0000" }).split("\u0000");
+  ensure(placePre !== undefined && placePost !== undefined, "the place's words around the day");
   const placeLine = n.text.split("\n")[1];
   assert.ok(placeLine.startsWith(placePre) && placeLine.endsWith(placePost) && /^2026-/.test(placeLine.slice(placePre.length)), "the place and the day the hold was put");
   assert.ok(n.text.includes(word("filings.keep_outside_civicsmith", { kinds: word("filings.documents_letters_emails") })));
@@ -404,7 +422,9 @@ test("R48 a sentence naming staff below the responsible official is pointed out 
 test("R49 each legal fact of the governing view whose applies_to names the action's kind is shown once with its citation at preparation, never refusing; an entry for another kind is not shown", async () => {
   const x = world();
   const f = f45(x);
-  const facts = combine([PROFILE]).view.legal_facts.filter((l) => Array.isArray(l.applies_to) && l.applies_to.includes("bylaw_complaint"));
+  const { view } = combine([PROFILE]);
+  ensure(view && view.legal_facts);
+  const facts = view.legal_facts.filter((l) => Array.isArray(l.applies_to) && l.applies_to.includes("bylaw_complaint"));
   const d = prep(f, x.action());
   assert.deepEqual(d.notices.filter((n) => n.kind === "legal_fact").map((n) => [n.key, n.citation]), facts.map((l) => [l.key, l.citation]));
   assert.ok(facts.length >= 1);
@@ -434,7 +454,9 @@ test("R8 R9 a packet needs no determination and no override: with none, the fact
   const c = x.actions.actionCorrespond({ target: B, direction: "received", at: "2026-09-21", account: "a solicitor's letter arrived",
                                          author: V("bo"), viewer: V("bo") });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
-  const mark = x.f.actionHolds.actionPressure({ target: B, ord: 0, pressure: { kind: "legal", note: "a solicitor's letter" }, author: V("bo"), viewer: V("bo") });
+  const holds = x.f.actionHolds;
+  ensure(holds, "action-holds is answering");
+  const mark = holds.actionPressure({ target: B, ord: 0, pressure: { kind: "legal", note: "a solicitor's letter" }, author: V("bo"), viewer: V("bo") });
   assert.equal(mark.ok, true, JSON.stringify(mark).slice(0, 300));
   const def = f.counselPacket({ reason: WHY, action: B, counsel: COUNSEL, purpose: "defence", author: V("olive"), viewer: V("olive"),
                                 challenged: [{ statement: "The group said the order was let without a vote.", findings: [F] }] });
@@ -442,14 +464,20 @@ test("R8 R9 a packet needs no determination and no override: with none, the fact
   assert.deepEqual(def.sections.challenged.items.map((c) => [c.statement, c.findings.map((y) => y.finding)]), [["The group said the order was let without a vote.", [F]]]);
   assert.deepEqual(def.sections.pressure.items.map((p) => [p.from, p.source]), [["action-holds", `${B}#0`], ["docket", "docket:DKT-1"]], "the case's own docket only");
   assert.equal(def.sections.pressure.items[1].at, "2026-09-22");
-  const defending = combine([PROFILE]).view.deadlines.filter((r) => r.defends === true).map((r) => r.rule);
+  const { view } = combine([PROFILE]);
+  ensure(view && view.deadlines);
+  const defending = view.deadlines.filter((r) => r.defends === true).map((r) => r.rule);
   assert.deepEqual(def.sections.defence_deadlines.items.map((d) => d.rule), defending);
   assert.equal(f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, purpose: "attack", author: V("olive"), viewer: V("olive") }).reason, "FILING_MARK_REFUSED");
   assert.equal(f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, challenged: [{ statement: "x" }], author: V("olive"), viewer: V("olive") }).reason,
                "FILING_MARK_REFUSED", "challenged statements belong to a defence packet");
   /* the packet's own words never say the group has a claim, or whether a protection applies */
+  /** @type {string[]} */
   const words = [];
-  const walk = (o, k) => { if (typeof o === "string" && ["says", "title", "marking", "text"].includes(k)) words.push(o);
+  /** @type {readonly (string | undefined)[]} */
+  const wordKeys = ["says", "title", "marking", "text"];
+  /** @param {unknown} o @param {string} [k] @returns {void} */
+  const walk = (o, k) => { if (typeof o === "string" && wordKeys.includes(k)) words.push(o);
     else if (o && typeof o === "object") for (const [kk, v] of Object.entries(o)) walk(v, kk); };
   walk(def.sections); walk(claim.sections);
   for (const w of words) assert.doesNotMatch(w, /(has|have) a (valid )?claim|protection (applies|does not apply)|is protected/i, w);
@@ -461,18 +489,25 @@ test("R10 a packet for an action of a counsel-matter project carries, beside the
   const x = world();
   const A = x.action({ kind: "commitment_claim" });
   const none = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(none.ok, JSON.stringify(none).slice(0, 300));
   assert.equal("privileged" in none, false);
-  assert.equal((await x.f.counselPacketExport({ id: none.id, author: V("olive"), viewer: V("olive") })).bytes.includes(word("packet.privileged")), false);
+  const noneOut = await x.f.counselPacketExport({ id: none.id, author: V("olive"), viewer: V("olive") });
+  ensure("bytes" in noneOut, JSON.stringify(noneOut).slice(0, 300));
+  assert.equal(noneOut.bytes.includes(word("packet.privileged")), false);
   const roster = projectRosterOf(x.host, { record: x.record });
   roster.migrate();
   const set = roster.projectScopeSet({ projectId: x.proj, scope: "counsel_matter", reason: "counsel is briefed", by: "olive", viewer: V("olive") });
   assert.equal(set.ok, true, JSON.stringify(set).slice(0, 300));
   const p = x.f.counselPacket({ reason: WHY, action: A, counsel: COUNSEL, author: V("olive"), viewer: V("olive") });
+  ensure(p.ok && p.privileged && p.head.privileged, JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.privileged.key, p.privileged.warning.key, p.head.privileged.key, p.marking], ["packet.privileged", "packet.privileged.warning", "packet.privileged", counselMarking(COUNSEL)]);
   for (const s of Object.values(p.sections)) assert.equal(s.privileged && s.privileged.key, "packet.privileged", s.title);
   const e = await x.f.counselPacketExport({ id: p.id, author: V("olive"), viewer: V("olive") });
+  ensure("bytes" in e, JSON.stringify(e).slice(0, 300));
   assert.ok(e.bytes.split("\n").filter((l) => l === word("packet.privileged.warning")).length >= 8);
-  assert.equal(x.f.counselPacketRead({ id: p.id, viewer: V("olive") }).privileged.key, "packet.privileged");
+  const read = x.f.counselPacketRead({ id: p.id, viewer: V("olive") });
+  ensure(read.ok && read.privileged, JSON.stringify(read).slice(0, 300));
+  assert.equal(read.privileged.key, "packet.privileged");
 });
 
 test("R28 R41 (K2851) a profile template filing-templates does not offer (no professional review, no sources: its R15) is refused with its own TEMPLATE_NOT_REVIEWED when named or taken by default, and is not offered after the act; the reviewed copy is", async () => {
@@ -480,8 +515,11 @@ test("R28 R41 (K2851) a profile template filing-templates does not offer (no pro
   const bare = x.filingsWith({ filingTemplates: templatesOver(x.w, undefined, { reviewed: false }) });
   const A = x.action();
   const r = bare.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(!r.ok, JSON.stringify(r).slice(0, 300));
   assert.equal(r.reason, "TEMPLATE_NOT_REVIEWED", JSON.stringify(r).slice(0, 300));
-  assert.equal(bare.filingPrepare({ action: A, template: { id: "TPL-test-bylaw-complaint" }, preparer: V("bo"), viewer: V("bo") }).reason, "TEMPLATE_NOT_REVIEWED");
+  const named = bare.filingPrepare({ action: A, template: { id: "TPL-test-bylaw-complaint" }, preparer: V("bo"), viewer: V("bo") });
+  ensure(!named.ok, JSON.stringify(named).slice(0, 300));
+  assert.equal(named.reason, "TEMPLATE_NOT_REVIEWED");
   assert.equal(bare.templatesForAction({ action: A, viewer: V("bo") }).versions.some((v) => v.template === "TPL-test-bylaw-complaint"), false);
   assert.equal(x.f.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") }).ok, true, "control: reviewed, offered");
 });
@@ -493,8 +531,9 @@ test("R9 (K2858) with no determination, an unpublished finding a held check name
   x.inquiry(H, { legs: [{ target: DOC }] });
   x.inquiry(U, { legs: [{ target: DOC }] });
   const acceptedWork = x.f.acceptedWork;
+  ensure(acceptedWork, "accepted-work is answering");
   const reg = acceptedWork.registerAcceptedWork("test-import", {
-    finding: ({ ref }) => (ref === REF ? { ref, import: IMP, group: "Hayward Parents for Accountability", case: "CASE-2026-0007", edition: 3,
+    finding: /** @param {{ ref: unknown }} q */ ({ ref }) => (ref === REF ? { ref, import: IMP, group: "Hayward Parents for Accountability", case: "CASE-2026-0007", edition: 3,
                                            finding: "INQ-2026-0042-source", result: "the order was let without a vote", pair: { capture: { grade: "B" } },
                                            acceptance: { by: V("olive"), at: "2026-09-20", reason: "checked", checked: true, gaps: [] } } : null),
     openFlags: () => ({ flags: [], complete: true }), withdrawals: () => ({ withdrawals: [], cursor: null }) });
@@ -502,13 +541,16 @@ test("R9 (K2858) with no determination, an unpublished finding a held check name
   const Q = "INQ-2026-0002-quay";
   x.inquiry(Q, { legs: [{ target: H }, { target: U }] });
   const leg = `basis:\n  - target: ${REF}\n    role: supports\n    target_edition: 3\n`;
-  const rq = x.promote(Q, x.text(Q).replace("basis:\n", leg));
+  const qText = x.text(Q);
+  ensure(qText);
+  const rq = x.promote(Q, qText.replace("basis:\n", leg));
   assert.equal(rq.ok, true, JSON.stringify(rq).slice(0, 400));
   /* case-check's R3 answered as it is required (a held check naming H), and accepted-work's real registration with
      case-import's finding read stood in */
   const real = x.f.caseCheck;
+  ensure(real, "case-check is answering");
   const caseCheck = new Proxy(real, { get: (t, k) => (k === "heldFindingVersions"
-    ? ({ finding }) => ({ ok: true, items: finding === H ? [{ case: "CASE-2026-0009-held", edition: 1, project: x.proj, version_sha: x.head(H), role: "load_bearing",
+    ? /** @param {{ finding: unknown }} q */ ({ finding }) => ({ ok: true, items: finding === H ? [{ case: "CASE-2026-0009-held", edition: 1, project: x.proj, version_sha: x.head(H), role: "load_bearing",
                                                          check: "CHK-2026-0001", checked_at: "2026-11-03" }] : [] })
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   const f = x.filingsWith({ caseCheck, acceptedWork });

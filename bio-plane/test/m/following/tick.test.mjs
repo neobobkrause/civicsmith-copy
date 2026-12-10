@@ -3,9 +3,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, body, MEMBER, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 import { FOLLOWING_TABLES } from "../../../src/following/index.mjs";
+/** @import { Following, FollowListener, TickRead } from "../../../src/following/index.mjs" */
+/** @import { ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
+/** The part of a world the helpers use: following over it. @typedef {{readonly f: Following}} FollowingWorld */
+/** What a test hands `followRegister` over the address, author and viewer `reg` names: any of the members
+ *  `followRegister` takes, each as it takes it. @typedef {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown,
+ *  home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} RegisterExtra */
+/** What a listener is told (following R19): the follow and its next due instant, null when it is ended.
+ *  @typedef {{follow: number | string, due: string | null}} Told */
+/** The columns record-core declares for every table, read by name below. @typedef {"purge" | "expunge" | "export" | "sight" | "derive" | "version_chain"} TableClass */
+
+/** The address of the test's register `n`. @param {number} n @returns {string} */
 const REG = (n) => `https://registry.ellery.example/r/${n}`;
+/** A member's follow of register `n`. @param {FollowingWorld} w @param {number} n @param {RegisterExtra} [x] */
 const reg = (w, n, x = {}) => w.f.followRegister({ address: REG(n), author: MEMBER, viewer: MEMBER, ...x });
+/** The reason of an act's answer: a refusal's, none when the act was recorded (read as before: absent is undefined).
+ *  @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** The follow a tick's read names, failing the test where it names none (a per-meeting capture's read): there the old
+ *  read answered undefined, which none of the follows the test expects is. @param {TickRead} r @returns {number} */
+const followOfRead = (r) => {
+  if (!("follow" in r)) assert.fail(`no follow read: ${JSON.stringify(r)}`);
+  return r.follow;
+};
 
 test("R12 due while any follow or per_meeting capture is due; wake is the earliest instant one falls due, or null; a follow is due daily from its last read unless it names a longer cadence", async () => {
   const w = world();
@@ -40,20 +61,21 @@ test("R13 a tick reads at most 50 due subjects, oldest due first or in the rank'
   assert.deepEqual(Object.keys(t).sort(), ["at", "captured", "configured", "epoch", "failed", "member_act_required", "paused", "read", "unscheduled"].sort());
   assert.equal(t.configured, true);
   assert.equal(t.read.length, 50);
-  assert.deepEqual(t.read.map((r) => r.follow), Array.from({ length: 50 }, (_, i) => i + 1), "never read, then by id");
+  assert.deepEqual(t.read.map(followOfRead), Array.from({ length: 50 }, (_, i) => i + 1), "never read, then by id");
   /* the five left over are the oldest due on the next tick */
   const t2 = await w.f.followTick(T0 + 1000);
-  assert.deepEqual(t2.read.map((r) => r.follow), [51, 52, 53, 54, 55]);
+  assert.deepEqual(t2.read.map(followOfRead), [51, 52, 53, 54, 55]);
   /* the rank's order, offered as {kind, id, waitingSince} */
   let offered = null;
   const rank = (items) => { offered = items; return [...items].reverse(); };
   const t3 = await w.f.followTick(T0 + DAY + 5000, rank);
   assert.equal(offered.length, 55);
   assert.deepEqual([offered[0].kind, offered[0].id, offered[0].waitingSince], ["follow:register", "follow:1", T0 + DAY]);
-  assert.deepEqual(t3.read.slice(0, 3).map((r) => r.follow), [55, 54, 53]);
+  assert.deepEqual(t3.read.slice(0, 3).map(followOfRead), [55, 54, 53]);
   /* a throwing rank leaves the order read */
   const t4 = await w.f.followTick(T0 + 3 * DAY, () => { throw new Error("x"); });
-  assert.equal(t4.read[0].follow, 1);
+  assert.ok(t4.read[0]);
+  assert.equal(followOfRead(t4.read[0]), 1);
   /* a retry under an open epoch reads no subject twice: one failed, so the epoch stays open */
   const w2 = world();
   reg(w2, 1); reg(w2, 2);
@@ -63,10 +85,13 @@ test("R13 a tick reads at most 50 due subjects, oldest due first or in the rank'
   const before = w2.fetches.length;
   const b = await w2.f.followTick(T0 + 1000);
   assert.equal(w2.fetches.length, before, "both subjects were claimed under the open epoch");
+  assert.ok("skipped" in b, "the tick says what it skipped");
   assert.deepEqual(b.skipped, ["follow:2"]);
   /* not re-entrant */
   w2.sweepHost.running.add("following");
-  assert.equal((await w2.f.followTick(T0 + 2000)).busy, true);
+  const busy = await w2.f.followTick(T0 + 2000);
+  assert.ok("busy" in busy, "the tick says it is busy");
+  assert.equal(busy.busy, true);
   w2.sweepHost.running.delete("following");
   /* paused: nothing read, and it says so */
   w2.pause(true);
@@ -88,17 +113,24 @@ test("R14 follows answers every follow the viewer may see with its subject, auth
   w.watched.push({ bundle: "INFO-2026-0100-agenda", address: "https://ellery.example/agenda" });
   const items = w.f.follows({ viewer: MEMBER }).items;
   const bf = items.find((i) => i.kind === "body");
-  assert.deepEqual([bf.subject.id, bf.author, bf.period, bf.cadence, bf.last_read, bf.next_due], [b, MEMBER, { from: "2026-09-01", until: "2026-12-31" }, "weekly", null, "2026-10-06T12:00:00Z"]);
-  assert.match(items.find((i) => i.follow === 3).unscheduled, /member's own act/);
-  assert.match(items.find((i) => i.kind === "per_meeting").unscheduled, /names no body/);
+  assert.ok(bf && "author" in bf, "the body's follow is listed with its author");
+  const subject = bf.subject;
+  assert.deepEqual(["id" in subject ? subject.id : undefined, bf.author, bf.period, bf.cadence, bf.last_read, bf.next_due], [b, MEMBER, { from: "2026-09-01", until: "2026-12-31" }, "weekly", null, "2026-10-06T12:00:00Z"]);
+  const gated = items.find((i) => "follow" in i && i.follow === 3);
+  assert.ok(gated && "unscheduled" in gated, "the gated register's follow is listed with its unscheduled reason");
+  assert.match(gated.unscheduled, /member's own act/);
+  const perMeeting = items.find((i) => i.kind === "per_meeting");
+  assert.ok(perMeeting && "unscheduled" in perMeeting, "the per_meeting watch is listed with its unscheduled reason");
+  assert.match(perMeeting.unscheduled, /names no body/);
   /* sight: the outsider sees nothing of the project's follow */
   const theirs = w.f.follows({ viewer: OUTSIDER }).items;
-  assert.equal(theirs.some((i) => i.follow === 2), false);
-  assert.equal(theirs.some((i) => i.follow === 1), true);
+  assert.equal(theirs.some((i) => "follow" in i && i.follow === 2), false);
+  assert.equal(theirs.some((i) => "follow" in i && i.follow === 1), true);
   assert.equal(w.f.follows({ viewer: "nobody" }).items.length, 0, "an absent viewer sees nothing");
   w.serve(REG(1), "x");
   await w.f.followTick(T0);
-  const after = w.f.follows({ viewer: MEMBER }).items.find((i) => i.follow === 2);
+  const after = w.f.follows({ viewer: MEMBER }).items.find((i) => "follow" in i && i.follow === 2);
+  assert.ok(after && "last_read" in after, "the register's follow is listed with its last read");
   assert.equal(after.last_read, "2026-10-06T12:00:00Z");
   assert.equal(after.next_due, "2026-10-07T12:00:00Z");
 });
@@ -122,8 +154,12 @@ test("R17 its tables are declared with their classes; a person query's follow ta
   const w = world();
   const decl = w.record.declaredTables().filter((d) => d.module === "following");
   assert.deepEqual(decl.map((d) => d.name).sort(), FOLLOWING_TABLES.map((t) => t.name).sort());
-  for (const d of decl) for (const c of ["purge", "expunge", "export", "sight", "derive", "version_chain"]) assert.ok(d[c] !== undefined, `${d.name}.${c}`);
-  assert.equal(decl.find((d) => d.name === "follows").sight, "bundle");
+  /** @type {TableClass[]} */
+  const classes = ["purge", "expunge", "export", "sight", "derive", "version_chain"];
+  for (const d of decl) for (const c of classes) assert.ok(d[c] !== undefined, `${d.name}.${c}`);
+  const follows = decl.find((d) => d.name === "follows");
+  assert.ok(follows);
+  assert.equal(follows.sight, "bundle");
   w.project("PRJ-2026-0001-a");
   w.bundle("INFO-2026-0002-a", { project: "PRJ-2026-0001-a" });
   const r = w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: "https://licences.ellery.example/search?licence=L-00042",
@@ -131,18 +167,21 @@ test("R17 its tables are declared with their classes; a person query's follow ta
   assert.equal(r.ok, true);
   assert.equal(w.f.follows({ viewer: MEMBER }).items.length, 1);
   assert.equal(w.f.follows({ viewer: OUTSIDER }).items.length, 0, "a member outside the project sees no person query");
-  assert.equal(w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: "https://licences.ellery.example/search?licence=L-00042",
-                                       home: "INFO-2026-0002-a", author: OUTSIDER, viewer: OUTSIDER }).reason, "NO_SUCH_HOME");
+  assert.equal(reasonOf(w.f.followPersonQuery({ register: "ellery.licences", scheme: "ellery_licence", value: "L-00042", address: "https://licences.ellery.example/search?licence=L-00042",
+                                       home: "INFO-2026-0002-a", author: OUTSIDER, viewer: OUTSIDER })), "NO_SUCH_HOME");
   assert.equal(MACHINE, "class:daemon");
 });
 
 test("R19 onFollowed: one registration per module; after a follow is recorded, ended, or its next due instant changes, fn({follow, due}) is called once after the act; a throwing fn never undoes the act", async () => {
   const w = world();
+  /** @type {Told[]} */
   const told = [];
-  assert.equal(w.f.onFollowed("scheduler", "not a function").reason, "LISTENER_MALFORMED");
-  assert.equal(w.f.onFollowed("", () => {}).reason, "LISTENER_MALFORMED");
+  /* not a function, as a caller outside the checker could hand it: the listener's stated kind is set aside on purpose */
+  const notAFunction = /** @type {FollowListener} */ (/** @type {unknown} */ ("not a function"));
+  assert.equal(reasonOf(w.f.onFollowed("scheduler", notAFunction)), "LISTENER_MALFORMED");
+  assert.equal(reasonOf(w.f.onFollowed("", () => {})), "LISTENER_MALFORMED");
   assert.equal(w.f.onFollowed("scheduler", (x) => told.push(x)).ok, true);
-  assert.equal(w.f.onFollowed("scheduler", () => {}).reason, "LISTENER_DECLARED");
+  assert.equal(reasonOf(w.f.onFollowed("scheduler", () => {})), "LISTENER_DECLARED");
   assert.equal(w.f.onFollowed("queue", () => { throw new Error("a listener that fails"); }).ok, true);
   /* recorded: due now (never read) */
   const r = reg(w, 1);
@@ -159,7 +198,7 @@ test("R19 onFollowed: one registration per module; after a follow is recorded, e
   /* a failed read does not move it: nothing told */
   const g = reg(w, 3);
   await w.f.followTick(T0 + 1000);
-  assert.equal(told.filter((x) => x.follow === g.follow).length, 1, "only its recording");
+  assert.equal(told.filter((x) => x.follow === ("follow" in g ? g.follow : undefined)).length, 1, "only its recording");
   /* ended: no next due */
   w.f.unfollow({ follow: 1, author: MEMBER });
   assert.deepEqual(told.at(-1), { follow: 1, due: null });

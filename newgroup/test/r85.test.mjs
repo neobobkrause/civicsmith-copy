@@ -9,6 +9,17 @@ import { GUIDE_STEPS, GUIDE_QUESTIONS, GUIDE_KEYS, GUIDE_SCRIPT, guideReady } fr
 import { word, hasWord, KEYS } from "../src/words.mjs";
 import { req } from "./fixture.mjs";
 
+/**
+ * What the guide's script is handed for a click on its stage: the clicked element's `data-guide`.
+ * @typedef {(ev: { target: { dataset: { guide: string } } }) => unknown} Listener
+ */
+/**
+ * The guide's stage in the stand-in document: its click listeners, and the steps it holds (set once they are made).
+ * @typedef {{ listeners: Record<string, Listener>, addEventListener: (k: string, f: Listener) => void,
+ *   querySelectorAll?: () => readonly { hidden: boolean }[] }} StageParts
+ */
+
+/** @param {string} html @returns {string} */
 const stage = (html) => html.slice(html.indexOf('id="stage-guide"'), html.indexOf('id="stage-choose"'));
 
 test("R85 the design's rows for the guide are held, and every key the guide reads is in the installer's key list", () => {
@@ -32,7 +43,7 @@ test("R85 a founder answering \"no account\" is shown each step in order, each w
     assert.ok(s.includes(word("installer.guide.resume")), `step ${i + 1}: a resume point`);
     assert.ok(s.includes(word(`installer.guide.${GUIDE_STEPS[i]}.cost`)), `step ${i + 1}: what it costs`);
   }
-  assert.ok(steps[3].includes(word("installer.guide.allow.never")), "what Civicsmith never does");
+  assert.ok(steps[3]?.includes(word("installer.guide.allow.never")), "what Civicsmith never does");
   assert.ok(html.includes('id="stage-choose"') && html.includes('id="slug"'), "yes goes on to the short name and the sign-in");
   assert.equal(/<input/i.test(g), false, "no field in the guide at all");
   assert.equal(/name="(token|api[-_]?token|account[-_]?id)"|id="(token|api[-_]?token|account[-_]?id)"/i.test(html), false, "no screen asks for a token or an account id");
@@ -40,15 +51,20 @@ test("R85 a founder answering \"no account\" is shown each step in order, each w
 
 test("R85 the guide's script: \"no\" opens step 1, going on walks the steps and leaves for the short name after the last, back returns, and a fragment resumes a step; \"yes\" leaves at once", () => {
   const code = GUIDE_SCRIPT.replace(/^<script>|<\/script>$/g, "");
+  /** @param {string} hash */
   const world = (hash) => {
-    const el = (extra = {}) => ({ hidden: false, ...extra });
-    const g = el({ listeners: {}, addEventListener(k, f) { this.listeners[k] = f; } }), c = el(), ask = el();
+    /** @template {object} T @param {T} extra @returns {{ hidden: boolean } & T} */
+    const el = (extra) => ({ hidden: false, ...extra });
+    /** @type {StageParts} */
+    const parts = { listeners: {}, addEventListener(k, f) { this.listeners[k] = f; } };
+    const g = el(parts), c = el({}), ask = el({});
     const steps = [0, 1, 2, 3].map(() => el({ hidden: true }));
     g.querySelectorAll = () => steps;
-    const doc = { getElementById: (id) => ({ "stage-guide": g, "stage-choose": c, "guide-ask": ask })[id] };
+    const doc = { getElementById: (/** @type {string} */ id) => (/** @type {Readonly<Record<string, { hidden: boolean }>>} */ ({ "stage-guide": g, "stage-choose": c, "guide-ask": ask }))[id] };
     const location = { pathname: "/", search: "", hash };
-    new Function("document", "location", "history", code)(doc, location, { replaceState: (_, __, u) => { location.hash = u.startsWith("#") ? u : ""; } });
-    const click = (a) => g.listeners.click({ target: { dataset: { guide: a } } });
+    new Function("document", "location", "history", code)(doc, location, { replaceState: (/** @type {unknown} */ _, /** @type {unknown} */ __, /** @type {string} */ u) => { location.hash = u.startsWith("#") ? u : ""; } });
+    /** @param {string} a */
+    const click = (a) => { assert.ok(g.listeners.click, "the script listens for clicks on its stage"); return g.listeners.click({ target: { dataset: { guide: a } } }); };
     const open = () => steps.findIndex((s) => !s.hidden);
     return { g, c, ask, steps, click, open, location };
   };

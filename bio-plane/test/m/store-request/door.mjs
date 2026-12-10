@@ -52,10 +52,125 @@ import { aiRunsOf } from "../../../src/ai-runs/index.mjs";
 import { mintTrace, memberRefOf } from "../../../src/signin-door/index.mjs";
 import { evidenceStorageAbsent } from "../../../src/acquisition/index.mjs";
 import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
+/** @import { RunsHost, DispatchMemberAnswer } from '../../../src/ai-runs/index.mjs' */
+/** @import { PublicReadHost, GroupFields } from '../../../src/public-read/index.mjs' */
+/** @import { InnerRequestArgs } from '../../../src/store-request/index.mjs' */
+/** @import { AcquireAnswer, StoreStub as ExtractionStub } from '../../../src/extraction/ops.mjs' */
 
-/** R17: the address a page's relative request is read against. */
+/* Handed on as they are, their kinds left unstated where a provider's stated domain cannot yet take them (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5): answer-envelope's unstated `doAnswer` and
+   `storeSilent` at the door arms of public-read, queue, provenance, connections, host-governor, extraction, ratification and
+   publication; bias's `withBiasChecks` where ratification states `WithBiasChecks`; and `caseReader`'s answer where publication
+   states its reader's. Admission's own (ARCH #72's family, after admission's conversion): its `AiCredential` states no `grant`, the
+   member an ask's grant carries (control-plane R53); its `PresentedSession` states no `handle` or `rootOfTrust`, which `whoami`
+   answers, and the caller's `rights` and `aiCred` are stated possibly none where the caller's class makes them present (a session's
+   rights, an `ai` caller's credential); its `readerOf` answer, as `caseReader` carries it, states `viewer` and `cls` on its
+   answered branch alone, and the door reads them after its own silence check; `admit` states a `GatedSpec` (`classes` a list)
+   where the door hands an `OpSpec` after its own `classes === null` turn; and its presented credential's `token`, stated possibly
+   none, handed as `draftCheckOp`'s session token, which only a session caller (one that presented its token) reaches. The
+   corrections are placed against those providers; each place stays listed until they state them. */
+const unstated = (v) => v;
+const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), biasChecksHanded = unstated(withBiasChecks);
+
+/* ---- the kinds of the world's door, its sign-ins and recipes (R16–R20), for this module's tests and every later one ---- */
+/**
+ * R17: a JSON answer of the world's door, as the page receives it: its status and the answer's JSON (`json`: the envelope `{ok, result, ...}`,
+ * left unstated: each op's answer is its owner's kind, and no owner states it yet).
+ * @typedef {Object} WorldJsonAnswer
+ * @property {number} status
+ * @property json
+ * @property {undefined} [bytes]
+ * @property {undefined} [type]
+ */
+/**
+ * R17: a byte answer of the world's door (a served file, or a body that is not JSON): its status, bytes and media type.
+ * @typedef {Object} WorldByteAnswer
+ * @property {number} status
+ * @property {undefined} [json]
+ * @property {Uint8Array} bytes
+ * @property {string} type
+ */
+/** R17: what a page's `fetch` receives from the world's door, `{status, json}` or `{status, bytes, type}`. @typedef {WorldJsonAnswer | WorldByteAnswer} WorldAnswer */
+/** R17: the headers a page's request states, by name. @typedef {{readonly [name: string]: string}} PageHeaders */
+/** R17: the search parameters a page's request states, by name. @typedef {{readonly [name: string]: string}} PageQuery */
+/**
+ * R17: the `init` of a page's `fetch`: its method, headers and body (text, bytes, a Blob, or an object the harness parsed, sent as its JSON text).
+ * @typedef {Object} PageInit
+ * @property {string} [method]
+ * @property {PageHeaders} [headers]
+ * @property {unknown} [body]
+ */
+/**
+ * R17: a page's request as the shell's harness hands it: its address (`url`, read against `WORLD_ORIGIN`; else `/api/?op=<op>&<query>`), headers,
+ * body and method, each also in `init`, which wins for the body and loses for the headers and the method.
+ * @typedef {Object} PageRequest
+ * @property {string} [url]
+ * @property {string} [op]
+ * @property {PageQuery} [query]
+ * @property {PageHeaders} [headers]
+ * @property {unknown} [body]
+ * @property {PageInit} [init]
+ * @property {string} [method]
+ */
+/** R17: what the world's door is asked: a page's request, or a `Request`. @typedef {PageRequest | Request} WorldRequest */
+/** R17: who the door's request is made as: one who presents a session token (a signed-in member, R16), or none. @typedef {{readonly token?: string | null}} Presenter */
+/** R17: the world's door: a request, made as `as` (none for a public op), answered as the page receives it. @typedef {(req: WorldRequest, as?: Presenter | null) => Promise<WorldAnswer>} WorldDoor */
+/** R16: the session record the shell keeps (`interface-shell` R32): token, expiry (ms), device (`own` or `shared`) and handle. @typedef {{t: string, e: number, d: string, w: string}} SessionRecord */
+/** R16: what an act or a read sends: its search parameters and (an act's) JSON body. @typedef {{query?: PageQuery, body?: unknown}} ActArgs */
+/**
+ * R16: a member signed in over the world by the real acts: her handle, member id, session token, password and session record, and an
+ * op sent through the world's door as her: `act(op, {query, body})` a POST of `body`, `read(op, {query})` a GET, each answering the answer's
+ * `result` (left unstated, as the door's `json` is: each op's answer is its owner's kind); a refused op throws.
+ * @typedef {Object} Member
+ * @property {string} handle
+ * @property {string} member
+ * @property {string} token
+ * @property {string | null | undefined} password
+ * @property {SessionRecord} session
+ * @property act
+ * @property read
+ */
+/** R16: how a member is made: an administrator, with capabilities, on her own device or a shared one. @typedef {{admin?: boolean, capabilities?: string[] | null, device?: string}} SignInOptions */
+/**
+ * The store of the world, as this module's door asks it (`store-assembly` R90–R92, which states no kind of it): its own dispatch of a request,
+ * its namespace, a read by op name, and its route map.
+ * @typedef {{readonly dispatch: (req: Request) => Promise<Response>, readonly namespace: () => string,
+ *   readonly read: (op: string, params: unknown) => unknown, readonly routes: (url: URL, body: null, grant?: null) => object}} WorldStore
+ */
+/** What a `fetch` of the record object is handed beside its address: its method, headers and body. @typedef {{method?: string, headers?: Headers | Record<string, string> | readonly (readonly [string, string])[], body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} FetchInit */
+/**
+ * The record object's stub as this door's arms reach it (plane R111): a `fetch` answered by the world's store, and the Store's RPCs an arm asks,
+ * each handed what the arm sends.
+ * @typedef {{readonly fetch: (input: string | URL | Request, init?: FetchInit) => Promise<Response>,
+ *   readonly ask: (args?: unknown) => Promise<Response>, readonly draft: (args?: unknown) => Promise<Response>,
+ *   readonly dispatchMemberRun: (args?: unknown) => Promise<DispatchMemberAnswer>,
+ *   readonly groupFields: (args?: {readonly project?: unknown} | null) => GroupFields}} WorldStub
+ */
+/** A document a promotion states that owes a reading (`unreadDocuments`): its capture digest, the document as stated, and whether it owes the OCR pass alone. @typedef {{readonly sha: string, readonly document?: unknown, readonly ocrOnly?: boolean}} FollowEntry */
+/** What following a promotion's readings did: whether a row is held for a reading owed, and the digests whose owed reading no row holds. @typedef {{pending: boolean, refused: string[]}} Followed */
+/** The page's request, read once: its address, method, headers, body (bytes and text) and a maker of the `Request` again. @typedef {{url: URL, method: string, headers: Headers, bytes: Uint8Array | undefined, text: string | undefined, make: () => Request}} Page */
+/** The store request the world is sent (`store-assembly` R92; `innerRequest`'s answer, R1). @typedef {{url: string, body: unknown, headers: PageHeaders, method: string}} WorldSend */
+/**
+ * R16–R20: what this module's door, sign-ins and recipes take of a world (`store-assembly`'s R90–R94, which states no kind of it): its store,
+ * its record object's context, its environment (its bindings, a host value handed on to the modules that read them), its clock, its `send`,
+ * the claim's password and founder.
+ * @typedef {{readonly store: WorldStore, readonly ctx: RunsHost & PublicReadHost, readonly env: object, readonly now: () => number,
+ *   readonly send: (request: WorldSend) => Promise<Response>, readonly claimed: boolean, readonly password: string | null,
+ *   readonly founder: {readonly handle?: string | null} | null}} World
+ */
+/**
+ * The slots this module keeps on a world it works over: the route names, each enrolled member's password, the administrators enrolled,
+ * and whether a promotion's reading is followed (`storeWorld({follow: true})`).
+ * @typedef {Object} WorldSlots
+ * @property {Set<string>} [__routes]
+ * @property {Map<string, string>} [__passwords]
+ * @property {string[]} [__admins]
+ * @property {boolean} [__follow]
+ */
+
+/** R17: the address a page's relative request is read against. @type {string} */
 export const WORLD_ORIGIN = "https://group.example";
-/** R20: the declared ops the world's door cannot answer, each with its cause; closed (R20's test fails on any other). */
+/** R20: the declared ops the world's door cannot answer, each with its cause; closed (R20's test fails on any other). @type {Readonly<{[op: string]: string}>} */
 export const WORLD_UNREACHED = Object.freeze({
 });
 /* control-plane R2, R53, R56, R63, R66: the names a table may hold that the real door answers as an op with no spec */
@@ -71,44 +186,56 @@ const REVIEW_COPY_DOORS = Object.freeze(["reviewcopy", "reviewcomment", "stateme
 const STATS_GRAIN = 100_000_000;
 
 /* ---- the helpers control-plane hands its arms, re-made from earlier modules ---- */
+/** control-plane's `sha256Hex`: the hex SHA-256 of a text's UTF-8 bytes, or of bytes. @param {string | ArrayLike<number> | ArrayBufferLike} v @returns {Promise<string>} */
 const sha256Hex = async (v) => createSha256().update(typeof v === "string" ? new TextEncoder().encode(v) : new Uint8Array(v)).hex();
+/** @param {string} storeName @param {string} sha @returns {string} */
 const captureKey = (storeName, sha) => `${storeName}/captures/${sha}`;   /* store-assembly R2: `<namespace>/captures/` */
 /* control-plane's `storageAbsent`: acquisition's one complaint (`evidenceStorageAbsent`, C-68.1), enveloped */
+/** @param {string} op @param {string} error @returns {Response} */
 const storageAbsent = (op, error) => { const { status, body } = evidenceStorageAbsent(op, error); return json(body, status); };
+/** control-plane's `caseReader`: admission's reader for a public op, its silence carried as `{silent, correlation}`.
+ *  @param {URL} url @param env the Worker's environment, a host value handed on @param {string} storeName
+ *  @param presentedAi admission's presented agent credential @param credential admission's presented credential (both unstated: admission states no kind of them) */
 const caseReader = async (url, env, storeName, presentedAi, credential) => {
   const r = await readerOf(url, env, storeName, presentedAi, doAnswer, credential, { background: url.searchParams.get("background") === "1" });
   return r.silent ? { silent: r.silent.op, correlation: r.silent.correlation } : r;
 };
+/** @param {string | ArrayLike<number> | ArrayBufferLike | null | undefined} v @returns {Promise<string | null>} */
 const fingerprint = async (v) => (v ? (await sha256Hex(v)).slice(0, 16) : null);
 
 let published = false;
 /* store-assembly J3 (4), K5139: the published plane bound as plane's `index.mjs` binds it, the published store the record's own */
+/** @param {World} world */
 function bindPublished(world) {
   if (published) return;
   published = true;
-  bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
+  bindPublishedPlane({ json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
                        PUBLISHED_STORE: world.store.namespace() });
 }
 
 /* The object's stub as the Worker reaches it: `fetch` to the store's dispatch, and the Store's RPCs an arm asks (plane R111) */
+/** @param {World} world */
 function stubOf(world) {
   return {
+    /** @param {string | URL | Request} input @param {FetchInit} [init] @returns {Promise<Response>} */
     fetch: (input, init) => world.store.dispatch(input instanceof Request && init === undefined ? input : new Request(input, init)),
     ask: (args) => askOnObject(world.ctx, world.env, args || {}),
-    draft: (args) => draftOnObject(world.ctx, world.env, args || {}, { read: (op, params) => world.store.read(op, params) }),
+    draft: (args) => draftOnObject(world.ctx, world.env, args || {}, { read: /** @param {string} op @param {unknown} params */ (op, params) => world.store.read(op, params) }),
     dispatchMemberRun: (args) => {
       const a = args && typeof args === "object" ? args : {}, asked = {};
       for (const k of ["run", "by", "viewer", "at"]) if (a[k] !== undefined) asked[k] = a[k];
       for (const k of ["trace", "memberRef"]) if (typeof a[k] === "string" && a[k] !== "") asked[k] = a[k];
       return aiRunsOf(world.ctx, world.env).dispatchMemberRun(asked);
     },
+    /** @param {{readonly project?: unknown} | null} [args] */
     groupFields: (args) => publicReadOf(world.ctx).groupFields(args && args.project ? { project: args.project } : {}),
   };
 }
 /* The Worker's environment over the world's: `STORE` answering the world's one object (a world has one), every other binding
    the world's own, read live (the clock `tick` moves) */
+/** @param {World} world @param {object} stub */
 function envOf(world, stub) {
-  return Object.create(world.env, { STORE: { value: { idFromName: (n) => n, get: () => stub }, enumerable: true } });
+  return Object.create(world.env, { STORE: { value: { idFromName: /** @param {string} n */ (n) => n, get: () => stub }, enumerable: true } });
 }
 
 /* ---- the reading that follows a promotion (control-plane R123, R130, R133; a world made with `follow: true`) ---- */
@@ -158,16 +285,21 @@ function inlineVerdictOf(document) {
 /** control-plane `followEntries`, over the store's routes alone: each entry's `reading` job row is registered first (`pendingadd`, R130), then read (`readheldfor`, extraction R80) unless
  *  the inline limit is spent; a reading made, or already held, ends it (a `more` is owed to the ledger); every other answer leaves the row standing. Answers `{pending, refused}`: `pending`
  *  true while a row is held for a reading owed, `refused` the digests whose owed reading no row holds. An entry that owes the OCR pass is skipped (a world binds no OCR worker). */
+/** @param {World} world @param {readonly FollowEntry[]} entries @param {string} [storeName] @returns {Promise<Followed>} */
 export async function followReading(world, entries, storeName = "bio") {
   const stub = stubOf(world);
+  /** @param {string} route @param {FetchInit} [init] */
   const ask = async (route, init) => { try { return await doAnswer(stub.fetch(new Request(`http://do/${route}`, init))); } catch { return { answered: false }; } };
   /* whether the store kept the row (`pendingadd` answers `{ok: true}`); a refusal or a silence is a row not kept */
+  /** @param {string} sha @param {string} kind */
   const register = async (sha, kind) => {
     const a = await ask(`pendingadd?kind=${kind}&sha=${sha}&store=${encodeURIComponent(storeName)}`, { method: "POST" });
     return a.answered && a.result && a.result.ok === true;
   };
   let pending = false, inline = 0;
+  /** @type {string[]} */
   const refused = [];
+  /** @param {string} sha */
   const readHeld = async (sha) => {
     const a = await ask(`readheldfor?sha=${sha}&store=${encodeURIComponent(storeName)}`);
     return a.answered && a.result && typeof a.result === "object" && a.result.ok === true ? a.result : null;
@@ -193,12 +325,15 @@ export async function followReading(world, entries, storeName = "bio") {
 }
 /* control-plane `followedAnswer`: the promote's answer carries the follow's outcome (`reading_pending` while a row is held, `reading_refused` for one no row holds); the refusal's sentence is
    control-plane's own and is not re-made here */
+/** @param {object} result @param {Followed} followed */
 const followedAnswer = (result, followed) => ({ ...result, ...(followed.pending ? { reading_pending: true } : {}),
   ...(followed.refused.length ? { reading_refused: { reason: "READING_NOT_REGISTERED", registrar: "PENDING_NOT_KEPT", count: followed.refused.length } } : {}) });
 
+/** @param {World & WorldSlots} world @returns {Set<string>} */
 const routesOf = (world) => world.__routes || (world.__routes = new Set(Object.keys(world.store.routes(new URL("http://x/"), null))));
 
 /* ---- the page's request, read once ---- */
+/** @param {unknown} v @returns {Promise<string | Uint8Array | undefined>} */
 async function bytesOf(v) {
   if (v === undefined || v === null) return undefined;
   if (typeof v === "string") return v;
@@ -208,6 +343,7 @@ async function bytesOf(v) {
   if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
   return JSON.stringify(v);   /* the harness hands a JSON body it parsed back as an object */
 }
+/** @param {WorldRequest} req @param {Presenter | null} as @returns {Promise<Page>} */
 async function readPage(req, as) {
   let url, method, headers, raw;
   if (req instanceof Request) {
@@ -215,6 +351,7 @@ async function readPage(req, as) {
     raw = method === "GET" || method === "HEAD" ? undefined : new Uint8Array(await req.arrayBuffer());
     if (raw && !raw.length) raw = undefined;
   } else {
+    /** @type {PageInit} */
     const init = req.init || {};
     url = new URL(req.url ?? `/api/?${new URLSearchParams({ op: req.op, ...(req.query || {}) })}`, WORLD_ORIGIN);
     headers = new Headers({ ...(init.headers || {}), ...(req.headers || {}) });
@@ -229,6 +366,7 @@ async function readPage(req, as) {
 }
 
 /* ---- the answer, as the page receives it ---- */
+/** @param {Response} res @returns {Promise<WorldAnswer>} */
 async function pageAnswer(res) {
   const type = res.headers.get("content-type") || "";
   if (/json/.test(type)) {
@@ -238,9 +376,11 @@ async function pageAnswer(res) {
   return { status: res.status, bytes: new Uint8Array(await res.arrayBuffer()), type };
 }
 // fixtures-generic: WORLD_NO_DOOR_ARM (store-request R17: the world's own refusal of an op it does not reach; store-assembly R94)
+/** @param {string} op @returns {Response} */
 const noArm = (op) => json({ ok: false, reason: "WORLD_NO_DOOR_ARM", op }, 501);
 
 /* control-plane R61's byte answer: a served file relayed whole, a JSON answer enveloped */
+/** @param {Response} res @param {string} op @param {object} extra @returns {Promise<Response>} */
 async function byteAnswer(res, op, extra) {
   const file = res.headers.has("x-capture-sha256") || res.headers.has("x-derived-sha256");
   if ((res.status === 200 || res.status === 206) && file) {
@@ -256,16 +396,19 @@ async function byteAnswer(res, op, extra) {
 }
 
 /** R17: the world's door, `(req, as) → {status, json} | {status, bytes, type}`. */
+/** @param {World} world @returns {WorldDoor} */
 export function doorOf(world) {
   bindPublished(world);
   const stub = stubOf(world);
   const env = envOf(world, stub);
+  /** @param {WorldRequest} req @param {Presenter | null} [as] @returns {Promise<WorldAnswer>} */
   return async function worldDoor(req, as = null) {
     const page = await readPage(req, as);
     return pageAnswer(await answer(world, stub, env, page));
   };
 }
 
+/** @param {World & WorldSlots} world @param {WorldStub} stub @param env the Worker's environment over the world's (`envOf`), a host value handed on (unstated: no product type) @param {Page} page @returns {Promise<Response>} */
 async function answer(world, stub, env, page) {
   const { url, method } = page;
   const path = url.pathname.replace(/^\/api\/?/, "/");
@@ -290,7 +433,7 @@ async function answer(world, stub, env, page) {
   if (spec.classes === null) return publicAnswer({ world, stub, env, page, op, req, reqBody, credential, presentedAi });
 
   /* (2) admission R5–R11 in their order */
-  let admitted = await admit({ url, env, op, spec, method, presented: presentedAi, doAnswer, credential, body: reqBody,
+  let admitted = await admit({ url, env, op, spec: unstated(spec), method, presented: presentedAi, doAnswer, credential, body: reqBody,
                                background: url.searchParams.get("background") === "1" });
   if (admitted.silent) return storeSilent(admitted.silent.op, admitted.silent.correlation);
   /* control-plane R53: an ask's grant has a session's shape and is no session, so admission answers NOT_AUTHENTICATED; the door then asks credentials
@@ -303,13 +446,14 @@ async function answer(world, stub, env, page) {
     if (!out.answered) return storeSilent("aigrantadmit", out.correlation);
     const g = out.result || {};
     if (g.ok === true) admitted = { caller: { cls: "ai", viaSession: false, member: null, viewer: null, identity: null, rights: null, caps: null,
-      aiCred: { tokenId: "grant", principal: g.viewer, grant: credential.token }, storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
+      aiCred: unstated({ tokenId: "grant", principal: g.viewer, grant: credential.token }), storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
     else if (own && g.reason === "GRANT_OP_REFUSED") admitted = { refusal: { status: 403, body: g } };
   }
   if (admitted.refusal) return json(admitted.refusal.body, admitted.refusal.status);
   const caller = { ...admitted.caller, token: credential.token };
-  const { cls, viaSession, aiCred, storeName } = caller;
-  const { member: sessMember, viewer: sessViewer, identity: sessIdentity, rights: sessRights, caps: sessCaps } = caller;
+  const { cls, viaSession, storeName } = caller;
+  const { member: sessMember, viewer: sessViewer, identity: sessIdentity, caps: sessCaps } = caller;
+  const aiCred = unstated(caller.aiCred), sessRights = unstated(caller.rights);
 
   /* control-plane R18, re-made */
   if (op === "whoami") {
@@ -347,6 +491,7 @@ async function answer(world, stub, env, page) {
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ warned }) })), op, extra);
   }
   /* (5) the sign-in door's three, signin-door's functions over the store */
+  /** @param {string} p @param {FetchInit} [init] */
   const stored = (p, init) => doAnswer(stub.fetch(new Request(`http://do/${p}`, init)));
   if (op === "subscriptionsignin") {
     const signed = await subscriptionSignin({ env, member: actor, asked: reqBody, store: stored });
@@ -360,7 +505,7 @@ async function answer(world, stub, env, page) {
     return json({ ...out.reply.body, ...extra }, out.reply.status);
   }
   /* (5) the module arms `plane/door.mjs` composes, with the stamps its `gatedOp` hands */
-  const armed = await gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessRights, sessCaps,
+  const armed = await gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessCaps,
                                  aiCred, storeName, stub });
   if (armed) return armed;
 
@@ -374,7 +519,7 @@ async function answer(world, stub, env, page) {
     const memberRef = viaSession ? await memberRefOf(env, actor) ?? undefined : undefined;
     if (op === "airundispatch")
       return airunDispatchOp({ stub, reqBody, who: actor, at: new Date(world.now()).toISOString(), trace, memberRef, storeName, cls });
-    return draftCheckOp({ op, stub, viaSession, sessMember, session: credential.token, reqBody, trace, memberRef, by: actor, viewer: sessViewer,
+    return draftCheckOp({ op, stub, viaSession, sessMember, session: unstated(credential.token), reqBody, trace, memberRef, by: actor, viewer: sessViewer,
       store: stored, storeName, cls });
   }
 
@@ -383,6 +528,7 @@ async function answer(world, stub, env, page) {
   const length = /^\d+$/.test(page.headers.get("content-length") || "") ? Number(page.headers.get("content-length"))
     : isUpload && page.bytes ? page.bytes.length : null;
   const declared = OP_STAMPS[op] || [];
+  /** @type {InnerRequestArgs} */
   const args = { op, url, method, body: isUpload ? page.bytes : (method === "POST" ? page.text : undefined), caller,
                  source: declared.includes("source") ? await sourceOf(req, env) : null,
                  country: declared.includes("country") ? countryOf(req) : null,
@@ -447,27 +593,27 @@ async function gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessVi
   if (ACTION_DRAFT_OPS.includes(op)) return actionDraftOp({ req, url, env, op, viaSession, sessMember, sessViewer });
   if (op === "affordances")
     return affordancesOp(url, store(), { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
-  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent, gate: ACT_GATE,
+  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded, gate: ACT_GATE,
     storeName, cls, viewer, member: viaSession ? sessMember : "" });
-  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls });
+  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent: silentHanded, storeRefusal, captureKey, storeName, cls });
   if (INSTANCE_SETUP_OPS.includes(op)) return instanceSetupOp(op, url, env, storeName, { cls, scratch: SCRATCH, json, doAnswer,
     storeSilent, storeRefusal, viewer });
-  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent, viewer, identity });
-  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent });
+  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal, storeSilent: silentHanded, viewer, identity });
+  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded });
   {
     const c = await captureOp(op, req, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent, requiredArgument,
-      cls, member: viaSession, sessMember, storeName, key: (s) => captureKey(storeName, s), viewer, timings: op === "acquire" ? {} : null, trace: null,
-      readAcquired: (answer, st) => acquireReadingOp(answer, st, { json, storeSilent, storeRefusal, doAnswer, storeName }) });
+      cls, member: viaSession, sessMember, storeName, key: /** @param {string} s */ (s) => captureKey(storeName, s), viewer, timings: op === "acquire" ? {} : null, trace: null,
+      readAcquired: /** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storeName }) });
     if (c) return c;
   }
-  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName });
-  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName, trace: null, memberRef: null });
   if (op === "attest") return attestOp(req, env, store(), { json, doAnswer, storageAbsent, captureKey, storeName, cls });
   if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
-  return ratificationOp(op, req, stub, { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
-    sessViewer, sessRights: {}, withBiasChecks, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
+  return ratificationOp(op, req, stub, { env, json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, storeName, cls, aiCred, viaSession,
+    sessViewer, sessRights: {}, withBiasChecks: biasChecksHanded, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
 }
 
 /* The unauthenticated ops: control-plane's relays re-made (the body fields the real door passes and nothing else), the public
@@ -497,7 +643,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (op === "joinlinkinvite") return relay(op, { link: o.link, cover: o.cover });
   const storeName = url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio";
   if (op === "groupdescription" || op === "handlecheck") {
-    const reader = await caseReader(url, env, storeName, presentedAi.cred, credential);
+    const reader = unstated(await caseReader(url, env, storeName, presentedAi.cred, credential));
     if (reader.silent) return storeSilent(reader.silent, reader.correlation);
     if (op === "groupdescription") return relayAnswer(stub.fetch(`http://do/groupdescription?viewer=${encodeURIComponent(reader.viewer)}`), op);
     return relayAnswer(stub.fetch(new Request(`http://do/handlecheck?viewer=${encodeURIComponent(reader.viewer)}`, {
@@ -506,16 +652,16 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (PUBLIC_DOOR_READS.includes(op)) {
     const clean = new URL(url);
     for (const k of ["grant", "session", ...(OP_STAMPS[op] || [])]) clean.searchParams.delete(k);
-    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer });
+    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded });
   }
-  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer }); if (pr) return pr; }
-  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
-      readerOf: () => caseReader(url, env, "bio", presentedAi.cred, credential), body: () => req.clone().json() }); if (pd) return pd; }
+  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded }); if (pr) return pr; }
+  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent: silentHanded, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
+      readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, credential)), body: () => req.clone().json() }); if (pd) return pd; }
   { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer, country }); if (knocked) return knocked; }
   if (op === "bootstrap") {
     let caller = null;
     try {
-      const reader = await caseReader(url, env, "bio", presentedAi.cred, credential);
+      const reader = unstated(await caseReader(url, env, "bio", presentedAi.cred, credential));
       if (!reader.silent) {
         const viewer = (reader.cls === "member" || reader.cls === "admin") && typeof reader.viewer === "string" && reader.viewer !== ""
                        && !reader.viewer.startsWith(MACHINE_CLASS_PREFIX) ? reader.viewer : null;
@@ -541,7 +687,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
      member's read of several drafts names them in `drafts`, an acknowledgement's `reason` comes from a POST body's string when the address has none */
   let reader = null;
   if (!bySecret && REVIEW_COPY_DOORS.includes(op)) {
-    const found = await caseReader(url, env, "bio", presentedAi.cred, credential);
+    const found = unstated(await caseReader(url, env, "bio", presentedAi.cred, credential));
     if (found.silent) return storeSilent(found.silent, found.correlation);
     reader = found.viewer;
   }
@@ -566,6 +712,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
 
 /** control-plane R44: the template doors' answer, as `templateGrantDoor` gives it: the one dead answer `NO_TEMPLATE_GRANT` at 404 whoever built it (a caller the grant does not admit
  *  is asked of the owner as a secret no live grant holds, the empty one, and so given the owner's own); the owner's other refusal at 404 (`NO_SUCH_TEMPLATE`) or 400; an answer enveloped flat, not as a relay. */
+/** @param {World} world @param {string} op @param made `innerRequest`'s answer, read for its address, body and headers */
 async function templateAnswer(world, op, made) {
   const out = await doAnswer(world.send({ url: made.url, body: made.body ?? null, headers: made.headers, method: "POST" }));
   if (out.refused) return storeRefusal(out);
@@ -577,6 +724,7 @@ async function templateAnswer(world, op, made) {
 }
 
 /** R20: whether the world's door answers `op` through an arm or function of its own (class (b)); a store route is class (a). */
+/** @param {string} op @returns {boolean} */
 export function worldAnswers(op) {
   return ["whoami", "subscriptionsignin", "signintrace", "subscriptiondisconnect", "ask", "affordances", "registeraudit", "attest",
           "monitor", "pagetranscribe", "agentpack", "airundispatch", TEXT_CHECK, READ_TRANSLATE, "claim", "login", "recover", "passwordresetlook", "passwordreset", "invitelook", "enroll",
@@ -589,19 +737,26 @@ export function worldAnswers(op) {
 
 /* ---- R16: real sign-ins ---- */
 
+/** R16: the `result` of a door's JSON answer, else its JSON (unstated, as the door's `json` is). @param a the door's answer (`WorldAnswer`), read for its `json` */
 export const resultOf = (a) => (a && a.json && a.json.result !== undefined ? a.json.result : a && a.json);
+/** R16: the error a refused act throws, naming the op and the refusal, carrying the door's answer as `answer`. @param {string} op @param a the door's answer (`WorldAnswer`) */
 export const refusedAct = (op, a) => Object.assign(new Error(`storeWorld: ${op} was refused: ${JSON.stringify(a && (a.json ?? a.type)).slice(0, 400)}`), { answer: a });
+/** @param {string} handle @returns {string} */
 const passwordOf = (handle) => `${handle}-world-passphrase`;
 
 /** R16: `signIn(world, handle, {admin?, capabilities?, device?})` → `{handle, member, token, password, session, act, read}`, by the real acts:
  *  the founder by `login` with the claim's password; any other member by the founder's `memberadd`, the invitation's `enroll` with
  *  her own password, then `login` (with `adminendorse` for `admin: true` and `membercaps` for `capabilities`). */
+/** @param {World} world @param {string} handle @param {SignInOptions} [options] @returns {Promise<Member>} */
 export async function signIn(world, handle, { admin = false, capabilities = null, device = "own" } = {}) {
   const door = doorOf(world);
-  const passwords = world.__passwords || (world.__passwords = new Map());
+  /** @type {World & WorldSlots} the same world, with the slots this module keeps on it */
+  const held = world;
+  const passwords = held.__passwords || (held.__passwords = new Map());
   const founderHandle = world.founder && world.founder.handle ? world.founder.handle : null;
   const isFounder = handle === "admin" || handle === founderHandle;
   if (!world.claimed) throw new Error("storeWorld: signIn needs a claimed world");
+  /** @param {string} op @param {Presenter | null} as @param {ActArgs} [args] */
   const call = async (op, as, { query = {}, body } = {}) => {
     const a = await door({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: body === undefined ? { method: "GET" }
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
@@ -609,6 +764,7 @@ export async function signIn(world, handle, { admin = false, capabilities = null
     if (a.status >= 400 || !a.json || a.json.ok === false || (r && r.ok === false)) throw refusedAct(op, a);
     return r;
   };
+  /** @param {string} h @param {string | null | undefined} password */
   const login = async (h, password) => {
     const r = await call("login", null, { body: { handle: h, password, device } });
     return { token: r.token, expires: r.expires };
@@ -641,27 +797,34 @@ export async function signIn(world, handle, { admin = false, capabilities = null
     const password = passwordOf(handle);
     await call("enroll", null, { body: { invite: added.invite, handle, password } });
     passwords.set(handle, password);
-    if (admin) (world.__admins || (world.__admins = [])).push(handle);
+    if (admin) (held.__admins || (held.__admins = [])).push(handle);
     if (capabilities) await call("membercaps", as, { body: { memberId: handle, capabilities } });
     member = handle;
   } else member = handle;
   const signed = await login(isFounder ? (founderHandle || "admin") : handle, isFounder ? world.password : passwords.get(handle));
+  /** @type {Member} her `act` and `read` made with her, in the order they were added to her */
   const me = { handle, member, token: signed.token, password: isFounder ? world.password : passwords.get(handle),
-               session: { t: signed.token, e: typeof signed.expires === "number" ? signed.expires : Date.parse(signed.expires) || 0, d: device === "own" ? "own" : "shared", w: handle } };
-  me.act = (op, { query = {}, body = {} } = {}) => call(op, me, { query, body });
-  me.read = (op, { query = {} } = {}) => call(op, me, { query });
+               session: { t: signed.token, e: typeof signed.expires === "number" ? signed.expires : Date.parse(signed.expires) || 0, d: device === "own" ? "own" : "shared", w: handle },
+               /** @param {string} op @param {ActArgs} [args] */
+               act: (op, { query = {}, body = {} } = {}) => call(op, me, { query, body }),
+               /** @param {string} op @param {{query?: PageQuery}} [args] */
+               read: (op, { query = {} } = {}) => call(op, me, { query }) };
   return me;
 }
 
-/** R18: `bootOf(world, as)` → `{door, session}` for interface-shell's `boot({screens, door, session})`. */
+/** R18: `bootOf(world, as)` → `{door, session, now}` for interface-shell's `boot({screens, door, session, now})`: `now` is the world's clock
+ *  (`world.now()`) when it is called, at which a booter starts the page's clock, so the session the world signed in and the page run on one clock. */
+/** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null, now: number}} */
 export function bootOf(world, as) {
   const door = doorOf(world);
-  return { door: (req) => door(req, as), session: as ? as.session : null };
+  return { door: (req) => door(req, as), session: as ? as.session : null, now: world.now() };
 }
 
 /** R18 (K5178; SCREENS-INQUIRY #29 J42 (f)): `routeOf(world, as)` → a Playwright route handler for the page's `/api/` requests, answering each from the world's door as `as`
  *  (her token is added when the page sends none), so a browser drawing the screens at a phone's width gets the real store's answers, not a scripted table. The handler fulfils
- *  `route`: a JSON answer as JSON, a byte answer (a served file) with its type. The session the page holds is `world.session(as)`. */
+ *  `route`: a JSON answer as JSON, a byte answer (a served file) with its type. The session the page holds is `world.session(as)`.
+ *  The handler's `route` is Playwright's, a package's host value (unstated: no product type).
+ *  @param {World} world @param {Presenter | null} as */
 export function routeOf(world, as) {
   const door = doorOf(world);
   return async (route) => {
@@ -675,7 +838,9 @@ export function routeOf(world, as) {
 
 /* ---- R19: recipes of real acts ---- */
 
+/** R19: the hex SHA-256 of a text's UTF-8 bytes, or of bytes. @param {string | Uint8Array} s @returns {string} */
 export const hex = (s) => createSha256().update(typeof s === "string" ? new TextEncoder().encode(s) : s).hex();
+/** R19: the world's instant, to the second, as an ISO text. @param {World} world @returns {string} */
 export const instant = (world) => new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** R19: a file the member holds: `captureupload` of the content, `allocid` for an `INFO` id, and `promote` of an information bundle
@@ -683,6 +848,8 @@ export const instant = (world) => new Date(world.now()).toISOString().replace(/\
  *  `text/plain`) is the media type the upload declares, and `read: true` has the held file read, by the member's `readheld`, so its
  *  reading holds the text units its format has (a web page's paragraphs and footnotes, a PDF's pages). Answers `{sha, bundle, read?}`
  *  (`read` the answer of `readheld` when it was asked). */
+/** @param {World} world @param {Member} as @param {string} name @param {string | Uint8Array} content @param {string} [project]
+ *  @param {{type?: string, read?: boolean}} [options] */
 export async function hold(world, as, name, content, project = "", { type = "text/plain", read = false } = {}) {
   const door = doorOf(world);
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -697,6 +864,8 @@ export async function hold(world, as, name, content, project = "", { type = "tex
 }
 
 /** R19: a captured document `doc` (the owner's answer to an upload or an acquire) filed as an information bundle at `collected` by `as`'s real `promote`, under `project` when given. Answers `{sha, bundle, parts?}`; with `answered` (an object) the promotion's own answer is set on it as `promoted`. */
+/** @param {World} world @param {Member} as @param {string} name @param doc the captured document, the owner's answer (unstated: capture states no kind of it)
+ *  @param {string} [project] @param {{promoted?: unknown} | null} [answered] */
 export async function fileDocument(world, as, name, doc, project = "", answered = null) {
   const now = instant(world);
   const minted = await as.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } });
@@ -724,6 +893,7 @@ export async function fileDocument(world, as, name, doc, project = "", answered 
 
 /** R19: a project, started as Home's "Start a project" starts it (`promote` of its document with no base). Answers its bundle id. It is
  *  `discoverable` (other members may find it by name) unless `visibility` is null: a hidden project is known only to the members it holds. */
+/** @param {World} world @param {Member} as @param {string} title @param {{visibility?: string | null}} [options] */
 export async function project(world, as, title, { visibility = "discoverable" } = {}) {
   const now = instant(world);
   const text = "---\nobject_type: project\ntitle: " + JSON.stringify(title) + "\nobjective: " + JSON.stringify(title) + "\ncurrent_state: forming\ncreated: \"" + now
@@ -734,12 +904,14 @@ export async function project(world, as, title, { visibility = "discoverable" } 
 }
 
 /** R19: a money trail for the project (`createset` with `purpose: "trail"`). Answers the set's id. */
+/** @param {World} world @param {Member} as @param {string} projectId @param {string} [label] */
 export async function trail(world, as, projectId, label = "Stormwater trail") {
   const made = await as.act("createset", { body: { purpose: "trail", label, concerns: projectId } });
   return made.set_id;
 }
 
 /** R19: the profiles the team's administrator makes active (`profilesset`). Answers its answer. */
+/** @param {World} world @param {Member} as @param {readonly string[]} ids */
 export async function profiles(world, as, ids) {
   return as.act("profilesset", { body: { profiles: ids } });
 }
@@ -749,14 +921,18 @@ export async function profiles(world, as, ids) {
  *  her own for each (`signerregisterown`, which tells every administrator: an OBLIGATION `signer-self-registered`, `queue-producers`
  *  R14). A finding or a condition is raised by acts that need a project's dated actions or a recorded observation, which no act of the
  *  door makes alone: asking for one is refused naming it, never guessed (the world's rule for an arm no test needs). */
+/** @param {World} world @param {{obligations?: number, findings?: number, conditions?: number}} [spec]
+ *  @returns {Promise<{obligations: string[], findings: string[], conditions: string[]}>} */
 export async function queue(world, { obligations = 0, findings = 0, conditions = 0 } = {}) {
   if (findings > 0 || conditions > 0)
     throw new Error(`storeWorld: recipes.queue makes obligations only; ${findings} findings and ${conditions} conditions asked, and no act of the door raises one by itself`);
   const founder = await signIn(world, "admin");
   const holder = await signIn(world, "queue-member");
+  /** @type {string[]} */
   const made = [];
   for (let i = 0; i < obligations; i++) {
     const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+    /** @param {Uint8Array} b */
     const part = (b) => Buffer.concat([Buffer.from([0, 0, 0, b.length]), b]);
     const keyB64 = Buffer.concat([part(Buffer.from("ssh-ed25519")), part(raw)]).toString("base64");
     await holder.act("signerregisterown", { body: { keyB64, comment: `key ${i + 1}` } });
@@ -767,19 +943,21 @@ export async function queue(world, { obligations = 0, findings = 0, conditions =
 
 /** R1's callers, as the door has them: `admission.admit`'s answer for `op` over the world's store, for a request presenting
  *  `token` (a session's, a binding's or an agent credential's), with the presented token as `token`; throws on a refusal. */
+/** @param {World} world @param {string | null | undefined} token @param {string} [op] */
 export async function admittedAs(world, token, op = "search") {
   const stub = stubOf(world), env = envOf(world, stub);
   const url = new URL(`${WORLD_ORIGIN}/api/?op=${op}`);
   const req = new Request(url, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   const credential = presentedCredential({ req, url, body: null });
   const presented = await aiCredentialPresented(url, env, doAnswer, { credential, op });
-  const a = await admit({ url, env, op, spec: OPS[op], method: "GET", presented, doAnswer, credential, body: null });
+  const a = await admit({ url, env, op, spec: unstated(OPS[op]), method: "GET", presented, doAnswer, credential, body: null });
   if (!a.caller) throw new Error(`storeWorld: ${op} did not admit the caller: ${JSON.stringify(a.refusal || a.silent).slice(0, 300)}`);
   return { ...a.caller, token: credential.token };
 }
 
 /** R20: of the declared names given, those the world's door reaches in neither class (a key of the assembled route map, after
  *  alias resolution and R2's renames, or an arm or function of the door's own) and that `WORLD_UNREACHED` does not name. */
+/** @param {World} world @param names the declared op names, as the test lists them @returns {string[]} */
 export function unreachedOf(world, names) {
   const routes = routesOf(world);
   return names.filter((declared) => {

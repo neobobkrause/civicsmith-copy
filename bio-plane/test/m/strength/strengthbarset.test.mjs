@@ -17,6 +17,8 @@ test("R41, R15, R16 (T51; K4258): op=strengthbarset sets the group's bar as op=s
   assert.equal(set.reason, REASON);
   assert.equal(set.author, ADMIN, "the stamped author is the one recorded");
   const read = strengthOps(w.s, new URL(`http://x/?op=strengthbarof&viewer=${MACHINE}`), null).strengthbarof();
+  assert.ok("bar" in read);
+  assert.ok(typeof read.bar === "object" && read.bar !== null && "capture" in read.bar && "connection" in read.bar && "reason" in read.bar);
   assert.equal(read.bar.capture, "B");
   assert.equal(read.bar.connection, "C");
   assert.equal(read.bar.reason, REASON);
@@ -38,6 +40,6 @@ test("R41, R15 (T51; K4258): op=strengthbarset refuses as op=strengthbar does: t
 test("R41 (T51; K4258): control: an op this module does not serve is not routed, so the names it serves are the only ones that answer", () => {
   const w = world();
   const ops = strengthOps(w.s, new URL("http://x/?op=strengthbarnosuch"), { capture: "B", reason: REASON });
-  assert.equal(ops.strengthbarnosuch, undefined);
+  assert.equal("strengthbarnosuch" in ops ? ops.strengthbarnosuch : undefined, undefined);
   assert.equal(typeof ops.strengthbarset, "function");
 });

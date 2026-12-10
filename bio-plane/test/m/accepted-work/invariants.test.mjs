@@ -1,7 +1,7 @@
 /* accepted-work: its invariants (R5–R7). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, onRef, REF, ALICE } from "./fixture.mjs";
+import { world, obj, list, onRef, REF, ALICE } from "./fixture.mjs";
 import * as accepted from "../../../src/accepted-work/index.mjs";
 import { ACCEPTED_WORK_CHECKS as ROWS_FILE } from "../../../src/accepted-work/checks.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -10,22 +10,22 @@ test("R5 no table, and nothing regrades: making the module adds no table; the pa
   const before = world({ register: false });
   const tablesWith = before.tables();
   /* the same world without accepted-work: the tables are record-core's and membership's alone */
-  assert.ok(!tablesWith.some((t) => /accept|import/i.test(t)), tablesWith.join(","));
+  assert.ok(!tablesWith.some((t) => /accept|import/i.test(String(t))), tablesWith.join(","));
   const w = world();
   assert.deepEqual(w.tables(), tablesWith);
   const pair = { evidence: "D", inference: "A" };
   w.source.publish(REF, 1, { pair, result: "recreated_in_part" });
   w.source.accept(REF, 1);
-  const f = w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE });
+  const f = obj(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }));
   assert.deepEqual(f.pair, pair);
   assert.equal(f.result, "recreated_in_part");
-  assert.deepEqual(f.acceptance.gaps, []);
+  assert.deepEqual(obj(f.acceptance).gaps, []);
   /* an accepted leg is written as authored: the promotion carries no grade of this module's into the document */
   assert.equal(w.promote("INQ-2026-0001-q", [onRef(REF, 1)]).ok, true);
-  const text = w.record.readFile("INQ-2026-0001-q", "bundle.md").text;
+  const text = String(obj(w.record.readFile("INQ-2026-0001-q", "bundle.md")).text);
   assert.ok(!/grade|strength|trust/i.test(text), "nothing graded into the document");
   /* its interface: the registration, the reads, the leg check; no grading, composing or scoring function */
-  const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(w.aw)).filter((m) => m !== "constructor").sort();
+  const methods = Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.aw) ?? {}).filter((m) => m !== "constructor").sort();
   assert.deepEqual(methods, ["acceptanceWithdrawals", "acceptedFinding", "acceptedLegRefusals", "check", "flagHistoryOn",
                              "openFlagsOn", "publisherMoves", "registerAcceptedWork"]);
   assert.deepEqual(Object.keys(accepted).sort(),
@@ -40,23 +40,24 @@ test("R6 rows C-21.4 IMPORTED_NOT_ACCEPTED and C-21.5 ACCEPTED_WORK_UNREADABLE a
   assert.equal(ROWS_FILE.ACCEPTED_WORK_UNREADABLE.check, "C-21.5");
   assert.equal(ROWS_FILE.ACCEPTED_WORK_UNREADABLE.translation,
     word("refusal.ACCEPTED_WORK_UNREADABLE"));
-  for (const row of Object.values(ROWS_FILE)) {
+  for (const row of [ROWS_FILE.IMPORTED_NOT_ACCEPTED, ROWS_FILE.ACCEPTED_WORK_UNREADABLE]) {   // every row: the keys are the two above
     assert.match(row.check, /^C-\d+/);
     assert.equal(typeof row.where, "string");
     assert.ok(row.where.startsWith("src/accepted-work/"));
   }
   const w = world();
   const [notAccepted] = w.aw.acceptedLegRefusals({ legs: [onRef(REF, 1)], viewer: ALICE });
-  assert.equal(notAccepted.translation, ROWS_FILE.IMPORTED_NOT_ACCEPTED.translation);
+  assert.equal(obj(notAccepted).translation, ROWS_FILE.IMPORTED_NOT_ACCEPTED.translation);
   const [unreadable] = world({ register: false }).aw.acceptedLegRefusals({ legs: [onRef(REF, 1)], viewer: ALICE });
-  assert.equal(unreadable.translation, ROWS_FILE.ACCEPTED_WORK_UNREADABLE.translation);
+  assert.equal(obj(unreadable).translation, ROWS_FILE.ACCEPTED_WORK_UNREADABLE.translation);
 });
 
 test("R7 no place is named in the module's behaviour or outward text: every row, refusal and stated answer is free of the place names the held profiles cover, and the check answers alike whatever the instance's profiles", () => {
   /* the places the instance's own profile and the test profile cover (the jurisdictions module is not this one's to use) */
   const places = new Set(["Oakland", "Alameda", "California", "Port Ellery", "Ellery", "county", "city of"]);
+  /** @type {string[]} */
   const outward = [];
-  for (const row of Object.values(ROWS_FILE)) outward.push(row.translation, row.where);
+  for (const row of [ROWS_FILE.IMPORTED_NOT_ACCEPTED, ROWS_FILE.ACCEPTED_WORK_UNREADABLE]) outward.push(row.translation, row.where);   // every row (R6 holds the keys)
   const w = world();
   outward.push(JSON.stringify(w.aw.acceptedLegRefusals({ legs: [onRef(REF, 1)], viewer: ALICE })));
   w.source.throws = "x";

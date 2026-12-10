@@ -4,16 +4,22 @@
    and the heap: the live heap after declaring (the table held), the most seen after each act, and the growth over the
    held table. A run that does not fit the capped heap dies, and prints nothing. Runs only with CALC_HEAP_CHILD=1. */
 import { seeded, V, R } from "../fixture.mjs";
+/** @import { GivenRecord } from "../../../../src/calculations/index.mjs" */
 
 const ROWS = 100_000;
+/** @type {{ name: string, type: string }[]} */
 export const FIELDS = [{ name: "id", type: "string" }, { name: "dept", type: "string" }, { name: "amount", type: "number" },
-  ...Array.from({ length: 7 }, (_, k) => ({ name: `c${k}`, type: "integer" }))];
+  ...Array.from({ length: 7 }, (/** @type {unknown} */ _, k) => ({ name: `c${k}`, type: "integer" }))];
+/** @param {number} i */
 const dept = (i) => `d${i % 20}`;
+/** The CSV of ROWS rows over FIELDS. @returns {string} */
 export function csv() {
   const lines = [FIELDS.map((f) => f.name).join(",")];
-  for (let i = 0; i < ROWS; i++) lines.push([`r${i}`, dept(i), String(i % 1000), ...Array.from({ length: 7 }, (_, k) => String((i + k) % 97))].join(","));
+  for (let i = 0; i < ROWS; i++) lines.push([`r${i}`, dept(i), String(i % 1000), ...Array.from({ length: 7 }, (/** @type {unknown} */ _, k) => String((i + k) % 97))].join(","));
   return `${lines.join("\n")}\n`;
 }
+/** A recipe as the fixture's `R` makes it. @typedef {{ method: string, inputs: readonly GivenRecord[], steps: readonly GivenRecord[], output: string }} Recipe */
+/** @type {{ sum: Recipe, "select and count": Recipe, "group by dept": Recipe, sort: Recipe }} */
 export const RECIPES = {
   sum: R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total"),
   "select and count": R([{ op: "select", from: "t", where: [{ field: "dept", test: "eq", value: "d3" }], as: "s" }, { op: "count", from: "s", as: "n" }], "n"),
@@ -30,6 +36,7 @@ async function main() {
   const t = await w.c.declareTable({ source, schema: { fields: FIELDS }, header: FIELDS.map((f) => f.name), by: V("bob") });
   if (!t.ok) throw new Error(JSON.stringify(t).slice(0, 300));
   const held = heap();
+  /** @type {{ declared: { rows: number, cells: number }, held_mb: number, acts: { [act: string]: { [member: string]: unknown } } }} what the run prints */
   const out = { declared: { rows: t.rows, cells: t.rows * FIELDS.length }, held_mb: held / MB, acts: {} };
   for (const [name, recipe] of Object.entries(RECIPES)) {
     const c = await w.c.create({ question: name, period: { from: "2025-07-01", to: "2026-06-30" }, kind: name === "sort" ? "ranking" : "total",

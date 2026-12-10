@@ -6,6 +6,8 @@ import { world, V, actionMd, CP } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { actionRecordsOps } from "../../../src/action-records/index.mjs";
 import { notAProceeding } from "../../../src/entities/index.mjs";
+/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const M = V("alice");
@@ -19,7 +21,7 @@ test("R102 actionRead answers the action's project (record-core R34's, through b
   const bare = actionMd(C, ["action_kind: other"]).split("\n").filter((l) => !l.startsWith("title:")).join("\n");
   const held = w.promote(C, bare);
   assert.equal(held.ok, true, `control: an action with no title is held ${JSON.stringify(held).slice(0, 300)}`);
-  w.record.bundleInfo = ((orig) => (id) => (id === A ? { ...orig(id), project: P } : orig(id)))(w.record.bundleInfo.bind(w.record));
+  w.record.bundleInfo = ((orig) => (/** @type {string} */ id) => (id === A ? { ...(orig(id) ?? assert.fail(`${A} is held`)), project: P } : orig(id)))(w.record.bundleInfo.bind(w.record));
   const a = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual([a.ok, a.id, a.project, a.title], [true, A, P, A], "an action in a project answers its id, project and title");
   const b = w.a.actionRead({ id: B, viewer: M });
@@ -35,34 +37,48 @@ test("R103 actionsOps publishes this module's own arms only: none for action-rec
   const w = world();
   const url = new URL(`https://x/?viewer=${M}&author=${M}`);
   const own = actions.actionsOps(w.a, url, null);
+  /* each map's arms, read by the name a test writes (the maps hold no inherited arm) */
+  const ownArms = new Map(Object.entries(own));
   for (const op of ["actionreceipt", "actionscope", "actionpromise", "actionlawspropose", "actionriskpropose", "actionseekspropose"])
-    assert.equal(own[op], undefined, `${op} is not this module's arm`);
+    assert.equal(ownArms.get(op), undefined, `${op} is not this module's arm`);
   const theirs = actionRecordsOps(w.a.records, url, null);
-  for (const op of Object.keys(theirs)) assert.equal(typeof theirs[op], "function", `control: action-records serves ${op}`);
+  const theirArms = new Map(Object.entries(theirs));
+  for (const op of Object.keys(theirs)) assert.equal(typeof theirArms.get(op), "function", `control: action-records serves ${op}`);
   /* the arms are this module's own map (R103); the acts R15 and R47 name are among them */
-  for (const op of Object.keys(own)) assert.equal(typeof own[op], "function", `control: ${op} is still this module's arm`);
+  for (const op of Object.keys(own)) assert.equal(typeof ownArms.get(op), "function", `control: ${op} is still this module's arm`);
   for (const op of ["actionmove", "actionlaws", "actionrisktier", "actioncorrespond"])
-    assert.equal(typeof own[op], "function", `control: ${op} is still this module's act`);
+    assert.equal(typeof ownArms.get(op), "function", `control: ${op} is still this module's act`);
   assert.equal(Object.keys(own).some((k) => k in theirs), false, "no op is routed twice");
 });
 
 /* A registered entity (entities R1); a proceeding with its facet (entities R45). */
+/** @param {{a: {entities: Entities}}} w the world, as far as entities' registry the instance reaches
+ *  @param {string} kind @param {string} label @returns {string | undefined} the entity's id, as entities answers it */
 function ent(w, kind, label) {
   const proceeding = kind === "proceeding"
     ? { forum: ent(w, "institution", `${label}, its forum`), kind: "commitment_suit", number: "MC-26-1001" } : undefined;
   const r = w.a.entities.createEntity({ kind, label, note: `${label}, registered by the test`, declaredBy: M, proceeding });
   assert.equal(r.ok, true, JSON.stringify(r));
+  if (!r.ok) assert.fail(JSON.stringify(r));
   return r.entity_id;
 }
+
+/* What the write's refusal names beside promotion's own members: this module's step answer as promotion relays it,
+   whose members promotion states no kind for; undefined where it names none. */
+/** @param {PromoteAnswer} r @returns {unknown} */
+const entityIdOf = (r) => ("entity_id" in r ? r.entity_id : undefined);
+/** @param {PromoteAnswer} r @returns {unknown} */
+const kindOf = (r) => ("kind" in r ? r.kind : undefined);
 
 test("R104 R65's refusal of an entity not of kind proceeding is entities.notAProceeding's answer: its code, row and fixed fields, the caller's own entity_id and kind beside them; a proceeding lands", () => {
   const w = world();
   const office = ent(w, "office", "Clerk of the Court"), P2 = ent(w, "proceeding", "Harbour suit");
+  /** @param {string[]} extra */
   const md = (extra) => actionMd(A, [...CP, "action_kind: other", ...extra]);
   const r = w.promote(A, md([`proceeding: ${office}`]));
   const site = notAProceeding("x", { entity_id: office, kind: "office" });
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "NOT_A_PROCEEDING", "NOT_A_PROCEEDING", site.check, site.translation]);
-  assert.deepEqual([r.entity_id, r.kind], [office, "office"]);
+  assert.deepEqual([entityIdOf(r), kindOf(r)], [office, "office"]);
   assert.equal(typeof r.detail, "string");
   assert.equal(w.record.head(A), null, "nothing was written");
   assert.equal(w.promote(A, md([`proceeding: ${P2}`])).ok, true, "control: an entity of kind proceeding lands");
@@ -74,6 +90,7 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
   const { sha } = await import("./fixture.mjs");
   const w = world();
   w.action(A);
+  /** @param {{[member: string]: unknown}} o */
   const c = (o) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M, ...o });
   const registered = sha("registered bytes");
   const cases = [
@@ -90,8 +107,8 @@ test("R101 actionCorrespond answers C-32.4, C-33.6, C-33.7, C-33.8 and C-33.9 ea
     assert.equal(typeof r.detail, "string", `${code}: the act's own detail`);
     if (code !== "MACHINE_CANNOT_CORRESPOND") assert.equal(r.target, A, `${code}: target`);
   }
-  assert.equal(cases[1][2].at, "2026-02-31");
-  assert.equal(cases[4][2].artifact_sha, registered);
+  assert.equal((cases[1] ?? assert.fail("no case 1"))[2].at, "2026-02-31");
+  assert.equal((cases[4] ?? assert.fail("no case 4"))[2].artifact_sha, registered);
   const dir = c({ direction: "sideways" });
   assert.deepEqual([dir.reason, dir.legal.includes("sent")], ["BAD_DIRECTION", true]);
   assert.equal(byCheck["C-33.5"].where, "src/actions/index.mjs actionCorrespond > is-correspond-direction");

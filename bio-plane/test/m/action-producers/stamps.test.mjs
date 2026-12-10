@@ -16,7 +16,7 @@ function real() {
   w.action(A, ["clock:", ...CLK("2026-09-01"), ...CLK("2026-12-01")]);
   const F = defaultFakes();
   const p = actionProducersOf(w.host, { ...F, record: w.record, membership: w.membership, actions: w.actions, actionClocks: w.c });
-  const read = (member) => p.actionItems({ member, viewer: `member:${String(member).replace(/^member:/, "")}`, now: w.clock.ms });
+  const read = (/** @type {string} */ member) => p.actionItems({ member, viewer: `member:${String(member).replace(/^member:/, "")}`, now: w.clock.ms });
   return { w, F, read };
 }
 
@@ -50,7 +50,7 @@ test("R1, R2, R3, R5, R6, R7, R8, R9, R10, R12 (K3000): every member a provider 
   const { w, F, read } = real();
   w.st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated) VALUES ('ada', 'c', 'ada-h', 'admin', 'active', '2026-01-01', '2026-01-01')`);
   const now = w.clock.ms;
-  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
   F.planWork.takeUpsFor = () => ({ ok: true, truncated: false, cursor: null, items: [{ take_up: 1, item: { kind: "clock", action: A, entry: 0 }, member: V("bob"), at: iso(now) }] });
   F.escalation.escalationsDue = () => escalationsAnswer({ id: A, project: null, opened_by: V("alice"), from: 1, to: 2, stage: "s", instant: iso(now), ids: [] });
   F.actionHolds.holdsDue = () => ({ ok: true, truncated: false, cursor: null, items: [{ action: A, ord: 0, note: "n", marked_by: V("alice"), marked_at: iso(now), project: null, arrived: { action: A, ord: 0 } }] });
@@ -73,7 +73,7 @@ test("R1, R2, R3, R5, R6, R7, R8, R9, R10, R12 (K3000): every member a provider 
   F.actionPlans.plansToLookAgain = () => ({ ok: true, truncated: false, items: [{ plan: "PLN-2", project: "PROJ-S", look_again: "2026-09-28", paused_by: V("alice") }] });
   F.planWork.planReviewsDue = () => ({ ok: true, truncated: false, items: [{ plan: "PLN-3", project: "PROJ-S", member: V("alice"), due: "2026-09-28T09:00:00Z", day: "2026-09-28", zone: "UTC" }] });
   F.filingTemplates.reviewsRequested = () => ({ ok: true, truncated: false, cursor: null, items: [{ template: "TPL-a", version: "TPL-a@1", member: V("alice"), asked_by: { id: "ada" }, asked_at: iso(now) }] });
-  w.c.calendarFactsRead = () => ({ ok: true, truncated: false, paths: [{ path: "profile:p/hours/clerk", actions: [{ action: A, project: null, created_by: V("alice") }] }] });
+  w.c.calendarFactsRead = () => ({ ok: true, as_of: "2026-09-27", actions_limit: 500, truncated: false, paths: [{ path: "profile:p/hours/clerk", actions: [{ action: A, project: null, created_by: V("alice") }] }] });
   F.localFacts.factsDue = () => ({ ok: true, unknown: [], absent: [], due: [{ path: "profile:p/hours/clerk", status: "unconfirmed", why: "w", due_from: "2026-09-01" }] });
   const more = read("alice");
   for (const k of ["plan-checkpoint-due", "plan-look-again", "plan-review-due", "template-review-requested", "local-fact-due"]) {

@@ -4,8 +4,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, storage } from "./fixture.mjs";
 import { LEG_EARNING_TABLES, migrateLegEarning, legEarningOwns } from "../../../src/leg-earning/index.mjs";
+/** @import { LegRefusal } from "../../../src/leg-earning/index.mjs" */
 
 const A = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", R = "INQ-2026-0002-r";
+/** An answer is not the kind the test drove it to: the member it lacks, which the assertion after this reads, would fail
+ *  that assertion, so the test fails here instead. @param {string} what @param {unknown} got @returns {never} */
+const notAsDriven = (what, got) => assert.fail(`${what} is not as the test drove it: ${JSON.stringify(got)}`);
+/** How many legs a write answers it wrote; a refusal is not what the test drove. @param {LegRefusal | { ok: true, written: number }} r @returns {number} */
+const written = (r) => (r.ok ? r.written : notAsDriven("the write", r));
 const COLUMNS = ["bundle_id", "ord", "target_id", "target_type", "role", "grade", "grade_axis", "grade_source", "note", "at",
                  "ground", "content_id"];
 
@@ -16,7 +22,7 @@ test("R12 the table's columns, keys and indexes are inquiry's, names and types u
   assert.deepEqual(cols.filter((c) => c.pk).map((c) => c.name), ["bundle_id", "ord"]);
   assert.deepEqual(cols.filter((c) => c.notnull).map((c) => c.name), ["bundle_id", "ord", "target_id", "target_type", "role"]);
   assert.ok(cols.every((c) => c.type === (c.name === "ord" ? "INTEGER" : "TEXT")));
-  assert.deepEqual(w.rows(`PRAGMA index_list(inquiry_basis)`).map((i) => i.name).filter((n) => !n.startsWith("sqlite_")).sort(),
+  assert.deepEqual(w.rows(`PRAGMA index_list(inquiry_basis)`).map((i) => i.name).filter((n) => !String(n).startsWith("sqlite_")).sort(),
     ["inquiry_basis_bundle", "inquiry_basis_content", "inquiry_basis_grade_source", "inquiry_basis_target"]);
 });
 
@@ -46,11 +52,14 @@ test("R12 declared to record-core once, by this module, in the classes it held u
 
 test("R12 writeBasis replaces an inquiry's legs whole: in order, target_type from the target's prefix, absent fields null, an unprojectable row skipped keeping the others' ords", () => {
   const w = world(); w.doc(A);
-  assert.equal(w.k.writeBasis(null, []).reason, "NO_ID");
+  const none = w.k.writeBasis(null, []);
+  assert.equal("reason" in none ? none.reason : undefined, "NO_ID");
+  /* the first leg states its own target_type, which the write does not take (it reads the type from the target's
+     prefix): handed in beside the members the write takes */
   const first = w.k.writeBasis(Q, [{ target: A, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture",
-                                      ground: "  g1  ", note: "n", at: "2026-09-27", content_id: "c".repeat(64), target_type: "inquiry" },
+                                      ground: "  g1  ", note: "n", at: "2026-09-27", content_id: "c".repeat(64), ...{ target_type: "inquiry" } },
                                     { target: 42 }, { target: R, role: "cuts_against", ground: "  " }]);
-  assert.deepEqual([first.ok, first.written], [true, 2]);
+  assert.deepEqual([first.ok, "written" in first ? first.written : undefined], [true, 2]);
   assert.deepEqual(w.rows(`SELECT * FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, Q), [
     { bundle_id: Q, ord: 0, target_id: A, target_type: "information", role: "supports", grade: "B", grade_axis: "capture",
       grade_source: "capture", note: "n", at: "2026-09-27", ground: "g1", content_id: "c".repeat(64) },
@@ -58,11 +67,11 @@ test("R12 writeBasis replaces an inquiry's legs whole: in order, target_type fro
       grade_source: null, note: null, at: null, ground: null, content_id: null }]);
   /* a second write replaces the first whole; another inquiry's legs are untouched */
   w.k.writeBasis(R, [{ target: A, role: "supports" }]);
-  assert.equal(w.k.writeBasis(Q, [{ ord: 5, target: `imported:${"c".repeat(64)}/INFO-2026-0007-x`, role: "supports" }]).written, 1);
+  assert.equal(written(w.k.writeBasis(Q, [{ ord: 5, target: `imported:${"c".repeat(64)}/INFO-2026-0007-x`, role: "supports" }])), 1);
   assert.deepEqual(w.rows(`SELECT bundle_id, ord, target_type FROM inquiry_basis ORDER BY bundle_id`),
     [{ bundle_id: Q, ord: 5, target_type: "" }, { bundle_id: R, ord: 0, target_type: "information" }]);
-  assert.equal(w.k.writeBasis(Q, []).written, 0);
-  assert.equal(w.rows(`SELECT count(*) AS n FROM inquiry_basis WHERE bundle_id=?`, Q)[0].n, 0);
+  assert.equal(written(w.k.writeBasis(Q, [])), 0);
+  assert.equal(w.rows(`SELECT count(*) AS n FROM inquiry_basis WHERE bundle_id=?`, Q)[0]?.n, 0);
 });
 
 test("R12 R3 the backfill is the table's other write: a leg's content row set once, then read back, never minted twice", () => {
@@ -70,8 +79,10 @@ test("R12 R3 the backfill is the table's other write: a leg's content row set on
   w.inquiry(Q, { legs: [{ target: A }] });
   w.st.sql.exec(`UPDATE inquiry_basis SET content_id=NULL`);
   const first = w.k.ensureLegContent(Q, 0);
-  assert.deepEqual([first.ok, first.backfilled, /^[0-9a-f]{64}$/.test(first.content_id)], [true, true, true]);
-  assert.equal(w.rows(`SELECT content_id FROM inquiry_basis`)[0].content_id, first.content_id);
+  if (!first.ok || !("backfilled" in first)) notAsDriven("the backfill", first);
+  assert.deepEqual([first.ok, first.backfilled, /^[0-9a-f]{64}$/.test(String(first.content_id))], [true, true, true]);
+  assert.equal(w.rows(`SELECT content_id FROM inquiry_basis`)[0]?.content_id, first.content_id);
   assert.deepEqual(w.k.ensureLegContent(Q, 0), { ok: true, content_id: first.content_id, minted: false, backfilled: false });
-  assert.equal(w.k.ensureLegContent(Q, 9).reason, "NO_LEG");
+  const noLeg = w.k.ensureLegContent(Q, 9);
+  assert.equal("reason" in noLeg ? noLeg.reason : undefined, "NO_LEG");
 });

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { world, Q, Q2, Q3, PROJ, ENT, PERSON, CAP, DOC } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { EXPLORE_QUESTIONS_PER_TICK, EXPLORE_BOUNDS } from "../../../src/question-explorer/index.mjs";
+/** @import { AiAccounts } from "../../../src/ai-accounts/index.mjs" */
 
 test("R1: exploreDue, exploreWake and exploreTick for the scheduler; exploreAllowed decides each owner and question; null opens one run, at most one a question a day", async () => {
   const w = await world().standard();
@@ -34,12 +35,12 @@ test("R1: a refusal from exploreAllowed opens nothing and the next owner is aske
   assert.equal(w.calledAs("open").length, 0);
   const asks = w.calledAs("exploreAsk");
   assert.equal(asks.length, 1, "one Ask per owner per tick");
-  assert.equal(asks[0].owner, `project:${PROJ}`);
-  assert.deepEqual(asks[0].what, [Q], "the questions worth exploring");
+  assert.equal(asks[0]?.owner, `project:${PROJ}`);
+  assert.deepEqual(asks[0]?.what, [Q], "the questions worth exploring");
   /* R12: the Ask item its owners read carries ai-use R10's estimate (here, no run measured yet). */
   const [item] = w.realAiUse.exploreAsksPending({ viewer: "member:alice", at: w.clock.now }).asks;
-  assert.deepEqual([item.owner, item.what, item.estimate], [`project:${PROJ}`, [Q], word("question-explorer.known")]);
-  assert.equal(t.asked[0].estimate, word("question-explorer.known"));
+  assert.deepEqual([item?.owner, item?.what, item?.estimate], [`project:${PROJ}`, [Q], word("question-explorer.known")]);
+  assert.equal(t.asked[0]?.estimate, word("question-explorer.known"));
   /* The Ask waits an hour before it is looked at again (Q2, refused by every owner, not again that day); then,
      approved, the run opens that day. */
   assert.equal(await w.p.exploreDue(w.clock.now), 0);
@@ -86,18 +87,19 @@ test("R2: R9 holds before it: a question about a person no member tied is never 
 test("R3: the run opens through ai-runs in the investigate run path, origin explore, use explore, the paying owner its principal and ai-use R6's label, as a system step on the question that ai-runs creates once the run is open (K2490)", async () => {
   const w = await world().standard();
   const o = await w.openRun("group");
-  const [open] = w.calledAs("open");
+  const [open = {}] = w.calledAs("open");
   assert.deepEqual([open.mode, open.origin, open.use, open.principalClaude, open.contextType, open.contextId],
                    ["investigate", "explore", "explore", "group", "inquiry", Q]);
   assert.equal("step" in open, false, "this module passes no step of its own");
   assert.deepEqual([open.place, typeof open.work], [{ questions: [Q] }, "string"], "it passes the step's place and work");
   assert.deepEqual(open.enabledBy, { kind: "machine", enabled_by: "group" });
-  assert.deepEqual(open.bounds.map((b) => b.bound), EXPLORE_BOUNDS.map((b) => b.bound));
-  assert.ok(open.bounds.some((b) => b.bound === "pages"), "R13's pages bound declared");
+  assert.deepEqual(open.bounds?.map((b) => b.bound), EXPLORE_BOUNDS.map((b) => b.bound));
+  assert.ok(open.bounds?.some((b) => b.bound === "pages"), "R13's pages bound declared");
   assert.match(o.step, /^STP-/);
-  assert.equal(o.step, w.runs.get(o.run).step, "the step ai-runs created, kept with the run");
-  assert.deepEqual(w.realSteps.step({ step: o.step, viewer: "member:alice" }).place, { questions: [Q] }, "a step on the question, in the real steps");
-  assert.equal(w.calledAs("stepCreate")[0].run, o.run, "created for the open run");
+  assert.equal(o.step, w.runs.get(o.run)?.step, "the step ai-runs created, kept with the run");
+  const seen = w.realSteps.step({ step: o.step, viewer: "member:alice" });
+  assert.deepEqual("place" in seen ? seen.place : undefined, { questions: [Q] }, "a step on the question, in the real steps");
+  assert.equal(w.calledAs("stepCreate")[0]?.run, o.run, "created for the open run");
   /* Negative controls: a refused open, and an open that answers no step, leave no run. */
   const w2 = await world().standard();
   w2.openRefuse = { ok: false, code: "AI_RUN_MODE_NOT_DEPLOYED" };
@@ -129,7 +131,7 @@ test("R3: a principal served by a sign-in explores only while that sign-in accou
   assert.equal(w.aiAccounts.accountUsesSet({ owner: `project:${PROJ}`, switch: "explore", on: "yes", by: "member:alice" }).ok, true);
   const on = await w.p.exploreTick(w.clock.now);
   assert.deepEqual(on.opened.map((o) => o.owner), [`project:${PROJ}`]);
-  assert.equal(w.calledAs("open")[0].principalClaude, `project:${PROJ}`);
+  assert.equal(w.calledAs("open")[0]?.principalClaude, `project:${PROJ}`);
   /* Her own account is that same sign-in, explore at no when the off tick ran: refused here before ai-use is asked. */
   assert.equal(off.refused, 3, "the team, the project and her own account");
   assert.equal(w.calledAs("exploreAllowed").some((a) => a.owner === "member:alice"), false);
@@ -141,31 +143,39 @@ test("R12: each Ask item and each run carries ai-use R10's estimate before", asy
   assert.equal(o.estimate, word("question-explorer.known"), "ai-use R10: no exploring run of this account measured yet");
   assert.deepEqual(w.calledAs("estimate")[0], { owner: "group", use: "explore", mode: "investigate", count: 1,
                                                  viewer: "member:dana", at: w.clock.now }, "read as the account's owner");
-  assert.equal(w.p.runCost({ run: o.run, viewer: "member:dana" }).estimate, word("question-explorer.known"));
+  assert.equal(w.p.runCost({ run: o.run, viewer: "member:dana" })?.estimate, word("question-explorer.known"));
   assert.equal(w.p.runCost({ run: o.run, viewer: "member:alice" }), null, "negative control: not the account's owner");
 });
 
 test("R3: a member's account's explore switch is read through ai-accounts' in-plane accountUsesOf (its R17), never accountUses as that member; an account that cannot be read is refused before ai-use is asked (fail closed)", async () => {
   /* A stand-in over the real ai-accounts that records each read and, while `unreadable`, answers R17's fail-closed form. */
+  /** @type {[string, unknown][]} */
   const asked = [];
-  const stand = { real: null, unreadable: false,
-    accountUsesOf(a) { asked.push(["accountUsesOf", a]); return stand.unreadable ? { ok: true, owner: a.owner, held: null, uses: null, unreadable: true } : stand.real.accountUsesOf(a); },
-    accountUses(a) { asked.push(["accountUses", a]); return stand.real.accountUses(a); },
-    aiKeptAway(a) { return stand.real.aiKeptAway(a); } };
-  const w = world({ aiAccounts: stand });
-  stand.real = w.aiAccounts;
+  /** @type {{real: AiAccounts | null, unreadable: boolean}} */
+  const held = { real: null, unreadable: false };
+  /** @returns {AiAccounts} */
+  const real = () => { if (!held.real) throw new Error("the real ai-accounts is not in place"); return held.real; };
+  const stand = {
+    /** @param {{[field: string]: unknown, owner?: unknown}} a */
+    accountUsesOf(a) { asked.push(["accountUsesOf", a]); return held.unreadable ? { ok: true, owner: a.owner, held: null, uses: null, unreadable: true } : real().accountUsesOf(a); },
+    /** @param {{owner?: unknown, viewer?: unknown}} a */
+    accountUses(a) { asked.push(["accountUses", a]); return real().accountUses(a); },
+    /** @param {{project?: unknown, use?: unknown}} a */
+    aiKeptAway(a) { return real().aiKeptAway(a); } };
+  const w = world({ aiAccounts: /** @type {AiAccounts} the stand-in over the real one, its kind unstated */ (/** @type {unknown} */ (stand)) });
+  held.real = w.aiAccounts;
   await w.standard();
   /* Alice holds her own key (ai-accounts R1), its explore switch at yes by her own act. */
   assert.equal((await w.aiAccounts.accountReferenceSet({ member: "alice", kind: "apikey", secret: "sk-ant-alice", by: "member:alice" })).ok, true);
   await w.setExplore("member:alice", "yes");
-  stand.unreadable = true;
+  held.unreadable = true;
   const t = await w.p.exploreTick(w.clock.now);
   assert.deepEqual(asked, [["accountUsesOf", { owner: "member:alice" }]], "the in-plane read, with no viewer");
   assert.equal(w.calledAs("exploreAllowed").some((a) => a.owner === "member:alice"), false, "refused here, ai-use not asked");
   assert.equal(t.refused, 2, "the group (its switch at no, by ai-use) and her unreadable account");
   /* Negative control: read, at yes, she is passed to ai-use to decide (ai-use R6). */
   w.clock.now = "2026-10-11T09:00:00Z";
-  stand.unreadable = false;
+  held.unreadable = false;
   await w.p.exploreTick(w.clock.now);
   assert.equal(w.calledAs("exploreAllowed").some((a) => a.owner === "member:alice"), true);
   assert.equal(asked.some(([k]) => k === "accountUses"), false, "never asked as an owner it is not");

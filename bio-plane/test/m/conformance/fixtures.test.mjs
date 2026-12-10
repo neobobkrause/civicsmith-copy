@@ -36,6 +36,7 @@ test("R19: the noDeterminations fixture answers NO_SUCH_DETERMINATION to every i
 
 test("R9 R14 R31 R32: the determinationVariants fixture reads a determination on a held check, one on an accepted finding, a compliant one, a superseded one naming its successor, and a live one with superseded_by null", () => {
   const f = determinationVariants();
+  /** @param {string} id */
   const read = (id) => f.conformance.determinationRead({ id, viewer: f.viewer });
   assert.deepEqual(read(f.held).findings.map((x) => x.basis.kind), ["checked_held"]);
   assert.deepEqual(read(f.accepted).findings.map((x) => x.basis.kind), ["accepted"]);
@@ -64,6 +65,7 @@ test("R9 R14 R31 R32: the determinationBothBases fixture reads one determination
 
 test("R32 R41 (T50): the matterStakeBases fixture reads each accepted basis's matter stake as its import recorded it: a matter stake, null, or undetermined", () => {
   const f = matterStakeBases();
+  /** @param {string} id */
   const basis = (id) => f.conformance.determinationRead({ id, viewer: f.viewer }).findings[0].basis;
   assert.equal(basis(f.withStake).matter_stake.stake, f.matterStake.stake);
   assert.deepEqual(basis(f.withStake).matter_stake, f.matterStake);

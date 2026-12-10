@@ -9,17 +9,37 @@ import { GUIDE, WELCOME, FIRST_QUESTION, WELCOME_AT, GUIDE_OPS } from "../../../
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { team, authored, finished, withSubjects, listed, refusalOf, WELCOME_SCRIPT, FIRSTQ_SCRIPT } from "./world.mjs";
 
+/** @import { Json, JsonObject } from "./kit.mjs" */
+/** @import { Asked, StandInFaults } from "./standin.mjs" */
+
+/** @typedef {{[screen: string]: string[]}} Drawn screen → the ops whose controls that screen draws for the member (`standIn`'s `drawn`) */
+/**
+ * What a test sets of the stand-in `guideTeam` makes (`standIn`'s own options); what it leaves takes the stand-in's own default.
+ * @typedef {Object} GuideOptions
+ * @property {StandInFaults} [faults]
+ * @property {boolean} [reachable]
+ * @property {Drawn} [drawn] absent is `DRAWN`
+ * @property {{[op: string]: string}} [fields]
+ * @property {{[id: string]: string}} [values]
+ */
+
+/** @param {Json} result @returns {JsonObject} the door's answer that carries `result` */
 const ok = (result) => ({ ok: true, result });
+/** @param {Json | undefined} j a request's body, as the stand-in records it @returns {JsonObject} its members, or none when it is no object */
+const membersOf = (j) => (j && typeof j === "object" && !Array.isArray(j) ? j : {});
 const TRIP_STEPS = [
   { screen: "ties", act: "declaretie", what: "Name the tie", why: "So readers know" },
   { screen: "ties", act: null, what: "That is all", why: "Done" }];
+/** @param {string} via the side trip's script id */
 const walkSteps = (via) => [
   { screen: "finder", act: "search", what: "Search the city's reports", why: "It may already be recorded" },
   { screen: "document", act: "cite", what: "Point at the passage", why: "So the claim has its source", draft: { text: "The city says it repairs within 48 hours." } },
   { screen: "document", act: null, what: "If you hold a tie, say so", why: "Readers must know", via },
   { screen: "question", act: "cite", what: "Say what you saw", why: "Your own account counts", draft: { machine: "writinghelp" } }];
+/** @type {Drawn} */
 const DRAWN = { finder: ["search"], document: ["cite"], ties: ["declaretie"], question: ["cite"], home: [] };
-const ACT_OPS = new Set(Object.keys(OPS).filter((op) => OPS[op].mutating !== false && op !== "wizardprogress"));
+const ACT_OPS = new Set(Object.entries(OPS).filter(([op, spec]) => spec.mutating !== false && op !== "wizardprogress").map(([op]) => op));
+/** @param {{requests: Asked[]}} g a stand-in @returns {Asked[]} the acts it sent */
 const sentActs = (g) => g.requests.filter((r) => ACT_OPS.has(r.op) || r.op === "wizarddraft");
 
 /** The team with a side trip (`TRIP`), a walk through finder, document and question that takes it (`WALK`; finished by seven), a private draft of
@@ -34,7 +54,9 @@ async function guideTeam() {
   const read = await t.mai.read("wizardread", { query: { script: made.script, version: made.version } });
   const DRAFT = { id: made.script, version: made.version, name: "My search draft", draft: true, steps: read.version.steps };
   const SUBJ = await withSubjects(t, { questions: 1, documents: 1 });
-  return { ...t, TRIP, WALK, DRAFT, SUBJ, as: t.mai, g: (o = {}) => standIn({ team: t, as: t.mai, drawn: DRAWN, ...o }) };
+  /** @param {GuideOptions} [o] */
+  const g = (o = {}) => standIn({ team: t, as: t.mai, faults: o.faults, reachable: o.reachable, drawn: o.drawn ?? DRAWN, fields: o.fields, values: o.values });
+  return { ...t, TRIP, WALK, DRAFT, SUBJ, as: t.mai, g };
 }
 
 test("R2 a wizard starts from a screen's wizard mark (wizardsat): each offered script with its finished count, the member's own drafts", async () => {
@@ -159,7 +181,7 @@ test("R4 a text draft is placed in the act's field by cs.fill, labelled \"Draft 
   const g = x.g({ fields: { cite: "cite-text" } });
   await g.enter("finder");
   await g.control("start", { script: WALK.script, version: WALK.version, at: "2" });
-  assert.deepEqual(g.fills.map((f) => ({ ...f, label: unhtml(f.label) })), [{ id: "cite-text", value: WALK.steps[1].draft.text, label: said("screen.guide.draft.text") }]);
+  assert.deepEqual(g.fills.map((f) => ({ ...f, label: f.label === undefined ? f.label : unhtml(f.label) })), [{ id: "cite-text", value: WALK.steps[1].draft.text, label: said("screen.guide.draft.text") }]);
   assert.ok(g.text().includes(said("guide.draft")) && g.text().includes(said("screen.guide.draft.placed")));
   assert.deepEqual(sentActs(g), []);
   // ringing again places nothing twice
@@ -195,8 +217,9 @@ test("R4 a {machine} draft is asked only while the assistant is reachable and at
   await g.control("draftit");
   const asked = g.requests.filter((r) => r.op === "writinghelp");
   assert.equal(asked.length, 1);
-  assert.deepEqual({ op: asked[0].body.op, field: asked[0].body.field, told: asked[0].body.told }, { op: "cite", field: "t-words", told: "hole on fourth" });
-  assert.deepEqual(g.fills.map((f) => ({ ...f, label: unhtml(f.label) })), [{ id: "t-words", value: "I saw the hole on 4 October.", label: said("screen.guide.draft.machine", { handle: "mai" }) }]);
+  const body = membersOf(asked[0]?.body);
+  assert.deepEqual({ op: body.op, field: body.field, told: body.told }, { op: "cite", field: "t-words", told: "hole on fourth" });
+  assert.deepEqual(g.fills.map((f) => ({ ...f, label: f.label === undefined ? f.label : unhtml(f.label) })), [{ id: "t-words", value: "I saw the hole on 4 October.", label: said("screen.guide.draft.machine", { handle: "mai" }) }]);
   assert.ok(g.text().includes(said("ai.label.untested")));
   assert.deepEqual(sentActs(g), [], "the draft is never submitted");
   // control: an answer without `untested` carries no such label; a refusal places nothing
@@ -236,7 +259,7 @@ test("R5 a step with via starts a side trip, says so, and returns to the step le
   text = g.text();
   assert.ok(text.includes(WALK.steps[2].what) && text.includes(said("guide.step", { i: "3", n: "4" })));
   assert.ok(!text.includes(said("guide.sidetrip", { wizard: TRIP.name })));
-  assert.deepEqual(g.progress().filter((p) => p.script === TRIP.script).map((p) => p.event), ["start", "step", "step", "finish"]);
+  assert.deepEqual(g.progress().filter((p) => membersOf(p).script === TRIP.script).map((p) => membersOf(p).event), ["start", "step", "step", "finish"]);
   // stopped part-way, the trip returns too, and sends nothing for the stop
   const h = x.g();
   await h.control("start", { script: WALK.script, version: WALK.version, at: "3" });
@@ -268,7 +291,7 @@ test("R6 progress goes only through wizardprogress (start, each step reached, fi
   await h.control("start", { script: TRIP.script, at: "1" });
   await h.control("next");
   await h.control("next");
-  assert.deepEqual(h.progress().map((p) => p.event), ["start", "step", "step", "finish"]);
+  assert.deepEqual(h.progress().map((p) => membersOf(p).event), ["start", "step", "step", "finish"]);
   assert.ok(h.text().includes(said("screen.guide.finished", { name: TRIP.name })));
   // the member's own draft runs privately: nothing counted
   const d = x.g();
@@ -293,7 +316,7 @@ test("R6 nothing names the member: no request beyond wizardprogress's unattribut
   await g.control("start", { script: WALK.script, version: WALK.version, at: "1" });
   for (let i = 0; i < 5; i++) await g.control("next");
   assert.ok(!JSON.stringify(g.requests).includes("sentinel-7"));
-  for (const p of g.progress()) assert.deepEqual(Object.keys(p).filter((k) => !["script", "version", "event", "step"].includes(k)), []);
+  for (const p of g.progress()) assert.deepEqual(Object.keys(membersOf(p)).filter((k) => !["script", "version", "event", "step"].includes(k)), []);
 });
 
 test("R7 Home offers \"Welcome a new member\" first and \"Your first question\" after it, until each is finished on this device; offered, never forced", async () => {
@@ -309,6 +332,7 @@ test("R7 Home offers \"Welcome a new member\" first and \"Your first question\" 
   // the welcome offered on Home continues at step 3, on a working screen
   await g.control("start", { script: WELCOME, at: String(WELCOME_AT) });
   assert.ok(g.text().includes(said(`wizard.${WELCOME}.step3.what`)));
+  if (!WELCOME_SCRIPT) throw new Error("the library holds no welcome");
   assert.ok(g.text().includes(said("guide.step", { i: "3", n: String(WELCOME_SCRIPT.steps.length) })));
   for (let i = WELCOME_AT; i <= WELCOME_SCRIPT.steps.length; i++) await g.control(g.view.ui.run && g.view.ui.run.parent ? "stop" : "next");
   while (g.view.ui.run) await g.control(g.view.ui.run.parent ? "stop" : "next");
@@ -370,6 +394,8 @@ test("R9 nothing records which member walked, stopped or finished which wizard: 
 
 test("R2 R4 the guide's ops are the plane's: every op it calls is in OPS, and none of its controls is an act", () => {
   for (const op of GUIDE_OPS) assert.ok(Object.hasOwn(OPS, op), op);
-  assert.deepEqual(GUIDE.acts.map((a) => a.op), ["wizarddraft"]);
-  for (const k of ["render", "marks", "start", "entered", "pressed", "ring", "control"]) assert.equal(typeof GUIDE[k], "function", k);
+  assert.deepEqual(GUIDE.acts.map((/** @type {{op: string}} */ a) => a.op), ["wizarddraft"]);
+  /** @type {("render" | "marks" | "start" | "entered" | "pressed" | "ring" | "control")[]} the guide's functions the shell calls */
+  const named = ["render", "marks", "start", "entered", "pressed", "ring", "control"];
+  for (const k of named) assert.equal(typeof GUIDE[k], "function", k);
 });

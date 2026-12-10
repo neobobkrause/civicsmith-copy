@@ -10,11 +10,31 @@ import { instanceStatement } from "../../../src/attestation/index.mjs";
 import { noKeyInstanceSign } from "../attestation/fixtures.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { createHash } from "node:crypto";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Activity, AttestationJson, AttestationRow, MemberNotice, MemberNotices, NoticeRefusal, Prepared, PrepareAnswer, RequiredRefusal, Refused }
+    from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
-const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+/** SHA-256, hex, of a text's UTF-8 (`update` reads a text as UTF-8). @type {(s: string) => string} */
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+/** @type {(w: World, project?: string, who?: string) => Promise<Activity>} */
 const postedActivity = async (w, project = w.P, who = "alice") => (await post(w, { project }, who)).attestation.json.activity;
+/** @type {(iso: string) => number} */
 const at = (iso) => Date.parse(iso);
+/** The first notice a member's read of a project answers: the read answered, holding a notice.
+ * @param {World} w @param {string} project @param {string} viewer @returns {MemberNotice} */
+function firstNotice(w, project, viewer) {
+  const read = w.nn.noticesOf({ project, viewer });
+  assert.equal(read.ok, true);
+  const n = read.notices[0];
+  assert.ok(n);
+  return n;
+}
+/** The answer, asserted refused. @param {PrepareAnswer | MemberNotices | NoticeRefusal | RequiredRefusal} r @returns {Refused} */
+function refused(r) {
+  assert.equal(r.ok, false);
+  return r;
+}
 
 test("R7 the level is one of five words by counted weeks, with the cut-offs at 0/1, 3/4, 6/7 and 9/10", async () => {
   assert.deepEqual(ACTIVITY_LEVELS.map((l) => [l.level, l.min, l.max]),
@@ -32,6 +52,7 @@ test("R7 the level is one of five words by counted weeks, with the cut-offs at 0
 
 test("R8 R28 a member act is a member-authored write to the project's records; machine, AI and mechanical writes never count, nor do other projects'", async () => {
   const w = seeded();
+  /** @type {(i: number) => number} */
   const wk = (i) => monday(NOW) - i * WEEK + DAY;
   w.act(w.P, wk(1), { author: MACHINE });                       /* an AI run's write */
   w.act(w.P, wk(2), { author: "token:ingest" });                /* a machine credential */
@@ -72,14 +93,17 @@ test("R10 activityMethod answers the method as fixed text with its version, with
   assert.equal(m.ok, true);
   assert.equal(m.version, ACTIVITY_METHOD_VERSION);
   assert.deepEqual(m.method, ACTIVITY_METHOD);
-  for (const k of ["window", "counted", "member_act", "levels", "never_counted"]) assert.ok(m.method[k], k);
+  /** @type {("window" | "counted" | "member_act" | "levels" | "never_counted")[]} */
+  const fields = ["window", "counted", "member_act", "levels", "never_counted"];
+  for (const k of fields) assert.ok(m.method[k], k);
   assert.match(m.method.window, /13 complete UTC ISO weeks/);
   assert.equal(m.method.levels.length, 5);
   assert.equal(JSON.stringify(w.nn.activityMethod()), JSON.stringify(m), "fixed");
   assert.equal((await postedActivity(w)).method, ACTIVITY_METHOD_VERSION);
   /* an earlier attestation keeps naming the version it was computed under: its stored JSON is never re-written */
-  const stored = w.rows(`SELECT json FROM nn_attestations`)[0].json;
-  assert.equal(JSON.parse(stored).activity.method, ACTIVITY_METHOD_VERSION);
+  const stored = /** @type {{json: string}[]} the module's own table */ (w.rows(`SELECT json FROM nn_attestations`))[0]?.json;
+  assert.ok(stored);
+  assert.equal(/** @type {AttestationJson} the module's own stored JSON */ (JSON.parse(stored)).activity.method, ACTIVITY_METHOD_VERSION);
 });
 
 test("R12 an attestation carries exactly its fields, and is signed (R13) with the instance key over attestation's statement", async () => {
@@ -96,9 +120,11 @@ test("R12 an attestation carries exactly its fields, and is signed (R13) with th
   assert.deepEqual(json.cases, [{ case: "CASE-2026-0001-budget", edition: 1 }]);
   assert.deepEqual(json.seals, []);
   assert.deepEqual(json.openings, []);
-  const row = w.rows(`SELECT * FROM nn_attestations`)[0];
-  assert.equal(row.digest, sha(canonicalJson(json)));
+  const row = /** @type {AttestationRow[]} the module's own table */ (w.rows(`SELECT * FROM nn_attestations`))[0];
+  assert.ok(row);
+  assert.equal(row.digest, sha(canonicalJson(json) ?? ""));   /* an object always has its text */
   const key = w.attestation.instanceKeys().find((k) => k.key_id === row.key_id);
+  assert.ok(key);
   const pub = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(key.public_key, "base64").toString("base64url") }, format: "jwk" });
   assert.equal(verify(null, Buffer.from(instanceStatement(ATTESTATION_FORMAT, row.digest)), pub, Buffer.from(row.signature, "base64")), true);
 });
@@ -118,7 +144,7 @@ test("R12 a monthly attestation is issued on each month's first day while the no
   await post(w, { notice: one.notice, final: "stopped" });
   w.clock.now = at("2026-12-01T00:10:00Z");
   assert.equal((await w.nn.attestTick()).monthly.length, 0, "a stopped notice takes no monthly");
-  assert.equal(w.nn.noticesOf({ project: w.P, viewer: A }).notices[0].attestations.filter((a) => a.kind === "monthly").length, 1);
+  assert.equal(firstNotice(w, w.P, A).attestations.filter((a) => a.kind === "monthly").length, 1);
 });
 
 test("R12 a project reaching closed while the notice is open gets a closed attestation at once; an owner may still stop it with a handoff", async () => {
@@ -128,14 +154,14 @@ test("R12 a project reaching closed while the notice is open gets a closed attes
   w.close(w.P);
   const t = await w.nn.attestTick();
   assert.deepEqual(t.closed, [one.notice]);
-  const n = w.nn.noticesOf({ project: w.P, viewer: A }).notices[0];
+  const n = firstNotice(w, w.P, A);
   assert.equal(n.status, "closed");
-  assert.equal(n.attestations.at(-1).json.status, "closed");
+  assert.equal(/** @type {AttestationJson} the module's own stored JSON */ (n.attestations.at(-1)?.json).status, "closed");
   w.clock.now = at("2026-11-01T00:10:00Z");
   assert.equal((await w.nn.attestTick()).monthly.length, 0, "a closed notice takes no monthly");
   const stop = await post(w, { notice: one.notice, final: "stopped", handoff: "The council took it up" });
   assert.equal(stop.revision, 2);
-  assert.equal(w.nn.noticesOf({ project: w.P, viewer: A }).notices[0].status, "stopped");
+  assert.equal(firstNotice(w, w.P, A).status, "stopped");
 });
 
 test("R1 R12 R14 R22 (D54, K2442) a HIDDEN project's close is read as an internal caller: the closed attestation, the seal skipped and NOTICE_PROJECT_CLOSED, while every member's own read stays fenced", async () => {
@@ -154,23 +180,23 @@ test("R1 R12 R14 R22 (D54, K2442) a HIDDEN project's close is read as an interna
   /* the closed attestation, at once, for the closed hidden project only */
   const t = await w.nn.attestTick();
   assert.deepEqual(t.closed, [p.notice]);
-  assert.equal(w.nn.noticesOf({ project: w.P, viewer: A }).notices[0].status, "closed");
-  assert.equal(w.nn.noticesOf({ project: w.Q, viewer: V("dave") }).notices[0].status, "open", "not closed answers not closed");
+  assert.equal(firstNotice(w, w.P, A).status, "closed");
+  assert.equal(firstNotice(w, w.Q, V("dave")).status, "open", "not closed answers not closed");
   /* the seal: the closed hidden project is never sealed; the open hidden one is */
   const s = await w.nn.sealTick();
   assert.deepEqual(s.sealed.map((x) => x.projects), [1]);
   assert.deepEqual(w.rows(`SELECT project FROM nn_week_seals`).map((r) => r.project), [w.Q]);
   /* the owner's change: refused as closed on P, accepted on Q; a stop of P's notice is still taken */
   const closed = await prepare(w, { notice: p.notice, wording: "changed" });
-  assert.equal(closed.reason, "NOTICE_PROJECT_CLOSED");
+  assert.equal(refused(closed).reason, "NOTICE_PROJECT_CLOSED");
   assert.equal((await prepare(w, { project: w.Q, notice: q.notice, wording: "changed" }, "dave")).ok, true);
   assert.equal((await prepare(w, { notice: p.notice, final: "stopped" })).ok, true);
   /* the internal read widened no member's sight: each read is still fenced by its own viewer */
-  assert.equal(w.nn.noticesOf({ project: w.P, viewer: V("dave") }).reason, "NO_SUCH_PROJECT", "dave takes no part in P");
-  assert.equal(w.nn.noticesOf({ project: w.Q, viewer: A }).reason, "NO_SUCH_PROJECT", "alice takes no part in Q");
-  assert.equal((await prepare(w, { project: w.Q })).reason, "NO_SUCH_PROJECT");
-  const founder = w.nn.noticesOf({ project: w.P, viewer: "admin" });
-  assert.deepEqual([founder.reason, founder.check], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"], "the founder at EXISTENCE");
+  assert.equal(refused(w.nn.noticesOf({ project: w.P, viewer: V("dave") })).reason, "NO_SUCH_PROJECT", "dave takes no part in P");
+  assert.equal(refused(w.nn.noticesOf({ project: w.Q, viewer: A })).reason, "NO_SUCH_PROJECT", "alice takes no part in Q");
+  assert.equal(refused(await prepare(w, { project: w.Q })).reason, "NO_SUCH_PROJECT");
+  const founder = refused(w.nn.noticesOf({ project: w.P, viewer: "admin" }));
+  assert.deepEqual([founder.reason, ("check" in founder ? founder.check : undefined)], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"], "the founder at EXISTENCE");
   assert.ok(!JSON.stringify(founder).includes("NOTE-"), "nothing of the notices");
 });
 
@@ -179,15 +205,15 @@ test("R12 a lapse after two consecutive Dormant monthlies with no revision betwe
   const one = await post(lapse);
   lapse.clock.now = at("2026-11-01T00:10:00Z");
   await lapse.nn.attestTick();
-  const n1 = lapse.nn.noticesOf({ project: lapse.P, viewer: A }).notices[0];
-  assert.equal(n1.level.level, "Dormant");
+  const n1 = firstNotice(lapse, lapse.P, A);
+  assert.equal(n1.level?.level, "Dormant");
   assert.equal(n1.lapse_date, "2026-12-01", "the lapse date while one is running");
   lapse.clock.now = at("2026-12-01T00:10:00Z");
   const t = await lapse.nn.attestTick();
   assert.deepEqual(t.lapsed, [one.notice]);
-  const n2 = lapse.nn.noticesOf({ project: lapse.P, viewer: A }).notices[0];
+  const n2 = firstNotice(lapse, lapse.P, A);
   assert.equal(n2.status, "lapsed");
-  assert.equal(n2.attestations.at(-1).kind, "lapsed");
+  assert.equal(n2.attestations.at(-1)?.kind, "lapsed");
   lapse.clock.now = at("2027-01-01T00:10:00Z");
   assert.equal((await lapse.nn.attestTick()).monthly.length, 0, "a lapsed notice takes no monthly");
   assert.equal(lapse.nn.noticesPublic({}).items.length, 5, "it stays served");
@@ -198,11 +224,11 @@ test("R12 a lapse after two consecutive Dormant monthlies with no revision betwe
   await kept.nn.attestTick();
   kept.clock.now = at("2026-11-20T10:00:00Z");
   await post(kept, { notice: k1.notice, wording: "Still at it" });
-  assert.equal(kept.nn.noticesOf({ project: kept.P, viewer: A }).notices[0].lapse_date, null);
+  assert.equal(firstNotice(kept, kept.P, A).lapse_date, null);
   kept.clock.now = at("2026-12-01T00:10:00Z");
   const t2 = await kept.nn.attestTick();
   assert.deepEqual(t2.lapsed, []);
-  assert.equal(kept.nn.noticesOf({ project: kept.P, viewer: A }).notices[0].status, "open");
+  assert.equal(firstNotice(kept, kept.P, A).status, "open");
 });
 
 test("R13 a monthly falling due with no key bound is not issued; the miss is stated and the last attested level shown with its date", async () => {
@@ -216,7 +242,7 @@ test("R13 a monthly falling due with no key bound is not issued; the miss is sta
   const t = await w.nn.attestTick();
   assert.equal(t.monthly.length, 0);
   assert.deepEqual(t.missed.map((m) => m.month), ["2026-11"]);
-  const n = w.nn.noticesOf({ project: w.P, viewer: A }).notices[0];
+  const n = firstNotice(w, w.P, A);
   assert.deepEqual(n.missed_monthlies.map((m) => m.month), ["2026-11"]);
   assert.deepEqual(n.level, { level: "Some work", as_of: "2026-10-01" });
   assert.equal(n.attestations.length, 1);

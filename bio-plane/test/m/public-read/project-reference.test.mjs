@@ -8,13 +8,24 @@ import assert from "node:assert/strict";
 import { world, stubOf, bucket, caseDoc, V, NOW } from "./fixture.mjs";
 import { workingOnLines, WORKING_ON_KEY } from "../../../src/case-grammar/index.mjs";
 import { bindPublishedPlane, publishedRoutes } from "../../../src/publication/worker.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
 
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
 
@@ -22,6 +33,7 @@ const CASE = "CASE-2026-0001", F = "INQ-2026-0001", DOC = "INFO-2026-0001-minute
 const NOTICE = "NOTICE-2026-0003", OTHER = "NOTICE-2026-0009";
 
 /* The fixture's document at `format`, with `lines` inserted before its closing fence. */
+/** @param {number} edition @param {object} opts @param {string} format @param {string[]} lines */
 function docWith(edition, opts, format, lines) {
   const text = caseDoc(CASE, edition, { ...opts, format });
   const all = text.split("\n");
@@ -29,6 +41,7 @@ function docWith(edition, opts, format, lines) {
   return [...all.slice(0, close), ...lines, ...all.slice(close)].join("\n");
 }
 /* CASE edition 1 over F, signed and published, its document at `format` carrying `lines`. */
+/** @param {string} format @param {string[]} lines */
 function published(format, lines) {
   const w = world();
   w.member("olive");
@@ -43,6 +56,7 @@ function published(format, lines) {
   assert.equal(w.signFinding(F).ok, true);
   return w;
 }
+/** @param {World} w */
 const read = (w) => w.read("publishedcase", { id: CASE });
 
 test("R19 a /5 document naming a notice in `working_on` answers it as `project_reference`, read from the signed bytes", async () => {
@@ -56,7 +70,8 @@ test("R19 a /5 document naming a notice in `working_on` answers it as `project_r
   assert.equal(w.read("publishedcase", { sha256: w.head(F) }).project_reference, NOTICE);
   const r = await publishedRoutes({ op: "publishedcase", url: new URL(`https://plane/?op=publishedcase&id=${CASE}`),
                                     env: { PUBLISHED: bucket() }, stub: stubOf(w) });
-  assert.equal((await r.json()).project_reference, NOTICE);
+  /* R2: this module's own reply (`publishedRoutes`), decoded */
+  assert.equal(/** @type {{project_reference?: unknown}} */ (await r.json()).project_reference, NOTICE);
   /* never live: the published row rewritten after signing changes nothing (negative control: the row did change) */
   w.st.sql.exec(`UPDATE published_cases SET scope='CHANGED LIVE' WHERE case_id=?`, CASE);
   assert.equal(read(w).scope, "CHANGED LIVE");

@@ -7,21 +7,48 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, actionsOps } from "../../../src/actions/index.mjs";
 import { world, V, actionMd, CP } from "./fixture.mjs";
 import { LAW_LEVELS } from "../../../src/action-grammar/index.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+
+/** The ops this file holds to their declarations. @typedef {"actionmove" | "actionlaws" | "actionrisktier" | "actioncorrespond" | "actioncreate" | "addresseesuggest"} Op */
+/** The fields one call sends. @typedef {{[field: string]: unknown}} Fields */
+/** A world holding one planned action: what the calls read of it. @typedef {{a: Actions}} Env */
+
+/** The members of an answer a refusal is read by, each undefined where the answer has none (as the plain read reads them).
+ *  @param {unknown} a @returns {{ ok: unknown, code: unknown, reason: unknown, error: unknown, detail: unknown }} */
+const fieldsOf = (a) => {
+  if ((typeof a !== "object" && typeof a !== "function") || a === null) return { ok: undefined, code: undefined, reason: undefined, error: undefined, detail: undefined };
+  return { ok: "ok" in a ? a.ok : undefined, code: "code" in a ? a.code : undefined, reason: "reason" in a ? a.reason : undefined,
+    error: "error" in a ? a.error : undefined, detail: "detail" in a ? a.detail : undefined };
+};
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => {
+  if (!x || !y) return x && y;
+  const a = fieldsOf(x), b = fieldsOf(y);
+  return a.ok === b.ok && (a.code ?? a.reason) === (b.code ?? b.reason);
+};
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
 /* a world holding one planned action, whose id stands for the sample target */
+/** @returns {Promise<Env>} */
 const mkEnv = async () => { const w = world(); w.action(A); return w; };
+/** @param {Fields} fields @returns {Fields} */
 const real = (fields) => ("target" in fields ? { ...fields, target: A } : fields);
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
 const named = (codes, strict = false) => (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  const a = fieldsOf(answer);
+  if ((codes[field] || []).some((c) => a.code === c || a.reason === c || a.error === c)) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([a.code, a.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/** @param {Op} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
+ *  @param {((url: URL, fields: Fields, env: Env, op: Op) => unknown) | null} [invoke]
+ *  @param {((fields: Fields, env: Env) => Fields) | null} [adapt]
+ *  @returns {(given: Fields) => Promise<unknown>} */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkEnv());
   const fields = adapt ? adapt(given, env) : given;

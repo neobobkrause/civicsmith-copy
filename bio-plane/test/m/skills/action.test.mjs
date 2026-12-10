@@ -9,21 +9,26 @@ import { actionDraftingLayer, procedureGuideLayer, ACTION_DRAFTING_RULES, ACTION
          ACTION_RULES, FILING_RULES, ACTION_SOURCE, ACTION_SECTION, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { DRAFT_MODE, DRAFT_REACH } from "../../../src/run-rules/index.mjs";
 import { PROCEDURE_GUIDE_LABEL } from "../../../src/reading-guides/index.mjs";
-import { SRC, read, norm, wordFold, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+/** @import { AnyFields } from './fixture.mjs' */
+import { SRC, read, norm, wordFold, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
 
 /* The acts R45 names, as `op=affordances` would publish them once agent-worker's draft tasks are declared (its R76):
    each an entry of the plane's shape, asked for by a member. */
 const DRAFTS = ["textcheck", "infractiondraft", "bearingdraft"];
+/** An act R45 or R48 names, as the plane would publish it. @param {string} id */
 const entry = (id) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode: "session", rung: null,
                          rung_absence: null, prompt: null });
+/** The fixture's catalogue with R45's acts, but those dropped. @param {readonly string[]} [drop] */
 const draftCatalog = (drop = []) => [...published().catalog, ...DRAFTS.map(entry)].filter((a) => !drop.includes(a.id));
 const LOAD_WHEN = "the member asks the assistant to read a prepared text, draft an infraction's documentation for an "
   + "audience, or propose bearings on a reply";
 const PLACES = ["Oakland", "Alameda", "California", "Berkeley", "San Francisco", "Hayward"];
 
 const s4 = () => section(read(ACTION_SOURCE), "4. The rules");
+/** @param {number} n @returns {string} */
 const ruleText = (n) => (s4().split("\n").find((l) => l.startsWith(`${n}. `)) ?? "");
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 
 test("R45 R5 the action_drafting layer, in disclosed after interface_translation: authored, its load_when R45's sentence, its body BIO_Action_v0_2.md §4 rules 1, 2, 3, 9, 12, 16, 19 and 21, each heading and sentence found in that rule by R21's normaliser", () => {
   const { disclosed, resident } = renderPack(published({ catalog: draftCatalog() }));
@@ -38,21 +43,22 @@ test("R45 R5 the action_drafting layer, in disclosed after interface_translation
   assert.equal(layer.body.source, "docs/architecture/BIO_Action_v0_2.md");
   assert.equal(layer.body.section, ACTION_SECTION);
   assert.ok(canonDocuments().has(ACTION_SOURCE), "the Action document is canon");
-  assert.deepEqual(ACTION_DRAFTING_RULES.map((r) => r.rule), [1, 2, 3, 9, 12, 16, 19, 21], "exactly R45's rules, in §4's order");
+  assert.deepEqual(ACTION_DRAFTING_RULES.map((r) => r?.rule), [1, 2, 3, 9, 12, 16, 19, 21], "exactly R45's rules, in §4's order");
   for (const r of ACTION_DRAFTING_RULES) {
+    assert.ok(r);
     const rule = ruleText(r.rule);
     assert.ok(rule.length > 0, `rule ${r.rule} is in §4`);
     assert.ok(norm(rule).startsWith(`${r.rule}. ${norm(r.heading)}`), `rule ${r.rule}'s heading is its own`);
     for (const s of r.sentences) assert.ok(foundIn(rule, s), `rule ${r.rule}: "${s}" is in its paragraph`);
     /* One object per rule: the planning, filing and drafting layers carry the same words. */
     assert.equal(r, ACTION_RULE_TABLE.find((x) => x.rule === r.rule));
-    const shared = [...ACTION_RULES, ...FILING_RULES].find((x) => x.rule === r.rule);
+    const shared = [...ACTION_RULES, ...FILING_RULES].find((x) => x?.rule === r.rule);
     if (shared) assert.equal(r, shared, `rule ${r.rule} is the planning or filing layer's own object`);
   }
   /* What the three drafts turn on: assertions pointed out, the record check, no policy position, no "you have a claim",
      changes only by a member's act, documentation first and the chance to fix, nothing for the group's own benefit,
      the official responsible named. */
-  const all = ACTION_DRAFTING_RULES.flatMap((r) => [r.heading, ...r.sentences]).join(" ");
+  const all = ACTION_DRAFTING_RULES.flatMap((r) => { assert.ok(r); return [r.heading, ...r.sentences]; }).join(" ");
   for (const re of [/never does any of these acts/, /Sentences that read as assertions are pointed out before approval/,
                     /sentence-by-sentence account check/, /never take or propose a policy or vote position/,
                     /A packet never says "you have a claim"/, /What the group chose changes only by a member's act/,
@@ -80,7 +86,7 @@ test("R45 acts: textcheck, infractiondraft and bearingdraft, each the published 
     assert.equal(a.defined_by, "agent-worker R76");
   }
   const relabelled = catalog.map((a) => (a.id === "bearingdraft" ? { ...a, label: "Bearings, relabelled" } : a));
-  assert.equal(actionDraftingLayer(relabelled).body.acts.drafts[2].act.label, "Bearings, relabelled");
+  assert.equal(actionDraftingLayer(relabelled).body.acts.drafts[2]?.act.label, "Bearings, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of DRAFTS) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   for (const id of DRAFTS) assert.ok(!lits.includes(`the ${id} act`));
@@ -106,7 +112,7 @@ test("R45 R9 with none of its acts published, the layer is a stated absence in R
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.action_drafting_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    for (const id of DRAFTS) assert.match(layer.absent_because, new RegExp(id));
+    for (const id of DRAFTS) assert.match(layer.absent_because ?? "", new RegExp(id));
   }
   const { disclosed, resident, version } = renderPack(published());
   assert.equal(disclosed.action_drafting.sourcing, "absent");
@@ -114,8 +120,10 @@ test("R45 R9 with none of its acts published, the layer is a stated absence in R
   const full = renderPack(published({ catalog: draftCatalog() }));
   assert.notEqual(version, full.version);
   /* The digest is over what is rendered: every sentence of the layer is carried, so a moved word moves the version. */
-  for (const r of ACTION_DRAFTING_RULES) for (const s of r.sentences)
-    assert.ok(JSON.stringify(full).includes(JSON.stringify(s).slice(1, -1)), s);
+  for (const r of ACTION_DRAFTING_RULES) {
+    assert.ok(r);
+    for (const s of r.sentences) assert.ok(JSON.stringify(full).includes(JSON.stringify(s).slice(1, -1)), s);
+  }
 });
 
 test("R45 R16 R24 R26 no string of the layer, present or absent, carries control-flow authority, and none names a place", () => {
@@ -136,6 +144,7 @@ test("R45 R16 R24 R26 no string of the layer, present or absent, carries control
 
 /* R48 (T46; N920): the status report task, its act `statusreportassist` (plan-work R8's assistant arm) read on its own. */
 const STATUS = "statusreportassist";
+/** A catalogue with the status report's act added. @param {readonly {readonly id: string}[]} catalog */
 const withStatus = (catalog) => [...catalog, entry(STATUS)];
 
 test("R48 with all four published, the action_drafting layer names statusreportassist (plan-work R8), the catalogue's own entry read by id, and the task's description: each sentence from an item handed to it, nothing read; its load_when adds the status report; named once as a selector (R23)", () => {
@@ -149,11 +158,13 @@ test("R48 with all four published, the action_drafting layer names statusreporta
   assert.deepEqual(acts.drafts.map((a) => a.id), DRAFTS, "R45's three render as R45 says");
   assert.deepEqual(acts.status_report.map((a) => a.id), [STATUS]);
   const [sr] = acts.status_report;
+  assert.ok(sr);
   assert.equal(sr.act, catalog.find((a) => a.id === STATUS), "the catalogue's own entry, unchanged");
   assert.equal(sr.defined_by, "plan-work R8");
   assert.equal(STATUS_REPORT_ACT.id, STATUS);
   assert.ok(!("drafts_absent_because" in layer.body));
   assert.deepEqual(Object.keys(status_report), ["task", "reach"]);
+  assert.ok(!("absent_because" in status_report));
   assert.equal(status_report.task, STATUS_REPORT_TASK);
   /* run-rules R27's reach, its own object read by key: none, only the items handed in. */
   assert.equal(status_report.reach, DRAFT_REACH.statusreport);
@@ -187,8 +198,10 @@ test("R48 with statusreportassist alone absent, the body states it absent in R9'
   assert.equal(three.load_when, LOAD_WHEN, "the load_when names no status report");
   assert.deepEqual(three.body.acts.drafts.map((a) => a.id), DRAFTS);
   assert.deepEqual(three.body.acts.status_report, []);
-  assert.deepEqual(Object.keys(three.body.status_report), ["absent_because"]);
-  assert.match(three.body.status_report.absent_because, new RegExp(STATUS));
+  const unreported = three.body.status_report;
+  assert.deepEqual(Object.keys(unreported), ["absent_because"]);
+  assert.ok(!("task" in unreported));
+  assert.match(unreported.absent_because, new RegExp(STATUS));
   assert.ok(!("drafts_absent_because" in three.body));
   /* The three absent, statusreportassist published: the task renders, and the three are stated absent. */
   for (const catalog of [withStatus(published().catalog), withStatus(draftCatalog(DRAFTS))]) {
@@ -197,8 +210,10 @@ test("R48 with statusreportassist alone absent, the body states it absent in R9'
     assert.equal(alone.load_when, `the member ${STATUS_REPORT_LOAD_WHEN}`);
     assert.deepEqual(alone.body.acts.drafts, []);
     assert.deepEqual(alone.body.acts.status_report.map((a) => a.id), [STATUS]);
-    assert.equal(alone.body.status_report.task, STATUS_REPORT_TASK);
-    for (const id of DRAFTS) assert.match(alone.body.drafts_absent_because, new RegExp(id));
+    const report = alone.body.status_report;
+    assert.ok(!("absent_because" in report));
+    assert.equal(report.task, STATUS_REPORT_TASK);
+    for (const id of DRAFTS) assert.match(alone.body.drafts_absent_because ?? "", new RegExp(id));
     assert.equal(alone.body.rules, ACTION_DRAFTING_RULES);
     for (const s of strings({ ...alone, body: { ...alone.body, acts: undefined } })) assert.deepEqual(controlFlowAuthority(s), [], s);
     assert.equal(renderPack(published({ catalog })).disclosed.action_drafting.sourcing, "authored", "the pack renders");
@@ -268,12 +283,13 @@ test("R46 the procedure_guide layer: with no guide passed, a stated absence in R
   assert.match(layer.load_when, /concerns an action of a kind/);
   assert.equal(layer.body.procedures.length, 1);
   const [proc] = layer.body.procedures;
+  assert.ok(proc);
   assert.equal(proc.kind, "records_request");
   assert.equal(proc.label, LABEL, "the answer's legal-information label, unchanged");
   assert.deepEqual(proc.guides.map((g) => [g.guide, g.origin]),
     [[null, "profile"], ["GUD-2026-abcdefghijklmnop", "group"]], "the answer's order: the profile's first, with no id");
-  assert.equal(proc.guides[0].items, ITEMS, "the items, unchanged, the profile's `after` included");
-  assert.deepEqual(proc.guides[0].items[0].after, ["denied", "partial"]);
+  assert.equal(proc.guides[0]?.items, ITEMS, "the items, unchanged, the profile's `after` included");
+  assert.deepEqual(proc.guides[0]?.items[0]?.after, ["denied", "partial"]);
   assert.ok(!("withheld" in proc) && !("ok" in proc), "a withheld guide is not passed, and nothing of it renders");
   for (const g of proc.guides) {
     assert.deepEqual(Object.keys(g).sort(), ["guide", "items", "kind", "origin"], "the items only: no state or author");
@@ -291,8 +307,10 @@ test("R46 the procedure_guide layer: with no guide passed, a stated absence in R
 });
 
 test("R46 R16 a procedure guide carries no clause of conduct: an item R16 finds, in its route, expect or citation, throws naming the guide and the item, and renderPack renders nothing", () => {
-  for (const [field, text] of [["route", "Keep searching until a reply is found"], ["expect", "Repeat until the office replies"],
-                               ["citation", "at most three passes over the code"]]) {
+  /** @type {["route" | "expect" | "citation", string][]} */
+  const conduct = [["route", "Keep searching until a reply is found"], ["expect", "Repeat until the office replies"],
+                   ["citation", "at most three passes over the code"]];
+  for (const [field, text] of conduct) {
     assert.ok(controlFlowAuthority(text).length > 0, `the scan fires on ${text}`);
     const bad = { route: "File the complaint", citation: "Code § 9", [field]: text };
     const a = answer({ guides: [answer().guides[0], { guide: "GUD-9", origin: "group", items: [...GROUP_ITEMS, bad] }] });
@@ -303,13 +321,17 @@ test("R46 R16 a procedure guide carries no clause of conduct: an item R16 finds,
   const prof = answer({ guides: [{ guide: null, origin: "profile", items: [{ route: "Repeat until the office replies", citation: "Code § 1" }] }] });
   assert.throws(() => procedureGuideLayer(prof), /procedure guide \(the profile's guide for records_request\) item 1 .*carries a clause of conduct/);
   /* The control: a procedure's own words ("must respond within 10 days", "send") are not conduct, and render. */
-  assert.deepEqual(controlFlowAuthority(GROUP_ITEMS[0].expect), []);
+  const [groupItem] = GROUP_ITEMS;
+  assert.ok(groupItem);
+  assert.deepEqual(controlFlowAuthority(groupItem.expect), []);
   assert.doesNotThrow(() => renderPack(published(), { procedure_guides: answer() }));
 });
 
 test("R46 R22 R26 the layer reads no viewer and names no place: the same answer renders the same pack whatever else is passed; no string the layer authors carries control-flow authority", () => {
   const base = renderPack(published(), { procedure_guides: answer() });
-  for (const extra of [{ viewer: "m1" }, { project: "PRJ-1" }])
+  /** @type {AnyFields[]} */
+  const extras = [{ viewer: "m1" }, { project: "PRJ-1" }];
+  for (const extra of extras)
     assert.equal(renderPack(published(extra), { procedure_guides: answer() }).version, base.version);
   assert.equal(packVersion(base), base.version);
   for (const layer of [procedureGuideLayer(null), procedureGuideLayer(answer())]) {

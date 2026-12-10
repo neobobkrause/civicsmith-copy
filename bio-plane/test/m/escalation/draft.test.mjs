@@ -8,23 +8,43 @@ import { consequencesOfRefusal } from "../consequences/fixtures.mjs";
 import { JUDGMENT_KEYS, REASON_MAX } from "../../../src/escalation/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Escalation, DraftAnswer, PursuableRefusal, OpenAnswer, AppendRefusal } from "../../../src/escalation/index.mjs" */
 
-const draftOf = (w, extra = {}) => w.esc.escalationReasonDraft({ determination: w.D, viewer: V("bob"), ...extra });
+/* A provider's answer handed to a stand-in whose stated kind is short of it, and judged fields handed to the draft, whose
+   stated arguments do not take them (R19): each left unstated until its receiver takes what this test hands it (ARCH,
+   PR 2039: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
+
+/** The draft asked of `w`'s determination by bob, at `nowMs` where the caller states one.
+ *  @param {{ readonly esc: Escalation, readonly D?: string | undefined }} w the world's escalation and determination
+ *  @param {number} [nowMs] */
+const draftOf = (w, nowMs) => (nowMs === undefined ? w.esc.escalationReasonDraft({ determination: w.D, viewer: V("bob") })
+  : w.esc.escalationReasonDraft({ determination: w.D, viewer: V("bob"), nowMs }));
+/** @param {string} D */
 const D_LINE = (D) => `Determination ${D} finds the act noncompliant with 2 standards: STD-2026-0001-a, STD-2026-0002-b.`;
 const ACT_LINE = 'The act determined (ACT-2026-0001): "the act", by Town Clerk, City of Port Ellery, on 2026-09-01.';
+/** @param {string} s */
 const STD_LINE = (s) => `Standard ${s} is breached: it requires "what ${s} requires"; the act did "what the act did" `
   + "(reading: diverges; content c1). It was in force at the act's date.";
 
-/** Every key, at any depth, of an answer. */
+/** A value of an answer read as a list, entry by entry. @typedef {readonly unknown[]} AnswerList */
+/** A value of an answer read as a map, member by member. @typedef {{ readonly [key: string]: unknown }} AnswerMap */
+/** @param {unknown} v @returns {v is AnswerList} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is AnswerMap} */
+const isMap = (v) => Boolean(v) && typeof v === "object";
+/** Every key, at any depth, of an answer.
+ *  @param {unknown} v @param {Set<string>} [out] @returns {Set<string>} */
 function keysOf(v, out = new Set()) {
-  if (Array.isArray(v)) for (const x of v) keysOf(x, out);
-  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.add(k); keysOf(x, out); }
+  if (isList(v)) for (const x of v) keysOf(x, out);
+  else if (isMap(v)) for (const [k, x] of Object.entries(v)) { out.add(k); keysOf(x, out); }
   return out;
 }
 
 test("R29 the draft states, part by part and each part naming the record id it was assembled from, the determination and each noncompliant standard it pursues with that standard's basis (never the compliant one), the act determined, each action resting on the determination with its clock entries, and each consequence recorded on it; the text is the parts in order and nothing else", () => {
   const w = seeded();
-  const A = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "named", ...OFFICE.board },
+  const A = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "named", role: OFFICE.board.role, body: OFFICE.board.body },
                        clock: [{ text: "reply due", date: "2026-10-20", basis: "the records rule" }] });
   w.action({ project: w.P, restsOn: ["CONF-2026-0999-determination"] });
   w.parts.set(w.D, [
@@ -38,8 +58,9 @@ test("R29 the draft states, part by part and each part naming the record id it w
       measure: null, period: { from: "2026-02-01", to: "2026-03-01" }, state: "undetermined",
       undetermined: { why: word("consequences.not_in_record") }, causation: { state: "unproven" } },
   ]);
-  const r = draftOf(w, { nowMs: ms("2026-10-01T12:00:00Z") });
+  const r = draftOf(w, ms("2026-10-01T12:00:00Z"));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
+  assert.ok(r.ok);
   const expected = [
     [w.D, D_LINE(w.D)],
     ["ACT-2026-0001", ACT_LINE],
@@ -67,6 +88,7 @@ test("R29 the draft states, part by part and each part naming the record id it w
      determination */
   const v = seeded();
   const none = draftOf(v);
+  assert.ok(none.ok);
   assert.deepEqual(none.parts.slice(4).map((p) => [p.id, p.text]), [
     [v.D, word("escalation.action_resting_determination")],
     [v.D, word("escalation.consequence_breach_recorded")]]);
@@ -83,6 +105,7 @@ test("R29 what could not be read is stated undetermined, never filled: the actio
       disagreement: word("conformance.row_reads_aligns"),
       rows: [{ requires: "", did: "notice given late", reading: "aligns", content: [] }] }] });
   const d = w.determinations.get(w.D);
+  assert.ok(d);
   d.act = { id: null, description: "", actor: {}, evidence: [] };
   const A = w.action({ project: w.P, restsOn: [w.D], counterparty: { state: "unknown" } });
   const B = w.action({ project: w.P, restsOn: [w.D], clock: [{ text: "", date: "2026-10-01", basis: "", status: "" }] });
@@ -90,6 +113,7 @@ test("R29 what could not be read is stated undetermined, never filled: the actio
                       state: null, causation: {} }]);
   const r = draftOf(w);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
+  assert.ok(r.ok);
   assert.deepEqual(r.parts.map((p) => [p.id, p.text]), [
     [w.D, `Determination ${w.D} finds the act noncompliant with 2 standards: STD-a, STD-b.`],
     [w.D, "The act determined: its description could not be read (undetermined), by an office the record does not name "
@@ -111,16 +135,18 @@ test("R29 what could not be read is stated undetermined, never filled: the actio
      their place */
   const refused = actionsForRefusal().unknownRead;
   const unreadable = consequencesOfRefusal({ determination: w.D }).answer;
-  w.stand.actions.actionsFor = () => refused;
-  w.stand.consequences.consequencesOf = () => unreadable;
+  w.stand.actions.actionsFor = () => unstated(refused);
+  w.stand.consequences.consequencesOf = () => unstated(unreadable);
   const u = draftOf(w);
+  assert.ok(u.ok);
   assert.deepEqual(u.parts.slice(4).map((p) => [p.id, p.text]), [
     [w.D, word("escalation.actions_resting_determination")],
     [w.D, word("escalation.consequences_breach_read")]]);
   /* a provider absent altogether answers PROVIDER_UNAVAILABLE, never a draft in part */
   const x = seeded();
-  delete x.esc.deps.consequences;
+  Reflect.deleteProperty(x.esc.deps, "consequences");
   const pu = draftOf(x);
+  assert.ok(!pu.ok);
   assert.deepEqual([pu.ok, pu.reason, pu.provider], [false, "PROVIDER_UNAVAILABLE", "consequences"]);
 });
 
@@ -129,13 +155,15 @@ test("R29 an action resting on the determination that the viewer may not see is 
   const seen = w.action({ project: w.P, restsOn: [w.D] });
   const hidden = w.action({ project: w.P, restsOn: [w.D], clock: [{ date: "2026-09-10", text: "reply due" }] });
   w.actionHidden.add(hidden);
-  const bob = draftOf(w, { nowMs: ms("2026-10-01T00:00:00Z") });
+  const bob = draftOf(w, ms("2026-10-01T00:00:00Z"));
   assert.equal(bob.ok, true);
+  assert.ok(bob.ok);
   assert.ok(!bob.text.includes(hidden) && !bob.parts.some((p) => p.id === hidden), "withheld whole");
   assert.ok(!bob.text.includes("2026-09-10"), "its clock with it");
   assert.deepEqual(bob.parts.filter((p) => p.id.startsWith("ACTN-")).map((p) => p.id), [seen, seen]);
   /* negative control: alice may see it, and is answered it with its passed date */
   const alice = w.esc.escalationReasonDraft({ determination: w.D, nowMs: ms("2026-10-01T00:00:00Z"), viewer: V("alice") });
+  assert.ok(alice.ok);
   assert.deepEqual(alice.parts.filter((p) => p.id === hidden).map((p) => p.text), [
     `Action ${hidden} (request_for_comment) rests on the determination, addressed to Town Clerk, City of Port Ellery; its state is active.`,
     `Action ${hidden}'s clock entry "reply due" is due 2026-09-10, on the basis "the rule", pending.`,
@@ -145,7 +173,9 @@ test("R29 an action resting on the determination that the viewer may not see is 
   const only = u.action({ project: u.P, restsOn: [u.D] });
   const read = u.stand.actions.actionRead;
   u.stand.actions.actionRead = (a) => (a.id === only && a.now !== undefined ? noSuchAction(a.id) : read(a));
-  assert.deepEqual(draftOf(u).parts.slice(4).map((p) => p.text), [word("escalation.action_resting_determination"),
+  const onlyLeftOut = draftOf(u);
+  assert.ok(onlyLeftOut.ok);
+  assert.deepEqual(onlyLeftOut.parts.slice(4).map((p) => p.text), [word("escalation.action_resting_determination"),
     word("escalation.consequence_breach_recorded")]);
 });
 
@@ -155,29 +185,39 @@ test("R29 every date passed without a response is read at nowMs by actions R12's
     { text: "reply due", date: "2026-09-20", basis: "the records rule" },
     { text: "second reply due", date: "2026-09-25", basis: "the records rule" },
     { text: "answered", date: "2026-09-01", basis: "the records rule", status: "met" }] });
-  const passed = (r) => r.parts.filter((p) => p.text.startsWith("The date ")).map((p) => [p.id, p.text]);
+  /** @param {DraftAnswer | PursuableRefusal} r */
+  const passed = (r) => { assert.ok(r.ok); return r.parts.filter((p) => p.text.startsWith("The date ")).map((p) => [p.id, p.text]); };
   /* at the end of the 20th, local time (03:00Z less a second), it has not passed; at the start of the 21st it has; the
      met entry never does; the UTC day is never the rule */
-  assert.deepEqual(passed(draftOf(w, { nowMs: ms("2026-09-21T02:59:59Z") })), []);
-  assert.deepEqual(passed(draftOf(w, { nowMs: ms("2026-09-21T03:00:00Z") })),
+  assert.deepEqual(passed(draftOf(w, ms("2026-09-21T02:59:59Z"))), []);
+  assert.deepEqual(passed(draftOf(w, ms("2026-09-21T03:00:00Z"))),
                    [[A, `The date 2026-09-20 on action ${A} passed without a response: the entry is still pending on 2026-09-21.`]]);
-  assert.deepEqual(passed(draftOf(w, { nowMs: ms("2026-09-26T03:00:00Z") })), [
+  assert.deepEqual(passed(draftOf(w, ms("2026-09-26T03:00:00Z"))), [
     [A, `The date 2026-09-20 on action ${A} passed without a response: the entry is still pending on 2026-09-26.`],
     [A, `The date 2026-09-25 on action ${A} passed without a response: the entry is still pending on 2026-09-26.`]]);
   /* with no zone held for the office's local day, whether a date passed is undetermined, and said so */
   w.record.setSetting("jurisdiction_profiles", [], "test");
-  assert.deepEqual(passed(draftOf(w, { nowMs: ms("2026-12-01T00:00:00Z") })), []);
-  assert.ok(draftOf(w, { nowMs: ms("2026-12-01T00:00:00Z") }).text.includes(word("escalation.whether_date_action", { date: "2026-09-20", id: A })));
+  assert.deepEqual(passed(draftOf(w, ms("2026-12-01T00:00:00Z"))), []);
+  const undetermined = draftOf(w, ms("2026-12-01T00:00:00Z"));
+  assert.ok(undetermined.ok);
+  assert.ok(undetermined.text.includes(word("escalation.whether_date_action", { date: "2026-09-20", id: A })));
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
   /* each clock entry stated, the met one with its status */
-  assert.ok(draftOf(w).text.includes(`Action ${A}'s clock entry "answered" is due 2026-09-01, on the basis "the records rule", met.`));
+  const stated = draftOf(w);
+  assert.ok(stated.ok);
+  assert.ok(stated.text.includes(`Action ${A}'s clock entry "answered" is due 2026-09-01, on the basis "the records rule", met.`));
   /* no nowMs: the instance clock, whatever it is when asked */
   w.clock.now = "2026-09-20T12:00:00Z";
-  assert.deepEqual([passed(draftOf(w)), draftOf(w).as_of], [[], "2026-09-20T12:00:00Z"]);
+  const first = draftOf(w);
+  const second = draftOf(w);
+  assert.ok(second.ok);
+  assert.deepEqual([passed(first), second.as_of], [[], "2026-09-20T12:00:00Z"]);
   w.clock.now = "2026-09-22T00:00:00Z";
   assert.deepEqual(passed(draftOf(w)).length, 1);
   /* actionRead is asked at the same instant */
-  assert.equal(w.calls.actionRead.at(-1).now, ms("2026-09-22T00:00:00Z"));
+  const lastRead = w.calls.actionRead.at(-1);
+  assert.ok(lastRead);
+  assert.equal(lastRead.now, ms("2026-09-22T00:00:00Z"));
 });
 
 test("R29 R17 the draft is labelled machine work through record-grammar's proposalLabel for escalation_reason, in the state machine_proposed, and writes nothing; it is never a reason until a member sends it, as offered or edited, as R1's reason, recorded as the member's own", () => {
@@ -185,27 +225,41 @@ test("R29 R17 the draft is labelled machine work through record-grammar's propos
   w.action({ project: w.P, restsOn: [w.D], clock: [{ date: "2026-09-10" }] });
   const before = w.snapshot();
   const r = draftOf(w);
+  assert.ok(r.ok);
   assert.deepEqual(r.label, proposalLabel("system", "escalation_reason"));
   assert.deepEqual([r.label.state, r.label.machine_work], ["machine_proposed", true]);
   assert.match(r.label.says, /machine work/);
   assert.deepEqual(w.snapshot(), before, "writes nothing");
   assert.equal(w.count("escalations"), 0);
   /* it is offered, never sent: the status reads neither, and no escalation exists until a member opens one */
-  assert.equal(w.esc.escalationStatus({ determination: w.D, viewer: V("bob") }).status, "neither");
+  const status = w.esc.escalationStatus({ determination: w.D, viewer: V("bob") });
+  assert.ok(status.ok);
+  assert.equal(status.status, "neither");
   /* a member sends it as offered: the reason recorded is theirs, attributed to them, the draft's words as sent */
   const o = w.esc.escalationOpen({ determination: w.D, reason: r.text, author: V("bob"), viewer: V("bob") });
   assert.equal(o.ok, true, JSON.stringify(o).slice(0, 300));
+  assert.ok(o.ok);
   const read = w.esc.escalationRead({ id: o.id, viewer: V("bob") });
-  assert.deepEqual([read.opened_reason, read.opened_by, read.history[0].author, read.history[0].reason],
+  assert.ok(read.ok);
+  const opening = read.history[0];
+  assert.ok(opening);
+  assert.deepEqual([read.opened_reason, read.opened_by, opening.author, opening.reason],
                    [r.text, V("bob"), V("bob"), r.text]);
-  assert.ok(!("label" in read.history[0]) && !("draft" in read.history[0]), "the recorded reason carries no machine label");
+  assert.ok(!("label" in opening) && !("draft" in opening), "the recorded reason carries no machine label");
   /* or edited: what the member sends is what is recorded */
   const v = seeded();
-  const edited = `${draftOf(v).text}\nWe raise it because the notice never came.`;
+  const offered = draftOf(v);
+  assert.ok(offered.ok);
+  const edited = `${offered.text}\nWe raise it because the notice never came.`;
   const o2 = v.esc.escalationOpen({ determination: v.D, reason: edited, author: V("alice"), viewer: V("alice") });
-  assert.equal(v.esc.escalationRead({ id: o2.id, viewer: V("alice") }).opened_reason, edited);
+  assert.ok(o2.ok);
+  const read2 = v.esc.escalationRead({ id: o2.id, viewer: V("alice") });
+  assert.ok(read2.ok);
+  assert.equal(read2.opened_reason, edited);
   /* a machine may read the draft but never send it */
-  assert.equal(v.esc.escalationOpen({ determination: v.D, reason: draftOf(v).text, author: MACHINE, viewer: MACHINE }).reason,
+  const machineRead = draftOf(v);
+  assert.ok(machineRead.ok);
+  assert.equal(v.esc.escalationOpen({ determination: v.D, reason: machineRead.text, author: MACHINE, viewer: MACHINE }).reason,
                "MACHINE_CANNOT_OPEN");
   /* the draft stays offered with an escalation open: it is not R1's ALREADY_OPEN, which asks of an opening */
   assert.equal(draftOf(v).ok, true);
@@ -216,11 +270,15 @@ test("R29 refusals, as R1 asks them and answered exactly as R1 answers them: NO_
   w.member("dave");
   w.join(w.P, "dave", "invited");
   const before = w.snapshot();
+  /** @param {unknown} determination @param {string} [who]
+   *  @returns {[DraftAnswer | PursuableRefusal, OpenAnswer | PursuableRefusal | AppendRefusal]} */
   const both = (determination, who = "bob") => [
     w.esc.escalationReasonDraft({ determination, viewer: V(who) }),
     w.esc.escalationOpen({ determination, reason: "Worth pursuing.", author: V(who), viewer: V(who) })];
+  /** @param {unknown} determination @param {string} code @param {string} [who] */
   const same = (determination, code, who) => {
     const [draft, open] = both(determination, who);
+    assert.ok(!draft.ok);
     assert.equal(draft.reason, code, String(determination));
     assert.deepEqual(draft, open, `${code}: R1's own answer`);
   };
@@ -249,13 +307,15 @@ test("R29 R19 no answer of the draft carries a significance, severity, priority,
   w.parts.set(w.D, [{ id: "CONS-1", standard: "STD-2026-0001-a", affected: { kind: "fund", description: "a fund" },
                       measure: { unit: "money", value: 1 }, period: { from: "2026-01-01", to: "2026-02-01" }, state: "assessed",
                       causation: { state: "unproven" } }]);
-  const answers = [draftOf(w), draftOf(w, { nowMs: ms("2026-12-01T00:00:00Z") }), draftOf(w, { significance: "high", score: 9 }),
+  const answers = [draftOf(w), draftOf(w, ms("2026-12-01T00:00:00Z")), w.esc.escalationReasonDraft(unstated({ determination: w.D, viewer: V("bob"), significance: "high", score: 9 })),
                    w.esc.escalationReasonDraft({ determination: "CONF-none", viewer: V("bob") })];
   for (const a of answers) {
     const keys = keysOf(a);
     for (const k of JUDGMENT_KEYS) assert.ok(!keys.has(k), `${k} in ${JSON.stringify(a).slice(0, 200)}`);
   }
-  for (const a of answers.slice(0, 3))
+  for (const a of answers.slice(0, 3)) {
+    assert.ok(a.ok);
     assert.doesNotMatch(a.text, /significan|severe|severity|priorit|urgen|\brank|score|serious|important/i);
+  }
   assert.deepEqual(answers[2], answers[0], "a judged input is ignored: it changes nothing in the answer");
 });

@@ -9,17 +9,23 @@ import { watchedByRefusal } from "../following/fixtures.mjs";
 import { fresh, reader, ofKind, snapshot, texts } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { NOTICE_KINDS, WATCHED_ITEMS_MAX, WATCHED_PAGE } from "../../../src/notice-producers/index.mjs";
+/** @import { NoticeAnswer, NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
 
 const NOW = "2026-10-06T12:00:00Z";
 const DOC = "INFO-2026-0001-minutes", HIDDEN = "INFO-2026-0002-hidden", PERSON = "ENT-2026-0001";
 const MARK = "2026-10-01T09:00:00Z";
 
 /* A browse answering the asking viewer's own watches (R85), and a watchedBy answering whose marks are set (R35). */
+/** What a test's world holds: each viewer's watches, each item's marks by member, and the items as browse lists them.
+ *  @typedef {{watches?: {[viewer: string]: string[]}, marks?: {[id: string]: {[member: string]: string}}, items?: {[id: string]: object}}} Spec */
+/** What the stand-in browse is asked. @typedef {{viewer: string, only?: string, after?: string | null, limit?: number}} Asked */
+/** @param {Spec} [spec] */
 function stand({ watches = {}, marks = {}, items = {} } = {}) {
+  /** @type {Asked[]} */
   const asked = [];
   return {
     asked,
-    retrieval: { browse: (a) => {
+    retrieval: { browse: (/** @type {Asked} */ a) => {
       asked.push(a);
       const mine = (watches[a.viewer] || []).map((id) => items[id]).filter(Boolean);
       const start = a.after ? Number(a.after) : 0, page = mine.slice(start, start + (a.limit ?? 50));
@@ -27,11 +33,13 @@ function stand({ watches = {}, marks = {}, items = {} } = {}) {
       return { ok: true, kinds: [], only: a.only, items: page, count: page.length, limit: a.limit ?? 50, truncated: more, next: more ? String(start + page.length) : null };
     } },
     following: { policyChanges: () => ({ ok: true, changes: [], cursor: null }), dutyWatchEndAt: () => null,
-      watchedBy: (id) => ({ ok: true, watchers: Object.entries(marks[id] || {}).map(([member, at]) => ({ member, at })) }) },
+      watchedBy: (/** @type {string} */ id) => ({ ok: true, watchers: Object.entries(marks[id] || {}).map(([member, at]) => ({ member, at })) }) },
   };
 }
+/** @param {string} last_changed @param {string} [title] */
 const doc = (last_changed, title = "Minutes of the 1 October meeting") => ({ kind: "document", id: DOC, title, last_changed, new: false, watched: true, flagged: null });
 
+/** @param {Spec} spec @param {NoticeProducersDeps} [over] */
 function setup(spec, over = {}) {
   const w = world();
   w.project("PROJ-2026-0001-alpha", ["alice"]);
@@ -40,6 +48,7 @@ function setup(spec, over = {}) {
   const n = fresh(w.host, { membership: w.membership, retrieval: s.retrieval, following: s.following, ...over });
   return { w, n, s, ...reader(n) };
 }
+/** @param {NoticeAnswer} r */
 const told = (r) => ofKind(r, "watched-changed");
 
 test("R24 a member watches a document; it changes after her mark: one item with the document's title; read again: no second item; a second change: one more", () => {
@@ -48,6 +57,7 @@ test("R24 a member watches a document; it changes after her mark: one item with 
   const first = told(read("alice", { now: NOW }));
   assert.equal(first.length, 1);
   const it = first[0];
+  assert.ok(it);
   assert.equal(it.id, `FINDING::watched-changed::${DOC}::2026-10-05T10:00:00Z`);
   assert.equal(it.class, "FINDING");
   assert.equal(NOTICE_KINDS["watched-changed"], "FINDING");
@@ -66,7 +76,7 @@ test("R24 a member watches a document; it changes after her mark: one item with 
   items[DOC] = doc("2026-10-06T08:00:00Z");
   const second = told(read("alice", { now: NOW }));
   assert.deepEqual(second.map((i) => i.id), [`FINDING::watched-changed::${DOC}::2026-10-06T08:00:00Z`]);
-  assert.notEqual(second[0].id, it.id);
+  assert.notEqual(second[0]?.id, it.id);
 });
 
 test("R24 control: a change before her mark, or at it, makes none; an item another member watches and she does not makes none for her; a hidden document is never listed", () => {
@@ -106,6 +116,7 @@ test("R24 an entity's last_changed is its creation instant, never later than a m
 test("R24 says nothing of what changed or what it means; its sentences are the words.json keys filled, and a year not the current one is named", () => {
   const { read } = setup({ watches: { "member:alice": [DOC] }, marks: { [DOC]: { alice: "2025-01-01T00:00:00Z" } }, items: { [DOC]: doc("2025-12-31T10:00:00Z") } });
   const [it] = told(read("alice", { now: NOW }));
+  assert.ok(it);
   assert.equal(it.detail, word("queue.watched-changed.detail", { date: word("date.daymonthyear", { day: "31", month: word("date.month.december"), year: "2025" }) }));
   assert.doesNotMatch(it.summary + it.detail, /\b(edited|deleted|added|removed|violat\w*|overdue)\b/i);
 });
@@ -128,9 +139,10 @@ test("R24 R1 a browse or watchedBy that throws, or answers undetermined, contrib
   const spec = { watches: { "member:alice": [DOC] }, marks: { [DOC]: { alice: MARK } }, items: { [DOC]: doc("2026-10-05T10:00:00Z") } };
   const boom = () => { throw new Error("down"); };
   const base = stand(spec);
+  /** @type {[string, NoticeProducersDeps][]} */
   const cases = [
     ["retrieval", { retrieval: { browse: boom } }],
-    ["retrieval", { retrieval: { browse: ({ only }) => ({ ok: true, only, items: [], undetermined: { why: "no module registered" }, truncated: false, next: null }) } }],
+    ["retrieval", { retrieval: { browse: (/** @type {{only?: unknown}} */ { only }) => ({ ok: true, only, items: [], undetermined: { why: "no module registered" }, truncated: false, next: null }) } }],
     ["retrieval", { retrieval: { browse: () => browseViewerMissing() } }],
     ["following", { following: { ...base.following, watchedBy: boom } }],
     ["following", { following: { ...base.following, watchedBy: () => watchedByRefusal() } }],

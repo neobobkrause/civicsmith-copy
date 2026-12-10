@@ -1,5 +1,5 @@
 {
-  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "6f93fe2116eefa3b74484fda0c13a6d372ec0a92" },
+  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "7cd5287188597d97c369c91c603575ad14f07614" },
   "state": { "url": "https://p4-state.believeinoakland.workers.dev", "product": "civicsmith" },
   "tranche_branch": "p4-tranche",
   "node": "26.10.0",
@@ -30,7 +30,7 @@
     "remove": "node bio-plane/scripts/dev-copy.mjs remove"
   },
   "process_folder": "process/",
-  "language_reader": { "name": "typescript", "version": "5.6.3", "source": ["**/*.mjs"], "exclude": ["**/vendor/**", "**/dist/**", "release/**", "newgroup/src/release.mjs", "bio-plane/src/case-checker/program.mjs", "ocr-worker/src/tesslib.mjs"] },
+  "language_reader": { "name": "typescript", "version": "5.6.3", "source": ["**/*.mjs"], "exclude": ["**/vendor/**", "**/dist/**", "release/**", "build/plan/**", "newgroup/src/release.mjs", "bio-plane/src/case-checker/program.mjs", "ocr-worker/src/tesslib.mjs"] },
   "governing": [
     { "group": "record-arch", "kind": "subject", "dir": "process/decisions/arch/" },
     { "group": "record-owner", "kind": "subject", "dir": "process/decisions/owner/" },

@@ -7,6 +7,12 @@
  * and never updated (R18). Every table is declared to record-core's purge (K23). No row stores a significance,
  * severity, priority, urgency or score (R19). */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** A table's declaration to record-core's purge (its R21, R46): its name and the columns keying a row to a bundle.
+ *  @typedef {Readonly<{ name: string, keys: readonly string[] }>} EscalationTable */
+
+/** R18, R20, R21, R27: the tables' statements, run by `migrateEscalation`. @type {string} */
 export const ESCALATION_SCHEMA = `
 -- One row per escalation: what it pursues and where it stands. Rewritten from the document at each promotion.
 CREATE TABLE IF NOT EXISTS escalations (
@@ -91,7 +97,7 @@ CREATE TABLE IF NOT EXISTS escalation_declines_to_open (
 `;
 
 /** R20 (K23): the tables, as record-core's `declarePurge` takes them. A single-bundle purge of an escalation clears its
- *  rows; the whole-store form clears every row. */
+ *  rows; the whole-store form clears every row. @type {readonly EscalationTable[]} */
 export const ESCALATION_TABLES = Object.freeze([
   { name: "escalations", keys: ["escalation_id"] },
   { name: "escalation_moves", keys: ["escalation_id"] },
@@ -103,8 +109,12 @@ export const ESCALATION_TABLES = Object.freeze([
 
 /* The columns added after a store was first written (R1's opening reason, R9's attachment reason; DEC-88, DEC-89):
    nullable, so a row written before them reads none. */
+/** @type {readonly (readonly [string, string, string])[]} */
 const ADDITIVE_COLUMNS = Object.freeze([["escalations", "opened_reason", "TEXT"], ["escalation_attachments", "reason", "TEXT"]]);
 
+/** Creates this module's tables, and adds the columns added after a store was first written, to a table created
+ *  before them; safe to run again.
+ *  @param {SqlHandle} sql the store's SQL @returns {void} */
 export function migrateEscalation(sql) {
   const bare = ESCALATION_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

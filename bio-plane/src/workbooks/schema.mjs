@@ -3,6 +3,12 @@
  * new id prefix). Nothing is stored but the file's cells, the engine's results, the members' acts and the sources'
  * references (R17): no number is computed into a row here. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** One table's declaration, with its classes (record-core R21).
+ *  @typedef {{readonly name: string, readonly keys: ReadonlyArray<string>, readonly purge: string, readonly expunge: string,
+ *    readonly export: string, readonly sight: string, readonly derive: string, readonly version_chain: boolean}} WorkbookTable */
+
 export const WORKBOOKS_SCHEMA = `
 -- R1: a workbook held in a project, with the question and period it answers, the capture's origin as provenance
 -- states it, its author, and the facts of the file lint reads (its sheets with their hidden state, hidden rows and
@@ -103,10 +109,11 @@ CREATE TABLE IF NOT EXISTS workbook_checks (
 CREATE INDEX IF NOT EXISTS workbook_checks_wb ON workbook_checks(capture_sha, project);
 `;
 
+/** @param {string} name @param {{version_chain?: boolean}} [cls] @returns {WorkbookTable} */
 const table = (name, cls = {}) => Object.freeze({ name, keys: ["project"], purge: "clear", expunge: "none", export: "yes",
   sight: "source", derive: "stored", version_chain: false, ...cls });
 
-/** R18: the declarations, each with its classes (record-core R21). */
+/** R18: the declarations, each with its classes (record-core R21). @type {ReadonlyArray<WorkbookTable>} */
 export const WORKBOOKS_TABLES = Object.freeze([
   table("workbooks"),
   table("workbook_cells"),
@@ -117,6 +124,7 @@ export const WORKBOOKS_TABLES = Object.freeze([
   table("workbook_checks", { version_chain: true }),
 ]);
 
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateWorkbooks(sql) {
   const bare = WORKBOOKS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";")) if (s.trim()) sql.exec(s);

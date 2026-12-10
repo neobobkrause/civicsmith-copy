@@ -7,6 +7,9 @@
 import { say } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** One check row (DEC-49): its C-number, where it fires, and the canned translation its code is rendered in.
+ *  @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+
 /* ===========================================================================
  * PL-9 / D-222 OPTION C — THE MEANING-GRAIN READ'S REFUSALS.
  *
@@ -26,6 +29,7 @@ import { localize } from "../setup-words/index.mjs";
  * here, because a hand copy agrees at zero cost and this project has measured
  * that five times.
  * ========================================================================= */
+/** @type {{readonly MEANING_ROWS_NO_ARM: CheckRow, readonly MEANING_ROWS_UNKNOWN_ARM: CheckRow}} */
 export const MEANING_READ_CHECKS = {
   /* No grain was named at all. The op cannot fall back to a default arm: `leg`
      and `resolves` read different tables and answer different questions, and
@@ -48,6 +52,7 @@ export const MEANING_READ_CHECKS = {
 
 /* The two act-shape rows (C-33) that are a selection's own, split out of `ACT_SHAPE_CHECKS` with their numbers
    unchanged: the refusals of `selectionResolve`, which every act that takes a selection reaches. */
+/** @type {{readonly NO_SUCH_SELECTION: CheckRow, readonly SET_MOVED: CheckRow, readonly SELECTION_NOT_YOURS: CheckRow}} */
 export const SELECTION_CHECKS = {
   NO_SUCH_SELECTION: {
     check: 'C-33.20',

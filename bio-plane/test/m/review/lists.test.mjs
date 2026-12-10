@@ -3,12 +3,18 @@
    that module merges. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standard, P, Q, V, SECRET } from "./fixture.mjs";
+import { standard, P, Q, V, SECRET, drafted, granted } from "./fixture.mjs";
 import { caseAuthoringOf } from "../../../src/case-authoring/index.mjs";
+/** @import { Review, DraftAnswer, DraftList, ReviewRefusal } from "../../../src/review/index.mjs" */
 
-const draft = (w, extra = {}, author = "ann", project = P) => w.r.act({ act: "draft", author, project, statement: "S", ...extra });
-const grant = (w, d, n, author = "ann", until) => w.r.act({ act: "grant", author, draft: d.draftId, recipient: `R${n}`, secretSha: SECRET(n),
-                                                            ...(until ? { until } : {}) });
+/** @param {{r: Review}} w @param {{[field: string]: unknown}} [extra] @param {string} [author] @param {string} [project] */
+const draft = (w, extra = {}, author = "ann", project = P) => drafted(w.r.act({ act: "draft", author, project, statement: "S", ...extra }));
+/** @param {{r: Review}} w @param {DraftAnswer} d @param {number} n @param {string} [author] @param {string} [until] */
+const grant = (w, d, n, author = "ann", until) => granted(w.r.act({ act: "grant", author, draft: d.draftId, recipient: `R${n}`, secretSha: SECRET(n),
+                                                            ...(until ? { until } : {}) }));
+/* the list as the test expects it, or the test fails */
+/** @param {DraftList | ReviewRefusal} a @returns {DraftList} */
+const listed = (a) => { if (a.ok !== true) throw new Error(`expected a list: ${JSON.stringify(a)}`); return a; };
 
 test("R19: each draft of the list states what it has prepared and published, as case-authoring's draftEditions answers for the draft's case identity; a draft never prepared states nulls (editions)", () => {
   const w = standard();
@@ -22,7 +28,7 @@ test("R19: each draft of the list states what it has prepared and published, as 
          : { prepared: null, published: null, case: null };
   };
   w.calls.editions.length = 0;
-  const l = w.r.list({ project: P, viewer: V("ann") });
+  const l = listed(w.r.list({ project: P, viewer: V("ann") }));
   const by = Object.fromEntries(l.drafts.map((d) => [d.draft_id, d.editions]));
   assert.deepEqual(by[prepared.draftId], { prepared: 1, published: null, case: "CASE-2026-0002" });
   assert.deepEqual(by[published.draftId], { prepared: null, published: { edition: 1, address }, case: "CASE-2026-0001" });
@@ -37,7 +43,7 @@ test("R19: a list whose case-authoring cannot answer states nulls for every draf
   const w = standard();
   draft(w);
   w.ca.editions = () => { throw new Error("no answer"); };
-  assert.deepEqual(w.r.list({ project: P, viewer: V("ann") }).drafts[0].editions, { prepared: null, published: null, case: null });
+  assert.deepEqual(listed(w.r.list({ project: P, viewer: V("ann") })).drafts[0]?.editions, { prepared: null, published: null, case: null });
 });
 
 test("R19 (C48): a draft prepared for a new case states that case id as editions.case, from the real draftEditions, with no preparation it states case null (editions, case)", () => {
@@ -47,7 +53,7 @@ test("R19 (C48): a draft prepared for a new case states that case id as editions
   w.st.sql.exec(`INSERT INTO case_documents (case_id, edition, text, draft_id) VALUES (?, ?, ?, ?)`,
                 "CASE-2026-0003", 1, "prepared", prepared.draftId);
   w.ca.editions = (args) => caseAuthoringOf(w.host, { record: w.record, membership: w.membership, storage: w.st }).draftEditions(args);
-  const by = Object.fromEntries(w.r.list({ project: P, viewer: V("ann") }).drafts.map((d) => [d.draft_id, d.editions]));
+  const by = Object.fromEntries(listed(w.r.list({ project: P, viewer: V("ann") })).drafts.map((d) => [d.draft_id, d.editions]));
   assert.deepEqual(by[prepared.draftId], { prepared: 1, published: null, case: "CASE-2026-0003" });
   assert.deepEqual(by[never.draftId], { prepared: null, published: null, case: null }, "control: a draft never prepared");
 });
@@ -57,7 +63,7 @@ test("R43: sharedDraftsByProject answers, for each project asked, the count of t
   w.project("PROJ-2026-0003-r", { owners: ["ann"] });
   w.project("PROJ-2026-0004-s", { owners: ["ann"] });
   const R = "PROJ-2026-0003-r", S = "PROJ-2026-0004-s";
-  const at = (i) => { w.clock.now = `2026-09-28T0${i}:00:00.000Z`; };
+  const at = (/** @type {number} */ i) => { w.clock.now = `2026-09-28T0${i}:00:00.000Z`; };
   const d1 = draft(w), d2 = draft(w), d3 = draft(w);                       // P: d1, d2 shared (d1 twice), d3 not
   at(1); grant(w, d1, 1); at(2); grant(w, d1, 2); at(3); grant(w, d2, 3);
   const e = draft(w, {}, "ann", S); at(4); grant(w, e, 4);                 // S: one; R: none
@@ -83,7 +89,7 @@ test("R43: sharedDraftsByProject answers, for each project asked, the count of t
 test("R43: a grant revoked, lapsed, or dead because its case edition is published is not counted; the newest is the newest live one", () => {
   const w = standard();
   w.publishedCase("CASE-2026-0001", P, 1);
-  const at = (i) => { w.clock.now = `2026-09-28T0${i}:00:00.000Z`; };
+  const at = (/** @type {number} */ i) => { w.clock.now = `2026-09-28T0${i}:00:00.000Z`; };
   const named = draft(w, { caseId: "CASE-2026-0001" }), revoked = draft(w), lapsing = draft(w), live = draft(w);
   at(1); grant(w, named, 1); at(2); const gr = grant(w, revoked, 2); at(3); grant(w, lapsing, 3, "ann", "2026-09-28T05:00:00.000Z");
   at(4); grant(w, live, 4);

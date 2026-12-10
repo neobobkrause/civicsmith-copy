@@ -3,10 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CIVICSMITH_TEST_SET } from "../../../src/run-rules/index.mjs";
-import { world, bar, VERIFIED_CHECK, Q, Q2, DOC, DOC2, HDOC, PROJ, HPROJ, ENT, CAP, CAP2, HCAP, CALLER } from "./fixture.mjs";
+import { world, bar, VERIFIED_CHECK, entry, Q, Q2, DOC, DOC2, HDOC, PROJ, HPROJ, ENT, CAP, CAP2, HCAP, CALLER } from "./fixture.mjs";
 import { EXPLORE_BEARINGS, EXPLORE_FALSE_ALARM_MAX } from "../../../src/question-explorer/index.mjs";
 import { ACCEPTANCE_FORMS } from "../../../src/record-grammar/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { ExploreRefusal, FindAnswer } from "../../../src/question-explorer/index.mjs" */
 
+/** A find recorded (R4): the test fails on a refusal. @param {ExploreRefusal | FindAnswer} r @returns {FindAnswer} */
+const found = (r) => (r.ok ? r : assert.fail(JSON.stringify(r)));
+/** A refusal's code, where the answer has one. @param {object} r @returns {unknown} */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** The leg an accepted find proposes (R6), where the answer has one. @param {object} r @returns {unknown} */
+const legOf = (r) => ("leg" in r ? r.leg : undefined);
+/** @param {World} w @param {string} run @param {{bearing?: string, how?: string, kind?: string, ref?: string, at?: string, run?: never, caller?: never}} [over] */
 const gauge = (w, run, over = {}) =>
   w.p.find({ run, kind: "capture", ref: CAP, bearing: "supports", how: "the minutes record the vote", caller: CALLER, ...over });
 
@@ -16,32 +25,32 @@ test("R4: each find (a capture, content row or connection the run located) is ga
   w.draw(Q, PROJ);
   w.legEarning.writeBasis(Q, [{ target: DOC, role: "supports" }]);
   const o = await w.openRun("group");
-  const a = gauge(w, o.run);
+  const a = found(gauge(w, o.run));
   assert.deepEqual(a.gauge, { bearing: "supports", how: "the minutes record the vote", false_alarm_rate: 0.1,
                               gold_set: "civicsmith@1", label: "machine", enabled_by: "group", untested: null });
   assert.deepEqual(a.against, { currents: [{ project: PROJ, current: `reading of ${PROJ}` }], legs: 1 }, "the live basis it was gauged against");
   assert.equal(a.step, o.step, "found under the run's step");
   w.content("CNT-1", DOC2, CAP2);
-  assert.equal(w.p.find({ run: o.run, kind: "content", ref: "CNT-1", bearing: "cuts_against", how: "the passage says otherwise", caller: CALLER }).gauge.bearing, "cuts_against");
+  assert.equal(found(w.p.find({ run: o.run, kind: "content", ref: "CNT-1", bearing: "cuts_against", how: "the passage says otherwise", caller: CALLER })).gauge.bearing, "cuts_against");
   w.conns.push({ a_capture_sha: CAP, b_capture_sha: CAP2, entity_id: ENT, a_bundle_id: DOC, b_bundle_id: DOC2 });
-  const c = w.p.find({ run: o.run, kind: "connection", ref: { a: CAP2, b: CAP, entity: ENT }, bearing: "unclear", how: "both name the clerk", caller: CALLER });
+  const c = found(w.p.find({ run: o.run, kind: "connection", ref: { a: CAP2, b: CAP, entity: ENT }, bearing: "unclear", how: "both name the clerk", caller: CALLER }));
   assert.equal(c.ref, `${[CAP, CAP2].sort().join(":")}:${ENT}`);
   assert.deepEqual(EXPLORE_BEARINGS, ["supports", "cuts_against", "unclear"]);
   /* Negative controls: a bearing outside the three, no account of how, a kind outside the three, an unheld find. */
-  assert.equal(gauge(w, o.run, { bearing: "strong" }).code, "EXPLORE_BEARING_INVALID");
-  assert.equal(gauge(w, o.run, { how: " " }).code, "EXPLORE_BEARING_INVALID");
-  assert.equal(gauge(w, o.run, { kind: "score" }).code, "EXPLORE_FIND_UNKNOWN");
-  assert.equal(gauge(w, o.run, { ref: "0".repeat(64) }).code, "EXPLORE_FIND_UNKNOWN");
-  assert.equal(gauge(w, o.run).already, true, "the same find under the run answers its first record");
+  assert.equal(codeOf(gauge(w, o.run, { bearing: "strong" })), "EXPLORE_BEARING_INVALID");
+  assert.equal(codeOf(gauge(w, o.run, { how: " " })), "EXPLORE_BEARING_INVALID");
+  assert.equal(codeOf(gauge(w, o.run, { kind: "score" })), "EXPLORE_FIND_UNKNOWN");
+  assert.equal(codeOf(gauge(w, o.run, { ref: "0".repeat(64) })), "EXPLORE_FIND_UNKNOWN");
+  assert.equal(found(gauge(w, o.run)).already, true, "the same find under the run answers its first record");
 });
 
 test("R4: the gauge is never a grade, never stored as a score, and never hides, ranks or orders what members see", async () => {
   const w = await world().standard();
   const o = await w.openRun("group");
   gauge(w, o.run);
-  const cols = w.rows(`PRAGMA table_info(explore_finds)`).map((c) => c.name);
+  const cols = w.rows(`PRAGMA table_info(explore_finds)`).map((c) => String(c.name));
   assert.ok(!cols.some((c) => /score|grade|rank|weight|confidence/.test(c)), `no score column: ${cols}`);
-  const f = w.p.findsFor({ viewer: "member:alice" }).finds[0];
+  const f = entry(w.p.findsFor({ viewer: "member:alice" }).finds);
   assert.ok(!Object.keys(f).some((k) => /score|grade|rank|weight|confidence/.test(k)));
   /* Negative control: an unclear find is offered exactly as a supporting one is. */
   const w2 = await world().standard();
@@ -62,12 +71,12 @@ test("R5: findsFor answers each find, once (keyed per find and question), to eac
   gauge(w, o.run);
   const alice = w.p.findsFor({ viewer: "member:alice" }).finds;
   assert.equal(alice.length, 1);
-  assert.equal(alice[0].key, `explore-find:${alice[0].find}:${Q}`);
-  assert.deepEqual([alice[0].label, alice[0].by, alice[0].enabled_by], ["machine", "system", `project:${PROJ}`], "alice owns the paying account");
+  assert.equal(entry(alice).key, `explore-find:${entry(alice).find}:${Q}`);
+  assert.deepEqual([entry(alice).label, entry(alice).by, entry(alice).enabled_by], ["machine", "system", `project:${PROJ}`], "alice owns the paying account");
   const bob = w.p.findsFor({ viewer: "member:bob" }).finds;
   assert.equal(bob.length, 1);
-  assert.equal("enabled_by" in bob[0], false, "bob does not own the paying account");
-  assert.ok(!JSON.stringify(bob[0]).includes(PROJ), "never labelled a project's");
+  assert.equal("enabled_by" in entry(bob), false, "bob does not own the paying account");
+  assert.ok(!JSON.stringify(entry(bob)).includes(PROJ), "never labelled a project's");
   assert.equal(w.p.findsFor({ viewer: "member:carol" }).finds.length, 0, "negative control: not a recipient");
   /* A recipient who may not see the find's document is not offered it. */
   w.p.find({ run: o.run, kind: "capture", ref: HCAP, bearing: "unclear", how: "x", caller: CALLER });
@@ -93,38 +102,40 @@ test("R6: a find's only doors are a member's: dismiss (the queue's in a drawing 
   w.project(PROJ, ["alice"], { owners: ["alice"], setting: "discoverable" });
   w.draw(Q, PROJ);
   const o = await w.openRun("group");
-  const { find } = gauge(w, o.run);
+  const { find } = found(gauge(w, o.run));
   const doors = w.p.findDoors({ find, question: Q, viewer: "member:alice" });
-  assert.deepEqual(doors.doors.map((d) => d.door), ["dismiss", "accept", "hypothesis", "step"]);
-  assert.match(doors.doors[0].by, /queue R27/, "alice draws on it through a project");
-  assert.equal(w.p.findDoors({ find, question: Q, viewer: "member:bob" }).doors[0].by, "findMute", "bob follows outside every project");
+  assert.deepEqual(doors?.doors.map((d) => d.door), ["dismiss", "accept", "hypothesis", "step"]);
+  assert.match(entry(doors?.doors ?? []).by, /queue R27/, "alice draws on it through a project");
+  assert.equal(w.p.findDoors({ find, question: Q, viewer: "member:bob" })?.doors[0]?.by, "findMute", "bob follows outside every project");
   assert.equal(w.p.findDoors({ find, question: Q, viewer: "member:carol" }), null, "not offered to carol");
   const before = w.snapshot();
   /* Accept, as found: the acceptance record and the leg her own promotion carries; no leg written. */
   const acc = w.p.findAccept({ find, question: Q, form: "as_proposed", by: "member:alice" });
+  if (!("accepted" in acc)) return assert.fail(JSON.stringify(acc));
   assert.deepEqual([acc.ok, acc.accepted.form, acc.accepted.by, acc.wrote_leg], [true, "as_proposed", "member:alice", false]);
   assert.deepEqual(acc.leg, { question: Q, target: DOC, note: "the minutes record the vote" });
   const after = w.snapshot();
-  for (const t of Object.keys(before).filter((t) => t !== "explore_doors"))
-    assert.equal(after[t], before[t], `${t} unchanged: no leg, grade, conclusion or hypothesis`);
+  for (const t of [...before.keys()].filter((t) => t !== "explore_doors"))
+    assert.equal(after.get(t), before.get(t), `${t} unchanged: no leg, grade, conclusion or hypothesis`);
   assert.equal(w.p.findsFor({ viewer: "member:alice" }).finds.length, 0, "accepted, no longer offered to her");
-  assert.equal(w.p.findMute({ find, question: Q, by: "member:alice" }).code, "EXPLORE_NO_SUCH_FIND");
+  assert.equal(codeOf(w.p.findMute({ find, question: Q, by: "member:alice" })), "EXPLORE_NO_SUCH_FIND");
   /* Edited carries her words; own_instead carries none. */
   const ed = w.p.findAccept({ find, question: Q, form: "edited", edit: "my reading of it", by: "member:bob" });
-  assert.equal(ed.leg.note, "my reading of it");
+  const edLeg = "leg" in ed ? ed.leg : undefined;
+  assert.equal(edLeg?.note, "my reading of it");
   w.content("CNT-1", DOC2, CAP2);
-  const passage = w.p.find({ run: o.run, kind: "content", ref: "CNT-1", bearing: "unclear", how: "a passage", caller: CALLER }).find;
-  assert.deepEqual(w.p.findAccept({ find: passage, question: Q, form: "as_proposed", by: "member:alice" }).leg,
+  const passage = found(w.p.find({ run: o.run, kind: "content", ref: "CNT-1", bearing: "unclear", how: "a passage", caller: CALLER })).find;
+  assert.deepEqual(legOf(w.p.findAccept({ find: passage, question: Q, form: "as_proposed", by: "member:alice" })),
                    { question: Q, target: DOC2, content_id: "CNT-1", note: "a passage" }, "a passage's leg names its document and row");
-  assert.equal(w.p.findAccept({ find: passage, question: Q, form: "own_instead", by: "member:bob" }).leg, null, "her own instead: no leg proposed");
+  assert.equal(legOf(w.p.findAccept({ find: passage, question: Q, form: "own_instead", by: "member:bob" })), null, "her own instead: no leg proposed");
   const own = w.p.findAccept({ find, question: Q, form: "own_instead", by: "member:carol" });
-  assert.equal(own.code, "EXPLORE_NO_SUCH_FIND", "carol is not a recipient");
+  assert.equal(codeOf(own), "EXPLORE_NO_SUCH_FIND", "carol is not a recipient");
   assert.deepEqual(ACCEPTANCE_FORMS, ["as_proposed", "edited", "own_instead"]);
   /* Negative controls: a machine, an unknown form, `edited` without words, a find not offered. */
-  assert.equal(w.p.findAccept({ find, question: Q, form: "as_proposed", by: CALLER }).code, "EXPLORE_ACCEPT_INVALID");
-  assert.equal(w.p.findAccept({ find, question: Q, form: "approve", by: "member:alice" }).code, "EXPLORE_ACCEPT_INVALID");
-  assert.equal(w.p.findAccept({ find, question: Q, form: "edited", by: "member:alice" }).code, "EXPLORE_ACCEPT_INVALID");
-  assert.equal(w.p.findAccept({ find, question: Q, form: "own_instead", by: "member:carol" }).code, "EXPLORE_NO_SUCH_FIND");
+  assert.equal(codeOf(w.p.findAccept({ find, question: Q, form: "as_proposed", by: CALLER })), "EXPLORE_ACCEPT_INVALID");
+  assert.equal(codeOf(w.p.findAccept({ find, question: Q, form: "approve", by: "member:alice" })), "EXPLORE_ACCEPT_INVALID");
+  assert.equal(codeOf(w.p.findAccept({ find, question: Q, form: "edited", by: "member:alice" })), "EXPLORE_ACCEPT_INVALID");
+  assert.equal(codeOf(w.p.findAccept({ find, question: Q, form: "own_instead", by: "member:carol" })), "EXPLORE_NO_SUCH_FIND");
 });
 
 test("R6: a follower outside every drawing project mutes a find; a participant of a drawing project dismisses it through the queue, not here", async () => {
@@ -133,11 +144,12 @@ test("R6: a follower outside every drawing project mutes a find; a participant o
   w.project(PROJ, ["alice"], { owners: ["alice"], setting: "discoverable" });
   w.draw(Q, PROJ);
   const o = await w.openRun("group");
-  const { find } = gauge(w, o.run);
-  assert.equal(w.p.findMute({ find, question: Q, by: "member:bob" }).muted, true);
+  const { find } = found(gauge(w, o.run));
+  const mute = w.p.findMute({ find, question: Q, by: "member:bob" });
+  assert.equal("muted" in mute ? mute.muted : undefined, true);
   assert.equal(w.p.findsFor({ viewer: "member:bob" }).finds.length, 0, "muted, no longer offered to him");
   assert.equal(w.p.findsFor({ viewer: "member:alice" }).finds.length, 1, "his mute is his alone");
-  assert.equal(w.p.findMute({ find, question: Q, by: "member:alice" }).code, "EXPLORE_MUTE_IN_PROJECT");
+  assert.equal(codeOf(w.p.findMute({ find, question: Q, by: "member:alice" })), "EXPLORE_MUTE_IN_PROJECT");
 });
 
 test("R7: finds are offered only while the gate is open: the explorer passed its bar on Civicsmith's test investigations, its false-alarm rate at most 20% and recorded, and run-rules R19 lets investigate and the explorer's use deploy; closed, findsFor answers nothing and counts nothing, and no member is offered exploring", async () => {
@@ -147,7 +159,8 @@ test("R7: finds are offered only while the gate is open: the explorer passed its
   gauge(w, o.run);
   const open = w.p.findsFor({ viewer: "member:alice" });
   assert.equal(open.finds.length, 1);
-  for (const [name, shut] of [
+  /** @type {[string, () => void][]} each cause that shuts the gate */
+  const causes = [
     ["no record", () => { w.testBars = [bar("investigate")]; }],
     ["not passed", () => { w.testBars = [bar("investigate"), bar("explore", { passed: false })]; }],
     ["false alarms above 20%", () => { w.testBars = [bar("investigate"), bar("explore", { false_alarm_rate: 0.21 })]; }],
@@ -155,7 +168,8 @@ test("R7: finds are offered only while the gate is open: the explorer passed its
     ["an earlier version of the set", () => { w.testBars = [bar("investigate"), bar("explore", { set_version: 0 })]; }],
     ["investigate's bar not held", () => { w.testBars = [bar("explore")]; }],
     ["investigate's chain not verified", () => { w.verifications = []; }],
-  ]) {
+  ];
+  for (const [name, shut] of causes) {
     shut();
     assert.equal(w.p.gate().open, false, name);
     assert.deepEqual(w.p.findsFor({ viewer: "member:alice" }), { ok: true, finds: [], truncated: false }, `${name}: nothing, no count`);
@@ -175,7 +189,7 @@ test("R11: a group's own test investigations measure the explorer too; the resul
   const w = await world().standard();
   w.groupResults = [{ matter: "a test matter", false_alarm_rate: 0.5, passed: false }];
   const r = w.p.groupTestResults({ viewer: "member:alice" });
-  assert.deepEqual(r.results, w.groupResults);
+  assert.deepEqual(r?.results, w.groupResults);
   assert.deepEqual(w.calledAs("groupTestResults")[0], { part: "explore", viewer: "member:alice" });
   assert.equal(w.p.groupTestResults({ viewer: "member:stranger" }), null, "negative control: not a member of the team");
   assert.equal(w.p.groupTestResults({ viewer: CALLER }), null);
@@ -195,10 +209,10 @@ test("R14: a find that cuts against what the question's members hold is offered 
   w.p.find({ run: o.run, kind: "content", ref: "CNT-1", bearing: "supports", how: "the passage records it passed", caller: CALLER, at: "2026-10-10T09:02:00Z" });
   const items = w.p.findsFor({ viewer: "member:alice" }).finds;
   assert.deepEqual(items.map((f) => f.bearing), ["supports", "cuts_against"], "newest first, whatever the bearing");
-  const shape = (f) => Object.keys(f).sort();
-  assert.deepEqual(shape(items[0]), shape(items[1]), "the same item");
-  assert.equal(items[0].says, items[1].says);
-  assert.equal(items[0].label, items[1].label);
+  const shape = (/** @type {object} */ f) => Object.keys(f).sort();
+  assert.deepEqual(shape(entry(items, 0)), shape(entry(items, 1)), "the same item");
+  assert.equal(entry(items, 0).says, entry(items, 1).says);
+  assert.equal(entry(items, 0).label, entry(items, 1).label);
   /* Negative control: swap the bearings; the order is unchanged (time decides, never bearing). */
   const w2 = await world().standard();
   const o2 = await w2.openRun("group");

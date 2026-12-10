@@ -22,6 +22,7 @@ test("R45 R27 ground answers a basis with no legs through actNoBasis, and writes
   const w = world(); w.inquiry("INQ-2026-0002-e");
   const before = w.text("INQ-2026-0002-e");
   const r = w.k.ground({ target: "INQ-2026-0002-e", grounds: [], viewer: "admin", author: V("alice") });
+  if (r.ok) return assert.fail("not refused");   /* an act that lands is no NO_BASIS refusal: the comparison below would fail */
   const { detail, ...rest } = r;
   assert.deepEqual({ ...rest, detail: typeof detail }, { ...actNoBasis("x", { target: "INQ-2026-0002-e" }), detail: "string" });
   assert.equal(w.text("INQ-2026-0002-e"), before);

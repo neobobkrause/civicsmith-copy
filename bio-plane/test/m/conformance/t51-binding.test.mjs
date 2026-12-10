@@ -8,6 +8,7 @@ import { scene } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 import { standardBindingUndetermined } from "./fixtures.mjs";
 
+/** `fn`'s answer, asserting it wrote nothing. @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 test("R43: noncompliant against an ordinance declared with a start and no end, the body given as text, is STANDARD_BINDING_UNDETERMINED (C-113.45), binds undetermined, its detail saying why and that the member settles it on the standard's page, writing nothing", () => {

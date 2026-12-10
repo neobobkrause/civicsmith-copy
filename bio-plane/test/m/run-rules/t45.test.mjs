@@ -10,13 +10,17 @@ import { DRAFT_KINDS, ACTION_DRAFT_KINDS, DRAFT_REACH, DRAFT_MODE, ACTION_DRAFTS
 import { WORD } from "./words.mjs";
 import { refusal } from "./helpers.mjs";
 
+/** @type {ReadonlyArray<"textcheck" | "infractiondraft" | "bearingdraft">} */
 const ACTION = ["textcheck", "infractiondraft", "bearingdraft"];
+/** @type {ReadonlyArray<"own_words" | "translation" | "case_account" | "account_check" | "bearing_note">} */
 const EARLIER = ["own_words", "translation", "case_account", "account_check", "bearing_note"];
 /* R27 (T46; N920) and R33 (T48; N670): the kinds after the action drafts, under draft's own flag (t46.test.mjs and
    t48.test.mjs hold them) */
 const LATER = ["statusreport", "reading"];
 const UNKNOWN = ["", "draft", "text_check", "TextCheck", "infraction_draft", "bearing", " textcheck", "statusreportdraft",
                  "__proto__", "toString", null, undefined, 3, true, ["textcheck"], { kind: "textcheck" }];
+/** Whether `list` holds `x`, asked of any value. @param {readonly unknown[]} list @param {unknown} x */
+const among = (list, x) => list.includes(x);
 
 test("R27: DRAFT_KINDS gains textcheck, infractiondraft and bearingdraft after R25's three, frozen and named by DRAFT_MODE; each is R21's mode in every other respect — no run, no run row, read-only, ASK_BOUNDS, no mode and no flag of its own name, the test bar held per kind (draft:<kind>)", () => {
   assert.deepEqual([...DRAFT_KINDS], [...EARLIER, ...ACTION, ...LATER]);
@@ -36,6 +40,7 @@ test("R27: DRAFT_KINDS gains textcheck, infractiondraft and bearingdraft after R
     /* the test bar is held per kind */
     assert.ok(TEST_BAR_PARTS.includes(`draft:${k}`), k);
     const SET = { id: "fixture", version: 1, matters: [{ id: "M1" }] };
+    /** @param {string} part */
     const bar = (part) => ({ part, set: "fixture", set_version: 1, false_alarm_rate: 0, passed: true, graded_by: "h", at: "t" });
     assert.equal(partDeployableOn(SET, `draft:${k}`, { testBars: [bar(`draft:${k}`)] }), true, k);
     for (const other of ACTION.filter((x) => x !== k))
@@ -73,7 +78,9 @@ test("R27: DRAFT_REACH — textcheck reads nothing of the record, given only the
     /^through the asking member's grant, only the matter's own record the member may see: its plan, actions, correspondence and findings/);
   assert.match(DRAFT_REACH.bearingdraft.means,
     /^through the asking member's grant, only the action and the reply it is asked about, with the request's claims/);
-  for (const k of ["infractiondraft", "bearingdraft"]) {
+  /** @type {Array<"infractiondraft" | "bearingdraft">} */
+  const granted = ["infractiondraft", "bearingdraft"];
+  for (const k of granted) {
     assert.match(DRAFT_REACH[k].means, /the record reads the grant already admits \(credentials' AI_GRANT_OPS, no op added\)/, k);
     assert.match(DRAFT_REACH[k].means, /no write op of any module$/, k);
   }
@@ -95,7 +102,7 @@ test("R27: draftMayRead is true for infractiondraft and bearingdraft whatever su
   for (const k of ["infractiondraft", "bearingdraft"]) assert.equal(draftMayRead({ kind: k }), true, k);
   assert.equal(draftMayRead({ kind: "textcheck" }), false);
   /* inherited keys are no arguments */
-  assert.equal(draftMayRead(Object.create({ kind: "infractiondraft" })), false);
+  assert.equal(draftMayRead({ __proto__: { kind: "infractiondraft" } }), false);
   for (const x of [undefined, null, 3, "infractiondraft", [], () => 1]) assert.equal(draftMayRead(x), false, String(x));
 });
 
@@ -118,14 +125,16 @@ test("R27: the action drafts deploy by one flag of their own, action_drafts, fal
 
 test("R27: draftKindDeployed({kind, flags}) — an action draft only when both draft's flag and action_drafts are exactly true; R22's and R25's kinds, and T46's statusreport, exactly when draft's flag is; an unknown kind false; a flag left out takes today's value (T46: draft true, action_drafts false); never throws", () => {
   const VALUES = [true, false, undefined, "true", 1, null];
+  /** today's action_drafts flag, read as any value: @type {unknown} */
+  const actionToday = ACTION_DRAFTS.deployed;
   for (const kind of [...DRAFT_KINDS, ...UNKNOWN]) for (const draft of VALUES) for (const action of VALUES)
     for (const leave of [[], ["draft"], ["action_drafts"], ["draft", "action_drafts"]]) {
       const flags = {};
       if (!leave.includes("draft")) flags.draft = draft;
       if (!leave.includes("action_drafts")) flags.action_drafts = action;
       const d = leave.includes("draft") ? DRAFT_MODE.deployed === true : draft === true;
-      const a = leave.includes("action_drafts") ? ACTION_DRAFTS.deployed === true : action === true;
-      const want = ACTION.includes(kind) ? d && a : [...EARLIER, ...LATER].includes(kind) ? d : false;
+      const a = leave.includes("action_drafts") ? actionToday === true : action === true;
+      const want = among(ACTION, kind) ? d && a : among([...EARLIER, ...LATER], kind) ? d : false;
       const got = draftKindDeployed({ kind, flags });
       assert.equal(typeof got, "boolean");
       assert.equal(got, want, JSON.stringify({ kind, flags }));
@@ -133,8 +142,8 @@ test("R27: draftKindDeployed({kind, flags}) — an action draft only when both d
   /* today (T46): draft's flag true, action_drafts false — every kind but the action drafts is deployed */
   assert.deepEqual([DRAFT_MODE.deployed, ACTION_DRAFTS.deployed], [true, false]);
   for (const kind of DRAFT_KINDS) {
-    assert.equal(draftKindDeployed({ kind }), !ACTION.includes(kind), kind);
-    assert.equal(draftKindDeployed({ kind, flags: {} }), !ACTION.includes(kind), kind);
+    assert.equal(draftKindDeployed({ kind }), !among(ACTION, kind), kind);
+    assert.equal(draftKindDeployed({ kind, flags: {} }), !among(ACTION, kind), kind);
   }
   /* draft's flag alone never deploys an action draft; action_drafts alone deploys nothing */
   for (const kind of ACTION) {
@@ -148,9 +157,9 @@ test("R27: draftKindDeployed({kind, flags}) — an action draft only when both d
     assert.equal(draftKindDeployed({ kind, flags: { draft: false, action_drafts: true } }), false, kind);
   }
   /* own keys only; anything that is not a request is false */
-  assert.equal(draftKindDeployed({ kind: "textcheck", flags: Object.create({ draft: true, action_drafts: true }) }), false);
-  assert.equal(draftKindDeployed({ kind: "own_words", flags: Object.create({ draft: false }) }), true, "an inherited false is no flag");
-  assert.equal(draftKindDeployed(Object.create({ kind: "own_words", flags: { draft: true } })), false);
+  assert.equal(draftKindDeployed({ kind: "textcheck", flags: { __proto__: { draft: true, action_drafts: true } } }), false);
+  assert.equal(draftKindDeployed({ kind: "own_words", flags: { __proto__: { draft: false } } }), true, "an inherited false is no flag");
+  assert.equal(draftKindDeployed({ __proto__: { kind: "own_words", flags: { draft: true } } }), false);
   for (const x of [undefined, null, 3, "textcheck", [], () => 1]) assert.equal(draftKindDeployed(x), false, String(x));
   /* flags that are no map are no flags: today's values answer */
   for (const flags of [null, 3, "x", [true]]) assert.equal(draftKindDeployed({ kind: "own_words", flags }), DRAFT_MODE.deployed, String(flags));
@@ -158,8 +167,9 @@ test("R27: draftKindDeployed({kind, flags}) — an action draft only when both d
 
 /* R28 (K2820, K2822; ai-runs R77): the re-examination run's rows, and originAllowed reading the run's mode. */
 test("R28, R31: C-109 gains AI_RUN_REEXAM_NEEDS_RESPONSE (C-109.13) and AI_RUN_REEXAM_OPEN (C-109.14), each in DEC-83's sentence-then-remedy form (since T46 words.json's refusal.<CODE>, R31), minted by ai-runs at is-airun-open-reexam and read here by key; no other number taken", () => {
-  const want = { AI_RUN_REEXAM_NEEDS_RESPONSE: "C-109.13", AI_RUN_REEXAM_OPEN: "C-109.14" };
-  for (const [code, n] of Object.entries(want)) {
+  /** @type {Array<["AI_RUN_REEXAM_NEEDS_RESPONSE" | "AI_RUN_REEXAM_OPEN", string]>} */
+  const want = [["AI_RUN_REEXAM_NEEDS_RESPONSE", "C-109.13"], ["AI_RUN_REEXAM_OPEN", "C-109.14"]];
+  for (const [code, n] of want) {
     const row = AI_RUN_PLAN_CHECKS[code];
     assert.ok(row, code);
     assert.deepEqual(Object.keys(row).sort(), ["check", "translation", "where"], code);
@@ -170,9 +180,11 @@ test("R28, R31: C-109 gains AI_RUN_REEXAM_NEEDS_RESPONSE (C-109.13) and AI_RUN_R
     /* DEC-83: the sentence (what happened), then the remedy (what to do) */
     const sentences = row.translation.split(/(?<=\.) /);
     assert.equal(sentences.length, 2, code);
-    assert.match(sentences[0], /^Nothing was started: /, code);
+    const [sentence, remedy] = sentences;
+    if (sentence === undefined || remedy === undefined) assert.fail(code);
+    assert.match(sentence, /^Nothing was started: /, code);
     assert.equal(row.translation, WORD(`refusal.${code}`), `${code}: R31, words.json's own sentence`);
-    assert.match(sentences[1], /^(Record|Wait)\b/, `${code}: the remedy follows`);
+    assert.match(remedy, /^(Record|Wait)\b/, `${code}: the remedy follows`);
     assert.doesNotMatch(row.translation, /\b[A-Z][A-Z_]{3,}\b/, `${code}: plain words`);
   }
   assert.match(AI_RUN_CHECKS.AI_RUN_REEXAM_NEEDS_RESPONSE.translation, /needs to know which reply/);

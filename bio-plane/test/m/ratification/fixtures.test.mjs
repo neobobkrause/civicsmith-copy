@@ -5,13 +5,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { preflightRefusal, noCaseDocument } from "./fixtures.mjs";
+/** @import { PreflightAnswer } from "../../../src/ratification/index.mjs" */
+
+/** A pre-flight the test requires to be determined: its refusals, or the test fails here. @param {PreflightAnswer} a */
+const determined = (a) => { if (!a.ok) return assert.fail(`the pre-flight was undetermined: ${JSON.stringify(a)}`); return a; };
 
 test("R18, R19 (fixture preflightRefusal): the pre-flight for a signer holding no attesting key lists NO_ATTESTING_KEY with its code, the signer and its remedy; the same pre-flight for the owner lists none", async () => {
   const f = await preflightRefusal();
-  assert.deepEqual([f.refusal.ok, f.refusal.reason, f.refusal.code, f.refusal.signer], [false, "NO_ATTESTING_KEY", "NO_ATTESTING_KEY", "bo"]);
-  assert.equal(typeof f.refusal.detail === "string" || typeof f.refusal.remedy === "string" || typeof f.refusal.translation === "string", true);
-  assert.equal(f.preflight.refusals.some((r) => r.reason === "NO_ATTESTING_KEY"), true);
-  assert.equal(f.control.refusals.some((r) => r.reason === "NO_ATTESTING_KEY"), false, "control: a signer holding a key is not refused for it");
+  /* the listed refusal is one of several kinds; each member is read where the kind carries it (none where it does not) */
+  const r = f.refusal;
+  assert.deepEqual([r.ok, r.reason, "code" in r ? r.code : undefined, "signer" in r ? r.signer : undefined], [false, "NO_ATTESTING_KEY", "NO_ATTESTING_KEY", "bo"]);
+  assert.equal(typeof ("detail" in r ? r.detail : undefined) === "string" || typeof ("remedy" in r ? r.remedy : undefined) === "string"
+               || typeof ("translation" in r ? r.translation : undefined) === "string", true);
+  assert.equal(determined(f.preflight).refusals.some((r) => r.reason === "NO_ATTESTING_KEY"), true);
+  assert.equal(determined(f.control).refusals.some((r) => r.reason === "NO_ATTESTING_KEY"), false, "control: a signer holding a key is not refused for it");
 });
 
 test("R32 (fixture noCaseDocument): the store's casedocument read answers a stranger, a wrong secret and a missing case alike NO_CASE_DOCUMENT; a member and a live grant holder read the document", async () => {

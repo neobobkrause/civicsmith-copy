@@ -5,9 +5,19 @@ import assert from "node:assert/strict";
 import { world, FM, S, WHY } from "./world.mjs";
 import { BIAS_MANIFEST_LIMIT_MAX } from "../../../src/bias/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { AdoptArgs, SqlRow } from "../../../src/bias/index.mjs" */
+
+/** A row the read found.
+ *  @param {SqlRow | null} r @returns {SqlRow} */
+const found = (r) => {
+  if (!r) throw new TypeError("Cannot read properties of null (reading 'bundle_sha')");
+  return r;
+};
 
 const A = "BIAS-2026-0001-a", I = "BIAS-2026-0003-inst", J = "BIAS-2026-0000-proj", P = "PROJ-2026-0001-p";
+/** @type {AdoptArgs} */
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
+/** @type {AdoptArgs} */
 const OWNER = { reason: WHY, author: "owner", identity: "member:owner", viewer: "member:owner" };
 const PROJ = { type: "project", id: P };
 
@@ -24,8 +34,9 @@ async function lensWorld() {
   w.bias.biasAdopt({ bundleId: A, ...ADMIN });
   w.bias.biasAdopt({ bundleId: I, ...ADMIN });
   w.bias.biasAdopt({ bundleId: J, scope: "project", scopeId: P, ...OWNER });
-  w.sif = (statement, scope = PROJ, viewer = "member:owner") => w.bias.statementInForce({ statement, scope, viewer });
-  return w;
+  /** @param {unknown} statement @param {unknown} [scope] @param {unknown} [viewer] */
+  const sif = (statement, scope = PROJ, viewer = "member:owner") => w.bias.statementInForce({ statement, scope, viewer });
+  return { ...w, sif };
 }
 
 test("R49: in force for a project scope — each statement of the effective set answers in_force true with its kind, text, bundle, level and the lens's hash; a removed, replaced or nullifying id answers false", async () => {
@@ -87,7 +98,7 @@ test("R49: no lens in force, a pin at proposed, a retired set: in_force false; a
   assert.equal(w.bias.statementInForce({ statement: "s1", viewer: "admin" }).in_force, false, "a proposed pin puts nothing in force");
   w.promote(A, FM(A, { statements: [S("s1")], current_state: "adopted", prior_state: "proposed" }));
   assert.equal(w.bias.statementInForce({ statement: "s1", viewer: "admin" }).in_force, true, "adopted: in force");
-  const pin = w.row(`SELECT bundle_sha FROM bias_adoptions`).bundle_sha;
+  const pin = found(w.row(`SELECT bundle_sha FROM bias_adoptions`)).bundle_sha;
   w.sql.exec(`UPDATE bias_adoptions SET bundle_sha='0000'`);
   const u = w.bias.statementInForce({ statement: "s1", viewer: "admin" });
   assert.deepEqual([u.ok, u.in_force, u.kind, u.text, u.statements_sha], [true, null, null, null, null]);
@@ -122,6 +133,6 @@ test("R49: a missing or malformed statement id or scope answers in_force false a
     assert.equal(w.bias.statementInForce({ statement: "s1", scope, viewer: "member:owner" }).in_force, false, JSON.stringify(scope));
   assert.equal(w.bias.statementInForce().in_force, false, "no argument at all");
   const r = w.sif("s1");
-  assert.equal(typeof r.then, "undefined", "synchronous: an answer, not a promise");
+  assert.equal("then" in r ? typeof r.then : "undefined", "undefined", "synchronous: an answer, not a promise");
   assert.equal(w.dump(), before, "writes nothing");
 });

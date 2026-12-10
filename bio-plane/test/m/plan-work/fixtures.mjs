@@ -2,6 +2,7 @@
    in place of plan-work's answers. Each is made by this module's real code, over the real modules it uses (./fixture.mjs),
    each time a test calls one, and is never stored. */
 import { world } from "./fixture.mjs";
+/** @import { WatchReaderFn } from '../../../src/plan-work/index.mjs' */
 
 /** R9: `registerWatchReader`, the one registration of the module that reads the plan's watches. `registered` is the first
  *  registration (`{ok: true, module}`); `again` a second one, by that module or another (`LISTENER_DECLARED`, one registration
@@ -9,6 +10,7 @@ import { world } from "./fixture.mjs";
  *  (`LISTENER_MALFORMED`), each made on a world of its own so that no registration precedes them. */
 export function watchReaderRegistrar() {
   const w = world();
+  /** @type {WatchReaderFn} */
   const reader = () => [];
   const registered = w.pw.registerWatchReader("following", reader);
   const again = w.pw.registerWatchReader("monitoring", reader);

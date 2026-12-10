@@ -29,6 +29,7 @@ import { resolveVersion, versionSites } from "../../scripts/resolve-version.mjs"
 import { REPO_ROOT, discoverMembers } from "../../scripts/fleet-bundle.mjs";
 
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   ok ? pass++ : fail++;
@@ -38,9 +39,12 @@ const t = (name, got, want) => {
 
 console.log("\n--- resolve-version: one version across the plane and every member ---");
 
-/** A synthetic repo root: the plane plus named members, each at a given version. */
+/** A synthetic repo root: the plane plus named members, each at a given version.
+ *  @param {string | null} planeVersion null: a package.json that declares none
+ *  @param {{[name: string]: string}} members @returns {string} */
 function tree(planeVersion, members) {
   const root = mkdtempSync(join(tmpdir(), "rv-"));
+  /** @param {string} dir @param {string | null} version @param {boolean} marker */
   const write = (dir, version, marker) => {
     mkdirSync(join(root, dir), { recursive: true });
     if (version !== undefined) {
@@ -59,8 +63,15 @@ function tree(planeVersion, members) {
   return root;
 }
 
+/** @type {string[]} */
 const roots = [];
-const mk = (...a) => { const r = tree(...a); roots.push(r); return r; };
+/** @param {string | null} planeVersion @param {{[name: string]: string}} members */
+const mk = (planeVersion, members) => { const r = tree(planeVersion, members); roots.push(r); return r; };
+/** A finding the arm reads, which must be there. @param {string | undefined} v @returns {string} */
+const textOf = (v) => {
+  if (v === undefined) throw new TypeError("Cannot read properties of undefined (reading 'includes')");
+  return v;
+};
 
 try {
   /* ARM 1 — a tree that agrees resolves, and finds every site. */
@@ -107,7 +118,7 @@ try {
   {
     const r = resolveVersion(mk(null, { "pdf-worker": "0.1.0" }));
     t("ARM 5: an authority declaring no version refuses instead of defaulting",
-      [r.ok, r.version, r.findings[0].includes("THE authority")], [false, null, true]);
+      [r.ok, r.version, textOf(r.findings[0]).includes("THE authority")], [false, null, true]);
   }
 
   /* ARM 6 — THE SUITE CAN FAIL. An agreeing tree must NOT be reported as

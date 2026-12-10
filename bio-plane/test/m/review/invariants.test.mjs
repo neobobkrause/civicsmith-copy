@@ -1,7 +1,7 @@
 /* review: the invariants (R20, R21, R23, R24, R25). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standard, P, V, SECRET } from "./fixture.mjs";
+import { standard, P, V, SECRET, drafted, granted, copied, refused } from "./fixture.mjs";
 import { REVIEW_COPY_CHECKS, REVIEW_MARKING, REVIEW_TABLES, REVIEW_LIST_MAX, noReviewCopy, caseIdentitySentence,
          statedEdition, reviewOwns } from "../../../src/review/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -13,16 +13,31 @@ import * as publication from "../../../src/publication/index.mjs";
 import * as caseAuthoring from "../../../src/case-authoring/index.mjs";
 import * as caseInputs from "../../../src/case-inputs/index.mjs";
 import { DRAFTS_READ_MAX } from "../../../src/case-inputs/index.mjs";
+/** @import { Review, ReviewCopy, CaseIdentity } from "../../../src/review/index.mjs" */
+/** @import { ReviewCheckCode } from "../../../src/review/checks.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** What these helpers use of a world: its module, and the publication rows and case document the test writes.
+ *  @typedef {{r: Review, publishedCase: (caseId: string, project: string, editions?: number) => void,
+ *    caseDocument: (caseId: string, edition: number) => string | null}} World */
+/** A copy among the answers. @param {unknown} x @returns {x is ReviewCopy} */
+const isCopy = (x) => !!x && typeof x === "object" && "kind" in x && x.kind === "review-copy";
+/** A code of this module's catalogue. @param {string} k @returns {k is ReviewCheckCode} */
+const isCode = (k) => k in REVIEW_COPY_CHECKS;
+/** A row the test expects. @param {Row | null} row */
+const one = (row) => { assert.ok(row); return row; };
 
 /** Every act and read, over two drafts (one naming a case), a grant, a revocation, comments and the list. */
+/** @param {World} w */
 function battery(w) {
+  /** @type {unknown[]} */
   const out = [];
+  /** @template T @param {T} r @returns {T} */
   const keep = (r) => { out.push(r); return r; };
   w.publishedCase("CASE-2026-0001", P, 1);
-  const a = keep(w.r.act({ act: "draft", author: "ed", project: P, statement: "S", caseId: "CASE-2026-0001", targets: ["INQ-1"] }));
-  const b = keep(w.r.act({ act: "draft", author: "ann", project: P, statement: "T", newCase: true }));
+  const a = keep(drafted(w.r.act({ act: "draft", author: "ed", project: P, statement: "S", caseId: "CASE-2026-0001", targets: ["INQ-1"] })));
+  const b = keep(drafted(w.r.act({ act: "draft", author: "ann", project: P, statement: "T", newCase: true })));
   keep(w.r.act({ act: "draft", author: "ann", draft: a.draftId, statement: "S2", caseId: "CASE-2026-0001" }));
-  const g = keep(w.r.act({ act: "grant", author: "ann", draft: a.draftId, recipient: "Reporter", secretSha: SECRET(1) }));
+  const g = keep(granted(w.r.act({ act: "grant", author: "ann", draft: a.draftId, recipient: "Reporter", secretSha: SECRET(1) })));
   keep(w.r.act({ act: "grant", author: "ann", draft: b.draftId, recipient: "Editor", secretSha: SECRET(2) }));
   keep(w.r.comment({ secretSha: SECRET(1), bySecret: true, text: "a question" }));
   keep(w.r.comment({ draft: b.draftId, viewer: V("ivy"), text: "a note" }));
@@ -37,6 +52,7 @@ function battery(w) {
 }
 
 /** One refusal per row, driven at the interface. */
+/** @param {World} w @param {string} code @param {string} draftId */
 function drive(w, code, draftId) {
   switch (code) {
     case "MACHINE_CANNOT_REVIEW": return w.r.act({ act: "draft", author: "class:ai", project: P });
@@ -65,6 +81,7 @@ function drive(w, code, draftId) {
 }
 
 /* R30, R31: a rule naming ann, and P's case CASE-2026-0009 with an unsigned document at edition 2; answers its sha. */
+/** @param {World} w */
 function approvable(w) {
   w.publishedCase("CASE-2026-0009", P, 1);
   if (!w.r.approvalRule()) w.r.approvalRuleSet({ approvers: ["ann"], by: "adm" });
@@ -87,23 +104,25 @@ test("R20: nothing here writes the published projection, a case document or a si
   assert.deepEqual(others(), before, "no table outside this module's own was written, the dry run's case document included");
   assert.equal(JSON.stringify(pub()), pubBefore);
   assert.ok(w.calls.publish.length >= 3, "the gates were run");
-  for (const c of answers.filter((x) => x && x.kind === "review-copy"))
+  for (const c of answers.filter(isCopy))
     assert.deepEqual([c.published, c.signature.signed, c.marking], [false, false, REVIEW_MARKING]);
 });
 
 test("R21: no secret's value is received or stored, only its fingerprint", () => {
   const w = standard();
   const VALUE = "the-read-secret-value-itself";
-  const d = w.r.act({ act: "draft", author: "ann", project: P, statement: "S", secret: VALUE, secretValue: VALUE });
-  const g = w.r.act({ act: "grant", author: "ann", draft: d.draftId, recipient: "R", secretSha: SECRET(1), secret: VALUE });
+  const d = drafted(w.r.act({ act: "draft", author: "ann", project: P, statement: "S", secret: VALUE, secretValue: VALUE }));
+  const g = granted(w.r.act({ act: "grant", author: "ann", draft: d.draftId, recipient: "R", secretSha: SECRET(1), secret: VALUE }));
   assert.equal(g.ok, true);
   /* a grant's secret field is the 64-hex fingerprint the control plane took, never a value */
-  assert.equal(w.r.act({ act: "grant", author: "ann", draft: d.draftId, recipient: "R", secretSha: VALUE }).code, "REVIEW_NO_SECRET");
-  w.r.comment({ secretSha: SECRET(1), bySecret: true, text: "hello", secret: VALUE });
+  assert.equal(refused(w.r.act({ act: "grant", author: "ann", draft: d.draftId, recipient: "R", secretSha: VALUE })).code, "REVIEW_NO_SECRET");
+  /* a door's arguments with a value field the door does not take (held apart, so its extra field is the test's own) */
+  const withValue = { secretSha: SECRET(1), bySecret: true, text: "hello", secret: VALUE };
+  w.r.comment(withValue);
   const everything = JSON.stringify(w.snapshot());
   assert.equal(everything.includes(VALUE), false, "the value is stored nowhere");
-  assert.equal(w.row(`SELECT secret_sha FROM review_grants WHERE grant_id=?`, g.grantId).secret_sha, SECRET(1));
-  assert.deepEqual(w.rows(`PRAGMA table_info(review_grants)`).map((c) => c.name).filter((n) => /secret/.test(n)), ["secret_sha"]);
+  assert.equal(one(w.row(`SELECT secret_sha FROM review_grants WHERE grant_id=?`, g.grantId)).secret_sha, SECRET(1));
+  assert.deepEqual(w.rows(`PRAGMA table_info(review_grants)`).map((c) => String(c.name)).filter((n) => /secret/.test(n)), ["secret_sha"]);
   for (const r of [g, w.r.copy({ secretSha: SECRET(1), bySecret: true }), w.r.copy({ draft: d.draftId, viewer: V("ann") })])
     assert.equal(JSON.stringify(r).includes(VALUE), false);
 });
@@ -122,8 +141,13 @@ test("R23, R27, R30, R31: C-87.1–C-87.11 and C-32.16 held here with their ids 
   assert.equal(recordCore.RECORD_CORE_CHECKS.MINT_EXHAUSTED.check, "C-59.6", "the one row is record-core's");
   /* moved, never copied: no row of a module this one uses holds C-87.12 or one of this module's numbers, while the
      fence rows C-32.16 was split from by number stand at their own homes (C-32.2 basis-versions', C-32.6 case-authoring's) */
-  const rowsOf = (ns) => Object.values(ns).filter((v) => v && typeof v === "object" && !Array.isArray(v))
-    .flatMap((fam) => Object.values(fam)).filter((r) => r && typeof r === "object" && typeof r.check === "string");
+  /** @param {unknown} v @returns {v is {[key: string]: unknown}} */
+  const isFamily = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  /** @param {unknown} r @returns {r is {check: string}} */
+  const isRow = (r) => !!r && typeof r === "object" && "check" in r && typeof r.check === "string";
+  /** @param {{[key: string]: unknown}} ns */
+  const rowsOf = (ns) => Object.values(ns).filter(isFamily)
+    .flatMap((fam) => Object.values(fam)).filter(isRow);
   const elsewhere = [recordCore, membership, strength, basisVersionsChecks, publication, caseAuthoring, caseInputs]
     .flatMap(rowsOf);
   assert.ok(elsewhere.length > 50, "the homes' rows were read");
@@ -133,12 +157,13 @@ test("R23, R27, R30, R31: C-87.1–C-87.11 and C-32.16 held here with their ids 
   const held = new Set(elsewhere.map((r) => r.check));
   for (const c of ["C-32.2", "C-32.6"]) assert.ok(held.has(c), `${c} at its home`);
   const w = standard();
-  const d = w.r.act({ act: "draft", author: "ann", project: P, statement: "S" });
+  const d = drafted(w.r.act({ act: "draft", author: "ann", project: P, statement: "S" }));
   for (const [code, check] of Object.entries(want)) {
+    assert.ok(isCode(code));
     const row = REVIEW_COPY_CHECKS[code];
     assert.match(row.where, /^src\/review\/index\.mjs \S+ > is-[a-z-]+$/, code);
     assert.ok(typeof row.translation === "string" && row.translation.length > 40, code);
-    const r = drive(w, code, d.draftId);
+    const r = refused(drive(w, code, d.draftId));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, check, row.translation], code);
     assert.equal(typeof r.detail, "string");
   }
@@ -156,7 +181,9 @@ test("R24, R30, R31: case_drafts, review_grants and review_comments (and T41's a
   assert.ok(before.every((n) => n > 0));
   const one = w.record.purge({ bundleId: P });
   assert.deepEqual(counts(), before, "a single-bundle purge leaves them");
-  for (const t of ["case_drafts", "review_grants", "review_comments"]) assert.equal(one.removed?.[t] ?? one.tables?.[t] ?? 0, 0);
+  /** @type {{removed?: {[table: string]: number}, tables?: {[table: string]: number}}} the purge's answer, read by either name */
+  const purged = one;
+  for (const t of ["case_drafts", "review_grants", "review_comments"]) assert.equal(purged.removed?.[t] ?? purged.tables?.[t] ?? 0, 0);
   w.record.purge({});
   assert.deepEqual(counts(), [0, 0, 0], "the whole-store purge clears them");
   assert.ok(w.count("minted_ids") > 0, "the minted ids are never reissued");
@@ -172,9 +199,11 @@ test("R25: no place is named in this module's behaviour or outward text", () => 
 
 test("R26: REVIEW_LIST_MAX, statedEdition and caseIdentitySentence are exported and pure; case_drafts is a stated read contract", () => {
   assert.equal(REVIEW_LIST_MAX, 500);
-  for (const [ident, newCase, want] of [[{ caseId: "C", edition: 3 }, false, 3], [{ caseId: "C", edition: 3 }, true, 3],
-                                        [{ caseId: null, edition: 1 }, true, 1], [{ caseId: null, edition: 1 }, false, null],
-                                        [{ caseId: null, edition: 1 }, "yes", 1], [{ caseId: null, edition: 1 }, 0, null]])
+  /** @type {[CaseIdentity, unknown, number | null][]} */
+  const cases = [[{ caseId: "C", edition: 3 }, false, 3], [{ caseId: "C", edition: 3 }, true, 3],
+                 [{ caseId: null, edition: 1 }, true, 1], [{ caseId: null, edition: 1 }, false, null],
+                 [{ caseId: null, edition: 1 }, "yes", 1], [{ caseId: null, edition: 1 }, 0, null]];
+  for (const [ident, newCase, want] of cases)
     assert.equal(statedEdition(ident, newCase), want);
   const ident = { caseId: "C", edition: 3 };
   statedEdition(ident, true);
@@ -184,11 +213,12 @@ test("R26: REVIEW_LIST_MAX, statedEdition and caseIdentitySentence are exported 
   /* the read contract: the columns, holding what this module's writes put there */
   const w = standard();
   w.clock.now = "2026-09-28T05:00:00.000Z";
-  const d = w.r.act({ act: "draft", author: "ed", project: P, statement: "S", scope: "x" });
+  const d = drafted(w.r.act({ act: "draft", author: "ed", project: P, statement: "S", scope: "x" }));
   const cols = w.rows(`PRAGMA table_info(case_drafts)`).map((c) => c.name);
   for (const c of ["draft_id", "case_id", "project_id", "params", "statement_by", "created_at"]) assert.ok(cols.includes(c), c);
   const r = w.row(`SELECT draft_id, case_id, project_id, params, statement_by, created_at FROM case_drafts`);
-  assert.deepEqual({ ...r, params: JSON.parse(r.params) }, { draft_id: d.draftId, case_id: null, project_id: P,
+  assert.ok(r);
+  assert.deepEqual({ ...r, params: JSON.parse(String(r.params)) }, { draft_id: d.draftId, case_id: null, project_id: P,
                         params: { scope: "x", statement: "S" }, statement_by: "ed", created_at: "2026-09-28T05:00:00.000Z" });
 });
 
@@ -207,9 +237,9 @@ test("R11 (DEC-149): the marking every copy carries calls the group's Civicsmith
   assert.match(REVIEW_MARKING, /^REVIEW COPY — NOT A PUBLICATION\. This is a draft of a case, shown to the people it was addressed to without leaving the team that made it\. /);
   /* what every copy carries, on both doors */
   const w = standard();
-  const d = w.r.act({ act: "draft", author: "ann", project: P, statement: "S" });
+  const d = drafted(w.r.act({ act: "draft", author: "ann", project: P, statement: "S" }));
   w.r.act({ act: "grant", author: "ann", draft: d.draftId, recipient: "R", secretSha: SECRET(1) });
-  for (const c of [w.r.copy({ draft: d.draftId, viewer: V("ann") }), w.r.copy({ secretSha: SECRET(1), bySecret: true })])
+  for (const c of [copied(w.r.copy({ draft: d.draftId, viewer: V("ann") })), copied(w.r.copy({ secretSha: SECRET(1), bySecret: true }))])
     assert.equal(c.marking, REVIEW_MARKING);
   /* negative control: the old words are seen */
   assert.match("shown inside this instance to the people", MACHINE_WORDS);
@@ -219,7 +249,7 @@ test("R3, R23 (DEC-149): C-87.7 REVIEW_DRAFT_TOO_LARGE's translation says \"your
   const t = REVIEW_COPY_CHECKS.REVIEW_DRAFT_TOO_LARGE.translation;
   assert.match(t, /^This draft's arguments are larger than your team's Civicsmith will store: the limit is 64 KiB, /);
   const w = standard();
-  const r = w.r.act({ act: "draft", author: "ann", project: P, scope: "x".repeat(70000) });
+  const r = refused(w.r.act({ act: "draft", author: "ann", project: P, scope: "x".repeat(70000) }));
   assert.deepEqual([r.code, r.check, r.translation], ["REVIEW_DRAFT_TOO_LARGE", "C-87.7", t]);
   for (const [code, row] of Object.entries(REVIEW_COPY_CHECKS)) assert.doesNotMatch(row.translation, MACHINE_WORDS, code);
   assert.match("larger than the plane will store", MACHINE_WORDS, "negative control");

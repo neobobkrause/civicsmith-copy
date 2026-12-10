@@ -10,11 +10,13 @@
    across a purge", "the store still works after a purge") are record-core R21's. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { O, world, call, opCalls, aik, cred, refused } from "./harness.mjs";
+import { O, world, call, opCalls, aik, cred, refused, at, str } from "./harness.mjs";
+/** @import { CallOptions, Named } from "./harness.mjs" */
 
 test("R28 (N398; admission R4, R7–R10): op=purge is the root of trust's and the probe's alone — the daemon binding CLASS_FORBIDDEN, the retired member binding MEMBER_TOKEN_RETIRED (admission R5, K2166), an unknown token NOT_AUTHENTICATED, a session MACHINE_CREDENTIAL_REQUIRED naming its decision, an agent AI_BEYOND_TASK_SCOPE, the probe naming bio SCOPE_REFUSED — and nothing reaches the store on any refusal", async () => {
   const agent = aik();
   const { env, S } = world({ creds: { [agent]: cred({ tokenId: "agent-wide", writes: Object.keys(O.OPS) }) } });
+  /** @type {[CallOptions, number, string, string][]} */
   const cases = [
     [{ token: env.MEMBER_TOKEN, params: { confirm: "bio" } }, 401, "MEMBER_TOKEN_RETIRED", "C-38.11"],
     [{ token: env.DAEMON_TOKEN, params: { confirm: "bio" } }, 403, "CLASS_FORBIDDEN", "C-38.2"],
@@ -30,25 +32,28 @@ test("R28 (N398; admission R4, R7–R10): op=purge is the root of trust's and th
     const r = await call(env, { op: "purge", ...req });
     refused(r, status, code, check);
     assert.equal(opCalls(env).length, 0, `${code}: forwarded`);
-    if (code === "MACHINE_CREDENTIAL_REQUIRED") assert.equal(r.json.recorded, O.UNATTENDED_BY_DECISION.purge);
-    if (code === "SCOPE_REFUSED") assert.match(r.json.error, /confined to the scratch namespace/);
-    if (code === "CLASS_FORBIDDEN") assert.equal(r.json.error, "forbidden for token class");
-    if (code === "NOT_AUTHENTICATED") assert.equal(r.json.error, "unauthenticated");
+    if (code === "MACHINE_CREDENTIAL_REQUIRED") assert.equal(at(r.json, "recorded"), O.UNATTENDED_BY_DECISION.purge);
+    if (code === "SCOPE_REFUSED") assert.match(str(at(r.json, "error")), /confined to the scratch namespace/);
+    if (code === "CLASS_FORBIDDEN") assert.equal(at(r.json, "error"), "forbidden for token class");
+    if (code === "NOT_AUTHENTICATED") assert.equal(at(r.json, "error"), "unauthenticated");
   }
   /* negative controls: the root of trust reaches the store in bio, and the probe in scratch, each with its own `confirm` */
-  for (const [token, params, ns] of [[env.ADMIN_TOKEN, { confirm: "bio" }, "bio"], [env.PROBE_TOKEN, { confirm: "scratch" }, "scratch"],
-                                     [env.PROBE_TOKEN, { store: "scratch", confirm: "scratch" }, "scratch"]]) {
+  /** @type {[string | undefined, Named, string][]} */
+  const reaches = [[env.ADMIN_TOKEN, { confirm: "bio" }, "bio"], [env.PROBE_TOKEN, { confirm: "scratch" }, "scratch"],
+                   [env.PROBE_TOKEN, { store: "scratch", confirm: "scratch" }, "scratch"]];
+  for (const [token, params, ns] of reaches) {
     env.calls.length = 0;
     const r = await call(env, { op: "purge", token, params });
     assert.equal(r.status, 200, r.text.slice(0, 200));
     assert.deepEqual(opCalls(env).map((c) => [c.route, c.ns, c.params.confirm]), [["purge", ns, params.confirm]]);
-    assert.equal(r.json.store, ns);
+    assert.equal(at(r.json, "store"), ns);
   }
 });
 
 test("R39 (N408, K621): op=purge whose confirm is not exactly the namespace the request resolved to is refused 400 REQUIRED_ARGUMENT_MISSING (C-61.1) naming argument confirm, expected and got, with tokenClass and store, before the store is called; a probe can confirm only scratch", async () => {
   const { env } = world();
   const { REQUIRED_ARGUMENT_CHECKS } = await import("../../../src/answer-envelope/checks.mjs");
+  /** @type {[string | undefined, Named, string, string | null, string][]} */
   const cases = [
     [env.ADMIN_TOKEN, {}, "bio", null, "admin"], [env.ADMIN_TOKEN, { confirm: "scratch" }, "bio", "scratch", "admin"],
     [env.ADMIN_TOKEN, { confirm: "Bio" }, "bio", "Bio", "admin"], [env.ADMIN_TOKEN, { confirm: "" }, "bio", "", "admin"],
@@ -59,10 +64,11 @@ test("R39 (N408, K621): op=purge whose confirm is not exactly the namespace the 
     env.calls.length = 0;
     const r = await call(env, { op: "purge", token, params, method: "POST", body: {} });
     refused(r, 400, "REQUIRED_ARGUMENT_MISSING", "C-61.1");
-    assert.deepEqual([r.json.argument, r.json.expected, r.json.got, r.json.tokenClass, r.json.store, r.json.op, r.json.error],
+    assert.deepEqual([at(r.json, "argument"), at(r.json, "expected"), at(r.json, "got"), at(r.json, "tokenClass"), at(r.json, "store"),
+                      at(r.json, "op"), at(r.json, "error")],
                      ["confirm", store, got, tokenClass, store, "purge", "purge requires confirm=<store>"], JSON.stringify(params));
-    assert.equal(r.json.translation, REQUIRED_ARGUMENT_CHECKS.REQUIRED_ARGUMENT_MISSING.translation);
-    assert.match(r.json.detail, /Nothing was changed/);
+    assert.equal(at(r.json, "translation"), REQUIRED_ARGUMENT_CHECKS.REQUIRED_ARGUMENT_MISSING.translation);
+    assert.match(str(at(r.json, "detail")), /Nothing was changed/);
     assert.equal(opCalls(env).length, 0, "nothing reaches the store");
   }
   /* the row is the module's own, its `where` naming its one site */

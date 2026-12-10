@@ -3,6 +3,11 @@
  * packet version, a new export, a new proposal. Each is keyed to the action it is about and declared to record-core's
  * purge (K23), so a purge of that action clears its rows. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** A column added after its table was first created: the table, the column, and its declaration. @typedef {readonly [table: string, column: string, decl: string]} FilingsColumn */
+/** A table of this module, with the columns that key its rows to the action they are about (K23, R19). @typedef {{ name: string, keys: string[] }} FilingsTable */
+
 export const FILINGS_SCHEMA = `
 -- R5: A DRAFT, prepared from the record and stored apart from the action. One
 -- row per preparation (preparing again is a new row). governing is the tier
@@ -166,6 +171,7 @@ CREATE TABLE IF NOT EXISTS filing_hold_notices (
 /* Columns added after a table was first created (T18: R22, R24, R25, R26; T21: R29, R31; T22: R8's reason; T45; T47: R54): each is
    added to a table that lacks it, so an instance whose tables predate it keeps its rows. A row written before reads
    the column null. */
+/** @type {ReadonlyArray<FilingsColumn>} */
 export const FILINGS_COLUMNS = Object.freeze([
   ["filing_drafts", "exhibits", "TEXT"],     // R25: each exhibit with its grade, co-attestation and the venue's reading
   ["filing_drafts", "venue_standard", "TEXT"], // R25: the kind's evidence standard, or undetermined with why
@@ -193,6 +199,7 @@ export const FILINGS_COLUMNS = Object.freeze([
 ]);
 
 /** K23, R19: each table keyed to the action it is about, so a single-bundle purge of that action clears its rows. */
+/** @type {ReadonlyArray<FilingsTable>} */
 export const FILINGS_TABLES = Object.freeze([
   { name: "filing_drafts", keys: ["action_id"] },
   { name: "filing_approvals", keys: ["action_id"] },
@@ -207,7 +214,11 @@ export const FILINGS_TABLES = Object.freeze([
   { name: "filing_hold_notices", keys: ["action_id"] },
 ]);
 
-/** Creates the tables; idempotent. */
+/**
+ * Creates the tables; idempotent.
+ * @param {SqlHandle} sql the store's SQL handle the tables are created through
+ * @returns {void}
+ */
 export function migrateFilings(sql) {
   const bare = FILINGS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

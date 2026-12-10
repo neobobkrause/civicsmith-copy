@@ -10,6 +10,7 @@ import { doc, sha, NOW, V } from "./helpers.mjs";
 const CAP = sha("the knocked bytes");
 const CAP2 = sha("more knocked bytes");
 const F = "INQ-2026-0001";
+/** @param {string} s */
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 const FROM5 = ["bio-case-document/5", "bio-case-document/6", "bio-case-document/7", CG.CASE_DOCUMENT_FORMAT, CG.CASE_DOCUMENT_FORMAT_V9];
 const BEFORE5 = ["bio-case-document/4", "bio-case-document/3", "bio-case-document/2", "bio-case-document/1", null,
@@ -50,8 +51,9 @@ test("R27 captures: one entry per object row with every field, a value written n
     assert.equal(b.detail, null);
   }
   /* rows that are not objects are not entries */
-  assert.deepEqual(CG.caseDocumentBlocks(doc(CG.CASE_DOCUMENT_FORMAT, ["captures:", "  - x", `  - capture: "${CAP}"`, "sources: []"])).captures
-    .map((c) => c.capture), [CAP]);
+  const objectRows = CG.caseDocumentBlocks(doc(CG.CASE_DOCUMENT_FORMAT, ["captures:", "  - x", `  - capture: "${CAP}"`, "sources: []"])).captures;
+  assert.ok(objectRows);
+  assert.deepEqual(objectRows.map((c) => c.capture), [CAP]);
 });
 
 test("R27 accounts: every capture_accounts: row naming the capture, in order, as {by, at, text, signature}, decoded from base64; an undecodable value reads null", () => {
@@ -63,7 +65,10 @@ test("R27 accounts: every capture_accounts: row naming the capture, in order, as
     `  - capture: "${CAP}"`, "    by: null", `    text_b64: "!!!not base64"`, '    signature_b64: "/w=="',
     `  - capture: "${CAP}"`, `    text_b64: "${b64("third")}"`, "    signature_b64: 7",
     "  - by: nobody", "sources: []"]);
-  const [one, two] = CG.caseDocumentBlocks(text).captures;
+  const read = CG.caseDocumentBlocks(text).captures;
+  assert.ok(read);
+  const [one, two] = read;
+  assert.ok(one && two);
   assert.deepEqual(one.accounts, [
     { by: V("olive"), at: NOW, text: "first, é", signature: SIG },
     { by: null, at: null, text: null, signature: null },
@@ -75,7 +80,10 @@ test("R27 accounts: every capture_accounts: row naming the capture, in order, as
   const HARD = "It's \"exact\" \\ here\nsecond line — é";
   const back = CG.caseDocumentBlocks(doc(CG.CASE_DOCUMENT_FORMAT, [...CG.captureBlockLines([{ capture: CAP, accounts: [
     { by: V("olive"), at: NOW, text: HARD, signature: SIG }, { by: V("olive"), at: NOW, text: "x", signature: "y" }] }]), "sources: []"]));
-  assert.deepEqual(back.captures[0].accounts, [{ by: V("olive"), at: NOW, text: HARD, signature: SIG }, { by: V("olive"), at: NOW, text: "x", signature: "y" }]);
+  assert.ok(back.captures);
+  const backFirst = back.captures[0];
+  assert.ok(backFirst);
+  assert.deepEqual(backFirst.accounts, [{ by: V("olive"), at: NOW, text: HARD, signature: SIG }, { by: V("olive"), at: NOW, text: "x", signature: "y" }]);
 });
 
 test("R27 acknowledgement: a row stating acknowledgement_reason or acknowledged_by also carries {reason, acknowledged_by, at, sentence}; any other row carries none", () => {
@@ -84,9 +92,12 @@ test("R27 acknowledgement: a row stating acknowledgement_reason or acknowledged_
     `  - capture: "${CAP2}"`, `    acknowledged_by: "${V("olive")}"`,
     `  - capture: "${CAP}"`, '    acknowledged_at: "2026-09-01"', '    sentence: "S."',
     "sources: []"])).captures;
-  assert.deepEqual(b[0].acknowledgement, { reason: "no public copy", acknowledged_by: null, at: "2026-09-01", sentence: "S." });
-  assert.deepEqual(b[1].acknowledgement, { reason: null, acknowledged_by: V("olive"), at: null, sentence: null });
-  assert.equal("acknowledgement" in b[2], false, "a row stating neither field carries no acknowledgement, whatever else it states");
+  assert.ok(b);
+  const [b0, b1, b2] = b;
+  assert.ok(b0 && b1 && b2);
+  assert.deepEqual(b0.acknowledgement, { reason: "no public copy", acknowledged_by: null, at: "2026-09-01", sentence: "S." });
+  assert.deepEqual(b1.acknowledgement, { reason: null, acknowledged_by: V("olive"), at: null, sentence: null });
+  assert.equal("acknowledgement" in b2, false, "a row stating neither field carries no acknowledgement, whatever else it states");
 });
 
 test("R27 sources: null when the block is not a list, else one {capture, stated, basis} per object row; detail null only when both are lists", () => {
@@ -99,6 +110,7 @@ test("R27 sources: null when the block is not a list, else one {capture, stated,
   for (const lines of [[], ["sources: none"], ['sources: "x"'], ["sources:", "  key: value"]]) {
     const b = CG.caseDocumentBlocks(doc(CG.CASE_DOCUMENT_FORMAT, [...caps, ...lines]));
     assert.deepEqual([b.sources, b.detail], [null, CG.BLOCK_UNREADABLE_SENTENCE], JSON.stringify(lines));
+    assert.ok(b.captures);
     assert.equal(b.captures.length, 1, "the other block is still read");
   }
   /* and captures not a list, beside a list of sources */
@@ -130,7 +142,9 @@ test("R27 round trip with R1's line builders, on every format that states the bl
   const sources = [{ capture: CAP, stated: "name: Pat", basis: "consent" }, { capture: CAP2, stated: "s", basis: null }];
   for (const format of FROM5) {
     const b = CG.caseDocumentBlocks(doc(format, [...CG.captureBlockLines(caps), ...CG.sourceBlockLines(sources)]));
-    assert.deepEqual(b, { captures: [{ ...caps[0], grade_basis: "fetched, 'quoted'" }, { ...caps[1], accounts: [] }], sources, detail: null }, format);
+    /** @type {unknown[]} the rows read back */
+    const want = [{ ...caps[0], grade_basis: "fetched, 'quoted'" }, { ...caps[1], accounts: [] }];
+    assert.deepEqual(b, { captures: want, sources, detail: null }, format);
   }
 });
 
@@ -138,8 +152,22 @@ test("R27 round trip with R1's line builders, on every format that states the bl
 
 const ENTRY = { kind: "attribute", attribute: "employer", value: "the water board", basis: "consent" };
 const ELSEWHERE = { kind: "name", value: "Pat", basis: "public_elsewhere" };
+/**
+ * What a `Publishable` answers for one capture, as these tests hand it.
+ * @typedef {{entries: readonly object[], received: string}} Answer
+ */
+/** @typedef {{readonly [capture: string]: Answer}} Answers */
+/** @type {Answers} */
 const answers = { [CAP]: { entries: [ENTRY, ELSEWHERE], received: NOW }, [CAP2]: { entries: [], received: NOW } };
-const counted = (map = answers) => { const asked = []; return { asked, publishable: (c) => { asked.push(c); return map[c] ?? null; } }; };
+/** @param {Answers} [map] */
+const counted = (map = answers) => {
+  /** @type {string[]} */
+  const asked = [];
+  /** @param {string} c */
+  const publishable = (c) => { asked.push(c); return map[c] ?? null; };
+  return { asked, publishable };
+};
+/** @param {string} capture @param {string} [received] */
 const withheld = (capture, received = NOW) => CG.unnamedSourceStatement({ capture, received });
 
 test("R28 a row holds when publishable answered, its stated is a string, and either basis is null and stated (folded) is the unnamed statement, or basis is a SOURCE_BASES word an answered entry has and spells", () => {
@@ -169,8 +197,10 @@ test("R28 every other row is answered, as {capture, stated, basis} in input orde
 test("R28 controls: a stated row whose publishableAt entry was withdrawn is answered; a withheld row with a different received is answered", () => {
   const rows = [{ capture: CAP, stated: CG.sourceStatement(ENTRY), basis: "consent" }, { capture: CAP2, stated: withheld(CAP2), basis: null }];
   assert.deepEqual(CG.sourceRowsStanding(rows, counted().publishable), [], "both hold at the commit");
+  /** @type {Answers} */
   const withdrawn = { ...answers, [CAP]: { entries: [ELSEWHERE], received: NOW } };
   assert.deepEqual(CG.sourceRowsStanding(rows, counted(withdrawn).publishable), [rows[0]], "the entry withdrawn: the row no longer holds");
+  /** @type {Answers} */
   const later = { ...answers, [CAP2]: { entries: [], received: "2026-10-01T00:00:00Z" } };
   assert.deepEqual(CG.sourceRowsStanding(rows, counted(later).publishable), [rows[1]], "another receipt: the withheld row no longer holds");
   assert.deepEqual(CG.sourceRowsStanding([{ capture: CAP2, stated: withheld(CAP2, "2020-01-01T00:00:00Z"), basis: null }], counted().publishable).length, 1);
@@ -187,6 +217,7 @@ test("R28 publishable is called at most once per distinct capture, never for a r
                          { capture: null, stated: "x", basis: null }, { capture: null, stated: null, basis: null }, { capture: null, stated: null, basis: null }]);
   /* control: publishable throwing makes that capture's rows fail, and nothing throws */
   const good = [{ capture: CAP, stated: CG.sourceStatement(ENTRY), basis: "consent" }, { capture: CAP2, stated: withheld(CAP2), basis: null }];
+  /** @param {string} c */
   const throwsOn = (c) => { if (c === CAP) throw new Error("boom"); return answers[c]; };
   assert.deepEqual(CG.sourceRowsStanding(good, throwsOn), [good[0]], "only the capture whose read threw");
   assert.deepEqual(CG.sourceRowsStanding(good, () => { throw new Error("boom"); }), good);

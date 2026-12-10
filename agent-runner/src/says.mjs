@@ -3,6 +3,13 @@
 // plane's `setup-words`. A code is an identifier; the English lives only in the carried rows.
 import { SAYS_WORDS } from './says-words.mjs';
 
+/**
+ * @typedef {'BAD_REQUEST' | 'BAD_MEMBER' | 'NOT_THIS_MEMBER' | 'NO_SIGNIN_WAITING' | 'BAD_CODE' | 'ATTEMPT_SUPERSEDED'
+ *   | 'NO_BINARY' | 'NO_ADDRESS' | 'EXITED' | 'ENDED' | 'NOT_RUN' | 'SIGNIN_ADDRESS_UNEXPECTED' | 'NO_OUTCOME'
+ *   | 'TOKEN_SHAPE' | 'REFUSED' | 'RUNNER_NOT_STARTED'} SaysCode a code `says` has a row for: each key of `SAYS_KEYS`
+ */
+/** @typedef {{ [name: string]: unknown }} SaysFills each `{name}` a row names, by name */
+
 // Each code's key: the connect screen's row (`screen.connect.refused.<CODE>`) or `refusal.<CODE>` where the table holds
 // that, else this module's own row (`agent-runner.*`), one per arm where R31 requires the detail to name which arm it is.
 export const SAYS_KEYS = Object.freeze({
@@ -25,11 +32,17 @@ export const SAYS_KEYS = Object.freeze({
 });
 
 // The carried row of `code`, each `{name}` filled from `vars[name]`; a code or a fill with no row throws (never a blank).
+/**
+ * @param {SaysCode} code
+ * @param {SaysFills} [vars]
+ * @returns {string}
+ * @throws {Error} when the code or a fill has no row
+ */
 export function says(code, vars = {}) {
   const key = SAYS_KEYS[code];
   const row = key === undefined ? undefined : SAYS_WORDS[key];
   if (typeof row !== 'string') throw new Error(`no carried row for ${code}`);
-  return row.replace(/\{([A-Za-z0-9_]+)\}/g, (_, name) => {
+  return row.replace(/\{([A-Za-z0-9_]+)\}/g, (/** @type {string} */ _, /** @type {string} */ name) => {
     if (!Object.hasOwn(vars, name)) throw new Error(`${key} needs {${name}}`);
     return String(vars[name]);
   });

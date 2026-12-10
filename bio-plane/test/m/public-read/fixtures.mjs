@@ -1,18 +1,25 @@
 /* public-read's published fixtures (fix-round 10, Wave A; K4990, K4993, K5044, K5074): the answers this module gives to
  * its users, made by its real code each time a test calls one, never stored. A user module takes its value from here
  * and never builds one by hand. Each export returns the real answers the module gave, so a user names no code of its own. */
-import { world, stubOf, bucket, publicationT34 } from "./fixture.mjs";
+import { world, stubOf, bucket, publicationT34, okOf, resultOf } from "./fixture.mjs";
 import { seeded, post, CASE as DOCKET_CASE } from "../docket/fixture.mjs";
 import { bindPublishedPlane, assembleCaseContainer } from "../../../src/publication/worker.mjs";
 import { publicReadOf, publicReadOps } from "../../../src/public-read/index.mjs";
+/** @import { Bucket, MaterialRow, Query } from "./fixture.mjs" */
+/** @import { PublicRead } from "../../../src/public-read/index.mjs" */
 
+/** @param {string} s */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: /** @param {Promise<Response> | Response} res */ async (res) => {
+                             /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
 
@@ -32,6 +39,7 @@ export function groupIdentityRegistrar() {
 
 /* A complete edition over F resting on DOC (and on `extra` rows), signed, F's bytes in the bucket unless `noFinding`:
  * the case file's own inputs, as publication's commit leaves them. */
+/** @param {{extra?: MaterialRow[], noFinding?: boolean}} [given] */
 function scene({ extra = [], noFinding = false } = {}) {
   const w = world(), env = { PUBLISHED: bucket() };
   w.doc(DOC);
@@ -40,6 +48,7 @@ function scene({ extra = [], noFinding = false } = {}) {
   w.inquiry(F, { legs: [{ target: DOC }] });
   const pin = w.head(F);
   const sha = w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC).capture_sha;
+  /** @type {MaterialRow[]} */
   const materials = [{ ref: DOC, kind: "document", sha, text_sha: null, origin: null, archived_copy: null, included: true,
                        rests_under: "load_bearing" }, ...extra];
   w.prepare(CASE, 1, { format: "bio-case-document/7", project: proj, roles: [{ target: F, version_sha: pin }], materials });
@@ -51,6 +60,7 @@ function scene({ extra = [], noFinding = false } = {}) {
   return { w, env };
 }
 const cs = (w) => w.p.caseEditionState(CASE, 1, "parks-group");
+/** @param w the world @param {{PUBLISHED: Bucket}} env @param {object} [extra] */
 const call = (w, env, extra = {}) => ({ env, stub: stubOf(w), storeName: "bio", cs: cs(w), via: "fixture", ...extra });
 
 /** The case-file build refusals `assembleCaseContainer` gives (R6, R23, G54), each made by the real assembly over a real
@@ -80,6 +90,7 @@ function docketWorld() {
   publicationT34({ st: w.st, p: w.publication });
   return { w, pr: publicReadOf(w.host) };
 }
+/** @param {PublicRead} pr @param {string} name @param {Query} query */
 const readOp = (pr, name, query) => {
   const url = new URL(`http://do/${name}`);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));

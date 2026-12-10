@@ -1,9 +1,11 @@
 /* accepted-work: the check at an inquiry's promotion (R4), through `promotion` (its R39). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, onRef, REF, REF2 } from "./fixture.mjs";
+/** @import { Leg } from "./fixture.mjs" */
+import { world, obj, findingsOf, onRef, REF, REF2 } from "./fixture.mjs";
 
 const ID = "INQ-2026-0001-q";
+/** @type {Leg} */
 const local = { target: "INF-2026-0001-doc", role: "supports" };
 
 test("R4 a promotion of an inquiry with a leg on an accepted finding is written; one on a finding not accepted at the named edition, or naming another edition than the one accepted, is refused BASIS_REFUSED with R3's findings, and nothing is written", () => {
@@ -16,20 +18,20 @@ test("R4 a promotion of an inquiry with a leg on an accepted finding is written;
     const r = w.promote(ID, legs);
     assert.equal(r.ok, false);
     assert.equal(r.reason, "BASIS_REFUSED");
-    assert.ok(Array.isArray(r.findings) && r.findings.length === 1);
-    assert.equal(r.findings[0].check, "C-21.4");
-    assert.equal(r.findings[0].code, "IMPORTED_NOT_ACCEPTED");
-    assert.equal(r.findings[0].ord, legs.length - 1);
+    assert.ok(Array.isArray(r.findings) && findingsOf(r).length === 1);
+    assert.equal(findingsOf(r)[0]?.check, "C-21.4");
+    assert.equal(findingsOf(r)[0]?.code, "IMPORTED_NOT_ACCEPTED");
+    assert.equal(findingsOf(r)[0]?.ord, legs.length - 1);
     assert.equal(w.sha(ID), sha, "nothing was written");
   }
   /* a target written with spaces around the ref is the ref (inquiry-grammar R11 reads it trimmed), and is asked */
   const padded = w.promote(ID, [{ ...onRef(REF, 2), target: `"  ${REF} "` }]);
   assert.equal(padded.reason, "BASIS_REFUSED");
-  assert.deepEqual(padded.findings.map((f) => [f.ref, f.edition]), [[REF, 2]]);
+  assert.deepEqual(findingsOf(padded).map((f) => [f.ref, f.edition]), [[REF, 2]]);
   /* a creation is asked too */
   const c = w.promote("INQ-2026-0002-q", [local, onRef(REF, 2)]);
   assert.equal(c.reason, "BASIS_REFUSED");
-  assert.deepEqual(c.findings.map((f) => [f.ord, f.ref]), [[1, REF]]);
+  assert.deepEqual(findingsOf(c).map((f) => [f.ord, f.ref]), [[1, REF]]);
   assert.equal(w.record.head("INQ-2026-0002-q"), null);
 });
 
@@ -37,8 +39,8 @@ test("R4 with nothing registered, a promotion adding a leg on a ref is refused C
   const w = world({ register: false });
   const r = w.promote(ID, [onRef(REF, 1)]);
   assert.equal(r.reason, "BASIS_REFUSED");
-  assert.equal(r.findings[0].check, "C-21.5");
-  assert.equal(r.findings[0].code, "ACCEPTED_WORK_UNREADABLE");
+  assert.equal(findingsOf(r)[0]?.check, "C-21.5");
+  assert.equal(findingsOf(r)[0]?.code, "ACCEPTED_WORK_UNREADABLE");
   assert.equal(w.record.head(ID), null);
   assert.equal(w.promote(ID, [local]).ok, true, "a local leg is not this module's");
   /* a document of another type with a basis naming a ref is not an inquiry's leg */
@@ -65,16 +67,16 @@ test("R4 an unchanged leg is not asked again: after a withdrawal, an unrelated r
   assert.equal(w.source.calls.length, calls, "the unchanged leg was not asked");
   /* a new leg on accepted work is asked and passes; the withdrawn one stays and is not asked */
   assert.equal(w.promote(ID, [local, onRef(REF, 1), onRef(REF2, 3)]).ok, true);
-  assert.deepEqual(w.source.calls.slice(calls).map(([, a]) => [a.ref, a.edition]), [[REF2, 3]]);
+  assert.deepEqual(w.source.calls.slice(calls).map(([, a]) => [obj(a).ref, obj(a).edition]), [[REF2, 3]]);
   /* re-pointing the withdrawn leg at another edition is asked, and refused while that edition is not accepted */
   const moved = w.promote(ID, [local, onRef(REF, 2), onRef(REF2, 3)]);
   assert.equal(moved.reason, "BASIS_REFUSED");
-  assert.deepEqual(moved.findings.map((f) => [f.ord, f.edition]), [[1, 2]]);
+  assert.deepEqual(findingsOf(moved).map((f) => [f.ord, f.edition]), [[1, 2]]);
   /* re-pointing it at the same finding of another import is a changed target, asked */
   w.source.withdraw(REF2, 3);
   const retarget = w.promote(ID, [local, onRef(REF2, 1), onRef(REF2, 3)]);
   assert.equal(retarget.reason, "BASIS_REFUSED");
-  assert.deepEqual(retarget.findings.map((f) => [f.ord, f.ref, f.edition]), [[1, REF2, 1]]);
+  assert.deepEqual(findingsOf(retarget).map((f) => [f.ord, f.ref, f.edition]), [[1, REF2, 1]]);
 });
 
 test("R4 a replay is not asked", () => {

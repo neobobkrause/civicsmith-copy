@@ -2,6 +2,7 @@
    it uses (./fixture.mjs) when a test calls it, never stored. A user takes `steps` (the real module on a real database)
    and the ids and viewers that answer to its reads. */
 import { world, ANN, CAT, OUT, AI, Q, QH } from "./fixture.mjs";
+/** @import { RunHolderFn } from "../../../src/steps/index.mjs" */
 
 const UNKNOWN = "STP-2026-9999";
 const URL = "https://example.org/contract.pdf", SHA = "c".repeat(64), DOC = "INFO-2026-0001-doc";
@@ -35,11 +36,18 @@ export function stepRead() {
  *  (`registerRunHolder`, once). The answers beside it (`made`, `ended`, `product`, `notYourRun`, `noWork`, `seen`,
  *  `unseen`, `unknownStep`) are the real ones from a second world where Ann's assistant holds run RUN-1: an unseen step is
  *  R4's `NO_SUCH_STEP`, a machine without a run `STEP_NOT_YOUR_RUN`, blank work `STEP_NO_WORK`. */
+/**
+ * One recorded act's arguments: every field any of the three recorded acts reads.
+ * @typedef {{place?: unknown, work?: unknown, byWhen?: unknown, project?: string | null, by?: unknown, run?: unknown,
+ *   step?: unknown, end?: string | null, outcomes?: unknown, learned?: unknown, reason?: unknown, record?: unknown}} Act
+ */
 export function stepsWorld() {
+  /** @type {[string, Act][]} */
   const acts = [];
   const record = (w) => {
-    const rec = (name) => (a) => { acts.push([name, a]); return w.s[name](a); };
-    return { registerRunHolder: (module, fn) => w.s.registerRunHolder(module, fn), step: (a) => w.s.step(a),
+    /** @param {"stepCreate" | "stepEnd" | "recordProduct"} name */
+    const rec = (name) => /** @param {Act} a */ (a) => { acts.push([name, a]); return w.s[name](a); };
+    return { registerRunHolder: /** @param {string} module @param {RunHolderFn} fn */ (module, fn) => w.s.registerRunHolder(module, fn), step: /** @param {{step?: unknown, viewer?: unknown}} a */ (a) => w.s.step(a),
              stepCreate: rec("stepCreate"), stepEnd: rec("stepEnd"), recordProduct: rec("recordProduct") };
   };
   const w = world(), sw = world();

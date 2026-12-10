@@ -3,17 +3,26 @@
    at its interface, over the real standards (its `bindsAt`), entities and events, and calculations' read as stated. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE } from "./fixture.mjs";
+import { scene, V, MACHINE, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, NONCONFORMING_WORDS, BELOW_BENCHMARK, BINDS_NOT_READ, MEASURE_SAYS, ACTOR_KINDS }
   from "../../../src/conformance/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Over } from "./fixture.mjs" */
+/** @import { ComparisonInput } from "../../../src/conformance/index.mjs" */
 
+/** The answer is the refusal `code`, with its row where the module has one. `r`, the act's answer, is left unstated (the
+ *  conversion's ARCH rule): its stated kind allows a Promise (R29) that these tests read without narrowing.
+ *  @param r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
   if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
+/** The act's answer, awaited, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
 const nothingAsync = async (w, fn) => { const before = w.snapshot(); const r = await fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 /* A scene with a benchmark: a policy another body issued, which nothing puts in force on the Parks Department. */
@@ -21,6 +30,8 @@ function benchScene() {
   const s = scene();
   const bench = s.w.standard("State Parks Board Guideline 4", { kind: "policy", issuer: "State Parks Board",
                                                                period: { from: "2020-01-01", to: "2030-12-31" } });
+  /** A row of the benchmark, with `over`'s members in place of its own.
+   *  @param {{ requires?: string, did?: string, reading?: string, binds?: boolean }} [over] */
   const row = (over = {}) => ({ standard: bench, requires: "notice thirty days ahead", did: "no notice given", reading: "diverges",
                                 content: [s.ev.content], ...over });
   return { ...s, bench, row };
@@ -87,14 +98,18 @@ test("R27: noncompliant against a standard that does not bind the body is STANDA
 
 test("R27: a row or question of a benchmark that calls the act violated, a violation or nonconforming (whole words, any case) is BENCHMARK_CALLED_NONCONFORMING (C-113.33), for a determination and a comparison; the same words against a standard that binds are accepted", () => {
   const { w, std, proj, bench, input, row } = benchScene();
+  /* `over` is left unstated in `det` and `cmp` (the conversion's ARCH rule): the loop below hands each a part read from a
+     list of unlike parts, which only a run-time change to the test would narrow. */
+  /** A determination against the benchmark, with `over`'s parts. @param over */
   const det = (over) => input({ standards: [{ standard: bench, outcome: "compliant" }], rows: [row()], ...over });
+  /** A machine's comparison against the benchmark, with `over`'s parts. @param over */
   const cmp = (over) => ({ project: proj, act: input().act, standards: [bench], rows: [row()], proposer: MACHINE, viewer: MACHINE, ...over });
   assert.deepEqual(NONCONFORMING_WORDS, ["violated", "violates", "violation", "nonconforming", "non-conforming", "nonconformity", "nonconformance"]);
   for (const word of NONCONFORMING_WORDS)
     for (const cased of [word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)])
-      for (const [where, over] of [["requires", { rows: [row({ requires: `the guideline is ${cased} here` })] }],
+      for (const [where, over] of /** @type {[string, Over][]} */ ([["requires", { rows: [row({ requires: `the guideline is ${cased} here` })] }],
                                    ["did", { rows: [row({ did: `the department ${cased}.` })] }],
-                                   ["question", { questions: [{ question: `Was it a ${cased}?` }] }]]) {
+                                   ["question", { questions: [{ question: `Was it a ${cased}?` }] }]])) {
         const r = nothing(w, () => w.c.determine(det(over)));
         refused(r, "BENCHMARK_CALLED_NONCONFORMING");
         assert.deepEqual([r.standard, r.body, r.word.toLowerCase()], [bench, "Parks Department", word], where);
@@ -143,11 +158,13 @@ test("R27 R12: a comparison holds each standard's bindingness as read, never as 
 test("R28: a comparison may compare the act of an office or an organisation of any sector, named by entity_id; a person is ACTOR_IS_A_PERSON (C-113.34), any other kind or an entity not held ACTOR_NOT_AN_OFFICE_OR_ORGANISATION (C-113.35), each writing nothing", () => {
   const { w, proj, std, input } = scene();
   assert.deepEqual(ACTOR_KINDS, ["office", "institution", "body", "movement"]);
+  /** A comparison of the scene's act by `actor`. @param {{ entity_id?: string, role?: string, body?: string }} actor
+   *  @returns {ComparisonInput} */
   const cmp = (actor) => ({ project: proj, act: { ...input().act, actor }, standards: [std], rows: input().rows,
                             proposer: V("pat"), viewer: V("pat") });
   for (const [kind, sector] of [["office", null], ["institution", "company"], ["institution", "nonprofit"], ["body", "government"],
                                 ["movement", "association"]]) {
-    const id = w.entity(kind, `An ${kind} ${sector ?? ""}`.trim(), sector ?? undefined);
+    const id = w.entity(unstated(kind), `An ${kind} ${sector ?? ""}`.trim(), sector ?? undefined);
     const p = w.c.comparisonPropose(cmp({ entity_id: id }));
     assert.equal(p.ok, true, `${kind}: ${JSON.stringify(p).slice(0, 300)}`);
     assert.deepEqual([p.proposal.act.actor.entity_id, p.proposal.act.actor.entity_kind], [id, kind]);
@@ -166,6 +183,7 @@ test("R28: a comparison may compare the act of an office or an organisation of a
 
 test("R28 R25: a comparison takes the act as determine does: ACT_NO_EVENT for none, NO_SUCH_EVENT for an event absent; the people who took part are the event's participants; a determination of an organisation's act answers R25's ACTOR_NOT_AN_OFFICE", () => {
   const { w, proj, std, input, signer, act } = scene();
+  /** @type {ComparisonInput} */
   const base = { project: proj, standards: [std], rows: input().rows, proposer: V("pat"), viewer: V("pat") };
   refused(nothing(w, () => w.c.comparisonPropose({ ...base, act: { actor: input().act.actor } })), "ACT_NO_EVENT");
   refused(nothing(w, () => w.c.comparisonPropose(base)), "ACT_NO_EVENT");
@@ -183,6 +201,15 @@ test("R28 R25: a comparison takes the act as determine does: ACT_NO_EVENT for no
 
 /* A calculation of what the office does, as calculations' read answers it: a share with its denominator and its frozen
    uses' population (R32, R36). */
+/** A calculation as calculations' read answers it, with whatever a test's `over` replaces or adds.
+ *  @typedef {{ calculation: { calc_id: string, recipe: { output: string }, method_version: string, result_key: string,
+ *      inputs: { name: string, kind: string, sha: string }[], results: {} },
+ *    result_key: string, method_version: string, computed_at: string,
+ *    results: { output: { numerator: string, denominator: string, value: string },
+ *      application: { recipe: string, derivation: string, denominator: { rows: string, says: string },
+ *        population: { input: string, table: string, filter: { decider: string, from: string }, frozen_by: string, frozen_at: string }[] } },
+ *    [member: string]: unknown }} Measured */
+/** @param {object} [over] @returns {Measured} */
 const measured = (over = {}) => ({
   calculation: { calc_id: "CALC-2026-0001", recipe: { output: "share" }, method_version: "bio-calc/1", result_key: "rk1",
                  inputs: [{ name: "uses", kind: "table", sha: "ab".repeat(32) }], results: {} },
@@ -240,7 +267,9 @@ test("R29: a calculation absent or one the viewer may not see is answered as cal
   w.calcs.set("CALC-2026-0004", { answer: measured({ results: { output: "41", application: { population: measured().results.application.population } } }) });
   w.calcs.set("CALC-2026-0005", { answer: measured({ results: { output: { numerator: "1", denominator: "2", value: "0.5" } },
                                                      calculation: { recipe: {}, inputs: [] } }) });
+  /** The scene's row, its act's doing measured by `calc`. @param {string} calc */
   const row = (calc) => ({ ...input().rows[0], did: { calc, result_key: "rk1" } });
+  /** @type {unknown[]} */
   const answers = [];
   for (const calc of ["CALC-2026-0099", "CALC-2026-0003"]) {
     const r = await nothingAsync(w, () => w.c.determine(input({ rows: [row(calc)] })));
@@ -249,7 +278,9 @@ test("R29: a calculation absent or one the viewer may not see is answered as cal
   }
   assert.deepEqual(answers[0], answers[1], "absent and unseen alike");
   assert.equal("NO_SUCH_CALCULATION" in CONFORMANCE_CHECKS, false);
-  for (const [calc, missing] of [["CALC-2026-0004", "denominator"], ["CALC-2026-0005", "population"]]) {
+  /** @type {[string, string][]} */
+  const lacking = [["CALC-2026-0004", "denominator"], ["CALC-2026-0005", "population"]];
+  for (const [calc, missing] of lacking) {
     const r = await nothingAsync(w, () => w.c.determine(input({ rows: [row(calc)] })));
     refused(r, "MEASURE_NO_DENOMINATOR");
     assert.deepEqual([r.calc, r.missing], [calc, missing]);

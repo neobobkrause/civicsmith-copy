@@ -12,6 +12,7 @@ import { RUNGS, RUNG_ABSENT } from "../../../src/op-grades/index.mjs";
 
 /* R55 (op-declarations R21): an alias is an op of the door's table (routed to its op's handler), and affordances grades
    it as its op (its R45), so the table carries every alias beside its op (K1879). */
+/** @returns {{op: string, mutating: boolean, gated: boolean}[]} */
 const table = () => Object.entries(O.OPS).map(([op, spec]) => ({ op, mutating: spec?.mutating === true, gated: Object.hasOwn(O.NEEDS, op) }));
 
 test("R2, R41 (DEC-8, FW-14; affordances R12): affordances' unaccounted over the door's op table names no unpublished act, no unranked mutating op and nothing stale (negative control: an op added to the table, or a rung the table no longer carries, is seen)", () => {
@@ -21,6 +22,6 @@ test("R2, R41 (DEC-8, FW-14; affordances R12): affordances' unaccounted over the
   /* negative controls: a new gated mutating op is unpublished and unranked; a ranked op dropped from the table is stale */
   const added = unaccounted([...rows, { op: "nosuchact", mutating: true, gated: true }]);
   assert.deepEqual([added.unpublished, added.unranked], [["nosuchact"], ["nosuchact"]]);
-  const ranked = Object.keys(RUNGS)[0] ?? Object.keys(RUNG_ABSENT)[0];
+  const ranked = Object.keys(RUNGS)[0] ?? Object.keys(RUNG_ABSENT)[0] ?? "";
   assert.ok(unaccounted(rows.filter((r) => r.op !== ranked)).stale.includes(ranked), ranked);
 });

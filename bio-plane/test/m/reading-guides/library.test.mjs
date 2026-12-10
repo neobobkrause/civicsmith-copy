@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import { CIVICSMITH_GUIDES, GUIDE_KINDS, civicsmithGuideProblems, freezeLibrary } from "../../../src/reading-guides/index.mjs";
 import { DOCTYPES } from "../../../../doctypes/index.mjs";
 import { world, row, item, ANN, BOB, BOSS, MACHINE } from "./fixture.mjs";
+/** @import { GuideView, CivicGuideView } from "../../../src/reading-guides/index.mjs" */
+
+/** A guide as a viewer sees it, where it is one of Civicsmith's: it carries its approver and its measured use.
+ *  @param {GuideView} g @returns {g is CivicGuideView} */
+const isCivic = (g) => "approved_by" in g && "measured_use" in g;
 
 const CIVIC_ID = "GUD-2026-civicsmith000001";
 const entry = (extra = {}) => ({
@@ -14,7 +19,7 @@ const entry = (extra = {}) => ({
 });
 
 test("R1 the library ships frozen, and empty: no guide is approved yet, and none is invented", () => {
-  assert.ok(Array.isArray(CIVICSMITH_GUIDES));
+  assert.equal(Array.isArray(CIVICSMITH_GUIDES), true);
   assert.ok(Object.isFrozen(CIVICSMITH_GUIDES));
   assert.equal(CIVICSMITH_GUIDES.length, 0);
   for (const g of CIVICSMITH_GUIDES) assert.deepEqual(civicsmithGuideProblems(g), []);
@@ -47,8 +52,10 @@ test("R1 an entry carries its approver and its record of measured use; each miss
 
 test("R1 freezeLibrary freezes each entry deep, and throws on an entry that fails or an id held twice", () => {
   const lib = freezeLibrary([entry()]);
-  assert.ok(Object.isFrozen(lib) && Object.isFrozen(lib[0]) && Object.isFrozen(lib[0].items) && Object.isFrozen(lib[0].items[0])
-            && Object.isFrozen(lib[0].measured_use));
+  const first = lib[0];
+  if (first === undefined) assert.fail("the library holds the entry");
+  assert.ok(Object.isFrozen(lib) && Object.isFrozen(first) && Object.isFrozen(first.items) && Object.isFrozen(first.items[0])
+            && Object.isFrozen(first.measured_use));
   assert.throws(() => freezeLibrary([entry({ approved_by: "" })]), /CIVICSMITH_GUIDES\[0\]: it names no approver/);
   assert.throws(() => freezeLibrary([entry(), entry()]), /held twice/);
 });
@@ -68,6 +75,7 @@ test("R1 read-only to every group: no act reviews, offers, adopts into or retire
     const r = w.g.guideRead({ guide: CIVIC_ID, viewer });
     assert.equal(r.ok, true);
     assert.equal(r.guide.origin, "civicsmith");
+    if (!isCivic(r.guide)) assert.fail(JSON.stringify(r.guide));
     assert.equal(r.guide.approved_by, "Bob");
     assert.equal(r.guide.measured_use.measured_on, "2026-10-01");
   }
@@ -81,9 +89,9 @@ test("R5 Civicsmith's arm: with no guide of the viewer's or the group's for a ki
   const r = w.g.guideFor({ kind: "meeting_minutes", viewer: ANN });
   assert.equal(r.ok, true);
   assert.equal(r.origin, "civicsmith");
-  assert.equal(r.guide.id, CIVIC_ID);
+  assert.equal(r.guide?.id, CIVIC_ID);
   /* a stranger sees it too: it ships to every group */
-  assert.equal(w.g.guideFor({ kind: "meeting_minutes", viewer: "stranger" }).guide.id, CIVIC_ID);
+  assert.equal(w.g.guideFor({ kind: "meeting_minutes", viewer: "stranger" }).guide?.id, CIVIC_ID);
   /* negative control: another kind has none */
   assert.deepEqual(w.g.guideFor({ kind: "staff_report", viewer: ANN }),
     { ok: true, kind: "staff_report", guide: null, origin: null, withheld: [] });

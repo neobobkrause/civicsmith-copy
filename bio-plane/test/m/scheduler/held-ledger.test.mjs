@@ -8,10 +8,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, consumer, NOW } from "./fixture.mjs";
+/** @import { CountingConsumer } from "./fixture.mjs" */
+/** @import { Fields } from "../../../src/scheduler/index.mjs" */
 
 const PAST = NOW - 60_000;
 
+/** One row of the ledger: its id, the instant it is due, whether it is heavy, and whether it has ended.
+ *  @typedef {{id: string, due_at: number, heavy: boolean, done?: boolean}} LedgerRow */
+/** What the ledger's tick answers under its key: the rows asked, finished, retried and final, and each row's result.
+ *  @typedef {{asked: number, finished: number, retried: number, final: number, results: {sha: string}[]}} LedgerAnswer */
+
+/** Whether a consumer's answer under its key (`onAlarm` states it unknown: the consumer's own) can be read by member.
+ *  @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A consumer's answer under its key, asserted an object whose members the test reads.
+ *  @param {unknown} x @param {string} what @returns {Fields} */
+const fieldsOf = (x, what) => { assert.ok(isFields(x), `an object: ${what}`); return x; };
+
 /* the ledger's consumer: rows `{id, due_at, heavy}`; a firing runs the light rows due and one heavy row, ending each */
+/** @param {LedgerRow[]} rows @param {{ends?: boolean}} [options] whether a tick ends the rows it runs @returns {CountingConsumer} */
 function ledger(rows, { ends = true } = {}) {
   const live = () => rows.filter((r) => !r.done).sort((a, b) => a.due_at - b.due_at || (a.id < b.id ? -1 : 1));
   const c = consumer("pending-work", { key: "pendingwork",
@@ -20,6 +35,7 @@ function ledger(rows, { ends = true } = {}) {
     tick: (at) => {
       const due = live().filter((r) => r.due_at <= at);
       const run = [...due.filter((r) => !r.heavy), ...due.filter((r) => r.heavy).slice(0, 1)];
+      /** @type {LedgerAnswer} */
       const out = { asked: run.length, finished: 0, retried: 0, final: 0, results: [] };
       for (const r of run) { if (ends) { r.done = true; out.finished++; } else out.retried++; out.results.push({ sha: r.id }); }
       return { pendingwork: out };
@@ -29,11 +45,13 @@ function ledger(rows, { ends = true } = {}) {
 
 test("R27 (G35): three heavy rows with one due_at all end, one heavy row for each firing; no row waits for an arm", async () => {
   const { s } = world();
+  /** @type {LedgerRow[]} */
   const rows = ["a", "b", "c"].map((id) => ({ id, due_at: PAST, heavy: true }));
   const c = ledger(rows);
   assert.equal(s.register("plane", c).ok, true);
+  /** @type {unknown[]} */
   const finished = [];
-  for (let i = 0; i < 3; i++) finished.push((await s.onAlarm(NOW + i * 1000)).pendingwork.finished);
+  for (let i = 0; i < 3; i++) finished.push(fieldsOf((await s.onAlarm(NOW + i * 1000)).pendingwork, "pendingwork").finished);
   assert.deepEqual(finished, [1, 1, 1], "each firing ends one heavy row");
   assert.equal(c.ticks.length, 3);
   assert.deepEqual(rows.map((r) => r.done), [true, true, true]);

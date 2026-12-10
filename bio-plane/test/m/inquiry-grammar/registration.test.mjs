@@ -8,7 +8,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { registerInquiryGrammar, INQUIRY_GRAMMAR, checkInquiryExtension } from "../../../src/inquiry-grammar/index.mjs";
 import { BUNDLE_CASES, REGISTRY_VARIANTS } from "./corpus.mjs";
-import { GOLDEN, judge, freshRecord, versionStandIn, run } from "./fixture.mjs";
+import { GOLDEN, judge, freshRecord, versionStandIn, run, recorded } from "./fixture.mjs";
+/** @import { Finding, FrontValue, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const VARIANTS = Object.keys(REGISTRY_VARIANTS);
 
@@ -32,7 +33,7 @@ test("R6 a refusal is a defect of the wiring and throws, naming record-core's re
   assert.throws(() => registerInquiryGrammar(record), /inquiry-grammar: record-core refused the inquiry grammar: GRAMMAR_DECLARED \(held by inquiry-grammar\)/);
   const other = freshRecord();
   assert.equal(other.registerGrammar("elsewhere", { ids: ["C-15.1", "C-99.1"], arm: () => {} }).ok, true);
-  assert.equal(registerInquiryGrammar(other).ok, true, "a slot several registrations claim is no refusal (record-core R67)");
+  assert.equal(registerInquiryGrammar(other)?.ok, true, "a slot several registrations claim is no refusal (record-core R67)");
 });
 
 test("R6 for every bundle under every registry variant, checkBundle given record.grammars() answers the catalogue's findings before the move, identical in content and in order, with basis-versions' grammar registered after this module's", async () => {
@@ -41,8 +42,9 @@ test("R6 for every bundle under every registry variant, checkBundle given record
   assert.equal(versionStandIn(record).ok, true);
   let versions = 0;
   for (const id of Object.keys(BUNDLE_CASES)) for (const v of VARIANTS) {
-    assert.deepEqual(await judge(id, v, record.grammars()), GOLDEN.bundles[id][v], `${id} (${v})`);
-    versions += GOLDEN.bundles[id].versions.length;
+    const golden = recorded(GOLDEN.bundles[id], id);
+    assert.deepEqual(await judge(id, v, record.grammars()), recorded(golden[v], `${id} (${v})`), `${id} (${v})`);
+    versions += golden.versions.length;
   }
   assert.ok(versions > 0, "the corpus carries version findings, so the sub-slot's place is tested");
 });
@@ -53,15 +55,19 @@ test("R6 negative control: registered BEFORE this module, the version grammar ru
   registerInquiryGrammar(record);
   const id = "INQ-2026-0130-versions-entry";
   const got = await judge(id, "both", record.grammars());
-  assert.notDeepEqual(got, GOLDEN.bundles[id].both);
-  assert.deepEqual(new Set(got.map((x) => JSON.stringify(x))), new Set(GOLDEN.bundles[id].both.map((x) => JSON.stringify(x))),
+  const both = recorded(recorded(GOLDEN.bundles[id], id).both, `${id} (both)`);
+  assert.notDeepEqual(got, both);
+  assert.deepEqual(new Set(got.map((x) => JSON.stringify(x))), new Set(both.map((x) => JSON.stringify(x))),
                    "the same findings, in another order");
 });
 
 test("R6 the sub-slot: for an inquiry, rest() runs once, after the entry, division and subject-entity findings and before the grounds and leg findings; for any other document the arm returns at once and the slot's later claimants run after it", async () => {
+  /** @type {string[][]} */
   const calls = [];
+  /** @type {FrontMap} */
   const fm = { object_type: "inquiry", surfaced_by: "robot", subject_entity: "x",
                basis: [{ target: "nope", role: "supports" }] };
+  /** @type {Finding[]} */
   const findings = [];
   const answer = checkInquiryExtension({ fm }, findings, { slot: "checkInquiryExtension",
     rest: async () => { calls.push(findings.map((x) => x.message)); findings.push({ check: "C-25.1", severity: "error", message: "VERSION" }); } });
@@ -79,6 +85,7 @@ test("R6 the sub-slot: for an inquiry, rest() runs once, after the entry, divisi
   /* through the record: a non-inquiry's later claimants run after the arm; an inquiry's at the sub-slot, once */
   const record = freshRecord();
   registerInquiryGrammar(record);
+  /** @type {(FrontValue | undefined)[]} */
   const seen = [];
   versionStandIn(record, seen);
   for (const id of ["INFO-2026-0001-a", "PROJ-2026-0001-p", "INQ-2026-0100-clean", "PROB-2026-0001-legacy-type"])
@@ -87,7 +94,9 @@ test("R6 the sub-slot: for an inquiry, rest() runs once, after the entry, divisi
 });
 
 test("R6 the arm runs only the slot it is called in, and nothing for a slot that is not this module's", () => {
+  /** @type {FrontMap} */
   const fm = { object_type: "inquiry", references: [{ target: "x", rel: "supersedes" }] };
+  /** @param {string} s */
   const slot = (s) => run((f) => INQUIRY_GRAMMAR.arm({ fm }, f, { slot: s })).findings.map((x) => x.check);
   assert.deepEqual(slot("checkSupersession"), ["C-6.1", "C-6.1"]);
   assert.deepEqual(slot("checkRecheckCoverage"), ["C-15.1"]);

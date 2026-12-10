@@ -13,26 +13,55 @@
 
 import { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5, CASE_DOCUMENT_FORMAT_V4,
          CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY } from "./formats.mjs";
+import { isObject } from "./kinds.mjs";
+
+/**
+ * R33: one set of the reader's words. A function's arguments are printed as they are handed.
+ * @typedef {Object} CaseWords
+ * @property {Readonly<{scrutiny: string, inference: string, pattern: string}>} lensKinds R9: each statement kind in plain words
+ * @property {readonly string[]} lensClosing R9: the two closing sentences
+ * @property {string} notRecorded R27, R28: how a source entry recorded without its value is stated
+ * @property {Readonly<{group: string, project: string, cover: string, name: string}>} attributionSaid R2: the attribution section's words
+ * @property {string} attributionMember
+ * @property {string} noticeGroup R14: the complete edition's words, from here on
+ * @property {string} titleGroup
+ * @property {(program: unknown) => string} verify
+ * @property {string} original
+ * @property {string} notRecomputed
+ * @property {(program: unknown, spec: unknown) => string} checkerStep
+ * @property {string} anotherFinding
+ * @property {string} accountIntro
+ * @property {(approvers: unknown, setBy: unknown) => string} approvalRule
+ * @property {(credit: unknown, at: unknown) => string} attestedMember
+ * @property {(by: unknown) => string} vouched
+ * @property {<T>(level: T) => T | "team"} levelWord the level as printed: itself, but the team's `group` level, which is "team"
+ */
 
 /** R33: the formats whose documents are spelled and rendered in the `group` words: `/7` and every earlier accepted one. */
+/** @type {readonly string[]} */
 const GROUP_WORDS_FORMATS = Object.freeze([CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
   CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY]);
 
 /** R33: the words a document of front matter `fm` is spelled and rendered in: `"group"` for `/7` and every earlier
- *  accepted format, `"team"` for `/8` and later and for a document stating no readable format. Pure; never throws. */
+ *  accepted format, `"team"` for `/8` and later and for a document stating no readable format. Pure; never throws.
+ *  @param {unknown} fm
+ *  @returns {"group" | "team"} */
 export function caseWordsOf(fm) {
   try {
-    const f = fm && typeof fm === "object" ? fm.format : undefined;
-    return GROUP_WORDS_FORMATS.includes(f) ? "group" : "team";
+    const f = isObject(fm) ? fm.format : undefined;
+    return typeof f === "string" && GROUP_WORDS_FORMATS.includes(f) ? "group" : "team";
   } catch {
     return "team";
   }
 }
 
 /** R33: the words for a format token as the spelling functions take it (`attributionBodyLines`, `sourceStatement`,
- *  `sourceRowsStanding`, `lensSectionLines`): the format in force when none is given. */
+ *  `sourceRowsStanding`, `lensSectionLines`): the format in force when none is given.
+ *  @param {unknown} [format]
+ *  @returns {Readonly<CaseWords>} */
 export const wordsOfFormat = (format) => WORDS[caseWordsOf({ format: format === undefined ? CASE_DOCUMENT_FORMAT : format })];
 
+/** @type {Readonly<CaseWords>} */
 const GROUP = Object.freeze({
   /* R9: each statement kind in plain words, and the second closing sentence */
   lensKinds: Object.freeze({
@@ -70,6 +99,7 @@ const GROUP = Object.freeze({
   levelWord: (level) => level,
 });
 
+/** @type {Readonly<CaseWords>} */
 const TEAM = Object.freeze({
   lensKinds: Object.freeze({
     scrutiny: "a source this team checks more closely before relying on it",
@@ -104,5 +134,6 @@ const TEAM = Object.freeze({
   levelWord: (level) => (level === "group" ? "team" : level),
 });
 
-/** R33: the two sets, frozen: `WORDS.group` is exactly today's words, `WORDS.team` is `/8`'s own. */
+/** R33: the two sets, frozen: `WORDS.group` is exactly today's words, `WORDS.team` is `/8`'s own.
+ *  @type {Readonly<{group: Readonly<CaseWords>, team: Readonly<CaseWords>}>} */
 export const WORDS = Object.freeze({ group: GROUP, team: TEAM });

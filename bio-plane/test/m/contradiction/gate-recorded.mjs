@@ -1,5 +1,5 @@
 /* gate-recorded.mjs — REC-147 (M-162): THE MACHINE JUDGEMENT, AS IT ANSWERED, RECORDED.
- * Copied 2026-09-30 (CONTRADICTION #4, T17, N394) from `test/contradiction-judge-recorded.mjs` unchanged but for this header
+ * Copied 2026-09-30 (CONTRADICTION #4, T17, N394) from `test/contradiction-judge-recorded.mjs` unchanged but for this header and the types stated at its conversion to the coding standard (Process4)
  * and, since T21 (N469), the notes below that named the old suites as live, so the gate is this module's test
  * (`gate.test.mjs`) and outlives the old suite's retirement.
  *
@@ -18,7 +18,14 @@
  * session's rule. The runs are keyed by the
  * pair's TEXT, not its
  * position, so the order the pairing returns cannot move an answer onto another pair. */
+/** @import { Judged } from './gate-measure.mjs' */
+/** A recorded run: its id and who made it. @typedef {{id: string, who: string}} RecordedRun */
+/** One pair as the input numbered it: its key, its two side texts, and each run's [label, reason], in RUNS' order.
+ *  @typedef {{n: number, key: string, a: string, b: string, labels: [string, string][]}} RecordedAnswer */
+/** A pair as the recording is asked it: its key and the text of each side.
+ *  @typedef {{key: string, a?: {text?: unknown} | null, b?: {text?: unknown} | null}} RecordedInput */
 export const PROMPT_SHA256 = "aad3ac9e557fba904331c788a946d42e7b5c59b3d13e17972f4b45422716d08c";
+/** @type {RecordedRun[]} */
 export const RUNS = [
   {
     "id": "R1",
@@ -34,6 +41,7 @@ export const RUNS = [
   }
 ];
 /* One row per pair as it was numbered in the input: its key, the two side texts, and each run's [label, reason]. */
+/** @type {RecordedAnswer[]} */
 export const ANSWERS = [
   {"n":1,"key":"K1","a":"The Sewer Fund transferred $4.2 million to the general fund in March.","b":"The Sewer Fund transferred about $4 million to the general fund in March.","labels":[["precision","$4.2 million and about $4 million are the same transfer stated at different rounding."],["precision","$4.2 million and about $4 million are the same transfer stated at rounded versus exact precision."],["precision","$4.2 million and about $4 million are the same March transfer stated at different rounding."]]},
   {"n":2,"key":"K1","a":"Park maintenance spending was reduced a little in the adopted budget.","b":"Park maintenance spending dropped a lot in the adopted budget.","labels":[["precision","\"Reduced a little\" and \"dropped a lot\" differ in vague magnitude about the same cut, not in whether a cut happened."],["precision","\"Reduced a little\" and \"dropped a lot\" differ only in emphasis and vague magnitude for the same adopted-budget cut."],["precision","A 'reduced a little' and a 'dropped a lot' describe the same park maintenance cut with different emphasis and magnitude."]]},
@@ -62,15 +70,21 @@ export const ANSWERS = [
   {"n":25,"key":"K4","a":"The Oakland Zoo lease with the city runs through 2045.","b":"The Oakland Zoo opened a new veterinary hospital to visitors.","labels":[["unrelated","A zoo lease term and a new veterinary hospital opening are different subjects."],["unrelated","A zoo lease term and a new veterinary hospital opening are different subjects."],["unrelated","A zoo lease term and a new veterinary hospital are different subjects."]]},
   {"n":26,"key":"K4","a":"The Kaiser Convention Center is listed on the local historic register.","b":"The Kaiser Convention Center roof repair contract was awarded to a local firm.","labels":[["unrelated","A historic register listing and a roof repair contract award are different subjects."],["unrelated","A historic register listing and a roof repair contract award are different matters."],["unrelated","A historic register listing and a roof repair contract award are different matters."]]}
 ];
+/** @type {(key: string, x: unknown, y: unknown) => string} */
 const fp = (key, x, y) => JSON.stringify([key, [String(x), String(y)].sort()]);
 const INDEX = new Map(ANSWERS.map((p) => [fp(p.key, p.a, p.b), p]));
 /* A judge for measure(): the recorded answer of run 'R1'|'R2'|'R3' for this pair, or undefined when the recording
    holds no answer for it (the gate reads that as JUDGEMENT_ABSENT, never as strictness). */
+/** @param {string} runId @returns {(input: RecordedInput) => Judged | undefined} */
 export const recordedJudge = (runId) => {
   const i = RUNS.findIndex((r) => r.id === runId);
   if (i < 0) throw new Error(`no recorded run ${runId}`);
   return (input) => {
     const hit = INDEX.get(fp(input.key, input.a?.text, input.b?.text));
-    return hit ? { label: hit.labels[i][0], reason: hit.labels[i][1] } : undefined;
+    if (!hit) return undefined;
+    /* every row holds one answer per recorded run */
+    const run = hit.labels[i];
+    if (!run) throw new TypeError(`pair ${hit.n} holds no answer of run ${runId}`);
+    return { label: run[0], reason: run[1] };
   };
 };

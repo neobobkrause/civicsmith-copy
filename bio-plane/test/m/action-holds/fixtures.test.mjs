@@ -15,6 +15,7 @@ test("R19 holdsdue fixture: the published answer is the door's answer over the r
   assert.deepEqual(answer.items.map((x) => [x.arrived, x.marked_by]), [[{ action: A, ord: 0 }, viewer]]);
   const again = holdsDueAnswer();
   assert.notEqual(again.w, w, "a call builds its own world");
+  assert.equal(again.answer.ok, true);
   assert.deepEqual(again.answer.items.map((x) => [x.action, x.ord, x.arrived]), answer.items.map((x) => [x.action, x.ord, x.arrived]),
     "the same shape of answer from each world (project ids are each world's own)");
 });
@@ -30,15 +31,19 @@ test("R19 holdsdue docket fixture: the published answer lists the docket's legal
   assert.equal(answer.ok, true);
   assert.deepEqual(answer.items.map((x) => x.arrived), [{ docket_entry: entry, case: CASE }]);
   assert.deepEqual(placed, h.holdsDue({ viewer }), "the same world after the hold: the door answers what the module answers");
+  assert.equal(placed.ok, true);
   assert.deepEqual([placed.ok, placed.items], [true, []]);
   const again = holdsDueDocketAnswer();
   assert.notEqual(again.w, w, "a call builds its own world");
+  assert.equal(again.answer.ok, true);
   assert.deepEqual(again.answer.items.map((x) => x.arrived), [{ docket_entry: again.entry, case: CASE }]);
 });
 
 test("R19 holdsdue docket fixture control: a viewer who sees no project of the docket mark reads no item of the page", () => {
   const { h } = holdsDueDocketAnswer();
-  assert.deepEqual(h.holdsDue({ viewer: V("dave") }).items, []);
+  const page = h.holdsDue({ viewer: V("dave") });
+  assert.equal(page.ok, true);
+  assert.deepEqual(page.items, []);
 });
 
 test("R22 R5 R6 placed-and-released fixture: the published answers are the real acts' over a hold placed from a docket mark, and the place reads released afterwards", () => {

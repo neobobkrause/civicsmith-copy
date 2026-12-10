@@ -54,7 +54,7 @@ function place(view) {
   const t = view.ui && view.ui.later && view.ui.later["project:" + pid];
   const ft = t && t.state === "ok" && t.value && typeof t.value["bundle.md"] === "string"
     ? /^title:\s*(.*)$/m.exec(t.value["bundle.md"]) : null;
-  let title = ft ? ft[1].trim() : "";
+  let title = ft ? (ft[1] ?? "").trim() : "";
   try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* raw */ }
   /* C62: a project whose record states no title is named by the project list, as the render reads it */
   if (!title) {
@@ -72,15 +72,30 @@ function render(cs, view) {
   const ui = view.ui;
   const d = view.data || {};
   const P = view.parts;
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const W = (k, f) => cs.w(k, f);
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const T = (k, f) => P.plain(cs, k, f);
   /* C81 (R5): a row always has a first element. At 390 px the shell's stylesheet sets a row in two columns and puts its 3rd child in the second
      column below the text; an empty first argument leaves no first element, so the act (or the meta) landed beside the text and was squeezed
      to 44 px wide and 300 px tall, and the main area ran to 401 px. An empty first cell is an element that draws nothing. */
   const srow = (first, text, act, meta) => cs.row(first || '<span aria-hidden="true"></span>', text, act, meta);
+  /**
+   * @param {string} key the read's place in page memory, written out
+   * @param {string} op the op's name, written out
+   * @param [query] the read's query
+   * @param [token] what reads it again when it changes
+   */
   const later = (key, op, query, token) => P.later(cs, ui, key, op, query, token);
   /* C94 (R40, R46): a member the record names is drawn by her handle (the kit's `cs.memberName`), the founder by hers where the roster names
      one, and by a plain word, never the id, where none is known; `P.who` is the fallback where the kit holds no `memberName` */
+  /** @param {string | null} [founder] the founder's handle, where the roster names one */
   const whoIs = (x, founder) => P.named(cs, x, founder, P.who);
   const doc = d.inquiry && d.inquiry.state === "ok" ? P.front(d.inquiry.value["bundle.md"]) : null;
   /* R91: a question opened from a project acts for that project (the address's second part); the bare address, for its home project */
@@ -94,7 +109,7 @@ function render(cs, view) {
   const pr = project ? later("project:" + project, "image", { id: project }) : null;
   const projectTitle = (() => {
     const m = pr && pr.state === "ok" && pr.value && typeof pr.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(pr.value["bundle.md"]) : null;
-    let t = m ? m[1].trim() : "";
+    let t = m ? (m[1] ?? "").trim() : "";
     try { if (t.startsWith("\"")) t = JSON.parse(t); } catch { /* raw */ }
     if (t || !pr || pr.state === "loading") return t;
     /* C44, C62: a project whose record states no title is named by the project list (project-roster R26), read only then */
@@ -121,6 +136,7 @@ function render(cs, view) {
     })();
     /* C44 (R2): a record that names no opener draws `screen.project.opened.date` (the project beside it as before), never "Opened by" with an
        undetermined name; with no date either there is nothing to say of the opening */
+    /** @param {boolean} withProject whether the project's name follows */
     const head = (withProject) => (opener ? W(withProject ? "screen.question.opened" : "screen.question.opened.noproject", { name: opener, date: { html: date }, project: "" })
       : date ? W("screen.project.opened.date", { date: { html: date } }) + (withProject ? " \u00b7 " : "") : "");
     const loadingProject = !projectTitle && pr && (pr.state === "loading" || (later("projects", "projectlist", { limit: "200" }).state === "loading"));
@@ -206,7 +222,7 @@ function render(cs, view) {
     /* K3402 (R39): a cited document is named by its own title, read from the record, never its id */
     const im = later("doc:" + l.target, "image", { id: String(l.target) });
     const m = im.state === "ok" && im.value && typeof im.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(im.value["bundle.md"].split(/\n---\s*\n/)[0] || "") : null;
-    let t = m ? m[1].trim() : "";
+    let t = m ? (m[1] ?? "").trim() : "";
     try { if (t.startsWith("\"")) t = JSON.parse(t); } catch { /* raw */ }
     return t || T("state.undetermined", { reason: "" });
   };
@@ -253,6 +269,7 @@ function render(cs, view) {
   };
   /* where in the document: its page, else its paragraph, else the part it cites, as the leg's extent states one (HTML-escaped words, for a fill or markup). The sentence that
      places a part is the row owed `screen.question.leg.part` ({ref}); until it is held the reference alone is drawn, as the record states it */
+  /** @param {boolean} [plain] plain text, not markup */
   const whereOf = (l, plain) => {
     const say = plain ? T : W;
     if (pageOf(l) !== null) return say("screen.document.passage.where", { page: String(pageOf(l)) });
@@ -264,6 +281,7 @@ function render(cs, view) {
   /* C36 (R23, R24, R34): the first words of the passage a leg cites. The leg's own words, else the reading shown's; else the passage of the
      cited capture's reading (`reading`, extraction R27) whose extent the leg states (`parts.legWords`: every `extent_*` field the unit's extent
      carries, equal), the capture being the leg's `extent_capture`, else the one the document's provenance names; none found, none drawn */
+  /** @param {number} [n] the most characters drawn */
   const clip = (t, n) => { const x = String(t || "").replace(/\s+/g, " ").trim(); const m = n || 160; return x.length > m ? x.slice(0, m).replace(/\s+\S*$/, "") + "\u2026" : x; };
   const wordsOf = (l, r) => {
     if (l.words || (r && r.words)) return String(l.words || r.words);
@@ -301,7 +319,7 @@ function render(cs, view) {
     if (impRef(target)) return impTitle(target);
     const im = later("doc:" + target, "image", { id: String(target) });
     const m = im.state === "ok" && im.value && typeof im.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(im.value["bundle.md"].split(/\n---\s*\n/)[0] || "") : null;
-    let t = m ? m[1].trim() : "";
+    let t = m ? (m[1] ?? "").trim() : "";
     try { if (t.startsWith("\"")) t = JSON.parse(t); } catch { /* raw */ }
     return t;
   };
@@ -310,6 +328,10 @@ function render(cs, view) {
   const nlbIds = (x) => nlbAll(x).filter((i) => !sev.has(i));
   /* the plane's own sentence for an axis, its record ids put back into titles; the sentences that take {legs} are drawn by their keys.
      Plain text, never escaped HTML (T51 fix round 10, D-M1): the mark or the word it goes into escapes it once, so a title with "&" is not "&amp;" */
+  /**
+   * @param {string} a the axis, written out
+   * @param {boolean} [loud] whether an unrated axis is said
+   */
   const axisReason = (a, x, loud) => {
     if (!x) return "";
     const ids = nlbIds(x), all = nlbAll(x), axisName = T("mark.scale." + a + ".name");
@@ -327,10 +349,15 @@ function render(cs, view) {
     return bare(all.length ? String(x.detail || "").split(T("strength.arithmetic.present_and_not_yet_load_bearing", { legs: all.join(", ") })).join("").trim() : x.detail);
   };
   /* R51: the three steps under the title, each done, current or still to do from the question's state */
+  /** @param {string[]} st each step's state, written out */
   function stepsHtml(st) {
     return `<ol class="mk-next" data-steps="1">` + ["source", "mark", "conclude"].map((k, i) => `<li data-step="${k}" data-state="${st[i]}"${st[i] === "current" ? ' aria-current="step"' : ""}>${W("question.steps." + k)}</li>`).join("") + "</ol>";
   }
   /* R59: accepting a reading of several separately sufficient parts opens "Before you accept", one tick per part */
+  /**
+   * @param {string} tone the act's tone, written out
+   * @param {string} [tag] the form's tag, written out
+   */
   function acceptPart(v, tone, tag) {
     const parts = Array.isArray(v.parts) ? v.parts.map(String) : [];
     const name = String(v.name), ix = String(vs.findIndex((x) => x && x.name === v.name)) + (tag || "");
@@ -340,6 +367,7 @@ function render(cs, view) {
       + cs.act("versionaccept", { label: "reading.affirm.accept", data: { version: name, idx: ix }, tone });
   }
   /* R64: "Reject this reading, with a reason" is a fold holding the required reason and the act that sends it */
+  /** @param {string} [tag] the form's tag, written out */
   function declineFold(v, tag) {
     const name = String(v.name), ix = String(vs.findIndex((x) => x && x.name === v.name)) + (tag || "");
     return `<details class="mk-details" data-reject="${cs.esc(name)}"><summary>${W("screen.question.reject.summary")}</summary>`
@@ -365,6 +393,10 @@ function render(cs, view) {
   }
   const projectWord = projectTitle || T("state.undetermined", { reason: "" });
   /* R71: the choice (nothing preselected), her reason (no writing help) and the act, in the fold and in "Change your decision" alike */
+  /**
+   * @param {string} which the form, written out: "1" in the fold, "2" in "Change your decision"
+   * @param {string} [before] the markup drawn before the act
+   */
   const asideForm = (which, before) => cs.checks("question-aside" + (which === "2" ? "2" : ""), which === "2" ? "screen.question.say003" : "screen.question.say063",
       [["deferred", "screen.question.say004"], ["dismissed", "screen.question.say005"]], { radio: true })
     + cs.field("question-aside" + (which === "2" ? "2" : "") + "-why", "shell.reason", { area: true, help: which === "2" ? "screen.question.say006" : "screen.question.say064" })
@@ -437,7 +469,8 @@ function render(cs, view) {
   const logEntries = log && log.state === "ok" && log.value && Array.isArray(log.value.entries) ? log.value.entries : [];
   const prog = P.progress(cs, logEntries, { title: (record) => { const t = later("doc:" + record, "image", { id: record });
     const m = t.state === "ok" && t.value && typeof t.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(t.value["bundle.md"].split(/\n---\s*\n/)[0] || "") : null;
-    let title = m ? m[1].trim() : ""; try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* raw */ } return title; } });
+    let title = m ? (m[1] ?? "").trim() : ""; try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* raw */ } return title; } });
+  /** @param {boolean} withAsk whether the ask is offered again */
   const endedPart = (withAsk) => lastMine && lastMine.status !== "running" && !myRun && !asking
     ? `<div data-run="ended"><p class="mk-note">${W("screen.assistant.run.ended", { why: { html: P.ending(cs, ending(lastMine.condition) || String(lastMine.status || ""), proposals.length > 0) } })}</p>`
       + (ending(lastMine.condition) === "cancelled" || lastMine.status === "cancelled" ? `<p class="mk-small" data-run="stopped">${W("screen.question.stopped.kept")}</p>` : "")
@@ -604,7 +637,9 @@ function render(cs, view) {
   }
 
   /* two grades, never one score (R2); a grade's strength sentence is drawn by its words (R34), never raw grade text */
+  /** @param {boolean} [loud] whether an unrated axis is said */
   function axes(s, loud) {
+    /** @param {string} a the axis, written out */
     const axis = (a) => (s[a] && s[a].state === "graded" ? cs.grade(a, s[a].grade)
       : cs.mark("gap", s[a] && s[a].state === "undetermined" ? "undetermined" : "unrated", { reason: axisReason(a, s[a], loud) }));
     const parts = [axis("capture"), axis("connection")];
@@ -620,7 +655,9 @@ function render(cs, view) {
   /* R139 (T51 fix round 10; DEC-439; C-M5): the "Yes, because of" answers the last save set aside because they named a passage answered "No" (`ui.setAside`, each
      `{yes, no}` by passage number, counted from one as the list draws them): `screen.question.yes.setaside` beneath the passage that said "Yes" and again with the read-back */
   const setAside = Array.isArray(ui.setAside) ? ui.setAside.filter((e) => e && Number.isInteger(e.yes) && Number.isInteger(e.no)) : [];
+  /** @param {number} yes the passage's number, counted from one */
   const asideLines = (yes) => setAside.filter((e) => e.yes === yes).map((e) => `<p class="mk-small" data-set-aside="${e.no}">${W("screen.question.yes.setaside", { n: String(e.no) })}</p>`).join("");
+  /** @param {boolean} regroup whether the answers are changed, not first given */
   const askForm = (regroup) => {
     const asks = live1.map((l, at) => {
       const others = live1.filter((o) => o.ord !== l.ord);
@@ -718,6 +755,7 @@ function render(cs, view) {
   };
 
   /* Supports (R34): every passage the question cites, from its own legs; R25's chooser; R23's line beneath each; R12 */
+  /** @param {string} role the leg's role, written out */
   const legRow = (l, role) => {
     const g = legGrade(l);
     const scale = l.grade_axis || l.scale || (role === "cuts_against" && l.testimony ? "testimony" : role === "cuts_against" && /testimony/.test(String(l.grade_axis || "")) ? "testimony" : "capture");
@@ -727,7 +765,7 @@ function render(cs, view) {
     const severed = status === "severed";
     const why = severed ? (() => {
       const m = /(?:^|\|\s*)Severed (\S+): ([^|]*)$/.exec(String((ref && (ref.note || ref.reason)) || "").trim());
-      return m ? m[2].trim() : String((ref && ref.reason) || "");
+      return m ? (m[2] ?? "").trim() : String((ref && ref.reason) || "");
     })() : "";
     const isLive = status === "confirmed" || status === "proposed" || status === "active";
     const part = role === "supports" && partitioned && !severed ? partOf(l) : null;
@@ -903,6 +941,10 @@ function render(cs, view) {
       const rr = v.run ? later("run:" + v.run, "airun", { run: String(v.run) }) : null;
       const session = rr && rr.state === "ok" && rr.value && rr.value.session ? rr.value.session : null;
       const bias = session && session.bias && typeof session.bias === "object" ? session.bias : null;
+      /**
+       * @param {string} kind the lens's state, written out
+       * @param {string} inner its sentence, markup
+       */
       const gap = (kind, inner) => `<p class="cs-gap" data-gap="${kind === "moved" ? "refused" : "undetermined"}" data-bias="${kind}">${inner}</p>`;
       let lens;
       if (rr && rr.state === "loading") lens = cs.state(rr, () => "");
@@ -946,9 +988,18 @@ function render(cs, view) {
           answer = known.includes(code) ? `<p class="cs-gap" data-gap="refused" role="alert" data-compare="refused">${said}</p>` : cs.state(cr, () => "");
         } else if (cr.value && cr.value.dimensions && typeof cr.value.dimensions === "object") {
           const r = cr.value, dm = r.dimensions, lg = r.legs || {};
+          /**
+           * @param {string} k the legs' kind, written out
+           * @param {string} labelKey a word key
+           */
           const leg = (k, labelKey) => `<div class="cs-row" data-legs="${k}">${cs.icon(k === "taken_up" ? "add" : k === "let_go" ? "sever" : "connection")}<span><b>${W(labelKey)}</b> ${Array.isArray(lg[k]) && lg[k].length ? refs(lg[k]) : W("screen.question.compare.none")}</span></div>`;
+          /**
+           * @param {string} a the reading compared against, markup
+           * @param {string} b the reading shown, markup
+           */
           const vals = (a, b) => `<span class="mk-small" data-side="was">${W("screen.question.compare.was", { value: { html: a } })}</span> <span class="mk-small" data-side="now">${W("screen.question.compare.now", { value: { html: b } })}</span>`;
           const claimText = (x) => (x && typeof x === "object" ? String(x.text || "") : String(x == null ? "" : x));
+          /** @param {boolean} now whether it is the reading shown */
           const stateSide = (x, now) => {
             const m = x && x.moved && typeof x.moved === "object" ? x.moved : {};
             const date = { html: m.at ? cs.date(String(m.at), { year: true }) : "" };
@@ -956,7 +1007,16 @@ function render(cs, view) {
             const k = x && x.state === "considering" ? "question.reading.weighing" : "question.reading.suggested";
             return W(k, { who: whoIs(m.by || ""), date, reason: String(m.reason || "") });
           };
+          /**
+           * @param {string} kind the dimension, written out
+           * @param {string} labelKey a word key
+           * @param {string} inner what is said of it, markup
+           */
           const row = (kind, labelKey, inner) => `<div class="cs-row" data-dim="${kind}" data-same="${dm[kind] && dm[kind].same === true ? "yes" : "no"}"><span><b>${W(labelKey)}</b> · ${dm[kind] && dm[kind].same === true ? W("screen.question.word.same") : W("screen.question.word.different")} ${inner}</span></div>`;
+          /**
+           * @param {string} kind the dimension, written out
+           * @param {string} labelKey a word key
+           */
           const dimRow = (kind, labelKey, show) => {
             const x = dm[kind];
             if (!x) return "";
@@ -977,6 +1037,10 @@ function render(cs, view) {
       const kids = (n) => drawable.filter((c) => c.derived_from && String(c.derived_from) === String(n));
       const roots = drawable.filter((v) => !v.derived_from || !names.has(String(v.derived_from)));
       const targetsOf = (v) => new Set((Array.isArray(v.legs) ? v.legs : []).map((x) => String(x.target_id || x.target || "")));
+      /**
+       * @param {number} depth how far it is indented under its source
+       * @param {Set<string>} seenNames the readings above it, by name
+       */
       const treeRow = (v, depth, seenNames) => {
         const parent = v.derived_from ? names.get(String(v.derived_from)) : null;
         const mine = machine(v);
@@ -1060,10 +1124,12 @@ function render(cs, view) {
         if (c.withheld) return `<div class="mk-ev" data-case-edition="${cs.esc(String(c.case_id))}:${cs.esc(String(c.edition))}" data-withheld="1">${head}${cs.mark("gap", "withheld", { reason: "" })}</div>`;
         if (c.pinned === false) return `<div class="mk-ev" data-case-edition="${cs.esc(String(c.case_id))}:${cs.esc(String(c.edition))}" data-pinned="no">${head}<p class="cs-gap" data-gap="refused">${W("screen.question.say056")} ${W("screen.question.say057")}</p></div>`;
         const froze = c.strength && typeof c.strength === "object" ? { capture: sOf(c.strength.capture), connection: sOf(c.strength.connection), ...(c.strength.testimony ? { testimony: sOf(c.strength.testimony) } : {}) } : null;
+        /** @param {string} a the axis, written out */
         const rel = (a) => {
           const f = froze && froze[a] && froze[a].state === "graded" ? rank[froze[a].grade] : null, t = todayS && todayS[a] && todayS[a].state === "graded" ? rank[todayS[a].grade] : null;
           return f === null || t === null ? "unknown" : t === f ? "same" : t > f ? "stronger" : "weaker";
         };
+        /** @param {string} r how today's grade stands to the frozen one, written out */
         const relWord = (r) => (r === "same" ? W("screen.question.word.same") : r === "stronger" ? W("screen.question.word.stronger")
           : r === "weaker" ? W("screen.question.word.weaker") : W("screen.question.word.unknown"));
         /* R72 (DEC-366): say054's {source} is the newest document the question cited on that axis after this edition published (its
@@ -1071,6 +1137,7 @@ function render(cs, view) {
            document's capture date (`source.retrieved`, in the image the screen already reads for the title); the citations carry no
            date for the connection axis, so it draws `compare.axis` until a read gives one. */
         const pubAt = Date.parse(String(c.published_at || ""));
+        /** @param {string} a the axis, written out */
         const newerSource = (a) => {
           if (a !== "capture" || Number.isNaN(pubAt)) return "";
           let best = null;
@@ -1078,11 +1145,12 @@ function render(cs, view) {
             const im = later("doc:" + t, "image", { id: t });
             const head = im.state === "ok" && im.value && typeof im.value["bundle.md"] === "string" ? (im.value["bundle.md"].split(/\n---\s*\n/)[0] || "") : "";
             const m = /^\s+retrieved:\s*"?([^"\n]+?)"?\s*$/m.exec(head);
-            const when = m ? Date.parse(m[1]) : NaN;
+            const when = m ? Date.parse(m[1] ?? "") : NaN;
             if (!Number.isNaN(when) && when > pubAt && (!best || when > best.when)) best = { when, target: t };
           }
           return best ? legTitle({ target: best.target }) : "";
         };
+        /** @param {string} a the axis, written out */
         const axisCard = (a) => {
           const name = `<span class="cs-card" tabindex="0" data-tip="${cs.esc(W(a === "capture" ? "screen.question.compare.captured.explain" : "screen.question.compare.connected.explain"))}">${W("mark.scale." + a + ".name")}</span>`;
           const cited = newerSource(a);
@@ -1175,7 +1243,7 @@ function render(cs, view) {
     ? d.relies.value.backlinks.filter((x) => x && (x.from_type === "case" || x.from_type === "published")) : [];
   for (const c of cases) concl += `<p class="mk-small" data-case="${cs.esc(c.from)}">`
     + [["case-editor", "case.links.editor"], ["review-copy", "case.links.review"], ["ceremony", "case.links.ceremony"], ["docket", "case.links.docket"]]
-      .map(([kind, key]) => cs.ref(kind, String(c.from), T(key), [T("shell.card." + kind)])).join(" · ") + "</p>";
+      .map(([kind, key]) => cs.ref(kind, String(c.from), T(key ?? ""), [T("shell.card." + kind)])).join(" · ") + "</p>";
   /* R36: a plan opened from this question links it by name */
   const plans = Array.isArray(ui.plans) ? ui.plans : [];
   for (const p of plans) concl += `<p class="mk-note" data-plan="${cs.esc(p.id)}">${W("question.plan.link", { plan: "" })}${cs.ref("plan", String(p.id), String(p.title || T("state.undetermined", { reason: "" })), [T("question.plan.link.tip")])}</p>`;
@@ -1214,6 +1282,10 @@ function render(cs, view) {
  *  `cs.memberName`: her handle, the founder with no handle by `member.founder.unnamed`, any other by `shell.card.member`, never the id. An
  *  `admin` the screen knows the founder's handle for is drawn by it. A machine identity (`class:`, `agent:`) and a kit with no `memberName`
  *  are the fallback's. Self-contained (the page carries it by its text); the other screens of this module import it. */
+/**
+ * @param {string | null | undefined} founder the founder's handle, where the screen knows it
+ * @returns {string} the member's name, plain text
+ */
 export function named(cs, x, founder, fallback) {
   if (x && typeof x === "object" && (x.handle || x.founder === true)) return fallback(cs, x, founder);
   const raw = x && typeof x === "object" ? (x.member_id ?? x.member ?? x.id ?? x.by ?? "") : x;
@@ -1255,11 +1327,12 @@ async function legNamesFailed(view, answer, cs) {
   if (!ids.length) return;
   const titleIn = (text) => {
     const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-    let t = m ? m[1].trim() : "";
+    let t = m ? (m[1] ?? "").trim() : "";
     try { if (t.startsWith("\"")) t = JSON.parse(t); } catch { /* raw */ }
     return t;
   };
   const versions = view.data && view.data.basis && view.data.basis.state === "ok" && view.data.basis.value && Array.isArray(view.data.basis.value.versions) ? view.data.basis.value.versions : [];
+  /** @type {Record<string, string>} */
   const names = {};
   for (const id of ids) {
     let t = "";
@@ -1394,6 +1467,7 @@ const acts = [
       if (!version && !claim && (!own || own.length > 500)) return { refuse: "refusal.BAD_READING" };
       if (!falsifier && !none) return { refuse: "question.conclude.falsifier.help" };
       if (!reason) return { refuse: "question.conclude.reason.needed" };
+      /** @type {{target: string, project?: string, conclusion?: string, version?: string, reading?: string, affirmed?: string, falsifier?: string, no_falsifier?: string, commentary?: string, reason?: string}} */
       const q = { target: String(view.subject || "") };
       const proj = view.project || (m ? m[1] : "");
       if (proj) q.project = proj; else if (claim && !version) q.conclusion = claim;
@@ -1459,7 +1533,11 @@ const acts = [
       const held = view.data.hunches && view.data.hunches.state === "ok" && view.data.hunches.value && Array.isArray(view.data.hunches.value.hypotheses)
         ? view.data.hunches.value.hypotheses.find((h) => h && h.hypothesis_id === hypothesisId) : null;
       const statement = String(cs.value("question-hrev-" + i) || "").trim();
-      return { body: { hypothesisId, ...(statement && (!held || statement !== String(held.statement || "").trim()) ? { statement } : {}), reason } };
+      /** @type {{hypothesisId: string, statement?: string, reason?: string}} */
+      const body = { hypothesisId };
+      if (statement && (!held || statement !== String(held.statement || "").trim())) body.statement = statement;
+      body.reason = reason;
+      return { body };
     } })),
   /* R36: the plan opened is linked by name */
   { op: "planopen", label: "act.planopen.label.question", reasonField: "title", rereads: [],
@@ -1501,7 +1579,10 @@ const acts = [
         const leg = (doc.lists.basis || []).find((l) => l && String(l.target) === String(el.dataset.target || ""));
         role = leg ? ((leg.role || "supports") === "cuts_against" ? "supports" : "cuts_against") : "";
       }
-      return { query: { project: String(view.subject || ""), handle: String(sr.handle), ...(role ? { role } : {}) }, raw: "" };
+      /** @type {{project: string, handle: string, role?: string}} */
+      const query = { project: String(view.subject || ""), handle: String(sr.handle) };
+      if (role) query.role = role;
+      return { query, raw: "" };
     } })),
   /* R102: the division of a question into two. Each child's number is minted by the plane's allocator (as "Open a question" mints
      one), its slug cut and trimmed so the id never ends in a hyphen; every passage must go to at least one of the two */
@@ -1516,6 +1597,7 @@ const acts = [
       const basis = view.parts.front(text).lists.basis || [];
       const reason = String(cs.value("question-divide-reason") || "").trim();
       const qs = [String(cs.value("question-divide-q1") || "").trim(), String(cs.value("question-divide-q2") || "").trim()];
+      /** @type {[number[], number[]]} */
       const homes = [[], []];
       let orphan = false;
       basis.forEach((l, ord) => {
@@ -1532,7 +1614,7 @@ const acts = [
       for (let i = 0; i < 2; i++) {
         const r = res(await cs.call("allocid", { query: { prefix: "INQ", year } }).then((x) => x, () => null));
         if (!r || r.ok === false || !r.id) return { refuse: "state.failed", fills: { reason: "" } };
-        const slug = qs[i].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+        const slug = (qs[i] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
         children.push({ id: String(r.id) + "-" + (slug || "part-" + (i + 1)), question: qs[i], legs: homes[i] });
       }
       return { body: { target: String(view.subject || ""), reason, children } };
@@ -1572,7 +1654,9 @@ const acts = [
       const r = a && a.result !== undefined ? a.result : a;
       if (!a || a.ok === false || !r || r.ok === false) {
         const code = String((r && (r.code || r.reason)) || (a && (a.code || a.reason)) || "");
-        const key = { NO_REASON: "screen.question.reopen.refused.noreason", BAD_REASON: "screen.question.reopen.refused.badreason", NOTHING_TO_WITHDRAW: "refusal.NOTHING_TO_WITHDRAW" }[code];
+        /** @type {Record<string, string>} */
+        const keys = { NO_REASON: "screen.question.reopen.refused.noreason", BAD_REASON: "screen.question.reopen.refused.badreason", NOTHING_TO_WITHDRAW: "refusal.NOTHING_TO_WITHDRAW" };
+        const key = keys[code];
         return { refuse: key || "shell.unread" };
       }
       cs.set("later", Object.assign({}, view.ui.later, { current: null }));
@@ -1668,6 +1752,7 @@ const acts = [
     send(view, el, cs) {
       const tr = view.ui.translation;
       if (tr) { cs.set("translation", Object.assign({}, tr, { shown: !tr.shown })); return null; }
+      /** @type {{kind: string, id: string, project?: string}} */
       const subject = { kind: "question", id: String(view.subject || "") };
       if (el.dataset.project) subject.project = String(el.dataset.project);
       return { body: { subject } };
@@ -1682,6 +1767,7 @@ const acts = [
      refusal draws state f */
   { op: "airunopen", label: "act.airunopen.label.question", rereads: [],
     send(view, el, cs) {
+      /** @param {number} n how many hex digits */
       const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
       const member = view.me && view.me.member;
       if (!member) return null;
@@ -1695,7 +1781,7 @@ const acts = [
       cs.set("asking", run);
       const pm = /^project:\s*(\S+)\s*$/m.exec(String((view.data.inquiry && view.data.inquiry.state === "ok" && view.data.inquiry.value["bundle.md"]) || "").split(/\n---\s*\n/)[0] || "");
       cs.call("airunopen", { body: { run, contextType: "inquiry", contextId: String(view.subject || ""), mode: "check",
-        principalClaude: "member:" + member, skillVersion: pack, bounds, ...(view.project || pm ? { project: view.project || pm[1] } : {}) } }).then((o) => {
+        principalClaude: "member:" + member, skillVersion: pack, bounds, ...(view.project || pm ? { project: view.project || (pm ? pm[1] ?? "" : "") } : {}) } }).then((o) => {
         const r = res(o) || {};
         if (!o || o.ok === false || r.ok === false || r.started === false) {
           const code = String(r.code || r.reason || "");
@@ -1745,9 +1831,17 @@ const legGradeActs = Object.freeze(admitted("question", "leggrade") ? [
       if (!reason) return { refuse: "shell.reason.needed" };
       const doc = view.parts.front(view.data.inquiry && view.data.inquiry.state === "ok" ? view.data.inquiry.value["bundle.md"] : "");
       const leg = (doc.lists.basis || [])[Number(ord)];
+      /**
+       * @typedef {{content_id?: string, extent_kind?: string, extent_ref?: string, extent_page?: string, extent_rect?: string, extent_sheet?: string,
+       *   extent_cell?: string, extent_slide?: string, extent_shape?: string, extent_para?: string, extent_run?: string, extent_range?: string,
+       *   extent_table?: string, extent_part?: string, extent_cited_as?: string}} LegPart the leg's part as `leggrade` is sent it, each field as text
+       */
+      /** @type {LegPart} */
       const part = {};
-      for (const k of ["content_id", "extent_kind", "extent_ref", "extent_page", "extent_rect", "extent_sheet", "extent_cell", "extent_slide", "extent_shape", "extent_para", "extent_run",
-        "extent_range", "extent_table", "extent_part", "extent_cited_as"]) if (leg && leg[k] !== undefined && leg[k] !== null && String(leg[k]) !== "") part[k] = String(leg[k]);
+      /** @type {(keyof LegPart)[]} */
+      const partFields = ["content_id", "extent_kind", "extent_ref", "extent_page", "extent_rect", "extent_sheet", "extent_cell", "extent_slide", "extent_shape", "extent_para", "extent_run",
+        "extent_range", "extent_table", "extent_part", "extent_cited_as"];
+      for (const k of partFields) if (leg && leg[k] !== undefined && leg[k] !== null && String(leg[k]) !== "") part[k] = String(leg[k]);
       return { body: { project: String(view.subject || ""), target, grade, reason, ...part } };
     },
     done(view, answer, cs) { cs.set("legSeq", (view.ui.legSeq || 0) + 1); } },

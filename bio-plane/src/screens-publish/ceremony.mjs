@@ -104,6 +104,7 @@ export const CEREMONY = Object.freeze({
       return x && typeof x.title === "string" && x.title.trim() ? x.title.trim() : t;
     };
     const steps = pre.state === "ok" && Array.isArray(pre.value.steps) ? pre.value.steps : [];
+    /** @param {string} k the step's name in the pre-flight (`pinned`, `photos`, `publish_at`, `signer`, `not_co_attested`) */
     const stepWith = function (k) { return steps.find(function (x) { return x && typeof x === "object" && k in x; }) || null; };
     // R70, R71 (fix round 3, C48, C50; case-authoring R83, review R19): what this draft has prepared and published is read from the record:
     // the pre-flight's `editions`, else the draft's own in `casedrafts`; `{prepared, published: {edition, address}}`, so a reloaded page states
@@ -120,7 +121,7 @@ export const CEREMONY = Object.freeze({
     const waitPre = !recd && pre.state === "loading"; // the record is asked for the edition once the pre-flight has said what it holds
     const pubR = !recd && !waitPre && c.case_id ? P.later(cs, view, "published", "publishedcase", { query: { caseId: c.case_id } }) : null;
     const pubOk = pubR && pubR.state === "ok" && pubR.value && typeof pubR.value === "object" ? pubR.value : null;
-    const pubList = pubOk ? (Array.isArray(pubOk.editions) ? pubOk.editions : []).map(function (e) { return Number(e && typeof e === "object" ? e.edition : e); }).filter(function (n) { return n > 0; }) : [];
+    const pubList = pubOk ? (Array.isArray(pubOk.editions) ? pubOk.editions : []).map(function (e) { return Number(e && typeof e === "object" ? e.edition : e); }).filter(/** @param {number} n */ function (n) { return n > 0; }) : [];
     const pubLatest = recd ? (recPub ? Number(recPub.edition) : 0) : pubList.length ? Math.max.apply(null, pubList) : 0;
     const pubGone = pubR && pubR.state === "failed" && !(pubR.refusal && /^(NOT_PUBLISHED|NO_PUBLISHED_EDITION|NO_SUCH_)/.test(String(pubR.refusal.code || "")));
     const ownPublished = pubLatest > 0 && (recd ? (Number(c.edition) > 0 ? pubLatest >= Number(c.edition) : !(Number(recd.prepared) > 0)) : Number(c.edition) > 0 && pubList.indexOf(Number(c.edition)) >= 0);
@@ -174,6 +175,7 @@ export const CEREMONY = Object.freeze({
       const what = stepWith("pinned");
       const pinned = what && Array.isArray(what.pinned) ? what.pinned : [];
       const foundAll = (v.first ? [v.first] : []).concat(Array.isArray(v.blockers) ? v.blockers : []);
+      /** @type {Record<string, boolean>} */
       const seen = {};
       const lines = [];
       foundAll.forEach(function (b) {
@@ -203,8 +205,10 @@ export const CEREMONY = Object.freeze({
     if (c.case_id) {
       const dd = P.later(cs, view, "cdetails", "casedetails", { query: { case: c.case_id } });
       const d = dd.state === "ok" && dd.value && dd.value.details && typeof dd.value.details === "object" ? dd.value.details : null;
-      if (d) out.push(cs.sec("act.owed_casedetails.label.case-editor", cs.sheet([["area", "screen.case-editor.details.name.area"], ["contact", "screen.case-editor.details.name.contact"],
-        ["related", "screen.case-editor.details.name.related"], ["relationships", "screen.case-editor.details.name.relationships"]].map(function (f) {
+      /** @type {ReadonlyArray<readonly [string, string]>} the four details, each with its name's key */
+      const details = [["area", "screen.case-editor.details.name.area"], ["contact", "screen.case-editor.details.name.contact"],
+        ["related", "screen.case-editor.details.name.related"], ["relationships", "screen.case-editor.details.name.relationships"]];
+      if (d) out.push(cs.sec("act.owed_casedetails.label.case-editor", cs.sheet(details.map(function (f) {
         const x = d[f[0]] || {};
         return cs.row("", '<span data-detail="' + f[0] + '">' + cs.w(f[1]) + "</span>", x.stated ? '<span class="muted" data-stated>' + cs.w("screen.case-editor.details.stated") + (x.set_at ? " · " + cs.date(x.set_at) : "") + "</span>"
           : '<span class="muted" data-notstated>' + cs.w("case-inputs.details.not_stated") + "</span>");
@@ -259,6 +263,7 @@ export const CEREMONY = Object.freeze({
     const already = pre.state === "ok" ? ((stepWith("not_co_attested") || {}).self_attested || []) : [];
     ui.confIds = unconfirmed;
     if (unconfirmed.length) {
+      /** @type {Record<string, unknown>} */
       const was = {};
       already.forEach(function (a) { if (a && a.capture) was[a.capture] = a.reason || ""; });
       const sa = ui.attested ? mine.sa : Object.keys(was);
@@ -468,7 +473,8 @@ export const CEREMONY = Object.freeze({
         const at = view.parts.attested(view, cs);
         if (at.refuse) return { refuse: at.refuse };
         view.ui.attested = at.held; view.ui.attestedBody = at.body;
-        return { body: Object.assign(view.parts.caseArgs(copy, view.ui.draftId || ""), at.body, view.ui.prepared ? { tieAttested: true } : {}) };
+        const body = Object.assign(view.parts.caseArgs(copy, view.ui.draftId || ""), at.body);
+        return { body: view.ui.prepared ? Object.assign(body, { tieAttested: true }) : body };
       },
       done: function (view, answer, cs) { if (!view.parts.refused(cs, view, "publishpreflight", answer)) view.parts.forget(view); }, // D29
     },
@@ -522,7 +528,7 @@ export const CEREMONY = Object.freeze({
         const kind = String(cs.value("ce-kind-" + i) || "person");
         const reason = String(cs.value("ce-staff-" + i) || "").trim();
         if (kind === "staff" && !reason) return { refuse: "screen.ceremony.area.reason.needed" };
-        const named = function (rect) { const a = { rect: rect, kind: kind }; if (kind === "staff") a.reason = reason; return a; };
+        const named = function (rect) { return kind === "staff" ? { rect: rect, kind: kind, reason: reason } : { rect: rect, kind: kind }; };
         // interface-shell R49: the rectangles drawn on the photo, `[{left, top, width, height}]` in its pixels, each named by
         // the kind chosen, sent as case-carriage's `{rect: [x0, y0, x1, y1], kind, reason?}`.
         const drawnAreas = cs.value("ce-areas-" + i);

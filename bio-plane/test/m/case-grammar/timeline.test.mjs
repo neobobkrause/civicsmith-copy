@@ -11,22 +11,35 @@ import { TIMELINE } from "./casefile-fixture.mjs";
 const V7 = CG.CASE_DOCUMENT_FORMAT;
 const OLDER = ["bio-case-document/5", "bio-case-document/4", "bio-case-document/3", "bio-case-document/2",
                "bio-case-document/1", null];
+/** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };
-const full = (r) => Object.fromEntries(CG.TIMELINE_FIELDS.map((f) => [f, r[f] ?? null]));
+/** @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isItem = (v) => v !== null && typeof v === "object";
+/** Every field of a timeline item, as handed, null where it has none. @param {unknown} r a timeline item as handed */
+const full = (r) => { assert.ok(isItem(r)); return Object.fromEntries(CG.TIMELINE_FIELDS.map((f) => [f, r[f] ?? null])); };
 const NONE = { they_did: [], we_did: [] };
 
 test("R20 the timeline: block round-trips each item exactly, its when as held (with its precision, undetermined with its bounds, or nowhere) and its source", () => {
   assert.deepEqual([...CG.TIMELINE_FIELDS], ["lane", "ord", "when", "label", "ref", "source"]);
   assert.deepEqual([...CG.TIMELINE_LANES], ["they_did", "we_did"]);
   const fm = fmOf(doc(V7, CG.timelineLines(TIMELINE)));
-  assert.deepEqual(fm.timeline.map((r) => Object.keys(r)), TIMELINE.map(() => [...CG.TIMELINE_FIELDS]), "flat rows");
+  assert.ok(fm);
+  const flatRows = fm.timeline;
+  assert.ok(Array.isArray(flatRows));
+  assert.deepEqual(flatRows.map((r) => { assert.ok(typeof r === "object" && r !== null); return Object.keys(r); }),
+                   TIMELINE.map(() => [...CG.TIMELINE_FIELDS]), "flat rows");
   const t = CG.timelineOf(fm);
   assert.deepEqual(t, { they_did: [TIMELINE[1], TIMELINE[3]].map(full), we_did: [TIMELINE[2], TIMELINE[0]].map(full) });
-  assert.deepEqual(t.they_did[0].when, { day: "2026-03-04", precision: "day" }, "its precision kept");
-  assert.deepEqual(t.we_did[0].when, { state: "undetermined", low: "2026-08-01", high: "2026-08-31" }, "undetermined, with its bounds");
-  assert.equal(t.they_did[1].when, "nowhere");
+  const [they0, they1] = t.they_did;
+  const [we0] = t.we_did;
+  assert.ok(they0 && they1 && we0);
+  assert.deepEqual(they0.when, { day: "2026-03-04", precision: "day" }, "its precision kept");
+  assert.deepEqual(we0.when, { state: "undetermined", low: "2026-08-01", high: "2026-08-31" }, "undetermined, with its bounds");
+  assert.equal(they1.when, "nowhere");
   const hard = "It's \"so\" \\ # x\nline two";
-  assert.equal(CG.timelineOf(fmOf(doc(V7, CG.timelineLines([{ ...TIMELINE[0], label: hard }])))).we_did[0].label, hard, "a label byte for byte");
+  const [hardBack] = CG.timelineOf(fmOf(doc(V7, CG.timelineLines([{ ...TIMELINE[0], label: hard }])))).we_did;
+  assert.ok(hardBack);
+  assert.equal(hardBack.label, hard, "a label byte for byte");
 });
 
 test("R20 the two lanes are written apart, each in its own order, never interleaved into one list, whatever order they are handed in", () => {
@@ -39,7 +52,10 @@ test("R20 the two lanes are written apart, each in its own order, never interlea
   }
   /* bytes another hand interleaved still read the lanes apart, each in its order */
   const fm = fmOf(doc(V7, CG.timelineLines(TIMELINE)));
-  const interleaved = { ...fm, timeline: [fm.timeline[2], fm.timeline[0], fm.timeline[3], fm.timeline[1]] };
+  assert.ok(fm);
+  const rows = fm.timeline;
+  assert.ok(Array.isArray(rows));
+  const interleaved = { ...fm, timeline: [rows[2], rows[0], rows[3], rows[1]] };
   assert.deepEqual(CG.timelineOf(interleaved), CG.timelineOf(fm));
   /* ties and items with no ord keep the order given, within their lane */
   const ties = [{ lane: "we_did", ord: 1, label: "b", source: "s" }, { lane: "we_did", ord: 1, label: "a", source: "s" },

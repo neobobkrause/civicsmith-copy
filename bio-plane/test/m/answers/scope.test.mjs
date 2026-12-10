@@ -8,6 +8,9 @@ import { answersWorld, V } from "./fixture.mjs";
 import { ASK_SCOPE, askAdmits, scrubRead } from "../../../src/answers/index.mjs";
 import { AI_GRANT_OPS } from "../../../src/credentials/index.mjs";
 
+/** A refusal's reason, where the answer is one that has it. @param {unknown} r @returns {unknown} */
+const reasonOf = (r) => (typeof r === "object" && r !== null && "reason" in r ? r.reason : undefined);
+
 test("R1 ASK_SCOPE is one closed list, each entry naming its op, its owner and the ruling that admitted it; askAdmits answers it, pure", () => {
   assert.ok(Object.isFrozen(ASK_SCOPE));
   const ops = ASK_SCOPE.map((e) => e.op);
@@ -63,6 +66,7 @@ test("R2 a read under a grant never answers, names or counts a member's tie, the
     ids: [open.bundleId, hidden.bundleId, tie.tie_id],
   };
   const got = w.a.logRead({ grant: "g-bob", op: "search", args: { q: "note" }, answer, viewer: BOB });
+  if (!got || !("hits" in got)) throw new Error(`the read was not answered: ${JSON.stringify(got)}`);
   assert.deepEqual(got.hits, [{ bundle_id: open.bundleId, title: "public" }]);
   assert.deepEqual(got.ids, [open.bundleId]);
   assert.equal(got.total, 1); assert.equal(got.count, 1);
@@ -74,14 +78,15 @@ test("R2 a read under a grant never answers, names or counts a member's tie, the
   assert.equal(log.answered(open.bundleId), true);
   /* the project's own participant sees its rows */
   const carol = w.a.logRead({ grant: "g-carol", op: "search", args: {}, answer, viewer: V("carol") });
+  if (!carol || !("hits" in carol)) throw new Error(`the read was not answered: ${JSON.stringify(carol)}`);
   assert.deepEqual(carol.hits.map((h) => h.bundle_id).filter(Boolean), [open.bundleId, hidden.bundleId, proj]);
   /* a read about a hidden thing answers as for nothing held */
   assert.deepEqual(w.a.logRead({ grant: "g-bob", op: "standard", args: {}, answer: { ok: true, id: hidden.bundleId, title: "x" }, viewer: BOB }),
                    { ok: true, found: false });
   /* a read outside the scope, or naming no grant or viewer, is refused and recorded nowhere */
-  assert.equal(w.a.logRead({ grant: "g-bob", op: "membertie", answer: {}, viewer: BOB }).reason, "GRANT_OP_REFUSED");
-  assert.equal(w.a.logRead({ grant: null, op: "search", answer: {}, viewer: BOB }).reason, "GRANT_OP_REFUSED");
-  assert.equal(w.a.logRead({ grant: "g-bob", op: "search", answer: {}, viewer: V("carol") }).reason, "GRANT_OP_REFUSED");
+  assert.equal(reasonOf(w.a.logRead({ grant: "g-bob", op: "membertie", answer: {}, viewer: BOB })), "GRANT_OP_REFUSED");
+  assert.equal(reasonOf(w.a.logRead({ grant: null, op: "search", answer: {}, viewer: BOB })), "GRANT_OP_REFUSED");
+  assert.equal(reasonOf(w.a.logRead({ grant: "g-bob", op: "search", answer: {}, viewer: V("carol") })), "GRANT_OP_REFUSED");
   /* pure over its predicate; never throws */
   assert.deepEqual(scrubRead({ rows: ["MTI-2026-0001", "x"], n: 2 }), { rows: ["x"], n: 1 });
   assert.doesNotThrow(() => scrubRead(null)); assert.doesNotThrow(() => scrubRead({ a: 1 }, () => { throw new Error("x"); }));

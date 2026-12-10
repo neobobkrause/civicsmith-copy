@@ -11,13 +11,21 @@ import { storeWorld } from "../store-request/fixtures.mjs";
 import { worldAnswers } from "../store-request/door.mjs";
 import { makeFetch } from "../../../src/control-plane/index.mjs";
 import * as innerMod from "../../../src/store-request/index.mjs";
+/** @import { DoorStub } from "../../../src/control-plane/index.mjs" */
+/** @import { Named, SendObject } from "./harness.mjs" */
 
 const SESSION_HEADER = innerMod.SESSION_HEADER, GRANT_HEADER = innerMod.GRANT_HEADER;
 const FORGED = "member:mallory";
+/** A store request as the spy sees it: its path, its query sorted, its body as text, and the two internal headers.
+ *  @typedef {{path: string, query: string[][], body: string, session: string | null, grant: string | null}} Seen */
+/** The ask a door is handed: its method, its query and its body. @typedef {{method?: string, query?: Named, body?: SendObject}} Ask */
+/** @param req a store request as the world's `send` takes it, a Request or the world's own request (store-assembly's test
+ *  helper's `WorldRequest`, outside its interface files): left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take") */
 const norm = async (req) => {
   const isReq = typeof req.clone === "function";
   const u = new URL(isReq ? req.url : String(req.url), "http://x");
   const method = String(req.method || "GET").toUpperCase();
+  /** @param {string} k */
   const header = (k) => (isReq ? req.headers.get(k) : req.headers ? (req.headers[k] ?? null) : null);
   const raw = isReq ? (method === "GET" || method === "HEAD" ? "" : await req.clone().text()) : req.body;
   return { path: u.pathname, query: [...u.searchParams].sort(([a], [b]) => (a < b ? -1 : 1)), body: raw == null ? "" : String(raw),
@@ -26,13 +34,21 @@ const norm = async (req) => {
 /* the world's known differences from the real door: the ops a module's door arm answers (store-request R17 (5)) */
 const ARM_OPS = new Set(["whoami", "affordances", "agentpack", "airundispatch", "textcheck", "readtranslate", "acquire", "unpack", "capture"]);
 
+/** The two doors over one world, each asking an op and answering the store requests it made for that op.
+ *  @param w store-request's world (its test helper's, outside its interface files) @param as the session signed in to it: both left
+ *  unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"); they wait on store-request and store-assembly
+ *  @returns {Promise<{real: (op: string, ask?: Ask) => Promise<Seen[]>, world: (op: string, ask?: Ask) => Promise<Seen[]>}>} */
 async function sides(w, as) {
+  /** @type {Seen[]} */
   const seen = [];
   const send = w.send.bind(w);
+  /** @param request the world's store request (left unstated with the world, above) */
   w.send = async (request) => { seen.push(await norm(request)); return send(request); };
+  /** @type {DoorStub} */
   const realStub = { fetch: async (input, init) => w.send(input instanceof Request ? input : new Request(String(input), init)) };
-  const env = { ...w.env, STORE: { idFromName: (n) => n, get: () => realStub } };
+  const env = { ...w.env, STORE: { idFromName: (/** @type {string} */ n) => n, get: () => realStub } };
   const fetch = makeFetch({});
+  /** @param {string} op @param {Ask} [ask] @returns {Promise<Seen[]>} */
   const real = async (op, { method = "GET", query = {}, body } = {}) => {
     seen.length = 0;
     const u = new URL("https://plane.example/api");
@@ -41,6 +57,7 @@ async function sides(w, as) {
     await fetch(new Request(u, { method, headers: { authorization: `Bearer ${as.token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env);
     return seen.filter((s) => s.path === `/${op}`);
   };
+  /** @param {string} op @param {Ask} [ask] @returns {Promise<Seen[]>} */
   const world = async (op, { method = "GET", query = {}, body } = {}) => {
     seen.length = 0;
     const url = `/api/?${new URLSearchParams({ op, ...query })}`;
@@ -50,6 +67,7 @@ async function sides(w, as) {
   return { real, world };
 }
 
+/** @type {[string, Ask][]} */
 const CASES = [
   ["list", { query: { viewer: FORGED } }],
   ["tasks", { query: { viewer: FORGED, by: FORGED } }],

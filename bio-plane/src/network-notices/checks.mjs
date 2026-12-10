@@ -6,6 +6,10 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** One refusal's row: its check, where in this module it is made, and the member's translation (DEC-49).
+ * @typedef {{check: string, where: string, translation: string}} NoticeCheckRow */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/network-notices/index.mjs ${fn} > ${region}`;
 
 export const NETWORK_NOTICE_CHECKS = Object.freeze({
@@ -75,7 +79,13 @@ export const NETWORK_NOTICE_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** The rows by code, read by any text. @type {{readonly [code: string]: NoticeCheckRow}} */
+const ROWS = NETWORK_NOTICE_CHECKS;
+
+/** The row a code names, or null for a code this module does not answer.
+ * @param {unknown} code @returns {NoticeCheckRow | null} */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(NETWORK_NOTICE_CHECKS, code) ? NETWORK_NOTICE_CHECKS[code] : null;
+  if (typeof code === "symbol") return null;   /* no row is keyed by a symbol */
+  const key = String(code);                   /* the key `hasOwnProperty` reads any other value as */
+  return Object.prototype.hasOwnProperty.call(NETWORK_NOTICE_CHECKS, key) ? ROWS[key] ?? null : null;
 }

@@ -16,22 +16,40 @@
  * spelling threw). A document without a block reads back as an empty list, each field a string or null. */
 
 import { fmSafe } from "./blocks.mjs";
+import { isList, isRow, objects } from "./kinds.mjs";
+/** @import { Row } from "./kinds.mjs" */
 
-/** R21: the fields of a `people:` row and of a `member_ties:` row, in the order they are written. */
+/**
+ * R21: one `people:` row read back, each field a string or null.
+ * @typedef {{person: string | null, places: string | null, basis: string | null, citation: string | null,
+ *   words: string | null}} PersonRow
+ */
+/**
+ * R21: one `member_ties:` row read back, each field a string or null.
+ * @typedef {{row: string | null, signer: string | null, at: string | null, entity: string | null, kind: string | null,
+ *   level: string | null, shown: string | null}} MemberTieRow
+ */
+
+/** R21: the fields of a `people:` row and of a `member_ties:` row, in the order they are written.
+ *  @type {readonly string[]} */
 export const PEOPLE_FIELDS = Object.freeze(["person", "places", "basis", "citation", "words"]);
+/** @type {readonly string[]} */
 export const MEMBER_TIE_FIELDS = Object.freeze(["row", "signer", "at", "entity", "kind", "level", "shown"]);
 
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {string} */
 const q = (v) => (v == null ? "null" : `"${fmSafe(v)}"`);
+/** @param {unknown} v @returns {string} */
 const bare = (v) => (v == null ? "null" : String(v));
 /* The block's lines: its key, then each row's lines; a row that cannot be spelled is left out, so the writer never
    throws. */
-const block = (key, rows, spell) => [`${key}:`, ...(Array.isArray(rows) ? rows : []).flatMap((r) => {
-  if (!isObj(r)) return [];
+/** @param {string} key @param {unknown} rows @param {(r: Row) => string[]} spell @returns {string[]} */
+const block = (key, rows, spell) => [`${key}:`, ...objects(rows).flatMap((r) => {
   try { return spell(r); } catch { return []; }
 })];
 
-/** R21: the `people:` block's lines, from rows `{person, places, basis, citation, words}`, in the order given. */
+/** R21: the `people:` block's lines, from rows `{person, places, basis, citation, words}`, in the order given.
+ *  @param {unknown} rows
+ *  @returns {string[]} */
 export function peopleLines(rows) {
   return block("people", rows, (r) => [
     `  - person: ${bare(r.person)}`,
@@ -41,7 +59,9 @@ export function peopleLines(rows) {
     `    words: ${q(r.words)}`]);
 }
 
-/** R21: the `member_ties:` block's lines, from rows `{row, signer, at, entity, kind, level, shown}`, in the order given. */
+/** R21: the `member_ties:` block's lines, from rows `{row, signer, at, entity, kind, level, shown}`, in the order given.
+ *  @param {unknown} rows
+ *  @returns {string[]} */
 export function memberTieLines(rows) {
   return block("member_ties", rows, (r) => [
     `  - row: ${bare(r.row)}`,
@@ -53,26 +73,41 @@ export function memberTieLines(rows) {
     `    shown: ${q(r.shown)}`]);
 }
 
+/** @param {unknown} v @returns {string | null} */
 const str = (v) => (v == null ? null : String(v));
-/* A block read back from parsed front matter: each object row, each field a string or null; `[]` for no block, and for
-   anything that cannot be read. */
-const readBack = (fm, key, fields) => {
+/* A block read back from parsed front matter: each object row, read field by field, each field a string or null (`read`
+   reads the fields in the order they are written); `[]` for no block, and for anything that cannot be read. */
+/**
+ * @template T
+ * @param {unknown} fm
+ * @param {string} key
+ * @param {(r: Row) => T} read
+ * @returns {T[]}
+ */
+const readBack = (fm, key, read) => {
   try {
-    if (!isObj(fm) || !Array.isArray(fm[key])) return [];
-    return fm[key].filter(isObj).map((r) => Object.fromEntries(fields.map((f) => [f, str(r[f])])));
+    if (!isRow(fm) || !isList(fm[key])) return [];
+    return objects(fm[key]).map((r) => read(r));
   } catch {
     return [];
   }
 };
 
 /** R21: the `people:` block read back from parsed front matter, in the document's order; `[]` for a document without
- *  it. Pure; never throws. */
+ *  it. Pure; never throws.
+ *  @param {unknown} fm a case document's parsed front matter
+ *  @returns {PersonRow[]} */
 export function peopleOf(fm) {
-  return readBack(fm, "people", PEOPLE_FIELDS);
+  return readBack(fm, "people", (r) => ({ person: str(r.person), places: str(r.places), basis: str(r.basis),
+                                          citation: str(r.citation), words: str(r.words) }));
 }
 
 /** R21: the `member_ties:` block read back from parsed front matter, in the document's order; `[]` for a document
- *  without it. Pure; never throws. */
+ *  without it. Pure; never throws.
+ *  @param {unknown} fm a case document's parsed front matter
+ *  @returns {MemberTieRow[]} */
 export function memberTiesOf(fm) {
-  return readBack(fm, "member_ties", MEMBER_TIE_FIELDS);
+  return readBack(fm, "member_ties", (r) => ({ row: str(r.row), signer: str(r.signer), at: str(r.at),
+                                               entity: str(r.entity), kind: str(r.kind), level: str(r.level),
+                                               shown: str(r.shown) }));
 }

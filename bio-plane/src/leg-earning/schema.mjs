@@ -142,17 +142,36 @@ CREATE INDEX IF NOT EXISTS inquiry_basis_grade_source ON inquiry_basis(grade_sou
 CREATE INDEX IF NOT EXISTS inquiry_basis_content ON inquiry_basis(content_id);
 `;
 
+/** @typedef {{ [Symbol.iterator](): Iterator<Record<string, unknown>, undefined, undefined> }} RowCursor rows of one query */
+/** @typedef {{ exec(query: string, ...binds: unknown[]): RowCursor }} SqlExec a SQL executor (workerd `SqlStorage` / `node:sqlite`) */
+/**
+ * R12: one table's declaration as this module states it to record-core (R21).
+ * @typedef {Object} LegEarningTable
+ * @property {string} name
+ * @property {ReadonlyArray<string>} keys
+ * @property {string} purge
+ * @property {string} expunge
+ * @property {string} export
+ * @property {string} sight
+ * @property {string} derive
+ * @property {boolean} version_chain
+ */
+
 /** R12: the table this module holds, its declaration to record-core (R21), in the classes `declarePurge`'s default form
- *  gave it while `inquiry` held it (no change of meaning): cleared with its bundle, keyed by `bundle_id`. */
+ *  gave it while `inquiry` held it (no change of meaning): cleared with its bundle, keyed by `bundle_id`.
+ *  @type {ReadonlyArray<LegEarningTable>} */
 export const LEG_EARNING_TABLES = Object.freeze([
   Object.freeze({ name: "inquiry_basis", keys: Object.freeze(["bundle_id"]), purge: "clear", expunge: "none",
                   export: "admin-only", sight: "bundle", derive: "stored", version_chain: false }),
 ]);
 
+/** @type {ReadonlyArray<[string, string, string]>} */
 const ADDITIVE = [["inquiry_basis", "ground", "TEXT"], ["inquiry_basis", "content_id", "TEXT"]];
 
 /** Create the table and its indexes, then add a column an earlier shape lacks (an absent table has no columns and was
- *  just created whole). Idempotent: every boot. */
+ *  just created whole). Idempotent: every boot.
+ *  @param {SqlExec} sql the store's SQL executor
+ *  @returns {void} */
 export function migrateLegEarning(sql) {
   const bare = LEG_EARNING_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const [table, column, decl] of ADDITIVE) {

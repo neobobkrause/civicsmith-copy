@@ -11,25 +11,45 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { M } from "./load.mjs";
+/** @import { PagePolicyOptions } from "../../../src/answer-envelope/index.mjs" */
+
+/** A policy's directives, by name. @typedef {{[name: string]: string[]}} Policy */
+/** An internal-error answer or its log line, as this test reads them. @typedef {{reason?: unknown, code?: unknown,
+ *  check?: unknown, correlation?: unknown}} Logged */
+/** @param {string} text @returns {Logged} */
+const bodyOf = (text) => /** @type {Logged} */ (JSON.parse(text));
 
 /* A policy's directives, `{name: [sources]}`. */
+/** @param {string | null | undefined} header @returns {Policy} */
 const parse = (header) => Object.fromEntries(String(header || "").split(";").map((d) => d.trim()).filter(Boolean)
-  .map((d) => { const [name, ...sources] = d.split(/\s+/); return [name.toLowerCase(), sources]; }));
+  .map(/** @param {string} d @returns {[string, string[]]} */ (d) => { const [name = "", ...sources] = d.split(/\s+/); return [name.toLowerCase(), sources]; }));
 /* The effective sources for a fetch directive (its own, else default-src's). */
+/** @param {Policy} p @param {string} name @returns {string[] | undefined} */
 const sourcesFor = (p, name) => p[name] ?? p["default-src"];
 /* A source admits only this origin when it is a keyword other than a wildcard, or `data:` (no network); for images
    also `blob:`, an object address the page makes itself (R6, K3156). */
 const OWN = ["'self'", "'none'", "'unsafe-inline'", "data:"];
+/** @param {string[] | undefined} sources @param {string[]} [extra] @returns {boolean} */
 const ownOnly = (sources, extra = []) => Array.isArray(sources) && sources.length > 0 && sources.every((s) =>
   OWN.includes(s) || extra.includes(s));
 const NONCE_SOURCE = /^'nonce-([A-Za-z0-9+/_-]+={0,2})'$/;
+/* The nonce a policy's `script-src` names first. */
+/** @param {string[] | undefined} script @returns {string} */
+const nonceOf = (script) => {
+  const [, nonce] = NONCE_SOURCE.exec(script?.[0] ?? "") ?? [];
+  assert.ok(nonce !== undefined, `no nonce in ${script}`);
+  return nonce;
+};
 /* A text with each script start tag's nonce attribute removed. */
+/** @param {string} html @returns {string} */
 const unNonced = (html) => html.replace(/<script\b[^>]*>/gi, (tag) => tag.replace(/\snonce(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?/gi, ""));
 /* Every script start tag of an HTML text, as the browser's tokeniser finds it in these pages. */
+/** @param {string} html @returns {string[]} */
 const scriptTags = (html) => html.match(/<script\b[^>]*>/gi) || [];
 
 /* The judge: the policy admits no other origin anywhere, `script-src` is one nonce and nothing else (no 'self', no host,
    no 'unsafe-inline', no 'unsafe-eval'), and every script element of the body carries that nonce. Answers the nonce. */
+/** @param {string | null} header @param {string} body @param {string} where @returns {{nonce: string, scripts: number}} */
 function judge(header, body, where) {
   assert.equal(typeof header, "string", `${where}: no policy`);
   const p = parse(header);
@@ -43,8 +63,8 @@ function judge(header, body, where) {
   assert.ok(ownOnly(p["base-uri"]), `${where}: base-uri`);
   assert.equal(Object.values(p).flat().includes("'unsafe-eval'"), false, `${where}: unsafe-eval`);
   const script = p["script-src"];
-  assert.ok(Array.isArray(script) && script.length === 1 && NONCE_SOURCE.test(script[0]), `${where}: script-src = ${script}`);
-  const nonce = NONCE_SOURCE.exec(script[0])[1];
+  assert.ok(Array.isArray(script) && script.length === 1 && NONCE_SOURCE.test(script[0] ?? ""), `${where}: script-src = ${script}`);
+  const nonce = nonceOf(script);
   const tags = scriptTags(body);
   for (const tag of tags) {
     const carried = [...tag.matchAll(/\snonce\s*=\s*"([^"]*)"/gi)].map((m) => m[1]);
@@ -53,10 +73,12 @@ function judge(header, body, where) {
   return { nonce, scripts: tags.length };
 }
 
+/** @param {string} text @param {{status?: number, headers?: Record<string, string>}} [init] @returns {Response} */
 const html = (text, init = {}) => new Response(text, { status: init.status ?? 200,
   headers: { "content-type": "text/html; charset=utf-8", ...(init.headers || {}) } });
 /* `interfacePage`'s document as `interface-shell` R1 composes it: the program inline under the slot, any `</script` and
    `<!--` inside it escaped. */
+/** @param {string} screen @returns {string} */
 const interfaceShaped = (screen) => `<!doctype html>
 <html lang="en">
 <head>
@@ -73,6 +95,7 @@ const interfaceShaped = (screen) => `<!doctype html>
 </body>
 </html>
 `;
+/** @returns {[string, string][]} */
 const pages = () => [["interfacePage at /", interfaceShaped("front")],
                      ["interfacePage at /app/home", interfaceShaped("home")], ["interfacePage at /app/settings", interfaceShaped("settings")]];
 
@@ -80,11 +103,12 @@ test("R6, R16: `interfacePage` (at `/` and at `/app/*`; the setup page no longer
   for (const [where, page] of pages()) {
     const before = scriptTags(page).length;
     assert.ok(before >= 1, `${where} ships a script`);
+    /** @type {string[]} */
     const seen = [];
     for (let i = 0; i < 2; i++) {
       const r = await M.withPagePolicy(html(page, { headers: { "cache-control": "no-store" } }));
       assert.equal(r.status, 200, where);
-      assert.match(r.headers.get("content-type"), /^text\/html/, where);
+      assert.match(r.headers.get("content-type") ?? "", /^text\/html/, where);
       assert.equal(r.headers.get("cache-control"), "no-store", `${where}: the page's own headers are kept`);
       const body = await r.text();
       const { nonce, scripts } = judge(r.headers.get("content-security-policy"), body, `${where} #${i + 1}`);
@@ -101,7 +125,8 @@ test("R6, R16: `interfacePage` (at `/` and at `/app/*`; the setup page no longer
   const ok = `default-src 'self'; ${rest}; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA=='`;
   const good = '<script nonce="AAAAAAAAAAAAAAAAAAAAAA==">x()</script>';
   assert.doesNotThrow(() => judge(ok, good, "control"));
-  for (const [bad, body] of [[`default-src 'self'; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA==' https://cdn.example; ${rest}`, good],
+  /** @type {[string, string][]} */
+  const bads = [[`default-src 'self'; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA==' https://cdn.example; ${rest}`, good],
                              [`default-src 'self'; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA==' 'unsafe-inline'; ${rest}`, good],
                              [`default-src 'self'; script-src 'self' 'nonce-AAAAAAAAAAAAAAAAAAAAAA=='; ${rest}`, good],
                              [`default-src 'self'; script-src 'self' 'unsafe-inline'; ${rest}`, good],
@@ -111,7 +136,8 @@ test("R6, R16: `interfacePage` (at `/` and at `/app/*`; the setup page no longer
                              [`default-src 'self'; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA==' 'unsafe-eval'; ${rest}`, good],
                              [`default-src 'self'; ${rest}`, good],
                              [ok, "<script>x()</script>"], [ok, '<script nonce="BBBBBBBBBBBBBBBBBBBBBB==">x()</script>'],
-                             [ok, `${good}<script>y()</script>`]])
+                             [ok, `${good}<script>y()</script>`]];
+  for (const [bad, body] of bads)
     assert.throws(() => judge(bad, body, "bad"), undefined, `${bad} | ${body}`);
 });
 
@@ -122,7 +148,7 @@ test("R6 (K3156; interface-shell R49): every HTML response's img-src is exactly 
     const p = parse(header);
     assert.deepEqual(p["img-src"], ["'self'", "data:", "blob:"], where);
     for (const [name, sources] of Object.entries(p)) if (name !== "img-src") assert.equal(sources.includes("blob:"), false, `${where}: ${name}`);
-    assert.equal(/https?:|wss?:|\*/.test(header), false, `${where}: no other origin in ${header}`);
+    assert.equal(/https?:|wss?:|\*/.test(String(header)), false, `${where}: no other origin in ${header}`);
     judge(header, await r.text(), where);
   }
   const rest = "base-uri 'none'; form-action 'self'; script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA=='";
@@ -137,10 +163,11 @@ test("R6 (K3156; interface-shell R49): every HTML response's img-src is exactly 
 });
 
 test("R6: each nonce is 128 bits from the CSPRNG, fresh for every response (no two of 2,000 the same), in CSP's nonce grammar", async () => {
+  /** @type {Set<string>} */
   const seen = new Set();
   for (let i = 0; i < 2000; i++) {
     const r = await M.withPagePolicy(html("<script>1</script>"));
-    const [, nonce] = NONCE_SOURCE.exec(parse(r.headers.get("content-security-policy"))["script-src"][0]);
+    const nonce = nonceOf(parse(r.headers.get("content-security-policy"))["script-src"]);
     assert.equal(Buffer.from(nonce, "base64").length, 16, nonce);
     assert.equal(seen.has(nonce), false, nonce);
     seen.add(nonce);
@@ -155,7 +182,7 @@ test("R6: every script element of any page is given the response's nonce, whatev
     + '<script data-a=">" >2</script>';
   const r = await M.withPagePolicy(html(page, { status: 404 }));
   assert.equal(r.status, 404);
-  const [, n] = NONCE_SOURCE.exec(parse(r.headers.get("content-security-policy"))["script-src"][0]);
+  const n = nonceOf(parse(r.headers.get("content-security-policy"))["script-src"]);
   assert.equal(await r.text(),
     `<!doctype html><!-- <script>not a tag</script> --><script nonce="${n}" type="module">`
     + 'const s = "<script>"; document.write("<script nonce=x>")</SCRIPT>'
@@ -200,17 +227,23 @@ test("R6: a response that is not text/html leaves exactly as it came, with no po
 test("R6, R5: an HTML body that cannot be read is answered PLANE_INTERNAL_ERROR with a correlation id, never the page and never a stack", async () => {
   const broken = new Response(new ReadableStream({ pull(c) { c.error(new Error("SECRET /srv/x.mjs:1")); } }),
                               { headers: { "content-type": "text/html" } });
-  const logged = [], was = console.error;
-  console.error = (...a) => logged.push(a.join(" "));
+  /** @type {string[]} */
+  const logged = [];
+  const was = console.error;
+  console.error = /** @param {unknown[]} a */ (...a) => logged.push(a.join(" "));
+  /** @type {Response | undefined} */
   let r;
   try { r = await M.withPagePolicy(broken); } finally { console.error = was; }
+  assert.ok(r);
   assert.equal(r.status, 500);
   const text = await r.text();
-  const j = JSON.parse(text);
+  const j = bodyOf(text);
   assert.deepEqual([j.reason, j.code, j.check], ["PLANE_INTERNAL_ERROR", "PLANE_INTERNAL_ERROR", "C-69.3"]);
   assert.equal(text.includes("SECRET") || text.includes("/srv/"), false);
   assert.equal(logged.length, 1);
-  assert.equal(JSON.parse(logged[0]).correlation, j.correlation);
+  const [line] = logged;
+  assert.ok(line !== undefined);
+  assert.equal(bodyOf(line).correlation, j.correlation);
 });
 
 /* R6 (fix round 3, C15, P2.4; K4359): the interface page carries no inline script, so its policy names the shell's versioned script by its
@@ -227,22 +260,24 @@ test("R6 (K4359) a page with no inline script and the script's hash handed in is
     assert.equal(r.headers.get("cache-control"), "no-store");
     const header = r.headers.get("content-security-policy");
     const p = parse(header);
-    assert.deepEqual(p["script-src"].slice(0, 1), ["'self'"]);
-    const named = p["script-src"].slice(1).map((s) => HASH_SOURCE.exec(s)[1]);
+    assert.deepEqual(p["script-src"]?.slice(0, 1), ["'self'"]);
+    const named = (p["script-src"] ?? []).slice(1).map((s) => (HASH_SOURCE.exec(s) ?? [])[1]);
     assert.deepEqual(named, [HASH]);
-    assert.equal(/nonce/.test(header), false, "no nonce");
-    assert.equal(createHash("sha256").update(SHELL_JS).digest("base64"), named[0].slice(7), "the script's bytes hash to it");
+    assert.equal(/nonce/.test(String(header)), false, "no nonce");
+    assert.equal(createHash("sha256").update(SHELL_JS).digest("base64"), named[0]?.slice(7), "the script's bytes hash to it");
     assert.equal(await r.text(), hashPage, "the page is byte for byte as shipped");
     for (const [name, sources] of Object.entries(p)) if (name !== "img-src") assert.equal(sources.some((s) => /unsafe-eval|\*|https?:/.test(s)), false, name);
-    assert.equal(p["script-src"].includes("'unsafe-inline'"), false);
+    assert.equal(p["script-src"]?.includes("'unsafe-inline'"), false);
     for (const d of ["style-src", "font-src", "connect-src", "object-src"]) assert.ok(ownOnly(sourcesFor(p, d)), d);
   }
 });
 
 test("R6 (K4359) control: another HTML route keeps its nonce; a page that still carries an inline script keeps it even when a hash is handed in; no hashes, or a malformed one, keep it", async () => {
   const inline = '<!doctype html><script>x()</script>';
-  for (const [page, opts] of [[inline, { scriptHashes: [HASH] }], [hashPage, {}], [hashPage, { scriptHashes: [] }], [hashPage, { scriptHashes: ["sha256-short"] }],
-                              [hashPage, { scriptHashes: [HASH, "nope"] }], [`<!doctype html><script nonce="${M.NONCE_SLOT}" src="/a.js"></script>`, { scriptHashes: [HASH] }]]) {
+  /** @type {[string, PagePolicyOptions][]} */
+  const cases = [[inline, { scriptHashes: [HASH] }], [hashPage, {}], [hashPage, { scriptHashes: [] }], [hashPage, { scriptHashes: ["sha256-short"] }],
+                 [hashPage, { scriptHashes: [HASH, "nope"] }], [`<!doctype html><script nonce="${M.NONCE_SLOT}" src="/a.js"></script>`, { scriptHashes: [HASH] }]];
+  for (const [page, opts] of cases) {
     const r = await M.withPagePolicy(html(page), opts);
     const body = await r.text();
     const { nonce } = judge(r.headers.get("content-security-policy"), body, "control");

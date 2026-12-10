@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { world, V, MACHINE, received } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
+/** @import { HoldArgs } from "../../../src/action-holds/index.mjs" */
 import { localize } from "../../../src/setup-words/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 
@@ -15,6 +16,7 @@ const ALICE = V("alice");
 
 const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8")).words;
+/** @param {string} key */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
@@ -29,6 +31,7 @@ function ground() {
   w.action(A, [`project: ${P}`, ...received(2)]);
   w.st.db.exec(`CREATE TABLE IF NOT EXISTS cases (case_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opened TEXT NOT NULL)`);
   w.st.db.exec(`INSERT INTO cases VALUES ('CASE-2026-0001', '${D}', 't')`);
+  /** @param {HoldArgs} x */
   const hold = (x) => w.h.actionHold({ hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE, ...x });
   return { w, P, D, hold };
 }
@@ -62,7 +65,9 @@ test("R15 C-149.11 HOLD_NOT_IN_PLACE and C-149.8 HOLD_PLACE_REFUSED keep their p
     HOLD_PLACE_REFUSED: ["C-149.8", "#placeOf > is-hold-place",
       localize("action-holds.checks.a_litigation_hold_is_placed", "A litigation hold is placed at one place: an action, one entry of an action named by its position, or a project. This named more than one, or an entry that is not there, so nothing was written.")],
   };
-  for (const [code, [check, region, translation]] of Object.entries(KEPT_WORDS)) {
+  /** @type {[string, string[]][]} */
+  const keptRows = [["HOLD_NOT_IN_PLACE", KEPT_WORDS.HOLD_NOT_IN_PLACE], ["HOLD_PLACE_REFUSED", KEPT_WORDS.HOLD_PLACE_REFUSED]];
+  for (const [code, [check, region, translation]] of keptRows) {
     assert.deepEqual([rows[code].check, rows[code].where, rows[code].translation],
       [check, `src/action-holds/index.mjs ${region}`, translation], code);
     assert.ok(!(`refusal.${code}` in holds.ACTION_HOLDS_WORDS), `${code}: not taken in T46`);

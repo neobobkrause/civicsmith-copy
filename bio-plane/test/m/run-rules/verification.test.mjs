@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { VERIFICATION_RECORDED, checkVerification, deployable, DEPLOYMENT_SEQUENCE, ASK_MODE, DRAFT_MODE } from "../../../src/run-rules/index.mjs";
 import { refusal } from "./helpers.mjs";
 
+/** A well-formed verification of `mode`, with `extra`'s members over it.
+ *  @param {unknown} mode @param {{ readonly [member: string]: unknown }} [extra] */
 const ok = (mode, extra = {}) => ({ mode, run: `RUN-${mode}`, verified_by: "member:ann", at: "2026-10-06T00:00:00Z",
                                      evidence: "op=audit clean after the sweep", ...extra });
 
@@ -21,6 +23,7 @@ test("R19: VERIFICATION_RECORDED is the act's shape {mode, run, verified_by, at,
   /* not a record */
   for (const v of [null, undefined, 3, "check", [], [ok("check")]]) assert.equal(refusal(checkVerification(v), "AI_RUN_VERIFICATION_UNFIT").field, null);
   /* each field, in turn */
+  /** @type {[string, unknown[]][]} */
   const cases = [
     ["mode", [undefined, null, "", "ask", "Check", "verify", 3, ["check"]]],
     ["run", [undefined, null, "", "   ", 3, ["R1"]]],
@@ -33,7 +36,9 @@ test("R19: VERIFICATION_RECORDED is the act's shape {mode, run, verified_by, at,
     assert.match(r.detail, /Nothing was recorded$/);
   }
   /* a machine as the verifier says so in its detail */
-  assert.match(checkVerification(ok("check", { verified_by: "class:daemon" })).detail, /names a machine/);
+  const machine = checkVerification(ok("check", { verified_by: "class:daemon" }));
+  if (!machine) assert.fail("a machine as the verifier is refused");
+  assert.match(machine.detail, /names a machine/);
 });
 
 test("R19: deployable(mode, verifications) — the order's first mode always; each later one only when a well-formed verification is held for every mode before it (investigate only after check's), so the chain is the record's; plan, ask and draft deploy apart and are not the chain's to decide; any other word false; never throws", () => {
@@ -49,7 +54,9 @@ test("R19: deployable(mode, verifications) — the order's first mode always; ea
   assert.equal(deployable("extract", [ok("investigate")]), false);
   assert.equal(deployable("extract", [ok("investigate"), ok("check")]), true, "in any order held");
   /* only a well-formed verification counts: each unfit one in check's place leaves investigate off */
-  for (const bad of [{ verified_by: "class:daemon" }, { evidence: "" }, { run: null }, { mode: "Check" }, { verified_by: "" }])
+  /** @type {{ readonly [member: string]: unknown }[]} */
+  const unfit = [{ verified_by: "class:daemon" }, { evidence: "" }, { run: null }, { mode: "Check" }, { verified_by: "" }];
+  for (const bad of unfit)
     assert.equal(deployable("investigate", [ok("check", bad)]), false, JSON.stringify(bad));
   assert.equal(deployable("investigate", [null, 3, "check", ok("check")]), true, "junk beside a good one changes nothing");
   /* the modes that deploy apart are never decided by the chain: their own reviewed flag alone deploys them */

@@ -8,10 +8,49 @@ import { world, V } from "./fixture.mjs";
 import { PART_KINDS } from "../../../src/retrieval/index.mjs";
 import { progressOf } from "../extraction/fixtures.mjs";
 import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
+/** @import { Cell, List, MeaningAnswer, Retrieval, Viewer } from "../../../src/retrieval/index.mjs" */
+/** @import { SqlRow } from "../../../src/membership/index.mjs" */
+/** @import { UnitExtent } from "./fixture.mjs" */
+/** @import { Progress } from "../extraction/fixtures.mjs" */
+/** A world, as these tests reach retrieval in it. @typedef {{readonly retrieval: Retrieval}} Holding */
 
-const hitsOf = (w, q, viewer = V("vera")) => w.retrieval.search({ q, viewer }).hits;
-const rowsOf = (w, q, viewer = V("vera")) => w.retrieval.meaningRows({ q, rows: "passage", viewer });
+/** A search page's hits (a refusal fails; an answer with no page throws as reading its members would).
+ *  @param {Holding} w @param {string} q @param {Viewer} [viewer] */
+const hitsOf = (w, q, viewer = V("vera")) => {
+  const s = w.retrieval.search({ q, viewer });
+  if ("ok" in s) assert.fail(`a search answer, not ${s.reason}`);
+  if (s.hits === undefined) throw new TypeError("Cannot read properties of undefined (the page's hits)");
+  return s.hits;
+};
+/** A passage read's answer, which the test goes on to read (a refusal fails).
+ *  @param {Holding} w @param {string} q @param {Viewer} [viewer] @returns {MeaningAnswer} */
+const rowsOf = (w, q, viewer = V("vera")) => {
+  const a = w.retrieval.meaningRows({ q, rows: "passage", viewer });
+  if (!a.ok) assert.fail(`a meaning answer, not ${a.reason}`);
+  return a;
+};
+/** @param {number} n @returns {UnitExtent} */
 const para = (n) => ({ kind: "doc-para", para: n });
+/** @param {unknown} v @returns {v is List} a list, as `Array.isArray` reads it */
+const isList = (v) => Array.isArray(v);
+/** The partial readings a tally lists, which the test goes on to read (anything but a list throws as reading it would).
+ *  @param {MeaningAnswer} a */
+const partialReads = (a) => {
+  const v = a.scope.partial_reads;
+  if (!isList(v)) throw new TypeError("Cannot read properties of the partial readings");
+  return v;
+};
+/** A text the test goes on to read as one. @param {Cell} v @returns {string} */
+const asText = (v) => {
+  if (typeof v !== "string") assert.fail("a text value");
+  return v;
+};
+/** A part the test goes on to read (absent, it throws as reading a member of it would).
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const need = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (${what})`);
+  return v;
+};
 
 /* A document whose parts of every kind hold the word `figure` once each, beside a body paragraph holding `quorum`. */
 function everyKind() {
@@ -36,9 +75,9 @@ test("R95: a passage search returns every kind of part by default and each hit n
   assert.deepEqual(foot.map((h) => [h.bundle_id, h.snippet_from, h.kind]), [["INFO-DOCX", "passage", "footnote"]]);
   const body = hitsOf(w, "passage:quorum");
   assert.deepEqual(body.map((h) => [h.bundle_id, h.snippet_from, h.kind]), [["INFO-DOCX", "passage", "body"]], "control: a body paragraph says body");
-  const plain = hitsOf(w, "text:note")[0];
+  const plain = need(hitsOf(w, "text:note")[0], "the first hit");
   assert.deepEqual([plain.bundle_id, plain.snippet_from, plain.kind, plain.extent], ["INFO-NOTE", "text", null, null]);
-  const row = rowsOf(w, "passage:4215000").rows;
+  const { rows: row } = rowsOf(w, "passage:4215000");
   assert.deepEqual(row.map((r) => r.kind), ["footnote"], "the same through the meaning rows");
 });
 
@@ -59,7 +98,7 @@ test("R95: a unit stored before the kind says null, undetermined and never body 
   const c = before.cap("old.pdf", "old bytes");
   before.doc("INFO-OLD", {}, { captures: [c] });
   before.unit(c.sha, "INFO-OLD", 0, "a page about culverts");
-  assert.equal(before.st.sql.exec(`PRAGMA table_info(capture_text)`).toArray().some((x) => x.name === "kind"), false, "the store holds no kind column");
+  assert.equal([...before.st.sql.exec(`PRAGMA table_info(capture_text)`)].some((x) => x.name === "kind"), false, "the store holds no kind column");
   assert.deepEqual(hitsOf(before, "passage:culverts").map((h) => h.kind), [null]);
   assert.deepEqual(rowsOf(before, "passage:culverts").rows.map((r) => r.kind), [null]);
   const w = world();
@@ -81,9 +120,9 @@ test("R95: a hit names the unit its snippet is cut from — the first matching u
   w.unit(c.sha, "INFO-DOCX", 5, "late body words on culverts", para(5), "body");
   w.unit(c.sha, "INFO-DOCX", 2, "an early footnote on culverts", para(2), "footnote");
   w.unit(c.sha, "INFO-DOCX", 9, "a comment on culverts", para(9), "comment");
-  const [hit] = hitsOf(w, "passage:culverts");
-  assert.deepEqual([hit.kind, hit.extent_kind, JSON.parse(hit.extent), hit.capture_sha], ["footnote", "doc-para", para(2), c.sha]);
-  assert.match(hit.snippet, new RegExp(`footnote on ${MARK_OPEN}culverts${MARK_CLOSE}`), "the snippet is cut from the same unit");
+  const hit = need(hitsOf(w, "passage:culverts")[0], "the hit");
+  assert.deepEqual([hit.kind, hit.extent_kind, JSON.parse(asText(hit.extent)), hit.capture_sha], ["footnote", "doc-para", para(2), c.sha]);
+  assert.match(asText(hit.snippet), new RegExp(`footnote on ${MARK_OPEN}culverts${MARK_CLOSE}`), "the snippet is cut from the same unit");
 });
 
 test("R95, R29: the kind and the extent of a hit are read only for a document the viewer may see — a passage in a project the viewer is not in changes no byte of any answer, and the participant sees its kind", () => {
@@ -92,6 +131,7 @@ test("R95, R29: the kind and the extent of a hit are read only for a document th
   const c = w.cap("open.docx", "open bytes");
   w.doc("INFO-OPEN", {}, { captures: [c] });
   w.unit(c.sha, "INFO-OPEN", 0, "open words on culverts", para(0), "body");
+  /** @param {Viewer} viewer */
   const answers = (viewer) => JSON.stringify([w.retrieval.search({ q: "passage:culverts", viewer }), rowsOf(w, "passage:culverts", viewer)]);
   const before = answers(V("vera"));
   const hid = w.cap("secret.docx", "secret bytes");
@@ -108,9 +148,11 @@ function workbook() {
   w.withKindColumn();
   const c = w.cap("budget.xlsx", "budget bytes");
   w.doc("INFO-XL", {}, { captures: [c] });
+  /** @type {{[mark: string]: number}} */
   const marks = { first: 2, middle: 151, last: SHEET_ROWS };   /* the row of each mark, a non-header cell in column D */
   for (let b = 0; b * BLOCK < SHEET_ROWS; b++) {
     const from = b * BLOCK + 1, to = Math.min(SHEET_ROWS, (b + 1) * BLOCK);
+    /** @type {string[]} */
     const lines = [];
     for (let r = from; r <= to; r++) {
       const mark = Object.entries(marks).find(([, row]) => row === r);
@@ -120,9 +162,15 @@ function workbook() {
   }
   return { w, c, marks };
 }
+/** A sheet-range extent's corners. @param {string} extent */
 const rangeOf = (extent) => {
-  const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(JSON.parse(extent).range);
-  return { c0: m[1], r0: Number(m[2]), c1: m[3], r1: Number(m[4]) };
+  const e = JSON.parse(extent);
+  if (typeof e !== "object" || e === null || !("range" in e) || typeof e.range !== "string") assert.fail(`a sheet range: ${extent}`);
+  const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(e.range);
+  if (m === null) throw new TypeError("Cannot read properties of null (reading '1')");
+  const [, c0, r0, c1, r1] = m;
+  if (c0 === undefined || c1 === undefined) throw new TypeError("every group of the pattern is matched");
+  return { c0, r0: Number(r0), c1, r1: Number(r1) };
 };
 
 test("R96: SHEET J-10 — the first, a middle and the last mark of a sheet are each found by op=search, each hit's extent is the sheet-range block holding the row, and the cell of the mark lies inside that extent; the unit keeps its row numbers and empty cells", () => {
@@ -130,17 +178,20 @@ test("R96: SHEET J-10 — the first, a middle and the last mark of a sheet are e
   for (const [which, row] of Object.entries(marks)) {
     const hits = hitsOf(w, `passage:MARK${which.toUpperCase()}`);
     assert.equal(hits.length, 1, which);
-    const [hit] = hits;
+    const hit = need(hits[0], "the hit");
     assert.equal(hit.extent_kind, "sheet-range", which);
-    const box = rangeOf(hit.extent);
+    const box = rangeOf(asText(hit.extent));
     assert.ok(box.r0 <= row && row <= box.r1, `${which}: row ${row} lies in the extent ${hit.extent}`);
     const col = "D";
     assert.ok(box.c0 <= col && col <= box.c1, `${which}: the mark's cell D${row} lies in the extent`);
-    const unit = w.st.sql.exec(`SELECT text FROM capture_text WHERE capture_sha = ? AND extent_kind = ? AND extent = ?`, hit.capture_sha, hit.extent_kind, hit.extent).toArray()[0];
-    const line = unit.text.split("\n").find((l) => l.startsWith(`${row}\t`));
+    /** @type {SqlRow | undefined} */
+    const unit = [...w.st.sql.exec(`SELECT text FROM capture_text WHERE capture_sha = ? AND extent_kind = ? AND extent = ?`, hit.capture_sha, hit.extent_kind, hit.extent)][0];
+    const text = need(unit, "the unit").text;
+    if (typeof text !== "string") throw new TypeError("the unit's text is not text (reading 'split')");
+    const line = need(text.split("\n").find((l) => l.startsWith(`${row}\t`)), "the mark's line");
     assert.deepEqual(line.split("\t").length, COLS.length, "the empty cells keep their place");
-    assert.equal(line.split("\t")[4].startsWith("MARK"), true);
-    const asRow = rowsOf(w, `passage:MARK${which.toUpperCase()}`).rows;
+    assert.equal(need(line.split("\t")[4], "the mark's cell").startsWith("MARK"), true);
+    const { rows: asRow } = rowsOf(w, `passage:MARK${which.toUpperCase()}`);
     assert.deepEqual(asRow.map((r) => [r.extent_kind, r.extent]), [[hit.extent_kind, hit.extent]], `${which}: the meaning row names the same extent`);
   }
 });
@@ -150,8 +201,8 @@ test("R96 control: a document with no sheet answers its hits' extents as before 
   const c = w.cap("a.pdf", "a bytes");
   w.doc("INFO-PDF", {}, { captures: [c] });
   w.unit(c.sha, "INFO-PDF", 3, "page four mentions culverts");
-  const [hit] = hitsOf(w, "passage:culverts");
-  assert.deepEqual([hit.extent_kind, JSON.parse(hit.extent), hit.ref], ["pdf-page", { kind: "pdf-page", page: 3 }, "p3"]);
+  const hit = need(hitsOf(w, "passage:culverts")[0], "the hit");
+  assert.deepEqual([hit.extent_kind, JSON.parse(asText(hit.extent)), hit.ref], ["pdf-page", { kind: "pdf-page", page: 3 }, "p3"]);
 });
 
 test("R97: a search over a text read to half finds its hit in the part read and states it was searched so far, with through and total; a term in the unread half is not stated absent; a reading that is whole says nothing of the kind", () => {
@@ -205,7 +256,7 @@ test("R97: the partial readings a tally lists are bounded and counted — more t
   }
   const r = rowsOf(w, "passage:zzqx");
   assert.equal(r.scope.partial, N);
-  assert.equal(r.scope.partial_reads.length, 20);
+  assert.equal(partialReads(r).length, 20);
   assert.equal(r.scope.partial_truncated, true);
 });
 
@@ -216,11 +267,21 @@ test("R97, K4571: a reading with pages owed is counted partial and never whole �
   w.unit(scan.sha, "INFO-SCAN", 0, "a scanned page about culverts");
   w.unit(text.sha, "INFO-TXT", 0, "a text about culverts");
   w.indexState(scan.sha, "INFO-SCAN", { state: "whole" });   /* the unit index says whole: what is owed is not in it */
+  /** @type {number[]} */
   const calls = [];
   /* extraction's published `progressOf` fixture (R108): its answers for the 30-page scan and the short text, keyed by this test's digests */
   const published = await progressOf();
-  const table = { [scan.sha]: published.answer[published.shas.scan], [text.sha]: published.answer[published.shas.text] };
-  w.retrieval.extraction.progressOf = (shas) => { calls.push(shas.length); return Object.fromEntries(shas.map((s) => [s, table[s] ?? published.answer[published.shas.unknown]])); };
+  const table = { [scan.sha]: need(published.answer[published.shas.scan], "the scan's answer"),
+                  [text.sha]: need(published.answer[published.shas.text], "the text's answer") };
+  const unknownAnswer = need(published.answer[published.shas.unknown], "the unknown capture's answer");
+  /* the provider retrieval was handed, the fixture's own extraction */
+  w.extraction.progressOf = (shas) => {
+    calls.push(shas.length);
+    /** @type {Progress} each sha asked, by its digest, as `Object.fromEntries` would make it */
+    const answer = {};
+    for (const s of shas) answer[s] = table[s] ?? unknownAnswer;
+    return answer;
+  };
   const r = rowsOf(w, "passage:zzqx");
   /* the provider's published answer for the scan: partial, 6 owed, and no read_through or total (R108 states R90's figures only where they exist) */
   assert.deepEqual(r.scope.partial_reads, [{ capture_sha: scan.sha, through: null, total: null, owed: 6 }]);
@@ -241,6 +302,6 @@ test("R97, R108: through the real extraction's progressOf, a scan with pages owe
   w.reading(text.sha, "INFO-TXT", { found: true });
   const r = rowsOf(w, "passage:zzqx");
   assert.equal(r.scope.partial, 1);
-  assert.deepEqual(r.scope.partial_reads.map((x) => [x.capture_sha, x.owed]), [[scan.sha, 6]]);
-  assert.equal(typeof w.retrieval.extraction.progressOf, "function");
+  assert.deepEqual(partialReads(r).map((x) => ["capture_sha" in x ? x.capture_sha : undefined, "owed" in x ? x.owed : undefined]), [[scan.sha, 6]]);
+  assert.equal(typeof need(w.retrieval.extraction, "the extraction").progressOf, "function");
 });

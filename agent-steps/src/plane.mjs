@@ -3,6 +3,9 @@
 /* Requirement ids in the comments below are `agent-worker`'s, as they stood when this code moved (T51, K3850); `build/requirements/agent-steps.md` maps them to this module's. */
 import { MODEL_FOR_MODE } from "../../agent-model/src/model.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+import { record, field } from "./kinds.mjs";
+/** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { Asked, PlaneAnswer, PlaneCall, ModelHalf, ModelHalfArgs, UsageEntry } from './kinds.mjs' */
 
 
 /* -------------------------------------------------- D-276: THE ANSWER, NOT THE WIRE
@@ -48,11 +51,12 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * result carries no `ok` at all (`op=airunspawn`, `op=basisversions`) is
  * unaffected: the envelope is then the only thing that speaks.
  */
+/** @param {Asked} asked @param {string} at @returns {PlaneAnswer} */
 export function planeAnswer(asked, at) {
   if (!asked.reached) return { at, silent: asked };
-  const envelope = (asked.body && typeof asked.body === "object") ? asked.body : {};
-  const inner = (envelope.result && typeof envelope.result === "object" && !Array.isArray(envelope.result))
-    ? envelope.result : null;
+  /* A list body reads as a body with no fields, as reading a field off a list did. */
+  const envelope = record(asked.body) ?? {};
+  const inner = record(envelope.result);
   /* WHOEVER STATES `ok` IS WHO IS ANSWERING. */
   const said = (inner && "ok" in inner) ? inner : envelope;
   if (asked.status !== 200 || envelope.ok !== true || said.ok === false)
@@ -66,13 +70,18 @@ export function planeAnswer(asked, at) {
 /** R48 — the pack on the plane's `op=agentpack` answer (control-plane R41): `{ok, pack}` when it carries
  *  one with a version, a resident layer and a disclosed map; otherwise `{ok: false, why}`, naming the plane's own
  *  `pack_absent` when it gave one. A partial pack is never used: its version is undetermined. */
+/** @param {Json | undefined} answer @returns {{ok: true, pack: JsonObject} | {ok: false, why: string}} */
 export function publishedPack(answer) {
-  const a = answer && typeof answer === "object" ? answer : {};
+  /* A list answer reads as an answer with no fields, as reading a field off a list did. */
+  const a = record(answer) ?? {};
   const p = a.pack;
-  if (p && typeof p === "object" && typeof p.version === "string" && p.version
-      && p.resident && typeof p.resident === "object" && p.disclosed && typeof p.disclosed === "object")
-    return { ok: true, pack: p };
-  if (typeof a.pack_absent === "string" && a.pack_absent) return { ok: false, why: a.pack_absent.slice(0, 300) };
+  const held = record(p);
+  const version = field(held, "version"), resident = field(held, "resident"), disclosed = field(held, "disclosed");
+  if (held && typeof version === "string" && version
+      && resident && typeof resident === "object" && disclosed && typeof disclosed === "object")
+    return { ok: true, pack: held };
+  const absent = a.pack_absent;
+  if (typeof absent === "string" && absent) return { ok: false, why: absent.slice(0, 300) };
   return { ok: false, why: p == null ? localize("agent-steps.plane.the_answer_carries_no_pack", "the answer carries no pack")
     : localize("agent-steps.plane.the_answer_s_pack_has_no", "the answer's pack has no version, resident layer or disclosed layers") };
 }
@@ -85,23 +94,27 @@ export function publishedPack(answer) {
    clause in the layers that are loaded governs and no unprompted suggestion is offered. The pack and its version are
    the same for every member (skills R35); only what this member lets the model load differs. */
 const SUGGESTIONS_LAYER = "suggestions";
+/** @param {JsonObject | null | undefined} pack @param {Json | undefined} suggestionsOn @returns {string[]} */
 export function loadableLayers(pack, suggestionsOn) {
   return Object.keys(pack?.disclosed || {}).filter((k) => suggestionsOn === true || k !== SUGGESTIONS_LAYER);
 }
+/** @param {{layers: string[], pack: JsonObject | null}} model the model half's layers and pack @param {Json | undefined} input @returns {{content: Json | undefined, error?: true}} */
 export function loadLayer(model, input) {
-  const name = String(input?.name ?? "");
+  const name = String(field(input, "name") ?? "");
   if (!model.layers.includes(name))
     return { content: name === SUGGESTIONS_LAYER
       ? localize("agent-steps.plane.the_suggestions_layer_is_not", "the suggestions layer is not loaded: the suggestions switch that governs this act is off")
       : localize("agent-steps.plane.no_disclosed_layer_name", "no disclosed layer '{name}'", { name: String(name) }), error: true };
-  return { content: model.pack.disclosed[name] };
+  return { content: field(field(model.pack, "disclosed"), name) };
 }
 
 /** A segment's or an ask's model half (R54, R58): the reference for the calls it serves (the account that serves the
  *  member's act, R33), the runner binding, the meter, the door's trace and member reference for every conversation
  *  (R87, `{trace?, memberRef?}`), and the usage of each conversation kept until it is reported (ai-runs R48). Nothing
  *  in it outlives the call that made it (R36). */
+/** @param {ModelHalfArgs} args @returns {ModelHalf} */
 export function modelHalf({ reference, runner, meter, suggestions, traced = {} }) {
+  /** @type {UsageEntry[]} */
   const pending = [];
   return {
     reference, runner, meter, suggestions: suggestions === true, traced, pack: null, layers: [], messages: [],
@@ -113,7 +126,8 @@ export function modelHalf({ reference, runner, meter, suggestions, traced = {} }
       /* R98: the model `converse` answers for that conversation (agent-model R21), the mode's only when it states none.
          R112 (N1168): and the `effort` its requests carried (the same answer), as requested; `usage` and `calls` as the
          end states them, `null` where it states none, never invented here. */
-      if (got && got.usage) pending.push({ mode, model: got.model ?? MODEL_FOR_MODE[mode] ?? null, effort: got.effort ?? null,
+      if (got && "usage" in got && got.usage) pending.push({ mode, model: ("model" in got ? got.model : undefined) ?? MODEL_FOR_MODE[String(mode)] ?? null,
+                                           effort: ("effort" in got ? got.effort : undefined) ?? null,
                                            usage: got.usage, calls: got.calls === undefined ? null : got.calls });
     },
     drain() { return pending.splice(0, pending.length); },
@@ -137,5 +151,17 @@ const MEANING_OP = "meaningrows";
 /* R103: a passage row's `snippet` is read at the longest length query-language R12 allows (64 tokens); its default is
    one clause, which is all a sub-session would otherwise see of a cited passage. */
 const SNIPPET_TOKENS = 64;
-export const meaningRead = async (call, { q = "", rows, limit = 50, ids = null } = {}) =>
-  planeAnswer(await call(MEANING_OP, { q, rows, limit, snippet: SNIPPET_TOKENS }, ids ? { ids } : null), MEANING_OP);
+/**
+ * @typedef {Object} MeaningArgs one meaning read: its query, its arm, its limit, and the record ids it is restricted to
+ * @property {Json | undefined} [q]
+ * @property {string} [rows]
+ * @property {number} [limit]
+ * @property {JsonList | null} [ids]
+ */
+/** @param {PlaneCall} call @param {MeaningArgs} [args] @returns {Promise<PlaneAnswer>} */
+export const meaningRead = async (call, { q = "", rows, limit = 50, ids = null } = {}) => {
+  /** @type {JsonObject | null} */
+  let restrict = null;
+  if (ids) restrict = { ids };
+  return planeAnswer(await call(MEANING_OP, { q, rows, limit, snippet: SNIPPET_TOKENS }, restrict), MEANING_OP);
+};

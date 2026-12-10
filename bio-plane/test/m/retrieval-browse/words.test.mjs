@@ -12,10 +12,22 @@ import { RECORDED_NONE_REGISTERED, FIND_MATCHERS, matchDates, extentOfSource } f
 import { world, V } from "./fixture.mjs";
 import { namingInRefused } from "../entities/fixtures.mjs";
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+/** @import { FindAnswer, FindFound } from '../../../src/retrieval-browse/find.mjs' */
+/** @import { KindAnswer, MatcherSet } from '../../../src/retrieval-browse/findin.mjs' */
+
+const READS = (/** @type {{modules: {"retrieval-browse": {reads: string[]}}}} the test's reading of words-reads.json */
+  (JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))))
   .modules["retrieval-browse"].reads;
+/** @param {number} n */
 const para = (n) => ({ kind: "doc-para", para: n });
-const kindOf = (ans, k) => ans.kinds.find((x) => x.kind === k);
+/** The value, or a throw where there is none. @template T @param {T | undefined} v @returns {T} */
+function must(v) { if (v === undefined) throw new Error("expected a value, found none"); return v; }
+/** A find that answered, or a throw showing its refusal. @param {FindAnswer} a @returns {FindFound} */
+function found(a) { if (a.ok !== true) throw new Error(JSON.stringify(a)); return a; }
+/** @param {FindAnswer} ans @param {string} k @returns {KindAnswer} */
+const kindOf = (ans, k) => must(found(ans).kinds.find((x) => x.kind === k));
+/** The matching words of `lang`. @param {string} lang @returns {MatcherSet} */
+const matchers = (lang) => must(FIND_MATCHERS[lang]);
 
 test("R1, R2, R4, R10 (plan rule 6; DEC-334): the module's keys are the owner's declared list for retrieval-browse, every one held by the word list; a key outside it is refused, a placeholder with no value is refused", () => {
   assert.deepEqual([...WORD_KEYS].sort(), [...READS].sort());
@@ -27,7 +39,7 @@ test("R1, R2, R4, R10 (plan rule 6; DEC-334): the module's keys are the owner's 
 });
 
 test("R1, R2, R3, R4 (plan rule 6): the sentences the module answers are the list's words — the no-later-module line, the date matcher's whys, 'Nothing here', the recorded reads' whys, the column and extent whys, the unread-people whys — and each of the 15 keys is read", () => {
-  const dates = matchDates("On 2026-02-31, 3/4/2026 and June 2026.", FIND_MATCHERS.en);
+  const dates = matchDates("On 2026-02-31, 3/4/2026 and June 2026.", matchers("en"));
   assert.deepEqual(dates.map((d) => d.date_why), [WORD("retrieval.why.names_day_calendar", { date: "2026-02-31" }),
     WORD("retrieval.why.words_write_day"), WORD("retrieval.why.words_name_month")]);
   assert.equal(RECORDED_NONE_REGISTERED, WORD("retrieval.recorded_none_registered"));
@@ -47,18 +59,20 @@ test("R1, R2, R3, R4 (plan rule 6): the sentences the module answers are the lis
   w.rb.registerRecordedBy("queue", () => Promise.resolve({ ok: true, items: [] }));
   w.rb.registerRecordedBy("answers", () => ({ ok: false }));
   const ans = w.rb.findIn({ viewer: V("vera"), scope: { capture: c.sha }, kinds: ["money", "dates", "people"] });
-  const why = (m) => ans.recorded_not_read.find((x) => x.module === m).why;
+  /** @param {string} m */
+  const why = (m) => must(found(ans).recorded_not_read.find((x) => x.module === m)).why;
   assert.equal(why("standards"), WORD("retrieval.why.offers_recordedby_read", { m: "standards" }));
   assert.equal(why("money"), WORD("retrieval.why.reachable", { m: "money" }));
   assert.equal(why("citation"), WORD("retrieval.why.read_threw", { e: "boom" }));
   assert.equal(why("queue"), WORD("retrieval.why.read_answered_promise"));
   assert.equal(why("answers"), WORD("retrieval.why.read_refused", { given: WORD("monitoring.reason_given") }));
   /* A table of a document whose cells the reading does not hold names no column. */
-  const table = kindOf(ans, "money").items.find((m) => m.table);
-  assert.equal(table.table.column_why, WORD("retrieval.column_why"));
+  const table = must(kindOf(ans, "money").items.find((m) => m.table));
+  assert.equal(must(table.table).column_why, WORD("retrieval.column_why"));
   /* The followed people cannot be read: no entities were handed. */
   assert.deepEqual(kindOf(ans, "people").not_read.map((n) => n.why), [WORD("retrieval.unread.read_followed_people")]);
   const refusal = namingInRefused(); // entities' real namingIn refusal
+  if (refusal.ok) throw new Error(JSON.stringify(refusal));
   const broken = world({ deps: { recorders, entities: { namingIn: () => refusal } } });
   const d = broken.cap("b.pdf", "b bytes");
   broken.doc("INFO-B", {}, { captures: [d] });

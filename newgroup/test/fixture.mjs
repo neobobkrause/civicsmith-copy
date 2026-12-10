@@ -16,10 +16,249 @@ import { FLEET_BINDINGS } from "../../bio-plane/src/setup-fleet.mjs";
 import { fleetStatement, NS_FLEET, NS_RELEASE } from "../../bio-plane/src/sshsig.mjs";
 import { readFileSync } from "node:fs";
 
+/**
+ * What the fake network is handed with a call, as `fetch` takes it. Its headers and body are the installer's request
+ * (installer-steps' uploads and calls: a FormData for an upload, JSON text otherwise), which states no kind yet: unstated.
+ * @typedef {Object} FetchInit
+ * @property {string} [method]
+ * @property {*} [headers]
+ * @property {*} [body]
+ * @property {AbortSignal} [signal]
+ */
+/**
+ * One rule of a scripted network: `m` says whether it answers the call, `f` answers it.
+ * @typedef {Object} Rule
+ * @property {(u: string, mth: string) => boolean} m
+ * @property {(u: string, init: FetchInit) => Response | Promise<Response>} f
+ */
+/**
+ * What a scripted network answers before its rules, or undefined to leave the call to them.
+ * @typedef {(u: string, method: string, init: FetchInit) => Response | undefined | Promise<Response | undefined>} PreRule
+ */
+/**
+ * One call the scripted network received.
+ * @typedef {Object} Call
+ * @property {string} u
+ * @property {string} method
+ * @property {FetchInit} init
+ */
+/**
+ * Every call a scripted network received, in order; the installer's own lock on the account apart, as `lock`.
+ * @typedef {Call[] & { lock?: Call[] }} Calls
+ */
+/**
+ * A binding as the fake account holds it and as a test's `pre` states one (the Workers settings' shape).
+ * @typedef {Object} Binding
+ * @property {string} [type]
+ * @property {string} [name]
+ * @property {string} [text]
+ * @property {string} [class_name]
+ * @property {string} [bucket_name]
+ * @property {string} [service]
+ * @property {string} [script_name]
+ * @property {unknown} [limits]
+ */
+/**
+ * The scripts an account holds, by name, each with its bindings.
+ * @typedef {Record<string, readonly Binding[]>} HeldScripts
+ */
+/**
+ * A Containers application the account holds.
+ * @typedef {Object} App
+ * @property {string} id
+ * @property {string} [name]
+ * @property {unknown} [durable_objects]
+ * @property {*} [configuration] what the installer's rollout set (installer-steps' request, unstated)
+ */
+/**
+ * The account a run's /begin carries the choice of (R62, R84).
+ * @typedef {Object} Choice
+ * @property {string} [account]
+ * @property {string} [subdomain]
+ */
+/**
+ * Cloudflare answering `status` `times` times first, on `path` and `method` where they are given (R66).
+ * @typedef {Object} Flaky
+ * @property {number} times
+ * @property {number} status
+ * @property {string} [path]
+ * @property {string} [method]
+ */
+/**
+ * What the copy's address answers (`run`'s `copy`). `seenBefore` the world writes, once it has answered the first bootstrap.
+ * @typedef {Object} CopyAnswers
+ * @property {Readonly<Record<string, Readonly<Record<string, unknown>>>>} [held] a copy already held, by slug: what its bootstrap answers (R63)
+ * @property {string} [memberVersion]
+ * @property {boolean} [silent]
+ * @property {(q: URLSearchParams) => Response} [selftest]
+ * @property {(q: URLSearchParams, at: { v: string, members: Record<string, MemberState> }) => Response | Promise<Response>} [bootstrap]
+ * @property {string | null} [before]
+ * @property {boolean} [seenBefore]
+ * @property {string} [storeVersion]
+ */
+/**
+ * How a fleet member is bound to the plane, as its bootstrap reports it.
+ * @typedef {Object} MemberState
+ * @property {string} binding
+ * @property {string} state
+ * @property {string | undefined} [name]
+ * @property {string | null} [version]
+ */
+/**
+ * One release the repository serves (`release`).
+ * @typedef {Object} Release
+ * @property {Manifest} manifest
+ * @property {Record<string, string | Uint8Array>} assets by path
+ * @property {string | undefined} version
+ * @property {string} src the plane's text
+ */
+/**
+ * A release's manifest, `RELEASE.json`.
+ * @typedef {Object} Manifest
+ * @property {string | undefined} version
+ * @property {string} sha256
+ * @property {number} bytes
+ * @property {string} asset
+ * @property {string} [sig]
+ * @property {*} [fleet] the fleet's entries (`FleetEntry`), unstated: a suite reads them as found, never as absent
+ * @property {string} [fleetSig]
+ */
+/**
+ * One fleet member as a manifest names it.
+ * @typedef {Object} FleetEntry
+ * @property {string} member
+ * @property {string} asset
+ * @property {string} sha256
+ * @property {number} bytes
+ * @property {{ readonly date: string, readonly flags: readonly string[] }} compat
+ * @property {readonly { readonly binding: string, readonly service: string }[]} services
+ * @property {readonly FleetEntryPart[]} parts
+ */
+/**
+ * One upload part of a fleet member.
+ * @typedef {Object} FleetEntryPart
+ * @property {string} path
+ * @property {string} type
+ * @property {string} sha256
+ * @property {number} bytes
+ */
+/**
+ * `release`'s options (see the comment on `release`). `version` is unstated: with none, the fleet statement would be
+ * handed undefined, which signatures' `fleetStatement` does not take (a run-time change would be needed to state it).
+ * @typedef {Object} ReleaseOptions
+ * @property {*} [version]
+ * @property {string} [src]
+ * @property {readonly string[]} [members]
+ * @property {string} [sig] "good", "stranger", "wrong-ns", or anything else for none
+ * @property {boolean} [fleet]
+ * @property {string} [fleetSig] "good", or anything else for none
+ * @property {string | null} [tamper]
+ * @property {string | null} [badType]
+ * @property {string | null} [missing]
+ * @property {readonly string[] | null} [signedMembers]
+ * @property {boolean} [container]
+ * @property {unknown} [descriptor] an object, or raw text
+ * @property {Readonly<Record<string, string>>} [memberSrc]
+ * @property {boolean} [scanner]
+ * @property {Readonly<Record<string, unknown>>} [scannerParts] by path: an object, raw text, or null to drop the part
+ * @property {unknown} [scannerWorker] an object, raw text, or null for none
+ * @property {unknown} [agentWorker] an object, raw text, or null for none
+ * @property {Signer} [signWith]
+ */
+/**
+ * A signer: its public key line, and what signs bytes in a namespace (SSHSIG, armoured).
+ * @typedef {Object} Signer
+ * @property {string} line
+ * @property {(bytes: string | Uint8Array, ns?: string) => Promise<string>} sign
+ */
+/**
+ * `run`'s options: the world of one install or update (see the comments on `run`'s members).
+ * @typedef {Object} RunOptions
+ * @property {string} [slug]
+ * @property {string} [mode]
+ * @property {string} [ai]
+ * @property {string} [cookie]
+ * @property {string | null} [state]
+ * @property {readonly { readonly id: string, readonly name: string }[]} [accounts]
+ * @property {boolean} [tokenFail]
+ * @property {number} [tokenFlaky]
+ * @property {boolean} [accountsFail]
+ * @property {boolean} [settingsFail]
+ * @property {string} [plan]
+ * @property {string} [probeDelete]
+ * @property {string} [r2]
+ * @property {HeldScripts} [pre]
+ * @property {string | null} [subdomain]
+ * @property {readonly string[]} [taken]
+ * @property {string} [subdomainPut]
+ * @property {boolean} [enableFail]
+ * @property {boolean} [refuseSelf]
+ * @property {boolean} [refuseAllPlane]
+ * @property {boolean} [refuseRePut]
+ * @property {boolean} [refuseUpdate]
+ * @property {readonly string[]} [lookupFail]
+ * @property {string} [readBack]
+ * @property {readonly string[]} [preBuckets]
+ * @property {Release | null} [rel]
+ * @property {CopyAnswers} [copy]
+ * @property {string | null} [grantedScope]
+ * @property {string} [containers]
+ * @property {readonly App[]} [preApps]
+ * @property {Readonly<Record<string, readonly string[]>>} [preClasses]
+ * @property {boolean} [settingsBlind]
+ * @property {boolean} [refuseSecretDelete]
+ * @property {boolean} [refuseMark]
+ * @property {boolean} [observabilityDropped]
+ * @property {boolean} [observabilityUnreadable]
+ * @property {string} [vpc]
+ * @property {boolean} [refuseVpc]
+ * @property {readonly unknown[] | string} [logpush]
+ * @property {boolean | readonly string[]} [refuseSchedules]
+ * @property {string} [version]
+ * @property {boolean} [alongside]
+ * @property {boolean} [containersOff]
+ * @property {boolean} [containersOdd]
+ * @property {number | null} [expireAfter]
+ * @property {number} [sourceFlaky]
+ * @property {boolean} [sourceDown]
+ * @property {Readonly<Record<string, string>>} [preSources]
+ * @property {Readonly<Record<string, string>>} [preTags]
+ * @property {boolean} [rolloutKeepsImage]
+ * @property {boolean} [silentAddress]
+ * @property {number} [wakeAfter]
+ * @property {Flaky | null} [cfFlaky]
+ * @property {string} [typed]
+ * @property {Readonly<Record<string, readonly string[]>>} [objects]
+ * @property {readonly string[]} [refuseDelete]
+ * @property {string | null} [lockedBy]
+ * @property {boolean} [builtInFleet]
+ * @property {Readonly<Record<string, readonly string[]>>} [crons]
+ * @property {string} [storage]
+ * @property {Choice} [choose]
+ * @property {string | null} [group]
+ * @property {string | null} [seedRefused]
+ * @property {boolean} [groupFlat]
+ */
+/**
+ * A copy the account already holds, as `run`'s options take it (`heldCopy`, `heldCopies`).
+ * @typedef {RunOptions & { pre: Record<string, Binding[]>, preBuckets: string[], preClasses: Record<string, string[]> }} HeldOptions
+ */
+/**
+ * `heldCopy`'s options. `slug` is unstated: with none given, the copy's plane is held under the name "undefined".
+ * @typedef {Object} HeldCopyOptions
+ * @property {*} [slug]
+ * @property {string} [scheme] "slug", or "legacy" for the older fixed names
+ * @property {boolean} [finished]
+ * @property {readonly string[]} [members]
+ * @property {string} [version]
+ */
 /* R61: the real built-in release's own files (the repository's `release/` folder), served by a world that keeps them at the
    release's tag; a name not held answers undefined. */
+/** @returns {Readonly<Record<string, Uint8Array | undefined>>} */
 function builtInAssets() {
-  return new Proxy({}, { get(_, name) { if (typeof name !== "string") return undefined;
+  /** @type {Record<string, Uint8Array | undefined>} */
+  const held = {};
+  return new Proxy(held, { get(_, name) { if (typeof name !== "string") return undefined;
     try { return readFileSync(new URL("../../release/" + name, import.meta.url)); } catch { return undefined; } } });
 }
 
@@ -28,23 +267,52 @@ export const ORIGIN = "https://newgroup.believeinoakland.workers.dev";
 export const realFetch = globalThis.fetch;
 /* The text of a key before its first fill the caller does not give: every placeholder not in `vars` answers a NUL, and the head is what
    comes before the first one (K3810: a test reads a sentence from the word table, never copies it). */
+/**
+ * @param {string} key
+ * @param {Readonly<Record<string | symbol, unknown>>} [vars]
+ * @returns {string}
+ */
 export const headOf = (key, vars = {}) => word(key, new Proxy(vars, {
   get: (t, k) => (k in t ? t[k] : "\u0000"), getOwnPropertyDescriptor: (t, k) => ({ value: k in t ? t[k] : "\u0000", enumerable: true, configurable: true }),
 })).split("\u0000")[0];
 /* A pattern for a key's sentence: each fill in `vars` is itself (a string, matched literally, or a RegExp), every other placeholder
    matches anything. A test reads its expectation from the word table through this, never from a copy of the English. */
+/**
+ * @param {string} key
+ * @param {Readonly<Record<string, unknown>>} [vars]
+ * @returns {RegExp}
+ */
 export const like = (key, vars = {}) => {
+  /** @param {string | symbol} n */
   const P = (n) => `\u0001${String(n)}\u0001`;
   const text = word(key, new Proxy({}, { get: (_, n) => P(n), getOwnPropertyDescriptor: (_, n) => ({ value: P(n), enumerable: true, configurable: true }) }));
+  /** @param {string} x */
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(esc(text).replace(/\u0001(\w+)\u0001/g, (_, n) => (n in vars ? (vars[n] instanceof RegExp ? vars[n].source : esc(String(vars[n]))) : "[\\s\\S]*?")), "s");
+  return new RegExp(esc(text).replace(/\u0001(\w+)\u0001/g, (_, /** @type {string} */ n) => { const v = vars[n];
+    return n in vars ? (v instanceof RegExp ? v.source : esc(String(v))) : "[\\s\\S]*?"; }), "s");
 };
+/**
+ * @param {unknown} o
+ * @param {number} [status]
+ * @returns {Response}
+ */
 export const jres = (o, status = 200) => new Response(JSON.stringify(o), { status });
+/** @param {unknown} result @returns {Response} */
 export const cfok = (result) => jres({ success: true, result });
+/**
+ * @param {string} message
+ * @param {number} [status]
+ * @param {number} [code]
+ * @returns {Response}
+ */
 export const cferr = (message, status = 400, code = 0) => jres({ success: false, errors: [{ message, code }] }, status);
 
 /* The Worker schedules endpoint of the fake account (installer-steps R39, R84 (3)): GET answers what `schedules` holds (by script name) plus `crons`, PUT stores
    the crons it is given, or is refused. One definition, used by `pageWorld` and by the suites that script their own account. */
+/**
+ * @param {{ schedules?: Map<string, readonly string[]>, crons?: Readonly<Record<string, readonly string[]>>, refuse?: boolean | readonly string[] }} [world]
+ * @returns {Rule[]}
+ */
 export const scheduleRules = ({ schedules = new Map(), crons = {}, refuse = false } = {}) => [
   { m: (u, mth) => /\/workers\/scripts\/[^/]+\/schedules$/.test(u) && mth === "GET", f: (u) => {
     const name = u.split("/workers/scripts/")[1].split("/")[0];
@@ -58,11 +326,26 @@ export const scheduleRules = ({ schedules = new Map(), crons = {}, refuse = fals
   } },
 ];
 
+/**
+ * @param {string} path
+ * @param {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal, redirect?: string }} [init]
+ * @returns {Promise<Response>}
+ */
 export const req = (path, init) => worker.fetch(new Request(ORIGIN + path, init));
+/** @param {string} s @returns {string} */
 export const b64url = (s) => Buffer.from(s).toString("base64url");
+/** @param {Response} r @returns {string} */
 export const cookieOf = (r) => (r.headers.get("set-cookie") || "").split(";")[0];
+/* The installer's cookie, which states no kind yet: what it holds is left unstated. */
+/** @param {string} cookie */
 export const cookieValue = (cookie) => JSON.parse(Buffer.from(cookie.split("=")[1], "base64url").toString());
 
+/* Its answer `j` is the installer's /begin answer, which states no kind yet: left unstated. */
+/**
+ * @param {string | undefined} slug
+ * @param {string} [mode]
+ * @param {Readonly<Record<string, unknown>>} [extra]
+ */
 export async function begin(slug, mode = "install", extra = {}) {
   const r = await req("/begin", { method: "POST", body: JSON.stringify({ slug, mode, ...extra }) });
   const j = await r.json();
@@ -70,10 +353,16 @@ export async function begin(slug, mode = "install", extra = {}) {
   return { r, j, cookie, state: j.ok ? new URL(j.authorize).searchParams.get("state") : null };
 }
 
-/* A scripted network: rules matched in order, every call recorded. */
+/**
+ * A scripted network: rules matched in order, every call recorded.
+ * @param {readonly Rule[]} rules
+ * @param {PreRule | null} [pre]
+ * @returns {Calls}
+ */
 export function script(rules, pre = null) {
+  /** @type {Calls} */
   const calls = [];
-  globalThis.fetch = async (input, init = {}) => {
+  globalThis.fetch = /** @param {string | Request} input the fake reads a string or a Request (a URL it does not read) @param {FetchInit} [init] */ async (input, init = {}) => {
     const u = typeof input === "string" ? input : input.url;
     const method = (init.method || "GET").toUpperCase();
     /* T50 (R69): the installer's own lock on the account is bookkeeping, not part of the conversation the suites assert; it is kept apart as `calls.lock`. */
@@ -88,6 +377,9 @@ export function script(rules, pre = null) {
 
 /* The streamed page, read back. Everything after the shell's own script is a series of calls to its functions; they
    are run here against recorders, so a label is read exactly as the page's script receives it. */
+/* What the page's script hands the recorders (each event, the stop, the panel, the retry) is left unstated: the suites read
+   it as it comes, and a stated `| null` would turn their cannot-tell into refusals only a change to them could clear. */
+/** @param {string} raw */
 export function parsePage(raw) {
   const events = [];
   let failed = null, done = null, says = null, retry = null;
@@ -118,6 +410,10 @@ export function parsePage(raw) {
   return { raw, events, steps, status, label, failed, done, words, says, waits, retry };
 }
 
+/**
+ * @param {string} qs
+ * @param {string | null | undefined} [cookie]
+ */
 export async function callback(qs, cookie) {
   const r = await req("/callback?" + qs, { headers: cookie ? { cookie } : {} });
   const raw = await r.text();
@@ -125,15 +421,24 @@ export async function callback(qs, cookie) {
 }
 
 /* ---- signing: a real Ed25519 SSHSIG signer, built as the offline signer page builds one ---- */
+/** @param {number} n */
 const wireU32 = (n) => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+/** @param {...Uint8Array} ps */
 const cat = (...ps) => { let n = 0; for (const p of ps) n += p.length; const o = new Uint8Array(n); let i = 0;
   for (const p of ps) { o.set(p, i); i += p.length; } return o; };
+/** @param {string | Uint8Array} v */
 const wstr = (v) => { const b = typeof v === "string" ? new TextEncoder().encode(v) : v; return cat(wireU32(b.length), b); };
+/** @param {Uint8Array} b */
 const toB64 = (b) => Buffer.from(b).toString("base64");
+/**
+ * @param {string} [comment]
+ * @returns {Promise<Signer>}
+ */
 export async function signer(comment = "release-test") {
   const key = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const pub = new Uint8Array(await crypto.subtle.exportKey("raw", key.publicKey));
   const line = "ssh-ed25519 " + toB64(cat(wstr("ssh-ed25519"), wstr(pub))) + " " + comment;
+  /** @param {string | Uint8Array} bytes @param {string} [ns] */
   const sign = async (bytes, ns = NS_RELEASE) => {
     const b = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
     const h = new Uint8Array(await crypto.subtle.digest("SHA-512", b));
@@ -148,12 +453,15 @@ export async function signer(comment = "release-test") {
 export const SIGNER = await signer();
 export const STRANGER = await signer("stranger");
 const SHIPPED = [...ARMED_SIGNERS];
+/** @param {...string} lines */
 export const armWith = (...lines) => { ARMED_SIGNERS.length = 0; ARMED_SIGNERS.push(...lines); };
 export const disarm = () => { ARMED_SIGNERS.length = 0; };
 export const restoreSigners = () => armWith(...SHIPPED);
 
+/** @param {string | Uint8Array} x @returns {Promise<string>} */
 export const sha = async (x) => Buffer.from(await crypto.subtle.digest("SHA-256",
   typeof x === "string" ? new TextEncoder().encode(x) : x)).toString("hex");
+/** @param {string} v @returns {string} */
 export const bump = (v) => { const p = v.split(".").map(Number); p[2] += 1; return p.join("."); };
 /* The release the world serves when a test names none: newer than the built-in, signed by SIGNER, stating its limits,
    naming no fleet. `run` arms SIGNER for that act only. `rel: null` is a repository that does not answer. */
@@ -204,6 +512,10 @@ export const VPC_ID = "0123456789abcdef0123456789abcdef";
    over another set, tamper with a member's bytes, name an unknown part type, or leave the fleet out. `container` adds
    the container member agent-runner with `descriptor` (an object, or raw text) as its `Container` part. `memberSrc`
    gives a member its own bundle text (R39: one stating its limits), hashed into the signed statement like any. */
+/**
+ * @param {ReleaseOptions} [options]
+ * @returns {Promise<Release>}
+ */
 export async function release({ version, src = CAPABLE_SRC, members = FLEET_BINDINGS.map(([m]) => m), sig = "good",
   fleet = true, fleetSig = "good", tamper = null, badType = null, missing = null, signedMembers = null,
   container = false, descriptor = DESCRIPTOR, memberSrc = {},
@@ -216,18 +528,22 @@ export async function release({ version, src = CAPABLE_SRC, members = FLEET_BIND
   signWith = SIGNER } = {}) {
   const planeSha = await sha(src);
   const boxText = typeof descriptor === "string" ? descriptor : JSON.stringify(descriptor);
-  const text = (x) => typeof x === "string" ? x : JSON.stringify(x);
+  const text = (/** @type {unknown} */ x) => typeof x === "string" ? x : JSON.stringify(x);
+  /** @type {Record<string, string>} */
   const scannerTexts = {};
   for (const c of SCANNER_CLASSES) scannerTexts[`container/${c.class_name}.json`] = text(c);
   if (scannerWorker !== null) scannerTexts["worker.json"] = text(scannerWorker);
   for (const [path, t] of Object.entries(scannerParts)) { if (t === null) delete scannerTexts[path]; else scannerTexts[path] = text(t); }
+  /** @type {Record<string, string>} */
   const partTexts = {};
+  /** @param {string} member @param {unknown} worker @returns {Promise<FleetEntryPart[]>} */
   const workerPart = async (member, worker) => {
     const t = text(worker);
     partTexts[`${member}/worker.json`] = t;
     return [{ path: "worker.json", type: "Worker", sha256: await sha(t), bytes: t.length }];
   };
-  const srcOf = (member) => memberSrc[member] ?? MEMBER_SRC;
+  const srcOf = (/** @type {string} */ member) => memberSrc[member] ?? MEMBER_SRC;
+  /** @param {string} member @returns {Promise<FleetEntry>} */
   const entry = async (member) => ({ member, asset: `${member}.bundled.mjs`, sha256: await sha(srcOf(member)),
     bytes: srcOf(member).length, compat: { date: "2026-07-01", flags: [] },
     services: member === "agent-worker" ? [{ binding: "PLANE", service: "bio-plane" }] : [],
@@ -244,11 +560,14 @@ export async function release({ version, src = CAPABLE_SRC, members = FLEET_BIND
   const list = await Promise.all(members.map(entry));
   const plane = { sha256: planeSha, bytes: src.length, asset: "bio-plane.bundled.mjs" };
   const signedList = signedMembers ? await Promise.all(signedMembers.map(entry)) : list;
-  const manifest = { version, sha256: planeSha, bytes: src.length, asset: "bio-plane.bundled.mjs",
-    ...(sig === "good" ? { sig: await signWith.sign(src) } : sig === "stranger" ? { sig: await STRANGER.sign(src) }
-      : sig === "wrong-ns" ? { sig: await signWith.sign(src, "bio-ratify") } : {}),
-    ...(fleet ? { fleet: list } : {}),
-    ...(fleet && fleetSig === "good" ? { fleetSig: await signWith.sign(fleetStatement({ version, plane, members: signedList }), NS_FLEET) } : {}) };
+  /** @type {Manifest} */
+  const manifest = { version, sha256: planeSha, bytes: src.length, asset: "bio-plane.bundled.mjs" };
+  if (sig === "good") manifest.sig = await signWith.sign(src);
+  else if (sig === "stranger") manifest.sig = await STRANGER.sign(src);
+  else if (sig === "wrong-ns") manifest.sig = await signWith.sign(src, "bio-ratify");
+  if (fleet) manifest.fleet = list;
+  if (fleet && fleetSig === "good") manifest.fleetSig = await signWith.sign(fleetStatement({ version, plane, members: signedList }), NS_FLEET);
+  /** @type {Record<string, string | Uint8Array>} */
   const assets = { "bio-plane.bundled.mjs": src };
   for (const m of list) {
     assets[m.asset] = m.member === tamper ? "tampered" : srcOf(m.member);
@@ -258,7 +577,12 @@ export async function release({ version, src = CAPABLE_SRC, members = FLEET_BIND
   return { manifest, assets, version, src };
 }
 
+/* What `run` hands back (the account, the network and the page as the world held them when it ended) is not stated as one
+   kind: its page (`parsePage`) and the installer's upload metadata in `planePuts` (installer-steps') are unstated. */
 /* ---- the world: one install or update, end to end ---- */
+/**
+ * @param {RunOptions} [options]
+ */
 export async function run({ slug, mode = "install", ai, cookie: givenCookie, state: givenState,
   accounts = [{ id: "A1", name: "Group Account" }], tokenFail = false, tokenFlaky = 0, accountsFail = false, settingsFail = false,
   plan = "paid", probeDelete = "ok", r2 = "ok", pre = {}, subdomain = "grp", taken = [], subdomainPut = "ok",
@@ -298,7 +622,7 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
   const signersBefore = [...ARMED_SIGNERS];
   if (rel === undefined) { rel = await release({ version: DEFAULT_VERSION, fleet: false }); armWith(SIGNER.line); }
   const realTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => realTimeout(fn, 0);
+  globalThis.setTimeout = (/** @type {(...args: unknown[]) => void} */ fn) => realTimeout(fn, 0);
   const acct = new Map(Object.entries(pre));
   /* `r2: "exists"` an account already holding the slug's bucket (R64's name); `"late"` one whose bucket appears between the install's look (R32,
      which reads it absent) and its creation (R7, which meets "already exists"): a race, the only way an install meets one. */
@@ -308,23 +632,46 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
      (other bytes on the first read only), "fail" (the read refused). */
   const sources = new Map(Object.entries(preSources));
   const tags = new Map(Object.entries(preTags));
+  /** @type {Map<string, string[]>} */
   const bucketObjects = new Map(Object.entries(objects).map(([b, keys]) => [b, [...keys]]));
+  /** @type {string[]} */
   const removed = [];
-  let cfCalls = 0, flakyLeft = cfFlaky ? cfFlaky.times : 0, sourceFlakyLeft = sourceFlaky, wakeTries = 0, deployments = new Map();
+  let cfCalls = 0, flakyLeft = cfFlaky ? cfFlaky.times : 0, sourceFlakyLeft = sourceFlaky, wakeTries = 0;
+  /** @type {Map<string, string>} */
+  let deployments = new Map();
+  /** @type {string[]} */
   const reads = [];
+  /** @type {Map<string, readonly string[]>} */
   const classes = new Map(Object.entries(preClasses));
+  /** @type {App[]} */
   const apps = preApps.map((a) => ({ ...a }));
-  const rollouts = [], deleted = [], schedules = new Map();
-  const refused = [], planePuts = [], enabled = new Set(), secretPuts = [];
+  /** @type {unknown[]} */
+  const rollouts = [];
+  /** @type {string[]} */
+  const deleted = [];
+  /** @type {Map<string, readonly string[]>} */
+  const schedules = new Map();
+  /** @type {string[]} */
+  const refused = [];
+  const planePuts = [];
+  /** @type {Set<string>} */
+  const enabled = new Set();
+  /** @type {string[]} */
+  const secretPuts = [];
+  /** @type {Readonly<Record<string, Uint8Array | undefined>>} */
   const tagged_world = builtInFleet ? builtInAssets() : {};
+  /** @type {string | null | undefined} */
   let recordedGroup = group === undefined ? slug : group === "silent" ? null : group;
+  /** @type {{ u: string, init: FetchInit }[]} */
   const seeds = [];
+  /** @type {Map<string, unknown>} */
   const observed = new Map();
   let prefix = subdomain;
-  const verOf = (b) => (b || []).find((x) => x.name === "VERSION")?.text || null;
+  const verOf = (/** @type {readonly Binding[] | undefined} */ b) => (b || []).find((x) => x.name === "VERSION")?.text || null;
+  /** @returns {Record<string, MemberState>} */
   const membersOf = () => {
     const pb = acct.get(slug) || [];
-    return Object.fromEntries(FLEET_BINDINGS.map(([member, binding]) => {
+    return Object.fromEntries(FLEET_BINDINGS.map(/** @returns {[string, MemberState]} */ ([member, binding]) => {
       const b = pb.find((x) => x.type === "service" && x.name === binding);
       if (!b) return [member, { binding, state: "UNBOUND" }];
       if (!acct.has(b.service)) return [member, { binding, state: "SILENT" }];
@@ -332,6 +679,7 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
       return [member, { binding, state: "SERVING", version: copy.memberVersion ?? verOf(acct.get(b.service)) }];
     }));
   };
+  /** @param {string} u @param {FetchInit} init @returns {Promise<Response>} */
   const putScript = async (u, init) => {
     const name = u.split("/workers/scripts/")[1];
     const meta = JSON.parse(await init.body.get("metadata").text());
@@ -384,7 +732,9 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
     return cfok({ id: name });
   };
   const API = CFG.API;
+  /** @type {{ name: string, version: unknown }[]} */
   const rolledBack = [];
+  /** @type {Rule[]} */
   const rules = [
     { m: (u) => u.startsWith(CFG.RELEASE_LATEST + "/") || /^https:\/\/raw\.githubusercontent\.com\/believeinoakland\/bio\/v[\d.]+\/release\//.test(u), f: (u) => {
       const tagged = u.startsWith("https://raw.githubusercontent.com/believeinoakland/bio/v");
@@ -597,14 +947,42 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
     classes, deleted, schedules, removed, secretPuts, sources, tags, rolledBack, bucketObjects, seeds, recorded: () => recordedGroup };
 }
 
-/* The binding a plane PUT carried, by name. */
+/* The binding a plane PUT carried, by name. What it hands back is a binding of installer-steps' upload metadata, which
+   states no kind yet. */
+/** @param {string} name */
 export const bindingOf = (put, name) => (put?.meta?.bindings || []).find((b) => b.name === name) ?? null;
 
 /* R41: a page's own script, run as a browser runs it, against a stand-in for the few elements it touches: each element
    with an id, and each checkbox and radio by name. `fetch` and `location` are recorded; a click runs its listeners. */
+/**
+ * An element of the stand-in document: what the page's script reads and sets.
+ * @typedef {Object} El
+ * @property {string} tag
+ * @property {string} attrs
+ * @property {string} value
+ * @property {boolean} checked
+ * @property {boolean} disabled
+ * @property {string} textContent
+ * @property {Record<string, string>} dataset
+ * @property {boolean} open
+ * @property {Record<string, ((ev: { target: El }) => unknown)[]>} on
+ * @property {number} selectionStart
+ * @property {(k: string, f: (ev: { target: El }) => unknown) => void} addEventListener
+ * @property {() => void} focus
+ * @property {() => void} setSelectionRange
+ * @property {() => void} showModal
+ * @property {() => void} close
+ * @property {() => Promise<void>} click
+ */
+/* `el` hands back the stand-in element as the page's script left it (it may set members `El` does not name): unstated. */
+/** @param {string} page */
 export function pageWorld(page) {
-  const els = new Map(), inputs = [];
+  const els = new Map();
+  /** @type {(El & { name: string })[]} */
+  const inputs = [];
+  /** @param {string} tag @param {string} attrs */
   const make = (tag, attrs) => {
+    /** @type {El} */
     const el = { tag, attrs, value: "", checked: false, disabled: false, textContent: "", dataset: {}, open: false, on: {},
       selectionStart: 0, addEventListener(k, f) { (this.on[k] ||= []).push(f); }, focus() {}, setSelectionRange() {},
       showModal() { this.open = true; }, close() { this.open = false; },
@@ -618,40 +996,53 @@ export function pageWorld(page) {
     if (tag === "input" && name) inputs.push(Object.assign(el, { name, value: attrs.match(/\bvalue="([^"]*)"/)?.[1] ?? "" }));
   }
   const document = {
-    querySelector: (q) => q.startsWith("#") ? els.get(q.slice(1)) ?? null
+    querySelector: (/** @type {string} */ q) => q.startsWith("#") ? els.get(q.slice(1)) ?? null
       : inputs.find((i) => q === `input[name="${i.name}"]:checked` && i.checked) ?? null,
-    querySelectorAll: (q) => inputs.filter((i) => q === `input[name="${i.name}"]`),
-    getElementById: (id) => els.get(id) ?? null,
+    querySelectorAll: (/** @type {string} */ q) => inputs.filter((i) => q === `input[name="${i.name}"]`),
+    getElementById: (/** @type {string} */ id) => els.get(id) ?? null,
   };
-  const sent = [], location = { href: null };
+  const sent = [];
+  /** @type {{ href: string | null }} */
+  const location = { href: null };
+  /** @param {string} url @param {{ body: string }} init */
   const fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) });
     return { json: async () => ({ ok: true, authorize: "https://dash.cloudflare.com/oauth2/auth?x=1" }) }; };
   const [js] = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   new Function("document", "fetch", "location", js)(document, fetch, location);
-  return { el: (id) => els.get(id), sent, location };
+  return { el: (/** @type {string} */ id) => els.get(id), sent, location };
 }
 
 /* A copy the account already holds, as `run`'s `pre*` options take it: its plane (the class `Store`, its bindings naming its
    buckets), its fleet members and its two buckets, under its slug's names or the older fixed ones; `finished` carries the mark
    the installer writes last (R69), and a copy under the fixed names is finished by having been installed before it. */
+/**
+ * @param {HeldCopyOptions} [options]
+ * @returns {HeldOptions}
+ */
 export function heldCopy({ slug, scheme = "slug", finished = true, members = ["pdf-worker", "ocr-worker", "agent-worker"], version = "0.80.0" } = {}) {
   const legacy = scheme === "legacy";
   const captures = legacy ? "bio-captures" : `bio-captures-${slug}`, published = legacy ? "bio-published" : `bio-published-${slug}`;
-  const memberName = (m) => (legacy ? m : `${m}-${slug}`);
+  const memberName = (/** @type {string} */ m) => (legacy ? m : `${m}-${slug}`);
+  /** @type {Record<string, Binding[]>} */
   const pre = { [slug]: [
     { type: "durable_object_namespace", name: "STORE", class_name: "Store" }, { type: "plain_text", name: "VERSION", text: version },
     { type: "plain_text", name: "INSTANCE_NAME", text: slug }, { type: "secret_text", name: "ADMIN_TOKEN" }, { type: "secret_text", name: "PROBE_TOKEN" },
     { type: "secret_text", name: "DAEMON_TOKEN" }, { type: "secret_text", name: "ACCOUNT_SEAL_SECRET" },
     { type: "r2_bucket", name: "CAPTURES", bucket_name: captures }, { type: "r2_bucket", name: "PUBLISHED", bucket_name: published },
     { type: "service", name: "SELF", service: slug }, { type: "browser", name: "BROWSER" },
-    ...FLEET_BINDINGS.filter(([m]) => members.includes(m)).map(([m, name]) => ({ type: "service", name, service: memberName(m) })),
+    ...FLEET_BINDINGS.filter(([m]) => members.includes(m)).map(/** @returns {Binding} */ ([m, name]) => ({ type: "service", name, service: memberName(m) })),
     ...(finished && !legacy ? [{ type: "secret_text", name: "INSTALL_COMPLETE" }] : []),
   ] };
   for (const m of members) pre[memberName(m)] = [{ type: "plain_text", name: "VERSION", text: version }];
   return { pre, preBuckets: [captures, published], preClasses: { [slug]: ["Store"] } };
 }
 /* Several held copies as one set of `run` options. */
+/**
+ * @param {...HeldCopyOptions} copies
+ * @returns {HeldOptions}
+ */
 export function heldCopies(...copies) {
+  /** @type {HeldOptions} */
   const out = { pre: {}, preBuckets: [], preClasses: {} };
   for (const c of copies.map(heldCopy)) { Object.assign(out.pre, c.pre); out.preBuckets.push(...c.preBuckets); Object.assign(out.preClasses, c.preClasses); }
   return out;

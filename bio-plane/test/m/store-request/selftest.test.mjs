@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { WorldDoor, Presenter } from './door.mjs' */
 
+/** @param {{readonly door: WorldDoor}} w the world, as its door is asked @param {Presenter | null} f */
 const selftest = async (w, f) => (await w.door({ url: "/api/?op=selftest" }, f));
 
 test("R17: selftest through the door: the captures bucket unbound answers ok and says the optional storage is off; both bound answers ok; one without the other is the owner's refusal", async () => {

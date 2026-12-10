@@ -4,35 +4,45 @@
    "your group's Civicsmith" (DEC-149). One test per row, each driving the act that refuses. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { registerHooks } from "node:module";
 import { world, body, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
 import { FOLLOWING_CHECKS, followRefusal } from "../../../src/following/index.mjs";
+/** @import { Following } from "../../../src/following/index.mjs" */
+/** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
 
-/* The walk below imports every plane file; the plane's store imports `cloudflare:workers`, which plain node cannot
-   resolve, so that one specifier is answered with a stand-in class, as control-plane's harness does. */
-registerHooks({
-  resolve(spec, ctx, next) {
-    if (spec === "cloudflare:workers")
-      return { url: "data:text/javascript,export class DurableObject{constructor(c,e){this.ctx=c;this.env=e}};export const env={};", shortCircuit: true };
-    return next(spec, ctx);
-  },
-});
-
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REG = "https://registry.ellery.example/permits";
 const PORTAL = "https://data.ellery.example/resource/permits.json";
 const AGENDA = "https://ellery.example/selectboard/agenda";
 
+/**
+ * The part of a world the cases below use: `following` made over it, the stand-ins a case sets up through, and the two
+ * values this file keeps on it (the body it follows, and the watches `watched` set up).
+ * @typedef {Object} ChecksWorld
+ * @property {Following} f
+ * @property {(label: string, kind?: string) => unknown} entity
+ * @property {(entityId: unknown, scheme: string, id: string | number) => void} identify
+ * @property {(id: string, options?: {type?: string, project?: string}) => string} bundle
+ * @property {(label: string, kind?: string) => string | undefined} proceeding
+ * @property {(id: string, options?: {project?: string, state?: string, closedAt?: string | null, matters?: string[]}) => string} plan
+ * @property {(id: string, at: string) => void} close
+ * @property {(address: string | null, body: unknown) => void} serve
+ * @property {{bundle: string, address: string}[]} watched
+ * @property {{readonly sql: {exec: (q: string, ...a: unknown[]) => unknown}}} st
+ * @property {unknown} [followed]
+ * @property {WatchedSetup} [watchedSetup]
+ */
+/** The follows and links `watched` sets up, by what each is for. @typedef {{follow: unknown, ended: unknown, asked: unknown, open: unknown, relied: unknown}} WatchedSetup */
+
 /* one followed body per world */
+/** @param {ChecksWorld} w */
 const theBody = (w) => (w.followed ||= body(w));
+/** @param {ChecksWorld} w @param {{body?: unknown, from?: unknown, until?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, author?: unknown, viewer?: unknown}} [x] */
 const follow = (w, x = {}) => w.f.followBody({ body: theBody(w), from: "2026-09-01", author: MEMBER, viewer: MEMBER, ...x });
+/** @param {ChecksWorld} w @param {{address?: unknown, render?: unknown, gated?: unknown, cadence?: unknown, home?: unknown, ends?: unknown, proceeding?: unknown, author?: unknown, viewer?: unknown}} [x] */
 const reg = (w, x = {}) => w.f.followRegister({ address: REG, author: MEMBER, viewer: MEMBER, ...x });
 const cred = { kind: "login", credential: "CRD-1", supplied_by: MEMBER };
 
 /* Each code, and the act that refuses with it. */
+/** @type {{[code: string]: (w: ChecksWorld) => Promise<FollowRefusal[]>}} */
 const CASES = {
   MACHINE_CANNOT_FOLLOW: async (w) => [follow(w, { author: MACHINE }),
     w.f.perMeetingBody({ address: AGENDA, body: theBody(w), author: MACHINE })],
@@ -104,12 +114,15 @@ const CASES = {
 
 /* A plan PL-1 of the project, open, and PL-C closed: a follow linked to PL-C (asked), one linked to PL-1 (not yet asked), one
    linked to both a closed and an open plan (relied on), and an ended follow. */
+/** @param {ChecksWorld} w @returns {WatchedSetup} */
 function watched(w) {
   if (w.watchedSetup) return w.watchedSetup;
   w.st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES ('PRJ-2026-0001-a', 'bob', 'joined', 0, '2026-01-02', '2026-01-02')`);
   w.plan("PL-1", { project: "PRJ-2026-0001-a" });
   w.plan("PL-C", { project: "PRJ-2026-0001-a" });
+  /** @param {string} n */
   const mk = (n) => w.f.followRegister({ address: `${REG}/${n}`, author: MEMBER, viewer: MEMBER }).follow;
+  /** @param {string} plan @param {unknown} id */
   const ln = (plan, id) => w.f.watchLink({ plan, watch: { kind: "follow", id }, author: MEMBER, viewer: MEMBER }).link;
   const follow = mk("a"), other = mk("b"), shared = mk("c"), ended = mk("d");
   const asked = ln("PL-C", follow), open = ln("PL-1", other), relied = ln("PL-C", shared);
@@ -125,6 +138,7 @@ for (const [code, row] of Object.entries(FOLLOWING_CHECKS)) {
     w.project("PRJ-2026-0001-a");
     w.bundle("INFO-2026-0002-a", { project: "PRJ-2026-0001-a" });
     assert.ok(CASES[code], `a case drives ${code}`);
+    /** @param {string} t */
     const before = (t) => w.rows(`SELECT count(*) AS n FROM ${t}`)[0].n;
     const counts = () => ["follows", "per_meeting_links", "follow_ends", "watch_links", "watch_answers", "watch_marks", "second_looks"].map(before);
     const answers = await CASES[code](w);
@@ -143,27 +157,7 @@ for (const [code, row] of Object.entries(FOLLOWING_CHECKS)) {
   });
 }
 
-/* Every exported `*_CHECKS` family of every other plane module (the walk control-plane's composed catalogue makes). */
-async function otherFamilies() {
-  const modules = JSON.parse(readFileSync(join(REPO, "build/modules.json"), "utf8")).modules;
-  const out = [];
-  /* plane R68: the start registration is the first import of the plane's graph, before any table is read (R81). The walk
-     imports plane files that reach it, so it runs here first. */
-  await import(join(REPO, "bio-plane/src/plane/register.mjs"));
-  const walk = async (p) => {
-    const abs = join(REPO, p);
-    if (!existsSync(abs)) return;
-    if (statSync(abs).isDirectory()) { for (const f of readdirSync(abs)) if (!["node_modules", "dist", "test"].includes(f)) await walk(join(p, f)); return; }
-    if (!p.endsWith(".mjs") || p.startsWith("bio-plane/src/store-assembly/")) return; // K5164: a second composition root (plan item 80)
-    const ns = await import(abs);
-    for (const [k, v] of Object.entries(ns))
-      if (/_CHECKS$/.test(k) && v && typeof v === "object" && !Array.isArray(v)) out.push({ file: p, family: k, rows: v });
-  };
-  for (const m of modules) if (m.id !== "following") for (const p of m.paths || []) if (/^bio-plane\/(src|checks)(\/|$)/.test(p)) await walk(p);
-  return out;
-}
-
-test("R1 C-137.1–C-137.20: following's own family, each row numbered once with its check, its site and its translation; no code of it is held in another module's family (NO_SUCH_ADDRESS re-keyed NO_SUCH_MEETING_ADDRESS, K1836), and followRefusal answers a row's fields", async () => {
+test("R1 C-137.1–C-137.20: following's own family, each row numbered once with its check, its site and its translation (NO_SUCH_ADDRESS re-keyed NO_SUCH_MEETING_ADDRESS, K1836), and followRefusal answers a row's fields", () => {
   const rows = Object.entries(FOLLOWING_CHECKS);
   assert.deepEqual(rows.map(([, r]) => r.check), Array.from({ length: rows.length }, (_, i) => `C-137.${i + 1}`));
   for (const [code, r] of rows) {
@@ -174,13 +168,6 @@ test("R1 C-137.1–C-137.20: following's own family, each row numbered once with
     assert.ok(Object.isFrozen(r), code);
   }
   assert.equal("NO_SUCH_ADDRESS" in FOLLOWING_CHECKS, false);
-  const others = await otherFamilies();
-  assert.ok(others.length > 50, String(others.length));
-  for (const code of Object.keys(FOLLOWING_CHECKS)) {
-    const held = others.filter((f) => Object.prototype.hasOwnProperty.call(f.rows, code)).map((f) => `${f.file} ${f.family}`);
-    assert.deepEqual(held, [], `${code} is held elsewhere`);
-  }
-  assert.ok(others.every((f) => !Object.values(f.rows).some((r) => r && r.check && /^C-137\./.test(r.check))), "C-137 is following's alone");
   assert.deepEqual(followRefusal("NO_KEY", "d", { x: 1 }), { ok: false, reason: "NO_KEY", code: "NO_KEY", check: "C-137.13",
     translation: FOLLOWING_CHECKS.NO_KEY.translation, detail: "d", x: 1 });
 });

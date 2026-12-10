@@ -7,11 +7,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world, V, infoMd } from "./fixture.mjs";
+/** @import { Cell } from "../../../src/retrieval/index.mjs" */
+/** @import { FrontierEntry } from "../../../src/retrieval/frontier.mjs" */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 const MIB = 1024 * 1024;
-const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+/** @param {string} s @returns {string} */
+const sha = (s) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
 const LEVELS = ["content", "meaning"];
 
+/** @param {World} w @param {string} id @param {string} label */
 function heldInParts(w, id, label) {
   const sizes = [8 * MIB, 8 * MIB, 4 * MIB + 17];
   const held = sizes.map((bytes, i) => ({ file: `snapshots/${label}.part${i}`, sha256: sha(`${label}:p${i}`), bytes }));
@@ -29,13 +34,28 @@ function heldInParts(w, id, label) {
   return { whole, parts: held.map((p) => p.sha256) };
 }
 
-/** The captures a level lists as missing a row, by both lists. */
-const missing = (w, level, extra = {}) => {
-  const f = w.retrieval.frontier({ level, viewer: V("vera"), ...extra });
-  return { f, subjects: [...f.never_looked, ...f.missing_unexplained].filter((x) => (x.subject_kind ?? "capture") === "capture").map((x) => x.subject) };
+/** The captures a level lists as missing a row, by both lists. @param {World} w @param {string} level @param {number} [limit] */
+const missing = (w, level, limit) => {
+  const f = limit === undefined ? w.retrieval.frontier({ level, viewer: V("vera") }) : w.retrieval.frontier({ level, viewer: V("vera"), limit });
+  return { f, subjects: [...f.never_looked, ...entries(f.missing_unexplained)].filter((x) => (x.subject_kind ?? "capture") === "capture").map((x) => x.subject) };
 };
-const observeAll = (w, level, subject, id) => w.observe({ level, subject_kind: "capture", subject, authority_kind: "extract", authority: id,
-  state: level === "content" ? "LOOKED_INDETERMINATE" : "PRESENT", ...(level === "content" ? { condition: "scanned" } : {}) });
+/** The entries of a list the frontier answers beyond its stated members (`missing_unexplained`), each an entry as
+ *  `never_looked`'s are; anything else throws the TypeError spreading it threw.
+ *  @param {Cell} list @returns {FrontierEntry[]} */
+function entries(list) {
+  if (typeof list !== "object" || list === null || !(Symbol.iterator in list)) throw new TypeError("the list is not iterable");
+  /** @type {FrontierEntry[]} */
+  const out = [];
+  for (const x of list) {
+    if (typeof x !== "object" || x === null || Symbol.iterator in x || x instanceof ArrayBuffer) throw new TypeError("an entry is not an entry");
+    out.push(x);
+  }
+  return out;
+}
+/** @param {World} w @param {string} level @param {string} subject @param {string} id */
+const observeAll = (w, level, subject, id) => (level === "content"
+  ? w.observe({ level, subject_kind: "capture", subject, authority_kind: "extract", authority: id, state: "LOOKED_INDETERMINATE", condition: "scanned" })
+  : w.observe({ level, subject_kind: "capture", subject, authority_kind: "extract", authority: id, state: "PRESENT" }));
 
 test("R94: before any row a capture held in three parts is one capture missing at the content and meaning levels, never four", () => {
   const w = world();
@@ -57,7 +77,7 @@ test("R94: once the whole has its content and meaning rows nothing of the docume
     assert.deepEqual(subjects, [], `${level}: none missing`);
     assert.equal(f.never_looked_count, 0);
     assert.equal(f.missing_unexplained_count, 0);
-    assert.ok(!f.looked.some((r) => m.parts.includes(r.subject)), "no part is in what was looked at");
+    assert.ok(!f.looked.some((r) => typeof r.subject === "string" && m.parts.includes(r.subject)), "no part is in what was looked at");
   }
 });
 
@@ -68,14 +88,17 @@ test("R94: the parts do not spend the level's bound: a limit of one walks the wh
   const c = w.cap("ctl", "ctl bytes");
   w.doc("INFO-2026-0002-ctl", {}, { captures: [c] });
   for (const level of LEVELS) {
+    /** @type {string[]} */
     const walked = [];
     for (let i = 0; i < 6; i++) {
-      const { f, subjects } = missing(w, level, { limit: 1 });
+      const { f, subjects } = missing(w, level, 1);
       if (!subjects.length) break;
       assert.equal(subjects.length, 1);
-      walked.push(subjects[0]);
+      const subject = subjects[0];
+      assert.ok(typeof subject === "string", "a capture is named by its sha");
+      walked.push(subject);
       assert.equal(f.truncated, walked.length < 2, `${level}: truncated while another capture remains`);
-      observeAll(w, level, subjects[0], id);
+      observeAll(w, level, subject, id);
     }
     assert.deepEqual(walked.sort(), [m.whole, c.sha].sort(), `${level}: the two captures, no part`);
   }
@@ -91,6 +114,6 @@ test("R94 control: single captures are listed as before, each once, and a hidden
   w.st.sql.exec(`UPDATE bundles SET project = ? WHERE bundle_id = ?`, p, "INFO-2026-0004-big");
   for (const level of LEVELS) {
     const subjects = missing(w, level).subjects;
-    assert.ok(!subjects.includes(m.whole) && !subjects.some((s) => m.parts.includes(s)), `${level}: nothing of a bundle vera may not see`);
+    assert.ok(!subjects.includes(m.whole) && !subjects.some((s) => typeof s === "string" && m.parts.includes(s)), `${level}: nothing of a bundle vera may not see`);
   }
 });

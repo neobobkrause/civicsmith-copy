@@ -10,16 +10,22 @@ import assert from "node:assert/strict";
 import { world, MACHINE } from "./fixture.mjs";
 import { ORIGIN_LIMIT } from "../../../src/strength/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Strength, Independence } from "../../../src/strength/index.mjs" */
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-a", C = "INFO-2026-0003-a";
 const DAY = "2026-03-01";
+/** R27's candidate reading of two documents, one part each.
+ *  @param {{ readonly s: Strength }} w @param {string} a @param {string} b @returns {Independence} */
 const ind = (w, a, b) => w.s.candidateIndependence({ legs: [{ target: a, ground: "x" }, { target: b, ground: "y" }], parts: 2 });
+/** @param {Independence} r @returns {string[]} */
 const through = (r) => (r.shared[0] ? r.shared[0].through : []);
 
 /* Two documents, each with its own capture; each capture attests its own event unless told otherwise. */
 function docs() {
   const w = world();
-  for (const [d, sha] of [[A, "sa"], [B, "sb"], [C, "sc"]]) { w.bundle(d); w.capture(sha, d); }
+  /** @type {Array<[string, string]>} */
+  const held = [[A, "sa"], [B, "sb"], [C, "sc"]];
+  for (const [d, sha] of held) { w.bundle(d); w.capture(sha, d); }
   return w;
 }
 
@@ -152,8 +158,12 @@ test("R12, R27: the new origins are one implementation: a version, a partition a
   w.inquiry("INQ-2026-0001-a", [{ target: A }, { target: B }, { target: C }], "ENT-1");
   w.event("EVT-2026-0001", { captures: ["sa", "sc"] });
   w.version("INQ-2026-0001-a", "split", "accepted", [{ target: A, ground: "one" }, { target: B, ground: "one" }, { target: C, ground: "two" }]);
-  const v = w.s.versionStrength({ id: "INQ-2026-0001-a", version: "split", viewer: MACHINE }).independence;
-  const p = w.s.partitionIndependence({ id: "INQ-2026-0001-a", viewer: MACHINE, partition: [{ label: "one", legs: [0, 1] }, { label: "two", legs: [2] }] }).independence;
+  const version = w.s.versionStrength({ id: "INQ-2026-0001-a", version: "split", viewer: MACHINE });
+  assert.ok(version.ok);
+  const v = version.independence;
+  const partition = w.s.partitionIndependence({ id: "INQ-2026-0001-a", viewer: MACHINE, partition: [{ label: "one", legs: [0, 1] }, { label: "two", legs: [2] }] });
+  assert.ok(partition.ok);
+  const p = partition.independence;
   const c = w.s.candidateIndependence({ legs: [{ target: A, ground: "one" }, { target: B, ground: "one" }, { target: C, ground: "two" }], parts: 2 });
   assert.deepEqual(v, p);
   assert.deepEqual(v, c);
@@ -174,5 +184,8 @@ test("R30, R12: corroboration keeps R12's first three origins: two documents sha
   w.inquiry("INQ-2026-0001-a", [{ target: "INFO-2026-0009-observation", grade: "D", axis: "testimony", source: "testimony" },
                                 { target: A, grade: "B", axis: "connection", source: "resolution" }]);
   const r = w.s.testimonyCorroboration({ inquiry: "INQ-2026-0001-a", levels: { "INFO-2026-0009-observation": "group" }, viewer: MACHINE });
-  assert.equal(r.legs[0].state, "corroborated");
+  assert.ok(r.ok);
+  const leg = r.legs[0];
+  assert.ok(leg);
+  assert.equal(leg.state, "corroborated");
 });

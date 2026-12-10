@@ -5,16 +5,24 @@ import assert from "node:assert/strict";
 import { world, S, WHY } from "./world.mjs";
 import { biasOf } from "../../../src/bias/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { DescriptionDraft, Fields, SqlRow } from "../../../src/bias/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 const A = "BIAS-2026-0001-a";
+/** A pause of `ms` milliseconds on the real clock.
+ *  @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
+/** @type {{kinds: unknown, otherKind: unknown, focus: unknown, purpose: unknown, visibility?: unknown, by?: unknown}} member-roster groupDescriptionSet's argument */
 const DESC = { kinds: ["issue", "other"], otherKind: "A records clinic", focus: "The records office and its contracts.",
                purpose: "We exist to read what the office publishes and to say plainly what it shows." };
 
 /* Everything this module and its neighbours hold: what a call that writes nothing must leave as it was. */
+/** @param {{rows: (q: string, ...a: unknown[]) => SqlRow[]}} w @returns {string} */
 const tables = (w) => w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map((r) => JSON.stringify(w.rows(`SELECT * FROM ${r.name}`))).join("\n");
 
 /* The answer to a viewer who is not an active member, and to anyone while no description is held. */
+/** @param {DescriptionDraft} r */
 const NONE = (r) => {
   assert.deepEqual({ ...r, stated: undefined }, { ok: true, description: null, offered: false, proposed: false, authored: false,
     statements: [], installed: false, adopted: false, writes: 0, stated: undefined });
@@ -44,8 +52,9 @@ test("R48: to an active member it answers the latest self-description (kinds, ot
     assert.deepEqual(r.description, { kinds: ["community"], otherKind: null, focus: "The harbour board.", purpose: null,
       by: "second", at: last.at }, `${viewer}: the latest record, never the history`);
     assert.deepEqual([r.ok, r.offered, r.proposed, r.authored, r.statements], [true, true, true, false, []], viewer);
-    assert.equal(r.label, word("bias.label.group_wrote_itself"));
-    assert.equal(r.offers, word("bias.opening_text_new"));
+    const offered = r.offered ? r : null;
+    assert.equal(offered?.label, word("bias.label.group_wrote_itself"));
+    assert.equal(offered?.offers, word("bias.opening_text_new"));
     assert.match(r.stated, /a member writes each statement, names its subject in the registry and justifies it/);
     assert.match(r.stated, /adopts it with a member's name on it/);
     assert.equal("history" in r, false, "only the latest record is offered");
@@ -89,8 +98,9 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
   w.set(A, [S("s1")], "adopted");
   assert.equal(w.bias.biasAdopt({ reason: WHY, bundleId: A, author: "admin", identity: "member:admin", viewer: "admin" }).ok, true);
   assert.equal(w.membership.groupDescriptionSet({ ...DESC, by: "admin" }).ok, true);
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   await w.bias.noticesDelivered();
+  /** @type {number[]} */
   const told = [];
   w.bias.onLensChange("scheduler", () => told.push(1));
   const lens = w.bias.biasManifest({ viewer: "admin" });
@@ -100,7 +110,7 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
     const r = w.bias.descriptionDraft({ viewer });
     assert.deepEqual([r.installed, r.adopted, r.writes, r.statements], [false, false, 0, []], viewer);
   }
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   await w.bias.noticesDelivered();
   assert.equal(tables(w), before, "no row of any table was written");
   assert.deepEqual(told, [], "no lens notice");
@@ -110,23 +120,30 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
   /* a set is still written only through R8's machine: the offer proposed no statement, so nothing is held for it */
   assert.equal(w.count("bias_statements"), 1);
   /* never throws: a membership that throws, or answers nonsense, and a failed read, answer as none */
-  const healthy = { isAdministrator: () => true, positionalMember: (v) => (v.startsWith("member:") ? v.slice(7) : null), memberFacts: () => ({ status: "active" }),
+  const healthy = { isAdministrator: () => true, positionalMember: (/** @type {string} */ v) => (v.startsWith("member:") ? v.slice(7) : null), memberFacts: () => ({ status: "active" }),
                     groupDescription: () => ({ description: { ...DESC, by: "admin", at: "t" } }) };
   const down = () => { throw new Error("down"); };
+  /** @param {Fields} m the members replaced on the healthy stand-in */
   const over = (m) => {
     const x = world();
-    return biasOf({ storage: { sql: x.sql, transactionSync: (fn) => fn() } },
-      { record: x.record, membership: { ...healthy, ...m }, promotion: { registerStep() {}, onCommitted() {} }, entities: null });
+    /** @type {<T>(fn: () => T) => T} */
+    const transactionSync = (fn) => fn();
+    return biasOf({ storage: { sql: x.sql, transactionSync } },
+      { record: x.record,
+        /* a deliberately partial and broken membership, to show the draft never throws (R48); stated through unknown */
+        membership: /** @type {Membership} */ (/** @type {unknown} */ ({ ...healthy, ...m })), promotion: { registerStep() {}, onCommitted() {} }, entities: null });
   };
   for (const viewer of ["member:mo", "admin"]) assert.equal(over({}).descriptionDraft({ viewer }).offered, true, `control: ${viewer}`);
-  for (const [broken, viewers] of [
+  /** @type {[Fields, string[]][]} */
+  const brokenCases = [
     [{ isAdministrator: down }, ["admin", "member:admin"]],
     [{ positionalMember: down }, ["member:mo"]],
     [{ memberFacts: down }, ["member:mo"]],
     [{ groupDescription: down }, ["member:mo", "admin"]],
     [{ groupDescription: () => null }, ["member:mo", "admin"]],
     [{ groupDescription: () => ({ description: "a string" }) }, ["member:mo", "admin"]],
-  ]) {
+  ];
+  for (const [broken, viewers] of brokenCases) {
     const b = over(broken);
     for (const viewer of viewers) NONE(b.descriptionDraft({ viewer }));
   }

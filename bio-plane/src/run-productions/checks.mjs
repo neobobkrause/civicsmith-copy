@@ -21,8 +21,13 @@ import { word } from '../setup-words/index.mjs';
 
 export { SUGGEST_KINDS };
 
+/** One DEC-49 row (R13, R16): its C-number, the region of `index.mjs` that mints its code, and the canned translation
+ *  a surface renders. @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+/** A family of rows by their wire code. @typedef {{readonly [code: string]: CheckRow}} CheckRows */
+
 /* The four levels `level-empty` may report on (R6): the four levels of layer 5's search (meaning, content, documents,
    the internet), where absence at one level is never absence at the next, so saying WHICH absence is first-class. */
+/** @type {readonly string[]} */
 export const SUGGEST_LEVELS = Object.freeze(['meaning', 'content', 'documents', 'internet']);
 
 /* ===========================================================================
@@ -401,15 +406,27 @@ const EXTRACT_PROPOSE_ROWS = {
 };
 
 /** The C-27 rows `op=suggest` mints (R1, R3): the family but C-27.15, basis-versions' document-gate row. */
+/** @type {readonly string[]} */
 export const SUGGEST_CHECK_KEYS = Object.freeze(Object.keys(SUGGEST_ROWS));
 
 /** The C-104 rows the extract productions mint (R10, R12): the whole family. */
+/** @type {readonly string[]} */
 export const EXTRACT_PROPOSE_CHECK_KEYS = Object.freeze(Object.keys(EXTRACT_PROPOSE_ROWS));
 
 /** R13's two codes minted without a row: one condition minted at many sites, which a single `where` cannot claim. */
+/** @type {readonly string[]} */
 export const ROWLESS_CODES = Object.freeze(["NO_TARGET", "NO_SUCH_BUNDLE"]);
 
-const pick = (family, keys) => Object.freeze(Object.fromEntries(keys.map((k) => [k, family[k]])));
+/** @param {CheckRows} family @param {readonly string[]} keys @returns {CheckRows} */
+const pick = (family, keys) => {
+  /** @type {{[code: string]: CheckRow}} every key named is a key of `family` (both lists are its own keys) */
+  const picked = {};
+  for (const k of keys) { const row = family[k]; if (row) picked[k] = row; }
+  Object.freeze(picked);
+  return picked;
+};
 
+/** @type {CheckRows} */
 export const SUGGEST_CHECKS = pick(SUGGEST_ROWS, SUGGEST_CHECK_KEYS);
+/** @type {CheckRows} */
 export const EXTRACT_PROPOSE_CHECKS = pick(EXTRACT_PROPOSE_ROWS, EXTRACT_PROPOSE_CHECK_KEYS);

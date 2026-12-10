@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 4825,
+      "bytes": 6059,
       "header": null,
-      "lines": 46,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
@@ -287,74 +287,188 @@
           "key": "process/decisions/arch.md§the facility list arch the facility list md"
         },
         {
-          "subject": "Stated types that claim more than the code",
+          "subject": "agent-runner is a boundary module; package facilities are",
           "line": 33,
+          "key": "process/decisions/arch.md§agent runner is a boundary module package facilities"
+        },
+        {
+          "subject": "Stated types that claim more than the code",
+          "line": 34,
           "key": "process/decisions/arch.md§stated types that claim more than the code"
         },
         {
           "subject": "Host facilities that modules' tests use — arch/host-facilities-that-modules-tests-use.md",
-          "line": 34,
+          "line": 35,
           "key": "process/decisions/arch.md§host facilities that modules tests use arch host"
         },
         {
+          "subject": "test-support's helpers reach out as tests do —",
+          "line": 36,
+          "key": "process/decisions/arch.md§test support s helpers reach out as tests"
+        },
+        {
           "subject": "The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md",
-          "line": 35,
+          "line": 37,
           "key": "process/decisions/arch.md§the declared operations checks in op grades tests"
         },
         {
           "subject": "Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md",
-          "line": 36,
+          "line": 38,
           "key": "process/decisions/arch.md§language facilities the tool leaves unclassified arch language"
         },
         {
           "subject": "The fleet workers are boundary modules; build and",
-          "line": 37,
+          "line": 39,
           "key": "process/decisions/arch.md§the fleet workers are boundary modules build and"
         },
         {
           "subject": "The OCR engine's vendor glue — arch/the-ocr-engine-s-vendor-glue.md",
-          "line": 38,
+          "line": 40,
           "key": "process/decisions/arch.md§the ocr engine s vendor glue arch the"
         },
         {
           "subject": "The clock, randomness, fetch and locale data in",
-          "line": 39,
+          "line": 41,
           "key": "process/decisions/arch.md§the clock randomness fetch and locale data in"
         },
         {
           "subject": "Formats a module reads by its own requirements",
-          "line": 40,
+          "line": 42,
           "key": "process/decisions/arch.md§formats a module reads by its own requirements"
         },
         {
           "subject": "The test sandbox's temporary folder — arch/the-test-sandbox-s-temporary-folder.md",
-          "line": 41,
+          "line": 43,
           "key": "process/decisions/arch.md§the test sandbox s temporary folder arch the"
         },
         {
           "subject": "docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md",
-          "line": 42,
+          "line": 44,
           "key": "process/decisions/arch.md§docprofile states its callers own kinds arch docprofile"
         },
         {
           "subject": "membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md",
-          "line": 43,
+          "line": 45,
           "key": "process/decisions/arch.md§membership states record core s own kinds arch"
         },
         {
           "subject": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap,",
-          "line": 44,
+          "line": 46,
           "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
         },
         {
           "subject": "Further providers state their own code (civil-time, id-spaces,",
-          "line": 45,
+          "line": 47,
           "key": "process/decisions/arch.md§further providers state their own code civil time"
         },
         {
           "subject": "Unknown values a module reads from its own",
-          "line": 46,
+          "line": 48,
           "key": "process/decisions/arch.md§unknown values a module reads from its own"
+        },
+        {
+          "subject": "A user states the host its providers accept",
+          "line": 49,
+          "key": "process/decisions/arch.md§a user states the host its providers accept"
+        },
+        {
+          "subject": "A conversion leaves unstated what a provider cannot",
+          "line": 50,
+          "key": "process/decisions/arch.md§a conversion leaves unstated what a provider cannot"
+        },
+        {
+          "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
+          "line": 51,
+          "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
+        },
+        {
+          "subject": "A listing the tool cannot write — arch/a-listing-the-tool-cannot-write.md",
+          "line": 52,
+          "key": "process/decisions/arch.md§a listing the tool cannot write arch a"
+        },
+        {
+          "subject": "A module's test that walks every other module's",
+          "line": 53,
+          "key": "process/decisions/arch.md§a module s test that walks every other"
+        },
+        {
+          "subject": "Counsel's version acts and their help, taken into",
+          "line": 54,
+          "key": "process/decisions/arch.md§counsel s version acts and their help taken"
+        },
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 55,
+          "key": "process/decisions/arch.md§the earlier process s one off scripts leave"
+        },
+        {
+          "subject": "The Document screen's names section and its \"Find",
+          "line": 56,
+          "key": "process/decisions/arch.md§the document screen s names section and its"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2473,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A conversion leaves unstated what a provider cannot yet take",
+          "line": 1,
+          "key": "A conversion leaves unstated what a provider cannot yet take"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-listing-the-tool-cannot-write.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1767,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A listing the tool cannot write",
+          "line": 1,
+          "key": "A listing the tool cannot write"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-module-s-test-that-walks-every-other-module-s-families.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1439,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's test that walks every other module's families",
+          "line": 1,
+          "key": "A module's test that walks every other module's families"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1367,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A user states the host its providers accept",
+          "line": 1,
+          "key": "A user states the host its providers accept"
         }
       ]
     },
@@ -371,6 +485,22 @@
           "subject": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets)",
           "line": 1,
           "key": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/agent-runner-is-a-boundary-module-package-facilities-are-named.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1384,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "agent-runner is a boundary module; package facilities are named",
+          "line": 1,
+          "key": "agent-runner is a boundary module; package facilities are named"
         }
       ]
     },
@@ -435,6 +565,22 @@
           "subject": "Committed built files",
           "line": 1,
           "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/counsel-s-version-acts-and-their-help-taken-into-the-conversion-purpose.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1797,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Counsel's version acts and their help, taken into the conversion purpose",
+          "line": 1,
+          "key": "Counsel's version acts and their help, taken into the conversion purpose"
         }
       ]
     },
@@ -519,10 +665,26 @@
       ]
     },
     {
+      "path": "process/decisions/arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1922,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "inquiry's tests pinned to inquiry-grammar's old wording",
+          "line": 1,
+          "key": "inquiry's tests pinned to inquiry-grammar's old wording"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/language-facilities-the-tool-leaves-unclassified.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 876,
+      "bytes": 1373,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -570,9 +732,9 @@
       "path": "process/decisions/arch/module-splits-for-size.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1398,
+      "bytes": 2165,
       "header": null,
-      "lines": 5,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
@@ -695,6 +857,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/test-support-s-helpers-reach-out-as-tests-do.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 972,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "test-support's helpers reach out as tests do",
+          "line": 1,
+          "key": "test-support's helpers reach out as tests do"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/the-bundler-s-discovery-of-the-fleet.md",
       "group": "record-arch",
       "kind": "subject",
@@ -746,7 +924,7 @@
       "path": "process/decisions/arch/the-declared-operations-checks-in-op-grades-tests.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1492,
+      "bytes": 2048,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -762,7 +940,7 @@
       "path": "process/decisions/arch/the-design-mock-the-walk-compares-against.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 899,
+      "bytes": 1740,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -775,12 +953,44 @@
       ]
     },
     {
+      "path": "process/decisions/arch/the-document-screen-s-names-section-and-its-resolve-act.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1491,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The Document screen's names section and its \"Find the people\" act",
+          "line": 1,
+          "key": "The Document screen's names section and its \"Find the people\" act"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1149,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 1,
+          "key": "The earlier process's one-off scripts leave the reader"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/the-facility-list.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1353,
+      "bytes": 2022,
       "header": null,
-      "lines": 5,
+      "lines": 4,
       "last_section": null,
       "homes": [
         {
@@ -1018,7 +1228,7 @@
       "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2288,
+      "bytes": 3557,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1034,9 +1244,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2369,
+      "bytes": 2840,
       "header": null,
-      "lines": 25,
+      "lines": 30,
       "last_section": null,
       "homes": [
         {
@@ -1148,6 +1358,31 @@
           "subject": "Putting a module first — owner/putting-a-module-first.md",
           "line": 25,
           "key": "process/decisions/owner.md§putting a module first owner putting a module"
+        },
+        {
+          "subject": "Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md",
+          "line": 26,
+          "key": "process/decisions/owner.md§keeping case authoring s session owner keeping case"
+        },
+        {
+          "subject": "Finishing only the named open jobs — owner/finishing-only-the-named-open-jobs.md",
+          "line": 27,
+          "key": "process/decisions/owner.md§finishing only the named open jobs owner finishing"
+        },
+        {
+          "subject": "The purposes after converting every module — owner/the-purposes-after-converting-every-module.md",
+          "line": 28,
+          "key": "process/decisions/owner.md§the purposes after converting every module owner the"
+        },
+        {
+          "subject": "following's test correction — owner/following-s-test-correction.md",
+          "line": 29,
+          "key": "process/decisions/owner.md§following s test correction owner following s test"
+        },
+        {
+          "subject": "Release's fresh-build change during the conversion purpose —",
+          "line": 30,
+          "key": "process/decisions/owner.md§release s fresh build change during the conversion"
         }
       ]
     },
@@ -1235,9 +1470,9 @@
       "path": "process/decisions/owner/dropping-tranche-t2.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 501,
+      "bytes": 949,
       "header": null,
-      "lines": 5,
+      "lines": 6,
       "last_section": null,
       "homes": [
         {
@@ -1264,12 +1499,44 @@
       ]
     },
     {
+      "path": "process/decisions/owner/finishing-only-the-named-open-jobs.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1377,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Finishing only the named open jobs",
+          "line": 1,
+          "key": "Finishing only the named open jobs"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/following-s-test-correction.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1123,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "following's test correction",
+          "line": 1,
+          "key": "following's test correction"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4342,
+      "bytes": 5420,
       "header": null,
-      "lines": 22,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1292,6 +1559,22 @@
           "subject": "Holding the version refresh",
           "line": 1,
           "key": "Holding the version refresh"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/keeping-case-authoring-s-session.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1106,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Keeping case-authoring's session",
+          "line": 1,
+          "key": "Keeping case-authoring's session"
         }
       ]
     },
@@ -1331,9 +1614,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 10205,
+      "bytes": 15504,
       "header": null,
-      "lines": 37,
+      "lines": 51,
       "last_section": null,
       "homes": [
         {
@@ -1376,12 +1659,28 @@
       ]
     },
     {
+      "path": "process/decisions/owner/release-s-fresh-build-change-during-the-conversion-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 951,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Release's fresh-build change during the conversion purpose",
+          "line": 1,
+          "key": "Release's fresh-build change during the conversion purpose"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4219,
+      "bytes": 8228,
       "header": null,
-      "lines": 19,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
@@ -1395,9 +1694,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 2607,
+      "bytes": 3031,
       "header": null,
-      "lines": 11,
+      "lines": 14,
       "last_section": null,
       "homes": [
         {
@@ -1468,6 +1767,22 @@
           "subject": "The paused tranche T53",
           "line": 1,
           "key": "The paused tranche T53"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-purposes-after-converting-every-module.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 2153,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The purposes after converting every module",
+          "line": 1,
+          "key": "The purposes after converting every module"
         }
       ]
     },

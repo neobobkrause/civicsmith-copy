@@ -1,6 +1,7 @@
 /* hypotheses: the two tables this module owns (R10). A hypothesis is never edited in place (R2): `hypotheses` holds
    its current statement and nodes for the reads and the hunch hops, and `hypothesis_revisions` every act on it, in
    order, with who, when and why. Both are keyed by the inquiry's `bundle_id`, so a purge of the inquiry takes them. */
+/** @type {string} */
 export const HYPOTHESES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hypotheses (
   hypothesis_id TEXT PRIMARY KEY,
@@ -32,12 +33,14 @@ CREATE INDEX IF NOT EXISTS hypothesis_revisions_of ON hypothesis_revisions (hypo
 CREATE INDEX IF NOT EXISTS hypothesis_revisions_bundle ON hypothesis_revisions (bundle_id);
 `;
 
+/** @type {readonly string[]} */
 export const HYPOTHESES_TABLES = Object.freeze(["hypotheses", "hypothesis_revisions"]);
 
 /* The system's proposals (R16–R18; D33, D46 A, K1473): stored apart from what members hold, keyed by the inquiry's
    `bundle_id` like the hypotheses (purged with it, sight the inquiry's). A proposal is `open` until one member takes it
    up (R17: `taken_as` the hypothesis her act held, `acceptance` record-grammar R52's record) or sets it aside (R18: with
    her reason, kept readable). */
+/** @type {string} */
 export const PROPOSALS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hypothesis_proposals (
   proposal_id      TEXT PRIMARY KEY,  -- a HYP- id, so every leg check refuses it as it refuses a hypothesis (R5)
@@ -59,12 +62,14 @@ CREATE TABLE IF NOT EXISTS hypothesis_proposals (
 CREATE INDEX IF NOT EXISTS hypothesis_proposals_bundle ON hypothesis_proposals (bundle_id, proposed_at);
 CREATE INDEX IF NOT EXISTS hypothesis_proposals_taken ON hypothesis_proposals (taken_as);
 `;
+/** @type {string} */
 export const PROPOSALS_TABLE = "hypothesis_proposals";
 
 /* A note shared with a project (R19–R21; D18): a copy of the note's words as they were at the act, keyed by the
    project's id (purged with it, sight the project's), never exported. It holds no note number, so a later deletion of
    the private note leaves no sign of the note here (R14). Withdrawn (R20), its words and warning are emptied and the
    row stays as the project's record that she shared a note on that date and withdrew it on that date. */
+/** @type {string} */
 export const SHARES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS narrative_shares (
   share_id      TEXT PRIMARY KEY,     -- opaque, never a record id
@@ -77,6 +82,7 @@ CREATE TABLE IF NOT EXISTS narrative_shares (
 );
 CREATE INDEX IF NOT EXISTS narrative_shares_project ON narrative_shares (project_id, shared_at);
 `;
+/** @type {string} */
 export const SHARES_TABLE = "narrative_shares";
 
 /* A member's own notes (R11–R15; DEC-136 (2), (3)). A note is keyed by a number of its own (`note_id`), never a record
@@ -89,6 +95,7 @@ export const SHARES_TABLE = "narrative_shares";
    `member_note_turns` each turn of a note into an observation, a hunch or a question, appended; `member_note_told` the
    one time a member was answered the court statement (R11). A deletion removes the note's row and its turns in one act.
    Each is its author's alone. */
+/** @type {string} */
 export const NOTES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS member_notes (
   member        TEXT NOT NULL,      -- the member who kept it; the only one answered it
@@ -118,9 +125,12 @@ CREATE TABLE IF NOT EXISTS member_note_told (
 `;
 
 /* Columns added to a notes table after its first release, each added at boot where an older copy lacks it. */
+/** @type {readonly (readonly string[])[]} */
 export const NOTES_ADDED_COLUMNS = Object.freeze([Object.freeze(["member_notes", "revised", "TEXT"])]);
 
+/** @type {readonly string[]} */
 export const NOTES_TABLES = Object.freeze(["member_notes", "member_note_turns", "member_note_told"]);
 /* R14 (T36): each member's high-water mark, exempt from purge as `record-core`'s id counter is (its R23), so a number
    once taken is never taken again, purged store or not. */
+/** @type {string} */
 export const NOTE_NUMBERS_TABLE = "member_note_numbers";

@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, biasMd, docMd } from "./fixture.mjs";
 import { citationOps, inquiryServices, CITE_CHECKS, CITE_EXTENT_CHECKS } from "../../../src/citation/index.mjs";
+/** @import { CitationActs, CitationRefused } from "../../../src/citation/index.mjs" */
 import { inquiryOf, BASIS_ROLES, checkLegExtentGrammar } from "../../../src/inquiry/index.mjs";
 import { STATES, OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 import * as recordGrammar from "../../../src/record-grammar/index.mjs";
@@ -13,8 +14,16 @@ import * as promotion from "../../../src/promotion/index.mjs";
 import * as content from "../../../src/content/index.mjs";
 import * as retrieval from "../../../src/retrieval/index.mjs";
 import * as inquiry from "../../../src/inquiry/index.mjs";
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const ANN = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("ann") };
+/* A frontmatter list of entries (a case's `references`, a question's `basis`); anything else fails the test, as reading
+   its entries' fields would. */
+/** @param {FrontValue | undefined} v @returns {FrontMap[]} */
+const entriesOf = (v) => {
+  if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`);
+  return v.map((e) => (e !== null && typeof e === "object" && !Array.isArray(e) ? e : assert.fail(`not an entry: ${JSON.stringify(e)}`)));
+};
 
 test("R5: true exactly when the current state is retired, for every type whose machine carries a retired state (each of its states in turn); false for every other type, an absent id and any non-id", () => {
   const w = world();
@@ -27,10 +36,13 @@ test("R5: true exactly when the current state is retired, for every type whose m
   let n = 0;
   for (const type of retiring) {
     assert.ok(prefixOf[type], `a prefix for ${type}`);
-    for (const state of STATES[type].legal) {
+    const machine = STATES[type];
+    if (!machine) assert.fail(`a state machine for ${type}`);
+    for (const state of machine.legal) {
+      /** @type {string} */
       const id = `${prefixOf[type]}-2026-${String(++n).padStart(4, "0")}`;
       w.put(id, type === "bias" ? biasMd(id, state) : docMd(id, type, state));
-      assert.equal(w.record.head(id).currentState, state, id);
+      assert.equal(w.record.head(id)?.currentState, state, id);
       assert.equal(w.cit.retiredNotCitable(id), state === "retired", `${type} in ${state}`);
     }
   }
@@ -61,24 +73,35 @@ test("R6: a citation exists only in the citing document's bytes — the acts wri
   /* Every write statement the storage runs, with the promotion or selection read it ran inside. Which derived tables a
      promotion moves (record-core's, retrieval's projection, whatever later modules register) is the promotion's, not
      pinned here (K354): what R6 says is that nothing reaches a table except through the document. */
-  const writes = [], promoted = [];
+  /** @type {{table: string, inside: string | null}[]} */
+  const writes = [];
+  /** @type {unknown[]} */
+  const promoted = [];
+  /** @type {string | null} */
   let inside = null;
   const exec = w.st.sql.exec;
   w.st.sql.exec = (sql, ...args) => {
     const m = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)/i.exec(sql);
-    if (m) writes.push({ table: m[1], inside });
+    if (m) writes.push({ table: String(m[1]), inside });
     return exec.call(w.st.sql, sql, ...args);
   };
-  const around = (obj, name, tag) => {
-    const f = obj[name];
-    obj[name] = (a) => { const was = inside; inside = tag(a); try { return f.call(obj, a); } finally { inside = was; } };
+  /* Each spied method runs with `inside` naming it, written out per target. */
+  const promote = w.promotion.promote;
+  w.promotion.promote = (pkg) => {
+    const was = inside;
+    const bundleId = pkg !== null && typeof pkg === "object" && "bundleId" in pkg ? pkg.bundleId : undefined;
+    promoted.push(bundleId); inside = `promote ${bundleId}`;
+    try { return promote.call(w.promotion, pkg); } finally { inside = was; }
   };
-  around(w.promotion, "promote", (pkg) => { promoted.push(pkg.bundleId); return `promote ${pkg.bundleId}`; });
-  around(w.retrieval, "selectionResolve", () => "selection");
+  const selectionResolve = w.retrieval.selectionResolve.bind(w.retrieval);
+  w.retrieval.selectionResolve = (a) => {
+    const was = inside; inside = "selection";
+    try { return selectionResolve(a); } finally { inside = was; }
+  };
   const before = w.snapshot();
-  assert.equal(w.cit.cite({ project: p, handle: h, ...ANN }).ok, true);
-  assert.equal(w.cit.cite({ project: q, handle: h, ...ANN, role: "supports" }).ok, true);
-  assert.equal(w.cit.sever({ project: p, handle: h, ...ANN, reason: "x" }).ok, true);
+  assert.equal(w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }).ok, true);
+  assert.equal(w.cit.cite({ project: q, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, role: "supports" }).ok, true);
+  assert.equal(w.cit.sever({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "x" }).ok, true);
   const after = w.snapshot();
   /* The spy sees the promotions' own writes (a control: an empty log would prove nothing). */
   assert.ok(writes.some((x) => x.inside === `promote ${p}`) && writes.some((x) => x.inside === `promote ${q}`));
@@ -89,10 +112,10 @@ test("R6: a citation exists only in the citing document's bytes — the acts wri
   assert.deepEqual(writes.filter((x) => /^(refs|inquiry_basis)$/i.test(x.table)), []);
   for (const t of ["refs", "inquiry_basis"]) assert.equal(after[t], before[t], t);
   assert.equal(w.count("inquiry_basis"), 0);
-  assert.equal("refs" in after ? JSON.parse(after.refs).length : 0, 0);
+  assert.equal("refs" in after ? /** @type {unknown[]} */ (JSON.parse(String(after.refs))).length : 0, 0);
   /* The citations themselves are in the citing documents' bytes. */
-  assert.deepEqual(w.fm(p).references.map((e) => [e.rel, e.target, e.status]), [["cites", "INFO-2026-0001", "severed"]]);
-  assert.deepEqual(w.fm(q).basis.map((l) => [l.target, l.role]), [["INFO-2026-0001", "supports"]]);
+  assert.deepEqual(entriesOf(w.fm(p)?.references).map((e) => [e.rel, e.target, e.status]), [["cites", "INFO-2026-0001", "severed"]]);
+  assert.deepEqual(entriesOf(w.fm(q)?.basis).map((l) => [l.target, l.role]), [["INFO-2026-0001", "supports"]]);
 });
 
 test("R9: every act naming a project the viewer may not see answers exactly as an absent one", async () => {
@@ -101,9 +124,12 @@ test("R9: every act naming a project the viewer may not see answers exactly as a
   const p = w.project();
   const h = await w.select(["INFO-2026-0001"], { viewer: V("vera"), owner: "v" });
   const as = { viewer: V("vera"), owner: "v", identity: V("vera"), author: "member:vera", reason: "x", note: "n" };
-  for (const act of ["cite", "sever", "reinstate"]) {
-    const hidden = w.cit[act]({ project: p, handle: h, ...as });
-    const absent = w.cit[act]({ project: "PROJ-2026-0001-absent", handle: h, ...as });
+  /** @type {("cite" | "sever" | "reinstate")[]} */
+  const acts = ["cite", "sever", "reinstate"];
+  for (const act of acts) {
+    const hidden = w.cit[act]({ project: p, handle: h, viewer: as.viewer, owner: as.owner, identity: as.identity, author: as.author, reason: as.reason, note: as.note });
+    const absent = w.cit[act]({ project: "PROJ-2026-0001-absent", handle: h, viewer: as.viewer, owner: as.owner, identity: as.identity, author: as.author, reason: as.reason, note: as.note });
+    if (hidden.ok !== false || absent.ok !== false) assert.fail(`${act}: ${JSON.stringify([hidden, absent])}`);
     assert.equal(hidden.reason, "NO_SUCH_PROJECT", act);
     assert.deepEqual(Object.keys(hidden).sort(), Object.keys(absent).sort());
     assert.equal(hidden.detail, absent.detail);
@@ -119,13 +145,13 @@ test("R10: no place is named in this module's outward text — its rows, and the
   const p = w.project();
   const h = await w.select(["INFO-2026-0001"]);
   const answers = [
-    w.cit.cite({ project: p, handle: h, ...ANN, note: '"' }), w.cit.cite({ project: q, handle: h, ...ANN }),
-    w.cit.cite({ project: q, handle: h, ...ANN, role: "x" }), w.cit.cite({ project: p, handle: h, ...ANN, role: "supports" }),
-    w.cit.cite({ project: q, handle: h, ...ANN, role: "supports", extent: { nope: "1" } }),
-    w.cit.cite({ project: p, handle: h, ...ANN }), w.cit.cite({ project: p, handle: h, ...ANN }),
-    w.cit.sever({ project: p, handle: h, ...ANN }), w.cit.sever({ project: p, handle: h, ...ANN, reason: "x" }),
-    w.cit.cite({ project: p, handle: h, ...ANN }), w.cit.reinstate({ project: p, handle: h, ...ANN, reason: "y" }),
-    w.cit.cite({ project: "INFO-2026-0001", handle: h, ...ANN }),
+    w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, note: '"' }), w.cit.cite({ project: q, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }),
+    w.cit.cite({ project: q, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, role: "x" }), w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, role: "supports" }),
+    w.cit.cite({ project: q, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, role: "supports", extent: { nope: "1" } }),
+    w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }), w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }),
+    w.cit.sever({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }), w.cit.sever({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "x" }),
+    w.cit.cite({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }), w.cit.reinstate({ project: p, handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "y" }),
+    w.cit.cite({ project: "INFO-2026-0001", handle: h, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }),
   ];
   for (const a of answers) assert.doesNotMatch(JSON.stringify(a), PLACES);
   assert.doesNotMatch(w.md(p), PLACES);
@@ -161,12 +187,22 @@ test("R11: each check moved here with its number, code and translation unchanged
   /* The act-shape family C-33 has no single home since its rows moved: each is held by the module that mints it. Every
      row table the modules this one uses publish (each `*_CHECKS` export of their entries, record-grammar's shared act
      rows C-33.40 and C-33.41 among them) is read, and none holds one of this module's codes or numbers. */
+  /** @type {{home: string, code: string, check: string}[]} */
   const homes = [];
-  for (const [name, mod] of Object.entries({ recordGrammar, recordCore, membership, promotion, content, retrieval, inquiry }))
-    for (const [exp, table] of Object.entries(mod))
-      if (/_CHECKS$/.test(exp) && table && typeof table === "object")
-        for (const [code, row] of Object.entries(table))
-          if (row && typeof row.check === "string") homes.push({ home: `${name}.${exp}`, code, check: row.check });
+  /** @type {{[name: string]: object}} */
+  const modules = { recordGrammar, recordCore, membership, promotion, content, retrieval, inquiry };
+  for (const [name, mod] of Object.entries(modules)) {
+    /** @type {[string, unknown][]} */
+    const exported = Object.entries(mod);
+    for (const [exp, table] of exported)
+      if (/_CHECKS$/.test(exp) && table && typeof table === "object") {
+        /** @type {[string, unknown][]} */
+        const rows = Object.entries(table);
+        for (const [code, row] of rows)
+          if (row && (typeof row === "object" || typeof row === "function") && "check" in row && typeof row.check === "string")
+            homes.push({ home: `${name}.${exp}`, code, check: row.check });
+      }
+  }
   assert.ok(homes.some((h) => h.home === "recordGrammar.SHARED_ACT_CHECKS" && h.check === "C-33.40"), "the shared act rows are read (a control)");
   assert.ok(homes.some((h) => /^C-33\./.test(h.check) && h.home.startsWith("retrieval.")), "retrieval's act-shape rows are read (a control)");
   for (const [code, row] of [...Object.entries(CITE_CHECKS), ...Object.entries(CITE_EXTENT_CHECKS)])
@@ -174,8 +210,14 @@ test("R11: each check moved here with its number, code and translation unchanged
 });
 
 test("K3, R1, R7, R14: the op routes — the control plane's stamps are read from the query and `cite`'s fields from the body, the part arrives whole as a bag, a found match as one JSON value with the optional question, and no weight is read from the caller", async () => {
+  /** @type {[string | symbol, {readonly [field: string]: unknown}][]} */
   const calls = [];
-  const fake = new Proxy({}, { get: (_, act) => (a) => { calls.push([act, a]); return { ok: true, act }; } });
+  /* A stand-in for the module's acts: each records the act and its arguments, and answers a refusal nothing reads. */
+  /** @param {string} act @returns {(a?: object) => CitationRefused} */
+  const record = (act) => (a = {}) => { calls.push([act, /** @type {{readonly [field: string]: unknown}} */ ({ ...a })]); return { ok: false, reason: act }; };
+  /** @type {CitationActs} */
+  const fake = { cite: record("cite"), sever: record("sever"), reinstate: record("reinstate"), drawQuestion: record("drawQuestion"),
+                 legGrade: record("legGrade"), citeImported: record("citeImported"), withdrawImported: record("withdrawImported") };
   const url = new URL("http://x/?project=P&handle=H&viewer=member:ann&owner=o&note=n&author=member:ann&identity=member:ann"
     + "&role=supports&weight=refuse&extent_kind=pdf-page&extent_page=2&content_id=&other=1&reason=why");
   /* C31: `cite` reads its fields from the body; the address carries the door's stamps only. */
@@ -193,30 +235,31 @@ test("K3, R1, R7, R14: the op routes — the control plane's stamps are read fro
   /* R23: `reinstate` also reads the optional `role` (the body first, as `cite`'s fields); `sever` reads none. */
   assert.deepEqual(calls[2], ["reinstate", { ...edgeArgs, role: "supports", extent: part }]);
   citationOps(fake, new URL("http://x/?project=P&handle=H&reason=why"), {}).reinstate();
-  assert.equal(calls.pop()[1].role, null, "control: no role sent, none read");
+  assert.equal(calls.pop()?.[1].role, null, "control: no role sent, none read");
   const bare = citationOps(fake, new URL("http://x/?project=P"), { project: "P" });
   bare.cite(); bare.sever();
-  assert.deepEqual([calls[3][1].note, calls[3][1].extent, calls[3][1].role, calls[3][1].found, calls[3][1].question, calls[4][1].reason],
+  assert.deepEqual([calls[3]?.[1].note, calls[3]?.[1].extent, calls[3]?.[1].role, calls[3]?.[1].found, calls[3]?.[1].question, calls[4]?.[1].reason],
                    ["", {}, null, null, null, ""]);
   /* A found match arrives parsed, whole; one that does not parse arrives as sent, for FOUND_MALFORMED to name. */
   const m = { kind: "term", words: "w", capture_sha: "a".repeat(64), extent: { kind: "pdf-page", page: 0 }, origin: "search" };
   citationOps(fake, new URL("http://x/"), { project: "P", question: "INQ-1", found: JSON.stringify(m) }).cite();
-  assert.deepEqual([calls[5][1].found, calls[5][1].question, calls[5][1].handle], [m, "INQ-1", null]);
+  assert.deepEqual([calls[5]?.[1].found, calls[5]?.[1].question, calls[5]?.[1].handle], [m, "INQ-1", null]);
   citationOps(fake, new URL("http://x/"), { project: "P", found: "{not-json" }).cite();
-  assert.equal(calls[6][1].found, "{not-json");
+  assert.equal(calls[6]?.[1].found, "{not-json");
   /* R14: `drawquestion` reads the case, the question, the note and the stamps; no selection, no weight, no document. */
   citationOps(fake, url).drawquestion();
   citationOps(fake, new URL("http://x/?project=P&inquiry=INQ-1&note=n&viewer=member:ann&author=member:ann&identity=member:ann&weight=refuse&handle=H")).drawquestion();
   assert.deepEqual(calls[7], ["drawQuestion", { project: "P", inquiry: null, note: "n", author: "member:ann", viewer: "member:ann", identity: "member:ann" }]);
   assert.deepEqual(calls[8], ["drawQuestion", { project: "P", inquiry: "INQ-1", note: "n", author: "member:ann", viewer: "member:ann", identity: "member:ann" }]);
   citationOps(fake, new URL("http://x/?project=P&inquiry=INQ-1")).drawquestion();
-  assert.equal(calls[9][1].note, "");
+  assert.equal(calls[9]?.[1].note, "");
   /* Through the real module: a cite over the route lands, weight report. */
   const w = world();
   w.info("INFO-2026-0001");
   const p = w.project();
   const h = await w.select(["INFO-2026-0001"]);
   const r = citationOps(w.cit, new URL("http://x/?viewer=member:ann&owner=o&identity=member:ann&weight=refuse"), { project: p, handle: h, weight: "refuse" }).cite();
+  if (!("cited" in r)) assert.fail(JSON.stringify(r));
   assert.deepEqual([r.ok, r.weight, r.cited], [true, "report", ["INFO-2026-0001"]]);
 });
 

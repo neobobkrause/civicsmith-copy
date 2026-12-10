@@ -8,6 +8,7 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @param {string} file @param {string} fn @param {string} region @returns {string} */
 const at = (file, fn, region) => `src/reading-guides/${file} ${fn} > ${region}`;
 
 /* T46 (R14; DEC-194, N913), extended T50 (T50-42; N1132): the words of `words.json`
@@ -38,6 +39,46 @@ export const READING_GUIDES_WORDS = Object.freeze({
   "refusal.GUIDE_ITEM_UNSOURCED": word("refusal.GUIDE_ITEM_UNSOURCED"),
   "guide.procedure.legalinfo": word("guide.procedure.legalinfo"),
 });
+
+/** A refusal's row: its check, where it is minted, and the member's translation. @typedef {{check: string, where: string, translation: string}} GuideCheckRow */
+
+/** R11: every code this module refuses with, each carrying its row in `READING_GUIDES_CHECKS`.
+ *  @typedef {"GUIDE_CARRIES_CONDUCT" | "GUIDE_ITEMS_REFUSED" | "GUIDE_MEMBER_ACT" | "GUIDE_KIND_UNKNOWN" | "NO_SUCH_GUIDE"
+ *    | "GUIDE_READ_ONLY" | "GUIDE_REVIEW_BY_AUTHOR" | "GUIDE_VERDICT_UNKNOWN" | "GUIDE_REASON_MISSING"
+ *    | "GUIDE_NOT_REVIEWABLE" | "GUIDE_NOT_OFFERABLE" | "GUIDE_OFFER_UNREADABLE" | "GUIDE_NO_GROUP_SLUG"
+ *    | "GUIDE_RETIRE_NOT_APPROVER" | "GUIDE_RETIRED" | "GUIDE_BASED_ON_UNKNOWN" | "GUIDE_PROPOSAL_NOT_MACHINE"
+ *    | "GUIDE_RUN_MISSING" | "GUIDE_ITEM_UNSOURCED"} GuideRefusalCode */
+
+/**
+ * R4: what an item's text was found to name as conduct: a closed list's word (`list` the list, `word` the word), the
+ * registered check's patterns (`list` "registered", `patterns`; `unreadable` with `patterns` null where the check
+ * threw or answered no list), or no look-for opening (`list` "not_look_for").
+ * @typedef {Object} ConductFound
+ * @property {string} list
+ * @property {string} [word]
+ * @property {string[] | null} [patterns]
+ * @property {true} [unreadable]
+ */
+
+/**
+ * What a refusal carries beside its row, as each site names it: the item by position (`item`, null for the whole list)
+ * with its label, field and what was found (R4); the guide (`guide`); the kind and purpose refused (R2, R13); the
+ * basis named (R2).
+ * @typedef {Object} GuideRefusalExtra
+ * @property {number | null} [item]
+ * @property {string} [label]
+ * @property {string} [field]
+ * @property {ConductFound} [found]
+ * @property {string | null} [guide]
+ * @property {string | null} [kind]
+ * @property {string | null} [purpose]
+ * @property {string | null} [based_on]
+ */
+
+/**
+ * R11: a refusal of this module, carrying its code, its row and the member's translation; nothing was written.
+ * @typedef {{ok: false, reason: GuideRefusalCode, code: GuideRefusalCode, check: string, translation: string, detail: string} & GuideRefusalExtra} GuideRefusal
+ */
 
 export const READING_GUIDES_CHECKS = Object.freeze({
   GUIDE_CARRIES_CONDUCT: {
@@ -119,7 +160,8 @@ export const READING_GUIDES_CHECKS = Object.freeze({
 });
 
 /** A refusal carrying its row. Called with the code as a literal at each site, so the DEC-49 guard reads which code a
- *  marked region mints. */
+ *  marked region mints.
+ *  @param {GuideRefusalCode} code @param {string} detail @param {GuideRefusalExtra} [extra] @returns {GuideRefusal} */
 export function refusal(code, detail, extra) {
   const row = READING_GUIDES_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };

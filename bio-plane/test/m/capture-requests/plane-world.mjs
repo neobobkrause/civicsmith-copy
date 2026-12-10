@@ -42,7 +42,8 @@ export class Store extends PlaneStore {
 export default door;
 `;
 
-/** The scratch plane: `{ entry, dispose }`, `entry` the module path Miniflare runs, `dispose()` removing the copy. */
+/** The scratch plane: `{ entry, dispose }`, `entry` the module path Miniflare runs, `dispose()` removing the copy.
+ *  @returns {{entry: string, dispose: () => void}} */
 export function planeEntry() {
   const root = mkdtempSync(join(tmpdir(), "cr-plane-"));
   for (const name of readdirSync(REPO)) if (name !== "bio-plane") symlinkSync(join(REPO, name), join(root, name));

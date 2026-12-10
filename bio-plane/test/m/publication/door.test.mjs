@@ -12,52 +12,97 @@ import * as DOOR from "../../../src/publication/door.mjs";
 const { publicationDoorOp, PUBLICATION_DOOR_OPS } = DOOR;
 import { NS_RATIFY, caseRatifyStatement } from "../../../src/sshsig.mjs";
 
+/** @import { Publication, PublicationHost } from "../../../src/publication/index.mjs" */
+/** @import { DoorStub, DoorStoreAnswer, DoorResult, DoorBody } from "../../../src/publication/door.mjs" */
+/** The store's answer as this test's `doAnswer` reads it: the door's kind, with the store's own reply kept for a refusal.
+ *  @typedef {DoorStoreAnswer & {readonly reply?: {status: number, body: object}}} StoreAnswer */
+/** The door's own reply (R2), its JSON object read member by member. @typedef {{readonly [field: string]: unknown}} DoorReply */
+/** What `door` answers. @typedef {{status: number, body: DoorReply, asked: number}} DoorAnswer */
+
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** The number of `flags` a caseflags result lists, read from the door's reply; else undefined. @param {unknown} v */
+const flagCount = (v) => (typeof v === "object" && v !== null && "flags" in v && isList(v.flags) ? v.flags.length : undefined);
+/** A caseflags result's `outstanding`, read from the door's reply; else undefined. @param {unknown} v */
+const outstandingOf = (v) => (typeof v === "object" && v !== null && "outstanding" in v ? v.outstanding : undefined);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** @param {Promise<Response>} res @returns {Promise<StoreAnswer>} */
 async function doAnswer(res) {
-  let r = null, out = null;
-  try { r = await res; out = await r.json(); } catch { out = null; }
-  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
-  const reply = { status: typeof r.status === "number" ? r.status : 200, body: out };
-  if (out.ok === true) return { answered: true, result: out.result, reply };
-  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  /** @type {Response | null} */
+  let r = null;
+  /** @type {unknown} */
+  let read = null;
+  try { r = await res; read = await r.json(); } catch { read = null; }
+  /* no `result` member where there is none: the door reads a missing one as `undefined`, as it read `result: undefined` */
+  if (!read || typeof read !== "object" || Array.isArray(read)) return { answered: false };
+  /* the store's own reply (R2): this module's op map, in the envelope the plane reads */
+  const out = /** @type {{ok?: unknown, result?: DoorResult | null, reason?: unknown, correlation?: unknown}} */ (read);
+  const reply = { status: r !== null && typeof r.status === "number" ? r.status : 200, body: read };
+  if (out.ok === true) return { answered: true, ...(out.result !== undefined ? { result: out.result } : {}), reply };
+  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, reply };
   const correlation = out.reason === "STORE_INTERNAL_ERROR" && typeof out.correlation === "string" && UUID.test(out.correlation)
     ? out.correlation : undefined;
-  return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
+  return correlation ? { answered: false, correlation } : { answered: false };
 }
-const storeRefusal = (out) => json(out.reply.body, out.reply.status);
+/** @param {StoreAnswer} out */
+const storeRefusal = (out) => { const { reply } = out; assert.ok(reply, "a refusal carries the store's reply"); return json(reply.body, reply.status); };
+/** @param {string} op @param {unknown} [correlation] */
 const storeSilent = (op, correlation = undefined) =>
   json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer", correlation }, 502);
+/** @param {string} v */
 const sha256Hex = async (v) => createHash("sha256").update(String(v)).digest("hex");
 
 /* The record store's Durable Object: the plane's op map over the world (case-tensions' ops spread beside this module's,
    as the plane's since T33-90, N597), handed the request's JSON body as store-door's frame hands it; every request it saw
    is kept (`seen` its address, `bodies` its body's text, or null). */
+/** @param {{host: PublicationHost, p: Publication}} w */
 function stubOf(w) {
-  const seen = [], bodies = [];
-  return { seen, bodies, async fetch(req, init) {
+  /** @type {URL[]} */
+  const seen = [];
+  /** @type {(string | null)[]} */
+  const bodies = [];
+  return { seen, bodies, async fetch(/** @type {string | Request} */ req,
+    /** @type {{method: string, headers: {[name: string]: string}, body: string} | undefined} */ init) {
     const r = typeof req === "string" ? new Request(req, init) : req;
     const url = new URL(r.url);
     seen.push(url);
     const raw = r.body ? await r.text() : "";
     bodies.push(raw || null);
+    /** @type {unknown} */
     const body = raw ? JSON.parse(raw) : null;
+    /** @type {{[op: string]: () => unknown}} */
     const ops = { ...caseTensionsOps(caseTensionsOf(w.host), url, body), ...publicationOps(w.p, url, body) };
     const op = url.pathname.slice(1);
-    if (!ops[op]) return Response.json({ ok: false, error: `unknown op: ${op}` }, { status: 400 });
-    return Response.json({ ok: true, result: await ops[op]() });
+    const run = ops[op];
+    if (!run) return Response.json({ ok: false, error: `unknown op: ${op}` }, { status: 400 });
+    return Response.json({ ok: true, result: await run() });
   } };
 }
 /* The door: `viewer` is what its reader resolution stamps from the presented credential (null: the reader is silent). */
-async function door(op, q, stub, { viewer = "", silent = false, body = undefined } = {}) {
+/** @param {string} op @param {{[key: string]: unknown}} q @param {DoorStub} stub
+ *  @param {{viewer?: string, silent?: boolean, body?: unknown}} [options] @returns {Promise<DoorAnswer | null>} */
+async function doorOrNull(op, q, stub, { viewer = "", silent = false, body = undefined } = {}) {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   let asked = 0;
-  const readerOf = async () => { asked++; return silent ? { silent: "session", correlation: undefined } : { viewer }; };
+  const readerOf = async () => { asked++; return silent ? { silent: "session", correlation: undefined, viewer: "" } : { viewer }; };
+  /* the request's body as the control plane hands it, the door's own channel (R2): a test hands malformed ones on purpose */
+  const given = /** @type {DoorBody} */ (body);
   const r = await publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, sha256Hex, NS_RATIFY,
-                                                    caseRatifyStatement, readerOf, ...(body !== undefined ? { body } : {}) });
-  return r ? { status: r.status, body: await r.json(), asked } : null;
+                                                    caseRatifyStatement, readerOf, ...(body !== undefined ? { body: given } : {}) });
+  return r ? { status: r.status, body: /** @type {DoorReply} the door's own reply (R2) */ (await r.json()), asked } : null;
 }
+/** The door's answer to one of its own ops. @param {string} op @param {{[key: string]: unknown}} q @param {DoorStub} stub
+ *  @param {{viewer?: string, silent?: boolean, body?: unknown}} [options] @returns {Promise<DoorAnswer>} */
+async function door(op, q, stub, options = {}) {
+  const r = await doorOrNull(op, q, stub, options);
+  assert.ok(r, `the door answers op=${op}`);
+  return r;
+}
+/** @param {() => Response} res @returns {DoorStub} */
 const replying = (res) => ({ async fetch() { return res(); } });
 
 const F = "INQ-2026-0001";
@@ -79,12 +124,12 @@ test("case-tensions R3 (was R6) the door's caseflags forwards only case, target,
   const r = await door("caseflags", { case: " CASE-2026-0001 ", target: F, outstanding: "1", limit: 3, viewer: "member:x", junk: 1 }, stub);
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { ok: true, result: w.p.caseTensionsModule.caseFlags({ caseId: "CASE-2026-0001", target: F, outstandingOnly: true, limit: 3 }) });
-  assert.equal(r.body.result.flags.length, 1);
-  assert.deepEqual([...stub.seen[0].searchParams.keys()].sort(), ["case", "limit", "outstanding", "target"]);
+  assert.equal(flagCount(r.body.result), 1);
+  assert.deepEqual(Array.from(stub.seen[0]?.searchParams ?? [], ([key]) => key).sort(), ["case", "limit", "outstanding", "target"]);
   assert.equal(r.asked, 0, "every fact in the answer is already public: no reader is resolved");
   const all = await door("caseflags", {}, stubOf(w));
   assert.deepEqual(all.body.result, w.p.caseTensionsModule.caseFlags({}));
-  assert.equal((await door("caseflags", { outstanding: "yes" }, stubOf(w))).body.result.outstanding, 1);
+  assert.equal(outstandingOf((await door("caseflags", { outstanding: "yes" }, stubOf(w))).body.result), 1);
 });
 
 test("R1 the door relays the store's refusal with its status and sentence, and a reply that is no answer as STORE_DID_NOT_ANSWER, with its correlation id", async () => {
@@ -93,7 +138,9 @@ test("R1 the door relays the store's refusal with its status and sentence, and a
   const refused = () => Response.json({ ok: false, reason: "BAD_JSON", detail: "no" }, { status: 400 });
   const corr = "0f0e0d0c-0b0a-4908-8706-050403020100";
   const internal = () => Response.json({ ok: false, reason: "STORE_INTERNAL_ERROR", correlation: corr }, { status: 500 });
-  for (const [op, q] of [["caseflags", {}], ["casedocument", { case: "C", edition: 1 }]]) {
+  /** @type {[string, {[key: string]: unknown}][]} */
+  const ops = [["caseflags", {}], ["casedocument", { case: "C", edition: 1 }]];
+  for (const [op, q] of ops) {
     const a = await door(op, q, replying(refused));
     assert.deepEqual([a.status, a.body], [400, { ok: false, reason: "BAD_JSON", detail: "no" }]);
     const b = await door(op, q, replying(internal));
@@ -101,7 +148,7 @@ test("R1 the door relays the store's refusal with its status and sentence, and a
     const c = await door(op, q, replying(() => new Response("not json", { status: 200 })));
     assert.deepEqual([c.status, c.body.reason, "correlation" in c.body], [502, "STORE_DID_NOT_ANSWER", false]);
   }
-  assert.equal(await door("verify", {}, replying(refused)), null, "any other op is not this module's: null, the door goes on");
+  assert.equal(await doorOrNull("verify", {}, replying(refused)), null, "any other op is not this module's: null, the door goes on");
   assert.deepEqual([...PUBLICATION_DOOR_OPS], ["caseflags", "casedocument"]);
 });
 
@@ -110,17 +157,18 @@ test("R1 the door's casedocument needs case and edition; the viewer is the door'
   for (const q of [{}, { case: "CASE-2026-0001" }, { edition: 1 }]) {
     const m = await door("casedocument", q, stubOf(w), { viewer: V("olive") });
     assert.deepEqual([m.status, m.body.reason, m.asked], [400, "MALFORMED", 0]);
-    assert.match(m.body.detail, /casedocument requires case=<CASE-YYYY-NNNN> and edition=<n>/);
+    assert.match(String(m.body.detail), /casedocument requires case=<CASE-YYYY-NNNN> and edition=<n>/);
   }
   /* the owner, stamped by the reader: the unsigned document, and what to sign over its bytes */
   const stub = stubOf(w);
   const own = await door("casedocument", { case: "CASE-2026-0001", edition: 1, viewer: V("bo") }, stub, { viewer: V("olive") });
   assert.equal(own.status, 200);
   const doc = w.p.caseDocument("CASE-2026-0001", 1, V("olive"));
-  assert.deepEqual(own.body, { ok: true, ...doc, sign: { namespace: NS_RATIFY,
+  assert.ok("doc_sha" in doc, "the owner reads the document");
+  assert.deepEqual(own.body, { ...{ ok: true }, ...doc, sign: { namespace: NS_RATIFY,
     statement: new TextDecoder().decode(caseRatifyStatement("CASE-2026-0001", 1, doc.doc_sha)) } });
-  assert.equal(stub.seen[0].searchParams.get("viewer"), V("olive"), "the stamp crosses, the caller's `viewer` never does");
-  assert.deepEqual([stub.seen[0].searchParams.has("secretSha"), stub.bodies[0]], [false, null], "no secret presented: none sent");
+  assert.equal(stub.seen[0]?.searchParams.get("viewer"), V("olive"), "the stamp crosses, the caller's `viewer` never does");
+  assert.deepEqual([stub.seen[0]?.searchParams.has("secretSha"), stub.bodies[0]], [false, null], "no secret presented: none sent");
   /* a reader that cannot be resolved is a silence, never an answer about the document */
   const quiet = await door("casedocument", { case: "CASE-2026-0001", edition: 1 }, stubOf(w), { silent: true });
   assert.deepEqual([quiet.status, quiet.body.reason, quiet.body.op], [502, "STORE_DID_NOT_ANSWER", "session"]);
@@ -142,12 +190,13 @@ test("R29 R1 through the door, an unsigned document answers an outsider at 404 b
 });
 
 /* The review provider a later module fills (R23): a live grant for one case edition, revocable. */
+/** @param {{p: Publication}} w @param {string} secret @param {number} [edition] */
 function granted(w, secret, edition = 1) {
   const grant = { secretSha: createHash("sha256").update(secret).digest("hex"), caseId: "CASE-2026-0001", edition, live: true };
   w.p.registerReviewProvider("review", {
     draftForMember: () => null, draftIdentity: () => null, caseIdentitySentence: () => null, statedEdition: () => null,
     liveGrant: () => null, deadAnswer: () => null,
-    grantAdmitsCaseEdition: (s, c, e) => grant.live && s === grant.secretSha && c === grant.caseId && e === grant.edition });
+    grantAdmitsCaseEdition: (/** @type {string} */ s, /** @type {string} */ c, /** @type {number} */ e) => grant.live && s === grant.secretSha && c === grant.caseId && e === grant.edition });
   return grant;
 }
 
@@ -160,10 +209,10 @@ test("R1 R73 (reviewcopy's share) a grant secret presented at the door in the re
   const stub = stubOf(w);
   const held = await door("casedocument", { case: "CASE-2026-0001", edition: 1 }, stub, { viewer: "", body: { secret } });
   assert.deepEqual([held.status, held.body.ok, held.body.ratified], [200, true, false]);
-  assert.equal(held.body.text, w.row(`SELECT text FROM case_documents`).text);
-  assert.deepEqual(JSON.parse(stub.bodies[0]), { secretSha: grant.secretSha }, "the fingerprint, in the body, and never the secret");
-  assert.equal(stub.seen[0].searchParams.has("secretSha"), false, "never in the store request's address");
-  assert.equal(stub.seen[0].toString().includes(encodeURIComponent(secret)), false);
+  assert.equal(held.body.text, w.row(`SELECT text FROM case_documents`)?.text);
+  assert.deepEqual(JSON.parse(String(stub.bodies[0])), { secretSha: grant.secretSha }, "the fingerprint, in the body, and never the secret");
+  assert.equal(stub.seen[0]?.searchParams.has("secretSha"), false, "never in the store request's address");
+  assert.equal(stub.seen[0]?.toString().includes(encodeURIComponent(secret)), false);
   /* a wrong secret, and an empty one */
   for (const s of ["another secret", ""]) {
     const x = await door("casedocument", { case: "CASE-2026-0001", edition: 1 }, stubOf(w), { viewer: "", body: { secret: s } });
@@ -187,18 +236,21 @@ test("R73 the door reads a review grant's secret only from the request body's `s
   const fresh = world();
   const stranger = (await door("casedocument", { case: "CASE-2026-0001", edition: 1 }, stubOf(fresh), { viewer: "" })).body;
   const q = { case: "CASE-2026-0001", edition: 1 };
+  /** @type {DoorAnswer[]} */
   const answers = [];
   /* every form of the body: read, and only the fingerprint crosses, in the store request's body */
-  for (const [label, body] of [["object", { secret }], ["function", () => ({ secret })], ["async function", async () => ({ secret })],
-                               ["promise", Promise.resolve({ secret })]]) {
+  /** @type {[string, DoorBody][]} */
+  const forms = [["object", { secret }], ["function", () => ({ secret })], ["async function", async () => ({ secret })],
+                 ["promise", Promise.resolve({ secret })]];
+  for (const [label, body] of forms) {
     const stub = stubOf(w);
     const r = await door("casedocument", q, stub, { viewer: "", body });
     answers.push(r);
     assert.deepEqual([r.status, r.body.ok, r.body.ratified, "deprecated" in r.body], [200, true, false, false], label);
-    assert.deepEqual(JSON.parse(stub.bodies[0]), { secretSha: grant.secretSha }, label);
-    assert.equal(stub.seen[0].searchParams.has("secretSha"), false, `${label}: no digest in the store request's address`);
-    assert.equal(stub.seen[0].toString().includes(digest), false, label);
-    assert.equal(stub.seen[0].toString().includes(encodeURIComponent(secret)), false, `${label}: the secret never crosses`);
+    assert.deepEqual(JSON.parse(String(stub.bodies[0])), { secretSha: grant.secretSha }, label);
+    assert.equal(stub.seen[0]?.searchParams.has("secretSha"), false, `${label}: no digest in the store request's address`);
+    assert.equal(stub.seen[0]?.toString().includes(digest), false, label);
+    assert.equal(stub.seen[0]?.toString().includes(encodeURIComponent(secret)), false, `${label}: the secret never crosses`);
   }
   /* the body's secret is the one read: a wrong address secret beside the right body secret changes nothing */
   const both = await door("casedocument", { ...q, secret: "wrong" }, stubOf(w), { viewer: "", body: { secret } });
@@ -211,11 +263,12 @@ test("R73 the door reads a review grant's secret only from the request body's `s
     const stub = stubOf(w);
     const r = await door("casedocument", { ...q, secret }, stub, { viewer: "", body });
     assert.deepEqual([r.status, r.body], [404, stranger], String(body));
-    assert.deepEqual([stub.seen.length, stub.seen[0].searchParams.has("secretSha"), stub.seen[0].searchParams.has("secret"),
+    assert.deepEqual([stub.seen.length, stub.seen[0]?.searchParams.has("secretSha"), stub.seen[0]?.searchParams.has("secret"),
                       stub.bodies[0]], [1, false, false, null], `${String(body)}: the address secret is never passed on`);
     answers.push(r);
   }
   /* the address secret is never hashed: the door's hash is asked of the body's secret only */
+  /** @type {string[]} */
   const hashed = [];
   const url = new URL(`https://plane/?op=casedocument&case=CASE-2026-0001&edition=1&secret=${encodeURIComponent(secret)}`);
   await publicationDoorOp("casedocument", url, stubOf(w), { json, storeSilent, storeRefusal, doAnswer, NS_RATIFY, caseRatifyStatement,
@@ -246,10 +299,12 @@ test("R73 the store op reads the fingerprint from its request's body alone: a `s
   const grant = granted(w, secret);
   const url = new URL("http://do/casedocument?case=CASE-2026-0001&edition=1&viewer=");
   const viaBody = publicationOps(w.p, url, { secretSha: grant.secretSha }).casedocument();
-  assert.deepEqual([viaBody.ok, viaBody.ratified], [true, false], "the body's fingerprint admits the live holder");
+  assert.deepEqual([viaBody.ok, "ratified" in viaBody ? viaBody.ratified : undefined], [true, false], "the body's fingerprint admits the live holder");
   url.searchParams.set("secretSha", grant.secretSha);
   const viaAddress = publicationOps(w.p, url, null).casedocument();
-  assert.deepEqual([viaAddress.ok, viaAddress.reason], [false, "NO_CASE_DOCUMENT"], "the address's admits nothing");
-  for (const b of [{}, { secretSha: 7 }, { secretSha: "" }, [grant.secretSha], "x"])
-    assert.equal(publicationOps(w.p, url, b).casedocument().reason, "NO_CASE_DOCUMENT", JSON.stringify(b));
+  assert.deepEqual([viaAddress.ok, "reason" in viaAddress ? viaAddress.reason : undefined], [false, "NO_CASE_DOCUMENT"], "the address's admits nothing");
+  for (const b of [{}, { secretSha: 7 }, { secretSha: "" }, [grant.secretSha], "x"]) {
+    const answer = publicationOps(w.p, url, b).casedocument();
+    assert.equal("reason" in answer ? answer.reason : undefined, "NO_CASE_DOCUMENT", JSON.stringify(b));
+  }
 });

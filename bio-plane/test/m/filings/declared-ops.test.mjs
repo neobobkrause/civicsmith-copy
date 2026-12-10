@@ -27,7 +27,9 @@ const mkWorld = ({ draft = false, approved = false, hold = false } = {}) => asyn
     if (!ap.ok) throw new Error("fixture approval refused: " + JSON.stringify(ap).slice(0, 300));
   }
   if (hold) {
-    const h = x.f.actionHolds.actionHold({ target: A, hold: "in_place", reason: "a solicitor's letter", author: V("olive"), viewer: V("olive") });
+    const holds = x.f.actionHolds;
+    if (!holds) throw new Error("fixture: action-holds is not answering");
+    const h = holds.actionHold({ target: A, hold: "in_place", reason: "a solicitor's letter", author: V("olive"), viewer: V("olive") });
     if (!h.ok) throw new Error("fixture hold refused: " + JSON.stringify(h).slice(0, 300));
   }
   return env;

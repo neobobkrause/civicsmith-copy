@@ -8,32 +8,63 @@ import { world, V } from "./fixture.mjs";
 import { RECORDED_BY_MODULES, FIND_ROW_CELLS_MAX, FIND_WORDS_MAX, cutWords } from "../../../src/retrieval-browse/index.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
+/** @import { World, WorldOptions, Capture, FixtureCursor, FixtureRow, FixtureExtent } from './fixture.mjs' */
+/** @import { Deps, SqlValue } from '../../../src/retrieval-browse/index.mjs' */
+/** @import { FindArgs, FindAnswer, FindFound, FindRefusal } from '../../../src/retrieval-browse/find.mjs' */
+/** @import { FindItem, KindAnswer, Extent, Cell } from '../../../src/retrieval-browse/findin.mjs' */
+/** @import { RecordedArgs, EntitiesPort, HeldAlias } from '../../../src/retrieval-browse/marks.mjs' */
+/** @import { Entities } from '../../../src/entities/index.mjs' */
 
+/** @param {number} n @returns {FixtureExtent} */
 const para = (n) => ({ kind: "doc-para", para: n });
-const find = (w, args) => w.rb.findIn({ viewer: V("vera"), ...args });
-const kindOf = (ans, k) => ans.kinds.find((x) => x.kind === k);
+/** A find's answer, or the test fails showing the refusal. @param {FindAnswer} a @returns {FindFound} */
+function found(a) { if (a.ok !== true) throw new Error(JSON.stringify(a)); return a; }
+/** A find's refusal, or the test fails showing the answer. @param {FindAnswer} a @returns {FindRefusal} */
+function refused(a) { if (a.ok !== false) throw new Error(JSON.stringify(a)); return a; }
+/** `v`, or the test fails naming `what`. @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+function must(v, what) { if (v === undefined || v === null) throw new Error(`no ${what}`); return v; }
+/** @param {World} w @param {FindArgs} args @returns {FindAnswer} */
+const ask = (w, args) => w.rb.findIn({ viewer: V("vera"), ...args });
+/** @param {World} w @param {FindArgs} args @returns {FindFound} */
+const find = (w, args) => found(ask(w, args));
+/** @param {FindFound} ans @param {string} k @returns {KindAnswer} */
+const kindOf = (ans, k) => must(ans.kinds.find((x) => x.kind === k), `kind ${k}`);
+/** @param {FindItem} m @returns {Extent} */
+const extentOf = (m) => must(m.extent, "extent");
 const AT = "2026-10-08T01:00:00Z";
 
-/** A recording module's read as events R49 states it. */
+/** A row a recording module's read answers: the capture it cites, where, and its record. @typedef {{ capture: string, extent: FixtureExtent, record: string }} MarkRow */
+/** @param {FixtureExtent} e @returns {unknown} the extent in content's canonical form, read back */
+function canonical(e) { return JSON.parse(must(canonicalExtent(e), "canonical extent")); }
+
+/** A recording module's read as events R49 states it. @param {string} module @param {MarkRow[]} [rows] */
 function recorder(module, rows = []) {
   return {
+    /** @param {RecordedArgs} a */
     recordedBy(a) {
       const items = rows.filter((r) => r.capture === a.captureSha).map((r) => ({ module, record: r.record, kind: "dated_fact",
-        field: "extent", extent: JSON.parse(canonicalExtent(r.extent)), relation: null, by: V("ann"), at: AT, withdrawn: false }));
+        field: "extent", extent: canonical(r.extent), relation: null, by: V("ann"), at: AT, withdrawn: false }));
       return { ok: true, module, capture_sha: a.captureSha, items, truncated: false };
     },
   };
 }
 const quiet = () => Object.fromEntries(RECORDED_BY_MODULES.map((m) => [m, recorder(m)]));
 
-/** A world with English and the reads handed in. `read` writes a capture's reading as extraction does. */
+/** What a test's reading holds beside its content type: a sheet's typed cells. @typedef {{ cells?: { [sheet: string]: Cell[] } }} ReadingExtra */
+/** Writes a capture's reading as extraction does. @typedef {(cap: Capture, bundleId: string, extra?: ReadingExtra) => FixtureCursor} ReadFn */
+/** A world whose `read` writes a capture's reading. @typedef {World & { read: ReadFn }} ReadWorld */
+
+/** A world with English and the reads handed in. `read` writes a capture's reading as extraction does.
+ *  @param {Deps} [deps] @param {WorldOptions} [opts] @returns {ReadWorld} */
 function plain(deps = {}, opts = {}) {
   const w = world({ deps: { recorders: quiet(), ...deps }, ...opts });
-  w.read = (cap, bundleId, extra = {}) => w.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type,
+  /** @type {ReadFn} */
+  const read = (cap, bundleId, extra = {}) => w.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type,
       reader_version, found, entity_count, reading, at) VALUES (?,?,?,1,0,0,?,?)`, cap.sha, bundleId, "generic",
     JSON.stringify({ content_type: "generic", entities: [], ...extra }), AT);
-  return w;
+  return Object.assign(w, { read });
 }
+/** @param {string} name @param {string} text */
 const shaOf = (name, text) => world().cap(name, text).sha;
 
 test("R1 (T50; N1191 (d)): a fact recorded from one paragraph marks only the matches in that paragraph — two matches in it both carry it (same); a fact recorded with the extent document, a whole table or the page around marks none", () => {
@@ -49,12 +80,13 @@ test("R1 (T50; N1191 (d)): a fact recorded from one paragraph marks only the mat
   w.unit(c.sha, "INFO-N", 1, "The fee is $40 and the deposit is $7.", para(1));
   w.unit(c.sha, "INFO-N", 2, "The Clerk shall publish it.", para(2));
   const ans = find(w, { scope: { capture: c.sha }, kinds: ["dates", "money", "requirements"] });
-  const ids = (m) => m.recorded.map((x) => [x.record, x.relation]);
+  /** @param {FindItem} m */
+  const ids = (m) => must(m.recorded, "recorded").map((x) => [x.record, x.relation]);
   assert.deepEqual(kindOf(ans, "dates").items.map(ids), [[]], "the date in the first paragraph: nobody recorded from it");
   assert.deepEqual(kindOf(ans, "requirements").items.map(ids), [[]], "the requirement in the third: likewise");
   assert.deepEqual(kindOf(ans, "money").items.map(ids), [[["EV-P1", "same"]], [["EV-P1", "same"]]],
     "control: both amounts of the second paragraph carry the fact recorded from it");
-  assert.ok([...ans.kinds.flatMap((k) => k.items)].every((m) => !m.recorded.some((x) => x.record === "EV-DOC")), "a whole-document fact marks no match");
+  assert.ok([...ans.kinds.flatMap((k) => k.items)].every((m) => !must(m.recorded, "recorded").some((x) => x.record === "EV-DOC")), "a whole-document fact marks no match");
 });
 
 test("R5 (T50; N1123): every match names its document by title, and the answer's scope does: a capture's, a project's own, a selection's and an enumerated set's none; a hidden bundle's title is never answered to a viewer who may not see it", () => {
@@ -68,7 +100,7 @@ test("R5 (T50; N1123): every match names its document by title, and the answer's
   const byCapture = find(w, { scope: { capture: c.sha }, kinds: ["money", "term"], term: "budget" });
   assert.equal(byCapture.scope.title, "Pothole report");
   for (const k of ["money", "term"]) assert.deepEqual(kindOf(byCapture, k).items.map((m) => m.title), ["Pothole report"], k);
-  const mine = w.rb.findIn({ viewer: V("ann"), scope: { project: proj }, kinds: ["money"] });
+  const mine = found(w.rb.findIn({ viewer: V("ann"), scope: { project: proj }, kinds: ["money"] }));
   assert.equal(mine.scope.title, "Secret project", "a project's title is its own");
   assert.deepEqual(kindOf(mine, "money").items.map((m) => m.title), ["Secret project"]);
   assert.equal(find(w, { scope: { ids: ["INFO-A"] }, kinds: ["money"] }).scope.title, null);
@@ -78,7 +110,7 @@ test("R5 (T50; N1123): every match names its document by title, and the answer's
   const both = find(w, { scope: { ids: ["INFO-A", hidden.sha, proj] }, kinds: ["money"] });
   assert.deepEqual([both.scope.title, kindOf(both, "money").items.map((m) => m.title)], [null, ["Pothole report"]]);
   assert.ok(!JSON.stringify(both).includes("Secret project"));
-  assert.equal(find(w, { scope: { project: proj }, kinds: ["money"] }).reason, "NO_SUCH_PROJECT");
+  assert.equal(refused(ask(w, { scope: { project: proj }, kinds: ["money"] })).reason, "NO_SUCH_PROJECT");
   /* A bundle stating no title answers null. */
   const untitled = plain();
   const u = untitled.cap("u.pdf", "u bytes");
@@ -86,7 +118,7 @@ test("R5 (T50; N1123): every match names its document by title, and the answer's
   untitled.read(u, "INFO-U");
   untitled.unit(u.sha, "INFO-U", 0, "It costs $9.");
   const none = find(untitled, { scope: { capture: u.sha }, kinds: ["money"] });
-  assert.deepEqual([none.scope.title, kindOf(none, "money").items[0].title], [null, null]);
+  assert.deepEqual([none.scope.title, must(kindOf(none, "money").items[0], "item").title], [null, null]);
 });
 
 test("R6 (T50; N1177): a match with an extent carries content_id, the id of the content row held for that capture and extent (a table item: its table.extent), or null with content_held false; a find mints nothing; a row held in a bundle the viewer may not see is none to them", () => {
@@ -96,28 +128,30 @@ test("R6 (T50; N1177): a match with an extent carries content_id, the id of the 
   w.read(c, "INFO-A");
   w.unit(c.sha, "INFO-A", 0, "The fee is $10.");
   w.unit(c.sha, "INFO-A", 1, "A later fee is $20.");
+  /** @param {string} a @param {string} value @param {string} type */
   const cell = (a, value, type) => ({ source: { kind: "sheet-cell", ref: `S!${a}`, sheet: "S", cell: a }, value, type, declared: null, cached: null, formula: null });
   w.read(x, "INFO-A", { cells: { S: [cell("A1", "Cost (USD)", "text"), cell("A2", "5", "number"), cell("A3", "7", "number")] } });
+  /** @param {string} sha @param {FixtureExtent} extent @param {string} bundle @param {string} id */
   const mint = (sha, extent, bundle, id) => w.st.sql.exec(`INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, minted_by,
       at, stale, cited_as) VALUES (?,?,?,?,?,?,?,?,0,'text')`, id, sha, bundle, extent.kind, canonicalExtent(extent), "ref", "member:ann", AT);
   const page0 = { kind: "pdf-page", page: 0 }, column = { kind: "sheet-range", sheet: "S", range: "A2:A3" };
   mint(c.sha, page0, "INFO-A", "CID-PAGE0");
   mint(x.sha, column, "INFO-A", "CID-COLUMN");
-  find(w, { scope: { capture: c.sha }, kinds: ["term"], term: "x" });
+  ask(w, { scope: { capture: c.sha }, kinds: ["term"], term: "x" });
   const rows = w.count("content");
   const ans = find(w, { scope: { ids: [c.sha, x.sha] }, kinds: ["money"] });
   const items = kindOf(ans, "money").items;
-  const cited = items.find((m) => m.extent && m.extent.page === 0), uncited = items.find((m) => m.extent && m.extent.page === 1);
+  const cited = must(items.find((m) => m.extent && m.extent.page === 0), "cited"), uncited = must(items.find((m) => m.extent && m.extent.page === 1), "uncited");
   assert.deepEqual([cited.content_id, cited.content_held], ["CID-PAGE0", true], "a passage cited earlier answers its content id");
   assert.deepEqual([uncited.content_id, uncited.content_held], [null, false], "control: an uncited passage answers null");
-  const table = items.find((m) => m.table);
+  const table = must(items.find((m) => m.table), "table item");
   assert.deepEqual([table.content_id, table.content_held], ["CID-COLUMN", true], "a table item is keyed on its table.extent");
   assert.equal(w.count("content"), rows, "a find mints nothing");
   /* A row minted in a bundle the viewer may not see is no row to them; the participant sees it. */
   const proj = w.project("Hidden", "ann", { captures: [] });
   mint(c.sha, { kind: "pdf-page", page: 1 }, proj, "CID-HIDDEN");
-  assert.equal(kindOf(find(w, { scope: { capture: c.sha }, kinds: ["money"] }), "money").items.find((m) => m.extent.page === 1).content_id, null);
-  assert.equal(kindOf(w.rb.findIn({ viewer: V("ann"), scope: { capture: c.sha }, kinds: ["money"] }), "money").items.find((m) => m.extent.page === 1).content_id, "CID-HIDDEN");
+  assert.equal(must(kindOf(find(w, { scope: { capture: c.sha }, kinds: ["money"] }), "money").items.find((m) => extentOf(m).page === 1), "page 1").content_id, null);
+  assert.equal(must(kindOf(found(w.rb.findIn({ viewer: V("ann"), scope: { capture: c.sha }, kinds: ["money"] })), "money").items.find((m) => extentOf(m).page === 1), "page 1").content_id, "CID-HIDDEN");
 });
 
 test("R7 (T50; N1183): a match's words keep a passage's line breaks — a run of whitespace holding a line break is one line break, any other run one space; the 500-character cut at a word is unchanged; a passage with no line break answers the words it did", () => {
@@ -130,8 +164,8 @@ test("R7 (T50; N1183): a match's words keep a passage's line breaks — a run of
   w.unit(c.sha, "INFO-T", 2, "Pothole crews work on  weekdays only.", para(2));
   const items = kindOf(find(w, { scope: { capture: c.sha }, kinds: ["term"], term: "pothole" }), "term").items;
   assert.equal(items.length, 2, "the whole word, never potholes");
-  assert.equal(items[0].words, "Pothole report closure\nThe city received 1,200 reports.");
-  assert.equal(items[1].words, "Pothole crews work on weekdays only.", "control: no line break, one space for a run of spaces");
+  assert.equal(must(items[0], "item 0").words, "Pothole report closure\nThe city received 1,200 reports.");
+  assert.equal(must(items[1], "item 1").words, "Pothole crews work on weekdays only.", "control: no line break, one space for a run of spaces");
   assert.equal(cutWords("a  b\r\n\r\n c d"), "a b\nc\nd");
   const long = `${"word ".repeat(80)}\n${"more ".repeat(80)}end`;
   const cut = cutWords(long);
@@ -140,7 +174,9 @@ test("R7 (T50; N1183): a match's words keep a passage's line breaks — a run of
 });
 
 /* A sheet's reading as office-readers R30 states it: cells with their source, value, type, declared, cached and formula. */
-const cellOf = (sheet) => (a, value, type = "text", { formula = null, cached = null } = {}) =>
+/** @param {string} sheet */
+const cellOf = (sheet) => /** @param {string} a @param {string | null} value @param {string} [type] @param {{ formula?: string | null, cached?: string | null }} [more] */
+  (a, value, type = "text", { formula = null, cached = null } = {}) =>
   ({ source: { kind: "sheet-cell", ref: `${sheet}!${a}`, sheet, cell: a }, value, type, declared: null, cached, formula });
 
 test("R8 (T50; N1191 (b)): a match found in a sheet names its sheet, the row's sheet-range and the row's cells in column order; a formula cell with no cached value is listed with value null, its formula and cached null, and its address in not_calculated; a formula with a cached value answers that value and is not", () => {
@@ -154,22 +190,24 @@ test("R8 (T50; N1191 (b)): a match found in a sheet names its sheet, the row's s
   w.unit(x.sha, "INFO-X", 0, "Item Amount Paving 1200 Total Grand sum 45", { kind: "sheet-range", sheet: "Budget", range: "A1:B11" });
   const hit = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["term"], term: "Total" }), "term").items;
   assert.equal(hit.length, 1);
-  assert.deepEqual([hit[0].sheet, hit[0].extent, hit[0].words, hit[0].not_calculated, hit[0].cells_truncated],
+  const hit0 = must(hit[0], "hit");
+  assert.deepEqual([hit0.sheet, hit0.extent, hit0.words, hit0.not_calculated, hit0.cells_truncated],
     ["Budget", { kind: "sheet-range", sheet: "Budget", range: "A10:B10" }, "Total", ["B10"], false]);
-  assert.deepEqual(hit[0].cells, [{ cell: "A10", value: "Total", type: "text" },
+  assert.deepEqual(hit0.cells, [{ cell: "A10", value: "Total", type: "text" },
     { cell: "B10", value: null, type: "number", formula: "SUM(B2:B9)", cached: null }]);
-  assert.deepEqual([hit[0].title, hit[0].content_held], ["The budget", false]);
+  assert.deepEqual([hit0.title, hit0.content_held], ["The budget", false]);
   /* Control: a formula with a cached value answers that value and is not in not_calculated. */
-  const ctl = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["term"], term: "Grand sum" }), "term").items[0];
+  const ctl = must(kindOf(find(w, { scope: { capture: x.sha }, kinds: ["term"], term: "Grand sum" }), "term").items[0], "control");
   assert.deepEqual(ctl.cells, [{ cell: "A11", value: "Grand sum", type: "text" }, { cell: "B11", value: "45", type: "number" }]);
-  assert.deepEqual([ctl.not_calculated, ctl.extent.range], [[], "A11:B11"]);
+  assert.deepEqual([ctl.not_calculated, extentOf(ctl).range], [[], "A11:B11"]);
   /* A cell found by its amount (money) names its row's cells too, a sheet-cell extent kept. */
   const y = w.cap("fees.xlsx", "fees bytes");
   w.doc("INFO-Y", {}, { captures: [y] });
   const F = cellOf("Fees");
   w.read(y, "INFO-Y", { cells: { Fees: [F("A1", "Item"), F("B1", "Note"), F("A2", "Paving"), F("B2", "about $30 extra")] } });
   const money = kindOf(find(w, { scope: { capture: y.sha }, kinds: ["money"] }), "money").items;
-  assert.deepEqual([money[0].sheet, money[0].extent, money[0].cells.map((c) => c.cell)], ["Fees", { kind: "sheet-cell", sheet: "Fees", cell: "B2" }, ["A2", "B2"]]);
+  const money0 = must(money[0], "amount");
+  assert.deepEqual([money0.sheet, money0.extent, must(money0.cells, "cells").map((c) => c.cell)], ["Fees", { kind: "sheet-cell", sheet: "Fees", cell: "B2" }, ["A2", "B2"]]);
   /* A formula whose cached value the file does not carry is never read as an amount or counted as an empty string. */
   const z = w.cap("calc.xlsx", "calc bytes");
   w.doc("INFO-Z", {}, { captures: [z] });
@@ -185,25 +223,26 @@ test("R8 (T50): a CSV hit answers its row as separate cells; a row of more than 
   const C = cellOf("reports");
   w.read(f, "INFO-C", { cells: { reports: [C("A1", "Kind"), C("B1", "Count"), C("C1", "State"), C("A3", "Pothole"), C("B3", "1200"), C("C3", "closed")] } });
   w.unit(f.sha, "INFO-C", 0, "Kind Count State Pothole 1200 closed", { kind: "sheet-range", sheet: "reports", range: "A1:C3" });
-  const row = kindOf(find(w, { scope: { capture: f.sha }, kinds: ["term"], term: "pothole" }), "term").items[0];
-  assert.deepEqual([row.sheet, row.extent.range, row.cells.map((c) => [c.cell, c.value])], ["reports", "A3:C3", [["A3", "Pothole"], ["B3", "1200"], ["C3", "closed"]]]);
+  const row = must(kindOf(find(w, { scope: { capture: f.sha }, kinds: ["term"], term: "pothole" }), "term").items[0], "row");
+  assert.deepEqual([row.sheet, extentOf(row).range, must(row.cells, "cells").map((c) => [c.cell, c.value])], ["reports", "A3:C3", [["A3", "Pothole"], ["B3", "1200"], ["C3", "closed"]]]);
   /* More than 50 cells in one row. */
   const g = w.cap("wide.xlsx", "wide bytes");
   w.doc("INFO-W", {}, { captures: [g] });
   const W = cellOf("Wide");
+  /** @param {number} i */
   const colName = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
-  const cells = Array.from({ length: FIND_ROW_CELLS_MAX + 4 }, (_, i) => W(`${colName(i)}1`, i === 0 ? "Wideword" : `v${i}`));
+  const cells = Array.from({ length: FIND_ROW_CELLS_MAX + 4 }, /** @param {unknown} _ @param {number} i */ (_, i) => W(`${colName(i)}1`, i === 0 ? "Wideword" : `v${i}`));
   w.read(g, "INFO-W", { cells: { Wide: cells } });
   w.unit(g.sha, "INFO-W", 0, "Wideword v1 v2", { kind: "sheet-range", sheet: "Wide", range: "A1:BB1" });
-  const wideHit = kindOf(find(w, { scope: { capture: g.sha }, kinds: ["term"], term: "wideword" }), "term").items[0];
-  assert.deepEqual([wideHit.cells.length, wideHit.cells_truncated], [FIND_ROW_CELLS_MAX, true]);
-  assert.equal(wideHit.extent.range, `A1:${colName(FIND_ROW_CELLS_MAX + 3)}1`, "the row's range names every column, the list is cut");
+  const wideHit = must(kindOf(find(w, { scope: { capture: g.sha }, kinds: ["term"], term: "wideword" }), "term").items[0], "wide hit");
+  assert.deepEqual([must(wideHit.cells, "cells").length, wideHit.cells_truncated], [FIND_ROW_CELLS_MAX, true]);
+  assert.equal(extentOf(wideHit).range, `A1:${colName(FIND_ROW_CELLS_MAX + 3)}1`, "the row's range names every column, the list is cut");
   /* No typed cells held: the unit's own range, with why. */
   const n = w.cap("big.xlsx", "big bytes");
   w.doc("INFO-B", {}, { captures: [n] });
   w.read(n, "INFO-B");
   w.unit(n.sha, "INFO-B", 0, "Item Amount Paving 1200 Total", { kind: "sheet-range", sheet: "Big", range: "A1:B9" });
-  const bare = kindOf(find(w, { scope: { capture: n.sha }, kinds: ["term"], term: "total" }), "term").items[0];
+  const bare = must(kindOf(find(w, { scope: { capture: n.sha }, kinds: ["term"], term: "total" }), "term").items[0], "bare");
   assert.deepEqual([bare.sheet, bare.extent, bare.cells, typeof bare.cells_why], ["Big", { kind: "sheet-range", sheet: "Big", range: "A1:B9" }, null, "string"]);
 });
 
@@ -217,20 +256,21 @@ test("R8 (T51; N1238; K3775; SCREENS-DAILY #7 J2): every match found in a sheet 
     C("A11", "Late"), C("C11", "2026-03-05", "date")] } });
   w.unit(x.sha, "INFO-X", 0, "Item Amount Paving Total Late", { kind: "sheet-range", sheet: "Budget", range: "A1:C11" });
   const total = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["term"], term: "Total" }), "term").items;
-  assert.deepEqual([total.length, total[0].row, total[0].extent.range], [1, 10, "A10:B10"], "the workbook row Total | =SUM(B2:B9) answers row 10");
-  const cell = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["money"] }), "money").items.find((m) => m.extent.kind === "sheet-cell");
-  assert.deepEqual([cell.extent.cell, cell.row, cell.sheet], ["B7", 7, "Budget"], "a cell B7 found as a sheet-cell answers row 7");
-  const column = kindOf(find(w, { scope: { capture: x.sha }, kinds: ["dates"] }), "dates").items.find((m) => m.table);
-  assert.deepEqual([column.table.column, column.row, Object.hasOwn(column, "row")], ["C", null, true], "a date column result answers row null");
+  const total0 = must(total[0], "total");
+  assert.deepEqual([total.length, total0.row, extentOf(total0).range], [1, 10, "A10:B10"], "the workbook row Total | =SUM(B2:B9) answers row 10");
+  const cell = must(kindOf(find(w, { scope: { capture: x.sha }, kinds: ["money"] }), "money").items.find((m) => extentOf(m).kind === "sheet-cell"), "cell");
+  assert.deepEqual([extentOf(cell).cell, cell.row, cell.sheet], ["B7", 7, "Budget"], "a cell B7 found as a sheet-cell answers row 7");
+  const column = must(kindOf(find(w, { scope: { capture: x.sha }, kinds: ["dates"] }), "dates").items.find((m) => m.table), "column");
+  assert.deepEqual([must(column.table, "table").column, column.row, Object.hasOwn(column, "row")], ["C", null, true], "a date column result answers row null");
   /* A CSV hit alike. */
   const R = cellOf("reports");
   w.read(f, "INFO-X", { cells: { reports: [R("A1", "Kind"), R("A3", "Pothole"), R("B3", "1200")] } });
   w.unit(f.sha, "INFO-X", 0, "Kind Pothole 1200", { kind: "sheet-range", sheet: "reports", range: "A1:B3" });
-  assert.equal(kindOf(find(w, { scope: { capture: f.sha }, kinds: ["term"], term: "pothole" }), "term").items[0].row, 3);
+  assert.equal(must(kindOf(find(w, { scope: { capture: f.sha }, kinds: ["term"], term: "pothole" }), "term").items[0], "CSV hit").row, 3);
   /* No typed cells held: the unit's own range, no row to name. */
   w.read(n, "INFO-X");
   w.unit(n.sha, "INFO-X", 0, "Item Amount Paving 1200 Total", { kind: "sheet-range", sheet: "Big", range: "A1:B9" });
-  const bare = kindOf(find(w, { scope: { capture: n.sha }, kinds: ["term"], term: "total" }), "term").items[0];
+  const bare = must(kindOf(find(w, { scope: { capture: n.sha }, kinds: ["term"], term: "total" }), "term").items[0], "bare");
   assert.deepEqual([bare.cells, bare.row, Object.hasOwn(bare, "row")], [null, null, true]);
   /* Control: a text file's match carries no row key, in any kind. */
   w.read(t, "INFO-X");
@@ -242,26 +282,41 @@ test("R8 (T51; N1238; K3775; SCREENS-DAILY #7 J2): every match found in a sheet 
 
 /* R9: entities' name lookup as the host hands it: the real module's `namingIn`, and `aliasesOf` (its R55) over its alias
    table (standing aliases of the kinds asked, in entity id then alias order), until the provider's own is merged. */
+/** @typedef {ReadWorld & { entities: Entities }} FollowedWorld */
+/** @param {SqlValue | undefined} v @returns {string} */
+const text = (v) => { if (typeof v !== "string") throw new Error(`not a text: ${String(v)}`); return v; };
+/** @param {FixtureRow} r @returns {HeldAlias} */
+const heldAlias = (r) => ({ entity_id: text(r.entity_id), kind: text(r.kind), label: text(r.label), alias: text(r.alias) });
+/** @param {{ extra?: string[] }} [options] @returns {FollowedWorld} */
 function followed({ extra = [], ...opts } = {}) {
-  let ents = null, w = null;
+  /** @type {Entities | null} */
+  let ents = null;
+  /** @type {World | null} */
+  let w = null;
+  const entsMade = () => must(ents, "entities");
+  const worldMade = () => must(w, "world");
+  /** @type {EntitiesPort} */
   const facade = {
-    namingIn: (a) => ents.namingIn(a),
+    namingIn: (a) => entsMade().namingIn(a),
     aliasesOf: ({ kinds }) => {
-      const aliases = w.rows(`SELECT e.entity_id, e.kind, e.label, a.alias FROM entity_aliases a JOIN entities e ON e.entity_id = a.entity_id
+      const aliases = worldMade().rows(`SELECT e.entity_id, e.kind, e.label, a.alias FROM entity_aliases a JOIN entities e ON e.entity_id = a.entity_id
                                WHERE a.withdrawn_at IS NULL AND e.kind IN (${kinds.map(() => "?").join(",")})
-                               ORDER BY e.entity_id, a.alias_norm`, ...kinds);
-      return { ok: true, aliases: [...aliases, ...extra.map((a) => ({ ...(aliases[0] || { entity_id: "ENT-X", kind: "person", label: "x" }), alias: a }))],
+                               ORDER BY e.entity_id, a.alias_norm`, ...kinds).map(heldAlias);
+      const page = { ok: true, aliases: [...aliases, ...extra.map((a) => ({ ...(aliases[0] || { entity_id: "ENT-X", kind: "person", label: "x" }), alias: a }))],
                limit: 1000, truncated: false, next: null };
+      return page;
     },
   };
-  w = world({ before: (x) => { ents = entitiesOf(x.host, { record: x.record, membership: x.membership }); },
+  const made = world({ before: (x) => { ents = entitiesOf(x.host, { record: x.record, membership: x.membership }); },
               deps: { get entities() { return facade; }, recorders: quiet() }, ...opts });
-  w.entities = ents;
-  if (typeof ents.migrate === "function") ents.migrate();
-  w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "member:ann");
-  w.read = (cap, bundleId) => w.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type, reader_version, found,
+  w = made;
+  const entities = entsMade();
+  if (typeof entities.migrate === "function") entities.migrate();
+  made.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "member:ann");
+  /** @type {ReadFn} */
+  const read = (cap, bundleId) => made.st.sql.exec(`INSERT OR REPLACE INTO readings (capture_sha, bundle_id, content_type, reader_version, found,
       entity_count, reading, at) VALUES (?,?,?,1,0,0,?,?)`, cap.sha, bundleId, "generic", JSON.stringify({ content_type: "generic", entities: [] }), AT);
-  return w;
+  return Object.assign(made, { entities, read });
 }
 
 test("R9 (T50; N1193): people also finds a held alias of a registered person or office in the words of the scope's text units — once per (unit, entity), correspondence name_in_passage; the first name alone is not found, a withdrawn alias is not, a name two entities hold lists each, an alias that folds to nothing is skipped", () => {
@@ -284,12 +339,12 @@ test("R9 (T50; N1193): people also finds a held alias of a registered person or 
   const resolutions = w.count("resolutions");
   const ans = find(w, { scope: { capture: c.sha }, kinds: ["people"] });
   const people = kindOf(ans, "people").items;
-  const seen = people.map((p) => [p.extent.para, p.entity.entity_id, p.correspondence, p.matched_alias]);
+  const seen = people.map((p) => [extentOf(p).para, must(p.entity, "entity").entity_id, p.correspondence, p.matched_alias]);
   assert.deepEqual(seen.filter((s) => s[1] === jane.entity_id), [[0, jane.entity_id, "name_in_passage", "Jane Roe"], [1, jane.entity_id, "name_in_passage", "Jane Roe"]],
     "Jane Roe is found in the two passages that name her, once each however many times; not in the third (the first name alone)");
   assert.deepEqual(seen.filter((s) => s[0] === 3).map((s) => s[1]).sort(), [lee1.entity_id, lee2.entity_id].sort(), "a name two entities hold lists each");
   assert.ok(people.every((p) => p.kind === "people" && p.capture_sha === c.sha && p.origin === "search" && typeof p.words === "string"));
-  assert.ok(!people.some((p) => p.entity.entity_id === org.entity_id), "an institution is not a person or office");
+  assert.ok(!people.some((p) => must(p.entity, "entity").entity_id === org.entity_id), "an institution is not a person or office");
   assert.ok(!people.some((p) => p.matched_alias === "A. Pseudonym"), "a withdrawn alias is not found");
   assert.equal(w.count("resolutions"), resolutions, "nothing is resolved");
   assert.equal(kindOf(ans, "people").nothing, false);
@@ -310,11 +365,11 @@ test("R9 (T50): a reference already found for the same entity in the same unit i
   w.unit(c.sha, "INFO-M", 1, "Jane Roe moved the item.");
   const jane = w.entities.createEntity({ kind: "person", label: "Jane Roe", note: "n", declaredBy: "member:ann" });
   const people = kindOf(find(w, { scope: { ids: ["INFO-M"] }, kinds: ["people"] }), "people");
-  assert.deepEqual(people.items.map((p) => [p.capture_sha, p.extent.kind, p.extent.page ?? null, p.correspondence]),
+  assert.deepEqual(people.items.map((p) => [p.capture_sha, extentOf(p).kind, extentOf(p).page ?? null, p.correspondence]),
     [[c.sha, "pdf-page", 0, "name"], [c.sha, "pdf-page", 1, "name_in_passage"]],
     "page 0's reference stays (the stronger correspondence) and page 1's passage adds the name");
-  assert.ok(people.items.every((p) => p.entity.entity_id === jane.entity_id));
+  assert.ok(people.items.every((p) => must(p.entity, "entity").entity_id === jane.entity_id));
   assert.deepEqual(people.not_read.map((n) => n.capture_sha), [d.sha]);
-  assert.match(people.not_read[0].why, /no text/);
+  assert.match(must(people.not_read[0], "not read").why, /no text/);
   assert.equal(people.nothing, false);
 });

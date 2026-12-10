@@ -3,9 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, actionMd, CP } from "./fixture.mjs";
+/** @import { Row } from "./fixture.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+/** What the helpers below read of a world: its actions and its rows. @typedef {{a: Actions, rows: (q: string, ...x: unknown[]) => Row[]}} Reads */
 
 const projectMd = ["---", "object_type: project", "title: Contract records", "current_state: forming",
   'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "---", "", "A project.", ""].join("\n");
+/** @type {unknown} the project's id, as promotion answered it */
 let PROJECT = null;
 const actionDoc = () => actionMd("ACTN-2026-0000-new", [...CP, "action_kind: records_request", `project: ${PROJECT}`]);
 
@@ -19,7 +23,9 @@ function setup() {
   assert.equal(w.membership.participationWrite("invite", { projectId: PROJECT, memberId: "invitee", by: "owner" }), true);
   return w;
 }
+/** @param {Reads} w */
 const bundles = (w) => w.rows(`SELECT bundle_id FROM bundles WHERE object_type='action' ORDER BY bundle_id`).map((r) => r.bundle_id);
+/** @param {Reads} w @param {string} who */
 const create = (w, who) => w.a.actionCreate({ document: actionDoc(), viewer: who ? V(who) : null, author: who ? V(who) : null });
 
 test("R47 actionCreate of an action into a project by a member who is neither in it nor invited is refused PROMOTE_NOT_A_PARTICIPANT and writes nothing", () => {

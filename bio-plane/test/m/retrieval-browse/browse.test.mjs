@@ -9,17 +9,44 @@ import { BROWSE_KINDS, BROWSE_ONLY, BROWSE_LIMIT_DEFAULT, BROWSE_LIMIT_MAX } fro
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
 
+/** @import { World } from './fixture.mjs' */
+/** @import { SqlValue } from '../../../src/retrieval-browse/index.mjs' */
+/** @import { BrowseArgs, BrowseAnswer, BrowseFound, BrowseRefusal } from '../../../src/retrieval-browse/browse.mjs' */
+/** @import { BrowseMarksArgs, BrowseMarksFn, Registration } from '../../../src/retrieval-browse/marks.mjs' */
+/** @import { ListenerRefused } from '../../../src/member-roster/index.mjs' */
+/** @import { Entities, CreateAnswer } from '../../../src/entities/index.mjs' */
+
+/** The value, or a throw where there is none. @template T @param {T | undefined} v @returns {T} */
+function must(v) { if (v === undefined) throw new Error("expected a value, found none"); return v; }
+/** A browse that answered, or a throw showing its refusal. @param {BrowseAnswer} a @returns {BrowseFound} */
+function listed(a) { if (a.ok !== true) throw new Error(JSON.stringify(a)); return a; }
+/** A browse's refusal, or a throw showing the answer. @param {BrowseAnswer} a @returns {BrowseRefusal} */
+function refused(a) { if (a.ok !== false) throw new Error(JSON.stringify(a)); return a; }
+/** A registration's refusal, or a throw showing the answer. @param {Registration} a @returns {ListenerRefused} */
+function regRefused(a) { if (a.ok !== false) throw new Error(JSON.stringify(a)); return a; }
+/** The entity a registration made, or a throw showing its refusal. @param {CreateAnswer} a @returns {string} */
+function entityIdOf(a) { if (!a.ok) throw new Error(JSON.stringify(a)); return must(a.entity_id); }
+
+/** @param {number} d */
 const T = (d) => `2026-10-${String(d).padStart(2, "0")}T00:00:00Z`;
-const browse = (w, args, viewer = V("vera")) => w.rb.browse({ viewer, ...args });
+/** @param {World} w @param {BrowseArgs} args @param {string} [viewer] @returns {BrowseAnswer} */
+const ask = (w, args, viewer = V("vera")) => w.rb.browse({ viewer, ...args });
+/** @param {World} w @param {BrowseArgs} args @param {string} [viewer] @returns {BrowseFound} */
+const browse = (w, args, viewer = V("vera")) => listed(ask(w, args, viewer));
+/** @param {World} w */
 const tableCounts = (w) => w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE '%fts%' ORDER BY name`)
-  .map((t) => [t.name, w.count(t.name)]);
+  .map((t) => [t.name, w.count(String(t.name))]);
 
 /* A document (Oct 5), a question (Oct 3), an action (Oct 4), a plan (Oct 6) and a person (Oct 7), every one visible to
    vera, and one document only ann sees (a project's), newest of all. */
+/** @returns {World & {entities: Entities, person: string, org: string}} */
 function corpus() {
-  let ents = null;
-  const w = world({ before: (x) => { ents = entitiesOf(x.host, { record: x.record, membership: x.membership }); } });
-  w.entities = ents;
+  /** @type {{entities: Entities | null}} */
+  const made = { entities: null };
+  const base = world({ before: (x) => { made.entities = entitiesOf(x.host, { record: x.record, membership: x.membership }); } });
+  const ents = made.entities;
+  if (!ents) throw new Error("the world made no entities");
+  const w = Object.assign(base, { entities: ents, person: "", org: "" });
   if (typeof ents.migrate === "function") ents.migrate();
   w.doc("INFO-D", { title: "The budget", last_updated: T(5) });
   w.doc("INQ-Q", { object_type: "inquiry", title: "Who pays?", last_updated: T(3) });
@@ -27,19 +54,23 @@ function corpus() {
   w.doc("PLAN-P", { object_type: "action_plan", title: "The plan", last_updated: T(6) });
   const p = w.entities.createEntity({ kind: "person", label: "Jane Roe", note: "n", declaredBy: "member:ann" });
   const o = w.entities.createEntity({ kind: "institution", label: "The Clerk's office", note: "n", declaredBy: "member:ann" });
-  w.st.sql.exec(`UPDATE entities SET at = ? WHERE entity_id = ?`, T(7), p.entity_id);
-  w.st.sql.exec(`UPDATE entities SET at = ? WHERE entity_id = ?`, T(2), o.entity_id);
-  w.person = p.entity_id; w.org = o.entity_id;
+  w.st.sql.exec(`UPDATE entities SET at = ? WHERE entity_id = ?`, T(7), entityIdOf(p));
+  w.st.sql.exec(`UPDATE entities SET at = ? WHERE entity_id = ?`, T(2), entityIdOf(o));
+  w.person = entityIdOf(p); w.org = entityIdOf(o);
   return w;
 }
 /** The marks read as R11 states it: `{viewer, only, limit}` answers the ids marked, `{viewer, ids}` the marks of those ids. */
+/** @typedef {{id: string, by: string, at: string, note: string | null}} StubFlag a flag the stub holds */
+/** @param {{watches?: {[viewer: string]: ReadonlyArray<SqlValue>}, flags?: StubFlag[]}} [options]
+ *  @returns {{calls: BrowseMarksArgs[], fn: BrowseMarksFn}} */
 function marks({ watches = {}, flags = [] } = {}) {
+  /** @type {BrowseMarksArgs[]} */
   const calls = [];
   return {
     calls,
     fn(a) {
       calls.push(a);
-      if (a.ids) return { watched: a.ids.filter((id) => (watches[a.viewer] || []).includes(id)),
+      if ("ids" in a) return { watched: a.ids.filter((id) => (watches[a.viewer] || []).includes(id)),
                           flagged: flags.filter((f) => a.ids.includes(f.id)) };
       return a.only === "watched" ? { items: [...(watches[a.viewer] || [])], truncated: false } : { items: [...flags], truncated: false };
     },
@@ -80,12 +111,13 @@ test("R10 (T50; N1092): new_since needs since and lists only what changed strict
   assert.deepEqual(all.items.filter((i) => i.new).map((i) => i.id), [w.person, "PLAN-P"], "since without only marks new and lists all");
   assert.equal(browse(w, {}).items.some((i) => i.new), false, "new is true only when since was given");
   const before = tableCounts(w);
-  const why = (args, viewer) => w.rb.browse({ viewer, ...args }).reason;
+  /** @param {BrowseArgs} args @param {unknown} viewer */
+  const why = (args, viewer) => refused(w.rb.browse({ viewer, ...args })).reason;
   assert.equal(why({}, null), "VIEWER_MISSING");
   assert.equal(why({}, ""), "VIEWER_MISSING");
-  const unknown = browse(w, { kinds: ["document", "vibes"], only: "bogus", since: "nope" });
+  const unknown = refused(ask(w, { kinds: ["document", "vibes"], only: "bogus", since: "nope" }));
   assert.deepEqual([unknown.reason, unknown.kinds], ["KIND_UNKNOWN", BROWSE_KINDS]);
-  const only = browse(w, { only: "bogus", since: "nope" });
+  const only = refused(ask(w, { only: "bogus", since: "nope" }));
   assert.deepEqual([only.reason, only.only], ["ONLY_UNKNOWN", BROWSE_ONLY]);
   assert.equal(why({ only: "new_since" }, V("vera")), "NO_SINCE");
   assert.equal(why({ only: "new_since", since: "" }, V("vera")), "NO_SINCE");
@@ -98,13 +130,13 @@ test("R10 (T50; N1092): a bundle the gate does not pass is neither listed nor co
   const w = corpus();
   const proj = w.project("Ann's secret", "ann");
   w.doc("INFO-HIDE", { project: proj, title: "Filed in the secret project", last_updated: T(9) }, { author: V("ann") });
-  const mine = w.rb.browse({ viewer: V("ann") });
+  const mine = listed(w.rb.browse({ viewer: V("ann") }));
   assert.ok(mine.items.some((i) => i.id === "INFO-HIDE"));
   const theirs = browse(w, {});
   assert.ok(!theirs.items.some((i) => i.id === "INFO-HIDE") && theirs.count === 6, "vera sees six and not the one filed in a project she may not see");
   assert.deepEqual(browse(w, { kinds: ["document"], limit: 1 }).truncated, false);
   for (const viewer of ["garbage", "nobody"]) {
-    const none = w.rb.browse({ viewer });
+    const none = listed(w.rb.browse({ viewer }));
     assert.deepEqual([none.ok, none.count, none.items, none.truncated, none.next], [true, 0, [], false, null], viewer);
   }
   assert.equal(w.rb.browse({ viewer: MACHINE }).ok, true);
@@ -120,14 +152,16 @@ test("R10 (T50; N1092): a bundle the gate does not pass is neither listed nor co
 test("R11 (T50; N1092): registerBrowseMarks — a malformed registration, and a second whoever makes it, are refused through membership's listenerRefusal; with a registered stub only: watched lists the viewer's own watches and none of another member's, only: flagged every flag, and a flag shows by, at and note to every viewer who sees the item", () => {
   const w = corpus();
   const r = w.rb;
-  for (const [m, f] of [["", () => {}], [null, () => {}], ["following", null], ["following", "fn"]])
-    assert.deepEqual(r.registerBrowseMarks(m, f), listenerRefusal(null, m, f), `${m} ${typeof f}`);
+  /** @type {ReadonlyArray<[unknown, unknown]>} the malformed registrations: a wrong module name or a listener that is no function */
+  const malformed = [["", () => {}], [null, () => {}], ["following", null], ["following", "fn"]];
+  for (const [m, f] of malformed)
+    assert.deepEqual(r.registerBrowseMarks(m, /** @type {BrowseMarksFn} a deliberately wrong listener, to be refused */ (f)), listenerRefusal(null, m, f), `${m} ${typeof f}`);
   const stub = marks({ watches: { [V("vera")]: ["INFO-D", w.person], [V("ann")]: ["PLAN-P"] },
                        flags: [{ id: "ACT-A", by: V("ann"), at: T(8), note: "check the date" }, { id: "INFO-D", by: V("vera"), at: T(9), note: null }] });
   assert.equal(r.registerBrowseMarks("following", stub.fn).ok, true);
   const again = () => {};
   assert.deepEqual(r.registerBrowseMarks("following", again), listenerRefusal({ module: "following" }, "following", again));
-  assert.equal(r.registerBrowseMarks("queue", again).reason, "LISTENER_DECLARED", "the slot takes one registration whoever makes it");
+  assert.equal(regRefused(r.registerBrowseMarks("queue", again)).reason, "LISTENER_DECLARED", "the slot takes one registration whoever makes it");
   const watched = browse(w, { only: "watched" });
   assert.deepEqual(watched.items.map((i) => [i.id, i.watched]), [[w.person, true], ["INFO-D", true]], "the viewer's own, never ann's PLAN-P");
   assert.equal(watched.undetermined, undefined);
@@ -137,10 +171,10 @@ test("R11 (T50; N1092): registerBrowseMarks — a malformed registration, and a 
     ["ACT-A", { by: V("ann"), at: T(8), note: "check the date" }]]);
   /* Every viewer who sees the item sees the flag; a plain browse shows both marks on each item. */
   const plain = browse(w, {}, V("ann"));
-  assert.deepEqual(plain.items.find((i) => i.id === "ACT-A").flagged, { by: V("ann"), at: T(8), note: "check the date" });
-  assert.equal(plain.items.find((i) => i.id === "INFO-D").watched, false, "ann does not watch INFO-D");
-  assert.equal(plain.items.find((i) => i.id === "PLAN-P").watched, true);
-  assert.ok(stub.calls.some((c) => Array.isArray(c.ids) && c.ids.length <= BROWSE_LIMIT_MAX));
+  assert.deepEqual(must(plain.items.find((i) => i.id === "ACT-A")).flagged, { by: V("ann"), at: T(8), note: "check the date" });
+  assert.equal(must(plain.items.find((i) => i.id === "INFO-D")).watched, false, "ann does not watch INFO-D");
+  assert.equal(must(plain.items.find((i) => i.id === "PLAN-P")).watched, true);
+  assert.ok(stub.calls.some((c) => "ids" in c && Array.isArray(c.ids) && c.ids.length <= BROWSE_LIMIT_MAX));
   /* kinds narrows the marked list too. */
   assert.deepEqual(browse(w, { only: "watched", kinds: ["entity"] }).items.map((i) => i.id), [w.person]);
   /* new_since beside a mark. */
@@ -151,34 +185,36 @@ test("R11, R10 (T50; N1092): with no module registered only: watched and only: f
   const w = corpus();
   for (const only of ["watched", "flagged"]) {
     const none = browse(w, { only });
-    assert.deepEqual([none.ok, none.items, none.count, typeof none.undetermined.why], [true, [], 0, "string"], only);
+    assert.deepEqual([none.ok, none.items, none.count, typeof must(none.undetermined).why], [true, [], 0, "string"], only);
   }
   const plainNone = browse(w, {});
   assert.equal(plainNone.count, 6);
   assert.ok(plainNone.items.every((i) => i.watched === false && i.flagged === null));
-  assert.equal(typeof plainNone.undetermined.why, "string", "the marks cannot be read, and the answer says so");
+  assert.equal(typeof must(plainNone.undetermined).why, "string", "the marks cannot be read, and the answer says so");
+  /** @type {unknown[]} */
   const unhandled = [];
+  /** @param {unknown} e */
   const onUnhandled = (e) => unhandled.push(e);
   process.on("unhandledRejection", onUnhandled);
   assert.equal(w.rb.registerBrowseMarks("following", (a) => {
-    if (a.only) throw new Error("watch table gone");
+    if ("only" in a && a.only) throw new Error("watch table gone");
     return Promise.reject(new Error("later"));
   }).ok, true);
   const thrown = browse(w, { only: "watched" });
-  assert.deepEqual([thrown.items, typeof thrown.undetermined.why], [[], "string"]);
-  assert.match(thrown.undetermined.why, /threw/);
+  assert.deepEqual([thrown.items, typeof must(thrown.undetermined).why], [[], "string"]);
+  assert.match(must(thrown.undetermined).why, /threw/);
   const promise = browse(w, {});
   assert.equal(promise.count, 6);
   assert.ok(promise.items.every((i) => i.watched === false && i.flagged === null));
-  assert.match(promise.undetermined.why, /promise/);
+  assert.match(must(promise.undetermined).why, /promise/);
   await new Promise((r) => setTimeout(r, 20));
   process.off("unhandledRejection", onUnhandled);
   assert.deepEqual(unhandled, [], "a rejecting read leaves no unhandled rejection");
   /* Another shape. */
   const w2 = corpus();
-  w2.rb.registerBrowseMarks("following", (a) => (a.ids ? { watched: "no", flagged: [] } : { items: "no", truncated: false }));
-  assert.match(browse(w2, { only: "flagged" }).undetermined.why, /another shape/);
-  assert.match(browse(w2, {}).undetermined.why, /another shape/);
+  w2.rb.registerBrowseMarks("following", (a) => ("ids" in a ? { watched: "no", flagged: [] } : { items: "no", truncated: false }));
+  assert.match(must(browse(w2, { only: "flagged" }).undetermined).why, /another shape/);
+  assert.match(must(browse(w2, {}).undetermined).why, /another shape/);
   /* Control: a flagged item the viewer may not see is not listed, and counted nowhere. */
   const w3 = corpus();
   const proj = w3.project("Ann's secret", "ann");
@@ -186,5 +222,5 @@ test("R11, R10 (T50; N1092): with no module registered only: watched and only: f
   w3.rb.registerBrowseMarks("following", marks({ flags: [{ id: "INFO-HIDE", by: V("ann"), at: T(8), note: "n" }, { id: "INFO-D", by: V("ann"), at: T(8), note: "n" }] }).fn);
   const flagged = browse(w3, { only: "flagged" });
   assert.deepEqual([flagged.items.map((i) => i.id), flagged.count, flagged.truncated], [["INFO-D"], 1, false]);
-  assert.deepEqual(w3.rb.browse({ viewer: V("ann"), only: "flagged" }).items.map((i) => i.id).sort(), ["INFO-HIDE", "INFO-D"].sort());
+  assert.deepEqual(listed(w3.rb.browse({ viewer: V("ann"), only: "flagged" })).items.map((i) => i.id).sort(), ["INFO-HIDE", "INFO-D"].sort());
 });

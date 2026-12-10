@@ -6,7 +6,26 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { JsonValue } from "../record-core/index.mjs" */
+
+/** One refusal's row (DEC-49): its check id, the marked region that mints it, and the member's translation.
+ *  @typedef {Readonly<{ check: string, where: string, translation: string }>} CheckRow */
+/** The fields a refusal may carry beside its code, row and detail, each a caller's own value as JSON carries it.
+ *  @typedef {{ by?: JsonValue, max?: JsonValue, modalities?: JsonValue, kinds?: JsonValue, field?: JsonValue,
+ *    arising_in?: JsonValue, extent?: JsonValue, project?: JsonValue, portion?: JsonValue, held?: JsonValue,
+ *    version?: JsonValue, civil_time?: JsonValue, id?: JsonValue, rule?: JsonValue, cycle?: JsonValue,
+ *    reviewDue?: JsonValue, review_due?: JsonValue, proposal_id?: JsonValue, duty_id?: JsonValue,
+ *    occurrence_key?: JsonValue, states?: JsonValue, entity_id?: JsonValue, kind?: JsonValue, modality?: JsonValue,
+ *    obligor?: JsonValue, issuer?: JsonValue, words?: JsonValue, quote?: JsonValue, standard?: JsonValue,
+ *    standard_proposal?: JsonValue, response_to?: JsonValue, bases?: JsonValue, statuses?: JsonValue }} RefusalExtra */
+/** A refusal this module answers: a false `ok`, its code (`reason` and `code` alike), its row's check and translation,
+ *  a detail sentence, and the extras beside them.
+ *  @typedef {{ ok: false, reason: string, code: string, check: string, translation: string, detail: string } & RefusalExtra} DutiesRefusal */
+/** R33: an undetermined occurrence's member-facing reason. @typedef {{ code: string, says: string }} OccurrenceReason */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/duties/index.mjs ${fn} > ${region}`;
+/** @param {number} n @param {string} fn @param {string} region @param {string} translation @returns {CheckRow} */
 const row = (n, fn, region, translation) => Object.freeze({ check: `C-133.${n}`, where: at(fn, region), translation });
 
 /* T46 (R32; DEC-194, N913): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) the C-133
@@ -36,8 +55,11 @@ export const DUTIES_REASON_WORDS = Object.freeze({
 
 /** R33: an undetermined occurrence's reason, `{code, says}`, its words read by key; a throw for a code with no words
  *  behind it, because a missing sentence is silent and reaches a person while a throw is loud in a test (DEC-49). */
+/** @param {string} code one of `OCCURRENCE_REASONS` @returns {OccurrenceReason} @throws {Error} for a code with no words */
 export function reasonWords(code) {
-  const says = DUTIES_REASON_WORDS[`duty.reason.${code}`];
+  /** @type {Readonly<Record<string, string>>} the words read by key */
+  const byKey = DUTIES_REASON_WORDS;
+  const says = byKey[`duty.reason.${code}`];
   if (typeof says !== "string" || !says) throw new Error(`duties: ${code} is not an occurrence reason with words`);
   return { code, says };
 }
@@ -137,6 +159,7 @@ export const DUTIES_CHECKS = Object.freeze({
 
 /** A refusal carrying its row. Called with the code as a literal at each site, so the DEC-49 guard reads which code
  *  a marked region mints. */
+/** @param {keyof typeof DUTIES_CHECKS} code @param {string} detail @param {RefusalExtra | null} [extra] @returns {DutiesRefusal} */
 export function refusal(code, detail, extra) {
   const r = DUTIES_CHECKS[code];
   return { ok: false, reason: code, code, check: r.check, translation: r.translation, detail, ...(extra || {}) };

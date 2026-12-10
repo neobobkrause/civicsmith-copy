@@ -18,6 +18,8 @@
  * `versions.test.mjs`, never here.
  *
  * NOT a `.test.mjs`: an instrument the suites share, not a suite. */
+/** The two branches, as source, for a plane mock that expects its own `op` and `url` locals.
+ *  @returns {string} */
 export const versionReadBranches = () => `
     /* D-220: an EMPTY record's answers, written by test/plane-versions.mjs. */
     if (op === "search")

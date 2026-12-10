@@ -5,16 +5,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, Q, DOC, RUN, ALICE } from "./fixture.mjs";
 
+/** @import { World } from "./fixture.mjs" */
+
 const LEG = { target: DOC, role: "supports", ground: "paper" };
 const PART = [{ ground: "paper", statement: "the paper trail of the approval" }];
 
-const bundleSha = (w) => [...w.st.sql.exec(`SELECT bundle_sha FROM bundles WHERE bundle_id=?`, Q)][0].bundle_sha;
-const liveText = (w) => [...w.st.sql.exec(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, Q)][0].content;
-const versionRows = (w) => [...w.st.sql.exec(`SELECT COUNT(*) AS n FROM inquiry_basis_versions`)][0].n;
+/** The question's `bundle_sha`. @param {World} w @returns {string | number | null | undefined} */
+const bundleSha = (w) => { const r = w.row(`SELECT bundle_sha FROM bundles WHERE bundle_id=?`, Q); assert.ok(r); return r.bundle_sha; };
+/** The question's document as held. @param {World} w @returns {string | number | null | undefined} */
+const liveText = (w) => { const r = w.row(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, Q); assert.ok(r); return r.content; };
+/** How many version rows the record holds. @param {World} w @returns {string | number | null | undefined} */
+const versionRows = (w) => { const r = w.row(`SELECT COUNT(*) AS n FROM inquiry_basis_versions`); assert.ok(r); return r.n; };
 
 /* The real `inquiry` and `basis-versions` over the fixture's record, so the refusal is the one the module really gives;
    the fixture's stand-in promotion (its R28 is not in this fixture's tables) for the control, which needs only that
    the suggestion reaches the write. */
+/** @param {{divided?: boolean, real?: boolean}} [opts] @returns {World} */
 function setup({ divided = false, real = true } = {}) {
   const w = world(real ? { realInquiry: true, realBasisVersions: true } : {});
   w.inquiry(Q);
@@ -28,6 +34,7 @@ test("R26: a suggestion on a divided question is refused with inquiry's DIVIDED_
   const w = setup({ divided: true });
   const sha = bundleSha(w), text = liveText(w), versions = versionRows(w);
   const r = w.suggest({ legs: [LEG], grounds: PART });
+  assert.ok(r.ok === false, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.ok, r.reason, r.code, r.from, r.target], [false, "DIVIDED_CANNOT_RESTRUCTURE", "DIVIDED_CANNOT_RESTRUCTURE", "divided", Q],
     JSON.stringify(r).slice(0, 300));
   assert.equal(r.check, undefined, "the code has no catalogue row, so none is minted here");
@@ -42,6 +49,7 @@ test("R26: the refusal is stored for R2 as the one memo of it, and a verbatim re
   const w = setup({ divided: true });
   const first = w.suggest({ legs: [LEG], grounds: PART });
   const again = w.suggest({ legs: [LEG], grounds: PART });
+  assert.ok(again.ok === false);
   assert.deepEqual([again.repeated, again.evaluated, again.code], [true, false, "DIVIDED_CANNOT_RESTRUCTURE"]);
   const { repeated, evaluated, wrote, repeats, first_refused_at, ...stored } = again;
   const { repeated: r0, evaluated: e0, wrote: w0, ...firstStored } = first;
@@ -54,5 +62,5 @@ test("R26 control: the same suggestion on an open question reaches the write and
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(r.wrote, true);
   assert.equal(w.basisVersions.appended.length, 1, "one version appended");
-  assert.equal(w.basisVersions.appended[0].target, Q);
+  assert.equal(w.basisVersions.appended[0]?.target, Q);
 });

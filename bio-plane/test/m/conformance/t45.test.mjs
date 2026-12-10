@@ -6,19 +6,26 @@
    stand-ins ./fixture.mjs describes. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, FINDING_KINDS, ADOPTION_KEYS, ACCEPTED_SAYS, SOURCE_FACTS_UNRECORDED, VOID_SAYS,
          REASON_MAX, determinationVoided, noSuchDetermination, determinationSuperseded } from "../../../src/conformance/index.mjs";
 import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { caseCheckOfNoSuchCase } from "../case-check/fixtures.mjs";
+/** @import { CureLinkInput } from "../../../src/conformance/index.mjs" */
 
+/* `r` is left unstated: it takes determine's answer, which conformance leaves unstated until events states its own
+   (the conversion's ARCH rule). */
+/** @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
   const row = CONFORMANCE_CHECKS[code] || ACCEPTED_WORK_CHECKS[code];
   if (row) assert.deepEqual([r.code, r.check, r.translation], [code, row.check, row.translation]);
 };
+/* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
+   unstated or a union until their providers state their own (the conversion's ARCH rule). */
+/** `fn`'s answer, asserting it wrote nothing. @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 const IMP = "a".repeat(64);
 const H = "INQ-2026-0201-held";
@@ -56,15 +63,16 @@ test("R2 R31 R14: a finding checked for publication and held unsigned by the pro
   assert.equal(CONFORMANCE_CHECKS.FINDING_NOT_PUBLISHED.check, "C-113.7");
   /* the control: the check voided before determine (a source lapsed) refuses the same finding */
   w.lapse.sources = [{ source: "lapsed" }];
-  assert.equal(w.caseCheck.caseCheckOf({ check: check.check }).state, "void");
+  const stVoid = w.caseCheck.caseCheckOf({ check: check.check });
+  assert.equal("state" in stVoid ? stVoid.state : undefined, "void");
   refused(nothing(w, () => w.c.determine(input({ findings: [H] }))), "FINDING_NOT_PUBLISHED");
   w.lapse.sources = [];
   assert.equal(w.c.determine(input({ findings: [H] })).ok, true);
   /* R14: every determination recorded rests on findings of the three kinds and a standard */
-  for (const r of w.rows(`SELECT determination_id FROM determinations`)) {
-    const kinds = w.rows(`SELECT basis FROM determination_findings WHERE determination_id=?`, r.determination_id).map((x) => x.basis);
+  for (const r of /** @type {Array<{determination_id: string}>} */ (w.rows(`SELECT determination_id FROM determinations`))) {
+    const kinds = /** @type {Array<{basis: string}>} */ (w.rows(`SELECT basis FROM determination_findings WHERE determination_id=?`, r.determination_id)).map((x) => x.basis);
     assert.ok(kinds.length && kinds.every((k) => FINDING_KINDS.includes(k)), JSON.stringify(kinds));
-    assert.ok(w.row(`SELECT COUNT(*) AS n FROM determination_standards WHERE determination_id=?`, r.determination_id).n >= 1);
+    assert.ok(/** @type {{n: number}} */ (w.row(`SELECT COUNT(*) AS n FROM determination_standards WHERE determination_id=?`, r.determination_id)).n >= 1);
   }
   /* R2: published still pins first (the scene's finding) */
   assert.equal(w.c.determine(input()).findings[0].basis.kind, "published");
@@ -223,7 +231,8 @@ test("R34 R2 R14: when the held check's edition is published holding the pinned 
   const d = w.c.determine(input({ findings: [H] }));
   const stored = w.rows(`SELECT * FROM determination_findings WHERE determination_id=?`, d.id);
   w.publish(H, proj, { caseId: "CASE-2026-0101", edition: 1 });
-  assert.equal(w.caseCheck.caseCheckOf({ check: check.check }).state, "published");
+  const stPublished = w.caseCheck.caseCheckOf({ check: check.check });
+  assert.equal("state" in stPublished ? stPublished.state : undefined, "published");
   const [f] = w.c.determinationRead({ id: d.id, viewer: V("pat") }).findings;
   assert.deepEqual(f.basis, { kind: "published", case: "CASE-2026-0101", edition: 1,
                               from_check: { check: check.check, checked_at: check.checked_at } });
@@ -263,10 +272,12 @@ function cureScene() {
   const { w, std, ev, input } = s;
   const target = w.c.determine(input());
   const later = w.event(ev, { date: "2026-04-01" });
+  /** @param {object} [over] */
   const compliant = (over = {}) => input({ act: { ...input().act, event: later }, standards: [{ standard: std, outcome: "compliant" }],
                                            rows: [{ ...input().rows[0], reading: "aligns" }], ...over });
   const cure = w.c.determine(compliant());
   assert.deepEqual([target.ok, cure.ok], [true, true], JSON.stringify(cure).slice(0, 300));
+  /** @param {object} [over] @returns {CureLinkInput} */
   const link = (over = {}) => ({ determination: target.id, standard: std, cure: cure.id, author: V("olive"), viewer: V("olive"), ...over });
   return { ...s, target, cure, later, compliant, link };
 }
@@ -327,8 +338,8 @@ test("R36: cureLink's refusals in order, each writing nothing: a machine, either
   assert.equal(twice.link, ok.link);
   /* a reason given that is not text or too long is R7's malformed code */
   refused(nothing(w, () => w.c.cureLink(link({ determination: t3.id, reason: "x".repeat(REASON_MAX + 1) }))), "CONFORMANCE_BAD_REASON");
-  for (const [code, n] of [["MACHINE_CANNOT_LINK_CURE", 39], ["CURE_TARGET_NOT_NONCOMPLIANT", 40], ["CURE_NOT_COMPLIANT", 41],
-                           ["CURE_OTHER_OFFICE", 42], ["CURE_NOT_LATER", 43], ["CURE_LINKED", 44]])
+  for (const [code, n] of /** @satisfies {Array<[keyof typeof CONFORMANCE_CHECKS, number]>} */ ([["MACHINE_CANNOT_LINK_CURE", 39], ["CURE_TARGET_NOT_NONCOMPLIANT", 40], ["CURE_NOT_COMPLIANT", 41],
+                           ["CURE_OTHER_OFFICE", 42], ["CURE_NOT_LATER", 43], ["CURE_LINKED", 44]]))
     assert.equal(CONFORMANCE_CHECKS[code].check, `C-113.${n}`);
   assert.equal(target.ok && std.length > 0, true);
 });
@@ -369,7 +380,7 @@ test("R36 R37 R9: the link is appended and read per standard (cured_by, curesOf)
   const next = w.c.determinationsFor({ live: true, viewer: V("pat") }).items.find((i) => i.supersedes === cure.id);
   assert.equal(w.c.cureLink(link({ cure: next.id })).ok, true);
   /* the tables are append-only: the first link's row is as written */
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM determination_cures`).n, 2);
+  assert.equal(/** @type {{n: number}} */ (w.row(`SELECT COUNT(*) AS n FROM determination_cures`)).n, 2);
 });
 
 test("R37 R24: a cure the viewer may not see is withheld whole and the read states out_of_view: true; a viewer who sees it reads it (control)", () => {
@@ -407,7 +418,7 @@ test("R24 R31 R32: a pinned held check or accepted finding the viewer may not se
   const c = new Conformance({ storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion, host: w.host,
     content: w.content, inquiry: w.k, strength: w.strength, reevaluation: w.reevaluation, publication: w.publication,
     standards: w.standards, events: w.events, entities: w.entities, caseCheck: fenced, acceptedWork: w.acceptedWork,
-    caseImport: { importedCase: () => ({ ok: false }) }, now: () => w.clock.now });
+    caseImport: unstated({ importedCase: () => ({ ok: false }) }), now: () => w.clock.now });
   const pat = c.determinationRead({ id: d.id, viewer: V("pat") });
   assert.deepEqual([pat.findings.map((f) => f.finding), pat.out_of_view], [[F], true]);
   for (const gone of [H, ref]) assert.equal(JSON.stringify(pat.findings).includes(gone), false, gone);

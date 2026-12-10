@@ -25,6 +25,57 @@
    `refusal.SUCCESS_CAUSE_UNCHECKABLE`. */
 import { word, localize } from "../setup-words/index.mjs";
 
+/** One refusal row of this module's family (DEC-49): its C-114 number, the site that mints it, and the member's
+ *  translation. @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow */
+/**
+ * A refusal code this module mints, one per row of `CONSEQUENCES_CHECKS`.
+ * @typedef {(
+ *     "CONSEQUENCE_NOT_NONCOMPLIANT"
+ *   | "CONSEQUENCE_NOT_A_PARTICIPANT"
+ *   | "AFFECTED_UNKNOWN_KIND"
+ *   | "MEASURE_UNKNOWN_UNIT"
+ *   | "MEASURE_INVALID"
+ *   | "PERIOD_INVALID"
+ *   | "MACHINE_CANNOT_ASSESS"
+ *   | "NO_RATIONALE"
+ *   | "BAD_RATIONALE"
+ *   | "BASIS_UNREADABLE"
+ *   | "NO_SUCH_EVIDENCE"
+ *   | "NO_SUCH_PART"
+ *   | "ALREADY_SUPERSEDED"
+ *   | "NO_REASON"
+ *   | "BAD_REASON"
+ *   | "MACHINE_CANNOT_ADDRESS"
+ *   | "ADDRESSED_UNKNOWN_STATE"
+ *   | "ADDRESSED_NO_EVIDENCE"
+ *   | "AFFECTED_PERSON_NOT_NAMED"
+ *   | "AFFECTED_NOT_A_PERSON"
+ *   | "ADDRESSED_WORD_REFUSED"
+ *   | "ADDRESSED_NO_PERCENTAGE"
+ *   | "ADDRESSED_NO_REASON"
+ *   | "ADDRESSED_BAD_REASON"
+ *   | "MACHINE_CANNOT_RECORD_SUCCESS"
+ *   | "SUCCESS_NOT_A_PARTICIPANT"
+ *   | "SUCCESS_NO_STATEMENT"
+ *   | "SUCCESS_BAD_DATE"
+ *   | "SUCCESS_NO_EVIDENCE"
+ *   | "SUCCESS_TOO_LARGE"
+ *   | "SUCCESS_FIGURE_NOT_COMPUTED"
+ *   | "SUCCESS_CAUSE_UNSTATED"
+ *   | "SUCCESS_CAUSE_NOT_EVIDENCED"
+ *   | "SUCCESS_CAUSE_OWN_ACT_ONLY"
+ *   | "SUCCESS_CAUSE_UNCHECKABLE"
+ *   | "NO_SUCH_SUCCESS_RECORD"
+ *   | "SUCCESS_NO_REASON"
+ *   | "SUCCESS_BAD_REASON"
+ *   | "SUCCESS_SUPERSEDED"
+ *   | "MACHINE_CANNOT_CARRY"
+ *   | "CARRY_NOT_ADDRESSED"
+ *   | "CARRY_NO_CURE"
+ * )} ConsequencesCode
+ */
+
+/** R25: the words of `words.json` this module answers, by key. @type {Readonly<Record<string, string>>} */
 export const CONSEQUENCES_WORDS = Object.freeze({
   "refusal.ADDRESSED_WORD_REFUSED": word("refusal.ADDRESSED_WORD_REFUSED"),
   "refusal.ADDRESSED_NO_PERCENTAGE": word("refusal.ADDRESSED_NO_PERCENTAGE"),
@@ -48,17 +99,24 @@ export const CONSEQUENCES_WORDS = Object.freeze({
 });
 
 /** R25: a word read by key; a throw for a key the list lacks, because a missing sentence is silent and reaches a person
- *  while a throw is loud in a test (DEC-49's rule). */
+ *  while a throw is loud in a test (DEC-49's rule).
+ *  @param {string} key a key of `CONSEQUENCES_WORDS`
+ *  @returns {string}
+ *  @throws {Error} when the list does not hold the key */
 export function consequencesWords(key) {
   const en = CONSEQUENCES_WORDS[key];
   if (typeof en !== "string" || !en) throw new Error(`consequencesWords: ${key} is not one of this module's words (words.json)`);
   return en;
 }
+/** @param {string} code @returns {string} */
 const words = (code) => consequencesWords(`refusal.${code}`);
 
+/** @param {string} fn @returns {string} */
 const at = (fn) => `src/consequences/index.mjs ${fn}`;
+/** @param {number} n @param {string} fn @param {string} translation @returns {CheckRow} */
 const row = (n, fn, translation) => Object.freeze({ check: `C-114.${n}`, where: at(fn), translation });
 
+/** DEC-49: this module's refusal rows, by code. @type {Readonly<Record<ConsequencesCode, CheckRow>>} */
 export const CONSEQUENCES_CHECKS = Object.freeze({
   CONSEQUENCE_NOT_NONCOMPLIANT: row(2, "#record", word("refusal.CONSEQUENCE_NOT_NONCOMPLIANT")),
   CONSEQUENCE_NOT_A_PARTICIPANT: row(3, "#participantRefusal", word("refusal.CONSEQUENCE_NOT_A_PARTICIPANT")),

@@ -11,10 +11,18 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { boot, ok, MEMBER } from "../interface-shell/harness.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 
+/* The kit (`makeKit`, `r8-kit.mjs`) is plane's test file, a later module's, so its values are left unstated here, and the
+   interface-shell page, the screens' kit `cs` and the screen's view with them (ARCH: a conversion leaves unstated what a
+   provider cannot yet take). */
+/** One poll of the listing before the delivery: its place, whether the session was listed, and whether as fetch pending.
+ *  @typedef {{at: number, listed: boolean, pending: boolean}} Poll */
+
 /* the screens' own page over the interface-shell harness (what screens-intake's `page.mjs` does, without its second registration of the declared ops, which the kit has made) */
 const DOCUMENT_STUB = Object.freeze({ id: "document", reads: () => ({}), render: () => "", acts: Object.freeze([]), words: Object.freeze([]) });
+/** @param {string} path */
 const openPage = async (path, { plane = {}, screens = SCREENS } = {}) => { const p = await boot({ screens, path, plane: { whoami: ok(MEMBER), ...plane } }); await p.settle(); return p; };
 const main = (p) => p.doc.getElementById("cs-main");
+/** @param {{readonly [id: string]: string}} [values] */
 function fill(p, values = {}) {
   for (const [id, v] of Object.entries(values)) {
     const el = p.doc.getElementById(id);
@@ -22,6 +30,7 @@ function fill(p, values = {}) {
     el.value = v;
   }
 }
+/** @param {string} op */
 async function press(p, op) {
   const b = main(p).querySelector(`button[data-act="${op}"]`);
   if (!b) throw new Error(`no act ${op} drawn`);
@@ -36,6 +45,7 @@ export function sections(kit) {
   const body = (a) => (a && a.result !== undefined ? a.result : a);
   const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   /* a large PDF served at a pace under a fresh name; its address is the member's press */
+  /** @param {string} label @param {number} size @param {number} rate @param {{named?: boolean}} [options] */
   function served(label, size, rate, { named = false } = {}) {
     const name = `R8-${label}-${stamp()}.pdf`;
     const bytes = pdfOf(`R8 ${label} the budget volume the clerk read ${stamp()}`, size);
@@ -55,8 +65,11 @@ export function sections(kit) {
   function watching(auth, { session, address, title = "the capture", filed = null }) {
     const base = screenCall(auth);
     const state = { captured: { title, address, bundleId: null, sha: "", filed, fetching: { session, bytes: null, why: "" } } };
+    /** @type {string[]} */
     const asked = [];
-    let live = 0, thrown = null;
+    let live = 0;
+    /** @type {unknown} */
+    let thrown = null;
     const view = { ui: state, parts: CAPTURE_SCREEN.parts };
     const cs = {
       now: base.now, digest: base.digest,
@@ -69,7 +82,7 @@ export function sections(kit) {
     };
     CAPTURE_SCREEN.parts.watchFetch(cs, { session, address, title, filed, finish: "" });
     const ended = (ms = 170000) => until(async () => (live === 0 ? true : null), ms, 500);
-    return { state, asked, cs, ended, thrown: () => thrown, count: (op) => asked.filter((x) => x === op).length };
+    return { state, asked, cs, ended, thrown: () => thrown, count: (/** @type {string} */ op) => asked.filter((x) => x === op).length };
   }
 
   /* ---- A (G103): an enrolled member's large capture is listed from the press until the document is delivered ---- */
@@ -78,6 +91,7 @@ export function sections(kit) {
     assert.equal(press.status, 200, JSON.stringify(press.body).slice(0, 400));
     const session = press.body.fetch_pending && press.body.fetch_pending.session;
     assert.ok(session, "the press is a fetch pending: " + JSON.stringify(press.body).slice(0, 400));
+    /** @type {Poll[]} */
     const seen = [];
     let delivered = null;
     const end = Date.now() + 120000;
@@ -119,7 +133,8 @@ export function sections(kit) {
     assert.ok(session, "a fetch pending: " + JSON.stringify(press.body).slice(0, 300));
     const w = watching(dee, { session, address: f.locator });
     assert.ok(await w.ended(), "the watch ended within 170 s");
-    assert.equal(w.thrown(), null, "the watch threw: " + (w.thrown() && w.thrown().message));
+    const threw = w.thrown();
+    assert.equal(threw, null, "the watch threw: " + (threw && (threw instanceof Error ? threw.message : undefined)));
     assert.equal(w.state.promoteRefused, undefined, "the watch never set promoteRefused: " + JSON.stringify(w.state.promoteRefused));
     const h = await heldAt(dee, f.locator);
     assert.equal(h.held, true, "the document is held");
@@ -131,8 +146,14 @@ export function sections(kit) {
   /* ---- G108, G109: the Add screen itself, over the real plane. The page is the screens' own (interface-shell's harness and DOM stand-in); each op it asks goes to the
      real plane as the member, and the page's clock is ticked while the real alarm delivers ---- */
   const FORWARDED = Object.keys(OPS);   /* every op the door declares, answered by the plane (K3268: no hand list) */
+  /* what the screen's press found: the session of the fetch the plane parked (read by `watchedToTheEnd`'s debug line) */
+  /** @type {{session?: unknown}} */
+  let r8seen = {};
   async function addScreenOf(auth, path) {
-    const asked = [], seen = {};
+    /** @type {string[]} */
+    const asked = [];
+    /** @type {{session?: unknown}} */
+    const seen = {};
     const plane = {};
     for (const op of FORWARDED) {
       plane[op] = async (req) => {
@@ -151,7 +172,7 @@ export function sections(kit) {
   async function watchedToTheEnd(p, auth, locator) {
     /* the page's clock is not ticked until the alarm has delivered the document (a test-side poll): the screen's own give-up after misses (G103) is that cause's test, not these */
     const arrived = await until(async () => { const h = await heldAt(auth, locator); return h && h.held === true ? true : null; }, 170000, 1000);
-    if (!arrived) { if (process.env.R8_DEBUG) console.log("DEBUG not delivered", JSON.stringify(body(await get(await founder(), { op: "owedwork", sha: globalThis.__r8seen.session }))).slice(0, 1500)); return false; }
+    if (!arrived) { if (process.env.R8_DEBUG) console.log("DEBUG not delivered", JSON.stringify(body(await get(await founder(), { op: "owedwork", sha: r8seen.session }))).slice(0, 1500)); return false; }
     const end = Date.now() + 120000;
     for (;;) {
       const m = main(p);
@@ -163,6 +184,7 @@ export function sections(kit) {
     }
   }
   /* a project-less member's press of a large PDF on the Add screen, watched to the finished line */
+  /** @param {string} handle @param {string} label @param {{named?: boolean}} [options] */
   async function pressedAndWatched(handle, label, { named = false } = {}) {
     const auth = await person(handle, "member", ["contribute"]);
     const f = served(label, 10 * MB, 3 * MB, { named });
@@ -175,7 +197,7 @@ export function sections(kit) {
     await until(async () => { await p.settle(20); return main(p).querySelector("[data-fetching],[data-fetched],[data-state=failed]") ? true : null; }, 60000, 300);
     if (process.env.R8_DEBUG) console.log("DEBUG after press", asked.join(","), main(p).textContent.slice(0, 1500));
     assert.equal(main(p).querySelectorAll("[data-fetching]").length, 1, "the press drew the being-fetched line (the plane answered fetch_pending)");
-    globalThis.__r8seen = seen;
+    r8seen = seen;
     assert.ok(await watchedToTheEnd(p, auth, f.locator), "the watch ended within 170 s: " + main(p).textContent.slice(0, 400));
     return { auth, f, p, asked };
   }

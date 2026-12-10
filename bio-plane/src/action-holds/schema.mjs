@@ -5,6 +5,20 @@
  * (an action's id; a project's id for a project place and for a pressure record) and declared to record-core's purge
  * (K23), so a purge of that action or project clears its rows; R9 is what keeps a held one from being purged. */
 
+/**
+ * A value this module binds to one of its statements, or reads back from a column.
+ * @typedef {string | number | bigint | null | Uint8Array | ArrayBuffer} HoldsSqlValue
+ */
+/**
+ * A row a statement answers, read column by column, as SQLite hands it over.
+ * @typedef {{readonly [column: string]: HoldsSqlValue}} HoldsSqlRow
+ */
+/**
+ * The storage's SQL handle (`storage.sql`): `exec` runs one statement with its bindings and answers its rows.
+ * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<HoldsSqlRow, void, undefined>}} HoldsSql
+ */
+
+/** @type {string} */
 export const ACTION_HOLDS_SCHEMA = `
 -- R1 (K597 (1)): PRESSURE MARKED ON A RECEIVED ENTRY - a threat, retaliation,
 -- discrediting or legal harassment directed at the group. A member's mark, kept
@@ -88,10 +102,14 @@ CREATE TABLE IF NOT EXISTS pressure_records (
 `;
 
 /** The tables, each keyed by `bundle_id` (record-core R21, R46). */
+/** @type {ReadonlyArray<string>} */
 export const ACTION_HOLDS_TABLES = Object.freeze(["action_pressure", "action_holds", "action_hold_projects",
   "hold_notices", "pressure_records"]);
 
-/** Creates the tables, and R2's two `from` columns on a hold table created before them; idempotent. */
+/** Creates the tables, and R2's two `from` columns on a hold table created before them; idempotent.
+ *  @param {HoldsSql} sql the storage's SQL handle
+ *  @returns {void}
+ *  @throws {Error} what the storage throws for a statement it cannot run */
 export function migrateActionHolds(sql) {
   const bare = ACTION_HOLDS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

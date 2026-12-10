@@ -9,6 +9,10 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/** @typedef {{check: string, where: string, translation: string}} CheckRow */
+/** @typedef {{code: string, check: string, translation: string}} RowRefusal */
+
+/** R9: this module's rows, keyed by code. */
 export const PUBLISH_SCHEDULE_CHECKS = {
   /* C-122.5 (R2, R9; N687, K1839): a waiting edition taken at its time with no publisher able to check it (none
      registered, one that throws, or one giving neither answer) is stopped, never published unchecked. */
@@ -21,8 +25,9 @@ export const PUBLISH_SCHEDULE_CHECKS = {
 
 /** A refusal from one of this module's rows: `reason` and `code` one literal, with its check and translation. The
  *  code is a string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly. */
+/** @param {string} code @returns {RowRefusal} @throws {Error} when `code` has no row here */
 export function rowOf(code) {
-  const row = PUBLISH_SCHEDULE_CHECKS[code];
+  const row = code === "SCHEDULED_CHECK_UNAVAILABLE" ? PUBLISH_SCHEDULE_CHECKS.SCHEDULED_CHECK_UNAVAILABLE : null;
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`publish-schedule: ${code} has no row with a canned translation (DEC-49)`);
   return { code, check: row.check, translation: row.translation };

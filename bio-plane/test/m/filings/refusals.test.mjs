@@ -10,11 +10,18 @@ import { noSuchAction } from "../../../src/actions/index.mjs";
 import { FILING_TEMPLATE_CHECKS, rfcQuotingRefusal } from "../../../src/filing-templates/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
+/** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
+ *  @param {unknown} v @param {string} [why] @returns {asserts v} */
+function ensure(v, why) { assert.ok(v, why); }
+/** A refusal as `expect` reads it: its code, its C-115 check and translation, each as the answer carries it.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} Refused */
+
 test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R54 R55 R57 each refusal of this module carries its code, its C-115 row and translation; one actions answered passes through as it came", async () => {
   const x = world();
   const A = x.action();
   const T3 = x.action({ kind: "commitment_claim" });
   const seen = new Set();
+  /** @param {Refused} r @param {keyof typeof FILINGS_CHECKS} code */
   const expect = (r, code) => {
     assert.equal(r.ok, false);
     assert.equal(r.reason, code);
@@ -30,6 +37,7 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
   expect(prep(x.action({ risk_tier: undefined })), "FILING_TIER_UNDETERMINED");
   expect(prep(T3), "TIER3_COUNSEL_PACKET");
   const d = f.filingPrepare({ action: A, text: WORDS, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   expect((await f.filingApprove({ filing: d.id, author: MACHINE })), "MACHINE_CANNOT_APPROVE");
   expect((await f.filingApprove({ filing: "NONE", author: V("bo"), viewer: V("bo") })), "NO_SUCH_FILING");
   expect((await f.filingApprove({ filing: d.id, author: V("bo"), viewer: V("bo") })), "STILL_UNFILLED");
@@ -44,6 +52,7 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
   f.filingRecordSent({ filing: d.id, at: "2026-09-29", account: "x", author: V("bo"), viewer: V("bo") });
   expect(f.filingRecordSent({ filing: d.id, at: "2026-09-29", account: "x", author: V("bo"), viewer: V("bo") }), "ALREADY_SENT");
   const d2 = f.filingPrepare({ action: A, text: WORDS, preparer: V("bo"), viewer: V("bo") });
+  ensure(d2.ok, JSON.stringify(d2).slice(0, 300));
   x.actions.actionRiskTier({ target: A, tier: 2, reason: "raised on review", author: V("olive"), viewer: V("olive") });
   expect((await f.filingApprove({ filing: d2.id, text: "t", author: V("bo"), viewer: V("bo") })), "FILING_STALE");
   const counsel = { name: "A. Counsel", organisation: "Test Chambers" };
@@ -51,6 +60,7 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
   expect(f.counselPacket({ action: T3, counsel, author: V("bo"), viewer: V("bo") }), "PACKET_NO_REASON");
   expect(f.counselPacket({ reason: WHY, action: T3, counsel: {}, author: V("bo"), viewer: V("bo") }), "NO_COUNSEL");
   const p = f.counselPacket({ reason: WHY, action: T3, counsel, author: V("bo"), viewer: V("bo") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   expect(f.counselPacketRead({ id: "NONE", viewer: V("bo") }), "NO_SUCH_PACKET");
   expect((await f.counselPacketExport({ id: p.id, author: MACHINE })), "MACHINE_CANNOT_EXPORT");
   const tp = (o) => f.theoryPropose({ action: T3, theory: "t", standards: [x.S1], why: "w", proposer: V("bo"), viewer: V("bo"), ...o });
@@ -94,6 +104,7 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
                    f.templateSave({ filing: d.id, name: "kept", author: MACHINE, viewer: V("bo") })]) {
     assert.equal(r.ok, false);
     assert.equal(r.reason in FILINGS_CHECKS, false, `${r.reason} is not this module's`);
+    ensure("check" in r && "translation" in r, `${r.reason}: carries its row`);
     assert.deepEqual([r.check, r.translation], [FILING_TEMPLATE_CHECKS[r.reason].check, FILING_TEMPLATE_CHECKS[r.reason].translation],
                      `${r.reason}: filing-templates' row`);
   }
@@ -101,25 +112,33 @@ test("R1 R6 R7 R8 R11 R13 R14 R21 R23 R28 R31 R32 R34 R36 R38 R40 R42 R43 R44 R5
   const P = x.action({ partners: [{ role: "chair", organisation: "Harbour Watch" }] });
   const g = x.f;
   const gp = (text, o = {}) => g.filingPrepare({ action: P, text, language: "en", preparer: V("bo"), viewer: V("bo"), ...o });
-  expect(await g.filingApprove({ filing: gp("The works order was not let without the vote the bylaw requires.").id, author: V("bo"), viewer: V("bo") }), "CONTRADICTED_HELD");
-  expect(await g.filingApprove({ filing: gp("Please fund our newsletter.").id, author: V("bo"), viewer: V("bo") }), "SELF_BENEFIT_ASK");
+  const held = gp("The works order was not let without the vote the bylaw requires.");
+  ensure(held.ok, JSON.stringify(held).slice(0, 300));
+  expect(await g.filingApprove({ filing: held.id, author: V("bo"), viewer: V("bo") }), "CONTRADICTED_HELD");
+  const ask = gp("Please fund our newsletter.");
+  ensure(ask.ok, JSON.stringify(ask).slice(0, 300));
+  expect(await g.filingApprove({ filing: ask.id, author: V("bo"), viewer: V("bo") }), "SELF_BENEFIT_ASK");
   const asserted = gp("The board acted in breach of the bylaw.");
+  ensure(asserted.ok, JSON.stringify(asserted).slice(0, 300));
   expect(await g.filingApprove({ filing: asserted.id, author: V("bo"), viewer: V("bo") }), "ASSERTION_UNRESOLVED");
   expect(await g.filingApprove({ filing: asserted.id, resolutions: [{ sentence: "none", resolution: "only_asks", words: "w" }], author: V("bo"), viewer: V("bo") }),
          "ASSERTION_RESOLUTION_REFUSED");
   expect(gp("Words.", { voice: "loud" }), "FILING_MARK_REFUSED");
   const self = g.communicationPrepare({ action: P, text: "My notes.", purpose: "notes", voice: "self", preparer: V("bo"), viewer: V("bo") });
+  ensure(self.ok && "id" in self, JSON.stringify(self).slice(0, 300));
   expect(await g.filingApprove({ filing: self.id, author: V("bo"), viewer: V("bo") }), "NOT_THE_GROUPS_ACT");
   expect(g.communicationPrepare({ action: P, text: "A word.", purpose: "a word", from: ["INQ-2026-0999"], preparer: V("bo"), viewer: V("bo") }), "NO_SUCH_BUNDLE");
   const Q = "INQ-2026-0002-quay";
   x.inquiry(Q, { legs: [{ target: "INFO-2026-0001-minutes" }] });
   const rfc = g.communicationPrepare({ action: x.action({ kind: "request_for_comment", legs: [{ target: Q, kind: "advances" }] }), text: "Please comment.",
                                        purpose: "comment", preparer: V("bo"), viewer: V("bo") });
+  ensure(rfc.ok && "id" in rfc, JSON.stringify(rfc).slice(0, 300));
   /* R57: C-115.47 is filing-templates' row, answered as its provider gives it (not one of this family's) */
   assert.deepEqual(await g.filingApprove({ filing: rfc.id, text: "Please comment.", author: V("bo"), viewer: V("bo") }),
                    rfcQuotingRefusal("Please comment.", { filing: rfc.id }));
   assert.equal("RFC_QUOTING_MISSING" in FILINGS_CHECKS, false);
   const joint = gp("Our joint letter.");
+  ensure(joint.ok, JSON.stringify(joint).slice(0, 300));
   await g.filingApprove({ filing: joint.id, author: V("bo"), viewer: V("bo") });
   const js = (o) => g.jointSignatory({ filing: joint.id, organisation: "Harbour Watch", body_sha: "0".repeat(64), account: "signed", author: V("bo"), viewer: V("bo"), ...o });
   expect(js({ organisation: "Nobody" }), "NOT_A_PARTNER");
@@ -153,9 +172,11 @@ test("R1 R3 R8 R15 R21 with a layer-9 provider absent, filings refuses or states
                                       actions: x.actions, standards: x.standards, filingTemplates: x.f.filingTemplates,
                                       now: () => x.clock.now });
   const d = noConformance.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(d.ok, JSON.stringify(d).slice(0, 300));
   assert.equal(d.unfilled.find((u) => u.name === "act").why, word("filings.module_answers_determinations"));
   const T3 = x.action({ kind: "commitment_claim" });
   const p = noConformance.counselPacket({ reason: WHY, action: T3, counsel: { name: "A", organisation: "B" }, author: V("bo"), viewer: V("bo") });
+  ensure(p.ok, JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.ok, p.sections.facts.items], [true, []], "T45 (R8): no determination is read, and none is needed");
   assert.equal(p.sections.facts.says, word("filings.says.determination_held_action"));
   /* no filing-templates module: a template is not readable, refused with that module's code; the member's words serve */
@@ -163,6 +184,7 @@ test("R1 R3 R8 R15 R21 with a layer-9 provider absent, filings refuses or states
                                     actions: x.actions, standards: x.standards, conformance: x.conformance, now: () => x.clock.now });
   assert.equal(noTemplates.filingTemplates, null);
   const nt = noTemplates.filingPrepare({ action: A, preparer: V("bo"), viewer: V("bo") });
+  ensure(!nt.ok && "detail" in nt, JSON.stringify(nt).slice(0, 300));
   assert.equal(nt.reason, "NO_SUCH_TEMPLATE");
   assert.equal(nt.detail, localize("filings.index.no_module_answers_the_templates_readable", "no module answers the team's templates here, so none is readable"));
   assert.equal(noTemplates.filingPrepare({ action: A, text: WORDS, preparer: V("bo"), viewer: V("bo") }).ok, true);

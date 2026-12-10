@@ -11,10 +11,12 @@ import { ROOT, read, foundIn, section, canonDocuments, published } from "./fixtu
 /* The canon paragraphs the boundary is quoted from: ladders §9.4, Roles §3 rule 11 (K1880, K1888) and rule 12 (K1899's
    F2 rule, K1993). */
 const s94 = () => section(read(LADDERS_SOURCE), "9.4 ");
+/** @param {number} n */
 const rule = (n) => section(read(ROLES_SOURCE), "3. The rules").split("\n").find((l) => l.startsWith(`${n}. `)) ?? "";
 const rule11 = () => rule(11);
 const rule12 = () => rule(12);
 const CHECKS = { ANSWER_X: { check: "C-200.1", translation: "t" } };
+/** @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, mode });
 const planningCatalog = () => [...published().catalog,
   ...["optionpropose", "standardpropose", "comparisonpropose", "theorypropose", "communicationprepare"].map((id) => entry(id, "machine")),
@@ -133,6 +135,7 @@ test("R37 R38 R1 a research boundary clause not held, (c)'s included: renderPack
   /* The clauses are this module's own constants, so a child replaces skilldoctrine's export with each clause emptied
      or dropped, and drives the same renderPack (R1's arm for observation-log uses the same pattern). */
   const file = join(ROOT, "bio-plane/src/skilldoctrine.mjs");
+  /** @param {string} expr */
   const run = (expr) => execFileSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings",
     "--input-type=module", "-e", `
     import { mock } from "node:test";
@@ -165,7 +168,9 @@ test("R11 R38 every pack's version moves with (c): the same pack rendered over T
     const { published } = await import(${JSON.stringify("file://" + join(ROOT, "bio-plane/test/m/skills/fixture.mjs"))});
     console.log("SAME " + renderPack(published()).version);`], { encoding: "utf8" });
   const now = renderPack(published()).version;
-  assert.equal(/^SAME (\S+)$/m.exec(out)[1], now, "the control: equal clauses render the same version");
+  const same = /^SAME (\S+)$/m.exec(out);
+  if (!same) throw new TypeError(`no version: ${out}`);
+  assert.equal(same[1], now, "the control: equal clauses render the same version");
   /* T35's pack: the resident boundary without (c). */
   const pack = renderPack(published());
   const { version, ...rest } = pack;

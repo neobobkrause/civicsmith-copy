@@ -5,10 +5,13 @@ import { world, sha, infoMd, V, NOW, NOW_MS, DAEMON } from "./fixture.mjs";
 import { monitoringOps, DRIVE_SHELLS_LIMIT_DEFAULT, DRIVE_SHELLS_LIMIT_MAX, DRIVE_SHELLS_RETRIEVALS_MAX, MONITORING_READ_MAX }
   from "../../../src/monitoring/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Fields, List } from "../../../src/monitoring/index.mjs" */
 
 const HOUR = 3600000, DAY = 24 * HOUR;
-const DOC = (n) => `https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab${String(n).padStart(2, "0")}/edit`;
-const EXP = (n) => `https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab${String(n).padStart(2, "0")}/export?format=odt`;
+const DOC = (/** @type {number} */ n) => `https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab${String(n).padStart(2, "0")}/edit`;
+const EXP = (/** @type {number} */ n) => `https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab${String(n).padStart(2, "0")}/export?format=odt`;
+/** A receipt of `cap` at `addr`. @param {World} w @param {string} addr @param {string | undefined} cap */
 const receipt = (w, addr, cap, via = "direct", retrievalLocator = addr) => w.prov.recordReceipt({ address: addr, addressNorm: addr, captureSha: cap,
   retrieved: "2026-09-20T00:00:00Z", via, retrievalLocator, context: { authorityKind: "sweep", authority: "x", actorClass: "plane", actor: null, observe: false } });
 
@@ -43,6 +46,7 @@ test("R26 driveShells: pages Google-addressed bundles through sight; classifies 
   assert.ok(r.no_baseline.some((x) => x.bundle === "INFO-2026-0502-none"));
   assert.ok(r.export.some((x) => x.bundle === "INFO-2026-0501-export"));
   for (const sh of r.shells) {
+    assert.ok(sh.reacquire, "a shell names its remedy");
     assert.equal(sh.reacquire.op, "acquire");
     assert.equal(sh.reacquire.locator, sh.locator);
   }
@@ -63,6 +67,7 @@ test("R26 driveShells: pages Google-addressed bundles through sight; classifies 
   for (let i = 0; i < DRIVE_SHELLS_RETRIEVALS_MAX + 2; i++) receipt(w, `https://mirror${i}.example.org/d`, s.cap);
   const cut = w.m.driveShells({ viewer: DAEMON }).shells.concat(w.m.driveShells({ viewer: DAEMON }).undetermined, w.m.driveShells({ viewer: DAEMON }).export)
     .find((x) => x.bundle === "INFO-2026-0500-shell");
+  assert.ok(cut, "the shell is listed");
   assert.equal(cut.retrievals_truncated, true);
   /* the route stamps the viewer from the query */
   const routed = monitoringOps(w.m, new URL("http://do/driveshells?viewer=nobody&limit=3"), {}).driveshells();
@@ -71,7 +76,7 @@ test("R26 driveShells: pages Google-addressed bundles through sight; classifies 
 
 test("R32 monitoring({viewer}): every monitored address the viewer may see, with its plan row, the unscheduled among them", () => {
   const w = world();
-  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   w.monitored("INFO-2026-0510-due", "https://records.example.org/a", "r32 a", { freq: "daily" });
   w.monitored("INFO-2026-0511-meeting", "https://records.example.org/b", "r32 b", { freq: "per_meeting" });
   w.monitored("INFO-2026-0512-later", "https://records.example.org/c", "r32 c", { freq: "weekly" });
@@ -80,13 +85,15 @@ test("R32 monitoring({viewer}): every monitored address the viewer may see, with
   const r = w.m.monitoring({ viewer: DAEMON, now: NOW_MS });
   assert.equal(r.ok, true);
   assert.equal(r.configured, true, "visible without waiting for a tick; configured on every instance (R45)");
-  const by = Object.fromEntries(r.items.map((i) => [i.bundle, i]));
+  const by = Object.fromEntries(r.items.map((i) => [String(i.bundle), i]));
   assert.deepEqual(Object.keys(by).sort(), ["INFO-2026-0510-due", "INFO-2026-0511-meeting", "INFO-2026-0512-later"]);
-  assert.equal(by["INFO-2026-0510-due"].state, "due");
-  assert.equal(by["INFO-2026-0511-meeting"].state, "unscheduled");
-  assert.equal(by["INFO-2026-0511-meeting"].reason, word("monitoring.cadence_meeting_schedule"));
-  assert.equal(by["INFO-2026-0512-later"].state, "scheduled");
-  assert.equal(by["INFO-2026-0512-later"].next_at, iso(NOW_MS - DAY + 7 * DAY));
+  /** The row of `bundle`, asserted listed. @param {string} bundle */
+  const rowFor = (bundle) => { const row = by[bundle]; assert.ok(row, `${bundle} is listed`); return row; };
+  assert.equal(rowFor("INFO-2026-0510-due").state, "due");
+  assert.equal(rowFor("INFO-2026-0511-meeting").state, "unscheduled");
+  assert.equal(rowFor("INFO-2026-0511-meeting").reason, word("monitoring.cadence_meeting_schedule"));
+  assert.equal(rowFor("INFO-2026-0512-later").state, "scheduled");
+  assert.equal(rowFor("INFO-2026-0512-later").next_at, iso(NOW_MS - DAY + 7 * DAY));
   assert.deepEqual(r.counts, { due: 1, scheduled: 1, unscheduled: 1, ended: 0 });
   assert.equal(w.m.monitoring({ viewer: "nobody", now: NOW_MS }).items.length, 0, "only what the viewer may see");
   const one = w.m.monitoring({ viewer: DAEMON, now: NOW_MS, limit: 1 });
@@ -100,6 +107,7 @@ test("R32 monitoring({viewer}): every monitored address the viewer may see, with
 test("R32 monitoring({viewer}): a row names no bundle the viewer cannot see — versions, newer_unmonitored and a disagreement withhold a hidden project's, absent and never a placeholder; its member is told them (B4, K268)", () => {
   const w = world();
   const ADDR = "https://records.example.org/r32-hidden";
+  /** @param {World} w2 @param {string | undefined} s @param {string} retrieved */
   const at = (w2, s, retrieved) => w2.prov.recordReceipt({ address: ADDR, addressNorm: ADDR, captureSha: s, retrieved, via: "direct",
     retrievalLocator: ADDR, context: { authorityKind: "sweep", authority: "x", actorClass: "plane", actor: null, observe: false } });
   /* hidden project 1: an OLDER monitored version at the address, authoring a different frequency (a disagreement) */
@@ -115,16 +123,27 @@ test("R32 monitoring({viewer}): a row names no bundle the viewer cannot see — 
     w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, p);
     w.st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?, 'carol', 'joined', 1, ?, ?)`, p, NOW, NOW);
   }
+  /** @param {{readonly items: readonly Fields[]}} r */
   const rowOf = (r) => r.items.find((i) => i.address === ADDR) || null;
+  /** Whether a member of a row is a record of fields, as the read states it. @param {unknown} v @returns {v is Fields} */
+  const isFields = (v) => typeof v === "object" && v !== null;
+  /** Whether a member of a row is a list. @param {unknown} v @returns {v is List} */
+  const isList = (v) => Array.isArray(v);
+  /** A row's versions, asserted a list. @param {Fields | null} row */
+  const versionsOf = (row) => { assert.ok(row && isList(row.versions), "the row lists its versions"); return row.versions; };
 
   /* the member: every version, the newer one stated, the disagreement stated */
   const c = rowOf(w.m.monitoring({ viewer: V("carol"), now: NOW_MS }));
+  assert.ok(c, "the address is listed to the member");
   assert.equal(c.bundle, "INFO-2026-0902-shared");
-  assert.deepEqual([...c.versions].sort(), ["INFO-2026-0902-shared", ...HIDDEN].sort());
+  assert.deepEqual([...versionsOf(c)].sort(), ["INFO-2026-0902-shared", ...HIDDEN].sort());
   assert.deepEqual(c.newer_unmonitored, ["INFO-2026-0903-hidden-newer"]);
-  assert.deepEqual(c.disagreement.authored.map((a) => a.bundle).sort(), ["INFO-2026-0901-hidden-older", "INFO-2026-0902-shared"]);
+  const disagreement = c.disagreement;
+  assert.ok(isFields(disagreement) && isList(disagreement.authored), "a disagreement with its authored versions");
+  assert.deepEqual(disagreement.authored.map((a) => { assert.ok(isFields(a), "an authored version"); return a.bundle; }).sort(),
+    ["INFO-2026-0901-hidden-older", "INFO-2026-0902-shared"]);
   /* a machine credential is not filtered (D-15) */
-  assert.deepEqual(rowOf(w.m.monitoring({ viewer: DAEMON, now: NOW_MS })).versions.length, 3);
+  assert.deepEqual(versionsOf(rowOf(w.m.monitoring({ viewer: DAEMON, now: NOW_MS }))).length, 3);
 
   /* the non-member: the shared address is still listed (the arm is live), and nothing in the answer names a hidden id */
   const dAns = w.m.monitoring({ viewer: V("dave"), now: NOW_MS });

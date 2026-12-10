@@ -12,24 +12,34 @@ import { world } from "./fixture.mjs";
 import { infoMd, KEY, SIG, NOW } from "../publication/fixture.mjs";
 import { CRITERIA_NOT_A_CASE_SENTENCE } from "../../../src/public-read/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** One standard the stand-in holds. @typedef {{designation: string, edition: string, issuer: string, label: string, cite: string,
+ *  access: string, texts: string[], requires: string[], quoted: {[content: string]: string}}} StandardStandIn */
+/** A member's role in the case, as `member` answers it. @typedef {{target: string, version_sha: unknown}} Role */
+/** One criteria row of a published case, as these tests read it. @typedef {{standard: unknown, body: unknown, label: unknown, access_words: unknown}} CriteriaRow */
 
 const CASE = "CASE-2026-0001";
 const A = "STD-2026-0001-policy", B = "STD-2026-0002-standard";
 const CLERK = "ENT-2026-0001", BOARD = "ENT-2026-0002";
+/** @param {string} n */
 const c = (n) => String(n).repeat(32);
 const C1 = c("a1"), C2 = c("b2"), C4 = c("d4"), C5 = c("e5");
 
 /* A: a free policy holding C1, C2 (requires C1); B: a paywalled standard holding C4, C5 (requires C4). A binds the clerk. */
 function standardsOf() {
+  /** @type {unknown[][]} */
   const calls = [];
+  /** @type {{[id: string]: StandardStandIn}} */
   const table = {
     [A]: { designation: "AI 4.12", edition: "2024", issuer: "ENT-2026-0009", label: "Public Works", cite: "AI 4.12 §3",
            access: "free", texts: [C1, C2], requires: [C1], quoted: { [C1]: "Each request is logged." } },
     [B]: { designation: "NFPA 1710", edition: "2020 edition", issuer: "NFPA", label: "NFPA", cite: "NFPA 1710 (2020)",
            access: "paywalled", texts: [C4, C5], requires: [C4], quoted: { [C4]: "Turnout within 80 seconds.", [C5]: "Other text." } },
   };
+  /** @type {{[standardAndBody: string]: string}} */
   const binding = { [`${A}|${CLERK}`]: "binds" };
   return { calls, table, binding,
+    /** @param {{id: string, viewer?: unknown}} asked */
     standardRead({ id, viewer }) {
       calls.push(["standardRead", id, viewer]);
       const s = table[id];
@@ -39,16 +49,20 @@ function standardsOf() {
                texts: s.texts.map((t) => ({ content_id: t, standing: null, newer: null })),
                requires_quoted: s.requires.map((t) => ({ content_id: t, text: s.quoted[t] ?? null })), says: {} };
     },
+    /** @param {{standard: string, body: string, date?: unknown, viewer?: unknown}} asked */
     bindsAt({ standard, body, date, viewer }) {
       calls.push(["bindsAt", standard, body, date, viewer]);
       return { ok: true, standard, body, date, state: binding[`${standard}|${body}`] || "benchmark", why: "", rests_on: [] };
     } };
 }
+/** @type {{[entityId: string]: string}} */
 const NAMES = { [CLERK]: "City Clerk", [BOARD]: "Water Board" };
-const entities = { readEntity: ({ entityId }) => (NAMES[entityId]
+const entities = { readEntity: /** @param {{entityId: string}} asked */ ({ entityId }) => (NAMES[entityId]
   ? { ok: true, found: true, entity: { entity_id: entityId, label: NAMES[entityId] } }
   : { ok: true, found: false, entity_id: entityId, entity: null }) };
 
+/** @param {World} w @param {string} id @param {{subject?: string | null, legs?: {target: string, portion?: string, content?: string}[]}} [given]
+ *  @returns {Role} */
 function member(w, id, { subject = null, legs = [] } = {}) {
   const lines = [...(subject ? [`subject_entity: ${subject}`] : []), "basis:",
     ...legs.flatMap((l) => [`  - target: ${l.target}`, "    role: supports", ...(l.portion ? [`    target_portion: "${l.portion}"`] : []),
@@ -65,7 +79,9 @@ function base() {
   w.doc("INFO-2026-0001-minutes");
   return { w, proj, standards };
 }
+/** @param {Role[]} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha }));
+/** @param {World} w @param {unknown} proj @param {string} caseId @param {number} edition @param {Role[]} roles @param {boolean} [legacy] */
 function sign(w, proj, caseId, edition, roles, legacy = false) {
   w.prepare(caseId, edition, { project: proj, roles });
   const r = legacy ? w.signLegacy(caseId, edition, { project: proj, roster: roster(roles) })
@@ -85,13 +101,13 @@ test("R31 publishedCase answers criteria exactly as publication's R53 state froz
   assert.deepEqual(got.criteria, frozen, "exactly R53's criteria");
   assert.equal("criteria_detail" in got, false, "nothing stated over a recorded list");
   assert.deepEqual(w.read("publishedcase", { id: CASE }).criteria, frozen, "the op serves the same");
-  assert.deepEqual(got.criteria.map((r) => [r.standard, r.body, r.label, r.access_words]), [
+  assert.deepEqual(got.criteria.map(/** @param {CriteriaRow} r */ (r) => [r.standard, r.body, r.label, r.access_words]), [
     [A, CLERK, "Standard · binds City Clerk", word("label.standardaccess.free")],
     [B, CLERK, "Benchmark · not binding on City Clerk", word("label.standardaccess.paywalled")],
     [A, BOARD, "Benchmark · not binding on Water Board", word("label.standardaccess.free")],
   ], "member then leg order, each row labeled");
   /* a standard not freely readable: nothing of its text but the passages R72 holds */
-  const paywalled = got.criteria.find((r) => r.standard === B);
+  const paywalled = got.criteria.find(/** @param {CriteriaRow} r */ (r) => r.standard === B);
   assert.deepEqual(paywalled.passages, [{ content: C4, text: "Turnout within 80 seconds." }]);
   assert.equal(JSON.stringify(got).includes("Other text."), false, "C5's words are served nowhere");
   assert.equal(JSON.stringify(got).includes(C5), false, "nor its id");
@@ -104,9 +120,11 @@ test("R31 nothing is recomputed or re-read from standards at serving time: a lat
   const first = w.pr.publishedCase({ caseId: CASE }).criteria;
   const n = standards.calls.length;
   standards.binding[`${A}|${BOARD}`] = "binds";
-  standards.table[A].edition = "2026";
-  standards.table[A].access = "paywalled";
-  standards.table[A].quoted[C1] = "Re-worded.";
+  const heldA = standards.table[A];
+  if (!heldA) throw new TypeError("the stand-in holds no standard A");
+  heldA.edition = "2026";
+  heldA.access = "paywalled";
+  heldA.quoted[C1] = "Re-worded.";
   const again = w.pr.publishedCase({ caseId: CASE });
   w.read("publishedcase", { id: CASE });
   assert.deepEqual(again.criteria, first);

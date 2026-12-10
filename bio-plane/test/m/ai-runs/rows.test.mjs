@@ -6,6 +6,13 @@ import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, ANN } from "./world.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
 
+/**
+ * A row of run-rules' table: its catalogue number, where it is minted, and its translation.
+ * @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow
+ */
+/** run-rules' table read by a code held as text (a row perhaps absent). @type {{readonly [code: string]: CheckRow}} */
+const CHECKS = AI_RUNS_CHECKS;
+
 /** Every code this module's acts mint, with its catalogue number (R35, R40, R46, R47, R52, R73, R75, R78), read from the owner's
  *  declaration (N1073, K3268): `run-rules`' table (its R11, R15), the rows whose site is a function of this module's file. A row
  *  whose site is a pure rule `run-rules` mints and this module relays (`projectGate`, `checkBound`, …) is run-rules' own. The ceiling
@@ -26,7 +33,7 @@ test("R35: each check this module's acts mint has its row in run-rules' table, r
   assert.ok(Object.keys(MINTED).length >= 26, "the declaration names every code this module mints");
   assert.equal(new Set(Object.values(MINTED)).size, Object.keys(MINTED).length, "a catalogue number is one code's");
   for (const [code, check] of Object.entries(MINTED)) {
-    const row = AI_RUNS_CHECKS[code];
+    const row = CHECKS[code];
     assert.ok(row, `${code} has a row`);
     assert.match(check, /^C-\d+\.\d+$/, code);
     assert.equal(row.check, check, code);
@@ -39,7 +46,7 @@ test("R39: no place is named in the module's outward text — its acts' rows, re
   const PLACE = /oakland|alameda|california|berkeley|san francisco|\bcounty of\b/i;
   const w = world();
   await w.group("ann"); w.bundle(INQ);
-  const texts = Object.keys(MINTED).map((c) => AI_RUNS_CHECKS[c].translation);
+  const texts = Object.keys(MINTED).map((c) => { const row = CHECKS[c]; assert.ok(row, `${c} has a row`); return row.translation; });
   texts.push(JSON.stringify(await w.runs.open(OPEN({ run: "" }))), JSON.stringify(await w.runs.open(OPEN({ principalClaude: null }))),
              JSON.stringify(await w.runs.open(OPEN({ mode: "extract" }))), JSON.stringify(await w.runs.open(OPEN({ plan: "PLN-2026-0001" }))),
              JSON.stringify(await w.runs.open(OPEN())), JSON.stringify(await w.runs.open(OPEN())),

@@ -4,15 +4,22 @@
    `inForceThroughWithdraw`, `bindsAt` and `inForceAt`), entities and events. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V } from "./fixture.mjs";
+import { scene, V, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Over, SceneInput } from "./fixture.mjs" */
 
+/** This module's rows, by code. @type {Map<string, {check: string}>} */
+const ROWS = new Map(Object.entries(CONFORMANCE_CHECKS));
+/** Asserts `r` is the refusal `code`, with its row's number where `code` is this module's.
+ *  @param {{ok: boolean, reason?: unknown, check?: unknown}} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
-  if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
+  const row = ROWS.get(code);
+  if (row) assert.equal(r.check, row.check);
 };
+/** `fn`'s answer, asserting it wrote nothing. @template T @param {{ snapshot(tables?: readonly unknown[] | null): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 const D = "2026-03-02";
@@ -30,11 +37,16 @@ function throughScene() {
     source: { captureSha: portal.cap.sha, extent: { kind: "pdf-page", page: 1 } },
     reason: "The city's code portal shows this section current through 2 March.", author: V("olive"), viewer: V("olive") });
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
+  /** @param {string} day */
   const actAt = (day) => w.event(s.ev, { date: day });
-  const det = (outcome, over = {}) => s.input({
-    standards: [{ standard: open, outcome }],
-    rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }],
-    ...over });
+  /** @param {string} outcome @param {Over} [over] @returns {SceneInput} */
+  const det = (outcome, over = {}) => {
+    /** The standard's outcome and its row, which `over` may replace. @type {Over} */
+    const judged = { standards: [{ standard: open, outcome }],
+                     rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }] };
+    return s.input({ ...judged, ...over });
+  };
+  /** @param {string} day @param {string} outcome */
   const at = (day, outcome) => det(outcome, { act: { ...s.input().act, event: day === D ? s.act : actAt(day) } });
   return { ...s, open, portal, rec: rec.record, det, at, actAt };
 }
@@ -44,7 +56,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
   assert.equal(rec.through, D);
   assert.equal(rec.checked, "stated");
   /* standards' own answers, which R27 and R3 read */
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") }).state, "binds");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") })).state, "binds");
   const d = w.c.determine(at(D, "noncompliant"));
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 400));
   const [s] = d.standards;
@@ -53,7 +65,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
   assert.match(s.binds_why, /in force on 2026-03-02/);
   /* R3: in force on the act's day, from the record, nothing stated beside it */
   assert.deepEqual([s.in_force, s.in_force_why], ["in_force", null]);
-  const why = w.standards.inForceAt({ standard: open, date: D, viewer: V("olive") }).why ?? "";
+  const why = unstated(w.standards.inForceAt({ standard: open, date: D, viewer: V("olive") })).why ?? "";
   /* standards' sentence is its key `standard.inforce.known`, never a copy of its words (K3677) */
   assert.equal(why, word("standard.inforce.known", { through: D, source: rec.source.says, author: String(rec.by).replace(/^member:/, "") }));
   /* the read answers the same as the act did */
@@ -63,7 +75,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
 
 test("R27: noncompliant on an act the day after the recorded through date is STANDARD_BINDING_UNDETERMINED (C-113.45), bindingness undetermined, its detail saying no end is stated, writing nothing; noncompliant on an act within it is the negative control", () => {
   const { w, open, at } = throughScene();
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: NEXT, viewer: V("olive") }).state, "undetermined");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: NEXT, viewer: V("olive") })).state, "undetermined");
   const asked = at(NEXT, "noncompliant");
   const r = nothing(w, () => w.c.determine(asked));
   refused(r, "STANDARD_BINDING_UNDETERMINED");
@@ -90,7 +102,7 @@ test("R27: once the member's record is withdrawn, noncompliant on the act at the
   const wd = w.standards.inForceThroughWithdraw({ record: rec.id, reason: "The portal page was a cached copy.",
                                                  author: V("olive"), viewer: V("olive") });
   assert.equal(wd.ok, true, JSON.stringify(wd).slice(0, 300));
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") }).state, "undetermined");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") })).state, "undetermined");
   const r = nothing(w, () => w.c.determine(at(D, "noncompliant")));
   refused(r, "STANDARD_BINDING_UNDETERMINED");
   assert.deepEqual([r.standard, r.body, r.binds], [open, "Parks Department", "undetermined"]);

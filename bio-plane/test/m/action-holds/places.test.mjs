@@ -16,6 +16,32 @@ const ALICE = V("alice"), BOB = V("bob"), CAROL = V("carol");
 const ABSENT = "PROJ-2026-0404-absent";
 const NO_ENTRY = docketEntryRead().absent;
 const MARK_CODES = { machine: "MACHINE_CANNOT_MARK_PRESSURE", shape: "PRESSURE_REFUSED" };
+/** @import { HoldAnswer, HoldStated, HoldReleased, HoldPreview, HoldsOfAnswer, HoldsRefusal, HoldNoticeAnswer, HoldNoticeRecorded,
+ *    PressureRecordAnswer, PressureRecorded } from "../../../src/action-holds/index.mjs" */
+
+/** A hold act's answer that is not a refusal; a refusal fails the test (its hold was read). @param {HoldAnswer} r
+ *  @returns {HoldStated | HoldReleased | HoldPreview} */
+const answered = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** `holdsOf`'s answer at a place; a refusal fails the test (its statements were read). @param {HoldsRefusal | HoldsOfAnswer} r
+ *  @returns {HoldsOfAnswer} */
+const holdsAt = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A pressure record written; a refusal fails the test (its name was read). @param {PressureRecordAnswer} r @returns {PressureRecorded} */
+const recorded = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** A hold notice recorded; a refusal fails the test (its place in the record was read). @param {HoldNoticeAnswer} r
+ *  @returns {HoldNoticeRecorded} */
+const noticed = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+/** The reason an answer gives, none where it gives none. @param {HoldAnswer | HoldNoticeAnswer} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** A refusal's catalogue code, none where the answer carries none. @param {HoldAnswer} r */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** A refusal's catalogue check, none where the answer carries none. @param {HoldAnswer} r */
+const checkOf = (r) => ("check" in r ? r.check : undefined);
+/** A refusal's catalogue translation, none where the answer carries none. @param {HoldAnswer} r */
+const translationOf = (r) => ("translation" in r ? r.translation : undefined);
+/** What prompted a hold statement, none where the answer states none. @param {HoldAnswer} r */
+const fromOf = (r) => ("from" in r ? r.from : undefined);
+/** The project an answer names, none where it names none. @param {HoldAnswer} r */
+const projectOf = (r) => ("project" in r ? r.project : undefined);
 
 /* P alice's hidden project, D alice's discoverable one, Q carol's hidden one; A in P with two received entries (the
    first marked legal), B in no project with one; a case CASE-1 owned by P and CASE-3 by Q (publication's `cases`, its
@@ -28,10 +54,16 @@ function ground() {
   w.mark(A, 0, "legal");
   w.st.db.exec(`CREATE TABLE IF NOT EXISTS cases (case_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opened TEXT NOT NULL)`);
   w.st.db.exec(`INSERT INTO cases VALUES ('CASE-2026-0001', '${P}', 't'), ('CASE-2026-0003', '${Q}', 't')`);
+  /** @param {object} x */
   const H = (x) => w.h.actionHold({ hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE, ...x });
   return { w, P, D, Q, H };
 }
-const count = (w, t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
+/** The rows in table `t`. @param {{rows: (q: string) => {n: number}[]}} w @param {string} t */
+const count = (w, t) => {
+  const [row] = w.rows(`SELECT COUNT(*) AS n FROM ${t}`);
+  if (!row) assert.fail(`no count of ${t}`);
+  return row.n;
+};
 
 test("R2 places: an action, an entry of one, a project or a case's project, each its own place with its own hold; exactly one place, else HOLD_PLACE_REFUSED after NO_TARGET; a hold on an action with no pressure mark lands", () => {
   const { w, P, D, Q, H } = ground();
@@ -77,16 +109,18 @@ test("R2 places: an action, an entry of one, a project or a case's project, each
   assert.deepEqual(w.h.actionHoldRelease({ project: D, reason: "done", viewer: ALICE, author: ALICE }).restarted, [D]);
   assert.equal(w.h.actionHoldRelease({ project: D, reason: "again", viewer: ALICE, author: ALICE }).reason, "HOLD_ALREADY_RELEASED");
   /* the op takes each place */
+  /** @param {string} q @param {unknown} body */
   const op = (q, body) => holds.actionHoldsOps(w.h, new URL(`https://x/?viewer=${ALICE}&author=${ALICE}&${q}`), body);
-  assert.equal(op(`project=${D}&hold=in_place&reason=r`, null).actionhold().project, D);
-  assert.equal(op("", { case: "CASE-2026-0001", hold: "in_place", reason: "r" }).actionhold().project, P);
-  assert.equal(op(`project=${D}`, null).actionholdpreview().hold, "in_place");
-  assert.equal(op(`project=${D}&reason=r`, null).actionholdrelease().hold, "released");
+  assert.equal(projectOf(op(`project=${D}&hold=in_place&reason=r`, null).actionhold()), D);
+  assert.equal(projectOf(op("", { case: "CASE-2026-0001", hold: "in_place", reason: "r" }).actionhold()), P);
+  assert.equal(answered(op(`project=${D}`, null).actionholdpreview()).hold, "in_place");
+  assert.equal(answered(op(`project=${D}&reason=r`, null).actionholdrelease()).hold, "released");
 });
 
 test("R2 from: a pressure mark, a pressure record, a docket legal mark or a counsel matter, standing at the place, recorded with the statement; anything else HOLD_FROM_REFUSED after the place's own refusals", () => {
   const { w, P, D, H } = ground();
   const docket = {
+    /** @param {{entry: string, viewer: string}} asked */
     docketPressureOf: ({ entry, viewer }) => entry === "DKT-1" && w.membership.sight(P, viewer) === "full"
       ? { ok: true, entry, case: "CASE-2026-0001", project: P, kind: "legal", note: "n", at: "t" }
       : entry === "DKT-2" ? { ok: true, entry, case: "CASE-2026-0001", project: P, kind: "retaliation", note: "n", at: "t" }
@@ -96,49 +130,52 @@ test("R2 from: a pressure mark, a pressure record, a docket legal mark or a coun
   };
   const h = holds.actionHoldsOf({ storage: w.st }, { record: w.record, membership: w.membership, docket, doorbell: null,
                                                      ratification: null, now: () => w.clock.ms });
+  /** @param {object} x */
   const X = (x) => h.actionHold({ hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE, ...x });
-  const rec = h.pressureRecord({ project: P, pressure: { kind: "legal", note: "a letter" }, account: "by post", at: "2026-09-20",
-                                 viewer: ALICE, author: ALICE }).pressure;
+  const rec = recorded(h.pressureRecord({ project: P, pressure: { kind: "legal", note: "a letter" }, account: "by post", at: "2026-09-20",
+                                 viewer: ALICE, author: ALICE })).pressure;
   /* each form lands at its place, and the statement and the read carry it */
   const fromMark = X({ target: A, ord: 0, from: { mark: { target: A, ord: 0 } } });
-  assert.deepEqual([fromMark.ok, fromMark.from], [true, { mark: { target: A, ord: 0 } }]);
-  assert.deepEqual(X({ target: A, from: JSON.stringify({ mark: { target: A, ord: "0" } }) }).from, { mark: { target: A, ord: 0 } },
+  assert.deepEqual([fromMark.ok, fromOf(fromMark)], [true, { mark: { target: A, ord: 0 } }]);
+  assert.deepEqual(fromOf(X({ target: A, from: JSON.stringify({ mark: { target: A, ord: "0" } }) })), { mark: { target: A, ord: 0 } },
     "the whole action, from its entry's mark, as JSON");
-  assert.deepEqual(X({ project: P, from: { pressure: rec } }).from, { pressure: rec });
-  assert.deepEqual(X({ project: P, from: { docket_entry: "DKT-1" } }).from, { docket_entry: "DKT-1" });
-  assert.deepEqual(h.holdsOf({ project: P, viewer: ALICE }).holds.map((s) => s.from),
+  assert.deepEqual(fromOf(X({ project: P, from: { pressure: rec } })), { pressure: rec });
+  assert.deepEqual(fromOf(X({ project: P, from: { docket_entry: "DKT-1" } })), { docket_entry: "DKT-1" });
+  assert.deepEqual(holdsAt(h.holdsOf({ project: P, viewer: ALICE })).holds.map((s) => s.from),
     [{ pressure: rec }, { docket_entry: "DKT-1" }]);
   /* a counsel matter: the project itself, once its scope is counsel_matter (project-roster R21, R23) */
-  assert.equal(X({ project: P, from: { counsel_matter: P } }).reason, "HOLD_FROM_REFUSED", "scope none: not a counsel matter");
-  h.roster.migrate();                                  /* its tables, as the store's boot migrates them */
-  const scoped = h.roster.projectScopeSet({ projectId: P, scope: "counsel_matter", reason: "counsel engaged", by: "alice", viewer: ALICE });
+  assert.equal(reasonOf(X({ project: P, from: { counsel_matter: P } })), "HOLD_FROM_REFUSED", "scope none: not a counsel matter");
+  const roster = h.roster;
+  assert.ok(roster, "project-roster is reached on the host");
+  roster.migrate();                                    /* its tables, as the store's boot migrates them */
+  const scoped = roster.projectScopeSet({ projectId: P, scope: "counsel_matter", reason: "counsel engaged", by: "alice", viewer: ALICE });
   assert.equal(scoped.ok, true, JSON.stringify(scoped));
-  assert.deepEqual(X({ project: P, from: { counsel_matter: P } }).from, { counsel_matter: P });
+  assert.deepEqual(fromOf(X({ project: P, from: { counsel_matter: P } })), { counsel_matter: P });
   /* refused: no such form, nothing there, or not standing at the place */
   for (const from of [{ nothing: 1 }, "not json", [1], { mark: { target: A, ord: 0 }, pressure: rec },
                       { mark: { target: A, ord: 1 } }, { mark: { target: B, ord: 0 } }, { mark: { target: A, ord: "x" } },
                       { pressure: `${P}#pressure/9` }, { pressure: `${D}#pressure/1` }, { pressure: "nonsense" },
                       { docket_entry: "DKT-2" }, { docket_entry: "DKT-3" }, { docket_entry: "DKT-404" }, { docket_entry: "" },
                       { counsel_matter: D }])
-    assert.equal(X({ project: P, from }).reason, "HOLD_FROM_REFUSED", JSON.stringify(from));
-  assert.equal(X({ target: A, ord: 1, from: { mark: { target: A, ord: 0 } } }).reason, "HOLD_FROM_REFUSED", "another entry's mark");
-  assert.equal(X({ target: A, from: { pressure: rec } }).reason, "HOLD_FROM_REFUSED", "a record stands at a project, not an action");
-  assert.equal(X({ project: D, from: { docket_entry: "DKT-1" } }).reason, "HOLD_FROM_REFUSED", "the mark's project is P");
+    assert.equal(reasonOf(X({ project: P, from })), "HOLD_FROM_REFUSED", JSON.stringify(from));
+  assert.equal(reasonOf(X({ target: A, ord: 1, from: { mark: { target: A, ord: 0 } } })), "HOLD_FROM_REFUSED", "another entry's mark");
+  assert.equal(reasonOf(X({ target: A, from: { pressure: rec } })), "HOLD_FROM_REFUSED", "a record stands at a project, not an action");
+  assert.equal(reasonOf(X({ project: D, from: { docket_entry: "DKT-1" } })), "HOLD_FROM_REFUSED", "the mark's project is P");
   const bobs = h.actionHold({ project: D, from: { docket_entry: "DKT-1" }, hold: "in_place", reason: "x", viewer: BOB, author: BOB });
-  assert.equal(bobs.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT", "the place's own refusals come first");
+  assert.equal(reasonOf(bobs), "PROJECT_SEEN_NOT_A_PARTICIPANT", "the place's own refusals come first");
   const r = X({ project: P, from: { nothing: 1 } });
-  assert.deepEqual([r.code, r.check, r.translation], ["HOLD_FROM_REFUSED", "C-149.9", holds.ACTION_HOLDS_CHECKS.HOLD_FROM_REFUSED.translation]);
+  assert.deepEqual([codeOf(r), checkOf(r), translationOf(r)], ["HOLD_FROM_REFUSED", "C-149.9", holds.ACTION_HOLDS_CHECKS.HOLD_FROM_REFUSED.translation]);
   /* a docket that cannot be read answers its own refusal, and nothing is written */
   const n = count(w, "action_holds");
   const broken = holds.actionHoldsOf({ storage: w.st, z: 1 }, { record: w.record, membership: w.membership, doorbell: null,
     ratification: null, docket: { docketPressureOf: () => ({ ok: false, reason: "DOCKET_UNREADABLE" }) } });
-  assert.equal(broken.actionHold({ project: P, from: { docket_entry: "DKT-1" }, hold: "in_place", reason: "x", viewer: ALICE,
-                                   author: ALICE }).reason, "DOCKET_UNREADABLE");
+  assert.equal(reasonOf(broken.actionHold({ project: P, from: { docket_entry: "DKT-1" }, hold: "in_place", reason: "x", viewer: ALICE,
+                                   author: ALICE })), "DOCKET_UNREADABLE");
   assert.equal(count(w, "action_holds"), n);
   /* the op carries `from` in the body or the query */
   const op = holds.actionHoldsOps(h, new URL(`https://x/?project=${P}&hold=in_place&reason=r&viewer=${ALICE}&author=${ALICE}`),
     { from: { docket_entry: "DKT-1" } }).actionhold();
-  assert.deepEqual(op.from, { docket_entry: "DKT-1" });
+  assert.deepEqual(fromOf(op), { docket_entry: "DKT-1" });
 });
 
 test("R11 holdNoticeSent: refusals in R11's order (C-149.10, .11); a hold in place takes the record, held as bytes or her account; a released one is refused; nothing about any recipient is recorded or answered", () => {
@@ -147,6 +184,7 @@ test("R11 holdNoticeSent: refusals in R11's order (C-149.10, .11); a hold in pla
   H({ target: A, ord: 0 });
   H({ project: D });
   w.h.actionHoldRelease({ project: D, reason: "done", viewer: ALICE, author: ALICE });
+  /** @param {object} x */
   const N = (x) => w.h.holdNoticeSent({ place: { target: A, ord: 0 }, at: "2026-09-29", medium: "email", account: "I emailed all members",
                                         viewer: ALICE, author: ALICE, ...x });
   /* each refusal, with everything after it wrong too */
@@ -163,9 +201,11 @@ test("R11 holdNoticeSent: refusals in R11's order (C-149.10, .11); a hold in pla
   assert.deepEqual([m.code, m.check], ["MACHINE_CANNOT_SEND", "C-149.10"]);
   assert.deepEqual([released.check, released.project, released.detail], ["C-149.11", D, never.detail], "released and never placed: one answer");
   assert.equal(holds.ACTION_HOLDS_CHECKS.HOLD_NOT_IN_PLACE.where, "src/action-holds/index.mjs holdNotInPlace > is-hold-not-in-place");
-  for (const [x, code] of [[{ at: "" }, "BAD_DATE"], [{ at: "2026-9-29" }, "BAD_DATE"], [{ account: "a\nb" }, "BAD_ACCOUNT"],
-                           [{ medium: "x".repeat(501) }, "BAD_MEDIUM"], [{ account: "", artifactSha: "abc" }, "BAD_SHA"],
-                           [{ account: "", artifactSha: "f".repeat(64) }, "UNREGISTERED_ARTIFACT"]])
+  /** @type {[object, string][]} */
+  const badFields = [[{ at: "" }, "BAD_DATE"], [{ at: "2026-9-29" }, "BAD_DATE"], [{ account: "a\nb" }, "BAD_ACCOUNT"],
+                     [{ medium: "x".repeat(501) }, "BAD_MEDIUM"], [{ account: "", artifactSha: "abc" }, "BAD_SHA"],
+                     [{ account: "", artifactSha: "f".repeat(64) }, "UNREGISTERED_ARTIFACT"]];
+  for (const [x, code] of badFields)
     assert.equal(N(x).reason, code, JSON.stringify(x));
   assert.equal(N({ at: "" }).check, "C-33.6", "the date's row is action-grammar's");
   assert.equal(count(w, "hold_notices"), 0, "no refusal writes");
@@ -190,15 +230,17 @@ test("R11 holdNoticeSent: refusals in R11's order (C-149.10, .11); a hold in pla
   assert.deepEqual(Object.keys(holds.holdNotInPlace(null)).sort(), ["check", "code", "detail", "ok", "reason", "translation"]);
   assert.doesNotThrow(() => holds.holdNotInPlace(new Proxy({}, { get() { throw new Error("no"); } })));
   /* the op, with the stamps */
+  /** @param {string} q @param {unknown} body */
   const op = (q, body) => holds.actionHoldsOps(w.h, new URL(`https://x/?${q}`), body).holdnoticesent();
-  assert.equal(op(`viewer=${ALICE}&author=${MACHINE}`, { place: { target: A, ord: 0 }, at: "2026-09-29", account: "a", author: ALICE }).reason,
+  assert.equal(reasonOf(op(`viewer=${ALICE}&author=${MACHINE}`, { place: { target: A, ord: 0 }, at: "2026-09-29", account: "a", author: ALICE })),
     "MACHINE_CANNOT_SEND", "the author is the stamp, never the body's");
-  assert.equal(op(`viewer=${ALICE}&author=${ALICE}&at=2026-09-30&account=again`, { place: { target: A, ord: 0 } }).seq, 3);
+  assert.equal(noticed(op(`viewer=${ALICE}&author=${ALICE}&at=2026-09-30&account=again`, { place: { target: A, ord: 0 } })).seq, 3);
 });
 
 test("R12 pressureRecord: refusals in R12's order; a record lands in a project the member sees at FULL with no action created; pressureFor lists marks and records together, each with where it arrived, paged", () => {
   const { w, P, D, Q } = ground();
   const s = w.doc(I);
+  /** @param {object} x */
   const R = (x) => w.h.pressureRecord({ project: P, pressure: { kind: "legal", note: "a threatening letter" }, account: "it came by post",
                                         at: "2026-09-20", viewer: ALICE, author: ALICE, ...x });
   const worse = { pressure: { kind: "x" }, project: Q, at: "nope", artifactSha: s };
@@ -246,7 +288,7 @@ test("R12 pressureRecord: refusals in R12's order; a record lands in a project t
   assert.ok(!w.h.holdsDue({ viewer: ALICE }).items.some((x) => x.arrived.pressure));
   /* the op */
   const op = holds.actionHoldsOps(w.h, new URL(`https://x/?project=${P}&at=2026-09-21&account=a%20call&pressure_kind=other&pressure_note=n&viewer=${ALICE}&author=${ALICE}`), null);
-  assert.equal(op.pressurerecord().pressure, `${P}#pressure/3`);
+  assert.equal(recorded(op.pressurerecord()).pressure, `${P}#pressure/3`);
 });
 
 test("R13 a machine credential never marks pressure, places or releases a hold, records a hold notice or a pressure record; the tables are this module's, keyed and purged; an invisible action or project reads as absent", () => {

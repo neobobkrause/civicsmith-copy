@@ -1,7 +1,11 @@
 /* question-explorer's tables (requirements: `build/requirements/question-explorer.md`, R1–R14). Every row names the
  * question it serves, so a purge of the question clears it; a find also names the document it rests on, so a purge of
  * that document clears the find. No table holds a score: a gauge is a bearing and its account, never a grade (R4). */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
 
+/** R15: one table's declaration to record-core's purge: its name and the columns keying a row to a bundle. @typedef {{readonly name: string, readonly keys: readonly string[]}} TableDecl */
+
+/** @type {string} */
 export const QUESTION_EXPLORER_SCHEMA = `
 -- R1, R3, R8, R12: each exploring run this module opened, one row a run. owner is the paying account (ai-use R1's
 -- spelling); step the system step it serves (steps R1); day the group's local day it was opened on (one run a
@@ -95,7 +99,7 @@ CREATE TABLE IF NOT EXISTS explore_doors (
 `;
 
 /** The declaration to record-core's purge (its R21, R46): every table by the question it serves; a find also by the
- *  documents it rests on. */
+ *  documents it rests on. @type {readonly TableDecl[]} */
 export const QUESTION_EXPLORER_TABLES = Object.freeze([
   { name: "explore_runs", keys: ["question"] },
   { name: "explore_persons", keys: ["question"] },
@@ -105,7 +109,7 @@ export const QUESTION_EXPLORER_TABLES = Object.freeze([
   { name: "explore_considered", keys: ["question"] },
 ]);
 
-/** The module's tables, created where absent. */
+/** The module's tables, created where absent. @param {SqlHandle} sql @returns {void} */
 export function migrateQuestionExplorer(sql) {
   const bare = QUESTION_EXPLORER_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const stmt of bare.split(";")) if (stmt.trim()) sql.exec(stmt);

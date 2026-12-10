@@ -6,6 +6,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha } from "./helpers.mjs";
 
+/** @param {string} text */
 const fmOf = (text) => parseFrontmatter(text).data;
 const A = "INQ-2026-0001-lease";
 const B = "INQ-2026-0002-board";
@@ -15,6 +16,7 @@ const IDENT = sha("composition of the lease reading");
 const FORMATS = [CG.CASE_DOCUMENT_FORMAT, "bio-case-document/7", "bio-case-document/6", "bio-case-document/5"];
 
 /* A case_roles: block written the way case-authoring writes it, with R34's lines from `memberBasisVersionLines`. */
+/** @param {readonly [string, unknown][]} rows each member and the version handed for it (undefined: none written) */
 const rolesBlock = (rows) => ["case_roles:", ...rows.flatMap(([m, v]) => [`  - target: ${m}`, "    role: supporting",
   "    subject_entity: null", ...(v === undefined ? [] : CG.memberBasisVersionLines(v))])];
 
@@ -51,11 +53,19 @@ test("R34 the writer fills nothing: a half pair, a bad identity or a bad name is
     assert.deepEqual(CG.memberBasisVersionLines(v), none, JSON.stringify(v));
   const folded = CG.memberBasisVersionLines({ name: 'a "b"\nc', identity: IDENT }).join("\n");
   const fm = fmOf(doc(CG.CASE_DOCUMENT_FORMAT, [`case_findings: [${A}]`, "case_roles:", `  - target: ${A}`, ...folded.split("\n")]));
-  assert.equal(fm.case_roles[0].basis_version.includes("\n"), false);
+  assert.ok(fm);
+  const roles = fm.case_roles;
+  assert.ok(Array.isArray(roles));
+  const role0 = roles[0];
+  assert.ok(typeof role0 === "object" && role0 !== null && !Array.isArray(role0));
+  const written = role0.basis_version;
+  assert.ok(typeof written === "string");
+  assert.equal(written.includes("\n"), false);
 });
 
 test("R34 reader controls: a malformed or half-stated pair is undetermined, odd input answers undetermined and never throws, and the front matter is untouched", () => {
   const und = { recorded: false, name: null, identity: null };
+  /** @param {object} extra */
   const row = (extra) => ({ case_roles: [{ target: A, ...extra }] });
   for (const extra of [{ basis_version: "x" }, { basis_version_identity: IDENT }, { basis_version: "x", basis_version_identity: "nope" },
                        { basis_version: "", basis_version_identity: IDENT }, { basis_version: 7, basis_version_identity: IDENT },

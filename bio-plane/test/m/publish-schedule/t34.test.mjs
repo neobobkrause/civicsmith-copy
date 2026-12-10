@@ -9,11 +9,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, SIG, KEY, NOW, MACHINE } from "./fixture.mjs";
 import { SCHEDULED_EDITIONS_MAX, SCHEDULED_CHECK_UNAVAILABLE } from "../../../src/publish-schedule/index.mjs";
+import { reasonOf, refused, pageOf, entryOf, nth } from "./answers.mjs";
+/** @import { ScheduleWorld } from "./fixture.mjs" */
+/** @import { PublishEntry, ScheduleArgs } from "../../../src/publish-schedule/schedule.mjs" */
+/** @import { PublishWakeNotice } from "../../../src/publish-schedule/index.mjs" */
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001", CASE2 = "CASE-2026-0002";
 const AT = { date: "2026-10-01", time: "09:00" }, AT_UTC = "2026-10-01T12:00:00Z";   /* 09:00 in Halifax, ADT */
 const ZONE = "America/Halifax";
-const tick = () => new Promise((r) => setImmediate(r));
+/** @returns {Promise<void>} */
+const tick = () => new Promise((r) => { setImmediate(() => r()); });
+/** @param {ScheduleWorld} w @param {string} [c] @param {number} [e] */
 const docOf = (w, c = CASE, e = 1) => w.row(`SELECT doc_sha, text, sig_armored FROM case_documents WHERE case_id=? AND edition=?`, c, e);
 
 /* olive owns the project; ann is an administrator (sees every project, owns none); zed a member of nothing. A case
@@ -29,18 +35,22 @@ function base({ zone = true, cases = [CASE] } = {}) {
   return { w, proj, roles };
 }
 /* D54's negative control: the owner sets the project discoverable (membership R45), which administrators see whole. */
+/** @param {ScheduleWorld} w @param {string} proj */
 function discoverable(w, proj) {
   const r = w.membership.projectVisibilitySet({ projectId: proj, setting: "discoverable", reason: "open to the team",
                                                 by: "olive", viewer: V("olive") });
   assert.equal(r.ok, true, JSON.stringify(r));
 }
+/** @param {ScheduleWorld} w @param {ScheduleArgs} [extra] @param {string} [c] */
 const sched = (w, extra = {}, c = CASE) => w.record.transact(() => w.ps.scheduleEdition({
   case: c, edition: 1, docSha: docOf(w, c)?.doc_sha ?? "f".repeat(64), signature: SIG(1), signer: "olive", deliveredBy: V("olive"),
   at: AT, checked: { sources: [], ties: [], holds: [] }, by: V("olive"), ...extra }));
 /* ratification's publisher, played: re-checks nothing, commits through `publication` R22 as
    ratification R42 commits, or stops as told. */
+/** @param {ScheduleWorld} w @param {unknown} proj @param {{target: string, version_sha: string | null}[]} roles
+ *  @param {{stop?: unknown, calls?: {entry: PublishEntry, now: string}[]}} [opts] */
 function publisher(w, proj, roles, { stop = null, calls = [] } = {}) {
-  return { calls, publishScheduled(entry, now) {
+  return { calls, publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
     calls.push({ entry, now });
     if (stop) return { stopped: stop };
     const r = w.record.transact(() => w.p.commitCaseEdition({ case: entry.case, edition: entry.edition, project: proj,
@@ -58,7 +68,8 @@ function publisher(w, proj, roles, { stop = null, calls = [] } = {}) {
 test("R1 scheduleEdition refuses, in order and each writing nothing, PUBLISH_AT_MALFORMED, PUBLISH_AT_NO_ZONE, PUBLISH_AT_PAST, NO_CASE_DOCUMENT, CASE_EDITION_ALREADY_RATIFIED and PUBLISH_AT_ALREADY_SET", () => {
   const { w, proj, roles } = base({ zone: false });
   const before = w.snapshot();
-  const reason = (extra, c) => sched(w, extra, c).reason;
+  /** @param {ScheduleArgs} extra @param {string} [c] */
+  const reason = (extra, c) => reasonOf(sched(w, extra, c));
   for (const at of [null, { date: "2026-02-30", time: "09:00" }, { date: "2026-10-01", time: "24:00" },
                     { date: "2026-10-01", time: "9:00" }, { date: "1 Oct", time: "09:00" }, { date: "2026-10-01" }])
     assert.equal(reason({ at }), "PUBLISH_AT_MALFORMED", JSON.stringify(at));
@@ -77,7 +88,7 @@ test("R1 scheduleEdition refuses, in order and each writing nothing, PUBLISH_AT_
   const b2 = base();
   assert.equal(b2.w.signCase(CASE, 1, { project: b2.proj, roster: b2.roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha })) }).ok, true);
   const w2snap = b2.w.snapshot();
-  assert.equal(sched(b2.w).reason, "CASE_EDITION_ALREADY_RATIFIED");
+  assert.equal(reasonOf(sched(b2.w)), "CASE_EDITION_ALREADY_RATIFIED");
   assert.deepEqual(b2.w.snapshot(), w2snap);
   /* a waiting edition: the same call again is existed, any other time PUBLISH_AT_ALREADY_SET with the waiting entry */
   assert.equal(sched(w).ok, true);
@@ -85,7 +96,7 @@ test("R1 scheduleEdition refuses, in order and each writing nothing, PUBLISH_AT_
   assert.deepEqual(sched(w), { ok: true, existed: true, case: CASE, edition: 1, state: "waiting",
                                at: { ...AT, zone: ZONE }, publish_at: AT_UTC });
   const again = sched(w, { at: { date: "2026-10-02", time: "09:00" } });
-  assert.deepEqual([again.ok, again.reason, again.waiting.state, again.waiting.publish_at], [false, "PUBLISH_AT_ALREADY_SET", "waiting", AT_UTC]);
+  assert.deepEqual([again.ok, reasonOf(again), refused(again).waiting?.state, refused(again).waiting?.publish_at], [false, "PUBLISH_AT_ALREADY_SET", "waiting", AT_UTC]);
   assert.deepEqual(w.snapshot(), held, "neither wrote");
   void proj; void roles;
 });
@@ -122,7 +133,7 @@ test("R2 publishWake answers the earliest waiting publish_at or null; publishDue
   assert.equal(w.ps.publishWake(), AT_UTC, "the earliest");
   const pub = publisher(w, proj, roles);
   assert.deepEqual(w.ps.registerScheduledPublisher("ratification", pub), { ok: true, module: "ratification" });
-  assert.equal(w.ps.registerScheduledPublisher("other", pub).reason, "PROVIDER_DECLARED");
+  assert.equal(reasonOf(w.ps.registerScheduledPublisher("other", pub)), "PROVIDER_DECLARED");
   /* not yet due: nothing taken */
   assert.deepEqual(await w.ps.publishDue("2026-10-01T11:59:59Z"), { ok: true, taken: [] });
   assert.equal(pub.calls.length, 0);
@@ -133,9 +144,9 @@ test("R2 publishWake answers the earliest waiting publish_at or null; publishDue
   assert.deepEqual(out.taken, [{ case: CASE, edition: 1, state: "published", published_at: late, case_file_at_settle: "unknown" }],
                     "only the due one; this publisher gives no case files, so the entry states unknown (G54)");
   assert.equal(pub.calls.length, 1);
-  assert.deepEqual([pub.calls[0].now, pub.calls[0].entry.checked, pub.calls[0].entry.signature, pub.calls[0].entry.doc_sha,
-                    pub.calls[0].entry.publish_at], [late, { sources: [], ties: [], holds: [] }, SIG(1), docOf(w).doc_sha, AT_UTC]);
-  const e = w.ps.scheduledEditions({ case: CASE }).editions[0];
+  assert.deepEqual([nth(pub.calls).now, nth(pub.calls).entry.checked, nth(pub.calls).entry.signature, nth(pub.calls).entry.doc_sha,
+                    nth(pub.calls).entry.publish_at], [late, { sources: [], ties: [], holds: [] }, SIG(1), docOf(w)?.doc_sha, AT_UTC]);
+  const e = nth(pageOf(w.ps.scheduledEditions({ case: CASE })).editions);
   assert.deepEqual([e.state, e.publish_at, e.outcome_at, e.signed_at], ["published", AT_UTC, late, NOW]);
   assert.equal(docOf(w).sig_armored, SIG(1), "committed through publication R22");
   assert.equal(w.ps.publishWake(), "2026-10-02T12:00:00Z");
@@ -143,11 +154,12 @@ test("R2 publishWake answers the earliest waiting publish_at or null; publishDue
   await w.ps.publishDue("2026-10-01T23:00:00Z");
   assert.equal(pub.calls.length, 1);
   /* both due at once: taken in publish_at order */
+  /** @type {string[]} */
   const order = [];
   const w2 = base({ cases: [CASE, CASE2] });
   sched(w2.w, { at: { date: "2026-10-01", time: "10:00" } }, CASE);
   sched(w2.w, { at: { date: "2026-10-01", time: "08:00" } }, CASE2);
-  w2.w.ps.registerScheduledPublisher({ publishScheduled: (en) => { order.push(en.case); return { stopped: [{ code: "X", translation: "x" }] }; } });
+  w2.w.ps.registerScheduledPublisher({ publishScheduled: (/** @type {PublishEntry} */ en) => { order.push(en.case); return { stopped: [{ code: "X", translation: "x" }] }; } });
   await w2.w.ps.publishDue("2026-10-02T00:00:00Z");
   assert.deepEqual(order, [CASE2, CASE]);
 });
@@ -156,11 +168,14 @@ test("R2 (K1832) the publisher may answer with a Promise: publishDue awaits each
   const { w, proj, roles } = base({ cases: [CASE, CASE2] });
   sched(w, { at: { date: "2026-10-01", time: "10:00" } }, CASE);
   sched(w, { at: { date: "2026-10-01", time: "08:00" } }, CASE2);
+  /** @type {string[]} */
   const log = [];
   const sync = publisher(w, proj, roles);
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  w.ps.registerScheduledPublisher("ratification", { async publishScheduled(entry, now) {
+  /** @type {() => void} */
+  let release = () => {};
+  /** @type {Promise<void>} */
+  const gate = new Promise((r) => { release = () => r(); });
+  w.ps.registerScheduledPublisher("ratification", { async publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
     log.push(`start ${entry.case}`);
     if (entry.case === CASE2) await gate;
     const a = sync.publishScheduled(entry, now);
@@ -168,7 +183,7 @@ test("R2 (K1832) the publisher may answer with a Promise: publishDue awaits each
     return a;
   } });
   const first = w.ps.publishDue("2026-10-02T00:00:00Z");
-  await new Promise((r) => setImmediate(r));
+  await tick();
   assert.deepEqual(log, [`start ${CASE2}`], "the next is not taken while one is awaited");
   const overlap = await w.ps.publishDue("2026-10-02T00:00:00Z");
   assert.deepEqual(overlap.taken.map((t) => t.case), [CASE], "the edition being awaited is not taken twice");
@@ -176,12 +191,12 @@ test("R2 (K1832) the publisher may answer with a Promise: publishDue awaits each
   const out = await first;
   assert.deepEqual(out.taken.map((t) => [t.case, t.state]), [[CASE2, "published"]]);
   assert.deepEqual(log, [`start ${CASE2}`, `start ${CASE}`, `end ${CASE}`, `end ${CASE2}`]);
-  assert.equal(sync.calls.find((c) => c.entry.case === CASE2).entry.signature, SIG(1), "the held signature");
+  assert.equal(sync.calls.find((c) => c.entry.case === CASE2)?.entry.signature, SIG(1), "the held signature");
   /* a Promise that rejects is a throw: stopped, never published unchecked */
   const b = base();
   sched(b.w);
   b.w.ps.registerScheduledPublisher("ratification", { publishScheduled: async () => { throw new Error("verify failed"); } });
-  assert.deepEqual((await b.w.ps.publishDue("2026-10-01T12:00:00Z")).taken[0].reasons, [SCHEDULED_CHECK_UNAVAILABLE]);
+  assert.deepEqual(nth((await b.w.ps.publishDue("2026-10-01T12:00:00Z")).taken).reasons, [SCHEDULED_CHECK_UNAVAILABLE]);
 });
 
 test("R2 with no publisher, a publisher that throws, or one that gives neither answer, a due edition is stopped SCHEDULED_CHECK_UNAVAILABLE and never published unchecked; a publisher's stop is kept with its reasons; a stopped edition committed nothing and is never tried again", async () => {
@@ -202,7 +217,7 @@ test("R2 with no publisher, a publisher that throws, or one that gives neither a
     assert.deepEqual(out.taken, [{ case: CASE, edition: 1, state: "stopped", reasons }]);
     assert.deepEqual(w.snapshot(["case_documents", "published_cases", "published_case_members", "published_shas", "cases"]), before,
                      "nothing committed");
-    const e = w.ps.scheduledEditions({}).editions[0];
+    const e = nth(pageOf(w.ps.scheduledEditions({})).editions);
     assert.deepEqual([e.state, e.reasons, e.outcome_at], ["stopped", reasons, "2026-10-01T12:00:00Z"]);
     assert.deepEqual((await w.ps.publishDue("2026-10-09T00:00:00Z")).taken, [], "never tried again");
     assert.equal(w.ps.publishWake(), null);
@@ -210,7 +225,7 @@ test("R2 with no publisher, a publisher that throws, or one that gives neither a
   assert.equal(typeof SCHEDULED_CHECK_UNAVAILABLE.translation, "string");
   assert.equal(/instance|copy|plane|server/i.test(SCHEDULED_CHECK_UNAVAILABLE.translation), false, "DEC-149: the member's words");
   const { w } = base();
-  assert.equal(w.ps.registerScheduledPublisher("ratification", {}).reason, "PROVIDER_MALFORMED");
+  assert.equal(reasonOf(w.ps.registerScheduledPublisher("ratification", {})), "PROVIDER_MALFORMED");
 });
 
 /* ---------------------------------------------------------------- R3 */
@@ -218,14 +233,15 @@ test("R2 with no publisher, a publisher that throws, or one that gives neither a
 test("R3 publishAtMove and publishAtCancel refuse, in order and each writing nothing: MACHINE_CANNOT_SCHEDULE_PUBLISH, NOT_WAITING (one answer without standing, an administrator outside a hidden project included (D54); naming the state once it no longer waits or its time has come), NOT_A_CASE_OWNER, and for a move R1's refusals of at", async () => {
   const { w, proj } = base();
   const none = w.ps.publishAtCancel({ case: CASE, edition: 1, by: V("olive") });
-  assert.equal(none.reason, "NOT_WAITING");
+  assert.equal(reasonOf(none), "NOT_WAITING");
   sched(w);
   const before = w.snapshot();
-  for (const act of ["publishAtMove", "publishAtCancel"]) {
+  for (const act of /** @type {const} */ (["publishAtMove", "publishAtCancel"])) {
+    /** @param {string | null} by @param {{[k: string]: unknown}} [extra] */
     const call = (by, extra = {}) => w.ps[act]({ case: CASE, edition: 1, at: { date: "2026-10-03", time: "07:30" }, by, ...extra });
     for (const by of [MACHINE, "class:admin", null, "", "nobody"])
-      assert.equal(call(by).reason, "MACHINE_CANNOT_SCHEDULE_PUBLISH", `${act} ${by}`);
-    assert.equal(call(MACHINE, { case: CASE2 }).reason, "MACHINE_CANNOT_SCHEDULE_PUBLISH", "before anything else");
+      assert.equal(reasonOf(call(by)), "MACHINE_CANNOT_SCHEDULE_PUBLISH", `${act} ${by}`);
+    assert.equal(reasonOf(call(MACHINE, { case: CASE2 })), "MACHINE_CANNOT_SCHEDULE_PUBLISH", "before anything else");
     assert.deepEqual(call(V("zed")), none, "no standing: as if none waited, byte-identical");
     assert.deepEqual(call(V("olive"), { case: CASE2 }), none);
     /* D54 (membership R43, R44): an administrator, the founder included, neither invited nor joined to a hidden
@@ -237,24 +253,26 @@ test("R3 publishAtMove and publishAtCancel refuse, in order and each writing not
   /* the negative control: the project set discoverable, an administrator sees it whole and has standing, owning none */
   discoverable(w, proj);
   const seen = w.snapshot();
-  for (const act of ["publishAtMove", "publishAtCancel"]) {
+  for (const act of /** @type {const} */ (["publishAtMove", "publishAtCancel"])) {
+    /** @param {string | null} by */
     const call = (by) => w.ps[act]({ case: CASE, edition: 1, at: { date: "2026-10-03", time: "07:30" }, by });
-    assert.equal(call(V("ann")).reason, "NOT_A_CASE_OWNER", "standing, not an owner");
-    assert.equal(call("admin").reason, "NOT_A_CASE_OWNER", "the founder owns no project");
+    assert.equal(reasonOf(call(V("ann"))), "NOT_A_CASE_OWNER", "standing, not an owner");
+    assert.equal(reasonOf(call("admin")), "NOT_A_CASE_OWNER", "the founder owns no project");
     assert.deepEqual(call(V("zed")), none, "a member outside it still has no standing");
   }
-  const mv = (at) => w.ps.publishAtMove({ case: CASE, edition: 1, at, by: V("olive") }).reason;
+  /** @param {unknown} at */
+  const mv = (at) => reasonOf(w.ps.publishAtMove({ case: CASE, edition: 1, at, by: V("olive") }));
   assert.equal(mv({ date: "2026-10-03", time: "25:00" }), "PUBLISH_AT_MALFORMED");
   assert.equal(mv({ date: "2026-09-01", time: "07:30" }), "PUBLISH_AT_PAST");
-  assert.equal(w.ps.publishAtMove({ case: CASE, edition: 1, at: AT, by: V("ann") }).reason, "NOT_A_CASE_OWNER", "the owner before at");
+  assert.equal(reasonOf(w.ps.publishAtMove({ case: CASE, edition: 1, at: AT, by: V("ann") })), "NOT_A_CASE_OWNER", "the owner before at");
   assert.deepEqual(w.snapshot(), seen, "each refusal wrote nothing");
   /* its time has come: NOT_WAITING naming its state */
   w.clock.now = "2026-10-01T12:00:00Z";
   const come = w.ps.publishAtCancel({ case: CASE, edition: 1, by: V("olive") });
-  assert.deepEqual([come.reason, come.state], ["NOT_WAITING", "waiting"]);
+  assert.deepEqual([reasonOf(come), refused(come).state], ["NOT_WAITING", "waiting"]);
   await w.ps.publishDue("2026-10-01T12:00:00Z");
   const gone = w.ps.publishAtMove({ case: CASE, edition: 1, at: AT, by: V("olive") });
-  assert.deepEqual([gone.reason, gone.state], ["NOT_WAITING", "stopped"]);
+  assert.deepEqual([reasonOf(gone), refused(gone).state], ["NOT_WAITING", "stopped"]);
 });
 
 test("R3 a move records the new at and publish_at, keeping each earlier time with who moved it and when; a cancel makes the edition cancelled with who and when; each answers R4's entry", () => {
@@ -262,23 +280,23 @@ test("R3 a move records the new at and publish_at, keeping each earlier time wit
   sched(w);
   w.clock.now = "2026-09-29T00:00:00Z";
   const m1 = w.ps.publishAtMove({ case: CASE, edition: 1, at: { date: "2026-10-03", time: "07:30" }, by: V("olive") });
-  assert.deepEqual(m1, { ok: true, ...w.ps.scheduledEditions({}).editions[0] });
-  assert.deepEqual([m1.state, m1.at, m1.publish_at, m1.project], ["waiting", { date: "2026-10-03", time: "07:30", zone: ZONE },
+  assert.deepEqual(m1, { ok: true, ...nth(pageOf(w.ps.scheduledEditions({})).editions) });
+  assert.deepEqual([entryOf(m1).state, entryOf(m1).at, entryOf(m1).publish_at, entryOf(m1).project], ["waiting", { date: "2026-10-03", time: "07:30", zone: ZONE },
                                                                   "2026-10-03T10:30:00Z", proj]);
-  assert.deepEqual(m1.moves, [{ at: { ...AT, zone: ZONE }, publish_at: AT_UTC, moved_by: V("olive"), moved_at: "2026-09-29T00:00:00Z" }]);
+  assert.deepEqual(entryOf(m1).moves, [{ at: { ...AT, zone: ZONE }, publish_at: AT_UTC, moved_by: V("olive"), moved_at: "2026-09-29T00:00:00Z" }]);
   const m2 = w.ps.publishAtMove({ case: CASE, edition: 1, at: AT, by: V("olive") });
-  assert.deepEqual(m2.moves.map((x) => x.publish_at), [AT_UTC, "2026-10-03T10:30:00Z"], "each earlier time kept");
+  assert.deepEqual(entryOf(m2).moves.map((x) => x.publish_at), [AT_UTC, "2026-10-03T10:30:00Z"], "each earlier time kept");
   assert.equal(w.ps.publishWake(), AT_UTC);
   w.clock.now = "2026-09-30T00:00:00Z";
   const c = w.ps.publishAtCancel({ case: CASE, edition: 1, by: V("olive") });
-  assert.deepEqual(c, { ok: true, ...w.ps.scheduledEditions({}).editions[0] });
-  assert.deepEqual([c.state, c.outcome_at, w.row(`SELECT cancelled_by FROM scheduled_editions`).cancelled_by],
+  assert.deepEqual(c, { ok: true, ...nth(pageOf(w.ps.scheduledEditions({})).editions) });
+  assert.deepEqual([entryOf(c).state, entryOf(c).outcome_at, w.row(`SELECT cancelled_by FROM scheduled_editions`).cancelled_by],
                    ["cancelled", "2026-09-30T00:00:00Z", V("olive")]);
   assert.equal(w.ps.publishWake(), null);
-  assert.equal(w.op("publishatcancel", { by: V("olive") }, { case: CASE, edition: 1 }).reason, "NOT_WAITING", "the op, `by` the stamp");
+  assert.equal(reasonOf(w.op("publishatcancel", { by: V("olive") }, { case: CASE, edition: 1 })), "NOT_WAITING", "the op, `by` the stamp");
   /* a new signing may wait again */
   assert.equal(sched(w).ok, true);
-  assert.equal(w.op("publishatmove", { by: V("olive") }, { case: CASE, edition: 1, at: { date: "2026-10-05", time: "09:00" } }).publish_at,
+  assert.equal(entryOf(w.op("publishatmove", { by: V("olive") }, { case: CASE, edition: 1, at: { date: "2026-10-05", time: "09:00" } })).publish_at,
                "2026-10-05T12:00:00Z");
 });
 
@@ -292,39 +310,39 @@ test("R4 scheduledEditions answers each edition's state, signer, setter, both ti
   sched(w, { at: { date: "2026-10-02", time: "09:00" } }, "CASE-2026-0003");
   w.ps.publishAtCancel({ case: "CASE-2026-0003", edition: 1, by: V("olive") });
   const before = w.snapshot();
-  const all = w.ps.scheduledEditions({});
+  const all = pageOf(w.ps.scheduledEditions({}));
   assert.deepEqual(w.snapshot(), before, "writes nothing");
   assert.deepEqual(all.editions.map((e) => [e.case, e.state]), [[CASE, "waiting"], ["CASE-2026-0003", "cancelled"], [CASE2, "waiting"]]);
-  assert.deepEqual(Object.keys(all.editions[0]).sort(), ["at", "case", "edition", "moves", "outcome_at", "project", "publish_at",
+  assert.deepEqual(Object.keys(nth(all.editions)).sort(), ["at", "case", "edition", "moves", "outcome_at", "project", "publish_at",
                                                          "reasons", "set_by", "signed_at", "signer", "state"].sort());
-  assert.deepEqual([all.editions[0].signer, all.editions[0].set_by, all.editions[0].signed_at, all.editions[0].at, all.editions[0].reasons],
+  assert.deepEqual([nth(all.editions).signer, nth(all.editions).set_by, nth(all.editions).signed_at, nth(all.editions).at, nth(all.editions).reasons],
                    ["olive", V("olive"), NOW, { ...AT, zone: ZONE }, null]);
   assert.equal(all.cursor, null);
   /* paged */
-  const p1 = w.ps.scheduledEditions({ limit: 2 });
+  const p1 = pageOf(w.ps.scheduledEditions({ limit: 2 }));
   assert.deepEqual([p1.editions.length, p1.limit], [2, 2]);
   assert.ok(p1.cursor);
-  const p2 = w.ps.scheduledEditions({ limit: 2, after: p1.cursor });
+  const p2 = pageOf(w.ps.scheduledEditions({ limit: 2, after: p1.cursor }));
   assert.deepEqual([...p1.editions, ...p2.editions], all.editions);
   assert.equal(p2.cursor, null);
-  assert.equal(w.ps.scheduledEditions({ limit: 99999 }).limit, SCHEDULED_EDITIONS_MAX);
-  assert.equal(w.ps.scheduledEditions({ limit: 0 }).limit, SCHEDULED_EDITIONS_MAX);
+  assert.equal(pageOf(w.ps.scheduledEditions({ limit: 99999 })).limit, SCHEDULED_EDITIONS_MAX);
+  assert.equal(pageOf(w.ps.scheduledEditions({ limit: 0 })).limit, SCHEDULED_EDITIONS_MAX);
   /* filters */
-  assert.deepEqual(w.ps.scheduledEditions({ state: "cancelled" }).editions.map((e) => e.case), ["CASE-2026-0003"]);
-  assert.deepEqual(w.ps.scheduledEditions({ case: CASE2 }).editions.map((e) => e.case), [CASE2]);
-  assert.equal(w.ps.scheduledEditions({ state: "late" }).reason, "MALFORMED");
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ state: "cancelled" })).editions.map((e) => e.case), ["CASE-2026-0003"]);
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ case: CASE2 })).editions.map((e) => e.case), [CASE2]);
+  assert.equal(reasonOf(w.ps.scheduledEditions({ state: "late" })), "MALFORMED");
   /* viewers: the project's member sees them; an administrator or the founder outside the hidden project (D54), anybody
      else, and the op with no viewer, see none */
-  assert.deepEqual(w.ps.scheduledEditions({ viewer: V("olive") }).editions, all.editions);
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ viewer: V("olive") })).editions, all.editions);
   for (const viewer of [V("ann"), "admin", V("zed"), "", "nobody"])
     assert.deepEqual(w.ps.scheduledEditions({ viewer }), { ok: true, editions: [], limit: SCHEDULED_EDITIONS_MAX, cursor: null });
-  assert.deepEqual(w.op("publishschedule", {}).editions, [], "the op without the control plane's viewer stamp answers none");
-  assert.deepEqual(w.op("publishschedule", { viewer: V("olive"), state: "waiting" }).editions.map((e) => e.case), [CASE, CASE2]);
+  assert.deepEqual(pageOf(w.op("publishschedule", {})).editions, [], "the op without the control plane's viewer stamp answers none");
+  assert.deepEqual(pageOf(w.op("publishschedule", { viewer: V("olive"), state: "waiting" })).editions.map((e) => e.case), [CASE, CASE2]);
   /* the negative control: the project set discoverable, an administrator and the founder see every edition of it */
   discoverable(w, proj);
-  assert.deepEqual(w.ps.scheduledEditions({ viewer: V("ann") }).editions, all.editions);
-  assert.deepEqual(w.ps.scheduledEditions({ viewer: "admin" }).editions, all.editions);
-  assert.deepEqual(w.ps.scheduledEditions({ viewer: V("zed") }).editions, [], "a member outside it still sees none");
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ viewer: V("ann") })).editions, all.editions);
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ viewer: "admin" })).editions, all.editions);
+  assert.deepEqual(pageOf(w.ps.scheduledEditions({ viewer: V("zed") })).editions, [], "a member outside it still sees none");
 });
 
 /* ---------------------------------------------------------------- R6 */
@@ -332,13 +350,14 @@ test("R4 scheduledEditions answers each edition's state, signer, setter, both ti
 
 test("R6 onPublishScheduled: one registration per module, refused through membership.listenerRefusal; fn({publishAt}) is called once after R1 (after the caller's transaction), R3's move and cancel, and R2's take, with publishWake as it then stands; a throwing fn never undoes the act and the notice writes nothing", async () => {
   const { w, proj, roles } = base({ cases: [CASE, CASE2] });
+  /** @type {PublishWakeNotice[]} */
   const heard = [];
-  assert.deepEqual(w.ps.onPublishScheduled("scheduler", (x) => heard.push(x)), { ok: true, module: "scheduler" });
+  assert.deepEqual(w.ps.onPublishScheduled("scheduler", (/** @type {PublishWakeNotice} */ x) => heard.push(x)), { ok: true, module: "scheduler" });
   const dup = w.ps.onPublishScheduled("scheduler", () => {});
-  assert.deepEqual([dup.ok, dup.reason, dup.module], [false, "LISTENER_DECLARED", "scheduler"]);
-  assert.equal(w.ps.onPublishScheduled("", () => {}).reason, "LISTENER_MALFORMED");
-  assert.equal(w.ps.onPublishScheduled("x", null).reason, "LISTENER_MALFORMED");
-  assert.equal(w.ps.onPublishScheduled("thrower", () => { throw new Error("no"); }).ok, true);
+  assert.deepEqual([dup?.ok, reasonOf(dup), dup?.module], [false, "LISTENER_DECLARED", "scheduler"]);
+  assert.equal(reasonOf(w.ps.onPublishScheduled("", () => {})), "LISTENER_MALFORMED");
+  assert.equal(reasonOf(w.ps.onPublishScheduled("x", null)), "LISTENER_MALFORMED");
+  assert.equal(w.ps.onPublishScheduled("thrower", () => { throw new Error("no"); })?.ok, true);
   /* R1: inside the caller's transaction nothing is told; after it, once */
   w.record.transact(() => { w.ps.scheduleEdition({ case: CASE, edition: 1, docSha: docOf(w).doc_sha, signature: SIG(1),
     signer: "olive", deliveredBy: V("olive"), at: AT, checked: {}, by: V("olive") }); assert.equal(heard.length, 0); });
@@ -376,10 +395,12 @@ test("R6 onPublishScheduled: one registration per module, refused through member
 
 test("R6 the notice never throws: a set time whose wake cannot be read when the notice runs (its table gone after the caller's transaction) tells nobody and throws nothing, and the act stands; the negative control: with the table held, the same act tells once", async () => {
   const { w } = base();
+  /** @type {PublishWakeNotice[]} */
   const heard = [];
-  w.ps.onPublishScheduled("scheduler", (x) => heard.push(x));
+  w.ps.onPublishScheduled("scheduler", (/** @type {PublishWakeNotice} */ x) => heard.push(x));
+  /** @type {unknown[]} */
   const caught = [];
-  const onErr = (e) => caught.push(e);
+  const onErr = (/** @type {unknown} */ e) => caught.push(e);
   process.on("uncaughtException", onErr);
   try {
     const r = sched(w);
@@ -391,8 +412,9 @@ test("R6 the notice never throws: a set time whose wake cannot be read when the 
   } finally { process.off("uncaughtException", onErr); }
   /* the negative control */
   const b = base();
+  /** @type {PublishWakeNotice[]} */
   const heard2 = [];
-  b.w.ps.onPublishScheduled("scheduler", (x) => heard2.push(x));
+  b.w.ps.onPublishScheduled("scheduler", (/** @type {PublishWakeNotice} */ x) => heard2.push(x));
   assert.equal(sched(b.w).ok, true);
   await tick();
   assert.deepEqual(heard2, [{ publishAt: AT_UTC }]);

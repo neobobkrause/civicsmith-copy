@@ -1,7 +1,8 @@
 /* action-plans' published fixtures (fix round 10; K4990, K4993, K4995): each is made by action-plans' real code over the
    real modules it uses (./fixture.mjs) when a test calls it, never stored. A user takes `actionPlans` (the real module on
    a real database) and the ids and viewers that answer to its reads. */
-import { seeded, opened, option, choose, V, ms, by } from "./fixture.mjs";
+import { seeded, opened, option, choose, V, ms } from "./fixture.mjs";
+/** @import { ScenarioSetArgs } from "../../../src/action-plans/index.mjs" */
 
 const UNKNOWN = "PLN-2026-0404-x";
 
@@ -13,12 +14,15 @@ export function planRead() {
   const w = seeded();
   opened(w, [w.SI, w.S1]);
   option(w);
-  const set = w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "Quick", phases: [{ id: "q", name: "Q", options: [], starts: "plan_start",
-    checkpoint: { after_days: 3 } }], ...by("alice") });
+  /** @type {ScenarioSetArgs} */
+  const quick = { plan: w.PL, scenario: 1, name: "Quick", phases: [{ id: "q", name: "Q", options: [], starts: "plan_start",
+    checkpoint: { after_days: 3 } }], author: V("alice"), viewer: V("alice") };
+  const set = w.ap.scenarioSet(quick);
   if (!set.ok) throw new Error(`fixture scenario refused: ${JSON.stringify(set).slice(0, 400)}`);
   const paused = seeded();
   opened(paused, [paused.SI, paused.S1]);
-  const pause = paused.ap.planPause({ id: paused.PL, reason: "Waiting on the audit", look_again: "2026-11-01", ...by("bob") });
+  const pause = paused.ap.planPause({ id: paused.PL, reason: "Waiting on the audit", look_again: "2026-11-01",
+                                     author: V("bob"), viewer: V("bob") });
   if (!pause.ok) throw new Error(`fixture pause refused: ${JSON.stringify(pause).slice(0, 400)}`);
   const viewer = V("bob"), outsider = V("dave");
   const before = ms("2026-10-02T12:00:00Z"), after = ms("2026-10-15T12:00:00Z");
@@ -45,7 +49,9 @@ export function dateBeforePhase() {
   w.clock.now = "2026-10-15T02:00:00Z";
   const phases = [{ id: "a", name: "A", options: [on, before], starts: "plan_start", checkpoint: { after_days: 3 }, branches: { met: "b", not_met: "b" } },
                   { id: "b", name: "B", options: [], starts: { after: "a" } }];
-  const set = w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "S", phases, ...by("bob") });
+  /** @type {ScenarioSetArgs} */
+  const scenario = { plan: w.PL, scenario: 1, name: "S", phases, author: V("bob"), viewer: V("bob") };
+  const set = w.ap.scenarioSet(scenario);
   if (!set.ok) throw new Error(`fixture scenario refused: ${JSON.stringify(set).slice(0, 400)}`);
   const nowMs = ms("2026-10-15T02:30:00Z");
   const read = w.ap.planRead({ id: w.PL, viewer: V("bob"), nowMs });

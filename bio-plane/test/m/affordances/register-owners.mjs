@@ -13,6 +13,7 @@ import { registerDeclaredOps } from "../../../src/op-grades/index.mjs";
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
 
+/** @param {string} path @returns {string[]} */
 const filesOf = (path) => {
   const abs = join(ROOT, path);
   if (!statSync(abs).isDirectory()) return [abs];
@@ -20,18 +21,20 @@ const filesOf = (path) => {
     .flatMap((e) => (e.isDirectory() ? filesOf(join(path, e.name)) : /\.(mjs|js)$/.test(e.name) ? [join(abs, e.name)] : []));
 };
 
+/** @type {{[op: string]: {id: string, row: unknown}}} */
 const owners = {};
+/** @type {string[]} */
 const duplicates = [];
 for (const mod of modules) for (const path of mod.paths ?? []) for (const file of filesOf(path)) {
   if (!/^export const DECLARED_OPS\b/m.test(readFileSync(file, "utf8"))) continue;
   for (const [op, row] of Object.entries((await import(pathToFileURL(file).href)).DECLARED_OPS)) {
-    if (op in owners) duplicates.push(`${op} (${owners[op].id}, ${mod.id})`);
+    if (op in owners) duplicates.push(`${op} (${owners[op]?.id}, ${mod.id})`);
     else owners[op] = { id: mod.id, row };
   }
 }
 if (duplicates.length) throw new Error(`an op declared by two owners: ${duplicates.join("; ")}`);
 
-/** The declarations registered, `{owner: {op: row}}`. */
+/** The declarations registered, `{owner: {op: row}}`. @type {{[owner: string]: {[op: string]: unknown}}} */
 export const REGISTERED = {};
 for (const [op, { id, row }] of Object.entries(owners)) (REGISTERED[id] ??= {})[op] = row;
 registerDeclaredOps(REGISTERED);

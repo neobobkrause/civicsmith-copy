@@ -5,8 +5,10 @@
  * R23 keeps in this module's present text (`KEPT`) live in `index.mjs` beside the item that answers them. `{placeholders}`
  * are filled by `index.mjs` from the item's own facts. */
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { WordVars } from "../setup-words/index.mjs" */
 
 /** The keys this module reads from `words.json` (R23–R25); the tests hold each one to the list. */
+/** @type {readonly string[]} */
 export const ACTION_KEYS = Object.freeze([
   "queue.action-clock-overdue.ours.summary", "queue.action-clock-overdue.ours.detail", "queue.action-clock-overdue.theirs.summary",
   "queue.member-left-items.summary", "queue.member-left-items.detail",
@@ -28,21 +30,25 @@ export const ACTION_KEYS = Object.freeze([
 ]);
 
 /** The keys whose sentence differs from `words.json`'s by R23's own words (canon's question, unchanged). */
+/** @type {readonly string[]} */
 export const WORDS_CANON = Object.freeze(["queue.action-clock-overdue.noreply"]);
 
 /** R23, R24: the keyed sentences that keep this module's present text, each returned to BOB; read by key once its words
  *  and the item agree. R24 reads `.ours.detail` and `plan-review-due.detail` by key where the item holds every fact they
  *  name; they keep the present text only on the arms named (no office or venue held; a rhythm not one occurrence a
  *  period, or no day it counts since). */
+/** @type {readonly string[]} */
 export const KEPT = Object.freeze(["queue.action-clock-overdue.theirs.detail", "queue.plan-look-again.detail",
   "queue.litigation-hold.docket.detail", "queue.watch-keep-or-stop.detail (relied on)",
   "queue.action-clock-overdue.ours.detail (no venue held)", "queue.plan-review-due.detail (no rhythm in words, or no day since)"]);
 
+/** @type {string[]} */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
   "november", "december"];
 
 /** A local day in a sentence (R24; DEC-191, DEC-192): `date.daymonth` ("October 25"), or `date.daymonthyear` when it is
  *  not in the year of `today` (a local day too), the month by its `date.month.*` key. */
+/** @param {unknown} day @param {string | null} [today] @returns {string | null} */
 export function dayWords(day, today = null) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof day === "string" ? day : "");
   if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
@@ -52,6 +58,7 @@ export function dayWords(day, today = null) {
 
 /** The sentence a key names, its `{placeholders}` filled from `fills`; a null or absent value fills as "" (R23: an item
  *  lacking a fact leaves its placeholder empty). Unknown keys throw (setup-words' UNKNOWN_WORD). */
+/** @param {string} key @param {WordVars} [fills] @returns {string} @throws {Error} setup-words' UNKNOWN_WORD for a key the list lacks */
 export function say(key, fills = {}) {
   const vars = Object.fromEntries(Object.entries(fills).map(([k, v]) => [k, v ?? ""]));
   if (key === WORDS_CANON[0]) return localize("action-producers.words.noreply_canon", "Noticed: no reply recorded by {date}", vars);

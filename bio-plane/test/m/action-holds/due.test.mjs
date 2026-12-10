@@ -16,6 +16,8 @@ const NO_ENTRY = docketEntryRead().absent;
 
 /* `docket` R27's two reads over a list of marks `{mark, entry, case, project, kind, note, at}`, as the plane reads them
    (`docketPressureMarks`) and as a viewer who must see the entry's project at FULL does (`docketPressureOf`). */
+/** A docket mark as this test lists it. @typedef {{mark: number, entry: string, case: string, project: string, kind: string, note: string, at: string}} MarkListed */
+/** @param {MarkListed[]} marks */
 function docketOver(w, marks) {
   return {
     calls: 0,
@@ -24,7 +26,7 @@ function docketOver(w, marks) {
       const cap = Math.min(Math.max(Number(limit) || 1000, 1), 1000);
       const rest = marks.filter((m) => m.mark > (Number(after) || 0) && (!kind || m.kind === kind));
       const page = rest.slice(0, cap);
-      return { ok: true, marks: page, cursor: rest.length > cap ? page[page.length - 1].mark : null };
+      return { ok: true, marks: page, cursor: rest.length > cap ? page.at(-1)?.mark ?? null : null };
     },
     docketPressureOf({ entry = null, viewer = null } = {}) {
       const m = marks.find((x) => x.entry === entry);
@@ -96,11 +98,19 @@ test("R3 (reconciliation R14) a docket legal mark and a legal pressure record ar
                                                      ratification: null, now: () => w.clock.ms });
   w.action(A, [`project: ${P}`, ...received(1)]);
   assert.equal(h.actionPressure({ target: A, ord: 0, pressure: { kind: "legal", note: "a suit" }, viewer: M, author: M }).ok, true);
+  /** @param {string} kind */
   const rec = (kind) => h.pressureRecord({ project: P, pressure: { kind, note: `a ${kind} letter` }, account: "it came by post",
                                           at: "2026-09-25", viewer: M, author: M });
   const legal = rec("legal"), other = rec("discrediting");
+  assert.ok(legal.ok, "the legal record lands");
+  assert.ok(other.ok, "the other record lands");
   assert.deepEqual([legal.pressure, other.pressure], [`${P}#pressure/1`, `${P}#pressure/2`]);
-  const due = (viewer = M, x = {}) => h.holdsDue({ viewer, ...x });
+  /** `holdsDue`'s page for `viewer`; asserts it is a page. @param {string} [viewer] @param {{readonly limit?: number, readonly after?: string | null}} [x] */
+  const due = (viewer = M, x = {}) => {
+    const page = h.holdsDue({ viewer, ...x });
+    assert.ok(page.ok, "holdsDue answers a page");
+    return page;
+  };
   const r = due();
   assert.deepEqual(r.items, [
     { action: A, ord: 0, note: "a suit", marked_by: M, marked_at: "2026-09-28T12:00:00Z", project: P, arrived: { action: A, ord: 0 } },
@@ -117,8 +127,10 @@ test("R3 (reconciliation R14) a docket legal mark and a legal pressure record ar
   assert.deepEqual(due(M, { after: "DOCKET#3" }).items.map((x) => x.arrived), [{ pressure: `${P}#pressure/1` }]);
   assert.deepEqual(due(M, { after: `${P}#pressure/1` }).items, []);
   /* control: a hold placed from the docket mark takes it off; one placed from the record takes that off */
+  /** @param {{readonly docket_entry: string} | {readonly pressure: string}} from */
   const H = (from) => h.actionHold({ project: P, from, hold: "in_place", reason: "preserving", viewer: M, author: M });
   const fromDocket = H({ docket_entry: "DKT-2026-0001" });
+  assert.ok("from" in fromDocket && "project" in fromDocket, "the hold is stated at the project, from the docket mark");
   assert.deepEqual([fromDocket.ok, fromDocket.from, fromDocket.project], [true, { docket_entry: "DKT-2026-0001" }, P]);
   assert.deepEqual(due().items.map((x) => x.arrived), [{ action: A, ord: 0 }, { pressure: `${P}#pressure/1` }]);
   assert.equal(H({ pressure: `${P}#pressure/1` }).ok, true);
@@ -140,11 +152,16 @@ test("R3 the real docket on the host is read: with no marks the list is the acti
   /* and a host on which no docket can be reached answers the same */
   const none = holds.actionHoldsOf({ storage: w.st, y: 1 }, { record: w.record, membership: w.membership, doorbell: null,
     ratification: null, docket: { docketPressureMarks: () => { throw new Error("no docket"); } } });
-  assert.equal(none.holdsDue({ viewer: M }).reason, "DOCKET_UNREADABLE");
+  const unread = none.holdsDue({ viewer: M });
+  assert.equal(unread.ok, false);
+  assert.equal(unread.reason, "DOCKET_UNREADABLE");
   /* a page the action marks overflow is answered truncated without reaching the docket: the next page reads it */
   w.action(B, received(1));
   w.mark(B, 0, "legal");
   const full = none.holdsDue({ viewer: M, limit: 1 });
+  assert.equal(full.ok, true);
   assert.deepEqual([full.ok, full.items.length, full.truncated, full.cursor], [true, 1, true, `${A}#0`]);
-  assert.equal(none.holdsDue({ viewer: M, limit: 1, after: full.cursor }).reason, "DOCKET_UNREADABLE");
+  const next = none.holdsDue({ viewer: M, limit: 1, after: full.cursor });
+  assert.equal(next.ok, false);
+  assert.equal(next.reason, "DOCKET_UNREADABLE");
 });

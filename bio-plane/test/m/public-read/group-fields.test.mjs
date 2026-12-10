@@ -10,6 +10,8 @@ import { PublicRead, DECLARED_STAKE_SETTING, GROUP_FIELDS_SENTENCE, GROUP_IDENTI
          STAKE_NONE_SENTENCE, STAKE_UNDETERMINED_SENTENCE, GROUP_FIELDS_CURRENT_SENTENCE } from "../../../src/public-read/index.mjs";
 import { inbandQuartet, canonicalBytes } from "../../../src/inband.mjs";
 import { SETTING_UNREADABLE } from "../../../src/record-core/index.mjs";
+/** A stand-in for record-core's `getSetting`, as this module asks it. @typedef {{getSetting: (name: string, options?: unknown) => unknown}} SettingStandIn */
+/** What `bare` hands as `record`: a stand-in, none, or a function reaching one. @typedef {SettingStandIn | null | (() => never)} RecordGiven */
 
 const KEYS = ["group", "name", "domain", "domain_verified_at", "stake", "detail", "matter_stake"];
 /* instance-setup R10's public answer, as its `groupIdentityPublic` spells it */
@@ -17,11 +19,17 @@ const IDENTITY = { ok: true, group: "parks-group", display_name: "Friends of the
                    domain_verified_at: "2026-10-01T00:00:00Z" };
 const NO_SLUG = { ok: true, group: null, display_name: null, domain: null, domain_verified_at: null, logo: false };
 /* A record-core stand-in answering `getSetting` from `settings`, logging every name asked; `fail` makes it throw. */
+/** @param {{[name: string]: unknown}} [settings] @param {{fail?: boolean}} [how] */
 const recordOn = (settings = {}, { fail = false } = {}) => {
+  /** @type {string[]} */
   const asked = [];
-  return { asked, getSetting(name) { asked.push(name); if (fail) throw new Error("storage unreadable");
-                                     return Object.hasOwn(settings, name) ? settings[name] : null; } };
+  return {
+    asked,
+    /** @param {string} name */
+    getSetting(name) { asked.push(name); if (fail) throw new Error("storage unreadable");
+                       return Object.hasOwn(settings, name) ? settings[name] : null; } };
 };
+/** @param {RecordGiven} record */
 const bare = (record) => new PublicRead({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
                                           publication: {}, docket: {}, record });
 
@@ -29,13 +37,13 @@ test("R34 registerGroupIdentity takes the one identity source once: a second is 
   const r = bare(recordOn());
   for (const bad of [undefined, {}, { identity: "groupIdentityPublic" }, { identity: { group: "x" } }]) {
     const out = r.registerGroupIdentity(bad);
-    assert.deepEqual([out.ok, out.reason], [false, "PROVIDER_MALFORMED"]);
-    assert.equal(typeof out.detail, "string");
+    assert.deepEqual([out.ok, "reason" in out ? out.reason : undefined], [false, "PROVIDER_MALFORMED"]);
+    assert.equal(typeof ("detail" in out ? out.detail : undefined), "string");
   }
   assert.equal(r.groupFields().group, null, "a malformed registration registered nothing");
   assert.deepEqual(r.registerGroupIdentity({ identity: () => IDENTITY }), { ok: true });
   const second = r.registerGroupIdentity({ identity: () => ({ ...IDENTITY, group: "squatter" }) });
-  assert.deepEqual([second.ok, second.reason], [false, "PROVIDER_DECLARED"]);
+  assert.deepEqual([second.ok, "reason" in second ? second.reason : undefined], [false, "PROVIDER_DECLARED"]);
   assert.equal(r.groupFields().group, "parks-group", "the first registration stands");
   /* negative control: a fresh instance takes a source a first time */
   assert.equal(bare(recordOn()).registerGroupIdentity({ identity: () => IDENTITY }).ok, true);
@@ -45,7 +53,7 @@ test("R34 groupFields answers {group, name, domain, domain_verified_at, stake, d
   const r = bare(recordOn({ [DECLARED_STAKE_SETTING]: "We maintain two of the parks we report on." }));
   r.registerGroupIdentity({ identity: () => IDENTITY });
   const g = r.groupFields();
-  assert.equal(typeof g.then, "undefined", "not a promise");
+  assert.equal(typeof ("then" in g ? g.then : undefined), "undefined", "not a promise");
   assert.deepEqual(Object.keys(g), KEYS);
   assert.deepEqual(g, { group: "parks-group", name: "Friends of the Parks", domain: "parks.example",
                         domain_verified_at: "2026-10-01T00:00:00Z", stake: "We maintain two of the parks we report on.",
@@ -69,6 +77,7 @@ test("R34 groupFields answers {group, name, domain, domain_verified_at, stake, d
 });
 
 test("R34 R13 with no source registered, or one that throws or answers no object, the identity reads null with its detail, never a guess", () => {
+  /** @type {[string, (() => unknown) | null][]} */
   const cases = [["none", null], ["throws", () => { throw new Error("setup down"); }], ["null", () => null],
                  ["a string", () => "parks-group"], ["a list", () => [IDENTITY]], ["a promise", async () => IDENTITY],
                  ["an answer that throws when read", () => ({ ...IDENTITY, get group() { throw new Error("unreadable"); } })]];
@@ -113,8 +122,10 @@ test("R34 R10 groupFields reads only the identity source and the one setting dec
   const rec = recordOn({ [DECLARED_STAKE_SETTING]: "x", jurisdiction_profiles: ["p"] });
   const r = bare(rec);
   let calls = 0;
-  r.registerGroupIdentity({ identity: (...args) => { calls++; assert.equal(args.length, 0, "the source is handed nothing"); return IDENTITY; } });
-  r.groupFields({ viewer: "olive", token: "t" });
+  r.registerGroupIdentity({ identity: (/** @type {unknown[]} */ ...args) => { calls++; assert.equal(args.length, 0, "the source is handed nothing"); return IDENTITY; } });
+  /** @type {{project?: unknown, viewer: string, token: string}} a viewer and a credential, which groupFields does not take */
+  const handed = { viewer: "olive", token: "t" };
+  r.groupFields(handed);
   assert.deepEqual(rec.asked, [DECLARED_STAKE_SETTING], "no other setting is read");
   assert.equal(calls, 1);
   assert.equal(r.groupFields.length, 0, "it takes no argument");
@@ -214,8 +225,12 @@ test("R34 (T46; N904; record-core R83) a stored declared_stake that is not valid
                 new Uint8Array([0x22, 0x78, 0x22]), "hand", "2026-10-12T00:00:00Z");
   assert.equal(w.pr.groupFields().stake, "undetermined");
   /* the stake is asked strictly: a stand-in is handed {strict: true}, and its own SETTING_UNREADABLE answer is undetermined */
+  /** @type {[string, unknown][]} */
   const seen = [];
-  const strictOn = (answer) => ({ getSetting(name, options) { seen.push([name, options]); return answer; } });
+  /** @param {unknown} answer */
+  const strictOn = (answer) => ({
+    /** @param {string} name @param {unknown} [options] */
+    getSetting(name, options) { seen.push([name, options]); return answer; } });
   assert.equal(bare(strictOn(SETTING_UNREADABLE)).groupFields().stake, "undetermined");
   assert.deepEqual(seen[0], [DECLARED_STAKE_SETTING, { strict: true }]);
   /* negative control: a stored object that merely looks like the marker is a value as held, not the marker */

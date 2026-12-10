@@ -4,6 +4,9 @@
  * transaction by this module's projection (R7) and by nothing else. Both carry `bundle_id` and are declared to
  * record-core's purge (R34, K23). NO SEMICOLON MAY APPEAR IN A COMMENT OF THE SCHEMA TEXT: migrate splits on it. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** The two tables' schema text, run statement by statement by `migrateBasisVersions`. @type {string} */
 export const BASIS_VERSIONS_SCHEMA = `
 -- PL-1 / IS-1 (INVESTIGATIVE-SESSION section 6). A version is a complete alternative account of the support for the
 -- inquiry's claim. composition is the version's frozen composition CANONICALISED by the module (never the caller's),
@@ -63,6 +66,7 @@ CREATE INDEX IF NOT EXISTS inquiry_basis_version_legs_target ON inquiry_basis_ve
 CREATE INDEX IF NOT EXISTS inquiry_basis_version_legs_content ON inquiry_basis_version_legs(content_id);
 `;
 
+/** The tables this module owns, declared to record-core's purge (R34). @type {readonly string[]} */
 export const BASIS_VERSIONS_TABLES = Object.freeze(["inquiry_basis_versions", "inquiry_basis_version_legs"]);
 
 /* Columns a store written before they existed lacks, added before the CREATEs run (an index on a column only this
@@ -78,6 +82,8 @@ const ADDED_COLUMNS = [
   ["inquiry_basis_version_legs", "target_edition", "INTEGER"],
 ];
 
+/** The module's columns added and its tables created, on a store old or new.
+ *  @param {SqlHandle} sql the store's statement handle @returns {void} */
 export function migrateBasisVersions(sql) {
   for (const [table, col, type] of ADDED_COLUMNS) {
     const info = [...sql.exec(`PRAGMA table_info(${table})`)];

@@ -15,17 +15,20 @@ import { gunzipSync } from "node:zlib";
 import { resolveVersion, publishedTokens, checkSignedAsset } from "../scripts/embed-release.mjs";
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
 /* Returns the message, or null if it did not throw. Asserting on the message
-   matters: a refusal nobody can act on sends the reader into the script. */
-const refusal = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
+   matters: a refusal nobody can act on sends the reader into the script.
+   resolveVersion throws only an Error (its @throws), so the message is read once the catch has seen one. */
+/** @param {() => unknown} fn @returns {string | null} */
+const refusal = (fn) => { try { fn(); return null; } catch (e) { if (e instanceof Error) return e.message; throw e; } };
 
-const pkg = (v) => JSON.stringify({ name: "bio-plane", version: v });
-const wcfg = (v) => `{ "name": "biosmoke7", "vars": { "VERSION": "${v}" } }`;
+const pkg = (/** @type {string} */ v) => JSON.stringify({ name: "bio-plane", version: v });
+const wcfg = (/** @type {string} */ v) => `{ "name": "biosmoke7", "vars": { "VERSION": "${v}" } }`;
 
 console.log("\n--- agreement passes ---");
 t("matching sources resolve to the version",

@@ -16,16 +16,28 @@ import { SCREEN_WORDS, LIBRARY_KEYS, GUIDE_KEYS, COMMON_KEYS } from "./words.mjs
 export { SCREEN_WORDS, LIBRARY_STATES, GUIDE_OPS, WELCOME, FIRST_QUESTION, WELCOME_AT };
 
 /* R2: the Civicsmith library's names and step words (`wizard.<id>.name`, `wizard.<id>.step<n>.what`, `.why`) */
+/** @type {string[]} */
 const LIBRARY_WORDS = WORD_ROWS.map((r) => r[0]).filter((k) => k.startsWith("wizard."));
+/**
+ * @param {string} screen
+ * @param {readonly string[]} ops
+ * @returns {string[]}
+ */
 const LABELS = (screen, ops) => ops.flatMap((op) => [`act.${op}.label.${screen}`, `act.${op}.does`]);
 
 /* R13: keys only (`SCREEN_WORDS` is empty), listed by the part that draws them */
+/** @type {{wizards: string[], guide: string[]}} */
 const WORDS = {
   wizards: [...COMMON_KEYS, ...LIBRARY_KEYS, ...LIBRARY_WORDS,
     ...LABELS("wizards", ["wizards", "wizarddraft", "wizardrevise", "wizardsubmit", "wizardapprove", "wizardretire"])],
   guide: [...COMMON_KEYS, ...GUIDE_KEYS, ...LIBRARY_WORDS],
 };
+/**
+ * @param {"wizards" | "guide"} id the part
+ * @returns {readonly string[]}
+ */
 const wordsOf = (id) => Object.freeze([...new Set(WORDS[id])]);
+/* `acts` stays unstated: each act is interface-shell R21's screen-contract act, whose kind the shell does not yet state */
 const freezeActs = (acts) => Object.freeze(acts.map((a) => Object.freeze({ ...a })));
 
 /** The library screen (R1, R8), per interface-shell R21. */

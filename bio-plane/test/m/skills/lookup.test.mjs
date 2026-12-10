@@ -6,15 +6,18 @@ import { renderPack, SOURCING } from "../../../src/skillpack.mjs";
 import { legalLookupLayer, LEGAL_LOOKUP_CLAUSES, LEGAL_LOOKUP_ACTS, LEGAL_LOOKUP_ACT, LEGAL_LOOKUP_MODE,
          LADDERS_SOURCE, ROLES_SOURCE, PLANNING_ACTS, DISCOVERY_IS_NOT_CAPTURE, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { DEPLOYMENT_SEQUENCE, DEPLOYED_MODES } from "../../../src/run-rules/index.mjs";
-import { ROOT, SRC, read, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { ROOT, SRC, read, foundIn, section, canonDocuments, published, stringLiterals, valuesOf, isFields } from "./fixture.mjs";
+/** @import { AnyFields } from "./fixture.mjs" */
 
 /* The acts R33 names, as `op=affordances` would publish them: the standard proposal open to a machine, the capture
    request, and the adoption left to a member, each an entry of the plane's shape. */
 const PROPOSES = ["standardpropose"];
 const REQUESTS = ["capturerequest"];
 const MEMBER = ["standardadopt"];
+/** @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode, rung: null,
                                rung_absence: null, prompt: null });
+/** @param {string[]} [drop] the ids left out */
 const lookupCatalog = (drop = []) => [...published().catalog, ...PROPOSES.map((id) => entry(id, "machine")),
   ...REQUESTS.map((id) => entry(id, "session")), ...MEMBER.map((id) => entry(id, "session"))]
   .filter((a) => !drop.includes(a.id));
@@ -25,10 +28,13 @@ const sections = () => {
   const text = read(LADDERS_SOURCE);
   return { "§6.4": section(text, "6.4 "), "§10": section(text, "10. Doctrine"), "§3": section(read(ROLES_SOURCE), "3. The rules") };
 };
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 
 /* The pack rendered in a child whose run-rules deploys the mode R33 names, as the reviewed change that verifies it
    would (run-rules R9): every other export is run-rules' own. */
+/** The child's output is this test's own channel, read member by member.
+ *  @returns {AnyFields} the layer as the child rendered it */
 function renderWithModeDeployed() {
   const file = join(ROOT, "bio-plane/src/run-rules/index.mjs");
   const script = `
@@ -42,7 +48,12 @@ function renderWithModeDeployed() {
     console.log("RENDERED " + JSON.stringify(renderPack(published({ catalog })).disclosed.legal_lookup));`;
   const out = execFileSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings",
     "--input-type=module", "-e", script], { encoding: "utf8" });
-  return JSON.parse(/^RENDERED (.*)$/m.exec(out)[1]);
+  const line = /^RENDERED (.*)$/m.exec(out)?.[1];
+  if (line === undefined) throw new Error(`the child rendered no layer: ${out}`);
+  /** @type {unknown} */
+  const rendered = JSON.parse(line);
+  if (!isFields(rendered)) throw new Error(`the child rendered no object: ${line}`);
+  return rendered;
 }
 
 test("R33 R5 the legal_lookup layer, in disclosed after wizard_authoring: authored, its load_when R33's sentence, its body §6.4's skill text quoted whole, the AI's part, and §10's closed book, each found by R21's normaliser", () => {
@@ -66,7 +77,9 @@ test("R33 R5 the legal_lookup layer, in disclosed after wizard_authoring: author
   }
   /* §6.4's sentence is a list, quoted whole: the four levels, captures of what is missing, standards proposed with
      captured text (no adoption without it), and what could not be mechanised published beside what was (DEC-54). */
-  const skill = LEGAL_LOOKUP_CLAUSES.find((c) => /legal_lookup` skill text/.test(c.text)).text;
+  const skillClause = LEGAL_LOOKUP_CLAUSES.find((c) => /legal_lookup` skill text/.test(c.text));
+  if (!skillClause) throw new Error("no clause quotes the legal_lookup skill text");
+  const skill = skillClause.text;
   for (const re of [/^The `legal_lookup` skill text: /, /search the four levels/, /request captures of what is missing/,
                     /propose standards with captured text/, /a proposal without it cannot be adopted/,
                     /publish what it could not mechanise beside what it did \(DEC-54\)\.$/])
@@ -103,6 +116,7 @@ test("R33 R18 deployable only in the mode after check (investigate, read from ru
 test("R33 acts: standardpropose, capturerequest and the member-only standardadopt, each the published catalogue's own entry read by id with the requirement that defines it; each id named once, as a selector shared with R28 (R23)", () => {
   const catalog = lookupCatalog();
   const { acts } = renderPack(published({ catalog })).disclosed.legal_lookup.body;
+  /** @type {Map<string, unknown>} */
   const byId = new Map(catalog.map((a) => [a.id, a]));
   assert.deepEqual(acts.proposes.map((a) => a.id), PROPOSES);
   assert.deepEqual(acts.requests.map((a) => a.id), REQUESTS);
@@ -112,10 +126,12 @@ test("R33 acts: standardpropose, capturerequest and the member-only standardadop
   assert.deepEqual([...acts.proposes, ...acts.requests, ...acts.leaves_to_a_member].map((a) => a.defined_by),
     ["standards R9", "capture-requests R30", "standards R10"]);
   /* R28's own selectors, the same objects, so each id stays one literal. */
-  assert.ok(PLANNING_ACTS.proposes.includes(LEGAL_LOOKUP_ACTS.proposes[0]));
-  assert.ok(PLANNING_ACTS.leaves_to_a_member.includes(LEGAL_LOOKUP_ACTS.leaves_to_a_member[0]));
+  const [proposed] = LEGAL_LOOKUP_ACTS.proposes, [adopted] = LEGAL_LOOKUP_ACTS.leaves_to_a_member;
+  if (!proposed || !adopted) throw new Error("the lookup layer names no proposal or no member's act");
+  assert.ok(PLANNING_ACTS.proposes.includes(proposed));
+  assert.ok(PLANNING_ACTS.leaves_to_a_member.includes(adopted));
   const relabelled = catalog.map((a) => (a.id === "standardadopt" ? { ...a, label: "Adopt, relabelled" } : a));
-  assert.equal(legalLookupLayer(relabelled).body.acts.leaves_to_a_member[0].act.label, "Adopt, relabelled");
+  assert.equal(legalLookupLayer(relabelled).body.acts.leaves_to_a_member[0]?.act.label, "Adopt, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of [...PROPOSES, ...REQUESTS, ...MEMBER]) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   assert.equal(LEGAL_LOOKUP_ACT, "standardpropose");
@@ -138,7 +154,9 @@ test("R33 R9 with no standardpropose published, the layer is a stated absence in
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.legal_lookup_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /standardpropose/);
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, /standardpropose/);
   }
   const { disclosed, resident, version } = renderPack(published());
   assert.equal(disclosed.legal_lookup.sourcing, "absent");

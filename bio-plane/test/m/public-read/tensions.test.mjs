@@ -8,9 +8,16 @@ import { world, V, SIG } from "./fixture.mjs";
 import { TENSION_STATE_WORDS, TENSION_HIGHLIGHT_SENTENCE, TENSIONS_PREDATE_SENTENCE, TENSIONS_UNREADABLE_SENTENCE,
          TENSION_DEPTH_SENTENCE, caseTensionsOf } from "../../../src/case-grammar/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** An answer's object, read member by member. @typedef {{readonly [key: string]: unknown}} Fields */
+/** A role a case document is prepared with. @typedef {{target: string, version_sha: unknown}} Role */
+/** The tension section a test prepares a case document with. @typedef {{rows: object[], sentences: object[], unread?: object[]}} Tensions */
+/** One call the stand-in was asked. @typedef {{finding: string, sha: unknown, viewer: unknown}} StandInCall */
+/** The stand-in for contradiction R29 (`standIn`). @typedef {{calls: StandInCall[], unresolvedRecordOn: (asked: StandInCall) => object}} StandIn */
 const F = "INQ-2026-0001", G = "INQ-2026-0002", DOC = "INFO-2026-0001-minutes";
+/** @param {Role[]} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
 
+/** @param {string} p @param {string} x */
 const side = (p, x) => ({ [`${p}_kind`]: "claim", [`${p}_text`]: `${x} says so`, [`${p}_source`]: `SRC-${x}`,
                           [`${p}_date`]: "2026-09-01", [`${p}_doctype`]: "minutes", [`${p}_capture`]: null });
 /* Four disclosed tensions on F, one per state, and one highlighted on G. The highlighted row is written here with a
@@ -40,7 +47,10 @@ const SENTENCES = [
 ];
 
 /* A stand-in for contradiction R29: `answers` maps finding -> (viewer) -> R29's answer; every call is recorded. */
+/** What the stand-in answers, as a test writes it. @typedef {{readonly ok: boolean, readonly [field: string]: unknown}} StandInAnswer */
+/** @param {{[finding: string]: StandInAnswer | ((viewer: unknown, sha: unknown) => StandInAnswer)}} [answers] @returns {StandIn} */
 function standIn(answers = {}) {
+  /** @type {StandInCall[]} */
   const calls = [];
   return { calls, unresolvedRecordOn({ finding, sha, viewer }) {
     calls.push({ finding, sha, viewer });
@@ -49,11 +59,14 @@ function standIn(answers = {}) {
     return out ?? { ok: true, wrote: false, finding, sha, candidates: [], truncated: false };
   } };
 }
+/** @param {string} id @param {string} [state] */
 const seen = (id, state = "open") => ({ candidate: id, key: "K2", a: { kind: "claim", text: "a" }, b: { kind: "claim", text: "b" },
                                         state, explanation: null, inquiry: null, depth: 1 });
+/** @param {string} id */
 const unseen = (id) => ({ candidate: id, unseen_other_side: true, state: "open", depth: 1, side: { kind: "claim", text: "mine" } });
 
 /* CASE-2026-0001 edition 1 over F and G, signed and published; the document /5 with ROWS unless `tensions` is given. */
+/** @param {{tensions?: Tensions | null, format?: string | null, contradiction?: StandIn | null}} [given] */
 function published({ tensions = { rows: ROWS, sentences: SENTENCES }, format = null, contradiction = null } = {}) {
   const w = world({ contradiction: contradiction || standIn() });
   w.member("olive"); w.member("bo");
@@ -61,6 +74,7 @@ function published({ tensions = { rows: ROWS, sentences: SENTENCES }, format = n
   w.doc(DOC);
   w.inquiry(F, { legs: [{ target: DOC }] });
   w.inquiry(G, { legs: [{ target: DOC }] });
+  /** @type {Role[]} */
   const roles = [{ target: F, version_sha: w.head(F) }, { target: G, version_sha: w.head(G) }];
   w.prepare("CASE-2026-0001", 1, { project: proj, roles, tensions, ...(format ? { format } : {}) });
   assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).ok, true);
@@ -75,8 +89,8 @@ test("R3 a /5 document's tension section round-trips to `tensions`: each disclos
   const c = w.read("publishedcase", { id: "CASE-2026-0001" });
   assert.equal(c.ok, true);
   const t = c.tensions;
-  assert.deepEqual(t.map((x) => x.candidate), ["c-open", "c-expl", "c-up", "c-irr", "c-hid"]);
-  assert.deepEqual(t.slice(0, 4).map((x) => x.state), [TENSION_STATE_WORDS.open, TENSION_STATE_WORDS.explained_not_shown,
+  assert.deepEqual(t.map(/** @param {Fields} x */ (x) => x.candidate), ["c-open", "c-expl", "c-up", "c-irr", "c-hid"]);
+  assert.deepEqual(t.slice(0, 4).map(/** @param {Fields} x */ (x) => x.state), [TENSION_STATE_WORDS.open, TENSION_STATE_WORDS.explained_not_shown,
                                                        TENSION_STATE_WORDS.taken_up, TENSION_STATE_WORDS.irreconcilable]);
   assert.deepEqual(Object.values(TENSION_STATE_WORDS), ["open", word("case-grammar.explained_not_shown"), word("case-disclosures.taken_question"),
                                                         word("case-disclosures.held_irreconcilable_reopened")]);
@@ -89,8 +103,8 @@ test("R3 a /5 document's tension section round-trips to `tensions`: each disclos
   assert.equal(t[1].explanation, "Different dates.");
   assert.equal(t[3].kind, "irreconcilable");
   /* beside each member, its attributed sentences */
-  const byMember = Object.fromEntries(c.findings.map((f) => [f.bundle_id, f.tensions]));
-  assert.deepEqual(byMember[F].map((s) => [s.candidate, s.template, s.highlighted]),
+  const byMember = Object.fromEntries(c.findings.map(/** @param {Fields} f */ (f) => [f.bundle_id, f.tensions]));
+  assert.deepEqual(byMember[F].map(/** @param {Fields} s */ (s) => [s.candidate, s.template, s.highlighted]),
                    [["c-open", "in_tension", false], ["c-expl", "explained", false]]);
   assert.ok(byMember[F][0].sentence.startsWith(localize("case-disclosures.document.in_tension_not_yet_resolved", "In tension, not yet resolved: ")));
   assert.equal("strength" in c, false, "no case-level strength (R26)");
@@ -99,7 +113,7 @@ test("R3 a /5 document's tension section round-trips to `tensions`: each disclos
 test("R3 DEC-85 a disclosed contradiction with a side the publisher could not see is highlighted, counted, and answers nothing of the unseen record", () => {
   const { w } = published();
   const c = w.read("publishedcase", { id: "CASE-2026-0001" });
-  const hid = c.tensions.find((x) => x.candidate === "c-hid");
+  const hid = c.tensions.find(/** @param {Fields} x */ (x) => x.candidate === "c-hid");
   assert.deepEqual([hid.unseen_other_side, hid.highlighted, hid.sentence, hid.state], [true, true, TENSION_HIGHLIGHT_SENTENCE, "open"]);
   assert.equal(TENSION_HIGHLIGHT_SENTENCE, word("case-disclosures.finding_rests_side"));
   assert.deepEqual(hid.side, { kind: "claim", text: "S5 says so", source: "SRC-S5", date: "2026-09-01", doctype: "minutes", capture: null });
@@ -109,8 +123,8 @@ test("R3 DEC-85 a disclosed contradiction with a side the publisher could not se
      writes); every answer R10 builds from them carries none of it. */
   const { document: _signed, ...built } = c;
   assert.equal(JSON.stringify(built).includes(SECRET), false, "the unseen record's text, source and explanation never reach R10's answer");
-  const gBlock = c.findings.find((f) => f.bundle_id === G).tensions;
-  assert.deepEqual(gBlock.map((s) => [s.candidate, s.template, s.highlighted]), [["c-hid", "unseen", true]]);
+  const gBlock = c.findings.find(/** @param {Fields} f */ (f) => f.bundle_id === G).tensions;
+  assert.deepEqual(gBlock.map(/** @param {Fields} s */ (s) => [s.candidate, s.template, s.highlighted]), [["c-hid", "unseen", true]]);
   /* the same through the reader other modules use */
   assert.equal(caseTensionsOf(w.row(`SELECT text FROM case_documents`).text).highlighted, 1);
 });
@@ -118,11 +132,11 @@ test("R3 DEC-85 a disclosed contradiction with a side the publisher could not se
 test("R3 R13 a document before /5 answers `tensions: null` with the sentence that its format predates the disclosure; a /5 document with no readable section is undetermined, never empty", () => {
   const old = published({ tensions: null, format: "bio-case-document/4" }).w.read("publishedcase", { id: "CASE-2026-0001" });
   assert.deepEqual([old.tensions, old.highlighted, old.tensions_detail], [null, null, TENSIONS_PREDATE_SENTENCE]);
-  assert.deepEqual(old.findings.map((f) => f.tensions), [null, null]);
+  assert.deepEqual(old.findings.map(/** @param {Fields} f */ (f) => f.tensions), [null, null]);
   const bare = published({ tensions: null, format: "bio-case-document/5" }).w.read("publishedcase", { id: "CASE-2026-0001" });
   assert.deepEqual([bare.tensions, bare.highlighted, bare.tensions_detail], [null, null, TENSIONS_UNREADABLE_SENTENCE]);
   const none = published({ tensions: { rows: [], sentences: [] } }).w.read("publishedcase", { id: "CASE-2026-0001" });
-  assert.deepEqual([none.tensions, none.highlighted, none.findings.map((f) => f.tensions)], [[], 0, [[], []]]);
+  assert.deepEqual([none.tensions, none.highlighted, none.findings.map(/** @param {Fields} f */ (f) => f.tensions)], [[], 0, [[], []]]);
   assert.equal(caseTensionsOf(null).tensions, null);
   assert.equal(caseTensionsOf("not a document").detail, TENSIONS_PREDATE_SENTENCE);
   /* a ratified bundle in no case discloses nothing, and says so */
@@ -149,7 +163,7 @@ test("R3 the tensions are read from the signed document, never live: what contra
   const ctr = standIn({ [F]: { ok: true, candidates: [seen("c-new")], truncated: false } });
   const { w } = published({ contradiction: ctr });
   const c = w.read("publishedcase", { id: "CASE-2026-0001" });
-  assert.equal(c.tensions.some((x) => x.candidate === "c-new"), false);
+  assert.equal(c.tensions.some(/** @param {Fields} x */ (x) => x.candidate === "c-new"), false);
   assert.equal(ctr.calls.length, 0, "the public read asks contradiction nothing");
 });
 

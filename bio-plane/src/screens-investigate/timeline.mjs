@@ -24,9 +24,9 @@ function reads(view) {
     questions: { op: "list", query: { type: "inquiry", limit: "500" } },
     docs: { op: "heldcaptures", query: { project: id, limit: "200", state: "held_and_vouched", fields: "picker" }, empty: (v) => !v || !Array.isArray(v.held) || !v.held.length },
     vocab: { op: "affordances", query: {} },
+    ...(mode === "matter" && key && eid ? { matter: { op: "instance", query: { key, id: eid } } } : {}),
+    ...(mode === "progression" && key ? { def: { op: "progression", query: { key } } } : {}),
   };
-  if (mode === "matter" && key && eid) out.matter = { op: "instance", query: { key, id: eid } };
-  if (mode === "progression" && key) out.def = { op: "progression", query: { key } };
   return out;
 }
 
@@ -35,8 +35,9 @@ function place(view) {
   const d = view.data && view.data.project;
   const text = d && d.state === "ok" && d.value && d.value["bundle.md"];
   const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw title is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  /* a JSON text that begins with a quote is a string, so the parsed title is always one */
+  try { if (title.startsWith("\"")) { const t = JSON.parse(title); if (typeof t === "string") title = t; } } catch { /* the raw title is drawn */ }
   const pid = String(view.subject || "").split("/")[0];
   return { project: { id: pid, title: title || pid } };
 }
@@ -170,9 +171,13 @@ function render(cs, view) {
     const ev = L.state === "ok" && L.value && L.value.event ? L.value.event : null;
     const atts = ev && Array.isArray(ev.attestations) ? ev.attestations.filter((a) => a && typeof a.capture_sha === "string" && a.capture_sha) : [];
     const att = atts.find((a) => a.attestation_id === ev.governing) || atts[0];
-    const date = e.when ? P.when(cs, e.when).replace(/&(amp|lt|gt|quot|#39);/g, (m, c) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[c])) : P.plain(cs, S + "undated.head");
+    const date = e.when ? P.when(cs, e.when).replace(/&(amp|lt|gt|quot|#39);/g, /** @param {string} m the entity @param {string} c its name, one of the five the pattern names */ (m, c) => (c === "amp" ? "&" : c === "lt" ? "<" : c === "gt" ? ">" : c === "quot" ? "\"" : "'")) : P.plain(cs, S + "undated.head");
     return [kindWord(e.kind), date, att ? titleOf(att.capture_sha) : ""].filter(Boolean).join(" · ");
   };
+  /**
+   * @param {string} fid the field's id
+   * @param {string} key its word key
+   */
   const evChoice = (fid, key) => cs.choice(fid, key, evs.map((e) => ({ value: e.event_id, text: evName(e) })), {});
   const qs = view.data.questions && view.data.questions.state === "ok" && Array.isArray(view.data.questions.value.bundles) ? view.data.questions.value.bundles : [];
   const cited = doc ? doc.refs.filter((r) => /^INQ-/.test(String(r.target || "")) && r.status !== "severed").map((r) => r.target) : [];
@@ -227,7 +232,7 @@ const acts = rereading([
       if (!eventId || !entityId || !at) return { refuse: "screen.timeline.who.empty" };
       const role = String(cs.value("tl-role") || "actor");
       const vote = String(cs.value("tl-vote") || "").trim();
-      return { body: Object.assign({ eventId, entityId, role, attestation: at }, role === "voted" && vote ? { voteValue: vote } : {}) };
+      return { body: { eventId, entityId, role, attestation: at, ...(role === "voted" && vote ? { voteValue: vote } : {}) } };
     },
     done(view) { view.ui.later = {}; } },
   /* "Link events" and "Cite which came first": a relation between two events, from a passage that states it */
@@ -268,7 +273,7 @@ const acts = rereading([
       const m = view.data.matter && view.data.matter.state === "ok" ? view.data.matter.value : null;
       const threads = m && Array.isArray(m.threads) ? m.threads : [];
       const last = threads.length ? threads[threads.length - 1] : null;
-      const kept = last ? (last.placements || []).map((p) => Object.assign({ stage: p.stage_key, captureSha: p.capture_sha }, p.event_id ? { event: p.event_id } : {}, p.dated_fact_id ? { datedFact: p.dated_fact_id } : {})) : [];
+      const kept = last ? (last.placements || []).map((p) => ({ stage: p.stage_key, captureSha: p.capture_sha, ...(p.event_id ? { event: p.event_id } : {}), ...(p.dated_fact_id ? { datedFact: p.dated_fact_id } : {}) })) : [];
       const at = view.parts.chosen(cs, "pm-thread-doc");
       return { body: { progressionKey: key, entityId: eid, placements: kept.concat([{ stage: String(cs.value("pm-thread-stage") || ""), captureSha: at ? at.captureSha : "" }]) } };
     },
@@ -347,4 +352,10 @@ const words = [...new Set(["screen.timeline.name", ...["screen.timeline.nozone"]
   "mark.gap.undetermined.name", "mark.gap.undetermined.means", "mark.gap.unrated.name", "mark.gap.unrated.means",
   "screen.timeline.method.member", "state.empty", "state.loading", "state.failed", ...FORM_SHARED, ...WHY_KEYS, ...TIMELINE_KEYS])];
 
-export const TIMELINE_SCREEN = Object.freeze({ id: "timeline", reads, place, render, acts, words, parts: Object.freeze(Object.assign({}, PARTS, TIMELINE_PARTS)) });
+export const TIMELINE_SCREEN = Object.freeze({ id: "timeline", reads, place, render, acts, words, parts: Object.freeze({
+  said: PARTS.said, later: PARTS.later, counterparty: PARTS.counterparty, plain: PARTS.plain, actSec: PARTS.actSec, why: PARTS.why, today: PARTS.today,
+  docsAll: PARTS.docsAll, docChoice: PARTS.docChoice, textOptions: PARTS.textOptions, emptyChoice: PARTS.emptyChoice, chosen: PARTS.chosen,
+  passagePick: PARTS.passagePick, who: PARTS.who, refOf: PARTS.refOf, front: PARTS.front, when: PARTS.when, graph: PARTS.graph, unnamedIds: PARTS.unnamedIds,
+  idonlyMap: PARTS.idonlyMap, groupsFor: PARTS.groupsFor, groupMap: PARTS.groupMap, asked: PARTS.asked, options: PARTS.options,
+  matter: TIMELINE_PARTS.matter, progressionDef: TIMELINE_PARTS.progressionDef, defineFold: TIMELINE_PARTS.defineFold, stagesOf: TIMELINE_PARTS.stagesOf,
+}) });

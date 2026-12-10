@@ -7,11 +7,13 @@ import { seeded, V } from "./fixture.mjs";
 const PERIOD = { from: "2026-01-01", to: "2026-12-31" };
 const FIELDS = [{ name: "dept", type: "string" }, { name: "amount", type: "number" }];
 const CSV = "dept,amount\nparks,100\nparks,50\nroads,200\nparks,25\nroads,25\n";
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 
 async function world() {
   const w = seeded();
   const t = await w.table(CSV, FIELDS);
+  /** @param {string} kind @param {{ column?: string, part?: string }} [extra] */
   const send = (kind, extra = {}) => w.c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
   return { w, t, send };
 }
@@ -25,7 +27,9 @@ test("R4 with no recipe, count is the table's row count and total is the sum of 
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
   assert.equal(t.results.output.value, "400");
   assert.equal(w.count("calculations"), 2);
-  const ev = await w.c.evaluate({ question: "x", period: PERIOD, kind: "total", inputs: [{ name: "input", table: (await world()).t.sha }], column: "amount", viewer: V("bob") });
+  /* the screen's body, its question and period beside what evaluate reads */
+  const body = { question: "x", period: PERIOD, kind: "total", inputs: [{ name: "input", table: (await world()).t.sha }], column: "amount", viewer: V("bob") };
+  const ev = await w.c.evaluate(body);
   assert.equal(ev.ok, true, JSON.stringify(ev).slice(0, 300));
 });
 
@@ -33,6 +37,7 @@ test("R4 with no recipe, total without a column is refused NO_COLUMN naming it, 
   const { w, send } = await world();
   const r = await send("total");
   assert.equal(code(r), "NO_COLUMN");
+  if (r.ok) assert.fail("refused");
   assert.equal(r.field, "column");
   assert.equal(code(await send("share")), "NO_COLUMN");
   assert.equal(code(await send("total", { column: "nope" })), "NO_SUCH_COLUMN");
@@ -55,6 +60,7 @@ test("R4 with no recipe, share, ratio and difference are over the rows whose col
   for (const kind of ["share", "ratio", "difference"]) {
     const x = await send(kind, { column: "dept" });
     assert.equal(code(x), "NO_PART", kind);
+    if (x.ok) assert.fail("refused");
     assert.equal(x.field, "part");
   }
   assert.equal(w.count("calculations"), 3);

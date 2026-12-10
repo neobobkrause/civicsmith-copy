@@ -6,12 +6,29 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { World, StandInsOver, PageArgs } from "./world.mjs" */
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonRecord, JsonList } from "../../../src/queue-producers/index.mjs" */
+
 const DAY = 86400000;
+/** @param {JsonRecord[]} entries @param {JsonRecord} [extra] */
 const page = (entries, extra = {}) => ({ ok: true, entries, cursor: null, truncated: false, ...extra });
+/** @param {FeedAnswer} r @param {RegExp} re */
 const ids = (r, re) => r.items.filter((i) => re.test(i.kind)).map((i) => i.id).sort();
+/** A member read as a string; the test fails when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {string} */
+const str = (v, what) => { if (typeof v !== "string") assert.fail(what); return v; };
+/** A member read as a record; the test fails when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(what);
+  return v;
+};
+/** A member read as a list; the test fails when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonList} */
+const list = (v, what) => { if (!Array.isArray(v)) assert.fail(what); return v; };
+/** The read's item by id; the test fails when there is none. @param {FeedAnswer} r @param {string} id @returns {QueueItem} */
+const item = (r, id) => { const it = byId(r)[id]; if (!it) assert.fail(id); return it; };
 const FORBIDDEN = /\b(obligation|condition|subject|bundle)s?\b/i;
 
 /* olga owns PRJ-1, alice is a member of it and authored the scripts; ada the administrator; PRJ-H a project alice may not see. */
+/** @param {StandInsOver} fakes @returns {World} */
 function people(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("bob"); w.member("olga"); w.member("hank");
@@ -23,6 +40,7 @@ function people(fakes) {
 const REFUSAL = { code: "WIZARD_SCREEN_UNKNOWN", check: "C-131.4", translation: "A step names a screen this copy no longer has." };
 
 test("R32 (wizard-scripts R13; DEC-121 (5)): FINDINGs wizard-withdrawn and wizard-restored, one per entry brokenScripts answers, keyed FINDING::wizard-<kind>::<script>@<version>::<at>, to the script's project owners and its version's author and nobody else; a group script's owners are the administrators", () => {
+  /** @type {PageArgs[]} */
   const asked = [];
   const entries = [
     { script: "WIZ-a", version: 2, kind: "withdrawn", at: iso(NOW - 3 * DAY), name: "File a records request", project: "PRJ-1", author: "alice", refusal: REFUSAL },
@@ -47,6 +65,7 @@ test("R32 (wizard-scripts R13; DEC-121 (5)): FINDINGs wizard-withdrawn and wizar
   assert.deepEqual(ids(w.read(null, "class:admin"), RE), [], "a caller with no member is none of them");
   const m = byId(alice);
   const wd = m[A1], rs = m[A2];
+  assert.ok(wd, A1); assert.ok(rs, A2);
   assert.deepEqual([wd.class, wd.kind, rs.class, rs.kind], ["FINDING", "wizard-withdrawn", "FINDING", "wizard-restored"]);
   assert.deepEqual(wd.subject, { kind: "wizard_version", id: "WIZ-a@2", script: "WIZ-a", version: 2, name: "File a records request",
     project: "PRJ-1", refusal: { code: "WIZARD_SCREEN_UNKNOWN", check: "C-131.4", translation: REFUSAL.translation } },
@@ -57,13 +76,13 @@ test("R32 (wizard-scripts R13; DEC-121 (5)): FINDINGs wizard-withdrawn and wizar
     "the first refusal in plain words, the row's translation");
   assert.equal(rs.detail, word("queue.wizard-restored.detail"));
   assert.ok(!rs.detail.includes(REFUSAL.translation) && !("refusal" in rs.subject), "a return names no refusal");
-  assert.deepEqual(wd.recipients, ["olga", "alice"]); assert.deepEqual(byId(w.read("ada"))[G].recipients, ["ada", "bob"]);
+  assert.deepEqual(wd.recipients, ["olga", "alice"]); assert.deepEqual(item(w.read("ada"), G).recipients, ["ada", "bob"]);
   assert.deepEqual(wd.age, { state: "determined", since: iso(NOW - 3 * DAY), ms: 3 * DAY });
-  assert.equal(byId(w.read("ada"))[G].age.state, "undetermined");
+  assert.equal(item(w.read("ada"), G).age.state, "undetermined");
   assert.deepEqual(wd.case.ancestors.map((a) => [a.id, a.depth]), [["PRJ-1", 0]], "homed under the script's project");
-  assert.deepEqual(byId(w.read("ada"))[G].case.ancestors, [], "a group script has no project home");
+  assert.deepEqual(item(w.read("ada"), G).case.ancestors, [], "a group script has no project home");
   assert.equal(wd.basis.source, "wizard-scripts.brokenScripts");
-  for (const it of [wd, rs]) for (const s of [it.summary, it.detail, it.basis.detail, ...it.options.map((o) => o.label)])
+  for (const it of [wd, rs]) for (const s of [it.summary, it.detail, str(it.basis.detail, "its basis's detail"), ...it.options.map((o) => str(o.label, "an option's label"))])
     assert.doesNotMatch(s, FORBIDDEN, s);
   // raised once and never repeated: the same read twice, and much later, the same items; nothing here makes it leave
   assert.deepEqual(ids(w.read("alice"), RE), ids(alice, RE));
@@ -71,6 +90,7 @@ test("R32 (wizard-scripts R13; DEC-121 (5)): FINDINGs wizard-withdrawn and wizar
 });
 
 test("R33 (wizard-scripts R7, R17; DEC-121 (1)): one OBLIGATION wizard-approval-requested per (version, owner) submittedFor answers the viewer, keyed OBLIGATION::wizard-approval-requested::<script>@<version>::<owner>, to that owner and nobody else; it leaves when approved, withdrawn or retired", () => {
+  /** @type {PageArgs[]} */
   const asked = [];
   let answered = [
     { script: "WIZ-a", version: 3, owner: "olga", name: "File a records request", author: "alice", submitted_at: iso(NOW - 2 * DAY), project: "PRJ-1" },
@@ -87,21 +107,21 @@ test("R33 (wizard-scripts R7, R17; DEC-121 (1)): one OBLIGATION wizard-approval-
   assert.deepEqual(ids(w.read("alice"), RE), [], "never the author");
   assert.deepEqual(ids(w.read("bob"), RE), [], "nor another member");
   assert.deepEqual(ids(w.read(null, "class:admin"), RE), []);
-  const it = byId(olga)[O];
+  const it = item(olga, O);
   assert.deepEqual([it.class, it.kind], ["OBLIGATION", "wizard-approval-requested"]);
   assert.deepEqual(it.subject, { kind: "wizard_version", id: "WIZ-a@3", script: "WIZ-a", version: 3, name: "File a records request",
     author: "alice", project: "PRJ-1" }, "its subject the version, naming its name and author");
   assert.equal(it.summary, word("queue.wizard-approval-requested.summary", { author: "alice", name: "File a records request" }));
   assert.equal(it.detail, word("queue.wizard-approval-requested.detail"));
   assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 2 * DAY), ms: 2 * DAY }, "aged from the submission");
-  assert.equal(byId(w.read("ada"))[A].age.state, "undetermined");
+  assert.equal(item(w.read("ada"), A).age.state, "undetermined");
   assert.deepEqual(it.recipients, ["olga"]);
   assert.deepEqual(it.options.map((o) => o.id), ["wizardapprove"]);
   assert.deepEqual(it.case.ancestors.map((a) => [a.id, a.depth]), [["PRJ-1", 0]]);
   /* R11: a script of a project the viewer may not see keeps its item (the approver was asked) but names no project */
-  const hid = byId(olga)["OBLIGATION::wizard-approval-requested::WIZ-h@1::olga"];
+  const hid = item(olga, "OBLIGATION::wizard-approval-requested::WIZ-h@1::olga");
   assert.equal(hid.subject.project, null); assert.ok(!JSON.stringify(olga).includes('"PRJ-H"'));
-  for (const s of [it.summary, it.detail, it.basis.detail, ...it.options.map((o) => o.label)]) assert.doesNotMatch(s, FORBIDDEN, s);
+  for (const s of [it.summary, it.detail, str(it.basis.detail, "its basis's detail"), ...it.options.map((o) => str(o.label, "an option's label"))]) assert.doesNotMatch(s, FORBIDDEN, s);
   assert.deepEqual(ids(w.read("olga"), RE), ids(olga, RE), "raised once");
   answered = answered.slice(1);
   assert.ok(!ids(w.read("olga"), RE).includes(O), "approved, withdrawn or retired: the read no longer answers it, and it leaves");
@@ -109,7 +129,7 @@ test("R33 (wizard-scripts R7, R17; DEC-121 (1)): one OBLIGATION wizard-approval-
 
 test("R32, R33 against wizard-scripts itself (K1397, K1399): a break and a return, and a submission, read through the real brokenScripts and submittedFor", async () => {
   const fx = await import("../wizard-scripts/fixture.mjs");
-  const { defaultFakes } = await import("./world.mjs");
+  const { defaultFakes, providers } = await import("./world.mjs");
   const { QueueProducers } = await import("../../../src/queue-producers/index.mjs");
   const w = fx.seeded();                 // alice and bob owners of P, frank joined in P, erin an administrator
   const a = fx.approved(w);              // frank's script, approved by alice
@@ -124,9 +144,9 @@ test("R32, R33 against wizard-scripts itself (K1397, K1399): a break and a retur
     CREATE TABLE IF NOT EXISTS refs (bundle_id TEXT, target_id TEXT, kind TEXT);
     CREATE TABLE IF NOT EXISTS progression_instances (progression_key TEXT, entity_id TEXT, stage_key TEXT, capture_sha TEXT, bundle_id TEXT)`);
   const p = new QueueProducers({ host: w.host, storage: w.st,
-    deps: { ...defaultFakes(), record: w.record, membership: w.membership, credentials: { signerList: () => ({ signers: [] }) }, wizardScripts: back } });
-  const read = (m) => p.feedItems({ member: m, viewer: fx.V(m), now: Date.parse("2026-10-08T00:00:00Z") });
-  const ids = (r) => r.items.filter((i) => /^wizard-/.test(i.kind)).map((i) => i.id).sort();
+    deps: { ...providers({ ...defaultFakes(), credentials: { signerList: () => ({ signers: [] }) } }), record: w.record, membership: w.membership, wizardScripts: back } });
+  const read = (/** @type {string} */ m) => p.feedItems({ member: m, viewer: fx.V(m), now: Date.parse("2026-10-08T00:00:00Z") });
+  const ids = (/** @type {FeedAnswer} */ r) => r.items.filter((i) => /^wizard-/.test(i.kind)).map((i) => i.id).sort();
   const [v1, v2] = [`${a.script}@1`, `${d.script}@${String(d.version).split("@").pop()}`];
   const broke = [`FINDING::wizard-restored::${v1}::2026-10-07T00:00:00Z`, `FINDING::wizard-withdrawn::${v1}::2026-10-05T00:00:00Z`];
   assert.deepEqual(ids(read("frank")), broke, "the version's author: its break and its return; no approval of his own");
@@ -136,14 +156,16 @@ test("R32, R33 against wizard-scripts itself (K1397, K1399): a break and a retur
   assert.ok(ids(read("bob")).includes(`OBLIGATION::wizard-approval-requested::${v2}::bob`), "each owner his own");
   assert.deepEqual(ids(read("dave")), [], "nobody else");
   const wd = alice.items.find((i) => i.id === broke[1]);
-  assert.equal(wd.subject.refusal.code, "WIZARD_SCREEN_UNKNOWN");
-  assert.ok(typeof wd.subject.refusal.translation === "string" && wd.detail.includes(wd.subject.refusal.translation), "the row's translation, in plain words");
-  assert.deepEqual(wd.recipients.sort(), ["alice", "bob", "frank"]);
+  assert.ok(wd, broke[1]);
+  const refusal = rec(wd.subject.refusal, "its subject's refusal");
+  assert.equal(refusal.code, "WIZARD_SCREEN_UNKNOWN");
+  assert.ok(typeof refusal.translation === "string" && wd.detail.includes(refusal.translation), "the row's translation, in plain words");
+  assert.deepEqual(list(wd.recipients, "its recipients").sort(), ["alice", "bob", "frank"]);
 });
 
 test("R39 against wizard-scripts itself (its R26, K1869 (4)): a copy whose base gets a newer approved version is told once to each of the copy's editors R26 names, through the real baseUpdates", async () => {
   const fx = await import("../wizard-scripts/fixture.mjs");
-  const { defaultFakes } = await import("./world.mjs");
+  const { defaultFakes, providers } = await import("./world.mjs");
   const { QueueProducers } = await import("../../../src/queue-producers/index.mjs");
   const w = fx.seeded();                 // alice and bob owners of P, frank joined in P, dave outside P, erin an administrator
   const base = fx.approved(w, { name: "Base" });
@@ -153,9 +175,9 @@ test("R39 against wizard-scripts itself (its R26, K1869 (4)): a copy whose base 
     CREATE TABLE IF NOT EXISTS refs (bundle_id TEXT, target_id TEXT, kind TEXT);
     CREATE TABLE IF NOT EXISTS progression_instances (progression_key TEXT, entity_id TEXT, stage_key TEXT, capture_sha TEXT, bundle_id TEXT)`);
   const p = new QueueProducers({ host: w.host, storage: w.st,
-    deps: { ...defaultFakes(), record: w.record, membership: w.membership, credentials: { signerList: () => ({ signers: [] }) }, wizardScripts: w.wz } });
-  const read = (m) => p.feedItems({ member: m, viewer: fx.V(m), now: Date.parse("2026-10-08T00:00:00Z") });
-  const told = (m) => read(m).items.filter((i) => i.kind === "wizard-base-updated");
+    deps: { ...providers({ ...defaultFakes(), credentials: { signerList: () => ({ signers: [] }) } }), record: w.record, membership: w.membership, wizardScripts: w.wz } });
+  const read = (/** @type {string} */ m) => p.feedItems({ member: m, viewer: fx.V(m), now: Date.parse("2026-10-08T00:00:00Z") });
+  const told = (/** @type {string} */ m) => read(m).items.filter((i) => i.kind === "wizard-base-updated");
   assert.deepEqual(told("alice"), [], "the base has not moved: nothing");
   w.clock.now = "2026-10-05T00:00:00Z";
   const n2 = w.wz.wizardDraft({ from: base.version, author: fx.V("frank"), viewer: fx.V("frank") });
@@ -168,9 +190,11 @@ test("R39 against wizard-scripts itself (its R26, K1869 (4)): a copy whose base 
     assert.deepEqual(items.map((i) => i.id), [`FINDING::wizard-base-updated::${cp.script}::${n2.version}::${m}`],
       `${m}, an approver of the copy (no editor holds a grant): told once`);
     const x = items[0];
+    assert.ok(x, m);
     assert.deepEqual([x.recipients, x.subject.id, x.subject.base_version, x.basis.based_on], [[m], cp.script, n2.version, base.version]);
     assert.equal(x.summary, word("queue.wizard-base-updated.summary", { base: "Base", version: n2.version, name: "Copy" }));
     assert.deepEqual(x.basis.steps, { copy: fx.STEPS, base: [fx.STEPS[1], fx.STEPS[0]] }, "both step lists, to see what changed");
+    if (x.age.state !== "determined") assert.fail("aged from the instant R26 first found the pair");
     assert.deepEqual(x.age.since, "2026-10-06T00:00:00Z", "aged from the instant R26 first found the pair");
     assert.deepEqual(x.options.map((o) => o.id), ["wizardread", "wizardrevise"]);
   }

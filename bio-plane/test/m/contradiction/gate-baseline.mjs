@@ -1,5 +1,5 @@
 /* gate-baseline.mjs — M0-71: the FIRST CANDIDATE JUDGEMENT the
- * Copied 2026-09-30 (CONTRADICTION #4, T17, N394) from `test/contradiction-judge-baseline.mjs` unchanged but for this header
+ * Copied 2026-09-30 (CONTRADICTION #4, T17, N394) from `test/contradiction-judge-baseline.mjs` unchanged but for this header and the types stated at its conversion to the coding standard (Process4)
  * and, since T21 (N469), the harness's name below, so the gate is this module's test (`gate.test.mjs`) and outlives the
  * old suite's retirement.
  * over-strictness harness measures (CONTRADICTION-IDENTIFY-DESIGN.md §7, §9 item 2).
@@ -32,6 +32,11 @@
  *   6. nothing differs that this rule can see → `undetermined` — never coerced.
  *   A conflict is `record` on K2/K3 (our claims) and `world` on K1/K4 (sources).
  */
+/** @import { Judged } from './gate-measure.mjs' */
+/** A side as the baseline reads it: only its text (§5's other fields it does not read). @typedef {{text?: unknown}} BaselineSide */
+/** A pair as the baseline reads it: its key and its sides. @typedef {{key: string, a?: BaselineSide | null, b?: BaselineSide | null}} BaselineInput */
+/** A figure the baseline reads in a side: its value, its unit, as written, and its significant digits.
+ *  @typedef {{v: number, unit: string, raw: string, digits: number}} Figure */
 
 const STOP = new Set(("a an the of to in on at by for from with and or but as is are was were be been being "
   + "that this these those it its their there here which who whom what when where how than then so such "
@@ -44,30 +49,41 @@ const DOWN = /\b(reduce[sd]?|reducing|reduction|decrease[sd]?|decreasing|drop(?:
 const HEDGE = /\b(approximately|about|roughly|nearly|around|almost|some|more than|over|under|just under|just over|close to|an estimated|estimated)\b|~/i;
 const MAG = /\b(a little|slightly|modestly|somewhat|marginally|a lot|sharply|significantly|dramatically|substantially|steeply|greatly)\b/gi;
 
+/** @param {string} w @returns {string} */
 const stem = (w) => w.replace(/(ing|ed|es|s)$/, "");
+/** @param {unknown} s @returns {string[]} */
 const words = (s) => (String(s).toLowerCase().match(/[a-z][a-z'-]+/g) || [])
   .filter((w) => !STOP.has(w) && w.length > 2).map(stem);
-const MULT = { thousand: 1e3, million: 1e6, billion: 1e9, k: 1e3, m: 1e6, bn: 1e9 };
+const MULT = new Map([["thousand", 1e3], ["million", 1e6], ["billion", 1e9], ["k", 1e3], ["m", 1e6], ["bn", 1e9]]);
+/** @param {unknown} s @returns {Figure[]} */
 const numbers = (s) => {
+  /** @type {Figure[]} */
   const out = [];
   const re = /\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(%|percent|thousand|million|billion|bn|k|m)?\b/gi;
+  /** @type {RegExpExecArray | null} */
   let m;
   while ((m = re.exec(String(s)))) {
-    const v = Number(m[1].replace(/,/g, ""));
+    const num = m[1] ?? "";                                   /* the figure's group always matches */
+    const v = Number(num.replace(/,/g, ""));
     if (!Number.isFinite(v)) continue;
     const u = (m[2] || "").toLowerCase();
-    if (/^(19|20)\d\d$/.test(m[1]) && !u) continue;           /* a year is a date, not a quantity */
+    if (/^(19|20)\d\d$/.test(num) && !u) continue;           /* a year is a date, not a quantity */
     const unit = u === "%" || u === "percent" ? "%" : "";
-    out.push({ v: v * (MULT[u] || 1), unit, raw: m[0].trim(), digits: m[1].replace(/[,.]/g, "").replace(/0+$/, "").length });
+    out.push({ v: v * (MULT.get(u) || 1), unit, raw: m[0].trim(), digits: num.replace(/[,.]/g, "").replace(/0+$/, "").length });
   }
   return out;
 };
+/** @param {unknown} s @returns {boolean} */
 const negated = (s) => (String(s).match(NEG) || []).length % 2 === 1;
+/** @param {string} s @returns {"up" | "down" | null} */
 const dir = (s) => (UP.test(s) && !DOWN.test(s) ? "up" : DOWN.test(s) && !UP.test(s) ? "down" : null);
+/** @param {unknown} s @returns {boolean} */
 const hedged = (s) => HEDGE.test(String(s));
+/** @param {number} x @param {number} sig @returns {number} */
 const roundOf = (x, sig) => { if (x === 0) return 0; const p = 10 ** (Math.floor(Math.log10(Math.abs(x))) - sig + 1); return Math.round(x / p) * p; };
 /* Two figures are the same fact at different precision when the coarser one is
    the finer one ROUNDED at the coarser one's own significant digits. */
+/** @param {Figure} x @param {Figure} y @returns {boolean} */
 const roundingCompatible = (x, y) => {
   const [c, f] = x.digits <= y.digits ? [x, y] : [y, x];
   return Math.abs(roundOf(f.v, Math.max(1, c.digits)) - c.v) < 1e-9 * Math.max(1, Math.abs(c.v));
@@ -76,6 +92,7 @@ const roundingCompatible = (x, y) => {
 export const MATTER_FLOOR = 0.2;
 export const TOLERANCE_HEDGED = 0.1;
 
+/** @param {BaselineInput} pair @returns {Judged} */
 export function judgeBaseline(pair) {
   const A = String(pair?.a?.text ?? ""), B = String(pair?.b?.text ?? "");
   if (!A || !B) return { label: "undetermined", reason: "a side carried no text to compare" };
