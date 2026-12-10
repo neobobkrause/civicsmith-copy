@@ -804,11 +804,12 @@ export async function signIn(world, handle, { admin = false, capabilities = null
   return me;
 }
 
-/** R18: `bootOf(world, as)` → `{door, session}` for interface-shell's `boot({screens, door, session})`. */
-/** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null}} */
+/** R18: `bootOf(world, as)` → `{door, session, now}` for interface-shell's `boot({screens, door, session, now})`: `now` is the world's clock
+ *  (`world.now()`) when it is called, at which a booter starts the page's clock, so the session the world signed in and the page run on one clock. */
+/** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null, now: number}} */
 export function bootOf(world, as) {
   const door = doorOf(world);
-  return { door: (req) => door(req, as), session: as ? as.session : null };
+  return { door: (req) => door(req, as), session: as ? as.session : null, now: world.now() };
 }
 
 /** R18 (K5178; SCREENS-INQUIRY #29 J42 (f)): `routeOf(world, as)` → a Playwright route handler for the page's `/api/` requests, answering each from the world's door as `as`
