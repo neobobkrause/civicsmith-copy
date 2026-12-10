@@ -26,41 +26,93 @@ import { captureOps } from "../../../src/capture/index.mjs";
 import { provenanceOps } from "../../../src/provenance/ops.mjs";
 import { actionPlansOps } from "../../../src/action-plans/index.mjs";
 
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+/** @import { ActionRecords } from "../../../src/action-records/index.mjs" */
+/** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
+/** @typedef {{readonly query?: {readonly [key: string]: string}, readonly body?: Body}} Where  what a request carries */
+/**
+ * @typedef {(svc: never, url: URL, body: Body, env: never, h: never) => object} OpsMap
+ *   an owner's map, as the test drives it: over a stand-in for the owner's instance and environment
+ */
+/** @typedef {readonly [string, string, readonly string[]]} Want  an op's family, kind and stamps */
+/** @typedef {{readonly spec: OpSpec, readonly needs: string | null}} Kind  a kind's spec and its NEEDS row */
+
 /* T48 (actions R103): the plane spreads `actionRecordsOps` beside `actionsOps`; the ops that moved to action-records
    (`actionseekspropose` among them) are served by the pair */
-const actionsPair = (a, url, body, ...rest) => ({ ...actionsOps(a, url, body, ...rest), ...actionRecordsOps(a, url, body, ...rest) });
+/** @param {Actions & ActionRecords} a @param {URL} url @param {unknown} body */
+const actionsPair = (a, url, body) => ({ ...actionsOps(a, url, body), ...actionRecordsOps(a, url, body) });
 const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_FAMILIES, OP_KINDS, OP_ALIASES, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS,
         UNATTENDED_BY_DECISION, ACT_GATE, ACT_HELP_ABSENT, PLAN_RUN_SCOPE } = O;
 const MP = ["admin", "member", "probe"];
 const SESSION = { classes: ["admin", "member"], machineClasses: [] };
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** @param {string} op @returns {OpSpec} */
+const specOf = (op) => must(OPS[op], op);
+/** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
+/** @param {string} op @returns {boolean} */
 const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
+/** @param {string} op @returns {boolean} */
 const neither = (op) => !SESSION_OPS.member.has(op) && !SESSION_OPS.admin.has(op);
-const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...OP_STAMPS[op]].sort() : null);
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v))
-  .concat([["PLAN_RUN_SCOPE.reads", PLAN_RUN_SCOPE.reads], ["PLAN_RUN_SCOPE.writes", PLAN_RUN_SCOPE.writes]]);
+/** @param {string} op @returns {string[] | null} */
+const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
+/** @param {string} op @returns {string[]} the op's stamps, a TypeError where it has no row */
+const stampsHeld = (op) => must(stamps(op), `${op}'s stamps`);
+/** an export's value as a list, `null` for any other (the host's `Array.isArray` answers `any[]`: kept to this one place)
+ *  @param {unknown} v @returns {readonly string[] | null} */
+const listOf = (v) => (Array.isArray(v) ? v : null);
+/** @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+/** @type {Array<[string, readonly string[]]>} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) {
+  const list = listOf(v);
+  if (list !== null) LISTS.push([name, list]);
+}
+LISTS.push(["PLAN_RUN_SCOPE.reads", PLAN_RUN_SCOPE.reads], ["PLAN_RUN_SCOPE.writes", PLAN_RUN_SCOPE.writes]);
+/** @param {string} op @returns {string[]} */
 const listsOf = (op) => LISTS.filter(([, l]) => l.includes(op)).map(([n]) => n)
   .filter((n) => !["FAMILY_OPS", "FAMILY_SESSION_OPS"].includes(n)).sort();
+/** @param {string} op @returns {boolean} */
 const inNoTable = (op) => !Object.hasOwn(OPS, op) && !Object.hasOwn(NEEDS, op) && neither(op) && !Object.hasOwn(OP_STAMPS, op)
   && !LISTS.some(([, l]) => l.includes(op)) && !Object.hasOwn(UNATTENDED_BY_DECISION, op) && !O.FAMILY_OPS.includes(op);
+/** @param {string} op @returns {string | null} */
 const familyOf = (op) => Object.values(OP_FAMILIES).find((f) => Object.hasOwn(f.kinds, op))?.owner ?? null;
-const keysOf = (mapFn) => Object.keys(mapFn({}, new URL("http://plane/"), {}, {}, {}));
+/** the test's stand-in for an owner's instance, environment or handler parts: a recording service, or `{}` where none is
+ *  called (no instance of the owner's kind: kept to this one place)
+ *  @param {object} fake @returns {never} */
+const standIn = (fake) => /** @type {never} */ (fake);
+/** @param {OpsMap} mapFn @returns {string[]} */
+const keysOf = (mapFn) => Object.keys(mapFn(standIn({}), new URL("http://plane/"), {}, standIn({}), standIn({})));
 /* a caller not arriving by a session is judged against machineClasses where given (admission R5) */
-const machineAdmits = (op) => ["admin", "member", "probe", "daemon"].filter((c) => (OPS[op].machineClasses ?? OPS[op].classes ?? []).includes(c));
+/** @param {string} op @returns {string[]} */
+const machineAdmits = (op) => ["admin", "member", "probe", "daemon"].filter((c) => (specOf(op).machineClasses ?? specOf(op).classes ?? []).includes(c));
 
 /* An owner's map over a service that records each method it is called with and its arguments. */
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<string>} */
 const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   const url = new URL("http://plane/");
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  /** @type {Array<[string | symbol, unknown[]]>} */
   const calls = [];
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : (...args) => { calls.push([k, args]); return { ok: true }; }) });
-  try { await mapFn(svc, url, body, svc, svc)[op](); } catch { /* recorded already */ }
+  const svc = standIn(new Proxy({}, { get: (_, k) => (k === "then" ? undefined
+    : (/** @type {unknown[]} */ ...args) => { calls.push([k, args]); return { ok: true }; }) }));
+  /* the op's arm, named by the op the test drives (a computed member of the owner's answer) */
+  try { const arms = mapFn(svc, url, body, svc, svc); await Reflect.get(arms, op).call(arms); } catch { /* recorded already */ }
   return JSON.stringify(calls);
 };
 const SENT = "member:sentinel-41";
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<boolean>} */
 const reaches = async (mapFn, op, where) => (await drive(mapFn, op, where)).includes(SENT);
 
 /* the kinds a T41 op takes, as R41–R43 and R45 state them (`OP_KINDS`): */
+/** @type {{readonly [kind: string]: Kind}} */
 const KIND = {
   own: { spec: { ...SESSION, mutating: true }, needs: null },                   // a member's or owner's own act
   admin: { spec: { ...SESSION, mutating: true }, needs: null },                 // an administrator's own act
@@ -74,6 +126,7 @@ const KIND = {
 
 /* every op T41 declares, by requirement: [family, kind, stamps] */
 /* T48 (R68): the project-account ops and the uses and history reads are ai-accounts' family now */
+/** @type {{readonly [op: string]: Want}} */
 const R41 = {
   projectkeyset: ["ai-accounts", "own", ["by", "viewer"]], projectsigninset: ["ai-accounts", "own", ["by", "viewer"]],
   projectaccountremove: ["ai-accounts", "own", ["by", "viewer"]], projectaccountswitch: ["ai-accounts", "own", ["by", "viewer"]],
@@ -84,11 +137,17 @@ const R41 = {
   ailimitset: ["ai-use", "own", ["by", "viewer"]], ailimits: ["ai-use", "ownread", ["viewer"]],
   aiusage: ["ai-use", "ownread", ["viewer"]], exploreapprove: ["ai-use", "own", ["by", "viewer"]],
 };
+/** @type {{readonly [op: string]: Want}} */
 const R42 = { handlecheck: ["membership", "publicread", ["viewer"]], handlechange: ["membership", "own", ["by", "viewer"]] };
+/** @param {string} fam @returns {Want} */
 const ACT = (fam) => [fam, "member", ["by", "viewer"]];
+/** @param {string} fam @returns {Want} */
 const OWN = (fam) => [fam, "own", ["by", "viewer"]];
+/** @param {string} fam @returns {Want} */
 const READ = (fam) => [fam, "ownread", ["viewer"]];
+/** @param {string} fam @returns {Want} */
 const BODYACT = (fam) => [fam, "member", ["bodyBy", "viewer"]];
+/** @type {{readonly [op: string]: Want}} */
 const R43 = {
   /* steps (R1–R24) and ai-runs' run over steps (its R74) */
   stepcreate: ACT("steps"), stepstart: ACT("steps"), stepend: ACT("steps"), stepdelete: ACT("steps"), steprefer: ACT("steps"),
@@ -130,20 +189,24 @@ const R43 = {
   /* K2561 */
   actionseekspropose: ["actions", "proposal", ["proposer", "viewer"]],
 };
+/** @type {{readonly captureupload: Want}} */
 const R45 = { captureupload: ACT("capture") };
 const T41 = { ...R41, ...R42, ...R43, ...R45 };
 
+/** @param {string} op @param {Want} want */
 const holds = (op, [fam, kind, st]) => {
   assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
   assert.equal(familyOf(op), fam, `${op}: family`);
-  assert.equal(OP_FAMILIES[fam].kinds[op], kind, `${op}: kind`);
-  assert.deepEqual(plain(OPS[op]), KIND[kind].spec, `${op}: spec`);
-  assert.ok(Object.isFrozen(OPS[op]) && (OPS[op].classes === null || Object.isFrozen(OPS[op].classes)), op);
+  assert.equal(must(OP_FAMILIES[fam], fam).kinds[op], kind, `${op}: kind`);
+  const want = must(KIND[kind], kind);
+  assert.deepEqual(plain(OPS[op]), want.spec, `${op}: spec`);
+  const spec = specOf(op);
+  assert.ok(Object.isFrozen(spec) && (spec.classes === null || Object.isFrozen(spec.classes)), op);
   assert.ok(Object.hasOwn(NEEDS, op), `${op}: no NEEDS row`);
-  assert.equal(NEEDS[op], KIND[kind].needs, `${op}: NEEDS`);
-  assert.equal(ACT_GATE.needs(op), KIND[kind].needs, op);
+  assert.equal(NEEDS[op], want.needs, `${op}: NEEDS`);
+  assert.equal(ACT_GATE.needs(op), want.needs, op);
   assert.deepEqual(stamps(op), [...st].sort(), `${op}: stamps`);
-  if (KIND[kind].spec.classes === null) assert.ok(neither(op) && ACT_GATE.mode(op) === "machine", `${op}: public in a set`);
+  if (want.spec.classes === null) assert.ok(neither(op) && ACT_GATE.mode(op) === "machine", `${op}: public in a set`);
   else assert.ok(both(op) && ACT_GATE.mode(op) === "session", `${op}: not in both session sets`);
   assert.ok(!GOVERNANCE_ACTIONS.includes(op) && !IDENTITY_ACTIONS.includes(op), `${op}: in a bearer fence`);
   assert.ok(!AI_GRANT_OPS.includes(op), `${op}: on AI_GRANT_OPS`);
@@ -151,7 +214,7 @@ const holds = (op, [fam, kind, st]) => {
   assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, op), op);
   assert.ok(!Object.hasOwn(OP_ALIASES, op) && !Object.values(OP_ALIASES).includes(op), `${op}: aliased`);
   assert.deepEqual(listsOf(op), [], `${op} is in ${listsOf(op)}`);
-  if (Array.isArray(OPS[op].machineClasses)) assert.deepEqual(machineAdmits(op), [], `${op}: a bearer reaches it`);
+  if (isList(spec.machineClasses)) assert.deepEqual(machineAdmits(op), [], `${op}: a bearer reaches it`);
 };
 
 /* ---------- R41 ---------- */
@@ -160,19 +223,20 @@ test("R41 (N812; DEC-188; K2373, K2435): the project-account ops, accountusesset
   assert.equal(Object.keys(R41).length, 16);
   for (const [op, want] of Object.entries(R41)) holds(op, want);
   /* every act is mutating and stamped by; every read is not mutating and stamped viewer alone */
-  for (const op of Object.keys(R41)) assert.equal(stamps(op).includes("by"), OPS[op].mutating, op);
+  for (const op of Object.keys(R41)) assert.equal(stampsHeld(op).includes("by"), specOf(op).mutating, op);
   /* negative controls */
-  assert.notDeepEqual(plain({ ...OPS.projectkeyset, machineClasses: undefined }), KIND.own.spec);
-  assert.notDeepEqual(plain({ ...OPS.ailimits, mutating: true }), KIND.ownread.spec);
+  assert.notDeepEqual(plain({ ...OPS.projectkeyset, machineClasses: undefined }), must(KIND.own, "own").spec);
+  assert.notDeepEqual(plain({ ...OPS.ailimits, mutating: true }), must(KIND.ownread, "ownread").spec);
 });
 
 test("R41, R4, R6: each R41 op is served by its owner's map (ai-accounts', ai-use's), its by reaching the owner from the query and its viewer on the reads; the project's key is the body's only (a query copy does not reach); aiusage reaches both arms, with owner and without (ai-use R4) (negative control: a key the owner does not read does not reach)", async () => {
+  /** @type {{readonly [fam: string]: OpsMap}} */
   const MAP = { "ai-accounts": aiAccountsOps, "ai-use": aiUseOps };
   for (const [op, [fam]] of Object.entries(R41)) {
-    assert.ok(keysOf(MAP[fam]).includes(op), `${op} is not served by ${fam}`);
-    const st = OPS[op].mutating ? "by" : "viewer";
-    assert.ok(await reaches(MAP[fam], op, { query: { [st]: SENT } }), `${op}: ${st} does not reach`);
-    assert.equal(await reaches(MAP[fam], op, { query: { nosuchstamp: SENT } }), false, `${op}: any key reaches`);
+    assert.ok(keysOf(must(MAP[fam], fam)).includes(op), `${op} is not served by ${fam}`);
+    const st = specOf(op).mutating ? "by" : "viewer";
+    assert.ok(await reaches(must(MAP[fam], fam), op, { query: { [st]: SENT } }), `${op}: ${st} does not reach`);
+    assert.equal(await reaches(must(MAP[fam], fam), op, { query: { nosuchstamp: SENT } }), false, `${op}: any key reaches`);
   }
   assert.ok(await reaches(aiAccountsOps, "projectkeyset", { body: { key: SENT } }));
   assert.equal(await reaches(aiAccountsOps, "projectkeyset", { query: { key: SENT } }), false, "the query's key reaches");
@@ -190,7 +254,8 @@ test("R41 (DEC-188 (8)): aiceilingset and aicopyceilingset are retired to ailimi
     for (const m of [credentialsOps, aiAccountsOps, aiUseOps, aiRunsOps]) assert.ok(!keysOf(m).includes(op), `${op} is served`);
   }
   /* aiusage moved: ai-use's family, not ai-runs' */
-  assert.ok(!Object.hasOwn(OP_FAMILIES["ai-runs"].kinds, "aiusage") && OP_FAMILIES["ai-use"].kinds.aiusage === "ownread");
+  assert.ok(!Object.hasOwn(must(OP_FAMILIES["ai-runs"], "ai-runs").kinds, "aiusage")
+            && must(OP_FAMILIES["ai-use"], "ai-use").kinds.aiusage === "ownread");
   for (const op of ["ailimitset", "accountusesset"]) assert.ok(!inNoTable(op), op);
 });
 
@@ -220,11 +285,11 @@ test("R43 (N820; K2405, K2418, K2486, K2496, K2525, K2529, K2560, K2561, K2569, 
   /* sessions only: every op but the two R43 declares as another's (readpages as extractpropose, actionseekspropose as
      actionlawspropose) refuses every bearer */
   for (const op of Object.keys(R43).filter((o) => !["readpages", "guidepropose", "actionseekspropose"].includes(o)))
-    assert.deepEqual([...OPS[op].machineClasses], [], op);
+    assert.deepEqual([...must(specOf(op).machineClasses, `${op}'s machineClasses`)], [], op);
   /* acts mutate, reads do not */
-  for (const op of Object.keys(R43)) assert.equal(stamps(op).includes("viewer") && !OPS[op].mutating, !OPS[op].mutating, op);
+  for (const op of Object.keys(R43)) assert.equal(stampsHeld(op).includes("viewer") && !specOf(op).mutating, !specOf(op).mutating, op);
   /* negative control */
-  assert.notDeepEqual(plain({ ...OPS.stepcreate, machineClasses: undefined }), KIND.member.spec);
+  assert.notDeepEqual(plain({ ...OPS.stepcreate, machineClasses: undefined }), must(KIND.member, "member").spec);
 });
 
 test("R43 (K2496, K2561): readpages is declared as extractpropose is — its classes, mutating, contribute, the run's principal and the viewer stamped; actionseekspropose as actionlawspropose — any credential, mutating, contribute, both sets, proposer stamped from the caller; each reaches its owner's map where the owner reads it, target and seeks the body's (negative control: a query copy of seeks is overridden)", async () => {
@@ -246,6 +311,7 @@ test("R43 (K2496, K2561): readpages is declared as extractpropose is — its cla
 });
 
 test("R43, R4, R6: each R43 op whose owner exports a map is served by it and its stamps reach the owner where it reads them — hypotheses' and reading-guides' by from the body, inquiry's, run-productions' and actions' from the query; the rest are served by the door's own map (control-plane R71: steps, question-explorer, investigation, leg-earning, case-account (T42, R48), review, ai-use's estimate and actual, ai-runs' three); milestonereminder's at is a body field, never a stamp; planPropose's machine arm is no op (N842) (negative control: a key the owner does not read does not reach)", async () => {
+  /** @type {{readonly [fam: string]: OpsMap}} */
   const MAPS = { hypotheses: hypothesesOps, inquiry: inquiryOps, "run-productions": runProductionsOps,
                  "reading-guides": readingGuidesOps, actions: actionsPair };
   const DOOR = ["steps", "question-explorer", "investigation", "leg-earning", "case-account", "review"];
@@ -255,11 +321,12 @@ test("R43, R4, R6: each R43 op whose owner exports a map is served by it and its
     const map = MAPS[fam];
     assert.ok(map && keysOf(map).includes(op), `${op} is not served by ${fam}`);
     for (const k of st) {
-      if (k === "viewer" && OPS[op].mutating) continue;   /* an act's actor is its by; the viewer beside it is the family's */
+      if (k === "viewer" && specOf(op).mutating) continue;   /* an act's actor is its by; the viewer beside it is the family's */
       if (op === "acceptancecounts") continue;            /* its counts name no member and take no viewer (run-productions R22) */
       /* reading-guides' machine draft takes its proposer and run from the body (its R12): the principal stamp is the
          door's to hand there (control-plane R71); the body's by is driven */
       if (op === "guidepropose" && k === "principal") continue;
+      /** @type {Where} */
       const where = k === "bodyBy" ? { body: { by: SENT } } : { query: { [k]: SENT } };
       assert.ok(await reaches(map, op, where), `${op}: ${k} does not reach`);
       driven++;
@@ -272,7 +339,7 @@ test("R43, R4, R6: each R43 op whose owner exports a map is served by it and its
   for (const op of ["stepsrunai", "grouptestset", "grouptestresults"]) assert.ok(!keysOf(aiRunsOps).includes(op), op);
   /* the body-by owners ignore a query by; milestonereminder's at is no stamp */
   assert.equal(await reaches(hypothesesOps, "hypothesissetaside", { query: { by: SENT } }), false);
-  assert.ok(!stamps("milestonereminder").includes("at") && !stamps("stepreminder").includes("at"));
+  assert.ok(!stampsHeld("milestonereminder").includes("at") && !stampsHeld("stepreminder").includes("at"));
   for (const op of ["planpropose", "claimfindsteprun"]) assert.ok(inNoTable(op), op);
 });
 
@@ -281,9 +348,9 @@ test("R43, R4, R6: each R43 op whose owner exports a map is served by it and its
 test("R45 (T41-8a; capture R86; K2458, K2484): captureupload — a member's session only (admin, member; machineClasses []), mutating, NEEDS contribute, by stamped from the session (with the family's viewer), in both session sets, capture's family, in neither bearer fence, not on AI_GRANT_OPS (negative control: a bearer is refused)", () => {
   holds("captureupload", R45.captureupload);
   assert.equal(NEEDS.captureupload, "contribute");
-  assert.deepEqual(OP_FAMILIES.capture.actor, { key: "by", at: "query" });
+  assert.deepEqual(must(OP_FAMILIES.capture, "capture").actor, { key: "by", at: "query" });
   /* the bytes are the raw body: no stamp names them */
-  for (const k of ["bytes", "statement", "name"]) assert.ok(!stamps("captureupload").includes(k), k);
+  for (const k of ["bytes", "statement", "name"]) assert.ok(!stampsHeld("captureupload").includes(k), k);
   /* capture's map has no arm for it yet; the door routes it to capture (control-plane R72) */
   assert.ok(!keysOf(captureOps).includes("captureupload"));
   /* negative control */
@@ -309,6 +376,7 @@ test("R46 (K2457, K2443, K2554): recordcapturedlocator is a store-internal route
 /* ---------- R34 and R6 over T41's ops ---------- */
 
 test("R34 (T41; K2593): every member op T41 declares is explained in affordances' ACT_HELP or named under one ground of ACT_HELP_ABSENT, never both — R41's and R42's ten owed acts explained (affordances R48, merged: PR #19's owed texts held under their ops), the other reads under the read ground, the other acts under the last; handlecheck, public, under none (negative control: an unnamed op is seen)", () => {
+  /** @param {string} op @returns {string | null} */
   const ground = (op) => Object.entries(ACT_HELP_ABSENT).find(([, g]) => g.ops.includes(op))?.[0] ?? null;
     const OWED = ["accountusesset", "ailimitset", "exploreapprove", "handlechange", "projectaccountremove", "projectaccountswitch",
                 "projectaikeepaway", "projectkeynoticeseen", "projectkeyset", "projectsigninset"];
@@ -318,7 +386,7 @@ test("R34 (T41; K2593): every member op T41 declares is explained in affordances
   }
   for (const op of Object.keys(T41).filter((o) => SESSION_OPS.member.has(o) && !OWED.includes(o))) {
     if (explained(op)) { assert.equal(ground(op), null, `${op} is explained and named`); continue; }
-    assert.equal(ground(op), OPS[op].mutating ? "unexplained" : "read", op);
+    assert.equal(ground(op), specOf(op).mutating ? "unexplained" : "read", op);
   }
   assert.ok(!Object.hasOwn(ACT_HELP_ABSENT, "owed"));
   assert.equal(ground("handlecheck"), null);
