@@ -2,6 +2,8 @@
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { cfRaw } from "./api.mjs";
 import { hashStream, hashPart } from "./bytes.mjs";
+/** @import { Session } from "./api.mjs" */
+/** @import { Release } from "./kinds.mjs" */
 
 /* R33 (Distribution §5, "byte-verified on read-back"; K3441): the plane's script as the account now holds it, read back and
    hashed against the release's own bytes, never believed from the upload's answer. The account answers the script
@@ -12,6 +14,12 @@ import { hashStream, hashPart } from "./bytes.mjs";
    "latin1" is windows-1252, which maps 0x80-0x9F to other code points, so no such hash ever matched a module holding
    them) and costs several copies of a 21 MB module, past a Worker's 128 MB. The download is read as a stream and hashed
    incrementally (R38): the part is found as the chunks arrive and its bytes go to the hash; no copy of the body is held. */
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @returns {Promise<string | null>} the module's hash (hex), or null when nothing readable came back
+ */
 async function scriptHash(token, acct, slug) {
   /* A 429 or 5xx backs off as every call does and a 401 asks for approval again (R1); what never mends reads as nothing readable. */
   const r = await cfRaw(token, `/accounts/${acct}/workers/scripts/${slug}`, { headers: { accept: "application/javascript+module" } });
@@ -24,11 +32,22 @@ async function scriptHash(token, acct, slug) {
 }
 /* The hash of the bytes a release uploads: a repository release carries the one it was verified against; the built-in
    release's is taken from its Blob once, and kept on the release. */
+/**
+ * @param {Release} release
+ * @returns {Promise<string>} the hash (hex) of the bytes it uploads
+ */
 async function releaseSha(release) {
   return (release.sha ??= await hashStream(release.blob.stream()));
 }
 /* After a plane upload the account accepted: up to three reads, stopping at the first that matches. Answers null when the
    bytes are the release's, else the lag to name (R15's list: no success is claimed while it stands). */
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {Release} release
+ * @returns {Promise<string | null>} null when the bytes are the release's, else the lag to name
+ */
 async function readBack(token, acct, slug, release) {
   const want = await releaseSha(release);
   let got = null;

@@ -14,12 +14,34 @@ import { parseJsonc } from "../src/config.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { GUIDE_TEXT, GUIDE_PARAGRAPHS, SERVICE_HOLDS, KIND_WORDS, RESPONSIBLE, STEWARDS, RECEIVED, NOT_YET_OPEN_HEADING, noticeSentences, noticeLines, esc, when } from "../src/ui.mjs";
 
+/** @import { Body, Problem } from "../src/config.mjs" */
+/** @import { RefusalCode, JsonRecord } from "../src/index.mjs" */
+/** @import { ReportSummary } from "../src/store.mjs" */
+/** @import { TestEnv, CallOptions, SentMail, Clock } from "./fixture.mjs" */
+
+/** The configuration values R1 names, each of which the service needs to open.
+ * @typedef {"STEWARDS_ADDRESS"|"REPORT_RETENTION_DAYS"|"CONTACT_RETENTION_DAYS"|"STEWARD_KEYS"|"SOURCE_KEY"} OpenName */
+/**
+ * The deploy configuration (this module's own wrangler.jsonc), as these tests read it.
+ * @typedef {Object} TestWrangler
+ * @property {string} account_id
+ * @property {{[name: string]: string}} vars
+ * @property {{crons: string[]}} triggers
+ * @property {{bindings: unknown}} durable_objects
+ * @property {unknown} migrations
+ * @property {{name: string}[]} send_email
+ */
+
 const ROOT = new URL("..", import.meta.url).pathname;
 const DAY = 86400e3, HOUR = 3600e3;
+/** @type {Clock | null} */
 let clk = null;
 afterEach(() => { clk?.reset(); clk = null; });
+/** @param {TestEnv} env @returns {number} */
 const reportsIn = (env) => env.STORE.db.prepare("SELECT COUNT(*) AS n FROM reports").get().n;
+/** @param {TestEnv} env @param {string | null} cookie @param {Body} body */
 const decide = (env, cookie, body) => call(env, "/steward/decide", { method: "POST", body, cookie });
+/** @type {ReadonlyArray<OpenName>} */
 const OPEN = ["STEWARDS_ADDRESS", "REPORT_RETENTION_DAYS", "CONTACT_RETENTION_DAYS", "STEWARD_KEYS", "SOURCE_KEY"];
 const MALFORMED = {
   STEWARDS_ADDRESS: ["", "not-an-address", "a@b.example, c@d.example", "a b@c.example", `${"a".repeat(250)}@b.example`],
@@ -30,6 +52,7 @@ const MALFORMED = {
 };
 
 test("R1: not yet open while any of the five values is absent or malformed; the same request with all five is accepted", async () => {
+  /** @type {[OpenName, string | undefined][]} */
   const cases = [];
   for (const name of OPEN) { cases.push([name, undefined]); for (const v of MALFORMED[name]) cases.push([name, v]); }
   for (const [name, value] of cases) {
@@ -56,24 +79,25 @@ test("R1: not yet open while any of the five values is absent or malformed; the 
   for (const v of ["1", "3650"]) assert.equal((await report(makeEnv({ REPORT_RETENTION_DAYS: v, CONTACT_RETENTION_DAYS: v }))).status, 200);
 });
 
+/** @param {{[name: string]: string | undefined}} [over] @returns {string} */
 const WRANGLER_OPEN = (over = {}) => JSON.stringify({ account_id: "20b533579290b9b93168345edd3b7f72",
   vars: { STEWARDS_ADDRESS: ADDRESS, REPORT_RETENTION_DAYS: "365", CONTACT_RETENTION_DAYS: "90", ...over } });
 
 test("R2: checkOpen answers null only when the deploy configuration would open the service, else names each gap; the deploy script refuses and deploys nothing", () => {
   const secrets = ["STEWARD_KEYS", "SOURCE_KEY"];
   assert.equal(W.checkOpen({ wranglerJsonc: WRANGLER_OPEN(), secretNames: secrets }), null);
-  const lacking = W.checkOpen({ wranglerJsonc: WRANGLER_OPEN({ STEWARDS_ADDRESS: undefined }), secretNames: secrets });
+  const lacking = /** @type {Problem[]} the gaps, which this configuration has */ (W.checkOpen({ wranglerJsonc: WRANGLER_OPEN({ STEWARDS_ADDRESS: undefined }), secretNames: secrets }));
   assert.deepEqual(lacking.map((p) => p.name), ["STEWARDS_ADDRESS"]);
-  assert.equal(lacking[0].problem, localize("stewards.config.address_not_set", "is not set: the stewards' contact address is missing"));
-  for (const [over, sec, name] of [[{ REPORT_RETENTION_DAYS: "0" }, secrets, "REPORT_RETENTION_DAYS"], [{ CONTACT_RETENTION_DAYS: undefined }, secrets, "CONTACT_RETENTION_DAYS"],
+  assert.equal(/** @type {Problem} the one gap */ (lacking[0]).problem, localize("stewards.config.address_not_set", "is not set: the stewards' contact address is missing"));
+  for (const [over, sec, name] of /** @type {[{[name: string]: string | undefined}, string[], string][]} */ ([[{ REPORT_RETENTION_DAYS: "0" }, secrets, "REPORT_RETENTION_DAYS"], [{ CONTACT_RETENTION_DAYS: undefined }, secrets, "CONTACT_RETENTION_DAYS"],
     [{ STEWARDS_ADDRESS: "a@b.example,c@d.example" }, secrets, "STEWARDS_ADDRESS"], [{}, ["SOURCE_KEY"], "STEWARD_KEYS"], [{}, ["STEWARD_KEYS"], "SOURCE_KEY"],
-    [{ SOURCE_KEY: "plain" }, secrets, "SOURCE_KEY"]]) {
+    [{ SOURCE_KEY: "plain" }, secrets, "SOURCE_KEY"]])) {
     const p = W.checkOpen({ wranglerJsonc: WRANGLER_OPEN(over), secretNames: sec });
     assert.ok(p && p.some((x) => x.name === name && x.problem.length > 5), name);
   }
   /* The committed configuration: the address is Bob's, not yet named, so it is refused naming it. */
   const committed = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
-  assert.deepEqual(W.checkOpen({ wranglerJsonc: committed, secretNames: secrets }).map((p) => p.name), ["STEWARDS_ADDRESS"]);
+  assert.deepEqual(/** @type {Problem[]} the gaps, which the committed configuration has */ (W.checkOpen({ wranglerJsonc: committed, secretNames: secrets })).map((p) => p.name), ["STEWARDS_ADDRESS"]);
 
   /* The deploy script, with a stand-in wrangler that records what it is asked. */
   const dir = mkdtempSync(join(tmpdir(), "stewards-deploy-"));
@@ -81,6 +105,7 @@ test("R2: checkOpen answers null only when the deploy configuration would open t
   const fake = join(dir, "wrangler");
   writeFileSync(fake, `#!/bin/sh\necho "$@" >> ${log}\nif [ "$1" = secret ]; then echo '[{"name":"STEWARD_KEYS","type":"secret_text"},{"name":"SOURCE_KEY","type":"secret_text"}]'; fi\n`);
   chmodSync(fake, 0o755);
+  /** @param {string} cfgText */
   const run = (cfgText) => {
     const cfg = join(dir, "wrangler.jsonc");
     writeFileSync(cfg, cfgText);
@@ -92,7 +117,7 @@ test("R2: checkOpen answers null only when the deploy configuration would open t
   assert.notEqual(refused.status, 0);
   assert.match(refused.out, /STEWARDS_ADDRESS/);
   assert.doesNotMatch(refused.calls, /^deploy/m, "nothing deployed");
-  const elsewhere = run(JSON.stringify({ ...JSON.parse(WRANGLER_OPEN()), account_id: "0".repeat(32) }));
+  const elsewhere = run(JSON.stringify({ .../** @type {JsonRecord} the configuration this test wrote */ (JSON.parse(WRANGLER_OPEN())), account_id: "0".repeat(32) }));
   assert.notEqual(elsewhere.status, 0);
   assert.match(elsewhere.out, /account_id/);
   assert.equal(elsewhere.calls, "", "an unpinned account is refused before wrangler is asked anything");
@@ -104,7 +129,9 @@ test("R2: checkOpen answers null only when the deploy configuration would open t
 test("R3: the intake takes {kind, concerns, description, contact?} with no credential, refusing in order; each cap at its edge", async () => {
   const env = makeEnv();
   let n = 0;
+  /** @param {Body} over @param {CallOptions} [opts] */
   const ok = async (over, opts) => { const r = await report(env, over, { ip: `203.0.113.${++n}`, ...opts }); assert.equal(r.status, 200, JSON.stringify(over).slice(0, 80)); return r; };
+  /** @param {Body} over @param {RefusalCode} code @param {CallOptions} [opts] */
   const no = async (over, code, opts) => { const before = reportsIn(env); const r = await report(env, over, { ip: `203.0.113.${++n}`, ...opts }); assert.equal(r.status, 400); assert.equal(r.data.code, code); assert.ok(r.data.field); assert.equal(reportsIn(env), before); };
   for (const kind of W.KINDS) await ok({ kind });
   assert.deepEqual([...W.KINDS], ["fabricated_evidence", "harassment", "impersonation", "other"]);
@@ -131,6 +158,7 @@ test("R3: the intake takes {kind, concerns, description, contact?} with no crede
   await no({ concerns: "", description: "", contact: "c".repeat(300) }, "REPORT_CONCERNS_INVALID");
   await no({ description: "", contact: "c".repeat(300) }, "REPORT_DESCRIPTION_INVALID");
   /* a body over 16 KiB, read no further; at 16 KiB it is read. */
+  /** @param {number} size */
   const padTo = (size) => { const b = { ...REPORT, pad: "" }; b.pad = "p".repeat(size - JSON.stringify(b).length); return JSON.stringify(b); };
   assert.equal((await call(env, "/report", { method: "POST", raw: padTo(16384), headers: { "content-type": "application/json" }, ip: "203.0.113.200" })).status, 200);
   const big = await call(env, "/report", { method: "POST", raw: padTo(16385), headers: { "content-type": "application/json" }, ip: "203.0.113.201" });
@@ -139,7 +167,7 @@ test("R3: the intake takes {kind, concerns, description, contact?} with no crede
   /* as a form: a page with the reference and the reply line. */
   const form = await call(env, "/report", { method: "POST", form: { ...REPORT }, json: false, ip: "203.0.113.202" });
   assert.equal(form.status, 200);
-  const ref = /id="ref">([^<]+)</.exec(form.text)[1];
+  const ref = /** @type {RegExpExecArray & [string, string]} the page shows the reference */ (/id="ref">([^<]+)</.exec(form.text))[1];
   assert.ok(form.text.includes(esc(RECEIVED.withContact)), "a reply only by the contact given");
   assert.ok(!form.text.includes(esc(RECEIVED.withoutContact)));
   /* stored: the four fields and the received time, nothing else of the request. */
@@ -183,8 +211,8 @@ test("R4: 5 per source per hour, 20 per day, 200 for the service per day, 1,000 
     if (h < 23) assert.ok(accepted <= 20);
   }
   const rows = env3.STORE.db.prepare("SELECT received FROM reports ORDER BY received").all().map((r) => r.received);
-  for (let i = 0; i + 20 < rows.length; i++) assert.ok(rows[i + 20] - rows[i] > DAY, "never 21 in any day");
-  for (let i = 0; i + 5 < rows.length; i++) assert.ok(rows[i + 5] - rows[i] > HOUR, "never 6 in any hour");
+  for (let i = 0; i + 20 < rows.length; i++) assert.ok(/** @type {number} within the rows */ (rows[i + 20]) - /** @type {number} within the rows */ (rows[i]) > DAY, "never 21 in any day");
+  for (let i = 0; i + 5 < rows.length; i++) assert.ok(/** @type {number} within the rows */ (rows[i + 5]) - /** @type {number} within the rows */ (rows[i]) > HOUR, "never 6 in any hour");
   /* the service: 200 in any day */
   const env4 = makeEnv();
   let ok = 0;
@@ -224,7 +252,7 @@ test("R5: the open page's notice says what a report is for, the stewards' limits
   assert.ok(text.indexOf('id="notice"') < text.indexOf("<form"), "the notice is before the form");
   /* each of the notice's seven sentences, in order: what a report is for, the stewards' limits, the contact, what is kept
      and for how long (as numbers), the address, no legal advice, who is responsible. */
-  const sentences = noticeSentences({ contactDays: 90, reportDays: 365 });
+  const sentences = /** @type {[string, string, string, string, string, string, string]} the notice's seven sentences */ (noticeSentences({ contactDays: 90, reportDays: 365 }));
   assert.equal(sentences.length, 7);
   const mail = `<a href="mailto:${esc(ADDRESS)}">${esc(ADDRESS)}</a>`;
   let at = 0;
@@ -245,9 +273,9 @@ test("R6: any other path or method answers 404 or 405 with a plain page", async 
   for (const p of ["/nope", "/report/x", "/admin", "/steward/other", "/.env"]) {
     const r = await call(env, p, { json: false });
     assert.equal(r.status, 404, p);
-    assert.match(r.headers.get("content-type"), /text\/html/);
+    assert.match(/** @type {string} the page's content type */ (r.headers.get("content-type")), /text\/html/);
   }
-  for (const [m, p] of [["POST", "/"], ["GET", "/report"], ["PUT", "/report"], ["DELETE", "/guide"], ["POST", "/withdrawals"], ["GET", "/steward/decide"], ["GET", "/steward/signin"]]) {
+  for (const [m, p] of /** @type {[string, string][]} */ ([["POST", "/"], ["GET", "/report"], ["PUT", "/report"], ["DELETE", "/guide"], ["POST", "/withdrawals"], ["GET", "/steward/decide"], ["GET", "/steward/signin"]])) {
     const r = await call(env, p, { method: m, json: false, raw: m === "GET" ? undefined : "" });
     assert.equal(r.status, 405, `${m} ${p}`);
     assert.doesNotMatch(r.text, /<script/);
@@ -260,11 +288,12 @@ test("R7: /guide serves the shared guide words byte for byte as stewards/guide.m
   for (const env of [makeEnv(), makeEnv({ STEWARDS_ADDRESS: undefined })]) {
     const { text, status } = await call(env, "/guide", { json: false });
     assert.equal(status, 200);
-    const section = /<section id="guide">([\s\S]*?)<\/section>/.exec(text)[1];
+    const section = /** @type {RegExpExecArray & [string, string]} the page holds the guide's section */ (/<section id="guide">([\s\S]*?)<\/section>/.exec(text))[1];
+    /** @param {string} s */
     const unesc = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    const words = [...section.matchAll(/<(h1|p)>([\s\S]*?)<\/\1>/g)].map((m) => unesc(m[2])).join("\n\n") + "\n";
+    const words = [...section.matchAll(/<(h1|p)>([\s\S]*?)<\/\1>/g)].map((m) => unesc(/** @type {string} the element's words, which the pattern always captures */ (m[2]))).join("\n\n") + "\n";
     assert.equal(words, shared, "byte for byte");
-    const service = /<section id="service">([\s\S]*?)<\/section>/.exec(text)[1];
+    const service = /** @type {RegExpExecArray & [string, string]} the page holds the service's section */ (/<section id="service">([\s\S]*?)<\/section>/.exec(text))[1];
     const [heading, ...second] = SERVICE_HOLDS;
     assert.equal(second.length, 3);
     assert.ok(service.includes(`<h2>${esc(heading)}</h2>${second.map((x) => `<p>${esc(x)}</p>`).join("")}`), "what this service holds, who could be compelled, no legal advice");
@@ -368,6 +397,7 @@ test("R10: STEWARD_KEYS is name:sha256 lines; the key is never held; acts record
 test("R11: only a steward reads reports: newest first, 100 a page, with state; one with description, contact and decisions; unknown ref NO_SUCH_REPORT; nothing outside /steward/ reads one", async () => {
   clk = clock();
   const env = makeEnv();
+  /** @type {string[]} */
   const refs = [];
   for (let i = 0; i < 205; i++) { refs.push((await report(env, { description: `d${i}` }, { ip: `10.2.${i >> 8}.${i & 255}` })).data.ref); clk.tick(1000); if (i % 150 === 149) clk.tick(2 * DAY); }
   assert.equal(refs.length, 205);
@@ -385,7 +415,7 @@ test("R11: only a steward reads reports: newest first, 100 a page, with state; o
   assert.ok(p1.data.more);
   const p3 = await call(env, "/steward/reports/3", { cookie: s.cookie });
   assert.equal(p3.data.reports.length, 5);
-  assert.equal(p3.data.reports.at(-1).ref, refs[0]);
+  assert.equal(/** @type {ReportSummary} the page's last */ (p3.data.reports.at(-1)).ref, refs[0]);
   assert.equal(p3.data.more, false);
   const one = await call(env, `/steward/report/${refs[3]}`, { cookie: s.cookie });
   assert.equal(one.data.report.description, "d3");
@@ -412,6 +442,7 @@ test("R12: decisions dismiss or withdraw a shared service, with a reason; refusa
   const s = await signIn(env);
   const ref = (await report(env)).data.ref, ref2 = (await report(env, {}, { ip: "192.0.2.9" })).data.ref;
   const count = () => env.STORE.db.prepare("SELECT COUNT(*) AS n FROM decisions").get().n + env.STORE.db.prepare("SELECT COUNT(*) AS n FROM withdrawals").get().n;
+  /** @param {Body} body @param {RefusalCode} code @param {string | null} [cookie] */
   const refused = async (body, code, cookie = s.cookie) => { const r = await decide(env, cookie, body); assert.equal(r.data.code, code, JSON.stringify(body)); assert.equal(count(), 0); };
   await refused({ ref, decision: "dismiss", reason: "r" }, "STEWARD_SESSION_REQUIRED", null);
   await refused({ ref: "r-none", decision: "nope", reason: "" }, "NO_SUCH_REPORT");
@@ -466,6 +497,7 @@ test("R13: the register; reinstate with a reason ends a standing withdrawal (NO_
   assert.equal(reg.text, `{"register":${canon},"sha256":"${sha256}"}`);
   for (const x of [REPORT.description, REPORT.contact, REPORT.concerns, "secret reason", ALICE.name]) assert.ok(!reg.text.includes(x));
   assert.equal((await call(env, "/steward/withdrawals")).status, 401);
+  /** @param {Body} body */
   const re = (body) => call(env, "/steward/reinstate", { method: "POST", body, cookie: s.cookie });
   assert.equal((await re({ service: "template_library", item: "tpl-7", reason: "" })).data.code, "NO_REASON");
   assert.equal((await re({ service: "template_library", item: "tpl-8", reason: "r" })).data.code, "NOT_WITHDRAWN");
@@ -486,7 +518,7 @@ test("R14: one notice to the stewards' address per accepted report, with ref, ki
   const contact = "reporter@example.org";
   const r = await report(env, { contact, description: "UNIQUE-DESCRIPTION", concerns: "https://case.example/c/9" });
   assert.equal(env.sent.length, 1);
-  const m = env.sent[0];
+  const m = /** @type {SentMail} the one notice sent */ (env.sent[0]);
   assert.equal(m.to, ADDRESS);
   assert.match(m.raw, new RegExp(`^To: <${ADDRESS}>`, "m"));
   const lines = noticeLines({ ref: r.data.ref, kind: "harassment", received: T0, stewardsPage: `${ORIGIN}/steward` });
@@ -531,6 +563,7 @@ test("R15: the purge erases the contact and deletes the report on time, keeps a 
   await decide(env, s.cookie, { ref: withdrawn, decision: "dismiss", reason: "second thought, kept standing" });
   await decide(env, s.cookie, { ref: reinstated, decision: "withdraw", reason: "r", withdraw: { service: "public_listing", item: "l1" } });
   const purge = async () => { LOGS.length = 0; await worker.scheduled({}, env); return LOGS.join("\n"); };
+  /** @param {string} ref */
   const get = async (ref) => { const sess = await signIn(env, ALICE, { ip: "9.9.9.9" }); return call(env, `/steward/report/${ref}`, { cookie: sess.cookie }); };
   clk.tick(89 * DAY);
   await purge();
@@ -570,16 +603,17 @@ test("R15: the purge erases the contact and deletes the report on time, keeps a 
   env2.STORE.db.prepare("INSERT INTO reports (ref, kind, concerns, description, contact, received, latest_act, state) VALUES ('r-old','other','abc','x','c',0,0,'dismissed')").run();
   await worker.scheduled({}, env2);
   assert.equal(env2.STORE.db.prepare("SELECT contact FROM reports WHERE ref = 'r-old'").get().contact, "c");
-  const vars = parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8")).vars;
+  const vars = /** @type {TestWrangler} this module's own deploy configuration */ (parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"))).vars;
   assert.equal(vars.CONTACT_RETENTION_DAYS, "90");
   assert.equal(vars.REPORT_RETENTION_DAYS, "365");
-  assert.ok(parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8")).triggers.crons.length >= 1);
+  assert.ok(/** @type {TestWrangler} this module's own deploy configuration */ (parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"))).triggers.crons.length >= 1);
 });
 
+/** @returns {[string, string][]} */
 const SOURCES = () => readdirSync(join(ROOT, "src")).filter((f) => f.endsWith(".mjs")).map((f) => [f, readFileSync(join(ROOT, "src", f), "utf8")]);
 
 test("R16: exactly the store, the mail binding, variables and two secrets; no outbound fetch but the notice; no route or vocabulary names a record, bundle, member or instance", async () => {
-  const cfg = parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"));
+  const cfg = /** @type {TestWrangler} this module's own deploy configuration */ (parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8")));
   const BINDING_KEYS = ["durable_objects", "send_email", "vars", "services", "r2_buckets", "kv_namespaces", "d1_databases", "queues", "hyperdrive",
     "vectorize", "ai", "browser", "analytics_engine_datasets", "dispatch_namespaces", "mtls_certificates", "workflows", "secrets_store_secrets",
     "tail_consumers", "containers", "vpc_services", "images", "pipelines", "assets", "unsafe", "version_metadata", "logfwdr", "rate_limits"];
@@ -590,6 +624,7 @@ test("R16: exactly the store, the mail binding, variables and two secrets; no ou
   assert.deepEqual(Object.keys(cfg).sort(), ["$schema", "account_id", "compatibility_date", "durable_objects", "main", "migrations", "name", "observability", "send_email", "triggers", "vars"]);
   for (const v of Object.keys(cfg.vars)) assert.ok(!/TOKEN|KEY|SECRET|PASSWORD/.test(v), v);
   /* the code: no global fetch, no other env binding read */
+  /** @type {Set<string | undefined>} */
   const envNames = new Set();
   for (const [f, src] of SOURCES()) {
     assert.ok(!/(^|[^.\w])fetch\s*\(/m.test(src.replace(/async fetch\s*\(/g, "")), `${f}: a global fetch`);
@@ -613,9 +648,10 @@ test("R16: exactly the store, the mail binding, variables and two secrets; no ou
 
 test("R17: no group's Civicsmith holds a route or binding to this service, and it reads nothing from one", () => {
   const plane = readFileSync(new URL("../../bio-plane/wrangler.jsonc", import.meta.url), "utf8");
-  const pcfg = parseJsonc(plane);
+  const pcfg = /** @type {{services?: unknown}} a group's Civicsmith's deploy configuration, as this test reads it */ (parseJsonc(plane));
   assert.ok(!JSON.stringify(pcfg.services || []).includes("stewards"));
   assert.ok(!/stewards\.[a-z0-9-]+\.workers\.dev/.test(plane));
+  /** @param {string} dir @returns {string[]} */
   const scan = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? scan(join(dir, e.name)) : e.name.endsWith(".mjs") ? [join(dir, e.name)] : []);
   /* The scan reads code: the generated artifacts that embed the word rows hold sentences, not routes or bindings, so they are skipped (rows.mjs, the review list, and case-checker's program.mjs, which embeds the rows, K4149). */
   const NAMES_SERVICE = /stewards\.[a-z0-9-]+\.workers\.dev|\/steward\/|STEWARDS_ADDRESS/;
@@ -635,9 +671,10 @@ const PAGES = async () => {
   const s = await signIn(env);
   const ref = (await report(env, { description: `<script>alert(1)</script>"'&`, concerns: "abc", contact: "<img src=x>" })).data.ref;
   await decide(env, s.cookie, { ref, decision: "withdraw", reason: "<b>r</b>", withdraw: { service: "shared_profile", item: "<i>p</i>" } });
+  /** @type {[string, string][]} */
   const out = [];
-  for (const [e, p, o] of [[env, "/"], [closed, "/"], [env, "/guide"], [closed, "/guide"], [env, "/withdrawals"], [env, "/nope"], [env, "/steward"],
-    [env, "/steward", { cookie: s.cookie }], [env, "/steward/reports", { cookie: s.cookie }], [env, `/steward/report/${ref}`, { cookie: s.cookie }]])
+  for (const [e, p, o] of /** @type {[TestEnv, string, CallOptions?][]} */ ([[env, "/"], [closed, "/"], [env, "/guide"], [closed, "/guide"], [env, "/withdrawals"], [env, "/nope"], [env, "/steward"],
+    [env, "/steward", { cookie: s.cookie }], [env, "/steward/reports", { cookie: s.cookie }], [env, `/steward/report/${ref}`, { cookie: s.cookie }]]))
     out.push([p, (await call(e, p, { json: false, ...(o || {}) })).text]);
   out.push(["form", (await call(env, "/report", { method: "POST", form: { ...REPORT }, json: false, ip: "4.4.4.4" })).text]);
   out.push(["refused", (await call(env, "/report", { method: "POST", form: { kind: "x" }, json: false, ip: "4.4.4.5" })).text]);
@@ -647,7 +684,7 @@ const PAGES = async () => {
 test("R18: no page names a resource on another origin in any src, href, @import or url()", async () => {
   const { out } = await PAGES();
   for (const [p, text] of out) {
-    for (const m of text.matchAll(/\b(?:src|href|action)\s*=\s*"([^"]*)"/g)) assert.ok(/^(\/|mailto:|#)/.test(m[1]) || m[1] === "", `${p}: ${m[1]}`);
+    for (const m of text.matchAll(/\b(?:src|href|action)\s*=\s*"([^"]*)"/g)) assert.ok(/^(\/|mailto:|#)/.test(/** @type {string} the address, which the pattern always captures */ (m[1])) || m[1] === "", `${p}: ${m[1]}`);
     assert.doesNotMatch(text, /@import|url\(/, p);
     assert.doesNotMatch(text, /<script/i, p);
   }
@@ -655,6 +692,7 @@ test("R18: no page names a resource on another origin in any src, href, @import 
 
 test("R19: every page names Civicsmith, says \"a group's Civicsmith\", never copy, instance or plane; Believe in Oakland only as publisher", async () => {
   const { out } = await PAGES();
+  /** @param {string} t */
   const strip = (t) => t.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ");
   for (const [p, text] of out) {
     const words = strip(text);
@@ -662,29 +700,30 @@ test("R19: every page names Civicsmith, says \"a group's Civicsmith\", never cop
     assert.doesNotMatch(words, /\b(instance|instances|plane|server)\b/i, p);
     /* "copy" only in its other meanings (a copy of a document), never as a name for a group's Civicsmith. */
     assert.doesNotMatch(words, /group(&#39;|')s (own )?cop(y|ies)|cop(y|ies) of (your |a )?(group(&#39;|')s )?Civicsmith|Civicsmith cop(y|ies)/i, p);
+    /** @param {string} x */
     const unesc = (x) => x.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     assert.doesNotMatch(unesc(words).split(RESPONSIBLE).join(""), /Believe in Oakland/, `${p}: the publisher is named only inside the responsibility sentence`);
   }
-  assert.match(out.find(([p]) => p === "/guide")[1], /your team&#39;s Civicsmith/);
+  assert.match(/** @type {[string, string]} the guide is among the pages */ (out.find(([p]) => p === "/guide"))[1], /your team&#39;s Civicsmith/);
 });
 
 test("R20: every text a reporter supplied is escaped wherever shown; no AI; the notice holds no report text", async () => {
   const { out, env } = await PAGES();
   for (const [p, text] of out) for (const raw of ["<script>alert(1)</script>", "<img src=x>", "<b>r</b>", "<i>p</i>"]) assert.ok(!text.includes(raw), `${p}: ${raw}`);
-  const detail = out.find(([p]) => p.startsWith("/steward/report/"))[1];
+  const detail = /** @type {[string, string]} the report's page is among the pages */ (out.find(([p]) => p.startsWith("/steward/report/")))[1];
   assert.ok(detail.includes("&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;"));
   assert.ok(detail.includes("&lt;img src=x&gt;"));
-  assert.ok(out.find(([p]) => p === "/withdrawals")[1].includes("&lt;i&gt;p&lt;/i&gt;"));
+  assert.ok(/** @type {[string, string]} the register is among the pages */ (out.find(([p]) => p === "/withdrawals"))[1].includes("&lt;i&gt;p&lt;/i&gt;"));
   assert.ok(!env.sent.some((m) => m.raw.includes("alert")));
   for (const [f, src] of SOURCES()) assert.doesNotMatch(src, /\b(env\.AI|anthropic|openai|ai-runs|agent)\b/i, f);
 });
 
 test("R21: the configuration pins the project's Cloudflare account", () => {
-  const cfg = parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"));
+  const cfg = /** @type {TestWrangler} this module's own deploy configuration */ (parseJsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8")));
   assert.equal(cfg.account_id, "20b533579290b9b93168345edd3b7f72");
   assert.equal(W.checkAccount(JSON.stringify(cfg)), null);
-  assert.equal(W.checkAccount(JSON.stringify({ ...cfg, account_id: "x" })).name, "account_id");
-  assert.equal(W.checkAccount(JSON.stringify({ ...cfg, account_id: undefined })).name, "account_id");
+  assert.equal(/** @type {Problem} the account's gap */ (W.checkAccount(JSON.stringify({ ...cfg, account_id: "x" }))).name, "account_id");
+  assert.equal(/** @type {Problem} the account's gap */ (W.checkAccount(JSON.stringify({ ...cfg, account_id: undefined }))).name, "account_id");
 });
 
 test("R22: /withdrawals serves anyone the standing withdrawals {service, item, since, kind}, newest first, page and canonical JSON; reinstated leave; dismissed never show; no report detail", async () => {
@@ -717,6 +756,7 @@ test("R23: no page or answer outside /steward/ names a steward; the public pages
   const s = await signIn(env, BOB);
   const ref = (await report(env)).data.ref;
   await decide(env, s.cookie, { ref, decision: "withdraw", reason: "r", withdraw: { service: "public_listing", item: "pl" } });
+  /** @type {string[]} */
   const pub = [];
   for (const p of ["/", "/guide", "/withdrawals"]) for (const json of [true, false]) pub.push((await call(env, p, { json })).text);
   pub.push((await report(env, {}, { ip: "6.6.6.6" })).text, ...env.sent.map((m) => m.raw));

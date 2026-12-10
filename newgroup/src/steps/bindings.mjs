@@ -3,6 +3,26 @@ import { cf, special, approve } from "./api.mjs";
 import { scriptExists } from "./probes.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
+/** @import { Names } from "./account.mjs" */
+/** @import { Session } from "./api.mjs" */
+/** @import { Release, ServiceBinding, BrowserBinding, TextBinding } from "./kinds.mjs" */
+/**
+ * @typedef {Object} RequestPlace the request's place, as workerd's `cf` states it (only these two are read)
+ * @property {unknown} [continent] two letters, `NA` `EU` `AS` `SA` `AF` `OC`; anything else is no place
+ * @property {unknown} [longitude] a finite number, or a non-blank numeric string (Cloudflare sends a string)
+ */
+/**
+ * @typedef {Object} CfSettings a script's settings, as Cloudflare answers them (`cf`): only the member read here
+ * @property {CfBinding[]} [bindings] absent: the settings state none
+ */
+/**
+ * @typedef {Object} CfBinding one binding a script's settings state, as Cloudflare answers it: only the members read here,
+ *   each checked before it is taken
+ * @property {unknown} [name]
+ * @property {unknown} [type]
+ * @property {unknown} [text]
+ */
+/** @typedef {{ name: string, text: string }} HeldText a binding of the place found held: its name and its text */
 
 /* REC-26 / D-102 again: the instance name IS the worker name, so a Worker's
    binding to ITSELF names the same `slug` the group already chose. This is what
@@ -28,8 +48,13 @@ import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
    retirement conditions are measured (DIST-4's count); an instance that never
    updates keeps monitoring on ADMIN_TOKEN, which is exactly the population that
    report exists to name. */
+/**
+ * @param {string} slug the plane's script name
+ * @returns {ServiceBinding} the plane's binding to itself, `SELF`
+ */
 const selfBinding = (slug) => ({ type: "service", name: "SELF", service: slug });
 /* DIST-11 (IC-252's owed act): the Browser Rendering binding, the same name the plane's `wrangler.jsonc` declares. */
+/** @type {Readonly<BrowserBinding>} */
 export const BROWSER_BINDING = Object.freeze({ type: "browser", name: "BROWSER" });
 
 /* DIST-6 — THE PLANE IS BOUND TO THE FLEET MEMBERS INSTALLED BESIDE IT (`BIO_Distribution_v0_1.md` §2, §4).
@@ -55,8 +80,14 @@ export const BROWSER_BINDING = Object.freeze({ type: "browser", name: "BROWSER" 
  * Step 1 binding what already exists is what keeps an UPDATE from un-binding a working copy's members for the
  * duration of the update, or for good when the fleet step cannot run (the repository unreachable): `service` is not
  * in `keep_bindings`, so a member not restated in a PUT is a member dropped. */
+/** @type {ReadonlyMap<string, string>} each bindable member and the binding name the plane reads it by */
 const BINDING_OF = new Map(FLEET_BINDINGS);
 /* R64: the binding's TARGET is the member's Worker under the copy's own names (`names.member`), its NAME the plane's own. */
+/**
+ * @param {readonly string[] | undefined} members the bindable members to bind; absent is none
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
+ * @returns {ServiceBinding[]} one service binding for each member `BINDING_OF` names, in its order
+ */
 const memberBindings = (members = [], names) => [...BINDING_OF]
   .filter(([member]) => members.includes(member))
   .map(([member, name]) => ({ type: "service", name, service: names.member(member) }));
@@ -64,6 +95,13 @@ const memberBindings = (members = [], names) => [...BINDING_OF]
 /* Which bindable members this account already holds. A lookup that fails for any reason other than "not found" is
    read as NOT PRESENT for this PUT — binding a worker whose existence is unestablished is the refusal above — and
    step 3 binds whatever step 2 then uploads. */
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
+ * @returns {Promise<string[]>} the bindable members whose scripts the account holds
+ * @throws {Error} installer-account's `ApproveAgain`, when a permission has expired
+ */
 async function membersPresent(token, acct, names) {
   const present = [];
   for (const member of BINDING_OF.keys()) {
@@ -85,9 +123,21 @@ async function membersPresent(token, acct, names) {
  * indistinguishable from one nobody checked). The value is never printed on any page. It rides from `/begin` to
  * `/callback` in the same HttpOnly, Secure, SameSite=Lax cookie as the PKCE verifier, which this browser alone holds and
  * the callback clears. */
+/**
+ * @copyof runtime-limits:INSTANCE_AI_BINDING
+ * @type {string}
+ */
 export const INSTANCE_AI_BINDING = "INSTANCE_AI_TOKEN";
 const INSTANCE_AI_RE = /^[\x21-\x7e]{16,512}$/;
+/**
+ * @param {unknown} v the operator's value
+ * @returns {v is string} whether it is one that may be bound: 16 to 512 printable ASCII characters, no space
+ */
 export const instanceAiOk = (v) => typeof v === "string" && INSTANCE_AI_RE.test(v);
+/**
+ * @param {unknown} v the operator's value
+ * @returns {TextBinding[]} its secret binding when `instanceAiOk`, else none
+ */
 const instanceAiBinding = (v) => instanceAiOk(v) ? [{ type: "secret_text", name: INSTANCE_AI_BINDING, text: v }] : [];
 
 /* K1541 (B1) — THE SEAL SECRET. `credentials` seals each member's own Claude account or API key under a key it derives
@@ -96,15 +146,26 @@ const instanceAiBinding = (v) => instanceAiOk(v) ? [{ type: "secret_text", name:
  * restates it over one the copy holds: a new value would make every reference already sealed unreadable. So an update
  * binds a fresh one only when the script's own settings show the copy holds none, and sends nothing when they cannot
  * be read (the page says which). */
+/** @type {string} */
 export const SEAL_BINDING = "ACCOUNT_SEAL_SECRET";
+/**
+ * @param {unknown} v the seal secret
+ * @returns {TextBinding[]} its secret binding when a non-empty string, else none
+ */
 const sealBinding = (v) => typeof v === "string" && v ? [{ type: "secret_text", name: SEAL_BINDING, text: v }] : [];
 
 /* The bindings the copy's plane script holds, read from its settings, as a map from name to type (names and types
    only: a secret's value is never readable). null when the settings cannot be read or state no bindings: unknown,
    never "none". */
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @throws {Error} installer-account's `ApproveAgain` or `Lasting`, passed untouched
+ */
 async function heldBindings(token, acct, slug) {
   try {
-    const s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`);
+    const s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`));
     if (!s || !Array.isArray(s.bindings)) return null;
     const list = s.bindings.filter((b) => b && typeof b.name === "string");
     const map = new Map(list.map((b) => [b.name, b.type]));
@@ -118,16 +179,30 @@ async function heldBindings(token, acct, slug) {
    address (R14), the only address this installer gives it. Written only once that address is enabled: the install's
    last plane upload, after `addr`, carries it, and an update restates it from the address it finds (plain values are
    not kept by an update's upload). No address, no binding, and the page says so. */
+/** @type {string} */
 export const OWN_HOSTS_BINDING = "OWN_HOSTS";
+/**
+ * @param {readonly (string | null)[] | null | undefined} hosts the copy's own hosts; null or empty is none
+ * @returns {TextBinding[]} their plain-text binding, comma-separated, or none
+ */
 const ownHostsBinding = (hosts) => Array.isArray(hosts) && hosts.length
   ? [{ type: "plain_text", name: OWN_HOSTS_BINDING, text: hosts.join(",") }] : [];
+/**
+ * @param {string | null | undefined} base the copy's address
+ * @returns {string | null} its host; null when there is none or it does not read as a URL
+ */
 const hostOf = (base) => { try { return base ? new URL(base).host : null; } catch { return null; } };
 
 /* R21 (N10): the jurisdiction profiles the operator chose, in the order chosen, bound for the copy to record at its first
    boot (instance-setup R13). None chosen binds nothing, and R13 then records nothing. An update never sends it: only
    the install's own two plane uploads (the install PUT and its step-3 re-PUT, whose update shape keeps no `plain_text`,
    and which may precede the store's first boot) carry it. */
+/** @type {string} */
 export const PROFILES_BINDING = "JURISDICTION_PROFILES";
+/**
+ * @param {readonly string[] | undefined} ids the jurisdiction profiles chosen, in order; absent or empty is none
+ * @returns {TextBinding[]} their plain-text binding, comma-separated, or none
+ */
 const profilesBinding = (ids) => Array.isArray(ids) && ids.length
   ? [{ type: "plain_text", name: PROFILES_BINDING, text: ids.join(",") }] : [];
 
@@ -138,15 +213,29 @@ const profilesBinding = (ids) => Array.isArray(ids) && ids.length
    nothing here invents a place or a generation. `LOCATION_HINTS` is this module's own copy of Cloudflare's eleven hints (R35:
    it imports no other module); a test of the suite keeps it equal to `runtime-limits`' list. A hint is where the hosting
    platform runs the room, never a jurisdiction. */
+/** @type {string} */
 export const LOCATION_BINDING = "STORE_LOCATION";
+/** @type {string} */
 export const GENERATION_BINDING = "STORE_GENERATION";
+/**
+ * @copyof runtime-limits:STORE_HINTS
+ * @type {readonly string[]}
+ */
 export const LOCATION_HINTS = Object.freeze(["wnam", "enam", "sam", "weur", "eeur", "apac", "apac-ne", "apac-se", "oc", "afr", "me"]);
 /* A longitude is a finite number or a non-blank numeric string (Cloudflare sends a string); `Number("")` is 0, so blank is missing. */
+/**
+ * @param {unknown} v
+ * @returns {number | null}
+ */
 const longitudeOf = (v) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
 };
 /* Continent and longitude only, no country table; anything else, or a missing field, answers null: never a guess. */
+/**
+ * @param {RequestPlace | null | undefined} cf the request's `cf`
+ * @returns {string | null} one of `LOCATION_HINTS`, or null: never a guess
+ */
 function locationHintFor(cf) {
   const lon = longitudeOf(cf?.longitude);
   switch (cf?.continent) {
@@ -159,6 +248,10 @@ function locationHintFor(cf) {
     default: return null;
   }
 }
+/**
+ * @param {unknown} h the location hint
+ * @returns {TextBinding[]} its plain-text binding when one of `LOCATION_HINTS`, else none
+ */
 const storeLocationBinding = (h) => typeof h === "string" && LOCATION_HINTS.includes(h) ? [{ type: "plain_text", name: LOCATION_BINDING, text: h }] : [];
 
 /* The place the held plane script carries, as the bindings to restate: the values of `STORE_LOCATION` and `STORE_GENERATION` it
@@ -166,9 +259,16 @@ const storeLocationBinding = (h) => typeof h === "string" && LOCATION_HINTS.incl
    be read refuses the act here, before anything is uploaded, since a value not restated is dropped; an `approveAgain` or a
    `lasting` error is rethrown. Stand-in for the sentence: `installer.fleet.why.program`; the row owed is `installer-steps.plane.heldplace`, one line
    for "your Cloudflare account would not show what your team's Civicsmith already holds, so nothing was uploaded". */
+/**
+ * @param {Session} token the run's session
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @returns {Promise<TextBinding[]>} the place's bindings the script holds, to restate; none for a script not there
+ * @throws {Error} when the settings cannot be read; installer-account's `ApproveAgain` or `Lasting`, passed untouched
+ */
 async function heldPlace(token, acct, slug) {
   let s;
-  try { s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`); }
+  try { s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`)); }
   catch (e) {
     if (special(e)) throw e;
     if (e && e.status === 404) return [];
@@ -176,11 +276,17 @@ async function heldPlace(token, acct, slug) {
   }
   if (!s || !Array.isArray(s.bindings))
     throw new Error(word("installer.fleet.why.program"));
-  return s.bindings.filter((b) => b && b.type === "plain_text" && typeof b.text === "string" && (b.name === LOCATION_BINDING || b.name === GENERATION_BINDING))
+  return s.bindings.filter(/** @param {CfBinding} b @returns {b is HeldText} */ (b) => b && b.type === "plain_text" && typeof b.text === "string" && (b.name === LOCATION_BINDING || b.name === GENERATION_BINDING))
     .map((b) => ({ type: "plain_text", name: b.name, text: b.text }));
 }
 
 /* R46: the copy's Workers, by script name: the plane, and every member it binds or the release names. */
+/**
+ * @param {string} slug the plane's script name
+ * @param {Release} release
+ * @param {Names} names the copy's names (installer-account's `namesFor`)
+ * @returns {string[]} each script name once
+ */
 function copyWorkers(slug, release, names) {
   const out = [slug, ...BINDING_OF.keys()].map((n) => (n === slug ? n : names.member(n)));
   for (const m of Array.isArray(release.man?.fleet) ? release.man.fleet : []) if (m && typeof m.member === "string") out.push(names.member(m.member));

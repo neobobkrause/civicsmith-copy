@@ -10,13 +10,35 @@ import { word } from "../src/words.mjs";
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../bio-plane/public/newgroup/index.html");
 const INSTALLER = "newgroup.believeinoakland.workers.dev";
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 const attr = (s) => esc(s).replace(/"/g, "&quot;");
 /* A sentence with one drawn element: the element's slot is written as a mark, escaped, and replaced. */
 const MARK = "\u0001";
+/**
+ * @param {string} sentence
+ * @param {string} html
+ * @returns {string}
+ */
 const around = (sentence, html) => esc(sentence).replace(MARK, html);
 /* A sentence whose words up to `to` (a prefix of it) are bold. */
+/**
+ * @param {string} sentence
+ * @param {string} to
+ * @returns {string}
+ */
 const lead = (sentence, to) => `<b>${esc(to)}</b>${esc(sentence.slice(to.length))}`;
+/**
+ * @param {string} s
+ * @returns {string}
+ */
 const code = (s) => `<span class="mono">${esc(s)}</span>`;
 
 const CSS = `:root{
@@ -58,13 +80,23 @@ a:focus-visible{outline:2px solid var(--verdigris);outline-offset:2px}
 hr{border:0;border-top:1px solid var(--rule);margin:34px 0}
 `;
 
+/** @returns {string} the invitation page, as the keys' words make it */
 export function invitePage() {
   const w = word;
   const cloudflare = w("installer.invite.needs.cloudflare", { link: MARK });
   const cf = cloudflare.slice(0, cloudflare.indexOf(".") + 1);
   const plan = w("installer.invite.needs.plan"), payment = w("installer.invite.needs.payment"), containers = w("installer.invite.needs.containers"),
     assistant = w("installer.invite.needs.assistant"), time = w("installer.invite.needs.time");
+  /**
+   * @param {string} s
+   * @param {number} [n]
+   * @returns {string}
+   */
   const upToComma = (s, n = 1) => { let at = -1; for (let i = 0; i < n; i++) at = s.indexOf(",", at + 1); return s.slice(0, at + 1); };
+  /**
+   * @param {string} s
+   * @returns {string}
+   */
   const firstSentence = (s) => s.slice(0, s.indexOf(".") + 1);
   return `<!doctype html>
 <html lang="en">

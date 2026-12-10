@@ -9,13 +9,20 @@ import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
 import { ApproveAgain } from "../../src/steps/index.mjs";
 import { TOK, session, immediateTimers, account, heldCopy, sequence, release, chosen, sha, VERSION, LIMITS, CAPABLE_SRC, realFetch, cfok, cferr } from "./world.mjs";
+/** @import { Release, Secrets, UpdateOpts, InSyncArgs, Limits } from "../../src/steps/kinds.mjs" */
+/** @import { HeldBinding, ScriptMeta, AccountOpts, SentForm } from "./world.mjs" */
 
+/** @typedef {{ chunks: number, largest: number, whole: string[] }} Seen what a streamed response counts of its reading */
+
+/** @type {() => void} */
 let restoreTimers;
 test.beforeEach(() => { restoreTimers = immediateTimers(); });
 test.afterEach(() => { restoreTimers(); globalThis.fetch = realFetch; });
 const MEMBERS = FLEET_BINDINGS.map(([m]) => m);
 const NAMES = namesFor("grp");
+/** @type {Secrets} */
 const SECRETS = { boot: "boot-secret", probe: "probe-secret", daemon: "daemon-secret", seal: "seal-secret" };
+/** @type {(meta: ScriptMeta, name: string | undefined) => HeldBinding | undefined} */
 const byName = (meta, name) => meta.bindings.find((b) => b.name === name);
 
 test("R7: 100328 is free, a 500 is unknown with the platform's message, an accepted upload is paid and the probe is gone", async () => {
@@ -44,7 +51,7 @@ test("R8: an existing bucket is named in the answer, a refused creation throws w
   let w = account({ r2: "exists" });
   assert.deepEqual(await ensureBuckets(session(), "A1", NAMES), [NAMES.captures]);
   assert.ok(w.buckets.has(NAMES.published));
-  const posts = w.calls.filter((c) => c.method === "POST" && c.u.endsWith("/r2/buckets")).map((c) => JSON.parse(c.init.body).name);
+  const posts = w.calls.filter((c) => c.method === "POST" && c.u.endsWith("/r2/buckets")).map((c) => /** @type {{ name: string }} */ (JSON.parse(/** @type {string} */ (c.init.body))).name);
   assert.deepEqual(posts, [NAMES.captures, NAMES.published], "the captures bucket and then the published one");
   w.restore();
   w = account({ r2: "refused" });
@@ -74,10 +81,11 @@ test("R9 (R44): a held prefix is used and the copy's address enabled; with none 
   w.restore();
 });
 
+/** @type {(tag: string, body: string) => string} */
 const stmt = (tag, body) => `${tag} ${body}`;
 test("R10: planeLimits reads text and bytes alike; none, two, malformed and unsorted statements are named; a bundler's quoting reads; the member's tag is never read as the plane's", () => {
   const good = `export const A = "${stmt("bio-plane-limits/1", "cpu_ms=300000 subrequests=10000")}";`;
-  const t = planeLimits(good), b = planeLimits(new TextEncoder().encode(good));
+  const t = /** @type {{ ok: true, limits: Limits }} */ (planeLimits(good)), b = /** @type {{ ok: true, limits: Limits }} */ (planeLimits(new TextEncoder().encode(good)));
   assert.deepEqual(t, b);
   assert.deepEqual(t.limits, { cpu_ms: 300000, subrequests: 10000 });
   assert.equal(Object.isFrozen(t.limits), true);
@@ -88,11 +96,11 @@ test("R10: planeLimits reads text and bytes alike; none, two, malformed and unso
     const r = planeLimits(src); assert.equal(r.ok, false); assert.equal(r.why, "unreadable"); assert.ok(r.detail);
   }
   for (const body of ["subrequests=10000 cpu_ms=300000", "cpu_ms=0", "cpu_ms", "CPU=1", "cpu_ms=5 cpu_ms=6"]) {
-    const r = planeLimits(`"${stmt("bio-plane-limits/1", body)}"`);
+    const r = /** @type {{ ok: false, why: "unreadable", detail: string }} */ (planeLimits(`"${stmt("bio-plane-limits/1", body)}"`));
     assert.deepEqual([r.ok, r.why], [false, "unreadable"], body);
   }
   assert.equal(planeLimits(`const x = \`${stmt("bio-plane-limits/1", "a=1")}\`;`).ok, true, "a backtick-quoted statement reads");
-  assert.equal(planeLimits(`"${stmt("bio-member-limits/1", "cpu_ms=3")}"`).why, "none", "a member's statement is never read as the plane's");
+  assert.equal(/** @type {{ ok: false, why: "none" }} */ (planeLimits(`"${stmt("bio-member-limits/1", "cpu_ms=3")}"`)).why, "none", "a member's statement is never read as the plane's");
   assert.deepEqual(Object.keys(LIMITS_NOT_STATED).sort(), ["none", "unreadable"]);
 });
 
@@ -121,7 +129,7 @@ test("R11: the shared bindings, each over good, absent and malformed input; no v
   assert.deepEqual(profilesBinding(["a", "b"]), [{ type: "plain_text", name: PROFILES_BINDING, text: "a,b" }]);
   assert.deepEqual([profilesBinding([]), profilesBinding(undefined)], [[], []]);
   assert.deepEqual(ownHostsBinding(["h1", "h2"]), [{ type: "plain_text", name: OWN_HOSTS_BINDING, text: "h1,h2" }]);
-  assert.deepEqual([ownHostsBinding([]), ownHostsBinding("x")], [[], []]);
+  assert.deepEqual([ownHostsBinding([]), ownHostsBinding(/** @type {readonly (string | null)[]} */ (/** @type {unknown} */ ("x")))], [[], []]);
   assert.equal(hostOf("https://grp.pfx.workers.dev/path"), "grp.pfx.workers.dev");
   assert.equal(hostOf("not a url"), null);
   assert.equal(hostOf(null), null);
@@ -166,6 +174,7 @@ test("R12: the install's upload states exactly the listed metadata; the module p
       { type: "secret_text", name: "ADMIN_TOKEN", text: "boot-secret" },
       { type: "secret_text", name: "PROBE_TOKEN", text: "probe-secret" },
       { type: "secret_text", name: "DAEMON_TOKEN", text: "daemon-secret" },
+      /** @copyof runtime-limits:INSTANCE_AI_BINDING */
       { type: "secret_text", name: "INSTANCE_AI_TOKEN", text: "i".repeat(20) },
       { type: "secret_text", name: "ACCOUNT_SEAL_SECRET", text: "seal-secret" },
       { type: "plain_text", name: "JURISDICTION_PROFILES", text: "us-ca" },
@@ -188,7 +197,7 @@ test("R12: a member present is bound and one absent is not; noSelf omits SELF an
   await uploadInstall(session(), "A1", "grp", SECRETS, release_, { names: NAMES, members: ["pdf-worker"] });
   const full = w.puts.at(-1).meta;
   w.classes.clear();
-  await uploadInstall(session(), "A1", "grp", { boot: "b", probe: "p", daemon: "d" }, release_, { names: NAMES, members: ["pdf-worker"], noSelf: true });
+  await uploadInstall(session(), "A1", "grp", /** @type {Secrets} */ (/** @type {unknown} */ ({ boot: "b", probe: "p", daemon: "d" })), release_, { names: NAMES, members: ["pdf-worker"], noSelf: true });
   const noSelf = w.puts.at(-1).meta;
   assert.equal(byName(noSelf, "SELF"), undefined);
   assert.deepEqual(noSelf.bindings.map((b) => b.name), full.bindings.map((b) => b.name).filter((n) => n !== "SELF" && n !== SEAL_BINDING));
@@ -234,6 +243,7 @@ test("R13: credentials are restated only from opts.secrets; a seal only when giv
   const w = account({ pre: { pdf: [] }, preClasses: {} });
   w.scripts.set("pdf-worker-grp", []);
   const release_ = await chosen(await release());
+  /** @param {UpdateOpts} opts */
   const put = async (opts) => { await uploadUpdate(session(), "A1", "grp", true, release_, { names: NAMES, ...opts }); return w.puts.at(-1).meta; };
   let m = await put({});
   for (const n of ["ADMIN_TOKEN", "PROBE_TOKEN", SEAL_BINDING, INSTANCE_AI_BINDING, "JURISDICTION_PROFILES"]) assert.equal(byName(m, n), undefined, n);
@@ -254,15 +264,19 @@ test("R13: credentials are restated only from opts.secrets; a seal only when giv
 });
 
 const BYTES = Uint8Array.from([...ascii("export default 1;/*"), ...Array.from({ length: 32 }, (_, i) => 0x80 + i), ...ascii("*/")]);
+/**
+ * @param {Uint8Array} index the module's bytes
+ * @param {string} [boundary]
+ */
 const multipart = (index, boundary = "bnd") => {
-  const enc = (s) => Buffer.from(s, "latin1");
+  const enc = (/** @type {string} */ s) => Buffer.from(s, "latin1");
   return Buffer.concat([enc(`--${boundary}\r\ncontent-disposition: form-data; name="metadata"\r\n\r\n{}\r\n--${boundary}\r\ncontent-disposition: form-data; name="index.mjs"; filename="index.mjs"\r\n\r\n`),
     Buffer.from(index), enc(`\r\n--${boundary}--\r\n`)]);
 };
 
 test("R14: a module holding bytes 0x80-0x9F reads back as itself and as a multipart part, and equals the release", async () => {
   const want = await sha(BYTES);
-  const rel = { version: VERSION, blob: new Blob([BYTES]) };
+  const rel = /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([BYTES]) }));
   sequence([new Response(BYTES, { headers: { "content-type": "application/javascript+module" } })]);
   assert.equal(await scriptHash(session(), "A1", "grp"), want);
   assert.equal(await readBack(session(), "A1", "grp", rel), null);
@@ -270,20 +284,20 @@ test("R14: a module holding bytes 0x80-0x9F reads back as itself and as a multip
   sequence([new Response(multipart(BYTES), { headers: { "content-type": 'multipart/form-data; boundary="bnd"' } })]);
   assert.equal(await scriptHash(session(), "A1", "grp"), want);
   assert.equal(await readBack(session(), "A1", "grp", rel), null);
-  assert.equal(await releaseSha({ blob: new Blob(["x"]) }), await sha("x"));
+  assert.equal(await releaseSha(/** @type {Release} */ (/** @type {unknown} */ ({ blob: new Blob(["x"]) }))), await sha("x"));
 });
 
 test("R14: a changed byte is named with the first 16 digits of both hashes, a failed read is named, a read that differs once and then matches is null", async () => {
-  const rel = { version: VERSION, blob: new Blob([BYTES]) };
+  const rel = /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([BYTES]) }));
   const altered = Uint8Array.from([...BYTES, 33]);
   sequence([new Response(altered)]);
   const lag = await readBack(session(), "A1", "grp", rel);
   assert.ok(lag.includes((await sha(altered)).slice(0, 16)) && lag.includes((await sha(BYTES)).slice(0, 16)) && lag.includes(VERSION));
   sequence([cferr("trouble", 500)]);
-  const failed = await readBack(session(), "A1", "grp", { version: VERSION, blob: new Blob([BYTES]) });
+  const failed = await readBack(session(), "A1", "grp", /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([BYTES]) })));
   assert.ok(typeof failed === "string" && failed.includes(VERSION) && !/[0-9a-f]{16}…/.test(failed));
   sequence([new Response(altered), new Response(BYTES)]);
-  assert.equal(await readBack(session(), "A1", "grp", { version: VERSION, blob: new Blob([BYTES]) }), null);
+  assert.equal(await readBack(session(), "A1", "grp", /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([BYTES]) }))), null);
   for (const odd of [new Response("x", { headers: { "content-type": "multipart/form-data" } }),
     new Response(multipart(BYTES, "other"), { headers: { "content-type": "multipart/form-data; boundary=bnd" } })]) {
     sequence([odd]);
@@ -293,9 +307,10 @@ test("R14: a changed byte is named with the first 16 digits of both hashes, a fa
   assert.equal(await scriptHash(session(), "A1", "grp"), null);
   assert.equal(hex(new Uint8Array([1, 171]).buffer), "01ab");
   assert.equal(find(ascii("abcabc"), ascii("ca")), 2);
-  assert.equal(await hashPart(new Response("junk").body, "bnd"), null);
+  assert.equal(await hashPart(/** @type {ReadableStream<Uint8Array>} */ (new Response("junk").body), "bnd"), null);
 });
 
+/** @param {AccountOpts} [over] */
 async function heldPlane(over = {}) {
   const rel = await release({ fleet: false });
   const release_ = await chosen(rel);
@@ -303,6 +318,7 @@ async function heldPlane(over = {}) {
   const w = account({ ...held, preSources: { grp: rel.src }, ...over });
   return { w, rel, release_ };
 }
+/** @type {InSyncArgs} */
 const opts = { names: NAMES, members: MEMBERS, profiles: [] };
 
 test("R15: a held plane equal to R12's upload answers true; with the bytes the same and one binding dropped, false, for each binding in turn", async () => {
@@ -321,6 +337,10 @@ test("R15: a held plane equal to R12's upload answers true; with the bytes the s
 test("R15: a different version, a different bucket, a wrong kind, a member bound elsewhere, profiles chosen and not held, or different bytes: each false", async () => {
   const { w, release_ } = await heldPlane();
   const held = (await heldBindings(session(), "A1", "grp")).list;
+  /**
+   * @param {string | undefined} name
+   * @param {{ [member: string]: string }} patch
+   */
   const swap = (name, patch) => held.map((b) => (b.name === name ? { ...b, ...patch } : b));
   assert.equal(await planeInSync(session(), "A1", "grp", { ...release_, version: "0.0.1" }, held, opts), false);
   assert.equal(await planeInSync(session(), "A1", "grp", release_, swap("CAPTURES", { bucket_name: "other" }), opts), false);
@@ -356,13 +376,13 @@ test("R21: a member's limits, in the shape R10 reads; none stated is null; an un
   assert.equal(memberLimits(two).ok, false);
   const bad = memberLimits(`"bio-member-limits/1 Z=1"`);
   assert.equal(bad.ok, false); assert.ok(typeof bad.why === "string");
-  assert.equal(memberLimits(`"bio-plane-limits/1 cpu_ms=1"`).limits, null, "the plane's statement is not a member's");
+  assert.equal(/** @type {{ ok: true, limits: Limits | null }} */ (memberLimits(`"bio-plane-limits/1 cpu_ms=1"`)).limits, null, "the plane's statement is not a member's");
 });
 
 test("R43: storageEntitlement reads and writes nothing: on, not entitled by R2's code, permission, unknown with Cloudflare's message", async () => {
   const { storageEntitlement } = await import("../../src/steps/index.mjs");
-  for (const [r2, want] of [["ok", { state: "on" }], ["refused", { state: "not_entitled" }], ["permission", { state: "permission" }],
-                           ["unknown", { state: "unknown", said: "The fake could not say" }]]) {
+  for (const [r2, want] of /** @type {[string, { state: string, said?: string }][]} */ ([["ok", { state: "on" }], ["refused", { state: "not_entitled" }], ["permission", { state: "permission" }],
+                           ["unknown", { state: "unknown", said: "The fake could not say" }]])) {
     const w = account({ r2 });
     assert.deepEqual(await storageEntitlement(session(), "A1"), want, r2);
     assert.ok(w.calls.every((c) => c.method === "GET"), `${r2}: nothing is written`);
@@ -384,7 +404,7 @@ test("R43: ensureBuckets reads 'already exists' by R2's code 10073, never by wor
   globalThis.fetch = async (u, init) => {
     const r = await fetch0(u, init);
     if (init?.method !== "POST" || !String(u).endsWith("/r2/buckets")) return r;
-    const j = await r.clone().json();
+    const j = /** @type {{ success?: boolean }} */ (await r.clone().json());
     if (j.success !== false) return r;
     return new Response(JSON.stringify({ success: false, errors: [{ code: 1, message: "The bucket you tried to create already exists" }] }), { status: 409 });
   };
@@ -405,7 +425,7 @@ test("R44: addressState proposes the slug and registers nothing; registerSubdoma
   assert.equal(w.prefix(), "");
   assert.deepEqual(await registerSubdomain(session(), "A1", "chosen"), { ok: true });
   assert.equal(w.prefix(), "chosen", "exactly the name chosen");
-  const puts = w.calls.filter((c) => c.method === "PUT" && c.u.endsWith("/workers/subdomain")).map((c) => JSON.parse(c.init.body).subdomain);
+  const puts = w.calls.filter((c) => c.method === "PUT" && c.u.endsWith("/workers/subdomain")).map((c) => /** @type {{ subdomain: string }} */ (JSON.parse(/** @type {string} */ (c.init.body))).subdomain);
   assert.deepEqual(puts, ["mine", "chosen"], "no other name is tried");
   w.restore();
   w = account({ subdomain: "", subdomainPut: "fail" });
@@ -423,14 +443,15 @@ test("R44: addressState proposes the slug and registers nothing; registerSubdoma
 });
 
 test("R14 (R1): the read-back waits out a 429 and a 503 as every call does, and a 401 asks for approval again", async () => {
-  const rel = { version: VERSION, blob: new Blob([BYTES]) };
+  const rel = /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([BYTES]) }));
+  /** @type {[number, number][]} */
   const waits = [];
   const calls = sequence([cferr("slow down", 429), cferr("trouble", 503), new Response(BYTES)]);
-  assert.equal(await readBack(session((w, b) => waits.push([w, b])), "A1", "grp", rel), null);
+  assert.equal(await readBack(session((/** @type {number} */ w, /** @type {number} */ b) => waits.push([w, b])), "A1", "grp", rel), null);
   assert.equal(calls.length, 3);
   assert.equal(waits.length, 2, "each wait announced");
   sequence([cferr("Invalid access token", 401, 9109)]);
-  await assert.rejects(scriptHash(session(), "A1", "grp"), (e) => e instanceof ApproveAgain && e.approveAgain === true);
+  await assert.rejects(scriptHash(session(), "A1", "grp"), (/** @type {unknown} */ e) => e instanceof ApproveAgain && e.approveAgain === true);
   const one = sequence([cferr("nope", 404)]);
   assert.equal(await scriptHash(session(), "A1", "grp"), null);
   assert.equal(one.length, 1, "a refusal that waiting cannot mend is not repeated");
@@ -447,34 +468,47 @@ const MB29 = (() => {
   return b;
 })();
 /* A response that cannot be read whole: any call that holds the body as one buffer, string or blob is counted and refused. */
+/**
+ * @param {Uint8Array[]} chunks
+ * @param {{ [name: string]: string }} headers
+ * @param {Seen} seen
+ */
 const streamed = (chunks, headers, seen) => {
   let i = 0;
   const body = new ReadableStream({ pull(c) { if (i < chunks.length) { seen.chunks++; seen.largest = Math.max(seen.largest, chunks[i].length); c.enqueue(chunks[i++]); } else c.close(); } });
   const r = new Response(body, { headers });
-  for (const m of ["arrayBuffer", "text", "blob", "bytes", "json", "formData"]) r[m] = async () => { seen.whole.push(m); throw new Error("the body was held whole by " + m); };
+  for (const m of /** @type {("arrayBuffer" | "text" | "blob" | "bytes" | "json" | "formData")[]} */ (["arrayBuffer", "text", "blob", "bytes", "json", "formData"])) r[m] = async () => { seen.whole.push(m); throw new Error("the body was held whole by " + m); };
   return r;
 };
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} [n]
+ */
 const slices = (bytes, n = 65536) => Array.from({ length: Math.ceil(bytes.length / n) }, (_, i) => bytes.subarray(i * n, (i + 1) * n));
+/** @param {Uint8Array} bytes */
 const asMultipart = (bytes) => [ascii('--bnd\r\ncontent-disposition: form-data; name="metadata"\r\n\r\n{}\r\n--bnd\r\ncontent-disposition: form-data; name="index.mjs"; filename="index.mjs"\r\n\r\n'),
   ...slices(bytes), ascii("\r\n--bnd--\r\n")];
 
 test("R38: the read-back of a 29 MB module, raw or as a multipart part, is hashed from the stream as downloaded, never held whole, and equals the whole-buffer hash; a different byte is still named", async () => {
   const want = await sha(MB29);
   assert.equal(await hashStream(new Blob([MB29]).stream()), want, "the incremental hash is the whole-buffer hash");
-  assert.equal(await releaseSha({ blob: new Blob([MB29]) }), want);
-  const rel = { version: VERSION, blob: new Blob([MB29]), sha: want };
-  for (const [kind, chunks, headers] of [["raw", slices(MB29), { "content-type": "application/javascript+module" }],
-    ["multipart", asMultipart(MB29), { "content-type": 'multipart/form-data; boundary="bnd"' }]]) {
+  assert.equal(await releaseSha(/** @type {Release} */ (/** @type {unknown} */ ({ blob: new Blob([MB29]) }))), want);
+  const rel = /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob: new Blob([MB29]), sha: want }));
+  for (const [kind, chunks, headers] of /** @type {[string, Uint8Array[], { [name: string]: string }][]} */ ([["raw", slices(MB29), { "content-type": "application/javascript+module" }],
+    ["multipart", asMultipart(MB29), { "content-type": 'multipart/form-data; boundary="bnd"' }]])) {
+    /** @type {Seen} */
     const seen = { chunks: 0, largest: 0, whole: [] };
     sequence([() => streamed(chunks, headers, seen)]);
     assert.equal(await scriptHash(session(), "A1", "grp"), want, kind);
     assert.deepEqual(seen.whole, [], kind + ": the body was never held whole");
     assert.ok(seen.chunks > 100 && seen.largest <= 65536, kind + ": read as a stream of small chunks");
+    /** @type {Seen} */
     const again = { chunks: 0, largest: 0, whole: [] };
     sequence([() => streamed(chunks, headers, again)]);
     assert.equal(await readBack(session(), "A1", "grp", rel), null, kind);
   }
   const other = MB29.slice(); other[2 ** 24] ^= 1;
+  /** @type {Seen} */
   const seen = { chunks: 0, largest: 0, whole: [] };
   sequence([() => streamed(asMultipart(other), { "content-type": "multipart/form-data; boundary=bnd" }, seen)]);
   assert.equal(await scriptHash(session(), "A1", "grp"), await sha(other), "control: a different byte is a different hash");
@@ -488,22 +522,23 @@ test("R38: the multipart part is found whatever the chunking, across preambles, 
   const want = await sha(BYTES);
   for (const n of [1, 2, 3, 5, 7, 16, 64, body.length]) {
     const chunks = Array.from({ length: Math.ceil(body.length / n) }, (_, i) => new Uint8Array(body.subarray(i * n, (i + 1) * n)));
-    assert.equal(await hashPart(new Response(new ReadableStream({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } })).body, "bnd"), want, "chunks of " + n);
+    assert.equal(await hashPart(/** @type {ReadableStream<Uint8Array>} */ (new Response(new ReadableStream({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } })).body), "bnd"), want, "chunks of " + n);
   }
-  assert.equal(await hashPart(new Response(multipart(BYTES, "other")).body, "bnd"), null, "another boundary finds nothing");
-  assert.equal(await hashPart(new Response("--bnd\r\ncontent-disposition: form-data; name=\"metadata\"\r\n\r\n{}\r\n--bnd--\r\n").body, "bnd"), null, "no index.mjs part");
+  assert.equal(await hashPart(/** @type {ReadableStream<Uint8Array>} */ (new Response(multipart(BYTES, "other")).body), "bnd"), null, "another boundary finds nothing");
+  assert.equal(await hashPart(/** @type {ReadableStream<Uint8Array>} */ (new Response("--bnd\r\ncontent-disposition: form-data; name=\"metadata\"\r\n\r\n{}\r\n--bnd--\r\n").body), "bnd"), null, "no index.mjs part");
   const cut = Buffer.from(multipart(BYTES)).subarray(0, -11);
-  assert.equal(await hashPart(new Response(cut).body, "bnd"), want, "a part the stream ends inside is hashed as far as it goes");
+  assert.equal(await hashPart(/** @type {ReadableStream<Uint8Array>} */ (new Response(cut).body), "bnd"), want, "a part the stream ends inside is hashed as far as it goes");
 });
 
 test("R38: the upload carries the release's Blob as it is, never turned into a string or a buffer, whose bytes reach the account once", async () => {
   const calls = sequence([cfok({}), cfok({ observability: { enabled: true } }), cfok({})]);
+  /** @type {string[]} */
   const seen = [];
   const blob = new Blob([MB29]);
-  for (const m of ["text", "arrayBuffer", "bytes"]) blob[m] = async () => { seen.push(m); throw new Error("held whole by " + m); };
-  const rel = { version: VERSION, blob, limits: LIMITS, sha: await sha(MB29) };
+  for (const m of /** @type {("text" | "arrayBuffer" | "bytes")[]} */ (["text", "arrayBuffer", "bytes"])) blob[m] = async () => { seen.push(m); throw new Error("held whole by " + m); };
+  const rel = /** @type {Release} */ (/** @type {unknown} */ ({ version: VERSION, blob, limits: LIMITS, sha: await sha(MB29) }));
   await uploadInstall(session(), "A1", "grp", SECRETS, rel, { names: NAMES, members: [] });
-  const part = calls.find((c) => c.init?.body instanceof FormData).init.body.get("index.mjs");
+  const part = /** @type {SentForm} */ (calls.find((c) => c.init?.body instanceof FormData).init.body).get("index.mjs");
   assert.deepEqual(seen, [], "no whole-body copy was asked of the release's Blob");
   assert.equal(part.size, MB29.length, "the part is the module's bytes, once");
   seen.length = 0;
@@ -529,5 +564,5 @@ test("R45: missingScopes answers the needed scopes absent from the granted space
   assert.deepEqual(missingScopes("workers-scripts.write  account-settings.read", needed), ["workers-r2.write", "containers.write"], "in the order of needed, extra spaces ignored");
   assert.deepEqual(missingScopes("workers-r2.writer", ["workers-r2.write"]), ["workers-r2.write"], "a longer name is not the scope");
   assert.deepEqual(missingScopes("a", []), []);
-  for (const none of ["", "   ", undefined, null, 5]) assert.deepEqual(missingScopes(none, needed), [], "control: a response that states no scope names none missing (R20 reads the API then)");
+  for (const none of ["", "   ", undefined, null, 5]) assert.deepEqual(missingScopes(/** @type {string | null | undefined} */ (/** @type {unknown} */ (none)), needed), [], "control: a response that states no scope names none missing (R20 reads the API then)");
 });
