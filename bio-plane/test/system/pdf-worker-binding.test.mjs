@@ -122,6 +122,9 @@ const pdfWorker = {
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
 /** A session as the headers that carry it (`authorization`). @typedef {{[header: string]: string}} SessionHeaders */
+/** What this suite sends the plane: a method, the session's headers and a body. @typedef {{method?: string, headers?: SessionHeaders, body?: string | Uint8Array}} PlaneInit */
+/** The plane's door, as this suite calls it. @param {Miniflare} mf @param {string} url @param {PlaneInit} init */
+const send = (mf, url, init) => mf.dispatchFetch(url, init);
 /** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();
 /** @param {Miniflare} mf @returns {Promise<SessionHeaders>} */
@@ -130,7 +133,7 @@ const signIn = async (mf) => {
   if (kept) return kept;
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
+    const j = await (await send(mf, `http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
       headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
@@ -146,9 +149,9 @@ const signIn = async (mf) => {
   return h;
 };
 /** @param {Miniflare} mf @param {Uint8Array} bytes @param {string} sha */
-const put = async (mf, bytes, sha) => mf.dispatchFetch(`http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
+const put = async (mf, bytes, sha) => send(mf, `http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
 /** @param {Miniflare} mf @param {string} sha */
-const structure = async (mf, sha) => mf.dispatchFetch(`http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) });
+const structure = async (mf, sha) => send(mf, `http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) });
 
 /* ---- WITH the binding: a CID/no-ToUnicode doc comes back with Tier-2 text ---- */
 console.log("\n--- plane WITH the pdf-worker binding: Tier 1 could not decode, Tier 2 (through the binding) does ---");
