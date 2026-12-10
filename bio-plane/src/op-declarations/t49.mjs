@@ -8,6 +8,8 @@
    - `projectownervotes` (R72; `project-roster` R30): who among a project's owners has voted, a read answered to a
      member's session only (kind `ownread`), the viewer stamped, the project the query's. */
 
+/** @import { Shares, FamilyDecl, Stamp } from "./index.mjs" */
+/** @type {Shares} */
 const T49_SHARES = Object.freeze({
   membership: Object.freeze({ cite: "membership R144; R71", ops: Object.freeze({ founderhandleset: "founder" }) }),
   "project-roster": Object.freeze({ cite: "project-roster R30; R72", ops: Object.freeze({ projectownervotes: "ownread" }) }),
