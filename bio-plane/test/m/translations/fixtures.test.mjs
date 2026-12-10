@@ -4,6 +4,14 @@ import assert from "node:assert/strict";
 import { memberLanguageRead } from "./fixtures.mjs";
 import { world as aiAccountsWorld } from "../ai-accounts/fixture.mjs";
 import { interfaceWords } from "../../../src/translations/index.mjs";
+/** @import { InterfaceWord } from "../../../src/translations/index.mjs" */
+
+/** An ordinary word of the list, one with no placeholder (none fails here). @returns {InterfaceWord} */
+const ordinaryWord = () => {
+  const w = interfaceWords().find((x) => !x.protected && !/\{/.test(x.en));
+  assert.ok(w, "the word list holds an ordinary word");
+  return w;
+};
 
 test("R11 R20 memberLanguageRead answers the real registration and stamp: a first registration is {ok: true}, the stamp of a team with no adoption is the real one, and the instance it hands over registers once and answers PROVIDER_DECLARED the second time; control: the stamp changes after an adoption", async () => {
   const f = memberLanguageRead({ language: "es" });
@@ -11,13 +19,15 @@ test("R11 R20 memberLanguageRead answers the real registration and stamp: a firs
   assert.equal(typeof f.words_version, "string");
   assert.equal(f.translations.wordsVersion(), f.words_version);
   assert.deepEqual(f.translations.registerMemberLanguageRead(() => ({ ok: true, language: "es", set_at: null })), { ok: true });
-  assert.equal(f.translations.registerMemberLanguageRead(() => ({ ok: true, language: "es", set_at: null })).reason, "PROVIDER_DECLARED");
+  const again = f.translations.registerMemberLanguageRead(() => ({ ok: true, language: "es", set_at: null }));
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, "PROVIDER_DECLARED");
   /* control: the stamp is not a constant (an adoption changes it, R20) */
   const c = aiAccountsWorld();
   await c.group("ruth");
   const w = memberLanguageRead({ more: { membership: c.m, aiAccounts: c.a } }).translations;
   const before = w.wordsVersion();
-  const ordinary = interfaceWords().find((x) => !x.protected && !/\{/.test(x.en));
+  const ordinary = ordinaryWord();
   w.translationGrant({ member: "ruth", language: "es", by: "admin" });
   const adopted = w.translationAdopt({ language: "es", key: ordinary.key, text: "Algo", by: "ruth" });
   assert.equal(adopted.ok, true);
@@ -29,9 +39,8 @@ test("R11 R20 memberLanguageRead answers the real registration and stamp: a firs
    (`frame` over `translations/index.mjs`'s op table), made over a fresh world each call. */
 test("R8 R19 interfaceWordsAnswer answers the real op: a member in the default language holds no word (the shell's English), a member in another language holds the one word the team shows in it with the English beside it; each call is a fresh world, not a stored answer; control: a second call's answer is an equal, separate object", async () => {
   const { interfaceWordsAnswer } = await import("./fixtures.mjs");
-  const { interfaceWords } = await import("../../../src/translations/index.mjs");
   const a = await interfaceWordsAnswer({ language: "es" });
-  const ordinary = interfaceWords().find((x) => !x.protected && !/\{/.test(x.en));
+  const ordinary = ordinaryWord();
   assert.deepEqual(a.default, { ok: true, language: null, words_version: a.default.words_version, words: [] });
   assert.equal(typeof a.default.words_version, "string");
   assert.equal(a.other.ok, true);
@@ -59,7 +68,9 @@ test("R16 R18 translationDraftAnswer answers the real op for a reachable assista
   assert.deepEqual(a.offered_official, []);
   const words = interfaceWords().slice(0, 100);
   assert.deepEqual(a.words.map((w) => w.key), words.map((w) => w.key), "the first 100 words still missing, in order");
-  assert.deepEqual(a.words[0], { key: words[0].key, en: words[0].en, note: words[0].note, means: words[0].means, protected: words[0].protected });
+  const first = words[0];
+  assert.ok(first);
+  assert.deepEqual(a.words[0], { key: first.key, en: first.en, note: first.note, means: first.means, protected: first.protected });
   const e = await translationDraftAnswer({ direction: "to_english" });
   assert.equal(e.reason, "ASSISTANT_DRAFT_UNAVAILABLE");
   assert.equal(e.direction, "to_english");
