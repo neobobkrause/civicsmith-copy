@@ -520,16 +520,16 @@ export function sections(kit, counting) {
   /* ======================================== 5 · K4833, G127a, G127c ======================================== */
 
   /* the repro's two PDFs: `pdfOf` of same-length words and the SAME filler stream (not randomised), ten MiB each, so part 2 (bytes 8 MiB to the end) is byte-equal and the wholes differ */
-  /** @param {Auth} auth @param {Kit} k @param {string} name @param {Uint8Array} bytes @returns {Promise<Pressed>} */
-  async function press(auth, k, name, bytes) {
+  /** @param {Auth} auth @param {Kit} k @param {string} name @param {Uint8Array} bytes @param {unknown} [project] the project the press files into; none, the member's own place @returns {Promise<Pressed>} */
+  async function press(auth, k, name, bytes, project) {
     k.serve(name, bytes, {});
     const locator = `https://www.example.gov/files/${name}`;
-    return { r: await k.acquire(auth, { locator }), locator, auth, held: undefined };
+    return { r: await k.acquire(auth, project === undefined ? { locator } : { locator, project }), locator, auth, held: undefined };
   }
   /** @param {Kit} k @param {Pressed} p @returns {Promise<Pressed>} */
   const waitHeld = async (k, p) => { p.held = await k.until(async () => { const x = body(await k.get(p.auth, { op: "heldat", address: p.locator })); return x && at(x, "held") === true ? x : null; }, 540000, 2000); return p; };
-  /** @param {Auth} auth @param {Kit} k @param {string} name @param {Uint8Array} bytes @returns {Promise<Pressed>} */
-  const pressed = async (auth, k, name, bytes) => waitHeld(k, await press(auth, k, name, bytes));
+  /** @param {Auth} auth @param {Kit} k @param {string} name @param {Uint8Array} bytes @param {unknown} [project] @returns {Promise<Pressed>} */
+  const pressed = async (auth, k, name, bytes, project) => waitHeld(k, await press(auth, k, name, bytes, project));
   test("R9 seam §5 (K4833, G127a, G127c; R120 R123 R125): two members' PDFs sharing an 8 MiB part are both held, each reads its own document, and no part is refused as held by another bundle (red until provenance 21, screens-intake 35 merge)", { timeout: 900000 }, async () => {
     const k = kit;
     const tag = "zebra";
@@ -589,8 +589,10 @@ export function sections(kit, counting) {
     const k = kit;
     const tag = "heron";
     const a = k.pdfOf(`R9 ${tag}one the first page words`, 10 * MB);
-    const m1 = await k.person("r9k-eli", "member", ["contribute"]), m2 = await k.person("r9k-fay", "member", ["contribute"]);
-    const p1 = await pressed(m1, k, `r9-w1-${uniq()}.pdf`, a);
+    const m1 = await k.person("r9k-eli", "member", ["contribute", "create_projects"]), m2 = await k.person("r9k-fay", "member", ["contribute"]);
+    /* the first member presses into a project of her own, which the second member is not in, so the second may not see the holder's record (D-15) */
+    const own = await k.projectOf(m1, `R9 heron ${uniq()}`);
+    const p1 = await pressed(m1, k, `r9-w1-${uniq()}.pdf`, a, own);
     assert.ok(p1.held, "the first member's copy is held");
     const second = `r9-w2-${uniq()}.pdf`;
     k.serve(second, a, {});

@@ -213,6 +213,15 @@ const RELEASES = [
 /** @param {string} commit @param {string} path */
 const gitShow = (commit, path) =>
   execFileSync("git", ["show", `${commit}:${path}`], { cwd: ROOT, maxBuffer: 64 << 20 });
+/* Whether this checkout HOLDS a release's commit (`git cat-file -e`, which reads the object store and no ref). A release cut
+   on a branch that was never merged (0.77.0, 0.80.0) is in no clone made from the main line, and no fetch here can bring it:
+   that release is printed as NOT READ below and is no failure (ARCH's decision "Stores written by past releases", as rewritten
+   10 Dec 2026). A release whose commit is held is read and tested as before, and its unreadable bundle is still a failure. */
+/** @param {string} commit @returns {boolean} */
+const holds = (commit) => {
+  try { execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: ROOT, stdio: "ignore" }); return true; }
+  catch { return false; }
+};
 
 const TOK = { ADMIN_TOKEN: "adm-rec143-migrate-fixture", MEMBER_TOKEN: "mem-rec143-migrate-fixture",
               PROBE_TOKEN: "prb-rec143-migrate-fixture", AI_TOKEN: "ai-rec143-migrate-fixture" };
@@ -394,7 +403,14 @@ t(`D-436 POSITIVE: a store BORN on the current plane records the bound INSTANCE_
 console.log("\n--- 1. the fixtures are the signed releases, read from git ---");
 /** @type {{[version: string]: string}} each release's folder, by its version */
 const PLANE = {};
+/** @type {string[]} the releases whose commit this checkout does not hold: not read, and no failure */
+const NOT_READ = [];
 for (const [version, commit] of RELEASES) {
+  if (!holds(commit)) {
+    console.log(`  NOT READ  ${version}: this checkout does not hold its commit ${commit.slice(0, 8)}, so no store born on it is tested here`);
+    NOT_READ.push(version);
+    continue;
+  }
   /** @type {string} the bundle as the host describes what `git show` hands back */
   let bundle;
   /** @type {unknown} */
@@ -417,7 +433,7 @@ for (const [version, commit] of RELEASES) {
   writeFileSync(join(dir, "plane.mjs"), bundle);
   PLANE[version] = dir;
 }
-t("ARMED: every release in the list is a fixture", Object.keys(PLANE).length, RELEASES.length);
+t("ARMED: every release in the list whose commit this checkout holds is a fixture", Object.keys(PLANE).length, RELEASES.length - NOT_READ.length);
 /** @param {string} version @param {string} persist */
 const bootRelease = (version, persist) => {
   const dir = PLANE[version];
@@ -631,5 +647,5 @@ for (const [version] of RELEASES.filter(([v]) => WITHDRAWN.has(v))) {
 }
 
 for (const d of Object.values(PLANE)) rmSync(d, { recursive: true, force: true });
-console.log(`\nmigrate-released: ${pass} pass, ${fail} fail`);
+console.log(`\nmigrate-released: ${pass} pass, ${fail} fail${NOT_READ.length ? `, ${NOT_READ.length} release(s) not read (${NOT_READ.join(", ")})` : ""}`);
 process.exit(fail ? 1 : 0);
