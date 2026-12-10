@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { checkScreens, RE_POINTS } from "../../../src/interface-shell/index.mjs";
 import { readFileSync } from "node:fs";
 import { SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
+/** a screen of `id` with the one act `op` @param {string} id @param {string} op @returns {Screen} */
 const screen = (id, op) => ({ id, render: () => "", acts: [{ op }] });
 
 test("R117 (B3, N5) a document screen naming readheld is served, the read of a record stored unread; control: another unlisted op on document, and readheld on another screen, still throw", () => {
@@ -28,6 +30,7 @@ test("R73 R117 a re-point is held only until the registry lists the op on that s
    This one reads the design's `registry.json` on the tranche. */
 test("G53 R117 no re-point is one the design's registry.json lists for its screen; control: the file does list the two ops R117 named before G53", () => {
   const design = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+  /** @param {string} id */
   const listedOn = (id) => {
     const screen = design.screens.find((s) => s.id === id);
     assert.ok(screen, id + " is a screen of the design's registry.json");
