@@ -38,7 +38,7 @@ export const account = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.account.";
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const data = view.data || {};
     const ui = view.ui || {};
     const me = data.me && data.me.state === "ok" && data.me.value ? data.me.value : view.me || {};
@@ -101,7 +101,7 @@ export const account = {
     // registered for her is drawn as that, with the note that only she can sign with it (R57); one she made herself as before
     const roster = data.roster && data.roster.state === "ok" && data.roster.value && Array.isArray(data.roster.value.members) ? data.roster.value.members : [];
     // who registered it: a member id, `admin` (the founder: her handle, else `member.founder.unnamed`), or `not recorded` (credentials R21)
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const whoOf = (id) => {
       const x = String(id == null ? "" : id).replace(/^member:/, "");
       if (!x || x === "not recorded") return null;
@@ -172,7 +172,8 @@ export const account = {
         if (!kf.ok && kf.word !== "shell.keyfile.none") return { refuse: cs.w(kf.word) === kf.word ? "shell.signer.notkey" : kf.word };
         let r;
         if (kf.ok) {
-          const plain = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+          /** @param {string} k a word key */
+          const plain = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
           const me = view.me || {};
           r = await cs.signer.sign([{ label: plain("act.signerregisterown.label.account"), bytes: "bio-register-key " + String(me.handle || me.member || "") + "\n", namespace: "bio-register-key" }], { keyFile: kf.text });
         } else {
@@ -182,11 +183,12 @@ export const account = {
         }
         if (!r || r.ok === false) return { refuse: "screen.account.key.declined" };
         const parts = String(r.line || "").trim().split(/\s+/);
-        if (parts[0] !== "ssh-ed25519" || !/^AAAA[A-Za-z0-9+/=]+$/.test(parts[1] || "")) return { refuse: "screen.account.key.declined" };
+        const keyB64 = parts[1] || "";
+        if (parts[0] !== "ssh-ed25519" || !/^AAAA[A-Za-z0-9+/=]+$/.test(keyB64)) return { refuse: "screen.account.key.declined" };
         // held until the plane answers (R8); never stored, drawn again or sent (R10)
-        view.ui.madePending = { line: parts.join(" "), file: r.kept ? null : typeof r.file === "string" ? r.file : null, tail: "…" + parts[1].slice(-8), at: new Date(typeof cs.now === "function" ? cs.now() : Date.now()).toISOString() };
+        view.ui.madePending = { line: parts.join(" "), file: r.kept ? null : typeof r.file === "string" ? r.file : null, tail: "…" + keyB64.slice(-8), at: new Date(typeof cs.now === "function" ? cs.now() : Date.now()).toISOString() };
         const comment = parts.slice(2).join(" ");
-        return { body: comment ? { keyB64: parts[1], comment } : { keyB64: parts[1] } };
+        return { body: comment ? { keyB64, comment } : { keyB64 } };
       },
       done(view, answer, cs) {
         const pending = view.ui && view.ui.madePending;
