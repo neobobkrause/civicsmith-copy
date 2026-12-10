@@ -7,18 +7,37 @@ import assert from "node:assert/strict";
 import { boot, stubOver, io, ioLegacy, read } from "./fixture.mjs";
 import { publicInstanceGroup, instanceGroupOp, groupIdentityOp, groupLogoAsset, instanceSetupOp, selftest } from "../../../src/setup.mjs";
 import { livefire } from "../../../src/livefire.mjs";
+/** @import { RoomStub, ReportEnv, DoorIo } from "../../../src/setup.mjs" */
+/** @import { StoreBinding } from "../../../src/store-place.mjs" */
+/** @import { LivefireEnv } from "../../../src/livefire.mjs" */
+
+/** What one `get()` of the room was handed: the room its id names, how many arguments, and its options.
+ *  @typedef {{room: unknown, args: number, options: {locationHint: string} | undefined}} GetSeen */
+/** The bindings a scenario configures beside `STORE`. @typedef {{readonly [binding: string]: string}} MoreBindings */
 
 /* An `env.STORE` over one stub that records each `idFromName` name and each `get`'s whole argument list. */
+/** @param {RoomStub} stub @param {MoreBindings} [more] */
 function recordingEnv(stub, more = {}) {
-  const names = [], gets = [];
+  /** @type {string[]} */
+  const names = [];
+  /** @type {GetSeen[]} */
+  const gets = [];
+  /** @type {StoreBinding<unknown, RoomStub>} */
   const STORE = {
     idFromName: (n) => { names.push(n); return { room: n }; },
-    get: (...a) => { gets.push({ room: a[0] && a[0].room, args: a.length, options: a[1] }); return stub; },
+    get: (...a) => { gets.push({ room: a[0] && (typeof a[0] === "object" && "room" in a[0] ? a[0].room : undefined), args: a.length, options: a[1] }); return stub; },
   };
   return { env: { STORE, ...more }, names, gets };
 }
 
+/** A scenario: [label, the bindings configured, what every get is wanted to show].
+ *  @typedef {[string, MoreBindings, {suffix: string, options: {locationHint: string} | undefined}]} Scenario */
+/** An entry path: [name, the call over (the environment, the room's name, the door's functions)]; the environment is
+ *  both the reports' and the battery's.
+ *  @typedef {[string, (s: {env: ReportEnv & LivefireEnv<unknown>}, room: string, h: DoorIo) => Promise<unknown>]} EntryPath */
+
 const SECRET = "tok-secret-value-0123456789";
+/** @type {Scenario[]} */
 const SCENARIOS = [
   ["a hint", { STORE_LOCATION: "wnam" }, { suffix: "", options: { locationHint: "wnam" } }],
   ["a generation", { STORE_GENERATION: "2" }, { suffix: "~g2", options: undefined }],
@@ -30,6 +49,7 @@ const SCENARIOS = [
 ];
 
 /* Every entry path of this module that obtains the room: [name, the call over (env, room name)]. */
+/** @type {EntryPath[]} */
 const PATHS = [
   ["publicInstanceGroup", (s, room, h) => publicInstanceGroup(s.env, room, "instancegrouppublic", h.doAnswer)],
   ["instanceGroupOp (credentialed)", (s, room, h) => instanceGroupOp(s.env, room, { viewer: "admin", cls: "member" }, h)],
@@ -46,6 +66,8 @@ const PATHS = [
   ["livefire", async (s, room) => { try { await livefire(s.env, room); } catch { /* the stub is no real store; the get was made first */ } }],
 ];
 
+/** @param path an EntryPath (left unstated here: its call is handed the fixture's `io`, which does not yet state `DoorIo`)
+ *  @param {Scenario} scenario @param {string} room */
 async function drive([name, call], [label, more, want], room) {
   const w = await boot();
   const stub = stubOver(w.m, { stats: () => ({}), capturelimit: () => ({ ceiling: 50 }) });
@@ -75,11 +97,15 @@ test("R102 op=selftest states store_location, the configured hint or null, and s
     const stub = stubOver(w.m, { stats: () => ({}) });
     const { env } = recordingEnv(stub, { ADMIN_TOKEN: SECRET, PROBE_TOKEN: SECRET + "-probe", ...more });
     const res = await instanceSetupOp("selftest", new URL("https://x/?op=selftest"), env, "bio", { cls: "probe", ...io });
+    assert.ok(res);
     const body = await res.json();
+    assert.ok(typeof body === "object" && body !== null && "store_location" in body && "store_generation" in body && "store_place_note" in body);
     assert.equal(body.store_location, want.options ? want.options.locationHint : null, label);
     assert.equal(body.store_generation, want.suffix ? Number(want.suffix.slice(2)) : 1, label);
+    assert.ok(typeof body.store_generation === "number");
     assert.ok(Number.isInteger(body.store_generation) && body.store_generation >= 1, label);
     assert.equal(typeof body.store_place_note, "string", label);
+    assert.ok(typeof body.store_place_note === "string");
     assert.ok(body.store_place_note.length > 0, label);
     assert.equal(JSON.stringify(body).includes(SECRET), false, `${label}: never a secret`);
   }

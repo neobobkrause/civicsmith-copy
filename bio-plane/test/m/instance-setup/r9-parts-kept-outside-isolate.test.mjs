@@ -7,6 +7,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, stubOver, io, read } from "./fixture.mjs";
 import { bootstrapReport, PARTS_KEPT_MS, BOOTSTRAP_FACT_KEYS } from "../../../src/setup.mjs";
+/** @import { RoomStub, BootstrapEnv, BootstrapCaller, TimingSink } from "../../../src/setup.mjs" */
+
+/** A fleet binding this stand-in counts the calls of. @typedef {"AGENT_WORKER" | "FILE_SCANNER"} FleetBinding */
+/** What a test adds to `bootstrapReport`'s options beside the stub and the door's functions.
+ *  @typedef {{caller?: BootstrapCaller | null, stateTiming?: TimingSink, now?: () => number}} AskExtra */
+/** One timing the sink was handed. @typedef {{name: string, ms: number, desc: string | undefined}} TimingSeen */
 
 const SECOND = 1000;
 const storeAnswer = { claimed: false, rearmed: false, consumedAt: null, storeVersion: "s-1" };
@@ -15,6 +21,7 @@ const PARTS = ["part_signin", "part_scanner", "part_safe_view"];
 /* The fleet as bindings: each counts its calls, whichever isolate's environment asked; `hang` makes an environment's bindings never answer. */
 function fleet() {
   const calls = { AGENT_WORKER: 0, FILE_SCANNER: 0 };
+  /** @param {FleetBinding} binding @param {string} name @param {{readonly [key: string]: unknown}} [extra] @param {boolean} [hang] */
   const member = (binding, name, extra = {}, hang = false) => ({
     async fetch() {
       calls[binding] += 1;
@@ -23,20 +30,25 @@ function fleet() {
     },
   });
   /* each call is a new isolate's environment: its own object, its own bindings, the shared counters */
-  return { calls, env: ({ hang = false } = {}) => ({ VERSION: "plane-9",
+  return { calls, env: (/** @type {{hang?: boolean}} */ { hang = false } = {}) => ({ VERSION: "plane-9",
     AGENT_WORKER: member("AGENT_WORKER", "agent-worker", { runner: true }, hang), FILE_SCANNER: member("FILE_SCANNER", "file-scanner", {}, hang) }) };
 }
-const clockAt = (start) => { let t = start; const now = () => t; now.advance = (ms) => { t += ms; }; return now; };
+/** A clock at `start` that a test advances. @param {number} start */
+const clockAt = (start) => { let t = start; const now = () => t; now.advance = (/** @type {number} */ ms) => { t += ms; }; return now; };
 
 /* One object, answering through this module's own frame; every path the Worker visits is recorded with its method. */
+/** @param {() => number} now @param {{readonly [dep: string]: unknown}} [more] @param {string[]} [silent] */
 async function theObject(now, more = {}, silent = []) {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" }, now, more });
+  /** @type {string[]} */
   const paths = [];
   const inner = stubOver(w.m, { bootstrap: () => storeAnswer }, { silent });
+  /** @type {RoomStub} */
   const stub = { fetch: async (input, init) => { const req = input instanceof Request ? input : new Request(input, init);
     paths.push(new URL(req.url).pathname.slice(1) + (req.method === "POST" ? " POST" : "")); return inner.fetch(req, init); } };
   return { w, stub, paths };
 }
+/** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
 const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
 
 test("R104 two different environments (two isolates) over one object within a minute ask each fleet binding once in all; past the minute, once more", async () => {
@@ -69,6 +81,7 @@ test("R104 an isolate that finds the object's keep does not wait for the fleet (
   const f = fleet();
   await ask(f.env(), stub, { now, caller: { cls: "admin" } });
   paths.length = 0;
+  /** @type {[string, number][]} */
   const entries = [];
   const t0 = Date.now();
   const second = await Promise.race([
@@ -78,7 +91,9 @@ test("R104 an isolate that finds the object's keep does not wait for the fleet (
   assert.notEqual(second, "waited", "the second isolate waited for a fleet that never answers");
   assert.ok(Date.now() - t0 < 1000);
   assert.equal(second.part_scanner, true);
-  assert.equal(entries.find(([n]) => n === "fleet")[1], 0, "kept: fleet;dur is 0");
+  const fleetEntry = entries.find(([n]) => n === "fleet");
+  assert.ok(fleetEntry);
+  assert.equal(fleetEntry[1], 0, "kept: fleet;dur is 0");
   /* the hop count of a signed-in caller does not grow: /bootstrap and one /bootstrapfacts, no write */
   assert.deepEqual(paths.slice().sort(), ["bootstrap", "bootstrapfacts"]);
   for (const k of BOOTSTRAP_FACT_KEYS) assert.ok(k in second, k);
@@ -95,10 +110,14 @@ test("R104 the object keeps three flat values with the object's own time: refuse
     { part_signin: { a: 1 }, part_scanner: true, part_safe_view: true }]) {
     assert.equal(w.m.keepFleetParts(bad).ok, false, JSON.stringify(bad));
   }
-  assert.equal(w.m.keptFleetParts().age_ms, 7000, "a refused keep changes nothing");
+  const keptStill = w.m.keptFleetParts();
+  assert.ok(keptStill);
+  assert.equal(keptStill.age_ms, 7000, "a refused keep changes nothing");
   /* extra keys are not kept */
   assert.deepEqual(w.m.keepFleetParts({ part_signin: false, part_scanner: false, part_safe_view: false, secret: "x" }), { ok: true });
-  assert.deepEqual(Object.keys(w.m.keptFleetParts()).sort(), [...PARTS, "age_ms"].sort());
+  const keptNow = w.m.keptFleetParts();
+  assert.ok(keptNow);
+  assert.deepEqual(Object.keys(keptNow).sort(), [...PARTS, "age_ms"].sort());
   now.advance(PARTS_KEPT_MS);
   assert.equal(w.m.keptFleetParts(), null, "past the minute");
   /* the route: the default answer is unchanged; the parts are asked for, and then none of the seven is answered */
@@ -133,6 +152,7 @@ test("R104 (K4870) a stranger keeps per isolate and makes no visit to the object
   assert.equal(bare.paths.some((p) => p.endsWith("POST")), false, "nothing to keep");
   /* an object that does not answer the keep: the answer is whole, and the next isolate asks again */
   const deaf = await theObject(now, {}, []);
+  /** @type {RoomStub} */
   const dumbStub = { fetch: (input, init) => { const req = input instanceof Request ? input : new Request(input, init);
     return req.method === "POST" ? Promise.resolve(new Response("boom", { status: 500 })) : deaf.stub.fetch(req); } };
   const g = fleet();
@@ -158,27 +178,35 @@ test("R104 R-LOG the isolate entry: an id made once per isolate, present on ever
   const now = clockAt(Date.parse("2026-10-24T10:00:00Z"));
   const { stub } = await theObject(now);
   const f = fleet();
+  /** @type {TimingSeen[]} */
   const seen = [];
+  /** @param {string} name @param {number} ms @param {string} [desc] */
   const stateTiming = (name, ms, desc) => seen.push({ name, ms, desc });
   await ask(f.env(), stub, { now, stateTiming });
   const iso = seen.filter((e) => e.name === "isolate");
   assert.equal(iso.length, 1, "one isolate entry");
-  assert.match(iso[0].desc, /^[0-9a-f]{8}$/);
-  assert.ok(Number.isInteger(iso[0].ms) && iso[0].ms >= 0);
+  const first = iso[0];
+  assert.ok(first);
+  assert.ok(typeof first.desc === "string");
+  assert.match(first.desc, /^[0-9a-f]{8}$/);
+  assert.ok(Number.isInteger(first.ms) && first.ms >= 0);
   assert.equal(seen.some((e) => e.name.startsWith("isolate-")), false, "one entry for it, not one named for each isolate (K4870)");
   /* a later answer, on another environment of the same isolate, states the same id and a larger age */
   now.advance(30 * SECOND);
   seen.length = 0;
   await ask(f.env(), stub, { now, stateTiming });
   const again = seen.find((e) => e.name === "isolate");
-  assert.equal(again.desc, iso[0].desc, "one id for the isolate's life");
-  assert.ok(again.ms >= iso[0].ms + 30_000 - 1);
+  assert.ok(again);
+  assert.equal(again.desc, first.desc, "one id for the isolate's life");
+  assert.ok(again.ms >= first.ms + 30_000 - 1);
   /* a store that does not answer still states it */
   seen.length = 0;
   const silent = { fetch: async () => new Response("boom", { status: 500 }) };
   const r = await bootstrapReport(f.env(), "fp", { stub: silent, ...io, stateTiming, now });
   assert.equal(r.status, 502);
-  assert.equal(seen.find((e) => e.name === "isolate").desc, iso[0].desc);
+  const silentIsolate = seen.find((e) => e.name === "isolate");
+  assert.ok(silentIsolate);
+  assert.equal(silentIsolate.desc, first.desc);
   /* a sink that takes two arguments, or throws, never fails the report */
   assert.equal((await ask(f.env(), stub, { now, stateTiming: (n, m) => { void n; void m; } })).ok, true);
   assert.equal((await ask(f.env(), stub, { now, stateTiming: () => { throw new Error("sink"); } })).ok, true);

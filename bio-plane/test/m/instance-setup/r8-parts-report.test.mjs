@@ -7,6 +7,12 @@ import assert from "node:assert/strict";
 import { boot, stubOver, io, read } from "./fixture.mjs";
 import { memberLanguageRead } from "../translations/fixtures.mjs";
 import { bootstrapReport, bootstrapOp, PARTS_KEPT_MS, BOOTSTRAP_FACT_KEYS, BOOTSTRAP_VIEWER_KEYS } from "../../../src/setup.mjs";
+/** @import { RoomStub, BootstrapEnv, BootstrapCaller, TimingSink } from "../../../src/setup.mjs" */
+
+/** A promise held until it is released. @typedef {{promise: Promise<unknown>, release: ((value?: unknown) => void) | undefined}} Gate */
+/** A fleet binding this stand-in counts the calls of. @typedef {"AGENT_WORKER" | "FILE_SCANNER"} FleetBinding */
+/** What a test adds to `bootstrapReport`'s options beside the stub and the door's functions (a caller may be absent).
+ *  @typedef {{members?: boolean, caller?: BootstrapCaller | null | undefined, stateTiming?: TimingSink, now?: () => number}} AskExtra */
 
 /* translations' own answer to a first registration of the language read (its published fixture) */
 const { registered } = memberLanguageRead();
@@ -14,8 +20,10 @@ const SECOND = 1000;
 const storeAnswer = { claimed: false, rearmed: false, consumedAt: null, storeVersion: "s-1" };
 
 /* The fleet as bindings: each counts its calls, and `gate` (when set) holds every answer until it is released. */
+/** @param {{gate?: Gate | null}} [options] */
 function fleet({ gate = null } = {}) {
   const calls = { AGENT_WORKER: 0, FILE_SCANNER: 0 };
+  /** @param {FleetBinding} binding @param {string} name @param {{readonly [key: string]: unknown}} [extra] */
   const member = (binding, name, extra = {}) => ({
     async fetch() {
       calls[binding] += 1;
@@ -23,21 +31,27 @@ function fleet({ gate = null } = {}) {
       return Response.json({ name, version: "1.0.0", ...extra });
     },
   });
-  return { calls, env: (more = {}) => ({ VERSION: "plane-9", AGENT_WORKER: member("AGENT_WORKER", "agent-worker", { runner: true }),
+  return { calls, env: (/** @type {{readonly [binding: string]: unknown}} */ more = {}) => ({ VERSION: "plane-9", AGENT_WORKER: member("AGENT_WORKER", "agent-worker", { runner: true }),
     FILE_SCANNER: member("FILE_SCANNER", "file-scanner"), ...more }) };
 }
-const deferred = () => { let release; const promise = new Promise((r) => { release = r; }); return { promise, release }; };
-const clockAt = (start) => { let t = start; const now = () => t; now.advance = (ms) => { t += ms; }; return now; };
+/** @returns {Gate} */
+const deferred = () => { /** @type {((value?: unknown) => void) | undefined} */ let release; const promise = new Promise((r) => { release = r; }); return { promise, release }; };
+/** A clock at `start` that a test advances. @param {number} start */
+const clockAt = (start) => { let t = start; const now = () => t; now.advance = (/** @type {number} */ ms) => { t += ms; }; return now; };
 
 /* A store whose routes are counted by path, answering through this module's own frame. */
+/** @param {{readonly [dep: string]: unknown}} [more] @param {(() => number) | null} [now] */
 async function counted(more = {}, now = null) {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" }, more, ...(now ? { now } : {}) });
+  /** @type {string[]} */
   const paths = [];
   const inner = stubOver(w.m, { bootstrap: () => storeAnswer });
+  /** @type {RoomStub} */
   const stub = { fetch: async (input, init) => { const req = input instanceof Request ? input : new Request(input, init);
     paths.push(new URL(req.url).pathname.slice(1) + (req.method === "POST" ? " POST" : "")); return inner.fetch(req, init); } };
   return { w, stub, paths };
 }
+/** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
 const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
 
 test("R104 two bootstrap answers in 10 s ask each fleet binding once; a third a minute on asks again; the kept parts are the same answer", async () => {
@@ -67,6 +81,7 @@ test("R104 a bootstrap that finds the ask still running shares it and starts no 
   const b = ask(env, stub);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(f.calls, { AGENT_WORKER: 1, FILE_SCANNER: 1 }, "concurrent callers share one ask");
+  assert.ok(gate.release);
   gate.release();
   const [x, y] = await Promise.all([a, b]);
   assert.equal(x.part_scanner, true);
@@ -94,7 +109,9 @@ test("R104 bootstrap states fleet;dur (0 when kept) and facts;dur (the store hop
   const { stub } = await counted();
   const f = fleet();
   const env = f.env();
+  /** @type {[string, number, string | undefined][]} */
   const entries = [];
+  /** @param {string} name @param {number} ms @param {string} [desc] */
   const stateTiming = (name, ms, desc) => entries.push([name, ms, desc]);
   const now = clockAt(Date.parse("2026-10-23T10:00:00Z"));
   await ask(env, stub, { stateTiming, now });
@@ -103,7 +120,9 @@ test("R104 bootstrap states fleet;dur (0 when kept) and facts;dur (the store hop
   for (const [, ms] of entries) assert.ok(Number.isInteger(ms) && ms >= 0);
   entries.length = 0;
   await ask(env, stub, { stateTiming, now });
-  assert.equal(entries.find(([n]) => n === "fleet")[1], 0, "kept: fleet;dur is 0");
+  const fleetEntry = entries.find(([n]) => n === "fleet");
+  assert.ok(fleetEntry);
+  assert.equal(fleetEntry[1], 0, "kept: fleet;dur is 0");
   assert.ok(entries.some(([n]) => n === "facts"));
   /* a store that does not answer still states facts; a sink that throws never fails the report */
   entries.length = 0;
