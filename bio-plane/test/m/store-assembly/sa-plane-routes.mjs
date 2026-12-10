@@ -4,7 +4,7 @@
    as its second argument, as JSON, so `sa-parity.test.mjs` compares them with `assembleStore`'s over the same fixture ctx.
    Plane is later in the order than this module (P4): it is never imported here; the test hands its fixture's path as the
    first argument, and this process runs it apart. */
-const { store } = await import(process.argv[2]);
+const { store } = await import(String(process.argv[2]));
 const path = process.argv[3] || "/x";
 const p = await store();
 process.stdout.write(JSON.stringify(Object.keys(p.routes(path, null)).sort()));

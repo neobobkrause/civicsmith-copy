@@ -10,9 +10,12 @@ import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { Presenter, SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects", "publish"] };
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+/** The refusal a refused act's error names, read from its message. @param {Error} e */
 const refusal = (e) => JSON.parse(String(e.message).replace(/^[^{]*/, ""));
 
 test("R19 recipes.published ratifies a case by the real ceremony and answers its case file's parts as anyone fetches them; a member without the publish capability is refused naming publish (control)", async () => {
@@ -198,6 +201,7 @@ test("R19 recipes.assistant sets up the team's Claude account by an administrato
   await assert.rejects(async () => bare.recipes.assistant(await bare.signIn("admin")), /storeWorld\(\{ ai: true \}\)/);
 });
 
+/** A path in the product, from its root. @param {string} p */
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
   for (const home of ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"])) {
@@ -219,11 +223,13 @@ test("R18 world.route answers a browser page's /api/ requests from the world's d
   const browser = await pw.chromium.launch({ executablePath: exe });
   try {
     const page = await (await browser.newContext()).newPage();
+    /** Routes the page's requests: `/api/` to the world's door as `who`, anything else to an empty page. @param {Presenter | null} who */
     const asOf = (who) => page.route("**/*", (route) => (new URL(route.request().url()).pathname.startsWith("/api")
       ? w.route(who)(route) : route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>page</title>" })));
     await asOf(ann);
     await page.goto("https://group.example/app");
     const seen = await page.evaluate(async () => {
+      /** In the page: a fetch of `op` from the world, its status and JSON. @param {string} op @param {object} [init] what fetch is handed beside the address */
       const call = async (op, init) => { const r = await fetch("/api/?op=" + op, init); return { status: r.status, json: await r.json() }; };
       return { whoami: await call("whoami"), project: await call("projectlist"), unknown: await call("nosuchop"),
                promote: await call("allocid&prefix=INQ&year=2026") };
@@ -248,7 +254,7 @@ test("R18 world.route answers a browser page's /api/ requests from the world's d
     const made = await w.recipes.published(ann, found);
     await page.unroute("**/*");
     await asOf(ann);
-    const bytes = await page.evaluate(async (sha) => { const r = await fetch("/api/?op=publishedbytes&sha256=" + sha); return { status: r.status, type: r.headers.get("content-type"), sha: await crypto.subtle.digest("SHA-256", await r.arrayBuffer()).then((d) => [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("")) }; }, made.manifest);
+    const bytes = await page.evaluate(/** @param {string} sha */ async (sha) => { const r = await fetch("/api/?op=publishedbytes&sha256=" + sha); return { status: r.status, type: r.headers.get("content-type"), sha: await crypto.subtle.digest("SHA-256", await r.arrayBuffer()).then((d) => [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("")) }; }, made.manifest);
     assert.equal(bytes.status, 200);
     assert.equal(bytes.sha, made.manifest, "the manifest crosses whole, byte for byte");
   } finally { await browser.close(); }

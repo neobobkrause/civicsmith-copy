@@ -19,42 +19,81 @@ import { calculationsOps } from "../../../src/calculations/index.mjs";
 
 const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_FAMILIES, OP_ALIASES, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS,
         UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE, ACT_HELP_ABSENT } = O;
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
+/** @typedef {{readonly query?: {readonly [key: string]: string}, readonly body?: Body}} Where  what a request carries */
+/**
+ * @typedef {(svc: never, url: URL, body: Body, env: never, h: never) => object} OpsMap
+ *   an owner's map, as the test drives it: over a stand-in for the owner's instance and environment
+ */
 const MP = ["admin", "member", "probe"];
 const SESSION = ["admin", "member"];
 const BINDING = ["admin", "probe", "daemon"];
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** @param {string} op @returns {OpSpec} */
+const specOf = (op) => must(OPS[op], op);
+/** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
+/** @param {string} op @returns {boolean} */
 const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
+/** @param {string} op @returns {boolean} */
 const neither = (op) => !SESSION_OPS.member.has(op) && !SESSION_OPS.admin.has(op);
-const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...OP_STAMPS[op]].sort() : null);
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** @param {string} op @returns {string[] | null} */
+const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
+/** @param {string} op @returns {string[]} the op's stamps, a TypeError where it has no row */
+const stampsHeld = (op) => must(stamps(op), `${op}'s stamps`);
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @type {Array<[string, List]>} every export that is an array, in the namespace's order */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
+/** @param {string} op @returns {string[]} */
 const listsOf = (op) => LISTS.filter(([, l]) => l.includes(op)).map(([n]) => n)
   .filter((n) => !["FAMILY_OPS", "FAMILY_SESSION_OPS"].includes(n)).sort();
+/** @param {string} op @returns {string | null} */
 const familyOf = (op) => Object.values(OP_FAMILIES).find((f) => Object.hasOwn(f.kinds, op))?.owner ?? null;
-const keysOf = (mapFn) => Object.keys(mapFn({}, new URL("http://plane/"), {}, {}, {}));
+/** the test's stand-in for an owner's instance, environment or handler parts: a recording service, or `{}` where none is
+ *  called (no instance of the owner's kind: kept to this one place)
+ *  @param {object} fake @returns {never} */
+const standIn = (fake) => /** @type {never} */ (fake);
+/** @param {OpsMap} mapFn @returns {string[]} */
+const keysOf = (mapFn) => Object.keys(mapFn(standIn({}), new URL("http://plane/"), {}, standIn({}), standIn({})));
 /* a caller not arriving by a session is judged against machineClasses where given (admission R5) */
-const machineAdmits = (op) => ["admin", "probe", "daemon"].filter((c) => (OPS[op].machineClasses ?? OPS[op].classes ?? []).includes(c));
+/** @param {string} op @returns {string[]} */
+const machineAdmits = (op) => ["admin", "probe", "daemon"].filter((c) => (specOf(op).machineClasses ?? specOf(op).classes ?? []).includes(c));
 
 /* An owner's map over a service that records each method it is called with and its arguments. */
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<string>} */
 const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   const url = new URL("http://plane/");
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  /** @type {Array<[string | symbol, unknown[]]>} */
   const calls = [];
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : (...args) => { calls.push([k, args]); return { ok: true }; }) });
-  try { await mapFn(svc, url, body, svc, svc)[op](); } catch { /* recorded already */ }
+  const svc = standIn(new Proxy({}, { get: (_, k) => (k === "then" ? undefined
+    : (/** @type {unknown[]} */ ...args) => { calls.push([k, args]); return { ok: true }; }) }));
+  /* the op's arm, named by the op the test drives (a computed member of the owner's answer) */
+  try { const arms = mapFn(svc, url, body, svc, svc); await Reflect.get(arms, op).call(arms); } catch { /* recorded already */ }
   return JSON.stringify(calls);
 };
 const SENT = "member:sentinel-36";
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<boolean>} */
 const reaches = async (mapFn, op, where) => (await drive(mapFn, op, where)).includes(SENT);
 
 /* ---------- Terms and R2 (T36; N711, K2084): `member` names the member session kind only ---------- */
 
 test("R2 (T36, Terms): no spec's machineClasses names member — no member bearer exists — and every class a spec names is a binding credential (admin, probe, daemon) or a session's kind (admin, member), none ai (negative control: a spec naming member among its machine classes is seen)", () => {
-  const named = Object.keys(OPS).filter((op) => Array.isArray(OPS[op].machineClasses) && OPS[op].machineClasses.includes("member"));
+  const named = Object.keys(OPS).filter((op) => { const spec = specOf(op); return isList(spec.machineClasses) && spec.machineClasses.includes("member"); });
   assert.deepEqual(named, []);
   let withMachine = 0;
   for (const [op, s] of Object.entries(OPS)) {
     for (const c of s.classes ?? []) assert.ok(["admin", "member", "probe", "daemon"].includes(c), `${op}: ${c}`);
-    if (Array.isArray(s.machineClasses)) {
+    if (isList(s.machineClasses)) {
       withMachine++;
       for (const c of s.machineClasses) assert.ok(BINDING.includes(c), `${op}: machine class ${c}`);
     }
@@ -64,12 +103,16 @@ test("R2 (T36, Terms): no spec's machineClasses names member — no member beare
   /* every OP_KINDS spec the families spread, too */
   for (const [k, v] of Object.entries(O.OP_KINDS)) assert.ok(!(v.spec.machineClasses ?? []).includes("member"), k);
   /* negative control */
+  /** @type {{readonly [op: string]: OpSpec}} */
   const drifted = { ...OPS, x: { classes: MP, machineClasses: ["member"], mutating: true } };
-  assert.deepEqual(Object.keys(drifted).filter((op) => (drifted[op].machineClasses ?? []).includes("member")), ["x"]);
+  assert.deepEqual(Object.keys(drifted).filter((op) => (must(drifted[op], op).machineClasses ?? []).includes("member")), ["x"]);
 });
 
 /* ---------- R31 (K2092): standards' and calculations' new ops ---------- */
 
+/** @typedef {{readonly spec: OpSpec, readonly needs: string | null, readonly stamps: readonly string[], readonly family: string,
+ *    readonly kind: string}} R31Row  an op's expected spec, NEEDS row, stamps, family and kind */
+/** @type {{readonly [op: string]: R31Row}} */
 const R31 = {
   standardinforcethrough:         { spec: { classes: SESSION, machineClasses: [], mutating: true }, needs: "contribute",
                                     stamps: ["author", "viewer"], family: "standards", kind: "member" },
@@ -87,7 +130,7 @@ test("R31, R2–R4: standards' standardinforcethrough and standardinforcethrough
   for (const [op, w] of Object.entries(R31)) {
     assert.deepEqual(plain(OPS[op]), w.spec, op);
     assert.equal(familyOf(op), w.family, op);
-    assert.equal(OP_FAMILIES[w.family].kinds[op], w.kind, op);
+    assert.equal(must(OP_FAMILIES[w.family], w.family).kinds[op], w.kind, op);
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === w.needs, op);
     assert.equal(ACT_GATE.needs(op), w.needs, op);
     assert.deepEqual(stamps(op), w.stamps, op);
@@ -95,18 +138,19 @@ test("R31, R2–R4: standards' standardinforcethrough and standardinforcethrough
     assert.ok(!GOVERNANCE_ACTIONS.includes(op) && !IDENTITY_ACTIONS.includes(op) && !AI_GRANT_OPS.includes(op), op);
     assert.deepEqual(listsOf(op), [], op);
     assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, op), op);
-    if (OPS[op].mutating) assert.deepEqual(machineAdmits(op), [], `${op} admits a bearer`);
+    if (specOf(op).mutating) assert.deepEqual(machineAdmits(op), [], `${op} admits a bearer`);
   }
   /* negative control */
-  assert.notDeepEqual(plain({ ...OPS.spotcheckvisit, machineClasses: undefined }), R31.spotcheckvisit.spec);
+  assert.notDeepEqual(plain({ ...OPS.spotcheckvisit, machineClasses: undefined }), must(R31.spotcheckvisit, "spotcheckvisit").spec);
 });
 
 test("R31, R4, R6: each R31 op is served by its owner's map, and its stamps reach the owner where it reads them — standards' author from the body and viewer from the query, calculations' viewer from the query (its actor, R24) — a key the owner does not read does not (negative control)", async () => {
+  /** @type {{readonly [fam: string]: OpsMap}} */
   const MAP = { standards: standardsOps, calculations: calculationsOps };
   for (const [op, w] of Object.entries(R31)) {
-    assert.ok(keysOf(MAP[w.family]).includes(op), `${op} is not served`);
-    assert.ok(await reaches(MAP[w.family], op, { query: { viewer: SENT } }), `${op}: the viewer does not reach`);
-    assert.equal(await reaches(MAP[w.family], op, { query: { nosuchstamp: SENT } }), false, op);
+    assert.ok(keysOf(must(MAP[w.family], w.family)).includes(op), `${op} is not served`);
+    assert.ok(await reaches(must(MAP[w.family], w.family), op, { query: { viewer: SENT } }), `${op}: the viewer does not reach`);
+    assert.equal(await reaches(must(MAP[w.family], w.family), op, { query: { nosuchstamp: SENT } }), false, op);
   }
   for (const op of ["standardinforcethrough", "standardinforcethroughwithdraw"]) {
     assert.ok(await reaches(standardsOps, op, { body: { author: SENT } }), `${op}: the body's author`);
@@ -118,11 +162,19 @@ test("R31, R4, R6: each R31 op is served by its owner's map, and its stamps reac
 
 /* ---------- R32 (N714, N707, N710; DEC-169, DEC-173): file-safety's 23 ops ---------- */
 
+/** @typedef {{readonly owner?: boolean, readonly spec: OpSpec, readonly needs: string | null, readonly stamps: readonly string[] | null,
+ *    readonly sets: string}} R32Row  an op's expected spec, NEEDS row, stamps and session sets; `owner` an owner's declared op */
+/** @type {R32Row} */
 const READ = { spec: { classes: MP, mutating: false }, needs: null, stamps: ["viewer"], sets: "both" };
+/** @type {R32Row} */
 const SIGHT = { spec: { classes: SESSION, machineClasses: [], mutating: true }, needs: null, stamps: ["viewer"], sets: "both" };
+/** @type {R32Row} */
 const ADMIN_READ = { spec: { classes: SESSION, machineClasses: [], mutating: false }, needs: null, stamps: ["viewer"], sets: "both" };
+/** @type {R32Row} */
 const ADMIN_ACT = { spec: { classes: SESSION, machineClasses: [], mutating: true }, needs: null, stamps: ["by", "viewer"], sets: "both" };
+/** @type {R32Row} */
 const WAKE = { spec: { classes: BINDING, mutating: true }, needs: null, stamps: null, sets: "neither" };
+/** @type {{readonly [op: string]: R32Row}} */
 const R32 = {
   verdictnotes: READ, threatof: READ, originalstate: READ, safeview: READ, safecopy: READ, scanfindings: READ,
   findingkind: { ...READ, stamps: [] },
@@ -140,9 +192,10 @@ test("R32, R6: OPS holds a spec for each of the ops file-safety serves (its regi
   assert.deepEqual([...served].sort(), Object.keys(R32).sort());
   for (const op of served) assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
   /* T51 fix round 3 (K4371; B27): scanmirror is file-safety's declaration (R80), not a map op: specced by its owner's row */
-  assert.ok(Object.hasOwn(OPS, "scanmirror") && OPS.scanmirror.mutating === true && OPS.scanmirror.classes.includes("admin"));
+  assert.ok(Object.hasOwn(OPS, "scanmirror") && specOf("scanmirror").mutating === true && must(specOf("scanmirror").classes, "scanmirror's classes").includes("admin"));
   /* the family is the 19 a session reaches; the four wakes are declared in OPS apart */
-  assert.deepEqual(Object.keys(OP_FAMILIES["file-safety"].kinds).sort(), served.filter((op) => R32[op].sets === "both" && !R32[op].owner).sort());
+  assert.deepEqual(Object.keys(must(OP_FAMILIES["file-safety"], "file-safety's family").kinds).sort(),
+                   served.filter((op) => must(R32[op], op).sets === "both" && !must(R32[op], op).owner).sort());
   /* negative control */
   assert.deepEqual([...served, "scanforget"].filter((op) => !Object.hasOwn(OPS, op)), ["scanforget"]);
 });
@@ -150,7 +203,7 @@ test("R32, R6: OPS holds a spec for each of the ops file-safety serves (its regi
 test("R32, R2–R4: each file-safety op's spec, NEEDS row, session sets and stamps are R32's — the sight reads admin, member, probe, viewer stamped, findingkind stamped nothing; the openings, the deeper check and the safe copy a member session's (machineClasses []), mutating, the viewer alone stamped; releasescanhold a member's, contribute, by stamped; the administrators' reads and acts a session's (machineClasses []), viewer or by stamped; the four wakes binding credentials only, in no session set — none in a bearer fence, on AI_GRANT_OPS, in a plan run's scope or in an act list (negative control: a drifted spec is seen)", () => {
   for (const [op, w] of Object.entries(R32)) {
     /* an owner's declaration (R80) also carries its description and fields: its class, machine and mutation are compared */
-    assert.deepEqual(w.owner ? { classes: OPS[op].classes, machineClasses: OPS[op].machineClasses, mutating: OPS[op].mutating } : plain(OPS[op]), w.spec, op);
+    assert.deepEqual(w.owner ? { classes: specOf(op).classes, machineClasses: specOf(op).machineClasses, mutating: specOf(op).mutating } : plain(OPS[op]), w.spec, op);
     assert.ok(Object.isFrozen(OPS[op]), op);
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === w.needs, `${op}: NEEDS`);
     assert.deepEqual(stamps(op), w.stamps, op);
@@ -169,10 +222,10 @@ test("R32, R2–R4: each file-safety op's spec, NEEDS row, session sets and stam
     assert.deepEqual(listsOf(op), [], op);
   }
   /* the openings, the deeper check, the safe copy, the release and the tools admit no bearer (admission refuses each) */
-  for (const op of Object.keys(R32).filter((o) => R32[o].spec.machineClasses)) assert.deepEqual(machineAdmits(op), [], op);
+  for (const op of Object.keys(R32).filter((o) => must(R32[o], o).spec.machineClasses)) assert.deepEqual(machineAdmits(op), [], op);
   /* the openings name no caller beside the viewer the owner reads sight by (file-safety R10) */
   for (const op of ["openoriginal", "openwithwarning", "deepercheck", "safecopyrequest"])
-    assert.ok(!stamps(op).some((k) => ["by", "bodyBy", "author", "member", "principal", "session"].includes(k)), op);
+    assert.ok(!stampsHeld(op).some((k) => ["by", "bodyBy", "author", "member", "principal", "session"].includes(k)), op);
   /* negative controls */
   assert.notDeepEqual(plain({ ...OPS.openoriginal, machineClasses: undefined }), SIGHT.spec);
   assert.notDeepEqual(stamps("releasescanhold"), stamps("openoriginal"));
@@ -182,11 +235,11 @@ test("R32, R3 (K1913): the four wakes are unattended by decision, each citing fi
   const WHERE = { scanbatch: /file-safety\.md R4\b/, renderbatch: /file-safety\.md R12\b/, deeperbatch: /file-safety\.md R36\b/,
                   securityforward: /file-safety\.md R35\b/ };
   for (const [op, re] of Object.entries(WHERE)) {
-    assert.match(UNATTENDED_BY_DECISION[op], re, op);
-    assert.match(UNATTENDED_BY_DECISION[op], new RegExp(`op=${op}`), op);
-    assert.match(UNATTENDED_BY_DECISION[op], /scheduler's/, op);
+    assert.match(must(UNATTENDED_BY_DECISION[op], op), re, op);
+    assert.match(must(UNATTENDED_BY_DECISION[op], op), new RegExp(`op=${op}`), op);
+    assert.match(must(UNATTENDED_BY_DECISION[op], op), /scheduler's/, op);
   }
-  assert.deepEqual(plain(OPS.scanbatch).classes, ["admin", "probe", "daemon"]);
+  assert.deepEqual(plain(specOf("scanbatch").classes), ["admin", "probe", "daemon"]);
   assert.ok(Object.hasOwn(UNATTENDED_BY_DECISION, "taskdrain"));
   /* negative control */
   assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, "releasescanhold"));
@@ -197,7 +250,7 @@ test("R32, R4: each file-safety stamp reaches file-safety where it reads it, thr
   for (const [op, w] of Object.entries(R32)) {
     for (const st of w.stamps ?? []) {
       /* the acts read `by`; the viewer stamped on them beside it is the family's, file-safety's acts take no viewer */
-      if (st === "viewer" && w.stamps.includes("by")) continue;
+      if (st === "viewer" && must(w.stamps, op).includes("by")) continue;
       assert.ok(await reaches(fileSafetyOps, op, { query: { [st]: SENT } }), `${op}: ${st} does not reach`);
       checked++;
     }
@@ -222,11 +275,12 @@ test("R32, R4: each file-safety stamp reaches file-safety where it reads it, thr
 test("R33, R6: aikeepaway an administrator's act, a session's only (machineClasses []), mutating, by stamped, a present null; aikeepawaystate a read of admin, member, probe, stamped nothing, a present null — both in credentials' family and both session sets, in neither bearer fence, not on AI_GRANT_OPS; on and reason the body's and by the query's; securitycount a store-internal route with no spec (negative control: a declared op is in a table)", async () => {
   assert.deepEqual(plain(OPS.aikeepaway), { classes: SESSION, machineClasses: [], mutating: true });
   /* T48 (R68): the keep-away ops are ai-accounts' family and map now (`securitycount` stays credentials') */
-  assert.equal(OP_FAMILIES["ai-accounts"].kinds.aikeepaway, "admin");
+  assert.equal(must(OP_FAMILIES["ai-accounts"], "ai-accounts' family").kinds.aikeepaway, "admin");
   assert.deepEqual(stamps("aikeepaway"), ["by", "viewer"]);
   assert.deepEqual(plain(OPS.aikeepawaystate), { classes: MP, mutating: false });
-  assert.equal(OP_FAMILIES["ai-accounts"].kinds.aikeepawaystate, "settingread");
-  assert.ok(!Object.hasOwn(OP_FAMILIES.credentials.kinds, "aikeepaway") && !Object.hasOwn(OP_FAMILIES.credentials.kinds, "aikeepawaystate"));
+  assert.equal(must(OP_FAMILIES["ai-accounts"], "ai-accounts' family").kinds.aikeepawaystate, "settingread");
+  const credentialsKinds = must(OP_FAMILIES.credentials, "credentials' family").kinds;
+  assert.ok(!Object.hasOwn(credentialsKinds, "aikeepaway") && !Object.hasOwn(credentialsKinds, "aikeepawaystate"));
   assert.deepEqual(stamps("aikeepawaystate"), []);
   for (const op of ["aikeepaway", "aikeepawaystate"]) {
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, op);
@@ -274,6 +328,7 @@ test("R34, R5: ACT_HELP_ABSENT is frozen data grouping op names under their grou
   assert.ok(Object.isFrozen(ACT_HELP_ABSENT));
   const groups = Object.entries(ACT_HELP_ABSENT);
   assert.ok(groups.length >= 3);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const [k, g] of groups) {
     assert.ok(Object.isFrozen(g) && Object.isFrozen(g.ops), k);
@@ -290,15 +345,15 @@ test("R34, R5: ACT_HELP_ABSENT is frozen data grouping op names under their grou
     }
   }
   /* each ground's names are what its sentence says: an alias is in OP_ALIASES; a read is no act */
-  for (const op of ACT_HELP_ABSENT.alias.ops) assert.ok(Object.hasOwn(OP_ALIASES, op), op);
-  for (const op of ACT_HELP_ABSENT.read.ops) assert.equal(OPS[op].mutating, false, op);
+  for (const op of must(ACT_HELP_ABSENT.alias, "the alias ground").ops) assert.ok(Object.hasOwn(OP_ALIASES, op), op);
+  for (const op of must(ACT_HELP_ABSENT.read, "the read ground").ops) assert.equal(specOf(op).mutating, false, op);
   /* T48 (R64): a draft the assistant makes, declared in agent-worker's family as a session's read (`readtranslate`, as
      `textcheck` is), may sit under the last ground until the design explains it */
-  for (const k of ["nocontrol", "unexplained"]) for (const op of ACT_HELP_ABSENT[k].ops)
-    assert.ok((OPS[op].mutating || (k === "unexplained" && O.OP_FAMILIES["agent-worker"].reads.includes(op)))
+  for (const k of ["nocontrol", "unexplained"]) for (const op of must(ACT_HELP_ABSENT[k], k).ops)
+    assert.ok((specOf(op).mutating || (k === "unexplained" && must(O.OP_FAMILIES["agent-worker"], "agent-worker's family").reads.includes(op)))
       && !Object.hasOwn(OP_ALIASES, op), op);
   /* every alias of a member op is under the alias ground: the explanation is held under its op (affordances R48) */
-  for (const al of Object.keys(OP_ALIASES).filter((a) => SESSION_OPS.member.has(a))) assert.ok(ACT_HELP_ABSENT.alias.ops.includes(al), al);
+  for (const al of Object.keys(OP_ALIASES).filter((a) => SESSION_OPS.member.has(a))) assert.ok(must(ACT_HELP_ABSENT.alias, "the alias ground").ops.includes(al), al);
   /* negative control */
   assert.ok(![...seen, "nosuchop"].every((op) => Object.hasOwn(OPS, op)));
 });
@@ -306,6 +361,7 @@ test("R34, R5: ACT_HELP_ABSENT is frozen data grouping op names under their grou
 test("R34 (affordances R48): every op in SESSION_OPS.member has an explanation in affordances' ACT_HELP under its own name or is named in ACT_HELP_ABSENT, and no op is both — the partition both ways (negative control: a member op dropped from both is seen)", () => {
   const ACT_HELP = AFF.ACT_HELP;
   assert.ok(ACT_HELP && typeof ACT_HELP === "object", "affordances' ACT_HELP (its R48) is not exported");
+  /** @type {Set<string>} */
   const absent = new Set(Object.values(ACT_HELP_ABSENT).flatMap((g) => [...g.ops]));
   /* T49 (R71): `founderhandleset` is in the founder's set alone, and R71 holds R34 over it all the same: explained by
      ACT_HELP under its own name, or named in ACT_HELP_ABSENT until it is. It is the one op beside the member set's that
@@ -324,12 +380,13 @@ test("R34 (affordances R48): every op in SESSION_OPS.member has an explanation i
   }
   assert.equal(member.filter(explained).length + absent.size, member.length);
   /* negative control: a member op dropped from the absent list and given no text is caught */
-  const dropped = [...absent][0];
+  const dropped = must([...absent][0], "an op named absent");
   assert.ok(member.filter((op) => !explained(op) && !absent.has(op) && op !== dropped).length === 0
     && !explained(dropped) && member.includes(dropped));
 });
 
 test("R34 (K4254; affordances R48, T51_DESIGN_OPS): ACT_HELP_ABSENT names no op affordances' ACT_HELP holds — read from affordances' exported T51_DESIGN_OPS and its ACT_HELP, never a hand list (K3268) — among them accountdrafts and accountpropose, and every op of T51_DESIGN_OPS that a member session reaches is explained (negative control: an op the design has not explained, projectownervotes, stays under its ground)", () => {
+  /** @type {Set<string>} */
   const absent = new Set(Object.values(ACT_HELP_ABSENT).flatMap((g) => [...g.ops]));
   const designed = [...T51_DESIGN_OPS, "accountdrafts", "accountpropose"];
   assert.ok(designed.length >= 66);

@@ -7,6 +7,10 @@
    or the visibility, R80: nothing is sent until both are given). Self-contained: it refers only to its parameters. */
 
 export function startProject() {
+  /**
+   * @param {string} id the screen's id for the form's fields, written out
+   * @param {string} label the disclosure's label, a word key
+   */
   const form = function (cs, id, label, act) {
     if (!act) return "";
     return '<details class="mk-details" data-start="project"><summary>' + cs.w(label) + "</summary>"
@@ -19,6 +23,10 @@ export function startProject() {
       + '<p class="mk-small muted">' + cs.w("project.visibility.start.later") + "</p>"
       + '<div class="mk-acts">' + act + "</div></details>";
   };
+  /**
+   * @param {string} id the screen's id for the form's fields, written out
+   * @param {string} trigger the session log's trigger, a word key
+   */
   const body = function (cs, view, id, trigger) {
     const title = String(cs.value(id + "-title") || "").trim();
     if (!title) return { refuse: null };

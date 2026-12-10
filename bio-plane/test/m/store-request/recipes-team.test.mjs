@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, unnamedFounderWorld } from "./fixtures.mjs";
+/** @import { SignInOptions } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
 
 test("R19 unnamedFounderWorld: the founder holds no handle and a project names her so; control: the default founder has one", async () => {

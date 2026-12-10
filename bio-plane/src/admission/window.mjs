@@ -14,6 +14,59 @@ import { recordOf } from "../record-core/index.mjs";
 import { doorbellOf } from "../doorbell/index.mjs";
 import { DOOR_WINDOW, DOOR_WINDOW_STATED, SESSION_WINDOW, SESSION_WINDOW_STATED, UNSTATED_SOURCE, doorWindowEstimate,
          doorRetryAfter } from "./index.mjs";
+/** @import { TableEntry } from '../record-core/index.mjs' */
+/** @import { DoorbellContext, DoorbellStorage, DoorbellSql } from '../doorbell/index.mjs' */
+/** @import { WindowBound } from './index.mjs' */
+
+/**
+ * The keyed fingerprint of a connecting address (doorbell R12's, or a host's own in its place).
+ * @typedef {(address: string) => Promise<string> | string} Fingerprint
+ */
+/**
+ * What `admissionOf` declares its tables through: record-core's instance, or a stand-in holding its `declareTable`,
+ * whose answer is read for `ok` and a refusal's `reason`.
+ * @typedef {{readonly declareTable: (module: string, entries: TableEntry[]) => {readonly ok: boolean, readonly reason?: string}}} TableDeclarer
+ */
+/**
+ * What `admissionOf` may be handed beside the context: the record-core instance, a fingerprint in place of the doorbell's,
+ * and how often the counts are written (milliseconds).
+ * @typedef {Object} AdmissionDeps
+ * @property {TableDeclarer | undefined} [record] none, `recordOf(ctx)`
+ * @property {Fingerprint | undefined} [fingerprint] none, the doorbell's `sourceFingerprint` for the storage
+ * @property {number | undefined} [flushMs] none, `WINDOW_FLUSH_MS`
+ */
+/**
+ * One request asked of the window (R21, R27): the connecting address, the instant in milliseconds (a number or its text;
+ * any other value is the clock's now), whether to count (exactly `false` asks the fingerprint alone, T38) and a live
+ * session's token digest (64 hex; any other value counts by source, T49).
+ * @typedef {Object} WindowAsk
+ * @property {string | null} [address]
+ * @property {unknown} [now]
+ * @property {boolean} [count]
+ * @property {string | null} [session]
+ */
+/**
+ * T38: the fingerprint alone, nothing counted.
+ * @typedef {{source: string, refused?: undefined, stated?: undefined, retryAfter?: undefined, window?: undefined}} SourceOnly
+ */
+/**
+ * R21, R27: the request counted.
+ * @typedef {{source: string, refused: false, stated?: undefined, retryAfter?: undefined, window?: "session"}} WindowCounted
+ */
+/**
+ * R21, R27: the request refused at the window's bound, `stated` the bound's sentence and `retryAfter` the wait in whole
+ * seconds; `window: "session"` when it was a session's own window.
+ * @typedef {{source: string, refused: true, stated: string, retryAfter: number, window?: "session"}} WindowRefused
+ */
+/** What the window answers one request. @typedef {SourceOnly | WindowCounted | WindowRefused} WindowAnswer */
+/** One key's counts in memory: a bucket's count, and the buckets changed since the last write.
+ * @typedef {{buckets: Map<number, number>, dirty: Set<number>}} KeyCounts */
+/** One table's counts in memory: its key column, its newest bucket and its keys' counts.
+ * @typedef {{column: string, newest: number, keys: Map<string, KeyCounts>}} TableCounts */
+/** One table this module declares, as record-core R21 classes it.
+ * @typedef {{readonly name: string, readonly purge: "exempt", readonly expunge: "none", readonly export: "never",
+ *   readonly sight: "group", readonly derive: "stored", readonly version_chain: false}} AdmissionTable
+ */
 
 export { UNSTATED_SOURCE };
 export const DOOR_WINDOW_TABLE = "admission_door_window";
@@ -37,29 +90,51 @@ const SESSION_DIGEST = /^[0-9a-f]{64}$/;
 
 /* record-core R21's classes: counts, cleared by no purge (a purge must not reopen a window), exported never, seen by
    no member, stored. */
+/** @type {readonly AdmissionTable[]} */
 export const ADMISSION_TABLES = Object.freeze([DOOR_WINDOW_TABLE, SESSION_WINDOW_TABLE].map((name) => Object.freeze({
   name, purge: "exempt", expunge: "none", export: "never", sight: "group", derive: "stored", version_chain: false })));
 
+/** @type {WeakMap<DoorbellStorage, DoorWindow>} */
 const instances = new WeakMap();
 
 /* R21 (fix round 10, cause 27b): the counts are kept in memory and written to the store at most every this many
    milliseconds, so fifty counts change a row or two, not fifty; an object restarting loses at most this much. */
+/**
+ * @type {number}
+ * @bound the counts are written to the store at most every 5 seconds (5000 milliseconds)
+ */
 export const WINDOW_FLUSH_MS = 5000;
 
+/**
+ * A storage's window, as `admissionOf` answers it and `admissionOps` takes it: the kind of the class below, named so
+ * that its users may state it (the class itself is not exported).
+ * @typedef {DoorWindow} AdmissionWindow
+ */
+/** A storage's window: its counts in memory, written to its two tables at most every `flushMs`. */
 class DoorWindow {
+  /** @param {{storage: DoorbellStorage, fingerprint: Fingerprint, flushMs?: number}} parts */
   constructor({ storage, fingerprint, flushMs = WINDOW_FLUSH_MS }) {
+    /** @type {DoorbellStorage} */
     this.storage = storage;
+    /** @type {DoorbellSql} */
     this.sql = storage.sql;
+    /** @type {Fingerprint} */
     this.fingerprint = fingerprint;
+    /** @type {number} */
     this.flushMs = flushMs;
     /* `table` -> { column, newest, keys: Map(key -> { buckets: Map(bucket -> count), dirty: Set(bucket) }) } */
-    this.mem = new Map();
+    /** @type {Map<string, TableCounts>} */
+    this.mem = new Map(/** @type {Array<[string, TableCounts]>} */ ([]));
+    /** @type {NodeTimer | null} */
     this.timer = null;
   }
 
+  /** Creates the two tables where they are not. @returns {void} */
   migrate() { this.sql.exec(SCHEMA); this.sql.exec(SESSION_SCHEMA); }
 
+  /** @param {string} q @param {...(string | number)} a @returns {Record<string, unknown>[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {() => void} fn @returns {void} */
   #tx(fn) { return typeof this.storage.transactionSync === "function" ? this.storage.transactionSync(fn) : fn(); }
 
   /* R21, R27: one request to a public op, asked of a window at `now`: refused at an estimate of `limit` or more
@@ -72,6 +147,12 @@ class DoorWindow {
      read, counts the request in that session's window (`SESSION_WINDOW`) and not in the source's, which is neither
      read nor written; the answer then carries `window: "session"`. Any other value of `session` is no digest and is
      ignored: the request is counted by source. */
+  /**
+   * @param {WindowAsk} [asked]
+   * @returns {Promise<WindowAnswer>}
+   * @bound a source's window: DOOR_WINDOW, at most 300 requests from one source in any 10 minutes; a session's window:
+   * SESSION_WINDOW, at most 3000 requests from one signed-in session in any 10 minutes
+   */
   async doorWindow({ address = null, now = null, count = true, session = null } = {}) {
     const stated = typeof address === "string" && address.trim() !== "";
     const source = stated ? String(await this.fingerprint(address.trim())) : UNSTATED_SOURCE;
@@ -85,17 +166,22 @@ class DoorWindow {
 
   /* One window's count (R21's, R27's), the same two-bucket estimate over `table`'s `column` = `key`, judged from the
      counts in memory (27b). A key's stored rows are read once, when it is first counted after the object starts. */
+  /**
+   * @param {string} table @param {string} column @param {string} key @param {WindowBound} bound @param {string} stated
+   * @param {string} source @param {number} nowMs
+   * @returns {WindowCounted | WindowRefused}
+   */
   #counted(table, column, key, { limit, windowMs }, stated, source, nowMs) {
     const bucket = Math.floor(nowMs / windowMs);
     const elapsedFrac = (nowMs - bucket * windowMs) / windowMs;
     let t = this.mem.get(table);
-    if (!t) this.mem.set(table, t = { column, newest: bucket, keys: new Map() });
+    if (!t) this.mem.set(table, t = { column, newest: bucket, keys: new Map(/** @type {Array<[string, KeyCounts]>} */ ([])) });
     t.newest = Math.max(t.newest, bucket);
     let k = t.keys.get(key);
     if (!k) {
       const held = this.#rows(`SELECT bucket, count FROM ${table} WHERE ${column} = ? AND bucket IN (?, ?)`,
         key, bucket, bucket - 1);
-      t.keys.set(key, k = { buckets: new Map(held.map((r) => [Number(r.bucket), Number(r.count)])), dirty: new Set() });
+      t.keys.set(key, k = { buckets: new Map(held.map(bucketCount)), dirty: new Set() });
     }
     const prev = k.buckets.get(bucket - 1) ?? 0, cur = k.buckets.get(bucket) ?? 0;
     if (doorWindowEstimate({ prev, cur, elapsedFrac }) >= limit)
@@ -106,6 +192,7 @@ class DoorWindow {
     return { source, refused: false };
   }
 
+  /** @returns {void} */
   #schedule() {
     if (this.timer !== null) return;
     this.timer = setTimeout(() => { this.timer = null; this.flush(); }, this.flushMs);
@@ -114,6 +201,7 @@ class DoorWindow {
 
   /* Writes the counts changed since the last write, and drops the buckets both of whose windows have passed, from the
      store and from memory. A write that fails keeps the counts for the next one and never throws (the window fails open). */
+  /** @returns {void} */
   flush() {
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     try {
@@ -145,14 +233,24 @@ class DoorWindow {
   }
 }
 
+
+/** A stored row's bucket and count, as numbers. @param {Record<string, unknown>} r @returns {[number, number]} */
+const bucketCount = (r) => [Number(r.bucket), Number(r.count)];
+
 /** The one instance for a Durable Object's storage: it migrates its table and declares it (record-core R21). `deps`
  *  may name the record-core instance, and `fingerprint(address)` in place of the doorbell's (its R12) for a host with
- *  none. The doorbell's instance for the storage is reached at the first fingerprint asked, not at creation. */
+ *  none. The doorbell's instance for the storage is reached at the first fingerprint asked, not at creation. The context
+ *  is one both record-core and the doorbell take, as every caller hands it.
+ * @param {DoorbellContext} ctx
+ * @param {AdmissionDeps} [deps]
+ * @returns {DoorWindow}
+ * @throws {Error} when record-core refuses the tables' declaration for any reason but their being declared already */
 export function admissionOf(ctx, deps = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let a = instances.get(storage);
   if (!a) {
     const record = deps.record || recordOf(ctx);
+    /** @type {Fingerprint} */
     const fingerprint = typeof deps.fingerprint === "function" ? deps.fingerprint
       : (address) => doorbellOf(ctx).sourceFingerprint(address);
     a = new DoorWindow({ storage, fingerprint, flushMs: deps.flushMs ?? WINDOW_FLUSH_MS });
@@ -169,10 +267,18 @@ export function admissionOf(ctx, deps = {}) {
    (op-declarations R6): the Worker's own count of a request to a public op, the address in the body, never the query;
    with the body's `count: false` (T38; R21), the fingerprint alone, nothing counted or written; with a `session` digest
    (T49; R27), the session's own window. */
+/**
+ * @param {DoorWindow} a the storage's window (`admissionOf`)
+ * @param {URL} url the store request's address, read for nothing
+ * @param {unknown} body the store request's parsed body, guarded here: its `address`, `now`, `count` and `session`
+ * @returns {{doorwindow: () => Promise<WindowAnswer>}}
+ */
 export function admissionOps(a, url, body) {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
   return {
-    doorwindow: () => a.doorWindow({ address: typeof b.address === "string" ? b.address : null, now: b.now ?? null,
-                                     count: b.count !== false, session: typeof b.session === "string" ? b.session : null }),
+    doorwindow: () => a.doorWindow({ address: "address" in b && typeof b.address === "string" ? b.address : null,
+                                     now: ("now" in b ? b.now : undefined) ?? null,
+                                     count: !("count" in b) || b.count !== false,
+                                     session: "session" in b && typeof b.session === "string" ? b.session : null }),
   };
 }

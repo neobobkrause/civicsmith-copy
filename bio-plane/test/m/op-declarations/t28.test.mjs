@@ -8,20 +8,39 @@ import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
 import { caseImportOps } from "../../../src/case-import/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** Each list the module exports, by its name. @type {[string, readonly unknown[]][]} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
+/** @param {string} op */
 const listsHolding = (op) => LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name).sort();
-const plain = (spec) => ({ ...spec, ...(Array.isArray(spec.classes) ? { classes: [...spec.classes] } : {}),
-                           ...(Array.isArray(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
+/** An op's spec, which it must have. @param {string} op @returns {OpSpec} */
+const specOf = (op) => {
+  const spec = OPS[op];
+  assert.ok(spec, `${op} has no spec`);
+  return spec;
+};
+/** @param {OpSpec} spec */
+const plain = (spec) => ({ ...spec, ...(isList(spec.classes) ? { classes: [...spec.classes] } : {}),
+                           ...(isList(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
 const SESSION_ONLY = { classes: ["admin", "member"], machineClasses: [], mutating: false };
 const PUBLIC = { classes: null, mutating: false };
 
 /* The stamps each list confers at the door (control-plane reads the lists): `viewer` for case-import's acts and reads,
    `by` for the six acts a member performs in their own name; a public read's list stamps nothing. The lists that name
    `publish` and `publishpreflight` today, with theirs: `STATE_ACTIONS` confers `author`, `owner` and `viewer`. */
+/** @type {{readonly [list: string]: readonly string[]}} */
 const STAMPS = { CASE_IMPORT_ACTIONS: ["viewer"], CASE_IMPORT_READS: ["viewer"], CASE_IMPORT_BY: ["by"],
                  CASE_CHECKER_PUBLIC_READS: [], STATE_ACTIONS: ["author", "owner", "viewer"] };
+/** @param {string} op @param {readonly string[]} [lists] */
 const stampsOf = (op, lists = listsHolding(op)) => [...new Set(lists.flatMap((l) => STAMPS[l] ?? []))].sort();
 
 /* R14's ops as it lists them: the spec, the op it is declared as (`like`), the lists that name it, its stamps and its
@@ -35,31 +54,37 @@ const R14 = {
   caseimport: ACT, caseimportdocument: ACT, importaccept: ACT, importacceptwithdraw: ACT, importflag: ACT,
   importflagclear: ACT, importedcases: READ, importedcase: READ, casechecker: PUB, casefilespec: PUB,
 };
-const PUBLIC_OPS = Object.keys(R14).filter((op) => R14[op].spec.classes === null);
-const SESSION_REACHED = Object.keys(R14).filter((op) => R14[op].spec.classes !== null);
-const admitsBearer = (op, cls) => Array.isArray(OPS[op].classes)
-  && (Array.isArray(OPS[op].machineClasses) ? OPS[op].machineClasses : OPS[op].classes).includes(cls);
+const PUBLIC_OPS = Object.entries(R14).filter(([, row]) => row.spec.classes === null).map(([op]) => op);
+const SESSION_REACHED = Object.entries(R14).filter(([, row]) => row.spec.classes !== null).map(([op]) => op);
+/** @param {string} op @param {string} cls */
+const admitsBearer = (op, cls) => {
+  const spec = specOf(op);
+  const classes = spec.classes, machine = spec.machineClasses;
+  return isList(classes) && (isList(machine) ? machine : classes).includes(cls);
+};
 
 test("R14, R2: OPS holds a spec for each op case-import and case-checker add — caseimport, caseimportdocument, importaccept, importacceptwithdraw, importflag and importflagclear mutating, importedcases and importedcase reads, each admin and member with machineClasses []; casechecker and casefilespec classes null, not mutating — none naming ai (negative control: a drifted spec is seen)", () => {
   assert.equal(Object.keys(R14).length, 10);
   for (const [op, want] of Object.entries(R14)) {
     assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
-    assert.deepEqual(plain(OPS[op]), want.spec, op);
-    assert.deepEqual(plain(OPS[op]), plain(OPS[want.like]), `${op} as ${want.like}`);
+    assert.deepEqual(plain(specOf(op)), want.spec, op);
+    assert.deepEqual(plain(specOf(op)), plain(specOf(want.like)), `${op} as ${want.like}`);
     assert.ok(!JSON.stringify(OPS[op]).includes('"ai"'), op);
   }
-  assert.notDeepEqual(plain({ ...OPS.importaccept, machineClasses: ["admin"] }), R14.importaccept.spec);
-  assert.notDeepEqual(plain({ ...OPS.importedcase, mutating: true }), R14.importedcase.spec);
-  assert.notDeepEqual(plain({ ...OPS.casechecker, classes: ["admin"] }), R14.casechecker.spec);
+  assert.notDeepEqual(plain({ ...specOf("importaccept"), machineClasses: ["admin"] }), R14.importaccept.spec);
+  assert.notDeepEqual(plain({ ...specOf("importedcase"), mutating: true }), R14.importedcase.spec);
+  assert.notDeepEqual(plain({ ...specOf("casechecker"), classes: ["admin"] }), R14.casechecker.spec);
 });
 
 test("R14, R2: no machine class, agent credential or operator token imports, completes, accepts, withdraws, flags, clears or reads an import — machineClasses [] on each of the eight, so every bearer (admin, member, probe, daemon) is refused and only a session's kind is admitted", () => {
   assert.equal(SESSION_REACHED.length, 8);
   for (const op of SESSION_REACHED) {
-    assert.deepEqual([...OPS[op].machineClasses], [], op);
+    const machine = specOf(op).machineClasses;
+    assert.ok(machine, op);
+    assert.deepEqual([...machine], [], op);
     for (const cls of ["admin", "member", "probe", "daemon"]) assert.equal(admitsBearer(op, cls), false, `${op}: ${cls}`);
     /* An agent credential is admitted only to an op a member reaches with no machineClasses (R2): not these. */
-    assert.ok("machineClasses" in OPS[op], op);
+    assert.ok("machineClasses" in specOf(op), op);
     assert.ok(!PLAN_RUN_SCOPE.reads.includes(op) && !PLAN_RUN_SCOPE.writes.includes(op), op);
   }
   /* Negative control: an op without the fence admits a bearer. */
@@ -81,7 +106,7 @@ test("R14, R3: each case-import op is in SESSION_OPS.member and SESSION_OPS.admi
     assert.equal(NEEDS[op], want.needs, op);
     assert.equal(ACT_GATE.needs(op), want.needs, op);
     /* contribute exactly for every mutating op a member's session reaches */
-    assert.equal(NEEDS[op] === "contribute", OPS[op].mutating && SESSION_OPS.member.has(op), op);
+    assert.equal(NEEDS[op] === "contribute", specOf(op).mutating && SESSION_OPS.member.has(op), op);
     assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, op), op);
   }
   /* Negative control: an op with no row reads as needing nothing, so each null above is a row of R14's own. */
@@ -108,8 +133,8 @@ test("R14, R4: the act lists name each op's stamps — by and viewer for caseimp
 });
 
 test("R14: publish and publishpreflight keep their specs, NEEDS rows and lists — flagsDisclosed is a body field, named by no act list as a stamp and by no table", () => {
-  assert.deepEqual(plain(OPS.publish), { classes: ["admin", "member", "probe"], mutating: true });
-  assert.deepEqual(plain(OPS.publishpreflight), { classes: ["admin", "member", "probe"], mutating: false });
+  assert.deepEqual(plain(specOf("publish")), { classes: ["admin", "member", "probe"], mutating: true });
+  assert.deepEqual(plain(specOf("publishpreflight")), { classes: ["admin", "member", "probe"], mutating: false });
   assert.equal(NEEDS.publish, "publish");
   assert.ok(Object.hasOwn(NEEDS, "publishpreflight") && NEEDS.publishpreflight === null);
   assert.deepEqual(listsHolding("publish"), ["STATE_ACTIONS"]);
@@ -126,23 +151,28 @@ test("R14: publish and publishpreflight keep their specs, NEEDS rows and lists �
 });
 
 test("R14, R6: every op case-import's ops map serves has a spec the door answers by name, and the tables name each one — OPS, NEEDS, an act list and both session sets; case-checker's two public reads (its R15) are specced and in neither set (negative control: an op added to the map without a spec is seen)", () => {
-  const served = Object.keys(caseImportOps({}, new URL("https://instance.invalid/"), {}));
+  const served = Object.keys(caseImportOps(unstated({}), new URL("https://instance.invalid/"), {}));
   /* The map also serves R16's two watch ops (N534), declared and tested in `t31.test.mjs`, and the ops case-import declares
      (R33, T51 fix round), read from its registered declarations and never listed here (K3268, R80). */
-  const DECLARED = Object.keys(REGISTERED["case-import"]);
+  const caseImportRows = REGISTERED["case-import"];
+  assert.ok(caseImportRows, "case-import's declarations are registered");
+  const DECLARED = Object.keys(caseImportRows);
   assert.deepEqual([...served].sort(), [...new Set([...SESSION_REACHED, "importwatch", "importunwatch", ...DECLARED])].sort());
   /* An op its owner declares and no act list names is stamped by the declaration, as R80 registers it. */
-  const declaredOnly = (op) => DECLARED.includes(op) && listsHolding(op).length === 0;
+  const declaredOnly = (/** @type {string} */ op) => DECLARED.includes(op) && listsHolding(op).length === 0;
   for (const op of [...served, ...PUBLIC_OPS]) {
     assert.match(op, /^[a-z]+$/, op);
     assert.ok(Object.hasOwn(OPS, op) && Object.hasOwn(NEEDS, op), `${op}: no spec or NEEDS row`);
-    if (declaredOnly(op)) assert.deepEqual([...O.OP_STAMPS[op]].sort(), [...(REGISTERED["case-import"][op].stamps ?? ["viewer"])].sort(), op);
-    else assert.ok(listsHolding(op).length > 0, `${op} is in no act list`);
-    assert.equal(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), OPS[op].classes !== null, op);
+    if (declaredOnly(op)) {
+      const stamped = O.OP_STAMPS[op];
+      assert.ok(stamped, op);
+      assert.deepEqual([...stamped].sort(), [...(REGISTERED["case-import"][op].stamps ?? ["viewer"])].sort(), op);
+    } else assert.ok(listsHolding(op).length > 0, `${op} is in no act list`);
+    assert.equal(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), specOf(op).classes !== null, op);
   }
   /* case-import's lists name exactly its map's ops that no declaration stamps: the mutating ops its acts, the rest its reads. */
-  assert.deepEqual([...O.CASE_IMPORT_ACTIONS].sort(), served.filter((op) => OPS[op].mutating && !declaredOnly(op)).sort());
-  assert.deepEqual([...O.CASE_IMPORT_READS].sort(), served.filter((op) => !OPS[op].mutating && !declaredOnly(op)).sort());
+  assert.deepEqual([...O.CASE_IMPORT_ACTIONS].sort(), served.filter((op) => specOf(op).mutating && !declaredOnly(op)).sort());
+  assert.deepEqual([...O.CASE_IMPORT_READS].sort(), served.filter((op) => !specOf(op).mutating && !declaredOnly(op)).sort());
   /* Negative control: a map that serves an op with no spec is seen; names the modules do not serve are no op. */
   assert.deepEqual([...served, "importdelete"].filter((op) => !Object.hasOwn(OPS, op)), ["importdelete"]);
   /* (T45: case-check's `casecheck` is a declared op since R49, so it is no control here) */

@@ -10,11 +10,21 @@ import { ownHostsOf } from "../../../src/store-assembly/wiring.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { credentialsOf as captureCredentialsOf } from "../../../src/capture-sources/credentials.mjs";
 import { CAPTURE_CREDENTIAL_CHECKS } from "../../../src/capture-sources/credentials.mjs";
+/** @import { SupplyAnswer } from "../../../src/capture-sources/credentials.mjs" */
+
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A route's answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A credential answer's reason (its code where it has none); an answer that is not a refusal has neither.
+ *  @param {SupplyAnswer} a */
+const reasonOf = (a) => (a.ok === false ? a.reason ?? a.code : undefined);
 /* the refusal for a credential on the group's own host: capture-sources' check C-105.12, named by its declaration (K3962) */
-const OWN_HOST = Object.keys(CAPTURE_CREDENTIAL_CHECKS).find((c) => CAPTURE_CREDENTIAL_CHECKS[c].check === "C-105.12");
+const OWN_HOST = Object.entries(CAPTURE_CREDENTIAL_CHECKS).find(([, row]) => row.check === "C-105.12")?.[0];
 
 const PLANE_AT = "https://bio-oak.acct.workers.dev";
-const claim = (address) => ({ domain_claim: { domain: "oakwatch.example.org", instance_address: address } });
+const claim = (/** @type {string | null} */ address) => ({ domain_claim: { domain: "oakwatch.example.org", instance_address: address } });
 
 test("R2 (F16, K2038): ownHostsOf answers the host the group's Civicsmith was reached at and, for a workers.dev name, the account's suffix that holds every fleet member; never the claimed domain; nothing when nothing is recorded", () => {
   assert.deepEqual(ownHostsOf(claim(PLANE_AT)), ["bio-oak.acct.workers.dev", ".acct.workers.dev"]);
@@ -24,6 +34,7 @@ test("R2 (F16, K2038): ownHostsOf answers the host the group's Civicsmith was re
     assert.deepEqual(ownHostsOf(nothing), [], JSON.stringify(nothing));
 });
 
+/** @param {string | null} address */
 async function claimed(address) {
   const db = new DatabaseSync(":memory:");
   const first = await store({ db });
@@ -40,13 +51,15 @@ test("R2 (F16, K2038; capture R73, acquisition R42, capture-sources R55): a stor
   assert.deepEqual([...captureOf(x.ctx).ownHosts], ["bio-oak.acct.workers.dev", ".acct.workers.dev"], "capture holds the list (R73)");
   x.ctx.storage.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                           VALUES ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
-  const supply = (host) => captureCredentialsOf(x.ctx).credentialSupply({ kind: "other", host, secret: "s", scope: "member", by: "ann" });
+  const supply = (/** @type {string} */ host) => captureCredentialsOf(x.ctx).credentialSupply({ kind: "other", host, secret: "s", scope: "member", by: "ann" });
   const own = await supply("pdf-worker.acct.workers.dev");
-  assert.equal(own.reason ?? own.code, OWN_HOST, JSON.stringify(own).slice(0, 300));
+  assert.equal(reasonOf(own), OWN_HOST, JSON.stringify(own).slice(0, 300));
   const site = await supply("oakwatch.example.org");
-  assert.notEqual(site.reason ?? site.code, OWN_HOST, "the claimed domain is the group's website, not its Civicsmith");
-  const real = globalThis.fetch, fetched = [];
-  globalThis.fetch = async (u) => { fetched.push(String(u instanceof Request ? u.url : u)); return new Response("x"); };
+  assert.notEqual(reasonOf(site), OWN_HOST, "the claimed domain is the group's website, not its Civicsmith");
+  const real = globalThis.fetch;
+  /** @type {string[]} */
+  const fetched = [];
+  globalThis.fetch = async (/** @type {Request | string | URL} */ u) => { fetched.push(String(u instanceof Request ? u.url : u)); return new Response("x"); };
   try {
     const a = await captureOf(x.ctx).acquire({ locator: `${PLANE_AT}/api/?op=bootstrap` }, { cls: "admin", storeName: "bio", member: false });
     assert.match(JSON.stringify(a), /OWN_HOST_REFUSED/, JSON.stringify(a).slice(0, 300));
@@ -60,7 +73,7 @@ test("R2 negative control (F16 low, capture-sources R65): a store with no claim 
   x.ctx.storage.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                           VALUES ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
   const r = await captureCredentialsOf(x.ctx).credentialSupply({ kind: "other", host: "pdf-worker.acct.workers.dev", secret: "s", scope: "member", by: "ann" });
-  assert.notEqual(r.reason ?? r.code, OWN_HOST);
+  assert.notEqual(reasonOf(r), OWN_HOST);
 });
 
 test("R6 (K2042; acquisition R43): the route map carries `coarchiveset` and `coarchivestate` on acquisition's one instance: on by default, set by an administrator, refused to anyone else, as acquisition answers called directly", async () => {
@@ -70,12 +83,12 @@ test("R6 (K2042; acquisition R43): the route map carries `coarchiveset` and `coa
                           VALUES ('ada', 'Cover ada', 'h_ada', 'admin', 'active', '["contribute"]', 't', 't'),
                                  ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
   assert.deepEqual(await x.call("/coarchivestate"), { on: true, set_by: null, set_at: null });
-  const refused = await x.call("/coarchiveset?by=member:ann", { on: false });
+  const refused = fields(await x.call("/coarchiveset?by=member:ann", { on: false }));
   assert.equal(refused.ok, false, "a member who is not an administrator is refused");
-  const set = await x.call("/coarchiveset?by=member:ada", { on: false });
+  const set = fields(await x.call("/coarchiveset?by=member:ada", { on: false }));
   assert.deepEqual([set.ok, set.on, set.set_by], [true, false, "member:ada"]);
   assert.deepEqual(await x.call("/coarchivestate"), JSON.parse(JSON.stringify(acquisitionOf(x.ctx).coArchiveState())));
-  assert.equal((await x.call("/coarchivestate")).on, false);
+  assert.equal(fields(await x.call("/coarchivestate")).on, false);
   const map = Object.keys(x.routes("/coarchivestate"));
   assert.ok(map.indexOf("coarchivestate") < map.indexOf("acquire"), "at acquisition's place, before capture's map");
 });
