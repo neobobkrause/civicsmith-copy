@@ -45,7 +45,7 @@ export const matter = Object.freeze({
     readOnly: readOnly, actName: actName, citeOf: citeOf,
     // R18 (fix round 10; diagnosis 11 §7a): a standard by its citation, as `standards` lists it; "" while that is not read or does not hold it
     /**
-     * @param {string} id the standard's id
+     * `id`: the standard's id (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     cite: function (cs, view, id) {
@@ -54,7 +54,7 @@ export const matter = Object.freeze({
     },
     det: function (view) { return String(view.subject || "").split("~")[0]; },
     /**
-     * @param {string} o an outcome, as the determination records it
+     * `o`: an outcome, as the determination records it (left unstated, as the screen contract takes it)
      * @returns {string} one of the outcomes drawn, else "undetermined"
      */
     outcome: function (o) { return ["compliant", "noncompliant", "unclear"].includes(o) ? o : "undetermined"; },
@@ -89,20 +89,20 @@ export const matter = Object.freeze({
     isProject: function (view) { return /^PROJ-/.test(String(view.subject || "")); },
     esc: function (view) { return String(view.subject || "").split("~")[1] || ""; },
     /**
-     * @param {string | string[] | null} text a field's value: the ids ticked, or ids typed apart by spaces, commas or semicolons
+     * `text`: a field's value: the ids ticked, or ids typed apart by spaces, commas or semicolons (left unstated, as the screen contract takes it)
      * @returns {string[]}
      */
     ids: function (text) { return Array.isArray(text) ? text : String(text || "").split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean); },
     /**
-     * @param {string} key the note's word key
+     * `key`: the note's word key (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     note: function (cs, key) { return '<p class="mk-note">' + cs.w(key) + "</p>"; },
     // R51 (writinghelp): the assistant's help beside a field the design marks `rec`, drawn only while the assistant is reachable
     /**
-     * @param {string} id the field's id
-     * @param {string} forop the act the field is part of
-     * @param {string} field the act's field the help is for
+     * `id`: the field's id (left unstated, as the screen contract takes it)
+     * `forop`: the act the field is part of (left unstated, as the screen contract takes it)
+     * `field`: the act's field the help is for (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     help: function (cs, view, id, forop, field) {
@@ -110,14 +110,14 @@ export const matter = Object.freeze({
     },
     // an option the design words by a key the table holds, else the record's own value as data
     /**
-     * @param {string} value the option's value
-     * @param {string} [key] the word key the option is drawn by
+     * `value`: the option's value (left unstated, as the screen contract takes it)
+     * `key`: the word key the option is drawn by (left unstated, as the screen contract takes it)
      * @returns {string[] | { value: string, text: string }}
      */
     opt: function (value, key) { return key ? [value, key] : { value: value, text: value }; },
     // R45: one amount as the owner reads a measure: a value, or a low and a high
     /**
-     * @param {string} unit what the amount is measured in
+     * `unit`: what the amount is measured in (left unstated, as the screen contract takes it)
      * @param {unknown} text the amount as typed
      * @returns {{ unit: string, value: string | undefined } | { unit: string, range: { low: string | undefined, high: string } } | null} null when nothing is typed
      */
@@ -228,7 +228,7 @@ export const matter = Object.freeze({
     // entity id sent as the actor's body (conformance R27 binds a standard to the body entity, never to typed words). The body a recorded
     // determination names is kept as an option when the team's list does not hold it.
     /**
-     * @param {string} current the body's entity id the recorded determination names, "" for none
+     * `current`: the body's entity id the recorded determination names, "" for none (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     bodyChoice: function (cs, view, current) {
@@ -251,7 +251,7 @@ export const matter = Object.freeze({
     },
     // R45 (C6): the event the act was part of, chosen among the events the project's document follows (the timeline's own set), never typed
     /**
-     * @param {string} current the event's id the recorded determination names, "" for none
+     * `current`: the event's id the recorded determination names, "" for none (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     eventChoice: function (cs, view, k, current) {
@@ -300,7 +300,7 @@ export const matter = Object.freeze({
     },
     // the targets a project's document references, those not severed, in order: its people, organisations and events (the timeline's own set)
     /**
-     * @param {string} text the project's document, "" while it is not read
+     * `text`: the project's document, "" while it is not read (left unstated, as the screen contract takes it)
      * @returns {(string | undefined)[]} the targets' ids
      */
     refsOf: function (text) {
@@ -508,7 +508,7 @@ export const matter = Object.freeze({
     },
     // the chosen form, under the choice of what to do
     /**
-     * @param {boolean} first whether the first form is open before the member chooses one
+     * `first`: whether the first form is open before the member chooses one (left unstated, as the screen contract takes it)
      * @returns {string}
      */
     doing: function (cs, view, k, first) {

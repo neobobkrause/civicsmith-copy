@@ -101,14 +101,13 @@ export const action = Object.freeze({
     // R38: a word the design holds (`cs.w` answers the escaped key for one it does not); a field or option with none is not drawn
     // and is reported to BOB as a missing key (K3366), never worded here.
     /**
-     * @param {string} key a word key
-     * @returns {boolean} whether the design holds a word for it
+     * @returns {boolean} whether the design holds a word for the key (a word key; left unstated, as the screen contract takes it)
      */
     has: function (cs, key) { return cs.w(key) !== cs.esc(key); },
     // R38: the vocabulary's reply stages (received ones) and outcomes, each as a choice option: the design's words by the key family
     // `screen.action.reply.stage.<token>` / `.outcome.<token>` where one holds them, else the vocabulary's own token as record data;
     // the family's `none` ("Not stated", "Not decided") is the empty choice, which sends nothing (B16).
-    /** @param {"stage" | "outcome"} which the key family: the reply's stages or its outcomes */
+    /* `which`, the key family ("stage" or "outcome"), is left unstated, as the screen contract takes it */
     replyChoices: function (cs, view, which) {
       const v = view.data.vocab && view.data.vocab.state === "ok" && view.data.vocab.value && view.data.vocab.value.vocabularies ? view.data.vocab.value.vocabularies : {};
       const fam = "screen.action.reply." + which + ".";
@@ -163,10 +162,8 @@ export const action = Object.freeze({
       return out.join("");
     },
     // The states an action may move to from where it stands (actions' state edges).
-    /**
-     * @param {"planned" | "active" | "awaiting_response" | "resolved" | "abandoned"} from the state it stands in
-     * @returns {string[]} the states it may move to; none from a resolved or abandoned action
-     */
+    /** `from`, the state it stands in, is left unstated, as the screen contract takes it.
+     *  @returns {string[]} the states it may move to; none from a resolved or abandoned action */
     moves: function (from) {
       return { planned: ["active", "abandoned"], active: ["awaiting_response", "resolved", "abandoned"],
         awaiting_response: ["active", "resolved", "abandoned"], resolved: [], abandoned: [] }[from] || [];

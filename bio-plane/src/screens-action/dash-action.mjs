@@ -34,8 +34,8 @@ export const dashAction = Object.freeze({
     // R30: whose move it is, from facts the action states: "theirs", "ours" or ""
     /**
      * @param a the action, as the `action` read answers it
-     * @param {string} step where its prepared text stands, as `stepOf` names it ("" for none)
-     * @param {boolean} checkpoint whether a due, unjudged plan checkpoint made the action
+     * `step`: where its prepared text stands, as `stepOf` names it ("" for none) (left unstated, as the screen contract takes it)
+     * `checkpoint`: whether a due, unjudged plan checkpoint made the action (left unstated, as the screen contract takes it)
      * @returns {"theirs" | "ours" | ""}
      */
     whose: function (a, step, checkpoint) {
