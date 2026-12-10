@@ -18,8 +18,8 @@ const isThere = (v) => v !== undefined && v !== null;
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = x[k];
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
@@ -41,6 +41,8 @@ const storeNamespace = async (mf) => {
 };
 /** The probe's own route's answer, read by member (this file's own Store subclass, R2), and the parent's wall time around it.
  *  @typedef {{readonly answer: Members, readonly ms: number}} Called */
+/** A value's members, as a spread takes them: undefined and null have none. @param {unknown} v @returns {Members} */
+const membersOf = (v) => (v !== undefined && v !== null && isThere(v) ? v : {});
 /** A call's printed members: the answer's own, then the wall time. @param {Called} c */
 const line = (c) => ({ ...c.answer, ms: c.ms });
 
@@ -142,9 +144,8 @@ for (const rows of sizes) {
     const t0 = Date.now();
     const r = await stub.fetch(`http://do/__g55/${op}`, { method: "POST", body: JSON.stringify(body) });
     const j = await r.json();
-    if (!isThere(j)) throw new TypeError(`Cannot read properties of ${j} (reading 'error')`);
-    if (j.error) throw new Error(`${op}: ${j.error}`);
-    return { answer: j, ms: Date.now() - t0 };
+    if (at(j, "error")) throw new Error(`${op}: ${at(j, "error")}`);
+    return { answer: membersOf(j), ms: Date.now() - t0 };
   };
   try {
     const seed = await call("seed", { rows, mode });

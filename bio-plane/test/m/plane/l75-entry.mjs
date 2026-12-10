@@ -17,16 +17,24 @@ const present = (v, what) => { if (v === undefined || v === null) throw new Type
 /** A real pause of `ms` milliseconds. @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** A value read by member: a request's body to this entry (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {string} k @returns {unknown} */
+const at = (v, k) => {
+  if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
+  return isThere(v) ? v[k] : undefined;   /* past the line above there is a value, so its member is read */
+};
 /** A list a value holds, its elements read one by one. @typedef {readonly unknown[]} Listed */
 /** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** The keep a request's body names, as acquisition files one (`{sha, parts}`, what `l75.test.mjs` sends): the document's
- *  digest and its parts' digests, each a text; a body that is no object throws the `TypeError` reading its member threw.
+ *  digest and its parts' digests, each a text.
  *  @param {unknown} body @returns {{sha: string | undefined, parts: string[]}} */
 const keepIn = (body) => {
-  if (body === null || typeof body !== "object") throw new TypeError(`Cannot read properties of ${body} (reading 'sha')`);
-  const sha = "sha" in body ? body.sha : undefined, parts = "parts" in body ? body.parts : undefined;
-  return { sha: typeof sha === "string" ? sha : undefined, parts: isList(parts) ? parts.map(String) : [] };
+  const sha = at(body, "sha"), parts = at(body, "parts");
+  return { sha: typeof sha === "string" ? sha : undefined, parts: parts !== undefined && parts !== null && isList(parts) ? parts.map(String) : [] };
 };
 
 /** @param {ArrayBuffer} buf */

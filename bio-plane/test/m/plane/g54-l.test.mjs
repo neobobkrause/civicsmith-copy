@@ -19,8 +19,8 @@ const isThere = (v) => v !== undefined && v !== null;
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = x[k];
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = isThere(x) ? x[k] : undefined;   /* past the line above there is a value, so its member is read */
   }
   return x;
 };
