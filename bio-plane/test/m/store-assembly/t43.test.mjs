@@ -23,10 +23,37 @@ import { renderPageToPixels } from "../../../../pdf-worker/src/pagepixels.mjs";
 import { renderPictureToPixels } from "../../../../pdf-worker/src/picturepixels.mjs";
 import { pageRefusal } from "../../../../pdf-worker/test/pdf-pixels-fixtures.mjs";   /* pdf-pixels' published refusals, made by its real renderers */
 
+/** @import { PictureOptions } from "../../../../pdf-worker/src/picturepixels.mjs" */
+/** @import { PageSource } from "../../../../pdf-worker/src/pagepixels.mjs" */
+/** agent-worker's `/transcribe` stand-in: the requests it was sent, and its door.
+ *  @typedef {{readonly seen: unknown[], readonly fetch: (u: string | URL | Request, init: {readonly body: string}) => Promise<Response>}} AgentWorkerStandIn */
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** The base64 text at `path` in an answer, as bytes; it must be text.
+ *  @param {unknown} v @param {...(string | number)} path @returns {Buffer} */
+const bytesAt = (v, ...path) => {
+  const text = at(v, ...path);
+  assert.ok(typeof text === "string", `${path.join(".")} is base64 text`);
+  return Buffer.from(text, "base64");
+};
+
+/** @param {string} rel */
 const fixture = (rel) => new Uint8Array(readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
 const PHOTO = fixture("./fixtures/t43-photo-o6.jpg");
 const PAGE_PNG = fixture("./fixtures/t43-page.png");
 const SCAN = fixture("../../../../pdf-worker/test/fixtures/scan-dct-page.pdf");
+/** @param {Uint8Array} b */
 const shaOf = (b) => createHash("sha256").update(b).digest("hex");
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const SENTINEL = "sk-ant-SENTINEL-T43-0000";
@@ -35,6 +62,7 @@ const PASSED = { part: "transcribe", set: "t43-set", set_version: 1, false_alarm
                  at: "2026-10-01T00:00:00Z" };
 
 /* A PNG's IHDR: width, height, bit depth and colour type (0 grey, 2 colour). */
+/** @param {Uint8Array} png */
 function ihdr(png) {
   const b = Buffer.from(png);
   assert.deepEqual([...b.subarray(0, 8)], PNG_SIG, "a PNG");
@@ -47,6 +75,7 @@ function ihdr(png) {
 /* (T51; K3807) the registry is the design's (`wizard-scripts`' `SCREEN_REGISTRY`): the `document` screen carries what the
    old `bundle` screen did, and lists the acts itself. `reading` is no act of that screen in the registry. */
 const NEW_ACTS = ["pagetranscribe", "transcribe"];
+/** @param {ReadonlyArray<{readonly id: string, readonly acts: readonly string[]}>} screens the screens, as this check reads them */
 const missingFrom = (screens) => {
   const doc = screens.find((s) => s.id === "document");
   return doc ? NEW_ACTS.filter((a) => !doc.acts.includes(a)) : NEW_ACTS;
@@ -74,9 +103,10 @@ test("R57 (T43; N853b; K2716): TRANSCRIBE_PICTURE_EDGE is exported, 1,568 px, an
 });
 
 test("R57 (T43; N853b): a page the page renderer answers NOT_A_PDF for is rendered by renderPictureToPixels(bytes, page, {maxEdge: TRANSCRIBE_PICTURE_EDGE, grey: true}); a JPEG photo's page 0 is sent as pdf-pixels' upright grey PNG, its long edge at most 1,568 px", async () => {
+  /** @type {List} the pages rendered, read member by member */
   const out = await renderPages(PHOTO, [0]);
-  assert.deepEqual(out.map((p) => [p.page, p.media_type]), [[0, "image/png"]]);
-  const sent = Buffer.from(out[0].data, "base64");
+  assert.deepEqual(out.map((p) => [at(p, "page"), at(p, "media_type")]), [[0, "image/png"]]);
+  const sent = bytesAt(out, 0, "data");
   const expected = await renderPictureToPixels(PHOTO, 0, { maxEdge: TRANSCRIBE_PICTURE_EDGE, grey: true });
   assert.equal(expected.ok, true, JSON.stringify(expected));
   assert.ok(sent.equals(Buffer.from(expected.bytes)), "the picture renderer's PNG, as it made it");
@@ -86,24 +116,28 @@ test("R57 (T43; N853b): a page the page renderer answers NOT_A_PDF for is render
   assert.ok(h.height > h.width, "Orientation 6 turned upright: portrait");
   assert.ok(!sent.equals(Buffer.from(PHOTO)), "never the member's file itself (agent-worker R63)");
   /* a PNG upload is rendered the same way: grey, its 800 px edge unreduced */
+  /** @type {List} the pages rendered, read member by member */
   const png = await renderPages(PAGE_PNG, [0]);
-  const hp = ihdr(Buffer.from(png[0].data, "base64"));
+  const hp = ihdr(bytesAt(png, 0, "data"));
   assert.deepEqual([hp.colour, hp.width, hp.height], [0, 800, 600]);
   /* the options handed to the picture renderer, and only after NOT_A_PDF */
+  /** @type {Array<[number, PictureOptions | undefined]>} */
   const asked = [];
+  /** @param {Uint8Array | ArrayBuffer | PageSource} b @param {number} page @param {PictureOptions} [opts] */
   const spy = async (b, page, opts) => { asked.push([page, opts]); return renderPictureToPixels(b, page, opts); };
   await renderPages(PHOTO, [0], renderPageToPixels, spy);
   assert.deepEqual(asked, [[0, { maxEdge: 1568, grey: true }]]);
   /* negative control: without the fall-back (the page renderer alone) the photo is not sent */
   const pdfOnly = await renderPageToPixels(PHOTO, 0, { decodeDct: true });
-  assert.deepEqual([pdfOnly.ok, pdfOnly.reason], [false, "NOT_A_PDF"]);
+  assert.deepEqual([pdfOnly.ok, at(pdfOnly, "reason")], [false, "NOT_A_PDF"]);
 });
 
 test("R57 (T43; N853b): the picture renderer's refusals, and a throw, leave the page unread; a page renderer refusal other than NOT_A_PDF never reaches the picture renderer; a PDF page renders as before, byte for byte", async () => {
   /* a picture's page 1 does not exist (NO_SUCH_PAGE): unread, page 0 sent */
+  /** @type {List} the pages rendered, read member by member */
   const two = await renderPages(PHOTO, [1, 0]);
-  assert.deepEqual(two.map((p) => p.page), [0]);
-  assert.equal((await renderPictureToPixels(PHOTO, 1, { maxEdge: 1568, grey: true })).reason, "NO_SUCH_PAGE");
+  assert.deepEqual(two.map((p) => at(p, "page")), [0]);
+  assert.equal(at(await renderPictureToPixels(PHOTO, 1, { maxEdge: 1568, grey: true }), "reason"), "NO_SUCH_PAGE");
   /* bytes neither PDF nor picture: NOT_A_PICTURE, unread */
   assert.deepEqual(await renderPages(new TextEncoder().encode("plain words, no picture"), [0]), []);
   /* a picture renderer that refuses or throws, or answers a PNG over the cap: unread */
@@ -113,39 +147,54 @@ test("R57 (T43; N853b): the picture renderer's refusals, and a throw, leave the 
     assert.deepEqual(await renderPages(PHOTO, [0], renderPageToPixels, picture), []);
   /* another refusal of the page renderer is answered as before: no picture asked */
   let pictured = 0;
-  const count = async (...a) => { pictured++; return renderPictureToPixels(...a); };
+  /** @param {Uint8Array | ArrayBuffer | PageSource} b @param {number} page @param {PictureOptions} [opts] */
+  const count = async (b, page, opts) => { pictured++; return renderPictureToPixels(b, page, opts); };
   const refuse = async () => pageRefusal("PAGE_HAS_TEXT_LAYER");
   assert.deepEqual(await renderPages(PHOTO, [0], refuse, count), []);
   assert.equal(pictured, 0);
   /* control: a PDF page renders as before, byte for byte, the picture renderer never asked */
+  /** @type {List} the pages rendered, read member by member */
   const pdf = await renderPages(SCAN, [0], renderPageToPixels, count);
   const before = await renderPageToPixels(SCAN, 0, { decodeDct: true });
-  assert.ok(Buffer.from(pdf[0].data, "base64").equals(Buffer.from(before.bytes)));
+  assert.ok(before.ok, "the page renderer renders the scan");
+  assert.ok(bytesAt(pdf, 0, "data").equals(Buffer.from(before.bytes)));
   assert.equal(pictured, 0);
 });
 
 /* The evidence bucket, in memory. */
 function bucket() {
-  const held = new Map();
+  /** @type {Array<[string, Uint8Array]>} none held at first */
+  const none = [];
+  const held = new Map(none);
+  /** @param {string} k @param {Uint8Array} b */
   const object = (k, b) => ({ key: k, size: b.length, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) });
   return { held,
+    /** @param {string} k @param {Uint8Array} v */
     async put(k, v) { held.set(k, v); return { key: k, size: v.length }; },
-    async get(k) { return held.has(k) ? object(k, held.get(k)) : null; },
-    async head(k) { return held.has(k) ? { key: k, size: held.get(k).length } : null; },
+    /** @param {string} k */
+    async get(k) { const b = held.get(k); return held.has(k) && b !== undefined ? object(k, b) : null; },
+    /** @param {string} k */
+    async head(k) { return held.has(k) ? { key: k, size: held.get(k)?.length } : null; },
+    /** @param {string} k */
     async delete(k) { held.delete(k); },
     async list() { return { objects: [...held.keys()].map((key) => ({ key })), truncated: false }; } };
 }
 /* agent-worker's `/transcribe`, recording every request. */
 function agentWorker() {
+  /** @type {unknown[]} */
   const seen = [];
-  return { seen, fetch: async (u, init) => { const body = JSON.parse(init.body); seen.push(body);
+  return { seen, fetch: async (/** @type {string | URL | Request} */ u, /** @type {{readonly body: string}} */ init) => {
+    const body = JSON.parse(init.body); seen.push(body);
+    const pages = at(body, "pages");
+    assert.ok(isList(pages), "a transcription asks its pages");
     return new Response(JSON.stringify({ ok: true, engine: "claude-test", version: null,
-      pages: body.pages.map((p) => ({ page: p.page, text: `the AI's words on page ${p.page}` })), not_transcribed: [],
+      pages: pages.map((p) => ({ page: at(p, "page"), text: `the AI's words on page ${at(p, "page")}` })), not_transcribed: [],
       usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: 0.01 },
-      calls: body.pages.length }), { status: 200, headers: { "content-type": "application/json" } }); } };
+      calls: pages.length }), { status: 200, headers: { "content-type": "application/json" } }); } };
 }
 /* An assembled store over a fresh storage with a one-matter set passed, `ann` holding an API-key account, and `bytes` filed as an
    uploaded capture with its reading (one page, not read as text), as a promotion leaves it. */
+/** @param {Uint8Array} bytes @param {AgentWorkerStandIn} worker */
 async function planeHolding(bytes, worker) {
   const evidence = bucket();
   const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t43-test", CAPTURES: evidence, AGENT_WORKER: worker };
@@ -167,33 +216,39 @@ async function planeHolding(bytes, worker) {
   const w = extractionOf(ctx).writeReading({ bundleId: "B-T43", captureSha: d, reading: { content_type: "generic", reader_version: 1,
     read_from_text: false, found: false, entities: [], facts: {}, at: "2026-09-01T00:00:00Z", basis: "b", text_source: null,
     page_count: 1 } });
-  assert.notEqual(w && w.ok, false, JSON.stringify(w));
+  assert.notEqual(at(w, "ok"), false, JSON.stringify(w));
+  /** @param {string} path @returns {Promise<unknown>} */
   const call = async (path) => {
     const op = new URL("http://do" + path).pathname.slice(1);
-    return JSON.parse(JSON.stringify(await s.routes(new URL("http://do" + path), null)[op]() ?? null));
+    const arm = s.routes(new URL("http://do" + path), null)[op];
+    assert.ok(arm, `the route map holds ${op}`);
+    return JSON.parse(JSON.stringify(await arm() ?? null));
   };
   return { d, call };
 }
+/** @param {string} d */
 const stamps = (d) => `/pagetranscribe?sha256=${d}&cls=member&session=1&caps=contribute&viewer=member:ann&author=member:ann&store=bio`;
 
 test("R57 (T43; N853b; extraction R73): end to end on the object, a member's pagetranscribe of an uploaded JPEG posts its page 0 to agent-worker as one grey PNG whose long edge is at most 1,568 px; control: a PDF scan's page is posted as before, byte for byte", async () => {
   const worker = agentWorker();
   const x = await planeHolding(PHOTO, worker);
   const r = await x.call(stamps(x.d));
-  assert.equal(r.status, 200, JSON.stringify(r));
-  assert.equal(r.body.transcription.performed, true, JSON.stringify(r.body));
-  assert.deepEqual(r.body.transcription.pages, [0]);
+  assert.equal(at(r, "status"), 200, JSON.stringify(r));
+  assert.equal(at(r, "body", "transcription", "performed"), true, JSON.stringify(at(r, "body")));
+  assert.deepEqual(at(r, "body", "transcription", "pages"), [0]);
   assert.equal(worker.seen.length, 1);
-  const pages = worker.seen[0].pages;
-  assert.deepEqual(pages.map((p) => [p.page, p.media_type]), [[0, "image/png"]]);
-  const h = ihdr(Buffer.from(pages[0].data, "base64"));
+  const pages = at(worker.seen[0], "pages");
+  assert.ok(isList(pages), "the posted request names its pages");
+  assert.deepEqual(pages.map((p) => [at(p, "page"), at(p, "media_type")]), [[0, "image/png"]]);
+  const h = ihdr(bytesAt(pages, 0, "data"));
   assert.equal(h.colour, 0, "grey");
   assert.ok(Math.max(h.width, h.height) <= 1568 && h.height > h.width, `${h.width}×${h.height}`);
   /* control: a PDF scan's page is the page renderer's PNG, unchanged by the picture route */
   const pw = agentWorker();
   const y = await planeHolding(SCAN, pw);
   const ry = await y.call(stamps(y.d));
-  assert.equal(ry.body.transcription.performed, true, JSON.stringify(ry.body));
+  assert.equal(at(ry, "body", "transcription", "performed"), true, JSON.stringify(at(ry, "body")));
   const before = await renderPageToPixels(SCAN, 0, { decodeDct: true });
-  assert.ok(Buffer.from(pw.seen[0].pages[0].data, "base64").equals(Buffer.from(before.bytes)));
+  assert.ok(before.ok, "the page renderer renders the scan");
+  assert.ok(bytesAt(pw.seen[0], "pages", 0, "data").equals(Buffer.from(before.bytes)));
 });

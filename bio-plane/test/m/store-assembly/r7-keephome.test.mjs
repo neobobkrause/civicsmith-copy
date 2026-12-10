@@ -12,25 +12,35 @@ const { readHeldAnswer: { noHome, read: readDone } } = await import("../extracti
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 
+/** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
+/** A store whose keep ends in `home`'s reading; the digests the reading was asked for (`read`), held beside the store.
+ *  @param {boolean} home */
 async function world(home) {
   const x = await store({});
   const parts = [sha("part one"), sha("part two")], whole = sha("the whole");
   recordOf(x.ctx).evidenceStore = () => ({ putFromParts: async () => ({ ok: true }) });
-  x.read = [];
-  extractionOf(x.ctx).readHeld = async (a) => { x.read.push(a.sha); return home ? readDone() : noHome(); };
+  /** @type {unknown[]} */
+  const read = [];
+  extractionOf(x.ctx).readHeld = async (a) => {
+    assert.ok(a, "the reading is asked with its arguments");
+    read.push(a.sha);
+    return home ? readDone() : noHome();
+  };
   await pendingOf(x.ctx).keepLater({ sha: whole, parts });
   await pendingOf(x.ctx).consumer().tick(Date.now() + 1000);
-  return { x, whole, rows: pendingOf(x.ctx).list() };
+  /** @type {unknown} the rows the ledger still holds */
+  const rows = pendingOf(x.ctx).list();
+  return { x, read, whole, rows };
 }
 test("R64 R73 (G79): a keep that ends before the document is filed (no home) ends owing nothing: no keep row, no reading row", async () => {
-  const { x, rows, whole } = await world(false);
-  assert.deepEqual(x.read, [whole], "the reading was asked once, in the keep's tick");
+  const { read, rows, whole } = await world(false);
+  assert.deepEqual(read, [whole], "the reading was asked once, in the keep's tick");
   assert.deepEqual(rows, []);
 });
 test("R64 R73 (G79) control: a keep whose document is filed (a home) still reads at once and ends", async () => {
-  const { x, rows, whole } = await world(true);
-  assert.deepEqual(x.read, [whole]);
+  const { read, rows, whole } = await world(true);
+  assert.deepEqual(read, [whole]);
   assert.deepEqual(rows, []);
 });
 test("R64 R73 (G79) control: a transient failure of the reading after a keep still leaves the reading owed", async () => {
@@ -40,5 +50,5 @@ test("R64 R73 (G79) control: a transient failure of the reading after a keep sti
   extractionOf(x.ctx).readHeld = async () => ({ ok: false, reason: "STORE_DOWN" });
   await pendingOf(x.ctx).keepLater({ sha: sha("w2"), parts: [sha("p")] });
   await pendingOf(x.ctx).consumer().tick(Date.now() + 1000);
-  assert.deepEqual(pendingOf(x.ctx).list().map((r) => [r.kind, r.state]), [["reading", "owed"]]);
+  assert.deepEqual(pendingOf(x.ctx).list().map((/** @type {{readonly kind?: unknown, readonly state?: unknown}} */ r) => [r.kind, r.state]), [["reading", "owed"]]);
 });
