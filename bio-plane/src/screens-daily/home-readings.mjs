@@ -17,6 +17,11 @@ export function homeReadings(cs, view, d) {
     return { state: "failed", refusal: { code: code, words: cs.esc(f.translation || code), fields: f } };
   };
   // A read made as the screen draws: once per key and query, kept in page memory, drawn on arrival.
+  /**
+   * @param {string} key its place in page memory
+   * @param {"casedrafts" | "reviewcopy" | "publishedcase"} op the op read, written out
+   * @param {{[field: string]: string}} query the read's query
+   */
   const later = function (key, op, query) {
     const L = ui.later || (ui.later = {});
     const q = JSON.stringify(query);
@@ -31,6 +36,7 @@ export function homeReadings(cs, view, d) {
     }
     return L[key];
   };
+  /** @param {string} key the list's member in the answer, written out */
   const list = function (v, key) { return v && Array.isArray(v[key]) ? v[key] : []; };
   const count = function (n) { return typeof n === "number" && isFinite(n) ? n : null; };
 
@@ -49,6 +55,7 @@ export function homeReadings(cs, view, d) {
   // Cases: the distinct case ids of `publishedlist`'s case rows (public-read R2, R29).
   const published = ok(data.published);
   const editions = list(published, "cases").filter(function (c) { return c && c.case_id; });
+  /** @type {string[]} the cases, by id, each once */
   const caseIds = [];
   editions.forEach(function (c) { if (caseIds.indexOf(String(c.case_id)) < 0) caseIds.push(String(c.case_id)); });
   if (published) out.investigation.rds.push(rd(caseIds.length, "screen.home.rd.case", "screen.home.rd.cases"));
@@ -58,6 +65,7 @@ export function homeReadings(cs, view, d) {
   // draft): the latest edition's line, and a line for each case with a draft shared until a date, with the recipients' comments to
   // answer (review R14: a grant is live while unrevoked and unlapsed, its `until` its end).
   if (published) {
+    /** @type {{[caseId: string]: {until: string, comments: number}}} each case's drafts shared for review: the latest end, and the comments to answer */
     const byCase = {};
     // C14 (P2.2; project-roster R42): the roster row says whether a draft is shared for review (`shared_drafts.count`), so only the projects
     // that hold one are asked for their drafts; a row answering `null` (not known, or seen only at existence) is not read one by one.
@@ -78,17 +86,22 @@ export function homeReadings(cs, view, d) {
         if (!live.length) return;
         const id = String(x.case.case_id);
         const e = byCase[id] || (byCase[id] = { until: "", comments: 0 });
-        const until = live.map(function (g) { return String(g.until); }).sort().pop();
+        const until = live.map(function (g) { return String(g.until); }).sort().pop() || "";
         if (until > e.until) e.until = until;
         e.comments += list(cp.value, "comments").filter(function (c) { return c && c.author_kind === "recipient"; }).length;
       });
     });
+    /** @param {string} id the case's id */
     const latestOf = function (id) {
       const mine = editions.filter(function (c) { return String(c.case_id) === id; });
       return mine.length ? mine.reduce(function (a, c) { return Number(c.edition) > Number(a.edition) ? c : a; }) : null;
     };
     const newest = editions.length ? editions.reduce(function (a, c) {
       return String(c.published_at || c.signed_at || "") > String(a.published_at || a.signed_at || "") ? c : a; }) : null;
+    /**
+     * @param {string} id the case's id
+     * @param {{until: string, comments: number} | null | undefined} draft its drafts shared for review, or none
+     */
     const lineFor = function (id, latest, draft) {
       let name = id;
       if (latest) {
@@ -125,7 +138,9 @@ export function homeReadings(cs, view, d) {
   if (clocks) {
     const by = clocks.by_owed && typeof clocks.by_owed === "object" ? clocks.by_owed : {};
     out.action.rds.push(rd(count(clocks.total), "screen.home.rd.clock", "screen.home.rd.clocks"));
-    [["group", "screen.home.area.ourmove"], ["body", "screen.home.area.theirmove"]].forEach(function (k) {
+    /** @type {[string, string][]} each side that owes, written out, with its line's word key */
+    const sides = [["group", "screen.home.area.ourmove"], ["body", "screen.home.area.theirmove"]];
+    sides.forEach(function (k) {
       const o = by[k[0]];
       if (o && typeof o === "object" && count(o.count) && typeof o.next === "string" && o.next) {
         out.action.lines.push(cs.w(k[1], { n: String(o.count), date: { html: cs.date(o.next) } }));
@@ -149,7 +164,9 @@ export function homeReadings(cs, view, d) {
   if (d.admin) {
     const map = ok(data.security);
     if (map) {
-      const key = { ordinary: "ordinary", raised: "raised", high: "high" }[String(map.level || "").toLowerCase()];
+      /** @type {{[level: string]: string}} the levels, written out */
+      const LEVELS = { ordinary: "ordinary", raised: "raised", high: "high" };
+      const key = LEVELS[String(map.level || "").toLowerCase()];
       if (key) out.administration.rds.push('<span class="mk-rd"><b>' + cs.w("screen.home.rd.level." + key) + "</b> " + cs.w("screen.home.rd.security") + "</span>");
     } else if (failed(data.security)) out.administration.fails.push(data.security);
   }

@@ -17,7 +17,7 @@ async function roster() {
   await w.recipes.questions(ann, one, 2);
   await w.recipes.questions(ann, three, 1);
   const draft = await ann.act("casedraft", { body: { project: three, statement: "A draft for review"} });
-  await ann.act("reviewgrant", { body: { draft: draft.draftId, recipient: "A neighbour", until: new Date(w.now() + 5 * 86400000).toISOString() } });
+  await ann.act("reviewgrant", { body: { draft: draft.draftId, recipient: "A neighbour", until: new Date(Number(w.now()) + 5 * 86400000).toISOString() } });
   const stranded = await w.recipes.project(mo, "Stranded plans");
   await mo.act("projectvisibilityset", { query: { projectId: stranded, setting: "hidden", reason: "mine for now" } });
   await ann.act("memberset", { body: { memberId: "mo", status: "revoked" } });

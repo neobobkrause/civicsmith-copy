@@ -12,7 +12,7 @@ const P = (kind, name, extra = {}) => ({ kind, name, does: `What ${name} does.`,
 const EVERY = [P("tipline", "Ledger tips"), P("legalaid", "Legal Aid Line"), P("agency", "Civil Rights Department"), P("selfhelp", "Self-Help Center"),
   P("agency", "Labor Commissioner"), P("representative", "District 3 office"), P("service", "Town 311")];
 const door = (pointer) => ok({ ok: true, scripts: [], doors: [{ door: "elsewhere", scripts: [], opens: "elsewhere" }], routes: [{ route: "project" }, { route: "elsewhere", pointer }] });
-const unesc = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+const unesc = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
 const KIND = (k) => word(`elsewhere.kind.${k}`);
 const heads = (p) => main(p).querySelectorAll("section > h2").map((h) => h.textContent);
 

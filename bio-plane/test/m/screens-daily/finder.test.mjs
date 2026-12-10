@@ -10,10 +10,11 @@ import assert from "node:assert/strict";
 import { storeWorld } from "../store-request/fixtures.mjs";
 import { open as openRaw, ok, refused, text, ops, button, press, beside, last, main, screen, word, hasWord, settle } from "./page.mjs";
 import { SESSION_OPS } from "../../../src/op-declarations/index.mjs";
+import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
 import { SCREENS } from "./page.mjs";
 
 const HITS = ok({ total: 3, hits: [
-  { bundle_id: "INF-1", title: "Public Works work orders, FY2025", grade: "B", snippet: "pothole [work orders]" },
+  { bundle_id: "INF-1", title: "Public Works work orders, FY2025", grade: "B", snippet: "pothole " + MARK_OPEN + "work orders" + MARK_CLOSE },   // the match between the plane's marks
   { bundle_id: "INF-2", title: "Memo 88-31 on stormwater", snippet: "within seven calendar days" },
   { bundle_id: "INF-3", title: "Report to council", grade: "C" },
 ] });
