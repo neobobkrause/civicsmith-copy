@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { ok, refusedIn } from "../interface-shell/harness.mjs";
 import { main, actsIn, button, fill, press, word, hasWord, drew, notDrew, dayOf } from "./fixtures.mjs";
-import { inWorld, openAs, settled, readHeld, rewrite } from "./world.mjs";
+import { inWorld, openAs, settled, settledUntil, readHeld, rewrite } from "./world.mjs";
 
 /** Two people the record follows and a tie one declared to the other (a `proxy_for`, a declared step with no source), by the members' own acts. */
 async function declaredTie(me) {
@@ -265,6 +265,8 @@ test("R2 exploreverify \"Check this chain\" sends the drawn path as chain (explo
   fill(rederived, { "explore-at": START });
   await press(rederived, "explore");
   await press(rederived, "exploreverify", { within: longest(rederived) });
+  /* the check's answer passes through the rewritten door, so the page is waited on until it has drawn it */
+  await settledUntil(rederived, () => main(rederived).querySelector(`[data-verified="${ai}"]`));
   drew(main(rederived).querySelector(`[data-verified="${ai}"]`), "screen.explore.verify.hop.holds");
   /* a tampered hop: a fault the check is made to answer */
   const t = await walked(world, me, C, { plane: { exploreverify: ok({ ok: true, matches: false, lead: false, hops: [{ id: chain(a)[1].id, matches: false }] }) } });
