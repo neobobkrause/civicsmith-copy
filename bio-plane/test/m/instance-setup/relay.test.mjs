@@ -70,8 +70,11 @@ const RELAYS = [
   ["cpuProbeOp's state read after the run", "cpuprobestate", 2, (s, h) => cpuProbeOp(s.stub, { probe: probe(s.burned) }, h)],
 ];
 
-/** @param {Relay} relay @param {ReplyKind} kind @param handed the door's functions, `storeRefusal` handed or not (its kind waits on
- *  the fixture's `io`, which does not yet state `DoorIo`) */
+/** The door's functions as the plane hands them, `storeRefusal` handed or not, each with its label.
+ *  @type {[string, DoorIo][]} */
+const HANDINGS = [["storeRefusal handed", io], ["storeRefusal not handed", ioLegacy]];
+
+/** @param {Relay} relay @param {ReplyKind} kind @param {DoorIo} handed the door's functions, `storeRefusal` handed or not */
 async function drive([name, path, nth, call], kind, handed) {
   const s = { ...(await relayStore(path, REPLIES[kind], nth)), burned: { n: 0 } };
   const r = await read(await call(s, handed));
@@ -79,7 +82,7 @@ async function drive([name, path, nth, call], kind, handed) {
 }
 
 test("R43 the store's own refusal (ok false below 500) behind each relay is answered with the store's status, code and sentence, never STORE_DID_NOT_ANSWER, whether or not the plane hands storeRefusal", async () => {
-  for (const relay of RELAYS) for (const [label, handed] of [["storeRefusal handed", io], ["storeRefusal not handed", ioLegacy]]) {
+  for (const relay of RELAYS) for (const [label, handed] of HANDINGS) {
     const r = await drive(relay, "refused", handed);
     assert.equal(r.status, 400, `${relay[0]}, ${label}`);
     assert.deepEqual(r.body, REPLIES.refused.body, `${relay[0]}, ${label}`);
@@ -90,7 +93,7 @@ test("R43 the store's own refusal (ok false below 500) behind each relay is answ
 });
 
 test("R43 a reply that is no answer behind each relay is 502 STORE_DID_NOT_ANSWER: the store's stack never leaves (control-plane R30), its correlation id is carried when it gave one, and there is no correlation key when it gave none", async () => {
-  for (const relay of RELAYS) for (const [label, handed] of [["storeRefusal handed", io], ["storeRefusal not handed", ioLegacy]]) {
+  for (const relay of RELAYS) for (const [label, handed] of HANDINGS) {
     const at = `${relay[0]}, ${label}`;
     const stack = await drive(relay, "stack", handed);
     assert.ok(stack.body && typeof stack.body === "object" && "ok" in stack.body && "reason" in stack.body, at);

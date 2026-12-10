@@ -43,7 +43,9 @@ test("R100 groupdomainset answers the website file the verifier accepts: its pat
   assert.equal(r.ok, true);
   assert.ok(r.well_known);
   assert.equal(r.well_known.path, GROUP_WELL_KNOWN_PATH);
-  assert.equal(w.prov.fetched[0].url, `https://${DOMAIN}${r.well_known.path}`, "the verifier fetches the path the answer names");
+  const fetched = w.prov.fetched[0];
+  assert.ok(fetched);   /* the verifier's request, read next */
+  assert.equal(fetched.url, `https://${DOMAIN}${r.well_known.path}`, "the verifier fetches the path the answer names");
   assert.deepEqual(r.well_known.body, { instance: ADDR, group: "river-town" });
   assert.deepEqual(Object.keys(r.well_known).sort(), ["body", "path"]);
   assert.equal("well_known_detail" in r, false, "a file stated states no reason");
