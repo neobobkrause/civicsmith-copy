@@ -1774,7 +1774,14 @@ export function textWordsFor(given, keptUnits = undefined, { budget, all: held }
 /* R51: a paragraph of an HTML page is its words with the runs of white space one space; the tab that tells a row's cells apart (html.mjs) stays, so a table keeps its columns */
 /** @param {string} p @returns {string} */
 const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]+|[ ]+$/g, "");
-/** @import { EvidenceStore, EvidenceObject } from '../record-core/index.mjs' */
+/** @import { EvidenceObject } from '../record-core/index.mjs' */
+/**
+ * The evidence store as `read` and its pieces use it (R24): only the members their code calls, `get` for an object or a range of
+ * it and, where the store has one, `head` for its size. record-core's `EvidenceStore` is one.
+ * @typedef {object} ReadStore
+ * @property {(digest: unknown, options?: {range?: unknown} | null) => Promise<EvidenceObject | null>} get
+ * @property {(digest: unknown) => Promise<unknown>} [head]
+ */
 /** @import { OpenedRange } from '../pdfstructure.mjs' */
 /** @import { Detection } from '../formats.mjs' */
 /** @import { DecodedText } from '../ooxml.mjs' */
@@ -1886,7 +1893,6 @@ const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]
  * @property {number} read_through
  * @property {number} total
  */
-/** @typedef {{units: number, words: number, pages?: number[]}} PieceCount what a piece holds */
 /**
  * @typedef {object} TextPieceAnswer one piece of a text read as text (R40)
  * @property {undefined} [refused]
@@ -1894,7 +1900,7 @@ const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]
  * @property {Grain} grain
  * @property {TextAt | null} at
  * @property {PieceFields} fields
- * @property {PieceCount} piece
+ * @property {PieceCounts} piece
  */
 /**
  * @typedef {object} ListPieceAnswer one piece of a list of units (R40)
@@ -1902,7 +1908,7 @@ const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]
  * @property {TextUnit[]} units
  * @property {number} next
  * @property {PieceFields} fields
- * @property {PieceCount} piece
+ * @property {PieceCounts} piece
  */
 /**
  * @typedef {object} WindowPiece a later piece read from a byte window (R40, G68)
@@ -1910,7 +1916,7 @@ const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]
  * @property {undefined} [gone]
  * @property {TextUnit[]} units
  * @property {PieceFields} fields
- * @property {PieceCount} piece
+ * @property {PieceCounts} piece
  * @property {{words_total: number}} [facts] the document's words, stated by the last piece of a read by range (R35, R57)
  */
 /** @typedef {{refused?: undefined, gone: true}} PieceGone the object is no longer held (R40) */
@@ -2474,10 +2480,10 @@ function rangeCursorIn(cursor, { sha }) {
 
 /* One piece of a PDF's range text: the units of the pages the range holds (seq the page, as a whole read numbers them),
    within the budget; `next` is the first page not yet read. */
-/* Its answer is left unstated: the page a unit names is the PDF's, which the units' kind cannot say (`extent.page`). */
 /**
  * @param {unknown} i2text an I2 text
  * @param {{sha: string, from: number, count: number, total: number, budget: number, maxUnits: number}} options
+ * @returns {{units: TextUnit[], from: number, next: number, fields: PieceFields, piece: PieceCounts}}
  */
 function rangePieceAnswer(i2text, { sha, from, count, total, budget, maxUnits }) {
   /* a PDF range's unit names its page, which `allUnitsOf` writes as a number (`pdf-page`: the page's own, else its place) and
@@ -2551,7 +2557,7 @@ function listPieceAnswer(plan, { sha, cursor, budget, maxUnits }) {
    `readRange` answers the bytes that exist (a range past the end answers fewer, one at or past it none) or `{ok: false, reason}`,
    and never throws; `reads` counts the ranges asked, `[offset, length]` each. */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {ReadDocument | null} doc
  * @returns {CaptureRangeSource}
  */
@@ -2747,7 +2753,7 @@ function completeRunsEnd(vis, grain) {
    `at` is textPiece's resume point (the scan offset in characters, the next `para`, `seq` and run), `through` the UTF-8 bytes of
    the text before it. The text is the object's bytes decoded without loss (valid UTF-8; a BOM only at its start). */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {{sha: string, bytes: unknown, text: string, whole: boolean, at: TextAt | null, through: number, grain: Grain}} options
  * @returns {Promise<string | null>}
  */
@@ -2829,7 +2835,7 @@ function openRunPiece(region, { c, complete, room, maxUnits, room0 }) {
    chunks from the window (`openRunPiece`), its cursor marked `md`, so a text of one 50 MB line is read as a text of many lines is: neither holds the file
    whole. `src` is the range source of a capture read by range from its first piece (`ro`): its parts first, never the whole (R45). */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {string} sha
  * @param {TextWindowCursor} c
  * @param {{budget: number, maxUnits: number, windowBytes: number}} ask
@@ -2964,12 +2970,12 @@ function finishScan(st, out) { if (st.cr) { st.cr = false; out.push(st.crAt); } 
    needs, the sheet's lines are not named by row, or its header leaves no room beside a row). `meta` is the plan's entry for the
    block, `read` and `total` the bytes of units before it and in all. Scans the head of the object in the store, as far as the block's
    record (the first piece's size), never the file. */
-/** @param {EvidenceStore | null} evidence @param {CsvCursorArgs} args @returns {Promise<string | null>} */
+/** @param {ReadStore | null} evidence @param {CsvCursorArgs} args @returns {Promise<string | null>} */
 async function csvWindowCursorOf(evidence, args) {
   try { return await csvWindowCursorIn(evidence, args); }
   catch { return null; }   /* the cursor of a window is an improvement: a store that cannot answer a range leaves the piece its cursor of the old kind */
 }
-/** @param {EvidenceStore | null} evidence @param {CsvCursorArgs} args @returns {Promise<string | null>} */
+/** @param {ReadStore | null} evidence @param {CsvCursorArgs} args @returns {Promise<string | null>} */
 async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, meta, next, read, total }) {
   const i2text = /** @type {I2Text | null | undefined} the text the reading holds (an entry's, a member's or a merge's), read member by member as it always was (R2; format-registry states an entry's text `object`) */ (given);
   if (!whole || !meta || !meta.plan || !Number.isInteger(size) || typeof size !== "number" || !i2text || i2text.container !== "csv") return null;
@@ -3019,7 +3025,7 @@ async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, me
 /* `first0` (the entry's answer over the head, for the first piece of a read by range) is left unstated: format-registry states no
    kind for what an entry's `text` answers (the decision "A conversion leaves unstated what a provider cannot yet take"). */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {string} sha
  * @param {CsvWindowCursor} c
  * @param {{budget: number, maxUnits: number, windowBytes: number}} ask
@@ -3185,7 +3191,7 @@ function letterOf(n) { let s = ""; for (let k = Math.max(1, n); k > 0; k = Math.
 
 /* A later piece by a window cursor (R40): `{refused}` or `{gone}` (the object is not held) or the piece's units and fields. */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {string} sha
  * @param {PieceCursor} c
  * @param {{budget: number, maxUnits: number, windowBytes: number}} ask
@@ -3210,7 +3216,7 @@ async function windowTick(evidence, sha, c, ask, doc) {
  */
 const formatOf = (det) => ("format" in det ? det.format : undefined);
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {ReadDocument | null} doc
  * @param {{recorded: unknown, declared: unknown}} options
  * @returns {Promise<CsvRangedHead | null>}
@@ -3246,7 +3252,7 @@ async function csvRangedHead(evidence, doc, { recorded, declared }) {
    a carry (`textWindowTick`), so neither the object nor its text is held whole. UTF-8 and US-ASCII only; another encoding of such a size is stated against the whole-read
    ceiling. `null` when the capture is not one: it is read, or refused, as before. */
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {ReadDocument | null} doc
  * @param {{recorded: unknown, declared: unknown, textual: unknown, charset: string | null | undefined, htmlOnly?: boolean | undefined}} options
  * @returns {Promise<TextRangedHead | null>}
@@ -4149,7 +4155,7 @@ function unreadSentence(kind) {
 /**
  * What the caller hands `read` beside the document (R24, R29, R37, R40, R54, R55, R59): see `read`.
  * @typedef {Object} ReadArgs
- * @property {EvidenceStore | null | undefined} [evidence]
+ * @property {ReadStore | null | undefined} [evidence]
  * @property {ReadEnv | undefined} [env] the fleet bindings PDF_WORKER and OCR_WORKER
  * @property {string | undefined} [storeName]
  * @property {ReaderView | undefined} [view]
@@ -4178,7 +4184,7 @@ function unreadSentence(kind) {
 /**
  * What `read` hands `readInner`: the caller's arguments, and the ask of a read in pieces (null for a whole read).
  * @typedef {Object} ReadInnerArgs
- * @property {EvidenceStore | null} evidence
+ * @property {ReadStore | null} evidence
  * @property {ReadEnv} env
  * @property {string} storeName
  * @property {ReaderView | undefined} view
@@ -4205,7 +4211,7 @@ function unreadSentence(kind) {
  * @property {number} units
  * @property {number} words
  * @property {number} [units_total]
- * @property {number[]} [pages] a PDF range's pages, from and to (G26)
+ * @property {[number, number]} [pages] a PDF range's pages, from and to (G26)
  */
 /**
  * `read`'s answer (R24, R39, R40, R45, R46, R53): the reading; in pieces the units of this piece, how far it read, where the
@@ -4233,7 +4239,7 @@ function unreadSentence(kind) {
    in a sentence (R-SILENT). A page keeps PAGE_KILLED_READER (the PDF's unit is a page). Null when the cursor is not one this steps (it is read as it is). */
 export const UNIT_KILLED_READER = "UNIT_KILLED_READER";
 /**
- * @param {EvidenceStore | null} evidence
+ * @param {ReadStore | null} evidence
  * @param {ReadDocument} doc
  * @param {string} cursor
  * @param {number | undefined} windowBytes
@@ -4394,7 +4400,7 @@ export function completenessOf(counters, { more = false, final = false, refused 
 
 /* R37 (F10): the size of a held object, from the store's `head` when it answers one, else null. */
 /**
- * @param {EvidenceStore} evidence
+ * @param {ReadStore} evidence
  * @param {string} digest
  * @returns {Promise<number | null>}
  */
@@ -4418,7 +4424,7 @@ async function sizeHeld(evidence, digest) {
  * @property {{reason: string, size: number, bound: number, key: string, metric: string}} [stated]
  */
 /**
- * @param {EvidenceStore} evidence
+ * @param {ReadStore} evidence
  * @param {ReadDocument} doc
  * @param {{kind?: string | null, textual?: boolean}} [opts]
  * @returns {Promise<HeldBytes>}
@@ -5177,7 +5183,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * @property {unknown} [maxCells]
  */
 /**
- * @param {EvidenceStore} evidence
+ * @param {ReadStore} evidence
  * @param {ReadDocument | null | undefined} doc
  * @param {CellsAsk} [ask]
  */
