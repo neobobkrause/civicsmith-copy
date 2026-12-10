@@ -9,6 +9,18 @@ import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 import { readEvents, depth } from "./wrap-entry.mjs";
 
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+
 const kit = makeKit({ tag: "r10chain", counting: true });
 after(() => kit.mf.dispose());
 
@@ -20,7 +32,7 @@ test("R60 (ratification; fix round 10): a vouched case signed in one sitting, th
   e.auth = { ...e.auth, "x-wrap-events": "1" };
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
-  assert.equal(res.body.ok, true, kit.gateLine(res));
+  assert.equal(at(res.body, "ok"), true, kit.gateLine(res));
   const events = readEvents({ headers: res.headers });
   assert.ok(events.length > 0, "the request listed its calls");
   const chain = depth(events, (x) => x.kind === "do" || x.kind === "r2");
@@ -31,10 +43,10 @@ test("R60 control (ratification; fix round 10): the answer is the one as before:
   const e = await kit.preparedEdition("r10-ratify-bea", "r10caseb", { vouch: true });
   const { res } = await kit.sitAndSign(e);
   assert.equal(res.status, 200, kit.gateLine(res));
-  const body = res.body.result ?? res.body;
+  const body = rec(at(res.body, "result") ?? res.body);
   for (const k of GOLDEN_KEYS) assert.ok(k in body, `the answer states ${k}`);
   assert.ok("materials_copied" in body && "container" in body, `the answer states materials_copied and container: ${Object.keys(body).join(",")}`);
-  const pub = kit.R(await kit.get(e.auth, { op: "publishedcase", id: e.prepared.caseId }));
-  assert.equal(pub.caseId, e.prepared.caseId);
-  assert.equal(pub.complete, true);
+  const pub = kit.R(await kit.get(e.auth, { op: "publishedcase", id: at(e.prepared, "caseId") }));
+  assert.equal(at(pub, "caseId"), at(e.prepared, "caseId"));
+  assert.equal(at(pub, "complete"), true);
 });

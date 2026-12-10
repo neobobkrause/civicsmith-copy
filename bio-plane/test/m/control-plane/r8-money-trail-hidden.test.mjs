@@ -6,6 +6,18 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
 
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+
 const kit = makeKit({ tag: "r8moneytrail" });
 after(() => kit.mf.dispose());
 const R = kit.R;
@@ -16,19 +28,19 @@ test("R17, R29 (money R12): `max`, who cannot see a project, opens the money tra
   const max = await kit.person("r8moneytrail-max");
   const project = await kit.projectOf(own.auth, "A fenced project with a money trail");
   const made = await kit.post(own.auth, "moneysetcreate", { purpose: "trail", label: LABEL, concerns: project });
-  assert.equal(R(made.body).ok, true, kit.gateLine(made));
-  const trail = R(made.body).set_id;
+  assert.equal(at(R(made.body), "ok"), true, kit.gateLine(made));
+  const trail = at(R(made.body), "set_id");
   assert.ok(trail, "a trail: " + kit.gateLine(made));
   const owner = R(await kit.get(own.auth, { op: "moneyset", id: trail }));
-  assert.equal(owner.found, true, "the owner reads her trail: " + JSON.stringify(owner).slice(0, 300));
-  assert.equal(owner.set.concerns, project);
-  assert.equal(owner.set.label, LABEL);
+  assert.equal(at(owner, "found"), true, "the owner reads her trail: " + JSON.stringify(owner).slice(0, 300));
+  assert.equal(at(owner, "set", "concerns"), project);
+  assert.equal(at(owner, "set", "label"), LABEL);
   /* max is not a member of the owner's hidden project, so he cannot see it */
   const seen = R(await kit.get(max, { op: "moneyset", id: trail }));
   const absent = R(await kit.get(max, { op: "moneyset", id: "MSR-2026-9999" }));
-  assert.equal(seen.found, false, "max is answered as absent: " + JSON.stringify(seen).slice(0, 300));
-  assert.equal(seen.ok, true);
-  assert.deepEqual(Object.keys(seen).sort(), Object.keys(absent).sort(), `the same shape as a trail that does not exist: ${JSON.stringify(seen)} / ${JSON.stringify(absent)}`);
+  assert.equal(at(seen, "found"), false, "max is answered as absent: " + JSON.stringify(seen).slice(0, 300));
+  assert.equal(at(seen, "ok"), true);
+  assert.deepEqual(Object.keys(rec(seen)).sort(), Object.keys(rec(absent)).sort(), `the same shape as a trail that does not exist: ${JSON.stringify(seen)} / ${JSON.stringify(absent)}`);
   const text = JSON.stringify(seen);
-  assert.ok(!text.includes(project) && !text.includes(LABEL), "neither the project nor the label reaches him: " + text.slice(0, 300));
+  assert.ok(!text.includes(String(project)) && !text.includes(LABEL), "neither the project nor the label reaches him: " + text.slice(0, 300));
 });

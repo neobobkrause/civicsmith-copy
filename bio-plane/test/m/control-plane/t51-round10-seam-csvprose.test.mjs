@@ -5,6 +5,25 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { makeKit } from "./r8-kit.mjs";
+/** @import { Auth } from "./r8-kit.mjs" */
+
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+/** A member read as `v?.k` reads it: undefined when the value is missing.
+ * @param {unknown} v
+ * @param {string} k
+ * @returns {unknown}
+ */
+const maybe = (v, k) => (v === null || v === undefined ? undefined : rec(v)[k]);
 
 const kit = makeKit({ tag: "r10csvprose" });
 after(() => kit.mf.dispose());
@@ -16,12 +35,13 @@ const MINUTES = [
   "The meeting adjourned at nine.", ""].join("\n");
 const THREE_COLUMNS = "id,name,amount\n1,Ann,10\n2,Bo,20\n3,Cy,30\n";
 
+/** @param {Auth} auth @param {string} name @param {string} type @param {string} text @returns {Promise<{readonly [k: string]: unknown}>} the document's reading */
 async function upload(auth, name, type, text) {
   const res = await kit.plane(`/api/?op=captureupload&statement=${encodeURIComponent("r10csvprose")}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
     { method: "POST", headers: auth, body: kit.te(text) });
   const body = await res.json();
-  assert.equal(body.result?.ok, true, JSON.stringify(body).slice(0, 400));
-  return body.result.document.reading ?? {};
+  assert.equal(maybe(at(body, "result"), "ok"), true, JSON.stringify(body).slice(0, 400));
+  return rec(at(body, "result", "document", "reading") ?? {});
 }
 
 test("R100 (csv-reader R26): prose with commas on most lines, uploaded as comma-minutes.txt (text/plain), is read as prose: no cells, no dialect (controls: a real CSV named .txt and the prose declared text/csv are tables)", { timeout: 300000 }, async () => {
