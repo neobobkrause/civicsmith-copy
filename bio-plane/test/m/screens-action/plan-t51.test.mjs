@@ -7,15 +7,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, openIn, planIn, optionOn, refusalSentence } from "./world-D.mjs";
 import { open, main, text, ops, press, last, ok, button, fill, choose, refusedIn, beside, W, D, hasWord, DATA_PLANE, ROUTES, PLAN, PLAN_ID, DET, NOW, TODAY } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
+/** The page's plane with the plan's members `o` over the fixture plan's. @param {Readonly<{[member: string]: unknown}>} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
+/** The words of the keys `a` and `b`, one after the other. @param {string} a @param {string} b @returns {string} */
 const two = (a, b) => `${W(a)} ${W(b)}`;
 /* a day `n` days from the page's clock (`page.mjs`' `NOW`), never the wall clock */
+/** @param {number} n @returns {string} */
 const inDays = (n) => new Date(NOW + n * 86400000).toISOString().slice(0, 10);
-const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.getAttribute("value"));
+/** The value of each option of the choice `id`. @param {Page} p @param {string} id @returns {(string | null)[]} */
+const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.getAttribute("value"));
+/** The body of the last request of `op`, without its reason. @param {Page} p @param {string} op */
 const body = (p, op) => { const b = { ...last(p, op).body }; delete b.reason; return b; };
 
 /* ---------- R44 (a): "Add an option" ---------- */
@@ -30,6 +40,7 @@ test("R44 (a): the addressee is sent as the plane's shape for each of the five c
   const p = await open(ROUTES.plan, { ...DATA_PLANE, optionadd: ok({}) });
   const base = { "plan-opt-summary": "Write to them", "plan-opt-category": "awareness", "plan-opt-matter": `outcome:${DET}#STD-1` };
   assert.deepEqual(optionsOf(p, "plan-opt-adk"), ["none", "office", "press", "organisation", "audience"]);
+  /** Each case: the fields filled, and the addressee the page then sends. @type {[Readonly<{[id: string]: string}>, unknown][]} */
   const cases = [
     [{ "plan-opt-adk": "office", "plan-opt-arole": "City Clerk", "plan-opt-abody": "City of Oakland" }, { state: "named", kind: "office", role: "City Clerk", body: "City of Oakland" }],
     [{ "plan-opt-adk": "press", "plan-opt-arole": "Reporter", "plan-opt-abody": "The Daily" }, { state: "named", kind: "press", role: "Reporter", organisation: "The Daily" }],
@@ -79,6 +90,7 @@ test("R44 (a): the tier is sent only when one is chosen ('not assessed yet' send
 });
 
 test("R44 (a): each refusal of 'Add an option' is drawn by its two sentences, beside the act; control: an option the plane takes draws none", async () => {
+  /** Each refusal's code and the keys of its two sentences. @type {[string, string, string][]} */
   const codes = [
     ["OPTION_NO_SUMMARY", "screen.plan.an.option.needs.a.line.saying", "screen.plan.write.one.and.add.it.again"],
     ["OPTION_NO_SUBJECT", "screen.plan.choose.at.least.one.matter.the", "screen.plan.an.option.cannot.serve.a.matter"],
@@ -137,6 +149,7 @@ test("R44 (b): a scenario lays out more than one phase, each with its name, opti
 });
 
 test("R44 (b): each refusal of a scenario is drawn by its two sentences, beside the act; control: a scenario the plane takes draws none", async () => {
+  /** Each refusal's code and the keys of its two sentences. @type {[string, string, string][]} */
   const codes = [
     ["PHASE_OPTION_NOT_CHOSEN", "screen.plan.a.phase.can.hold.only.options", "screen.plan.choose.the.option.first.or.take"],
     ["PHASE_CYCLE", "screen.plan.following.when.each.phase.starts.leads", "screen.plan.no.phase.can.start.after.itself.2"],
@@ -160,8 +173,10 @@ test("R44 (b): each refusal of a scenario is drawn by its two sentences, beside 
 const DATED = { ...PLAN, options: [
   { id: "opt-1", summary: "Public comment", category: "legal", subjects: [`outcome:${DET}#STD-1`], dates: [{ date: "2026-11-30", basis: "law" }], disposition: "open", dispositions: [], action: null },
   { id: "opt-2", summary: "Story with a reporter", category: "awareness", subjects: [`outcome:${DET}#STD-1`], dates: [], disposition: "blocked", dispositions: [{ disposition: "blocked", reason: "no signatures" }], action: null }] };
+/** @type {Readonly<{[disposition: string]: string}>} */
 const labelOf = { done: "screen.plan.dispose.done", blocked: "screen.plan.dispose.blocked", open: "screen.plan.dispose.open", chosen: "screen.plan.choose", declined: "screen.plan.decline" };
-const markBtn = (p, option, disposition) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((b) => b.dataset.option === option && b.dataset.disposition === disposition);
+/** The row button that marks `option` as `disposition`. @param {Page} p @param {string} option @param {string} disposition */
+const markBtn = (p, option, disposition) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.option === option && b.dataset.disposition === disposition);
 
 test("R44 (c): an option can be marked done or blocked, or returned to undecided, each sending its reason; never the mark it already has", async () => {
   const p = await open(ROUTES.plan, { ...withPlan(DATED), optiondispose: ok({}) });
@@ -170,7 +185,9 @@ test("R44 (c): an option can be marked done or blocked, or returned to undecided
   assert.equal(markBtn(p, "opt-2", "blocked"), undefined, "blocked already: no mark blocked");
   assert.ok(markBtn(p, "opt-2", "open"), "a blocked option can be returned to undecided");
   for (const d of ["done", "blocked"]) assert.ok(markBtn(p, "opt-1", d).textContent.replace(/\s+/g, " ").trim().startsWith(W(labelOf[d])), d);
-  for (const [option, d, reason] of [["opt-1", "done", "filed October 9"], ["opt-1", "blocked", "we need 200 signatures first"], ["opt-2", "open", "the signatures came"]]) {
+  /** Each mark: the option, the mark and its reason. @type {[string, string, string][]} */
+  const marks = [["opt-1", "done", "filed October 9"], ["opt-1", "blocked", "we need 200 signatures first"], ["opt-2", "open", "the signatures came"]];
+  for (const [option, d, reason] of marks) {
     await press(p, markBtn(p, option, d), { reason });
     assert.deepEqual(last(p, "optiondispose").body, { plan: PLAN_ID, options: [option], disposition: d, reason }, `${option} ${d}`);
   }
@@ -178,8 +195,8 @@ test("R44 (c): an option can be marked done or blocked, or returned to undecided
   await p.click(p.doc.getElementById("pick-options-opt-1"));
   await p.click(p.doc.getElementById("pick-options-opt-2"));
   const hold = main(p).querySelector(".cs-hold").querySelectorAll('button[data-act="optiondispose"]');
-  assert.deepEqual(hold.map((b) => b.dataset.disposition).sort(), ["blocked", "chosen", "declined", "done", "open"]);
-  await press(p, hold.find((b) => b.dataset.disposition === "done"), { reason: "both done" });
+  assert.deepEqual(hold.map((/** @type {Element} */ b) => b.dataset.disposition).sort(), ["blocked", "chosen", "declined", "done", "open"]);
+  await press(p, hold.find((/** @type {Element} */ b) => b.dataset.disposition === "done"), { reason: "both done" });
   assert.deepEqual(last(p, "optiondispose").body, { plan: PLAN_ID, options: ["opt-1", "opt-2"], disposition: "done", reason: "both done" });
 });
 
@@ -205,6 +222,9 @@ test("R44 (c): each refusal of a decision is drawn by its words beside the act: 
   const inquiry = plan.subjects[0].inquiry;
   const opt = await optionOn(me, plan.id, inquiry);
   const date = "2026-11-30";
+  /** Each case: the refusal's code, how the act is pressed, which button (the choice's, a button naming an option the plan does not
+      hold, or the plan closed after the page drew; else the declining's) and the sentences drawn.
+      @type {[string, {reason: string} | {reason: string, values: Readonly<{[id: string]: string}>}, string | null, string[]][]} */
   const cases = [
     ["PLAN_NO_REASON", { reason: 'a "quoted" reason' }, null, [W("screen.plan.declining.an.option.or.marking.it")]],
     ["REMINDER_REFUSED", { reason: "x", values: { "plan-rem-date": `${opt}|${date}`, "plan-rem-on": "2026-11-27" } }, null, [two("screen.plan.reminders.are.set.only.when.you", "screen.plan.choose.it.or.leave.the.reminder")]],
@@ -258,7 +278,7 @@ test("R53: an option with no summary is named by its place in the list, a phase 
   // the scenario's checkbox, the phase's option list and the started section name them too
   const boxes = p.doc.getElementById("plan-scen-options").textContent.replace(/\s+/g, " ");
   assert.ok(boxes.includes(W("screen.plan.option.unnamed", { n: "1" })) && boxes.includes("Story with a reporter"));
-  const startedRow = main(p).querySelectorAll('a[href^="/app/action/"]').map((a) => a.textContent.trim());
+  const startedRow = main(p).querySelectorAll('a[href^="/app/action/"]').map((/** @type {Element} */ a) => a.textContent.trim());
   assert.ok(startedRow.includes(W("screen.plan.option.unnamed", { n: "3" })), "what a started option became");
   const html = main(p).innerHTML;
   for (const id of ["opt-zzz", "opt-yyy"]) assert.ok(!html.replace(/value="[^"]*"|data-[a-z-]+="[^"]*"|id="[^"]*"/g, "").includes(id), `${id} appears only as a value`);
@@ -293,8 +313,11 @@ test("R53: the Judge control is drawn only once the checkpoint is due, by the pa
 });
 
 test("R53: a judgement is drawn as the words 'met' and 'not met', never the raw value: the judged phase, the control's choices and the check that a judgement leads nowhere", async () => {
+  /** The plane's check that phase p1's checkpoint leads nowhere when judged `outcomes`. @param {string[]} outcomes */
   const unbranched = (outcomes) => ({ check: "unbranched", scenario: 1, phase: "p1", outcomes, says: `phase p1's checkpoint leads nowhere when judged ${outcomes.join(" or ")}` });
-  for (const [outcomes, wanted, unwanted] of [[["met", "not_met"], ["met", "not_met"], []], [["not_met"], ["not_met"], ["met"]], [["met"], ["met"], ["not_met"]]]) {
+  /** Each case: the judgements that lead nowhere, the ones the page names, and the ones it does not. @type {[string[], string[], string[]][]} */
+  const judged = [[["met", "not_met"], ["met", "not_met"], []], [["not_met"], ["not_met"], ["met"]], [["met"], ["met"], ["not_met"]]];
+  for (const [outcomes, wanted, unwanted] of judged) {
     const p = await open(ROUTES.plan, withPlan({ checks: [unbranched(outcomes)] }));
     const t = text(p);
     for (const m of wanted) assert.ok(t.includes(W("action-plans.says.phase_checkpoint_leads", { id: "Phase 1", miss: W(`screen.plan.judged.${m}`) })), `${outcomes}: ${m} by its word`);
@@ -307,7 +330,7 @@ test("R53: a judgement is drawn as the words 'met' and 'not met', never the raw 
   assert.ok(!text(unnamed).includes("p1"));
   // the judge control offers both words; a recorded judgement is drawn by its word
   const p = await open(ROUTES.plan, DATA_PLANE);
-  assert.deepEqual(p.doc.getElementById("plan-judge-1-p1").querySelectorAll("option").map((o) => o.textContent.trim()), [W("screen.plan.judged.met"), W("screen.plan.judged.not_met")]);
+  assert.deepEqual(p.doc.getElementById("plan-judge-1-p1").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()), [W("screen.plan.judged.met"), W("screen.plan.judged.not_met")]);
   const done = await open(ROUTES.plan, withPlan({ scenarios: [{ ...PLAN.scenarios[0], phases: [{ ...PLAN.scenarios[0].phases[0], judgement: { judged: "not_met", note: "late" } }] }] }));
   said(done, "screen.plan.judged.not_met");
   assert.ok(!text(done).includes("not_met"));
@@ -321,7 +344,7 @@ test("R53: a judgement is drawn as the words 'met' and 'not met', never the raw 
 test("R44 (registry): the assistant's help with words is drawn on the option's line and detail and the close note only while the assistant is reachable; control: unreachable draws none", async () => {
   const on = await open(ROUTES.plan, { ...DATA_PLANE, ...REACH, writinghelp: ok({ text: "A worded line" }), optionadd: ok({}) });
   const helps = main(on).querySelectorAll('button[data-act="writinghelp"]');
-  assert.deepEqual(helps.map((b) => [b.dataset.field, b.dataset.id, b.dataset.forop]),
+  assert.deepEqual(helps.map((/** @type {Element} */ b) => [b.dataset.field, b.dataset.id, b.dataset.forop]),
     [["summary", "plan-opt-summary", "optionadd"], ["detail", "plan-opt-detail", "optionadd"], ["note", "plan-close-note", "planclose"]]);
   assert.ok(helps[0].textContent.replace(/\s+/g, " ").trim().startsWith(W("act.writinghelp.label.plan")));
   for (const id of ["plan-opt-summary", "plan-opt-detail", "plan-close-note"]) assert.ok(/\brec\b/.test(on.doc.getElementById(id).getAttribute("class")), `${id} is an own-words field`);
@@ -340,7 +363,8 @@ test("R44 (registry): the assistant's help with words is drawn on the option's l
 
 /* ---------- R44 (DEC-387, B424): the forms' own rows ---------- */
 
-const texts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+/** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
+const texts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
 
 test("R44 (DEC-387): 'Add an option' reads the design's rows: the kinds, who it is directed to, the role and the date, the tier, seeking enforcement and its 'None'; control: the case list is not the table's", async () => {
   const p = await open(ROUTES.plan, { ...DATA_PLANE, optionadd: ok({}) });
@@ -349,7 +373,7 @@ test("R44 (DEC-387): 'Add an option' reads the design's rows: the kinds, who it 
   assert.deepEqual(texts(p, "plan-opt-tier"), [W("screen.plan.option.tier.none"), W("screen.plan.option.tier.1"), W("screen.plan.option.tier.2"), W("screen.plan.option.tier.3")]);
   assert.equal(texts(p, "plan-opt-enforces")[0], W("screen.plan.option.enforce.none"));
   for (const id of ["plan-opt-arole", "plan-opt-date-0", "plan-opt-lobbying-0"]) assert.ok(p.doc.getElementById(id), id);
-  const labelOf = (id) => p.doc.getElementById(id).parentNode.querySelector("label, legend");
+  const labelOf = (/** @type {string} */ id) => p.doc.getElementById(id).parentNode.querySelector("label, legend");
   assert.equal(p.doc.getElementById("plan-opt-arole").parentNode.querySelector("label").textContent.trim(), W("screen.plan.option.role"));
   assert.equal(p.doc.getElementById("plan-opt-date-0").parentNode.querySelector("label").textContent.trim(), W("screen.plan.option.date"));
   assert.ok(labelOf("plan-opt-tier"));
@@ -360,13 +384,13 @@ test("R44 (DEC-387): 'Add an option' reads the design's rows: the kinds, who it 
 
 test("R44 (DEC-387): deciding the options reads the design's rows: marking done and blocked and returning to undecided on a row; 'Choose them', 'Decline them' and 'Mark them blocked' on the picked ones; the reminder's 'Which date'", async () => {
   const p = await open(ROUTES.plan, { ...withPlan(DATED), optiondispose: ok({}) });
-  const row = (d) => markBtn(p, "opt-1", d);
+  const row = (/** @type {string} */ d) => markBtn(p, "opt-1", d);
   assert.ok(row("done").textContent.includes(W("screen.plan.dispose.done")) && row("blocked").textContent.includes(W("screen.plan.dispose.blocked")));
   assert.ok(markBtn(p, "opt-2", "open").textContent.includes(W("screen.plan.dispose.open")));
   await p.click(p.doc.getElementById("pick-options-opt-1"));
   await p.click(p.doc.getElementById("pick-options-opt-2"));
   const hold = main(p).querySelector(".cs-hold").querySelectorAll('button[data-act="optiondispose"]');
-  const by = (d) => hold.find((b) => b.dataset.disposition === d).textContent;
+  const by = (/** @type {string} */ d) => hold.find((/** @type {Element} */ b) => b.dataset.disposition === d).textContent;
   assert.ok(by("chosen").includes(W("screen.plan.dispose.them.choose")) && by("declined").includes(W("screen.plan.dispose.them.decline")) && by("blocked").includes(W("screen.plan.dispose.them.blocked")));
   assert.ok(by("done").includes(W("screen.plan.dispose.done")) && by("open").includes(W("screen.plan.dispose.open")));
   assert.equal(p.doc.getElementById("plan-rem-date").parentNode.querySelector("label").textContent.trim(), W("screen.plan.dispose.date"));
@@ -375,7 +399,7 @@ test("R44 (DEC-387): deciding the options reads the design's rows: marking done 
 test("R44 (DEC-387): a scenario's phase reads the design's rows: 'A phase', its options, when it starts, which phase and 'No phase' for where each judgement goes", async () => {
   const p = await open(ROUTES.plan, withPlan({ options: DATED.options.map((o, i) => ({ ...o, disposition: "chosen" })) }));
   said(p, "screen.plan.phase.head");
-  const labelOf = (id) => p.doc.getElementById(id).parentNode.querySelector("label, legend").textContent.trim();
+  const labelOf = (/** @type {string} */ id) => p.doc.getElementById(id).parentNode.querySelector("label, legend").textContent.trim();
   assert.equal(labelOf("plan-scen-start"), W("screen.plan.phase.when"));
   assert.equal(labelOf("plan-scen-after"), W("screen.plan.phase.which"));
   assert.ok(texts(p, "plan-scen-start").includes(W("screen.plan.phase.when.after")), "'After another phase'");
@@ -388,10 +412,12 @@ test("R44 (DEC-387): a scenario's phase reads the design's rows: 'A phase', its 
 
 /* ---------- C53: "Remind me" on a chosen option, and the reminder the record holds ---------- */
 
+/** The plan with opt-1 chosen, holding `reminders` (as the record holds them) and `dates`, and opt-2 undecided. @param {unknown} reminders */
 const CHOSEN = (reminders, dates = [{ date: "2026-11-30", basis: "law" }]) => withPlan({ options: [
   { id: "opt-1", summary: "Public comment", category: "legal", subjects: [`outcome:${DET}#STD-1`], dates, disposition: "chosen", dispositions: [], reminders, action: null },
   { id: "opt-2", summary: "Story with a reporter", category: "awareness", subjects: [`outcome:${DET}#STD-1`], dates: [{ date: "2026-12-15", basis: "law" }], disposition: "open", dispositions: [], reminders: null, action: null }] });
-const remindBtn = (p, option) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((b) => b.dataset.option === option && b.dataset.remind);
+/** The Set-reminder button of `option`. @param {Page} p @param {string} option */
+const remindBtn = (p, option) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.option === option && b.dataset.remind);
 
 test("R1, R44 (c) (C53): a chosen option with dates draws the Set-reminder act and the day it holds, read from the record; the act sends the choice with the reminder; control: an option with none draws the act only", async () => {
   // a chosen option that holds no reminder draws the act and no reminder sentence

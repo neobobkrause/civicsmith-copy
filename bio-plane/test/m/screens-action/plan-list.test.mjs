@@ -4,16 +4,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, openIn, planIn, colleague } from "./world-D.mjs";
 import { main, text, W, D } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
+/** The plan screen's path for a project. @param {string} project @returns {string} */
 const PATH = (project) => `/app/plan/${project}`;
-const links = (p) => main(p).querySelectorAll("a.cs-ref").map((a) => [a.getAttribute("href"), a.textContent.trim()]).filter(([h]) => h.startsWith("/app/plan/"));
+/** Each reference to a plan the main region draws: its link and its text. @param {Page} p @returns {string[][]} */
+const links = (p) => main(p).querySelectorAll("a.cs-ref").map((/** @type {Element} */ a) => [a.getAttribute("href"), a.textContent.trim()]).filter((/** @type {string[]} */ [h]) => h.startsWith("/app/plan/"));
 
 test("R25: a project with one open plan opens that plan at once, with no list; the read is `plans` for the project", async () => {
   const { world, me, project } = await actionWorld();
   await planIn(world, me, project, "Last year's list", { state: "closed" });
   const live = await planIn(world, me, project, "Repairs: closed is not repaired");
   const p = await openIn(world, me, PATH(project));
-  assert.equal(p.byOp("plans")[0].query.project, project);
+  const plans = p.byOp("plans")[0];
+  assert.ok(plans, "the plans read");
+  assert.equal(plans.query.project, project);
   await p.clock.tick(5);
   assert.equal(p.location.pathname, `/app/plan/${live.id}`, "the one live plan");
   assert.equal(main(p).querySelector("h1").textContent, live.title, "R1's page");

@@ -8,15 +8,21 @@ import assert from "node:assert/strict";
 import { actionWorld, openIn, planOn, untitledQuestion } from "./world-D.mjs";
 import { open, main, text, ops, press, last, ok, button, fill, refusedIn, beside, W, D, PAGE, hasWord, DATA_PLANE, ROUTES, PLAN, PLAN_ID, PROPOSALS, ESC, DET, PROJECT,
   QUESTION, QUESTION_TITLE, PROJECT_QUESTIONS, DETERMINATIONS } from "./page.mjs";
+/** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
 // each row's name, without the row's own panel control the kit may draw beside it (interface-shell R27)
-const rowsOrder = (p) => main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").map((tr) => {
+/** @param {Page} p @returns {string[]} */
+const rowsOrder = (p) => main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").map((/** @type {Element} */ tr) => {
   const td = tr.querySelectorAll("td")[1];
-  const bare = td.querySelectorAll("button").reduce((t, b) => t.replace(b.textContent, ""), td.textContent).trim();
+  const bare = td.querySelectorAll("button").reduce((/** @type {string} */ t, /** @type {Element} */ b) => t.replace(b.textContent, ""), td.textContent).trim();
   return bare || td.textContent.trim(); // the T46 kit draws the name inside the panel's control
 });
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 
 test("R1: reads the plan: its matters (with support and escalation stage), options, scenarios, what each started option became, and the checks strip", async () => {
@@ -47,7 +53,7 @@ test("R1: the assistant's suggestions are read and drawn only while it is reacha
   assert.ok(!ops(off).includes("planask"));
   unsaid(off, "screen.plan.suggested");
   const on = await open(ROUTES.plan, { ...DATA_PLANE, ...REACH });
-  assert.equal(on.byOp("planproposals").at(-1).query.plan, PLAN_ID);
+  assert.equal(last(on, "planproposals").query.plan, PLAN_ID);
   said(on, "screen.plan.suggested");
   assert.ok(text(on).includes("Ask the committee to agendize repair performance"));
   assert.ok(ops(on).includes("planask"), "R13: Ask the assistant for options");
@@ -56,7 +62,7 @@ test("R1: the assistant's suggestions are read and drawn only while it is reacha
 
 test("R1 (interface-shell R19): options sort by category, regulated end date, matter or disposition, each row's acts in its panel", async () => {
   const p = await open(ROUTES.plan, DATA_PLANE);
-  const sort = async (col) => p.click(main(p).querySelector(`[data-shell="sort"][data-col="${col}"]`));
+  const sort = async (/** @type {number} */ col) => p.click(main(p).querySelector(`[data-shell="sort"][data-col="${col}"]`));
   await sort(1);
   assert.deepEqual(rowsOrder(p), ["Complaint to the auditor", "Story with a reporter", "Records request: inspection logs"], "by category, in the plan's order of categories");
   await sort(2);
@@ -72,14 +78,14 @@ test("R1 (interface-shell R19): options sort by category, regulated end date, ma
 test("R1: 'Choose' and 'Decline' send optiondispose with the member's reason, for one option or the picked ones", async () => {
   const plane = { ...DATA_PLANE, optiondispose: ok({ plan: PLAN_ID }) };
   const p = await open(ROUTES.plan, plane);
-  const choose = main(p).querySelectorAll('button[data-act="optiondispose"]').find((b) => b.dataset.option === "opt-2" && b.dataset.disposition === "chosen");
+  const choose = main(p).querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.option === "opt-2" && b.dataset.disposition === "chosen");
   assert.ok(choose.textContent.replace(/\s+/g, " ").trim().startsWith(W("screen.plan.choose")));
   await press(p, choose, { reason: "the reporter asked" });
   assert.deepEqual(last(p, "optiondispose").body, { plan: PLAN_ID, options: ["opt-2"], disposition: "chosen", reason: "the reporter asked" });
   // the hold strip: two picked, declined together
   await p.click(p.doc.getElementById("pick-options-opt-1"));
   await p.click(p.doc.getElementById("pick-options-opt-2"));
-  const decline = main(p).querySelector(".cs-hold").querySelectorAll('button[data-act="optiondispose"]').find((b) => b.dataset.disposition === "declined");
+  const decline = main(p).querySelector(".cs-hold").querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.disposition === "declined");
   await press(p, decline, { reason: "too early" });
   assert.deepEqual(last(p, "optiondispose").body, { plan: PLAN_ID, options: ["opt-1", "opt-2"], disposition: "declined", reason: "too early" });
 });
@@ -99,9 +105,9 @@ test("R1: optionadd sends the option's line, category and matter; optionadopt ad
   await press(p, "optionadd", { values: { "plan-opt-summary": "Ask the auditor", "plan-opt-category": "legal", "plan-opt-matter": `outcome:${DET}#STD-1` }, reason: "worth trying" });
   assert.deepEqual({ ...last(p, "optionadd").body, reason: undefined }, { plan: PLAN_ID, summary: "Ask the auditor", category: "legal", subjects: [`outcome:${DET}#STD-1`], reason: undefined });
   const adopts = main(p).querySelectorAll('button[data-act="optionadopt"]');
-  await press(p, adopts.find((b) => b.dataset.offer), { reason: "fair" });
+  await press(p, adopts.find((/** @type {Element} */ b) => b.dataset.offer), { reason: "fair" });
   assert.deepEqual(last(p, "optionadopt").body.offer, { subject: `outcome:${DET}#STD-1`, kind: "chance_to_fix" });
-  await press(p, main(p).querySelectorAll('button[data-act="optionadopt"]').find((b) => b.dataset.proposal), { reason: "good" });
+  await press(p, main(p).querySelectorAll('button[data-act="optionadopt"]').find((/** @type {Element} */ b) => b.dataset.proposal), { reason: "good" });
   assert.equal(last(p, "optionadopt").body.proposal, `${PLAN_ID}/proposal/1`);
 });
 
@@ -119,13 +125,13 @@ test("R1: scenarioset lays out a scenario of chosen options; checkpointrecord ju
 });
 
 test("R1 (v0.2 rule 18): 'Take this up' routes the item's to-dos to the member, nobody assigned; the screen then says she took it up", async () => {
-  const p = await open(ROUTES.plan, { ...DATA_PLANE, itemtakeup: (req) => ok({ take_up: 1, item: req.body.item, by: "member:mai", at: "x" }) });
-  const cp = main(p).querySelectorAll('button[data-act="itemtakeup"]').find((b) => b.dataset.kind === "checkpoint");
+  const p = await open(ROUTES.plan, { ...DATA_PLANE, itemtakeup: (/** @type {PageRequest} */ req) => ok({ take_up: 1, item: req.body.item, by: "member:mai", at: "x" }) });
+  const cp = main(p).querySelectorAll('button[data-act="itemtakeup"]').find((/** @type {Element} */ b) => b.dataset.kind === "checkpoint");
   await press(p, cp);
   assert.deepEqual(last(p, "itemtakeup").body, { item: { kind: "checkpoint", plan: PLAN_ID, scenario: 1, phase: "p1" } });
   assert.ok(!("for" in last(p, "itemtakeup").body), "names nobody else");
   said(p, "screen.plan.tookup");
-  await press(p, main(p).querySelectorAll('button[data-act="itemtakeup"]').find((b) => b.dataset.kind === "escalation_stage"));
+  await press(p, main(p).querySelectorAll('button[data-act="itemtakeup"]').find((/** @type {Element} */ b) => b.dataset.kind === "escalation_stage"));
   assert.deepEqual(last(p, "itemtakeup").body, { item: { kind: "escalation_stage", escalation: ESC, stage: 2 } });
 });
 
@@ -144,13 +150,16 @@ test("R1: 'Start…' opens start-send for the chosen option, sending nothing; 'C
 
 test("R1: control: a closed plan offers no act", async () => {
   const p = await open(ROUTES.plan, { ...DATA_PLANE, plan: ok({ ...PLAN, state: "closed", closed: { reason: "done", by: "member:dev", at: "x" } }) });
-  assert.deepEqual(ops(p).filter((o) => o !== "itemtakeup"), []);
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o !== "itemtakeup"), []);
   said(p, "screen.plan.closedwhy", { reason: "done" });
 });
 
 /* ---------- R13 (T48; N1043; K3149, K3207; action-plans R51; interface-shell R55) ---------- */
 
 const RUN = "RUN-2026-00000001";
+/** The plane of a plan whose ask is answered by `o.ask` (else a run started) and whose run reads as `held` holds it (its
+    status, and the proposals the tray then reads); `o.more` adds answers. `o` is left unstated: tests hand it with one member or the other.
+    @param {Readonly<{[member: string]: unknown}>} held */
 const asking = (held, o = {}) => ({ ...DATA_PLANE, ...REACH, planask: o.ask || ok({ ok: true, plan: PLAN_ID, run: RUN, started: true }),
   airun: () => ok({ found: true, session: { id: RUN, status: held.status, ticks: 1 } }),
   planproposals: () => ok({ ...PROPOSALS, proposals: held.proposals || PROPOSALS.proposals }), ...(o.more || {}) });
@@ -171,13 +180,14 @@ test("R13: 'Ask the assistant for options' sends planask with the plan, labelled
 test("R15: the help drawn for the ask is act.planask.does's, never act.optionpropose.does's", async () => {
   const p = await open(ROUTES.plan, asking({ status: "running" }));
   const tip = button(p, "planask").getAttribute("data-tip") || "";
-  const plain = (s) => String(s).replace(/<[^>]*>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  const plain = (/** @type {string} */ s) => String(s).replace(/<[^>]*>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
   assert.ok(hasWord("act.planask.does") && hasWord("act.planask.label.plan"));
   assert.ok(plain(tip).includes(W("act.planask.does")), "act.planask.does");
   if (hasWord("act.optionpropose.does")) assert.ok(!plain(tip).includes(W("act.optionpropose.does")), "not act.optionpropose.does");
 });
 
 test("R13: the run is re-read on the page clock until it ends, and its proposals then reach the tray, labelled machine work; an ended run is not read again", async () => {
+  /** @type {{status: string, proposals: unknown[]}} */
   const held = { status: "running", proposals: [] };
   const p = await open(ROUTES.plan, asking(held));
   await press(p, "planask", { reason: "ask" });
@@ -229,6 +239,7 @@ test("R13: a closed plan offers no ask; the ask is drawn only while the assistan
 /* ---------- R18 (T49; D5 B, its half; D20 M; ai-runs R81): the run, the titles, the references, the categories ---------- */
 
 test("R18 (D5, D29): an answer of ok: true that carries started: false (no run already asked), dispatched: false or withheld is drawn as its refusal, never as a run looking for options", async () => {
+  /** Each case: what the answer carries, the answer, and the text the refusal is drawn by. @type {[string, unknown, string][]} */
   const carried = [
     ["started: false", { ok: true, plan: PLAN_ID, run: RUN, started: false, code: "AI_RUN_MODE_NOT_DEPLOYED", translation: "Planning runs are not deployed." }, W("refusal.AI_RUN_MODE_NOT_DEPLOYED")],
     // fixtures-generic: CODE_NO_ONE_HAS_A_WORD_FOR (a code the design has no word for, on purpose)
@@ -260,7 +271,7 @@ test("R18: 'looking for options' is drawn only while airun answers the run as ru
   await press(ended, "planask", { reason: "ask" });
   unsaid(ended, "screen.plan.ask.running");
   said(ended, "screen.plan.ask.ended");
-  const silent = async (op) => { const { status, body } = await storeSilentParsed(op); return { status, json: body }; };
+  const silent = async (/** @type {string} */ op) => { const { status, body } = await storeSilentParsed(op); return { status, json: body }; };
   const unanswered = await open(ROUTES.plan, asking({ status: "running" }, { more: { airun: await silent("airun") } }));
   await press(unanswered, "planask", { reason: "ask" });
   unsaid(unanswered, "screen.plan.ask.running");
@@ -274,11 +285,11 @@ test("R18 (D20): the plan names its project and its questions by their titles, e
   assert.ok(t.includes("Pothole repairs"), "the project, by its title");
   assert.doesNotMatch(t, /INQ-/, "no question reference");
   assert.doesNotMatch(t, /inquiry:/, "no matter key");
-  const refs = main(p).querySelectorAll(".cs-card, a.cs-ref").map((e) => e.textContent.trim());
+  const refs = main(p).querySelectorAll(".cs-card, a.cs-ref").map((/** @type {Element} */ e) => e.textContent.trim());
   assert.ok(refs.includes(QUESTION_TITLE) && refs.includes("Pothole repairs"), "each a reference the kit draws");
   // the options' matter column names the question by title, and the picker of an option's matter does too
-  assert.ok(main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").some((tr) => tr.textContent.includes(QUESTION_TITLE)));
-  assert.ok(main(p).querySelector("#plan-opt-matter").querySelectorAll("option").some((o) => o.textContent.trim() === QUESTION_TITLE));
+  assert.ok(main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").some((/** @type {Element} */ tr) => tr.textContent.includes(QUESTION_TITLE)));
+  assert.ok(main(p).querySelector("#plan-opt-matter").querySelectorAll("option").some((/** @type {Element} */ o) => o.textContent.trim() === QUESTION_TITLE));
   // the questions are read from the project's own list, once
   assert.deepEqual(p.byOp("projectquestions").map((r) => r.query.project), [PROJECT]);
   // control: a question whose title the record does not give is not named by its reference
@@ -295,7 +306,7 @@ test("R18: a reference is picked from a list the record answers, never typed; wh
   const p = await open(ROUTES.plan, DATA_PLANE);
   const field = p.doc.getElementById("plan-subject-id");
   assert.equal(field.tagName.toLowerCase(), "select", "a choice, not a typed field");
-  const offered = field.querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent.trim()]);
+  const offered = field.querySelectorAll("option").map((/** @type {Element} */ o) => [o.getAttribute("value"), o.textContent.trim()]);
   assert.deepEqual(offered, [["inquiry:INQ-2026-9999999999999999", "Who signed the closure memo?"], [`outcome:${DET}#STD-2`, `${D("2024-03-01")} · City Administrator, City · Lease §9.1`]],
     "the project's other question, and the determination's other standard: the matters the plan holds are left out");
   assert.equal(p.doc.getElementById("plan-subject-standard"), null, "the standard is picked with the determination, not typed");
@@ -313,12 +324,12 @@ test("R18: a reference is picked from a list the record answers, never typed; wh
 test("R18: categories are drawn by their words, never as lowercase codes: a category the plan does not know is the word for other", async () => {
   const odd = { ...PLAN, options: PLAN.options.map((o, i) => (i === 1 ? { ...o, category: "zzcode" } : o)) };
   const p = await open(ROUTES.plan, { ...DATA_PLANE, plan: ok(odd) });
-  const cells = main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").map((tr) => tr.textContent);
-  const story = cells.find((c) => c.includes("Story with a reporter"));
+  const cells = main(p).querySelectorAll("table.cs-rows tbody tr.cs-r").map((/** @type {Element} */ tr) => tr.textContent);
+  const story = cells.find((/** @type {string} */ c) => c.includes("Story with a reporter"));
   assert.ok(story.includes(W("screen.plan.category.other")));
   assert.ok(!story.includes("zzcode"));
   for (const c of ["mitigation", "legal", "awareness", "journalistic", "grassroots", "other"]) assert.ok(hasWord(`screen.plan.category.${c}`) && hasWord(`screen.plan.option.kind.${c}`), c);
   // DEC-387 (B424): the add form's options read the design's `screen.plan.option.kind.*` rows
-  const choices = p.doc.getElementById("plan-opt-category").querySelectorAll("option").map((o) => o.textContent.trim());
+  const choices = p.doc.getElementById("plan-opt-category").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
   assert.deepEqual(choices, ["mitigation", "legal", "awareness", "journalistic", "grassroots", "other"].map((c) => W(`screen.plan.option.kind.${c}`)));
 });

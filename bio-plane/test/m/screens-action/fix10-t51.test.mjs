@@ -15,7 +15,7 @@ import { seeded, opened, V } from "../action-plans/fixture.mjs";
 /** The slot drawn beside the act button `b`. @param {Page} p @param {Element} b */
 const slotOf = (p, b) => p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`);
 /** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
-const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
 /** What `f` answers once it answers something, the page settling between tries; fails naming `what` after 40.
  *  @template T @param {Page} p @param {() => T} f @param {string} what @returns {Promise<T>} */
 const until = async (p, f, what) => { for (let i = 0; i < 40; i++) { const v = f(); if (v) return v; await p.settle(); } throw new Error("waited for " + what); };
@@ -64,13 +64,13 @@ test("R56 (walk E C2b): the project's determinations are drawn each with its sta
   assert.ok(text(p).includes(W("screen.matter.outcome.unclear")), "its page draws the outcome");
   // the project's page draws the outcome of each standard of a live determination, by its citation
   const q = await openIn(w.world, w.me, `/app/matter/${w.project}`);
-  const row = main(q).querySelectorAll(".cs-row").map((r) => text(q, r)).find((t) => t.includes("Lease §7.2"));
+  const row = main(q).querySelectorAll(".cs-row").map((/** @type {Element} */ r) => text(q, r)).find((/** @type {string} */ t) => t.includes("Lease §7.2"));
   assert.ok(row && row.includes(W("screen.matter.outcome.unclear")), "the standard, with its outcome");
   // control: a project with no determination draws the absence, and no such row
   const none = await matterWorld();
   const r = await openIn(none.world, none.me, `/app/matter/${none.project}`);
   assert.ok(text(r).includes(W("screen.matter.nodet")));
-  assert.equal(main(r).querySelectorAll(".cs-row").filter((x) => text(r, x).includes(W("screen.matter.outcome.unclear"))).length, 0);
+  assert.equal(main(r).querySelectorAll(".cs-row").filter((/** @type {Element} */ x) => text(r, x).includes(W("screen.matter.outcome.unclear"))).length, 0);
 });
 
 test("R56 (walk C C-M11): a concluded question no published case holds is drawn as concluded and never tickable; a published finding is offered as before", async () => {
@@ -80,7 +80,7 @@ test("R56 (walk C C-M11): a concluded question no published case holds is drawn 
   const boxes = main(p).querySelectorAll("#mt-d-findings input");
   assert.equal(boxes.length, 1, "one finding is tickable");
   assert.equal(boxes[0].getAttribute("value"), w.finding, "the published one");
-  assert.ok(!boxes.some((b) => b.getAttribute("value") === unpublished));
+  assert.ok(!boxes.some((/** @type {Element} */ b) => b.getAttribute("value") === unpublished));
   const apart = main(p).querySelector('[data-list="concluded-unpublished"]');
   assert.ok(apart, "the unpublished one is drawn apart");
   assert.ok(text(p, apart).includes("Was the memo signed in March?") && text(p, apart).includes(W("screen.matter.concluded.unpublished")));
@@ -94,6 +94,7 @@ test("R56 (walk C C-M11): a concluded question no published case holds is drawn 
 
 /* ---------- Plan (walk E K-words, K4; walk C C-M17) ---------- */
 
+/** The page's plane with the plan's members `o` over the fixture plan's. @param {Readonly<{[member: string]: unknown}>} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
 
 test("R56 (walk E K-words): a date check that cannot be told for want of a day names its option and phase by name, in the design's words, never ids; a regulated date before its phase draws names and days as dates", async () => {
