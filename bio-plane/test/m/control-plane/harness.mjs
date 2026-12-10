@@ -214,8 +214,7 @@ export function makeEnv({ sessions = {}, creds = {}, answer = null, omit = [], g
      refusal is composed; kept apart from the op's own calls, as the window's are */
   /** @type {StoreCall[]} */
   const countCalls = [];
-  /** @type {Map<string, JsonObject>} */
-  const bySha = new Map();
+  const bySha = new Map(/** @type {Array<[string, JsonObject]>} */ ([]));
   for (const [v, c] of Object.entries(creds)) bySha.set(sha(v), c);
   /** @type {FakeEnv} */
   const env = {
