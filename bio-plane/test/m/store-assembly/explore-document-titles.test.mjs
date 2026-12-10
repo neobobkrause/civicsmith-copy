@@ -11,7 +11,8 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 /** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
 /** @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => v !== null && typeof v === "object";
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list the test reads. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** An answer whose members the test reads: an object, a TypeError otherwise, as reading a member of it would be.
  *  @param {unknown} v @returns {Fields} */
@@ -19,7 +20,7 @@ const fields = (v) => {
   if (!isFields(v)) throw new TypeError("the answer is not an object");
   return v;
 };
-/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {readonly unknown[]} */
+/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {Items} */
 const list = (v) => {
   if (!isList(v)) throw new TypeError("the answer is not a list");
   return v;
