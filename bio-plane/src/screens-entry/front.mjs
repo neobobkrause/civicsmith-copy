@@ -27,15 +27,16 @@ export const front = {
     const named = typeof id.display_name === "string" && id.display_name.trim() ? id.display_name.trim() : "";
     const group = named || { html: W("screen.entry.group") };
     const session = view.session || {};
+    /** @type {string[]} */
     const out = [];
 
     // the masthead (R1, R13): the logo when set (instance-setup R84), served on this origin, else the name's monogram;
     // the name in the design's serif title
-    const initials = named.split(/\s+/).filter((x) => /^[\p{L}\p{N}]/u.test(x)).slice(0, 2).map((x) => [...x][0].toUpperCase()).join("");
+    const initials = named.split(/\s+/).filter((x) => /^[\p{L}\p{N}]/u.test(x)).slice(0, 2).map((x) => String([...x][0]).toUpperCase()).join("");
     const mark = id.logo === true ? `<img class="mk-flogo" src="/app/assets/group-logo" alt="${W("screen.entry.logo", { group })}">`
       : initials ? `<div class="mk-flogo" aria-hidden="true">${E(initials)}</div>` : "";
     out.push(`<header class="mk-fronthead">${mark}<div>`
-      + `<h1 class="grp" tabindex="0">${named ? E(named) : group.html}</h1>`
+      + `<h1 class="grp" tabindex="0">${typeof group === "string" ? E(group) : group.html}</h1>`
       // a part the group keeps from the public is not drawn (DEC-132): the public answer holds only what is public, and
       // a purpose kept from the public (`description: null`) draws nothing
       + (data.description && data.description.state === "empty" ? "" : cs.state(data.description, (v) => {
@@ -61,10 +62,10 @@ export const front = {
       // each case edition's title, edition, signing date and signer as answered; the title and signer of its first
       // finding where the case row answers none
       return '<div class="cs-sheet">' + cases.map((c) => {
-        const first = bundles.find((b) => b && (c.findings || []).indexOf(b.bundle_id) >= 0) || {};
-        const title = c.title || first.title || "";
-        const signer = c.signer || c.attestor_member || first.attestor_member || "";
-        const when = c.signed_at || c.ratified_at || c.published_at || first.ratified_at || "";
+        const first = bundles.find((b) => b && (c.findings || []).indexOf(b.bundle_id) >= 0);
+        const title = c.title || first?.title || "";
+        const signer = c.signer || c.attestor_member || first?.attestor_member || "";
+        const when = c.signed_at || c.ratified_at || c.published_at || first?.ratified_at || "";
         const meta = W(signer ? S + "edition" : S + "edition.nosigner", { edition: String(c.edition), date: { html: cs.date(when) }, signer });
         return `<div class="cs-row"><a href="/app/published/${encodeURIComponent(c.case_id)}" data-nav>${title ? E(title) : W(S + "untitled")}</a><span class="meta">${meta}</span></div>`;
       }).join("") + "</div>";

@@ -11,7 +11,8 @@ export const reset = {
 
   reads(view) {
     const link = view.fragment && typeof view.fragment.reset === "string" ? view.fragment.reset : "";
-    return link ? { look: { op: "passwordresetlook", body: { link } }, identity: { op: "groupidentity" } } : {};
+    if (!link) return {};
+    return { look: { op: "passwordresetlook", body: { link } }, identity: { op: "groupidentity" } };
   },
 
   render(cs, view) {
@@ -23,6 +24,7 @@ export const reset = {
     const idr = (view.data || {}).identity;
     const named = idr && idr.state === "ok" && idr.value && typeof idr.value.display_name === "string" ? idr.value.display_name.trim() : "";
     const team = named || { html: W("screen.entry.group") };
+    /** @param {string} key */
     const back = (key) => `<div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app/front" data-nav>${W(key)}</a></div>`;
     if (ui.done) return cs.title() + `<p class="mk-sub">${W(S + "forhandle", { handle: ui.done.handle || "" })}</p><p class="cs-row" data-state="set">${W(S + "done")}</p>` + back("screen.entry.signin");
     const dead = !link || ui.dead || (look && look.state === "failed" && look.refusal && look.refusal.code === "RESET_LINK_DEAD")
