@@ -4,15 +4,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, storage, stubOver, io, read } from "./fixture.mjs";
 import { runtimeOp, cpuProbeOp, RUNTIME_ASYMMETRY, LEGACY_PROBE_RUN } from "../../../src/setup.mjs";
+/** @import { InstanceSetup, RoomStub } from "../../../src/setup.mjs" */
+/** @import { ProbeArgs, ProbeResult } from "../../../src/cpu.mjs" */
+
+/** What a fake probe recorded of the arguments it was handed. @typedef {{startStep: number | undefined,
+ *  iterationsPerStep: number | undefined, budgetMs: number | undefined}} ProbeAsked */
 
 const LIMIT = { ceiling: 50, probeDue: false };
+/** The module's routes as a stub, with capture's ceiling answered.
+ *  @param {{m: InstanceSetup}} w @param {{silent: string[]}} [opts] @returns {RoomStub} */
 const stubFor = (w, opts) => stubOver(w.m, { capturelimit: async () => LIMIT }, opts);
 
 test("R33 recordRuntimeObservation: a non-empty metric and a finite ms, else {recorded:false}; first sets peak and last, later ones add a sample and replace the peak only when strictly greater; never throws", async () => {
   const w = await boot();
   for (const bad of [{}, { metric: "", ms: 1 }, { metric: "m", ms: NaN }, { metric: "m", ms: "5" }, { metric: 7, ms: 1 }, { metric: "m", ms: Infinity }])
     assert.deepEqual(w.m.recordRuntimeObservation(bad), { recorded: false });
-  assert.equal(w.st.db.prepare(`SELECT count(*) n FROM runtime_observations`).get().n, 0);
+  const count = w.st.db.prepare(`SELECT count(*) n FROM runtime_observations`).get();
+  assert.ok(count);
+  assert.equal(count.n, 0);
   assert.deepEqual(w.m.recordRuntimeObservation({ metric: "walk_ms", ms: 30, detail: "first", at: "2026-09-29T10:00:00Z" }),
                    { metric: "walk_ms", peak_ms: 30, last_ms: 30, samples: 1, new_peak: true });
   assert.deepEqual(w.m.recordRuntimeObservation({ metric: "walk_ms", ms: 30, at: "2026-09-29T10:00:01Z" }),
@@ -22,9 +31,11 @@ test("R33 recordRuntimeObservation: a non-empty metric and a finite ms, else {re
   assert.deepEqual(w.m.recordRuntimeObservation({ metric: "walk_ms", ms: 5 }),
                    { metric: "walk_ms", peak_ms: 45, last_ms: 5, samples: 4, new_peak: false });
   const row = w.st.db.prepare(`SELECT * FROM runtime_observations`).get();
+  assert.ok(row);
   assert.deepEqual([row.peak_at, row.peak_detail, row.total_ms], ["2026-09-29T10:00:02Z", "second", 110]);
+  assert.ok(typeof row.last_at === "string");
   assert.match(row.last_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);                                  // now, to the second
-  w.st.failWrites((q) => /runtime_observations/.test(q));
+  w.st.failWrites((/** @type {string} */ q) => /runtime_observations/.test(q));
   assert.deepEqual(w.m.recordRuntimeObservation({ metric: "walk_ms", ms: 1 }), { recorded: false });  // never throws
 });
 
@@ -37,6 +48,8 @@ test("R34 runtimeObservations: every metric in name order with peak, last, sampl
   const r = w.m.runtimeObservations();
   assert.deepEqual(r.metrics.map((m) => m.metric), ["capture_work_bytes", "walk_ms"]);
   const [bytes, ms] = r.metrics;
+  assert.ok(bytes);
+  assert.ok(ms);
   assert.deepEqual([bytes.unit, bytes.peak, bytes.last, bytes.samples, bytes.total, bytes.mean], ["bytes", 4096, 1024, 2, 5120, 2560]);
   for (const k of Object.keys(bytes)) assert.equal(/_ms$/.test(k), false, `a count described as a time: ${k}`);
   assert.deepEqual([ms.unit, ms.peak_ms, ms.last_ms, ms.total_ms, ms.mean_ms, ms.mean], ["ms", 20, 20, 30, 15, 15]);
@@ -53,11 +66,14 @@ test("R34 R40 a store written before the unit and the runs keeps its rows: each 
   st.db.exec(`INSERT INTO cpu_probe VALUES (1, 100, 2000000, '2026-09-01T00:00:01Z'), (2, 210, 2000000, '2026-09-01T00:00:02Z')`);
   const w = await boot({ st });
   const [m] = w.m.runtimeObservations().metrics;
+  assert.ok(m);
   assert.deepEqual([m.metric, m.unit, m.peak, m.samples], ["capture_work_bytes", "bytes", 900, 3]);
   const s = w.m.cpuProbeState();
   assert.deepEqual(s.runs.map((r) => [r.run, r.steps.length, r.returned]), [[LEGACY_PROBE_RUN, 2, null]]);
   assert.deepEqual([s.highest_completed, s.elapsed_at_highest_ms], [2, 210]);
-  assert.equal(w.st.db.prepare(`SELECT count(*) n FROM sqlite_master WHERE name='cpu_probe'`).get().n, 0);
+  const legacy = w.st.db.prepare(`SELECT count(*) n FROM sqlite_master WHERE name='cpu_probe'`).get();
+  assert.ok(legacy);
+  assert.equal(legacy.n, 0);
   const again = await boot({ st: w.st });                                                // idempotent
   assert.equal(again.m.cpuProbeState().steps, 2);
 });
@@ -69,7 +85,10 @@ test("R35 recordCpuProbeStep records one completed step of its run: number, elap
   const row = w.st.db.prepare(`SELECT * FROM cpu_probe_steps`).get();
   assert.deepEqual({ ...row }, { run: "r1", step: 1, elapsed_ms: 12.5, iterations: 100000, at: "2026-09-29T10:00:00Z" });
   w.m.recordCpuProbeStep({ run: "r1", step: 2, elapsedMs: 25, iterations: 100000 });
-  assert.match(w.st.db.prepare(`SELECT at FROM cpu_probe_steps WHERE step=2`).get().at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  const second = w.st.db.prepare(`SELECT at FROM cpu_probe_steps WHERE step=2`).get();
+  assert.ok(second);
+  assert.ok(typeof second.at === "string");
+  assert.match(second.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
 });
 
 test("R36 cpuProbeState: {steps, highest_completed, elapsed_at_highest_ms, rows, note}, rows in step order; nothing recorded says nothing is known; writes nothing", async () => {
@@ -80,7 +99,9 @@ test("R36 cpuProbeState: {steps, highest_completed, elapsed_at_highest_ms, rows,
   assert.match(none.note, /nothing is known about the ceiling by measurement/);
   assert.equal(w.st.statements.slice(before).some((q) => /^\s*(INSERT|UPDATE|DELETE)/i.test(q)), false);
   w.m.recordCpuProbeStart({ run: "r1", iterations: 100000, budgetMs: 50 });
-  for (const [step, ms] of [[1, 10], [2, 21], [3, 33]]) w.m.recordCpuProbeStep({ run: "r1", step, elapsedMs: ms, iterations: 100000 });
+  /** @type {[number, number][]} */
+  const steps = [[1, 10], [2, 21], [3, 33]];
+  for (const [step, ms] of steps) w.m.recordCpuProbeStep({ run: "r1", step, elapsedMs: ms, iterations: 100000 });
   w.m.recordCpuProbeEnd({ run: "r1", completed: 3, elapsedMs: 33, reason: "BUDGET_REACHED" });
   const s = w.m.cpuProbeState();
   assert.deepEqual([s.steps, s.highest_completed, s.elapsed_at_highest_ms], [3, 3, 33]);
@@ -112,17 +133,24 @@ test("R37 op=runtime answers {ok, measured, cpu_probe, subrequests, asymmetry}; 
 test("R38 op=cpuprobe reads R36 first (silence burns nothing), runs cpuProbe from step 0 under its own run id with the bounded iterations and budget, records each step before the next, and answers {ok, run, state, note}", async () => {
   const w = await boot();
   let burned = 0;
+  /** @param {ProbeArgs} a @returns {Promise<ProbeResult>} */
   const probe = (a) => { burned += 1; return import("../../../src/cpu.mjs").then((m) => m.cpuProbe(a)); };
   const silent = await read(await cpuProbeOp(stubFor(w, { silent: ["cpuprobestate"] }), { probe }, io));
   assert.deepEqual([silent.status, silent.body.reason, burned], [502, "STORE_DID_NOT_ANSWER", 0]);
+  /** @type {ProbeAsked[]} */
   const seen = [];
+  /** @param {ProbeArgs} a @returns {Promise<ProbeResult>} */
   const spy = async (a) => { seen.push({ startStep: a.startStep, iterationsPerStep: a.iterationsPerStep, budgetMs: a.budgetMs });
     return (await import("../../../src/cpu.mjs")).cpuProbe({ ...a, maxStep: 3 }); };
-  for (const [args, want] of [[{}, [2000000, 20000]], [{ iterations: "5", budget_ms: "1" }, [100000, 50]],
-                              [{ iterations: "abc", budget_ms: null }, [2000000, 20000]], [{ iterations: 300000, budget_ms: 75 }, [300000, 75]]]) {
+  /** @type {[{iterations?: string | number | null, budget_ms?: string | number | null}, number[]][]} */
+  const asks = [[{}, [2000000, 20000]], [{ iterations: "5", budget_ms: "1" }, [100000, 50]],
+                [{ iterations: "abc", budget_ms: null }, [2000000, 20000]], [{ iterations: 300000, budget_ms: 75 }, [300000, 75]]];
+  for (const [args, want] of asks) {
     const r = await read(await cpuProbeOp(stubFor(w), { ...args, probe: spy }, io));
     assert.equal(r.body.ok, true);
-    assert.deepEqual([seen.at(-1).startStep, seen.at(-1).iterationsPerStep, seen.at(-1).budgetMs], [0, ...want]);
+    const last = seen.at(-1);
+    assert.ok(last);
+    assert.deepEqual([last.startStep, last.iterationsPerStep, last.budgetMs], [0, ...want]);
     assert.deepEqual(Object.keys(r.body).filter((k) => ["ok", "run", "state", "note"].includes(k)).sort(), ["note", "ok", "run", "state"]);
     assert.match(r.body.note, /RETURNED, so the ceiling is above/);
     const run = r.body.state.runs.find((x) => x.run === r.body.run.id);
@@ -130,10 +158,12 @@ test("R38 op=cpuprobe reads R36 first (silence burns nothing), runs cpuProbe fro
     assert.equal(run.returned, true);
   }
   /* each step is written before the next one burns */
+  /** @type {string[]} */
   const order = [];
   const w2 = await boot();
+  /** @type {RoomStub} */
   const tracking = { async fetch(req, init) { const u = new URL(req instanceof Request ? req.url : req); order.push(u.pathname); return stubFor(w2).fetch(req, init); } };
-  await cpuProbeOp(tracking, { probe: async (a) => { for (let i = 0; i < 3; i++) { order.push(`burn${i + 1}`); await a.checkpoint(i + 1, i); } return { completed: 3, elapsed_ms: 2, reason: "MAX_STEP_REACHED" }; } }, io);
+  await cpuProbeOp(tracking, { probe: /** @param {ProbeArgs} a @returns {Promise<ProbeResult>} */ async (a) => { for (let i = 0; i < 3; i++) { order.push(`burn${i + 1}`); assert.ok(a.checkpoint); await a.checkpoint(i + 1, i); } return { completed: 3, elapsed_ms: 2, reason: "MAX_STEP_REACHED" }; } }, io);
   assert.deepEqual(order.filter((x) => /burn|recordcpuprobestep/.test(x)),
                    ["burn1", "/recordcpuprobestep", "burn2", "/recordcpuprobestep", "burn3", "/recordcpuprobestep"]);
   const after = await read(await cpuProbeOp(stubFor(w, { silent: [] }), { probe: spy }, io));
@@ -142,9 +172,10 @@ test("R38 op=cpuprobe reads R36 first (silence burns nothing), runs cpuProbe fro
 
 test("R39 a checkpoint the store does not confirm ends the probe: no further step is burned, and the op says the trail is incomplete, naming the last step confirmed", async () => {
   const w = await boot();
-  w.st.failWrites((q, args) => /INSERT INTO cpu_probe_steps/.test(q) && args[1] >= 3);
+  w.st.failWrites(/** @param {string} q @param {unknown[]} args */ (q, args) => /INSERT INTO cpu_probe_steps/.test(q) && Number(args[1]) >= 3);
   let burns = 0;
-  const probe = async (a) => { for (let s = 0; s < 10; s++) { burns += 1; await a.checkpoint(s + 1, (s + 1) * 10); } return { completed: 10, elapsed_ms: 100, reason: "MAX_STEP_REACHED" }; };
+  /** @param {ProbeArgs} a @returns {Promise<ProbeResult>} */
+  const probe = async (a) => { for (let s = 0; s < 10; s++) { burns += 1; assert.ok(a.checkpoint); await a.checkpoint(s + 1, (s + 1) * 10); } return { completed: 10, elapsed_ms: 100, reason: "MAX_STEP_REACHED" }; };
   const r = await read(await cpuProbeOp(stubFor(w), { probe }, io));
   assert.equal(burns, 3);
   assert.deepEqual([r.body.ok, r.body.trail_complete, r.body.last_confirmed_step, r.body.run.completed, r.body.run.reason], [true, false, 2, 2, null]);
@@ -153,7 +184,7 @@ test("R39 a checkpoint the store does not confirm ends the probe: no further ste
   const run = r.body.state.runs.find((x) => x.run === r.body.run.id);
   assert.deepEqual(run.steps.map((s) => s.step), [1, 2]);
   /* a start the store does not confirm burns nothing */
-  w.st.failWrites((q) => /INSERT INTO cpu_probe_runs/.test(q));
+  w.st.failWrites((/** @type {string} */ q) => /INSERT INTO cpu_probe_runs/.test(q));
   burns = 0;
   const s = await read(await cpuProbeOp(stubFor(w), { probe }, io));
   assert.deepEqual([s.status, s.body.reason, burns], [502, "STORE_DID_NOT_ANSWER", 0]);
@@ -165,7 +196,8 @@ test("R40 each run's trail is kept apart: steps numbered and timed from that run
   w.m.recordCpuProbeStart({ run: "killed", iterations: 2000000, budgetMs: 20000, at: "2026-09-29T09:00:00Z" });
   w.m.recordCpuProbeStep({ run: "killed", step: 1, elapsedMs: 400, iterations: 2000000 });
   w.m.recordCpuProbeStep({ run: "killed", step: 2, elapsedMs: 810, iterations: 2000000 });
-  const probe = async (a) => { assert.equal(a.startStep, 0); for (let s = 0; s < 2; s++) await a.checkpoint(s + 1, (s + 1) * 5); return { completed: 2, elapsed_ms: 10, reason: "MAX_STEP_REACHED" }; };
+  /** @param {ProbeArgs} a @returns {Promise<ProbeResult>} */
+  const probe = async (a) => { assert.equal(a.startStep, 0); for (let s = 0; s < 2; s++) { assert.ok(a.checkpoint); await a.checkpoint(s + 1, (s + 1) * 5); } return { completed: 2, elapsed_ms: 10, reason: "MAX_STEP_REACHED" }; };
   const r = await read(await cpuProbeOp(stubFor(w), { probe, run: "later" }, io));
   const [killed, later] = r.body.state.runs;
   assert.deepEqual([killed.run, killed.returned, killed.steps.map((s) => [s.step, s.elapsed_ms])], ["killed", false, [[1, 400], [2, 810]]]);
@@ -194,6 +226,7 @@ test("R42 at start this module registers capture's compute listener, which recor
   assert.deepEqual(l.map((x) => x.module), ["instance-setup"]);
   await l[0].fn({ metric: "capture_work_bytes", value: 2048, detail: "3 calls, 2048 bytes, 1 fetched, 0 discovered" });
   const [m] = w.m.runtimeObservations().metrics;
+  assert.ok(m);
   assert.deepEqual([m.metric, m.unit, m.peak, m.peak_detail], ["capture_work_bytes", "bytes", 2048, "3 calls, 2048 bytes, 1 fetched, 0 discovered"]);
   /* registered once: a second start does not register again */
   const again = await w.m.start();
