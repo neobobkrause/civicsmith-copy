@@ -29,11 +29,12 @@ const isList = (v) => Array.isArray(v);
 /** A list the code below calls `every` on; anything else throws a `TypeError`, as calling it did.
  *  @param {unknown} v @param {string} what @returns {Listed} */
 const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what}.every is not a function`); return v; };
+/** The entry's own seed answer: the finding, its pin and the member's token, each as it came.
+ *  @typedef {{readonly finding: unknown, readonly pin: unknown, readonly token: unknown}} SeedAnswer */
 /** The entry's own seed answer, its members spread as they came (R2: the module's own answer).
- *  @param {unknown} v @returns {{readonly [member: string]: unknown}} */
-const fields = (v) => /** @type {{readonly [member: string]: unknown}} the plane's own entry's answer (R2) */ (v);
-/** A seeded case: the entry's answer (the finding, its pin, the member's token) and the case's id.
- *  @typedef {{readonly [member: string]: unknown, caseId: string}} Seeded */
+ *  @param {unknown} v @returns {SeedAnswer} */
+const fields = (v) => /** @type {SeedAnswer} the plane's own entry's answer (R2) */ (v);
+/** A seeded case: the entry's answer and the case's id. @typedef {SeedAnswer & {caseId: string}} Seeded */
 /** A stub's answer, read as the members used. @typedef {{status: number, text(): Promise<string>}} StubAnswer */
 /** @typedef {{fetch(url: string): Promise<StubAnswer>}} Stub */
 /** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */

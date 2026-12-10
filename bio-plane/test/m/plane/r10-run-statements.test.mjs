@@ -27,7 +27,7 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @returns {Promise<void>} */
 const yields = () => new Promise((r) => setTimeout(r, 1));   /* a turn of the event loop */
 /** What a test drives of its world: the statements it runs, its pending-work holder, its alarm and a digest's reading runs.
- *  @typedef {{statements: (n: number) => void, jobs: PendingHolder, fire: (at: number) => Promise<unknown>, runs: (d: string) => LastRun[]}} World */
+ *  @typedef {{readonly statements: (n: number) => void, readonly jobs: PendingHolder, readonly fire: (at: number) => Promise<unknown>, readonly runs: (d: string) => LastRun[]}} World */
 /** @param {(opts?: ReadHeldCall) => Promise<Fields>} readAnswer the reading owner's double */
 async function world(readAnswer) {
   const x = await store({ env: { CAPTURES: bucketStandIn() } });
@@ -70,7 +70,7 @@ test("R78 R28b: a row keeps the largest figure over all its runs: a later and sm
   /** @type {World} */
   let x;
   let pass = 0;
-  x = await world(async () => { pass++; x.statements(pass === 1 ? 1_200 : 30); return pass < 3 ? { ok: true, read: false, more: true, counters: { written: pass } } : { ok: true, read: true, counters: { written: 9 } }; });
+  x = await world(async () => { pass++; x.statements(pass === 1 ? 1_200 : 30); if (pass < 3) return { ok: true, read: false, more: true, counters: { written: pass } }; return { ok: true, read: true, counters: { written: 9 } }; });
   const d = sha("a reading of three passes");
   x.jobs.registerJob({ kind: "reading", sha: d });
   /** @type {Array<number | null | undefined>} each pass's figure, as the row holds it (none: no row) */

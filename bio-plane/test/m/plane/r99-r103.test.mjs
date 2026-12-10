@@ -28,8 +28,6 @@ const at = (v, ...path) => {
   }
   return x;
 };
-/** `Number.isFinite`, which is true of a number only. @param {unknown} v @returns {v is number} */
-const finite = (v) => Number.isFinite(v);
 
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -63,7 +61,7 @@ test("R103 watchdogRan G94 (R-SEAM: through the real scheduler, whose `watch` re
   const h = await schedulerOf(host(x.ctx), x.env).health();
   assert.equal(h.watchdog_seen, slot, "the slot, as before");
   const ran = h.watchdog_ran;
-  assert.ok(finite(ran) && ran >= before && ran <= after, `watchdog_ran ${ran}: the instant the check ran, not the slot`);
+  assert.ok(ran !== null && Number.isFinite(ran) && ran >= before && ran <= after,   /* `Number.isFinite` is false of null */ `watchdog_ran ${ran}: the instant the check ran, not the slot`);
   const said = at(await (await x.fetch("/owedwork?viewer=class:admin")).json(), "result");
   assert.equal(at(said, "watchdog_ran"), h.watchdog_ran);
 });

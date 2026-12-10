@@ -13,10 +13,13 @@ import { entitiesOf } from "../../../src/entities/index.mjs";
 import { calculationsOf } from "../../../src/calculations/index.mjs";
 import { noticeProducersOf } from "../../../src/notice-producers/index.mjs";
 import { sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { GivenRecord } from "../../../src/calculations/index.mjs" */
 
 const BOB = "member:bob";
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
+/** @type {GivenRecord} */
 const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
+/** @type {GivenRecord} */
 const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" }, stage: { value: "paid" },
   basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } };
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member

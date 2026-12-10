@@ -9,7 +9,7 @@ import { schedulerOf } from "../../../src/scheduler/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 const { ownMaps } = await import("./maps.mjs");   /* after the fixture: control-plane reaches `cloudflare:workers` */
 /** @import { PlaneHost } from "../../../src/plane/store.mjs" */
-/** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { FixtureRow, SqlValue } from "./fixture.mjs" */
 
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
@@ -43,7 +43,7 @@ const isList = (v) => Array.isArray(v);
  *  @param {unknown} v @param {string} what @returns {Listed | string} */
 const iterable = (v, what) => { if (typeof v === "string" || isList(v)) return v; throw new TypeError(`${what} is not iterable`); };
 
-/** @param {{exec(q: string): Iterable<FixtureRow | undefined, undefined, undefined>}} sql the fixture's storage's `sql` */
+/** @param {{exec(q: string, ...args: (SqlValue | boolean | undefined)[]): Iterable<FixtureRow | undefined, undefined, undefined>}} sql the fixture's storage's `sql` */
 const tables = (sql) => [...sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY type, name`)].map((r) => ({ ...r }));
 /** @param {Response} res */
 const json = async (res) => ({ status: res.status, body: await res.json() });

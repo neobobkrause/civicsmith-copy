@@ -38,7 +38,7 @@ async function ask({ query = "", body } = {}) {
     return new Response(JSON.stringify({ ok: true, result: { sha: "x" } }), { headers: { "content-type": "application/json" } }); } };
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => stub } };
   const url = new URL(`http://x/api/?op=casedocument&case=CASE-2026-0001&edition=1${query}`);
-  const req = new Request(url, body === undefined ? { method: "GET" } : { method: "POST", body: JSON.stringify(body) });
+  const req = body === undefined ? new Request(url, { method: "GET" }) : new Request(url, { method: "POST", body: JSON.stringify(body) });
   const res = await publicOp({ req, url, env, op: "casedocument", stub, fp: "f", presentedAi: { cred: null } });
   return { seen, answer: await res.json(), req };
 }

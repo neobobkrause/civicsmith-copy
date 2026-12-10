@@ -39,7 +39,8 @@ const answered = (v) => /** @type {DoorAnswer} the plane's own door's answer (R2
 
 /** The fixture's object, as `press` reads it: the Store's own door and the bindings. @typedef {{s: {fetch(req: Request): Promise<Response>},
  *  env: {readonly [binding: string]: unknown}}} Pressed */
-/** @param {Pressed} x @param {string} locator @param {{readonly [stamp: string]: unknown}} [extra] the door's further stamps */
+/** The door's further stamp a case hands: `acquire`'s deferral, or none. @typedef {{readonly deferReading?: unknown}} Extra */
+/** @param {Pressed} x @param {string} locator @param {Extra} [extra] the door's further stamps */
 async function press(x, locator, extra = {}) {
   const stub = { fetch: (/** @type {string | URL | Request} */ r, /** @type {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string} | undefined} the request's options, as the fixture's own door takes them */ init) => x.s.fetch(r instanceof Request ? r : new Request(r, init)) };
   const env = { ...x.env, STORE: { idFromName: () => "bio", get: () => stub } };
@@ -80,7 +81,9 @@ test("R75 (control-plane R120): an `acquire` the door defers is answered with th
 });
 
 test("R75 (control): with no hook, and with a hook answering false, the reading is made as before and the answer states no `reading_pending`", async () => {
-  for (const extra of [{}, { deferReading: () => false }, { deferReading: undefined }]) {
+  /** @type {Extra[]} */
+  const extras = [{}, { deferReading: () => false }, { deferReading: undefined }];
+  for (const extra of extras) {
     const x = await store({ env: { CAPTURES: bucketStandIn() } });
     const reads = counting(x);
     const body = await press(x, "https://example.org/notice-2026-118.html", extra);
