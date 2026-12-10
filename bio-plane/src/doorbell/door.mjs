@@ -8,6 +8,7 @@
 import { relayUnanswered } from "../capture/ops.mjs";
 import { DOORBELL_CHECKS, KNOCK_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+import { boundOf } from "../read-bounds.mjs";
 
 /**
  * R2, R6, R7: the limits the instance runs, with the published sentences built from them.
@@ -91,7 +92,7 @@ import { word, localize } from "../setup-words/index.mjs";
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_IP = 5;                     // knocks per source per window (DEC-108 (3))
 const GLOBAL = 10;                    // knocks per instance per window (DEC-108 (3)); bounds hostile writes to the evidence store
-const MAX_BYTES = 8 * 1024 * 1024;    // with an evidence store: enough for a captured PDF
+const MAX_BYTES = boundOf("doorbell", "knock_bytes");   // R7: quoted from READ_BOUNDS; with an evidence store: enough for a captured PDF
 /** @type {KnockLimits} */
 export const KNOCK = {
   windowMs: WINDOW_MS,
