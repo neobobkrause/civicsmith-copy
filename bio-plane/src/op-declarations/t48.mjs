@@ -10,8 +10,15 @@
    and this file lists them once, under their new owner.
    This file is data only (R5, R7): `index.mjs`' `family()` merges each share into its owner's family (its `ops` and
    `extra` merged), as it merges the earlier shares, and builds each of `T48_FAMILIES` as it builds `T45_FAMILIES`. */
-const QUERY = (key) => Object.freeze({ key, at: "query" });
+/** @param {string} key @returns {{readonly key: string, readonly at: "query" | "body"}} */
+const QUERY = (key) => {
+  /** @type {{readonly key: string, readonly at: "query" | "body"}} */
+  const st = { key, at: "query" };
+  Object.freeze(st);
+  return st;
+};
 
+/** @type {Readonly<Record<string, {readonly cite?: string, readonly actor?: {readonly key: string, readonly at: "query" | "body"} | null, readonly proposer?: {readonly key: string, readonly at: "query" | "body"} | null, readonly extra?: Readonly<Record<string, readonly string[]>>, readonly ops: Readonly<Record<string, string>>}>>}  `index.mjs`' `Shares`, written out: this file imports nothing (R7) */
 const T48_SHARES = Object.freeze({
   /* action-replies R10 (R64; N880): whether a reply's claim may be quoted, and in which words, a member's
      (MACHINE_CANNOT_RECORD_BEARING's posture: a session's only, `contribute`), `author` and `viewer` from the query;
@@ -53,6 +60,7 @@ const T48_SHARES = Object.freeze({
   membership: Object.freeze({ cite: "membership R143; R67; N1036", ops: Object.freeze({ lookedsince: "own" }) }),
 });
 
+/** @type {readonly {readonly owner: string, readonly cite: string, readonly actor?: {readonly key: string, readonly at: "query" | "body"} | null, readonly proposer?: {readonly key: string, readonly at: "query" | "body"} | null, readonly extra?: Readonly<Record<string, readonly string[]>>, readonly ops: Readonly<Record<string, string>>}[]}  `index.mjs`' `FamilyDecl` list, written out: this file imports nothing (R7) */
 const T48_FAMILIES = Object.freeze([
   /* connections R68 (R67; N1043, K3207): a passage of a held capture attached to a declared step by a member, and the
      attachment withdrawn by the member who made it: each a member's act its owner refuses a machine by name
