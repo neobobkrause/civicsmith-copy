@@ -5215,8 +5215,12 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * @typedef {{readonly ok: true, readonly cells?: unknown, readonly rows?: unknown, readonly next_row?: unknown, readonly [member: string]: unknown}
  *   | {readonly ok: false, readonly reason: string, readonly failure?: unknown, readonly why?: unknown, readonly [member: string]: unknown}} CellsAnswer
  */
+/* `evidence` is left unstated (decision "A conversion leaves unstated what a provider cannot yet take"): the code answers
+   `bytes_not_held` for a null store only by catching the TypeError `bytesOf` meets at `evidence.get` (R44), so stating
+   `ReadStore | null` would be refused until a run-time change guards it; stating `ReadStore` alone would refuse the test of
+   that answer. A store `read` is handed (`ReadStore`) is what callers pass. */
 /**
- * @param {ReadStore} evidence
+ * @param evidence the store, left unstated (above)
  * @param {ReadDocument | null | undefined} doc
  * @param {CellsAsk} [ask]
  * @returns {Promise<CellsAnswer>}
