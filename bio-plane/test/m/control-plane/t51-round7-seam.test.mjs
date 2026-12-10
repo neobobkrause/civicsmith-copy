@@ -25,7 +25,7 @@ import * as CE from "../screens-publish/fixtures.mjs";
 
 /**
  * A member's upload, filed as the capture screen files it: the upload's answer, `promoteDocument`'s answer and the bytes' digest.
- * @typedef {{up: unknown, made: {refused?: unknown, bundleId?: unknown}, sha: string}} Filed
+ * @typedef {{up: unknown, made: unknown, sha: string}} Filed
  */
 /** What `post` answers: the door's status and its JSON. @typedef {{status: number, body: unknown}} Answered */
 
@@ -73,6 +73,11 @@ const ADM = "adm-r7seam-0123456789abcdef", PASSWORD = "the founder's long passwo
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/* A label no other in this run carries, in the shape of the millisecond stamp it stands where one stood (thirteen digits):
+   a counter, the plane and its network being this run's own. */
+let labels = 1_765_000_000_000;
+/** @returns {number} */
+const label = () => ++labels;
 /** @param {string} t @returns {Uint8Array} */
 const te = (t) => new TextEncoder().encode(t);
 
@@ -113,7 +118,27 @@ const OPTIONS = {
 const mf = new Miniflare(OPTIONS);
 after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href,
+  { method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body ?? null });   /* a request with none of the three is a GET with no header and no body */
+/** A sign-in's headers and JSON's content type after them, as `{...auth, "content-type": "application/json"}` holds them.
+ * @param {Auth} auth @returns {Auth}
+ */
+const jsonHeaders = (auth) => {
+  /** @type {Auth} */
+  const headers = {};
+  for (const [name, value] of Object.entries(auth)) headers[name] = value;
+  headers["content-type"] = "application/json";
+  return headers;
+};
+/** A query that names its op first, as `{op, ...query}` holds it.
+ * @param {string} op @param {Query} query @returns {Query}
+ */
+const withOp = (op, query) => {
+  /** @type {Query} */
+  const named = { op };
+  for (const [name, value] of Object.entries(query)) named[name] = value;
+  return named;
+};
 
 /** @type {Auth | null} */
 let founderOnce = null;
@@ -138,10 +163,10 @@ async function person(handle, role = "member", capabilities = null) {
   /* making an administrator is "changing administrators", which asks for the password again (C-29.42): the founder
      gives it first, as the screens do (`reauth`) */
   if (role === "admin") {
-    const ra = await (await plane("/api/?op=reauth", { method: "POST", headers: { ...adm, "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) })).json();
+    const ra = await (await plane("/api/?op=reauth", { method: "POST", headers: jsonHeaders(adm), body: JSON.stringify({ password: PASSWORD }) })).json();
     assert.equal(at(ra, "ok"), true, "the founder's password again: " + JSON.stringify(ra).slice(0, 300));
   }
-  const added = await (await plane("/api/?op=memberadd", { method: "POST", headers: { ...adm, "content-type": "application/json" },
+  const added = await (await plane("/api/?op=memberadd", { method: "POST", headers: jsonHeaders(adm),
     body: JSON.stringify({ memberId: handle, cover: `cover of ${handle}`, role, capabilities }) })).json();
   const invite = at(added, "result") && (at(added, "result", "invite") || (at(added, "result", "invitation") && at(added, "result", "invitation", "invite")));
   assert.ok(invite, "an invitation: " + JSON.stringify(added).slice(0, 400));
@@ -157,14 +182,17 @@ async function person(handle, role = "member", capabilities = null) {
 }
 /** @param {Auth} auth @returns {ScreenCall} */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-  call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, body === undefined
-    ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
-    : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() });
+  call: async (op, { query = {}, body } = {}) => {
+    const address = `/api/?${new URLSearchParams(searchOf(withOp(op, query)))}`;
+    return (await (body === undefined
+      ? plane(address, { method: "GET", headers: jsonHeaders(auth) })
+      : plane(address, { method: "POST", headers: jsonHeaders(auth), body: JSON.stringify(body) }))).json();
+  } });
 /** @param {Auth} auth @param {Query} query @returns {Promise<unknown>} */
 const get = async (auth, query) => (await plane(`/api/?${new URLSearchParams(searchOf(query))}`, { headers: auth })).json();
 /** @param {Auth} auth @param {string} op @param {unknown} body @param {Query} [query] @returns {Promise<Answered>} */
 const post = async (auth, op, body, query = {}) => {
-  const res = await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await plane(`/api/?${new URLSearchParams(searchOf(withOp(op, query)))}`, { method: "POST", headers: jsonHeaders(auth), body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
 /** The first truthy answer of `fn`, asked every `every` ms until `ms` have passed (else its last answer).
@@ -219,16 +247,16 @@ async function uploadCsv(auth, bytes, name, project = "") {
   const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=text%2Fcsv`, { method: "POST", headers: auth, body: bytes });
   const up = at(await res.json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   return { up, made, sha: sha(bytes) };
 }
 /** @param {unknown} body @returns {unknown} */
 const bindingKey = (body) => { const r = at(body, "result") || body; const k = at(r, "binding_key") || at(r, "binding") || at(r, "key") || (at(r, "binding") && at(r, "binding", "binding_key")); assert.ok(k, "the binding's key: " + JSON.stringify(body).slice(0, 300)); return k; };
 /** @param {Auth} auth @param {Filed} filed @param {{header?: string[]}} [how] @returns {Promise<{contentId: unknown, declared: unknown, status: number}>} */
 async function declareFrom(auth, filed, { header = HEADER } = {}) {
-  const bundleId = (filed.made && (filed.made.bundleId || (at(filed.made, "result") && at(filed.made, "result", "bundleId")))) || at(filed.up, "document", "bundleId");
+  const bundleId = (filed.made && (at(filed.made, "bundleId") || (at(filed.made, "result") && at(filed.made, "result", "bundleId")))) || at(filed.up, "document", "bundleId");
   assert.ok(bundleId, "the document's bundle: " + JSON.stringify(filed.made).slice(0, 300));
   const minted = await post(auth, "contentmint", { bundleId });
   const contentId = at(minted.body, "result") && (at(minted.body, "result", "id") || at(minted.body, "result", "content_id") || at(minted.body, "result", "contentId"));
@@ -347,7 +375,7 @@ function pdfOf(words, bytes) {
 /** @param {Auth} auth @param {unknown} body @returns {Promise<{ms: number, status: number, body: unknown}>} */
 const acquire = async (auth, body) => {
   const t = Date.now();
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: jsonHeaders(auth), body: JSON.stringify(body) });
   return { ms: Date.now() - t, status: res.status, body: await res.json() };
 };
 /** @param {Auth} auth @param {string} title @returns {Promise<unknown>} the project's id, as `promote` answers it */
@@ -364,8 +392,8 @@ async function projectOf(auth, title) {
 test("R105, R124 (G61 twin): a large capture opened by an enrolled member and finished by the alarm leaves the opener's Queue answering 200 with a `fetch-done` item for that capture", { timeout: 1200000 }, async () => {
   const dee = await person("fetch-dee", "member", ["contribute", "create_projects"]);
   const project = await projectOf(dee, "Round seven large capture");
-  const big = pdfOf(`G61 the large budget volume the clerk read the notice ${Date.now()}`, 15932155);
-  const name = `BUDGET-R7-${Date.now()}.pdf`;
+  const big = pdfOf(`G61 the large budget volume the clerk read the notice ${label()}`, 15932155);
+  const name = `BUDGET-R7-${label()}.pdf`;
   serve(name, big, { rate: 0.7 * MB });
   const first = await acquire(dee, { locator: `https://www.example.gov/files/${name}`, project });
   assert.equal(first.status, 200, JSON.stringify(first.body).slice(0, 400));
@@ -488,10 +516,10 @@ async function preparedEdition(handle, tag, { vouch, prepare = true, spoil = fal
   const up = at(await (await plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag + "-minutes")}&type=text%2Fplain`, { method: "POST", headers: auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(at(up, "document", "file"), "snapshots/upload-" + sha(bytes), "the upload's own snapshot file is dotless");
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: `${tag}-minutes`, locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
-  const bundle = filed.bundleId;
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
+  const bundle = at(filed, "bundleId");
   if (vouch) {
     /* the Document screen's "Confirm": `select` the document, then `release` with the handle, her acknowledgment and her mitigation (document.mjs `release`) */
     const sel = R(await cs.call("select", { body: { ids: [bundle] } }));
@@ -632,9 +660,9 @@ async function uploadAndFile(auth, bytes, name, type, project = "") {
   const a = at(up, "result");
   assert.equal(at(a, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(at(a, "document", "capture", "sha256"), sha(bytes));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: at(a, "document"), title: name, locator: at(a, "document", "locator"), project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   return { answer: a, ms, status: res.status, made };
 }
 /** @param {Auth} auth @param {string} digest @returns {Promise<unknown>} */
@@ -648,7 +676,7 @@ async function uploadThenFile(auth, bytes, name, type, project) {
   const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes });
   const up = at(await res.json(), "result");
   assert.equal(at(up, "ok"), true, "the upload: " + JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screenCall(auth), { doc: at(up, "document"), title: name, locator: at(up, "document", "locator"), project });
   return { up, made, digest: sha(bytes) };
 }
@@ -666,12 +694,12 @@ test("R105 (G74): a member who is NOT in the project files a CSV naming it: `pro
   const bea = await person("g74-bea");
   const csv = csvOfG74("G74OUT");
   const f = await uploadThenFile(bea, csv, "g74-outsider.csv", "text/csv", project);
-  assert.notEqual(f.made.refused, undefined, `the filing into a project she is not in is refused (today it is accepted): ${JSON.stringify(f.made).slice(0, 500)}`);
-  const why = f.made.refused || {};
+  assert.notEqual(at(f.made, "refused"), undefined, `the filing into a project she is not in is refused (today it is accepted): ${JSON.stringify(f.made).slice(0, 500)}`);
+  const why = at(f.made, "refused") || {};
   assert.ok(at(why, "code") || at(why, "reason") || at(why, "translation") || at(why, "ok") === false, `a member's refusal in the answer's own shape: ${JSON.stringify(why).slice(0, 400)}`);
   const rows = inRows(await heldRows(adm, project), f.digest);
   assert.equal(rows.length, 0, `no bundle holds her upload in that project: ${JSON.stringify(rows).slice(0, 400)}`);
-  assert.equal(f.made.bundleId, undefined, "no bundle id is answered");
+  assert.equal(at(f.made, "bundleId"), undefined, "no bundle id is answered");
 });
 
 test("R105 (G74 control): a member who has JOINED the project (invited by its owner, then `projectjoin`) files a CSV into it and it is held there", { timeout: 300000 }, async () => {
@@ -685,8 +713,8 @@ test("R105 (G74 control): a member who has JOINED the project (invited by its ow
   assert.equal(join.status, 200, "she joins: " + JSON.stringify(join.body).slice(0, 400));
   assert.notEqual(at(at(join.body, "result") || join.body, "ok"), false, "joined: " + JSON.stringify(join.body).slice(0, 400));
   const f = await uploadThenFile(cal, csvOfG74("G74JOIN"), "g74-joined.csv", "text/csv", project);
-  assert.equal(f.made.refused, undefined, `a joined member's filing is accepted: ${JSON.stringify(f.made).slice(0, 400)}`);
-  assert.ok(f.made.bundleId, "a bundle");
+  assert.equal(at(f.made, "refused"), undefined, `a joined member's filing is accepted: ${JSON.stringify(f.made).slice(0, 400)}`);
+  assert.ok(at(f.made, "bundleId"), "a bundle");
   const rows = inRows(await heldRows(cal, project), f.digest);
   assert.equal(rows.length, 1, `it is held in the project: ${JSON.stringify(await heldRows(cal, project)).slice(0, 400)}`);
 });
@@ -698,11 +726,11 @@ test("R105 (G74 control): a member INVITED but not yet joined also files into th
   const inv = await post(adm, "projectinvite", {}, { projectId: project, handle: "g74-dee" });
   assert.notEqual(at(at(inv.body, "result") || inv.body, "ok"), false, "invited: " + JSON.stringify(inv.body).slice(0, 400));
   const f = await uploadThenFile(dee, csvOfG74("G74INV"), "g74-invited.csv", "text/csv", project);
-  assert.equal(f.made.refused, undefined, `an invited member's filing is accepted: ${JSON.stringify(f.made).slice(0, 400)}`);
-  assert.ok(f.made.bundleId, "a bundle");
+  assert.equal(at(f.made, "refused"), undefined, `an invited member's filing is accepted: ${JSON.stringify(f.made).slice(0, 400)}`);
+  assert.ok(at(f.made, "bundleId"), "a bundle");
 });
 /** @param {string} tag @returns {Uint8Array} */
-function csvOfG74(tag) { return te(`a,b,c\n${tag}-${Date.now()}-${Math.random()},2,3\n${tag}-x,5,6\n`); }
+function csvOfG74(tag) { return te(`a,b,c\n${tag}-${label()}-${Math.random()},2,3\n${tag}-x,5,6\n`); }
 
 /* ---- G75 ---- */
 
@@ -726,8 +754,8 @@ test("R105 (G75): a fetched PDF over 8 MB is delivered by the alarm; `heldcaptur
   const inv = await post(adm, "projectinvite", {}, { projectId: project, handle: "g75-ann" });
   assert.notEqual(at(at(inv.body, "result") || inv.body, "ok"), false, "invited: " + JSON.stringify(inv.body).slice(0, 300));
   await post(ann, "projectjoin", {}, { projectId: project });
-  const name = `download${Date.now()}`; /* the address names no file: /files/download<n>?doc=17 */
-  const bytes = pdfOf(`G75 the council minutes of the budget hearing ${Date.now()}`, 9 * MB);
+  const name = `download${label()}`; /* the address names no file: /files/download<n>?doc=17 */
+  const bytes = pdfOf(`G75 the council minutes of the budget hearing ${label()}`, 9 * MB);
   const digest = sha(bytes);
   serve(name, bytes);
   const first = await acquire(ann, { locator: `https://www.example.gov/files/${name}?doc=17`, project });
@@ -748,8 +776,8 @@ test("R105 (G75): a fetched PDF over 8 MB is delivered by the alarm; `heldcaptur
 test("R105 (G75 control): a small fetched PDF captured inside the request and filed as the Add screen files it is held under its filed title", { timeout: 300000 }, async () => {
   const adm = await founder();
   const project = await projectOf(adm, "G75 round seven inline title");
-  const name = `G75-SMALL-${Date.now()}.pdf`;
-  const bytes = pdfOf(`G75 small notice of the zoning hearing ${Date.now()}`, 6000);
+  const name = `G75-SMALL-${label()}.pdf`;
+  const bytes = pdfOf(`G75 small notice of the zoning hearing ${label()}`, 6000);
   serve(name, bytes);
   const address = `https://www.example.gov/files/${name}`;
   const r = await acquire(adm, { locator: address, project });
@@ -758,13 +786,13 @@ test("R105 (G75 control): a small fetched PDF captured inside the request and fi
   /* doneAcquire's own step: the screen names it (`titleOf`) and files it (`promoteDocument`) */
   const cs = { ...screenCall(adm), w: /** @param {unknown} k @param {WordVars} [v] */ (k, v) => word(k, v), date: /** @param {unknown} d */ (d) => d };
   const title = CAPTURE_SCREEN.parts.titleOf(cs, { reading: at(r.body, "reading"), doc: at(r.body, "document"), address });
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(r.body, "document"), title, locator: address, project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 300));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 300));
   const row = inRows(await heldRows(adm, project), sha(bytes))[0];
   console.log("G75 control held row:", JSON.stringify(row).slice(0, 400), "title named:", JSON.stringify(title));
   assert.ok(row, "held in the project");
-  assert.equal(at(row, "title"), await bundleTitle(adm, made.bundleId));
+  assert.equal(at(row, "title"), await bundleTitle(adm, at(made, "bundleId")));
   assert.ok(at(row, "title") && String(at(row, "title")).trim() !== "", "titled");
 });
 
@@ -801,9 +829,9 @@ async function captureAndFile(auth, address, project) {
   assert.ok(at(r.body, "document"), `captured inside the request: ${JSON.stringify(r.body).slice(0, 400)}`);
   const cs = { ...screenCall(auth), w: /** @param {unknown} k @param {WordVars} [v] */ (k, v) => word(k, v), date: /** @param {unknown} d */ (d) => d };
   const title = CAPTURE_SCREEN.parts.titleOf(cs, { reading: at(r.body, "reading"), doc: at(r.body, "document"), address });
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer: `{refused}`, or `{bundleId, ...}` */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(r.body, "document"), title, locator: address, project });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
   return { r, made, digest: at(r.body, "document", "capture", "sha256") };
 }
 
@@ -813,7 +841,7 @@ test("R105 (G66): a newer capture of a page a question cites in paragraph 0 rais
   const project = await projectOf(adm, "G66 round seven newer copy");
   await post(adm, "projectinvite", {}, { projectId: project, handle: "g66-eve" });
   await post(eve, "projectjoin", {}, { projectId: project });
-  const stamp = Date.now();
+  const stamp = label();
   const name = "page";
   const address = `https://www.example.gov/${name}?x=1`;
   serve(name, pageOf(`The commission set the zoning hearing for the first Tuesday ${stamp}.`), { type: "text/html" });
@@ -857,7 +885,7 @@ test("R105 (G66): a newer capture of a page a question cites in paragraph 0 rais
 
 test("R105 (G79): a 24 MiB text (three 8 MiB parts) uploaded through `captureupload` states its size and capture sha, is `existed` on a second identical upload; a 40 MB five-part upload likewise; wall times are reported, not bars (smoke)", { timeout: 240000 }, async () => {
   const ann = await person("g79-ann");
-  const stamp = Date.now();
+  const stamp = label();
   /** @type {[string, Uint8Array][]} */
   const sizes = [["24 MiB", textOf(`G79 the board approved the long minutes 24 ${stamp}`, 24)], ["40 MB", textOf(`G79 the board approved the long minutes 40 ${stamp}`, 40)]];
   for (const [label, bytes] of sizes) {

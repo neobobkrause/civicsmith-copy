@@ -18,7 +18,7 @@ import { hash32 } from "../../seeded.mjs";
 /** @import { Recipe } from "../../imggen.mjs" */
 /** @import { SheetRecipe } from "../../sheetgen.mjs" */
 /** @import { DocRecipe } from "../../docgen.mjs" */
-/** @import { ShapeRun } from "./shape/harness.mjs" */
+/** @import { ShapeRun, ShapeDoc } from "./shape/harness.mjs" */
 
 /** A value the code below reads a member of: absent, it throws the `TypeError` reading a member of undefined threw.
  *  @template T @param {T | undefined} v @param {string} what @returns {T} */
@@ -108,7 +108,7 @@ export async function fileOf(c) {
   return { path, bytes: statSync(path).size, name: `corpus-${c.generator}.${g.ext}`, type: g.type, ext: g.ext, truth: g.truth };
 }
 
-/** the shape harness's `doc` for a case's file (the harness feeds any path by the member's upload) @param {CaseFile} f */
+/** the shape harness's `doc` for a case's file (the harness feeds any path by the member's upload) @param {CaseFile} f @returns {ShapeDoc} */
 export const docOf = (f) => ({ kind: "file", path: f.path, bytes: f.bytes, name: f.name, type: f.type, marks: [] });
 
 /** what a run must be, as a list of failures (empty: it passes). A run PASSES when the child lived and the reading is either

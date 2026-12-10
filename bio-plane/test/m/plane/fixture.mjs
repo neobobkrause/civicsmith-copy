@@ -27,13 +27,15 @@ const { deliverOwedRender } = await import("../../../src/control-plane/index.mjs
 export const assembledOver = (ctx, env) => assembleStore(ctx, env, { deliver: deliverOwedRender });
 
 /** A value as node:sqlite binds and reads it. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
-/** A row as node:sqlite reads it. @typedef {{[column: string]: SqlValue}} FixtureRow */
+/** A row as node:sqlite reads it (the host's own kind of a row, by its columns). @typedef {Record<string, SqlValue>} FixtureRow */
+/** The cursor `sql.exec` answers, as workerd's: read row by row, as a list, or as its one row; it is its own iterator.
+ *  @typedef {{next(): IteratorResult<FixtureRow | undefined, undefined>, [Symbol.iterator](): FixtureCursor, toArray(): FixtureRow[], one(): FixtureRow | undefined}} FixtureCursor */
 /** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** @param {FixtureRow[]} rows */
 function cursor(rows) {
   let i = 0;
-  /** @type {{next(): IteratorResult<FixtureRow | undefined, undefined>, [Symbol.iterator](): Iterator<FixtureRow | undefined, undefined>, toArray(): FixtureRow[], one(): FixtureRow | undefined}} */
+  /** @type {FixtureCursor} */
   const c = {
     next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
