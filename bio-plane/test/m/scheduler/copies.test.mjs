@@ -6,17 +6,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as scheduler from "../../../src/scheduler/index.mjs";
-import { world, storage, writes, NOW, COPY_CONSUMER } from "./fixture.mjs";
+import { world, storage, writes, NOW, COPY_CONSUMER, unstated } from "./fixture.mjs";
 import { world as ccWorld, sha, NOW as CC_NOW } from "../case-carriage/fixture.mjs";
 import { pdf } from "../doc-clean/fixtures.mjs";
 import { copyTickRefusals, onCopyWorkRegistrarRefusals } from "../case-carriage/fixtures.mjs";
 import { DOCUMENT_COPY_RETRY_MS } from "../../../src/case-carriage/index.mjs";
+/** @import { OwnerSet, OwnerAnswers, OwnerCall, CallArg, AnswerPart, AnswerData } from "./fixture.mjs" */
+/** @import { CopyWorkRegistered } from "../../../src/case-carriage/index.mjs" */
+/** @import { SuppliedWorld } from "../case-carriage/fixture.mjs" */
 
 const { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, DAILY, ALWAYS_DUE, SCHED_GRACE_MS, Scheduler, schedulerOf } = scheduler;
 const DC = "document-copy";
+/** A value the test found, asserted present. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A consumer's own answer under its key, as the test reads it member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** Whether a consumer's answer is an object to read members of. @param {unknown} x @returns {x is Fields} */
+const isFields = (x) => typeof x === "object" && x !== null;
+/** A consumer's answer, asserted an object before a member is read. @param {unknown} x @param {string} what @returns {Fields} */
+const fields = (x, what) => { assert.ok(isFields(x), `${what}: ${JSON.stringify(x)}`); return x; };
+/** What the test set for consumer `n` in a world's set, asserted present, which the test changes in place.
+ *  @param {OwnerSet | null} set @param {string} n @returns {OwnerAnswers} */
+const setFor = (set, n) => { if (set === null) assert.fail("the world's set"); return found(set[n], `${n}'s answers`); };
+/** The first argument of each call made to the stand-in's `m`. @param {OwnerCall[]} calls @param {string} m @returns {CallArg[]} */
 const called = (calls, m) => calls.filter(([x]) => x === m).map(([, a]) => a);
+/** @returns {Promise<void>} */
 const settle = () => new Promise((r) => setTimeout(r, 0));
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString();
+/** @type {AnswerData} */
 const ANSWER = { ok: true, copied: 2, clean: 1, public: 0, refused: 1, failed: 0, remaining: 3 };
 
 /* ---- the registry (R5, R2) ---- */
@@ -31,13 +48,15 @@ test("R25, R5, R2: document-copy stands after file-reputation and before R26's q
   assert.deepEqual(names.slice(-2), ["file-reputation", DC]);
   assert.deepEqual(world({}, null, { copies: true }).s.consumers().at(-1), DC, "no file-safety or question-explorer owner: last of those present");
   assert.equal(world().s.consumers().includes(DC), false, "no case-carriage owner: absent");
-  assert.deepEqual(new Scheduler({ storage: storage(), owners: { caseCarriage: () => world({}, null, { copies: true }).o.caseCarriage } }).consumers(), [DC]);
+  assert.deepEqual(new Scheduler({ storage: storage(), owners: { caseCarriage: unstated(() => world({}, null, { copies: true }).o.caseCarriage) } }).consumers(), [DC]);
 });
 
 /* ---- the tick ---- */
 
 test("R25, R1, R2: due, it calls exactly copyBatch({}) once, awaited, its answer under doccopy as given; nothing names a member or a file; not due, it is absent and copyBatch is not called", async () => {
-  const { s, calls } = world({ [DC]: { wake: NOW, tick: () => new Promise((ok) => setTimeout(() => ok(ANSWER), 5)) } });
+  /** @returns {Promise<AnswerData>} */
+  const later = () => new Promise((ok) => setTimeout(() => ok(ANSWER), 5));
+  const { s, calls } = world({ [DC]: { wake: NOW, tick: later } });
   const r = await s.onAlarm(NOW + 100);
   assert.deepEqual(r.doccopy, ANSWER, "awaited inside the alarm");
   assert.deepEqual(called(calls, "caseCarriage.copyBatch"), [{}], "copyBatch({}), once");
@@ -89,9 +108,11 @@ test("R25, R7, R11, R18: copyWake is asked afresh at every firing, arm and start
 
 test("R25, R3: a refusal case-carriage answers (DOCUMENT_COPY_NO_STORE) is the tick's answer; a copyWake or copyBatch that throws is answered {error} under doccopy, every other consumer still ticks and the reconcile runs", async () => {
   const refusal = (await copyTickRefusals()).batch;   /* case-carriage's own refusal of a tick with no evidence store */
-  const { s } = world({ [DC]: { wake: NOW, tick: refusal } });
+  const { s } = world({ [DC]: { wake: NOW, tick: () => refusal } });
   assert.deepEqual((await s.onAlarm(NOW)).doccopy, refusal);
-  for (const what of ["wake", "tick"]) {
+  /** @type {AnswerPart[]} */
+  const parts = ["wake", "tick"];
+  for (const what of parts) {
     let ran = false;   /* file-reputation due now, then wanting NOW + 700 */
     const w = world({ [DC]: { wake: NOW, throws: what },
                       "file-reputation": { wake: () => (ran ? NOW + 700 : NOW), tick: () => { ran = true; return { ok: true }; } } });
@@ -106,49 +127,54 @@ test("R25, R3: a refusal case-carriage answers (DOCUMENT_COPY_NO_STORE) is the t
 
 test("R25, R9, R17: it registers once with case-carriage's onCopyWork, as scheduler; each call arms the alarm at once at copyWake's instant, never pushes it later, runs no batch and writes nothing but the alarm", async () => {
   const { s, st, calls, set, o } = world({ [DC]: { wake: null } });
-  const out = s.listenTo({ caseCarriage: o.caseCarriage });
+  const out = s.listenTo({ caseCarriage: unstated(o.caseCarriage) });
   assert.deepEqual(out.caseCarriage, { ok: true, module: "scheduler" });
   assert.deepEqual(called(calls, "caseCarriage.onCopyWork"), ["scheduler"]);
   assert.equal(o.caseCarriage.listeners.length, 1);
   assert.deepEqual(s.faults(), []);
   assert.equal(await s.start(NOW), null, "idle: no alarm");
-  st.log.length = 0;
+  st.log.splice(0);
   const t0 = Date.now();
-  set[DC].wake = (now) => now;   /* a member document queued, untried: copyWake answers now */
-  const armed = await o.caseCarriage.listeners[0]({ at: t0 });
+  setFor(set, DC).wake = (now) => now;   /* a member document queued, untried: copyWake answers now */
+  const listener = found(o.caseCarriage.listeners[0], "the listener");
+  const armed = await listener({ at: t0 });
+  assert.ok(armed !== null, `armed at once: ${armed}`);
   assert.ok(armed >= t0 && armed <= Date.now(), `armed at once: ${armed}`);
   assert.equal(st.alarm, armed);
   assert.deepEqual(writes(st), [["setAlarm", armed]], "the alarm alone");
-  set[DC].wake = armed + 60_000;
-  await o.caseCarriage.listeners[0]({ at: armed + 60_000 });
+  setFor(set, DC).wake = armed + 60_000;
+  await listener({ at: armed + 60_000 });
   assert.equal(st.alarm, armed, "never pushed later (R4)");
   assert.deepEqual(called(calls, "caseCarriage.copyBatch"), [], "no batch ran on the notice");
   /* a storage that fails the arm is never thrown into case-carriage's act */
   const w2 = world({ [DC]: { wake: NOW } });
   const broken = new Scheduler({ storage: { ...storage(), getAlarm: async () => { throw new Error("storage gone"); } },
-                                 owners: { caseCarriage: () => w2.o.caseCarriage } });
-  broken.listenTo({ caseCarriage: w2.o.caseCarriage });
-  assert.equal(await w2.o.caseCarriage.listeners[0]({ at: NOW }), null);
+                                 owners: { caseCarriage: unstated(() => w2.o.caseCarriage) } });
+  broken.listenTo({ caseCarriage: unstated(w2.o.caseCarriage) });
+  assert.equal(await found(w2.o.caseCarriage.listeners[0], "the listener")({ at: NOW }), null);
 });
 
 test("R25, R1: an onCopyWork call made inside a firing arms nothing of its own: the firing's reconcile stands", async () => {
   let queued = false;
   const { s, st, o } = world({ "file-scan": { wake: () => (queued ? null : NOW),
-    tick: async () => { queued = true; return { ok: true, told: (await o.caseCarriage.listeners[0]({ at: NOW + 9 })) ?? null }; } },
+    tick: async () => { queued = true; return { ok: true, told: (await found(o.caseCarriage.listeners[0], "the listener")({ at: NOW + 9 })) ?? null }; } },
     [DC]: { wake: () => (queued ? NOW + 9_000 : null) } });
-  s.listenTo({ caseCarriage: o.caseCarriage });
-  st.log.length = 0;
+  s.listenTo({ caseCarriage: unstated(o.caseCarriage) });
+  st.log.splice(0);
   const r = await s.onAlarm(NOW);
-  assert.equal(r.filescan.told, null, "the notice inside the firing armed nothing");
+  assert.equal(fields(r.filescan, "file-scan's answer").told, null, "the notice inside the firing armed nothing");
   assert.deepEqual(writes(st), [["setAlarm", NOW + 9_000]], "one alarm write, the reconcile's");
   assert.equal(st.log.filter(([m]) => m === "getAlarm").length, 0, "no arm's reconcile beside the firing's");
 });
 
 test("R25, R23: a refused onCopyWork registration (LISTENER_DECLARED, LISTENER_MALFORMED) is a start-up fault in faults(), never ignored; the consumer still runs", async () => {
   const real = onCopyWorkRegistrarRefusals();   /* case-carriage's own refusals of a second and of a malformed registration */
-  for (const [code, refusal] of [["LISTENER_DECLARED", real.twice], ["LISTENER_MALFORMED", real.malformed]]) {
-    const { s, o } = world({ [DC]: { wake: NOW }, "copy-work": { tick: refusal } });
-    assert.deepEqual(s.listenTo({ caseCarriage: o.caseCarriage }).caseCarriage, refusal, "the owner's answer, as given");
+  /** @type {[string, CopyWorkRegistered][]} */
+  const refusals = [["LISTENER_DECLARED", real.twice], ["LISTENER_MALFORMED", real.malformed]];
+  for (const [code, refusal] of refusals) {
+    if (refusal === null || refusal.ok) assert.fail(`${code}: case-carriage refuses it`);
+    const { s, o } = world({ [DC]: { wake: NOW }, "copy-work": { tick: () => refusal } });
+    assert.deepEqual(s.listenTo({ caseCarriage: unstated(o.caseCarriage) }).caseCarriage, refusal, "the owner's answer, as given");
     assert.deepEqual(s.faults(), [{ notice: "caseCarriage", reason: code, detail: refusal.detail }], code);
     assert.ok("doccopy" in (await s.onAlarm(NOW)), `${code}: the consumer stands`);
   }
@@ -156,8 +182,8 @@ test("R25, R23: a refused onCopyWork registration (LISTENER_DECLARED, LISTENER_M
 
 test("R25: schedulerOf builds the consumer over the host's one case-carriage and registers its notice at start, once", () => {
   const w = world({}, null, { copies: true });
-  const ctx = { storage: storage() };
-  const s = schedulerOf(ctx, null, { owners: { caseCarriage: () => w.o.caseCarriage } });
+  const ctx = unstated({ storage: storage() });
+  const s = schedulerOf(ctx, null, { owners: { caseCarriage: unstated(() => w.o.caseCarriage) } });
   assert.deepEqual(s.consumers(), [DC]);
   assert.equal(schedulerOf(ctx, null), s, "the one scheduler of the object");
 });
@@ -166,6 +192,7 @@ test("R25: schedulerOf builds the consumer over the host's one case-carriage and
 
 /* A document a member supplied (as case-carriage's own documents test supplies one): its bytes only in the evidence
    store, registered on its own bundle as a PDF, arriving by a knock (`doorbell`), so case-carriage R15 queues it. */
+/** @param {SuppliedWorld} w @param {string} id @param {Uint8Array} bytes @returns {string} */
 function supplied(w, id, bytes) {
   const b = Buffer.from(bytes), s = sha(b);
   w.doc(id, { text: `the page about ${id}` });
@@ -210,7 +237,7 @@ test("R25, R7, R11: against the real case-carriage, a failed read of the evidenc
   const knock = supplied(w, "INFO-2026-0102-sched", pdf());
   w.evidence.held.delete(knock);
   const r = await s.onAlarm(T);
-  assert.equal(r.doccopy.failed, 1, JSON.stringify(r.doccopy));
+  assert.equal(fields(r.doccopy, "document-copy's answer").failed, 1, JSON.stringify(r.doccopy));
   assert.equal(r.nextAt, T + DOCUMENT_COPY_RETRY_MS, "its last try plus the retry: no spin");
   assert.equal("doccopy" in (await s.onAlarm(T + 1000)), false, "not before its time");
   st.alarm = null;
@@ -219,7 +246,7 @@ test("R25, R7, R11: against the real case-carriage, a failed read of the evidenc
   w.evidence.held.set(knock, Buffer.from(pdf()));
   w.clock.now = iso(T + DOCUMENT_COPY_RETRY_MS);
   const again = await fresh.onAlarm(T + DOCUMENT_COPY_RETRY_MS);
-  assert.equal(again.doccopy.copied, 1, JSON.stringify(again.doccopy));
+  assert.equal(fields(again.doccopy, "document-copy's answer").copied, 1, JSON.stringify(again.doccopy));
   assert.equal(again.nextAt, null);
 });
 
@@ -240,6 +267,6 @@ test("R25, R15: against the real case-carriage with no evidence store bound, cop
   /* Negative control: the store bound again, the document is due and the firing copies it. */
   w.record.evidenceStore = bound;
   const again = await s.onAlarm(T);
-  assert.equal(again.doccopy.copied, 1, JSON.stringify(again.doccopy));
+  assert.equal(fields(again.doccopy, "document-copy's answer").copied, 1, JSON.stringify(again.doccopy));
   assert.equal(w.cc.documentCopy(knock).state, "copy");
 });

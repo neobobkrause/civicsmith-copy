@@ -8,21 +8,46 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as scheduler from "../../../src/scheduler/index.mjs";
-import { world, storage, writes, NOW, FILE_CONSUMERS, pinNow } from "./fixture.mjs";
+import { world, storage, writes, NOW, FILE_CONSUMERS, pinNow, unstated } from "./fixture.mjs";
 import { world as fsWorld, pdf } from "../file-safety/fixture.mjs";
 import { FILE_SAFETY_CHECKS } from "../../../src/file-safety/index.mjs";
 import { batchTickAnswers, declaredRefusals } from "../file-safety/fixtures.mjs";
+/** @import { Fields } from "../../../src/scheduler/index.mjs" */
+/** @import { FileSafety } from "../../../src/file-safety/index.mjs" */
+/** @import { Answer, AnswerData, AnswerPart, CallArg, OwnerAnswers, OwnerCall, OwnerSet } from "./fixture.mjs" */
 
 const { SCHEDULER_ORDER, SCHEDULER_KEYS, RANKED, DAILY, ALWAYS_DUE, FILE_SAFETY_CONSUMERS, SCHED_GRACE_MS, Scheduler, schedulerOf } = scheduler;
 const FIVE = ["file-scan", "file-render", "file-deeper", "file-forward", "file-reputation"];
 const KEYS = ["filescan", "filerender", "filedeeper", "fileforward", "filereputation"];
+/** file-safety R39's five wakes, by name. @type {readonly ("scanWake" | "renderWake" | "deeperWake" | "forwardWake" | "reputationWake")[]} */
 const WAKES = ["scanWake", "renderWake", "deeperWake", "forwardWake", "reputationWake"];
 const BATCHES = ["scanBatch", "renderBatch", "deeperBatch", "forwardSecurityCounts", "refreshReputationLists"];
+/** @param {number} ms @returns {string} */
 const iso = (ms) => new Date(ms).toISOString();
+/** The first argument of each call to `m`. @param {OwnerCall[]} calls @param {string} m @returns {CallArg[]} */
 const called = (calls, m) => calls.filter(([x]) => x === m).map(([, a]) => a);
+/** The calls to the five batches. @param {OwnerCall[]} calls @returns {OwnerCall[]} */
 const batchCalls = (calls) => calls.filter(([m]) => BATCHES.some((b) => m === `fileSafety.${b}`));
+/** A value the test found, asserted present. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** Whether a value can be read member by member (a consumer's answer under its key, which `onAlarm` answers unread).
+ *  @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A consumer's answer asserted an object, to read its members. @param {unknown} v @param {string} what @returns {Fields} */
+const fields = (v, what) => { if (!isFields(v)) assert.fail(`not an object: ${what}`); return v; };
+/** A wait of `ms` on the runtime's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+/** What a test sets for each of the five, in their order, each made from its index and name.
+ *  @param {(i: number, name: string) => OwnerAnswers} each @returns {OwnerSet} */
+const eachOfFive = (each) => {
+  /** @type {OwnerSet} */
+  const set = {};
+  FIVE.forEach((n, i) => { set[n] = each(i, n); });
+  return set;
+};
 /* every one of the five with the wake given (the instant, or null), and the rest of the registry idle */
-const wanting = (wakes) => Object.fromEntries(FIVE.map((n, i) => [n, { wake: wakes[i] }]));
+/** @param {Answer[]} wakes @returns {OwnerSet} */
+const wanting = (wakes) => eachOfFive((i) => ({ wake: found(wakes[i], "its wake") }));
 
 /* ---- the registry (R5, R2) ---- */
 
@@ -49,7 +74,7 @@ test("R2, R24: each of the five that ticks answers under its key, the owner's an
     real.deeper,
     real.forward,
     { ok: true, refreshed: [{ tool_id: "rep-1", list_version: "v2", fetched_at: iso(NOW) }], failed: [], skipped: [] }];
-  const { s } = world(Object.fromEntries(FIVE.map((n, i) => [n, { wake: NOW, tick: answers[i] }])));
+  const { s } = world(eachOfFive((i) => ({ wake: NOW, tick: found(answers[i], "its answer") })));
   const r = await s.onAlarm(NOW);
   KEYS.forEach((k, i) => assert.deepEqual(r[k], answers[i], k));
   const quiet = world(wanting([NOW, null, NOW + 1000, null, null]));
@@ -61,14 +86,14 @@ test("R24, R8: the plane hands the file-safety owner after construction (hand, o
   const w = world({}, null, { files: true });
   const s = new Scheduler({ storage: storage(), owners: {} });
   assert.deepEqual(s.consumers(), []);
-  assert.deepEqual(s.hand({ fileSafety: w.o.fileSafety }), { ok: true, handed: ["fileSafety"] }, "an instance");
+  assert.deepEqual(s.hand({ fileSafety: unstated(w.o.fileSafety) }), { ok: true, handed: ["fileSafety"] }, "an instance");
   assert.deepEqual(s.consumers(), FIVE);
   assert.deepEqual(s.hand({ fileSafety: () => null }), { ok: true, handed: [] }, "already held: kept");
   assert.deepEqual(s.hand(null), { ok: true, handed: [] });
   const ctx = { storage: storage() };
-  const made = schedulerOf(ctx, null, { owners: {} });
+  const made = schedulerOf(unstated(ctx), null, { owners: {} });
   assert.deepEqual(made.consumers(), []);
-  assert.equal(schedulerOf(ctx, null, { fileSafety: () => w.o.fileSafety }), made, "the one scheduler of the object");
+  assert.equal(schedulerOf(unstated(ctx), null, { fileSafety: unstated(() => w.o.fileSafety) }), made, "the one scheduler of the object");
   assert.deepEqual(made.consumers(), FIVE);
 });
 
@@ -137,9 +162,10 @@ test("R7: no interval of this module's for any file-safety consumer: no FILE_SCA
   assert.equal("FILE_SAFETY_POLL_MS" in scheduler, false);
   const numbers = Object.entries(scheduler).filter(([, v]) => typeof v === "number").map(([k]) => k).sort();
   assert.deepEqual(numbers, ["DETECTORS_BUDGET_MS", "SCHED_GRACE_MS"], "the grace, and money-checks' budget (R21), alone");
+  /** @type {AnswerData[]} */
   const answers = [{ ok: true, remaining: 3 }, { ok: true, remaining: 2, copies: { queued: 1 } }, { ok: true, queued: 1, running: 1 },
                    { ok: true, sent: ["log-1"], failed: [] }, { ok: false, code: "SCANNER_ABSENT" }];
-  const { s, st } = world(Object.fromEntries(FIVE.map((n, i) => [n, { wake: NOW, tick: answers[i] }])));
+  const { s, st } = world(eachOfFive((i) => ({ wake: NOW, tick: found(answers[i], "its answer") })));
   for (const t of [NOW, NOW + 1000, NOW + 2000]) await s.onAlarm(t);
   await s.arm(NOW + 3000); await s.start(NOW + 3000);
   assert.deepEqual(st.log.filter(([m]) => m === "get" || m === "put"), [], "no value read or written for the five");
@@ -165,19 +191,24 @@ test("R24, R3: a refusal file-safety answers (one of its declared refusal codes)
   const declared = Object.keys(FILE_SAFETY_CHECKS).filter((c) => /_(ABSENT|UNREADABLE|INVALID)$/.test(c));
   const real = await declaredRefusals();   /* file-safety's real refusal of each declared code */
   assert.deepEqual([...declared].sort(), Object.keys(real).sort(), "every declared code has its real refusal");
-  const refusals = FIVE.map((_, i) => real[declared[i % declared.length]]);
+  const byCode = new Map(Object.entries(real));
+  const refusals = FIVE.map((_, i) => byCode.get(found(declared[i % declared.length], "a declared code")));
   const later = [NOW + 86_400_000, NOW + 300_000, NOW + 300_000, NOW + 3_600_000, NOW + 600_000];
+  /** @type {Set<string>} */
   const fired = new Set();
-  const set = Object.fromEntries(FIVE.map((n, i) => [n, { wake: () => (fired.has(n) ? later[i] : NOW), tick: () => { fired.add(n); return refusals[i]; } }]));
+  const set = eachOfFive((i, n) => ({ wake: () => (fired.has(n) ? later[i] : NOW), tick: () => { fired.add(n); return refusals[i]; } }));
   const { s } = world(set);
   const r = await s.onAlarm(NOW);
   KEYS.forEach((k, i) => assert.deepEqual(r[k], refusals[i], k));
   assert.equal(r.nextAt, NOW + 300_000, "R39's next wake, the earliest of them");
-  for (const [i, what] of [[0, "tick"], [2, "wake"]]) {
-    const w = world(wanting([NOW, NOW, NOW, NOW, NOW]));
-    w.set[FIVE[i]].throws = what;
+  /** @type {[number, AnswerPart][]} */
+  const breaks = [[0, "tick"], [2, "wake"]];
+  for (const [i, what] of breaks) {
+    const each = wanting([NOW, NOW, NOW, NOW, NOW]);
+    const w = world(each);
+    found(each[found(FIVE[i], "one of the five")], "its answers").throws = what;
     const b = await w.s.onAlarm(NOW);
-    assert.deepEqual(b[KEYS[i]], { error: `${FIVE[i]} ${what} broke` }, `${FIVE[i]} ${what}`);
+    assert.deepEqual(b[found(KEYS[i], "its key")], { error: `${FIVE[i]} ${what} broke` }, `${FIVE[i]} ${what}`);
     for (const [j, k] of KEYS.entries()) if (j !== i) assert.ok(k in b, `${k} still ticked`);
     assert.equal(b.nextAt, NOW, "the reconcile still ran over the others' wakes");
   }
@@ -186,44 +217,54 @@ test("R24, R3: a refusal file-safety answers (one of its declared refusal codes)
 /* ---- onFileWork (file-safety R40), R9's notice for the five ---- */
 
 test("R24, R9, R17: handed file-safety, the scheduler registers once with onFileWork; each call arms the alarm at once to the earliest wake, writing nothing else and running no batch", async (t) => { pinNow(t);
-  const w = world(wanting([null, null, null, null, null]));
+  const each = wanting([null, null, null, null, null]);
+  const w = world(each);
   const fs = w.o.fileSafety;
   const st = storage();
   const s = new Scheduler({ storage: st, owners: {} });
-  s.hand({ fileSafety: fs });
-  s.hand({ fileSafety: fs });
+  s.hand({ fileSafety: unstated(fs) });
+  s.hand({ fileSafety: unstated(fs) });
   assert.deepEqual(called(w.calls, "fileSafety.onFileWork"), ["scheduler"], "registered once, as `scheduler`");
   assert.equal(fs.listeners.length, 1);
   assert.deepEqual(s.faults(), []);
   assert.equal(await s.start(NOW), null, "idle: no alarm");
   /* a receipt queued: R39's scan wake is now; file-safety tells it after the act commits */
-  w.set["file-scan"].wake = NOW + 10;
+  const scan = found(each["file-scan"], "file-scan's answers");
+  scan.wake = NOW + 10;
   const before = st.log.length;
-  await fs.listeners[0]({ batch: "scan", at: NOW + 10 });
+  const listener = found(fs.listeners[0], "the scheduler's listener");
+  await listener({ batch: "scan", at: NOW + 10 });
   assert.equal(st.alarm, NOW + 10, "armed at that batch's instant");
   assert.deepEqual(writes({ log: st.log.slice(before) }), [["setAlarm", NOW + 10]], "the alarm alone");
   assert.deepEqual(batchCalls(w.calls), [], "no batch ran");
   /* arming never pushes a set alarm later (R4) */
-  w.set["file-scan"].wake = null; w.set["file-reputation"].wake = NOW + 99_000;
-  await fs.listeners[0]({ batch: "reputation", at: NOW + 99_000 });
+  scan.wake = null; found(each["file-reputation"], "file-reputation's answers").wake = NOW + 99_000;
+  await listener({ batch: "reputation", at: NOW + 99_000 });
   assert.equal(st.alarm, NOW + 10);
   /* a listener's failure to arm is never thrown into file-safety's act */
   const broken = new Scheduler({ storage: { ...storage(), getAlarm: async () => { throw new Error("storage gone"); } }, owners: {} });
-  const w2 = world({}, null, { files: true });
-  broken.hand({ fileSafety: w2.o.fileSafety });
-  w2.set["file-scan"] = { wake: NOW };
-  assert.equal(await w2.o.fileSafety.listeners[0]({ batch: "scan", at: NOW }), null);
+  /** @type {OwnerSet} */
+  const set2 = {};
+  const w2 = world(set2, null, { files: true });
+  broken.hand({ fileSafety: unstated(w2.o.fileSafety) });
+  set2["file-scan"] = { wake: NOW };
+  assert.equal(await found(w2.o.fileSafety.listeners[0], "the scheduler's listener")({ batch: "scan", at: NOW }), null);
 });
 
 test("R24, R1: an onFileWork call made inside a firing (a batch that queues more work) arms nothing of its own: the firing's reconcile stands", async () => {
-  const w = world({}, null, { files: true });
+  /** @type {OwnerSet} */
+  const set = {};
+  const w = world(set, null, { files: true });
   const st = storage();
   const s = new Scheduler({ storage: st, owners: {} });
-  s.hand({ fileSafety: w.o.fileSafety });
+  s.hand({ fileSafety: unstated(w.o.fileSafety) });
+  /** @type {number | null} */
   let renderAt = null;
-  w.set["file-scan"] = { wake: NOW, tick: async () => { renderAt = NOW + 300_000; await w.o.fileSafety.listeners[0]({ batch: "render", at: renderAt }); return { ok: true, remaining: 0 }; } };
-  w.set["file-render"] = { wake: () => renderAt };
-  w.set["file-scan"].wake = () => (renderAt === null ? NOW : null);
+  /** @type {OwnerAnswers} */
+  const scan = { wake: NOW, tick: async () => { renderAt = NOW + 300_000; await found(w.o.fileSafety.listeners[0], "the scheduler's listener")({ batch: "render", at: renderAt }); return { ok: true, remaining: 0 }; } };
+  set["file-scan"] = scan;
+  set["file-render"] = { wake: () => renderAt };
+  scan.wake = () => (renderAt === null ? NOW : null);
   const r = await s.onAlarm(NOW);
   assert.ok("filescan" in r);
   assert.equal(r.nextAt, NOW + 300_000);
@@ -234,18 +275,18 @@ test("R24, R23: a refused onFileWork registration (LISTENER_DECLARED, LISTENER_M
   for (const code of ["LISTENER_DECLARED", "LISTENER_MALFORMED"]) {
     const w = world({ "file-work": { tick: { ok: false, reason: code, detail: "refused" } } }, null, { files: true });
     const s = new Scheduler({ storage: storage(), owners: {} });
-    s.hand({ fileSafety: w.o.fileSafety });
+    s.hand({ fileSafety: unstated(w.o.fileSafety) });
     assert.deepEqual(s.faults(), [{ notice: "fileSafety", reason: code, detail: "refused" }], code);
     assert.deepEqual(s.consumers(), FIVE, "the consumers stand");
   }
-  const bare = { ...world({}, null, { files: true }).o.fileSafety };
-  delete bare.onFileWork;
+  /* the stand-in without its onFileWork: built from its other members */
+  const { onFileWork: _omitted, ...bare } = world({}, null, { files: true }).o.fileSafety;
   const s = new Scheduler({ storage: storage(), owners: {} });
-  s.hand({ fileSafety: bare });
+  s.hand({ fileSafety: unstated(bare) });
   assert.deepEqual(s.faults().map((f) => [f.notice, f.reason]), [["fileSafety", "NOTICE_ABSENT"]]);
   const thrower = { ...bare, onFileWork() { throw new Error("no"); } };
   const s2 = new Scheduler({ storage: storage(), owners: {} });
-  s2.hand({ fileSafety: thrower });
+  s2.hand({ fileSafety: unstated(thrower) });
   assert.deepEqual(s2.faults(), [{ notice: "fileSafety", reason: "NOTICE_THREW", detail: "no" }]);
   assert.deepEqual(world().s.faults(), [], "no file-safety handed: no fault");
 });
@@ -260,6 +301,7 @@ test("R24 (K1892, K1929): nothing the five pass or answer names who opened a fil
 /* ---- against the real file-safety (its own test world, `test/m/file-safety/fixture.mjs`) ---- */
 
 /* the earliest of the real file-safety's own R39 wakes at `now` */
+/** @param {FileSafety} fs @param {number} now @returns {number | null} */
 const earliest = (fs, now) => { const ws = WAKES.map((m) => fs[m](now)).filter((x) => x !== null); return ws.length ? Math.min(...ws) : null; };
 
 test("R24, R9: against the real file-safety, a capture received tells onFileWork, which arms the alarm at once; the firing scans it and renders one view; while views stay queued the alarm is R39's wake, the firing instant, for the next firing, and the wake ends after the last view", async () => {
@@ -271,14 +313,15 @@ test("R24, R9: against the real file-safety, a capture received tells onFileWork
   const T = w.clock.now;
   assert.equal(await s.start(T), null, "nothing held: no wake");
   for (let i = 1; i <= 3; i++) { await w.capture(pdf(false, `sched-${i}`)); w.tick(1000); }
-  for (let i = 0; i < 20 && st.alarm === null; i++) await new Promise((ok) => setTimeout(ok, 5));
+  for (let i = 0; i < 20 && st.alarm === null; i++) await pause(5);
   /* the listener arms on the runtime's clock (Date.now()), where R39's scan wake is at once */
   assert.ok(st.alarm !== null && st.alarm <= Date.now(), `armed by the receipt, at once: ${st.alarm}`);
   const at = w.clock.now;
   const r = await s.onAlarm(at);
-  assert.deepEqual([r.filescan.ok, r.filescan.scanned, r.filescan.remaining], [true, 3, 0], JSON.stringify(r.filescan));
+  const scanned = fields(r.filescan, "filescan");
+  assert.deepEqual([scanned.ok, scanned.scanned, scanned.remaining], [true, 3, 0], JSON.stringify(r.filescan));
   assert.equal(w.calls("/scan").length, 1, "one batch to the scanner");
-  assert.equal(r.filerender.ok, true, JSON.stringify(r.filerender));
+  assert.equal(fields(r.filerender, "filerender").ok, true, JSON.stringify(r.filerender));
   assert.equal(r.nextAt, earliest(w.fs, at), "R39's earliest wake");
   /* R39 (K4902): while a view or safe copy stays queued the render wake is `now`, one render a tick; the alarm is re-armed for the next
      firing, never a loop inside this one (this onAlarm returned after one render), and the run is bounded: the wake ends after the last view */

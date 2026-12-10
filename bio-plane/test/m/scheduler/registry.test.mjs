@@ -3,7 +3,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEDULER_ORDER, SCHEDULER_KEYS, SCHED_GRACE_MS } from "../../../src/scheduler/index.mjs";
 import { world, consumer, writes, NOW } from "./fixture.mjs";
+/** @import { RegisterTaken, RegisterRefused } from "../../../src/scheduler/index.mjs" */
+/** @import { OwnerSet, AnswerData, Handed } from "./fixture.mjs" */
 
+/** A consumer's answer under its key, read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** Whether `v` is an object whose members can be read by name. @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A value the test found, asserted present. @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === null || x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A consumer's answer the test reads, asserted to be an object. @param {unknown} x @param {string} what @returns {Fields} */
+const answerOf = (x, what) => { if (!isFields(x)) assert.fail(`${what}: not an answer: ${JSON.stringify(x)}`); return x; };
+/** A registration the test expects refused, asserted so before its reason is read.
+ *  @param {RegisterTaken | RegisterRefused} r @returns {RegisterRefused} */
+const refused = (r) => { if (r.ok) assert.fail(`taken: ${JSON.stringify(r)}`); return r; };
+/** The instant a stand-in's service was told, asserted to be one in ms. @param {Handed} now @returns {number} */
+const ms = (now) => { if (typeof now !== "number") assert.fail(`not an instant: ${JSON.stringify(now)}`); return now; };
+
+/** @type {[string, string, string][]} */
 const LATER = [["tasks", "task-drain", "drain"], ["queue", "queue-renotify", "queuerenotify"], ["instance-setup", "group-domain-recheck", "groupdomain"]];
 
 test("R5: the consumers, in R5's order, each calling its owning module; gathering-sweep after monitor-cadence, scheduled-publish (R22) after deadline-recheck, working-on-seal and working-on-attest, then R21's six, then R24's five (file-reputation the fifth, T37), then R25's document-copy (T39), then R26's question-explore (T41), last", async () => {
@@ -22,9 +38,11 @@ test("R5: the consumers, in R5's order, each calling its owning module; gatherin
 });
 
 test("R5: each consumer calls exactly its owner's services: due, wake and tick", async () => {
-  const all = Object.fromEntries(SCHEDULER_ORDER.map((n) => [n, { due: 1, wake: NOW + 1000 }]));
+  /** @type {OwnerSet} */
+  const all = {};
+  for (const n of SCHEDULER_ORDER) all[n] = { due: 1, wake: NOW + 1000 };
   for (const n of ["bias-debt", "intent-age", "notice-sweep", "monitor-cadence", "deadline-recheck", "gathering-sweep",
-                   "working-on-seal", "working-on-attest"]) all[n].due = NOW;
+                   "working-on-seal", "working-on-attest"]) found(all[n], n).due = NOW;
   const { s, calls } = world(all);
   await s.onAlarm(NOW);
   const called = new Set(calls.map(([m]) => m));
@@ -45,7 +63,8 @@ test("R5: each consumer calls exactly its owner's services: due, wake and tick",
                    "networkNotices.sealDue", "networkNotices.sealWake", "networkNotices.sealTick",                /* R14, R15 */
                    "networkNotices.attestDue", "networkNotices.attestWake", "networkNotices.attestTick"])         /* R12, R17 */
     assert.ok(called.has(m), m);
-  const drain = calls.find(([m]) => m === "captureRequests.drain")[1];
+  const drain = found(calls.find(([m]) => m === "captureRequests.drain"), "the drain's call")[1];
+  if (typeof drain !== "object" || drain === null || !("actor" in drain)) assert.fail(`the drain's argument: ${JSON.stringify(drain)}`);
   assert.deepEqual([drain.actor, drain.now], ["alarm", NOW], "the drain is told it is the alarm, and when");
   const order = calls.filter(([m]) => ["captureRequests.drain", "aiRuns.wake"].includes(m)).map(([m]) => m);
   assert.deepEqual(order, ["captureRequests.drain", "aiRuns.wake"], "a request completing on this alarm wakes its run on it");
@@ -54,14 +73,14 @@ test("R5: each consumer calls exactly its owner's services: due, wake and tick",
 test("R5: the capture-request drain's wake is its owner's interval past now while a request waits, else none", async () => {
   const { s, st, set } = world({ "capture-request-drain": { due: 2, wake: 60000 } });
   assert.equal(await s.arm(NOW), NOW + 60000);
-  set["capture-request-drain"].due = 0;
+  found(set?.["capture-request-drain"], "the drain's answers").due = 0;
   await s.onAlarm(NOW);
   assert.equal(st.alarm, null);
 });
 
 test("R5: deadline-recheck runs monitoring's deadlineRecheck on the alarm its R50 wake sets, and no other; none pending holds no wake", async () => {
   const DAY = Date.parse("2026-09-29T00:00:00Z");   /* the start of the UTC day after a pending entry's date */
-  const { s, st, calls, set } = world({ "deadline-recheck": { due: (now) => (DAY <= now ? DAY : null), wake: DAY,
+  const { s, st, calls, set } = world({ "deadline-recheck": { due: (now) => (DAY <= ms(now) ? DAY : null), wake: DAY,
     tick: { ok: true, at: "2026-09-29T00:00:00Z", marked: [{ action: "ACT-1", ords: [0], revision: 2 }], failed: [],
             truncated: false, escalations: null } } });
   assert.equal(await s.arm(NOW), DAY, "armed at monitoring's wake");
@@ -69,10 +88,11 @@ test("R5: deadline-recheck runs monitoring's deadlineRecheck on the alarm its R5
   assert.equal("deadlinerecheck" in early, false, "not yet due: absent");
   assert.equal(calls.some(([m]) => m === "monitoring.deadlineRecheck"), false);
   const r = await s.onAlarm(DAY);
-  assert.deepEqual(r.deadlinerecheck.marked, [{ action: "ACT-1", ords: [0], revision: 2 }], "its answer under deadlinerecheck");
+  assert.deepEqual(answerOf(r.deadlinerecheck, "deadlinerecheck").marked, [{ action: "ACT-1", ords: [0], revision: 2 }], "its answer under deadlinerecheck");
   assert.deepEqual(calls.filter(([m]) => m === "monitoring.deadlineRecheck"), [["monitoring.deadlineRecheck", DAY]],
     "called once, with the firing instant");
-  set["deadline-recheck"].wake = null; set["deadline-recheck"].due = null;
+  const recheck = found(set?.["deadline-recheck"], "deadline-recheck's answers");
+  recheck.wake = null; recheck.due = null;
   await s.onAlarm(DAY + 1000);
   assert.equal(st.alarm, null, "no pending entry: no wake held for it (R15)");
   const names = s.consumers();
@@ -82,14 +102,16 @@ test("R5: deadline-recheck runs monitoring's deadlineRecheck on the alarm its R5
 
 test("R5, R16: deadline-recheck never spins on an entry R34 cannot mark: a tick that marks nothing holds the past wake to the next UTC day; one that marks releases it", async () => {
   const PAST = Date.parse("2026-09-20T00:00:00Z");   /* R50's wake for an entry dated 09-19, still pending */
+  /** @param {number} t */
   const day = (t) => Math.floor(t / 86_400_000) * 86_400_000 + 86_400_000;
+  /** @type {AnswerData} */
   const answer = { ok: true, at: null, marked: [], failed: [{ action: "ACT-9", reason: "UNSPLICEABLE_CLOCK" }], truncated: false, escalations: null };
-  const { s, st, calls, set } = world({ "deadline-recheck": { due: (now) => (PAST <= now ? PAST : null), wake: PAST, tick: answer } });
+  const { s, st, calls, set } = world({ "deadline-recheck": { due: (now) => (PAST <= ms(now) ? PAST : null), wake: PAST, tick: answer } });
   assert.equal(await s.arm(NOW), PAST, "first armed at the owner's wake, due at once");
   const r1 = await s.onAlarm(NOW);
-  assert.deepEqual(r1.deadlinerecheck.failed, answer.failed);
+  assert.deepEqual(answerOf(r1.deadlinerecheck, "deadlinerecheck").failed, answer.failed);
   assert.equal(r1.nextAt, day(NOW), "held to the start of the next UTC day, not set in the past");
-  assert.ok(st.alarm > NOW);
+  assert.ok(st.alarm !== null && st.alarm > NOW);
   const r2 = await s.onAlarm(NOW + 1000);
   assert.equal("deadlinerecheck" in r2, false, "a firing before then does not run it again");
   assert.equal(await s.arm(NOW + 2000), day(NOW), "nor does an arm pull the alarm back into the past");
@@ -98,14 +120,17 @@ test("R5, R16: deadline-recheck never spins on an entry R34 cannot mark: a tick 
   assert.equal(r3.nextAt, day(day(NOW)));
   assert.equal(calls.filter(([m]) => m === "monitoring.deadlineRecheck").length, 2, "twice in two days, never in a loop");
   /* a tick that marks something releases the hold: its owner's wake stands again, past or not */
-  set["deadline-recheck"].tick = { ok: true, marked: [{ action: "ACT-8", ords: [0] }], failed: [], truncated: true };
+  const recheck = found(set?.["deadline-recheck"], "deadline-recheck's answers");
+  recheck.tick = { ok: true, marked: [{ action: "ACT-8", ords: [0] }], failed: [], truncated: true };
   const r4 = await s.onAlarm(day(day(NOW)));
   assert.equal(r4.nextAt, PAST, "progress made: the owner's wake again (more may remain)");
   /* a tick that throws holds it as well */
-  set["deadline-recheck"].throws = "tick";
+  recheck.throws = "tick";
   const T = day(day(NOW)) + 5;
   const r5 = await s.onAlarm(T);
-  assert.match(r5.deadlinerecheck.error, /broke/);
+  const error = answerOf(r5.deadlinerecheck, "deadlinerecheck").error;
+  if (typeof error !== "string") assert.fail(`not an error's message: ${JSON.stringify(error)}`);
+  assert.match(error, /broke/);
   assert.equal(r5.nextAt, day(T));
 });
 
@@ -116,18 +141,18 @@ test("R8: a later module registers each consumer once; a name already registered
   assert.deepEqual(s.register("tasks", consumer("task-drain", { key: "drain2" })),
     { ok: false, reason: "CONSUMER_DECLARED", module: "tasks", name: "task-drain" });
   for (const own of ["selection-sweep", "archive-monitor", "monitor-cadence", "bias-debt", "intent-age"])
-    assert.equal(s.register("m", consumer(own, { key: `k-${own}` })).reason, "CONSUMER_DECLARED", own);
+    assert.equal(refused(s.register("m", consumer(own, { key: `k-${own}` }))).reason, "CONSUMER_DECLARED", own);
   assert.equal(s.register("m", consumer("x", { key: "x" })).ok, true);
-  assert.equal(s.register("n", consumer("x", { key: "y" })).reason, "CONSUMER_DECLARED");
+  assert.equal(refused(s.register("n", consumer("x", { key: "y" }))).reason, "CONSUMER_DECLARED");
 });
 
 test("R8: a consumer that is not {name, key, due, wake, tick}, or whose key another answer field holds, is refused and never registered", () => {
   const { s } = world();
   for (const bad of [null, 3, {}, { name: "" }, { name: "a", due: 1, wake() {}, tick() {} }, { name: "a", due() {}, wake() {} }])
-    assert.equal(s.register("m", bad).reason, "CONSUMER_MALFORMED");
-  assert.equal(s.register("", consumer("a")).reason, "CONSUMER_MALFORMED");
+    assert.equal(refused(s.register("m", bad)).reason, "CONSUMER_MALFORMED");
+  assert.equal(refused(s.register("", consumer("a"))).reason, "CONSUMER_MALFORMED");
   for (const key of ["swept", "nextAt", "probes", "drained", "biasdebt"])
-    assert.equal(s.register("m", consumer(`c-${key}`, { key })).reason, "CONSUMER_MALFORMED", key);
+    assert.equal(refused(s.register("m", consumer(`c-${key}`, { key }))).reason, "CONSUMER_MALFORMED", key);
   assert.equal(s.consumers().length, SCHEDULER_ORDER.length - LATER.length - 3 - 5 - 1 - 1 - 1,
     "only the module's own consumers (the daily three's owners, file-safety, case-carriage, question-explorer and calculations absent)");
 });
@@ -170,7 +195,7 @@ test("R13: each probe is an interval consumer due first at arming + period, then
   assert.deepEqual([r1.probes, r1.nextAt], [["p"], NOW + 200]);
   const r2 = await s.onAlarm(NOW + 200);
   assert.deepEqual([r2.probes, r2.nextAt], [["p"], null]);
-  assert.deepEqual((await s.probeLog()).p.fires, [NOW + 100, NOW + 200], "schedProbeLog answers each probe's firings");
+  assert.deepEqual(found((await s.probeLog()).p, "probe p").fires, [NOW + 100, NOW + 200], "schedProbeLog answers each probe's firings");
   assert.equal((await s.onAlarm(NOW + 300)).probes.length, 0, "its fires spent");
 });
 

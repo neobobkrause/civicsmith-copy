@@ -5,27 +5,58 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** Whether a value is an array, as `Array.isArray` answers, without narrowing it. @param {unknown} v @returns {boolean} */
+const isArray = (v) => Array.isArray(v);
+/** An export's value as a list of op names where it is an array, else null. @param {unknown} v @returns {readonly string[] | null} */
+const listOf = (v) => (Array.isArray(v) ? v : null);
+/** @type {Array<[string, readonly string[]]>} every export that is an array, in the namespace's order */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) { const list = listOf(v); if (list !== null) LISTS.push([name, list]); }
+/** @param {string} op @returns {string[]} */
 const listsHolding = (op) => LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name).sort();
-const plain = (spec) => ({ ...spec, ...(Array.isArray(spec.classes) ? { classes: [...spec.classes] } : {}),
-                           ...(Array.isArray(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
+/** OPS's spec of `op`; reading one that is not there throws, as reading its members did. @param {string} op @returns {OpSpec} */
+const specOf = (op) => {
+  const spec = OPS[op];
+  if (spec === undefined) throw new TypeError(`${op} has no spec`);
+  return spec;
+};
+/** `op`'s machineClasses; reading them where there are none throws, as spreading them did. @param {string} op @returns {readonly string[]} */
+const machineClassesOf = (op) => {
+  const machine = specOf(op).machineClasses;
+  if (machine === undefined) throw new TypeError(`${op} has no machineClasses`);
+  return machine;
+};
+/** A spec with its class lists copied into plain arrays. @param {OpSpec} spec @returns {OpSpec} */
+const plain = (spec) => {
+  const classes = spec.classes !== null && isArray(spec.classes) ? [...spec.classes] : spec.classes;
+  const machine = spec.machineClasses;
+  if (machine !== undefined && isArray(machine)) return { ...spec, classes, machineClasses: [...machine] };
+  return { ...spec, classes };
+};
 const MEMBER_PROBE = ["admin", "member", "probe"];
+/** @type {OpSpec} */
 const SESSION_ONLY = { classes: ["admin", "member"], machineClasses: [], mutating: false };
+/** @type {OpSpec} */
 const PUBLIC = { classes: null, mutating: false };
 
 /* The stamps each list confers at the door (control-plane reads the lists): `author`, the positional identity, for
    `QUERY_AUTHOR_ACTIONS`; `viewer` for the action layer's acts and reads and the docket's acts and reads; `author` for
    the two docket acts any member performs and `by` for the three the manager performs. A public read's list stamps
    nothing. */
+/** @type {{[list: string]: string[]}} */
 const STAMPS = { QUERY_AUTHOR_ACTIONS: ["author"], ACTION_LAYER_ACTIONS: ["viewer"], ACTION_LAYER_READS: ["viewer"],
                  DOCKET_ACTIONS: ["viewer"], DOCKET_READS: ["viewer"], DOCKET_AUTHOR: ["author"], DOCKET_BY: ["by"],
                  DOCKET_PUBLIC_READS: [] };
+/** @param {string} op @param {string[]} [lists] @returns {string[]} */
 const stampsOf = (op, lists = listsHolding(op)) => [...new Set(lists.flatMap((l) => STAMPS[l] ?? []))].sort();
 
 /* R12's ops as it lists them: the spec, the op it is declared as (`like`), the lists that name it, its stamps and its
    NEEDS row (affordances R33 names the two reads, so each carries a present null). */
+/** @typedef {{spec: OpSpec, like?: string, needs: string | null, lists: string[], stamps: string[]}} Row */
+/** @type {{[op: string]: Row}} */
 const R12 = {
   actionholdrelease: { spec: { classes: MEMBER_PROBE, mutating: true }, like: "actionhold", needs: "contribute",
                        lists: ["ACTION_HOLDS_ACTIONS", "ACTION_LAYER_ACTIONS", "QUERY_AUTHOR_ACTIONS"], stamps: ["author", "viewer"] },
@@ -36,6 +67,7 @@ const R12 = {
 };
 /* R13's ops as it lists them. Every member op is a member session's only, `knocksof`'s fence; the reads and the public
    reads carry a present null NEEDS row (affordances R34 names each in NON_ACTS). */
+/** @type {{[op: string]: Row}} */
 const R13 = {
   docketfile:       { spec: { ...SESSION_ONLY, mutating: true }, like: "noticepost", needs: "contribute",
                       lists: ["DOCKET_ACTIONS", "DOCKET_AUTHOR"], stamps: ["author", "viewer"] },
@@ -52,27 +84,38 @@ const R13 = {
   docketpublic:     { spec: PUBLIC, like: "publishedcase", needs: null, lists: ["DOCKET_PUBLIC_READS"], stamps: [] },
   docketfeed:       { spec: PUBLIC, like: "publishedcase", needs: null, lists: ["DOCKET_PUBLIC_READS"], stamps: [] },
 };
-const ALL = { ...R12, ...R13 };
-const PUBLIC_OPS = Object.keys(ALL).filter((op) => ALL[op].spec.classes === null);
-const SESSION_REACHED = Object.keys(ALL).filter((op) => ALL[op].spec.classes !== null);
-const admitsBearer = (op, cls) => Array.isArray(OPS[op].classes)
-  && (Array.isArray(OPS[op].machineClasses) ? OPS[op].machineClasses : OPS[op].classes).includes(cls);
+/** @type {{[op: string]: Row}} */
+const ALL = {};
+for (const [op, want] of [...Object.entries(R12), ...Object.entries(R13)]) ALL[op] = want;
+const PUBLIC_OPS = Object.entries(ALL).filter(([, want]) => want.spec.classes === null).map(([op]) => op);
+const SESSION_REACHED = Object.entries(ALL).filter(([, want]) => want.spec.classes !== null).map(([op]) => op);
+/** A table's row of `op`; reading one that is not there throws, as reading its members did. @param {{[op: string]: Row}} table @param {string} op @returns {Row} */
+const rowOf = (table, op) => {
+  const row = table[op];
+  if (row === undefined) throw new TypeError(`${op} has no row`);
+  return row;
+};
+/** @param {string} op @param {string} cls @returns {boolean} */
+const admitsBearer = (op, cls) => {
+  const { classes, machineClasses } = specOf(op);
+  if (classes === null || !isArray(classes)) return false;
+  return (machineClasses !== undefined && isArray(machineClasses) ? machineClasses : classes).includes(cls);
+};
 
 test("R12, R2: OPS holds a spec for each op N518 adds — actionholdrelease mutating as actionhold (admin, member, probe), actionholdpreview and projectholds reads (admin, member, probe) — none naming ai or carrying machineClasses (negative control: a drifted spec is seen)", () => {
   assert.equal(Object.keys(R12).length, 3);
-  for (const op of Object.keys(R12)) {
-    const want = R12[op];
+  for (const [op, want] of Object.entries(R12)) {
     assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
-    assert.deepEqual(plain(OPS[op]), want.spec, op);
-    if (want.like) assert.deepEqual(plain(OPS[op]), plain(OPS[want.like]), `${op} as ${want.like}`);
-    assert.ok(!("machineClasses" in OPS[op]), op);
+    assert.deepEqual(plain(specOf(op)), want.spec, op);
+    if (want.like) assert.deepEqual(plain(specOf(op)), plain(specOf(want.like)), `${op} as ${want.like}`);
+    assert.ok(!("machineClasses" in specOf(op)), op);
     assert.ok(!JSON.stringify(OPS[op]).includes('"ai"'), op);
   }
   /* A machine reaches the release and actions refuses it by name, actionhold's posture: probe is admitted. */
   assert.equal(admitsBearer("actionholdrelease", "probe"), true);
-  assert.notDeepEqual(plain({ ...OPS.actionholdrelease, mutating: false }), R12.actionholdrelease.spec);
-  assert.notDeepEqual(plain({ ...OPS.projectholds, mutating: true }), R12.projectholds.spec);
-  assert.notDeepEqual(plain({ ...OPS.actionholdpreview, machineClasses: [] }), R12.actionholdpreview.spec);
+  assert.notDeepEqual(plain({ ...specOf("actionholdrelease"), mutating: false }), rowOf(R12, "actionholdrelease").spec);
+  assert.notDeepEqual(plain({ ...specOf("projectholds"), mutating: true }), rowOf(R12, "projectholds").spec);
+  assert.notDeepEqual(plain({ ...specOf("actionholdpreview"), machineClasses: [] }), rowOf(R12, "actionholdpreview").spec);
 });
 
 test("R12, R3: each of N518's ops is in SESSION_OPS.member and SESSION_OPS.admin (the act gate answers session); NEEDS is contribute for actionholdrelease and a present null for actionholdpreview and projectholds, as optionstartpreview's; none is unattended (negative control: an op with no row reads as needing nothing)", () => {
@@ -109,23 +152,23 @@ test("R13, R2: OPS holds a spec for each op docket adds — docketfile, docketpr
   assert.equal(Object.keys(R13).length, 9);
   for (const [op, want] of Object.entries(R13)) {
     assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
-    assert.deepEqual(plain(OPS[op]), want.spec, op);
-    assert.deepEqual(plain(OPS[op]), plain(OPS[want.like]), `${op} as ${want.like}`);
+    assert.deepEqual(plain(specOf(op)), want.spec, op);
+    assert.deepEqual(plain(specOf(op)), plain(specOf(String(want.like))), `${op} as ${want.like}`);
     assert.ok(!JSON.stringify(OPS[op]).includes('"ai"'), op);
   }
-  assert.notDeepEqual(plain({ ...OPS.docketpost, machineClasses: ["admin"] }), R13.docketpost.spec);
-  assert.notDeepEqual(plain({ ...OPS.docketprepare, mutating: true }), R13.docketprepare.spec);
-  assert.notDeepEqual(plain({ ...OPS.docketfeed, classes: ["admin"] }), R13.docketfeed.spec);
+  assert.notDeepEqual(plain({ ...specOf("docketpost"), machineClasses: ["admin"] }), rowOf(R13, "docketpost").spec);
+  assert.notDeepEqual(plain({ ...specOf("docketprepare"), mutating: true }), rowOf(R13, "docketprepare").spec);
+  assert.notDeepEqual(plain({ ...specOf("docketfeed"), classes: ["admin"] }), rowOf(R13, "docketfeed").spec);
 });
 
 test("R13, R2: no machine class, agent credential or operator token reaches a docket member op — machineClasses [] on each, so every bearer (admin, member, probe, daemon) is refused and only a session's kind is admitted", () => {
-  const member = Object.keys(R13).filter((op) => OPS[op].classes !== null);
+  const member = Object.keys(R13).filter((op) => specOf(op).classes !== null);
   assert.equal(member.length, 7);
   for (const op of member) {
-    assert.deepEqual([...OPS[op].machineClasses], [], op);
+    assert.deepEqual([...machineClassesOf(op)], [], op);
     for (const cls of ["admin", "member", "probe", "daemon"]) assert.equal(admitsBearer(op, cls), false, `${op}: ${cls}`);
     /* An agent credential is admitted only to an op a member reaches with no machineClasses (R2): not these. */
-    assert.ok("machineClasses" in OPS[op], op);
+    assert.ok("machineClasses" in specOf(op), op);
   }
   /* Negative control: an op without the fence admits a bearer. */
   assert.equal(admitsBearer("actionholdrelease", "admin"), true);
@@ -146,7 +189,7 @@ test("R13, R3: each docket member op is in SESSION_OPS.member and SESSION_OPS.ad
     assert.equal(NEEDS[op], want.needs, op);
     assert.equal(ACT_GATE.needs(op), want.needs, op);
     /* contribute exactly for every mutating op a member's session reaches */
-    assert.equal(NEEDS[op] === "contribute", OPS[op].mutating && SESSION_OPS.member.has(op), op);
+    assert.equal(NEEDS[op] === "contribute", specOf(op).mutating && SESSION_OPS.member.has(op), op);
     assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, op), op);
   }
 });
@@ -181,7 +224,7 @@ test("R12, R13, R6: every op T27's modules serve has a spec the door answers by 
     assert.match(op, /^[a-z]+$/, op);
     assert.ok(Object.hasOwn(OPS, op) && Object.hasOwn(NEEDS, op), `${op}: no spec or NEEDS row`);
     assert.ok(listsHolding(op).length > 0, `${op} is in no act list`);
-    assert.equal(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), OPS[op].classes !== null, op);
+    assert.equal(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), specOf(op).classes !== null, op);
   }
   /* A name docket does not serve is no op (negative control). */
   for (const op of ["docketwithdraw", "docketsigners", "coredue"]) assert.ok(!Object.hasOwn(OPS, op), op);

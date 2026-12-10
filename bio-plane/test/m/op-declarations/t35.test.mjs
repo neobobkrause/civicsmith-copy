@@ -165,7 +165,7 @@ test("R30, R4: OP_STAMPS names the stamps R30 gives each op — by and viewer on
   assert.notDeepEqual(stamps("findin"), ["viewer"]);
 });
 
-test("R30, R4: each stamp reaches its owner where the owner reads it, through the owner's own map — by on unpack and the credentials acts from the query, the body's by on the note acts, viewer and owner on findin, viewer on the reads, session on the two sign-outs, source and country on recover, claim and login; and recover's role, code and password are the body's (a query copy does not reach) (negative control: a key the owner does not read does not reach)", async () => {
+test("R30, R4: each stamp reaches its owner where the owner reads it, through the owner's own map — by on unpack and the credentials acts from the query, the body's by on the note acts, viewer and owner on findin, viewer on the reads, session on the two sign-outs, source and country on recover, claim and login; and recover's handle, code and password are the body's (a query copy does not reach) (negative control: a key the owner does not read does not reach)", async () => {
   let checked = 0;
   for (const [op, want] of Object.entries(R30)) {
     if (!want.map) continue;
@@ -187,7 +187,7 @@ test("R30, R4: each stamp reaches its owner where the owner reads it, through th
   /* the note acts read the body's by, never the query's */
   assert.equal(await reaches(hypothesesOps, "noterevise", { query: { by: SENT } }), false);
   /* recover's secrets are read from the body alone (admission R20) */
-  for (const k of ["role", "code", "password"]) {
+  for (const k of ["handle", "code", "password"]) {
     assert.ok(await reaches(credentialsOps, "recover", { body: { [k]: SENT } }), `recover: the body's ${k}`);
     assert.equal(await reaches(credentialsOps, "recover", { query: { [k]: SENT } }), false, `recover: the query's ${k}`);
   }
