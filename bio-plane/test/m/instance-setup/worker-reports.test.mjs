@@ -108,6 +108,17 @@ const doRoute = async (mf, store, path, body) => {
   return (/** @type {{result: unknown}} this module's own route's answer */ (await r.json())).result;
 };
 
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const field = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+  }
+  return x;
+};
+
 /** @type {Promise<Miniflare> | null} */
 let healthy = null;
 const plane = async () => (healthy ??= planeWith({ ADMIN_TOKEN: ADM, PROBE_TOKEN: PRB }));
@@ -140,8 +151,12 @@ test("R18 op=selftest through the Worker: every binding reported, the store's st
                    [200, true, "bio-plane", "test", true, false]);
   const m = await bootstrapOf(mf, "op=bootstrap&members=1");
   /* T46 (R17): agent-runner is read through agent-worker's binding, unbound here too */
-  assert.deepEqual(m.j.memberVersions, Object.fromEntries(FLEET_BINDINGS.map(([n, binding]) => [n, n === "agent-runner"
-    ? { binding: "AGENT_WORKER", via: "agent-worker", state: "UNBOUND" } : { binding, state: "UNBOUND" }])));
+  /** @param {string} n @param {string} binding @returns {{binding: string, via?: string, state: string}} */
+  const unbound = (n, binding) => {
+    if (n === "agent-runner") return { binding: "AGENT_WORKER", via: "agent-worker", state: "UNBOUND" };
+    return { binding, state: "UNBOUND" };
+  };
+  assert.deepEqual(m.j.memberVersions, Object.fromEntries(FLEET_BINDINGS.map(([n, binding]) => [n, unbound(n, binding)])));
   /* R80, R82: a plane with no test-instance pair and no parts bound, the parts as three flat keys and no `parts` */
   assert.deepEqual([b.j.test_instance, b.j.part_signin, b.j.part_scanner, b.j.part_safe_view, "parts" in b.j],
                    [false, false, false, false, false]);
@@ -193,13 +208,14 @@ test("R42 R34 R33 on the real plane: an acquire's compute measurement reaches th
   const mf = await plane();
   const acq = await call(mf, `op=acquire&token=${ADM}`, { method: "POST",
     body: JSON.stringify({ locator: "https://records.example.org/page.html", authority: "A records office", subresources: true }) });
-  assert.equal(acq.j.ok, true, acq.text.slice(0, 400));
-  const work = acq.j.snapshot.compute.work_bytes;
-  assert.ok(work > 0);
+  assert.equal(field(acq.j, "ok"), true, acq.text.slice(0, 400));
+  /* capture's measurement as the door answers it, compared as a number, as `>` and `>=` compare it */
+  const work = field(acq.j, "snapshot", "compute", "work_bytes");
+  assert.ok(Number(work) > 0);
   const obs = /** @type {{metrics: MetricRead[]}} the module's own route's answer */ (await doRoute(mf, "bio", "runtimeobservations"));
   const cw = obs.metrics.find((x) => x.metric === "capture_work_bytes");
   assert.ok(cw, JSON.stringify(obs));
-  assert.deepEqual([cw.unit, cw.peak >= work, Object.keys(cw).filter((k) => /_ms$/.test(k))], ["bytes", true, []]);
+  assert.deepEqual([cw.unit, cw.peak >= Number(work), Object.keys(cw).filter((k) => /_ms$/.test(k))], ["bytes", true, []]);
   assert.ok(cw.samples > 0 && Math.abs(Number(cw.mean) - cw.total / cw.samples) < 1e-9);
   /* op=runtime serves the same measurements, the probe state and the subrequest ceiling through one surface */
   const rt = await runtimeOf(mf, `op=runtime&token=${ADM}`);
