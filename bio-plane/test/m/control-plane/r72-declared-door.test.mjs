@@ -14,21 +14,23 @@ const doc = () => ({ file: `snapshots/upload-${SHA}`, locator: `upload:${SHA}`, 
 /** @param {StoreCall} c @returns {Response | null} */
 const landed = (c) => (c.route === "captureupload" || c.route === "captureuploadpart" ? ok({ ok: true, existed: false, capture: { sha256: SHA, bytes: 9 }, document: doc() }) : c.route === "extractread" ? ok({ ok: false }) : null);
 
-for (const op of ["captureupload", "captureuploadpart"]) {
-  test(`R72 (B82 (3)): the door replaces a caller's \`declared\` on \`${op}\` with the request's Content-Length (a caller's 1 is not the figure), and sets none when the request has no whole-number length`, async () => {
-    const body = "line one\nline two";
-    const w = world({ answer: landed });
-    const params = { statement: "s", name: "a.txt", type: "text/plain", declared: "1", ...(op === "captureuploadpart" ? { upload: "u1", part: "1" } : {}) };
-    const r = await call(w.env, { op, token: w.S.ann, method: "POST", params, body, headers: { "content-length": String(Buffer.byteLength(body)) }, hooks: UNBOUND });
-    const [seen] = opCalls(w.env).filter((c) => c.route === op);
-    assert.ok(seen, `the store was asked ${op}: ${r.status} ${r.text.slice(0, 200)}`);
-    assert.equal(seen.params.declared, String(Buffer.byteLength(body)), "the request's own length, not the caller's");
-    const w2 = world({ answer: landed });
-    await call(w2.env, { op, token: w2.S.ann, method: "POST", params: { ...params, declared: "999999" }, body, headers: { "content-length": "not a number" }, hooks: UNBOUND });
-    const asked = opCalls(w2.env).filter((c) => c.route === op);
-    assert.ok(asked.every((c) => c.params.declared === undefined || c.params.declared === null), `no whole-number length, no declared figure: ${JSON.stringify(asked.map((c) => c.params.declared))}`);
-  });
-}
+/* the one case, run for each of the two upload ops */
+/** @param {string} op @returns {() => Promise<void>} */
+const replaces = (op) => async () => {
+  const body = "line one\nline two";
+  const w = world({ answer: landed });
+  const params = { statement: "s", name: "a.txt", type: "text/plain", declared: "1", ...(op === "captureuploadpart" ? { upload: "u1", part: "1" } : {}) };
+  const r = await call(w.env, { op, token: w.S.ann, method: "POST", params, body, headers: { "content-length": String(Buffer.byteLength(body)) }, hooks: UNBOUND });
+  const [seen] = opCalls(w.env).filter((c) => c.route === op);
+  assert.ok(seen, `the store was asked ${op}: ${r.status} ${r.text.slice(0, 200)}`);
+  assert.equal(seen.params.declared, String(Buffer.byteLength(body)), "the request's own length, not the caller's");
+  const w2 = world({ answer: landed });
+  await call(w2.env, { op, token: w2.S.ann, method: "POST", params: { ...params, declared: "999999" }, body, headers: { "content-length": "not a number" }, hooks: UNBOUND });
+  const asked = opCalls(w2.env).filter((c) => c.route === op);
+  assert.ok(asked.every((c) => c.params.declared === undefined || c.params.declared === null), `no whole-number length, no declared figure: ${JSON.stringify(asked.map((c) => c.params.declared))}`);
+};
+test("R72 (B82 (3)): the door replaces a caller's `declared` on `captureupload` with the request's Content-Length (a caller's 1 is not the figure), and sets none when the request has no whole-number length", replaces("captureupload"));
+test("R72 (B82 (3)): the door replaces a caller's `declared` on `captureuploadpart` with the request's Content-Length (a caller's 1 is not the figure), and sets none when the request has no whole-number length", replaces("captureuploadpart"));
 
 test("R72 (B82 (3), control): on any other op a caller's `declared` is deleted from the address and none is set", async () => {
   const w = world({ answer: (c) => (c.route === "whoami" ? ok({ ok: true }) : null) });
