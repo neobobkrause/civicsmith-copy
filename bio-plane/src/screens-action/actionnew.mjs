@@ -18,7 +18,8 @@ export const actionNew = Object.freeze({
     const l = view.data.projects;
     const rows = l && l.state === "ok" && l.value && Array.isArray(l.value.bundles) ? l.value.bundles : [];
     const hit = rows.find(function (b) { return b.bundle_id === id; });
-    return hit ? { project: { id: id, title: hit.title || id } } : {};
+    if (hit) return { project: { id: id, title: hit.title || id } };
+    return {};
   },
 
   reads: function (view) {
@@ -37,9 +38,14 @@ export const actionNew = Object.freeze({
     // R24: a leg's two ways of linking, each worded by its key where the design holds one
     legKinds: function (cs, view) {
       const v = view.data.vocab && view.data.vocab.state === "ok" && view.data.vocab.value && view.data.vocab.value.vocabularies ? view.data.vocab.value.vocabularies : {};
-      const KEY = { rests_on: "screen.start-send.rests", advances: "screen.actionnew.rests.advances" };
-      return (Array.isArray(v.action_basis_kinds) ? v.action_basis_kinds : []).filter(function (k) { return KEY[k] && cs.w(KEY[k]) !== cs.esc(KEY[k]); })
-        .map(function (k) { return [k, KEY[k]]; });
+      // each of the two ways by its key, written out; any other kind has none
+      /** @param {unknown} k a way the vocabulary names */
+      const keyOf = function (k) {
+        const name = String(k);
+        return name === "rests_on" ? "screen.start-send.rests" : name === "advances" ? "screen.actionnew.rests.advances" : undefined;
+      };
+      return (Array.isArray(v.action_basis_kinds) ? v.action_basis_kinds : []).filter(function (k) { return keyOf(k) && cs.w(keyOf(k)) !== cs.esc(keyOf(k)); })
+        .map(function (k) { return [k, keyOf(k)]; });
     },
     // R24: the tiers the vocabulary names (1 to 3), the member's own judgment, in the words of R17
     tiers: function (view) {
@@ -75,7 +81,7 @@ export const actionNew = Object.freeze({
       const leg = view.ui["choice:an-leg"] || "";
       const offices = P.officesOf(view);
       const suggest = leg ? cs.act("addresseesuggest", { data: { subject: leg } }) : "";
-      const officeChoice = offices.length ? cs.choice("an-office", "screen.actionnew.to.who", [{ value: "", text: "" }].concat(offices.map(function (o, i) {
+      const officeChoice = offices.length ? cs.choice("an-office", "screen.actionnew.to.who", [{ value: "", text: "" }].concat(offices.map(/** @param {number} i */ function (o, i) {
         const a = o.addressee || {};
         return { value: String(i), text: P.officeLine(a) };
       }))) : "";
@@ -96,7 +102,7 @@ export const actionNew = Object.freeze({
 
       // what it rests on: a question of the project picked, never typed, and what the link does
       const legKinds = P.legKinds(cs, view);
-      const legOptions = [{ value: "", text: "" }].concat(questions.map(function (q, i) {
+      const legOptions = [{ value: "", text: "" }].concat(questions.map(/** @param {number} i */ function (q, i) {
         return typeof q.title === "string" && q.title ? { value: q.inquiry, text: q.title } : { value: q.inquiry, key: "screen.plan.matter.n", fills: { n: String(i + 1) } };
       }));
       const restsSec = questions.length && legKinds.length ? cs.sec("screen.actionnew.rests", cs.choice("an-leg", "screen.actionnew.rests.point", legOptions, { acts: {}, value: "" })
@@ -125,7 +131,9 @@ export const actionNew = Object.freeze({
       send: function (view, el, cs) {
         const kind = String(cs.value("an-kind") || "");
         if (!kind || kind === "records_request") return null;
+        /** @param {unknown} v */
         const q = function (v) { return JSON.stringify(String(v)); };
+        /** @param {unknown} v */
         const line = function (v) { return String(v || "").replace(/[\r\n]+/g, " ").trim(); };
         const title = line(cs.value("an-ask"));
         // who it goes to: an office the member chose from the suggestions, else what she wrote as a described audience; or not
