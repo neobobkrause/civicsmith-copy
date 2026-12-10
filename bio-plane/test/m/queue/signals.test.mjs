@@ -9,6 +9,54 @@ import { world, byId, iso, NOW } from "./world.mjs";
 import { classOfKind, QUEUE_CONDITION_KINDS } from "../../../src/queuestate.mjs";
 import { CONDITION_KINDS } from "../../../src/observation-log/vocabulary.mjs";
 import { Queue } from "../../../src/queue/index.mjs";
+/** @import { QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, PlainRefusal } from "../../../src/queue/index.mjs" */
+/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+
+/**
+ * The feed an `op=queue` answer holds, failing loudly where it is a refusal or another list.
+ * @param {QueueFeedAnswer} r
+ * @returns {FeedList}
+ */
+function feedOf(r) {
+  if (!r.ok || !("items" in r)) assert.fail(`not a feed: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queue` answer holds, failing loudly where it answered.
+ * @param {QueueFeedAnswer} r
+ * @returns {QueueRefusal}
+ */
+function feedRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * The refusal an `op=queuemute` answer holds, failing loudly where it muted.
+ * @param {MuteAnswer} r
+ * @returns {PlainRefusal}
+ */
+function muteRefusalOf(r) {
+  if (r.ok) assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * An item muted, failing loudly where the answer is a refusal or a case's kinds.
+ * @param {MuteAnswer} r
+ * @returns {ItemMuted}
+ */
+function itemMutedOf(r) {
+  if (!r.ok || !("form" in r)) assert.fail(`not an item muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/**
+ * A case's kinds muted, failing loudly where the answer is a refusal or an item.
+ * @param {MuteAnswer} r
+ * @returns {CaseMuted}
+ */
+function caseMutedOf(r) {
+  if (!r.ok || !("muted_kinds" in r)) assert.fail(`not a case's kinds muted: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
 
 const SWEEP_KINDS = ["sweep-held-backlog", "sweep-yield-anomaly", "sweep-seed-unreachable", "sweep-redirect-out-of-scope",
   "sweep-silent"];
@@ -43,11 +91,12 @@ function setup(under = "linkSweep") {
 const SWEEP_IDS = SWEEP_KINDS.map((k) => `CONDITION::${k}::PRJ-1#agendas`);
 const NOTICE_IDS = ["CONDITION::notice-attestation-missed::WO-1", "CONDITION::notice-lapse-near::WO-2",
   "CONDITION::notice-project-closed::WO-3"];
-const signals = (f) => f.items.filter((i) => /^(sweep|notice)-/.test(i.kind)).map((i) => i.id).sort();
+/** The ids of a feed's sweep and notice signals. @param {QueueFeedAnswer} f */
+const signals = (f) => feedOf(f).items.filter((i) => /^(sweep|notice)-/.test(i.kind)).map((i) => i.id).sort();
 
 test("R1, R5, R11, R12: each sweep-* and notice-* signal is minted as a CONDITION with its sentence, homed under its project, quieted only by a mute", () => {
   const w = setup();
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   assert.notEqual(f.ok, false, "the mint accepts every one");
   assert.deepEqual(signals(f), [...SWEEP_IDS, ...NOTICE_IDS].sort(), "all eight kinds reach the feed");
   const items = byId(f);
@@ -71,6 +120,7 @@ test("R1, R5, R11, R12: each sweep-* and notice-* signal is minted as a CONDITIO
 
 test("R11: negative control: a producer minting a sweep or notice kind outside the vocabulary, or one misclassed, refuses the feed", () => {
   const facts = { objective_gap: { bound: 0, truncated: false }, contradiction: { bound: 0, truncated: false }, dispositions: [] };
+  /** @param {string} cls @param {string} kind */
   const stub = (cls, kind) => world({ producers: { feedItems: () => ({ facts, items: [{ id: `${cls}::${kind}::PRJ-1#agendas`,
     class: cls, kind, case: { state: "ungrouped", ungrouped: true, reasons: [], depth_bound: 6, ancestors: [] },
     subject: { kind: "bundle", id: "PRJ-1" }, summary: "s", detail: "d", basis: {}, age: { state: "undetermined" },
@@ -82,7 +132,7 @@ test("R11: negative control: a producer minting a sweep or notice kind outside t
   }
   for (const kind of ["sweep-silent", "notice-lapse-near"]) {
     const w = stub("FINDING", kind); w.member("alice");
-    const r = w.feed("alice");
+    const r = feedRefusalOf(w.feed("alice"));
     assert.equal(r.reason, "KIND_MISCLASSED", kind); assert.equal(r.catalogued_as, "CONDITION", kind);
   }
   // and the same kinds as CONDITIONs pass
@@ -92,11 +142,11 @@ test("R11: negative control: a producer minting a sweep or notice kind outside t
 
 test("R14, R19, R30: a member mutes a sweep or notice kind on its project, or one signal by id, for themselves only", () => {
   const w = setup();
-  const m = w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["sweep-silent", "notice-lapse-near"] });
+  const m = caseMutedOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["sweep-silent", "notice-lapse-near"] }));
   assert.equal(m.ok, true); assert.deepEqual(m.muted_kinds, ["notice-lapse-near", "sweep-silent"]);
-  const i = w.q.queueMute({ member: "alice", viewer: "member:alice", item: "CONDITION::notice-project-closed::WO-3" });
+  const i = itemMutedOf(w.q.queueMute({ member: "alice", viewer: "member:alice", item: "CONDITION::notice-project-closed::WO-3" }));
   assert.equal(i.ok, true); assert.equal(i.item_class, "CONDITION");
-  const f = w.feed("alice");
+  const f = feedOf(w.feed("alice"));
   const quiet = ["CONDITION::sweep-silent::PRJ-1#agendas", "CONDITION::notice-lapse-near::WO-2",
     "CONDITION::notice-project-closed::WO-3"];
   assert.deepEqual(signals(f), [...SWEEP_IDS, ...NOTICE_IDS].filter((id) => !quiet.includes(id)).sort());
@@ -106,13 +156,14 @@ test("R14, R19, R30: a member mutes a sweep or notice kind on its project, or on
   // personal: bob, an owner of the same project, still sees all eight
   assert.deepEqual(signals(w.feed("bob")), [...SWEEP_IDS, ...NOTICE_IDS].sort());
   // a kind outside the vocabulary is refused by name
-  assert.equal(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["sweep-unknown"] }).reason, "UNKNOWN_KIND");
+  assert.equal(muteRefusalOf(w.q.queueMute({ member: "alice", viewer: "member:alice", case: "PRJ-1", kinds: ["sweep-unknown"] })).reason, "UNKNOWN_KIND");
 });
 
 test("R8 (N506, K1211): queue hands queue-producers the linkSweep it was given, so the sweep signals come through it alone, and queue itself calls none of its reads", () => {
   assert.ok(Queue.PRODUCER_DEPS.includes("linkSweep"));
   assert.ok(Object.isFrozen(Queue.PRODUCER_DEPS));
-  const sweeps = (f) => f.items.filter((i) => /^sweep-/.test(i.kind)).map((i) => i.id).sort();
+  /** The ids of a feed's sweep signals. @param {QueueFeedAnswer} f */
+  const sweeps = (f) => feedOf(f).items.filter((i) => /^sweep-/.test(i.kind)).map((i) => i.id).sort();
   assert.deepEqual(sweeps(setup().feed("alice")), [...SWEEP_IDS].sort(), "the fake link-sweep reached queue-producers R26");
   // negative control: the same conditions offered by monitoring, which no longer serves them, raise no sweep signal
   const old = setup("monitoring").feed("alice");
