@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { word } from "../bio-plane/src/setup-words/index.mjs";
+import { ASSETS_COMMIT } from "../bio-plane/src/interface-assets/index.mjs";
 
 /**
  * An element of the small HTML tree `parse` builds: its tag, its attributes as written (entities decoded), its
@@ -46,8 +47,8 @@ import { word } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {{ key: string, en: string, re: RegExp }} Pattern
  */
 
-/** @type {string} */
-export const SITE_COMMIT = "2a64c5ae77";
+/** @type {string} the one design commit the pages are generated from, interface-assets' ASSETS_COMMIT (R16) */
+export const SITE_COMMIT = ASSETS_COMMIT;
 const ROOT = new URL("../", import.meta.url);
 const SCREENS = "docs/development/ux-substrate/screens/";
 const OUT = new URL("src/pages.mjs", import.meta.url);
