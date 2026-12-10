@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { store, storage, Store, disclosed, assembledOver } from "./fixture.mjs";
 import { Miniflare } from "miniflare";
-/** @import { RequestInit } from "miniflare" */
 import { doorbellOf, doorbellOps } from "../../../src/doorbell/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { caseAccountOf } from "../../../src/case-account/index.mjs";
@@ -47,13 +46,16 @@ const unstated = (v) => v;
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
+/** A value that is neither undefined nor null, read by member: the plane's own door's and hooks' answers (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own door's and hooks' answers, read by member (R2) */ (x)[k];
+    if (!isMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -163,26 +165,32 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: "t42-adm", MEMBER_TOKEN: "t42-mem", VERSION: "test" },
 });
 after(() => mf.dispose());
-/** @param {string} q @param {RequestInit} init */
-const send = async (q, init) => {
-  const res = await mf.dispatchFetch(`http://x/api/?${q}`, init);
-  const text = await res.text();
+/** The door's answer as the tests read it: its status, its text, and the text parsed (null where it is no JSON).
+ *  @param {number} status @param {string} text */
+const answered = (status, text) => {
   /** @type {unknown} the plane's own door's answer, read by member (R2) */
   let body = null;
   try { body = JSON.parse(text); } catch { body = null; }
-  return { status: res.status, body, text };
+  return { status, body, text };
 };
+/* each request written out at its call, as it is sent: a GET; a POST of a body; a POST of a body from a stated address */
+/** @param {string} q */
+const sendGet = async (q) => { const res = await mf.dispatchFetch(`http://x/api/?${q}`, { method: "GET" }); return answered(res.status, await res.text()); };
+/** @param {string} q @param {string} body */
+const sendPost = async (q, body) => { const res = await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body }); return answered(res.status, await res.text()); };
+/** @param {string} q @param {string} from the caller's address @param {string} body */
+const sendPostFrom = async (q, from, body) => { const res = await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", headers: { "cf-connecting-ip": from }, body }); return answered(res.status, await res.text()); };
 
 test("R113 (was R37, in part; K2630, K2634; doorbell R1, R11; carried from capture's plane.test.mjs:66–75): op=knock is reached at the whole plane's door with no token, through doorbell's doorbellPublicOp, and answers as the doorbell does; GET is 405 and an empty knock KNOCK_EMPTY (C-85.5)", async () => {
-  const k = await send("op=knock", { method: "POST", headers: { "cf-connecting-ip": "203.0.113.8" }, body: JSON.stringify({ contentText: "a tip for the group" }) });
+  const k = await sendPostFrom("op=knock", "203.0.113.8", JSON.stringify({ contentText: "a tip for the group" }));
   assert.equal(k.status, 200, k.text);
   assert.deepEqual([at(k.body, "ok"), at(k.body, "sha256"), at(k.body, "bytes")], [true, shaOf(Buffer.from("a tip for the group")), "a tip for the group".length]);
   assert.match(text(at(k.body, "received"), "k.body.received"), /inbox awaiting member review/);
-  assert.equal((await send("op=knock", { method: "GET" })).status, 405);
-  const empty = await send("op=knock", { method: "POST", body: JSON.stringify({ contentText: "" }) });
+  assert.equal((await sendGet("op=knock")).status, 405);
+  const empty = await sendPost("op=knock", JSON.stringify({ contentText: "" }));
   assert.deepEqual([empty.status, at(empty.body, "reason"), at(empty.body, "check")], [400, "KNOCK_EMPTY", "C-85.5"]);
   /* negative control: the inbox the knock landed in is a member's, never read with no token */
-  const inbox = await send("op=inboxlist", { method: "GET" });
+  const inbox = await sendGet("op=inboxlist");
   assert.notEqual(inbox.status, 200, inbox.text);
 });
 

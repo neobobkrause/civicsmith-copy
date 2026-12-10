@@ -13,13 +13,16 @@ import { schedulerOf } from "../../../src/scheduler/index.mjs";
 export { default } from "../../../src/plane/index.mjs";
 /** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
 
+/** A value that is neither undefined nor null, read by member: the plane's own answer (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== undefined && v !== null;
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!isMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };

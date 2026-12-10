@@ -54,7 +54,7 @@ export async function startWorld({ tag, handle = "wave-ann" }) {
   /** @param {string | Uint8Array} body the bytes, as the kit's `plane` takes them @param {string} name @param {string} type @returns {Promise<Upload>} the upload's answer */
   const upload = async (body, name, type) => {
     const r = await kit.plane(`/api?op=captureupload&statement=${encodeURIComponent("the clerk's file")}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`,
-      { method: "POST", headers: { ...auth, "content-type": "application/octet-stream" }, body });
+      { method: "POST", headers: Object.fromEntries([...Object.entries(auth), ["content-type", "application/octet-stream"]]), body });   /* her sign-in's headers, then the body's type */
     const j = await r.json();
     if (r.status !== 200 || /** @type {{ok?: unknown}} the plane's own door's answer (R2) */ (R(j)).ok === false) throw new Error("the upload was refused: " + JSON.stringify(j).slice(0, 300));
     return /** @type {Upload} the plane's own door's answer (R2) */ (R(j));
@@ -84,7 +84,7 @@ export async function startWorld({ tag, handle = "wave-ann" }) {
     return { id, sha };
   };
   /** @param {string} [sha] @returns {Promise<OwedWork>} */
-  const owedwork = async (sha) => /** @type {OwedWork} the plane's own door's answer (R2) */ (R(await kit.get(adm, sha ? { op: "owedwork", sha } : { op: "owedwork" })));
+  const owedwork = async (sha) => /** @type {OwedWork} the plane's own door's answer (R2) */ (R(sha ? await kit.get(adm, { op: "owedwork", sha }) : await kit.get(adm, { op: "owedwork" })));
   /** the ledger's last runs of one digest (the administrator's `owedwork&sha=`), `[]` before the first @param {string} sha */
   const lastRuns = async (sha) => (await owedwork(sha)).last || [];
   /** until the digest's reading has run a REAL tick (a first run can find no home yet, outcome `retried`, because the filing follows the upload) or `maxPolls` of `everyMs` pass

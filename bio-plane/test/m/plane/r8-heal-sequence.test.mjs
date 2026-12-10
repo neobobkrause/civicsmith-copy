@@ -1,5 +1,5 @@
 /* plane R8 (the request paths keep the owed work's alarm armed), the sequence behind G93 (`r8-heal-door.test.mjs`, whoami; B115, B116): the real
-   `Scheduler` class, over a platform double for storage and a pinned `Date.now`, with the plane's real ledger (`pendingOf(...).consumer()`) registered. The
+   `Scheduler` class, over a platform double for storage and the case's own mock clock (the runner's mock of `Date`), with the plane's real ledger (`pendingOf(...).consumer()`) registered. The
    sequence is built step by step so each instant is the test's own: (1) a request's `heal` at t looks and arms the alarm for the owed row (its look is
    recorded); (2) the alarm fires at t + 1 s and the row runs and stays live; (3) a member's read at t + 2 s calls `heal`, which answers null inside its
    five-second throttle, so the alarm must already stand from the firing's end. The control has no live row: then no alarm stands. */
@@ -19,7 +19,6 @@ import { readHeldAnswer } from "../extraction/fixtures.mjs";
    where the fixture's `exec` states the bindings node:sqlite takes; it waits on extraction (or the fixture's own kind). */
 /** @param v */
 const unstated = (v) => v;
-/** The test's clock, set by the case's own mock of `Date.now` (the case hands its mock in). @typedef {(impl: () => number) => unknown} MockNow */
 
 const T = Date.parse("2026-10-26T04:20:00Z");
 /** @param {string} s */
@@ -45,10 +44,8 @@ function platformStorage() {
 }
 
 /* the plane's real job table, with the reader answering a read in pieces (the row stays live), and the scheduler over the platform double */
-/** @param {MockNow} mockNow the case's own mock of `Date.now` @param {{live: boolean}} how */
-async function world(mockNow, { live }) {
-  let now = T;
-  mockNow(() => now);
+/** The clock is the case's own mock of `Date`, set at `T` before the world is made and moved by the case. @param {{live: boolean}} how */
+async function world({ live }) {
   const x = await store({ env: { CAPTURES: bucketStandIn() } });
   const piece = await readHeldAnswer.piece();   /* extraction's published answer: more to read, so the row stays live */
   // fixtures-own: harness the reader's answer for every digest the ledger asks: the published piece answer, the row's own registration is the test's
@@ -58,28 +55,30 @@ async function world(mockNow, { live }) {
   const st = platformStorage();
   const s = new Scheduler({ storage: st, env: x.env, owners: {}, zone: () => "UTC" });
   s.register("plane", jobs.consumer());
-  return { s, st, jobs, at: (/** @type {number} */ ms) => { now = ms; } };
+  return { s, st, jobs };
 }
 
 test("R102 G93 (B116): the firing a request's look arms stays armed while a row is live, and a read inside the throttle is answered from it", async (t) => {
-  const w = await world((impl) => t.mock.method(Date, "now", impl), { live: true });
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const w = await world({ live: true });
   assert.equal(await w.s.heal(T), T, "(1) the request's look finds no alarm and arms it for the owed row");
-  w.at(T + 1000);
+  t.mock.timers.setTime(T + 1000);
   await w.s.onAlarm(T + 1000);                  /* (2) the firing: the row runs, stays live */
   const live = w.jobs.summary().reading?.owed ?? 0;
   assert.ok(live > 0, `the row is live after the firing: ${JSON.stringify(w.jobs.summary())}`);
-  w.at(T + 2000);
+  t.mock.timers.setTime(T + 2000);
   assert.equal(await w.s.heal(T + 2000), null, "(3) the read's look is inside the five-second throttle: it answers null");
   assert.ok(w.st.alarm !== null, `the firing's end set the alarm while a row is live: alarm ${w.st.alarm}, summary ${JSON.stringify(w.jobs.summary())}`);
 });
 
 test("R102 G93 (B116, control): with no live row the firing's end sets no alarm, and a read inside the throttle sets none", async (t) => {
-  const w = await world((impl) => t.mock.method(Date, "now", impl), { live: false });
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const w = await world({ live: false });
   assert.equal(await w.s.heal(T), null, "no owed row: the look arms nothing");
-  w.at(T + 1000);
+  t.mock.timers.setTime(T + 1000);
   await w.s.onAlarm(T + 1000);
   assert.equal(w.jobs.summary().reading?.owed ?? 0, 0, "no live row");
-  w.at(T + 2000);
+  t.mock.timers.setTime(T + 2000);
   assert.equal(await w.s.heal(T + 2000), null);
   assert.equal(w.st.alarm, null, `no live row, no alarm: ${JSON.stringify(w.jobs.summary())}`);
 });
