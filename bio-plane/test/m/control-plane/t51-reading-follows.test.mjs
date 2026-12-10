@@ -106,11 +106,12 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                        ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 /** @param {SignIn} auth @param {string} digest @returns {Promise<unknown>} */
-const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: auth })).json(), "result");
+const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: { authorization: auth.authorization } })).json(), "result");
 /* the alarm reads within a minute of a registration; wait up to `ms` for the reading to carry text */
 /** @param {SignIn} auth @param {string} digest @param {number} ms @returns {Promise<unknown>} */
 async function readingWithText(auth, digest, ms) {
@@ -129,7 +130,7 @@ test("R123 F6 (inboxpull): a 3 MB text-layer PDF knocked at the doorbell and bro
   const knock = get(knocked, "result") ?? knocked;
   assert.equal(get(knock, "ok"), true, JSON.stringify(knocked).slice(0, 400));
   assert.equal(get(knock, "sha256"), sha(bytes));
-  const pulled = await (await plane("/api/?op=inboxpull", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ knockId: get(knock, "knockId") }) })).json();
+  const pulled = await (await plane("/api/?op=inboxpull", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ knockId: get(knock, "knockId") }) })).json();
   assert.equal(get(pulled, "ok"), true, JSON.stringify(pulled).slice(0, 400));
   assert.equal(get(pulled, "result", "ok"), true, JSON.stringify(pulled).slice(0, 400));
   assert.equal(get(pulled, "result", "reading_pending"), true, "a PDF over 2 MB follows by the alarm, and the answer says so");
@@ -143,7 +144,7 @@ test("R123 F2 (captureupload; fix round 5, E3): a 40 MB file uploaded in five pa
   const line = new TextEncoder().encode(`The commission approved the long minutes ${Date.now()}\n`);
   const bytes = new Uint8Array(55 * MB);
   for (let at = 0; at < bytes.length; at += line.length) bytes.set(line.subarray(0, Math.min(line.length, bytes.length - at)), at);
-  const up = await (await plane("/api/?op=captureupload&statement=long-minutes&name=minutes.txt&type=text%2Fplain", { method: "POST", headers: auth, body: bytes })).json();
+  const up = await (await plane("/api/?op=captureupload&statement=long-minutes&name=minutes.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
   const a = get(up, "result");
   assert.equal(get(a, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(get(a, "document", "capture", "sha256"), sha(bytes));
@@ -162,7 +163,7 @@ test("R123 F1 (promote): a 3 MB PDF captured, left unfiled until the alarm has g
   const auth = await founder();
   const bytes = pdfOf(`The late filing was a notice of the hearing ${Date.now()}`, 3);
   served = new Map([["late-notice.pdf", bytes]]);
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/late-notice.pdf" }) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/late-notice.pdf" }) });
   const a = await res.json();
   assert.equal(res.status, 200, JSON.stringify(a).slice(0, 400));
   assert.equal(get(a, "reading_pending"), true, "a PDF over 2 MB follows by the alarm");

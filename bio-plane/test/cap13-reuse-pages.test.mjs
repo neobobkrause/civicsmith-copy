@@ -154,8 +154,9 @@ const mf = new Miniflare({
 const signIn = async () => {
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
-      headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
+    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, token
+      ? { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } }
+      : { method: "POST", body: JSON.stringify(body), headers: {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-c13");
@@ -170,7 +171,7 @@ const MEMBER = await signIn();
 /** @param {string} path @returns {Promise<unknown>} */
 const acquire = async (path) =>
   (await mf.dispatchFetch("http://x/api/?op=acquire",
-    { method: "POST", headers: MEMBER, body: JSON.stringify({ locator: ORIGIN + path, authority: "City of Oakland", subresources: true }) })).json();
+    { method: "POST", headers: { authorization: MEMBER.authorization }, body: JSON.stringify({ locator: ORIGIN + path, authority: "City of Oakland", subresources: true }) })).json();
 /** @param {string} p */
 const cssCount = (p) => FETCHED.filter((x) => x === p).length;
 /** @param {unknown} res @param {string} p */

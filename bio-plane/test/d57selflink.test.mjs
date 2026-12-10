@@ -136,8 +136,9 @@ console.log("\n--- a self-linking page, captured through op=acquire ---");
 const signIn = async () => {
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
-    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
-      headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
+    const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, token
+      ? { method: "POST", body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } }
+      : { method: "POST", body: JSON.stringify(body), headers: {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-d57");
@@ -150,7 +151,7 @@ const signIn = async () => {
 };
 const MEMBER = await signIn();
 const acq = await (await mf.dispatchFetch("http://x/api/?op=acquire",
-  { method: "POST", headers: MEMBER, body: JSON.stringify({ locator: CAL, authority: "City of Oakland", subresources: true }) })).json();
+  { method: "POST", headers: { authorization: MEMBER.authorization }, body: JSON.stringify({ locator: CAL, authority: "City of Oakland", subresources: true }) })).json();
 t("the page is acquired", get(acq, "ok"), true);
 const SHA = get(acq, "document") && get(acq, "document", "capture") && get(acq, "document", "capture", "sha256");
 t("and names its capture", /^[0-9a-f]{64}$/.test(String(SHA || "")), true);
@@ -165,7 +166,7 @@ const st = ns.get(ns.idFromName("bio"));
 const call = async (path, body) => (await st.fetch("http://x" + path, body
   ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})).json();
 
-const first = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: MEMBER })).json();
+const first = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: { authorization: MEMBER.authorization } })).json();
 t("op=links answers for the capture", get(first, "ok"), true);
 const T = get(first, "at");
 t("and states the retrieval instant the verdicts are judged against", typeof T === "string" && !!Date.parse(T), true);
@@ -180,7 +181,7 @@ await call("/recordcapturedlocator", { address: B_URL, addressNorm: normalizeAdd
 await call("/recordcapturedlocator", { address: C_URL, addressNorm: normalizeAddress(C_URL), captureSha: C1,
   retrieved: T });
 
-const res = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: MEMBER })).json();
+const res = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: { authorization: MEMBER.authorization } })).json();
 t("op=links resolves through the surface the UI reads", get(res, "ok"), true);
 const deferred = list(get(res, "links") || [], "res.links").filter((l) => get(l, "resolution") !== "anchor" && get(l, "resolution") !== "intra");
 const by = Object.fromEntries(deferred.map((l) => [String(get(l, "address_norm")), l]));
