@@ -114,11 +114,16 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
    lines, duties, progressions, basis-versions, host-governor, following; each waits on its owner). */
 /** @param v */
 const unstated = (v) => v;
+/** A value a member is read off, as the language reads it: anything but undefined and null. Here: the body as the door
+ *  decoded it, and an owner's map, read by the op the route map serves.
+ *  @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== undefined && v !== null;
 /** `v.k` as the language reads it: of undefined or null it throws the `TypeError` reading a member of either threw; of any
  *  other value it is that member, or undefined. @param {unknown} v @param {string} k @returns {unknown} */
 const member = (v, k) => {
-  if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
-  return /** @type {{readonly [member: string]: unknown}} the body as the door decoded it, read by member */ (v)[k];
+  if (!isMembers(v)) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
+  return v[k];
 };
 
 /** @type {Array<[string, ModuleMap]>} */
@@ -266,9 +271,8 @@ const isArm = (v) => typeof v === "function";
 /** The op's arm in an owner's map called, as a member of the map, or the `TypeError` calling an absent one threw.
  *  @param {object} map @param {string} op @returns {unknown} */
 const callArm = (map, op) => {
-  const arms = /** @type {{readonly [op: string]: unknown}} the owner's map, read by the op the route map serves */ (map);
-  if (!isArm(arms[op])) throw new TypeError("fn(...)[op] is not a function");
-  return arms[op]();
+  if (!isMembers(map) || !isArm(map[op])) throw new TypeError("fn(...)[op] is not a function");
+  return map[op]();
 };
 
 /** Every op `owners` serve is in the route map (once), and through control-plane's door answers what the owner's own map

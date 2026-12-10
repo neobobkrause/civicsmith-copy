@@ -25,7 +25,7 @@ for (const [rowId, supplied, rowCtx] of corpus()) {
   const id = String(rowId);   /* a reading's id, a text: it keys the readings as it did */
   const ctx = unstated(rowCtx);
   const flat = flattenText(supplied);
-  const pages = supplied && typeof supplied === "object" && Array.isArray(supplied.pages) ? supplied.pages : [];
+  const pages = supplied && typeof supplied === "object" && "pages" in supplied && Array.isArray(supplied.pages) ? supplied.pages : [];
   const dctx = { ...ctx, text: flat.text, pages };
   const stack = identify(dctx);
   const d = doctypeFor({ ...dctx, handler: stack.handler, kind: stack.kind });

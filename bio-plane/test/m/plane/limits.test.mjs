@@ -19,13 +19,17 @@ const PLANE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const configObject = (v) => { if (v === null || typeof v !== "object" || Array.isArray(v)) throw new TypeError("wrangler.jsonc is not an object of members"); return v; };
 /** @returns {JsonObject} */
 const config = () => configObject(parseJsonc(readFileSync(join(PLANE, "wrangler.jsonc"), "utf8"), "wrangler.jsonc"));
+/** A value a member is read off, as the language reads it: anything but undefined and null. Here: a parsed value of the plane's own file, read by member (R2).
+ *  @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const get = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a parsed value of the plane's own file, read by member (R2) */ (x)[k];
+    if (!isMembers(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
