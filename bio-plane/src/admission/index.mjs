@@ -62,7 +62,7 @@ import { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, GOVERNANCE_ACTIONS, ID
          OP_FAMILIES } from "../op-declarations/index.mjs";
 import * as OP_DECLARATIONS from "../op-declarations/index.mjs";
 import { Credentials } from "../credentials/index.mjs";
-import { notAnAdmin, projectViewer } from "../membership/index.mjs";
+import { Membership, notAnAdmin, projectViewer } from "../membership/index.mjs";
 import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHECKS, GROUP_IDENTITY_FENCE_CHECKS } from "./checks.mjs";
 /** @import { CheckRow, AdmissionChecks, NamespaceChecks, AiScopeChecks, OperatorFenceChecks, GroupIdentityFenceChecks } from './checks.mjs' */
 /** @import { WordVars } from '../setup-words/index.mjs' */
@@ -629,7 +629,7 @@ export function resolveSession(sess) {
   const r = sess && typeof sess.role === "string" ? sess.role : "";
   const member = r.startsWith("member:") ? r.slice(7) : r;
   return {
-    viewer: r === "admin" ? "admin" : `member:${member}`,
+    viewer: r === Membership.ROOT_ADMIN ? Membership.ROOT_ADMIN : `member:${member}`,
     identity: `member:${member}`,
     member,
   };
@@ -1018,7 +1018,7 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
       const looked = await sessionRead(credential, t, env, doAnswer, background);
       if (looked.silent) return { silent: looked.silent };
       if (looked.sess) {
-        const kind = looked.sess.role === "admin" ? "admin" : "member";
+        const kind = looked.sess.role === Membership.ROOT_ADMIN ? "admin" : "member";
         /* R24 (K3084; credentials R65, R71 (1)): a locked session serves only its unlocking and its signing out; any
            other op, a read included, is answered credentials' refusal as it gives it. 401: the session authenticates
            nobody for it until it is unlocked. */
@@ -1264,7 +1264,7 @@ export async function readerOf(url, env, storeName, presented, doAnswer, credent
     if (looked.silent) return { silent: looked.silent };
     /* R24 (T47): a locked session reads nothing until it is unlocked, so it is no one here */
     if (!looked.sess || looked.sess.locked === true) return { viewer: "" };
-    return { viewer: resolveSession(looked.sess).viewer, cls: looked.sess.role === "admin" ? "admin" : "member" };
+    return { viewer: resolveSession(looked.sess).viewer, cls: looked.sess.role === Membership.ROOT_ADMIN ? "admin" : "member" };
   }
   return { viewer: "" };
 }
