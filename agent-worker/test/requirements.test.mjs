@@ -62,7 +62,7 @@ const { Miniflare } = await (async () => {
  * is held as the members this suite calls, and an answer as the members it reads. */
 /** An answer workerd hands back, as this suite reads it.
  *  @typedef {{status: number, headers: Headers, text: () => Promise<string>, json: () => Promise<unknown>}} WorkerdAnswer */
-/** A request this suite sends workerd, as it writes one. @typedef {{method?: string, body?: string, headers?: {[name: string]: string}}} WorkerdInit */
+/** A request this suite sends workerd, as it writes one. @typedef {{method?: string, body?: string, headers?: {authorization?: string}}} WorkerdInit */
 /** One worker of an instance, asked directly. @typedef {{fetch: (url: string, init?: WorkerdInit) => Promise<WorkerdAnswer>}} WorkerdWorker */
 /** A workerd instance, as this suite drives it.
  *  @typedef {{dispatchFetch: (url: string, init?: WorkerdInit) => Promise<WorkerdAnswer>, getWorker: (name: string) => Promise<WorkerdWorker>, dispose: () => Promise<void>}} Workerd */
@@ -444,14 +444,22 @@ const newMf = (vars = {}, opts = {}) => new Miniflare({
 /* EVERY ANSWER THE MEMBER GIVES in this suite is kept, for the arms that are about every answer (R36, R46, R47). */
 /** @type {Kept[]} */
 const ANSWERS = [];
+/** An answer's headers as a record, name by name in the order the answer lists them. @param {WorkerdAnswer} res
+ *  @returns {{[name: string]: string}} */
+const headersOf = (res) => {
+  /** @type {{[name: string]: string}} */
+  const headers = {};
+  res.headers.forEach((value, name) => { headers[name] = value; });
+  return headers;
+};
 /** @param {Workerd} mf @param {string} path @param {WorkerdInit} init @returns {Promise<Reply>} */
 const call = async (mf, path, init) => {
   const res = await mf.dispatchFetch(`http://agent-worker/${path}`, init);
   const text = await res.text();
   /** @type {unknown} */
   let out = null; try { out = JSON.parse(text); } catch { out = null; }
-  ANSWERS.push({ status: res.status, headers: Object.fromEntries(res.headers.entries()), text });
-  return { status: res.status, out: out ?? {}, headers: Object.fromEntries(res.headers.entries()) };
+  ANSWERS.push({ status: res.status, headers: headersOf(res), text });
+  return { status: res.status, out: out ?? {}, headers: headersOf(res) };
 };
 /** @param {Workerd} mf @param {object} body @returns {Promise<Reply>} */
 const runOp = (mf, body) => call(mf, "run", { method: "POST", body: JSON.stringify(withAccount(body)) });
@@ -831,9 +839,11 @@ section("agent-harness R3 · stopBecause: fetches, subsessions, wallclock, then 
 {
   /** @type {JsonObject} */
   const full = { fetches: { allowed: 1, consumed: 1 }, subsessions: { allowed: 1, consumed: 1 }, wallclock: { allowed: 1, consumed: 1 } };
+  /** @type {JsonObject} */
+  const fetchesLeft = { ...full, fetches: { allowed: 2, consumed: 1 } };
   t("agent-harness R3: the bounds are asked in order fetches, subsessions, wallclock, and the first spent one closes",
     [stopBecause({ budget: full, pass: 0, maxPasses: 3 }),
-     stopBecause({ budget: { ...full, fetches: { allowed: 2, consumed: 1 } }, pass: 0, maxPasses: 3 }),
+     stopBecause({ budget: fetchesLeft, pass: 0, maxPasses: 3 }),
      stopBecause({ budget: { wallclock: full.wallclock }, pass: 0, maxPasses: 3 })],
     ["fetches", "subsessions", "wallclock"]);
   t("agent-harness R3: an absent or non-positive allowance never stops a run",
@@ -957,31 +967,47 @@ section("agent-harness R5 · the report contract, each breach refused by its own
   t("agent-harness R5: a report with exactly the contract's keys is accepted", checkReport(good), null);
   t("agent-harness R5: the keys are level, state, observed_at, summary, citations, governed, condition",
     Object.keys(REPORT_KEYS), ["level", "state", "observed_at", "summary", "citations", "governed", "condition"]);
+  /* Each breach is a report of its own, stated as agent-harness's JsonObject. */
+  /** @type {JsonObject} */ const unknownField = { ...good, bytes: "x" };
+  /** @type {JsonObject} */ const stateOnly = { state: "PRESENT" };
+  /** @type {JsonObject} */ const levelOnly = { level: "meaning" };
+  /** @type {JsonObject} */ const gossip = { ...good, level: "gossip" };
+  /** @type {JsonObject} */ const found = { ...good, state: "FOUND" };
+  /** @type {JsonObject} */ const noCitation = { ...good, citations: [] };
+  /** @type {JsonObject} */ const partialUncited = { ...good, state: "partial", citations: undefined };
+  /** @type {JsonObject} */ const tooManyCitations = { ...good, citations: Array.from({ length: CITATIONS_MAX + 1 }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: `a${i}` })) };
+  /** @type {JsonObject} */ const citationWithText = { ...good, citations: [{ address: "a", text: "x" }] };
+  /** @type {JsonObject} */ const emptyAddress = { ...good, citations: [{ address: "" }] };
+  /** @type {JsonObject} */ const longAddress = { ...good, citations: [{ address: "a".repeat(ADDRESS_MAX + 1) }] };
+  /** @type {JsonObject} */ const longSummary = { ...good, summary: "s".repeat(SUMMARY_MAX + 1) };
+  /** @type {JsonObject} */ const summaryNotProse = { ...good, summary: { pages: [] } };
   /** @type {[JsonObject, string][]} */
   const cases = [
-    [{ ...good, bytes: "x" }, "REPORT_UNKNOWN_FIELD"],
-    [{ state: "PRESENT" }, "REPORT_INCOMPLETE"],
-    [{ level: "meaning" }, "REPORT_INCOMPLETE"],
-    [{ ...good, level: "gossip" }, "REPORT_LEVEL_UNKNOWN"],
-    [{ ...good, state: "FOUND" }, "REPORT_STATE_UNKNOWN"],
+    [unknownField, "REPORT_UNKNOWN_FIELD"],
+    [stateOnly, "REPORT_INCOMPLETE"],
+    [levelOnly, "REPORT_INCOMPLETE"],
+    [gossip, "REPORT_LEVEL_UNKNOWN"],
+    [found, "REPORT_STATE_UNKNOWN"],
     ...["LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial"].map(/** @param {string} s @returns {[JsonObject, string]} */ (s) =>
       [{ level: "meaning", state: s, citations: [{ address: "a" }] }, "REPORT_UNLOCATED"]),
-    [{ ...good, citations: [] }, "REPORT_NO_CITATION"],
-    [{ ...good, state: "partial", citations: undefined }, "REPORT_NO_CITATION"],
-    [{ ...good, citations: Array.from({ length: CITATIONS_MAX + 1 }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: `a${i}` })) }, "REPORT_OVER_BOUND"],
-    [{ ...good, citations: [{ address: "a", text: "x" }] }, "REPORT_CITATION_NOT_AN_ADDRESS"],
-    [{ ...good, citations: [{ address: "" }] }, "REPORT_CITATION_NOT_AN_ADDRESS"],
-    [{ ...good, citations: [{ address: "a".repeat(ADDRESS_MAX + 1) }] }, "REPORT_OVER_BOUND"],
-    [{ ...good, summary: "s".repeat(SUMMARY_MAX + 1) }, "REPORT_OVER_BOUND"],
-    [{ ...good, summary: { pages: [] } }, "REPORT_SUMMARY_NOT_PROSE"],
+    [noCitation, "REPORT_NO_CITATION"],
+    [partialUncited, "REPORT_NO_CITATION"],
+    [tooManyCitations, "REPORT_OVER_BOUND"],
+    [citationWithText, "REPORT_CITATION_NOT_AN_ADDRESS"],
+    [emptyAddress, "REPORT_CITATION_NOT_AN_ADDRESS"],
+    [longAddress, "REPORT_OVER_BOUND"],
+    [longSummary, "REPORT_OVER_BOUND"],
+    [summaryNotProse, "REPORT_SUMMARY_NOT_PROSE"],
   ];
   t("agent-harness R5: every breach refused by its own code", cases.map(([r]) => checkReport(r)?.code), cases.map(([, c]) => c));
   t("agent-harness R5: NEVER_LOOKED needs no observed_at, and an absence no citation",
     [checkReport({ level: "meaning", state: "NEVER_LOOKED" }), checkReport({ level: "meaning", state: "LOOKED_ABSENT", observed_at: "l" })],
     [null, null]);
+  /** @type {JsonObject} */
+  const atBounds = { ...good, summary: "s".repeat(SUMMARY_MAX),
+    citations: Array.from({ length: CITATIONS_MAX }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: String(i).padEnd(ADDRESS_MAX, "x") })) };
   t("agent-harness R5: at the bounds exactly (20 citations of 200 characters, a 500-character summary) is accepted, inside REPORT_MAX_BYTES",
-    checkReport({ ...good, summary: "s".repeat(SUMMARY_MAX),
-      citations: Array.from({ length: CITATIONS_MAX }, /** @param {unknown} _ @param {number} i @returns {Json} */ (_, i) => ({ address: String(i).padEnd(ADDRESS_MAX, "x") })) }), null);
+    checkReport(atBounds), null);
   t("agent-harness R5: the whole-report ceiling is REPORT_MAX_BYTES", REPORT_MAX_BYTES > SUMMARY_MAX + CITATIONS_MAX * ADDRESS_MAX, true);
   t("agent-harness R5: the states are D-129's five", Object.keys(REPORT_STATES), ["NEVER_LOOKED", "LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial"]);
 }
@@ -1179,7 +1205,11 @@ section("R49 · the state a tick publishes stays within ai-runs' AI_RUN_STATE_MA
     [cut.state, cut.restarted?.at, cut.restarted?.limit, cut.restarted ? cut.restarted.bytes > LIMIT : false, cut.bytes <= LIMIT],
     [resumableState({ step: "plan", pass: 2, adjusted: false }), "plan", LIMIT, true, true]);
   t("R49: next-pass and close keep their own step when restarted",
-    ["next-pass", "close", "fanout", "adjust"].map((step) => publishableState({ ...over, step }, LIMIT).state.step),
+    ["next-pass", "close", "fanout", "adjust"].map((step) => {
+      /** @type {RunState} */
+      const atStep = { ...over, step };
+      return publishableState(atStep, LIMIT).state.step;
+    }),
     ["next-pass", "close", "plan", "plan"]);
   /** @type {RunState} */
   const wide2 = { step: "dedup", pass: 0, candidates: big(40, "é") };
@@ -1313,7 +1343,7 @@ section("R30, R31 · GET /version; anything else 404 UNKNOWN");
   /** @type {unknown[][]} */
   const got = [];
   for (const [method, path] of others) {
-    const r = await call(mf, path, { method, ...(method === "GET" ? {} : { body: "{}" }) });
+    const r = await call(mf, path, method === "GET" ? { method } : { method, body: "{}" });
     got.push([r.status, dig(r.out, "code")]);
   }
   t("R31: every other path or method -> 404 UNKNOWN", got, others.map(() => [404, "UNKNOWN"]));
