@@ -1,6 +1,7 @@
 /* screens-action R2, R3 (and R7 on `start-send`): Step 1, what starting does, first, with every refusal resolved in place,
    and nothing run before the member's confirm; Step 2, prepare, approve, the second approval, and record the sending.
    Every sentence is asserted by its key through `setup-words` (R19). */
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 import * as actionsFixture from "../actions/fixture.mjs";
 import { actionWorld, filingIn, openIn } from "./world-C.mjs";
@@ -8,13 +9,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SCREENS, open, main, text, ops, press, last, ok, refused, refusedIn, button, beside, fill, W, D, hasWord, DATA_PLANE, PREVIEW, PLAN_ID, ACTION_ID, FILING, FILINGS, READ, STAKE, draft, QUESTION_TITLE } from "./page.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
+/** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const STEP1 = `/app/start-send/${PLAN_ID}~opt-1`;
 const STEP2 = `/app/start-send/${ACTION_ID}`;
 
 test("R2: Step 1 reads optionstartpreview first and draws the kind, the office by its role, what it rests on with each matter's state, the clock and the breach", async () => {
   const p = await open(STEP1, DATA_PLANE);
-  assert.deepEqual(p.byOp("optionstartpreview")[0].body, { plan: PLAN_ID, option: "opt-1", kind: "records_request", breach: false });
+  assert.deepEqual(p.byOp("optionstartpreview")[0]?.body, { plan: PLAN_ID, option: "opt-1", kind: "records_request", breach: false });
   const t = text(p);
   for (const s of [W("screen.start-send.title", { option: "Records request: inspection logs" }), W("screen.start-send.nothingruns"), W("screen.start-send.kind.records_request"),
     `City Clerk, Office of the City Clerk · ${W("screen.start-send.byrole")}`, `${QUESTION_TITLE} · ${W("screen.plan.support.hypothetical")}`,
@@ -27,7 +31,7 @@ test("R2 (v0.2 rules 1–3): a refusal starting would meet is drawn first; the m
   /* the refusal actions gives for a breach action naming no determination (the real `promote`, so the shape is the owner's) */
   const refusal = actionsWorld.promote(ACTN, actionsFixture.actionMd(ACTN, [...actionsFixture.CP, "action_kind: other", "breach: true"]));
   assert.equal(refusal.code, "ACTION_NO_DETERMINATION");
-  const p = await open(STEP1, { ...DATA_PLANE, optionstartpreview: (req) => ok(req.body.premise_override
+  const p = await open(STEP1, { ...DATA_PLANE, optionstartpreview: (/** @type {PageRequest} */ req) => ok(req.body.premise_override
     ? { ...PREVIEW, action: { ...PREVIEW.action, breach: true, premise_override: req.body.premise_override } }
     : { ...PREVIEW, would_start: false, refusal, action: { ...PREVIEW.action, breach: req.body.breach } }) });
   const first = main(p).querySelector(".cs-gap");
@@ -56,6 +60,7 @@ test("R2: 'Start the action' runs only on the member's confirm, then opens Step 
 });
 
 test("R3: Step 2 prepares what is sent (her own words, labelled; each filled blank naming its source), then offers only its approval", async () => {
+  /** @type {unknown[]} */
   let drafts = [];
   const p = await open(STEP2, { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)),
     communicationprepare: () => { drafts = [draft()]; return ok({ id: FILING, action: ACTION_ID, form: "communication", text: "We request the logs for {{period}}.",
@@ -135,11 +140,13 @@ test("R3 (op-grades R18; interface-shell R50): at the phone width, 'I have sent 
 /* ---------- R11 (T48; N1034; K3145; filings R59): a prepared draft is read again on load ---------- */
 
 test("R11: prepare, reload, and the same text, blanks with their sources, unfilled blanks with why, the member's fills, the advisory and the offers are drawn; nothing is prepared again by reading", async () => {
+  /** @type {unknown[]} */
   let drafts = [];
   const prepared = READ({ advisory: "A demand is a Tier 2 act: a lawyer's view helps.", offers: ["counsel_packet"] });
   const first = await open(STEP2, { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)),
     communicationprepare: () => { drafts = [draft()]; return ok(prepared); } });
   await press(first, "communicationprepare", { values: { "send-text-0": "We request the logs for {{period}}." }, reason: "ready" });
+  /** What the page shows of the draft: the text in its box and the page's whole text. @param {Page} p */
   const shown = (p) => ({ text: p.doc.getElementById("send-text-1").value, page: text(p) });
   const before = shown(first);
   // the reload: a new page over the same record, the draft now held and approved by no one
@@ -147,7 +154,7 @@ test("R11: prepare, reload, and the same text, blanks with their sources, unfill
     communicationprepare: ok(prepared), filingprepare: ok(prepared) });
   const after = shown(again);
   assert.equal(again.byOp("filingread").length, 1, "read once");
-  assert.equal(again.byOp("filingread")[0].query.filing, FILING);
+  assert.equal(again.byOp("filingread")[0]?.query.filing, FILING);
   assert.equal(after.text, before.text);
   assert.equal(after.text, "We request the logs for 2025.");
   for (const s of [W("screen.start-send.blank.own", { name: "period", value: "2025" }), W("screen.start-send.blank", { name: "office", value: "City Clerk", source: ACTION_ID }),
@@ -186,7 +193,7 @@ const ASK = () => ({ ...DATA_PLANE, filingsfor: ok(FILINGS([draft()])), filingre
 
 test("R21: a Tier 2 action asks the question above the approval, with its says and its help; the extra sentence only when the tier is undetermined; control: Tier 1 asks nothing", async () => {
   const p = await open(STEP2, { ...ASK(), stakeatpreparation: TIER2() });
-  assert.equal(p.byOp("stakeatpreparation")[0].query.action, ACTION_ID);
+  assert.equal(p.byOp("stakeatpreparation")[0]?.query.action, ACTION_ID);
   if (!DECLARED) {
     // not yet declared: the question has nowhere to go, so it is not asked; the lines and the approval are drawn
     assert.ok(!text(p).includes(W("stake.ask.title")));
@@ -197,7 +204,7 @@ test("R21: a Tier 2 action asks the question above the approval, with its says a
   }
   said(p, "stake.ask.title");
   said(p, "stake.ask.says", { kind: "Records request" });
-  const head = main(p).querySelectorAll("h2").find((h) => h.textContent === W("stake.ask.title"));
+  const head = main(p).querySelectorAll("h2").find((/** @type {Element} */ h) => h.textContent === W("stake.ask.title"));
   assert.ok(head.getAttribute("data-tip").includes(W("stake.ask.help")), "its help is the section's");
   said(p, "stake.action.label");
   assert.ok(button(p, "actionstake").textContent.includes(W("stake.action.save")));
@@ -256,7 +263,9 @@ test("R21: nothing waits on the question: approving, preparing and recording the
 test("R21: MACHINE_CANNOT_SET_STAKE and STAKE_MALFORMED are drawn by their words, beside the act", async () => {
   assert.ok(hasWord("refusal.MACHINE_CANNOT_SET_STAKE") && hasWord("refusal.STAKE_MALFORMED.action"));
   if (!DECLARED) return;
-  for (const [code, key] of [["MACHINE_CANNOT_SET_STAKE", "refusal.MACHINE_CANNOT_SET_STAKE"], ["STAKE_MALFORMED", "refusal.STAKE_MALFORMED.action"]]) {
+  /** @type {[string, string][]} each refusal's code and the word it is drawn by */
+  const refusals = [["MACHINE_CANNOT_SET_STAKE", "refusal.MACHINE_CANNOT_SET_STAKE"], ["STAKE_MALFORMED", "refusal.STAKE_MALFORMED.action"]];
+  for (const [code, key] of refusals) {
     const p = await open(STEP2, { ...ASK(), stakeatpreparation: TIER2(), actionstake: refusedIn(code, "the owner's own sentence") });
     const b = await press(p, "actionstake", { values: { "action-stake": "a stake" }, reason: "x" });
     assert.ok(beside(p, b).includes(W(key)), code);

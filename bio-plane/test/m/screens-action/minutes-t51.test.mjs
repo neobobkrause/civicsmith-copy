@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, text, press, last, ok, beside, W, D, hasWord, DATA_PLANE, ROUTES, ACTION, ACTION_ID, AFFORDANCES } from "./page.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
 
 const SHA = "a".repeat(64);
 const EXTENT = { kind: "pdf-page", page: 2 };
@@ -14,9 +15,12 @@ const READING = ok({ text_units: [{ seq: 1, text: "Call to order.", extent: { ki
   { seq: 2, text: "Ms.   Reyes spoke for the group during public comment\nand asked  the council to answer.", extent: EXTENT }] });
 const PUBLIC = { ...ACTION, kind: "public_comment" };
 const plane = (action = PUBLIC, over = {}) => ({ ...DATA_PLANE, action: ok(action), affordances: ok(AFFORDANCES), heldcaptures: HELD, reading: READING, actioncorrespond: ok({}), ...over });
+/** The fields the last `actioncorrespond` sent, but its op and reason. @param {Page} p @returns {{[name: string]: string}} */
 const sentOf = (p) => Object.fromEntries(Object.entries(last(p, "actioncorrespond").query).filter(([k]) => k !== "op" && k !== "reason"));
 const MIN = { "reply-at": "2026-10-11", "reply-account": "The minutes.", "minutes-meeting": "Council, regular meeting", "minutes-date": "2026-10-07",
   "minutes-doc": SHA, "minutes-passage": "Ms. Reyes spoke for the group during public comment and asked the council to answer." };
+/** Chooses `value` in the field `id` as a member does, and lets the page answer the change.
+    @param {Page} p @param {string} id @param {string} value @returns {Promise<void>} */
 const choose = async (p, id, value) => { const el = p.doc.getElementById(id); el.value = value; p.fire(el, "change"); await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); };
 
 test("R55 (actions R108): on a public comment the reply form draws the minutes' fold by its keys; the reply sends `minutes` as the meeting, its day and the passage's capture and extent, found in the document's reading", async () => {
@@ -27,10 +31,10 @@ test("R55 (actions R108): on a public comment the reply form draws the minutes' 
   await choose(p, "minutes-doc", SHA);
   const read = p.byOp("reading");
   assert.equal(read.length, 1, "the document's reading is read once it is chosen");
-  assert.equal(read[0].query.sha256, SHA);
+  assert.equal(read[0]?.query.sha256, SHA);
   await press(p, "actioncorrespond", { reason: "it came", values: MIN });
   const sent = sentOf(p);
-  assert.deepEqual(JSON.parse(sent.minutes), { meeting: "Council, regular meeting", date: "2026-10-07", passage: { captureSha: SHA, extent: EXTENT } });
+  assert.deepEqual(JSON.parse(String(sent.minutes)), { meeting: "Council, regular meeting", date: "2026-10-07", passage: { captureSha: SHA, extent: EXTENT } });
   assert.equal(sent.direction, "received");
   for (const name of Object.keys(sent)) assert.ok(DECLARED_FIELDS("actioncorrespond").includes(name), `${name} is declared`);
 });

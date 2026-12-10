@@ -6,8 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, text, ops, ok, W, hasWord, DATA_PLANE, PROFILES, RECORDS_HELP, PROFILES_WITH_HELP } from "./page.mjs";
 import { WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 
 test("R9: what the office must do from the profile's response period, the faster request from the profile's view, what a portal shows, what the group's Civicsmith does with the due date, and the sources", async () => {
@@ -56,6 +61,7 @@ test("R9: control: a profile naming no faster request draws only the law it name
 
 const HELP = RECORDS_HELP;
 const withHelp = (help) => ok(PROFILES_WITH_HELP(help));
+/** The fills of each sentence of what the office must do, by its number, as the test profile's block gives them. @type {Readonly<{[n: number]: WordVars}>} */
 const FILLS = {
   1: { days: "7", cite: "TRA § 1" },
   2: { reasons: "the records are kept elsewhere, a very large volume", extra: "9", cite: "TRA § 2" },
@@ -71,15 +77,20 @@ test("R22: the test profile's block fills each sentence of what the office must 
   said(p, "screen.help-records.portal.where", { place: "Testville", portal: "OpenDoor" });
   unsaid(p, "screen.help-records.notheld");
   assert.doesNotMatch(text(p), /\{\w+\}/, "no placeholder is drawn");
-  const sources = text(p, p.doc.getElementById("cs-main").querySelectorAll("section.cs-section").find((s) => s.textContent.includes(W("screen.help-records.sources"))));
+  const sources = text(p, p.doc.getElementById("cs-main").querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => s.textContent.includes(W("screen.help-records.sources"))));
   for (const c of ["TRA § 1", "TRA § 2", "TRA § 3", "TRA § 5", "TRA § 6", "TRA § 7", "TRA § 8", "TRA § 9", "TRA § 10", "TRA § 11", "TRA § 4(a)", "TRA § 4(b)", "TOO § 1", "https://records.testville.example"])
     assert.ok(sources.includes(c), `a source: ${c}`);
   assert.deepEqual(ops(p), []);
 });
 
-/** A sentence is drawn, in whole or in part, when any stretch of its words between the fills is on the page. */
 const EN = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
-const drawn = (p, key) => EN.get(key).split(/\{\w+\}/).map((x) => x.trim()).filter((x) => x.length > 8).some((x) => text(p).includes(x));
+/** A sentence is drawn, in whole or in part, when any stretch of its words between the fills is on the page.
+    @param {Page} p @param {string} key @returns {boolean} */
+const drawn = (p, key) => {
+  const words = EN.get(key);
+  assert.ok(words !== undefined, `${key} is a word`);
+  return words.split(/\{\w+\}/).map((x) => x.trim()).filter((x) => x.length > 8).some((x) => text(p).includes(x));
+};
 
 test("R22: a profile with no records help draws none of those sentences and says so; control: a block carries the page and the none line is not drawn beside it", async () => {
   const p = await open("/app/help-records", DATA_PLANE);

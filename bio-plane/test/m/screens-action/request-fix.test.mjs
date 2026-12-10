@@ -24,9 +24,11 @@ test("R39: a request opened for a project sends no `addresseesuggest` with the p
   await press(p, "addresseesuggest", { values: { "req-subject": SUBJECT } });
   const sent = p.byOp("addresseesuggest");
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].query.subject, SUBJECT, "the name she picked");
-  assert.notEqual(sent[0].query.subject, PROJECT);
-  for (const name of Object.keys(sent[0].query).filter((k) => k !== "op")) assert.ok(DECLARED_FIELDS("addresseesuggest").includes(name), `${name} is declared`);
+  const [ask] = sent;
+  assert.ok(ask, "the ask was sent");
+  assert.equal(ask.query.subject, SUBJECT, "the name she picked");
+  assert.notEqual(ask.query.subject, PROJECT);
+  for (const name of Object.keys(ask.query).filter((k) => k !== "op")) assert.ok(DECLARED_FIELDS("addresseesuggest").includes(name), `${name} is declared`);
   assert.match(text(p), /City Clerk, Office of the City Clerk/, "the offices the record holds for that name are drawn");
   assert.ok(p.doc.getElementById("req-office"));
 });
@@ -55,7 +57,9 @@ test("R46: a records request that knows no office points to the organization's p
 });
 
 test("R39, R46 (R19): each key the new lines name is a word of setup-words, on the screen that draws it", () => {
-  const words = new Set(SCREENS.find((s) => s.id === "request").words);
+  const request = SCREENS.find((s) => s.id === "request");
+  assert.ok(request, "request is a screen");
+  const words = new Set(request.words);
   for (const k of ["screen.request.subject.label", "screen.request.subject.help", "screen.request.nooffice.pointer.a",
     "screen.request.nooffice.pointer.b", "screen.person.name", "screen.person.purpose"]) {
     assert.ok(hasWord(k), `${k} is a word`);

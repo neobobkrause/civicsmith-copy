@@ -6,15 +6,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { clockWorld, openIn } from "./world-B.mjs";
 import { main, press, last, W, D } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
+/** The reminder drawn on entry `i`, or null. @param {Page} p @param {number} i */
 const mark = (p, i) => main(p).querySelector(`[data-reminder="${i}"]`);
+/** The action page's path. @param {string} action @returns {string} */
 const at = (action) => `/app/action/${action}`;
 
 test("R5, R52 (C53): the reminder set on an entry is read from the record: drawn after the act, and again after a reload; control: an entry with none draws none, and a reminder already answered is not announced", async () => {
   const { world, me, action } = await clockWorld();
   const p = await openIn(world, me, at(action));
   assert.equal(p.byOp("remindersfor").length, 1, "read on load");
-  assert.deepEqual(p.byOp("remindersfor")[0].query, { op: "remindersfor", action });
+  assert.deepEqual(p.byOp("remindersfor")[0]?.query, { op: "remindersfor", action });
   assert.equal(main(p).querySelector("[data-reminder]"), null, "none held: none drawn");
   await press(p, "reminderset", { nth: 1, values: { "remind-1": "2099-10-20" } });
   assert.deepEqual(last(p, "reminderset").body, { target: action, entry: 1, on: "2099-10-20" });
@@ -39,7 +43,7 @@ test("R5, R52 (C53): the reminder set on an entry is read from the record: drawn
 test("R5, R52 (C53): a reminder read that fails is drawn as failed, not as none; the act re-reads only the reminders", async () => {
   const { world, me, action } = await clockWorld();
   const p = await openIn(world, me, at(action), { remindersfor: { status: 502, text: "boom" } });
-  const dates = main(p).querySelectorAll("section").find((x) => x.querySelector("h2") && x.querySelector("h2").textContent.includes(W("screen.action.dates")));
+  const dates = main(p).querySelectorAll("section").find((/** @type {Element} */ x) => x.querySelector("h2") && x.querySelector("h2").textContent.includes(W("screen.action.dates")));
   assert.ok(dates && dates.querySelector('[data-state="failed"]'), "failed, never silently none");
   const q = await openIn(world, me, at(action));
   const reads = ["action", "filingsfor", "pressurefor", "templatesforaction"].map((op) => q.byOp(op).length);
