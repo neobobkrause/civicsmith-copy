@@ -30,18 +30,20 @@ export const bias = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, B = "screen.bias.";
-    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const data = view.data || {};
     const ui = view.ui || {};
     const okv = (o) => (o && o.state === "ok" ? o.value : null);
+    /** @param {string} k the icon's name, written out */
     const icon = (k) => (typeof cs.icon === "function" ? cs.icon(k) : "");
     const data1 = (x) => `<span class="mk-data">${E(String(x))}</span>`;
+    /** @param {string} kind the gap's kind, written out */
     const gap = (kind, inner) => `<div class="cs-gap" data-gap="${kind}">${inner}</div>`;
     // the kinds of statement, by the design's long forms (the short names are not held)
     const KINDS = ["scrutiny", "inference", "pattern"];
-    const kindWord = (k) => (KINDS.indexOf(k) >= 0 ? W(B + { scrutiny: "scrutiny_how_closely_we_read", inference: "inference_what_we_do_not", pattern: "pattern_how_a_source_has" }[k]) : E(String(k)));
-    const kindShort = (k) => (KINDS.indexOf(k) >= 0 ? W(B + { scrutiny: "kind.scrutiny", inference: "kind.inference", pattern: "kind.pattern" }[k]) : E(String(k)));
+    const kindWord = (k) => (KINDS.indexOf(k) >= 0 ? W(B + (k === "scrutiny" ? "scrutiny_how_closely_we_read" : k === "inference" ? "inference_what_we_do_not" : "pattern_how_a_source_has")) : E(String(k)));
+    const kindShort = (k) => (KINDS.indexOf(k) >= 0 ? W(B + (k === "scrutiny" ? "kind.scrutiny" : k === "inference" ? "kind.inference" : "kind.pattern")) : E(String(k)));
     const projects = okv(data.projects) && Array.isArray(okv(data.projects).projects) ? okv(data.projects).projects : [];
     const projTitle = (p) => String((p && (p.title || p.name)) || (p && p.id) || "");
     const projectOf = (id) => projects.find((p) => String(p.id) === String(id)) || null;
@@ -88,11 +90,15 @@ export const bias = {
     // ---- writing a set, and adopting it (R65: promote, biasadopt) ----
     const save = cs.act("promote", { label: "act.promote.label.bias", tone: "primary", data: { from: "write" } });
     if (save) {
+      /**
+       * @param {string} id the field's id
+       * @param {string} field the field the help is for, written out
+       */
       const help = (id, field) => (view.reachable ? cs.act("writinghelp", { data: { field, id } }) : "");
       const dr = ui.draft || null;
       let w = `<p class="mk-sub">${W(B + "a_set_is_a_list")} ${W(B + "a_set_stays_a_draft")}</p>`
         + cs.field("bi-name", B + "name_of_the_set", { autocomplete: "off" })
-        + cs.choice("bi-kind", B + "kind.label", KINDS.map((k) => ({ value: k, key: B + { scrutiny: "scrutiny_how_closely_we_read", inference: "inference_what_we_do_not", pattern: "pattern_how_a_source_has" }[k] })), { value: "scrutiny" })
+        + cs.choice("bi-kind", B + "kind.label", KINDS.map((k) => ({ value: k, key: B + (k === "scrutiny" ? "scrutiny_how_closely_we_read" : k === "inference" ? "inference_what_we_do_not" : "pattern_how_a_source_has") })), { value: "scrutiny" })
         + `<p class="mk-small">${W(B + "a_pattern_statement_must_cite")}</p>`
         + cs.field("bi-subject", B + "who_or_what_it_is", { autocomplete: "off", help: B + "someone_or_something_the_teams" }) + `<p class="mk-small">${W(B + "add_it_under_people_first")}</p>`
         + cs.field("bi-text", B + "statement.label", { area: true, rec: true, help: B + "say_how_you_read_it", value: dr && dr.field === "text" ? dr.text : undefined }) + `<p class="mk-small">${W(B + "do_not_say_a_source")}</p>${help("bi-text", "text")}`
@@ -104,6 +110,10 @@ export const bias = {
       // adopting a set that was offered: the one just saved, else any the team offered earlier (`list`, followed by its cursor, five pages at most)
       const saved = ui.saved || null;
       const adopt = cs.act("biasadopt", { label: "act.biasadopt.label.bias", tone: "primary" });
+      /**
+       * @param {string} key the page asked for, "earlier:<n>"
+       * @param {{type: string, state: string, limit: number, after: string}} query the list's query
+       */
       const later = (key, query) => {
         const L = ui.later || (ui.later = {});
         const q = JSON.stringify(query);
@@ -215,7 +225,8 @@ export const bias = {
         const fromInhale = el.dataset.from === "inhale";
         let statements = [], title = "", state = "proposed", residue = "";
         // an empty box is refused naming it (C87): the box's own label, as plain text
-        const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+        const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+        /** @param {string} labelKey the box's label, a word key */
         const missing = (labelKey) => ({ refuse: "shell.field.needed", fills: { field: plain(cs.w(labelKey)) } });
         const subjectOf = async (typed) => {
           const t = String(typed || "").trim();
@@ -291,7 +302,7 @@ export const bias = {
     { op: "biasinhale", rereads: [],
       send(view, el, cs) {
         const policy = String(cs.value("bi-policy") || "").trim();
-        if (!policy) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.bias.the_policy_in_its_own")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) } };
+        if (!policy) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.bias.the_policy_in_its_own")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) } };
         const source = String(cs.value("bi-source") || "").trim(), retrieved = String(cs.value("bi-when") || "").trim();
         return { body: Object.assign({ policy }, source ? { source } : {}, retrieved ? { retrieved } : {}) };
       },

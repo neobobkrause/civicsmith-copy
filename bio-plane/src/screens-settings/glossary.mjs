@@ -17,9 +17,15 @@ export const glossary = {
     const STATES = ["review", "reviewed", "retired", "open", "concluded", "deferred", "dismissed", "divided", "published", "waiting", "planned", "active", "resolved", "abandoned", "flagged", "watched"];
     // the words hold no `.cannot` for these states (the design's table)
     const NO_CANNOT = ["waiting", "planned", "active", "flagged", "watched"];
+    /**
+     * @param {string} group the group of terms, written out
+     * @param {string[]} slugs its terms, written out
+     */
     const terms = (group, slugs) => cs.sheet(slugs.map((t) => cs.row("", `<b>${W("glossary.term." + t)}</b>`, "", W(S + group + "." + t))).join(""));
     // the state's chip, which explains itself (the kit's `cs.stateChip`, interface-shell R95, for each of the sixteen); the state's own name where the kit draws none
+    /** @param {string} k the state, written out */
     const chip = (k) => (typeof cs.stateChip === "function" ? String(cs.stateChip(k) || "") : "") || `<b>${W("state.item." + k + ".name")}</b>`;
+    /** @param {string} k the state, written out */
     const state = (k) => cs.row(chip(k), W("state.item." + k + ".means"), "", `${W("state.item." + k + ".can")}${NO_CANNOT.indexOf(k) < 0 ? " " + W("state.item." + k + ".cannot") : ""}`);
     return [
       cs.title(),

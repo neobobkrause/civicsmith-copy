@@ -48,7 +48,9 @@ export const identity = {
       const d = data.description && data.description.state === "ok" && data.description.value ? data.description.value.description || {} : {};
       const dr = ui.draft || null;
       // a field holding the assistant's draft says so beside its label, and as untested where its answer says so (R11)
+      /** @param {string} field the field, written out */
       const draftOf = (field) => (dr && dr[field] ? { draft: S + "draft.label", draftFills: { handle: dr[field].askedBy } } : {});
+      /** @param {string} field the field, written out */
       const untested = (field) => (dr && dr[field] && dr[field].untested ? ` <span class="mk-tag">${W("ai.label.untested")}</span>` : "");
       let h = `<fieldset><legend>${W(S + "kinds.field")}</legend>${KINDS.map((k) => `<label for="gi-k-${k}"><input type="checkbox" id="gi-k-${k}"${(d.kinds || []).indexOf(k) >= 0 ? " checked" : ""}>${W(S + "kind." + k)}</label>`).join("")}</fieldset>
 ${cs.field("gi-other", S + "other.field", { rec: true, max: 120, value: d.otherKind || "", autocomplete: "off" })}
@@ -69,14 +71,14 @@ ${cs.field("gi-purpose", S + "purpose.field", { area: true, rec: true, max: 4000
       // R119 (C87 (c)): with no kind ticked and nothing written, the first box to fill is named before any reason is asked
       ready(view, el, cs) {
         const kinds = ["professional", "issue", "community", "catch-all", "other"].filter((k) => cs.value("gi-k-" + k) === true);
-        if (!kinds.length && !String(cs.value("gi-other") || "").trim() && !String(cs.value("gi-focus") || "").trim() && !String(cs.value("gi-purpose") || "").trim()) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.group-identity.focus.field")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) } };
+        if (!kinds.length && !String(cs.value("gi-other") || "").trim() && !String(cs.value("gi-focus") || "").trim() && !String(cs.value("gi-purpose") || "").trim()) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.group-identity.focus.field")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) } };
       },
       send(view, el, cs) {
         const kinds = ["professional", "issue", "community", "catch-all", "other"].filter((k) => cs.value("gi-k-" + k) === true);
         const body = { kinds, visibility: cs.value("gi-v-public") === true ? "public" : "members" };
         const other = String(cs.value("gi-other") || "").trim(), focus = String(cs.value("gi-focus") || "").trim(), purpose = String(cs.value("gi-purpose") || "").trim();
         // never saved empty (C87): with no kind ticked and nothing written, the first box to fill is named
-        if (!kinds.length && !other && !focus && !purpose) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.group-identity.focus.field")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) } };
+        if (!kinds.length && !other && !focus && !purpose) return { refuse: "shell.field.needed", fills: { field: String(cs.w("screen.group-identity.focus.field")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) } };
         if (other) body.otherKind = other;
         if (focus) body.focus = focus;
         if (purpose) body.purpose = purpose;

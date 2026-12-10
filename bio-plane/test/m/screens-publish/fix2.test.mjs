@@ -231,7 +231,9 @@ const TWO_DRAFTS = { casedrafts: ok({ kind: "review-drafts", project: P, drafts:
 
 test("R2 R62 C52 the owner's reply is sent for the draft its comment belongs to, each of two drafts, with the text in the body; a stranger's refusal NO_REVIEW_COPY is drawn by its words (control)", async () => {
   const COMMENTED = await provided.reviewcomment(); // review's real answer to reviewcomment
-  for (const [path, draft] of [[`/app/review-copy/${P}/${OLD}`, OLD], [`/app/review-copy/${P}/${DR}`, DR], [`/app/review-copy/${P}`, DR]]) {
+  /** @type {Array<[string, string]>} */
+  const pages = [[`/app/review-copy/${P}/${OLD}`, OLD], [`/app/review-copy/${P}/${DR}`, DR], [`/app/review-copy/${P}`, DR]];
+  for (const [path, draft] of pages) {
     const p = await open(path, { plane: { ...TWO_DRAFTS, reviewcomment: COMMENTED } });
     assert.ok(main(p).textContent.includes("On " + draft + ": which schedule?"), path);
     await press(p, "reviewcomment", { values: { "rc-reply-0": "The council approved the March schedule." } });

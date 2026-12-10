@@ -8,10 +8,16 @@ import { standIn, unhtml, said } from "./standin.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { CIVICSMITH_LIBRARY, team } from "./world.mjs";
 
-const scriptOf = (id) => CIVICSMITH_LIBRARY.find((s) => s.id === id);
-const key = (id, n) => "wizard." + id + ".step" + n + ".none";
+/** @import { Json, JsonObject } from "./kit.mjs" */
 
-/* the steps the design drew a card for (U420, B421): script id, step, the kind of subject */
+/** @param {string} id a library script's id */
+const scriptOf = (id) => CIVICSMITH_LIBRARY.find((s) => s.id === id);
+/** @param {string} id a library script's id @param {number} n its step, from 1 @returns {string} the step's none keys' stem */
+const key = (id, n) => "wizard." + id + ".step" + n + ".none";
+/** @param {Json | undefined} j a request's body, as the stand-in records it @returns {JsonObject} its members, or none when it is no object */
+const membersOf = (j) => (j && typeof j === "object" && !Array.isArray(j) ? j : {});
+
+/** @type {[string, number, string][]} the steps the design drew a card for (U420, B421): script id, step, the kind of subject */
 const CARDS = [
   ["WIZ-cb0ad18a17a04233", 9, "due-date"], ["WIZ-bd7bde2c61b6badb", 8, "due-date"],
   ["WIZ-33cece8a68e76f58", 1, "matter"], ["WIZ-33cece8a68e76f58", 2, "action"], ["WIZ-33cece8a68e76f58", 3, "matter"],
@@ -21,7 +27,7 @@ const CARDS = [
 
 test("R22 each step the design drew a card for, with no subject held, draws its none keys in place and navigates nowhere", async () => {
   for (const [id, n, kind] of CARDS) {
-    assert.equal(scriptOf(id).steps[n - 1].screen, kind, `${id} step ${n} is on ${kind}`);
+    assert.equal(scriptOf(id)?.steps.at(n - 1)?.screen, kind, `${id} step ${n} is on ${kind}`);
     const t = await team();
     const g = standIn({ team: t, as: t.rosa });
     await g.enter("wizards");
@@ -38,7 +44,9 @@ test("R22 each step the design drew a card for, with no subject held, draws its 
 });
 
 test("R22 the door \"Open a plan\" opens the project choice, then plan on the chosen project, ringing and pressing nothing", async () => {
-  for (const [id, n] of [["WIZ-33cece8a68e76f58", 1], ["WIZ-33cece8a68e76f58", 2], ["WIZ-33cece8a68e76f58", 5]]) {
+  /** @type {[string, number][]} */
+  const doors = [["WIZ-33cece8a68e76f58", 1], ["WIZ-33cece8a68e76f58", 2], ["WIZ-33cece8a68e76f58", 5]];
+  for (const [id, n] of doors) {
     const t = await team();
     const g = standIn({ team: t, as: t.rosa, values: { "wz-subject": t.P2 } });
     await g.enter("wizards");
@@ -72,7 +80,9 @@ test("R22 the door with no project to choose says wizard.subject.none.project in
 
 test("R22 control: a step whose subject the run holds draws no card and opens its screen on it; each kind", async () => {
   const id = "WIZ-33cece8a68e76f58";
-  for (const [n, kind, subject] of [[1, "matter", "DET-1"], [2, "action", "ACT-1"], [5, "due-date", "ACT-1~0"]]) {
+  /** @type {[number, string, string][]} */
+  const held = [[1, "matter", "DET-1"], [2, "action", "ACT-1"], [5, "due-date", "ACT-1~0"]];
+  for (const [n, kind, subject] of held) {
     const t = await team();
     const g = standIn({ team: t, as: t.rosa });
     await g.enter(kind, subject);
@@ -105,5 +115,5 @@ test("R22 the unopened step is counted once, and Back and Next work from the car
   await g.control("next");
   await g.control("back");
   await g.control("next");
-  assert.deepEqual(g.progress().filter((b) => b.script === id && b.event === "step").map((b) => b.step), [1, 2]);
+  assert.deepEqual(g.progress().filter((b) => membersOf(b).script === id && membersOf(b).event === "step").map((b) => membersOf(b).step), [1, 2]);
 });

@@ -96,6 +96,7 @@ export async function fullTeam({ key = true, env = {}, verified = false } = {}) 
 }
 
 /** The screens' subject, as the old tests opened them. */
+/** @param {string} id the screen's id @returns {string | null} */
 export const subjectOf = (id) => (id === "members" ? "ana" : id === "translations" ? "es" : null);
 
 /** A team whose security screen has something to draw: the scanner bound (signatures held), the level raised by sign-ins refused and, unless

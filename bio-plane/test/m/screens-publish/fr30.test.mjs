@@ -194,7 +194,9 @@ const OUTSIDE = { session: null, hash: "#grant=" + GRANT_SECRET };
 const heading = (p) => p.doc.querySelector("h1").textContent;
 
 test("R60 R63 the ceremony, the review copy and the reader's page are headed by the title review answers, by key; the identity sentence is body text; a draft naming a case draws its title (control)", async () => {
-  for (const [path, boot] of [[`/app/ceremony/${P}/${DR}`, {}], [REVIEW, {}], ["/app/review", OUTSIDE]]) {
+  /** @type {Array<[string, { session?: null, hash?: string }]>} */
+  const pages = [[`/app/ceremony/${P}/${DR}`, {}], [REVIEW, {}], ["/app/review", OUTSIDE]];
+  for (const [path, boot] of pages) {
     const p = await open(path, { boot, plane: { reviewcopy: ok(NOCASE()) } });
     assert.equal(heading(p), word("review.title.draft", { title: "Rents, 2024 to 2026" }), path);
     assert.ok(drew(p, "review.body.nocase"), path);

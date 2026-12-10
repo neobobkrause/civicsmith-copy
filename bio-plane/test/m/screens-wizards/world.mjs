@@ -7,8 +7,18 @@ import { CIVICSMITH_LIBRARY } from "../../../src/wizard-scripts/index.mjs";
 
 export { CIVICSMITH_LIBRARY };
 
+/** @import { Json, Strings } from "./kit.mjs" */
+
+/** @type {string | undefined} */
+const NO_NAME = undefined;
+/** @type {Strings} */
+const NO_QUERY = {};
+/** @type {Json | undefined} */
+const NO_BODY = undefined;
+
 /** The team: the founder's world with `rosa` (an administrator, who holds every capability), `mai` (contributes and starts projects) and
  *  `ivy` (contributes but is in no project) and `teo` (holds none, so reads only). `P1` is `mai`'s project, with `rosa` its second owner, `P2` `rosa`'s, each by the recipe. Nothing is a group wizard yet; `projects: false` starts none. */
+/** @param {{projects?: boolean}} [o] */
 export async function team({ projects = true } = {}) {
   const world = await storeWorld();
   const rosa = await world.signIn("rosa", { admin: true });
@@ -33,7 +43,10 @@ export async function copyable(as) {
     && l.steps.every((st) => !st.via && !(st.draft && typeof st.draft === "object" && st.draft.template))).map((l) => offered.find((s) => s.id === l.id));
 }
 
-/** `n` finished walks of a version, by `wizardprogress`'s tally (unattributed): its `use.finish` is then `n`. */
+/** `n` finished walks of a version, by `wizardprogress`'s tally (unattributed): its `use.finish` is then `n`.
+ *  @param {string} script the script's id
+ *  @param {string} version the version's id
+ *  @param {number} n */
 export async function finished(as, script, version, n) {
   for (let i = 0; i < n; i++) {
     await as.act("wizardprogress", { body: { script, version, event: "start" } });
@@ -43,16 +56,19 @@ export async function finished(as, script, version, n) {
 
 /** A copy of a Civicsmith wizard in `project`, drafted by `author` under `name`; `submit` submits it, `approve` has `approver` approve it
  *  (not the author). Answers `{script, version, base, ...}` as `wizarddraft` answers. */
-export async function copyOf(t, base, { project = t.P1, name, author = t.mai, submit = false, approve = null } = {}) {
+export async function copyOf(t, base, { project = t.P1, name = NO_NAME, author = t.mai, submit = false, approve = null } = {}) {
   const made = await author.act("wizarddraft", { body: { copy: base.versions[0].id, project, name } });
   if (submit || approve) await author.act("wizardsubmit", { body: { version: made.version, reason: "ready" } });
   if (approve) await approve.act("wizardapprove", { body: { version: made.version, reason: "good" } });
   return { ...made, name };
 }
 
-/** The door's own answer to an act, refusals included (`as.act` throws on one): the answer a page is drawn from. */
-export async function refusalOf(t, as, op, { query = {}, body } = {}) {
-  const a = await t.world.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`,
+/** The door's own answer to an act, refusals included (`as.act` throws on one): the answer a page is drawn from.
+ *  @param {string} op */
+export async function refusalOf(t, as, op, { query = NO_QUERY, body = NO_BODY } = {}) {
+  /** @type {[string, string][]} `op` first, then the query's own (as `{op, ...query}` orders them) */
+  const pairs = [["op", op], ...Object.entries(query)];
+  const a = await t.world.door({ url: `/api/?${new URLSearchParams(Object.fromEntries(pairs))}`,
     init: body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
   return a.json;
 }
@@ -74,7 +90,7 @@ export async function libraryTeam() {
   /* the library gains a version only when the product ships one, which no act makes: the copy's recorded base is set one version back
      in its own row (`wiz_copies`), so the store reads a copy whose base has since changed (op-tables §5.4) */
   t.world.sql.exec("UPDATE wiz_copies SET based_on = ? WHERE script_id = ?", `${d.id}@${d.versions[0].version - 1}`, changed.script);
-  const propose = async (why, what) => (await t.mai.act("wizardpropose", { body: { project: t.P1, steps: [{ screen: "finder", act: "search", what, why: "First" }], why } })).proposal;
+  const propose = async (/** @type {string} */ why, /** @type {string} */ what) => (await t.mai.act("wizardpropose", { body: { project: t.P1, steps: [{ screen: "finder", act: "search", what, why: "First" }], why } })).proposal;
   const proposal = await propose("Members keep missing the search", "Search");
   const other = await propose("Members forget to look for the record first", "Look first");
   const civ = (await t.mai.read("wizards")).scripts.find((x) => x.id === a.id);
@@ -83,7 +99,7 @@ export async function libraryTeam() {
 
 /** A group wizard written step by step in the advanced editor (`rosa` grants it), submitted by `author` and approved by `approver` (and made the whole team's when `widen`):
  *  answers `{script, version, name, steps}` with the id and the steps as `wizardread` reads them back. */
-export async function authored(t, { name, steps, project = t.P1, author = t.mai, approver = t.rosa, approve = true, widen = false }) {
+export async function authored(t, { name = NO_NAME, steps, project = t.P1, author = t.mai, approver = t.rosa, approve = true, widen = false }) {
   await approver.act("wizardeditorgrant", { body: { member: author.member } });
   const made = await author.act("wizarddraft", { body: { project, name } });
   await author.act("wizardrevise", { body: { version: made.version, steps, reason: "the steps" } });
@@ -96,13 +112,15 @@ export async function authored(t, { name, steps, project = t.P1, author = t.mai,
   return { script: made.script, version: made.version, name, steps: read.version.steps };
 }
 
-/** The Civicsmith library as the store reads it to `as` (`wizardread` of each script's latest version): `{id, version, name, steps}` each. */
+/** The Civicsmith library as the store reads it to `as` (`wizardread` of each script's latest version): `{id, version, name, steps}` each.
+ *  @param {string} id the script's id */
 export async function libraryRead(as, id) {
   const r = await as.read("wizardread", { query: { script: id } });
   return { id, version: r.version.id, name: r.script.name, steps: r.version.steps };
 }
 
-/** The library scripts by id, as the library export carries them (their steps and names are the product's own data). */
+/** The library scripts by id, as the library export carries them (their steps and names are the product's own data).
+ *  @param {string} id the script's id */
 export const libraryScript = (id) => CIVICSMITH_LIBRARY.find((s) => s.id === id);
 export const GET_RECORD = libraryScript("WIZ-cb0ad18a17a04233");
 export const WELCOME_SCRIPT = libraryScript("WIZ-7db08189cc0e58c3");
@@ -124,7 +142,8 @@ export async function withSubjects(t, { questions = 0, documents = 0, as = t.mai
   return out;
 }
 
-/** The ids `list` gives `as` for a type (`inquiry` or `information`), with each bundle's `last_updated`, as the guide reads them. */
+/** The ids `list` gives `as` for a type (`inquiry` or `information`), with each bundle's `last_updated`, as the guide reads them.
+ *  @param {string} type */
 export async function listed(as, type) {
   return (await as.read("list", { query: { type, limit: "500" } })).bundles;
 }

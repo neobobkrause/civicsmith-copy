@@ -35,7 +35,7 @@ export const places = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.places.";
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const admin = me.administer === true;
     const ui = view.ui || {};
@@ -180,7 +180,7 @@ export const places = {
         if (el.dataset.court === "1") {
           const name = String(cs.value("pl-court") || "").trim();
           // an empty box is refused naming it (C87): the box's own label, as plain text
-          if (!name) return { refuse: "shell.field.needed", fills: { field: String(cs.w("court.add.name")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) } };
+          if (!name) return { refuse: "shell.field.needed", fills: { field: String(cs.w("court.add.name")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) } };
           return { body: { kind: "body", forum_kind: "court", label: name, note: name } };
         }
         const label = String(cs.value("pl-label") || "").trim(), note = String(cs.value("pl-note") || "").trim();

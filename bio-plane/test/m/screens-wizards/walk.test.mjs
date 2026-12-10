@@ -16,18 +16,29 @@ const KINDS = GUIDE.parts.kinds();
 
 /** A screen that works on a subject reads one record with `subject: true`, so the shell says "Nothing is here" when it is opened
  *  with none; any other screen draws at once. The record is read from the store (`projectlist`, a read any member is served). A
- *  screen's functions are served to the page (interface-shell R21), so they are built from literal source, with no closure. */
+ *  screen's functions are served to the page (interface-shell R21), so they are built from literal source, with no closure.
+ *  @param {string} id the screen's id
+ *  @param {ReadonlySet<string>} needs the ids of the screens that work on a subject */
 const standIn = (id, needs) => ({ id, acts: [],
   reads: new Function("view", needs.has(id) ? 'return { record: { op: "projectlist", query: {}, subject: true } };' : "return {};"),
   render: new Function(`return ${JSON.stringify("<p data-walk-screen=\"" + id + "\">" + id + "</p>")};`) });
 
-/** The dock's "step <i> of <n>": the index of the main run's step it shows, else 0. */
+/** The dock's "step <i> of <n>": the index of the main run's step it shows, else 0.
+ *  @type {RegExp} */
 const STEP_AT = new RegExp(said("guide.step", { i: "@I@", n: "@N@" }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("@I@", "(\\d+)").replace("@N@", "(\\d+)"));
+
+/** @typedef {{script: string, step: number, screen: string}} Failure a step whose screen drew "Nothing is here": the script's id, the step, and the page's path */
+/** @typedef {{script: string, step: number, screen: string, found: boolean, stopped?: boolean}} WalkFailure a failure of a walk with subjects `found` or
+ *  none; `stopped` where the guide was gone before every step was stood on */
 
 /** Walks `script` through the page from step `at`; answers the steps whose resulting screen drew "Nothing is here", how many
  *  steps it stood on, and, where a step's screen is outside the working frame (the public pages draw no dock, so no guide), the
- *  step to go on from. */
-async function walkScript(script, scripts, { needs, found, at = 1, t }) {
+ *  step to go on from. The team `t` (`world.mjs`'s `team`, over store-request's world) is the page's world.
+ *  @param {Readonly<{id: string, steps: ReadonlyArray<Readonly<{screen: string}>>}>} script the script walked: its id and its steps' screens
+ *  @param {ReadonlyArray<Readonly<{id: string, steps: ReadonlyArray<Readonly<{screen: string}>>}>>} scripts every script walked, whose screens are stood in
+ *  @param {{needs: ReadonlySet<string>, found: boolean, at?: number}} o `needs`: the screens that work on a subject; `found`: whether the team holds subjects; `at`: the step to start from
+ *  @returns {Promise<{failures: Failure[], stood: number, left: boolean, resume: number | null}>} */
+async function walkScript(script, scripts, { needs, found, at = 1 }, t) {
   const ids = new Set(scripts.flatMap((s) => s.steps.map((st) => st.screen)));
   for (const k of Object.keys(KINDS)) ids.add(k);
   const shown = SCREENS.map((s) => s.id);
@@ -40,6 +51,7 @@ async function walkScript(script, scripts, { needs, found, at = 1, t }) {
   const asked = p.root().querySelector('[data-shell="reason-send"]');
   if (asked) { p.root().querySelector("[data-slot] textarea").value = "r"; await p.click(asked); }
   await p.settle(80);
+  /** @type {Failure[]} */
   const failures = [];
   let stood = 0, last = at - 1, resume = null;
   for (let k = 1; k <= 80; k++) {
@@ -69,16 +81,23 @@ async function walkScript(script, scripts, { needs, found, at = 1, t }) {
 }
 
 /** Every script, with no subject to be found and with subjects to be found. A script whose step lies outside the working frame is
- *  walked again from the step after it; every step is stood on or is such a step, else the walk stopped early and fails. */
+ *  walked again from the step after it; every step is stood on or is such a step, else the walk stopped early and fails.
+ *  @param {ReadonlyArray<Readonly<{id: string, steps: ReadonlyArray<Readonly<{screen: string}>>}>>} scripts the scripts walked: each one's id and its steps' screens
+ *  @param {ReadonlySet<string>} needs the ids of the screens that work on a subject
+ *  @param {typeof subjectsWorld} worldFor the team a walk is made in, with subjects found or with none
+ *  @returns {Promise<WalkFailure[]>} */
 async function walkLibrary(scripts, needs, worldFor) {
+  /** @type {WalkFailure[]} */
   const out = [];
   for (const found of [false, true]) {
     const t = await worldFor(found);
     for (const s of scripts) {
-      let at = 1, covered = 0;
+      /** @type {number | null} the step the next walk starts from, or null when none is left */
+      let at = 1;
+      let covered = 0;
       for (let again = 0; again < s.steps.length && at !== null; again++) {
-        const r = await walkScript(s, scripts, { needs, found, at, t });
-        out.push(...r.failures.map((f) => ({ ...f, found })));
+        const r = await walkScript(s, scripts, { needs, found, at }, t);
+        for (const f of r.failures) out.push({ script: f.script, step: f.step, screen: f.screen, found });
         covered += r.stood + (r.left ? 1 : 0);
         at = r.resume;
       }
@@ -90,7 +109,8 @@ async function walkLibrary(scripts, needs, worldFor) {
 
 const NEEDS = new Set(Object.keys(KINDS));
 /** The world a walk is made in: `found` is a team with its projects, questions and documents; else a team with none of them. The library's scripts
- *  are the store's own, read by `wizardread` as the guide reads them. */
+ *  are the store's own, read by `wizardread` as the guide reads them.
+ *  @param {boolean} found */
 async function subjectsWorld(found) {
   const t = await team({ projects: found });
   if (found) await withSubjects(t, { questions: 2, documents: 2 });
