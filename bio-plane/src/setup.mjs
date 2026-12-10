@@ -3077,63 +3077,77 @@ export function disclosureReadOf(m) {
 /** This module's Durable Object routes (the `membershipOps` pattern). The stamps (`author`, `by`, `origin`) are the
  *  control plane's, read from the query AFTER the body is spread, so a body naming its own is overwritten (R29).
  *  The map joins `control-plane`'s one route map (its R35; N348), so every route passes its frame: R26's body read,
- *  R27's existence read, the envelope and R25's catch. This module keeps no door or Durable Object class of its own. */
+ *  R27's existence read, the envelope and R25's catch. This module keeps no door or Durable Object class of its own.
+ *  @param {InstanceSetup} m the instance whose methods answer the routes
+ *  @param {URL} url the store-internal request's address: its query carries the stamps and the named fields
+ *  @param {unknown} body the request's body as the door decoded it (this module's own routes' request, R2): a JSON value,
+ *    or for `grouplogoset` the bytes or stream as handed on
+ *  @returns {InstanceSetupRoutes} each route's arm, answering its method's answer */
 export function instanceSetupOps(m, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
+  /* The body is this module's own routes' request (R2), read as the fields it names; the same value, never a copy. */
+  const b = /** @type {RouteBody} */ (body);
   return {
     instancegroup: () => m.instanceGroup(),
     instancegrouppublic: () => m.instanceGroupPublic(),
-    instancegroupseed: () => m.instanceGroupSeed({ ...(body || {}), author: q("author") }),
-    groupnameset: () => m.groupNameSet({ ...(body || {}), by: q("by") }),
-    groupdomainset: () => m.groupDomainSet({ ...(body || {}), by: q("by"), origin: q("origin") }),
+    instancegroupseed: () => m.instanceGroupSeed({ ...(b || {}), author: q("author") }),
+    groupnameset: () => m.groupNameSet({ ...(b || {}), by: q("by") }),
+    groupdomainset: () => m.groupDomainSet({ ...(b || {}), by: q("by"), origin: q("origin") }),
     groupidentity: () => m.groupIdentity(),
     groupidentitypublic: () => m.groupIdentityPublic(),
     profiles: () => m.profiles(),
-    profilesset: () => m.profilesSet({ ...(body || {}), by: q("by") }),
+    profilesset: () => m.profilesSet({ ...(b || {}), by: q("by") }),
     runtimeobservations: () => m.runtimeObservations(),
     cpuprobestate: () => m.cpuProbeState(),
-    cpuprobestart: () => m.recordCpuProbeStart(body || {}),
-    recordcpuprobestep: () => m.recordCpuProbeStep(body || {}),
-    cpuprobeend: () => m.recordCpuProbeEnd(body || {}),
+    cpuprobestart: () => m.recordCpuProbeStart(b || {}),
+    recordcpuprobestep: () => m.recordCpuProbeStep(b || {}),
+    cpuprobeend: () => m.recordCpuProbeEnd(b || {}),
     assistantstate: () => m.assistantState(),
-    disclosureshown: () => m.disclosureShown({ ...(body || {}), by: q("by") }),
-    disclosureof: () => m.disclosureOf({ member: q("member") ?? (body || {}).member, version: q("version") ?? (body || {}).version }),
-    officesseed: () => m.officesSeed({ ...(body || {}), boot: false, by: q("by") }),
-    seatsseed: () => m.seatsSeed({ ...(body || {}), by: q("by") }),
-    placewanted: () => m.placeWantedSet({ ...(body || {}), by: q("by") }),
+    disclosureshown: () => m.disclosureShown({ ...(b || {}), by: q("by") }),
+    disclosureof: () => m.disclosureOf({ member: q("member") ?? (b || {}).member, version: q("version") ?? (b || {}).version }),
+    officesseed: () => m.officesSeed({ ...(b || {}), boot: false, by: q("by") }),
+    seatsseed: () => m.seatsSeed({ ...(b || {}), by: q("by") }),
+    placewanted: () => m.placeWantedSet({ ...(b || {}), by: q("by") }),
     placewantedstate: () => m.placeWanted({ viewer: q("viewer") }),
-    memberlanguageset: () => m.memberLanguageSet({ ...(body || {}), by: q("by") }),
+    memberlanguageset: () => m.memberLanguageSet({ ...(b || {}), by: q("by") }),
     memberlanguage: () => m.memberLanguage({ viewer: q("viewer") }),
     /* R79 (T46): a member's own explanation level. */
-    infolevelset: () => m.infoLevelSet({ ...(body || {}), by: q("by") }),
+    infolevelset: () => m.infoLevelSet({ ...(b || {}), by: q("by") }),
     infolevel: () => m.infoLevel({ viewer: q("viewer") }),
     adminrecoverystep: () => m.adminRecoveryStep({ viewer: q("viewer") }),
     /* R95 (T51): the seven facts `op=bootstrap` states to a credentialed caller; a store-internal route (no spec), asked
        by `bootstrapReport` only for such a caller. */
     /* R105 (fix round 10, K5170): the migrations' counts `op=selftest` states to an administrator; a store-internal route (no spec). */
     selftestmigrations: () => m.selftestMigrations(),
-    bootstrapfacts: () => (body && typeof body === "object" && !Array.isArray(body) && body.keep !== undefined
-      ? m.keepFleetParts(body.keep)
+    bootstrapfacts: () => (b && typeof b === "object" && !Array.isArray(b) && b.keep !== undefined
+      ? m.keepFleetParts(b.keep)
       : m.bootstrapFacts({ facts: q("facts") !== "0", viewer: q("viewer"), parts: q("parts") === "1" })),
     /* R84, R85 (T47; DEC-205): the group's logo and languages; `grouplogo` is the read control-plane serves. */
     /* R86: the logo's bytes are the request's body (a stream or bytes as the door hands them on, with `rawType` its
        content-type stamped in the query), or a JSON `{raw, rawType}` (`raw` base64, or null to clear). */
-    grouplogoset: () => (body && typeof body === "object" && !ArrayBuffer.isView(body) && !(body instanceof ArrayBuffer)
-      && typeof body.getReader !== "function"
-      ? m.groupLogoSet({ raw: body.raw, rawType: body.rawType ?? null, by: q("by") })
+    grouplogoset: () => (b && typeof b === "object" && !ArrayBuffer.isView(b) && !(b instanceof ArrayBuffer)
+      && typeof b.getReader !== "function"
+      ? m.groupLogoSet({ raw: b.raw, rawType: b.rawType ?? null, by: q("by") })
       : m.groupLogoSet({ raw: body ?? undefined, rawType: q("rawType"), by: q("by") })),
     grouplogo: () => m.groupLogoResponse(),
-    grouplanguagesset: () => m.groupLanguagesSet({ ...(body || {}), by: q("by") }),
+    grouplanguagesset: () => m.groupLanguagesSet({ ...(b || {}), by: q("by") }),
     grouplanguages: () => m.groupLanguages(),
     /* R77 (T45): the administrators' act setting the group's declared stake. */
-    declaredstakeset: () => m.declaredStakeSet({ ...(body || {}), by: q("by") }),
+    declaredstakeset: () => m.declaredStakeSet({ ...(b || {}), by: q("by") }),
     /* R89, R90 (T48; N1047): the update notice and the administrators' three choices; `by` and `viewer` are the stamps. */
     updatenotice: () => m.updateNotice({ viewer: q("viewer") }),
-    updatestart: () => m.updateStart({ ...(body || {}), by: q("by") }),
-    updatelater: () => m.updateLater({ ...(body || {}), by: q("by") }),
-    updateskip: () => m.updateSkip({ ...(body || {}), by: q("by") }),
+    updatestart: () => m.updateStart({ ...(b || {}), by: q("by") }),
+    updatelater: () => m.updateLater({ ...(b || {}), by: q("by") }),
+    updateskip: () => m.updateSkip({ ...(b || {}), by: q("by") }),
   };
 }
+/** A route's request body as these arms read it (R2: this module's own routes' request): a decoded JSON object's fields,
+ *  or none.
+ *  @typedef {{readonly [field: string]: unknown} | null | undefined} RouteBody */
+/** The routes `instanceSetupOps` answers, by route name: each arm calls the instance's method for it and answers what that
+ *  method answers (a value, or a promise of one), which the control plane's frame wraps in its envelope.
+ *  @typedef {{readonly [route: string]: () => unknown}} InstanceSetupRoutes */
 
 /* R101 (T51 fix round; K4168, K4202; op-declarations R80, op-grades R49): the ops this module serves that the screens send,
    declared by their owner beside the ops map. Each row's classes, machine classes and mutating are the op's rows in
@@ -3142,8 +3156,26 @@ export function instanceSetupOps(m, url, body) {
    cannot do without is one the arm refuses without, `null` being an answer where it clears (`stake`, `raw`, `language`,
    `name` of a place). `runtime` and `selftest` are answered at the Worker (`instanceSetupOp`) and read nothing from the
    request; they are reads, so their weight is `read`. `officesseed` forces its own `boot`. */
+/** One op's declaration (R101): the credential classes that may send it (and, where stated, the machine classes), whether
+ *  it writes, its weight, the refusal a reasoned op answers without its reason, its description, and the fields it accepts
+ *  and requires. This module's own statement of the row; `op-declarations` and `op-grades` read it.
+ *  @typedef {Object} DeclaredOp
+ *  @property {readonly string[]} classes
+ *  @property {readonly string[]} [machineClasses]
+ *  @property {boolean} mutating
+ *  @property {string} weight
+ *  @property {string} [refusal]
+ *  @property {string} description
+ *  @property {{readonly accepts: readonly string[], readonly requires: readonly string[]}} fields */
+/** @type {readonly string[]} */
 const ADMIN_ACT = Object.freeze(["admin", "member"]);
+/** @type {readonly string[]} */
 const STAMPED_ACT = Object.freeze(["admin", "member", "probe"]);
+/** @type {Readonly<{declaredstakeset: DeclaredOp, disclosureshown: DeclaredOp, groupdomainset: DeclaredOp,
+ *                    grouplanguagesset: DeclaredOp, grouplogoset: DeclaredOp, groupnameset: DeclaredOp, infolevelset: DeclaredOp,
+ *                    memberlanguageset: DeclaredOp, officesseed: DeclaredOp, placewanted: DeclaredOp, profilesset: DeclaredOp,
+ *                    runtime: DeclaredOp, selftest: DeclaredOp, updatelater: DeclaredOp, updateskip: DeclaredOp,
+ *                    updatestart: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   declaredstakeset: { classes: ADMIN_ACT, machineClasses: [], mutating: true, weight: "reversible",
     description: localize("instance-setup.declared.declaredstakeset", "setting: the group's declared stake in its own words, carried beside its public identity on what it sends or publishes from then; an administrator's act, every earlier value kept; moves no bundle"),
@@ -3201,11 +3233,62 @@ export const DECLARED_OPS = Object.freeze({
  * `knockOp` pattern) and the store it resolved, and answers a Response.
  * ============================================================================================================ */
 
+/** @import { StoreEnv, StoreBinding, PlaceEnv } from "./store-place.mjs" */
+/** @import { UnattendedEnv } from "./tokens.mjs" */
+/** @import { ProbeArgs, ProbeResult } from "./cpu.mjs" */
+/** A write to the team's room as these reports make it: its method, its headers and its JSON text.
+ *  @typedef {{readonly method?: string, readonly headers?: {readonly [name: string]: string}, readonly body?: string}} RoomAsk */
+/** The team's room as these reports call on it: the record object's stub, asked by address (the host binding's own `fetch`).
+ *  @typedef {{fetch: (input: string | Request, init?: RoomAsk) => Promise<Response>}} RoomStub */
+/** What the door's `doAnswer` makes of a store reply, as this module reads it (the door's modules come later in the order,
+ *  so this is this module's own statement of what it calls on): `answered` and its `result`, or not answered, with the
+ *  store's own refusal (`refused`, its `reply`) or a silence carrying the store's correlation id when it gave one.
+ *  @typedef {Object} DoorAnswer
+ *  @property {boolean} answered
+ *  @property {unknown} result
+ *  @property {boolean} [refused]
+ *  @property {{readonly status: number, readonly body: unknown}} [reply]
+ *  @property {string} [correlation] */
+/** The door's `doAnswer`: a store fetch's reply, opened.
+ *  @typedef {(res: Promise<Response>) => Promise<DoorAnswer>} DoorRead */
+/** The door's `json`: a body and its status (absent is 200) as a Response.
+ *  @typedef {(body: unknown, status?: number) => Response} DoorJson */
+/** The door's `storeSilent`: the silence refusal for an op, with the correlation id when one was read.
+ *  @typedef {(op: string, correlation?: string) => Response} DoorSilence */
+/** The door's `storeRefusal`: the store's own refusal, relayed with its status.
+ *  @typedef {(out: DoorAnswer) => Response} DoorRefusal */
+/** What a relay answers with when the store did not answer (R43): `json` and `storeSilent`, and `storeRefusal` when handed.
+ *  @typedef {Object} DoorRelay
+ *  @property {DoorJson} json
+ *  @property {DoorSilence} storeSilent
+ *  @property {DoorRefusal | undefined} [storeRefusal] */
+/** The door's functions a report is handed: the relay's, and `doAnswer`.
+ *  @typedef {DoorRelay & {doAnswer: DoorRead}} DoorIo */
+/** An R2 bucket as `selftest` uses it, the host binding's own calls: one scratch key written, read back and removed.
+ *  @typedef {Object} ScratchBucket
+ *  @property {(key: string, value: string) => Promise<unknown>} put
+ *  @property {(key: string) => Promise<{text: () => Promise<string>} | null>} get
+ *  @property {(key: string) => Promise<unknown>} delete */
+/** The Worker's bindings these reports read beside the record object: the room's place (runtime-limits' `PlaceEnv`), the
+ *  token bindings (`UnattendedEnv`, with `PROBE_TOKEN` beside them), the deployed `VERSION`, and the two R2 buckets, each
+ *  absent when not configured; every other binding is handed on as given.
+ *  @typedef {PlaceEnv & UnattendedEnv & {readonly PROBE_TOKEN?: unknown, readonly VERSION?: unknown,
+ *            readonly CAPTURES?: ScratchBucket, readonly PUBLISHED?: ScratchBucket, readonly [binding: string]: unknown}} DeploymentEnv */
+/** The Worker's environment as these reports read it: the deployment's bindings and the record-object binding
+ *  (runtime-limits' `StoreEnv`).
+ *  @typedef {DeploymentEnv & StoreEnv<unknown, RoomStub>} ReportEnv */
+/** The Worker's environment as `op=selftest` reads it: the record-object binding may be absent, which is what it reports.
+ *  @typedef {DeploymentEnv & {readonly STORE?: StoreBinding<unknown, RoomStub> | null}} SelftestEnv */
+/** Who reads a group report, as the control plane resolved the caller: `viewer` set for a credentialed reader, `cls` its class.
+ *  @typedef {{readonly viewer?: string | null, readonly cls?: string | null}} GroupReader */
+
 /* R43 (N339, N349; control-plane R23, R25): what a relay answers for a store reply `doAnswer` did not read as an
    answer. The store's own refusal (`ok: false` below 500) is relayed with its status, code and sentence, through the
    plane's `storeRefusal` when it is handed one, else as that function answers it (`json(body, status)`); anything
    else is a silence, carrying the correlation id `doAnswer` read from the store's internal error, when it gave one.
    One rule for every relay, a sub-read inside a longer act included (K444). */
+/** @param {DoorAnswer} out the store's reply as `doAnswer` read it @param {string} op the op named in a silence
+ *  @param {DoorRelay} relay @returns {Response} */
 function notAnswered(out, op, { json, storeSilent, storeRefusal }) {
   if (out && out.refused === true && out.reply)
     return typeof storeRefusal === "function" ? storeRefusal(out) : json(out.reply.body, out.reply.status);
@@ -3216,9 +3299,14 @@ function notAnswered(out, op, { json, storeSilent, storeRefusal }) {
    STRANGER: op=instancegroup's and op=groupidentity's public arms (R3, R10).
    Exactly two projections may be named; any other value is answered as a silence rather than forwarded, so a typo
    cannot reach a Durable Object path. An instance with no store binding cannot be asked, and that is a silence too. */
+/** @type {readonly string[]} */
 export const PUBLIC_GROUP_PROJECTIONS = Object.freeze(["instancegrouppublic", "groupidentitypublic"]);
+/** @param {ReportEnv} env @param {string} storeName the namespace the door resolved
+ *  @param {string | undefined} projection one of `PUBLIC_GROUP_PROJECTIONS` (absent is `instancegrouppublic`)
+ *  @param {DoorRead} doAnswer @returns {Promise<DoorAnswer>} the store's reply, or not answered */
 export async function publicInstanceGroup(env, storeName, projection = "instancegrouppublic", doAnswer) {
   if (!PUBLIC_GROUP_PROJECTIONS.includes(projection)) return { answered: false, result: undefined };
+  /** @type {RoomStub | null} */
   let stub = null;
   try { stub = storeStub(env, storeName); } catch { stub = null; }
   if (!stub) return { answered: false, result: undefined };
@@ -3226,7 +3314,9 @@ export async function publicInstanceGroup(env, storeName, projection = "instance
 }
 
 /** R3 over the wire: a credentialed reader (`viewer` set by the control plane) is answered the whole row; anybody
- *  else the public projection. A silence is a silence (REC-52), never "no group is recorded". */
+ *  else the public projection. A silence is a silence (REC-52), never "no group is recorded".
+ *  @param {ReportEnv} env @param {string} storeName @param {GroupReader | undefined} reader absent is a stranger @param {DoorIo} io
+ *  @returns {Promise<Response>} */
 export async function instanceGroupOp(env, storeName, { viewer = null, cls = null } = {}, io) {
   const { json, doAnswer } = io;
   if (viewer) {
@@ -3239,7 +3329,9 @@ export async function instanceGroupOp(env, storeName, { viewer = null, cls = nul
   return json({ ok: true, result: pub.result, store: storeName }, 200);
 }
 
-/** R10, R11 over the wire: the credentialed read (R11) or the public projection (R10). */
+/** R10, R11 over the wire: the credentialed read (R11) or the public projection (R10).
+ *  @param {ReportEnv} env @param {string} storeName @param {GroupReader | undefined} reader absent is a stranger @param {DoorIo} io
+ *  @returns {Promise<Response>} */
 export async function groupIdentityOp(env, storeName, { viewer = null, cls = null } = {}, io) {
   const { json, doAnswer } = io;
   const out = await doAnswer(storeStub(env, storeName)
@@ -3250,11 +3342,14 @@ export async function groupIdentityOp(env, storeName, { viewer = null, cls = nul
 
 /** R84, R86 (control-plane R84): the group's logo as served in public at `/app/assets/group-logo`, the store-internal
  *  route `grouplogo`'s bytes and headers relayed as given; 404 with no body when none is set; any other answer, or none,
- *  is a silence (R43). */
+ *  is a silence (R43).
+ *  @param {ReportEnv} env @param {string} storeName @param {DoorIo} io @returns {Promise<Response>} */
 export async function groupLogoAsset(env, storeName, io) {
+  /** @type {Response | null} */
   let res = null;
   try { res = await storeStub(env, storeName).fetch("http://do/grouplogo"); } catch { res = null; }
-  const type = res ? String(res.headers.get("content-type") || "").split(";")[0].trim() : "";
+  /* `split` answers one part at least, so the `?? ""` never holds */
+  const type = res ? (String(res.headers.get("content-type") || "").split(";")[0] ?? "").trim() : "";
   if (res && res.status === 200 && GROUP_LOGO_TYPES.some((t) => t.type === type))
     return new Response(res.body, { status: 200, headers: { "content-type": type, "cache-control": "no-store",
                                                             "x-content-type-options": "nosniff" } });
@@ -3267,14 +3362,18 @@ export async function groupLogoAsset(env, storeName, io) {
  *  member's own build (D-116: THREE BUILDS, EACH READ FROM WHERE IT RUNS — `storeVersion` is never written here).
  *  R95 (T51): to a credentialed `caller` only (`{cls: "admin"}` for an admin-class token, `{administrator: true}` for an
  *  administrator's signed-in session, as the control plane resolved it) it adds the seven flat facts of the copy, read from
- *  the store's own `bootstrapfacts` route; a caller with none, or of another class, is answered exactly R132's key set. */
+ *  the store's own `bootstrapfacts` route; a caller with none, or of another class, is answered exactly R132's key set.
+ *  @param {BootstrapEnv} env this isolate's environment @param {string} fp the caller's fingerprint, handed on to the store
+ *  @param {BootstrapOptions} options @returns {Promise<Response>} */
 export async function bootstrapReport(env, fp, { members = false, stub, json, storeSilent, doAnswer, storeRefusal, caller = null, stateTiming = null, now = () => Date.now() }) {
   /* R104: `stateTiming(name, ms)`, when the door hands one, is told `fleet` (the time of the parts' ask, 0 when kept) and `facts` (the
      time of this report's hops to the store), which the door states in `Server-Timing` (`fleet;dur`, `facts;dur`). G118b (R-LOG): and
      `isolate`, this isolate's age, with its id as the third argument (`desc`), so a deploy shows how many isolates answer. */
+  /** @param {string} name @param {number} ms @param {string} [desc] */
   const tell = (name, ms, desc) => { try { if (typeof stateTiming === "function") stateTiming(name, Math.max(0, Math.round(ms)), desc); } catch { /* a sink never fails the report */ } };
   const tellIsolate = () => { const iso = isolateOf(now); tell("isolate", now() - iso.at, iso.id); };
   let storeMs = 0;
+  /** @template T @param {() => Promise<T>} f @returns {Promise<T>} */
   const hop = async (f) => { const t = now(); try { return await f(); } finally { storeMs += now() - t; } };
   /* The first look at the parts is made before the hops. A signed-in caller's call that must ask the fleet reads the object's keep in the
      one visit it already makes for the facts, and tells the object once after an ask (K4870); a stranger's keeps to this isolate and makes
@@ -3287,7 +3386,7 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
   const factsHop = hop(() => bootstrapFactsOf(stub, doAnswer, { facts: credentialedCaller(caller), viewer: signedInViewer(caller), parts: owner && signedIn }));
   if (owner) runOwner(claim.entry, env, now, {
     readKept: async () => (signedIn ? (await factsHop).kept : null),
-    writeKept: async (parts) => { if (signedIn) await hop(() => keepPartsOf(stub, doAnswer, parts)); },
+    writeKept: async (/** @type {FleetParts} */ parts) => { if (signedIn) await hop(() => keepPartsOf(stub, doAnswer, parts)); },
   });
   const out = await outHop;
   if (!out.answered) { await factsHop; tell("facts", storeMs); tellIsolate(); return notAnswered(out, "bootstrap", { json, storeSilent, storeRefusal }); }
@@ -3295,8 +3394,9 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
   /* R80, R82: the deployment's facts are this isolate's alone, so a store answer naming any of them sets nothing, and
      the retired nested `parts` (R81) is never relayed. R95: nor does it set any of the seven facts, which only a
      credentialed caller is told, from the store's own route for them; R103: nor `language` or `words_version`. */
+  /* the store's own `bootstrap` route's answer (R2), read as the keys it names */
   const { parts: _retired, test_instance: _t, part_signin: _s, part_scanner: _c, part_safe_view: _v, ...held } =
-    out.result && typeof out.result === "object" ? out.result : {};
+    out.result && typeof out.result === "object" ? /** @type {{readonly [key: string]: unknown}} */ (out.result) : {};
   const store = Object.fromEntries(Object.entries(held).filter(([k]) => !BOOTSTRAP_FACT_KEYS.includes(k) && !BOOTSTRAP_VIEWER_KEYS.includes(k)));
   const [parts, facts] = await Promise.all([partsResult(claim, env, versions, now, since), factsHop]);
   tell("fleet", parts.ms);
@@ -3308,17 +3408,48 @@ export async function bootstrapReport(env, fp, { members = false, stub, json, st
                 ...(members ? { memberVersions: versions } : {}) }, 200);
 }
 
+/** What `op=bootstrap` reads of this isolate's environment: the deployed `VERSION` and the admin token, the rest handed on
+ *  to the fleet's parts and the test-instance read as given.
+ *  @typedef {UnattendedEnv & {readonly VERSION?: unknown, readonly [binding: string]: unknown}} BootstrapEnv */
+/** Who asks `op=bootstrap`, as the control plane resolved the caller: an admin-class token's `cls`, an administrator's
+ *  signed-in session (`administrator`), a member's `viewer` stamp; any may be absent.
+ *  @typedef {{readonly cls?: unknown, readonly administrator?: unknown, readonly viewer?: unknown}} BootstrapCaller */
+/** The door's `stateTiming` sink: a timing's name, its milliseconds and, for `isolate`, the isolate's id.
+ *  @typedef {(name: string, ms: number, desc?: string) => void} TimingSink */
+/** What `bootstrapReport` is handed: the store's stub, the door's functions, whether to add each member's build, the
+ *  caller, the timing sink and the clock (absent is `Date.now`).
+ *  @typedef {Object} BootstrapOptions
+ *  @property {boolean} [members]
+ *  @property {RoomStub} stub
+ *  @property {DoorJson} json
+ *  @property {DoorSilence} storeSilent
+ *  @property {DoorRead} doAnswer
+ *  @property {DoorRefusal | undefined} [storeRefusal]
+ *  @property {BootstrapCaller | null} [caller]
+ *  @property {TimingSink | null} [stateTiming]
+ *  @property {() => number} [now] */
+/** The fleet's parts as the object keeps them: the three flat keys, each `true`, `false` or `null`.
+ *  @typedef {{readonly [part: string]: boolean | null}} FleetParts */
+/** The parts the object keeps for every isolate, with their age by the object's own clock.
+ *  @typedef {{parts: FleetParts, age_ms: number}} KeptParts */
+/** The facts a caller is told (`BOOTSTRAP_FACT_KEYS`, `BOOTSTRAP_VIEWER_KEYS`), each a value or `null`.
+ *  @typedef {{[key: string]: string | number | null}} BootstrapFacts */
+
 /* R95: the seven facts of a copy, by the wire names the installer reads (`newgroup/src/account.mjs`' `FACT_KEYS`). */
+/** @type {readonly string[]} */
 export const BOOTSTRAP_FACT_KEYS = Object.freeze(["team_name", "installed_at", "last_used_at", "count_projects",
   "count_documents", "count_published", "count_members"]);
 /* R95: a caller the door admits as the deployer's or an administrator's: an `admin`-class token (`cls`), or an
    administrator's signed-in session (`administrator`). The control plane hands both in as it resolved them; a caller that
    presented no credential, or one of another class, is told none of the seven. */
+/** @param {BootstrapCaller | null | undefined} caller @returns {boolean} */
 const credentialedCaller = (caller) => !!caller && typeof caller === "object" && (caller.cls === "admin" || caller.administrator === true);
 /* R103 (fix round 8, G114): the keys of a signed-in caller, the viewer's screen language (R64) and the words stamp
    (`translations` R20); never in a stranger's answer. */
+/** @type {readonly string[]} */
 export const BOOTSTRAP_VIEWER_KEYS = Object.freeze(["language", "words_version"]);
 /* R103: a caller the door signed in as a member: the control plane's `viewer` stamp, a member's id (never a machine identity). */
+/** @param {BootstrapCaller | null | undefined} caller @returns {string | null} */
 const signedInViewer = (caller) => {
   const v = caller && typeof caller === "object" && typeof caller.viewer === "string" ? caller.viewer.trim() : "";
   return v && !isMachineIdentity(v) ? v : null;
@@ -3329,27 +3460,39 @@ const signedInViewer = (caller) => {
    no hop. R104 (G118b): with `parts` the same visit also asks the fleet's parts the object keeps for every isolate, answered
    as `kept`: `{parts, age_ms}` (the three flat keys and the age by the object's own clock), or `null` when none is kept, they
    are past the minute, or the visit was not answered. `{out, kept}`: `out` is what the answer states, `kept` is read by the owner of the ask. */
+/** @param {RoomStub} stub @param {DoorRead} doAnswer
+ *  @param {{facts?: boolean, viewer?: string | null, parts?: boolean}} [asked]
+ *  @returns {Promise<{out: BootstrapFacts, kept: KeptParts | null}>} */
 async function bootstrapFactsOf(stub, doAnswer, { facts = true, viewer = null, parts = false } = {}) {
   if (!facts && !viewer && !parts) return { out: {}, kept: null };
+  /** @type {{readonly [key: string]: unknown} | null} */
   let got = null;
   try {
     const q = new URLSearchParams({ facts: facts ? "1" : "0", ...(viewer ? { viewer } : {}), ...(parts ? { parts: "1" } : {}) });
     const a = await doAnswer(stub.fetch(new Request(`http://do/bootstrapfacts?${q}`)));
-    got = a.answered && a.result && typeof a.result === "object" ? a.result : null;
+    /* the store's own `bootstrapfacts` route's answer (R2), read as the keys it names */
+    got = a.answered && a.result && typeof a.result === "object" ? /** @type {{readonly [key: string]: unknown}} */ (a.result) : null;
   } catch { got = null; }
+  /** @param {unknown} v @returns {string | null} */
   const text = (v) => (typeof v === "string" && v !== "" ? v : null);
+  /** @type {BootstrapFacts} */
   const out = {};
   if (facts) for (const k of BOOTSTRAP_FACT_KEYS) {
     const v = got ? got[k] : null;
-    const ok = k === "team_name" || k === "installed_at" || k === "last_used_at" ? typeof v === "string" && v !== "" : Number.isInteger(v) && v >= 0;
-    out[k] = ok ? v : null;
+    /* `Number.isInteger` holds of numbers alone, so the `typeof` adds no condition */
+    out[k] = k === "team_name" || k === "installed_at" || k === "last_used_at"
+      ? (typeof v === "string" && v !== "" ? v : null) : (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
   }
   if (viewer) for (const k of BOOTSTRAP_VIEWER_KEYS) out[k] = text(got ? got[k] : null);
-  const k = parts && got && got.kept_parts && typeof got.kept_parts === "object" ? got.kept_parts : null;
+  const k = parts && got && got.kept_parts && typeof got.kept_parts === "object"
+    ? /** @type {{readonly [key: string]: unknown}} */ (got.kept_parts) : null;
   const flat = k ? flatParts(k) : null;
-  return { out, kept: flat && Number.isFinite(k.age_ms) ? { parts: flat, age_ms: k.age_ms } : null };
+  const age = flat && k ? k.age_ms : undefined;
+  /* `Number.isFinite` holds of numbers alone, so the `typeof` adds no condition */
+  return { out, kept: flat && typeof age === "number" && Number.isFinite(age) ? { parts: flat, age_ms: age } : null };
 }
 /* R104 (G118b): the owner of an ask tells the object what the fleet answered, the three flat keys, so every other isolate reads it. */
+/** @param {RoomStub} stub @param {DoorRead} doAnswer @param {FleetParts} parts @returns {Promise<boolean>} whether the object answered */
 async function keepPartsOf(stub, doAnswer, parts) {
   const a = await doAnswer(stub.fetch(new Request("http://do/bootstrapfacts", { method: "POST", body: JSON.stringify({ keep: parts }) })));
   return a.answered === true;
@@ -3359,11 +3502,16 @@ async function keepPartsOf(stub, doAnswer, parts) {
  *  reports every binding, relays the store's stats (under op=stats' stamps: `capacity` for the admin class and the
  *  caller's `viewer`), and round-trips R2 under the scratch prefix; it never returns a secret. `ok` is false when
  *  exactly one bucket is bound, when the store does not answer, when the round trip fails, or when a required token
- *  binding is not live. */
+ *  binding is not live.
+ *  @param {SelftestEnv} env @param {string} storeName the namespace the door resolved
+ *  @param {{cls?: string | null, viewer?: string | null, scratch?: string} | undefined} stamps the caller's class and viewer, and the
+ *    R2 prefix the round trip writes under (absent is `scratch`)
+ *  @param {{json: DoorJson, doAnswer: DoorRead}} io @returns {Promise<Response>} */
 export async function selftest(env, storeName, { cls = null, viewer = "", scratch = "scratch" } = {}, { json, doAnswer }) {
   /* R2 is optional by design: "not configured" is a first-class healthy state, distinct from "configured and
      broken", and the buckets are only ever added as a pair. */
   const r2Configured = typeof env.CAPTURES?.get === "function" && typeof env.PUBLISHED?.get === "function";
+  /** @type {SelftestReport} */
   const out = {
     ok: true, service: "bio-plane", version: env.VERSION || "0.0.0", time: new Date().toISOString(), tokenClass: cls,
     bindings: {
@@ -3392,18 +3540,20 @@ export async function selftest(env, storeName, { cls = null, viewer = "", scratc
   }
   try {
     /* REC-52: a store that answered `ok:false`, or did not answer, is a failure of the health check, never healthy. */
-    const sOut = await doAnswer(storeStub(env, storeName)
+    const sOut = await doAnswer(selftestRoom(env, storeName)
       .fetch(`http://x/stats?capacity=${cls === "admin" ? "1" : "0"}&viewer=${encodeURIComponent(viewer ?? "")}`));
     if (!sOut.answered) { out.ok = false; out.store = "ERR the store did not answer /stats"; }
     else out.store = sOut.result;
-  } catch (e) { out.ok = false; out.store = "ERR " + String(e && e.message || e); }
+  } catch (e) { out.ok = false; out.store = "ERR " + String(e && /** @type {{message?: unknown}} the caught value */ (e).message || e); }
   /* R105 (K5170; extraction R110): an administrator is told each migration's counts, read only; a store that does not answer
      states none, which is not a health failure. */
   if (cls === "admin") {
     out.migrations = null;
     try {
-      const mOut = await doAnswer(storeStub(env, storeName).fetch("http://x/selftestmigrations"));
-      if (mOut.answered && mOut.result && Array.isArray(mOut.result.migrations)) out.migrations = mOut.result.migrations;
+      const mOut = await doAnswer(selftestRoom(env, storeName).fetch("http://x/selftestmigrations"));
+      /* the store's own `selftestmigrations` route's answer (R2), read as the key it names */
+      const mRow = /** @type {{readonly migrations?: unknown} | null | undefined} */ (mOut.result);
+      if (mOut.answered && mRow && Array.isArray(mRow.migrations)) out.migrations = mRow.migrations;
     } catch { out.migrations = null; }
   }
   if (r2Configured) {
@@ -3411,10 +3561,12 @@ export async function selftest(env, storeName, { cls = null, viewer = "", scratc
       const key = `${scratch}/selftest-${Date.now()}`;
       await env.CAPTURES.put(key, "ok");
       const back = await env.CAPTURES.get(key);
+      /* the TypeError reading `text` of a missing object raised, word for word */
+      if (back === null) throw new TypeError("Cannot read properties of null (reading 'text')");
       out.captures = (await back.text()) === "ok" ? "read-write ok" : "MISMATCH";
       if (out.captures !== "read-write ok") out.ok = false;
       await env.CAPTURES.delete(key);
-    } catch (e) { out.ok = false; out.captures = "ERR " + String(e && e.message || e); }
+    } catch (e) { out.ok = false; out.captures = "ERR " + String(e && /** @type {{message?: unknown}} the caught value */ (e).message || e); }
   } else {
     out.captures = "not configured";
   }
@@ -3427,14 +3579,46 @@ export async function selftest(env, storeName, { cls = null, viewer = "", scratc
   return json(out, out.ok ? 200 : 500);
 }
 
+/** Whether the record-object binding is there. @param {SelftestEnv} env @returns {env is SelftestEnv & ReportEnv} */
+const storeBound = (env) => env.STORE !== undefined && env.STORE !== null;
+/** The room `op=selftest` reads, obtained as `storeStub` obtains it; with no record-object binding, the TypeError
+ *  `storeStub`'s own read of it raises, word for word, which the report states.
+ *  @param {SelftestEnv} env @param {string} name @returns {RoomStub} */
+const selftestRoom = (env, name) => {
+  if (storeBound(env)) return storeStub(env, name);
+  throw new TypeError(`Cannot read properties of ${env.STORE} (reading 'idFromName')`);
+};
+/** What `op=selftest` answers (R18): the deployment's bindings, the store's stats, the R2 round trip and the verdict.
+ *  @typedef {Object} SelftestReport
+ *  @property {boolean} ok
+ *  @property {string} service
+ *  @property {unknown} version
+ *  @property {string} time
+ *  @property {string | null} tokenClass
+ *  @property {SelftestBindings} bindings
+ *  @property {boolean} r2Configured
+ *  @property {string | null} store_location
+ *  @property {number} store_generation
+ *  @property {string} store_place_note
+ *  @property {string} [r2]
+ *  @property {unknown} [store]
+ *  @property {unknown[] | null} [migrations]
+ *  @property {string} [captures]
+ *  @property {boolean} [bindingsAllPresent] */
+/** Each binding `op=selftest` reports: present or live, or "not configured" where that is a healthy state.
+ *  @typedef {{STORE: boolean, CAPTURES: true | "not configured", PUBLISHED: true | "not configured", ADMIN_TOKEN: boolean,
+ *             PROBE_TOKEN: boolean, DAEMON_TOKEN: boolean | "not configured"}} SelftestBindings */
+
 /* The sentence R37 states: the subrequest ceiling is known by being refused, the CPU ceiling by op=cpuprobe. */
+/** @type {string} */
 export const RUNTIME_ASYMMETRY = "a refused subrequest throws and is caught, so the subrequest ceiling is known by "
   + "having hit it. Exceeding the CPU limit TERMINATES the isolate, so no run can report its own death: consumption "
   + "is measured on every run and the ceiling is found by op=cpuprobe, whose checkpoints survive the kill.";
 
 /** R37, op=runtime: R34's measurements, R36's probe state and capture's subrequest ceiling (capture R23), through one
  *  surface. When any of the three reads does not answer, the op answers the store-silence refusal (REC-52); the first
- *  of them, in read order, that is the store's own refusal or a silence is relayed as R43 says (K444). */
+ *  of them, in read order, that is the store's own refusal or a silence is relayed as R43 says (K444).
+ *  @param {RoomStub} stub @param {DoorIo} io @returns {Promise<Response>} */
 export async function runtimeOp(stub, io) {
   const { json, doAnswer } = io;
   const obsOut = await doAnswer(stub.fetch("http://x/runtimeobservations"));
@@ -3448,7 +3632,13 @@ export async function runtimeOp(stub, io) {
 
 /** R38–R40, op=cpuprobe: find the CPU ceiling by walking into it. R36 is read first (a store that does not answer
  *  burns nothing); a new run is started under its own id, each completed step is written, and CONFIRMED, before the
- *  next begins (R39: an unconfirmed checkpoint ends the probe); its end is written when it returns. */
+ *  next begins (R39: an unconfirmed checkpoint ends the probe); its end is written when it returns.
+ *  @param {RoomStub} stub
+ *  @param {{iterations?: string | number | null, budget_ms?: string | number | null, run?: string | null,
+ *           probe?: (args: ProbeArgs) => Promise<ProbeResult>} | undefined} asked the iterations per step and the budget (as the
+ *    query names them; absent or not a number is the default), the run's id (absent is a new one), and the probe
+ *    (absent is runtime-limits' `cpuProbe`)
+ *  @param {DoorIo} io @returns {Promise<Response>} */
 export async function cpuProbeOp(stub, { iterations = null, budget_ms = null, run = null, probe = cpuProbe } = {},
                                  io) {
   const { json, storeSilent, doAnswer } = io;
@@ -3459,20 +3649,27 @@ export async function cpuProbeOp(stub, { iterations = null, budget_ms = null, ru
   const budget = Math.max(50, Number(budget_ms) || 20000);
   const id = typeof run === "string" && run ? run
     : `${new Date().toISOString().slice(0, 19)}Z~${crypto.randomUUID().slice(0, 8)}`;
+  /** @param {string} path @param {unknown} body @returns {Promise<DoorAnswer>} */
   const post = (path, body) => doAnswer(stub.fetch(`http://x/${path}`, { method: "POST",
     headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
   const started = await post("cpuprobestart", { run: id, iterations: iters, budgetMs: budget });
   if (!started.answered) return notAnswered(started, "cpuprobe", io);
-  if (!started.result || started.result.recorded !== true) return storeSilent("cpuprobe");
+  /* the store's own `cpuprobestart` route's answer (R2), read as the key it names */
+  const startedRow = /** @type {{readonly recorded?: unknown} | null | undefined} */ (started.result);
+  if (!startedRow || startedRow.recorded !== true) return storeSilent("cpuprobe");
   let confirmed = 0;
   const UNCONFIRMED = Symbol("unconfirmed");
+  /** @type {ProbeResult | null} */
   let r;
   try {
     r = await probe({
       startStep: 0, iterationsPerStep: iters, budgetMs: budget,
-      checkpoint: async (step, elapsed) => {
+      checkpoint: async (/** @type {number} */ step, /** @type {number} */ elapsed) => {
         const w = await post("recordcpuprobestep", { run: id, step, elapsedMs: elapsed, iterations: iters });
-        if (!w.answered || !w.result || w.result.step !== step) throw UNCONFIRMED;
+        if (!w.answered) throw UNCONFIRMED;
+        /* the store's own `recordcpuprobestep` route's answer (R2), read as the key it names */
+        const wRow = /** @type {{readonly step?: unknown} | null | undefined} */ (w.result);
+        if (!wRow || wRow.step !== step) throw UNCONFIRMED;
         confirmed = step;
       },
     });
@@ -3482,11 +3679,12 @@ export async function cpuProbeOp(stub, { iterations = null, budget_ms = null, ru
   }
   /* R39: a probe the store stopped confirming returned no result of its own; the trail says how far it got. */
   const complete = r !== null;
-  if (!complete) r = { completed: confirmed, elapsed_ms: null, reason: null };
-  if (complete) await post("cpuprobeend", { run: id, completed: r.completed, elapsedMs: r.elapsed_ms, reason: r.reason });
+  /** @type {ProbeResult | {completed: number, elapsed_ms: null, reason: null}} */
+  const ran = r !== null ? r : { completed: confirmed, elapsed_ms: null, reason: null };
+  if (r !== null) await post("cpuprobeend", { run: id, completed: r.completed, elapsedMs: r.elapsed_ms, reason: r.reason });
   const afterOut = await doAnswer(stub.fetch("http://x/cpuprobestate"));
   if (!afterOut.answered) return notAnswered(afterOut, "cpuprobe", io);
-  return json({ ok: true, run: { ...r, id }, state: afterOut.result, trail_complete: complete,
+  return json({ ok: true, run: { ...ran, id }, state: afterOut.result, trail_complete: complete,
     ...(complete ? {} : { last_confirmed_step: confirmed }),
     note: complete
       ? localize("instance-setup.setup.this_run_returned_so_the", "this run RETURNED, so the ceiling is above its elapsed time. If a later run does not return, its last recorded step is the last one that fit and the ceiling lies just above that step's elapsed_ms.")
@@ -3500,12 +3698,17 @@ export async function cpuProbeOp(stub, { iterations = null, budget_ms = null, ru
  * ============================================================================================================ */
 
 /* The admitted ops this module answers at the Worker. `bootstrap` is the public door's default answer (below). */
+/** @type {readonly string[]} */
 export const INSTANCE_SETUP_OPS = Object.freeze(["selftest", "livefire", "runtime", "cpuprobe"]);
 
 /** One of INSTANCE_SETUP_OPS, answered. `storeName` is the namespace the door resolved, `cls` the caller's class,
- *  `viewer` the door's viewer stamp for that caller, `scratch` the rehearsal namespace's name. */
+ *  `viewer` the door's viewer stamp for that caller, `scratch` the rehearsal namespace's name.
+ *  @param {string} op @param {URL} url the request's address (`cpuprobe` reads `iterations` and `budget_ms` from its query)
+ *  @param {ReportEnv} env @param {string} storeName
+ *  @param {InstanceSetupOpOptions} options the caller's stamps and the door's functions
+ *  @returns {Promise<Response | null>} the op's answer, or null for an op not in INSTANCE_SETUP_OPS */
 export async function instanceSetupOp(op, url, env, storeName, { cls = null, viewer = "", scratch = "scratch", json,
-                                                                  doAnswer, storeSilent, storeRefusal } = {}) {
+                                                                  doAnswer, storeSilent, storeRefusal }) {
   const io = { json, doAnswer, storeSilent, storeRefusal };
   const store = () => storeStub(env, storeName);
   /* selftest reports deployment health as JSON, so "did the deploy work" is a
@@ -3543,11 +3746,25 @@ export async function instanceSetupOp(op, url, env, storeName, { cls = null, vie
   return null;
 }
 
+/** What `instanceSetupOp` is handed: the caller's class and viewer stamp, the rehearsal namespace's name, and the door's
+ *  functions.
+ *  @typedef {Object} InstanceSetupOpOptions
+ *  @property {string | null} [cls]
+ *  @property {string} [viewer]
+ *  @property {string} [scratch]
+ *  @property {DoorJson} json
+ *  @property {DoorRead} doAnswer
+ *  @property {DoorSilence} storeSilent
+ *  @property {DoorRefusal | undefined} [storeRefusal] */
+
 /** R17 at the public door: op=bootstrap, the default answer of an unauthenticated call. REC-52: the same spread as
  *  the store reads'. A store silence used to leave a `{ok:true}` carrying the service name, the version and the
  *  bootstrap flag and NOTHING the store knows — an instance answering "here is what I am" while unable to say
  *  anything about itself. The installer and `newgroup` both read this op, so the false success reached a caller
- *  deciding whether an instance was ready. `members=1` adds each member's own build. */
+ *  deciding whether an instance was ready. `members=1` adds each member's own build.
+ *  @param {URL} url the request's address @param {BootstrapEnv} env @param {string} fp the caller's fingerprint
+ *  @param {BootstrapOptions} options the door's functions, the store's stub, the caller and the timing sink
+ *  @returns {Promise<Response>} */
 export function bootstrapOp(url, env, fp, { stub, json, storeSilent, storeRefusal, doAnswer, caller = null, stateTiming = null }) {
   return bootstrapReport(env, fp, { members: url.searchParams.get("members") === "1", stub, json, storeSilent,
                                     storeRefusal, doAnswer, caller, stateTiming });
