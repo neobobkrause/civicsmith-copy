@@ -642,9 +642,9 @@ export function world({ group = "test-group", provider = true, now = null, recor
                                 disclosures: judgedDisclosures, now: clockOf });
     ci ??= caseInputsOf(unstated(h), { record: caseRecord, membership, publication, publishSchedule, account: cacc, now: clockOf });
     /** @type {CaseAuthoring} */
-    const ca = caseAuthoringOf(h, { record: caseRecord, membership, basisVersions, inputs: ci,
+    const ca = caseAuthoringOf(unstated(h), { record: caseRecord, membership, basisVersions, inputs: ci,
       strength, bias, observations, reevaluation, publication, publishSchedule, ratification: ratWrap ? ratWrap(ratification) : ratification,
-      networkNotices, now: clockOf, caseCarriage: deps.caseCarriage || caseCarriage,
+      networkNotices: unstated(networkNotices), now: clockOf, caseCarriage: unstated(deps.caseCarriage || caseCarriage),
       disclosures: judgedDisclosures, events,
       ...given((d) => !READ_BY_DISCLOSURES.includes(d) || d === "inquiry" || d === "strength"),
       inquiry: caseInquiry });
