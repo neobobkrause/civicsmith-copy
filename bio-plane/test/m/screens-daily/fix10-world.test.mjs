@@ -26,31 +26,33 @@ async function team() {
   return { w, rosa, ola, dev, mai, project };
 }
 
-for (const [where, path] of [["the queue", "/app/queue"], ["Home", "/app"]]) {
-  test(`R3, R28, R105 (03b §6, item 78 (1); ${where}): a participant's request to leave is drawn with her name, the project and her word, and leads to the project, where an owner removes her; \`projectremove\` is no act of Home or the queue in the registry`, { timeout: 120000 }, async () => {
-    const { w, rosa, ola, project } = await team();
-    const p = await open(w, rosa, path);
-    await settle();
-    const row = rowOf(p, "ola");
-    assert.ok(row, "the item is drawn");
-    const t = text(p, row);
-    assert.ok(t.includes("ola asks to leave Pothole repairs"), "names her and the project, in the item's own words: " + t);
-    assert.ok(t.includes("Moving away"), "carries her own word");
-    assert.ok(!t.includes(UNTITLED), "the project is never drawn as untitled: " + t);
-    assert.ok(!/OBLIGATION::/.test(t) && !t.includes(project), "no id drawn as words: " + t);
-    // the way on is the project (R75's pattern: the registry lists no `projectremove` for Home or the queue)
-    assert.ok(row.querySelectorAll("a").some((a) => a.getAttribute("href") === "/app/project/" + project), "leads to the project");
-    assert.equal(row.querySelectorAll("button[data-act]").length, 0, "no act of this screen is offered on it");
-    // the owner removes her where the project's page offers it (the real act), and the item leaves with the next read
-    await rosa.act("projectremove", { query: { projectId: project, handle: "ola" } });
-    const q = await rosa.read("queue");
-    assert.ok(!q.items.some((i) => i.kind === "project-leave"), "the real queue no longer holds it");
-    // Control: the participant's own queue holds nothing of it (the item is the owners').
-    const own = await open(w, ola, "/app/queue");
-    await settle();
-    assert.ok(!text(own).includes("Moving away"));
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const leaveDrawn = (path) => async () => {
+  const { w, rosa, ola, project } = await team();
+  const p = await open(w, rosa, path);
+  await settle();
+  const row = rowOf(p, "ola");
+  assert.ok(row, "the item is drawn");
+  const t = text(p, row);
+  assert.ok(t.includes("ola asks to leave Pothole repairs"), "names her and the project, in the item's own words: " + t);
+  assert.ok(t.includes("Moving away"), "carries her own word");
+  assert.ok(!t.includes(UNTITLED), "the project is never drawn as untitled: " + t);
+  assert.ok(!/OBLIGATION::/.test(t) && !t.includes(project), "no id drawn as words: " + t);
+  // the way on is the project (R75's pattern: the registry lists no `projectremove` for Home or the queue)
+  assert.ok(row.querySelectorAll("a").some((a) => a.getAttribute("href") === "/app/project/" + project), "leads to the project");
+  assert.equal(row.querySelectorAll("button[data-act]").length, 0, "no act of this screen is offered on it");
+  // the owner removes her where the project's page offers it (the real act), and the item leaves with the next read
+  await rosa.act("projectremove", { query: { projectId: project, handle: "ola" } });
+  const q = await rosa.read("queue");
+  assert.ok(!q.items.some((i) => i.kind === "project-leave"), "the real queue no longer holds it");
+  // Control: the participant's own queue holds nothing of it (the item is the owners').
+  const own = await open(w, ola, "/app/queue");
+  await settle();
+  assert.ok(!text(own).includes("Moving away"));
+};
+test("R3, R28, R105 (03b §6, item 78 (1); the queue): a participant's request to leave is drawn with her name, the project and her word, and leads to the project, where an owner removes her; `projectremove` is no act of Home or the queue in the registry", { timeout: 120000 }, leaveDrawn("/app/queue"));
+test("R3, R28, R105 (03b §6, item 78 (1); Home): a participant's request to leave is drawn with her name, the project and her word, and leads to the project, where an owner removes her; `projectremove` is no act of Home or the queue in the registry", { timeout: 120000 }, leaveDrawn("/app"));
 
 test("R59, R95, R105 (03b §5; item 78 (1)): \"What you answered\" lists each join request the member answered, with the requester, the project, the answer and the day; the asker's own list holds none", { timeout: 120000 }, async () => {
   const { w, rosa, dev, mai, project } = await team();
@@ -75,32 +77,34 @@ test("R59, R95, R105 (03b §5; item 78 (1)): \"What you answered\" lists each jo
   assert.ok(!text(own).includes(word("queue.project-request.summary", { who: "dev", project: "Pothole repairs" })));
 });
 
-for (const [where, path] of [["the queue", "/app/queue"], ["Home", "/app"]]) {
-  test(`R42, R104 (03b §4; ${where}): Grant and Decline offer a place for a word; the word goes with the real answer and the requester is answered; an empty place sends none`, { timeout: 120000 }, async () => {
-    const { w, rosa, dev, mai, project } = await team();
-    const p = await open(w, rosa, path);
-    await settle();
-    const row = rowOf(p, "dev");
-    const field = row.querySelectorAll("input, textarea").filter((e) => /-comment$/.test(e.getAttribute("id") || ""))[0];
-    assert.ok(field, "a place to add a word beside the answers");
-    await press(p, "projectrequestanswer", { nth: 1, values: { [field.getAttribute("id")]: "Not now" } });
-    await settle();
-    const declined = last(p, "projectrequestanswer");
-    assert.deepEqual([declined.query.handle, declined.query.answer, declined.query.comment], ["dev", "decline", "Not now"]);
-    const mine = await dev.read("projectrequests");
-    assert.ok(mine.requests.some((r) => r.project === project && r.state !== "open"), "the real request is answered: " + JSON.stringify(mine.requests));
-    // Control: mai's, left empty and granted, sends no word.
-    await settle();
-    const maiRow = rowOf(p, "mai");
-    assert.ok(maiRow, "mai's request is still waiting");
-    await press(p, "projectrequestanswer", { nth: 0 });
-    await settle();
-    const granted = p.byOp("projectrequestanswer").at(-1);
-    assert.deepEqual([granted.query.handle, granted.query.answer], ["mai", "grant"]);
-    assert.ok(!("comment" in granted.query), "an empty place sends no comment");
-    assert.ok(mai);
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const wordWithAnswer = (path) => async () => {
+  const { w, rosa, dev, mai, project } = await team();
+  const p = await open(w, rosa, path);
+  await settle();
+  const row = rowOf(p, "dev");
+  const field = row.querySelectorAll("input, textarea").filter((e) => /-comment$/.test(e.getAttribute("id") || ""))[0];
+  assert.ok(field, "a place to add a word beside the answers");
+  await press(p, "projectrequestanswer", { nth: 1, values: { [field.getAttribute("id")]: "Not now" } });
+  await settle();
+  const declined = last(p, "projectrequestanswer");
+  assert.deepEqual([declined.query.handle, declined.query.answer, declined.query.comment], ["dev", "decline", "Not now"]);
+  const mine = await dev.read("projectrequests");
+  assert.ok(mine.requests.some((r) => r.project === project && r.state !== "open"), "the real request is answered: " + JSON.stringify(mine.requests));
+  // Control: mai's, left empty and granted, sends no word.
+  await settle();
+  const maiRow = rowOf(p, "mai");
+  assert.ok(maiRow, "mai's request is still waiting");
+  await press(p, "projectrequestanswer", { nth: 0 });
+  await settle();
+  const granted = p.byOp("projectrequestanswer").at(-1);
+  assert.deepEqual([granted.query.handle, granted.query.answer], ["mai", "grant"]);
+  assert.ok(!("comment" in granted.query), "an empty place sends no comment");
+  assert.ok(mai);
+};
+test("R42, R104 (03b §4; the queue): Grant and Decline offer a place for a word; the word goes with the real answer and the requester is answered; an empty place sends none", { timeout: 120000 }, wordWithAnswer("/app/queue"));
+test("R42, R104 (03b §4; Home): Grant and Decline offer a place for a word; the word goes with the real answer and the requester is answered; an empty place sends none", { timeout: 120000 }, wordWithAnswer("/app"));
 
 /* R43, R26 (03b §17): Find's Theme filter over a real theme: documents the member held, one placed, one proposed (a hunch). */
 test("R43, R26, R106 (03b §17): Find's Theme filter lists what was placed in the chosen theme, then its hunches apart, each document by its title, never its id; with no title read the plain word stands", { timeout: 120000 }, async () => {

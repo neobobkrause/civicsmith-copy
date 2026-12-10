@@ -180,42 +180,46 @@ test("R85 (C94): Find in names who recorded a result by handle, never by id", ti
   assert.ok(!/\badmin\b/.test(text(p)), "no member id");
 });
 
-for (const [where, path] of [["queue", "/app/queue"], ["home", "/app"]]) {
-  test(`R85 (C94, ${where}): who has agreed and who is still awaited on an endorsement are named by handle (the founder by hers), never by member id; control: a handle is drawn as itself`, timeout, async () => {
-    // The founder proposes a third administrator while rosa and sam are the others: the real endorsement-owed item is rosa's, who has agreed (the founder) and who is awaited (rosa, sam) in its basis.
-    const w = await storeWorld(WORLD);
-    const founder = await w.signIn("admin");
-    const rosa = await w.signIn("rosa", { admin: true });
-    await w.signIn("sam", { admin: true });
-    await founder.act("reauth", { body: { password: founder.password } });
-    const proposed = await founder.act("memberadd", { body: { memberId: "ana", cover: "the world's member ana", role: "admin" } }).catch((e) => e);
-    assert.match(String(proposed.message || ""), /CONSENSUS_REQUIRED/, "the third administrator awaits the others' endorsement");
-    const item = (await rosa.read("queue")).items.find((i) => i.kind === "endorsement-owed");
-    assert.deepEqual([item.basis.have, item.basis.awaiting], [["admin"], ["rosa", "sam"]], "the real item holds ids");
-    const p = await open(w, rosa, path);
-    await settle();
-    const t = text(p);
-    assert.ok(t.includes("founder"), "the founder who has endorsed, by her handle");
-    assert.ok(t.includes("rosa") && t.includes("sam"), "control: a handle is drawn as itself");
-    assert.ok(!/\badmin\b/.test(t), "no member id is drawn");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const endorsersByHandle = (path) => async () => {
+  // The founder proposes a third administrator while rosa and sam are the others: the real endorsement-owed item is rosa's, who has agreed (the founder) and who is awaited (rosa, sam) in its basis.
+  const w = await storeWorld(WORLD);
+  const founder = await w.signIn("admin");
+  const rosa = await w.signIn("rosa", { admin: true });
+  await w.signIn("sam", { admin: true });
+  await founder.act("reauth", { body: { password: founder.password } });
+  const proposed = await founder.act("memberadd", { body: { memberId: "ana", cover: "the world's member ana", role: "admin" } }).catch((e) => e);
+  assert.match(String(proposed.message || ""), /CONSENSUS_REQUIRED/, "the third administrator awaits the others' endorsement");
+  const item = (await rosa.read("queue")).items.find((i) => i.kind === "endorsement-owed");
+  assert.deepEqual([item.basis.have, item.basis.awaiting], [["admin"], ["rosa", "sam"]], "the real item holds ids");
+  const p = await open(w, rosa, path);
+  await settle();
+  const t = text(p);
+  assert.ok(t.includes("founder"), "the founder who has endorsed, by her handle");
+  assert.ok(t.includes("rosa") && t.includes("sam"), "control: a handle is drawn as itself");
+  assert.ok(!/\badmin\b/.test(t), "no member id is drawn");
+};
+test("R85 (C94, queue): who has agreed and who is still awaited on an endorsement are named by handle (the founder by hers), never by member id; control: a handle is drawn as itself", timeout, endorsersByHandle("/app/queue"));
+test("R85 (C94, home): who has agreed and who is still awaited on an endorsement are named by handle (the founder by hers), never by member id; control: a handle is drawn as itself", timeout, endorsersByHandle("/app"));
 
 /* ---------- C14 · R86: the held captures are read as cheaply as the screen's use allows ---------- */
 
-for (const [screen, path] of [["home", "/app"], ["queue", "/app/queue"]]) {
-  test(`R86 (C14, ${screen}): the door's count of held captures is the cheap picker read, and (fix round 3, R88) the one read: her to-dos are its rows whose actor is she; control: the door still counts the rows`, timeout, async () => {
-    const w = await storeWorld(WORLD);
-    const founder = await w.signIn("admin");
-    await w.recipes.project(founder, "The Coliseum lease");
-    for (const n of [1, 2, 3]) await w.recipes.hold(founder, "Photo " + n, "Photo " + n + " of the gate", "");
-    const p = await open(w, founder, path);
-    await settle();
-    const reads = p.byOp("heldcaptures");
-    assert.equal(reads.length, 1, "the held captures are read once");
-    assert.equal(reads[0].query.fields, "picker", "and the read is the cheap picker read");
-    const door = main(p).querySelector('a[href="/app/held"]');
-    assert.ok(door, "the door is drawn from the picker rows");
-    assert.ok(main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/held"]')).textContent.includes("3"));
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const heldReadCheap = (path) => async () => {
+  const w = await storeWorld(WORLD);
+  const founder = await w.signIn("admin");
+  await w.recipes.project(founder, "The Coliseum lease");
+  for (const n of [1, 2, 3]) await w.recipes.hold(founder, "Photo " + n, "Photo " + n + " of the gate", "");
+  const p = await open(w, founder, path);
+  await settle();
+  const reads = p.byOp("heldcaptures");
+  assert.equal(reads.length, 1, "the held captures are read once");
+  assert.equal(reads[0].query.fields, "picker", "and the read is the cheap picker read");
+  const door = main(p).querySelector('a[href="/app/held"]');
+  assert.ok(door, "the door is drawn from the picker rows");
+  assert.ok(main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('a[href="/app/held"]')).textContent.includes("3"));
+};
+test("R86 (C14, home): the door's count of held captures is the cheap picker read, and (fix round 3, R88) the one read: her to-dos are its rows whose actor is she; control: the door still counts the rows", timeout, heldReadCheap("/app"));
+test("R86 (C14, queue): the door's count of held captures is the cheap picker read, and (fix round 3, R88) the one read: her to-dos are its rows whose actor is she; control: the door still counts the rows", timeout, heldReadCheap("/app/queue"));

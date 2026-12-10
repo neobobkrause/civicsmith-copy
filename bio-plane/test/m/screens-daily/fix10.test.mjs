@@ -29,23 +29,26 @@ const PICKS = () => Array.from(document.querySelectorAll('#cs-main input[type=ch
   return { id: e.id, cls: e.className, w: Math.round(r.width), h: Math.round(r.height) };
 });
 
-for (const [where, path] of [["the browse", "/app/finder"], ["a search", "/app/finder/pothole"]]) {
-  test(`R92, R106 (06 §19 (d); ${where}): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's`, { timeout: 120000 }, async () => {
-    const { plane } = await team();
-    const m = await measure({ path, width: 390, plane, ready: "#cs-main .cs-row", measure: new Function(`return (${PICKS.toString()})();`) });
-    assert.equal(m.length, 2, "a box on each result");
-    for (const b of m) {
-      assert.ok(/\bmk-pick\b/.test(b.cls), "the box carries the kit's pick class: " + JSON.stringify(b));
-      assert.ok(b.w >= 44 && b.h >= 44, "44 px: " + JSON.stringify(b));
-    }
-    const wide = await measure({ path, width: 1280, plane, ready: "#cs-main .cs-row", measure: new Function(`return (${PICKS.toString()})();`) });
-    assert.equal(wide.length, 2, "the desktop draws the same boxes");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const picksAre44 = (path) => async () => {
+  const { plane } = await team();
+  const m = await measure({ path, width: 390, plane, ready: "#cs-main .cs-row", measure: PICKS });
+  assert.equal(m.length, 2, "a box on each result");
+  for (const b of m) {
+    assert.ok(/\bmk-pick\b/.test(b.cls), "the box carries the kit's pick class: " + JSON.stringify(b));
+    assert.ok(b.w >= 44 && b.h >= 44, "44 px: " + JSON.stringify(b));
+  }
+  const wide = await measure({ path, width: 1280, plane, ready: "#cs-main .cs-row", measure: PICKS });
+  assert.equal(wide.length, 2, "the desktop draws the same boxes");
+};
+test("R92, R106 (06 §19 (d); the browse): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's", { timeout: 120000 }, picksAre44("/app/finder"));
+test("R92, R106 (06 §19 (d); a search): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's", { timeout: 120000 }, picksAre44("/app/finder/pothole"));
 
 /* ---------- R29, R42 (K5148; 03 R24): the viewer is found in a roster by `member`, never by handle alone ---------- */
 
 import { participation } from "../../../src/screens-daily/participation.mjs";
+/** @import { ParticipationKey, ParticipationMemory, ParticipationAsk } from "../../../src/screens-daily/participation.mjs" */
 
 /** The part as `view.parts.participation` hands it to Home and Projects: a row that states `participation` is read by no one; any other is
  *  read once through `projectparticipants` and kept in `view.ui.mine`. The roster's rows are project-roster's (`member`, `handle`, `state`):
@@ -53,9 +56,16 @@ import { participation } from "../../../src/screens-daily/participation.mjs";
  *  answer for a row with no `participation` (project-roster R34 states it on every row), so the part is run here at its own interface. */
 const founderRows = (state) => [{ member: "admin", handle: null, founder: true, state, owner: 1 }, { member: "mai", handle: "mai", state: "joined", owner: 0 }];
 async function stateOf(me, rows, project = { id: "PROJ-7" }) {
-  const view = { ui: {}, me };
+  /** @type {{[key: string]: ParticipationMemory}} the page memory the part keeps its reads in */
+  const ui = {};
+  const view = { ui, me };
   const sets = [];
-  const cs = { set: (k, v) => { sets.push([k, v]); view.ui[k] = v; }, call: async (op, o) => ({ ok: true, result: { ok: true, participants: rows, projectId: o.query.projectId } }) };
+  const cs = {
+    /** @param {ParticipationKey} k @param {ParticipationMemory} v what the part keeps, under its one key */
+    set: (k, v) => { sets.push([k, v]); view.ui[k] = v; },
+    /** @param {string} op @param {ParticipationAsk} o what the part asks the roster with */
+    call: async (op, o) => ({ ok: true, result: { ok: true, participants: rows, projectId: o.query.projectId } }),
+  };
   participation(cs, view, [project]);
   await new Promise((r) => setTimeout(r, 5));
   return participation(cs, view, [project])[project.id] || null;
