@@ -606,7 +606,7 @@ test("R54 a sign-in that has expired draws its date, what it means, the state an
   await S.signedIn(t.dev);
   // the day Anthropic stops accepting it has passed: the team's record is told the day (a sign-in is held for a day or more from now, and the clock
   // a world moves is not the one the record stamps with, so no act brings the day about)
-  const lapsedOn = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19) + "Z";
+  const lapsedOn = new Date(t.w.now() - 30 * 864e5).toISOString().slice(0, 19) + "Z";
   t.w.sql.exec("UPDATE subscription_connections SET valid_until = ?", lapsedOn);
   assert.equal((await t.dev.read("accountreference")).subscription.valid_until, lapsedOn);
   const o = await page(t);

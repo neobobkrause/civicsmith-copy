@@ -189,7 +189,7 @@ export async function open(id, { me, table = {}, subject = null, reachable = fal
     plane.whoami = ok({ ...me, session: true });
     if (words) plane.interfacewords = ok({ ok: true, language: "en", words });
   }
-  const b = await boot({ screens, plane, ...(door ? { door: counted(door.door), session: door.session } : {}), path: "/app/" + id + (subject !== null ? "/" + encodeURIComponent(subject) : "") });
+  const b = await boot({ screens, plane, ...(door ? { door: counted(door.door), session: door.session, now: door.now } : {}), path: "/app/" + id + (subject !== null ? "/" + encodeURIComponent(subject) : "") });
   await b.settle(80);
   const main = () => b.doc.getElementById("cs-main");
   // the shell's own reads, `bootstrap` among them (sent once, public, for the test-instance band; interface-shell R36). The shell exports

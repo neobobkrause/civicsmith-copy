@@ -34,7 +34,7 @@ export function recorded(w) {
   const answers = [];
   const world = Object.create(w, { boot: { value: (as) => {
     const b = w.boot(as);
-    return { session: b.session, door: async (req) => {
+    return { session: b.session, now: b.now, door: async (req) => {
       const a = await b.door(req);
       answers.push({ op: req.op, query: req.query, body: req.body, answer: a && a.json && a.json.result !== undefined ? a.json.result : a && a.json });
       return a;
