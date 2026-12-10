@@ -139,11 +139,12 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST",
-      headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 /** @param {SignIn} auth @param {string} digest @returns {Promise<unknown>} */
-const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: auth })).json(), "result");
+const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: { authorization: auth.authorization } })).json(), "result");
 /** @param {unknown} r */
 const unitsText = (r) => JSON.stringify(r && get(r, "text_units") ? get(r, "text_units") : []);
 /** @param {SignIn} auth @param {string} digest @param {string} words @param {number} ms @returns {Promise<unknown>} */
@@ -156,7 +157,7 @@ async function readingWith(auth, digest, words, ms) {
 /* the member's act as the capture screen presses it: upload the file, then file the document the upload answered */
 /** @param {SignIn} auth @param {Uint8Array} bytes @param {string} name @param {string} type @returns {Promise<unknown>} the upload's answer */
 async function uploadAndFile(auth, bytes, name, type) {
-  const up = await (await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes })).json();
+  const up = await (await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json();
   const a = get(up, "result");
   assert.equal(get(a, "ok"), true, JSON.stringify(up).slice(0, 400));
   assert.equal(get(a, "document", "capture", "sha256"), sha(bytes));
@@ -212,14 +213,14 @@ test("E3 (a 52 MB (over the 50 MiB whole-read ceiling of text, R132; a 40 MB tex
   assert.equal(get(r, "found"), true, "stated within one request or one tick");
   assert.equal(get(r, "reading", "failure"), "final");
   assert.ok(JSON.stringify(get(r, "reading")).includes(String(bytes.length)), "with the size");
-  const press = await (await plane("/api/?op=readheld", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ sha: sha(bytes) }) })).json();
+  const press = await (await plane("/api/?op=readheld", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ sha: sha(bytes) }) })).json();
   assert.equal(get(press, "result", "read") === true || get(press, "result", "why") === "READING_HELD", true, JSON.stringify(press).slice(0, 300));
 });
 test("E3 (a 41.5 MB five-part address capture): stated final with its size at once, before any keep", { timeout: 600000 }, async () => {
   const auth = await founder();
   const bytes = pdfOf(`E3 capture forty-one megabytes ${Date.now()}`, 41.5);
   served = new Map([["e3-capture.pdf", bytes]]);
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/e3-capture.pdf" }) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator: "https://www.example.gov/files/e3-capture.pdf" }) });
   const a = await res.json();
   assert.equal(res.status, 200, JSON.stringify(a).slice(0, 400));
   /* fix round 6, G2 (K4562): a 41.5 MB capture is parked and answered at once as being fetched; the alarm's tick files it (no document is answered to promote) and the
@@ -243,7 +244,7 @@ const knock = async (bytes, fileName, mediaType) => {
   const knockResult = get(k, "result") ?? k;
   assert.equal(get(knockResult, "ok"), true, JSON.stringify(k).slice(0, 300));
   const auth = await founder();
-  const pulled = await (await plane("/api/?op=inboxpull", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ knockId: get(knockResult, "knockId") }) })).json();
+  const pulled = await (await plane("/api/?op=inboxpull", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ knockId: get(knockResult, "knockId") }) })).json();
   assert.equal(get(pulled, "ok"), true, JSON.stringify(pulled).slice(0, 300));
   return { auth, digest: sha(bytes) };
 };
@@ -274,13 +275,13 @@ test("E6 (a 60-page scan): uploaded and promoted, all 60 pages have text within 
   /** @param {unknown} x */
   const pagesDone = (x) => new Set([...unitsText(x).matchAll(/ocr scan page (\d+) words/g)].map((m) => m[1])).size;
   while (Date.now() < end && pagesDone(r) < 60) { await later(20000); r = await readingOf(auth, sha(bytes)); }
-  const owedNow = JSON.stringify(await (await plane(`/api/?op=owedwork&sha=${sha(bytes)}`, { headers: auth })).json()).slice(0, 400);
+  const owedNow = JSON.stringify(await (await plane(`/api/?op=owedwork&sha=${sha(bytes)}`, { headers: { authorization: auth.authorization } })).json()).slice(0, 400);
   assert.equal(pagesDone(r), 60, `all 60 pages have their text (OCR calls: ${ocrCalls.join(",")}; units ${listOf(get(r, "text_units") || []).length}; owed ${owedNow})`);
   /* the press on a scan with pages left answers under 2 s (a second scan, 40 pages, pressed before the alarm has gone on) */
   const second = scanOf(40);
   await uploadAndFile(auth, second, "scan40.pdf", "application/pdf");
   const t = Date.now();
-  const pressed = await plane(`/api/?op=pdfstructure&sha256=${sha(second)}&ocr=1`, { method: "POST", headers: auth });
+  const pressed = await plane(`/api/?op=pdfstructure&sha256=${sha(second)}&ocr=1`, { method: "POST", headers: { authorization: auth.authorization } });
   const answer = await pressed.json();
   assert.equal(pressed.status, 200, JSON.stringify(answer).slice(0, 300));
   assert.ok(Date.now() - t < 2000, `answered in ${Date.now() - t} ms`);
