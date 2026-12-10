@@ -16,18 +16,33 @@ const T45_OPS = ["publishcheck", "filingsecondapprove", "scenariosetaside", "sce
   "matteroutcomeset", "plancomment", "declaredstakeset"];
 
 /* Each op driven below, by its owner, is recorded as it is driven; the last test holds the set to the ops t45.mjs grades. */
+/** @type {Set<string>} */
 const DRIVEN = new Set();
 
+/** A reason as an act is handed it: absent (undefined), empty, blank, null where the owner takes it, or the member's own.
+ *  @typedef {string | null | undefined} Why */
+/** A row of a fixture's table, column to value. @typedef {{readonly [column: string]: unknown}} TableRow */
+/** A fixture's SQL, as `dump` reads it: one statement, answering its rows. @typedef {{readonly exec: (q: string, ...args: never[]) => Iterable<TableRow, unknown, undefined>}} Sql */
+/** One scene of an op's backing: the fixture's SQL, and the act called with a reason.
+ *  @typedef {{sql: Sql, act: (why: Why) => object | Promise<object>}} Scene */
+
+/** @type {Why[]} */
 const WHYLESS = [undefined, "", "   "];
 const GIVEN = "the member's own account of why";
-const sqlOf = (w) => w.st?.sql ?? w.s?.sql ?? w.sql ?? w.storage?.sql;
+/** @param {Sql} sql @returns {string} */
 const dump = (sql) => JSON.stringify([...sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
   .map(({ name }) => [name, [...sql.exec(`SELECT * FROM "${name}"`)]]));
+/** An answer's `ok`, absent (undefined) where it carries none. @param {object} r @returns {unknown} */
+const okOf = (r) => ("ok" in r ? r.ok : undefined);
+/** An answer's refusal code: its `code`, else its `reason`, absent where it carries neither. @param {object} r @returns {unknown} */
+const codeOf = (r) => ("code" in r && r.code !== null && r.code !== undefined ? r.code : "reason" in r ? r.reason : undefined);
 
 /* The backing of one op: graded `reasoned` in t45.mjs and RUNGS; for each reasonless `why`, over a fresh scene, refused
    with `code`, in the family, writing nothing; over a fresh scene, with a reason, accepted. `scene()` answers
-   `{ w, act(why) }`, `act` calling the owner's method with `why` in its reason field (absent when `undefined`). */
-/** @param {string} op the op driven, written out at each call */
+   `{ sql, act(why) }`, `sql` the fixture's record and `act` calling the owner's method with `why` in its reason field
+   (absent when `undefined`). */
+/** @param {string} op the op driven, written out at each call @param {string} code the owner's refusal
+ *  @param {() => Scene | Promise<Scene>} scene @param {{whys?: Why[]}} [opts] */
 async function backed(op, code, scene, { whys = WHYLESS } = {}) {
   DRIVEN.add(op);
   const named = T45_OPS.find((o) => o === op);
@@ -35,47 +50,50 @@ async function backed(op, code, scene, { whys = WHYLESS } = {}) {
   assert.equal(T45_RUNGS[named], "reasoned", op);
   assert.equal(RUNGS[op], "reasoned", op);
   for (const why of whys) {
-    const { w, act } = await scene();
-    const sql = sqlOf(w);
+    const { sql, act } = await scene();
     assert.ok(sql, `${op}: the fixture's record`);
     const before = dump(sql);
     const r = await act(why);
-    const got = r?.code ?? r?.reason;
-    assert.notEqual(r?.ok, true, `${op} ${JSON.stringify(why)}: accepted without its reason: ${JSON.stringify(r).slice(0, 300)}`);
+    const got = codeOf(r);
+    assert.notEqual(okOf(r), true, `${op} ${JSON.stringify(why)}: accepted without its reason: ${JSON.stringify(r).slice(0, 300)}`);
     assert.equal(got, code, `${op} ${JSON.stringify(why)}: ${JSON.stringify(r).slice(0, 300)}`);
-    assert.ok(JUSTIFICATION_REFUSALS.includes(got), `${op}: ${got} is not in JUSTIFICATION_REFUSALS`);
+    assert.ok(typeof got === "string" && JUSTIFICATION_REFUSALS.includes(got), `${op}: ${got} is not in JUSTIFICATION_REFUSALS`);
     assert.equal(dump(sql), before, `${op} ${JSON.stringify(why)}: refused, but wrote`);
   }
   const { act } = await scene();
   const ok = await act(GIVEN);
-  assert.equal(ok?.ok, true, `${op}: refused with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
+  assert.equal(okOf(ok), true, `${op}: refused with its reason: ${JSON.stringify(ok).slice(0, 300)}`);
 }
-const reasoned = (why) => (why === undefined ? {} : { reason: why });
 
 /* ---- action-plans (R39, R40) ---- */
 import * as apFix from "../action-plans/fixture.mjs";
 
 test("R19: action-plans' scenariosetaside, scenariorestore, planpause and planresume, graded `reasoned` (op-grades R32), are refused without the member's reason with PLAN_NO_REASON (action-plans R39, R40), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
-  const { by } = apFix;
+  /* bob's stamps, as the fixture's `by` gives them */
+  const { author, viewer } = apFix.by("bob");
   /* a plan bob opened, with scenario 2 in use; `aside` sets it aside first, for its restore */
   const planned = ({ aside = false } = {}) => {
     const w = apFix.seeded();
     apFix.opened(w);
     const s = w.ap.scenarioSet({ plan: w.PL, scenario: 2, name: "S2",
-      phases: [{ id: "p2", name: "P2", options: [], starts: "plan_start", checkpoint: { after_days: 3 } }], ...by("bob") });
+      phases: [{ id: "p2", name: "P2", options: [], starts: "plan_start", checkpoint: { after_days: 3 } }], author, viewer });
     assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
-    if (aside) assert.equal(w.ap.scenarioSetAside({ plan: w.PL, scenario: 2, reason: "Not now", ...by("bob") }).ok, true);
-    return w;
+    if (aside) assert.equal(w.ap.scenarioSetAside({ plan: w.PL, scenario: 2, reason: "Not now", author, viewer }).ok, true);
+    return { sql: w.st.sql, ap: w.ap, PL: w.PL };
   };
-  await backed("scenariosetaside", "PLAN_NO_REASON", () => { const w = planned();
-    return { w, act: (why) => w.ap.scenarioSetAside({ plan: w.PL, scenario: 2, ...reasoned(why), ...by("bob") }) }; });
-  await backed("scenariorestore", "PLAN_NO_REASON", () => { const w = planned({ aside: true });
-    return { w, act: (why) => w.ap.scenarioRestore({ plan: w.PL, scenario: 2, ...reasoned(why), ...by("bob") }) }; });
-  await backed("planpause", "PLAN_NO_REASON", () => { const w = planned();
-    return { w, act: (why) => w.ap.planPause({ id: w.PL, look_again: "2026-11-01", ...reasoned(why), ...by("bob") }) }; });
-  await backed("planresume", "PLAN_NO_REASON", () => { const w = planned();
-    assert.equal(w.ap.planPause({ id: w.PL, reason: "Waiting on the audit", ...by("bob") }).ok, true);
-    return { w, act: (why) => w.ap.planResume({ id: w.PL, ...reasoned(why), ...by("bob") }) }; });
+  await backed("scenariosetaside", "PLAN_NO_REASON", () => { const { sql, ap, PL } = planned();
+    return { sql, act: (why) => (why === undefined ? ap.scenarioSetAside({ plan: PL, scenario: 2, author, viewer })
+      : ap.scenarioSetAside({ plan: PL, scenario: 2, reason: why, author, viewer })) }; });
+  await backed("scenariorestore", "PLAN_NO_REASON", () => { const { sql, ap, PL } = planned({ aside: true });
+    return { sql, act: (why) => (why === undefined ? ap.scenarioRestore({ plan: PL, scenario: 2, author, viewer })
+      : ap.scenarioRestore({ plan: PL, scenario: 2, reason: why, author, viewer })) }; });
+  await backed("planpause", "PLAN_NO_REASON", () => { const { sql, ap, PL } = planned();
+    return { sql, act: (why) => (why === undefined ? ap.planPause({ id: PL, look_again: "2026-11-01", author, viewer })
+      : ap.planPause({ id: PL, look_again: "2026-11-01", reason: why, author, viewer })) }; });
+  await backed("planresume", "PLAN_NO_REASON", () => { const { sql, ap, PL } = planned();
+    assert.equal(ap.planPause({ id: PL, reason: "Waiting on the audit", author, viewer }).ok, true);
+    return { sql, act: (why) => (why === undefined ? ap.planResume({ id: PL, author, viewer })
+      : ap.planResume({ id: PL, reason: why, author, viewer })) }; });
 });
 
 /* ---- action-records (was actions R87; T47, N961 §5: moved with the split, K3128) ---- */
@@ -87,7 +105,9 @@ test("R19: action-records' actionscope (actions' until the split), graded `reaso
   await backed("actionscope", "SCOPE_NO_REASON", () => {
     const w = acFix.world();
     w.promote(B, acFix.actionMd(B, [...acFix.CP, "action_kind: other"]));
-    return { w, act: (why) => actionRecordsOf(w.host).actionScope({ target: B, confidential: true, ...reasoned(why), viewer: M, author: M }) };
+    const records = actionRecordsOf(w.host);
+    return { sql: w.st.sql, act: (why) => (why === undefined ? records.actionScope({ target: B, confidential: true, viewer: M, author: M })
+      : records.actionScope({ target: B, confidential: true, reason: why, viewer: M, author: M })) };
   });
 });
 
@@ -95,14 +115,17 @@ test("R19: action-records' actionscope (actions' until the split), graded `reaso
 import * as prFix from "../project-roster/fixture.mjs";
 
 test("R19: project-roster's projectscopeset and projectapprovalset, graded `reasoned` (op-grades R32), are refused without the member's reason (null too) with NO_REASON (project-roster R21, R24), in JUSTIFICATION_REFUSALS, writing nothing, and accepted with it", async () => {
-  const hidden = async () => { const w = await prFix.world().group("ann", "bob"); w.owned("PROJ-H", "ann", ["bob"]); return w; };
+  const hidden = async () => { const w = await prFix.world().group("ann", "bob"); w.owned("PROJ-H", "ann", ["bob"]); return { sql: w.sql, r: w.r }; };
   const opts = { whys: [...WHYLESS, null] };
-  await backed("projectscopeset", "NO_REASON", async () => { const w = await hidden();
-    return { w, act: (why) => w.r.projectScopeSet({ projectId: "PROJ-H", scope: "counsel_matter", ...reasoned(why), by: "bob",
-      viewer: prFix.V("bob") }) }; }, opts);
-  await backed("projectapprovalset", "NO_REASON", async () => { const w = await hidden();
-    return { w, act: (why) => w.r.projectApprovalSet({ projectId: "PROJ-H", needs: [{ tier: 3 }], ...reasoned(why), by: "ann",
-      viewer: prFix.V("ann") }) }; }, opts);
+  const BOB = prFix.V("bob"), ANN = prFix.V("ann");
+  await backed("projectscopeset", "NO_REASON", async () => { const { sql, r } = await hidden();
+    return { sql, act: (why) => (why === undefined
+      ? r.projectScopeSet({ projectId: "PROJ-H", scope: "counsel_matter", by: "bob", viewer: BOB })
+      : r.projectScopeSet({ projectId: "PROJ-H", scope: "counsel_matter", reason: why, by: "bob", viewer: BOB })) }; }, opts);
+  await backed("projectapprovalset", "NO_REASON", async () => { const { sql, r } = await hidden();
+    return { sql, act: (why) => (why === undefined
+      ? r.projectApprovalSet({ projectId: "PROJ-H", needs: [{ tier: 3 }], by: "ann", viewer: ANN })
+      : r.projectApprovalSet({ projectId: "PROJ-H", needs: [{ tier: 3 }], reason: why, by: "ann", viewer: ANN })) }; }, opts);
 });
 
 /* ---- consequences (R21) ---- */
@@ -119,7 +142,9 @@ test("R19: consequences' successrevise, graded `reasoned` (op-grades R32), is re
     assert.ok(!(s instanceof Promise), "successRecord answers at once");
     assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
     if (s.ok !== true) assert.fail(JSON.stringify(s).slice(0, 300));
-    return { w, act: (why) => w.c.successRevise({ id: s.id, statement: "restated", ...reasoned(why), author: V("alice") }) };
+    const { c } = w, id = s.id, alice = V("alice");
+    return { sql: w.st.sql, act: (why) => (why === undefined ? c.successRevise({ id, statement: "restated", author: alice })
+      : c.successRevise({ id, statement: "restated", reason: why, author: alice })) };
   });
 });
 
@@ -139,7 +164,9 @@ async () => {
     assert.deepEqual([target.ok, cure.ok], [true, true], JSON.stringify(cure).slice(0, 300));
     const l = w.c.cureLink({ determination: target.id, standard: std, cure: cure.id, author: V("olive"), viewer: V("olive") });
     assert.equal(l.ok, true, JSON.stringify(l).slice(0, 300));
-    return { w, act: (why) => w.c.cureUnlink({ link: l.link, ...reasoned(why), author: V("olive"), viewer: V("olive") }) };
+    const { c } = w, link = l.link, olive = V("olive");
+    return { sql: w.st.sql, act: (why) => (why === undefined ? c.cureUnlink({ link, author: olive, viewer: olive })
+      : c.cureUnlink({ link, reason: why, author: olive, viewer: olive })) };
   });
 });
 
@@ -150,15 +177,19 @@ test("R19: local-facts' ruledraft and rulewithdraw, graded `reasoned` (op-grades
 async () => {
   const { V, sha } = lfFix;
   const DL = { rule: "group_answer", applies_to: "records_request", units: "days", amount: 7, starts: "received", citation: "Test Bylaw § 9", effective_from: "2026-09-01" };
+  const BOB = V("bob"), DAN = V("dan");
   const sourced = () => { const w = lfFix.world();
-    return { w, src: { captureSha: w.held("INFO-2026-0001", sha("the bylaw")), extent: { kind: "document" } } }; };
-  await backed("ruledraft", "RULE_NO_REASON", () => { const { w, src } = sourced();
-    return { w, act: (why) => w.lf.ruleDraft({ section: "deadlines", entry: DL, source: src, ...reasoned(why), by: V("bob"),
-      viewer: V("bob") }) }; });
-  await backed("rulewithdraw", "RULE_NO_REASON", () => { const { w, src } = sourced();
-    const d = w.lf.ruleDraft({ section: "deadlines", entry: DL, source: src, reason: "the bylaw's own text", by: V("bob"), viewer: V("bob") });
+    return { sql: w.st.sql, lf: w.lf, src: { captureSha: w.held("INFO-2026-0001", sha("the bylaw")), extent: { kind: "document" } } }; };
+  await backed("ruledraft", "RULE_NO_REASON", () => { const { sql, lf, src } = sourced();
+    return { sql, act: (why) => (why === undefined
+      ? lf.ruleDraft({ section: "deadlines", entry: DL, source: src, by: BOB, viewer: BOB })
+      : lf.ruleDraft({ section: "deadlines", entry: DL, source: src, reason: why, by: BOB, viewer: BOB })) }; });
+  await backed("rulewithdraw", "RULE_NO_REASON", () => { const { sql, lf, src } = sourced();
+    const d = lf.ruleDraft({ section: "deadlines", entry: DL, source: src, reason: "the bylaw's own text", by: BOB, viewer: BOB });
     assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
-    return { w, act: (why) => w.lf.ruleWithdraw({ rule: d.rule, ...reasoned(why), by: V("dan"), viewer: V("dan") }) }; });
+    const rule = d.rule;
+    return { sql, act: (why) => (why === undefined ? lf.ruleWithdraw({ rule, by: DAN, viewer: DAN })
+      : lf.ruleWithdraw({ rule, reason: why, by: DAN, viewer: DAN })) }; });
 });
 
 /* ---- the list ---- */
