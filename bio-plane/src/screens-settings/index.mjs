@@ -33,9 +33,14 @@ import { KEYS } from "./keys.mjs";
 
 export { SCREEN_WORDS, KEYS };
 
+/** @param {...string} prefixes the keys' prefixes, written out */
 const own = (...prefixes) => KEYS.filter((k) => prefixes.some((p) => k.startsWith(p)));
 const PANEL = PANEL_KEYS;
 const STATES = ["state.loading", "state.empty", "state.failed"];
+/**
+ * @param {string} screen the screen's id, written out
+ * @param {string[]} ops its acts, written out
+ */
 const LABELS = (screen, ops) => ops.flatMap((op) => [`act.${op}.label.${screen}`, `act.${op}.does`]);
 
 /** The keys each screen draws (interface-shell R5, R21; R39). */
@@ -96,11 +101,16 @@ const WORDS = {
 };
 
 const PARTS = Object.freeze({ aiPanel, aiPanelSend, aiUsageBars });
-const freeze = (s) => Object.freeze({
+/** @param {string[]} words the keys the screen draws, its list in `WORDS` */
+const freeze = (s, words) => Object.freeze({
   ...s,
   acts: Object.freeze(s.acts.map((a) => Object.freeze({ ...a }))),
-  words: Object.freeze([...new Set(WORDS[s.id])]),
+  words: Object.freeze([...new Set(words)]),
   parts: PARTS,
 });
 
-export const SCREENS = Object.freeze([settings, members, teamai, account, connect, notes, group, identity, places, recovery, security, translations, updates, glossary, grouprules, bias].map(freeze));
+// each screen with its own list in `WORDS`, by the screen's id written out
+export const SCREENS = Object.freeze([freeze(settings, WORDS.settings), freeze(members, WORDS.members), freeze(teamai, WORDS.teamai), freeze(account, WORDS.account),
+  freeze(connect, WORDS.connect), freeze(notes, WORDS.notes), freeze(group, WORDS.group), freeze(identity, WORDS["group-identity"]), freeze(places, WORDS.places),
+  freeze(recovery, WORDS.recovery), freeze(security, WORDS.security), freeze(translations, WORDS.translations), freeze(updates, WORDS.updates),
+  freeze(glossary, WORDS.glossary), freeze(grouprules, WORDS.grouprules), freeze(bias, WORDS.bias)]);

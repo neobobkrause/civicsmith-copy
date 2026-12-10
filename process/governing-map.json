@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5640,
+      "bytes": 5923,
       "header": null,
-      "lines": 53,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -390,6 +390,16 @@
           "subject": "A module's test that walks every other module's",
           "line": 53,
           "key": "process/decisions/arch.md§a module s test that walks every other"
+        },
+        {
+          "subject": "Counsel's version acts and their help, taken into",
+          "line": 54,
+          "key": "process/decisions/arch.md§counsel s version acts and their help taken"
+        },
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 55,
+          "key": "process/decisions/arch.md§the earlier process s one off scripts leave"
         }
       ]
     },
@@ -550,6 +560,22 @@
           "subject": "Committed built files",
           "line": 1,
           "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/counsel-s-version-acts-and-their-help-taken-into-the-conversion-purpose.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1797,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Counsel's version acts and their help, taken into the conversion purpose",
+          "line": 1,
+          "key": "Counsel's version acts and their help, taken into the conversion purpose"
         }
       ]
     },
@@ -918,6 +944,22 @@
           "subject": "The design mock the walk compares against",
           "line": 1,
           "key": "The design mock the walk compares against"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1149,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 1,
+          "key": "The earlier process's one-off scripts leave the reader"
         }
       ]
     },

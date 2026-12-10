@@ -5,15 +5,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { acts, all, ancestor, day, has, lacks, open, panelOf, rowOf, said, squash, textOf, SCREENS } from "./kit.mjs";
+/** @import { El, Holder } from "./kit.mjs" */
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 import { SHELL_OPS } from "../../../src/interface-shell/index.mjs";
 import { WORLD_ORIGIN } from "../store-request/fixtures.mjs";
 import { team, keyed, removing, admins, joined, attempt, reauth, recorded, KEYS, rosterOf, EMPTY_ROSTER, withoutFounder, WAITING, SILENT, ARITH_REFUSED,
          keysOfAMemberWhoLeft, legacyKeys, strangersKeys, removalByStrangers } from "./seed-members.mjs";
 
+/** The buttons of act `op` under `n` that `pred` takes. @param {Holder} n @param {string} op an act's op @param {(b: El) => unknown} [pred] */
 const btn = (n, op, pred = () => true) => acts(n).filter((b) => b.attrs["data-act"] === op && pred(b));
 /** The roster as the owner answers it to `as`. */
 const listed = async (as) => (await as.read("memberlist")).members;
-/** The counts the roster states: the active members and, of them, the administrators. */
+/** The counts the roster states: the active members and, of them, the administrators. @returns {WordVars} the count sentence's fills */
 const countOf = (rows) => { const on = rows.filter((m) => m.status === "active"); return { members: on.length, administrators: on.filter((m) => m.role === "admin").length }; };
 /** A member as the screen names her from the roster: by handle; the founder holding none by the word for it; one it holds no row for by the fallback word. */
 const nameIn = (rows) => (id) => { const m = rows.find((x) => x.member_id === id); return (m && m.handle) || (id === "admin" ? said("member.founder.unnamed") : said("shell.card.member")); };
@@ -21,7 +24,7 @@ const nameIn = (rows) => (id) => { const m = rows.find((x) => x.member_id === id
 const founderActs = (o) => {
   const row = rowOf(o.tree, "admin", said("member.founder.unnamed") + said("member.founder.unnamed.help"));
   assert.ok(row, "her row is drawn");
-  const sib = row.parent.children.filter((c) => c.tag), next = sib[sib.indexOf(row) + 1];
+  const sib = row.parent.children.flatMap((c) => (c.tag !== undefined && c.tag ? [c] : [])), next = sib[sib.indexOf(row) + 1];
   return acts(row).concat(next && /cs-panel/.test(next.attrs.class || "") ? acts(next) : []).map((b) => b.attrs["data-act"]);
 };
 
@@ -71,7 +74,9 @@ test("R1 the roster: each member's handle, cover (to an administrator), role, ca
   has(a, "screen.members.count", countOf(roster));
   assert.ok(!/formerly/i.test(a.html), "no formerly");
   const ana = roster.find((m) => m.member_id === "ana");
-  assert.ok(textOf(rowOf(a.tree, "ana")).includes(said("screen.members.expertise.declared", { label: ana.expertise[0].label })));
+  const anaRow = rowOf(a.tree, "ana");
+  assert.ok(anaRow, "ana's row is drawn");
+  assert.ok(textOf(anaRow).includes(said("screen.members.expertise.declared", { label: ana.expertise[0].label })));
 });
 
 test("R47 to a member who does not administer, Members is a table of members, what each may do and their expertise, with who changes it; no key or keep-away section", async () => {
@@ -83,9 +88,11 @@ test("R47 to a member who does not administer, Members is a table of members, wh
   assert.deepEqual(th, ["column.members.member.name", "column.members.may-do.name", "column.members.expertise.name"].map((k) => said(k)));
   for (const c of ["member", "may-do", "expertise"]) assert.ok(all(m.tree, (e) => e.attrs["data-tip"] === said(`column.members.${c}.shows`)).length, `${c} is explained`);
   const dev = all(m.tree, (e) => e.tag === "tr").find((r) => textOf(r).startsWith("dev"));
+  assert.ok(dev, "dev's row is drawn");
   assert.ok(textOf(dev).includes(said("screen.members.cap.contribute")), "the capabilities in words");
   assert.ok(textOf(dev).includes(said("screen.members.expertise.none")), "an empty expertise is told");
   const lu = all(m.tree, (e) => e.tag === "tr").find((r) => textOf(r).startsWith("lu"));
+  assert.ok(lu, "lu's row is drawn");
   assert.ok(textOf(lu).includes(said("screen.members.cap.all")), "an administrator's row");
   has(m, "screen.members.member.note");
   for (const k of ["screen.members.key.heading", "screen.members.keepaway.heading", "screen.panel.usage.heading"]) lacks(m, k);
@@ -139,6 +146,7 @@ test("R1 each read drawn in its state: still loading, empty, could not read (nev
 });
 
 /* R2's act table (R47: the roster's eleven): every registry act of `members`, the state in which it applies, and where it is drawn. */
+/** @type {[string, string | null][]} each act's op and the row whose panel draws it, null where it is drawn outside a panel */
 const TABLE = [
   ["passwordresetlink", "dev"], ["signerset", null], ["signeradd", null],
   ["memberadd", null], ["membercaps", "dev"], ["memberset", "dev"], ["adminendorse", "kim"], ["adminremove", "lu"], ["expertiseconfirm", "ana"],
@@ -197,7 +205,7 @@ test("R2 the row acts send their owners' arguments: membercaps, memberset, admin
   assert.equal(btn(panelOf(a.tree, "ana"), "expertiseconfirm")[0].attrs["data-label"], "CPA");
   assert.equal(btn(panelOf(a.tree, "dev"), "memberset")[0].attrs["data-status"], "revoked");
   assert.equal(btn(panelOf(a.tree, "old"), "memberset")[0].attrs["data-status"], "active");
-  const body = async (op, opt) => (await a.press(op, opt)).sent[0].body;
+  const body = async (/** @type {string} */ op, opt) => (await a.press(op, opt)).sent[0].body;
   assert.deepEqual(await body("membercaps", { data: { member: "dev" }, values: { "mc-dev-contribute": true, "mc-dev-create_projects": true } }), { memberId: "dev", capabilities: ["contribute", "create_projects"] });
   assert.deepEqual((await t.founder.read("memberlist")).members.find((m) => m.member_id === "dev").capabilities.sort(), ["contribute", "create_projects"], "the owner holds them");
   assert.deepEqual(await body("memberset", { data: { member: "dev", status: "revoked" } }), { memberId: "dev", status: "revoked" });
@@ -255,6 +263,7 @@ test("R12 each row's name is the member's reference (cs.ref member, opening memb
   assert.ok(named.length >= 5);
   for (const m of named) {
     const row = rowOf(a.tree, m.member_id, m.handle);
+    assert.ok(row, `${m.member_id}'s row is drawn`);
     const ref = all(row, (e) => e.tag === "a" && e.attrs.href === "/app/members/" + m.member_id)[0];
     assert.ok(ref && textOf(ref) === m.handle, `${m.member_id}'s name is its reference`);
     assert.ok(!ancestor(ref, (p) => p.tag === "button"), "never inside its panel's control");
@@ -296,7 +305,7 @@ test("R23 More for administrators links group, places and recovery; a member's r
 
 /* R55 (T51; K3807; DEC-330 A74, B5; DEC-332 (4); DEC-335, DEC-336 (7)): the members' signing keys, withdrawn and reactivated, and one registered for a member */
 const keysSection = (o) => all(o.tree, (e) => e.tag === "section" && all(e, (h) => h.tag === "h2").some((h) => textOf(h) === said("screen.members.keys.heading")))[0];
-const keyRow = (o, id) => all(keysSection(o), (e) => e.tag === "li" && e.attrs["data-member"] === id)[0];
+const keyRow = (o, /** @type {string} */ id) => all(keysSection(o), (e) => e.tag === "li" && e.attrs["data-member"] === id)[0];
 
 test("R55 the keys section lists a row for each active member and the founder: who registered each active key and when, the founder named as R51 names her, and no key says so", async () => {
   const t = await keyed(await team());
@@ -326,7 +335,7 @@ test("R55 the keys section lists a row for each active member and the founder: w
 test("R55 Withdraw is offered on another member's active key and never on the viewer's own (she revokes it on account); it sends signerset revoked for that key", async () => {
   const t = await keyed(await team());
   const a = await open("members", { world: t.w, as: t.founder });
-  const withdraw = (id) => btn(keyRow(a, id), "signerset").filter((b) => b.attrs["data-status"] === "revoked");
+  const withdraw = (/** @type {string} */ id) => btn(keyRow(a, id), "signerset").filter((b) => b.attrs["data-status"] === "revoked");
   assert.equal(withdraw("admin").length, 0, "not on her own key");
   for (const id of ["dev", "lu", "rosa"]) assert.equal(withdraw(id).length, 1, id);
   assert.ok(textOf(withdraw("dev")[0]).startsWith(said("screen.members.signer.withdraw", { handle: "dev" })));
@@ -488,11 +497,14 @@ test("R29 Administrators and Active members count the roster as listed, the foun
 test("R29 control: a member with no expertise shows no Expertise, and an empty cell draws nothing", async () => {
   const t = await team();
   const a = await open("members", { world: t.w, as: t.founder });
-  const cells = (key) => all(rowOf(a.tree, key), (e) => e.tag === "td").map((c) => textOf(c).trim());
+  /** @param {string} key a member's id */
+  const cells = (key) => { const row = rowOf(a.tree, key); assert.ok(row, `${key}'s row is drawn`); return all(row, (e) => e.tag === "td").map((c) => textOf(c).trim()); };
   const expertise = (key) => cells(key)[5];   // handle, cover, role, may do, status, expertise (then the projects, R47)
   assert.equal(expertise("dev"), "", "dev declared nothing: the cell is empty");
   assert.ok(expertise("ana").includes("CPA"), "ana declared CPA");
-  assert.ok(!textOf(rowOf(a.tree, "dev")).match(/undefined|null/));
+  const devRow = rowOf(a.tree, "dev");
+  assert.ok(devRow, "dev's row is drawn");
+  assert.ok(!textOf(devRow).match(/undefined|null/));
 });
 
 test("R35, R51 a claimed team with no founder handle held draws her row from the roster, handle null: Active members 2, Administrators 1 with one other member; never named by admin", async () => {
@@ -525,12 +537,16 @@ test("R35 control: with her handle held her row draws it, in her own session and
   const rows = await listed(t.founder);
   assert.equal(rows.find((m) => m.member_id === "admin").handle, "founder");
   const mine = await open("members", { world: t.w, as: t.founder });
-  assert.ok(textOf(rowOf(mine.tree, "admin", "founder")).includes("founder"));
+  const mineRow = rowOf(mine.tree, "admin", "founder");
+  assert.ok(mineRow, "her row is drawn to her");
+  assert.ok(textOf(mineRow).includes("founder"));
   assert.ok(!mine.text.includes(said("member.founder.unnamed.help")), "no explanation once she has a handle");
   // a roster that answers her row with her handle names her to every reader
   const other = await open("members", { world: t.w, as: t.rosa });
   has(other, "screen.members.count", countOf(await listed(t.rosa)));
-  assert.ok(textOf(rowOf(other.tree, "admin", "founder")).includes("founder"));
+  const otherRow = rowOf(other.tree, "admin", "founder");
+  assert.ok(otherRow, "her row is drawn to another reader");
+  assert.ok(textOf(otherRow).includes("founder"));
   assert.ok(!other.text.includes(said("member.founder.unnamed.help")));
 });
 
@@ -630,7 +646,9 @@ test("R63 control: no withdrawal for an expertise already withdrawn, nor to a me
   await t.founder.act("expertiseconfirm", { body: { memberId: "ana", label: "CPA" } });
   const confirmed = await open("members", { world: t.w, as: t.dev });
   assert.deepEqual(acts(confirmed.tree), []);
-  assert.ok(textOf(all(confirmed.tree, (e) => e.tag === "tr").find((r) => textOf(r).startsWith("ana"))).includes(said("screen.members.expertise.confirmed", { label: "CPA" })), "the member reads it confirmed");
+  const anaConfirmed = all(confirmed.tree, (e) => e.tag === "tr").find((r) => textOf(r).startsWith("ana"));
+  assert.ok(anaConfirmed, "ana's row is drawn");
+  assert.ok(textOf(anaConfirmed).includes(said("screen.members.expertise.confirmed", { label: "CPA" })), "the member reads it confirmed");
   await t.founder.act("expertisewithdraw", { body: { memberId: "ana", label: "CPA", reason: "no longer practises" } });
   const a = await open("members", { world: t.w, as: t.founder, subject: "ana" });
   assert.deepEqual(btn(a.tree, "expertisewithdraw"), []);
@@ -665,6 +683,7 @@ test("R71 a member's name is a reference to their handle, not to the id they wer
   await t.founder.act("expertiseconfirm", { body: { memberId: "journeys-newcomer", label: "CPA" } });
   const a = await open("members", { world: t.w, as: t.founder, subject: "jrn-newcomer" });
   const row = rowOf(a.tree, "journeys-newcomer", "jrn-newcomer");
+  assert.ok(row, "the newcomer's row is drawn");
   const refs = all(row, (e) => e.tag === "a" && /^\/app\/members\//.test(e.attrs.href || ""));
   assert.deepEqual(refs.map((e) => e.attrs.href), ["/app/members/jrn-newcomer"], "the address carries the handle");
   assert.ok(!all(a.tree, (e) => e.tag === "a" && e.attrs.href === "/app/members/journeys-newcomer").length, "never the id");
@@ -674,12 +693,15 @@ test("R71 a member's name is a reference to their handle, not to the id they wer
   const old = await open("members", { world: t.w, as: t.founder, subject: "journeys-newcomer" });
   assert.ok(btn(panelOf(old.tree, "journeys-newcomer"), "expertisewithdraw").length);
   // control: a member whose handle equals their id is unchanged
-  assert.ok(all(rowOf(a.tree, "ana", "ana"), (e) => e.tag === "a" && e.attrs.href === "/app/members/ana").length);
+  const anaRow = rowOf(a.tree, "ana", "ana");
+  assert.ok(anaRow, "ana's row is drawn");
+  assert.ok(all(anaRow, (e) => e.tag === "a" && e.attrs.href === "/app/members/ana").length);
 });
 
 test("R72 choosing the grant that includes administering draws the confirmation and sends nothing; Go back sends nothing and unticks it; Make them an administrator sends the declared fields; a grant without administering sends at once (control)", async () => {
   const t = await admins(3);
   const a = await open("members", { world: t.w, as: t.founder });
+  /** @type {{[id: string]: string}} each field's id and what is typed in it */
   const fill = { "mi-id": "lee", "mi-cover": "Lee from 62nd" };
   const caps = (vocab) => [...vocab, "administer"];
   const idx = caps((await t.founder.read("whoami")).vocabulary).indexOf("administer");
@@ -727,7 +749,9 @@ test("R2 C89: inviting a third administrator is a proposal the plane records: it
   await reauth(t.founder);
   const a = await open("members", { world: rec.world, as: t.founder });
   const idx = [...(await t.founder.read("whoami")).vocabulary, "administer"].indexOf("administer");
-  for (const [id, v] of Object.entries({ "mi-id": "lee", "mi-cover": "Lee from 62nd" })) a.b.doc.getElementById(id).value = v;
+  /** @type {{[id: string]: string}} each field's id and what is typed in it */
+  const fill = { "mi-id": "lee", "mi-cover": "Lee from 62nd" };
+  for (const [id, v] of Object.entries(fill)) a.b.doc.getElementById(id).value = v;
   await a.tick("mi-caps-" + idx, true);
   await a.tick("mi-ok-0", true);
   const before = a.p.requests.filter((r) => r.op === "memberlist").length;
@@ -748,7 +772,9 @@ test("R2 C89: inviting a third administrator is a proposal the plane records: it
   assert.ok(a.text.includes("Lee from 62nd") || rowOf(a.tree, "lee"), "the proposed member is in the roster");
   // control: any other refusal is drawn as one (an id the team already holds, for an administrator)
   const b = await open("members", { world: t.w, as: t.founder });
-  for (const [id, v] of Object.entries({ "mi-id": "dev", "mi-cover": "Lee" })) b.b.doc.getElementById(id).value = v;
+  /** @type {{[id: string]: string}} each field's id and what is typed in it */
+  const taken = { "mi-id": "dev", "mi-cover": "Lee" };
+  for (const [id, v] of Object.entries(taken)) b.b.doc.getElementById(id).value = v;
   await b.tick("mi-caps-" + idx, true);
   await b.tick("mi-ok-0", true);
   await b.press("memberadd", {});

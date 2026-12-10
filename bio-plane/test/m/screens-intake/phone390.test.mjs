@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
-import { members, openWorld, fill, press as pressAct, DOCUMENT_STUB } from "./page.mjs";
+import { members, openWorld, fill, press as pressAct, DOCUMENT_STUB, SHELL_SCREENS } from "./page.mjs";
 
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
@@ -86,13 +86,15 @@ async function measure(path, width, interact = async () => {}, at = null) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
-  const html = interfacePage(SCREENS), script = interfaceScript(SCREENS);
+  const html = interfacePage(SHELL_SCREENS), script = interfaceScript(SHELL_SCREENS);
   const browser = await pw.chromium.launch({ executablePath: EXE });
   try {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
     await ctx.addInitScript((session) => localStorage.setItem("bio-session", session), JSON.stringify(at.as.session));
     const { door } = at.world.boot(at.as);
     const page = await ctx.newPage();
+    /* the browser's clock starts at the world's, so the session the world dated is current on the page (as interface-shell's boot takes `now`) */
+    await page.clock.install({ time: at.world.now() });
     await page.route("**/*", async (r) => {
       const u = new URL(r.request().url());
       if (u.pathname.startsWith("/app/assets/")) {

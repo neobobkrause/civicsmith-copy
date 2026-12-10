@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 import { openWorld, members, text, main, btn, fill, press, ok, refused, rawKeys, word, hasWord, says, saysIn, dayOf } from "./page.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 import { makeZip } from "../../make-zip.mjs";
+/** @import { ZipEntry } from "../../make-zip.mjs" */
 
 /* The scene is the real store's: an archive is fetched from an address the world's network answers (an environment double) and opened by the owner's own `acquire` (acquisition
    lists and cuts its entries out); the files a member then keeps are held by her own acts (the recipe `hold`), so the owner states them filed under their documents; a file held
    before the archive came is the owner's `already_held`; an entry locked with a password is its `not_filed`; a name that climbs out of its folder is its `path_unsafe`. */
 const CAN = ["contribute", "create_projects"];
 const BODY = { agenda: "Agenda of the meeting.\n", staff: "Staff report text.\n", resolution: "Resolution text, adopted.\n", exhibit: "Exhibit A.\n" };
+/** @returns {ZipEntry[]} */
 const entriesOf = () => [
   { name: "01_Agenda.pdf", data: BODY.agenda }, { name: "02_Staff report.pdf", data: BODY.staff }, { name: "03_Resolution.pdf", data: BODY.resolution },
   { name: "04_Attachments/", data: "", method: 0 }, { name: "04_Attachments/Exhibit A.pdf", data: BODY.exhibit },
@@ -24,7 +26,8 @@ async function scene({ entries = entriesOf(), earlier = "03_Resolution.pdf", kep
   t.world.script("https://files.example/", () => new Response(zip, { headers: { "content-type": "application/zip" } }));
   const opened = await t.mai.act("acquire", { body: { locator: "https://files.example/packet.zip" } });
   const sha = opened.document.capture.sha256;
-  const bodyOf = (name) => entries.find((e) => e.name === name).data;
+  /** @param {string} name an entry's name in the archive */
+  const bodyOf = (name) => { const e = entries.find((x) => x.name === name); if (!e) throw new Error("no entry " + name); return e.data; };
   const bundles = {};
   for (const name of kept) bundles[name] = (await t.world.recipes.hold(t.mai, name.split("/").pop(), bodyOf(name), project)).bundle;
   const list = async (query = {}) => t.mai.read("archivelist", { query: { archive: sha, ...query } });

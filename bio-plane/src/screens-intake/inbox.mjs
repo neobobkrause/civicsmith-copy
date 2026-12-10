@@ -41,7 +41,7 @@ function renderInbox(cs, view) {
     return s.state === "ok" && s.value && typeof s.value.sourceId === "string" ? s.value.sourceId : s.state === "loading" ? undefined : null;
   };
   const rungs = ["unknown", "same", "partly", "group", "public"];
-  const NAMED = { unknown: 0, same_knocker: 1, partly_known: 2, known_to_group: 3, publicly_known: 4 };
+  const named = (k) => (k === "unknown" ? 0 : k === "same_knocker" ? 1 : k === "partly_known" ? 2 : k === "known_to_group" ? 3 : k === "publicly_known" ? 4 : undefined);
   /* R12: a pulled knock stands at its source's rung (`sourcerung`); one not yet in the record at "Same knocker" when the
      secret proved it (a pseudonym), else "Unknown" */
   const ladder = (at) => `<div class="cs-ladder" data-ladder="ident" role="list" aria-label="${cs.w("screen.inbox.ladder")}">`
@@ -70,7 +70,7 @@ function renderInbox(cs, view) {
     let at = k.pseudonym || k.knocker_digest ? 1 : 0;
     if (src) {
       const r = later(`rung:${src}`, "sourcerung", { source_id: src });
-      if (r.state === "ok" && Number.isFinite(NAMED[r.value.rung])) at = NAMED[r.value.rung];
+      if (r.state === "ok" && Number.isFinite(named(r.value.rung))) at = named(r.value.rung);
     }
     /* R12: the sources `to` may name: those the group's other pulled knocks read through `sourceof`, the same knocker's
        first, at most 20, this knock's own left out */
@@ -141,7 +141,7 @@ async function donePull(view, answer, cs) {
       const r = got && typeof got.result === "object" && got.result ? got.result : got;
       const md = r && typeof r["bundle.md"] === "string" ? r["bundle.md"].split(/\n---\s*\n/)[0] : "";
       const m = /^title:\s*(.*?)\s*$/m.exec(md || "");
-      title = m ? m[1].replace(/^["']|["']$/g, "") : "";
+      title = m ? (m[1] || "").replace(/^["']|["']$/g, "") : "";
     }
     cs.set("holder", { id: typeof a.holder === "string" ? a.holder : null, title });
     cs.set("pulled", "held");

@@ -58,7 +58,7 @@ test("the shell serves the screens: interfacePage passes its R21 check, and the 
   const t = await teamNamed("full");
   const tables = { translations: { translations: t.only } };
   for (const s of SCREENS) {
-    const o = await open(s.id, { world: t.w, as: t.founder, table: tables[s.id], subject: s.id === "translations" ? "es" : null });
+    const o = await open(s.id, { world: t.w, as: t.founder, table: s.id === "translations" ? tables.translations : undefined, subject: s.id === "translations" ? "es" : null });
     assert.ok(o.text.includes(said(`screen.${s.id}.name`)), `${s.id} drawn`);
     assert.ok(!o.tree.children.some((c) => c.attrs && c.attrs["data-state"] === "failed"), `${s.id}'s render ran from its source`);
   }
@@ -77,9 +77,17 @@ test("R39 words by key: the module holds no row, every key it reads is a word of
   const reads = READS();
   /* the design's reads list for this module also names keys of screens and acts that are another module's or are owed and not yet
      built: the acts `captureupload*` (screens-intake's), the AI and install pages the registry marks owed, and `plan`'s writing help
-     (screens-action's). None of them is drawn here, and this module draws no key to satisfy the list (SCREENS-SETTINGS #19, K5148):
+     (screens-action's); and, by ARCH's correction (screens-settings #3), the act help affordances' act-help holds (`authority`, `leggrade`,
+     `ruleservicesstate`, `signerknown` and the five `standard*` acts), `act.linecurrentthrough.does` (screens-investigate's person page),
+     and the titles' purposes the shell draws for `about-knocker` (screens-intake's) and `objective` (screens-inquiry's); and three keys of
+     the design's list that no module draws yet, beside the owed ones (`act.counselpacketexport.does`, `act.counselpacketread.does`,
+     `act.factconfirm.label.setup`; whether owed or stale is placed for later, ARCH, screens-settings #3). None of them
+     is drawn here, and this module draws no key to satisfy the list (SCREENS-SETTINGS #19, K5148):
      a key of the list that `KEYS` lacks must be of that kind, and every other key of the list is in `KEYS` */
-  const NOT_DRAWN_HERE = [/^act\.captureupload[a-z]+\.does$/, /^act\.owed_(ai|install)[a-z]+\.does$/, /^screen\.ai[a-z]+\.(name|purpose)$/, /^act\.writinghelp\.label\.plan$/];
+  const NOT_DRAWN_HERE = [/^act\.captureupload[a-z]+\.does$/, /^act\.owed_(ai|install)[a-z]+\.does$/, /^screen\.ai[a-z]+\.(name|purpose)$/, /^act\.writinghelp\.label\.plan$/,
+    /^act\.(authority|leggrade|ruleservicesstate|signerknown|standardadoption|standardbenchmark|standardimpose|standardinforcethrough|standardinforcethroughwithdraw)\.does$/,
+    /^act\.linecurrentthrough\.does$/, /^screen\.(about-knocker|objective)\.purpose$/,
+    /^act\.counselpacket(export|read)\.does$/, /^act\.factconfirm\.label\.setup$/];
   const elsewhere = (k) => NOT_DRAWN_HERE.some((re) => re.test(k));
   for (const k of reads.reads) assert.ok(KEYS.includes(k) || elsewhere(k), `${k} is a key this module reads, or one of another module's`);
   for (const k of KEYS) assert.ok(hasWord(k), `${k} is a word`);

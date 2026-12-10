@@ -43,10 +43,10 @@ function renderAbout(cs, view) {
     const roster = D.members && D.members.state === "ok" && D.members.value && Array.isArray(D.members.value.members) ? D.members.value.members : [];
     const people = D.people && D.people.state === "ok" && D.people.value && Array.isArray(D.people.value.rows) ? D.people.value.rows : [];
     /* the ladder at the source's rung (sourcerung): same knocker when the secret proved it, else unknown */
-    const NAMED = { unknown: 0, same_knocker: 1, partly_known: 2, known_to_group: 3, publicly_known: 4 };
+    const named = (k) => (k === "unknown" ? 0 : k === "same_knocker" ? 1 : k === "partly_known" ? 2 : k === "known_to_group" ? 3 : k === "publicly_known" ? 4 : undefined);
     const rungs = ["unknown", "same", "partly", "group", "public"];
     let at = 0;
-    if (source) { const r = later(`rung:${source}`, "sourcerung", { source_id: source }); if (r.state === "ok" && r.value && Number.isFinite(NAMED[r.value.rung])) at = NAMED[r.value.rung]; }
+    if (source) { const r = later(`rung:${source}`, "sourcerung", { source_id: source }); if (r.state === "ok" && r.value && Number.isFinite(named(r.value.rung))) at = named(r.value.rung); }
     const ladder = `<div class="cs-ladder" data-ladder="ident" role="list" aria-label="${cs.w("screen.inbox.ladder")}">`
       + rungs.map((r, i) => `<span role="listitem" class="${i <= at ? "on" : ""}"${i === at ? ' aria-current="step"' : ""}>${cs.w(`screen.inbox.ladder.${r}`)}</span>`).join("")
       + `</div><p class="mk-small muted">${cs.w("screen.inbox.ladder.basis")}</p>`;
@@ -55,14 +55,16 @@ function renderAbout(cs, view) {
     const consented = new Set(pub && pub.state === "ok" && pub.value && Array.isArray(pub.value.entries) ? pub.value.entries.filter((e) => e && e.basis === "consent").map((e) => e.entry) : []);
     const attrWord = (a) => (["occupation", "employer", "role"].includes(a) ? cs.w("screen.about-knocker.attribute." + a) : "");
     const howWord = { self: "screen.about-knocker.how.self", filing: "screen.about-knocker.how.opt.filing", third_party: "screen.about-knocker.how.third", hostile: "screen.about-knocker.how.hostile" };
+    const howOf = (h) => (h === "filing" ? howWord.filing : h === "third_party" ? howWord.third_party : h === "hostile" ? howWord.hostile : howWord.self);
     const toWord = { member: "screen.about-knocker.audience.member", group: "screen.about-knocker.knownto.group", public: "screen.about-knocker.audience.public" };
+    const toOf = (h) => (h === "member" ? toWord.member : h === "public" ? toWord.public : toWord.group);
     const label = (e) => e.kind === "attribute" ? attrWord(e.attribute) : e.kind === "name" ? cs.w("screen.about-knocker.kind.name") : cs.w("screen.about-knocker.kind.link");
     const known = current.map((e) => {
       if (e.how === "hostile")
         return cs.row(cs.icon("flagged"), cs.w("screen.about-knocker.hostile.claim", { name: { html: `<span class="mk-data">${cs.esc(e.claimed_by || "")}</span>` }, date: { html: e.claimed_at ? cs.date(e.claimed_at) : "" } }), "", cs.w(howWord.hostile));
       const value = typeof e.value === "string" ? `: <span class="mk-data">${cs.esc(e.value)}</span>` : "";
-      const meta = [cs.w(howWord[e.how] || howWord.self), cs.w(toWord[e.knownTo] || toWord.group), consented.has(e.entry) ? cs.w("screen.about-knocker.consent.members") : ""].filter(Boolean).join(" · ");
-      return cs.row(cs.icon("person"), `<b>${label(e)}${value}</b>${e.recorded === false ? ` · ${cs.w(toWord[e.knownTo] || toWord.group)}, ${cs.w("screen.about-knocker.notrecorded")}` : ""}`, "", meta);
+      const meta = [cs.w(howOf(e.how)), cs.w(toOf(e.knownTo)), consented.has(e.entry) ? cs.w("screen.about-knocker.consent.members") : ""].filter(Boolean).join(" · ");
+      return cs.row(cs.icon("person"), `<b>${label(e)}${value}</b>${e.recorded === false ? ` · ${cs.w(toOf(e.knownTo))}, ${cs.w("screen.about-knocker.notrecorded")}` : ""}`, "", meta);
     }).join("");
     /* the form to record one more entry */
     const members = roster.filter((m) => m && m.member_id).map((m) => ({ value: m.member_id, text: String(m.handle || m.member_id) }));
