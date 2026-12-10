@@ -64,7 +64,9 @@ export async function seedEdition(ctx, caseId, edition = 1, { env = null, materi
   if (!inq.ok) throw new Error("inquiry " + JSON.stringify(inq).slice(0, 300));
   const head = record.head(F);
   if (!head) throw new Error(`no head for ${F}`);
-  const pin = head.bundleSha, rows = [];
+  const pin = head.bundleSha;
+  /** @type {unknown[]} the rows case-grammar writes as the `materials:` block */
+  const rows = [];
   for (let i = 0; i < materials; i++) {
     const bytes = new Uint8Array(kib * 1024);
     for (let o = 0; o < bytes.length; o += 65536) crypto.getRandomValues(bytes.subarray(o, Math.min(o + 65536, bytes.length)));

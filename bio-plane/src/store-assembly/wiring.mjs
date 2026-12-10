@@ -106,6 +106,7 @@ export function rosterReads({ sql, sight = viewerPredicate }) {
 export function officePorts(instanceSetup) {
   /** @param {"officeOf" | "officeEntityOf"} name @param {...unknown} a */
   const ask = (name, ...a) => {
+    /** @type {OfficeReads | null | undefined} */
     let s;
     try { s = instanceSetup(); } catch { return null; }
     if (!s || typeof s[name] !== "function") return null;
@@ -153,6 +154,7 @@ export function retrievalTerms({ standards, lines, sql }) {
       if (!at) return [];
       const offices = [...sql().exec(`SELECT DISTINCT r.entity_id AS id FROM resolutions r JOIN entities e
                                         ON e.entity_id = r.entity_id WHERE r.bundle_id = ? AND e.kind = 'office'`, bundleId)];
+      /** @type {string[]} */
       const out = [];
       for (const { id } of offices) {
         const h = lines().holderAt({ office: id, at, viewer: MACHINE_VIEWER });

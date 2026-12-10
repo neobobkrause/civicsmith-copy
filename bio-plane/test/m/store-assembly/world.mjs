@@ -204,10 +204,9 @@ function rangeOf(size, r) {
 /** R90: an in-memory bucket over `objects` (key → held object), with R2's `head`, `get` (`range`), `put`, `delete`, `list` and
  *  multipart upload.
  *  @param {Map<string, HeldObject>} [objects] @returns {MemoryBucket} */
-export function memoryBucket(objects = new Map()) {
+export function memoryBucket(objects = new Map(/** @type {Array<[string, HeldObject]>} */ ([]))) {
   let etags = 0;
-  /** @type {Map<string, {key: string, parts: Map<number, Uint8Array>, opts: PutOptions}>} */
-  const uploads = new Map();
+  const uploads = new Map(/** @type {Array<[string, {key: string, parts: Map<number, Uint8Array>, opts: PutOptions}]>} */ ([]));
   /** @param {Uint8Array} bytes @param {PutOptions} [opts] @returns {HeldObject} */
   const hold = (bytes, opts = {}) => ({ bytes, etag: `w${++etags}`, uploaded: new Date(), httpMetadata: opts.httpMetadata ?? {},
                                         customMetadata: opts.customMetadata ?? {} });
@@ -268,7 +267,7 @@ export function memoryBucket(objects = new Map()) {
     /** @param {string} key @param {PutOptions} [opts] */
     async createMultipartUpload(key, opts = {}) {
       const uploadId = `u${uploads.size + 1}-${++etags}`;
-      uploads.set(uploadId, { key, parts: new Map(), opts });
+      uploads.set(uploadId, { key, parts: new Map(/** @type {Array<[number, Uint8Array]>} */ ([])), opts });
       return upload(key, uploadId);
     },
     /** @param {string} key @param {string} uploadId */
@@ -360,8 +359,7 @@ async function claimOver(store, { password, handle = null } = {}) {
   return result;
 }
 
-/** @type {Map<string, Promise<{bytes: Uint8Array, objects: Map<string, HeldObject>, founder: WorldFounder | null, ms: number}>>} */
-const BASES = new Map();   /* one base for each kind: claimed or not, and the installer's name for the instance (null: none bound) */
+const BASES = new Map(/** @type {Array<[string, Promise<{bytes: Uint8Array, objects: Map<string, HeldObject>, founder: WorldFounder | null, ms: number}>]>} */ ([]));   /* one base for each kind: claimed or not, and the installer's name for the instance (null: none bound) */
 let printed = false;
 /** @param {number} t0 */
 const ms = (t0) => Math.round(performance.now() - t0);
@@ -374,7 +372,7 @@ function baseOf(claimed, instanceName) {
   if (!built) BASES.set(kind, built = (async () => {
     const t0 = performance.now();
     const db = new DatabaseSync(":memory:");
-    const objects = new Map();
+    const objects = new Map(/** @type {Array<[string, HeldObject]>} */ ([]));
     const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: memoryBucket(objects), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), BIO_NOW_MS: WORLD_NOW };
     const { store } = await assembled(db, env);
     let founder = null;
