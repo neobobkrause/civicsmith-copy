@@ -46,7 +46,8 @@ import { WIZARD_SCRIPTS_CHECKS } from "./checks.mjs";
 
 /** @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list handed in, read item by item. @typedef {readonly unknown[]} HandedList */
+/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is HandedList} */
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @param {number} [max] @returns {string | null} */
 const line = (v, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);

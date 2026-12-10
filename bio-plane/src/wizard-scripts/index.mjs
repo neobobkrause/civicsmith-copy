@@ -47,7 +47,7 @@ import { FRONT_DOORS, ELSEWHERE_DOOR } from "./front-doors.mjs";
 import { START_ROUTES, matchesOf, proposeStart } from "./start.mjs";
 import { helpRefusedActs, writingHelpAt, FIRSTHAND_ACTS, TOLD_MAX, WRITING_HELP_NAMED, KEPT_AWAY } from "./writing-help.mjs";
 import { word } from "../setup-words/index.mjs";
-/** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row, MintExhausted } from '../record-core/index.mjs' */
+/** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row, MintExhausted, TableEntry } from '../record-core/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
 /** @import { FilingTemplates } from '../filing-templates/index.mjs' */
@@ -65,6 +65,10 @@ import { word } from "../setup-words/index.mjs";
  *  object is read member by member. @typedef {string | number | boolean | null | JsonList | JsonFields} Json */
 /** @typedef {Json[]} JsonList */
 /** A JSON object, member by member. @typedef {{[key: string]: Json}} JsonFields */
+/** A list, read item by item, as `Array.isArray` finds it (R2: what this module wrote, or what a caller hands in through
+ *  its own items). @typedef {readonly Json[]} JsonItems */
+/** A set, as `instanceof Set` finds it, read item by item. @typedef {ReadonlySet<unknown>} HeldSet */
+/** A set of names as a registration keeps it. @typedef {ReadonlySet<string>} NameSet */
 /** R2: a draft's source in canonical form: exactly one of the three.
  *  @typedef {{text: string, template?: undefined, machine?: undefined} | {template: string, text?: undefined, machine?: undefined}
  *    | {machine: string, text?: undefined, template?: undefined}} StepDraft */
@@ -327,12 +331,10 @@ const isMembers = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const isFn = (v) => typeof v === "function";
 /** A JSON object with no member. @type {JsonFields} */
 const EMPTY_FIELDS = {};
-/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is readonly Json[]} */
+/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is JsonItems} */
 const isList = (v) => Array.isArray(v);
-/** A set (`instanceof Set`). @param {unknown} v @returns {v is ReadonlySet<unknown>} */
+/** A set (`instanceof Set`). @param {unknown} v @returns {v is HeldSet} */
 const isSet = (v) => v instanceof Set;
-/** @param {unknown} v @returns {v is string} */
-const isText = (v) => typeof v === "string";
 /** @param {unknown} v @param {number} max @returns {boolean} */
 const oneLine = (v, max) => typeof v === "string" && !!v.trim() && v.trim().length <= max && !/[\n\r]/.test(v) && !WELL_FORMED.test(v);
 /** @param {unknown} v @param {number} max @param {number} [min] @returns {boolean} */
@@ -386,9 +388,13 @@ function canonicalDraft(d) {
   const key = keys[0];
   if (keys.length !== 1 || key === undefined || !DRAFT_SOURCES.some((k) => k === key)) return null;
   const v = d[key];
-  if (key === "text") return typeof v === "string" ? { text: v } : null;
+  if (key === "text") {
+    if (typeof v !== "string") return null;
+    return { text: v };
+  }
   if (typeof v !== "string" || !v.trim()) return null;
-  return key === "template" ? { template: v.trim() } : { machine: v.trim() };
+  if (key === "template") return { template: v.trim() };
+  return { machine: v.trim() };
 }
 /* A step in canonical form: R2's keys in R2's order, `act` null when none, `draft` and `via` only when present (so a
    step without them hashes as it did before `via`, T34). */
@@ -449,8 +455,8 @@ function stepShape(steps) {
 /** A list of names as a registration hands it: a set's texts; a list's texts and each object's `op` (else `name`); an
  *  object's keys. @param {unknown} v @returns {Set<string>} */
 const nameSet = (v) => {
-  if (isSet(v)) return new Set([...v].filter(isText));
-  if (isList(v)) return new Set(v.map((x) => (typeof x === "string" ? x : isObj(x) ? x.op ?? x.name ?? null : null)).filter(isText));
+  if (isSet(v)) return new Set([...v].filter((x) => typeof x === "string"));
+  if (isList(v)) return new Set(v.map((x) => (typeof x === "string" ? x : isObj(x) ? x.op ?? x.name ?? null : null)).filter((x) => typeof x === "string"));
   if (isObj(v)) return new Set(Object.keys(v));
   return new Set();
 };
@@ -674,7 +680,7 @@ function emptyMap() {
 function missing(what) { throw new TypeError(`wizard-scripts: ${what} is missing`); }
 /** The screens as `normaliseRegistration` keeps them (`instanceof Map`). @param {unknown} v @returns {v is ScreenActs} */
 function isScreenActs(v) { return v instanceof Map; }
-/** A set of names as a registration keeps it (`instanceof Set`). @param {unknown} v @returns {v is ReadonlySet<string>} */
+/** A set of names as a registration keeps it (`instanceof Set`). @param {unknown} v @returns {v is NameSet} */
 function isNameSet(v) { return v instanceof Set; }
 
 /** R14 (pure; the plane's release suite): each required script of the library that R12 refuses, with its first
@@ -702,7 +708,7 @@ export function requiredFailures({ screens = [], ops = null, machineRefused = []
 /** @param {unknown} v @returns {Pointer | null} */
 function pointerOf(v) {
   if (!isObj(v) || !isList(v.places) || !isList(v.pointers)) return null;
-  const places = v.places.filter(isText), pointers = v.pointers.filter(isObj);
+  const places = v.places.filter((x) => typeof x === "string"), pointers = v.pointers.filter(isObj);
   if (places.length !== v.places.length || pointers.length !== v.pointers.length) return null;
   return { places, pointers };
 }
@@ -788,8 +794,8 @@ export class WizardScripts {
   #keptAway() {
     try {
       if (typeof this.accounts === "function") this.accounts = this.accounts();
-      const read = this.accounts ? this.accounts.aiKeptAway : undefined;
-      return isFn(read) ? read.call(this.accounts, { use: KEEP_AWAY_USE }) : KEPT_AWAY_UNREADABLE;
+      const accounts = this.accounts;
+      return accounts && isFn(accounts.aiKeptAway) ? accounts.aiKeptAway({ use: KEEP_AWAY_USE }) : KEPT_AWAY_UNREADABLE;
     } catch { return KEPT_AWAY_UNREADABLE; }
   }
 
@@ -889,10 +895,9 @@ export class WizardScripts {
   /** @param {Script} s @param {Ended} ended @param {{version?: string}} [extra] @returns {WizardRefusal} */
   #ended(s, ended, extra) {
     /* DEC-49 REGION is-wizard-ended */
-    /** @type {RefusalFields} */
-    const fields = extra && extra.version !== undefined ? { script: s.id, version: extra.version, ended } : { script: s.id, ended };
-    return refuse("WIZARD_ALREADY_ENDED", ended.ending === "retired" ? word("wizard-scripts.refusal.script_already_retired") : word("wizard-scripts.refusal.version_already_withdrawn"),
-                  fields);
+    const why = ended.ending === "retired" ? word("wizard-scripts.refusal.script_already_retired") : word("wizard-scripts.refusal.version_already_withdrawn");
+    if (extra && extra.version !== undefined) return refuse("WIZARD_ALREADY_ENDED", why, { script: s.id, version: extra.version, ended });
+    return refuse("WIZARD_ALREADY_ENDED", why, { script: s.id, ended });
     /* END DEC-49 REGION is-wizard-ended */
   }
   /** @param {{step: number | null, why: string}} bad @returns {WizardRefusal} */
@@ -1123,7 +1128,8 @@ export class WizardScripts {
   /** @param {string | null} a @returns {{adopted_base?: string, adopted?: string}} */
   static #adoptedView(a) {
     if (!a) return {};
-    return a.startsWith(BASE_ADOPTION) ? { adopted_base: a.slice(BASE_ADOPTION.length) } : { adopted: a };
+    if (a.startsWith(BASE_ADOPTION)) return { adopted_base: a.slice(BASE_ADOPTION.length) };
+    return { adopted: a };
   }
 
   /* ================================================================ proposals (R5) */
@@ -1219,9 +1225,12 @@ export class WizardScripts {
   #templateOffered(ref, viewer, project = null) {
     const templates = this.templates;
     if (!templates || typeof ref !== "string") return false;
-    const asked = ref.startsWith("@") ? { name: ref, ...(project ? { project } : NOTHING) }
-      : ref.includes("@") ? { template: ref.split("@")[0], version: ref.split("@")[1] } : { template: ref, version: null };
-    const r = this.#call(() => templates.offeredVersion({ ...asked, viewer }));
+    /* each request written in place, its members in the order asked: a handle (with the project, when there is one), an
+       `<id>@<n>` ref split into template and version, or a template's id */
+    const handle = ref.startsWith("@"), split = !handle && ref.includes("@");
+    const template = split ? ref.split("@")[0] : ref, version = split ? ref.split("@")[1] : null;
+    const r = this.#call(() => (handle ? (project ? templates.offeredVersion({ name: ref, project, viewer }) : templates.offeredVersion({ name: ref, viewer }))
+      : split ? templates.offeredVersion({ template, version, viewer }) : templates.offeredVersion({ template: ref, version: null, viewer })));
     return !!r && r.ok === true;
   }
   /* The offered scripts `viewer` may see, each `{s, n, steps}`. */
@@ -1477,8 +1486,14 @@ export class WizardScripts {
     this.sql.exec(`INSERT INTO wiz_revisions (script_id, version, bundle_id, steps, sha, author, author_name, adopted, at)
                    VALUES (?,?,?,?,?,?,?,?,?)`, s.id, n, s.bundle_id, json(canon), sha, member, who,
                   p ? p.proposal_id : b ? `${BASE_ADOPTION}${b.version}` : null, at);
-    return { ok: true, version: versionId(s.id, n), sha, state: "draft", ...(p ? { adopted: p.proposal_id } : NOTHING),
-             ...(b ? { adopted_base: b.version } : NOTHING),
+    /* what the revision adopted, each member only when present (`NOTHING` adds none) */
+    /** @type {{adopted?: string, adopted_base?: string}} */
+    let adopted = NOTHING;
+    if (p) adopted = { adopted: p.proposal_id };
+    /** @type {{adopted?: string, adopted_base?: string}} */
+    let adoptedBase = NOTHING;
+    if (b) adoptedBase = { adopted_base: b.version };
+    return { ok: true, version: versionId(s.id, n), sha, state: "draft", ...adopted, ...adoptedBase,
              revisions: numOf(this.#one(`SELECT COUNT(*) AS c FROM wiz_revisions WHERE script_id=? AND version=?`, s.id, n)?.c) };
   }
 
@@ -1755,10 +1770,19 @@ export class WizardScripts {
   }
   /** @param {VersionView} view @param {Script} s @returns {VersionListed} */
   #listed(view, s) {
+    /* the optional members, each only when present (`NOTHING` adds none) */
+    /** @type {{updated_by?: string, ended?: Ended, retired?: Ending}} */
+    let updated = NOTHING;
+    if (view.updated_by) updated = { updated_by: view.updated_by };
+    /** @type {{updated_by?: string, ended?: Ended, retired?: Ending}} */
+    let ended = NOTHING;
+    if (view.ended) ended = { ended: view.ended };
+    /** @type {{updated_by?: string, ended?: Ended, retired?: Ending}} */
+    let retired = NOTHING;
+    if (s.retired) retired = { retired: s.retired };
     return { id: view.id, version: view.version, state: view.state, start: startOf(view.steps), author: view.author,
-             contributors: view.contributors, approved: view.approved, created_at: view.created_at,
-             ...(view.updated_by ? { updated_by: view.updated_by } : NOTHING), ...(view.ended ? { ended: view.ended } : NOTHING),
-             broken: view.broken, use: this.#useOf(view.id), ...(s.retired ? { retired: s.retired } : NOTHING) };
+             contributors: view.contributors, approved: view.approved, created_at: view.created_at, ...updated, ...ended,
+             broken: view.broken, use: this.#useOf(view.id), ...retired };
   }
 
   /** R10 (`op=wizards`): newest first, at most 200, with `truncated`. By default every offered version of every script
@@ -2094,7 +2118,7 @@ export class WizardScripts {
     if (!at.offered && at.code === KEPT_AWAY && isObj(away) && away.ok === false) return { ...away, ok: false, op: asked.op };
     if (!at.offered && at.code === "AI_NO_ACCOUNT" && door && noAccount) return { ...door, ok: false, op: asked.op };
     if (!at.offered) return refuse(at.code, word("wizard-scripts.refusal.assistant_no_help_field"), asked);
-    const text = typeof told === "string" ? told : isList(told) ? told.filter(isText).join("\n") : "";
+    const text = typeof told === "string" ? told : isList(told) ? told.filter((x) => typeof x === "string").join("\n") : "";
     /* DEC-49 REGION is-writing-help-request */
     if (!text.trim() || text.length > TOLD_MAX)
       return refuse("WRITING_HELP_NOTHING_TOLD", word("wizard-scripts.refusal.assistant_tell_length", { max: TOLD_MAX }), { max: TOLD_MAX });
@@ -2103,9 +2127,8 @@ export class WizardScripts {
     /* DEC-49 REGION is-writing-help-request */
     const untested = this.#untested();
     const firsthand = FIRSTHAND_ACTS.includes(String(op).trim());
-    /** @type {RefusalFields} */
-    const fields = untested ? { firsthand, untested } : { firsthand };
-    return refuse("ASSISTANT_DRAFT_UNAVAILABLE", word("wizard-scripts.refusal.assistant_draft_unavailable"), fields);
+    if (untested) return refuse("ASSISTANT_DRAFT_UNAVAILABLE", word("wizard-scripts.refusal.assistant_draft_unavailable"), { firsthand, untested });
+    return refuse("ASSISTANT_DRAFT_UNAVAILABLE", word("wizard-scripts.refusal.assistant_draft_unavailable"), { firsthand });
     /* END DEC-49 REGION is-writing-help-request */
   }
 
@@ -2313,7 +2336,9 @@ export function wizardScriptsOf(host, deps) {
     w = new WizardScripts({ ...d, storage, record, membership, filingTemplates, accounts, aiRuns, env });
     instances.set(host, w);
     w.migrate();
-    record.declareTable("wizard-scripts", WIZARD_SCRIPTS_TABLE_CLASSES.map((t) => ({ ...t })));
+    /* each table's classes, member by member in the order `WIZARD_SCRIPTS_TABLE_CLASSES` holds them, in a list written in place */
+    record.declareTable("wizard-scripts", [...WIZARD_SCRIPTS_TABLE_CLASSES.map(/** @returns {TableEntry} */ (t) => ({ name: t.name, purge: t.purge,
+      expunge: t.expunge, export: t.export, sight: t.sight, derive: t.derive, version_chain: t.version_chain }))]);
     record.registerMintSeed("wizard-scripts", WIZARD_SCRIPTS_MINT_SEED.map((x) => [...x]));
   }
   return w;

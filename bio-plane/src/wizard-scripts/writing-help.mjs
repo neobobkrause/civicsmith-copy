@@ -41,9 +41,11 @@ export const FIRSTHAND_ACTS = Object.freeze(["testify"]);
 /** R27: the most a member tells the assistant in one request. */
 export const TOLD_MAX = 4000;
 
-/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list handed in, read item by item. @typedef {readonly unknown[]} HandedList */
+/** A set of names handed in. @typedef {ReadonlySet<string>} HandedNames */
+/** A list, read item by item (`Array.isArray`). @param {unknown} v @returns {v is HandedList} */
 const isList = (v) => Array.isArray(v);
-/** A set of names (`instanceof Set`). @param {NameList | null | undefined} v @returns {v is ReadonlySet<string>} */
+/** A set of names (`instanceof Set`). @param {unknown} v @returns {v is HandedNames} */
 const isNameSet = (v) => v instanceof Set;
 /** The texts of a list. @param {readonly unknown[]} v @returns {string[]} */
 const textsOf = (v) => v.filter((x) => typeof x === "string");

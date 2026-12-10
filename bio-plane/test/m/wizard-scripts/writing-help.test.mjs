@@ -8,7 +8,7 @@ import * as wz from "../../../src/wizard-scripts/index.mjs";
 import { AiAccounts } from "../../../src/ai-accounts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { limitsUnreadable } from "../answers/fixtures.mjs";
-/** @import { CheckOptions, HelpArgs, PassedRefusal, WizardRefusal } from "../../../src/wizard-scripts/index.mjs" */
+/** @import { CheckOptions, HelpArgs, PassedRefusal, WizardRefusal, KeepAwayReader } from "../../../src/wizard-scripts/index.mjs" */
 /** @import { DraftChecked, DraftCheckOptions } from "../../../src/wizard-scripts/writing-help.mjs" */
 /** @import { World } from "./fixture.mjs" */
 
@@ -106,7 +106,9 @@ test("R24 (T37; N765, K231) item 1 answers AI_KEPT_AWAY while ai-accounts.aiKept
     /** @returns {never} */
     aiKeptAway() { throw new Error("down"); }
   }
-  for (const accounts of [null, {}, new Down(), () => { throw new Error("unreachable"); }]) {
+  /** @type {(KeepAwayReader | (() => KeepAwayReader) | null)[]} */
+  const unreachable = [null, {}, new Down(), () => { throw new Error("unreachable"); }];
+  for (const accounts of unreachable) {
     const x = new wz.WizardScripts({ storage: w.st, record: w.record, membership: w.membership, filingTemplates: w.filingTemplates, accounts });
     x.wizardRegister(registration());
     assert.deepEqual(x.writingHelpAt({ op: "notewrite", field: "text", assistant: ON }), { offered: false, code: "AI_KEPT_AWAY" }, String(accounts));

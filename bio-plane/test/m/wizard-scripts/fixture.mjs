@@ -18,6 +18,7 @@ import { wizardScriptsOf, WizardScripts } from "../../../src/wizard-scripts/inde
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { NotAnAdmin } from "../../../src/member-roster/index.mjs" */
 /** @import { FilingTemplates, ProfileReader } from "../../../src/filing-templates/index.mjs" */
+/** @import { Profile, Template, TemplateSource, TemplateReview } from "../../../../jurisdictions/types.mjs" */
 /** @import { AiAccounts } from "../../../src/ai-accounts/index.mjs" */
 /** @import { WizardRefusal, PassedRefusal, Registered, RegistrationParts, WizardEnv, DraftArgs, Drafted } from "../../../src/wizard-scripts/index.mjs" */
 
@@ -117,13 +118,29 @@ export const RECORDS_REQUEST_NAME = "Records request";
  *  leaves out its sources and its professional review, so it is not offered (R15). No place, law or venue is real. */
 export const PRO_REVIEW = Object.freeze({ reviewer: "Dee Example", kind: "professional", organisation: "Test Legal Society",
                                           credential: "solicitor (test)", scope: "the whole text", outcome: "no_concerns", at: "2026-08-25" });
+/** The test profile's records-request template, written in place in each of its four forms (named or not, reviewed or
+ *  not), its members in one order: `name` only when given, `sources` and `PRO_REVIEW`'s copy only when reviewed.
+ *  @param {string | null} name @param {boolean} reviewed @returns {Template} */
+function recordsTemplate(name, reviewed) {
+  const id = OFFERED_TEMPLATE, version = 1, use = "file", basis = "TEST";
+  const text = "To the {{counterparty_role}}: under {{law}}, {{group}} asks for the records described below.";
+  const notes = "A made-up template for tests.", authored_by = "Ada Example", approved_by = "Cy Example", approved_at = "2026-09-01";
+  const contributors = ["Ben Example"];
+  /** @type {TemplateSource[]} */
+  const sources = [{ citation: "Test Records Act § 1" }];
+  /** @type {TemplateReview[]} */
+  const professional = [{ reviewer: PRO_REVIEW.reviewer, kind: PRO_REVIEW.kind, organisation: PRO_REVIEW.organisation,
+                          credential: PRO_REVIEW.credential, scope: PRO_REVIEW.scope, outcome: PRO_REVIEW.outcome, at: PRO_REVIEW.at }];
+  if (name && reviewed)
+    return { id, version, use, name, text, notes, authored_by, contributors, approved_by, approved_at, basis, sources, reviews: professional };
+  if (name) return { id, version, use, name, text, notes, authored_by, contributors, approved_by, approved_at, basis, reviews: [] };
+  if (reviewed) return { id, version, use, text, notes, authored_by, contributors, approved_by, approved_at, basis, sources, reviews: professional };
+  return { id, version, use, text, notes, authored_by, contributors, approved_by, approved_at, basis, reviews: [] };
+}
 /** @param {{reviewed?: boolean, name?: string | null}} [opts] @returns {ProfileReader} */
 export function profiles({ reviewed = true, name = RECORDS_REQUEST_NAME } = {}) {
-  const template = { id: OFFERED_TEMPLATE, version: 1, use: "file", ...(name ? { name } : {}),
-                     text: "To the {{counterparty_role}}: under {{law}}, {{group}} asks for the records described below.",
-                     notes: "A made-up template for tests.", authored_by: "Ada Example", contributors: ["Ben Example"],
-                     approved_by: "Cy Example", approved_at: "2026-09-01", basis: "TEST",
-                     ...(reviewed ? { sources: [{ citation: "Test Records Act § 1" }], reviews: [{ ...PRO_REVIEW }] } : { reviews: [] }) };
+  const template = recordsTemplate(name, reviewed);
+  /** @type {Profile} */
   const profile = { id: TEST, name: "A test place", covers: ["A test place"], test: true,
                     action_kinds: [{ kind: "records_request", label: "request under the records act", tier: 2, laws: ["Test Records Act"],
                                      venue: { name: "the test clerk", how: "email", basis: "TEST" }, template, basis: "TEST" }] };
@@ -201,7 +218,9 @@ export function world({ register = true, reg = {}, templates = "reviewed", recor
   const st = storage();
   /* `env`, the Worker environment, when a test gives one: `ai-runs` reads whether this is a test instance from it (R34) */
   /** @type {{storage: TestStorage, env?: WizardEnv}} */
-  const host = env === undefined ? { storage: st } : { storage: st, env };
+  let host;
+  if (env === undefined) host = { storage: st };
+  else host = { storage: st, env };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
   const clock = { now: NOW };
