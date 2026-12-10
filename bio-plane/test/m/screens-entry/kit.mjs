@@ -42,7 +42,7 @@ export { SCREENS, SCREEN_WORDS, word, hasWord };
 /** An element or a run of text. @typedef {HtmlElement | HtmlText} HtmlNode */
 /** A word's fill as the stand-in's `w` takes it: text, escaped, or HTML already made (`{html}`). @typedef {string | {html: string}} Fill */
 /** Each fill by its placeholder's name, as the stand-in's `w` takes them; one left undefined is drawn empty. @typedef {{[name: string]: Fill | undefined}} Fills */
-/** What a field holds, as a test fills it or the stand-in reads it from the drawing: its text, a box's or radio's state, or none. @typedef {string | boolean | null} FieldValue */
+/** What a field holds, as a test fills it or the stand-in reads it from the drawing: its text, a box's or radio's state, or none (a field filled with nothing is read from the drawing). @typedef {string | boolean | null | undefined} FieldValue */
 /**
  * An answer a test's table gives an op in place of the world: a refusal `{ok: false, code}` (the code may be left out, or a
  * `reason` given in its place), or an envelope `{ok, result}`.

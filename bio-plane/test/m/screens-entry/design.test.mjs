@@ -20,9 +20,13 @@ const valueOf = (r) => { const a = answered(r); return a.kind === "ok" ? a.value
 
 // ---- the served stylesheets (interface-shell R56): its own check over what each screen draws, no stand-in ----
 /** `checkClasses` throws for a class in a `class` attribute that civicsmith.css, shell.css and the shell's STYLE do not
-   define and `HOOK_CLASSES` does not list; each drawing is handed to it as a screen holding that HTML.
+   define and `HOOK_CLASSES` does not list; each drawing is handed to it as the text it checks (its `program`), and a
+   failure names the drawing.
    @param {string} who @param {string} html @returns {boolean} */
-const served = (who, html) => { SHELL.checkClasses([{ id: who, html }], null, ""); return true; };
+const served = (who, html) => {
+  try { SHELL.checkClasses([], null, html); } catch (e) { throw new Error(`${who}: ${e instanceof Error ? e.message : String(e)}`); }
+  return true;
+};
 
 /** R13's two rules, read from the design page's `<style>`, which `interface-assets` serves as shell.css (its R7), so no
    module this one does not use is imported.
