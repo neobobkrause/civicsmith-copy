@@ -23,6 +23,13 @@ const NO_PILLOW = !has("python3", ["-I", "-c", "import PIL"]) && "Pillow is abse
 const NO_SOFFICE = !has("soffice") && "LibreOffice is absent on this host";
 const childEnv = (/** @type {{[name: string]: string}} */ extra) => { const env = { ...process.env, ...extra }; delete env.NODE_EXTRA_CA_CERTS; return env; };
 
+/** A value the test goes on to read; absent, the read fails here as it would have at the member.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`the test reads ${what}, which is ${v}`);
+  return v;
+};
+
 /** The truth without its functions, for comparing two truths. */
 function plain(t) {
   const out = JSON.parse(JSON.stringify(t, (k, v) => (typeof v === "function" ? undefined : v)));
@@ -110,22 +117,29 @@ test("R19 a recipe that names a boundary builds exactly that size: a bound minus
 test("R24 truthOf(recipe) answers the truth generate(recipe) carries, for every kind, without building the file", async () => {
   for (const r of EVERY_KIND) assert.deepEqual(plain(truthOf(r)), { ...plain(generate(r).truth), size: plain(truthOf(r)).size }, r.kind);
   const huge = truthOf({ kind: "xlsx", seed: "T", size: { rows: 1048576, cols: 16385 } });
-  assert.equal(huge.cell(1048576, 16385).type, huge.cell(1, 16385).type, "a sheet of 17 billion cells is answered, not built");
+  assert.ok("cell" in huge, "an xlsx recipe's truth is a sheet's");
+  assert.equal(present(huge.cell(1048576, 16385), "the last cell").type, present(huge.cell(1, 16385), "the first row's last cell").type, "a sheet of 17 billion cells is answered, not built");
   const pdf = truthOf({ kind: "pdf", seed: "T", size: { pages: 10000, lines: 40 } });
-  assert.equal(pdf.page(10000).lines[39].split(" ")[0], "T-p10000-l40");
+  assert.ok(pdf.kind === "pdf", "a pdf recipe's truth is a PDF's");
+  assert.equal(present(present(pdf.page(10000), "page 10000").lines[39], "page 10000's line 40").split(" ")[0], "T-p10000-l40");
 });
 
 test("R24 pdfgen's truth agrees with pdf.js on a small file", async () => {
   const f = generate({ kind: "pdf", seed: "R24", fonts: ["macroman", "type0"], structure: "object-streams", size: { pages: 2, lines: 4 } });
   const o = await pdfjsText(await f.bytes());
-  if (o.skip) return;
+  if ("skip" in o) return;
+  assert.ok("texts" in o, "pdf.js read the file");
+  assert.ok(f.kind === "pdf", "a pdf recipe's file is a PDF");
+  const truth = f.truth;
   const n = (/** @type {string} */ t) => t.normalize("NFKC").replace(/\s+/g, " ").trim();
-  assert.deepEqual(o.texts.map(n), [1, 2].map((p) => n(f.truth.page(p).lines.join(" "))));
+  assert.deepEqual(o.texts.map(n), [1, 2].map((p) => n(present(truth.page(p), `page ${p}`).lines.join(" "))));
 });
 
 test("R24 imggen's truth agrees with Pillow (libtiff for TIFF) on a small file of each kind", { skip: NO_PILLOW }, async () => {
   for (const r of EVERY_KIND.filter((x) => ["png", "bmp", "gif", "tiff"].includes(x.kind))) {
     const f = await buildFixture(r), o = pillowPixels(f.path);
+    assert.ok("frames" in o, `${r.kind}: Pillow read the file`);
+    assert.ok("frames" in f.truth, `${r.kind}: the truth is a picture's`);
     assert.deepEqual(o.frames.map((x) => x.sha256), f.truth.pages.map((p) => p.sha256()), r.kind);
   }
 });
@@ -134,6 +148,7 @@ test("R24 sheetgen's CSV truth agrees with its RFC 4180 reading and with Python'
   const f = await buildFixture({ kind: "csv", seed: "R24", quoting: ["doubled", "newline", "tab"], ragged: true, header: "title" });
   const recs = rfc4180(readFileSync(f.path, "utf8"));
   const py = JSON.parse(spawnSync("python3", ["-I", "-c", "import sys,csv,json;print(json.dumps(list(csv.reader(open(sys.argv[1],newline='',encoding='utf-8')))))", f.path], { encoding: "utf8" }).stdout);
+  assert.ok("row" in f.truth, "a csv recipe's truth is a sheet's");
   for (let d = 1; d <= f.truth.rows; d++) {
     assert.deepEqual(recs[f.truth.headerRows + d - 1], f.truth.row(d));
     assert.deepEqual(py[f.truth.headerRows + d - 1], f.truth.row(d));
@@ -142,10 +157,16 @@ test("R24 sheetgen's CSV truth agrees with its RFC 4180 reading and with Python'
 
 test("R24 sheetgen's XLSX and docgen's DOCX truths agree with LibreOffice headless on a small file", { skip: NO_SOFFICE }, async () => {
   const x = await buildFixture({ kind: "xlsx", seed: "R24", types: ["text", "integer"], size: { rows: 6, cols: 2 } });
-  const recs = rfc4180(soffice(x.path, "csv").text);
+  const csv = soffice(x.path, "csv");
+  assert.ok("text" in csv, "LibreOffice converted the XLSX to CSV text");
+  assert.ok("row" in x.truth, "an xlsx recipe's truth is a sheet's");
+  const recs = rfc4180(csv.text);
   for (let d = 1; d <= 6; d++) assert.deepEqual(recs[d], x.truth.row(d));
   const w = await buildFixture({ kind: "docx", seed: "R24", size: { units: 4 } });
-  const text = soffice(w.path, "txt").text;
+  const txt = soffice(w.path, "txt");
+  assert.ok("text" in txt, "LibreOffice converted the DOCX to text");
+  assert.ok("all" in w.truth, "a docx recipe's truth is a document's");
+  const text = txt.text;
   assert.deepEqual(text.split("\n").map((/** @type {string} */ l) => l.trim()).filter(Boolean), [...w.truth.all()].map((u) => u.text));
 });
 
@@ -153,8 +174,10 @@ test("R24 every package (XLSX, ODS, DOCX, PPTX, ODT, ODP) opens in unzip -t and 
   for (const r of EVERY_KIND.filter((x) => ["xlsx", "ods", "docx", "pptx", "odt", "odp"].includes(x.kind))) {
     const f = await buildFixture(r);
     const u = unzipTest(f.path);
-    if (!u.skip) assert.ok(u.ok, `${r.kind}: ${u.output}`);
-    assert.ok(pyZipfile(f.path).ok, r.kind);
+    if (!("skip" in u)) assert.ok(u.ok, `${r.kind}: ${u.output}`);
+    const z = pyZipfile(f.path);
+    assert.ok("ok" in z, `${r.kind}: Python's zipfile read the file`);
+    assert.ok(z.ok, r.kind);
   }
 });
 

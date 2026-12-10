@@ -288,9 +288,8 @@ export function sections(kit, counting) {
     const { store } = await import("../store-assembly/fixture.mjs");
     const { pendingOf } = await import("../../../src/store-assembly/pending.mjs");
     const PART = 8 * MiB;
-    const b = bucket();
-    b.createMultipartUpload = async (key) => { const ps = []; return { uploadPart: async (n, bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
-      complete: async () => { b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; };
+    const b = Object.assign(bucket(), { createMultipartUpload: async (/** @type {string} */ key) => { /** @type {Uint8Array[]} */ const ps = []; return { uploadPart: async (/** @type {number} */ n, /** @type {ArrayBuffer | Uint8Array} */ bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
+      complete: async () => { b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; } });
     const w = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
     w.c.evidenceKey = (d) => `bio/captures/${d}`;
     /* the job registrar is store-assembly's: the assembled store's real one, on the store's own storage */
@@ -298,7 +297,7 @@ export function sections(kit, counting) {
     const j = pendingOf(x.ctx);
     w.c.registerJob = (e) => j.registerJob(e); w.c.armJobs = () => j.armJobs();
     const real = w.core.transact.bind(w.core);
-    w.core.transact = (fn) => { try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); } catch (e) { if (e && e.refused) return e.refused; throw e; } };
+    w.core.transact = (fn) => { try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && "ok" in out && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); } catch (e) { if (e && e.refused) return e.refused; throw e; } };
     /* the ledger the door builds is the one capture is handed: seen through a spy on the method the owner-ops map calls */
     let seen = null, declared = null;
     const of = { capture: () => ({ uploadCapture: (a) => { seen = a.ledger; declared = a.declared; return w.c.uploadCapture(a); } }) };

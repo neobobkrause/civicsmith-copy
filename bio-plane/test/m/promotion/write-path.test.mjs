@@ -246,6 +246,7 @@ test("R18: a check the write runs through a registered step is relayed whole: th
     const arms = new Set();
     for (const [i, text] of relay.docs.entries()) {
       const fm = parseFrontmatter(text).data;
+      assert.ok(fm, "the fixture's frontmatter parses");
       const want = [...(relay.want[i] ?? [])].sort();
       assert.ok(want.length, "the fixture meets at least one arm");
       want.forEach((c) => arms.add(c));

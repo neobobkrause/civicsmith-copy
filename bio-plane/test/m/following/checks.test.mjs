@@ -4,7 +4,7 @@
    "your group's Civicsmith" (DEC-149). One test per row, each driving the act that refuses. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, body, MEMBER, BOB, OUTSIDER, MACHINE, T0, DAY } from "./fixture.mjs";
+import { world, body, MEMBER, BOB, OUTSIDER, MACHINE, T0 } from "./fixture.mjs";
 import { FOLLOWING_CHECKS, followRefusal } from "../../../src/following/index.mjs";
 /** @import { Following, FollowRecorded, FollowHeld, MeetingBodyNamed } from "../../../src/following/index.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
@@ -113,8 +113,15 @@ const CASES = {
   SECOND_LOOK_NOT_OPEN: async (w) => [w.f.secondLookClear({ item: "INFO-2026-0002-a", by: MEMBER, viewer: MEMBER })],
   BAD_PROCEEDING_DATES: async (w) => {
     const p = w.proceeding("Ellery v. Marlow");
-    return [w.f.proceedingDates({ proceeding: p, from: "October", viewer: MEMBER }),
-      w.f.proceedingDates({ proceeding: p, from: "2026-11-01", to: "2026-10-01", viewer: MEMBER })];
+    /* each is following's own coded refusal; an uncoded one relayed from the lane's read is not what this case drives */
+    /** @type {CaseAnswer[]} */
+    const coded = [];
+    for (const a of [w.f.proceedingDates({ proceeding: p, from: "October", viewer: MEMBER }),
+      w.f.proceedingDates({ proceeding: p, from: "2026-11-01", to: "2026-10-01", viewer: MEMBER })]) {
+      assert.ok("code" in a, JSON.stringify(a));
+      coded.push(a);
+    }
+    return coded;
   },
 };
 
@@ -204,5 +211,5 @@ test("R4 the per-meeting link's refusals: MACHINE_CANNOT_FOLLOW, NO_SUCH_MEETING
   assert.deepEqual(codeAndCheck(a), ["NO_SUCH_MEETING_ADDRESS", "C-137.14"]);
   const n = w.f.perMeetingBody({ address: AGENDA, body: "ENT-2026-0999", author: MEMBER, viewer: MEMBER });
   assert.deepEqual(codeAndCheck(n), ["NO_SUCH_BODY", "C-137.3"]);
-  assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MEMBER, viewer: MEMBER, at: T0 + DAY }).ok, true);
+  assert.equal(w.f.perMeetingBody({ address: AGENDA, body: b, notice: "notice_of_sitting", author: MEMBER, viewer: MEMBER }).ok, true);
 });
