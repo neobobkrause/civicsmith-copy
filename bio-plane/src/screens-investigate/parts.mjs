@@ -315,14 +315,14 @@ export const PARTS = Object.freeze({
     });
     nodes.forEach((n, /** @type {number} */ i) => { if (!pos[n.id]) pos[n.id] = [60 + (i % 10) * 80, H - 30]; });
     /* R35: an ENT- node's kind word is its `entity_kind` (explore R25); a document and a payment keep their own */
+    /** @type {Record<string, string>} */
+    const KIND_OF = { person: "person", office: "office", body: "org", institution: "org", movement: "org", program: "org", fund: "fund" };
     const thingOf = (id) => {
       if (/^(INFO|INF)-/.test(id)) return "doc";
       if (/^MNY-/.test(id)) return "pay";
       if (!/^ENT-/.test(id)) return null;
       const n = nodes.find((x) => x.id === id);
-      const k = n && n.entity_kind;
-      return (k === "person" ? "person" : k === "office" ? "office" : k === "body" || k === "institution" || k === "movement" || k === "program" ? "org"
-        : k === "fund" ? "fund" : undefined) || "entity";
+      return KIND_OF[n && n.entity_kind] || "entity";
     };
     /* R35: a node is drawn by its `label`; `null` means the record holds no name for it: never its id */
     const unnamed = cs.w("connection.node.unnamed");
