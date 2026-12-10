@@ -9,7 +9,7 @@ import { emptyFeed } from "./fixtures.mjs";
 import { queueOps, QUEUE_ACT_CHECKS, QUEUE_SORTS } from "../../../src/queue/index.mjs";
 import { queueFeedOp } from "../../../src/queue/door.mjs";
 import { queueRefusal } from "../../../src/queue/checks.mjs";
-/** @import { FeedAsk, FeedList, QueueFeedAsk, MutedList } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, FeedList, QueueFeedAsk, MutedList, Queue } from "../../../src/queue/index.mjs" */
 /** @import { DoorStamps, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
 /** What the stand-in control plane's helpers answer: `json`'s body and status, the store's refusal relayed, or a silence. @typedef {{body?: DoorBody, status?: number, refusal?: DoorEnvelope, silent?: string}} Answered */
 
@@ -57,17 +57,16 @@ function sevenWorld(items = SEVEN) {
       summary: it.kind, detail: null, basis: { source: "stub", detail: "stubbed" }, assignee: null, assignee_role: null,
       options: a.optionsOf(subjects), ...it, case: a.homesOf(subjects) })) };
   } } });
-  w.asked = asked;
   for (const d of ["DOC-1", "DOC-2", "DOC-3", "INF-MID"]) w.bundle(d);
   w.bundle("PRJ-A", "project"); w.cite("PRJ-A", "DOC-1");
   w.bundle("INQ-B", "inquiry"); w.leg("INQ-B", "DOC-2");
   w.bundle("INQ-0", "inquiry"); w.cite("INF-MID", "DOC-3"); w.leg("INQ-0", "INF-MID");
-  return w;
+  return Object.assign(w, { asked });
 }
 /** The item numbered `i` (0-based) of the seven. @param {number} i @returns {Stub} */
 const nth = (i) => { const s = SEVEN[i]; if (!s) assert.fail(`no item ${i}`); return s; };
 const nums = (/** @type {FeedList} */ f) => f.items.map((i) => SEVEN.find((s) => s.id === i.id)?.n);
-const feed = (w, /** @type {unknown} */ sort, /** @type {number | null} */ limit = null) => w.q.queueFeed({ member: null, viewer: "class:admin", limit, sort });
+const feed = (/** @type {{q: Queue}} */ w, /** @type {unknown} */ sort, /** @type {number | null} */ limit = null) => w.q.queueFeed({ member: null, viewer: "class:admin", limit, sort });
 
 test("R49, R6: the default groups by case (nearest home by depth, then id; none last), to-dos, noticed, signals within, R6's order among equals", () => {
   const w = sevenWorld();

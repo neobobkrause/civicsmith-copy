@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, NOW, iso, byId, untimed, listOf } from "./world.mjs";
 import { queueOf, queueOps } from "../../../src/queue/index.mjs";
+/** @import { Queue } from "../../../src/queue/index.mjs" */
 
 /** A storage's transaction as the tests' bare storages run it: the work, at once. @template T @param {() => T} fn @returns {T} */
 const inline = (fn) => fn();
@@ -26,7 +27,7 @@ function clocked() {
   return { w, asked };
 }
 
-const ask = (w, /** @type {string} */ query, /** @type {{readonly [field: string]: unknown}} */ body = {}) => {
+const ask = (/** @type {{q: Queue}} */ w, /** @type {string} */ query, /** @type {{readonly [field: string]: unknown}} */ body = {}) => {
   const url = new URL(`http://do/queue?member=alice&viewer=member%3Aalice${query}`);
   return queueOps(w.q, url, body).queue();
 };
