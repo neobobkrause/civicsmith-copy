@@ -116,18 +116,19 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                        ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 
 test("R117 (C5b, through the door, the real plane): a document promoted with a reading that failed for want of the whole gets its text when the whole is held and the address is captured again; a reading with text is not replaced, and the failed one is replaced once", { timeout: 600000 }, async () => {
   const auth = await founder();
   const cs = screenCall(auth);
   /** @param {string} file @param {string} tag @returns {Promise<unknown>} */
-  const acquire = async (file, tag) => (await (await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" },
+  const acquire = async (file, tag) => (await (await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" },
     body: JSON.stringify({ locator: `https://docs.example.org/${tag}/${file}` }) })).json());
   /** @param {string} sha @returns {Promise<unknown>} */
-  const readingOf = async (sha) => get(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const readingOf = async (sha) => get(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   /** @param {unknown} a an acquire's answer, or a document as one carries it @param {string} title */
   const promote = async (a, title) => {
     /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
@@ -140,7 +141,7 @@ test("R117 (C5b, through the door, the real plane): a document promoted with a r
   const big = BIG, sha = hex(big);
   /* fix round 6, G2 (K4562): a capture over 8 MiB by address is parked and filed by the alarm, which also reads it, so no act of today leaves this old state through
      `acquire` either; the member's upload of the same bytes gives the same document (the same digest and parts) to promote with the old build's reading */
-  const upload = await (await plane(`/api/?op=captureupload&statement=big&name=big.pdf&type=application%2Fpdf`, { method: "POST", headers: auth, body: big })).json();
+  const upload = await (await plane(`/api/?op=captureupload&statement=big&name=big.pdf&type=application%2Fpdf`, { method: "POST", headers: { authorization: auth.authorization }, body: big })).json();
   const first = { ok: get(upload, "result", "ok"), document: get(upload, "result", "document") };
   assert.equal(first.ok, true, JSON.stringify(upload).slice(0, 400));
   assert.equal(get(first.document, "capture", "sha256"), sha);
@@ -150,7 +151,7 @@ test("R117 (C5b, through the door, the real plane): a document promoted with a r
     basis: word("reading-pipeline.why.capture_bytes_parts", { total: String(total), parts: String(listOf(get(first.document, "parts")).length), multipart_read_max: String(MULTIPART_READ_MAX) }),
     page_count: null, page_boxes: null, container_extent: null, metadata: null };
   /* the member holds the whole (the original bytes under their digest), and the capture screen promotes the document with that reading */
-  const put = await plane(`/api/?op=capture&sha256=${sha}`, { method: "PUT", headers: auth, body: big });
+  const put = await plane(`/api/?op=capture&sha256=${sha}`, { method: "PUT", headers: { authorization: auth.authorization }, body: big });
   assert.equal(put.status, 200, (await put.text()).slice(0, 300));
   await promote({ document: { ...rec(first.document), reading: failed } }, "big.pdf");
   const before = await readingOf(sha);

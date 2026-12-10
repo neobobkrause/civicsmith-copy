@@ -156,11 +156,12 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST",
-      headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 /** @param {SignIn} auth @param {{[k: string]: string}} query @returns {Promise<unknown>} */
-const get = async (auth, query) => (await (await plane(`/api/?${new URLSearchParams(query)}`, { headers: auth })).json());
+const get = async (auth, query) => (await (await plane(`/api/?${new URLSearchParams(query)}`, { headers: { authorization: auth.authorization } })).json());
 /** @param {SignIn} auth @param {string} digest @returns {Promise<unknown>} */
 const readingOf = async (auth, digest) => at(await get(auth, { op: "reading", sha256: digest }), "result");
 /** @param {SignIn} auth @param {string} digest @returns {Promise<unknown>} */
@@ -193,7 +194,7 @@ async function projectOf(auth, title) {
 /** @param {SignIn} auth @param {Uint8Array} bytes @param {string} name @param {string} type @param {string} [project] @returns {Promise<{answer: unknown, ms: number, status: number}>} */
 async function uploadAndFile(auth, bytes, name, type, project = "") {
   const t = Date.now();
-  const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: auth, body: bytes });
+  const res = await plane(`/api/?op=captureupload&statement=${encodeURIComponent(name)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "POST", headers: { authorization: auth.authorization }, body: bytes });
   const up = await res.json();
   const ms = Date.now() - t;
   const a = at(up, "result");
@@ -207,7 +208,7 @@ async function uploadAndFile(auth, bytes, name, type, project = "") {
 /** @param {SignIn} auth @param {unknown} body @returns {Promise<{ms: number, status: number, body: unknown}>} */
 const acquire = async (auth, body) => {
   const t = Date.now();
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) });
   const json = await res.json();
   return { ms: Date.now() - t, status: res.status, body: json };
 };
@@ -229,7 +230,7 @@ test("R123, R125 (G5): the walker's 12 MB text (last line ENDMARKER) is uploaded
   assert.ok(unitsText(r).includes("WALKTXT line 0 appeal0 the board approved the minutes"), "its first lines are in the units (R-STOP)");
   /* the second upload of the held, promoted file: existed, nothing read, nothing promised */
   const t = Date.now();
-  const again = at(await (await plane("/api/?op=captureupload&statement=again&name=walk12.txt&type=text%2Fplain", { method: "POST", headers: auth, body: TEXT12 })).json(), "result");
+  const again = at(await (await plane("/api/?op=captureupload&statement=again&name=walk12.txt&type=text%2Fplain", { method: "POST", headers: { authorization: auth.authorization }, body: TEXT12 })).json(), "result");
   assert.equal(at(again, "existed"), true);
   assert.equal(at(again, "reading_pending"), undefined, "the reading is held: nothing is promised again");
   assert.ok(Date.now() - t < 15000, `the second upload answered in ${Date.now() - t} ms`);

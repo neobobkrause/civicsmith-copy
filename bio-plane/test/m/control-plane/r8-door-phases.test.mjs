@@ -176,7 +176,7 @@ test("R129 (G106, review2 G5): the first web capture of a host never seen, on a 
   assert.equal(at(signed, "ok"), true, JSON.stringify(signed).slice(0, 300));
   const auth = { authorization: `Bearer ${at(signed, "result", "token")}`, "content-type": "application/json" };
   const t0 = Date.now();
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: auth, body: JSON.stringify({ locator: "https://first-seen-host.example/walk?rw=r8" }) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": auth["content-type"] }, body: JSON.stringify({ locator: "https://first-seen-host.example/walk?rw=r8" }) });
   const wall = Date.now() - t0;
   const body = await res.json();
   assert.equal(res.status, 200, JSON.stringify(body).slice(0, 500));
@@ -187,7 +187,7 @@ test("R129 (G106, review2 G5): the first web capture of a host never seen, on a 
   assert.ok(m.acquire && Number.isFinite(Number(m.acquire.dur)), "the door states its own time for the op");
   /* a second capture of another path of the same host on the now-warm object is answered too (the walker's later presses took 5-7 s) */
   const t1 = Date.now();
-  const again = await plane("/api/?op=acquire", { method: "POST", headers: auth, body: JSON.stringify({ locator: "https://first-seen-host.example/walk?rw=r8b" }) });
+  const again = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": auth["content-type"] }, body: JSON.stringify({ locator: "https://first-seen-host.example/walk?rw=r8b" }) });
   await again.arrayBuffer();
   assert.equal(again.status, 200);
   console.log(`G106: the next capture on the warm object: wall ${Date.now() - t1} ms`);
