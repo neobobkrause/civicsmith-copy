@@ -13,6 +13,12 @@
    an instant or null); a row answering none of them draws none. `w` is the screen's own word prefix (`screen.home`,
    `screen.projects`). */
 
+/**
+ * @param {string} w the screen's own word prefix, written out
+ * @param {boolean} glance whether each row also draws its owner, members, activity and last change
+ * @param {string} [join] the label of "Join", a word key, for a project the member is invited to
+ * @param {{[id: string]: string}} [states] each project's id to the member's state in it, as `participation` answers it
+ */
 export function projectRows(cs, view, w, glance, join, states) {
   const STAGES = ["forming", "investigating", "matured", "closed"];
   // C14 (P2.2; project-roster R42): the count is the roster row's own `question_count`, so no project is read one by one. A project the
