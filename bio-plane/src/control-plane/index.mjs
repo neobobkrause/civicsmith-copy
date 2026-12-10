@@ -1178,7 +1178,7 @@ export function makeFetch(hooks = unstated({})) {
        interface's public "nothing is here" page, 404, and `/doorbell` and `/tour` the same page at 200, through the same
        namespace and address gates as the other page routes; an `op=` request, a path below `/api/` and a path naming
        an op go on below, and `UNKNOWN_OP` stays JSON for them (R2). */
-    const addressPage = addressPageOf(req, url, { opNamed: (name) => Object.hasOwn(OPS, Object.hasOwn(OP_ALIASES, name) ? OP_ALIASES[name] : name) });
+    const addressPage = addressPageOf(req, url, { opNamed: /** @param {string} name */ (name) => Object.hasOwn(OPS, Object.hasOwn(OP_ALIASES, name) ? OP_ALIASES[name] ?? name : name) });
     if (addressPage) {
       const pageNamespace = namespaceGate(url);   /* admission R1 */
       if (pageNamespace) return json(pageNamespace.body, pageNamespace.status);
@@ -1513,10 +1513,13 @@ export function makeFetch(hooks = unstated({})) {
     /* R130 (fix round 9, G126c; K4811, K4835 (2)): THE JOB ROW, registered through `jobs.mjs`'s registrar and its answer READ. A throw, a silence or a refusal is tried once
        more through a fresh stub; a row that cannot be written is told (`ok: false`), and the caller says no `reading_pending` and states the refusal. */
     const registerJob = jobRegistrar({ stub, env, storeName });
+    /** @param {unknown} sha the digest, refused by the registrar unless it is one @param {string} [kind] @param {string | null} [name] @param {string | null} [project] */
     async function pendSha(sha, kind = "reading", name = null, project = null) { return registerJob(sha, kind, name, project); }
     /* R130: the stated refusal of a reading no row holds: no `reading_pending`, the reason and the member's sentence (a stand-in keyed through `localize`; its row is owed to later-ux.md) */
+    /** @param {{readonly reason?: unknown} | null | undefined} reg the registrar's answer */
     const refusedReading = (reg) => ({ reason: "READING_NOT_REGISTERED", registrar: reg && reg.reason ? reg.reason : "PENDING_NOT_KEPT",
       detail: localize("control-plane.reading.not_registered", "the file is kept, but its reading could not be queued, so it is not being read: ask again.") });
+    /** @param {Response} res @param {Fields} b the answer, as it came @param {{readonly reason?: unknown} | null | undefined} reg */
     function notRegistered(res, b, reg) {
       const { reading_pending: _p, ...rest } = b;
       const headers = new Headers(res.headers);
@@ -1578,7 +1581,10 @@ export function makeFetch(hooks = unstated({})) {
       actorIdentity: viaSession ? sessIdentity : cls === "ai" ? aiCred.principal : `${MACHINE_CLASS_PREFIX}${cls}`,
       actorViewer: viaSession ? sessViewer : cls === "ai" ? aiViewer : `${MACHINE_CLASS_PREFIX}${cls}`,
       ...(viaSession ? {} : { assistantPrincipal: cls === "ai" ? `${aiCred.principal}/${aiCred.tokenId}` : `${MACHINE_CLASS_PREFIX}${cls}` }) };
-    let archiveProject = null, captureStep = null;
+    /** @type {string | null} */
+    let archiveProject = null;
+    /** @type {string | null} */
+    let captureStep = null;
     if ((op === "acquire" || op === "unpack") && req.method === "POST")
       try {
         const b = fieldsOf(JSON.parse((await req.clone().text()) || "null"));
@@ -1602,9 +1608,13 @@ export function makeFetch(hooks = unstated({})) {
       } catch { archiveProject = null; }
     /* (fix round 6, G43; K4651) what an archive's promotion filed without its reading (too large to embed in the provenance file) is followed here, as
        a document stored with none is */
+    /** @param docs the documents `archiveDocuments` answered (`archive.mjs`), handed on as it states them @param {unknown} archiveSha @param {boolean} [incomplete] */
     async function promoteFiled(docs, archiveSha, incomplete = false) {
+      /** @type {FollowEntry[]} */
       const dropped = [];
-      const done = await promoteArchive({ stub, doAnswer, docs, project: archiveProject, archiveSha, who: archiveWho, onDropped: (e) => dropped.push(e) });
+      /** @param {FollowEntry} e */
+      const onDropped = (e) => dropped.push(e);
+      const done = await promoteArchive({ stub, doAnswer, docs, project: archiveProject, archiveSha, who: archiveWho, onDropped });
       /* R134 (fix round 9, G162; K4980): EVERY member it filed is followed, not only those filed without their reading: each one's reading is registered as R130 says
          (a stated one has no row), uploaded and fetched archives alike. The archive's own document is followed only when its reading was dropped. */
       const filed = new Map(docs.map((d) => [d.capture.sha256, d.capture.sha256 === archiveSha ? null : d]));
@@ -1829,6 +1839,8 @@ export function makeFetch(hooks = unstated({})) {
     if (armed && op === "ask" && viaSession) return watchedAsk(armed, { member: stampOf.by, store: stored });
     if (armed) return armed;
     /* The forward's answer, read once through `doAnswer`: the store's refusal at its status, a silence a silence. */
+    /** The store's own refusal, at its status, with the forward's stamps. @param {{reply: {status: number, body: object}}} out */
+    const refusedForward = (out) => storeRefusal(out, { store: storeName, tokenClass: cls });
     /** @param {Response} res @returns {Promise<Forwarded>} */
     async function forwarded(res) {
       const out = await doAnswer(Promise.resolve(res));
@@ -1985,6 +1997,7 @@ export function makeFetch(hooks = unstated({})) {
       const logEnd = (extra) => { try { console.log(JSON.stringify({ event: "upload_read", sha, pending: extra.pending === true, more: extra.more === true,
         ocr_left: extra.ocr_left ?? null, tier3_candidate: extra.tier3_candidate === true })); } catch { /* a log is status */ } };
       /* R123 (F2), R130: a reading owed is written down (the row, its answer read) and the answer says so only if the row is held; the upload stands as it was answered */
+      /** @type {{readonly ok?: unknown, readonly reason?: unknown} | null} */
       let upfront = null;   /* the up-front registration's answer, so the row is written once */
       /** @param {Fields} [extra] @returns {Promise<Forwarded>} */
       const owed = async (extra = {}) => {
@@ -2019,7 +2032,7 @@ export function makeFetch(hooks = unstated({})) {
       let read;
       try {
         read = await acquireReadingOp(unstated({ ok: true, document: r.document }), stub, { json, storeSilent, doAnswer: doAnswerHanded, storeName,
-          storeRefusal: unstated((out) => storeRefusal(out, { store: storeName, tokenClass: cls })) });
+          storeRefusal: unstated(refusedForward) });
       } finally { logRead("end", r.document, verdict); }
       /* extraction relays the refusal through the door's own `storeRefusal` (above), a Response, whose kind it states as an object: handed on
          unstated until extraction states the relay's answer as the relay's own (it is never null here: a refusal relayed is an answer) */
@@ -2157,6 +2170,8 @@ export function makeFetch(hooks = unstated({})) {
     const inner = new URL(String(built.url));
     passBody = built.body;
     /* R59, store-door R9: the session and an ask's grant reach the store in the internal headers `store-request` made, never the address */
+    /* `init` is the request's parts as each forward below writes them, handed to the host's `Request` unstated */
+    /** @param init */
     const withGrant = (init) => {
       const headers = { ...(init.headers || {}), ...built.headers };
       return Object.keys(headers).length ? { ...init, headers } : init;
