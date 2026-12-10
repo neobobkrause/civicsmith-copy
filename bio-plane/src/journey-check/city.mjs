@@ -32,6 +32,10 @@ prompted by tenants' reports of water coming through the ceilings of flats 4 and
 `;
 
 /* The answer to one request of the copy to the city's site. */
+/**
+ * @param {Request} req
+ * @returns {Response}
+ */
 export function cityAnswer(req) {
   const u = new URL(req.url);
   const html = u.pathname === NOTICE_PATH ? NOTICE_HTML : u.pathname === HEAT_PATH ? HEAT_HTML : null;
