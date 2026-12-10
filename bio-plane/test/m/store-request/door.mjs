@@ -61,7 +61,14 @@ import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
    leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5): answer-envelope's unstated `doAnswer` and
    `storeSilent` at the door arms of public-read, queue, provenance, connections, host-governor, extraction, ratification and
    publication; bias's `withBiasChecks` where ratification states `WithBiasChecks`; and `caseReader`'s answer where publication
-   states its reader's. The corrections are placed against those providers; each place stays listed until they state them. */
+   states its reader's. Admission's own (ARCH #72's family, after admission's conversion): its `AiCredential` states no `grant`, the
+   member an ask's grant carries (control-plane R53); its `PresentedSession` states no `handle` or `rootOfTrust`, which `whoami`
+   answers, and the caller's `rights` and `aiCred` are stated possibly none where the caller's class makes them present (a session's
+   rights, an `ai` caller's credential); its `readerOf` answer, as `caseReader` carries it, states `viewer` and `cls` on its
+   answered branch alone, and the door reads them after its own silence check; `admit` states a `GatedSpec` (`classes` a list)
+   where the door hands an `OpSpec` after its own `classes === null` turn; and its presented credential's `token`, stated possibly
+   none, handed as `draftCheckOp`'s session token, which only a session caller (one that presented its token) reaches. The
+   corrections are placed against those providers; each place stays listed until they state them. */
 const unstated = (v) => v;
 const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), biasChecksHanded = unstated(withBiasChecks);
 
@@ -426,7 +433,7 @@ async function answer(world, stub, env, page) {
   if (spec.classes === null) return publicAnswer({ world, stub, env, page, op, req, reqBody, credential, presentedAi });
 
   /* (2) admission R5–R11 in their order */
-  let admitted = await admit({ url, env, op, spec, method, presented: presentedAi, doAnswer, credential, body: reqBody,
+  let admitted = await admit({ url, env, op, spec: unstated(spec), method, presented: presentedAi, doAnswer, credential, body: reqBody,
                                background: url.searchParams.get("background") === "1" });
   if (admitted.silent) return storeSilent(admitted.silent.op, admitted.silent.correlation);
   /* control-plane R53: an ask's grant has a session's shape and is no session, so admission answers NOT_AUTHENTICATED; the door then asks credentials
@@ -439,13 +446,14 @@ async function answer(world, stub, env, page) {
     if (!out.answered) return storeSilent("aigrantadmit", out.correlation);
     const g = out.result || {};
     if (g.ok === true) admitted = { caller: { cls: "ai", viaSession: false, member: null, viewer: null, identity: null, rights: null, caps: null,
-      aiCred: { tokenId: "grant", principal: g.viewer, grant: credential.token }, storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
+      aiCred: unstated({ tokenId: "grant", principal: g.viewer, grant: credential.token }), storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
     else if (own && g.reason === "GRANT_OP_REFUSED") admitted = { refusal: { status: 403, body: g } };
   }
   if (admitted.refusal) return json(admitted.refusal.body, admitted.refusal.status);
   const caller = { ...admitted.caller, token: credential.token };
-  const { cls, viaSession, aiCred, storeName } = caller;
-  const { member: sessMember, viewer: sessViewer, identity: sessIdentity, rights: sessRights, caps: sessCaps } = caller;
+  const { cls, viaSession, storeName } = caller;
+  const { member: sessMember, viewer: sessViewer, identity: sessIdentity, caps: sessCaps } = caller;
+  const aiCred = unstated(caller.aiCred), sessRights = unstated(caller.rights);
 
   /* control-plane R18, re-made */
   if (op === "whoami") {
@@ -497,7 +505,7 @@ async function answer(world, stub, env, page) {
     return json({ ...out.reply.body, ...extra }, out.reply.status);
   }
   /* (5) the module arms `plane/door.mjs` composes, with the stamps its `gatedOp` hands */
-  const armed = await gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessRights, sessCaps,
+  const armed = await gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessCaps,
                                  aiCred, storeName, stub });
   if (armed) return armed;
 
@@ -511,7 +519,7 @@ async function answer(world, stub, env, page) {
     const memberRef = viaSession ? await memberRefOf(env, actor) ?? undefined : undefined;
     if (op === "airundispatch")
       return airunDispatchOp({ stub, reqBody, who: actor, at: new Date(world.now()).toISOString(), trace, memberRef, storeName, cls });
-    return draftCheckOp({ op, stub, viaSession, sessMember, session: credential.token, reqBody, trace, memberRef, by: actor, viewer: sessViewer,
+    return draftCheckOp({ op, stub, viaSession, sessMember, session: unstated(credential.token), reqBody, trace, memberRef, by: actor, viewer: sessViewer,
       store: stored, storeName, cls });
   }
 
@@ -635,7 +643,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (op === "joinlinkinvite") return relay(op, { link: o.link, cover: o.cover });
   const storeName = url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio";
   if (op === "groupdescription" || op === "handlecheck") {
-    const reader = await caseReader(url, env, storeName, presentedAi.cred, credential);
+    const reader = unstated(await caseReader(url, env, storeName, presentedAi.cred, credential));
     if (reader.silent) return storeSilent(reader.silent, reader.correlation);
     if (op === "groupdescription") return relayAnswer(stub.fetch(`http://do/groupdescription?viewer=${encodeURIComponent(reader.viewer)}`), op);
     return relayAnswer(stub.fetch(new Request(`http://do/handlecheck?viewer=${encodeURIComponent(reader.viewer)}`, {
@@ -653,7 +661,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (op === "bootstrap") {
     let caller = null;
     try {
-      const reader = await caseReader(url, env, "bio", presentedAi.cred, credential);
+      const reader = unstated(await caseReader(url, env, "bio", presentedAi.cred, credential));
       if (!reader.silent) {
         const viewer = (reader.cls === "member" || reader.cls === "admin") && typeof reader.viewer === "string" && reader.viewer !== ""
                        && !reader.viewer.startsWith(MACHINE_CLASS_PREFIX) ? reader.viewer : null;
@@ -679,7 +687,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
      member's read of several drafts names them in `drafts`, an acknowledgement's `reason` comes from a POST body's string when the address has none */
   let reader = null;
   if (!bySecret && REVIEW_COPY_DOORS.includes(op)) {
-    const found = await caseReader(url, env, "bio", presentedAi.cred, credential);
+    const found = unstated(await caseReader(url, env, "bio", presentedAi.cred, credential));
     if (found.silent) return storeSilent(found.silent, found.correlation);
     reader = found.viewer;
   }
@@ -942,7 +950,7 @@ export async function admittedAs(world, token, op = "search") {
   const req = new Request(url, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   const credential = presentedCredential({ req, url, body: null });
   const presented = await aiCredentialPresented(url, env, doAnswer, { credential, op });
-  const a = await admit({ url, env, op, spec: OPS[op], method: "GET", presented, doAnswer, credential, body: null });
+  const a = await admit({ url, env, op, spec: unstated(OPS[op]), method: "GET", presented, doAnswer, credential, body: null });
   if (!a.caller) throw new Error(`storeWorld: ${op} did not admit the caller: ${JSON.stringify(a.refusal || a.silent).slice(0, 300)}`);
   return { ...a.caller, token: credential.token };
 }

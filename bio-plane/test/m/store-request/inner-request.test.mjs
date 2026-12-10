@@ -63,11 +63,14 @@ const ex = (c) => {
   const s = c.viaSession, ai = c.cls === "ai", cl = `class:${c.cls}`;
   /* admission's viewer of an agent, asked only where the expression asks it */
   const aiViewer = () => callerViewer(c, { carry: false });
+  /* an `ai` caller's credential, read only where the expression asks it: admission admits an `ai` caller with its credential, as the
+     fixture's is; a caller without one fails the test here, as reading its member would */
+  const cred = () => { if (!c.aiCred) throw new Error(`an ai caller without its credential`); return c.aiCred; };
   return { M: s ? c.member : cl, T: s ? c.member : `token:${c.cls}`, I: s ? c.identity : cl,
-           A: s ? c.member : ai ? `class:ai/${c.aiCred.tokenId}` : cl, AI: s ? c.identity : ai ? `class:ai/${c.aiCred.tokenId}` : cl,
-           P: s ? c.identity : ai ? `${c.aiCred.principal}/${c.aiCred.tokenId}` : cl, N: s ? c.identity : ai ? c.aiCred.principal : cl,
+           A: s ? c.member : ai ? `class:ai/${cred().tokenId}` : cl, AI: s ? c.identity : ai ? `class:ai/${cred().tokenId}` : cl,
+           P: s ? c.identity : ai ? `${cred().principal}/${cred().tokenId}` : cl, N: s ? c.identity : ai ? cred().principal : cl,
            V: s ? c.viewer : ai ? aiViewer() : cl,
-           actor: s ? c.viewer : ai ? `class:ai/${c.aiCred.tokenId}` : cl };
+           actor: s ? c.viewer : ai ? `class:ai/${cred().tokenId}` : cl };
 };
 const FORGED = "FORGED";
 /** @param {string} op @param {{readonly [key: string]: string}} [extra] */

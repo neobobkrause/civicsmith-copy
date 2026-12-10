@@ -257,8 +257,11 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   const storeName = c.storeName ?? "bio";
   const isAi = cls === "ai" && !!aiCred;
   const C = cls ? `${MACHINE_CLASS_PREFIX}${cls}` : null;
+  /* admission's viewer asked without its credential (`carry: false`) is the stamp alone, a string, or a session's none; the object
+     admission's stated answer also names is its `carry: true` answer, never handed here */
+  const asked = isAi ? callerViewer(c, { carry: false }) : null;
   /** @type {string | null} */
-  const aiViewer = isAi ? callerViewer(c, { carry: false }) : null;
+  const aiViewer = typeof asked === "string" ? asked : null;
   /* the expressions, by letter (the requirements' terms) */
   const M = viaSession ? sessMember : C;
   const T = viaSession ? sessMember : cls ? `${MACHINE_AUTHOR_PREFIX}${cls}` : null;
