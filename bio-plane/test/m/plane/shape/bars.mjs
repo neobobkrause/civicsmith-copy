@@ -13,7 +13,7 @@ import { PIECE_UNITS_MAX } from "../../../../src/reading-pipeline/index.mjs";
  *  @typedef {{readonly n: number, readonly counts?: TickCounts | null | undefined}} CountedTick */
 /** What the extents are judged by: the generator's row for each mark, and the text rows each mark is found in.
  *  @typedef {{readonly gen?: {readonly markRows?: {readonly [mark: string]: number}} | null | undefined,
- *    readonly markExtents?: {readonly [term: string]: readonly (readonly [number, number] | null)[]} | undefined}} ExtentsSeen */
+ *    readonly markExtents?: {readonly [term: string]: readonly (readonly number[] | null)[]} | undefined}} ExtentsSeen */
 
 export const TICK_COUNT_BARS = Object.freeze({
   gets: 8,                       /* evidence-store reads in one tick */
@@ -51,7 +51,7 @@ export function markExtentFailures(done) {
   const truth = (done.gen && done.gen.markRows) || {};
   for (const [term, row] of Object.entries(truth)) {
     const ext = (done.markExtents && done.markExtents[term]) || [];
-    if (!ext.some((e) => e && e[0] <= row && row <= e[1])) f.push(`${term} is on row ${row} and no text row of the index holds it (${JSON.stringify(ext)})`);
+    if (!ext.some((e) => e && Number(e[0]) <= row && row <= Number(e[1]))) f.push(`${term} is on row ${row} and no text row of the index holds it (${JSON.stringify(ext)})`);
   }
   return f;
 }

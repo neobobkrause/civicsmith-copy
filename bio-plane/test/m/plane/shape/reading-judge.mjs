@@ -10,7 +10,7 @@ const must = (v, what) => { if (v === null) throw new TypeError(`Cannot read pro
 /** @param {unknown} s @returns {string} */
 export const digits = (s) => String(s || "").replace(/[,\s_]/g, "");
 /** the reading is whole: the child lived, completeness `whole`, nothing owed
- *  @param {ShapeRun} r @param {string} label @returns {void} */
+ *  @param {ShapeRun} r @param {string | number} label the case, as the report names it @returns {void} */
 export function whole(r, label) {
   assert.equal(r.died, false, `${label}: ${r.error || r.stderr}`);
   const g = r.reading; assert.ok(g, `${label}: no reading was made`);
@@ -19,7 +19,7 @@ export function whole(r, label) {
   assert.deepEqual(must(r.done, "left").left, [], `${label}: work still owed`);
 }
 /** the reading is refused with the size and the limit it was judged against
- *  @param {ShapeRun} r @param {string} label @param {number} size @param {number} bound @returns {void} */
+ *  @param {ShapeRun} r @param {string | number} label the case, as the report names it @param {number} size @param {number} bound @returns {void} */
 export function refused(r, label, size, bound) {
   assert.equal(r.died, false, `${label}: ${r.error || r.stderr}`);
   const g = r.reading; assert.ok(g, `${label}: no reading was made`);
