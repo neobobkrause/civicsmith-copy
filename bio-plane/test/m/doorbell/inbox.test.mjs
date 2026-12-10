@@ -30,7 +30,9 @@ function setup() {
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst" } });
   const st = stubOf(f.c);
   /* the doorbell's provenance is capture's (doorbellOf, R25): the fixture's stand-in, reached through its own handle */
-  return { ...f, b, st, prov: f.cap.provenance, send: async (p, o) => { const r = await knockOp(knockReq(p, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
+  const prov = f.prov;
+  assert.ok(prov);
+  return { ...f, b, st, prov, send: async (p, o) => { const r = await knockOp(knockReq(p, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
 }
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
   .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
