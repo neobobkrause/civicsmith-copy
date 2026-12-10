@@ -9,7 +9,7 @@ import * as O from "../../../src/op-declarations/index.mjs";
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 /** @import { DeclaredRows, DeclaredFields } from "../../../src/op-declarations/declared.mjs" */
 
-/** @typedef {{accepts: string[], requires: (string | string[])[]}} Fields  an owner's fields as a fixture writes them */
+/** @typedef {{accepts: string[], requires: readonly (string | readonly string[])[]}} Fields  an owner's fields as a fixture writes them */
 /**
  * @typedef {{classes: string[] | null, machineClasses?: string[], mutating: boolean, stamps?: string[], needs?: string | null,
  *   weight: string, description: string, fields?: Fields}} OwnerRow  an owner's row as a fixture writes it, with op-grades' `weight` and `description`
