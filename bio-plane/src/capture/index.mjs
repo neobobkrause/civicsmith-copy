@@ -82,7 +82,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** @import { CaptureGrade as RegisterGrade, ReceiptArgs, Observation as UploadObservation } from '../provenance/index.mjs' */
 /** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
-/** @import { KeyedCredentials, CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
+/** @import { KeyedCredentials, CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture, RequestHeaders } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
  *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
 /** What `captureOf` is handed: a Durable Object's state (`{storage}`), the host provenance's `provenanceOf` takes; the code still
@@ -341,7 +341,7 @@ export const WITHHELD_QUESTION = say("screen.held.withheld");
 /* R79, R81: the longest reason a member may give, in characters. */
 export const REASON_MAX = 2000;
 /* R79, R81: a reason is a string with something other than white space in it, at most REASON_MAX characters. */
-/** @param {unknown} r @returns {r is string} */
+/** @param {unknown} r @returns {boolean} */
 const reasonGiven = (r) => typeof r === "string" && r.trim() !== "" && [...r].length <= REASON_MAX;
 
 /* R77: the directions `heldCaptures` sorts in. */
@@ -483,7 +483,8 @@ export function captureOf(ctx, opts = {}) {
  *  @param {RecordCore | null | undefined} record @returns {void} */
 function registerGrammar(record) {
   if (!record || typeof record.registerGrammar !== "function") return;
-  const answer = record.registerGrammar("capture", INFORMATION_GRAMMAR);
+  /* the grammar's two members, read by name: `registerGrammar` reads no other */
+  const answer = record.registerGrammar("capture", { ids: INFORMATION_GRAMMAR.ids, arm: INFORMATION_GRAMMAR.arm });
   if (answer && answer.ok === false)
     throw new Error(`capture: record-core refused the information grammar: ${answer.reason}${answer.heldBy ? ` (held by ${answer.heldBy})` : ""}`);
 }
@@ -555,7 +556,7 @@ function thrownWords(e) {
 /** N380: what `within` answers, any value: an object whose `ok` is false refuses the upload and is its answer, whole; a promise (anything
  *  with a `then` function) is the act's fault (UPLOAD_WITHIN_FAILED); anything else is carried, unread, as the answer's `within`.
  *  @typedef {unknown} WithinAnswer */
-/** The caller's refusal, its own fields carried unread. @typedef {{readonly ok: false, readonly [field: string]: unknown}} WithinRefusal */
+/** The caller's refusal, its own fields carried unread: its reason and status, where it gives them, of whatever kind they are. @typedef {{readonly ok: false, readonly reason?: unknown, readonly status?: unknown}} WithinRefusal */
 /** N380 (`store-door` R7): the caller's act run inside the upload's transaction, handed its own copy of the document. @typedef {(document: UploadDocument) => WithinAnswer} WithinFn */
 /** R86, R111: ceilings a caller may only lower (a scaled figure for a test). @typedef {{readonly capture?: number | null | undefined, readonly request?: number | null | undefined, readonly part?: number | null | undefined}} UploadBounds */
 /** R111: one upload's count of what it holds on the byte ledger. @typedef {{hold: (n: number) => void, release: (n: number) => void, end: () => void}} UploadTally */
@@ -713,7 +714,8 @@ function thrownWords(e) {
  * @property {SqlValue | null | undefined} address
  * @property {string | null} [as_of] taken out of the copy into `changed.as_of`
  */
-/** R96: the copy's newest receipt, its columns as SQLite hands them over, and whether it fetched its own address. @typedef {{readonly [column: string]: SqlValue | boolean | undefined, readonly plain_address: boolean}} HeldAtReceipt */
+/** R96: the copy's newest receipt, the columns the comparison reads, each by name as SQLite hands it over (none with no receipt), and whether it
+ *  fetched its own address. @typedef {{readonly via: HeldCell, readonly address: HeldCell, readonly address_norm: HeldCell, readonly plain_address: boolean}} HeldAtReceipt */
 /** R96: what `#heldAtRead` finds. @typedef {{copy: HeldAtCopy, receipt: HeldAtReceipt, kind: "rendered" | "plain" | null, baseline: HeldAtBaseline, versions: number, truncated: boolean, differs: boolean}} HeldAtFound */
 /** R96: what `heldAt` reads of its argument. @typedef {{readonly address?: unknown, readonly sha256?: unknown, readonly check?: unknown, readonly viewer?: string | null | undefined, readonly member?: unknown}} HeldAtArgs */
 /** R96: whether the source has since changed. @typedef {{state: string, basis: string, as_of: string | null | undefined, earlier_differs: boolean, looked_at?: string, served_sha256?: string, large?: true}} HeldAtChanged */
@@ -1001,7 +1003,7 @@ function thrownWords(e) {
 /** R24: what `siteAssets` is asked: the host, the addresses asked (none: a page of the host's), the page's bound and cursor.
  *  @typedef {{readonly host?: string | null, readonly addresses?: readonly unknown[] | null, readonly limit?: unknown, readonly after?: unknown}} SiteAssetsAsk */
 /** R24: one asset of a host as `siteAssets` answers it: its row, with the pages it was seen across.
- *  @typedef {{readonly [column: string]: SqlValue | undefined, documents: SqlValue, documents_undetermined: SqlValue}} SiteAssetRow */
+ *  @typedef {Row & {documents: SqlValue, documents_undetermined: SqlValue}} SiteAssetRow */
 /** R24: `siteAssets`' answer: the host's assets by normalised address and the page's count, bound and cursor; for no host, none.
  *  @typedef {{host: null, assets: {readonly [norm: string]: SiteAssetRow}} | {host: string, assets: {[norm: string]: SiteAssetRow}, count: number, limit: number | null, truncated: boolean, next: string | null}} SiteAssetsAnswer */
 /** R25: one resource a capture saw of the host, as `recordSiteAssets` files it: the walk's observation, or a request body's.
@@ -1015,7 +1017,7 @@ function thrownWords(e) {
 /** R25: `recordSiteAssets`' answer.
  *  @typedef {{host: null, recorded: 0} | {host: string, recorded: number, added: number, changed: number, changes: SiteAssetChange[], limit: number, truncated: boolean}} SiteAssetsRecorded */
 /** CAP-4: one reused part of a bundle: its row, and whether its source is recorded.
- *  @typedef {{readonly [column: string]: SqlValue, reused_from_state: "recorded" | "undetermined"}} SiteReusedPart */
+ *  @typedef {Row & {reused_from_state: "recorded" | "undetermined"}} SiteReusedPart */
 /** CAP-4: `reusedParts`' answer. @typedef {{bundleId: null, parts: SiteReusedPart[]} | {bundleId: string, parts: SiteReusedPart[], count: number}} SiteReusedParts */
 /** R26: one outcome of a ratification's re-fetch of a reused part.
  *  @typedef {{readonly source_capture?: string | null, readonly address_norm?: string | null, readonly verdict?: string | null, readonly host?: string | null,
@@ -1180,8 +1182,8 @@ export class Capture {
   /* R73: a list of host names, lower-cased, each once; anything else reads as none. */
   /** @param {unknown} list @returns {readonly string[]} */
   static hostsOf(list) {
-    return Object.freeze([...new Set((Array.isArray(list) ? list : []).filter((h) => typeof h === "string" && h.trim())
-      .map((h) => h.trim().toLowerCase()))]);
+    return Object.freeze([...new Set((Capture.#isList(list) ? list : [])
+      .flatMap((h) => (typeof h === "string" && h.trim() ? [h.trim().toLowerCase()] : [])))]);
   }
   /** @param {unknown} a @param {unknown} b @returns {boolean} */
   static sameHosts(a, b) {
@@ -2203,7 +2205,7 @@ export class Capture {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadcomplete" });
     if (fenced) return fenced;
     if (typeof upload !== "string" || !upload) return Capture.#missingArgument("captureuploadcomplete", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload);
-    const named = Array.isArray(parts) ? parts.map((/** @type {unknown} */ p) => (p && typeof p === "object" ? ("sha256" in p ? p.sha256 : undefined) : p)) : null;
+    const named = Capture.#isList(parts) ? parts.map((/** @type {unknown} */ p) => (p && typeof p === "object" ? ("sha256" in p ? p.sha256 : undefined) : p)) : null;
     if (!named || !named.every((d) => typeof d === "string" && HEX64.test(d)))
       return Capture.#missingArgument("captureuploadcomplete", "parts", localize("capture.index.shape_parts_digests", "the list of the parts' digests, in order, each 64 lowercase hex characters"), parts);
     const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
@@ -2864,8 +2866,13 @@ export class Capture {
       return no(localize("capture.index.heldat_no_public_address", "this copy has no public address to look at"));
     /* One governed request, conditional on the validators of the copy's own filed fetch when it has them; nothing is filed. */
     const validators = this.validatorsOf({ addressNorm: targetNorm, captureSha: copy.sha256 });
-    const conditional = validators ? { ...(validators.etag ? { "if-none-match": validators.etag } : {}),
-                                       ...(validators.lastModified ? { "if-modified-since": validators.lastModified } : {}) } : null;
+    /** @type {RequestHeaders | null} the copy's validators, as acquisition's conditional request headers, written header by header */
+    let conditional = null;
+    if (validators) {
+      conditional = {};
+      if (validators.etag) conditional["if-none-match"] = validators.etag;
+      if (validators.lastModified) conditional["if-modified-since"] = validators.lastModified;
+    }
     const looked = stampSecond(this.#instant());
     /** @param {string} kindOf @param {number | null} [status] @returns {Promise<void>} */
     const outcome = async (kindOf, status = null) => {
@@ -3023,7 +3030,8 @@ export class Capture {
       copy: { sha256: sha, document: home.bundle_id, project: home.project || null, title: typeof home.title === "string" && home.title.trim() ? home.title : null, retrieved: at(first),
               actor: typeof actor === "string" && actor ? actor : null, grade, address: receipt ? receipt.address : null,
               as_of: receipt ? at(receipt.last_retrieved) : null },
-      receipt: receipt ? { ...receipt, plain_address: plain } : { via: null, plain_address: false },
+      receipt: receipt ? { via: receipt.via, address: receipt.address, address_norm: receipt.address_norm, plain_address: plain }
+                       : { via: null, address: undefined, address_norm: undefined, plain_address: false },
       kind: this.#captureKindOf(regDoc), baseline: this.#baselineOf(regDoc), versions, truncated, differs,
     };
   }
@@ -4805,8 +4813,8 @@ export class Capture {
    *  @param {string} [runtime] @returns {SiteCeiling} */
   captureLimit(runtime = "subrequests") {
     const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
-    return r ? { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
-             : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
+    if (r) return { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY };
+    return { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
   /** R23. A run never refused is NOT evidence about where the ceiling is: it only advances the counter. A ceiling
@@ -5093,9 +5101,30 @@ export function captureOwns(t) {
 /** The handler's in-process parts (R73, R111, R113, R115): the ceilings a test lowers, the evidence store's key of a digest, the byte
  *  ledger, and the stage times `acquire` fills (capture's own kinds of what the composition root hands in, `ops.mjs`' where they fit).
  *  @typedef {{readonly bounds?: UploadBounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
+/** The routes this module answers, each a thunk over the request answering what its act answers (plane R5).
+ *  @typedef {{capturelimit: () => SiteCeiling, siteassets: () => SiteAssetsAnswer | {ok: false, reason: "BAD_CURSOR", detail: string},
+ *    recordsiteassets: () => SiteAssetsRecorded, reusedparts: () => SiteReusedParts, recordreuseverdicts: () => SiteReuseVerdictsRecorded,
+ *    reuseverdicts: () => SiteReuseVerdicts, renderadmit: () => RenderWaiting | RenderDeferred | RenderAdmitted, renderspend: () => RenderSpent,
+ *    recordlinks: () => LinksRecorded, resolvelinks: () => LinksResolved | LinkBadCursor, linksto: () => LinksPointing | LinkBadCursor,
+ *    recordlinkverdict: () => LinkVerdictHistory, navchanges: () => ChromeNavChanges, derivesitechrome: () => ChromeDerived,
+ *    chromeof: () => ChromeLinks | LinkBadCursor, recordsourceoutcome: () => Promise<ReachRecorded>, sourcereach: () => ReachAnswer,
+ *    taskenqueue: () => Promise<TaskEnqueued>, savecapturesession: () => SessionSaveAnswer, loadcapturesession: () => SessionFound | SessionNotFound,
+ *    dropcapturesession: () => SessionDropped, sitechrome: () => SiteChromeAnswer, recordcapturelimit: () => SiteCeilingRecorded,
+ *    gradenote: () => Promise<{captureSha: string | null, note: string | null}>,
+ *    capturegrade: () => Promise<RequiredArgumentRefusal | {ok: true, captureSha: string, grade: ProvenanceCaptureGrade | null}>,
+ *    heldat: () => Promise<HeldAtAnswer>, captureseenin: () => FileSeenInAnswer, heldcaptures: () => Promise<HeldCapturesAnswer>,
+ *    heldsetaside: () => HeldActRefused | HeldSetAsideDone, heldrestore: () => HeldActRefused | HeldRestoreDone, reattest: () => Promise<ReattestAnswer>,
+ *    lateattestations: () => {captureSha: string | null, late_attestations: LateAttestationRow[]}, captureaccount: () => Promise<CaptureAccountAnswer>,
+ *    captureaccounts: () => CaptureAccountsAnswer,
+ *    captureuploadbegin: () => Promise<PartedBegun | UploadFenceRefusal | UploadStorageAbsent | UploadTooLarge | PartedRefusal>,
+ *    captureuploadpart: () => Promise<PartedPut | UploadFenceRefusal | PartedRefusal>,
+ *    captureuploadcomplete: () => Promise<UploadFiledAnswer | UploadFenceRefusal | UploadStorageAbsent | PartedRefusal>,
+ *    captureuploadabort: () => Promise<{ok: true, aborted: boolean} | UploadFenceRefusal | PartedRefusal>, acquire: () => Promise<AcquireAnswer>,
+ *    archivelookup: () => Promise<AcquisitionAnswer>, unpack: () => Promise<UnpackAnswer>,
+ *    opencaptures: () => {ok: true, captures: OpenCapture[], truncated: boolean}, archivelist: () => Promise<ArchiveListAnswer>}} CaptureOps */
 /** @param {Capture} c @param {URL} url the store request's address, with the control plane's stamps in its query
  *  @param {OpsFields | null | undefined} body the parsed body @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
- *  @param {OpsParts} [h] */
+ *  @param {OpsParts} [h] @returns {CaptureOps} */
 export function captureOps(c, url, body, env, h = {}) {
   /* R115: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */
   if (env && typeof env === "object") c.clockEnv = env;
