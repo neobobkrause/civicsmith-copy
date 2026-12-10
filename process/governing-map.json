@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6367,
+      "bytes": 6504,
       "header": null,
-      "lines": 59,
+      "lines": 60,
       "last_section": null,
       "homes": [
         {
@@ -420,6 +420,11 @@
           "subject": "journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md",
           "line": 59,
           "key": "process/decisions/arch.md§journey check s conversion corrections arch journey check"
+        },
+        {
+          "subject": "Plane's time-measuring tests, and where its conversion stands",
+          "line": 60,
+          "key": "process/decisions/arch.md§plane s time measuring tests and where its"
         }
       ]
     },
@@ -804,6 +809,22 @@
           "subject": "Plane's tests go to the modules they prove",
           "line": 1,
           "key": "Plane's tests go to the modules they prove"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/plane-s-time-measuring-tests-and-where-its-conversion-stands.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 4260,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Plane's time-measuring tests, and where its conversion stands",
+          "line": 1,
+          "key": "Plane's time-measuring tests, and where its conversion stands"
         }
       ]
     },
