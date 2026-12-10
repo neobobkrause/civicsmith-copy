@@ -27,6 +27,163 @@ import { needsRows } from "../op-capabilities/index.mjs";
 import { composeNeeds } from "./compose.mjs";
 import { declaredRows, disagreement, specOf, stampsOf, needsOf, isPublic, needsRequired } from "./declared.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { DeclaredOwners, DeclaredRecord, DeclaredFields } from "./declared.mjs" */
+
+/**
+ * @typedef {{readonly classes: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating: boolean}} OpSpec
+ *   one op's spec (R2): the classes that reach it, `null` for a public op; where given, the classes a caller not arriving
+ *   by a session is judged against instead; and whether it mutates
+ */
+/** @typedef {{readonly [op: string]: OpSpec}} OpTable  an op's name to its spec (`OPS`, R2) */
+/** @typedef {{[op: string]: OpSpec}} OpRows  an op table while it is built */
+/**
+ * @typedef {{readonly spec: OpSpec, readonly needs?: string | null | undefined, readonly public?: boolean, readonly founderOnly?: boolean, readonly stamped?: boolean}} OpKind
+ *   one kind of family op (R19): its spec, its `NEEDS` row (`undefined`: none), whether it is public, the founder's
+ *   alone, or stamped nothing
+ */
+/** @typedef {{readonly key: string, readonly at: "query" | "body"}} Stamp  where the door reads an actor or a proposer: the key, in the query or the body */
+/** @typedef {{readonly [op: string]: readonly string[]}} ExtraStamps  per op, the stamps beyond the family's that its owner reads */
+/** @typedef {{readonly [op: string]: readonly string[]}} StampTable  an op's name to the stamp keys the door sets on it (`OP_STAMPS`) */
+/** @typedef {{[op: string]: readonly string[]}} StampRows  a stamp table while it is built */
+/** @typedef {{readonly [op: string]: string}} OpKindNames  each op to its kind, a name `OP_KINDS` holds */
+/** @typedef {{readonly [kind: string]: OpKind}} OpKinds  a kind's name to the kind (`OP_KINDS`, R19) */
+/** @typedef {{readonly [alias: string]: string}} OpAliases  an alias to the op it names (`OP_ALIASES`, R21) */
+/** @typedef {{readonly [op: string]: string | null}} NeedsTable  an op's name to the one capability a session needs for it, or `null` (`NEEDS`, R3) */
+/** @typedef {{[op: string]: string | null}} NeedsRows  a capability table while it is built */
+/** @typedef {{readonly [op: string]: string}} Citations  an op no session reaches to the citation of its recorded decision (`UNATTENDED_BY_DECISION`, R3) */
+/**
+ * @typedef {{readonly owner: string, readonly cite: string, readonly actor?: Stamp | null, readonly proposer?: Stamp | null, readonly extra?: ExtraStamps, readonly ops: OpKindNames}} FamilyDecl
+ *   one owner's family as written: its owner, citation, actor and proposer stamps, extra stamps and ops
+ */
+/**
+ * @typedef {{readonly cite?: string, readonly actor?: Stamp | null, readonly proposer?: Stamp | null, readonly extra?: ExtraStamps, readonly ops: OpKindNames}} Share
+ *   an owner's share of a tranche's ops, merged into its family
+ */
+/** @typedef {{readonly [owner: string]: Share}} Shares  an owner to its share */
+/**
+ * @typedef {{readonly owner: string, readonly cite: string, readonly actor: Stamp | null, readonly proposer: Stamp | null, readonly kinds: OpKindNames, readonly extra: ExtraStamps, readonly acts: readonly string[], readonly proposals: readonly string[], readonly reads: readonly string[]}} OpFamily
+ *   one owner's family as built (R17–R20): its ops' kinds, extra stamps, and its acts, proposals and reads
+ */
+/** @typedef {{readonly [owner: string]: OpFamily}} OpFamilies  an owner to its family (`OP_FAMILIES`) */
+/** @typedef {{[owner: string]: OpFamily}} FamilyRows  families while they are built */
+/** @typedef {{readonly member: FrozenSet, readonly admin: FrozenSet}} SessionOps  the ops a member's own session reaches, and the ops the founder's session reaches (R3) */
+/** @typedef {"session" | "admin-session" | "machine"} GateMode  how an op is reached (R1) */
+/** @typedef {{readonly needs: (id: string) => string | null, readonly mode: (id: string) => GateMode}} ActGate  the act gate (R1) */
+/** @typedef {{readonly reads: readonly string[], readonly writes: readonly string[]}} PlanRunScope  a planning run's reads and writes */
+/** @typedef {{readonly ground: string, readonly ops: readonly string[]}} HelpGround  a ground's words and the ops named under it (R34) */
+/** @typedef {{readonly [ground: string]: HelpGround}} HelpAbsent  a ground to its words and its ops (`ACT_HELP_ABSENT`, R34) */
+/** @typedef {{readonly screen: string, readonly census: string, readonly registry: string}} BrowserAct  a browser act's screen, census row and registry row (R76) */
+/** @typedef {{readonly [act: string]: BrowserAct}} BrowserActs  the browser acts (`BROWSER_ACTS`, R76) */
+/**
+ * @typedef {Object} Tables  every table and list `build()` makes (R5, R69)
+ * @property {BrowserActs} BROWSER_ACTS
+ * @property {OpTable} OPS
+ * @property {PlanRunScope} PLAN_RUN_SCOPE
+ * @property {OpKinds} OP_KINDS
+ * @property {OpFamilies} OP_FAMILIES
+ * @property {OpAliases} OP_ALIASES
+ * @property {StampTable} OP_STAMPS
+ * @property {SessionOps} SESSION_OPS
+ * @property {NeedsTable} NEEDS
+ * @property {ActGate} ACT_GATE
+ * @property {Citations} UNATTENDED_BY_DECISION
+ * @property {HelpAbsent} ACT_HELP_ABSENT
+ * @property {readonly string[]} RETRIEVAL_READS
+ * @property {readonly string[]} READING_READS
+ * @property {readonly string[]} EDGE_ACTIONS
+ * @property {readonly string[]} STATE_ACTIONS
+ * @property {readonly string[]} ACTION_ACTIONS
+ * @property {readonly string[]} DECLARATION_ACTIONS
+ * @property {readonly string[]} STRUCTURE_ACTIONS
+ * @property {readonly string[]} VERSION_ACTIONS
+ * @property {readonly string[]} PROJECT_ACTIONS
+ * @property {readonly string[]} GOVERNANCE_ACTIONS
+ * @property {readonly string[]} IDENTITY_ACTIONS
+ * @property {readonly string[]} CUSTODIAL_ACTIONS
+ * @property {readonly string[]} ROSTER_SELF_ACTIONS
+ * @property {readonly string[]} OWN_KEY_ACTIONS
+ * @property {readonly string[]} CAPTURE_MEMBER_ACTIONS
+ * @property {readonly string[]} CAPTURE_VIEWER_ACTIONS
+ * @property {readonly string[]} CAPTURE_READS
+ * @property {readonly string[]} SOURCE_ACTIONS
+ * @property {readonly string[]} SOURCE_READS
+ * @property {readonly string[]} PROVENANCE_JUDGEMENT_ACTIONS
+ * @property {readonly string[]} CALIBRATION_WRITE_ACTIONS
+ * @property {readonly string[]} EXPERTISE_ACTIONS
+ * @property {readonly string[]} REGISTRY_ACTIONS
+ * @property {readonly string[]} TASK_ACTIONS
+ * @property {readonly string[]} QUEUE_ACTIONS
+ * @property {readonly string[]} AI_RUN_ACTIONS
+ * @property {readonly string[]} RUN_VERB_ACTIONS
+ * @property {readonly string[]} RUN_PRODUCTION_ACTIONS
+ * @property {readonly string[]} POSITIONAL_ACTS
+ * @property {readonly string[]} BIAS_ACTIONS
+ * @property {readonly string[]} BIAS_DEBT_ACTIONS
+ * @property {readonly string[]} INTENT_ACTIONS
+ * @property {readonly string[]} INTENT_READS
+ * @property {readonly string[]} REEVALUATION_ACTIONS
+ * @property {readonly string[]} STANDARDS_ACTIONS
+ * @property {readonly string[]} STANDARDS_READS
+ * @property {readonly string[]} CONFORMANCE_ACTIONS
+ * @property {readonly string[]} CONFORMANCE_READS
+ * @property {readonly string[]} CONSEQUENCES_ACTIONS
+ * @property {readonly string[]} CONSEQUENCES_READS
+ * @property {readonly string[]} FILINGS_ACTIONS
+ * @property {readonly string[]} FILINGS_READS
+ * @property {readonly string[]} FILING_TEMPLATES_ACTIONS
+ * @property {readonly string[]} FILING_TEMPLATES_READS
+ * @property {readonly string[]} TEMPLATE_PROPOSAL_ACTIONS
+ * @property {readonly string[]} TEMPLATE_DOOR_ACTIONS
+ * @property {readonly string[]} TEMPLATE_DOOR_READS
+ * @property {readonly string[]} GRANT_SECRET_ACTIONS
+ * @property {readonly string[]} LOCAL_FACTS_ACTIONS
+ * @property {readonly string[]} LOCAL_FACTS_READS
+ * @property {readonly string[]} ESCALATION_ACTIONS
+ * @property {readonly string[]} ESCALATION_READS
+ * @property {readonly string[]} MONITORING_ACTIONS
+ * @property {readonly string[]} LINK_SWEEP_READS
+ * @property {readonly string[]} WHAT_CHANGED_PROPOSAL_ACTIONS
+ * @property {readonly string[]} WHAT_CHANGED_READS
+ * @property {readonly string[]} NETWORK_NOTICES_ACTIONS
+ * @property {readonly string[]} NETWORK_NOTICES_READS
+ * @property {readonly string[]} NETWORK_NOTICES_BY
+ * @property {readonly string[]} NETWORK_NOTICES_PUBLIC_READS
+ * @property {readonly string[]} DOCKET_ACTIONS
+ * @property {readonly string[]} DOCKET_READS
+ * @property {readonly string[]} DOCKET_AUTHOR
+ * @property {readonly string[]} DOCKET_BY
+ * @property {readonly string[]} DOCKET_PUBLIC_READS
+ * @property {readonly string[]} CASE_IMPORT_ACTIONS
+ * @property {readonly string[]} CASE_IMPORT_READS
+ * @property {readonly string[]} CASE_IMPORT_BY
+ * @property {readonly string[]} CASE_CHECKER_PUBLIC_READS
+ * @property {readonly string[]} WIZARD_SCRIPTS_ACTIONS
+ * @property {readonly string[]} WIZARD_SCRIPTS_AUTHOR
+ * @property {readonly string[]} WIZARD_SCRIPTS_BY
+ * @property {readonly string[]} WIZARD_PROPOSAL_ACTIONS
+ * @property {readonly string[]} WIZARD_PROGRESS_ACTIONS
+ * @property {readonly string[]} WIZARD_SCRIPTS_READS
+ * @property {readonly string[]} WIZARD_CHECK_READS
+ * @property {readonly string[]} CONTRADICTION_ACTIONS
+ * @property {readonly string[]} CONTRADICTION_READS
+ * @property {readonly string[]} ACTIONS_ACTIONS
+ * @property {readonly string[]} ACTIONS_READS
+ * @property {readonly string[]} ACTION_HOLDS_ACTIONS
+ * @property {readonly string[]} ACTION_HOLDS_READS
+ * @property {readonly string[]} ACTION_CLOCKS_ACTIONS
+ * @property {readonly string[]} ACTION_PLANS_ACTIONS
+ * @property {readonly string[]} ACTION_PLANS_READS
+ * @property {readonly string[]} ACTION_PLANS_PREVIEWS
+ * @property {readonly string[]} PLAN_PROPOSAL_ACTIONS
+ * @property {readonly string[]} QUERY_AUTHOR_ACTIONS
+ * @property {readonly string[]} ACTION_LAYER_ACTIONS
+ * @property {readonly string[]} ACTION_LAYER_READS
+ * @property {readonly string[]} RECOGNISER_ACTIONS
+ * @property {readonly string[]} PROGRESSION_ACTIONS
+ * @property {readonly string[]} FAMILY_OPS
+ * @property {readonly string[]} FAMILY_SESSION_OPS
+ * @property {readonly string[]} ASK_GRANT_OPS
+ */
 
 /* R69 (T48; N1039, K3147, K3200): EVALUATING THIS MODULE BUILDS NO TABLE. Every table and list below is frozen data
    (R5), built by `build()` on the first read of any export and reused after, so importing the module adds nothing to the
@@ -35,36 +192,63 @@ import { localize } from "../setup-words/index.mjs";
    operation after is forwarded to the filled target, so each reads exactly as the frozen value did (its entries, length,
    prototype, frozenness; `Array.isArray` holds of the lists). It is `court-citations` R11's form. `REAUTH_ACTS` is
    `t47.mjs`' own literal and `decorateAct` a function; neither is a table built here. */
-function build(declared = NO_DECLARED) {
 /* R5: a set that answers `has`, `size` and iteration as a Set does and has no way to change. Its members live in a
    private field, so `Set.prototype.add.call` finds no set to add to; it has no `add`, `delete` or `clear` of its own
-   (each refuses by name, so a reader who reaches for one is told why); it and its prototype are frozen. */
+   (each refuses by name, so a reader who reaches for one is told why); it and its prototype are frozen. It is declared
+   here, beside `build()` and not inside it, so that its kind can be named; it builds no table (R69). */
 class FrozenSet {
+  /** @type {Set<string>} */
   #items;
+  /** @param {readonly string[]} items */
   constructor(items) { this.#items = new Set(items); Object.freeze(this); }
+  /** @param {string} x @returns {boolean} */
   has(x) { return this.#items.has(x); }
+  /** @returns {number} */
   get size() { return this.#items.size; }
+  /** @returns {SetIterator<string>} */
   [Symbol.iterator]() { return this.#items.values(); }
+  /** @returns {SetIterator<string>} */
   values() { return this.#items.values(); }
+  /** @returns {SetIterator<string>} */
   keys() { return this.#items.keys(); }
+  /** @returns {SetIterator<[string, string]>} */
   entries() { return this.#items.entries(); }
+  /** @param {(value: string, key: string, set: FrozenSet) => void} fn @param {unknown} [self] @returns {void} */
   forEach(fn, self) { for (const x of this.#items) fn.call(self, x, x, this); }
+  /** @returns {never} @throws {TypeError} always: a session set is frozen data (R5) */
   add() { throw new TypeError("op-declarations: a session set is frozen data (R5)"); }
+  /** @returns {never} @throws {TypeError} always: a session set is frozen data (R5) */
   delete() { throw new TypeError("op-declarations: a session set is frozen data (R5)"); }
+  /** @returns {never} @throws {TypeError} always: a session set is frozen data (R5) */
   clear() { throw new TypeError("op-declarations: a session set is frozen data (R5)"); }
 }
 Object.freeze(FrozenSet.prototype);
 Object.freeze(FrozenSet);
+
+/** @param {Map<string, DeclaredRecord>} [declared] @returns {Tables} */
+function build(declared = NO_DECLARED) {
+/** @param {readonly string[]} items @returns {FrozenSet} */
 const frozenSet = (items) => new FrozenSet(items);
 /* R5: an op table frozen to its leaves — each spec, and each class list in it. */
+/** @param {OpRows} t @returns {OpTable} */
 const frozenTable = (t) => {
-  for (const v of Object.values(t)) if (v && typeof v === "object") {
-    for (const w of Object.values(v)) if (Array.isArray(w)) Object.freeze(w);
+  for (const v of Object.values(t)) {
+    if (v.classes) Object.freeze(v.classes);
+    if (v.machineClasses) Object.freeze(v.machineClasses);
     Object.freeze(v);
   }
-  return Object.freeze(t);
+  Object.freeze(t);
+  return t;
 };
+/** @param {string[]} a @returns {readonly string[]} */
 const frozenList = (a) => Object.freeze(a);
+/* the owner's record of an op `declared` holds (each op asked for is one of its keys) */
+/** @param {string} op @returns {DeclaredRecord} */
+const recordOf = (op) => {
+  const rec = declared.get(op);
+  if (!rec) throw new TypeError(`op-declarations: ${op}: no owner's row (R80)`);
+  return rec;
+};
 
 /* T34 (R21; DEC-139 (5), K1565): THE REGISTRY'S REQUIREMENT FUNCTIONS UNDER THEIR OWN NAMES. The screen registry
    (`docs/development/ux-substrate/screens/registry.json`) marks an act `function` by its requirement function's name
@@ -108,13 +292,31 @@ const OP_ALIASES = Object.freeze({
 });
 const ALIAS_PAIRS = Object.entries(OP_ALIASES);
 /* a list with each alias beside the op it names; a table with each alias's row a copy of its op's */
+/** @param {readonly string[]} a @returns {string[]} */
 const withAliases = (a) => [...a, ...ALIAS_PAIRS.filter(([al, op]) => a.includes(op) && !a.includes(al)).map(([al]) => al)];
+/** @param {readonly string[]} a @returns {readonly string[]} */
 const listed = (a) => frozenList(withAliases(a));
-const aliasRows = (t) => {
-  for (const [al, op] of ALIAS_PAIRS) if (Object.hasOwn(t, op))
-    t[al] = Array.isArray(t[op]) ? frozenList([...t[op]]) : t[op] && typeof t[op] === "object" ? { ...t[op], ...(Array.isArray(t[op].classes) ? { classes: [...t[op].classes] } : {}),
-      ...(Array.isArray(t[op].machineClasses) ? { machineClasses: [...t[op].machineClasses] } : {}) } : t[op];
+/* `dup` makes the alias's row from its op's: a list's copy, a spec's copy with its class lists copied, a capability as it is */
+/**
+ * @template V
+ * @param {{[op: string]: V}} t
+ * @param {(row: V) => V} dup
+ * @returns {{[op: string]: V}}
+ */
+const aliasRows = (t, dup) => {
+  for (const [al, op] of ALIAS_PAIRS) {
+    const row = t[op];
+    if (Object.hasOwn(t, op) && row !== undefined) t[al] = dup(row);
+  }
   return t;
+};
+/** @param {readonly string[]} l @returns {readonly string[]} */
+const dupList = (l) => frozenList([...l]);
+/** @param {OpSpec} spec @returns {OpSpec} */
+const dupSpec = (spec) => {
+  const classes = spec.classes ? [...spec.classes] : spec.classes;
+  if (spec.machineClasses) return { classes, machineClasses: [...spec.machineClasses], mutating: spec.mutating };
+  return { classes, mutating: spec.mutating };
 };
 
 /* T33 (R17–R20; T33-88, K1122; B1a.16, C:A-16, Q0-10, Q1-6): THE OP FAMILIES, ONE APPEND SITE EACH. Every op T33's new
@@ -137,7 +339,8 @@ const aliasRows = (t) => {
    and an `ownread` a session's only, each with a present `null` row (affordances R40 names each a NON_ACT). */
 const MEMBER_PROBE = ["admin", "member", "probe"];
 const SESSION_KINDS = ["admin", "member"];
-const OP_KINDS = Object.freeze({
+/** @type {OpKinds} */
+const OP_KINDS = {
   open:     Object.freeze({ spec: { classes: MEMBER_PROBE, mutating: true },  needs: "contribute" }),
   member:   Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: "contribute" }),
   admin:    Object.freeze({ spec: { classes: SESSION_KINDS, machineClasses: [], mutating: true }, needs: null }),
@@ -201,9 +404,28 @@ const OP_KINDS = Object.freeze({
      (and a daemon) there rather than leaving its refusal to the owner's own arm: the operator's bearers (`admin`, `probe`)
      reach it, a session reaches it as any read (`heldat`: only its `check` arm needs a member's session, capture R86). */
   readfenced:  Object.freeze({ spec: { classes: MEMBER_PROBE, machineClasses: ["admin", "probe"], mutating: false }, needs: null }),
-});
-const QUERY = (key) => Object.freeze({ key, at: "query" });
-const BODY = (key) => Object.freeze({ key, at: "body" });
+};
+Object.freeze(OP_KINDS);
+/** @param {string} k @returns {OpKind} */
+const kindOf = (k) => {
+  const kind = OP_KINDS[k];
+  if (!kind) throw new TypeError(`op-declarations: no kind ${k}`);
+  return kind;
+};
+/** @param {string} key @returns {Stamp} */
+const QUERY = (key) => {
+  /** @type {Stamp} */
+  const st = { key, at: "query" };
+  Object.freeze(st);
+  return st;
+};
+/** @param {string} key @returns {Stamp} */
+const BODY = (key) => {
+  /** @type {Stamp} */
+  const st = { key, at: "body" };
+  Object.freeze(st);
+  return st;
+};
 /* One family: `ops` maps each op to its kind; the lists are derived from it so they cannot disagree. */
 /* `extra` names, per op, the stamps beyond these the owner reads (credentials' account ops read the session's own
    `member`, and the ask grant's mint the `session` itself, R22–R27; answers' `ask` the asking `member`). */
@@ -213,21 +435,44 @@ const BODY = (key) => Object.freeze({ key, at: "body" });
    R67) its share of T48's (`t48.mjs`: `T48_SHARES`, and the families `T48_FAMILIES` gives an owner), T49 (R71, R72) its share
    of T49's (`t49.mjs`) and T50 (R73) its share of T50's (`t50.mjs`: `T50_SHARES`, and the families `T50_FAMILIES` gives an owner),
    T51 (R77–R79) its share of T51's (`t51.mjs`: `T51_SHARES`, and the families `T51_FAMILIES` gives an owner). */
+/** @param {FamilyDecl} d @param {Share | undefined} t @returns {FamilyDecl} */
 const withShare = (d, t) => (t ? { ...d, actor: d.actor ?? t.actor ?? null, proposer: d.proposer ?? t.proposer ?? null,
   extra: { ...(d.extra ?? {}), ...(t.extra ?? {}) }, ops: { ...d.ops, ...t.ops } } : d);
+/** @param {FamilyDecl} d @returns {OpFamily} */
 const family = (d) => familyOf(withShare(withShare(withShare(withShare(withShare(withShare(withShare(d, T45_SHARES[d.owner]),
   T46_SHARES[d.owner]), T47_SHARES[d.owner]), T48_SHARES[d.owner]), T49_SHARES[d.owner]), T50_SHARES[d.owner]),
   T51_SHARES[d.owner]));
+/** @param {FamilyDecl} decl @returns {OpFamily} */
 const familyOf = ({ owner, cite, actor = null, proposer = null, extra = {}, ops }) => {
-  const of = (pred) => frozenList(Object.keys(ops).filter((op) => pred(ops[op])));
+  /** @param {(kind: string) => boolean} pred @returns {readonly string[]} */
+  const of = (pred) => frozenList(Object.entries(ops).filter(([, k]) => pred(k)).map(([op]) => op));
   for (const [op, k] of Object.entries(ops)) if (!Object.hasOwn(OP_KINDS, k)) throw new TypeError(`op-declarations: ${op}: no kind ${k}`);
   for (const op of Object.keys(extra)) if (!Object.hasOwn(ops, op)) throw new TypeError(`op-declarations: ${op}: an extra stamp on no op`);
-  return Object.freeze({ owner, cite, actor, proposer, kinds: Object.freeze({ ...ops }),
-    extra: Object.freeze(Object.fromEntries(Object.entries(extra).map(([op, k]) => [op, frozenList([...k])]))),
-    acts: of((k) => OP_KINDS[k].spec.mutating && k !== "proposal"), proposals: of((k) => k === "proposal"),
-    reads: of((k) => !OP_KINDS[k].spec.mutating) });
+  /** @type {{[op: string]: readonly string[]}} */
+  const extras = {};
+  for (const [op, k] of Object.entries(extra)) extras[op] = frozenList([...k]);
+  Object.freeze(extras);
+  /** @type {{[op: string]: string}} */
+  const kinds = {};
+  for (const [op, k] of Object.entries(ops)) kinds[op] = k;
+  Object.freeze(kinds);
+  /** @type {OpFamily} */
+  const built = { owner, cite, actor, proposer, kinds, extra: extras,
+    acts: of((k) => kindOf(k).spec.mutating && k !== "proposal"), proposals: of((k) => k === "proposal"),
+    reads: of((k) => !kindOf(k).spec.mutating) };
+  Object.freeze(built);
+  return built;
 };
-const OP_FAMILIES = Object.freeze({
+/* the families a tranche's file gives its owners, by owner */
+/** @param {readonly FamilyDecl[]} decls @returns {FamilyRows} */
+const familiesOf = (decls) => {
+  /** @type {FamilyRows} */
+  const out = {};
+  for (const d of decls) out[d.owner] = family(d);
+  return out;
+};
+/** @type {OpFamilies} */
+const OP_FAMILIES = {
   /* events R36 (K1122): dated facts and events; `eventmerge`/`eventsplit` refuse a machine (MEMBER_ACT_ONLY, R14), the
      read opt-in is an administrator's (R4, K1505 (9)); the machine's following imports write as `class:daemon` (R22).
      T35 (R43–R46): a use of a power and an assessment recorded by a member (MEMBER_ACT_ONLY: the machine proposes), a
@@ -599,39 +844,47 @@ const OP_FAMILIES = Object.freeze({
   extraction: family({ owner: "extraction", cite: "extraction R71; R47; K2611, K2613, K2635, K2656", actor: QUERY("by"),
     ops: { pagetranscribe: "member" } }),
   /* T45 (R49): the owners T45 gives a family, from `t45.mjs`. */
-  ...Object.fromEntries(T45_FAMILIES.map((d) => [d.owner, family(d)])),
+  ...familiesOf(T45_FAMILIES),
   /* T47 (R55, R59): the owners T47 gives a family, from `t47.mjs`. */
-  ...Object.fromEntries(T47_FAMILIES.map((d) => [d.owner, family(d)])),
+  ...familiesOf(T47_FAMILIES),
   /* T48 (R67, R68): the owners T48 gives a family, from `t48.mjs`: `connections` (R67's `stepsource` ops) and
      `ai-accounts`, which holds the 24 ops that moved from `credentials` (R68). */
-  ...Object.fromEntries(T48_FAMILIES.map((d) => [d.owner, family(d)])),
+  ...familiesOf(T48_FAMILIES),
   /* T50 (R73): the owners T50 gives a family, from `t50.mjs`: `action-records` (`actionstake`, `actioninquiry`) and
      `progressions` (`instances`). */
-  ...Object.fromEntries(T50_FAMILIES.map((d) => [d.owner, family(d)])),
+  ...familiesOf(T50_FAMILIES),
   /* T51 (R77, R78): the owners T51 gives a family, from `t51.mjs`: `promotion` (`bundlehistory`) and `filing-templates`
      (`templatebyhandle`). */
-  ...Object.fromEntries(T51_FAMILIES.map((d) => [d.owner, family(d)])),
+  ...familiesOf(T51_FAMILIES),
   /* strength R41 (K4254; R21): the group's bar, no alias of `strengthbar` any more (strength declares `strengthbarset` itself, as
      `reasoned`). `strengthbar`'s spec, `publish` capability and stamps, kept: the family gives the spec and the `NEEDS` row
      (`op-capabilities` holds a hand row for `strengthbar` alone); the `author` it reads from the query is the family's actor, and
      the act list (`DECLARATION_ACTIONS`) adds the `identity` stamp as for `strengthbar`. */
   strength: family({ owner: "strength", cite: "strength R41; R21 (K4254)", actor: QUERY("author"), ops: { strengthbarset: "publishgate" } }),
-});
+};
+Object.freeze(OP_FAMILIES);
 const FAMILY_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.keys(f.kinds)));
 /* T34: a public kind's op is in no session set (every caller reaches it); every other family op is in both. T49 (R71): but
    a founder-only kind's, which is in the founder's set alone. */
-const FAMILY_SESSION_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.keys(f.kinds)
-  .filter((op) => !OP_KINDS[f.kinds[op]].public && !OP_KINDS[f.kinds[op]].founderOnly)));
-const FAMILY_FOUNDER_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.keys(f.kinds)
-  .filter((op) => OP_KINDS[f.kinds[op]].founderOnly)));
-const FAMILY_SPECS = Object.fromEntries(Object.values(OP_FAMILIES).flatMap((f) => Object.entries(f.kinds).map(([op, k]) => {
-  const s = OP_KINDS[k].spec;
-  return [op, { classes: s.classes ? [...s.classes] : null, ...(s.machineClasses ? { machineClasses: [...s.machineClasses] } : {}),
-                mutating: s.mutating }];
-})));
+const FAMILY_SESSION_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.entries(f.kinds)
+  .filter(([, k]) => !kindOf(k).public && !kindOf(k).founderOnly).map(([op]) => op)));
+const FAMILY_FOUNDER_OPS = frozenList(Object.values(OP_FAMILIES).flatMap((f) => Object.entries(f.kinds)
+  .filter(([, k]) => kindOf(k).founderOnly).map(([op]) => op)));
+/** @type {OpRows} */
+const FAMILY_SPECS = {};
+for (const f of Object.values(OP_FAMILIES)) for (const [op, k] of Object.entries(f.kinds)) {
+  const s = kindOf(k).spec;
+  const classes = s.classes ? [...s.classes] : null;
+  if (s.machineClasses) FAMILY_SPECS[op] = { classes, machineClasses: [...s.machineClasses], mutating: s.mutating };
+  else FAMILY_SPECS[op] = { classes, mutating: s.mutating };
+}
 /* a kind whose `needs` is undefined has no row (T34's unstamped kinds) */
-const FAMILY_NEEDS = Object.fromEntries(Object.values(OP_FAMILIES).flatMap((f) => Object.entries(f.kinds)
-  .filter(([, k]) => OP_KINDS[k].needs !== undefined).map(([op, k]) => [op, OP_KINDS[k].needs])));
+/** @type {NeedsRows} */
+const FAMILY_NEEDS = {};
+for (const f of Object.values(OP_FAMILIES)) for (const [op, k] of Object.entries(f.kinds)) {
+  const needs = kindOf(k).needs;
+  if (needs !== undefined) FAMILY_NEEDS[op] = needs;
+}
 /* K1601 (AGENT-WORKER #9 J1 (3), (4)): THE ASK'S PLANE OPS, which agent-worker's `/ask` calls under the member's `ai`
    grant and the control plane admits OUTSIDE the grant's read list (`AI_GRANT_OPS`), the grant's member stamped as the
    viewer: the ceiling read before any model call, the answer's check over the grant's read log, and the usage count
@@ -650,18 +903,20 @@ const ASK_GRANT_OPS = frozenList(["askceiling", "askcheck", "askusage"]);
    ops carry the grant's member as `viewer` (K1601); `exportpage` and `moneydetectorsrun` are stamped nothing. T35
    (R30): `claim` and `login` keep their specs and are stamped `source` and `country` (admission R21), as `recover` is;
    `agentpack` is stamped `viewer`, as the untargeted `affordances` it is served apart from. */
+/** @param {Stamp | null} st @returns {string | null} */
 const stampKey = (st) => (!st || st.key === "viewer" ? null : st.key === "by" ? (st.at === "body" ? "bodyBy" : "by") : st.key);
-const OP_STAMPS_HAND = aliasRows(Object.fromEntries([
-  ...Object.values(OP_FAMILIES).flatMap((f) => Object.keys(f.kinds).map((op) => {
-    if (OP_KINDS[f.kinds[op]].stamped === false) return [op, frozenList([...(f.extra[op] ?? [])])];
-    const who = f.acts.includes(op) ? stampKey(f.actor) : f.proposals.includes(op) ? stampKey(f.proposer) : null;
-    return [op, frozenList([...new Set(["viewer", ...(who ? [who] : []), ...(f.extra[op] ?? [])])])];
-  })),
-  ...ASK_GRANT_OPS.map((op) => [op, frozenList(["viewer"])]),
-  ["exportpage", frozenList([])], ["moneydetectorsrun", frozenList([])],
-  ["claim", frozenList(["source", "country"])], ["login", frozenList(["source", "country"])],
-  ["agentpack", frozenList(["viewer"])],
-]));
+/** @type {StampRows} */
+const STAMP_ROWS = {};
+for (const f of Object.values(OP_FAMILIES)) for (const [op, k] of Object.entries(f.kinds)) {
+  if (kindOf(k).stamped === false) { STAMP_ROWS[op] = frozenList([...(f.extra[op] ?? [])]); continue; }
+  const who = f.acts.includes(op) ? stampKey(f.actor) : f.proposals.includes(op) ? stampKey(f.proposer) : null;
+  STAMP_ROWS[op] = frozenList([...new Set(["viewer", ...(who ? [who] : []), ...(f.extra[op] ?? [])])]);
+}
+for (const op of ASK_GRANT_OPS) STAMP_ROWS[op] = frozenList(["viewer"]);
+STAMP_ROWS.exportpage = frozenList([]); STAMP_ROWS.moneydetectorsrun = frozenList([]);
+STAMP_ROWS.claim = frozenList(["source", "country"]); STAMP_ROWS.login = frozenList(["source", "country"]);
+STAMP_ROWS.agentpack = frozenList(["viewer"]);
+const OP_STAMPS_HAND = aliasRows(STAMP_ROWS, dupList);
 
 /* BIO plane, control plane entry (this note came with the table from `control-plane/ops.mjs`; the gates it names are
  * `admission`'s since the split: `classify`, `scopeFor`).
@@ -700,7 +955,8 @@ const OP_STAMPS_HAND = aliasRows(Object.fromEntries([
  * reads, not from who holds a token.
  */
 
-const OPS_HAND = aliasRows({
+/** @type {OpRows} */
+const OPS_ROWS = {
   //  op          class allowed              mutating
   selftest:   { classes: ["admin", "member", "probe"],           mutating: false },
   livefire:   { classes: ["admin", "probe"],                     mutating: true  },
@@ -1524,15 +1780,16 @@ const OPS_HAND = aliasRows({
   securityforward: { classes: ["admin", "probe", "daemon"],      mutating: true  },
   /* T33 (R17–R20): every family's ops, each from its one entry in `OP_FAMILIES` above. */
   ...FAMILY_SPECS,
-});
+};
+const OPS_HAND = aliasRows(OPS_ROWS, dupSpec);
 /* R80 (T51; K4168): THE OWNERS' DECLARATIONS, merged beside the hand rows. An op the hand tables above do not hold and an
    owner declared (registered before the first read, `registerDeclaredOps`) joins `OPS`, `OP_STAMPS`, `NEEDS` and, unless
    public, both session sets, as its row says; an op they hold keeps its hand row, which the registration found equal to
    the owner's (R81). Nothing else about an op's routing changes: no family, alias or act list is touched. */
 const DECLARED_NEW = frozenList([...declared.keys()].filter((op) => !Object.hasOwn(OPS_HAND, op)));
-const OPS = frozenTable(DECLARED_NEW.reduce((t, op) => { t[op] = specOf(declared.get(op)); return t; }, OPS_HAND));
-const OP_STAMPS = Object.freeze(DECLARED_NEW.reduce((t, op) => { t[op] = frozenList(stampsOf(declared.get(op))); return t; }, OP_STAMPS_HAND));
-const DECLARED_SESSION_OPS = frozenList(DECLARED_NEW.filter((op) => !isPublic(declared.get(op))));
+const OPS = frozenTable(DECLARED_NEW.reduce((t, op) => { t[op] = specOf(recordOf(op)); return t; }, OPS_HAND));
+const OP_STAMPS = Object.freeze(DECLARED_NEW.reduce((t, op) => { t[op] = frozenList(stampsOf(recordOf(op))); return t; }, OP_STAMPS_HAND));
+const DECLARED_SESSION_OPS = frozenList(DECLARED_NEW.filter((op) => !isPublic(recordOf(op))));
 
 /* What a signed-in browser session may do, the write arc's evolution of the
    read-only session rule. Intake is browser-writable: it is append-only,
@@ -2129,11 +2386,13 @@ const ACTION_LAYER_READS = listed([...STANDARDS_READS, ...CONFORMANCE_READS, ...
    `machineClasses`, which is what makes it reachable by such a credential at all.
    T45 (R49; K2820, K2824; agent-worker R78): the planning run also reads an action, a reading and a kind's procedure
    guides (`op=action`, `op=reading`, `op=procedureguides`). */
-const PLAN_RUN_SCOPE = Object.freeze({
+/** @type {PlanRunScope} */
+const PLAN_RUN_SCOPE = {
   reads: listed(["plan", "plans", "determination", "standard", "consequencesof", "availableactions",
                      "publishededitions", "profiles", "action", "reading", "procedureguides"]),
   writes: listed(["optionpropose", "airuntick", "airunclose"]),
-});
+};
+Object.freeze(PLAN_RUN_SCOPE);
 /* CONSTRUCTS Step 4, SLICE B (FW-7): the RECOGNISER actions. A member RESOLVES a
    captured document's references to registry entities (resolve), TESTIFIES a grade-D
    connection (resolvetestify), and READS the resolutions of a document (resolutions)
@@ -2183,7 +2442,8 @@ const RECOGNISER_ACTIONS = listed(["resolve", "resolvetestify", "resolutions", "
 const PROGRESSION_ACTIONS = listed(["connect", "connections", "progressiondefine", "progression",
                              "thread", "instance", "discharge", "exceptions", "proposals",
                              "proposedispose", "captureprogressions"]);
-const SESSION_OPS = Object.freeze({
+/** @type {SessionOps} */
+const SESSION_OPS = {
   member: frozenSet(withAliases(["promote", "lease", "allocid", "capture", "acquire", "attest", "monitor", "ratify",
                    /* CASE-5b: signing the CASE DOCUMENT, beside signing a finding.
                       A session op for `ratify`'s own reason — the attestation carries
@@ -2467,7 +2727,8 @@ const SESSION_OPS = Object.freeze({
                       screen; a member's set stays without it. Its spec (classes `admin`) and `NEEDS` row are unchanged. */
                    "export",
                    "casedraft", "reviewgrant", "reviewrevoke"])),
-});
+};
+Object.freeze(SESSION_OPS);
 
 /* ---- capabilities at the op layer. Membership Architecture v2 section 5 ----
  *
@@ -2484,12 +2745,13 @@ const SESSION_OPS = Object.freeze({
    present null for every read, which affordances names a NON_ACT (its R40, R12). */
 /* R83 (K4237): `export`, the founder's session act that is no family op, takes no working capability, as an administrator's
    act does (D-136); a present null, since a session reaches it and the census reads a row for each mutating op it reaches. */
+/** @type {NeedsRows} */
 const FOUNDER_SESSION_NEEDS = { export: null };
 const NEEDS = Object.freeze(DECLARED_NEW.reduce((t, op) => {
-  const [has, value] = needsOf(declared.get(op));
+  const [has, value] = needsOf(recordOf(op));
   if (has && !Object.hasOwn(t, op)) t[op] = value;
   return t;
-}, aliasRows(composeNeeds(needsRows(), FAMILY_NEEDS, FOUNDER_SESSION_NEEDS))));
+}, aliasRows(composeNeeds(needsRows(), FAMILY_NEEDS, FOUNDER_SESSION_NEEDS), (row) => row)));
 
 /* REC-19's act decoration, shared by op=affordances and op=queue (REC-20) so a queue item's options[] and an
    op=affordances answer for the same subject are identical by construction and not by agreement. N177 (T8): the
@@ -2498,10 +2760,12 @@ const NEEDS = Object.freeze(DECLARED_NEW.reduce((t, op) => {
    The GATE is the one half that lives only here: the capability `NEEDS` gates the call with, and how the op is
    reached (`SESSION_OPS`), read from the very tables that gate it, so the publication and the gate cannot drift.
    `ACT_GATE` is read only when a request is decorated, after both tables exist. */
-const ACT_GATE = Object.freeze({
+/** @type {ActGate} */
+const ACT_GATE = {
   needs: (id) => (Object.hasOwn(NEEDS, id) ? NEEDS[id] : null) ?? null,
   mode: (id) => SESSION_OPS.member.has(id) ? "session" : SESSION_OPS.admin.has(id) ? "admin-session" : "machine",
-});
+};
+Object.freeze(ACT_GATE);
 
 /* WHERE A DECISION IS RECORDED THAT A VERB IS NOT FOR A PERSON.
  *
@@ -2530,7 +2794,8 @@ const ACT_GATE = Object.freeze({
  * below, each with the citation §4.10 quotes. So on this plane NO mutating op
  * that reaches the gate is an omission today — and sentence (c) STAYS, because
  * it is the answer the plane owes the next op somebody adds without a ruling. */
-const UNATTENDED_BY_DECISION = Object.freeze({
+/** @type {Citations} */
+const UNATTENDED_BY_DECISION = {
   purge: "src/control-plane/index.mjs, the admission gate's own doctrine paragraph: 'Everything outside "
        + "SESSION_OPS, purge above all, still requires a machine credential.'",
   cpuprobe: "src/control-plane/ops.mjs, op=cpuprobe's OPS row: 'Burns compute deliberately to find where the "
@@ -2568,7 +2833,8 @@ const UNATTENDED_BY_DECISION = Object.freeze({
              + "wake, every few minutes while checks are queued or running) starts queued checks'.",
   securityforward: "build/requirements/file-safety.md R35 (K1892, K1913): 'forwardSecurityCounts({from, to}) "
                  + "(op=securityforward; the scheduler's hourly wake) builds one counts record for the period'.",
-});
+};
+Object.freeze(UNATTENDED_BY_DECISION);
 
 /* T36 (R34; N726, its share; DEC-174 (3); K2063 (3)): THE MEMBER OPS WITH NO EXPLANATION IN `affordances`' `ACT_HELP`
    (its R48), each named under the one ground of why not, grouped by ground (BOB's START, K2130). Every op in
@@ -2650,7 +2916,8 @@ const UNATTENDED_BY_DECISION = Object.freeze({
    under the read ground, as a read a screen draws from, until `affordances`' `ACT_HELP` holds a text.
    T51 fix round 6 (G55; calculations): `moneyingestread`, the member's read of a background money ingest, joins the same read
    ground, as a read a screen draws from (`moneyingest` itself stays under `unexplained`, an act). */
-const ACT_HELP_ABSENT = Object.freeze({
+/** @type {HelpAbsent} */
+const ACT_HELP_ABSENT = {
   alias: Object.freeze({ ground: localize("op-declarations.index.an_alias_of_a_declared", "An alias of a declared op (R21): its op's explanation serves it."),
     ops: frozenList([
       "addparticipant", "addworkbook", "adoptversion", "bind", "createevent", "createset", "declare", "declaretie",
@@ -2734,13 +3001,21 @@ const ACT_HELP_ABSENT = Object.freeze({
       "useunlink", "usewithdraw", "waitlook", "websitekeyrevoke", "websitekeyset", "wizardeditorgrant",
       "wizardeditorrevoke", "wizardpropose", "workbooklintexplain", "workbookmethodnote", "workbookrecompute",
       "workbookunbind", "workobjective"]) }),
-});
+};
+Object.freeze(ACT_HELP_ABSENT);
 
 /* R76 (T51; DEC-330 owed; U348; K3810): THE BROWSER ACTS, a class of their own, `{screen, census, registry}` each. They
    are no ops: none is in `OPS`, `NEEDS`, either session set, `ACT_GATE`, `REAUTH_ACTS` or an act list, and none is sent to
    the op door; the screen registry keeps marking them `owed`, and `registry` is the row each takes the place of. */
-const BROWSER_ACTS = frozenTable(Object.fromEntries(BROWSER_ACT_ROWS.map(([act, screen, census]) =>
-  [act, { screen, census, registry: `owed:${act} DEC-330` }])));
+/** @type {{[act: string]: BrowserAct}} */
+const BROWSER_ACTS = {};
+for (const [act, screen, census] of BROWSER_ACT_ROWS) {
+  /** @type {BrowserAct} */
+  const row = { screen, census, registry: `owed:${act} DEC-330` };
+  Object.freeze(row);
+  BROWSER_ACTS[act] = row;
+}
+Object.freeze(BROWSER_ACTS);
 
   return {
     BROWSER_ACTS, OPS, RETRIEVAL_READS, READING_READS, EDGE_ACTIONS, STATE_ACTIONS, ACTION_ACTIONS, DECLARATION_ACTIONS,
@@ -2766,28 +3041,65 @@ const BROWSER_ACTS = frozenTable(Object.fromEntries(BROWSER_ACT_ROWS.map(([act, 
   };
 }
 
-const TARGETS = {};
-const NO_DECLARED = new Map();
+/** @type {Array<(built: Tables) => void>} each export's filling of its target from what `build()` answers, in the exports' order */
+const FILLS = [];
+/** @type {Map<string, DeclaredRecord>} */
+const NO_DECLARED = new Map(/** @type {Array<[string, DeclaredRecord]>} */ ([]));
 let loaded = false;
+/** @type {Map<string, DeclaredRecord> | null} */
 let registered = null;
-const DECLARED_FIELDS = new Map();
-const copy = (src, target) => {
-  if (Array.isArray(target)) target.push(...src);
-  else { Object.defineProperties(target, Object.getOwnPropertyDescriptors(src)); Object.setPrototypeOf(target, Object.getPrototypeOf(src)); }
-  return Object.freeze(target);
-};
+/** @type {Map<string, DeclaredFields>} */
+const DECLARED_FIELDS = new Map(/** @type {Array<[string, DeclaredFields]>} */ ([]));
 function load() {
   if (loaded) return;
   loaded = true;
+  /** @type {Tables} */
   let built;
   try { built = build(registered ?? NO_DECLARED); } catch (e) { loaded = false; throw e; }
-  for (const [name, target] of Object.entries(TARGETS)) copy(built[name], target);
+  for (const fill of FILLS) fill(built);
 }
-const TRAPS = ["get", "set", "has", "ownKeys", "getOwnPropertyDescriptor", "defineProperty", "deleteProperty", "getPrototypeOf",
-  "setPrototypeOf", "isExtensible", "preventExtensions"];
-const lazy = (name, target) => {
-  TARGETS[name] = target;
-  return new Proxy(target, Object.fromEntries(TRAPS.map((t) => [t, (_, ...a) => { load(); return Reflect[t](target, ...a); }])));
+/**
+ * A proxy over `target` that builds the tables before every operation and then forwards it to `target`.
+ * @template {object} T
+ * @param {T} target
+ * @returns {T}
+ */
+const proxyOver = (target) => new Proxy(target, {
+  get: (_, p, r) => { load(); return Reflect.get(target, p, r); },
+  set: (_, p, v, r) => { load(); return Reflect.set(target, p, v, r); },
+  has: (_, p) => { load(); return Reflect.has(target, p); },
+  ownKeys: () => { load(); return Reflect.ownKeys(target); },
+  getOwnPropertyDescriptor: (_, p) => { load(); return Reflect.getOwnPropertyDescriptor(target, p); },
+  defineProperty: (_, p, a) => { load(); return Reflect.defineProperty(target, p, a); },
+  deleteProperty: (_, p) => { load(); return Reflect.deleteProperty(target, p); },
+  getPrototypeOf: () => { load(); return Reflect.getPrototypeOf(target); },
+  setPrototypeOf: (_, v) => { load(); return Reflect.setPrototypeOf(target, v); },
+  isExtensible: () => { load(); return Reflect.isExtensible(target); },
+  preventExtensions: () => { load(); return Reflect.preventExtensions(target); },
+});
+/* a list: its target an empty array, filled with the list's members and frozen */
+/** @param {(built: Tables) => readonly string[]} pick @returns {readonly string[]} */
+const lazyList = (pick) => {
+  /** @type {string[]} */
+  const target = [];
+  FILLS.push((built) => { target.push(...pick(built)); Object.freeze(target); });
+  return proxyOver(target);
+};
+/* a table: its target given its members, its prototype and frozen */
+/**
+ * @template {object} T
+ * @param {(built: Tables) => T} pick
+ * @param {T} target  of the table's kind; what it holds before the first read is never seen, since every operation reads first
+ * @returns {T}
+ */
+const lazyTable = (pick, target) => {
+  FILLS.push((built) => {
+    const src = pick(built);
+    Object.defineProperties(target, Object.getOwnPropertyDescriptors(src));
+    Object.setPrototypeOf(target, Reflect.getPrototypeOf(src));
+    Object.freeze(target);
+  });
+  return proxyOver(target);
 };
 
 /* R80, R81 (T51; K4168): THE OWNERS' DECLARATIONS. `registerDeclaredOps(rows)`, called once with every owner's `DECLARED_OPS`
@@ -2797,6 +3109,12 @@ const lazy = (name, target) => {
    changing nothing: a malformed row, an op in two owners' rows, an owner's row that differs from the hand row of the same
    op (`disagreement`), a mutating op without a `needs`, a registration after the first read and a second registration.
    `declaredFields(op)` answers the frozen `{accepts, requires}` an owner declared for the op, else `undefined`. */
+/**
+ * @param {DeclaredOwners} input
+ * @returns {void}
+ * @throws {TypeError} a malformed row, an op in two owners' rows, an owner's row that differs from the hand row, a
+ *   mutating op without a `needs`, a registration after the first read, a second registration
+ */
 export function registerDeclaredOps(input) {
   const rows = declaredRows(input);
   const first = rows.size ? rows.keys().next().value : "(no op)";
@@ -2805,8 +3123,9 @@ export function registerDeclaredOps(input) {
   if (rows.size) {
     const hand = build();
     for (const [op, rec] of rows) {
-      if (!Object.hasOwn(hand.OPS, op)) { needsRequired(rec, op); continue; }
-      const field = disagreement(rec, { spec: hand.OPS[op], stamps: hand.OP_STAMPS[op] ?? [], hasNeeds: Object.hasOwn(hand.NEEDS, op),
+      const spec = hand.OPS[op];
+      if (!spec) { needsRequired(rec, op); continue; }
+      const field = disagreement(rec, { spec, stamps: hand.OP_STAMPS[op] ?? [], hasNeeds: Object.hasOwn(hand.NEEDS, op),
         needs: hand.NEEDS[op] });
       if (field) throw new TypeError(`op-declarations: ${op}: ${rec.owner}'s row differs from the hand row on ${field} (R81)`);
     }
@@ -2814,117 +3133,142 @@ export function registerDeclaredOps(input) {
   registered = rows;
   for (const [op, rec] of rows) if (rec.fields) DECLARED_FIELDS.set(op, rec.fields);
 }
+/** @param {string} op @returns {DeclaredFields | undefined} */
 export const declaredFields = (op) => DECLARED_FIELDS.get(op);
 
 /* R1: the act gate's decoration, shared by `op=affordances` and `op=queue`; the gate is read only when a request is decorated. */
 const decorateAct = (a) => decorate(a, ACT_GATE);
 
-export const BROWSER_ACTS = lazy("BROWSER_ACTS", {});
-export const OPS = lazy("OPS", {});
-export const RETRIEVAL_READS = lazy("RETRIEVAL_READS", []);
-export const READING_READS = lazy("READING_READS", []);
-export const EDGE_ACTIONS = lazy("EDGE_ACTIONS", []);
-export const STATE_ACTIONS = lazy("STATE_ACTIONS", []);
-export const ACTION_ACTIONS = lazy("ACTION_ACTIONS", []);
-export const DECLARATION_ACTIONS = lazy("DECLARATION_ACTIONS", []);
-export const STRUCTURE_ACTIONS = lazy("STRUCTURE_ACTIONS", []);
-export const VERSION_ACTIONS = lazy("VERSION_ACTIONS", []);
-export const PROJECT_ACTIONS = lazy("PROJECT_ACTIONS", []);
-export const GOVERNANCE_ACTIONS = lazy("GOVERNANCE_ACTIONS", []);
-export const IDENTITY_ACTIONS = lazy("IDENTITY_ACTIONS", []);
-export const CUSTODIAL_ACTIONS = lazy("CUSTODIAL_ACTIONS", []);
-export const ROSTER_SELF_ACTIONS = lazy("ROSTER_SELF_ACTIONS", []);
-export const OWN_KEY_ACTIONS = lazy("OWN_KEY_ACTIONS", []);
-export const CAPTURE_MEMBER_ACTIONS = lazy("CAPTURE_MEMBER_ACTIONS", []);
-export const CAPTURE_VIEWER_ACTIONS = lazy("CAPTURE_VIEWER_ACTIONS", []);
-export const CAPTURE_READS = lazy("CAPTURE_READS", []);
-export const SOURCE_ACTIONS = lazy("SOURCE_ACTIONS", []);
-export const SOURCE_READS = lazy("SOURCE_READS", []);
-export const PROVENANCE_JUDGEMENT_ACTIONS = lazy("PROVENANCE_JUDGEMENT_ACTIONS", []);
-export const CALIBRATION_WRITE_ACTIONS = lazy("CALIBRATION_WRITE_ACTIONS", []);
-export const EXPERTISE_ACTIONS = lazy("EXPERTISE_ACTIONS", []);
-export const REGISTRY_ACTIONS = lazy("REGISTRY_ACTIONS", []);
-export const TASK_ACTIONS = lazy("TASK_ACTIONS", []);
-export const QUEUE_ACTIONS = lazy("QUEUE_ACTIONS", []);
-export const AI_RUN_ACTIONS = lazy("AI_RUN_ACTIONS", []);
-export const RUN_VERB_ACTIONS = lazy("RUN_VERB_ACTIONS", []);
-export const RUN_PRODUCTION_ACTIONS = lazy("RUN_PRODUCTION_ACTIONS", []);
-export const POSITIONAL_ACTS = lazy("POSITIONAL_ACTS", []);
-export const BIAS_ACTIONS = lazy("BIAS_ACTIONS", []);
-export const BIAS_DEBT_ACTIONS = lazy("BIAS_DEBT_ACTIONS", []);
-export const INTENT_ACTIONS = lazy("INTENT_ACTIONS", []);
-export const INTENT_READS = lazy("INTENT_READS", []);
-export const REEVALUATION_ACTIONS = lazy("REEVALUATION_ACTIONS", []);
-export const STANDARDS_ACTIONS = lazy("STANDARDS_ACTIONS", []);
-export const STANDARDS_READS = lazy("STANDARDS_READS", []);
-export const CONFORMANCE_ACTIONS = lazy("CONFORMANCE_ACTIONS", []);
-export const CONFORMANCE_READS = lazy("CONFORMANCE_READS", []);
-export const CONSEQUENCES_ACTIONS = lazy("CONSEQUENCES_ACTIONS", []);
-export const CONSEQUENCES_READS = lazy("CONSEQUENCES_READS", []);
-export const FILINGS_ACTIONS = lazy("FILINGS_ACTIONS", []);
-export const FILINGS_READS = lazy("FILINGS_READS", []);
-export const FILING_TEMPLATES_ACTIONS = lazy("FILING_TEMPLATES_ACTIONS", []);
-export const FILING_TEMPLATES_READS = lazy("FILING_TEMPLATES_READS", []);
-export const TEMPLATE_PROPOSAL_ACTIONS = lazy("TEMPLATE_PROPOSAL_ACTIONS", []);
-export const TEMPLATE_DOOR_ACTIONS = lazy("TEMPLATE_DOOR_ACTIONS", []);
-export const TEMPLATE_DOOR_READS = lazy("TEMPLATE_DOOR_READS", []);
-export const GRANT_SECRET_ACTIONS = lazy("GRANT_SECRET_ACTIONS", []);
-export const LOCAL_FACTS_ACTIONS = lazy("LOCAL_FACTS_ACTIONS", []);
-export const LOCAL_FACTS_READS = lazy("LOCAL_FACTS_READS", []);
-export const ESCALATION_ACTIONS = lazy("ESCALATION_ACTIONS", []);
-export const ESCALATION_READS = lazy("ESCALATION_READS", []);
-export const MONITORING_ACTIONS = lazy("MONITORING_ACTIONS", []);
-export const LINK_SWEEP_READS = lazy("LINK_SWEEP_READS", []);
-export const WHAT_CHANGED_PROPOSAL_ACTIONS = lazy("WHAT_CHANGED_PROPOSAL_ACTIONS", []);
-export const WHAT_CHANGED_READS = lazy("WHAT_CHANGED_READS", []);
-export const NETWORK_NOTICES_ACTIONS = lazy("NETWORK_NOTICES_ACTIONS", []);
-export const NETWORK_NOTICES_READS = lazy("NETWORK_NOTICES_READS", []);
-export const NETWORK_NOTICES_BY = lazy("NETWORK_NOTICES_BY", []);
-export const NETWORK_NOTICES_PUBLIC_READS = lazy("NETWORK_NOTICES_PUBLIC_READS", []);
-export const DOCKET_ACTIONS = lazy("DOCKET_ACTIONS", []);
-export const DOCKET_READS = lazy("DOCKET_READS", []);
-export const DOCKET_AUTHOR = lazy("DOCKET_AUTHOR", []);
-export const DOCKET_BY = lazy("DOCKET_BY", []);
-export const DOCKET_PUBLIC_READS = lazy("DOCKET_PUBLIC_READS", []);
-export const CASE_IMPORT_ACTIONS = lazy("CASE_IMPORT_ACTIONS", []);
-export const CASE_IMPORT_READS = lazy("CASE_IMPORT_READS", []);
-export const CASE_IMPORT_BY = lazy("CASE_IMPORT_BY", []);
-export const CASE_CHECKER_PUBLIC_READS = lazy("CASE_CHECKER_PUBLIC_READS", []);
-export const WIZARD_SCRIPTS_ACTIONS = lazy("WIZARD_SCRIPTS_ACTIONS", []);
-export const WIZARD_SCRIPTS_AUTHOR = lazy("WIZARD_SCRIPTS_AUTHOR", []);
-export const WIZARD_SCRIPTS_BY = lazy("WIZARD_SCRIPTS_BY", []);
-export const WIZARD_PROPOSAL_ACTIONS = lazy("WIZARD_PROPOSAL_ACTIONS", []);
-export const WIZARD_PROGRESS_ACTIONS = lazy("WIZARD_PROGRESS_ACTIONS", []);
-export const WIZARD_SCRIPTS_READS = lazy("WIZARD_SCRIPTS_READS", []);
-export const WIZARD_CHECK_READS = lazy("WIZARD_CHECK_READS", []);
-export const CONTRADICTION_ACTIONS = lazy("CONTRADICTION_ACTIONS", []);
-export const CONTRADICTION_READS = lazy("CONTRADICTION_READS", []);
-export const ACTIONS_ACTIONS = lazy("ACTIONS_ACTIONS", []);
-export const ACTIONS_READS = lazy("ACTIONS_READS", []);
-export const ACTION_HOLDS_ACTIONS = lazy("ACTION_HOLDS_ACTIONS", []);
-export const ACTION_HOLDS_READS = lazy("ACTION_HOLDS_READS", []);
-export const ACTION_CLOCKS_ACTIONS = lazy("ACTION_CLOCKS_ACTIONS", []);
-export const ACTION_PLANS_ACTIONS = lazy("ACTION_PLANS_ACTIONS", []);
-export const ACTION_PLANS_READS = lazy("ACTION_PLANS_READS", []);
-export const ACTION_PLANS_PREVIEWS = lazy("ACTION_PLANS_PREVIEWS", []);
-export const PLAN_PROPOSAL_ACTIONS = lazy("PLAN_PROPOSAL_ACTIONS", []);
-export const QUERY_AUTHOR_ACTIONS = lazy("QUERY_AUTHOR_ACTIONS", []);
-export const ACTION_LAYER_ACTIONS = lazy("ACTION_LAYER_ACTIONS", []);
-export const ACTION_LAYER_READS = lazy("ACTION_LAYER_READS", []);
-export const PLAN_RUN_SCOPE = lazy("PLAN_RUN_SCOPE", {});
-export const RECOGNISER_ACTIONS = lazy("RECOGNISER_ACTIONS", []);
-export const PROGRESSION_ACTIONS = lazy("PROGRESSION_ACTIONS", []);
-export const OP_KINDS = lazy("OP_KINDS", {});
-export const OP_FAMILIES = lazy("OP_FAMILIES", {});
-export const FAMILY_OPS = lazy("FAMILY_OPS", []);
-export const FAMILY_SESSION_OPS = lazy("FAMILY_SESSION_OPS", []);
-export const OP_ALIASES = lazy("OP_ALIASES", {});
-export const ASK_GRANT_OPS = lazy("ASK_GRANT_OPS", []);
-export const OP_STAMPS = lazy("OP_STAMPS", {});
-export const SESSION_OPS = lazy("SESSION_OPS", {});
-export const NEEDS = lazy("NEEDS", {});
-export const ACT_GATE = lazy("ACT_GATE", {});
-export const UNATTENDED_BY_DECISION = lazy("UNATTENDED_BY_DECISION", {});
-export const ACT_HELP_ABSENT = lazy("ACT_HELP_ABSENT", {});
+/** @type {BrowserActs} */
+const BROWSER_ACTS_TARGET = {};
+export const BROWSER_ACTS = lazyTable((t) => t.BROWSER_ACTS, BROWSER_ACTS_TARGET);
+/** @type {OpTable} */
+const OPS_TARGET = {};
+export const OPS = lazyTable((t) => t.OPS, OPS_TARGET);
+export const RETRIEVAL_READS = lazyList((t) => t.RETRIEVAL_READS);
+export const READING_READS = lazyList((t) => t.READING_READS);
+export const EDGE_ACTIONS = lazyList((t) => t.EDGE_ACTIONS);
+export const STATE_ACTIONS = lazyList((t) => t.STATE_ACTIONS);
+export const ACTION_ACTIONS = lazyList((t) => t.ACTION_ACTIONS);
+export const DECLARATION_ACTIONS = lazyList((t) => t.DECLARATION_ACTIONS);
+export const STRUCTURE_ACTIONS = lazyList((t) => t.STRUCTURE_ACTIONS);
+export const VERSION_ACTIONS = lazyList((t) => t.VERSION_ACTIONS);
+export const PROJECT_ACTIONS = lazyList((t) => t.PROJECT_ACTIONS);
+export const GOVERNANCE_ACTIONS = lazyList((t) => t.GOVERNANCE_ACTIONS);
+export const IDENTITY_ACTIONS = lazyList((t) => t.IDENTITY_ACTIONS);
+export const CUSTODIAL_ACTIONS = lazyList((t) => t.CUSTODIAL_ACTIONS);
+export const ROSTER_SELF_ACTIONS = lazyList((t) => t.ROSTER_SELF_ACTIONS);
+export const OWN_KEY_ACTIONS = lazyList((t) => t.OWN_KEY_ACTIONS);
+export const CAPTURE_MEMBER_ACTIONS = lazyList((t) => t.CAPTURE_MEMBER_ACTIONS);
+export const CAPTURE_VIEWER_ACTIONS = lazyList((t) => t.CAPTURE_VIEWER_ACTIONS);
+export const CAPTURE_READS = lazyList((t) => t.CAPTURE_READS);
+export const SOURCE_ACTIONS = lazyList((t) => t.SOURCE_ACTIONS);
+export const SOURCE_READS = lazyList((t) => t.SOURCE_READS);
+export const PROVENANCE_JUDGEMENT_ACTIONS = lazyList((t) => t.PROVENANCE_JUDGEMENT_ACTIONS);
+export const CALIBRATION_WRITE_ACTIONS = lazyList((t) => t.CALIBRATION_WRITE_ACTIONS);
+export const EXPERTISE_ACTIONS = lazyList((t) => t.EXPERTISE_ACTIONS);
+export const REGISTRY_ACTIONS = lazyList((t) => t.REGISTRY_ACTIONS);
+export const TASK_ACTIONS = lazyList((t) => t.TASK_ACTIONS);
+export const QUEUE_ACTIONS = lazyList((t) => t.QUEUE_ACTIONS);
+export const AI_RUN_ACTIONS = lazyList((t) => t.AI_RUN_ACTIONS);
+export const RUN_VERB_ACTIONS = lazyList((t) => t.RUN_VERB_ACTIONS);
+export const RUN_PRODUCTION_ACTIONS = lazyList((t) => t.RUN_PRODUCTION_ACTIONS);
+export const POSITIONAL_ACTS = lazyList((t) => t.POSITIONAL_ACTS);
+export const BIAS_ACTIONS = lazyList((t) => t.BIAS_ACTIONS);
+export const BIAS_DEBT_ACTIONS = lazyList((t) => t.BIAS_DEBT_ACTIONS);
+export const INTENT_ACTIONS = lazyList((t) => t.INTENT_ACTIONS);
+export const INTENT_READS = lazyList((t) => t.INTENT_READS);
+export const REEVALUATION_ACTIONS = lazyList((t) => t.REEVALUATION_ACTIONS);
+export const STANDARDS_ACTIONS = lazyList((t) => t.STANDARDS_ACTIONS);
+export const STANDARDS_READS = lazyList((t) => t.STANDARDS_READS);
+export const CONFORMANCE_ACTIONS = lazyList((t) => t.CONFORMANCE_ACTIONS);
+export const CONFORMANCE_READS = lazyList((t) => t.CONFORMANCE_READS);
+export const CONSEQUENCES_ACTIONS = lazyList((t) => t.CONSEQUENCES_ACTIONS);
+export const CONSEQUENCES_READS = lazyList((t) => t.CONSEQUENCES_READS);
+export const FILINGS_ACTIONS = lazyList((t) => t.FILINGS_ACTIONS);
+export const FILINGS_READS = lazyList((t) => t.FILINGS_READS);
+export const FILING_TEMPLATES_ACTIONS = lazyList((t) => t.FILING_TEMPLATES_ACTIONS);
+export const FILING_TEMPLATES_READS = lazyList((t) => t.FILING_TEMPLATES_READS);
+export const TEMPLATE_PROPOSAL_ACTIONS = lazyList((t) => t.TEMPLATE_PROPOSAL_ACTIONS);
+export const TEMPLATE_DOOR_ACTIONS = lazyList((t) => t.TEMPLATE_DOOR_ACTIONS);
+export const TEMPLATE_DOOR_READS = lazyList((t) => t.TEMPLATE_DOOR_READS);
+export const GRANT_SECRET_ACTIONS = lazyList((t) => t.GRANT_SECRET_ACTIONS);
+export const LOCAL_FACTS_ACTIONS = lazyList((t) => t.LOCAL_FACTS_ACTIONS);
+export const LOCAL_FACTS_READS = lazyList((t) => t.LOCAL_FACTS_READS);
+export const ESCALATION_ACTIONS = lazyList((t) => t.ESCALATION_ACTIONS);
+export const ESCALATION_READS = lazyList((t) => t.ESCALATION_READS);
+export const MONITORING_ACTIONS = lazyList((t) => t.MONITORING_ACTIONS);
+export const LINK_SWEEP_READS = lazyList((t) => t.LINK_SWEEP_READS);
+export const WHAT_CHANGED_PROPOSAL_ACTIONS = lazyList((t) => t.WHAT_CHANGED_PROPOSAL_ACTIONS);
+export const WHAT_CHANGED_READS = lazyList((t) => t.WHAT_CHANGED_READS);
+export const NETWORK_NOTICES_ACTIONS = lazyList((t) => t.NETWORK_NOTICES_ACTIONS);
+export const NETWORK_NOTICES_READS = lazyList((t) => t.NETWORK_NOTICES_READS);
+export const NETWORK_NOTICES_BY = lazyList((t) => t.NETWORK_NOTICES_BY);
+export const NETWORK_NOTICES_PUBLIC_READS = lazyList((t) => t.NETWORK_NOTICES_PUBLIC_READS);
+export const DOCKET_ACTIONS = lazyList((t) => t.DOCKET_ACTIONS);
+export const DOCKET_READS = lazyList((t) => t.DOCKET_READS);
+export const DOCKET_AUTHOR = lazyList((t) => t.DOCKET_AUTHOR);
+export const DOCKET_BY = lazyList((t) => t.DOCKET_BY);
+export const DOCKET_PUBLIC_READS = lazyList((t) => t.DOCKET_PUBLIC_READS);
+export const CASE_IMPORT_ACTIONS = lazyList((t) => t.CASE_IMPORT_ACTIONS);
+export const CASE_IMPORT_READS = lazyList((t) => t.CASE_IMPORT_READS);
+export const CASE_IMPORT_BY = lazyList((t) => t.CASE_IMPORT_BY);
+export const CASE_CHECKER_PUBLIC_READS = lazyList((t) => t.CASE_CHECKER_PUBLIC_READS);
+export const WIZARD_SCRIPTS_ACTIONS = lazyList((t) => t.WIZARD_SCRIPTS_ACTIONS);
+export const WIZARD_SCRIPTS_AUTHOR = lazyList((t) => t.WIZARD_SCRIPTS_AUTHOR);
+export const WIZARD_SCRIPTS_BY = lazyList((t) => t.WIZARD_SCRIPTS_BY);
+export const WIZARD_PROPOSAL_ACTIONS = lazyList((t) => t.WIZARD_PROPOSAL_ACTIONS);
+export const WIZARD_PROGRESS_ACTIONS = lazyList((t) => t.WIZARD_PROGRESS_ACTIONS);
+export const WIZARD_SCRIPTS_READS = lazyList((t) => t.WIZARD_SCRIPTS_READS);
+export const WIZARD_CHECK_READS = lazyList((t) => t.WIZARD_CHECK_READS);
+export const CONTRADICTION_ACTIONS = lazyList((t) => t.CONTRADICTION_ACTIONS);
+export const CONTRADICTION_READS = lazyList((t) => t.CONTRADICTION_READS);
+export const ACTIONS_ACTIONS = lazyList((t) => t.ACTIONS_ACTIONS);
+export const ACTIONS_READS = lazyList((t) => t.ACTIONS_READS);
+export const ACTION_HOLDS_ACTIONS = lazyList((t) => t.ACTION_HOLDS_ACTIONS);
+export const ACTION_HOLDS_READS = lazyList((t) => t.ACTION_HOLDS_READS);
+export const ACTION_CLOCKS_ACTIONS = lazyList((t) => t.ACTION_CLOCKS_ACTIONS);
+export const ACTION_PLANS_ACTIONS = lazyList((t) => t.ACTION_PLANS_ACTIONS);
+export const ACTION_PLANS_READS = lazyList((t) => t.ACTION_PLANS_READS);
+export const ACTION_PLANS_PREVIEWS = lazyList((t) => t.ACTION_PLANS_PREVIEWS);
+export const PLAN_PROPOSAL_ACTIONS = lazyList((t) => t.PLAN_PROPOSAL_ACTIONS);
+export const QUERY_AUTHOR_ACTIONS = lazyList((t) => t.QUERY_AUTHOR_ACTIONS);
+export const ACTION_LAYER_ACTIONS = lazyList((t) => t.ACTION_LAYER_ACTIONS);
+export const ACTION_LAYER_READS = lazyList((t) => t.ACTION_LAYER_READS);
+/** @type {PlanRunScope} */
+const PLAN_RUN_SCOPE_TARGET = { reads: [], writes: [] };
+export const PLAN_RUN_SCOPE = lazyTable((t) => t.PLAN_RUN_SCOPE, PLAN_RUN_SCOPE_TARGET);
+export const RECOGNISER_ACTIONS = lazyList((t) => t.RECOGNISER_ACTIONS);
+export const PROGRESSION_ACTIONS = lazyList((t) => t.PROGRESSION_ACTIONS);
+/** @type {OpKinds} */
+const OP_KINDS_TARGET = {};
+export const OP_KINDS = lazyTable((t) => t.OP_KINDS, OP_KINDS_TARGET);
+/** @type {OpFamilies} */
+const OP_FAMILIES_TARGET = {};
+export const OP_FAMILIES = lazyTable((t) => t.OP_FAMILIES, OP_FAMILIES_TARGET);
+export const FAMILY_OPS = lazyList((t) => t.FAMILY_OPS);
+export const FAMILY_SESSION_OPS = lazyList((t) => t.FAMILY_SESSION_OPS);
+/** @type {OpAliases} */
+const OP_ALIASES_TARGET = {};
+export const OP_ALIASES = lazyTable((t) => t.OP_ALIASES, OP_ALIASES_TARGET);
+export const ASK_GRANT_OPS = lazyList((t) => t.ASK_GRANT_OPS);
+/** @type {StampTable} */
+const OP_STAMPS_TARGET = {};
+export const OP_STAMPS = lazyTable((t) => t.OP_STAMPS, OP_STAMPS_TARGET);
+/** @type {SessionOps} */
+const SESSION_OPS_TARGET = { member: new FrozenSet([]), admin: new FrozenSet([]) };
+export const SESSION_OPS = lazyTable((t) => t.SESSION_OPS, SESSION_OPS_TARGET);
+/** @type {NeedsTable} */
+const NEEDS_TARGET = {};
+export const NEEDS = lazyTable((t) => t.NEEDS, NEEDS_TARGET);
+/** @type {ActGate} */
+const ACT_GATE_TARGET = { needs: () => null, mode: () => "machine" };
+export const ACT_GATE = lazyTable((t) => t.ACT_GATE, ACT_GATE_TARGET);
+/** @type {Citations} */
+const UNATTENDED_BY_DECISION_TARGET = {};
+export const UNATTENDED_BY_DECISION = lazyTable((t) => t.UNATTENDED_BY_DECISION, UNATTENDED_BY_DECISION_TARGET);
+/** @type {HelpAbsent} */
+const ACT_HELP_ABSENT_TARGET = {};
+export const ACT_HELP_ABSENT = lazyTable((t) => t.ACT_HELP_ABSENT, ACT_HELP_ABSENT_TARGET);
 
 export { REAUTH_ACTS, decorateAct };

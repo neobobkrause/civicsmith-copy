@@ -3,7 +3,16 @@
    wins in a spread, so a family row for an op the hand-written part holds would silently replace its row: it is refused
    instead, by name. The result is a fresh table (the hand-written part is frozen) for the aliases (R21) to be applied
    over, and for `index.mjs` to freeze. Data in, data out: nothing here reads a request, a store or the environment (R7). */
+/** @typedef {{readonly [op: string]: string | null}} NeedsRows  an op's name to the one capability a session needs for it, or `null` */
+/**
+ * @param {NeedsRows} handRows
+ * @param {NeedsRows} familyRows
+ * @param {NeedsRows} [founderRows]
+ * @returns {{[op: string]: string | null}}
+ * @throws {TypeError} when two parts hold one op
+ */
 export function composeNeeds(handRows, familyRows, founderRows = {}) {
+  /** @type {{[op: string]: string | null}} */
   const composed = { ...handRows };
   for (const [op, row] of Object.entries(familyRows)) {
     if (Object.hasOwn(handRows, op)) throw new TypeError(`op-declarations: ${op}: a family row and a hand-written row (R3)`);
