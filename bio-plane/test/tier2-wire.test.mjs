@@ -69,6 +69,84 @@ import { createHash } from "node:crypto";
 import { tier2Answer } from "../../pdf-worker/test/fixtures.mjs";
 import { extractPdfStructure } from "../src/pdfstructure.mjs";
 import { mergeTier2Text, perPageTierWinner } from "../src/textchain.mjs";
+/** @import { Request as MiniflareRequest } from "miniflare" */
+/** @import { PdfStructure, PdfTextReading, TextPage } from "../src/pdfstructure.mjs" */
+/** @import { MergeResult } from "../src/textchain.mjs" */
+
+/* ------------------------------------------------------------------ reading what the ops answer
+ *
+ * The ops' answers and the recorded fixture are this module's own (R2): read member by member, as the plain reads they
+ * replace read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** One member of a value that is not null or undefined, as the language reads it for the values JSON holds: an
+ *  object's member, a text's length or character, and nothing of a number or a boolean.
+ *  @param {unknown} at @param {string | number} k @returns {unknown} */
+const member = (at, k) => isMembers(at) ? at[k]
+  : typeof at === "string" ? (k === "length" ? at.length : typeof k === "number" ? at[k] : undefined) : undefined;
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = member(at, k);
+  }
+  return at;
+};
+/** `v?.a?.b`: a step from null or undefined reads undefined. @param {unknown} v @param {...(string | number)} path
+ *  @returns {unknown} */
+const opt = (v, ...path) => {
+  let at = v;
+  for (const k of path) at = at === null || at === undefined ? undefined : member(at, k);
+  return at;
+};
+/** A list the code below calls `what` on; anything else throws a TypeError, as calling it would.
+ *  @param {unknown} v @param {string} what @returns {unknown[]} */
+const list = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what} is not a function`);
+  return v;
+};
+/** `v`, where it is neither null nor undefined; else the TypeError reading its member `what` throws.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${what}')`);
+  return v;
+};
+/** What the hash is handed: a text or bytes; anything else throws the TypeError hashing it throws.
+ *  @param {unknown} v @returns {string | Uint8Array} */
+const hashable = (v) => {
+  if (typeof v === "string" || v instanceof Uint8Array) return v;
+  throw new TypeError('The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView.');
+};
+
+/** `a + b` as the language reads it on JSON values: an object or list is read as its text; then a text on either side
+ *  joins them, else both are read as numbers and added. @param {unknown} a @param {unknown} b @returns {string | number} */
+const plus = (a, b) => {
+  const pa = isMembers(a) ? String(a) : a, pb = isMembers(b) ? String(b) : b;
+  return typeof pa === "string" || typeof pb === "string" ? String(pa) + String(pb) : Number(pa) + Number(pb);
+};
+/** `n + (m.count || 0)`, one recorded marker's count added. @param {string | number} n @param {unknown} m
+ *  @returns {string | number} */
+const addCount = (n, m) => plus(n, get(m, "count") || 0);
+
+/* Reading the providers' answers by their stated kinds: a member a variant of the answer lacks reads undefined, as the
+   plain read of that member did. */
+/** `s.text`: the text of a PDF's structure; undefined for a refusal. @param {PdfStructure} s
+ *  @returns {PdfTextReading | undefined} */
+const textOf = (s) => "text" in s ? s.text : undefined;
+/** `t.pages[i]`, a page of tier 1's text, whose member `text` the caller reads next.
+ *  @param {PdfTextReading | undefined} t @param {number} i @returns {TextPage} */
+const pageOf = (t, i) => must(must(t, "pages").pages[i], "text");
+/** `m.wholesale`; undefined for a refusal. @param {MergeResult} m @returns {boolean | undefined} */
+const wholesaleOf = (m) => "wholesale" in m ? m.wholesale : undefined;
+/** `m.text`; undefined for a refusal. @param {MergeResult} m @returns {unknown} */
+const mergedTextOf = (m) => "text" in m ? m.text : undefined;
+/** `m.why`; undefined for a merge that was made. @param {MergeResult} m @returns {string | undefined} */
+const whyOf = (m) => "why" in m ? m.why : undefined;
 
 const SRC = fileURLToPath(new URL("../src/plane/index.mjs", import.meta.url));
 const BUNDLE = fileURLToPath(new URL("../../pdf-worker/dist/pdf-worker.bundled.mjs", import.meta.url));
@@ -79,6 +157,7 @@ const FIX = fileURLToPath(new URL("./fixtures/cpdf20/", import.meta.url));
    discovered it with `readdirSync`. A walk makes the corpus "whatever is in the
    directory"; a manifest fails earlier and NAMES the missing file. It also keeps
    these files out of the estate's walk census, so no census floor moves. */
+/** @type {Readonly<{[arm: string]: string}>} */
 const MANIFEST = Object.freeze({
   mixed:    "legistar-73545.pdf",   // 7 pages: 0-5 to tier 2, 6 stays tier 1
   clean:    "legistar-73450.pdf",   // 3 pages, fully decodable — must not escalate
@@ -87,21 +166,25 @@ const MANIFEST = Object.freeze({
 });
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string | Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 
 /* THE FIXTURE IS FLOORED AND PRINTED. Three headline totality assertions in
    this estate have passed OVER AN EMPTY CORPUS; a corpus that can silently
    become nothing is the failure mode, so it is asserted non-empty by name. */
+/** @type {{[arm: string]: Uint8Array}} */
 const BYTES = {};
 for (const [arm, file] of Object.entries(MANIFEST)) {
-  BYTES[arm] = new Uint8Array(readFileSync(FIX + file));
-  if (BYTES[arm].length < 10_000)
-    throw new Error(`REC-98 fixture ${file} is ${BYTES[arm].length} B — the corpus floor is 10,000 B`);
+  const b = new Uint8Array(readFileSync(FIX + file));
+  BYTES[arm] = b;
+  if (b.length < 10_000)
+    throw new Error(`REC-98 fixture ${file} is ${b.length} B — the corpus floor is 10,000 B`);
 }
 console.log(`REC-98 corpus: ${Object.keys(MANIFEST).length} committed PDFs, `
   + `${Object.values(BYTES).reduce((n, b) => n + b.length, 0)} bytes total`);
@@ -112,10 +195,12 @@ const SHA = Object.fromEntries(Object.entries(BYTES).map(([k, b]) => [k, hex(b)]
 /* Tier 1's own reading of each document, run IN PROCESS from the same module
    the plane runs, so "the page the merge kept is byte-identical to tier 1's"
    is compared against tier 1 rather than against a copy of it. */
+/** @type {{[arm: string]: PdfTextReading | undefined}} */
 const TIER1 = {};
-for (const arm of Object.keys(MANIFEST)) TIER1[arm] = (await extractPdfStructure(BYTES[arm])).text;
+for (const arm of Object.keys(MANIFEST)) TIER1[arm] = textOf(await extractPdfStructure(BYTES[arm]));
 
 const MEM = "mem-rec98";
+/** @param {{member?: boolean}} [opts] */
 const plane = (opts = {}) => ({
   name: "plane", modules: true, modulesRoot: "/", scriptPath: SRC, script: readFileSync(SRC, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -123,7 +208,7 @@ const plane = (opts = {}) => ({
   r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { VERSION: "test", ADMIN_TOKEN: "adm-rec98", MEMBER_TOKEN: MEM, PROBE_TOKEN: "prb-rec98",
               GOVERNOR_APPETITE_PER_MIN: "600000", GOVERNOR_SUBRESOURCE_STAGGER_MS: "0" },
-  outboundService: (request) => {
+  outboundService: (/** @type {MiniflareRequest<{}>} */ request) => {
     const p = new URL(request.url).pathname.replace(/^\//, "");
     const arm = Object.keys(MANIFEST).find((k) => MANIFEST[k] === p);
     return arm ? new Response(BYTES[arm], { headers: { "content-type": "application/pdf" } })
@@ -131,6 +216,7 @@ const plane = (opts = {}) => ({
   },
   ...(opts.member === false ? {} : { serviceBindings: { PDF_WORKER: "pdf-worker" } }),
 });
+/** @param {number} [maxBytes] */
 const realMember = (maxBytes) => ({
   name: "pdf-worker", modules: true, modulesRoot: "/", scriptPath: BUNDLE, script: readFileSync(BUNDLE, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -141,40 +227,54 @@ const realMember = (maxBytes) => ({
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). One per plane, kept for its later calls. */
+/** A session's headers, as name-value pairs. @typedef {Array<[string, string]>} SessionHeaders */
+/** @type {WeakMap<Miniflare, SessionHeaders>} */
 const SESSIONS = new WeakMap();
+/** @param {Miniflare} mf @returns {Promise<SessionHeaders>} */
 const signIn = async (mf) => {
-  if (SESSIONS.has(mf)) return SESSIONS.get(mf);
+  const held = SESSIONS.get(mf);
+  if (held) return held;
+  /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
     const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
       headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
-    return j && typeof j === "object" && "result" in j ? j.result : j;
+    return isMembers(j) && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-rec98");
-  if (!add || !add.invite) throw new Error(`memberadd: ${JSON.stringify(add)}`);
-  const en = await post("op=enroll", { invite: add.invite, handle: "m1", password: "m1-passphrase-rec98" });
-  if (!en || !en.ok) throw new Error(`enroll: ${JSON.stringify(en)}`);
+  if (!add || !get(add, "invite")) throw new Error(`memberadd: ${JSON.stringify(add)}`);
+  const en = await post("op=enroll", { invite: get(add, "invite"), handle: "m1", password: "m1-passphrase-rec98" });
+  if (!en || !get(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = await post("op=login", { handle: "m1", password: "m1-passphrase-rec98" });
-  if (!lg || !lg.token) throw new Error(`login: ${JSON.stringify(lg)}`);
-  const h = { authorization: `Bearer ${lg.token}` };
+  if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  /** @type {SessionHeaders} */
+  const h = [["authorization", `Bearer ${get(lg, "token")}`]];
   SESSIONS.set(mf, h);
   return h;
 };
+/* A missing body is handed as null, which a request reads as it read the undefined it replaces: no body. */
+/** @param {Miniflare} mf @param {string | undefined} sha @param {Uint8Array | undefined} bytes */
 const putSha = async (mf, sha, bytes) =>
-  mf.dispatchFetch(`http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes });
+  mf.dispatchFetch(`http://x/api/capture?sha256=${sha}`, { method: "PUT", headers: await signIn(mf), body: bytes ?? null });
+/** @param {Miniflare} mf @param {string | undefined} sha @returns {Promise<unknown>} */
 const structureSha = async (mf, sha) =>
   (await mf.dispatchFetch(`http://x/api/pdfstructure?sha256=${sha}`, { headers: await signIn(mf) })).json();
+/** @param {Miniflare} mf @param {string} arm */
 const put = (mf, arm) => putSha(mf, SHA[arm], BYTES[arm]);
+/** @param {Miniflare} mf @param {string} arm @returns {Promise<unknown>} */
 const structure = (mf, arm) => structureSha(mf, SHA[arm]);
+/** @param {Miniflare} mf @param {string} arm @returns {Promise<unknown>} */
 const acquire = async (mf, arm) => (await (await mf.dispatchFetch(
   `http://x/api/?op=acquire`,
   { method: "POST", headers: await signIn(mf), body: JSON.stringify({ locator: `https://oakland.legistar.com/${MANIFEST[arm]}`,
                                            authority: "City Clerk" }) })).json());
 
-const tiersOf = (text) => (text && Array.isArray(text.pages) ? text.pages : []).map((p) => p.tier ?? null);
+/** @param {unknown} text @returns {unknown[]} */
+const tiersOf = (text) => { const pages = text && get(text, "pages"); return (isList(pages) ? pages : []).map((p) => get(p, "tier") ?? null); };
 /* A chain step's page extent, or null for an unscoped step. This reads the
    chain the way a CONSUMER would rather than the way the builder wrote it. */
-const extentsOf = (chain) => (Array.isArray(chain) ? chain : [])
-  .map((s) => (s && s.extent && s.extent.kind === "pages") ? s.extent.pages : null);
+/** @param {unknown} chain @returns {unknown[]} */
+const extentsOf = (chain) => (isList(chain) ? chain : [])
+  .map((s) => (s && get(s, "extent") && get(s, "extent", "kind") === "pages") ? get(s, "extent", "pages") : null);
 
 /* ================================================================= *
  * 1. ONE DOCUMENT, TWO TIERS — through op=pdfstructure, real member
@@ -182,21 +282,21 @@ const extentsOf = (chain) => (Array.isArray(chain) ? chain : [])
 console.log("\n--- op=pdfstructure over the MIXED document: the merge is per PAGE, not wholesale ---");
 {
   const mf = new Miniflare({ workers: [plane(), realMember()] });
-  t("the mixed fixture landed through op=capture", (await (await put(mf, "mixed")).json()).ok, true);
+  t("the mixed fixture landed through op=capture", get(await (await put(mf, "mixed")).json(), "ok"), true);
   const out = await structure(mf, "mixed");
-  t("ok", out.ok, true);
+  t("ok", get(out, "ok"), true);
   /* THE ASSERTION THE WIRE EXISTS FOR. Before this item the op RETURNED THE
      MEMBER'S WHOLE ANSWER on a successful escalation, so no page carried a tier
      at all and every page of this document read as tier 2 — including page 6,
      which tier 2 decoded WORSE. Remove either call site and this fails. */
   t("seven pages, and the tier is stated PER PAGE: 0-5 tier 2, page 6 kept at tier 1",
-    tiersOf(out.text), [2, 2, 2, 2, 2, 2, 1]);
+    tiersOf(get(out, "text")), [2, 2, 2, 2, 2, 2, 1]);
   t("one document, TWO tiers — which no wholesale assignment can produce",
-    [new Set(tiersOf(out.text)).size, out.tier], [2, 2]);
+    [new Set(tiersOf(get(out, "text"))).size, get(out, "tier")], [2, 2]);
   /* The kept page is tier 1's OWN text, byte for byte. A merge that rebuilt the
      page would agree on the count and disagree on the bytes. */
   t("page 6's text is tier 1's own reading, byte-identical",
-    hex(out.text.pages[6]?.text ?? ""), hex(TIER1.mixed.pages[6].text));
+    hex(hashable(opt(get(out, "text", "pages", 6), "text") ?? "")), hex(pageOf(TIER1.mixed, 6).text));
 /* FIGURES MOVED 2026-09-24 by D-481, and the CLAIM at every site below is unchanged:
    tier 1 still wins every page it won before, no page's tier flipped, and the
    degradation guard still refuses every award it refused. What moved is tier 1's
@@ -230,13 +330,13 @@ console.log("\n--- op=pdfstructure over the MIXED document: the merge is per PAG
    for a THIRD landing, which is what makes both falls readable. Taken from what
    this suite PRINTED on a rebased tree, never by subtraction. */
   t("page 6 kept 3,419 characters that a wholesale tier-2 assignment would have replaced with 3,416",
-    [out.text.pages[6]?.text?.length ?? -1, TIER1.mixed.pages[6].text.length], [3419, 3419]);
+    [opt(get(out, "text", "pages", 6), "text", "length") ?? -1, pageOf(TIER1.mixed, 6).text.length], [3419, 3419]);
   t("page 0 is the member's decode, and it is the recovery the escalation is FOR",
-    (out.text.pages[0]?.text?.length ?? 0) > 1000 && TIER1.mixed.pages[0].text.length < 50, true);
+    Number(opt(get(out, "text", "pages", 0), "text", "length") ?? 0) > 1000 && pageOf(TIER1.mixed, 0).text.length < 50, true);
   t("the document says in its own notes that its text layer is a merge of two decodes",
-    out.notes.some((n) => /merge of two decodes/.test(n)), true);
+    list(get(out, "notes"), "out.notes.some").some((n) => /merge of two decodes/.test(String(n))), true);
   t("and the note counts both parts rather than reporting only the win",
-    out.notes.some((n) => /6 page\(s\) were re-read/.test(n) && /other 1 page\(s\) kept tier 1/.test(n)), true);
+    list(get(out, "notes"), "out.notes.some").some((n) => /6 page\(s\) were re-read/.test(String(n)) && /other 1 page\(s\) kept tier 1/.test(String(n))), true);
   await mf.dispose();
 }
 
@@ -246,18 +346,18 @@ console.log("\n--- op=pdfstructure over the MIXED document: the merge is per PAG
 console.log("\n--- op=acquire over the MIXED document: the CHAIN names the tier per page (§5.2's second half) ---");
 {
   const mf = new Miniflare({ workers: [plane(), realMember()] });
-  const doc = (await acquire(mf, "mixed")).document;
-  const chain = doc.reading.text_source;
-  t("the reading records tier 2 at document level, as it always did", doc.reading.text_tier, 2);
+  const doc = get(await acquire(mf, "mixed"), "document");
+  const chain = get(doc, "reading", "text_source");
+  t("the reading records tier 2 at document level, as it always did", get(doc, "reading", "text_tier"), 2);
   t("the chain is a SCOPED, mixed chain: two layer steps, each stamped with the pages it covers",
     extentsOf(chain), [[6], [0, 1, 2, 3, 4, 5]]);
   t("the tier-1 part covers exactly the page tier 1 kept, and the tier-2 part the six it lost",
-    chain.map((s) => s.tier), [1, 2]);
+    list(chain, "chain.map").map((s) => get(s, "tier")), [1, 2]);
   t("both parts are `layer` derivations of the same source under the same null cap "
     + "(nothing is OVERCLAIMED by the swap — what was unbounded is text LOSS)",
-    [...new Set(chain.map((s) => `${s.step}:${s.cap}`))], ["layer:null"]);
+    [...new Set(list(chain, "chain.map").map((s) => `${get(s, "step")}:${get(s, "cap")}`))], ["layer:null"]);
   t("the basis the record keeps SAYS the text layer is a merge",
-    /merge of two decodes/.test(doc.reading.basis), true);
+    /merge of two decodes/.test(String(get(doc, "reading", "basis"))), true);
   await mf.dispose();
 }
 
@@ -270,22 +370,22 @@ console.log("\n--- OVER-STRICTNESS: one tier throughout, and the answer is uncha
   const mf = new Miniflare({ workers: [plane(), realMember()] });
   await put(mf, "clean");
   const out = await structure(mf, "clean");
-  t("the fully-decodable document is not escalated at all: tier 1", out.tier, 1);
+  t("the fully-decodable document is not escalated at all: tier 1", get(out, "tier"), 1);
   t("and no tier-2 sentence is attached to a document no tier 2 touched",
-    out.notes.some((n) => /tier-2 decoder|merge of two decodes/.test(n)), false);
+    list(get(out, "notes"), "out.notes.some").some((n) => /tier-2 decoder|merge of two decodes/.test(String(n))), false);
 
-  const clean = (await acquire(mf, "clean")).document;
+  const clean = get(await acquire(mf, "clean"), "document");
   t("acquire: tier 1, and the chain is UNSCOPED — a document with one provenance "
     + "is not a mixed document and is not dressed as a partition",
-    [clean.reading.text_tier, extentsOf(clean.reading.text_source)], [1, [null]]);
+    [get(clean, "reading", "text_tier"), extentsOf(get(clean, "reading", "text_source"))], [1, [null]]);
 
   /* The same property from the OTHER side: every page won by tier 2 is still ONE
      provenance, so it too records what it always recorded. */
-  const rec = (await acquire(mf, "recovers")).document;
+  const rec = get(await acquire(mf, "recovers"), "document");
   t("a document tier 2 won WHOLLY records tier 2 on an UNSCOPED chain, exactly as before",
-    [rec.reading.text_tier, extentsOf(rec.reading.text_source)], [2, [null]]);
+    [get(rec, "reading", "text_tier"), extentsOf(get(rec, "reading", "text_source"))], [2, [null]]);
   t("and it is not withheld — the rule leaves nothing behind (all three pages moved)",
-    /3 page\(s\) were re-read/.test(rec.reading.basis), true);
+    /3 page\(s\) were re-read/.test(String(get(rec, "reading", "basis"))), true);
   await mf.dispose();
 }
 
@@ -315,7 +415,7 @@ console.log("\n--- THE DEGRADATION CLASS through the op: tier 2 flags fewer, dec
   /* pdf-worker's published fixture `tier2Answer`: the member's real tier-2 answer for these exact bytes, made by its real code when this runs */
   const realMixed = (await tier2Answer()).text;
   const cutPages = realMixed.pages.map((p) => p.page === 5
-    ? { page: 5, text: t1.pages[5].text.slice(0, 100), undetermined: [] }
+    ? { page: 5, text: pageOf(t1, 5).text.slice(0, 100), undetermined: [] }
     : { page: p.page, text: p.text, undetermined: p.undetermined || [] });
   const answer = { ok: true, tier: 2, notes: [], links: [], structure: {},
                    text: { document: cutPages.map((p) => p.text).join("\n"), pages: cutPages,
@@ -331,12 +431,13 @@ console.log("\n--- THE DEGRADATION CLASS through the op: tier 2 flags fewer, dec
   /* THE ARM IS DISCRIMINATING, AND THAT IS ASSERTED RATHER THAN ASSUMED: §5.2 AS
      WRITTEN AWARDS THIS PAGE TO TIER 2. Without this line the assertion below
      would pass for a page no rule was ever going to move. */
-  const p1 = t1.pages[5], p2 = cutPages[5];
-  const uch = (p) => (p.undetermined || []).reduce((n, m) => n + (Number.isFinite(m.count) ? m.count : 0), 0);
+  const p1 = must(t1, "pages").pages[5], p2 = cutPages[5];
+  /** @param {{readonly undetermined: ReadonlyArray<{readonly count: number}>} | undefined} p @returns {number} */
+  const uch = (p) => (must(p, "undetermined").undetermined || []).reduce((n, m) => n + (Number.isFinite(m.count) ? m.count : 0), 0);
   t("the arm is real: §5.2 AS WRITTEN (fewer undetermined wins) hands page 5 to tier 2",
     uch(p2) < uch(p1), true);
   t("...and doing so would LOSE 164 characters of text tier 1 had already decoded",
-    p1.text.length - p2.text.length, 164);
+    must(p1, "text").text.length - must(p2, "text").text.length, 164);
   t("the SHIPPED rule's one-directional guard refuses that award",
     perPageTierWinner(p1, p2), "tier1");
 
@@ -345,11 +446,11 @@ console.log("\n--- THE DEGRADATION CLASS through the op: tier 2 flags fewer, dec
   const out = await structure(mf, "mixed");
   t("THROUGH THE OP: page 5 is kept at tier 1 — a character count never PROMOTES "
     + "a page, it only ever refuses to demote one",
-    out.text.pages[5]?.tier ?? null, 1);
+    opt(get(out, "text", "pages", 5), "tier") ?? null, 1);
   t("and page 5 comes back with tier 1's own 264 characters, not the member's 100",
-    [out.text.pages[5]?.text?.length ?? -1, hex(out.text.pages[5]?.text ?? "") === hex(p1.text)], [264, true]);
+    [opt(get(out, "text", "pages", 5), "text", "length") ?? -1, hex(hashable(opt(get(out, "text", "pages", 5), "text") ?? "")) === hex(must(p1, "text").text)], [264, true]);
   t("the pages tier 2 genuinely improved still move — nothing is left behind",
-    tiersOf(out.text), [2, 2, 2, 2, 2, 1, 1]);
+    tiersOf(get(out, "text")), [2, 2, 2, 2, 2, 1, 1]);
   await mf.dispose();
 }
 
@@ -363,19 +464,19 @@ console.log("\n--- legistar-73618 page 1: THE page CPDF-20 measured as degraded 
      --record`). It is a RECORDING, not an assumption, and `--verify` re-derives
      it live — so this arm reads the same numbers CPDF-20 measured rather than
      numbers this suite chose. */
-  const recorded = JSON.parse(readFileSync(FIX + "tier2-recorded.json", "utf8"))["legistar-73618"];
-  const t1 = TIER1.degrades, p1 = t1.pages[1], p2 = recorded.pages.find((p) => p.page === 1);
+  const recorded = get(JSON.parse(readFileSync(FIX + "tier2-recorded.json", "utf8")), "legistar-73618");
+  const t1 = TIER1.degrades, p1 = must(t1, "pages").pages[1], p2 = list(get(recorded, "pages"), "recorded.pages.find").find((p) => get(p, "page") === 1);
   t("the measured page, CPDF-20's document and D-517's count: tier 1 decodes 647 characters, tier 2 decodes 580",
-    [p1.text.length, p2.text.length], [647, 580]);
+    [must(p1, "text").text.length, get(p2, "text", "length")], [647, 580]);
   t("tier 1 flagged exactly ONE unmapped code on it, and tier 2 flagged none — "
     + "which is the whole of §5.2's comparison, and it compares nothing",
-    [(p1.undetermined || []).reduce((n, m) => n + m.count, 0),
-     (p2.undetermined || []).reduce((n, m) => n + (m.count || 0), 0)], [1, 0]);
+    [(must(p1, "undetermined").undetermined || []).reduce((n, m) => n + m.count, 0),
+     list(get(p2, "undetermined") || [], "(p2.undetermined || []).reduce").reduce(addCount, 0)], [1, 0]);
   const m = mergeTier2Text(t1, recorded);
   t("THE MERGE THE WIRE CALLS KEEPS IT AT TIER 1, by page number",
     [m.ok, m.kept, m.replaced], [true, [0, 1], []]);
   t("...saving the 67 characters §5.2 as written would have traded for one glyph",
-    p1.text.length - p2.text.length, 67);
+    must(p1, "text").text.length - Number(get(p2, "text", "length")), 67);
 
   /* AND THE LIMIT, MEASURED RATHER THAN ARGUED. The routing half is unchanged by
      this item (D-283 is the ASSIGNMENT half, and `needsTier2` was closed on
@@ -389,9 +490,9 @@ console.log("\n--- legistar-73618 page 1: THE page CPDF-20 measured as degraded 
   await put(mf, "degrades");
   const out = await structure(mf, "degrades");
   t("through the op this document does NOT escalate — the routing half declines it",
-    [out.tier, out.notes.some((n) => /tier-2 decoder|merge of two decodes|tier2_/.test(n))], [1, false]);
+    [get(out, "tier"), list(get(out, "notes"), "out.notes.some").some((n) => /tier-2 decoder|merge of two decodes|tier2_/.test(String(n)))], [1, false]);
   t("so both its pages carry tier 1 and its 1,815 characters are untouched",
-    [out.text.counts.chars, out.text.pages.map((p) => p.text.length)], [1815, [1167, 647]]);
+    [get(out, "text", "counts", "chars"), list(get(out, "text", "pages"), "out.text.pages.map").map((p) => get(p, "text", "length"))], [1815, [1167, 647]]);
   await mf.dispose();
 }
 
@@ -410,14 +511,14 @@ console.log("\n--- the member's notes are CARRIED, not dropped, now that the pla
   await put(mf, "mixed");
   const out = await structure(mf, "mixed");
   t("the member's decline reaches the caller through the plane's answer",
-    out.notes.includes("tier2_declined_over_envelope"), true);
+    list(get(out, "notes"), "out.notes.includes").includes("tier2_declined_over_envelope"), true);
   t("and tier 1 stands, stated as tier 1 rather than as a tier 2 no page has",
-    out.tier, 1);
+    get(out, "tier"), 1);
   t("no page moved, so no merge sentence is invented",
-    out.notes.some((n) => /merge of two decodes/.test(n)), false);
+    list(get(out, "notes"), "out.notes.some").some((n) => /merge of two decodes/.test(String(n))), false);
   t("tier 1's own seven pages come back intact",
-    out.text.pages.map((p) => p.text.length),
-    TIER1.mixed.pages.map((p) => p.text.length));
+    list(get(out, "text", "pages"), "out.text.pages.map").map((p) => get(p, "text", "length")),
+    must(TIER1.mixed, "pages").pages.map((p) => p.text.length));
   await mf.dispose();
 }
 
@@ -443,6 +544,7 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
     "<< /Producer (ABBYY FineReader 15) >>",
   ];
   let pdfStr = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  /** @type {number[]} */
   const offsets = [];
   bodies.forEach((b, i) => { offsets[i] = pdfStr.length; pdfStr += `${i + 1} 0 obj\n${b}\nendobj\n`; });
   const xrefStart = pdfStr.length, n = bodies.length + 1;
@@ -451,22 +553,22 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
   pdfStr += xref + `trailer\n<< /Size ${n} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
   const bytes = new Uint8Array(Buffer.from(pdfStr, "latin1")), sha = hex(bytes);
 
-  const t1 = (await extractPdfStructure(bytes)).text;
+  const t1 = textOf(await extractPdfStructure(bytes));
   t("the arm is real: tier 1 reads the /Info producer and names the engine",
-    [t1.producer.determination, t1.producer.ocr && t1.producer.ocr.engine],
+    [must(t1, "producer").producer.determination, must(t1, "producer").producer.ocr && must(t1, "producer").producer.ocr?.engine],
     ["ocr", "ABBYY FineReader 15"]);
 
   const mf = new Miniflare({ workers: [plane(), realMember()] });
   await putSha(mf, sha, bytes);
   const out = await structureSha(mf, sha);
-  t("THROUGH THE OP: tier 2 answered", [out.ok, out.tier, out.text.document], [true, 2, "Hello Oakland 2026"]);
+  t("THROUGH THE OP: tier 2 answered", [get(out, "ok"), get(out, "tier"), get(out, "text", "document")], [true, 2, "Hello Oakland 2026"]);
   /* READ DEFENSIVELY, AND THAT IS A CONTROL FINDING RATHER THAN CAUTION. The A1
      arm (call site 1 removed) hands back the MEMBER'S object, which carries no
      `producer` at all — so `out.text.producer.ocr.engine` THREW, ended the module
      and left the arm with NO TALLY. A TypeError inside an assertion goes through
      no assertion at all; the arm must FAIL here, by name, not die here. */
   t("and the layer's producer is still named — carried forward from tier 1, never re-derived",
-    [out.text.producer?.determination ?? null, out.text.producer?.ocr?.engine ?? null],
+    [opt(get(out, "text", "producer"), "determination") ?? null, opt(get(out, "text", "producer"), "ocr", "engine") ?? null],
     ["ocr", "ABBYY FineReader 15"]);
 
   /* WHICH BRANCH ACTUALLY SAVED IT, MEASURED RATHER THAN ASSUMED — and the
@@ -481,7 +583,7 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
      the strength of its existence rather than its behaviour is the defect this
      project meets most. */
   t("the page-wise branch is what ran here, so the carry-forward was not on trial",
-    mergeTier2Text(t1, { pages: [{ page: 0, text: "x", undetermined: [] }] }).wholesale, false);
+    wholesaleOf(mergeTier2Text(t1, { pages: [{ page: 0, text: "x", undetermined: [] }] })), false);
 
   const encBodies = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -490,6 +592,7 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
     "<< /Filter /Standard /V 2 /R 3 /O (0000000000000000) /U (0000000000000000) /P -44 >>",
   ];
   let encStr = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  /** @type {number[]} */
   const encOff = [];
   encBodies.forEach((b, i) => { encOff[i] = encStr.length; encStr += `${i + 1} 0 obj\n${b}\nendobj\n`; });
   const encXrefStart = encStr.length, encN = encBodies.length + 1;
@@ -497,15 +600,15 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
   for (let i = 0; i < encBodies.length; i++) encXref += `${String(encOff[i]).padStart(10, "0")} 00000 n \n`;
   encStr += encXref + `trailer\n<< /Size ${encN} /Root 1 0 R /Encrypt 4 0 R >>\nstartxref\n${encXrefStart}\n%%EOF\n`;
   const encBytes = new Uint8Array(Buffer.from(encStr, "latin1"));
-  const encT1 = (await extractPdfStructure(encBytes)).text;
+  const encT1 = textOf(await extractPdfStructure(encBytes));
   t("the encrypted early return IS the wholesale shape: no pages, no characters, "
     + "and a producer that says WHY it could not be read",
-    [encT1.pages.length, encT1.counts.chars, encT1.producer.why], [0, 0, "encrypted"]);
+    [must(encT1, "pages").pages.length, must(encT1, "counts").counts.chars, must(encT1, "producer").producer.why], [0, 0, "encrypted"]);
   const wholesale = mergeTier2Text(encT1, { pages: [{ page: 0, text: "decrypted", undetermined: [] }],
                                             counts: { chars: 9, undetermined: 0 } });
   t("the merge takes the wholesale branch, and the member's object carries NO producer — "
     + "so without the call site's carry-forward the finding is silently dropped",
-    [wholesale.wholesale, wholesale.text.producer === undefined], [true, true]);
+    [wholesaleOf(wholesale), get(mergedTextOf(wholesale), "producer") === undefined], [true, true]);
 
   /* AND THROUGH THE OP, because a unit assertion is not evidence a caller can
      reach it. An encrypted document escalates (one marker, zero characters —
@@ -515,7 +618,7 @@ console.log("\n--- D-251 through the wire: a producer marker is not lost when ti
   await putSha(mf, encSha, encBytes);
   const encOut = await structureSha(mf, encSha);
   t("THROUGH THE OP the encrypted document still says WHY its /Info could not be read",
-    encOut.text.producer && encOut.text.producer.why, "encrypted");
+    get(encOut, "text", "producer") && get(encOut, "text", "producer", "why"), "encrypted");
   await mf.dispose();
 }
 
@@ -555,9 +658,9 @@ console.log("\n--- the merge's refusal: driven, and its reach through the op sta
      above, unchanged, because the raw counter is still the raw counter (D-501's
      interface note) — what moved is which of the two this JUDGMENT reads. */
   t("and the refusal says what it is protecting, in the record's own words",
-    /no per-page grain/.test(m.why) && /27 decoded glyph/.test(m.why), true);
+    /no per-page grain/.test(String(whyOf(m))) && /27 decoded glyph/.test(String(whyOf(m))), true);
   t("and it counts the string's GLYPHS, never its raw length (D-514: 32 characters, 27 glyphs)",
-    /32 decoded/.test(m.why), false);
+    /32 decoded/.test(String(whyOf(m))), false);
 }
 
 console.log(`\ntier2-wire: ${pass} pass, ${fail} fail`);
