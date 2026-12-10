@@ -25,7 +25,27 @@ const { caseDisclosuresOf } = disclosures;
 const { caseCarriageOf, CASE_CARRIAGE_EXEMPT, obscuredKey } = carriage;
 const OLIVE = "member:olive";
 const CC = [...CASE_CARRIAGE_EXEMPT];
+/** @import { FixtureStore } from "./fixture.mjs" */
+
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** @param {FixtureStore} x */
 const tableNames = (x) => [...x.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name);
+/** @returns {string} a fresh Ed25519 key, PKCS#8 DER in base64 */
 const signingKey = () => generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
 
 test("R16: case-disclosures is built with the plane's one attestation instance, and case-authoring's getter finds that same one instance per host", async () => {
@@ -46,7 +66,7 @@ test("R16: case-carriage is publication's, created at boot: its two tables exist
   const rc = recordOf(x.ctx);
   for (const t of CC) {
     const r = rc.declarePurge("zz-probe", [t]);
-    assert.deepEqual([r.ok, r.reason, r.declaredBy], [false, "TABLE_DECLARED", "case-carriage"], t);
+    assert.deepEqual([r.ok, at(r, "reason"), at(r, "declaredBy")], [false, "TABLE_DECLARED", "case-carriage"], t);
   }
   assert.ok(caseCarriageOf(x.ctx).purgeDeclaration?.ok, JSON.stringify(caseCarriageOf(x.ctx).purgeDeclaration));
   /* exempt: a whole-store purge clears neither */
@@ -65,7 +85,7 @@ test("R16, R3: a store written before case-carriage opens with its tables, and a
   assert.equal(CC.some((t) => tableNames(first).includes(t)), false);
   const old = await store({ db });
   for (const t of CC) assert.ok(tableNames(old).includes(t), `table ${t}`);
-  const shape = (x) => [...x.ctx.storage.sql.exec(`SELECT type, name, sql FROM sqlite_master WHERE name LIKE 'published_ma%' OR name LIKE 'published_case_ma%' ORDER BY name`)].map((r) => ({ ...r }));
+  const shape = (/** @type {FixtureStore} */ x) => [...x.ctx.storage.sql.exec(`SELECT type, name, sql FROM sqlite_master WHERE name LIKE 'published_ma%' OR name LIKE 'published_case_ma%' ORDER BY name`)].map((r) => ({ ...r }));
   const was = shape(old);
   assert.ok(was.length >= CC.length);
   assert.deepEqual(shape(await store({ db })), was);
@@ -82,34 +102,39 @@ test("R16, R6 (T37, T38; K2226, K2311): case-disclosures has no ops map; case-ca
   assert.deepEqual(Object.keys(x.s.routes(u, null)).sort(), union.sort());
   /* case-carriage's whole map, pinned, and in the route map directly after publication's last op */
   const CC_OPS = ["obscuremark", "photomarks", "obscuremarkwithdraw"];
-  const pub = Object.keys(MODULE_MAPS.find(([m]) => m === "publication")[1](x.ctx, u, null, x.env));
-  assert.deepEqual(Object.keys(MODULE_MAPS.find(([m]) => m === "case-carriage")[1](x.ctx, u, null, x.env)), CC_OPS);
+  const pub = Object.keys(must(MODULE_MAPS.find(([m]) => m === "publication"), "publication's map")[1](x.ctx, u, null, x.env));
+  assert.deepEqual(Object.keys(must(MODULE_MAPS.find(([m]) => m === "case-carriage"), "case-carriage's map")[1](x.ctx, u, null, x.env)), CC_OPS);
   const keys = Object.keys(x.s.routes(u, null));
-  assert.deepEqual(keys.slice(keys.indexOf(pub.at(-1)) + 1, keys.indexOf(pub.at(-1)) + 1 + CC_OPS.length), CC_OPS);
+  const lastPub = must(pub.at(-1), "publication's last op");
+  assert.deepEqual(keys.slice(keys.indexOf(lastPub) + 1, keys.indexOf(lastPub) + 1 + CC_OPS.length), CC_OPS);
   /* each of case-carriage's ops answers what that one instance answers (its refusal for a digest no photo holds) */
   const none = "e".repeat(64);
   const marks = await x.call(`/photomarks?capture=${none}&viewer=${OLIVE}`);
-  assert.equal(marks.reason, "NO_SUCH_PHOTO", JSON.stringify(marks));
+  assert.equal(at(marks, "reason"), "NO_SUCH_PHOTO", JSON.stringify(marks));
   assert.deepEqual(marks, JSON.parse(JSON.stringify(caseCarriageOf(x.ctx).photoMarks({ captureSha: none, viewer: OLIVE }))));
   const mark = await x.call(`/obscuremark?capture=${none}&by=${OLIVE}`, { areas: [{ rect: [0, 0, 2, 2], kind: "person" }] });
-  assert.equal(mark.reason, "NO_SUCH_PHOTO", JSON.stringify(mark));
+  assert.equal(at(mark, "reason"), "NO_SUCH_PHOTO", JSON.stringify(mark));
   const gone = await x.call(`/obscuremarkwithdraw?capture=${none}&by=${OLIVE}`, { mark: "MARK-none", reason: "wrong area" });
-  assert.equal(gone.reason, "NO_SUCH_PHOTO", JSON.stringify(gone));
+  assert.equal(at(gone, "reason"), "NO_SUCH_PHOTO", JSON.stringify(gone));
   assert.deepEqual(gone, JSON.parse(JSON.stringify(await caseCarriageOf(x.ctx).obscureMarkWithdraw({ captureSha: none, mark: "MARK-none",
     reason: "wrong area", by: OLIVE }))));
   /* negative control: a machine is refused by name before any photo is read, through the same routes */
-  assert.equal((await x.call(`/obscuremark?capture=${none}&by=daemon`, { areas: [] })).reason, "MACHINE_CANNOT_MARK_PHOTO");
-  assert.equal((await x.call(`/obscuremarkwithdraw?capture=${none}&by=daemon`, { mark: "MARK-none", reason: "x" })).reason,
+  assert.equal(at(await x.call(`/obscuremark?capture=${none}&by=daemon`, { areas: [] }), "reason"), "MACHINE_CANNOT_MARK_PHOTO");
+  assert.equal(at(await x.call(`/obscuremarkwithdraw?capture=${none}&by=daemon`, { mark: "MARK-none", reason: "x" }), "reason"),
                "MACHINE_CANNOT_WITHDRAW_MARK");
 });
 
 /* A photo held only in the evidence bucket at record-core's key (`<namespace>/captures/<sha>`, R2), registered in an
    information bundle that `member:olive` can see, its provenance recording `image/png`. */
+/** @param {{namespace?: string | null}} [opts] */
 async function photoScene({ namespace = null } = {}) {
   const CAPTURES = bucketStandIn();
   const st = storage();
-  if (namespace) st.ctx.id = { equals: (n) => n === namespace, toString: () => namespace };
-  const env = { STORE: { idFromName: (n) => n }, CAPTURES };
+  if (namespace) {
+    const id = { equals: (/** @type {unknown} */ n) => n === namespace, toString: () => namespace };
+    st.ctx.id = id;
+  }
+  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES };
   const s = assembleStore(st.ctx, env);
   for (const b of st.blocked) await b;
   const sql = st.ctx.storage.sql;
@@ -132,9 +157,10 @@ async function photoScene({ namespace = null } = {}) {
            JSON.stringify({ documents: [{ file: path, capture: { method: "acquire", grade: "B", sha256: p, encoding: "binary",
                                                                  bytes: png.length, content_type: "image/png" } }] }));
   await CAPTURES.put(`${namespace || "bio"}/captures/${p}`, png);
+  /** @param {string} path @param {unknown} [body] @returns {Promise<unknown>} */
   const call = async (path, body = null) => {
     const op = new URL("http://do" + path).pathname.slice(1);
-    return JSON.parse(JSON.stringify(await s.routes(new URL("http://do" + path), body)[op]()));
+    return JSON.parse(JSON.stringify(await s.routes(new URL("http://do" + path), body)[op]?.()));
   };
   return { s, ctx: st.ctx, env, CAPTURES, png, p, call };
 }
@@ -144,19 +170,21 @@ test("R16 (T37; K2226; case-carriage R11): publication is built with the `CAPTUR
     const x = await photoScene({ namespace });
     const ns = namespace || "bio";
     const r = await x.call(`/obscuremark?capture=${x.p}&by=${OLIVE}`, { areas: [{ rect: [2, 2, 8, 6], kind: "person" }] });
-    assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(r.state, "marked");
-    assert.match(r.copy?.sha256 ?? "", /^[0-9a-f]{64}$/, JSON.stringify(r));
-    const held = x.CAPTURES.held.get(obscuredKey(ns, r.copy.sha256));
-    assert.ok(held, `the copy is held at ${obscuredKey(ns, r.copy.sha256)}`);
-    assert.equal(held.opts.customMetadata.original, x.p, "labelled derived, naming its original");
-    assert.equal(sha(held.bytes), r.copy.sha256);
+    assert.equal(at(r, "ok"), true, JSON.stringify(r));
+    assert.equal(at(r, "state"), "marked");
+    const copySha = at(r, "copy", "sha256") ?? "";
+    assert.ok(typeof copySha === "string", JSON.stringify(r));
+    assert.match(copySha, /^[0-9a-f]{64}$/, JSON.stringify(r));
+    const held = x.CAPTURES.held.get(obscuredKey(ns, copySha));
+    assert.ok(held, `the copy is held at ${obscuredKey(ns, copySha)}`);
+    assert.equal(must(held.opts.customMetadata, "the copy's metadata").original, x.p, "labelled derived, naming its original");
+    assert.equal(sha(held.bytes), copySha);
     const copy = decodePng(held.bytes), orig = decodePng(x.png);
     assert.deepEqual(copy.at(3, 3), [0, 0, 0], "inside the area: covered");
     assert.deepEqual(copy.at(20, 12), orig.at(20, 12), "outside it: the original's pixel");
-    assert.equal(x.CAPTURES.held.get(`${ns}/captures/${x.p}`).bytes.equals(x.png), true, "the stored original keeps its bytes");
+    assert.equal(must(x.CAPTURES.held.get(`${ns}/captures/${x.p}`), "the stored original").bytes.equals(x.png), true, "the stored original keeps its bytes");
     /* the route's read answers that copy */
-    assert.equal((await x.call(`/photomarks?capture=${x.p}&viewer=${OLIVE}`)).copy.sha256, r.copy.sha256);
+    assert.equal(at(await x.call(`/photomarks?capture=${x.p}&viewer=${OLIVE}`), "copy", "sha256"), copySha);
   }
   /* negative control: with no bucket bound, the mark is recorded with no copy (fail closed), nothing held anywhere */
   const bare = await store();

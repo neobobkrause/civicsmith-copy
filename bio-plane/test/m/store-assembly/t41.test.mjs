@@ -26,10 +26,45 @@ import { instanceSetupOf } from "../../../src/setup.mjs";
 import { AiRuns } from "../../../src/ai-runs/index.mjs";
 import { draftUse } from "../../../src/store-assembly/ask.mjs";
 
+/** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { Investigation } from "../../../src/investigation/index.mjs" */
+
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const memberAt = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** a value that is a list, its items still to be read as `unknown` @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** a list the test reads on, asserted one @param {unknown} v @param {string} what @returns {readonly unknown[]} */
+const listOf = (v, what) => {
+  assert.ok(isList(v), `${what} is a list`);
+  return v;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** the body of an answer the Store's RPC hands back as a Response @param {unknown} res @returns {Promise<unknown>} */
+const jsonOf = async (res) => {
+  assert.ok(res instanceof Response, "the RPC answers a Response");
+  return res.json();
+};
+
+/** @param {string | {readonly name: string}} t @returns {string} */
 const nameOf = (t) => (typeof t === "string" ? t : t.name);
+/** @param {AssemblyHost} ctx */
 const tablesOf = (ctx) => new Set([...ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name));
 const DECLARED = { steps: STEPS_TABLES, "reading-guides": READING_GUIDES_TABLES, "question-explorer": QUESTION_EXPLORER_TABLES,
                    investigation: INVESTIGATION_TABLES, "ai-use": AI_USE_TABLES, "publish-schedule": PUBLISH_SCHEDULE_TABLES };
+/** @param {object} m @returns {string[]} */
 const OPS = (m) => Object.keys(m);
 
 test("R27, R29, R30 (K2567): a fresh store and a store constructed a second time over the same storage each hold every table steps, reading-guides, question-explorer, investigation, ai-use and publish-schedule declare; a bare storage holds none of them", async () => {
@@ -60,8 +95,8 @@ test("R27 (K2567): stepsOf, readingGuidesOf, questionExplorerOf and investigatio
   assert.equal(again.ok, false, JSON.stringify(again));
   /* op=stats, through the object's door, carries steps' figures (record-core R63, registered by its factory) */
   const stats = await (await x.fetch("/stats?viewer=member:nobody")).json();
-  const figures = stats.result ?? stats;
-  for (const k of ACCEPTANCE_COUNT_KEYS) assert.equal(figures[k], 0, `${k}: ${JSON.stringify(figures).slice(0, 300)}`);
+  const figures = memberAt(stats, "result") ?? stats;
+  for (const k of ACCEPTANCE_COUNT_KEYS) assert.equal(memberAt(figures, k), 0, `${k}: ${JSON.stringify(figures).slice(0, 300)}`);
   /* negative control: a bare storage's instances are its own, not the plane's */
   const bare = storage();
   assert.notEqual(investigationOf(bare.ctx), investigationOf(x.ctx));
@@ -87,7 +122,7 @@ test("R31 (K2567; reading-guides R1, R6): reading-guides' groupSlug is read from
   const map = x.s.routes(u, null);
   const own = readingGuidesOps(readingGuidesOf(x.ctx), u, null);
   for (const op of OPS(own)) assert.ok(Object.hasOwn(map, op), `op=${op} routed`);
-  assert.equal(JSON.stringify(await map.guides()), JSON.stringify(await own.guides()), "op=guides answers as its own map");
+  assert.equal(JSON.stringify(await map.guides?.()), JSON.stringify(await own.guides()), "op=guides answers as its own map");
   /* the slug is asked at each offer: none recorded yet, so an offer is refused GUIDE_NO_GROUP_SLUG; once instance-setup
      records the group, the same offer is no longer refused for want of a slug */
   for (const m of ["ann", "bob"])
@@ -102,15 +137,19 @@ test("R31 (K2567; reading-guides R1, R6): reading-guides' groupSlug is read from
   const offer = () => g.guideOffer({ guide: drafted.guide, by: "member:ann" });
   const before = offer();
   assert.equal(instanceSetupOf(x.ctx).producingGroup(), null);
-  assert.equal(before.reason ?? before.code, "GUIDE_NO_GROUP_SLUG", JSON.stringify(before).slice(0, 300));
+  assert.equal(memberAt(before, "reason") ?? memberAt(before, "code"), "GUIDE_NO_GROUP_SLUG", JSON.stringify(before).slice(0, 300));
   assert.equal(instanceSetupOf(x.ctx).instanceGroupSeed({ slug: "guide-group", author: "admin" }).ok, true);
   assert.equal(instanceSetupOf(x.ctx).producingGroup(), "guide-group");
   const after = offer();
   assert.equal(after.ok, true, JSON.stringify(after).slice(0, 300));
   assert.equal(after.group, "guide-group", "labelled with the slug read at the offer");
   /* negative control: steps, investigation and question-explorer export no ops map of their own (control-plane R71's) */
-  for (const mod of ["steps", "investigation", "question-explorer"]) {
-    const m = await import(`../../../src/${mod}/index.mjs`);
+  /** @type {Array<[string, () => Promise<object>]>} each module, imported by its written-out path */
+  const MODS = [["steps", () => import("../../../src/steps/index.mjs")],
+                ["investigation", () => import("../../../src/investigation/index.mjs")],
+                ["question-explorer", () => import("../../../src/question-explorer/index.mjs")]];
+  for (const [mod, load] of MODS) {
+    const m = await load();
     assert.deepEqual(Object.keys(m).filter((k) => /Ops$|Routes$/.test(k)), [], `${mod} exports no ops map`);
   }
 });
@@ -124,7 +163,9 @@ test("R29 (K2488; ai-use R7, R69): ai-use is the one instance the plane built, i
   /* (T49; N1073, K3268) the ops are read from ai-use's own map, its declaration, not hand-listed here */
   assert.ok(OPS(own).length > 0, "ai-use declares ops");
   for (const op of OPS(own)) assert.ok(Object.hasOwn(map, op), `op=${op}`);
-  for (const op of ["ailimits", "aiusage"]) assert.equal(JSON.stringify(await map[op]()), JSON.stringify(await own[op]()), `op=${op}`);
+  /** @type {ReadonlyArray<"ailimits" | "aiusage">} */
+  const READS = ["ailimits", "aiusage"];
+  for (const op of READS) assert.equal(JSON.stringify(await map[op]?.()), JSON.stringify(await own[op]()), `op=${op}`);
   const keys = OPS(map);
   assert.ok(keys.indexOf("exploreapprove") < keys.indexOf("airunopen"), "ai-use's map before ai-runs'");
   /* the retired ceiling ops are routed by no one */
@@ -150,8 +191,8 @@ test("R30 (N823; K2438; ratification R43): publish-schedule is the one instance 
   const keys = OPS(map);
   const at = keys.indexOf("obscuremarkwithdraw");
   assert.deepEqual(keys.slice(at + 1, at + 4), OPS(own), "directly after case-carriage's map");
-  assert.equal(JSON.stringify(await map.publishschedule()), JSON.stringify(await own.publishschedule()));
-  assert.equal(JSON.stringify(await map.publishatcancel()), JSON.stringify(await own.publishatcancel()));
+  assert.equal(JSON.stringify(await map.publishschedule?.()), JSON.stringify(await own.publishschedule()));
+  assert.equal(JSON.stringify(await map.publishatcancel?.()), JSON.stringify(await own.publishatcancel()));
   /* negative control: `publishat` is ratification's own scheduled arm (its R40), not publish-schedule's: the route map
      answers it from ratification's map, never from this one */
   assert.equal(Object.hasOwn(own, "publishat"), false);
@@ -161,24 +202,28 @@ test("R28 (K2525; investigation R20): ai-runs' run holder is registered with inv
   const x = await store();
   const sql = x.ctx.storage.sql;
   const cols = [...sql.exec(`PRAGMA table_info(ai_runs)`)];
+  /** @type {{[column: string]: string | number}} */
   const row = { run: "RUN-t41-held", status: "running", principal_plane: "member:ann", principal_claude: "member:ann" };
-  for (const c of cols) if (c.notnull && c.dflt_value === null && !(c.name in row)) row[c.name] = c.type.toUpperCase().includes("INT") ? 0 : "x";
+  for (const c of cols) if (c.notnull && c.dflt_value === null && !(String(c.name) in row)) row[String(c.name)] = String(c.type).toUpperCase().includes("INT") ? 0 : "x";
   sql.exec(`INSERT INTO ai_runs (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`, ...Object.values(row));
+  /** @param {Investigation} inv @param {string} run */
   const propose = (inv, run) => inv.planPropose({ project: "PROJ-none", kind: "question", text: "Who signed it?", run,
                                                    by: AiRuns.systemOf(run) });
   const held = propose(investigationOf(x.ctx), "RUN-t41-held");
-  assert.notEqual(held.reason, "PLAN_NOT_YOUR_RUN", JSON.stringify(held).slice(0, 300));
+  assert.notEqual(memberAt(held, "reason"), "PLAN_NOT_YOUR_RUN", JSON.stringify(held).slice(0, 300));
   /* negative controls: a run the store holds as ended, and the same run on a host where no holder is registered */
   sql.exec(`UPDATE ai_runs SET status='ended' WHERE run=?`, "RUN-t41-held");
-  assert.equal(propose(investigationOf(x.ctx), "RUN-t41-held").reason, "PLAN_NOT_YOUR_RUN");
-  assert.equal(propose(investigationOf(storage().ctx), "RUN-t41-held").reason, "PLAN_NOT_YOUR_RUN");
+  assert.equal(memberAt(propose(investigationOf(x.ctx), "RUN-t41-held"), "reason"), "PLAN_NOT_YOUR_RUN");
+  assert.equal(memberAt(propose(investigationOf(storage().ctx), "RUN-t41-held"), "reason"), "PLAN_NOT_YOUR_RUN");
 });
 
 /* R49's world: ann with her own account and a live session, the group's assistant on, and agent-worker recording. */
 const SEAL = "a-long-seal-secret-for-the-test-only";
 const SESSION = "s".repeat(64);
 async function world() {
+  /** @type {Array<[string, unknown]>} each post agent-worker was sent: its address and its body */
   const asks = [];
+  /** @type {AssemblyEnv} */
   const env = { ACCOUNT_SEAL_SECRET: SEAL, AGENT_WORKER: { fetch: async (u, init) => { asks.push([u, JSON.parse(init.body)]);
     if (u === "https://agent-worker/draft")
       return new Response(JSON.stringify({ ok: true, draft: { text: "t" } }), { status: 200, headers: { "content-type": "application/json" } });
@@ -203,22 +248,24 @@ async function world() {
 test("R49 (K2500; answers R30): answers is handed no ceilingRefusal; the ask and the draft take their account and limit from answers.askAccount (kind `ask`, kind `draft`), and its refusal is answered as given before anything is posted", async () => {
   const x = await world();
   assert.equal(Object.hasOwn(answersOf(x.ctx).deps ?? {}, "ceilingRefusal"), false, "no ceiling handed to answers");
-  const a = answersOf(x.ctx), was = a.askAccount.bind(a), seen = [];
+  const a = answersOf(x.ctx), was = a.askAccount.bind(a);
+  /** @type {unknown[]} */
+  const seen = [];
   a.askAccount = async (args) => { seen.push(args); return was(args); };
   try {
-    assert.equal((await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })).status, 200);
-    assert.equal((await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).status, 200);
-    assert.deepEqual(seen.map((s) => [s.member, s.kind]), [["member:ann", "ask"], ["member:ann", "draft"]]);
+    assert.equal(memberAt(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }), "status"), 200);
+    assert.equal(memberAt(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" }), "status"), 200);
+    assert.deepEqual(seen.map((s) => [memberAt(s, "member"), memberAt(s, "kind")]), [["member:ann", "ask"], ["member:ann", "draft"]]);
     assert.equal(x.asks.length, 2);
-    assert.equal(x.asks[0][1].account.secret, "sk-ant-zz-ann", "the account askAccount answered is the one posted");
+    assert.equal(memberAt(must(x.asks[0], "the first post")[1], "account", "secret"), "sk-ant-zz-ann", "the account askAccount answered is the one posted");
     /* negative control: a refusal askAccount answers (here AI_LIMIT_REACHED) is answered as given, and nothing posted */
     const REFUSED = { ok: false, reason: "AI_LIMIT_REACHED", code: "AI_LIMIT_REACHED", detail: "the test's limit" };
     a.askAccount = async () => REFUSED;
     const r1 = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
-    assert.deepEqual(await r1.json(), REFUSED);
-    const r2 = await (await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).json();
-    assert.equal(r2.reason, "AI_LIMIT_REACHED");
-    assert.equal(r2.grant, null);
+    assert.deepEqual(await jsonOf(r1), REFUSED);
+    const r2 = await jsonOf(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" }));
+    assert.equal(memberAt(r2, "reason"), "AI_LIMIT_REACHED");
+    assert.equal(memberAt(r2, "grant"), null);
     assert.equal(x.asks.length, 2, "nothing reached agent-worker");
   } finally { a.askAccount = was; }
   /* and through ai-use itself: one call counted to ann's own account against her limit of one call a day refuses her
@@ -229,26 +276,31 @@ test("R49 (K2500; answers R30): answers is handed no ceilingRefusal; the ask and
     usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: 0.001 } });
   assert.notEqual(counted && counted.ok, false, JSON.stringify(counted).slice(0, 300));
   const r3 = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
-  assert.equal((await r3.json()).reason, "AI_LIMIT_REACHED");
+  assert.equal(memberAt(await jsonOf(r3), "reason"), "AI_LIMIT_REACHED");
   assert.equal(x.asks.length, 2);
 });
 
 test("R49 (K2500; store-door R11): a read under a grant the draft path minted is recorded in its read log with use `draft`; a read under an ask's grant with use `ask`", async () => {
   const x = await world();
   assert.equal(credentialsOf(x.ctx).accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by: "member:ann" }).ok, true);
+  /** @type {string | null} */
   let draftGrant = null;
-  const post = x.env.AGENT_WORKER.fetch;
-  x.env.AGENT_WORKER.fetch = async (u, init) => {
-    const b = JSON.parse(init.body);
-    if (b.grant) { draftGrant = b.grant; await x.fetch(`/search?q=clerk&viewer=member:ann`, { headers: { "x-bio-grant": b.grant } }); }
+  const worker = must(x.env.AGENT_WORKER, "agent-worker's binding");
+  const post = worker.fetch;
+  worker.fetch = async (u, init) => {
+    const grant = memberAt(JSON.parse(init.body), "grant");
+    if (grant) { draftGrant = String(grant); await x.fetch(`/search?q=clerk&viewer=member:ann`, { headers: { "x-bio-grant": String(grant) } }); }
     return post(u, init);
   };
-  const r = await (await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).json();
-  assert.match(r.grant ?? "", /^[0-9a-f]{64}$/);
-  assert.equal(r.grant, draftGrant);
-  assert.equal(draftUse(x.ctx, draftGrant), "draft");
-  assert.equal(answersOf(x.ctx).readLog(draftGrant).use, "draft", "the draft's read log reads under `draft`");
-  assert.ok(r.read.length > 0, JSON.stringify(r.read));
+  const r = await jsonOf(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" }));
+  const grant = memberAt(r, "grant") ?? "";
+  assert.ok(typeof grant === "string", JSON.stringify(r));
+  assert.match(grant, /^[0-9a-f]{64}$/);
+  assert.equal(memberAt(r, "grant"), draftGrant);
+  const held = must(draftGrant, "the draft's grant");
+  assert.equal(draftUse(x.ctx, held), "draft");
+  assert.equal(answersOf(x.ctx).readLog(held).use, "draft", "the draft's read log reads under `draft`");
+  assert.ok(listOf(memberAt(r, "read"), "the draft's reads").length > 0, JSON.stringify(memberAt(r, "read")));
   /* negative control: an ask's grant, minted by the ask path, reads under `ask` */
   const mint = await credentialsOf(x.ctx).aiGrantMint({ member: "member:ann", by: "member:ann", session: SESSION });
   assert.equal(mint.ok, true, JSON.stringify(mint));
@@ -264,12 +316,12 @@ test("R17, R27 (K2586; wizard-scripts R23): the front door's finder is registere
   const made = stepsOf(x.ctx).stepCreate({ place: { group: true }, work: "Ask the clerk for the 2025 contract file", by: "member:ann" });
   assert.equal(made.ok, true, JSON.stringify(made).slice(0, 300));
   const asked = await x.call(`/startfrom?viewer=member:ann`, { message: "ask the clerk for the 2025 contract file" });
-  assert.equal(asked.ok, true, JSON.stringify(asked).slice(0, 300));
-  assert.deepEqual(asked.matches.filter((m) => m.kind === "step"),
+  assert.equal(memberAt(asked, "ok"), true, JSON.stringify(asked).slice(0, 300));
+  assert.deepEqual(listOf(memberAt(asked, "matches"), "the matches").filter((m) => memberAt(m, "kind") === "step"),
                    [{ kind: "step", id: made.step, name: "Ask the clerk for the 2025 contract file" }]);
   /* negative controls: a message nothing matches finds none, and a viewer the gate denies is asked no finder */
-  assert.deepEqual((await x.call(`/startfrom?viewer=member:ann`, { message: "zzz unrelated words qqq" })).matches, []);
-  assert.deepEqual((await x.call(`/startfrom?viewer=nobody`, { message: "ask the clerk for the 2025 contract file" })).matches, []);
+  assert.deepEqual(memberAt(await x.call(`/startfrom?viewer=member:ann`, { message: "zzz unrelated words qqq" }), "matches"), []);
+  assert.deepEqual(memberAt(await x.call(`/startfrom?viewer=nobody`, { message: "ask the clerk for the 2025 contract file" }), "matches"), []);
 });
 
 test("R31 (K2585; control-plane R71, R72): control-plane's owner map is spread into the route map over the plane's own instances: each of its ops is routed, after admission's and before store-door's map, and a step made through `stepcreate` is the plane's steps' own; a bare storage's steps hold none of it", async () => {
@@ -284,11 +336,11 @@ test("R31 (K2585; control-plane R71, R72): control-plane's owner map is spread i
   assert.ok(own.includes("stepcreate") && own.includes("aiestimate"), own.join());
   const keys = OPS(x.s.routes(u, {}));
   for (const op of own) assert.ok(keys.includes(op), `op=${op} routed`);
-  assert.ok(keys.indexOf(own[0]) > keys.indexOf("doorwindow"), "after admission's map");
+  assert.ok(keys.indexOf(must(own[0], "the owner map's first op")) > keys.indexOf("doorwindow"), "after admission's map");
   const made = await x.call(`/stepcreate?by=member:ann&viewer=member:ann`, { place: { group: true }, work: "Read the 2025 budget" });
-  assert.equal(made.ok, true, JSON.stringify(made).slice(0, 300));
-  assert.equal(stepsOf(x.ctx).step({ step: made.step, viewer: "member:ann" }).ok, true, "the plane's own steps holds it");
+  assert.equal(memberAt(made, "ok"), true, JSON.stringify(made).slice(0, 300));
+  assert.equal(stepsOf(x.ctx).step({ step: memberAt(made, "step"), viewer: "member:ann" }).ok, true, "the plane's own steps holds it");
   /* negative control: a storage no plane was built on holds no such step */
   const bare = storage();
-  assert.notEqual(stepsOf(bare.ctx).step({ step: made.step, viewer: "member:ann" }).ok, true);
+  assert.notEqual(stepsOf(bare.ctx).step({ step: memberAt(made, "step"), viewer: "member:ann" }).ok, true);
 });
