@@ -12,36 +12,46 @@ import { word, localize, hasWord } from "../../../src/setup-words/index.mjs";
 import { HOSTING_CONTROL, FORGOT_HELP, HOSTING_RECOVERY_DEPLOYER, HOSTING_RECOVERY_DEPLOYER_KEY } from "../../../src/setup-fleet.mjs";
 import { NS_RELEASE_NOTICE, releaseNoticeStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
+/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { InstanceSetup, BootstrapEnv } from "../../../src/setup.mjs" */
+/** @import { StoreContext } from "../../../src/credentials/index.mjs" */
+/** @import { ReleaseNotice } from "../../../src/sshsig.mjs" */
 
+/** @param {string} iso @returns {() => number} a clock that always reads that instant */
 const at = (iso) => () => Date.parse(iso);
 const SEVEN = ["team_name", "installed_at", "last_used_at", "count_projects", "count_documents", "count_published", "count_members"];
 /* membership R132's pre-auth key set: what a stranger is answered, the seven in none of it */
 const R132_KEYS = ["bootstrapConfigured", "claimed", "consumedAt", "ok", "rearmed", "service", "storeVersion", "version",
   "test_instance", "part_signin", "part_scanner", "part_safe_view"];
 
+/** @param {{db: DatabaseSync}} st the store @param {string} schema its statements, `--` lines skipped */
 const applySchema = (st, schema) => {
   const bare = schema.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
 };
+/** @param {{db: DatabaseSync}} st @param {string} id */
 const addProject = (st, id) => st.db.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, current_state, created, last_updated, bundle_sha)
   VALUES ('${id}', 'project', 'river-town', 'active', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', 'sha-${id}')`);
+/** @param {{db: DatabaseSync}} st @param {string} id */
 const addOther = (st, id) => st.db.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, current_state, created, last_updated, bundle_sha)
   VALUES ('${id}', 'information', 'river-town', 'active', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', 'sha-${id}')`);
 
 /* A copy holding two projects, five documents, one published case edition and three active members (one more proposed),
    named, with sessions last active at two instants. The providers are stand-ins coded to the services they answer. */
+/** @param {{members?: string[], documents?: number, published?: number, projects?: number, named?: boolean, sessions?: boolean}} [shape] */
 async function copy({ members = ["admin", "ruth", "ada"], documents = 5, published = 1, projects = 2, named = true, sessions = true } = {}) {
   const prov = providers();
   prov.membership.memberList = () => ({ members: [...members.map((id) => ({ member_id: id, status: "active" })), { member_id: "sam", status: "proposed" }] });
   prov.provenance = { counts: () => ({ register: documents }) };
   prov.publicRead.publishedList = () => ({ published: [], cases: Array.from({ length: published }, (_, i) => ({ case_id: `CASE-${i}`, edition: 1 })) });
   /* `credentials` is the real module over this store (R80's `lastActivity`, the read R95 takes), made once the store exists. */
-  const creds = { ctx: null, lastActivity: () => credentialsOf(creds.ctx).lastActivity() };
+  /** @type {{ctx: StoreContext | null, lastActivity: () => string | null}} */
+  const creds = { ctx: null, lastActivity: () => { assert.ok(creds.ctx); return credentialsOf(creds.ctx).lastActivity(); } };
   const w = await boot({ env: { INSTANCE_NAME: "river-town", VERSION: "1.4.0" }, prov, now: at("2026-10-10T08:00:00Z"), more: { provenance: prov.provenance, credentials: creds } });
   creds.ctx = w.ctx;
   if (sessions) {
     applySchema(w.st, CREDENTIALS_SCHEMA);
-    const row = (sha, last) => w.st.db.exec(`INSERT INTO sessions (token_sha, role, expires, created, device, last_active) VALUES ('${sha}', 'admin', 9e15, 'x', 'own', ${last})`);
+    const row = (/** @type {string} */ sha, /** @type {number} */ last) => w.st.db.exec(`INSERT INTO sessions (token_sha, role, expires, created, device, last_active) VALUES ('${sha}', 'admin', 9e15, 'x', 'own', ${last})`);
     row("a", Date.parse("2026-10-12T09:30:00Z")); row("b", Date.parse("2026-10-14T17:45:00Z")); row("c", Date.parse("2026-10-13T01:00:00Z"));
   }
   for (let i = 0; i < projects; i += 1) addProject(w.st, `PROJ-${i}`);
@@ -50,6 +60,10 @@ async function copy({ members = ["admin", "ruth", "ada"], documents = 5, publish
   return w;
 }
 const storeAnswer = { claimed: false, rearmed: false, consumedAt: null, storeVersion: "s-1" };
+/* `caller` is left unstated: the test hands `undefined` as well, which `bootstrapReport`'s stated `caller` does not yet take
+   as a key present. */
+/** @param {{m: InstanceSetup}} w @param caller who asks, as the control plane resolved it
+ *  @param {{env?: BootstrapEnv, extra?: {[key: string]: unknown}, silent?: string[]}} [options] */
 const asked = async (w, caller, { env = { VERSION: "plane-9" }, extra = {}, silent = [] } = {}) =>
   (await read(await bootstrapReport(env, "fp", { stub: stubOver(w.m, { bootstrap: () => ({ ...storeAnswer, ...extra }) }, { silent }), ...io, caller }))).body;
 const ADMIN = { cls: "admin" };
@@ -103,6 +117,8 @@ test("R95 control: the same store asked with no credential (or one of another cl
 
 test("R95 a read that fails answers that key null and every other key unchanged, never omitted and never 0; the answer to a caller whose facts do not come at all states all seven null", async () => {
   const good = await asked(await copy(), ADMIN);
+  /* `mutate` is left unstated: the world it is handed is the fixture's, unstated there. */
+  /** @param mutate @param {string} key */
   const one = async (mutate, key) => {
     const w = await copy();
     mutate(w);
@@ -132,7 +148,10 @@ test("R95 the store's route states the seven by the module's own read, as flat s
   const w = await copy();
   const before = JSON.stringify([...w.st.db.prepare(`SELECT name FROM sqlite_master`).all()]);
   const ops = instanceSetupOps(w.m, new URL("http://do/bootstrapfacts"), null);
-  assert.deepEqual(Object.keys(ops.bootstrapfacts()).sort(), [...SEVEN].sort());
+  assert.ok(ops.bootstrapfacts);
+  const facts = ops.bootstrapfacts();
+  assert.ok(facts && typeof facts === "object");
+  assert.deepEqual(Object.keys(facts).sort(), [...SEVEN].sort());
   const text = JSON.stringify(ops.bootstrapfacts());
   for (const who of ["ruth", "ada", "sam", "admin"]) assert.equal(text.includes(who), false, who);
   assert.equal(JSON.stringify([...w.st.db.prepare(`SELECT name FROM sqlite_master`).all()]), before);
@@ -156,6 +175,7 @@ test("R96 each of the thirty instance-setup.* keys the parts name is a row of th
   assert.equal(R96_KEYS.length, 30);
   for (const k of R96_KEYS) assert.equal(hasWord(k), true, k);
   const reads = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["instance-setup"].reads;
+  /** @param {string} text */
   const named = (text) => [...text.matchAll(/\bword\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
   const mine = ["setup.mjs", "setup-fleet.mjs", "livefire.mjs"].flatMap((f) => named(readFileSync(new URL(`../../../src/${f}`, import.meta.url), "utf8")));
   assert.ok(mine.length > 60, "the reading is not vacuous");
@@ -166,31 +186,44 @@ test("R96 each of the thirty instance-setup.* keys the parts name is a row of th
 
 test("R96 the disclosure's and the assistant's states answer their sentences by key: the disclosure not shown to a member, and with no member named; whether the group keeps its material away, unread", async () => {
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
-  assert.equal(w.m.disclosureOf({ member: "ruth" }).detail, word("instance-setup.disclosure.detail.not_shown"));
-  assert.equal(w.m.disclosureOf({}).detail, word("instance-setup.disclosure.detail.no_member"));
+  const notShown = w.m.disclosureOf({ member: "ruth" });
+  assert.ok("detail" in notShown);
+  assert.equal(notShown.detail, word("instance-setup.disclosure.detail.not_shown"));
+  const noMember = w.m.disclosureOf({});
+  assert.ok("detail" in noMember);
+  assert.equal(noMember.detail, word("instance-setup.disclosure.detail.no_member"));
   w.prov.keepAway = { on: null, reason: null, set_by: null, set_at: null };
   assert.equal(w.m.assistantState().detail, word("instance-setup.assistant.detail.keep_away_unread"));
-  assert.equal(w.m.disclosureShown({ by: "ruth" }).detail, localize("instance-setup.setup.disclosure_no_member", "The request names no member. Nothing was recorded."));
-  assert.equal(w.m.disclosureShown({ member: "ruth", by: "ruth" }).detail, localize("instance-setup.setup.disclosure_no_version", "The request names no version of the disclosure's words. Nothing was recorded."));
+  const shownNoMember = w.m.disclosureShown({ by: "ruth" });
+  assert.ok("detail" in shownNoMember);
+  assert.equal(shownNoMember.detail, localize("instance-setup.setup.disclosure_no_member", "The request names no member. Nothing was recorded."));
+  const shownNoVersion = w.m.disclosureShown({ member: "ruth", by: "ruth" });
+  assert.ok("detail" in shownNoVersion);
+  assert.equal(shownNoVersion.detail, localize("instance-setup.setup.disclosure_no_version", "The request names no version of the disclosure's words. Nothing was recorded."));
 });
 
 /* The release check's details, each reached by what the address answers (R88), each the key's words filled. */
+/** @param {Uint8Array} bytes @returns {string} */
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 const ENV_KEY = `BIOKEY-RAW1.bio-release.${b64(new Uint8Array(32).map((_, i) => (i * 41 + 9) % 256))}`;
 const KEYS = [signerPublicLine(ENV_KEY)];
 const MANIFEST = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+/** @param {string} version @returns {ReleaseNotice} */
 const notice = (version) => ({ version, date: "2026-10-14", manifest: MANIFEST, security: false,
   notes: { members: "Searching is faster.", administrators: "You decide when to update.", must_do: "" } });
+/** @param {ReleaseNotice} n the notice, signed with the throwaway release key */
 const feed = (n) => ({ ...n, sig: signSshsig(ENV_KEY, releaseNoticeStatement(n), NS_RELEASE_NOTICE), signer: KEYS[0] });
 async function checker() {
   const w = await boot({ env: { VERSION: "0.84.0", INSTANCE_NAME: "river-town" }, more: { releaseKeys: KEYS, drawMinute: () => 615 } });
-  w.serve = (obj, status = 200) => { w.prov.answer = () => new Response(typeof obj === "string" ? obj : JSON.stringify(obj), { status }); };
-  w.detail = async () => (await w.m.updateCheckTick()).updatecheck.detail;
-  return w;
+  return Object.assign(w, {
+    serve: /** @param {unknown} obj @param {number} [status] */ (obj, status = 200) => { w.prov.answer = () => new Response(typeof obj === "string" ? obj : JSON.stringify(obj), { status }); },
+    detail: async () => (await w.m.updateCheckTick()).updatecheck.detail,
+  });
 }
 
 test("R96 the release check's details are the updates keys, filled: the notice not fetched, the host held, redirected and answered, over the cap, not an object, no signature, malformed, older than the running release, older than the one held, held already, and the release that runs", async () => {
   const w = await checker();
+  /** @param {string} k @param {{[name: string]: unknown}} [vars] */
   const key = (k, vars) => word(`instance-setup.updates.detail.${k}`, vars);
   w.prov.answer = () => { throw new Error("connection refused"); };
   assert.equal(await w.detail(), key("not_fetched"));
@@ -227,37 +260,83 @@ test("R96 every refusal's detail is a whole sentence of its own for each thing w
   const w = await boot({ env: { INSTANCE_NAME: "river-town" } });
   w.prov.admins = new Set(["admin"]);
   const fresh = await boot({ env: {} });
-  assert.equal(fresh.m.instanceGroupSeed({ slug: "No" }).detail, localize("instance-setup.setup.slug_not_in_grammar", "'{slug}' is not a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded.", { slug: "No" }));
-  assert.equal(fresh.m.instanceGroupSeed({ slug: "" }).detail, localize("instance-setup.setup.slug_none_given", "The request names no slug. A team is recorded under a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded."));
-  assert.equal(w.m.groupNameSet({ name: "", by: "admin" }).detail, localize("instance-setup.setup.name_none_given", "The request names no display name. A display name is one line of 1 to {max} characters with no control characters. Nothing was set.", { max: GROUP_DISPLAY_NAME_MAX }));
-  assert.equal(w.m.groupNameSet({ name: "x".repeat(GROUP_DISPLAY_NAME_MAX + 1), by: "admin" }).detail, localize("instance-setup.setup.name_not_one_line", "A name of {chars} characters is not one line of 1 to {max} characters with no control characters. Nothing was set.", { chars: GROUP_DISPLAY_NAME_MAX + 1, max: GROUP_DISPLAY_NAME_MAX }));
-  assert.equal((await w.m.groupDomainSet({ domain: "", by: "admin" })).detail, localize("instance-setup.setup.domain_none_given", "The request names no domain. A domain is claimed as a bare host name (letters, digits, hyphens and dots, with no scheme, path, port or IP address). Nothing was recorded."));
-  assert.equal((await w.m.groupDomainSet({ domain: "https://x.example/p", by: "admin" })).detail, localize("instance-setup.setup.domain_not_bare_host", "'{domain}' is not a bare host name (letters, digits, hyphens and dots, with no scheme, path, port or IP address). Nothing was recorded.", { domain: "https://x.example/p" }));
-  assert.equal(w.m.groupLanguagesSet({ languages: "es", by: "admin" }).detail, localize("instance-setup.setup.languages_not_a_list", "The languages are sent as a list of 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { max: GROUP_LANGUAGES_MAX }));
-  assert.equal(w.m.groupLanguagesSet({ languages: [], by: "admin" }).detail, localize("instance-setup.setup.languages_empty_list", "An empty list names no language. The languages are 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { max: GROUP_LANGUAGES_MAX }));
-  assert.equal(w.m.groupLanguagesSet({ languages: Array(GROUP_LANGUAGES_MAX + 1).fill("es"), by: "admin" }).detail, localize("instance-setup.setup.languages_too_many", "A list of {count} names is too many. The languages are 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { count: GROUP_LANGUAGES_MAX + 1, max: GROUP_LANGUAGES_MAX }));
-  assert.equal(w.m.groupLanguagesSet({ languages: ["es", "not a tag"], by: "admin" }).detail, localize("instance-setup.setup.languages_bad_tag", "'{tag}' is not a well-formed BCP 47 language tag (en, es, zh-Hant). The languages are 1 to {max} of them. Nothing was changed.", { tag: "not a tag", max: GROUP_LANGUAGES_MAX }));
-  assert.equal(w.m.placeWantedSet({ name: "", by: "admin" }).detail, localize("instance-setup.setup.place_none_given", "The request names no place. A place is named in one line of 1 to {max} characters with no control characters; null clears it. Nothing was changed.", { max: PLACE_NAME_MAX }));
-  assert.equal(w.m.placeWantedSet({ name: "x".repeat(PLACE_NAME_MAX + 1), by: "admin" }).detail, localize("instance-setup.setup.place_not_one_line", "A name of {chars} characters is not one line of 1 to {max} characters with no control characters; null clears it. Nothing was changed.", { chars: PLACE_NAME_MAX + 1, max: PLACE_NAME_MAX }));
-  assert.equal(w.m.memberLanguageSet({ language: "", by: "ruth" }).detail, localize("instance-setup.setup.language_none_given", "The request names no language. A language is chosen as one well-formed BCP 47 language tag (en, es, zh-Hant); null clears the choice. Nothing was changed."));
-  assert.equal(w.m.memberLanguageSet({ language: "not a tag", by: "ruth" }).detail, localize("instance-setup.setup.language_not_a_tag", "'{tag}' is not a well-formed BCP 47 language tag (en, es, zh-Hant); null clears the choice. Nothing was changed.", { tag: "not a tag" }));
-  assert.equal(w.m.infoLevelSet({ level: "", by: "ruth" }).detail, localize("instance-setup.setup.level_none_given", "The request names no level. A level is chosen as one of {levels}. Nothing was changed.", { levels: INFO_LEVELS.join(" or ") }));
-  assert.equal(w.m.infoLevelSet({ level: "loud", by: "ruth" }).detail, localize("instance-setup.setup.level_not_one_of", "'{level}' is not one of {levels}. Nothing was changed.", { level: "loud", levels: INFO_LEVELS.join(" or ") }));
-  assert.equal((await w.m.groupDescriptionDraft({ answers: "x", by: "admin" })).detail, localize("instance-setup.setup.draft_answers_malformed", "The answers are a list of at most {max_answers} {question, text}, each text at most {max_text} characters. Nothing was saved.", { max_answers: GROUP_DRAFT_ANSWERS_MAX, max_text: GROUP_DRAFT_ANSWER_MAX }));
+  const seedNotGrammar = fresh.m.instanceGroupSeed({ slug: "No" });
+  assert.ok("detail" in seedNotGrammar);
+  assert.equal(seedNotGrammar.detail, localize("instance-setup.setup.slug_not_in_grammar", "'{slug}' is not a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded.", { slug: "No" }));
+  const seedNone = fresh.m.instanceGroupSeed({ slug: "" });
+  assert.ok("detail" in seedNone);
+  assert.equal(seedNone.detail, localize("instance-setup.setup.slug_none_given", "The request names no slug. A team is recorded under a slug in the installer's grammar (3 to 40 of a-z, 0-9 and '-', beginning and ending with a letter or digit). Nothing was recorded."));
+  const nameNone = w.m.groupNameSet({ name: "", by: "admin" });
+  assert.ok("detail" in nameNone);
+  assert.equal(nameNone.detail, localize("instance-setup.setup.name_none_given", "The request names no display name. A display name is one line of 1 to {max} characters with no control characters. Nothing was set.", { max: GROUP_DISPLAY_NAME_MAX }));
+  const nameLong = w.m.groupNameSet({ name: "x".repeat(GROUP_DISPLAY_NAME_MAX + 1), by: "admin" });
+  assert.ok("detail" in nameLong);
+  assert.equal(nameLong.detail, localize("instance-setup.setup.name_not_one_line", "A name of {chars} characters is not one line of 1 to {max} characters with no control characters. Nothing was set.", { chars: GROUP_DISPLAY_NAME_MAX + 1, max: GROUP_DISPLAY_NAME_MAX }));
+  const domainNone = await w.m.groupDomainSet({ domain: "", by: "admin" });
+  assert.ok("detail" in domainNone);
+  assert.equal(domainNone.detail, localize("instance-setup.setup.domain_none_given", "The request names no domain. A domain is claimed as a bare host name (letters, digits, hyphens and dots, with no scheme, path, port or IP address). Nothing was recorded."));
+  const domainNotBare = await w.m.groupDomainSet({ domain: "https://x.example/p", by: "admin" });
+  assert.ok("detail" in domainNotBare);
+  assert.equal(domainNotBare.detail, localize("instance-setup.setup.domain_not_bare_host", "'{domain}' is not a bare host name (letters, digits, hyphens and dots, with no scheme, path, port or IP address). Nothing was recorded.", { domain: "https://x.example/p" }));
+  const languagesNotList = w.m.groupLanguagesSet({ languages: "es", by: "admin" });
+  assert.ok("detail" in languagesNotList);
+  assert.equal(languagesNotList.detail, localize("instance-setup.setup.languages_not_a_list", "The languages are sent as a list of 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { max: GROUP_LANGUAGES_MAX }));
+  const languagesEmpty = w.m.groupLanguagesSet({ languages: [], by: "admin" });
+  assert.ok("detail" in languagesEmpty);
+  assert.equal(languagesEmpty.detail, localize("instance-setup.setup.languages_empty_list", "An empty list names no language. The languages are 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { max: GROUP_LANGUAGES_MAX }));
+  const languagesMany = w.m.groupLanguagesSet({ languages: Array(GROUP_LANGUAGES_MAX + 1).fill("es"), by: "admin" });
+  assert.ok("detail" in languagesMany);
+  assert.equal(languagesMany.detail, localize("instance-setup.setup.languages_too_many", "A list of {count} names is too many. The languages are 1 to {max} well-formed BCP 47 language tags (en, es, zh-Hant). Nothing was changed.", { count: GROUP_LANGUAGES_MAX + 1, max: GROUP_LANGUAGES_MAX }));
+  const languagesBadTag = w.m.groupLanguagesSet({ languages: ["es", "not a tag"], by: "admin" });
+  assert.ok("detail" in languagesBadTag);
+  assert.equal(languagesBadTag.detail, localize("instance-setup.setup.languages_bad_tag", "'{tag}' is not a well-formed BCP 47 language tag (en, es, zh-Hant). The languages are 1 to {max} of them. Nothing was changed.", { tag: "not a tag", max: GROUP_LANGUAGES_MAX }));
+  const placeNone = w.m.placeWantedSet({ name: "", by: "admin" });
+  assert.ok("detail" in placeNone);
+  assert.equal(placeNone.detail, localize("instance-setup.setup.place_none_given", "The request names no place. A place is named in one line of 1 to {max} characters with no control characters; null clears it. Nothing was changed.", { max: PLACE_NAME_MAX }));
+  const placeLong = w.m.placeWantedSet({ name: "x".repeat(PLACE_NAME_MAX + 1), by: "admin" });
+  assert.ok("detail" in placeLong);
+  assert.equal(placeLong.detail, localize("instance-setup.setup.place_not_one_line", "A name of {chars} characters is not one line of 1 to {max} characters with no control characters; null clears it. Nothing was changed.", { chars: PLACE_NAME_MAX + 1, max: PLACE_NAME_MAX }));
+  const languageNone = w.m.memberLanguageSet({ language: "", by: "ruth" });
+  assert.ok("detail" in languageNone);
+  assert.equal(languageNone.detail, localize("instance-setup.setup.language_none_given", "The request names no language. A language is chosen as one well-formed BCP 47 language tag (en, es, zh-Hant); null clears the choice. Nothing was changed."));
+  const languageNotTag = w.m.memberLanguageSet({ language: "not a tag", by: "ruth" });
+  assert.ok("detail" in languageNotTag);
+  assert.equal(languageNotTag.detail, localize("instance-setup.setup.language_not_a_tag", "'{tag}' is not a well-formed BCP 47 language tag (en, es, zh-Hant); null clears the choice. Nothing was changed.", { tag: "not a tag" }));
+  const levelNone = w.m.infoLevelSet({ level: "", by: "ruth" });
+  assert.ok("detail" in levelNone);
+  assert.equal(levelNone.detail, localize("instance-setup.setup.level_none_given", "The request names no level. A level is chosen as one of {levels}. Nothing was changed.", { levels: INFO_LEVELS.join(" or ") }));
+  const levelUnknown = w.m.infoLevelSet({ level: "loud", by: "ruth" });
+  assert.ok("detail" in levelUnknown);
+  assert.equal(levelUnknown.detail, localize("instance-setup.setup.level_not_one_of", "'{level}' is not one of {levels}. Nothing was changed.", { level: "loud", levels: INFO_LEVELS.join(" or ") }));
+  const draftMalformed = await w.m.groupDescriptionDraft({ answers: "x", by: "admin" });
+  assert.ok("detail" in draftMalformed);
+  assert.equal(draftMalformed.detail, localize("instance-setup.setup.draft_answers_malformed", "The answers are a list of at most {max_answers} {question, text}, each text at most {max_text} characters. Nothing was saved.", { max_answers: GROUP_DRAFT_ANSWERS_MAX, max_text: GROUP_DRAFT_ANSWER_MAX }));
   const TEST = (await import("../../../../jurisdictions/index.mjs")).list().filter((p) => p.test === true).map((p) => p.id);
   assert.equal(w.m.profilesSet({ profiles: [TEST[0]], by: "admin" }).detail, localize("instance-setup.setup.profile_made_up_for_testing", "{tests} is a profile made up for testing. Nothing was changed.", { tests: TEST[0] }));
   if (TEST.length > 1) assert.equal(w.m.profilesSet({ profiles: TEST.slice(0, 2), by: "admin" }).detail, localize("instance-setup.setup.profiles_made_up_for_testing", "{tests} are profiles made up for testing. Nothing was changed.", { tests: TEST.slice(0, 2).join(", ") }));
   /* the update acts: nothing ready, not the one ready, no version named; a skip with no reason, one too long, one over lines */
   const c = await checker();
-  assert.equal(c.m.updateStart({ version: "0.85.0", by: "admin" }).detail, localize("instance-setup.setup.update_none_ready", "No release is ready to install. Nothing was recorded."));
+  const noneReady = c.m.updateStart({ version: "0.85.0", by: "admin" });
+  assert.ok("detail" in noneReady);
+  assert.equal(noneReady.detail, localize("instance-setup.setup.update_none_ready", "No release is ready to install. Nothing was recorded."));
   c.serve(feed(notice("0.85.0")));
   await c.m.updateCheckTick();
-  assert.equal(c.m.updateStart({ version: "0.84.1", by: "admin" }).detail, localize("instance-setup.setup.update_not_the_ready_one", "'{version}' is not the release ready to install, which is {ready}. Nothing was recorded.", { version: "0.84.1", ready: "0.85.0" }));
-  assert.equal(c.m.updateLater({ by: "admin" }).detail, localize("instance-setup.setup.update_no_version", "The request names no version, and a release is decided by its version. The release ready to install is {ready}. Nothing was recorded.", { ready: "0.85.0" }));
+  const notReadyOne = c.m.updateStart({ version: "0.84.1", by: "admin" });
+  assert.ok("detail" in notReadyOne);
+  assert.equal(notReadyOne.detail, localize("instance-setup.setup.update_not_the_ready_one", "'{version}' is not the release ready to install, which is {ready}. Nothing was recorded.", { version: "0.84.1", ready: "0.85.0" }));
+  const noVersion = c.m.updateLater({ by: "admin" });
+  assert.ok("detail" in noVersion);
+  assert.equal(noVersion.detail, localize("instance-setup.setup.update_no_version", "The request names no version, and a release is decided by its version. The release ready to install is {ready}. Nothing was recorded.", { ready: "0.85.0" }));
   const max = UPDATE_SKIP_REASON_MAX;
-  assert.equal(c.m.updateSkip({ version: "0.85.0", reason: "  ", by: "admin" }).detail, localize("instance-setup.setup.skip_no_reason", "No reason was given. A release is skipped with a reason of one line of 1 to {max} characters. Nothing was recorded.", { max }));
-  assert.equal(c.m.updateSkip({ version: "0.85.0", reason: "x".repeat(max + 1), by: "admin" }).detail, localize("instance-setup.setup.skip_reason_too_long", "A reason of {chars} characters is not one line of 1 to {max} characters, and a release is skipped with one. Nothing was recorded.", { chars: max + 1, max }));
-  assert.equal(c.m.updateSkip({ version: "0.85.0", reason: "two\nlines", by: "admin" }).detail, localize("instance-setup.setup.skip_reason_many_lines", "A reason of {chars} characters over more than one line is not one line of 1 to {max} characters, and a release is skipped with one. Nothing was recorded.", { chars: 9, max }));
+  const skipNoReason = c.m.updateSkip({ version: "0.85.0", reason: "  ", by: "admin" });
+  assert.ok("detail" in skipNoReason);
+  assert.equal(skipNoReason.detail, localize("instance-setup.setup.skip_no_reason", "No reason was given. A release is skipped with a reason of one line of 1 to {max} characters. Nothing was recorded.", { max }));
+  const skipLong = c.m.updateSkip({ version: "0.85.0", reason: "x".repeat(max + 1), by: "admin" });
+  assert.ok("detail" in skipLong);
+  assert.equal(skipLong.detail, localize("instance-setup.setup.skip_reason_too_long", "A reason of {chars} characters is not one line of 1 to {max} characters, and a release is skipped with one. Nothing was recorded.", { chars: max + 1, max }));
+  const skipLines = c.m.updateSkip({ version: "0.85.0", reason: "two\nlines", by: "admin" });
+  assert.ok("detail" in skipLines);
+  assert.equal(skipLines.detail, localize("instance-setup.setup.skip_reason_many_lines", "A reason of {chars} characters over more than one line is not one line of 1 to {max} characters, and a release is skipped with one. Nothing was recorded.", { chars: 9, max }));
 });
 
 /* ---- R97: the leaf carries its three texts with their keys ---- */
