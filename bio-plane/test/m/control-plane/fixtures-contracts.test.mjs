@@ -5,9 +5,11 @@
 import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { O, world, call, cred, aik, defaultHooks } from "./harness.mjs";
+import { O, world, call, cred, aik, defaultHooks, at, obj, str } from "./harness.mjs";
+/** @import { Sendable } from "./harness.mjs" */
 
 const { OPS } = O;
+/** @param {Sendable} body @param {number} [status] @returns {Response} */
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
 /* the ops the agent worker and agent-steps call over the plane's door, as an `ai` credential presents them */
@@ -37,15 +39,15 @@ test("R2, R28 (contract ask-wire, agent-steps, agent-worker): every op the agent
                       answer: (c) => (c.route === op ? json({ ok: true, result: { ok: true, probe: op } }) : undefined) });
     const r = await call(w.env, { op, token: agent, method: "POST", body: {} });
     if (R.ops.includes(op)) {
-      assert.equal(OPS[op].classes.includes("ai"), false, `${op} admits no ai credential`);
-      assert.deepEqual([r.status, Object.keys(r.json), r.json.ok, r.json.reason, r.json.check], [R.status, [...R.keys, ...R.more], R.ok, R.reason, R.check], `${op}: ${r.text.slice(0, 200)}`);
-      assert.equal(typeof r.json.translation, "string");
-      assert.equal(r.json.code, r.json.reason);
+      assert.equal(OPS[op]?.classes?.includes("ai"), false, `${op} admits no ai credential`);
+      assert.deepEqual([r.status, Object.keys(obj(r.json)), at(r.json, "ok"), at(r.json, "reason"), at(r.json, "check")], [R.status, [...R.keys, ...R.more], R.ok, R.reason, R.check], `${op}: ${r.text.slice(0, 200)}`);
+      assert.equal(typeof at(r.json, "translation"), "string");
+      assert.equal(at(r.json, "code"), at(r.json, "reason"));
     } else if (op === "whoami" || op === "agentpack") {
       /* the door answers these two itself (the credential's own facts; the rendered pack): the same envelope's head, the body its own */
-      assert.equal(r.json.ok === true || r.json.reason === ASK_WIRE.silent.reason, true, `${op}: ${r.text.slice(0, 200)}`);
+      assert.equal(at(r.json, "ok") === true || at(r.json, "reason") === ASK_WIRE.silent.reason, true, `${op}: ${r.text.slice(0, 200)}`);
     } else {
-      assert.deepEqual([r.status, Object.keys(r.json), r.json.ok, r.json.store, r.json.tokenClass, r.json.result], [A.status, A.keys, A.ok, A.store, A.tokenClass, { ok: true, probe: op }], `${op}: ${r.text.slice(0, 200)}`);
+      assert.deepEqual([r.status, Object.keys(obj(r.json)), at(r.json, "ok"), at(r.json, "store"), at(r.json, "tokenClass"), at(r.json, "result")], [A.status, A.keys, A.ok, A.store, A.tokenClass, { ok: true, probe: op }], `${op}: ${r.text.slice(0, 200)}`);
     }
   }
   /* a store's own refusal travels inside a 200 envelope unchanged: {ok: true, result: {ok: false, reason, check}} */
@@ -53,18 +55,18 @@ test("R2, R28 (contract ask-wire, agent-steps, agent-worker): every op the agent
   const inner = { ok: false, reason: "AI_RUN_NOT_VISIBLE", check: "C-22.9" };
   const w1 = world({ creds: { [agent]: cred({ tokenId: "agent-wire", principal: "member:ann", writes: [] }) }, answer: (c) => (c.route === "airun" ? json({ ok: true, result: inner }) : undefined) });
   const nested = await call(w1.env, { op: "airun", token: agent });
-  assert.deepEqual([nested.status, nested.json.ok, nested.json.result], [200, true, inner]);
+  assert.deepEqual([nested.status, at(nested.json, "ok"), at(nested.json, "result")], [200, true, inner]);
   /* silent: a store that answers nothing readable, and a store that throws */
   const S = ASK_WIRE.silent;
   for (const answer of [() => new Response("<html>oops", { status: 500 }), () => new Response("", { status: 500 }), () => { throw new Error("the store is down"); }]) {
     const w = world({ creds: { [agent]: cred({ tokenId: "agent-wire", principal: "member:ann", writes: [] }) }, answer: (c) => (c.route === "plans" ? answer() : undefined) });
     const r = await call(w.env, { op: "plans", token: agent });
-    assert.deepEqual([r.status, r.json && r.json.ok, r.json && r.json.reason, r.json && r.json.check], [S.status, false, S.reason, S.check], r.text.slice(0, 200));
+    assert.deepEqual([r.status, r.json && at(r.json, "ok"), r.json && at(r.json, "reason"), r.json && at(r.json, "check")], [S.status, false, S.reason, S.check], r.text.slice(0, 200));
   }
   /* an op with no spec: 400 UNKNOWN_OP, the same on the ai credential's path */
   const U = ASK_WIRE.unknown;
   const unk = await call(wide.env, { op: "no-such-op", token: agent });
-  assert.deepEqual([unk.status, unk.json.reason, unk.json.check], [U.status, U.reason, U.check]);
+  assert.deepEqual([unk.status, at(unk.json, "reason"), at(unk.json, "check")], [U.status, U.reason, U.check]);
 });
 
 /* the UNKNOWN_OP refusal, as data: status 400; the keys in this order (`error` stays "unknown op", byte-identical, first after `ok`; R2); the code in `reason` and
@@ -78,13 +80,13 @@ test("R2 (contract unknown-op, ratification): an op with no spec is refused 400 
   for (const asked of [{ op: "nosuch", token: S.ann }, { op: "nosuch" }, { path: "/api/nosuch" }, { op: "nosuch", token: env.ADMIN_TOKEN, method: "POST", body: {} }]) {
     env.calls.length = 0;
     const r = await call(env, asked);
-    assert.deepEqual([r.status, Object.keys(r.json), r.json.ok, r.json.error, r.json.reason, r.json.code, r.json.check, r.json.op],
+    assert.deepEqual([r.status, Object.keys(obj(r.json)), at(r.json, "ok"), at(r.json, "error"), at(r.json, "reason"), at(r.json, "code"), at(r.json, "check"), at(r.json, "op")],
                      [U.status, U.keys, U.ok, U.error, U.reason, U.code, U.check, "nosuch"], r.text.slice(0, 300));
-    assert.equal(typeof r.json.translation, "string");
-    assert.ok(r.json.translation.length > 0);
+    assert.equal(typeof at(r.json, "translation"), "string");
+    assert.ok(str(at(r.json, "translation")).length > 0);
     assert.equal(env.calls.length, 0, "nothing is read for an unknown op");
   }
   /* control: a declared op is not refused as unknown */
   const known = await call(env, { op: "index", token: env.ADMIN_TOKEN });
-  assert.notEqual(known.json && known.json.reason, "UNKNOWN_OP");
+  assert.notEqual(known.json && at(known.json, "reason"), "UNKNOWN_OP");
 });

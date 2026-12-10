@@ -1,8 +1,8 @@
-Length: 49 lines. Last section: "Uses".
+Length: 50 lines. Last section: "Uses".
 
 # act-help: requirements
 
-Next number: 72
+Next number: 73
 
 ## Public
 
@@ -40,6 +40,7 @@ Next number: 72
 
 - **R69** [met] (T51; DEC-330 owed, U348, K3810; `op-declarations` R76; amends R48, R49) **The browser acts are explained.** `ACT_HELP` also holds the seven browser acts (`op-declarations` R76: `revisioncompare`, `hashcopy`, `linkopen`, `pubfloorset`, `pubfloorclear`, `pubprint`, `reviewexport`), each under its own name and read from the design's `act.owed_<name>.does` through `word` (R62; the design keeps the `owed_` in the key of these seven), so a surface draws one explanation for each from `act_help` (R49) like any act's. They are not ops: none is in `ACT_HELP_ABSENT` (`op-declarations` R34's partition runs over ops only) and none is in `ACTS`, `CAPTURE_ACTS`, `PER_ITEM_ACTS`, `NON_ACTS`, `RUNGS` or `RUNG_ABSENT`, so `unaccounted` (R12) neither lists nor misses one. R48's rule that a key naming neither a declared op nor an owed act is not held is read with `BROWSER_ACTS` among the names it admits. Test: each of the seven answers its `does` word; control: no browser act appears in `catalog`, in R12's three lists or in `ACT_HELP_ABSENT`.
 - **R70** [met] (T51; N858; DEC-340, U366; K3935; amends R54) **`ACT_HELP` is re-generated at the design commit `8c5e692e19`.** R54's reading is repeated over `mock-acts.js` as it stands there: `actionhold` and `holdnoticesent` are held with their new texts, and `holdnoticeprepare` and `counselpacket` are new entries; `ACT_HELP_ABSENT` keeps none of them. The four `act.<op>.does` keys are read by key. Test: the table equals the file's four entries; control: a fifth entry in the file with no op fails the totality test.
+- **R72** [met] (T51; DEC-444 E-K7; DEC-434; the design's `mock-acts.js` counselpacketread and counselpacketexport; the reads list `affordances` t36 R48, R62 and B12 read) **`ACT_HELP` holds `counselpacketread`, `counselpacketexport` and `linecurrentthrough`.** Each is a held entry, its help read from `act.<op>.does` by key, as R70 reads the others; `ACT_HELP_ABSENT` keeps none of the three. Test: the three entries are held and each reads its `.does` key; control: an entry with no op still fails the totality test.
 
 ## Private
 

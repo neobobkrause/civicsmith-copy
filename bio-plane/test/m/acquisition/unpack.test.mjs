@@ -12,7 +12,7 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
 /** @import { ZipEntry } from '../../make-zip.mjs' */
-/** @import { UnpackArgs } from '../../../src/acquisition/unpack.mjs' */
+/** @import { UnpackArgs } from '../../../src/acquisition/index.mjs' */
 
 const URL1 = "https://files.example/bundle.zip";
 const zipRes = (bytes, ct = "application/zip") => () => new Response(bytes, { headers: { "content-type": ct } });

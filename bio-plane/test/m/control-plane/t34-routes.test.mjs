@@ -5,7 +5,9 @@
    every kind of caller with every stamp forged, and through `dispatch` over a record. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { M, O, world, call, opCalls, refused, FORGED } from "./harness.mjs";
+import { M, O, world, call, opCalls, refused, FORGED, at } from "./harness.mjs";
+/** @import { CallReply, JsonObject, Named, Sendable, StoreCall } from "./harness.mjs" */
+/** @import { DoorReply } from "./record.mjs" */
 const D = await import("../../../src/store-door/dispatch.mjs");
 const { record } = await import("./record.mjs");
 const { credentialsOf, credentialsOps } = await import("../../../src/credentials/index.mjs");
@@ -17,24 +19,40 @@ const CHECKS = await import("../../../src/answer-envelope/checks.mjs");
 const { word, hasWord, WORD_ROWS } = await import("../../../src/setup-words/index.mjs");
 
 const { OPS } = O;
+/* A stand-in handed where a provider states a kind the test cannot meet (the record store's door map is handed its
+   object's state; here none, the map only listed; instance-setup's draft is a promise, the recorder answers at once):
+   left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"); it waits on store-door and
+   instance-setup. */
+/** @param v */
+const unstated = (v) => v;
 /* an owner's ops as op-declarations declares them for it, filtered (K3268: never a hand-typed list of another module's ops) */
-const familyOps = (owner, pick) => Object.entries(O.OP_FAMILIES[owner].kinds).filter(([op, kind]) => pick(op, kind)).map(([op]) => op);
+/** @param {string} owner @param {(op: string, kind: string) => boolean} pick @returns {string[]} */
+const familyOps = (owner, pick) => {
+  const family = O.OP_FAMILIES[owner];
+  assert.ok(family, `${owner} has a family`);
+  return Object.entries(family.kinds).filter(([op, kind]) => pick(op, kind)).map(([op]) => op);
+};
 const OP_STAMPS = O.OP_STAMPS || {};
 const USE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: null };
+/** @param {string[]} routes @param {Sendable} result @returns {(c: StoreCall) => Response | null} */
 const answering = (routes, result) => (c) => (routes.includes(c.route)
   ? new Response(JSON.stringify({ ok: true, result }), { status: 200 }) : null);
 
 test("R53 (K1798; ai-use R1, was ai-runs R48, K2488): the record store's door hands ai-use's ask counter the ask's `calls`, so an ask of N model calls counts N and one stating none counts one; a `calls` that is no positive integer is refused and counts nothing (negative control: the count is read back)", async () => {
   const r = await record();
-  const calls = () => r.db.prepare("SELECT COALESCE(SUM(calls), 0) n FROM ai_usage WHERE member IN ('ann', 'member:ann')").get().n;
+  const calls = () => {
+    const row = r.db.prepare("SELECT COALESCE(SUM(calls), 0) n FROM ai_usage WHERE member IN ('ann', 'member:ann')").get();
+    assert.ok(row);
+    return row.n;
+  };
   const three = await r.go("askusage?viewer=member:ann", "POST", { usage: USE, calls: 3 });
-  assert.deepEqual([three.status, three.json.ok, three.json.result.ok], [200, true, true], JSON.stringify(three.json).slice(0, 300));
+  assert.deepEqual([three.status, three.json.ok, at(three.json.result, "ok")], [200, true, true], JSON.stringify(three.json).slice(0, 300));
   assert.equal(calls(), 3);
   const one = await r.go("askusage?viewer=member:ann", "POST", { usage: USE });
-  assert.equal(one.json.result.ok, true);
+  assert.equal(at(one.json.result, "ok"), true);
   assert.equal(calls(), 4);
   const bad = await r.go("askusage?viewer=member:ann", "POST", { usage: USE, calls: 0 });
-  assert.equal(bad.json.result.ok, false);
+  assert.equal(at(bad.json.result, "ok"), false);
   assert.equal(calls(), 4, "a refused count adds nothing");
 });
 
@@ -43,7 +61,9 @@ test("R54, R30 (membership R101, R104; admission R17): `websiteinvite` and `join
   const { env, S } = world({ answer: answering(["websiteinvite", "joinlinkinvite"], once) });
   for (const op of ["websiteinvite", "joinlinkinvite"]) {
     assert.equal(OPS[op]?.classes, null, `${op} is public`);
-    for (const [token, params] of [[undefined, {}], [S.ann, {}], [env.ADMIN_TOKEN, {}], [undefined, { store: "scratch" }]]) {
+    /** @type {[string | undefined, Named][]} */
+    const callers = [[undefined, {}], [S.ann, {}], [env.ADMIN_TOKEN, {}], [undefined, { store: "scratch" }]];
+    for (const [token, params] of callers) {
       env.calls.length = 0;
       const sent = op === "websiteinvite"
         ? { key: "wk-body", cover: "Pat", approvedBy: "front desk", by: FORGED, viewer: FORGED, actorMemberId: FORGED }
@@ -54,10 +74,12 @@ test("R54, R30 (membership R101, R104; admission R17): `websiteinvite` and `join
       assert.deepEqual(r.json, { ok: true, result: once });
       const inner = opCalls(env).filter((c) => c.route === op);
       assert.equal(inner.length, 1, op);
-      assert.deepEqual(inner[0].params, {}, `${op}: nothing from the query`);
-      assert.deepEqual(inner[0].body, op === "websiteinvite" ? { key: "wk-body", cover: "Pat", approvedBy: "front desk" }
-                                                             : { link: "jl-body", cover: "Pat" });
-      assert.equal(inner[0].ns, params.store === "scratch" ? "scratch" : "bio");
+      const [one] = inner;
+      assert.ok(one);
+      assert.deepEqual(one.params, {}, `${op}: nothing from the query`);
+      assert.deepEqual(one.body, op === "websiteinvite" ? { key: "wk-body", cover: "Pat", approvedBy: "front desk" }
+                                                        : { link: "jl-body", cover: "Pat" });
+      assert.equal(one.ns, params.store === "scratch" ? "scratch" : "bio");
     }
   }
   /* a store that does not answer is a silence, never a success (R23, R24) */
@@ -68,12 +90,15 @@ test("R54, R30 (membership R101, R104; admission R17): `websiteinvite` and `join
 test("R54 (membership R110; admission R16): `groupdescription` is public and reaches membership with the viewer admission's `readerOf` reads — `\"\"` for no one, `admin` for the founder, `member:<id>` for a member, `class:<cls>` for a binding class — never the caller's own `viewer` (negative control: a forged viewer is not read)", async () => {
   const { env, S } = world({ answer: answering(["groupdescription"], { description: null }) });
   assert.equal(OPS.groupdescription?.classes, null);
-  for (const [token, want, store] of [[undefined, ""], ["not-a-token", ""], [S.founder, "admin"], [S.ann, "member:ann"],
-                                      [env.ADMIN_TOKEN, "class:admin"], [env.PROBE_TOKEN, "class:probe", "scratch"], [undefined, "", "scratch"]]) {
+  /** @type {[string | undefined, string, string?][]} */
+  const readers = [[undefined, ""], ["not-a-token", ""], [S.founder, "admin"], [S.ann, "member:ann"],
+                   [env.ADMIN_TOKEN, "class:admin"], [env.PROBE_TOKEN, "class:probe", "scratch"], [undefined, "", "scratch"]];
+  for (const [token, want, store] of readers) {
     env.calls.length = 0;
     const r = await call(env, { op: "groupdescription", token, params: { viewer: FORGED, ...(store ? { store } : {}) } });
-    assert.deepEqual([r.status, r.json.ok, r.json.result], [200, true, { description: null }], String(token));
+    assert.deepEqual([r.status, at(r.json, "ok"), at(r.json, "result")], [200, true, { description: null }], String(token));
     const [inner] = opCalls(env).filter((c) => c.route === "groupdescription");
+    assert.ok(inner);
     assert.deepEqual([inner.params, inner.ns], [{ viewer: want }, store ?? "bio"], String(token));
   }
 });
@@ -85,12 +110,15 @@ test("R54, R29 (op-declarations R22; membership R84): membership's ten administr
   let checked = 0;
   for (const op of acts) {
     assert.ok(OPS[op]?.mutating, `${op} has a mutating spec`);
-    for (const [token, params, want] of [[S.founder, {}, "admin"], [S.ann, {}, "ann"], [env.ADMIN_TOKEN, {}, "class:admin"],
-                                          [env.PROBE_TOKEN, { store: "scratch" }, "class:probe"]]) {
+    /** @type {[string | undefined, Named, string][]} */
+    const actors = [[S.founder, {}, "admin"], [S.ann, {}, "ann"], [env.ADMIN_TOKEN, {}, "class:admin"],
+                    [env.PROBE_TOKEN, { store: "scratch" }, "class:probe"]];
+    for (const [token, params, want] of actors) {
       env.calls.length = 0;
       const r = await call(env, { op, token, method: "POST", params: { ...params, by: FORGED }, body: { by: FORGED, memberId: "m1" } });
       if (r.status !== 200) continue;
       const [inner] = opCalls(env);
+      assert.ok(inner);
       assert.equal(inner.route, op);
       assert.equal(inner.params.by, want, `${op}: ${want}`);
       assert.equal(JSON.stringify(inner.params).includes(FORGED), false, `${op}: the forged by is gone`);
@@ -117,7 +145,7 @@ test("R54, R2 (membership R106; op-declarations R6): `checkaddressees` is never 
 
 test("R55 (op-declarations R23; tasks R13–R16): tasks' five check-request ops are routed through tasks' own map in the record store's door, each admitted only from a member's session, with the stamps op-declarations declares set from the session and none taken from the caller (negative control: a machine credential is refused before the store, and a forged stamp is absent)", async () => {
   const URL0 = new URL("http://do/");
-  const routes = Object.keys(D.controlPlaneRoutes(null, URL0, null));
+  const routes = Object.keys(D.controlPlaneRoutes(unstated(null), URL0, null));
   const ops = familyOps("tasks", (op) => op.startsWith("check"));
   assert.equal(ops.length, 5, "tasks declares five check-request ops");
   const { env, S } = world();
@@ -126,25 +154,28 @@ test("R55 (op-declarations R23; tasks R13–R16): tasks' five check-request ops 
     assert.deepEqual(OPS[op]?.machineClasses, [], op);
     const keys = OP_STAMPS[op] || [];
     assert.ok(keys.includes("viewer"), `${op} stamps viewer`);
-    if (OPS[op].mutating) assert.ok(keys.includes("by"), `${op} stamps by`);
+    if (OPS[op]?.mutating) assert.ok(keys.includes("by"), `${op} stamps by`);
     env.calls.length = 0;
-    const r = await call(env, { op, token: S.ann, method: OPS[op].mutating ? "POST" : "GET",
-                                params: { viewer: FORGED, by: FORGED }, body: OPS[op].mutating ? { request: "R1" } : undefined });
+    const r = await call(env, { op, token: S.ann, method: OPS[op]?.mutating ? "POST" : "GET",
+                                params: { viewer: FORGED, by: FORGED }, body: OPS[op]?.mutating ? { request: "R1" } : undefined });
     assert.equal(r.status, 200, `${op}: ${r.text.slice(0, 200)}`);
     const [inner] = opCalls(env);
+    assert.ok(inner);
     assert.equal(inner.params.viewer, "member:ann", op);
     if (keys.includes("by")) assert.equal(inner.params.by, "member:ann", op);
     assert.equal(JSON.stringify(inner.params).includes(FORGED), false, op);
     env.calls.length = 0;
-    for (const [token, params] of [[env.ADMIN_TOKEN, {}], [env.PROBE_TOKEN, { store: "scratch" }], [env.DAEMON_TOKEN, {}]]) {
+    /** @type {[string | undefined, Named][]} */
+    const machines = [[env.ADMIN_TOKEN, {}], [env.PROBE_TOKEN, { store: "scratch" }], [env.DAEMON_TOKEN, {}]];
+    for (const [token, params] of machines) {
       env.calls.length = 0;
-      const m = await call(env, { op, token, params, method: OPS[op].mutating ? "POST" : "GET", body: OPS[op].mutating ? {} : undefined });
+      const m = await call(env, { op, token, params, method: OPS[op]?.mutating ? "POST" : "GET", body: OPS[op]?.mutating ? {} : undefined });
       refused(m, 403, "CLASS_FORBIDDEN", "C-38.2");
       assert.deepEqual(opCalls(env), [], `${op}: nothing reached the store`);
     }
     /* admission R5 (T36, K2166): the retired shared member key is refused by name, nothing reaching the store */
     env.calls.length = 0;
-    const m = await call(env, { op, token: env.MEMBER_TOKEN, method: OPS[op].mutating ? "POST" : "GET", body: OPS[op].mutating ? {} : undefined });
+    const m = await call(env, { op, token: env.MEMBER_TOKEN, method: OPS[op]?.mutating ? "POST" : "GET", body: OPS[op]?.mutating ? {} : undefined });
     refused(m, 401, "MEMBER_TOKEN_RETIRED", "C-38.11");
     assert.deepEqual(opCalls(env), [], `${op}: nothing reached the store`);
   }
@@ -157,24 +188,25 @@ test("R56, R30 (credentials R33, R34, R36; admission R19): the group key's six o
   for (const op of ops) {
     assert.deepEqual(OPS[op]?.machineClasses, [], op);
     env.calls.length = 0;
-    const r = await call(env, { op, token: S.founder, method: OPS[op].mutating ? "POST" : "GET",
+    const r = await call(env, { op, token: S.founder, method: OPS[op]?.mutating ? "POST" : "GET",
                                 params: { key: "sk-in-the-query", by: FORGED, viewer: FORGED },
-                                body: OPS[op].mutating ? { key: "sk-in-the-body", by: FORGED } : undefined });
+                                body: OPS[op]?.mutating ? { key: "sk-in-the-body", by: FORGED } : undefined });
     assert.equal(r.status, 200, `${op}: ${r.text.slice(0, 200)}`);
     const [inner] = opCalls(env);
+    assert.ok(inner);
     assert.equal(inner.route, op);
     assert.equal(Object.hasOwn(inner.params, "key") && op === "groupkeyset", false, `${op}: no key in the address`);
     assert.equal(JSON.stringify(inner.params).includes(FORGED), false, op);
-    if (op === "groupkeyset") assert.equal(inner.body.key, "sk-in-the-body");
+    if (op === "groupkeyset") assert.equal(at(inner.body, "key"), "sk-in-the-body");
     for (const token of [env.ADMIN_TOKEN, env.DAEMON_TOKEN]) {
       env.calls.length = 0;
-      const m = await call(env, { op, token, method: OPS[op].mutating ? "POST" : "GET", body: OPS[op].mutating ? {} : undefined });
+      const m = await call(env, { op, token, method: OPS[op]?.mutating ? "POST" : "GET", body: OPS[op]?.mutating ? {} : undefined });
       assert.equal(m.status, 403, `${op}: a machine credential`);
       assert.deepEqual(opCalls(env), []);
     }
     /* admission R5 (T36, K2166): the retired shared member key is refused by name, and carries no key either */
     env.calls.length = 0;
-    const retired = await call(env, { op, token: env.MEMBER_TOKEN, method: OPS[op].mutating ? "POST" : "GET", body: OPS[op].mutating ? {} : undefined });
+    const retired = await call(env, { op, token: env.MEMBER_TOKEN, method: OPS[op]?.mutating ? "POST" : "GET", body: OPS[op]?.mutating ? {} : undefined });
     refused(retired, 401, "MEMBER_TOKEN_RETIRED", "C-38.11");
     assert.deepEqual(opCalls(env), []);
   }
@@ -182,16 +214,17 @@ test("R56, R30 (credentials R33, R34, R36; admission R19): the group key's six o
      no administrator, and read back, never in an answer */
   const { ctx } = await record({ sealSecret: "control-plane-test-seal-secret-0001" });
   await credentialsOf(ctx).claim({ password: "founder-passphrase-1", tokenFp: "fp-1" });
-  const store = { routes: (url, body) => ({ ...credentialsOps(credentialsOf(ctx), url, body, {}), ...D.controlPlaneRoutes(ctx, url, body) }),
+  const store = { routes: (/** @type {URL} */ url, /** @type {unknown} */ body) => ({ ...credentialsOps(credentialsOf(ctx), url, body, {}), ...D.controlPlaneRoutes(ctx, url, body) }),
                   membership: () => membershipOf(ctx) };
+  /** @param {string} path @param {string} [method] @param {Sendable} [body] @returns {Promise<DoorReply>} */
   const go = async (path, method = "GET", body) => {
     const res = await D.dispatch(new Request(`http://do/${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body) }), store);
-    return { status: res.status, json: await res.json() };
+    return { status: res.status, json: /** @type {JsonObject} the door's own answer, a JSON object as it builds it */ (await res.json()) };
   };
   const secret = "sk-ant-the-group-key-0123456789";
   const answers = [await go("groupkeyset?by=admin", "POST", { key: secret }), await go("groupkeyset?by=member:nobody", "POST", { key: secret }),
                    await go("groupkeystate?viewer=admin"), await go("groupkeyset?by=admin", "POST", { key: "" })];
-  assert.deepEqual(answers.map((a) => a.json.result.ok), [true, false, true, false], JSON.stringify(answers.map((a) => a.json)).slice(0, 600));
+  assert.deepEqual(answers.map((a) => at(a.json.result, "ok")), [true, false, true, false], JSON.stringify(answers.map((a) => a.json)).slice(0, 600));
   for (const a of answers) assert.equal(JSON.stringify(a.json).includes(secret), false);
 });
 
@@ -206,21 +239,26 @@ async function drafts() {
     assert.equal(a.ok, true, JSON.stringify(a));
     await mb.enroll({ invite: a.invite, handle: id, password: `${id}-passphrase-x` });
   }
+  /** @type {[string, unknown][]} */
   const seen = [];
-  instanceSetupOf(r.ctx).groupDescriptionDraft = (args) => { seen.push(["groupdescriptiondraft", args]); return { ok: false, reason: "ASSISTANT_DRAFT_UNAVAILABLE" }; };
+  instanceSetupOf(r.ctx).groupDescriptionDraft = unstated((/** @type {unknown} */ args) => { seen.push(["groupdescriptiondraft", args]); return { ok: false, reason: "ASSISTANT_DRAFT_UNAVAILABLE" }; });
   /* (K2574; wizard-scripts R27) the door hands `writinghelp` an account's or a limit's refusal as `assistant.refusal`, and
      the handler answers it among its own; the stand-in answers it first, as the handler does before any draft */
+  /* (`args` is as the door hands wizard-scripts' `writingHelp`, which states no kind for it: unstated) */
   wizardScriptsOf(r.ctx).writingHelp = (args) => {
     if (args.assistant && args.assistant.refusal) return args.assistant.refusal;
     seen.push(["writinghelp", args]); return { ok: false, reason: "ASSISTANT_DRAFT_UNAVAILABLE" };
   };
-  const code = (a) => a.json.result.code ?? a.json.result.reason;
+  /** @param {DoorReply} a */
+  const code = (a) => at(a.json.result, "code") ?? at(a.json.result, "reason");
   return { r, C, seen, code };
 }
 
 test("R57 (instance-setup R55, R65; run-rules R20; ai-use R3; credentials R35, R36; T37: N765, K231): before either draft's handler the door answers, in order, `groupdescriptiondraft`'s NOT_AN_ADMIN, AI_KEPT_AWAY (credentials' one row, in place of ASSISTANT_OFF), NO_ACCOUNT (credentials R35, was AI_NO_ACCOUNT), the paying account's limit (ai-use R3's AI_LIMIT_REACHED, the retired ceilings' place), and credentials' own refusal of the account (the group key's notice unread), each before any handler is asked (negative control: once every one is cleared the handler is reached)", async () => {
   const { r, C, seen, code } = await drafts();
+  /** @param {string} by */
   const gdd = (by) => r.go(`groupdescriptiondraft?by=${by}&viewer=${by}`, "POST", { answers: [{ question: "q", text: "t" }] });
+  /** @param {string} by */
   const help = (by) => r.go(`writinghelp?by=${by}&viewer=${by}`, "POST", { op: "notewrite", field: "text", told: "what I saw" });
   /* NOT_AN_ADMIN first, whatever else holds */
   assert.equal(code(await gdd("member:bea")), "NOT_AN_ADMIN");
@@ -242,6 +280,7 @@ test("R57 (instance-setup R55, R65; run-rules R20; ai-use R3; credentials R35, R
      `AI_LIMIT_REACHED` (ai-use R3, `useCheck`), then removed */
   const use = aiUseOf(r.ctx);
   use.countAskUsage({ member: "member:bea", owner: "member:bea", mode: "ask", usage: USE, calls: 2 });
+  /** @param {number | null} amount */
   const limit = (amount) => use.aiLimitSet({ owner: "member:bea", scope: "overall", unit: "calls", period: "day", amount, by: "member:bea" });
   assert.equal(limit(2).ok, true);
   assert.equal(code(await help("member:bea")), "AI_LIMIT_REACHED");
@@ -251,8 +290,8 @@ test("R57 (instance-setup R55, R65; run-rules R20; ai-use R3; credentials R35, R
   assert.equal(C.groupKeySwitch({ on: true, by: "admin" }).ok, true);
   const due = await gdd("member:ann");
   assert.equal(code(due), "GROUP_KEY_NOTICE_DUE");
-  assert.equal(typeof due.json.result.translation, "string");
-  assert.deepEqual(seen, [], "no handler was asked");
+  assert.equal(typeof at(due.json.result, "translation"), "string");
+  assert.deepEqual([...seen], [], "no handler was asked");
   /* every refusal cleared: the handlers are reached */
   assert.equal(C.groupKeyNoticeSeen({ member: "member:ann", by: "member:ann" }).ok, true);
   assert.equal(code(await gdd("member:ann")), "ASSISTANT_DRAFT_UNAVAILABLE");
@@ -284,7 +323,7 @@ test("R57, R29, R30 (K1755): a draft's handler receives `assistant` as the door 
 
 test("R57, R29 (op-declarations R15, R29): `groupdescriptiondraft`, `writinghelp` and `baseupdates` are each admitted only from a member's session, with `by` and `viewer` (`baseupdates` `viewer`) set from the session and none taken from the caller, and reach the record store's door by their own names (negative control: a machine credential is refused before the store)", async () => {
   const URL0 = new URL("http://do/");
-  const routes = Object.keys(D.controlPlaneRoutes(null, URL0, null));
+  const routes = Object.keys(D.controlPlaneRoutes(unstated(null), URL0, null));
   assert.ok(routes.includes("groupdescriptiondraft") && routes.includes("writinghelp"));
   const { env, S } = world();
   for (const op of ["groupdescriptiondraft", "writinghelp", "baseupdates"]) {
@@ -297,6 +336,7 @@ test("R57, R29 (op-declarations R15, R29): `groupdescriptiondraft`, `writinghelp
                                 body: post ? { assistant: { on: true }, told: "x" } : undefined });
     assert.equal(r.status, 200, `${op}: ${r.text.slice(0, 200)}`);
     const [inner] = opCalls(env);
+    assert.ok(inner);
     assert.equal(inner.route, op);
     for (const k of want) assert.equal(inner.params[k], "member:ann", `${op}: ${k}`);
     assert.equal(JSON.stringify(inner.params).includes(FORGED), false, op);
@@ -317,13 +357,14 @@ test("R22, R32, R33 (DEC-149, K1821; T34-87): the door's own rows call the group
   const OLD = /this copy|the copy\b|this instance|this plane|the plane\b/i;
   const rows = { ...CHECKS.DISPATCH_CHECKS, ...CHECKS.BOOTSTRAP_CHECKS, ...CHECKS.REPLAY_CHECKS };
   /* each code's sentence is the row `refusal.<code>` of the words list, compared by equality, never held here */
+  /** @type {("UNKNOWN_OP" | "STORE_DID_NOT_ANSWER" | "PLANE_INTERNAL_ERROR" | "STORE_INTERNAL_ERROR" | "PURGE_HOLD_IN_PLACE" | "BOOTSTRAP_CREDENTIAL_UNSET" | "BOOTSTRAP_CREDENTIAL_PUBLISHED" | "BOOTSTRAP_CREDENTIAL_MISMATCH" | "REPLAY_UNVERIFIED")[]} */
   const byName = ["UNKNOWN_OP", "STORE_DID_NOT_ANSWER", "PLANE_INTERNAL_ERROR", "STORE_INTERNAL_ERROR", "PURGE_HOLD_IN_PLACE",
                   "BOOTSTRAP_CREDENTIAL_UNSET", "BOOTSTRAP_CREDENTIAL_PUBLISHED", "BOOTSTRAP_CREDENTIAL_MISMATCH", "REPLAY_UNVERIFIED"];
   for (const code of byName) {
     assert.ok(hasWord(`refusal.${code}`), code);
     assert.equal(rows[code].translation, word(`refusal.${code}`), code);
     assert.doesNotMatch(rows[code].translation, OLD, code);
-    assert.equal(M.dec49Row(code).translation, rows[code].translation, `${code} decorates with its own words`);
+    assert.equal(M.dec49Row(code)?.translation, rows[code].translation, `${code} decorates with its own words`);
   }
   for (const row of Object.values(rows)) assert.doesNotMatch(row.translation, OLD, row.check);
   /* the silence's detail is a row of the words list (a code-written sentence's row), found by its sentence, never held here */
@@ -336,10 +377,12 @@ test("R22, R32, R33 (DEC-149, K1821; T34-87): the door's own rows call the group
   const mint = await call(env, { op: "aicredentialmint", token: S.ann, method: "POST", body: { writes: [] } });
   const grant = await call(env, { op: "reviewgrant", token: S.founder, method: "POST", body: {} });
   const tgrant = await call(env, { op: "templatereviewgrant", token: S.founder, method: "POST", body: {} });
-  for (const [r, key] of [[mint, "tokenIsShownOnce"], [grant, "secretIsShownOnce"], [tgrant, "secretIsShownOnce"]]) {
+  /** @type {[CallReply, string][]} */
+  const once = [[mint, "tokenIsShownOnce"], [grant, "secretIsShownOnce"], [tgrant, "secretIsShownOnce"]];
+  for (const [r, key] of once) {
     assert.equal(r.status, 200, r.text.slice(0, 200));
     /* R99 (T49): the sentence is read by key through setup-words (asserted in t49-door.test.mjs), no English held here */
-    assert.equal(typeof r.json.result[key], "string", key);
+    assert.equal(typeof at(at(r.json, "result"), key), "string", key);
   }
   for (const old of ["This copy has no operation by that name.", "this instance could not consult its own record",
                      "This is the only time this instance will show this value.", "the plane could not check that"])
@@ -364,10 +407,11 @@ test("R55 (op-declarations R21; K1863 (7)): every alias `OP_ALIASES` declares is
   let compared = 0;
   for (const [alias, op] of aliases) {
     assert.ok(Object.hasOwn(OPS, op), `${alias} → ${op}: the op is declared`);
+    /** @param {string} name */
     const ask = async (name) => {
       env.calls.length = 0;
-      const r = await call(env, { op: name, token: S.ann, method: OPS[op].mutating ? "POST" : "GET",
-                                  params: { id: "X-1", viewer: FORGED, by: FORGED }, body: OPS[op].mutating ? { note: "n" } : undefined });
+      const r = await call(env, { op: name, token: S.ann, method: OPS[op]?.mutating ? "POST" : "GET",
+                                  params: { id: "X-1", viewer: FORGED, by: FORGED }, body: OPS[op]?.mutating ? { note: "n" } : undefined });
       return { status: r.status, text: r.text, inner: opCalls(env).filter((c) => c.route !== "wizardrefusaltally").map((c) => [c.route, c.params, c.body]) };
     };
     const [a, b] = [await ask(alias), await ask(op)];
@@ -384,13 +428,14 @@ test("R28, R54, R56 (admission R17, R19; K1861 (6)): admission's query gate runs
   const d = await call(env, { op: "websiteinvite", token: S.ann, method: "POST", params: { key: "q-key", cover: "q-cover" }, body: {} });
   assert.equal(d.status, 200, d.text.slice(0, 200));
   assert.deepEqual(env.calls.map((c) => c.route), ["websiteinvite"], "no session lookup for a public door's token");
-  assert.deepEqual(env.calls[0].body, {});
+  assert.deepEqual(env.calls[0]?.body, {});
   env.calls.length = 0;
   const g = await call(env, { op: "groupkeyset", token: S.founder, method: "POST", params: { key: "q-key" }, body: { key: "b-key" } });
   assert.equal(g.status, 200);
   assert.ok(env.calls.some((c) => c.route === "session"), "the session is read");
   const [inner] = opCalls(env);
-  assert.deepEqual([Object.hasOwn(inner.params, "key"), inner.body.key], [false, "b-key"]);
+  assert.ok(inner);
+  assert.deepEqual([Object.hasOwn(inner.params, "key"), at(inner.body, "key")], [false, "b-key"]);
   refused(await call(env, { op: "groupkeyset", token: S.founder, method: "POST", params: { store: "nowhere", key: "q" }, body: {} }),
           400, "NAMESPACE_UNKNOWN", "C-78.1");
 });

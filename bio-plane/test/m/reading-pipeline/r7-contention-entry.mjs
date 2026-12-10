@@ -9,14 +9,17 @@ registerDoctypes(registerDoctype);
 import { identify, doctypeFor } from "../../../../docprofile/registry.mjs";
 import { flattenText } from "../../../../docprofile/readtext.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
+/** @import { DoctypeContext } from "../../../../docprofile/doctypes/index.mjs" */
 
 const PREFIX = "bio/captures/";
 const SPIN_ITERATIONS = 80_000_000;
 let served = 0;   /* the bytes the store has handed out */
+/** @param {unknown} v @param {number} [status] @returns {Response} */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 export default {
+  /** @param {Request} req */
   async fetch(req, env) {
-    const u = new URL(req.url), q = (k) => u.searchParams.get(k);
+    const u = new URL(req.url), q = /** @param {string} k */ (k) => u.searchParams.get(k);
     if (u.pathname === "/cheap") return json({ ok: true });
     /* the same-run control for the machine's speed: a fixed amount of CPU work, one stretch that holds the thread (no yield), whose wall time the TEST takes outside the object */
     if (u.pathname === "/spin") { let x = 0; for (let i = 0; i < SPIN_ITERATIONS; i++) x = (x * 31 + i) % 1000003; return json({ x }); }
@@ -26,11 +29,12 @@ export default {
       const o = await env.CAPTURES.get(PREFIX + q("sha")); const bytes = new Uint8Array(await o.arrayBuffer());
       const name = q("name");
       const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      /** @type {number | boolean | string | undefined} what the phase answers */
       let r;
       if (name === "decode") r = new TextDecoder("utf-8", { fatal: false }).decode(bytes).length;
       else if (name === "blank") r = /\r?\n[ \t\f\v\u00a0 ]*(?:\r?\n[ \t\f\v\u00a0 ]*)+/.test(text);
       else if (name === "glyph") r = glyphCount(text);
-      else if (name === "classify") { const ctx = { headers: {}, locator: "https://x/x", content_type: "text/plain", text, origin: "fetch" }; const id = identify(ctx); r = doctypeFor({ ...ctx, handler: id.handler, kind: id.kind }).type.key; }
+      else if (name === "classify") { /** @type {DoctypeContext} */ const ctx = { headers: {}, locator: "https://x/x", content_type: "text/plain", text, origin: "fetch" }; const id = identify(ctx); r = doctypeFor({ ...ctx, handler: id.handler, kind: id.kind }).type.key; }
       else if (name === "flatten") r = flattenText(text).text.length;
       return json({ name, r: String(r) });
     }

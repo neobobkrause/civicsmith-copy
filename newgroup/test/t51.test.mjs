@@ -10,10 +10,12 @@ import { RELEASE_VERSION } from "../src/release.mjs";
 import { word } from "../src/words.mjs";
 import { invitePage } from "../scripts/invite-page.mjs";
 import { run, release, armWith, restoreSigners, SIGNER, bump, heldCopy, bindingOf, DESCRIPTOR, RUNNER, IMAGE, like } from "./fixture.mjs";
+/** @import { Binding, HeldScripts, RunOptions, App } from './fixture.mjs' */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
-const h = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const h = (/** @type {string} */ s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** @param {string} slug @param {string} [v] @returns {Binding[]} */
 const planeBase = (slug, v = "0.1.0") => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
   { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
   { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
@@ -26,8 +28,11 @@ test("R74 an update stops, changing and deleting nothing, when the copy holds a 
   const rel = await release({ version: NEXT, container: true });
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   const slug = "r74-one";
+  /** @type {HeldScripts} */
   const pre = { [slug]: planeBase(slug), [RUNNER]: old, "agent-worker": old, "pdf-worker": old, "ocr-worker": old, "sheet-worker": old, "agent-runner-other": old };
+  /** @type {App} */
   const own = { id: "app9", name: RUNNER, durable_objects: { namespace_id: `ns-${RUNNER}-AgentRunner` }, configuration: { image: DESCRIPTOR.image } };
+  /** @type {RunOptions} */
   const common = { slug, mode: "update", rel, pre, preClasses: { [RUNNER]: ["AgentRunner"], "agent-runner-other": ["AgentRunner"] } };
   const writes = (w) => w.calls.filter((c) => c.method !== "GET" && c.u.startsWith("https://api.cloudflare.com")).map((c) => `${c.method} ${c.u}`);
   /* An extra application on a namespace of the copy's own Workers, named as no part of the copy is. */
@@ -62,6 +67,7 @@ test("R74 the Workers on the copy's member names are examined too: one that this
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   const slug = "r74-wk";
   const writes = (w) => w.calls.filter((c) => c.method !== "GET" && c.u.startsWith("https://api.cloudflare.com")).map((c) => `${c.method} ${c.u}`);
+  /** @type {HeldScripts} */
   const own = { [slug]: planeBase(slug), [`agent-worker-${slug}`]: old, [`pdf-worker-${slug}`]: old };
   const foreignWorker = await run({ slug, mode: "update", rel, pre: { ...own, [`pdf-worker-${slug}`]: [{ type: "plain_text", name: "OTHER", text: "x" }] } });
   assert.equal(foreignWorker.page.failed.said, word("installer.update.stopped.foreign"));
@@ -166,7 +172,9 @@ test("R69 R33 (S9) a container member still serving the old build after the roll
   const rel = await release({ version: NEXT, container: true });
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
   const slug = "s9-lag";
+  /** @type {HeldScripts} */
   const pre = { [slug]: planeBase(slug), [RUNNER]: old };
+  /** @type {RunOptions} */
   const common = { slug, mode: "update", rel, pre, preClasses: { [RUNNER]: ["AgentRunner"] } };
   const lagging = await run({ ...common, copy: { memberVersion: "0.0.1" } });
   assert.ok(lagging.page.status("verify") === "no", "not confirmed");
@@ -217,7 +225,7 @@ test("R80 the installer delegates the account and the fleet to installer-steps a
     for (const [n, v] of Object.entries(mod)) if (n in steps) assert.ok(v === steps[n], `${f}: ${n} is a copy of installer-steps'`);
   }
   /* P6: the module's own source (not installer-steps') and its scripts. */
-  const lines = (dir, skip = []) => readdirSync(new URL(dir, import.meta.url)).filter((x) => /\.mjs$/.test(x) && !skip.includes(x))
+  const lines = (/** @type {string} */ dir, /** @type {readonly string[]} */ skip = []) => readdirSync(new URL(dir, import.meta.url)).filter((x) => /\.mjs$/.test(x) && !skip.includes(x))
     .reduce((n, x) => n + readFileSync(new URL(dir + x, import.meta.url), "utf8").split("\n").length, 0);
   assert.ok(lines("../src/", ["release.mjs"]) + lines("../scripts/") < 4000, "under P6's size");
   /* Control: the list notices a name missing and a copy. */
@@ -229,6 +237,7 @@ test("R80 the installer delegates the account and the fleet to installer-steps a
 /* ------------------------------------------------------------------------------------------------ R69, R33 (F2: S2) */
 
 /* The progress page's own script, run against a stand-in for the few elements it touches. */
+/** @param {string} raw @param {{ now: number }} [clock] */
 function shellWorld(raw, clock = { now: 0 }) {
   const els = new Map(), logRows = [], listeners = {}, timers = [];
   const el = (sel) => { if (sel === "#handover") return null; if (!els.has(sel)) els.set(sel, { hidden: true, textContent: "", innerHTML: "", dataset: {}, appendChild(d) { if (sel === "#log") logRows.push(d); } }); return els.get(sel); };
@@ -244,7 +253,7 @@ function shellWorld(raw, clock = { now: 0 }) {
 
 test("R69 R33 a progress stream that ends, or goes quiet, with neither a panel nor a stop is a named stop, never nothing: it says the step in progress and the way on (the installer's first page; a reopened run continues); control: a stream that ended with its panel or its stop draws no second stop, and a stream that is still speaking is not stopped", async () => {
   const w = await run({ slug: "shell-end" });
-  const lostAt = (step) => word("installer.stopped.unexpected", { said: word("installer.stopped.at", { step }) });
+  const lostAt = (/** @type {string} */ step) => word("installer.stopped.unexpected", { said: word("installer.stopped.at", { step }) });
   /* The stream ends (the page loads) with a step in progress and nothing after it. */
   const a = shellWorld(w.raw);
   a.p.step("fleet", "Step one");

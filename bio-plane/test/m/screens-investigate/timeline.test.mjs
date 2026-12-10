@@ -589,7 +589,9 @@ test("R49 a progression address of a key the record does not hold draws the empt
 
 /* B14 entry 2 (K4259; registry at 09fbb247eb): `instance` and `progression` are acts the design draws as the sections they read */
 test("R33 B14 the module names instance and progression among the timeline's acts, and draws each as the design does: the section it reads carries the act (data-act), never a button; the three states", async () => {
-  const names = (await import("./fixtures.mjs")).SCREENS.find((x) => x.id === "timeline").acts.map((a) => a.op);
+  const timeline = (await import("./fixtures.mjs")).SCREENS.find((x) => x.id === "timeline");
+  if (!timeline) throw new TypeError("timeline is not a screen of the module");
+  const names = timeline.acts.map((a) => a.op);
   for (const op of ["instance", "progression"]) assert.ok(names.includes(op), op);
   const sectionActs = (p) => main(p).querySelectorAll("section[data-act]").map((x) => x.getAttribute("data-act"));
   const s = await scene({ matter: true });

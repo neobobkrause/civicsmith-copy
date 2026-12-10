@@ -19,6 +19,7 @@ import { FLEET_BINDINGS, HOSTING_CONTROL } from "../../bio-plane/src/setup-fleet
 import { WORD_ROWS } from "../../bio-plane/src/setup-words/rows.mjs";
 import { req, run, begin, cookieValue, release, armWith, restoreSigners, SIGNER, bump, heldCopy, heldCopies, DESCRIPTOR, DEFAULT_VERSION,
   CAPABLE_SRC, RUNNER, SCANNER, SCANNER_CLASSES, bindingOf, jres, headOf, like } from "./fixture.mjs";
+/** @import { RunOptions, Binding, HeldScripts } from './fixture.mjs' */
 
 after(restoreSigners);
 const NEXT = bump(RELEASE_VERSION);
@@ -31,10 +32,12 @@ const metaOf = async (w, name) => {
   const c = w.calls.filter((x) => x.method === "PUT" && x.u.endsWith("/workers/scripts/" + name)).at(-1);
   return c ? JSON.parse(await c.init.body.get("metadata").text()) : null;
 };
+/** @param {string} slug @param {string} [v] @returns {Binding[]} */
 const planeBase = (slug, v = "0.1.0") => [{ type: "durable_object_namespace", name: "STORE", class_name: "Store" },
   { type: "plain_text", name: "VERSION", text: v }, { type: "secret_text", name: "ADMIN_TOKEN", text: "admin-kept" },
   { type: "secret_text", name: "PROBE_TOKEN", text: "probe-kept" }, { type: "service", name: "SELF", service: slug }];
 /* The installer's own counts from Cloudflare's API, as the exists page and the removal page say them (R63, R76: a plural pair by the number). */
+/** @param {{ workers: number, containers: number, captured: number, published: number }} counts */
 const counted = ({ workers, containers, captured, published }) => [word(`installer.fallback.programs.${workers === 1 ? "one" : "other"}`, { n: workers }),
   word(`installer.fallback.containers.${containers === 1 ? "one" : "other"}`, { n: containers }), word(`installer.fallback.captured.${captured === 1 ? "one" : "other"}`, { n: captured }),
   word(`installer.fallback.published.${published === 1 ? "one" : "other"}`, { n: published })].join(", ");
@@ -200,7 +203,10 @@ test("R63 the page draws whose it is, its release and what it holds as that copy
   const known = await run({ slug: "other-two", ...h, copy: { held: { "mine-one": TEAM } } });
   const p = strip(known.page.done);
   assert.ok(p.includes(word("screen.install.exists.whose", { team: "Lakeshore Tenants", address: "https://mine-one.grp.workers.dev" })));
-  assert.ok(p.includes(word("screen.install.exists.release", { release: "0.80.0", date: TEAM.installed_at.slice(0, 10), used: TEAM.last_used_at.slice(0, 10) })));
+  /* instance-setup's answer, asked with its facts: narrowed to the facts it holds (when it was installed and last used). */
+  const facts = "installed_at" in TEAM ? TEAM : null;
+  assert.ok(facts && facts.installed_at !== null && facts.last_used_at !== null, "the copy's own answer holds when it was installed and last used");
+  assert.ok(p.includes(word("screen.install.exists.release", { release: "0.80.0", date: facts.installed_at.slice(0, 10), used: facts.last_used_at.slice(0, 10) })));
   assert.ok(p.includes(word("screen.install.exists.holds", { holdings: "3 projects, 412 documents, 1 published case, 6 members" })));
   /* Asked once, with no credential. */
   const asked = known.calls.filter((c) => c.u.includes("mine-one.grp.workers.dev"));
@@ -323,7 +329,9 @@ test("R66 waits are sized for a cold start and never report a not-yet-ready step
   assert.ok(never.page.label("verify").includes(word("screen.install.stopped.lasting")));
   assert.ok(never.page.label("verify").includes(word("screen.install.stopped.lasting.do")), "one action");
   /* A Cloudflare answer that is rate-limited or transiently failed is backed off and retried, with the wait drawn. */
-  for (const [status, label] of [[429, "a 429"], [503, "a 503"]]) {
+  /** @type {readonly [number, string][]} */
+  const transient = [[429, "a 429"], [503, "a 503"]];
+  for (const [status, label] of transient) {
     const flaky = await run({ slug: "r66-flaky", cfFlaky: { status, times: 2, path: "/r2/buckets", method: "POST" } });
     assert.equal(flaky.page.status("r2"), "ok", `${label} then a 200 completes`);
     assert.ok(flaky.page.done, label);
@@ -340,6 +348,7 @@ test("R66 waits are sized for a cold start and never report a not-yet-ready step
 
 test("R67 'done' is judged by the whole deployed state: an upload with identical bytes and a missing binding is not skipped; identical bytes with every binding is left as it is; a container still serving the old image is restarted and then confirmed; control: an update whose new version does not answer is not reported done, and is put back", async () => {
   /* A copy begun and not finished, holding exactly this release's bytes. */
+  /** @param {string | null} drop */
   const stateOf = (drop) => {
     const h = heldCopy({ slug: "sync-one", finished: false, members: [], version: DEFAULT_VERSION });
     if (drop) h.pre["sync-one"] = h.pre["sync-one"].filter((b) => b.name !== drop);
@@ -362,8 +371,9 @@ test("R67 'done' is judged by the whole deployed state: an upload with identical
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT, container: true });
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
+  /** @type {HeldScripts} */
   const pre = { "upd-box": planeBase("upd-box"), [RUNNER]: old, "agent-worker": old, "pdf-worker": old, "ocr-worker": old, "sheet-worker": old };
-  const box = (extra) => run({ slug: "upd-box", mode: "update", rel, pre, preClasses: { [RUNNER]: ["AgentRunner"] },
+  const box = (/** @type {RunOptions} */ extra) => run({ slug: "upd-box", mode: "update", rel, pre, preClasses: { [RUNNER]: ["AgentRunner"] },
     preApps: [{ id: "app9", name: RUNNER, configuration: { image: "docker.io/civicos/agent-runner@sha256:" + "f".repeat(64) } }], ...extra });
   const restarted = await box({});
   assert.deepEqual(restarted.rollouts.map((r) => r.target_configuration.image), [DESCRIPTOR.image]);
@@ -383,7 +393,9 @@ test("R68 an update that left a container's old image running is not done: the d
   armWith(SIGNER.line);
   const rel = await release({ version: NEXT, container: true });
   const old = [{ type: "plain_text", name: "VERSION", text: "0.1.0" }];
+  /** @type {HeldScripts} */
   const pre = { "img-box": planeBase("img-box"), [RUNNER]: old, "agent-worker": old, "pdf-worker": old, "ocr-worker": old, "sheet-worker": old };
+  /** @type {RunOptions} */
   const common = { slug: "img-box", mode: "update", rel, pre, preClasses: { [RUNNER]: ["AgentRunner"] } };
   const stale = "docker.io/civicos/agent-runner@sha256:" + "f".repeat(64);
   /* The platform answers "no changes" and the other image stays: refused as not done, naming the member. */
@@ -400,7 +412,12 @@ test("R68 an update that left a container's old image running is not done: the d
   assert.ok(!match.calls.some((c) => /agent-worker/.test(c.u) && /workers\.dev/.test(c.u)), "agent-worker is asked at no address of its own");
   /* Control: a part that does not answer is named, and is not a warning the founder must judge: no success is claimed. */
   const silentPart = await run({ ...common, preApps: [{ id: "app9", name: RUNNER, configuration: { image: DESCRIPTOR.image } }],
-    copy: { bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "agent-worker": (await fleetReports()).silent.memberVersions["ocr-worker"] } })) } });
+    copy: { bootstrap: async (q, s) => {
+      /* instance-setup's silent case, narrowed to the members it answers for. */
+      const { memberVersions } = (await fleetReports()).silent;
+      assert.ok(memberVersions, "the silent case answers its members");
+      return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "agent-worker": memberVersions["ocr-worker"] } }));
+    } } });
   assert.equal(silentPart.page.status("verify"), "no");
   assert.match(silentPart.page.done.replace(/&#39;/g, "'"), like("installer.lag.member.silent", { name: "agent-worker" }));
   assert.ok(!strip(silentPart.page.done).includes(word("installer.update.done.title")));
@@ -435,6 +452,7 @@ test("R69 every step is resumable, partial states are detected, one install runs
   assert.equal(done.page.label("fresh"), word("screen.install.stopped.exists"));
   assert.deepEqual(writes(done), []);
   /* One at a time: a run that finds another's lock, touched a moment ago, says so and changes nothing. */
+  /** @type {HeldScripts} */
   const lock = { "bio-install-lock": [{ type: "plain_text", name: "T", text: String(Date.now()) }, { type: "plain_text", name: "ID", text: "another-run" }] };
   const second = await run({ slug: "second-run", rel, pre: lock });
   assert.equal(second.page.failed.said, word("installer.stopped.running"));
@@ -458,6 +476,7 @@ test("R69 every step is resumable, partial states are detected, one install runs
 /* ------------------------------------------------------------------------------------------------ R70 */
 
 test("R70 what is missing is found before anything is created: a free-plan account, a Containers-off account, an account at its worker limit and a taken name each stop before a write, naming the cause and that nothing was created; control: a clean account passes all four", async () => {
+  /** @type {readonly [string, RunOptions, string, string][]} */
   const stops = [
     ["plan", { plan: "free" }, word("screen.install.stopped.plan") + " " + word("installer.install.stopped.plan.why"), word("screen.install.stopped.plan.do")],
     /* R84 (2): Containers refused for the plan (Cloudflare's code, not its words) is the plan's own stop. */
@@ -522,7 +541,7 @@ test("R70 what is missing is found before anything is created: a free-plan accou
 test("R70 an update checks the account's limits too when the chosen release adds members, classes, buckets or containers: stopped before an upload, naming the limit; control: an update that adds nothing, or an account with room, goes on", async () => {
   armWith(SIGNER.line);
   const slug = "r70-upd";
-  const others = (n) => Object.fromEntries([...Array(n)].map((_, i) => [`other-${i}`, []]));
+  const others = (/** @type {number} */ n) => Object.fromEntries([...Array(n)].map((_, i) => [`other-${i}`, []]));
   const adds = await release({ version: bump(RELEASE_VERSION), container: true });
   const adds0 = await release({ version: bump(RELEASE_VERSION), fleet: false });
   const full = { [slug]: planeBase(slug), ...others(499) };
@@ -541,7 +560,9 @@ test("R70 an update checks the account's limits too when the chosen release adds
 test("R66 R71 the sign-in's token exchange waits out a 503 as every call does (the wait drawn), a token endpoint that never comes right is the named lasting stop, and a refused code is still the permission stop; the same for an update", async () => {
   for (const mode of ["install", "update"]) {
     const slug = "r66-tok-" + mode;
-    const opts = mode === "update" ? { mode, pre: { [slug]: planeBase(slug) } } : {};
+    /** @type {RunOptions} */
+    let opts = {};
+    if (mode === "update") opts = { mode, pre: { [slug]: planeBase(slug) } };
     const flaky = await run({ slug, tokenFlaky: 2, ...opts });
     assert.equal(flaky.page.status("auth"), "ok", `${mode}: a 503 twice then the token completes`);
     assert.ok(flaky.page.done, mode);
@@ -579,6 +600,7 @@ test("R71 a lost source or consent ends with a named stop and nothing half-made:
   assert.ok(typeof body.lock === "string" && body.lock.length >= 6, "the continuation names the run it continues");
   assert.equal(JSON.stringify(body).includes("TOKEN"), false, "never a credential");
   assert.ok(!first.acct.get("r71-grant").some((b) => b.name === "INSTALL_COMPLETE"), "a run that stopped part way left no mark");
+  /** @type {RunOptions} */
   const state = { pre: Object.fromEntries(first.acct), preBuckets: [...first.buckets], preClasses: Object.fromEntries(first.classes),
     preSources: Object.fromEntries(first.sources), preTags: Object.fromEntries(first.tags) };
   /* After approval the install continues from where it stopped, and finishes. */
@@ -671,11 +693,13 @@ test("R73 the one-time password is introduced as one-time: the finished panel ho
 
 test("R15 R38 (K3793) a container member R38 leaves out (images on ghcr.io, which an account cannot pull) is named once at the fleet step with why and what the copy lacks, and is no lag: the install and the update confirm when every other member serves; control: a member whose upload fails still holds the verdict, and the verdict names it", async () => {
   armWith(SIGNER.line);
-  const ghcr = (n, c) => `ghcr.io/believeinoakland/${n}@sha256:${c.repeat(64)}`;
+  const ghcr = (/** @type {string} */ n, /** @type {string} */ c) => `ghcr.io/believeinoakland/${n}@sha256:${c.repeat(64)}`;
   const rel = await release({ version: NEXT, container: true, descriptor: { ...DESCRIPTOR, image: ghcr("agent-runner", "a") }, scanner: true,
     scannerParts: { "container/FileScanner.json": { ...SCANNER_CLASSES[0], image: ghcr("file-scanner-scanner", "d") },
       "container/SafeViewRenderer.json": { ...SCANNER_CLASSES[1], image: ghcr("file-scanner-renderer", "e") } } });
-  for (const [mode, pre] of [["install", {}], ["update", { "r15-ghcr": planeBase("r15-ghcr") }]]) {
+  /** @type {readonly [string, HeldScripts][]} */
+  const modes = [["install", {}], ["update", { "r15-ghcr": planeBase("r15-ghcr") }]];
+  for (const [mode, pre] of modes) {
     const w = await run({ slug: "r15-ghcr", mode, rel, pre });
     const said = w.page.label("fleet");
     for (const m of [RUNNER, SCANNER]) assert.match(said, like("installer.fleet.left.item", { member: m, why: like("installer.fleet.why.unpullable") }), `${mode}: ${m} named once at the fleet step with R38's reason`);

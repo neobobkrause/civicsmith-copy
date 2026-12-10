@@ -9,22 +9,43 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read, WINDOW_BYTES } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, sha } from "./fixture.mjs";
+/** @import { ReadDocument, ReadArgs, ReadAnswer, ReadStore, PieceCursor } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { Bucket, EvidenceStandIn, DocOptions } from './fixture.mjs' */
+/** @typedef {ReadArgs & {cutRow?: boolean}} WindowExtra what a case hands each piece's read: its bounds, and whether a row is cut at the cap (which `read` does not read) */
+/** @typedef {{ask: string | null | undefined, p: ReadAnswer}} AskedPiece a piece, and the cursor it was asked with */
+/**
+ * @typedef {object} EquivalentOptions how `equivalent` holds and reads a capture
+ * @property {string} [ct]
+ * @property {string} [format]
+ * @property {boolean} [fromText]
+ * @property {WindowExtra} [extra]
+ * @property {boolean} [windowed]
+ * @property {number} [minPieces]
+ */
+/** @typedef {{rows?: number, bom?: boolean, overlong?: boolean}} AwkwardOptions how many records the awkward CSV has, and whether it has a BOM and a row over the cap */
 
 const CAP = 128 * 1024;
 const ALL = { unitsBudget: Infinity, maxUnits: 1e9 };
-const decode = (c) => JSON.parse(Buffer.from(c, "base64url").toString());
+/** @type {(c: string) => PieceCursor} */
+const decode = (c) => /** @type {PieceCursor} a cursor this module wrote (R2: its own channel) */ (JSON.parse(Buffer.from(c, "base64url").toString()));
+/** @type {(o: PieceCursor) => string} */
 const encode = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+/** @type {(store: ReadStore | null, document: ReadDocument, cursor: string | null | undefined, extra?: WindowExtra) => Promise<ReadAnswer>} */
 const readOf = (store, document, cursor, extra = {}) => read(document, { evidence: store, env: {}, storeName: "bio", cursor, ...extra });
 
 /* The oracle: the capture read in one piece. */
+/** @type {(store: ReadStore | null, document: ReadDocument) => Promise<ReadAnswer>} */
 async function oracle(store, document) {
   const out = await readOf(store, document, null, ALL);
   assert.equal(out.more, false, "the oracle is one piece");
   return out;
 }
 /* Every piece to the end by the cursor of the one before, with the cursors kept. */
+/** @type {(store: ReadStore | null, document: ReadDocument, extra: WindowExtra) => Promise<AskedPiece[]>} */
 async function pieces(store, document, extra) {
+  /** @type {AskedPiece[]} */
   const out = [];
+  /** @type {string | null | undefined} */
   let cursor = null;
   for (let guard = 0; guard < 2000; guard++) {
     const p = await readOf(store, document, cursor, extra);
@@ -34,15 +55,26 @@ async function pieces(store, document, extra) {
   }
   return out;
 }
+/** @type {(cursor: string | null | undefined) => unknown} */
 const kindOf = (cursor) => (cursor ? decode(cursor).k : null);
 
 /* The pieces equal the oracle; `windowed` says the cursors after the first were `w` (a capture that is not windowable is given
    the cursor of the old kind and equals the oracle all the same). */
+/**
+ * @param {string} label
+ * @param {Uint8Array} bytes
+ * @param {EquivalentOptions} [options]
+ * @returns {Promise<{run: AskedPiece[], want: ReadAnswer, b: Bucket, store: EvidenceStandIn | null, document: ReadDocument, d: string}>}
+ */
 async function equivalent(label, bytes, { ct, format, fromText = true, extra = {}, windowed = true, minPieces = 3 } = {}) {
   const b = bucket();
   const store = evidenceStore(b);
   const d = await hold(b, bytes);
-  const document = doc({ digest: d, bytes: bytes.length, ct, format, fromText });
+  /** @type {DocOptions} the capture's document, its type and format where the case names them */
+  const docOptions = { digest: d, bytes: bytes.length, fromText };
+  if (ct !== undefined) docOptions.ct = ct;
+  if (format !== undefined) docOptions.format = format;
+  const document = doc(docOptions);
   const want = await oracle(store, document);
   const run = await pieces(store, document, extra);
   assert.ok(run.length >= minPieces, `${label}: ${run.length} pieces`);
@@ -50,36 +82,50 @@ async function equivalent(label, bytes, { ct, format, fromText = true, extra = {
   assert.deepEqual([...new Set(kinds)], [windowed ? "w" : kinds[0]], `${label}: the cursors after the first are ${windowed ? "windows" : "not windows"}: ${[...new Set(kinds)]}`);
   if (!windowed) assert.notEqual(kinds[0], "w", label);
   const got = run.flatMap((r) => r.p.text_units || []);
+  assert.ok(want.text_units);
   assert.equal(got.length, want.text_units.length, `${label}: the same number of units`);
   assert.deepEqual(got, want.text_units, `${label}: the units of the pieces are the oracle's, in order`);
   assert.equal(new Set(got.map((u) => u.seq)).size, got.length, `${label}: each unit once`);
   /* words: the pieces' words add up to the oracle's, and to the first piece's total */
-  const sum = run.reduce((n, r) => n + r.p.piece.words, 0);
+  const sum = run.reduce((n, r) => { assert.ok(r.p.piece); return n + r.p.piece.words; }, 0);
+  assert.ok(want.piece);
   assert.equal(sum, want.piece.words, `${label}: the pieces' words are the oracle's`);
-  assert.equal(run[0].p.reading.words_total, want.reading.words_total, `${label}: the first piece counts the whole text's words`);
-  if (!extra.cutRow) assert.equal(sum, run[0].p.reading.words_total, `${label}: the pieces' words are the total (a row cut at the cap holds fewer words than the text had, R35)`);
+  const firstPiece = run[0];
+  assert.ok(firstPiece && firstPiece.p.reading && want.reading);
+  assert.equal(firstPiece.p.reading.words_total, want.reading.words_total, `${label}: the first piece counts the whole text's words`);
+  if (!extra.cutRow) assert.equal(sum, firstPiece.p.reading.words_total, `${label}: the pieces' words are the total (a row cut at the cap holds fewer words than the text had, R35)`);
   /* progress */
   run.forEach(({ p }, i) => {
     assert.equal(p.total, want.total, `${label}: piece ${i} total`);
     assert.equal(p.more, i < run.length - 1, `${label}: piece ${i} more`);
     assert.equal(p.cursor === null, i === run.length - 1, `${label}: piece ${i} cursor`);
+    assert.ok(p.piece);
     assert.ok(p.piece.units >= 1 || i === run.length - 1, `${label}: piece ${i} holds a unit`);
-    if (i) assert.ok(p.read_through >= run[i - 1].p.read_through, `${label}: progress only grows`);
+    if (i) { const before = run[i - 1]; assert.ok(before); assert.ok(Number(p.read_through) >= Number(before.p.read_through), `${label}: progress only grows`); }
     assert.equal(p.reading !== undefined, i === 0, `${label}: only the first piece is the reading`);
   });
-  assert.equal(run[run.length - 1].p.read_through, want.total, `${label}: the last piece has read through the end`);
+  const lastPiece = run[run.length - 1];
+  assert.ok(lastPiece);
+  assert.equal(lastPiece.p.read_through, want.total, `${label}: the last piece has read through the end`);
   return { run, want, b, store, document, d };
 }
 
 /* ---- the awkward CSV ------------------------------------------------------------------------------------------------------ */
 
+/** @type {(seed: number) => () => number} */
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/** @type {(n: number, tag: string) => string} */
 const monster = (n, tag) => `"${Array.from({ length: n }, (_, k) => `${tag} line ${k} of a long quoted answer, with "" doubled quotes ""`).join("\n")}"`;
 /* About `rows` records of a table: a header and 100 plain rows (so the dialect is plain), then every kind of record. */
+/**
+ * @param {AwkwardOptions} [options]
+ * @returns {string}
+ */
 function awkwardCsv({ rows = 30000, bom = false, overlong = false } = {}) {
   const r = rng(11);
   const out = ["id,name,note,amount"];
   for (let i = 1; i <= 100; i++) out.push(`${i},Name ${i},note about item ${i} for the council,${(i * 37) % 997}.${i % 100}`);
+  /** @type {[at: number, terminator: string][]} */
   const parts = [];
   for (let i = 101; i <= rows; i++) {
     const k = i % 11;
@@ -105,18 +151,21 @@ function awkwardCsv({ rows = 30000, bom = false, overlong = false } = {}) {
   return (bom ? "﻿" : "") + text;
 }
 
-for (const [name, opts, extra] of [
+/** @type {[name: string, opts: AwkwardOptions, extra: WindowExtra][]} */
+const CSV_CASES = [
   ["awkward records, default window", {}, {}],
   ["awkward records, windows of 40,000 bytes (every edge falls somewhere)", {}, { windowBytes: 40000 }],
   ["awkward records, windows of 4,099 bytes", { rows: 16000 }, { windowBytes: 4099 }],
   ["with a UTF-8 BOM", { bom: true }, { windowBytes: 70001 }],
   ["with a row over the cap (every block is flagged truncated)", { overlong: true }, { windowBytes: 50000, cutRow: true }],
-]) {
+];
+for (const [name, opts, extra] of CSV_CASES) {
   test(`R40 R41 R35 (G68): a CSV with ${name}: the pieces read by windows are the one-piece read's units, each once`, async () => {
     const text = awkwardCsv(opts);
     assert.ok(Buffer.byteLength(text) > 1.2 * 1024 * 1024, `${Buffer.byteLength(text)} bytes: longer than a head and its window`);
     const { run, want } = await equivalent(name, Buffer.from(text), { ct: "text/csv", format: "csv",
       extra: { unitsBudget: 150 * 1024, maxUnits: 3, ...extra }, minPieces: 4 });
+    assert.ok(want.text_units);
     if (opts.overlong) assert.ok(want.text_units.every((u) => u.truncated === true), "a sheet with a cut row flags every block");
     assert.ok(want.text_units.length >= 10, `${want.text_units.length} blocks`);
     /* a record whose lines span blocks: some block begins inside a quoted field (its first line is a middle line of the record) */
@@ -126,7 +175,8 @@ for (const [name, opts, extra] of [
 
 test("R40 R41 (G68): a CSV read by windows with the default budget and bound equals the one-piece read, and its blocks name their rows", async () => {
   const { want } = await equivalent("default budget", Buffer.from(awkwardCsv({ rows: 40000 })), { ct: "text/csv", format: "csv", extra: { unitsBudget: 512 * 1024 }, minPieces: 2 });
-  for (const u of want.text_units) assert.match(u.extent.range, /^A\d+:D\d+$/, "a block names its rows");
+  assert.ok(want.text_units);
+  for (const u of want.text_units) { const range = u.extent.range; assert.ok(typeof range === "string"); assert.match(range, /^A\d+:D\d+$/, "a block names its rows"); }
 });
 
 test("R40 (G68): a CSV that is not longer than the head a window needs is given the cursor of the old kind, and a CSV in UTF-16 too; both equal the one-piece read", async () => {
@@ -139,16 +189,28 @@ test("R40 (G68): a CSV that is not longer than the head a window needs is given 
 
 /* ---- a text read as text -------------------------------------------------------------------------------------------------- */
 
+/** @type {(s: string) => number} */
 const MB = (s) => Buffer.byteLength(s);
+/**
+ * @param {number} n
+ * @param {{crlf?: boolean, multibyte?: boolean}} [options]
+ * @returns {string}
+ */
 function lineLog(n, { crlf = false, multibyte = false } = {}) {
   return Array.from({ length: n }, (_, i) => `line ${String(i).padStart(6, "0")} ${multibyte ? "日本語 council-minutes \u{1F3DB} é" : "council-minutes"} ${"x".repeat(i % 40)}`).join(crlf ? "\r\n" : "\n");
 }
 const SEPARATORS = ["\n\n", "\r\n\r\n", "\n \t\n", "\n \n", "\n\n\n\n", "\r\n \r\n"];
+/**
+ * @param {number} n
+ * @param {{multibyte?: boolean}} [options]
+ * @returns {string}
+ */
 function paragraphs(n, { multibyte = false } = {}) {
   return Array.from({ length: n }, (_, i) => `Paragraph ${i}: ${multibyte ? "café 日本語 \u{1F3DB}" : "the council received"} the staff report on item ${i}.\nIts second line, ${i}.${SEPARATORS[i % SEPARATORS.length]}`).join("").trimEnd();
 }
 
-for (const [name, text, extra] of [
+/** @type {[name: string, text: string, extra: WindowExtra][]} */
+const TEXT_CASES = [
   ["lines, LF, default window", lineLog(30000), { windowBytes: WINDOW_BYTES }],
   ["lines, CRLF, windows of 5,003 bytes", lineLog(20000, { crlf: true }), { windowBytes: 5003 }],
   ["lines, multi-byte characters, windows of 4,097 bytes (an edge falls inside a character)", lineLog(20000, { multibyte: true }), { windowBytes: 4097 }],
@@ -156,7 +218,8 @@ for (const [name, text, extra] of [
   ["paragraphs between blank lines of every kind, windows of 6,011 bytes", paragraphs(9000), { windowBytes: 6011 }],
   ["paragraphs with multi-byte characters, windows of 4,101 bytes", paragraphs(8000, { multibyte: true }), { windowBytes: 4101 }],
   ["with a BOM", "﻿" + lineLog(20000), { windowBytes: 7001 }],
-]) {
+];
+for (const [name, text, extra] of TEXT_CASES) {
   test(`R40 (G68): a text of ${name}: the pieces read by windows are the one-piece read's units, each once`, async () => {
     assert.ok(MB(text) > 200 * 1024, `${MB(text)} bytes`);
     await equivalent(name, Buffer.from(text), { ct: "text/plain", format: "undetermined",
@@ -165,6 +228,7 @@ for (const [name, text, extra] of [
 }
 
 test("R41 (G68): a text whose runs are over the cap (a line of 300,000 characters among short ones) is carried whole as runs by windows", async () => {
+  /** @type {string[]} */
   const lines = [];
   for (let i = 0; i < 4000; i++) lines.push(`short line ${i}`);
   lines.push("L".repeat(300000));
@@ -172,6 +236,7 @@ test("R41 (G68): a text whose runs are over the cap (a line of 300,000 character
   lines.push(("word ".repeat(70000)).trim());
   const text = lines.join("\n");
   const { want } = await equivalent("long runs", Buffer.from(text), { ct: "text/plain", format: "undetermined", extra: { unitsBudget: 150 * 1024, maxUnits: 1000, windowBytes: 20011 }, minPieces: 3 });
+  assert.ok(want.text_units);
   assert.ok(want.text_units.some((u) => u.extent.run === 2), "the run over the cap is carried as consecutive units");
 });
 
@@ -184,6 +249,7 @@ test("R40 (G68): a text that is not valid UTF-8, an HTML page and a text held on
   const bytes = Buffer.from(lineLog(20000));
   const b = bucket();
   const cut = [0, Math.floor(bytes.length / 2), bytes.length];
+  /** @type {{sha256: string, bytes: number}[]} */
   const parts = [];
   for (let i = 0; i < 2; i++) { const part = bytes.subarray(cut[i], cut[i + 1]); parts.push({ sha256: await hold(b, part), bytes: part.length }); }
   const document = { ...doc({ digest: sha(bytes), bytes: bytes.length, ct: "text/plain", format: "undetermined", fromText: false, parts }),
@@ -198,18 +264,22 @@ test("R40 (G68): a text that is not valid UTF-8, an HTML page and a text held on
 /* ---- the cursor is checked, and a store that cannot answer is a failed reading ------------------------------------------------ */
 
 test("R40 (G68): a window cursor that does not fit is refused with no reading and no units: another capture, another size, an offset that begins no run, a cursor of the wrong shape", async () => {
-  for (const [what, text, ct, format, extra] of [
+  /** @type {[what: string, text: string, ct: string, format: string, extra: WindowExtra][]} */
+  const captures = [
     ["text", lineLog(30000), "text/plain", "undetermined", { unitsBudget: 100 * 1024, maxUnits: 300 }],
-    ["csv", awkwardCsv({ rows: 30000 }), "text/csv", "csv", { unitsBudget: 150 * 1024, maxUnits: 3 }]]) {
+    ["csv", awkwardCsv({ rows: 30000 }), "text/csv", "csv", { unitsBudget: 150 * 1024, maxUnits: 3 }]];
+  for (const [what, text, ct, format, extra] of captures) {
     const b = bucket();
     const store = evidenceStore(b);
     const d = await hold(b, text);
     const document = doc({ digest: d, bytes: MB(text), ct, format, fromText: true });
     const first = await readOf(store, document, null, extra);
+    assert.ok(first.cursor);
     const cur = decode(first.cursor);
     assert.equal(cur.k, "w", what);
     const other = await hold(b, text + "\nand more");
     const otherDoc = doc({ digest: other, bytes: MB(text) + 9, ct, format, fromText: true });
+    /** @type {[name: string, document: ReadDocument, cursor: PieceCursor | string][]} */
     const tamper = [
       ["another capture", otherDoc, cur],
       ["another size", document, { ...cur, n: cur.n + 1 }],
@@ -235,14 +305,21 @@ test("R40 (G68): a window cursor that does not fit is refused with no reading an
 
 test("R40 (G68): a store that cannot answer a range leaves every cursor of the old kind, and the pieces are still the one-piece read's units", async () => {
   const b = bucket();
-  const noRange = { head: evidenceStore(b).head, put: evidenceStore(b).put,
-    get: (d, options) => { if (options && options.range) throw new Error("this store cannot answer a range"); return evidenceStore(b).get(d); } };
-  for (const [text, ct, format, extra] of [
+  const held = evidenceStore(b);
+  assert.ok(held);
+  /** @type {EvidenceStandIn} the bucket's store, its `get` refusing a range */
+  const noRange = { ...held,
+    get: (d, options) => { if (options && options.range) throw new Error("this store cannot answer a range"); return held.get(d); } };
+  /** @type {[text: string, ct: string, format: string, extra: WindowExtra][]} */
+  const captures = [
     [lineLog(30000), "text/plain", "undetermined", { unitsBudget: 100 * 1024, maxUnits: 300 }],
-    [awkwardCsv({ rows: 16000 }), "text/csv", "csv", { unitsBudget: 150 * 1024, maxUnits: 3 }]]) {
+    [awkwardCsv({ rows: 16000 }), "text/csv", "csv", { unitsBudget: 150 * 1024, maxUnits: 3 }]];
+  for (const [text, ct, format, extra] of captures) {
     const document = doc({ digest: await hold(b, text), bytes: MB(text), ct, format, fromText: true });
     const want = await oracle(noRange, document);
+    /** @type {AskedPiece[]} */
     const run = [];
+    /** @type {string | null | undefined} */
     let cursor = null;
     for (let g = 0; g < 500; g++) { const p = await readOf(noRange, document, cursor, extra); run.push({ ask: cursor, p }); if (!p.more) break; cursor = p.cursor; }
     assert.ok(run.length >= 3);
@@ -261,17 +338,21 @@ test("R40 R24 (G68): a window read of an object the store no longer holds is a f
   const first = await readOf(store, document, null, extra);
   const want = await readOf(store, document, first.cursor, extra);
   /* a store that gives the whole object whatever is asked */
-  const whole = { head: store.head, put: store.put, get: (digest) => store.get(digest) };
+  assert.ok(store);
+  /** @type {EvidenceStandIn} the bucket's store, its `get` ignoring the range */
+  const whole = { ...store, get: (digest) => store.get(digest) };
   const same = await readOf(whole, document, first.cursor, extra);
   assert.deepEqual(same.text_units, want.text_units);
   assert.equal(same.cursor, want.cursor);
   /* an object that is gone */
   b.held.clear();
   const gone = await readOf(store, document, first.cursor, extra);
+  assert.ok(gone.reading);
   assert.equal(gone.reading.found, false);
   assert.equal(gone.reading.failure, "transient");
   assert.equal(gone.text_units, undefined);
   /* no store */
   const none = await readOf(null, document, first.cursor, extra);
+  assert.ok(none.reading);
   assert.equal(none.reading.failure, "transient");
 });

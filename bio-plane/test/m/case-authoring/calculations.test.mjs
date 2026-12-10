@@ -12,6 +12,10 @@ import { caseAuthoringOps, PUBLISH_ACT_CHECKS, CALCULATION_STATE_WORDS, WORKBOOK
   from "../../../src/case-authoring/index.mjs";
 import { calculationsOf } from "../../../src/case-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { membersOf, itemsOf } from "./read.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Members } from "./read.mjs" */
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q", Q3 = "INQ-2026-0003-q";
 const C1 = "CALC-2026-0001", C2 = "CALC-2026-0002";
@@ -22,7 +26,11 @@ const WORDS = "The council's own total omits the late invoices; we disclose the 
    `read` answers as calculations R9 does: `calculation.inputs` states each input's kind and the SHA-256 of its canonical
    bytes (`sha`), beside the stored arguments (`inputs`); one in `legacy` was created before T34 and states a hash for its
    table alone; one in `threshold` carries a threshold, stated as an input of its own. */
+/** What the stand-in was asked: a read, with its viewer, or a recompute. @typedef {{read?: string, viewer?: unknown, recompute?: string}} Asked */
+/** Each calculation's state, by its id. @typedef {{readonly [calc: string]: string}} CalcStates */
+/** @param {CalcStates} state @param {Asked[]} [calls] @param {{legacy?: readonly string[], threshold?: readonly string[]}} [opts] */
 function calculationsStandIn(state, calls = [], { legacy = [], threshold = [] } = {}) {
+  /** @param {{calcId: string, viewer: unknown}} ask */
   const read = async ({ calcId, viewer }) => {
     calls.push({ read: calcId, viewer });
     if (state[calcId] === "hidden" || !(calcId in state)) return { ok: true, found: false, calc_id: calcId };
@@ -37,6 +45,7 @@ function calculationsStandIn(state, calls = [], { legacy = [], threshold = [] } 
       grade: { inputs: [{ name: "ledger", kind: "table", grade: "B" },
                         { name: "rate", kind: "value", grade: "D", ...(state[calcId] === "unbound" ? { unbound: true } : {}) }] } };
   };
+  /** @param {{calcId: string}} ask */
   const recompute = async ({ calcId }) => {
     calls.push({ recompute: calcId });
     return { ok: true, calc_id: calcId, agrees: state[calcId] !== "differs", results: {} };
@@ -45,13 +54,18 @@ function calculationsStandIn(state, calls = [], { legacy = [], threshold = [] } 
 }
 
 /* Q rests on DOC and C1; Q2 rests on Q3, which rests on C2 (a chain through an inquiry leg). */
+/** @param {{state?: CalcStates, workbooks?: object | null, legs?: {readonly [finding: string]: readonly string[]} | null,
+ *    legacy?: readonly string[], threshold?: readonly string[]}} [opts] */
 function setup({ state = { [C1]: "differs", [C2]: "agrees" }, workbooks = null, legs = null, legacy = [], threshold = [] } = {}) {
+  /** @type {Asked[]} */
   const calls = [];
   const extra = legs || { [Q]: [C1], [Q3]: [C2] };
-  const inquiry = (real) => new Proxy(real, { get: (t, k) => (k === "basisFor"
-    ? (id, o) => { const b = t.basisFor(id, o); const more = (extra[id] || []).map((c, i) => ({ ord: 100 + i, target_id: c,
+  /* inquiry as case-authoring reads it, with each calculation leg added to the basis; every other member read from the
+     real one by its name, as a forwarding Proxy reads it (a member of inquiry's object read by a name not written out) */
+  const inquiry = (/** @type {Inquiry} */ real) => new Proxy(real, { get: (t, k) => (k === "basisFor"
+    ? (/** @type {string | null | undefined} */ id, /** @type {{limit?: unknown} | undefined} */ o) => { const b = t.basisFor(id, o); const more = (extra[String(id)] || []).map((c, i) => ({ ord: 100 + i, target_id: c,
         target_type: "calculation", role: "supports" })); return b && b.ok !== false ? { ...b, legs: [...b.legs, ...more] } : b; }
-    : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+    : typeof Reflect.get(t, k) === "function" ? Reflect.get(t, k).bind(t) : Reflect.get(t, k)) });
   const w = world({ inquiry, deps: { calculations: calculationsStandIn(state, calls, { legacy, threshold }),
                                      workbooks: workbooks || { readWorkbook: async () => ({ ok: true, found: false }) } } });
   w.member("alice");
@@ -62,13 +76,27 @@ function setup({ state = { [C1]: "differs", [C2]: "agrees" }, workbooks = null, 
   const P = w.project("Team", "alice", [Q, Q2]);
   return { w, P, calls };
 }
-const op = (w, P, body, name = "publishcase") => caseAuthoringOps(w.ca,
+/** The op's answer, read by its members (this module's own answer).
+ *  @param {World} w @param {string} P @param {{readonly [field: string]: unknown}} body @param {"publishcase" | "publishpreflight"} [name] */
+const op = async (w, P, body, name = "publishcase") => membersOf(await caseAuthoringOps(w.ca,
   new URL(`http://do/${name}?author=alice&viewer=${encodeURIComponent(V("alice"))}&project=${P}`),
-  { ...AUTHORED, whatChanged: WHAT_CHANGED, ...body })[name]();
-const roles = (lb, sup = []) => Object.fromEntries([...lb.map((t) => [t, "load_bearing"]), ...sup.map((t) => [t, "supporting"])]);
-const docOf = (w, r) => w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, r.caseId, r.edition).text;
+  { ...AUTHORED, whatChanged: WHAT_CHANGED, ...body })[name]());
+/** A target's entry under its role. @param {string} t @param {string} role @returns {[string, string]} */
+const entry = (t, role) => [t, role];
+/** @param {readonly string[]} lb @param {readonly string[]} [sup] */
+const roles = (lb, sup = []) => Object.fromEntries([...lb.map((t) => entry(t, "load_bearing")), ...sup.map((t) => entry(t, "supporting"))]);
+/** A value read where it must be present: as reading a member of null or undefined did, a TypeError when it is absent.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const known = (v) => { if (v === null || v === undefined) throw new TypeError("absent"); return v; };
+/** A text read as one: as a text's own methods on what is not one did, a TypeError when it is none.
+ *  @param {unknown} x @returns {string} */
+const textAt = (x) => { if (typeof x !== "string") throw new TypeError("not a text"); return x; };
+/** The case document an answer names, as text. @param {World} w @param {Members} r @returns {string} */
+const docOf = (w, r) => textAt(known(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, r.caseId, r.edition)).text);
+/** @param {string} text */
 const bodyOf = (text) => text.slice(text.indexOf("\n---\n", 4) + 5);
 /* the block read back through case-grammar's one reading of it (its R18) */
+/** @param {World} w @param {Members} r */
 const calcs = (w, r) => calculationsOf(w.fm(docOf(w, r)));
 
 test("R56: op=publish recomputes and reads each calculation a member's chain reaches (through inquiry legs) before the act; a load-bearing one that differs and is not listed is CALCULATION_NOT_DISCLOSED with its row C-136.1, naming each calculation, its state and members, and nothing is written", async () => {
@@ -90,12 +118,12 @@ test("R56: op=publish recomputes and reads each calculation a member's chain rea
     [[C1, "differs", WORDS], [C2, "differs", DISCLOSED_WITHOUT_WORDS]], "listed with no words still reads as disclosed");
   assert.deepEqual(rows.map((x) => [x.method_version, x.recipe]), [["bio-calc/1", { steps: [{ id: "t", op: "sum" }], output: "t" }],
     ["bio-calc/1", { steps: [{ id: "t", op: "sum" }], output: "t" }]]);
-  assert.deepEqual(rows[1].inputs, { ledger: TABLE }, "each input by name and SHA-256");
-  assert.match(rows[1].result_key, /^[0-9a-f]{64}$/, "keyed by case-grammar from the row it writes");
-  assert.deepEqual(rows[0].inputs, { ledger: TABLE, rate: RATE }, "a typed value's hash too, as read states it (N596)");
-  assert.match(rows[0].result_key, /^[0-9a-f]{64}$/, "keyed, now that every input is stated");
-  assert.notEqual(rows[0].result_key, rows[1].result_key, "over its own inputs");
-  assert.deepEqual(rows[0].results, { t: { value: "12", precision: "exact" } });
+  assert.deepEqual(known(rows[1]).inputs, { ledger: TABLE }, "each input by name and SHA-256");
+  assert.match(textAt(known(rows[1]).result_key), /^[0-9a-f]{64}$/, "keyed by case-grammar from the row it writes");
+  assert.deepEqual(known(rows[0]).inputs, { ledger: TABLE, rate: RATE }, "a typed value's hash too, as read states it (N596)");
+  assert.match(textAt(known(rows[0]).result_key), /^[0-9a-f]{64}$/, "keyed, now that every input is stated");
+  assert.notEqual(known(rows[0]).result_key, known(rows[1]).result_key, "over its own inputs");
+  assert.deepEqual(known(rows[0]).results, { t: { value: "12", precision: "exact" } });
   const body = bodyOf(docOf(w, ok));
   assert.ok(body.includes(`- ${C1}: ${CALCULATION_STATE_WORDS.differs}. Disclosed by the team: ${WORDS}`));
   assert.equal(body.includes("Each workbook below"), false, "no workbook, no workbook sentence");
@@ -127,10 +155,10 @@ test("R56: publishCase run without the gathered facts (a caller's own transactio
   const { w, P } = setup({ state: { [C1]: "agrees", [C2]: "agrees" } });
   const before = w.snapshot();
   const args = { ...AUTHORED, whatChanged: WHAT_CHANGED, project: P, targets: [Q], roles: roles([Q]), viewer: V("alice"), author: "alice" };
-  const r = w.ca.publishCase(args);
+  const r = membersOf(w.ca.publishCase(args));
   assert.deepEqual([r.ok, r.reason, r.calculations], [false, "CALCULATIONS_UNREAD", [C1]]);
   assert.deepEqual(w.snapshot(), before);
-  const ok = w.ca.publishCase(args, await w.ca.calculationsAtPublication(args));
+  const ok = membersOf(w.ca.publishCase(args, await w.ca.calculationsAtPublication(args)));
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
   /* negative control: a finding whose chain reaches none */
   const n = setup({ legs: {} });
@@ -153,27 +181,28 @@ test("R56: calculationsDisclosed absent or null is none; a list that is not one,
 });
 
 test("R56 (K1570, K1594): a workbook among the captures a member rests on is read through workbooks.readWorkbook and never recomputed; one that differs (its latest recompute, or a binding) or has an unbound input needs disclosure when load-bearing; one not recomputed here is written so and never refuses", async () => {
+  /** @type {{captureSha: unknown, project: unknown, viewer: unknown}[]} */
   const asked = [];
   const answer = { status: "differs", binding: true, bound: true };
-  const workbooks = { readWorkbook: async ({ captureSha, project, viewer }) => {
+  const workbooks = { readWorkbook: async (/** @type {{captureSha: unknown, project: unknown, viewer: unknown}} */ { captureSha, project, viewer }) => {
     asked.push({ captureSha, project, viewer });
     return { ok: true, workbook: { capture_sha: captureSha, project },
              bindings: [{ binding_id: 1, agrees: answer.binding }], inputs: [{ cell: "A1", bound: answer.bound }],
              recompute: { status: answer.status, engine: "IronCalc", engine_version: "0.5" } };
   }, recompute: () => { throw new Error("never recomputed here"); } };
   const { w, P } = setup({ state: {}, legs: {}, workbooks });
-  const cap = w.head(DOC) && w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC).capture_sha;
+  const cap = w.head(DOC) && known(w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC)).capture_sha;
   const r = await op(w, P, { targets: [Q], roles: roles([Q]) });
   assert.deepEqual([r.reason, r.calculations], ["CALCULATION_NOT_DISCLOSED", [{ calc: cap, members: [Q], recompute: "differs" }]]);
   assert.deepEqual(asked[0], { captureSha: cap, project: P, viewer: V("alice") });
   Object.assign(answer, { status: "agrees", binding: false });
-  assert.equal((await op(w, P, { targets: [Q], roles: roles([Q]) })).calculations[0].recompute, "differs", "a differing binding");
+  assert.equal(membersOf(itemsOf((await op(w, P, { targets: [Q], roles: roles([Q]) })).calculations)[0]).recompute, "differs", "a differing binding");
   Object.assign(answer, { status: "agrees", binding: true, bound: false });
-  assert.equal((await op(w, P, { targets: [Q], roles: roles([Q]) })).calculations[0].recompute, "unbound");
+  assert.equal(membersOf(itemsOf((await op(w, P, { targets: [Q], roles: roles([Q]) })).calculations)[0]).recompute, "unbound");
   Object.assign(answer, { status: word("workbooks.recomputed"), binding: true, bound: true });
   const ok = await op(w, P, { targets: [Q], roles: roles([Q]) });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  const row = calcs(w, ok)[0];
+  const row = known(calcs(w, ok)[0]);
   /* case-grammar R18's fourth status, a workbook not recomputed here (K1639 (3), K1642), never a gate */
   assert.deepEqual([row.calc, row.recompute, row.disclosed, row.method_version], [cap, "not_recomputed", null, "IronCalc 0.5"]);
   /* workbooks R8: read, never recomputed here, and stated as agreement between engines, never accuracy */
@@ -205,8 +234,8 @@ test("R34: the pre-flight (op=publishpreflight, which gathers as op=publish does
   /* an earlier refusal (R6's bar): the calculation is still a blocker */
   const P2 = w.project("Barred", "alice", [Q], { extra: ["required_strength:", "  capture: A"] });
   const pre2 = await op(w, P2, { targets: [Q], roles: roles([Q]) }, "publishpreflight");
-  assert.equal(pre2.first.reason, "BELOW_PROJECT_STRENGTH");
-  assert.ok(pre2.blockers.some((b) => b.reason === "CALCULATION_NOT_DISCLOSED"), JSON.stringify(pre2.blockers).slice(0, 300));
+  assert.equal(membersOf(pre2.first).reason, "BELOW_PROJECT_STRENGTH");
+  assert.ok(itemsOf(pre2.blockers).some((b) => membersOf(b).reason === "CALCULATION_NOT_DISCLOSED"), JSON.stringify(pre2.blockers).slice(0, 300));
 });
 
 test("R56: the gather answers nothing for an act R1, R2 or R4 refuses first, so the act answers that refusal and nothing is recomputed", async () => {
@@ -224,8 +253,8 @@ test("R56 (N596): each calculations: row names every input by the SHA-256 calcul
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   const rows = calcs(w, r);
   assert.deepEqual(rows.map((x) => [x.calc, x.inputs]), [[C1, { ledger: TABLE, rate: RATE, threshold: LIMIT }], [C2, { ledger: TABLE }]]);
-  for (const x of rows) assert.match(x.result_key, /^[0-9a-f]{64}$/, `${x.calc} keyed by case-grammar from the row it writes`);
-  assert.notEqual(rows[0].result_key, rows[1].result_key);
+  for (const x of rows) assert.match(textAt(x.result_key), /^[0-9a-f]{64}$/, `${x.calc} keyed by case-grammar from the row it writes`);
+  assert.notEqual(known(rows[0]).result_key, known(rows[1]).result_key);
   /* the document's own bytes carry each hash */
   for (const h of [TABLE, RATE, LIMIT]) assert.ok(docOf(w, r).includes(h), h);
   /* a calculation from before T34: its figure's hash is null, so the row's inputs are undetermined, never the table alone */

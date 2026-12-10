@@ -13,9 +13,9 @@ export const helpRecords = Object.freeze({
 
   // C64-law: opened for an action (`/app/help-records/<action>`, from `request`), the help is for the law that action goes under
   reads: function (view) {
-    const r = { profiles: { op: "profiles", empty: function () { return false; } } };
-    if (/^ACTN-/.test(String(view.subject || ""))) r.action = { op: "action", query: { id: String(view.subject) }, empty: function () { return false; } };
-    return r;
+    const profiles = { op: "profiles", empty: function () { return false; } };
+    if (/^ACTN-/.test(String(view.subject || ""))) return { profiles: profiles, action: { op: "action", query: { id: String(view.subject) }, empty: function () { return false; } } };
+    return { profiles: profiles };
   },
 
   parts: { chosenLawOf: chosenLawOf },
@@ -33,8 +33,11 @@ export const helpRecords = Object.freeze({
     // R22: the view's `records_help` block (`jurisdictions` R93); every fill answered, or the sentence is not drawn (K3369)
     const block = pr && pr.state === "ok" && pr.value && pr.value.view && pr.value.view.records_help && typeof pr.value.view.records_help === "object"
       && !Array.isArray(pr.value.view.records_help) ? pr.value.view.records_help : null;
+    /** @param {unknown} v */
     const text = function (v) { return typeof v === "string" && v.trim() ? v.trim() : null; };
+    /** @param {unknown} v */
     const count = function (v) { return Number.isFinite(Number(v)) && v !== null && v !== "" ? String(v) : null; };
+    /** @param {string} k a citation's key in the block, written out or one the block names */
     const cite = function (k) {
       const c = block && block.citations ? block.citations[k] : null;
       return text(c) || (c && typeof c === "object" ? text(c.citation) || text(c.text) : null);
@@ -44,7 +47,12 @@ export const helpRecords = Object.freeze({
     const fast = block && block.faster && typeof block.faster === "object" ? block.faster : null;
     const reasons = block && Array.isArray(block.extension_reasons) ? block.extension_reasons.map(function (r) { return text(r && r.reason); }).filter(Boolean) : [];
     // a sentence by key with the fills the block answers; "" where one is left unanswered
+    /**
+     * @param {string} key a word key, written out
+     * @param {{[name: string]: unknown}} fills the sentence's fills by name, each written out here
+     */
     const said = function (key, fills) {
+      /** @type {{[name: string]: unknown}} */
       const live = {};
       for (const k of Object.keys(fills)) if (fills[k] !== null && fills[k] !== undefined && fills[k] !== "") live[k] = fills[k];
       const out = cs.w(key, live);
@@ -57,6 +65,7 @@ export const helpRecords = Object.freeze({
     // says what the law's own first-request window states (days, citation), with no other law's text and nothing of "the city".
     const act = view.data.action;
     const chosen = pr && pr.state === "ok" && act && act.state === "ok" ? view.parts.chosenLawOf(act.value, pr.value) : null;
+    /** @param {unknown} x */
     const fold = function (x) { return String(x || "").trim().toLowerCase().replace(/\s+/g, " "); };
     if (chosen && !(block && fold(block.law) === fold(chosen.name))) {
       const first = chosen.amount && chosen.dcitation
@@ -68,9 +77,10 @@ export const helpRecords = Object.freeze({
       const src = cites.length ? cs.sec("screen.help-records.sources", '<p class="mk-note">' + cs.esc(cites.join("; ")) + "</p>") : "";
       return cs.title(null) + mustOwn + own + src;
     }
-    const fills = { days: (block && count(block.days)) || (response ? String(response.amount) : null), cite: (block && cite("answer")) || (response ? response.citation : null) };
+    /** @typedef {{[name: string]: unknown}} Fills a sentence's fills by name */
+    /** @type {{1: Fills, 2: Fills, 3: Fills, 4: Fills, 5: Fills, 6: Fills, 7: Fills}} */
     const lines = {
-      1: fills,
+      1: { days: (block && count(block.days)) || (response ? String(response.amount) : null), cite: (block && cite("answer")) || (response ? response.citation : null) },
       2: { reasons: reasons.join(", "), extra: block ? count(block.extra_days) : null, cite: cite("extend") },
       3: { cite: cite("assist") },
       4: { cite: cite("segregate"), cite2: cite("refuse_in_writing") },
@@ -80,7 +90,8 @@ export const helpRecords = Object.freeze({
     };
     const musts = [1, 2, 3, 4, 5, 6, 7].map(function (n) {
       // only the first sentence's particulars may come from the response period; the others come from the block alone
-      const said1 = n === 1 || block ? said("screen.help-records.must." + n, lines[n]) : "";
+      const said1 = n === 1 || block ? said("screen.help-records.must." + n, n === 1 ? lines[1] : n === 2 ? lines[2] : n === 3 ? lines[3] : n === 4 ? lines[4]
+        : n === 5 ? lines[5] : n === 6 ? lines[6] : lines[7]) : "";
       return said1 ? "<li>" + said1 + "</li>" : "";
     }).filter(Boolean);
     const must = musts.length ? cs.sec("screen.help-records.must", '<ul class="mk-list">' + musts.join("") + "</ul>") : "";
@@ -108,7 +119,7 @@ export const helpRecords = Object.freeze({
         .concat(Array.isArray(block.extension_reasons) ? block.extension_reasons.map(function (r) { return text(r && r.citation); }) : [], fast ? [text(fast.citation)] : []) : [];
       const cites = held(p).flatMap(function (d) { return [d.citation].concat(d.extension && d.extension.citation ? [d.extension.citation] : []); })
         .concat(own, portalOf ? [text(portalOf.url)] : []).filter(Boolean);
-      return cites.length ? '<p class="mk-note">' + cs.esc(cites.filter(function (c, i) { return cites.indexOf(c) === i; }).join("; ")) + "</p>" : "";
+      return cites.length ? '<p class="mk-note">' + cs.esc(cites.filter(/** @param {unknown} c @param {number} i */ function (c, i) { return cites.indexOf(c) === i; }).join("; ")) + "</p>" : "";
     }));
     return cs.title(null) + sub + notheld + must + faster + portal + does + sources;
   },

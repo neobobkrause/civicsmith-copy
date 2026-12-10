@@ -101,8 +101,8 @@ test("R21 (G127c) over the real provenance: promoteDocument of a multipart docum
   const second = await promoteDoc(w, b, "beta.pdf");
   assert.equal(second.refused, undefined, "red before: refused CAPTURE_HELD_BY_ANOTHER_BUNDLE for the shared part: " + JSON.stringify(second).slice(0, 300));
   assert.equal(w.count("register"), 2, "two wholes, no part row");
-  assert.equal(w.prov.homeOf(a.whole).bundleId, first.bundleId);
-  assert.equal(w.prov.homeOf(b.whole).bundleId, second.bundleId);
+  assert.equal(w.prov.homeOf(a.whole)?.bundleId, first.bundleId);
+  assert.equal(w.prov.homeOf(b.whole)?.bundleId, second.bundleId);
   assert.deepEqual(partsRows(w, first.bundleId).map((r) => r.part_sha), a.parts.map((x) => x.sha256), "each bundle's parts read under its own bundle: no row moved");
   assert.deepEqual(partsRows(w, second.bundleId).map((r) => r.part_sha), b.parts.map((x) => x.sha256));
 });

@@ -40,9 +40,11 @@ test("R53 an institution's page draws no Born, Died or where they live, offers a
 
 test("R53 an organization of each kind (institution, body, movement) is drawn as one; its connect act answers in words", async () => {
   const { world, me } = await inWorld();
-  const orgs = {};
-  for (const kind of ["institution", "body", "movement"]) orgs[kind] = await entity(me, kind, `The ${kind} of the city`);
-  for (const kind of Object.keys(orgs)) {
+  /** @type {("institution" | "body" | "movement")[]} */
+  const kinds = ["institution", "body", "movement"];
+  const orgs = { institution: await entity(me, "institution", "The institution of the city"), body: await entity(me, "body", "The body of the city"),
+    movement: await entity(me, "movement", "The movement of the city") };
+  for (const kind of kinds) {
     const p = await openAs(world, me, "/app/person/" + orgs[kind]);
     assert.equal(p.doc.getElementById("person-fact-kind").querySelectorAll("option").length, 3, kind);
   }
@@ -125,6 +127,7 @@ async function keepers({ docs = true, office = true } = {}) {
 
 test("R50 Records its offices keep lists the lines standing for this organization's offices; the act records a new one with the declared fields (kind, office, subject, the chosen document, dates); control: an office of another organization is not offered", async () => {
   const { world, me, org, keeper, subject, held, keeps } = await keepers();
+  if (!held) throw new TypeError("keepers() holds the minutes unless asked for no documents");
   await keeps("custodian_of");
   const p = await openAs(world, me, "/app/person/" + org);
   const sec = secOf(p, "screen.person.keeper.heading");
@@ -176,6 +179,7 @@ test("R50 a statement with no source sends nothing; the owner's refusals are dra
   drew(main(nodoc), "screen.person.keeper.refused.nobasis.b");
   /* the store's own refusals, caused by the act: the same office and subject, and dates reversed */
   const k = await keepers();
+  if (!k.held) throw new TypeError("keepers() holds the minutes unless asked for no documents");
   const subjectIsOffice = await openAs(k.world, k.me, "/app/person/" + k.org);
   fill(subjectIsOffice, { "kp-office": k.keeper, "kp-subject": k.keeper, "kp-doc": k.held.sha });
   await press(subjectIsOffice, "recordline", { reason: REASON });

@@ -11,6 +11,7 @@ const S = "screen.people.";
 function reads(view) {
   const S = "screen.people.";
   const f = view.ui.filter || {};
+  /** @type {Record<string, string>} */
   const query = {};
   for (const k of ["q", "show", "office", "namedIn", "since"]) if (f[k]) query[k] = String(f[k]);
   return { directory: { op: "peopledirectory", query, empty: (v) => !v || !Array.isArray(v.rows) || v.rows.length === 0 } };
@@ -22,6 +23,7 @@ function render(cs, view) {
   const P = view.parts;
   const f = view.ui.filter || {};
   const d = view.data.directory;
+  /** @type {string[]} */
   const out = [cs.title()];
   out.push(`<p class="mk-sub">${cs.w(S + "notmembers")} <a href="/app/members" data-nav>${cs.w(S + "members")}</a></p>`);
   /* R40: the kinds beyond people and organizations the directory can show; R42: with one in view, the add form is the drawing's state g */
@@ -39,7 +41,7 @@ function render(cs, view) {
     const key = typed + "|" + kind;
     if (key === view2.ui.nearKey) return;
     view2.ui.nearKey = key;
-    cs2.call("entitysimilar", { query: Object.assign({ name: typed, limit: "10" }, kind ? { kind } : {}) }).then((a) => {
+    cs2.call("entitysimilar", { query: kind ? { name: typed, limit: "10", kind } : { name: typed, limit: "10" } }).then((a) => {
       const r = a && a.result !== undefined ? a.result : a;
       cs2.set("near", { name: typed, rows: r && r.ok !== false && Array.isArray(r.similar) ? r.similar : [] });
     });
@@ -93,6 +95,7 @@ function render(cs, view) {
   };
   /* R22: no count is drawn at zero: only what the row is named in */
   const counts = (r) => {
+    /** @type {string[]} */
     const parts = [];
     /* R37: a row no document names says so, and offers no "Explore connections" */
     if (!r.documents) return cs.w(S + "counts.none");
@@ -112,6 +115,7 @@ function render(cs, view) {
     return out.join("");
   }
   /* the four filters (R12): show; holding an office in (a body the rows name); named in; named recently */
+  /** @type {{ value: string, text: string }[]} */
   const bodies = [];
   if (d && d.state === "ok") for (const r of d.value.rows || []) for (const p of (r.today && r.today.posts) || [])
     if (p.body && p.body.entity && !bodies.some((b) => b.value === p.body.entity)) bodies.push({ value: p.body.entity, text: p.body.label || p.body.entity });
@@ -170,9 +174,11 @@ const acts = [
     send(view, el, cs) {
       const office = String(cs.value("people-office") || "");
       const sel = cs.value("people-since");
+      /** @type {Record<string, string>} */
       const filter = { q: String(cs.value("people-q") || "").trim(), show: String(cs.value("people-show") || "both"),
         office, namedIn: String(cs.value("people-named") || "any"), since: sel ? String(sel) : "" };
       view.ui.filter = filter;
+      /** @type {Record<string, string>} */
       const query = {};
       for (const k of ["q", "show", "office", "namedIn", "since"]) if (filter[k]) query[k] = filter[k];
       view.ui.searching = true;
@@ -199,7 +205,8 @@ const acts = [
         const note = String(cs.value("people-other-note") || "").trim();
         if (!label) return { refuse: "screen.people.add.empty" };
         const aliases = String(cs.value("people-other-aliases") || "").split("\n").map((a) => a.trim()).filter((a, i, all) => a && all.indexOf(a) === i);
-        return { body: Object.assign({ kind: String(cs.value("people-other-kind") || "person"), label, note }, aliases.length ? { aliases } : {}) };
+        const kind = String(cs.value("people-other-kind") || "person");
+        return { body: aliases.length ? { kind, label, note, aliases } : { kind, label, note } };
       }
       const label = String(cs.value("people-add-name") || "").trim();
       const note = String(cs.value("people-add-note") || "").trim();

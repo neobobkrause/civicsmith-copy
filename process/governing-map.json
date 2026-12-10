@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5640,
+      "bytes": 6157,
       "header": null,
-      "lines": 53,
+      "lines": 57,
       "last_section": null,
       "homes": [
         {
@@ -390,6 +390,26 @@
           "subject": "A module's test that walks every other module's",
           "line": 53,
           "key": "process/decisions/arch.md§a module s test that walks every other"
+        },
+        {
+          "subject": "Counsel's version acts and their help, taken into",
+          "line": 54,
+          "key": "process/decisions/arch.md§counsel s version acts and their help taken"
+        },
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 55,
+          "key": "process/decisions/arch.md§the earlier process s one off scripts leave"
+        },
+        {
+          "subject": "The Document screen's names section and its \"Find",
+          "line": 56,
+          "key": "process/decisions/arch.md§the document screen s names section and its"
+        },
+        {
+          "subject": "ai-runs counts usage on the store's clock —",
+          "line": 57,
+          "key": "process/decisions/arch.md§ai runs counts usage on the store s"
         }
       ]
     },
@@ -506,6 +526,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/ai-runs-counts-usage-on-the-store-s-clock.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1227,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "ai-runs counts usage on the store's clock",
+          "line": 1,
+          "key": "ai-runs counts usage on the store's clock"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/answer-envelope-s-tests-that-fail-before-process4-s-first-job.md",
       "group": "record-arch",
       "kind": "subject",
@@ -550,6 +586,22 @@
           "subject": "Committed built files",
           "line": 1,
           "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/counsel-s-version-acts-and-their-help-taken-into-the-conversion-purpose.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1797,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Counsel's version acts and their help, taken into the conversion purpose",
+          "line": 1,
+          "key": "Counsel's version acts and their help, taken into the conversion purpose"
         }
       ]
     },
@@ -797,7 +849,7 @@
       "path": "process/decisions/arch/stores-written-by-past-releases.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1702,
+      "bytes": 2318,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -922,10 +974,42 @@
       ]
     },
     {
+      "path": "process/decisions/arch/the-document-screen-s-names-section-and-its-resolve-act.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1491,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The Document screen's names section and its \"Find the people\" act",
+          "line": 1,
+          "key": "The Document screen's names section and its \"Find the people\" act"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1149,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The earlier process's one-off scripts leave the reader",
+          "line": 1,
+          "key": "The earlier process's one-off scripts leave the reader"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/the-facility-list.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1384,
+      "bytes": 2022,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1181,9 +1265,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2707,
+      "bytes": 2889,
       "header": null,
-      "lines": 29,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -1315,6 +1399,16 @@
           "subject": "following's test correction — owner/following-s-test-correction.md",
           "line": 29,
           "key": "process/decisions/owner.md§following s test correction owner following s test"
+        },
+        {
+          "subject": "Release's fresh-build change during the conversion purpose —",
+          "line": 30,
+          "key": "process/decisions/owner.md§release s fresh build change during the conversion"
+        },
+        {
+          "subject": "Model and effort — owner/model-and-effort.md",
+          "line": 31,
+          "key": "process/decisions/owner.md§model and effort owner model and effort md"
         }
       ]
     },
@@ -1466,9 +1560,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4731,
+      "bytes": 5420,
       "header": null,
-      "lines": 24,
+      "lines": 25,
       "last_section": null,
       "homes": [
         {
@@ -1527,6 +1621,22 @@
       ]
     },
     {
+      "path": "process/decisions/owner/model-and-effort.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Model and effort",
+          "line": 1,
+          "key": "Model and effort"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/notice-only-follow-up-checks.md",
       "group": "record-owner",
       "kind": "subject",
@@ -1546,9 +1656,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15109,
+      "bytes": 15896,
       "header": null,
-      "lines": 50,
+      "lines": 53,
       "last_section": null,
       "homes": [
         {
@@ -1587,6 +1697,22 @@
           "subject": "Putting a module first",
           "line": 1,
           "key": "Putting a module first"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/release-s-fresh-build-change-during-the-conversion-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 951,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Release's fresh-build change during the conversion purpose",
+          "line": 1,
+          "key": "Release's fresh-build change during the conversion purpose"
         }
       ]
     },

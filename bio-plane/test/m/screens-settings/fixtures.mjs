@@ -4,4 +4,5 @@
 
 export const env = (result) => ({ ok: true, result, store: "bio", tokenClass: "member" });
 // fixtures-generic: REFUSED the code is the caller's (a code an owner gives, or one made up on purpose to lay a refusal at the platform's edge)
+/** @param {string} code the refusal's code @param {object} [extra] more the refusal carries */
 export const refuse = (code, extra = {}) => env({ ok: false, reason: code, code, translation: `translated ${code}`, ...extra });

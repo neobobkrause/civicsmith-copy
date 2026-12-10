@@ -33,6 +33,10 @@ export const REVIEW_COPY_FILE = Object.freeze({
       const g = stamp.floors[axis];
       return cs.w("mark.scale." + axis + ".name") + " " + (typeof g === "string" && /^[A-D]$/.test(g) ? E(g) : "–");
     }).join(" · ");
+    /**
+     * @param {string} labelKey the section's heading, a word key
+     * @param {string} body the section's HTML, empty when it has none
+     */
     const para = function (labelKey, body) { return body ? "<h2>" + cs.w(labelKey) + "</h2>" + body : ""; };
     const stampHtml = '<header data-stamp><p>' + cs.w("screen.review_copy.carries.fingerprint") + ": <code>" + E(stamp.hash) + "</code></p>"
       + "<p>" + cs.w("screen.review_copy.the.date.this.copy.last") + ": " + cs.date(stamp.date) + "</p><p>" + cs.w("screen.review_copy.carries.author") + ": " + E(stamp.author) + "</p>"
