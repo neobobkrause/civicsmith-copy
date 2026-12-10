@@ -30,6 +30,67 @@ export { readingProvenance, compareProvenance, describePages, PROVENANCE_SCHEME 
 export { ReadHooks, readHooksOf } from "./hooks.mjs";
 
 /* ===================================================================== *
+ * The kinds this file states (S4), for every part of it. An I2 text is stated by the members this module reads and
+ * writes (its document, pages, markers and counts); every other member, and whatever else the reading is handed (a
+ * region, a member's answer), is read member by member, each unknown until the code that uses it has checked it, as it
+ * always was. A chain and its steps are text-chain's own kinds.
+ * ===================================================================== */
+
+/** @import { Chain, Step, Refusal, Members } from "../textchain.mjs" */
+/**
+ * @typedef {{readonly reason?: string, readonly page?: number, readonly [member: string]: unknown}} I2Marker one marker of
+ *   an I2 text's `undetermined` list (`reason` the marker's reason, `page` its 0-based page)
+ */
+/**
+ * @typedef {{readonly page?: number, readonly text?: string | undefined, readonly undetermined?: readonly I2Marker[] | undefined,
+ *   readonly unread_words?: number, readonly [member: string]: unknown}} I2PageText one page of an I2 text
+ */
+/**
+ * @typedef {{readonly document?: string, readonly pages?: readonly I2PageText[], readonly undetermined?: readonly I2Marker[],
+ *   readonly counts?: {readonly chars?: number, readonly undetermined?: number}, readonly [member: string]: unknown}} I2Text
+ *   the I2 text a format entry, a member or a merge hands the reading: its document, its pages, its markers and its
+ *   counts, and the members it reads one by one (`producer`, `regions`, `paragraphs`, `slides`, `sheets`, `parts`, ...)
+ */
+/** @typedef {{readonly [member: string]: unknown}} Fields any other value the reading reads member by member: a page, a marker, a region, an answer */
+/** @typedef {readonly unknown[]} Entries a list read entry by entry */
+/**
+ * @typedef {{readonly kind: string, readonly [member: string]: unknown}} UnitExtent a text unit's extent: `pdf-page` (page, rect),
+ *   `doc-para` (para, run), `slide-shape` (slide, shape), `sheet-range` (sheet, range) or `doc-part` (part, ref); a chunk adds `run`
+ */
+/**
+ * @typedef {{readonly extent: UnitExtent, readonly seq: number, readonly text: string, readonly kind: string,
+ *   readonly hidden?: true, readonly lineRows?: readonly number[], readonly overlap?: string, readonly truncated?: true}} TextUnit
+ *   one indexable unit of a text (R15, R47): its extent, its position, its text and its kind (`UNIT_KINDS`)
+ */
+/** @typedef {{page: number, reason: string}} PageReason a page (0-based) and the reason it was refused */
+
+/**
+ * Whether `v` is truthy: then `v.name` reads its members (an object's, a list's or a function's, or a primitive's
+ * inherited ones), as `v && v.name` always read them.
+ * @param {unknown} v
+ * @returns {v is Fields}
+ */
+function isSome(v) {
+  return !!v;
+}
+/**
+ * Whether `v` is a list, read entry by entry.
+ * @param {unknown} v
+ * @returns {v is Entries}
+ */
+function isList(v) {
+  return Array.isArray(v);
+}
+/**
+ * Whether `v` is an integer, a number for the checker: `Number.isInteger(v)`.
+ * @param {unknown} v
+ * @returns {v is number}
+ */
+function isInt(v) {
+  return Number.isInteger(v);
+}
+
+/* ===================================================================== *
  * The bounds (R15).
  * ===================================================================== */
 
@@ -81,16 +142,27 @@ export const BYTES_NOT_HELD = "bytes_not_held";
    `readText`), so both are handed the text with those markers taken out and the count lowered by as many. The
    markers stay on the text itself. N253 (R3, R11): pdf-reader emits one per painted image (its R34), so without this
    a photo page would escalate to tier 2, which reads no image. */
-export function decodeView(text) {
-  const marks = text && Array.isArray(text.undetermined) ? text.undetermined : null;
-  if (!marks || !marks.some((m) => m && m.reason === "image_unread")) return text;
-  const keep = (a) => (Array.isArray(a) ? a.filter((m) => !(m && m.reason === "image_unread")) : a);
-  const undetermined = keep(marks);
+/**
+ * The caller's own text, or a copy of it of the same kind: its markers, its pages' markers and its count of them
+ * without the `image_unread` ones.
+ * @template T
+ * @param {T} given an I2 text; anything else is handed back as it is
+ * @returns {T}
+ */
+export function decodeView(given) {
+  const view = /** @type {unknown} */ (given);
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (view);
+  const marks = text && isList(text.undetermined) ? text.undetermined : null;
+  /* `text` is truthy wherever `marks` is a list */
+  if (!text || !marks || !marks.some((m) => isSome(m) && m.reason === "image_unread")) return given;
+  /** @param {readonly I2Marker[] | undefined} a @returns {readonly I2Marker[] | undefined} */
+  const keep = (a) => (isList(a) ? a.filter((m) => !(isSome(m) && m.reason === "image_unread")) : a);
+  const undetermined = marks.filter((m) => !(isSome(m) && m.reason === "image_unread"));
   const c = text.counts;
-  return { ...text, undetermined,
-           ...(Array.isArray(text.pages) ? { pages: text.pages.map((p) => (p ? { ...p, undetermined: keep(p.undetermined) } : p)) } : {}),
-           ...(c && typeof c.undetermined === "number"
-             ? { counts: { ...c, undetermined: c.undetermined - (marks.length - undetermined.length) } } : {}) };
+  return /** @type {T} a copy of the caller's text, each member of the kind it was */ ({ ...text, undetermined,
+           ...(isList(text.pages) ? { pages: text.pages.map((p) => (isSome(p) ? { ...p, undetermined: keep(p.undetermined) } : p)) } : {}),
+           ...(isSome(c) && typeof c.undetermined === "number"
+             ? { counts: { ...c, undetermined: c.undetermined - (marks.length - undetermined.length) } } : {}) });
 }
 
 /* R3: a PDF escalates to the pdf-worker only when tier 1 got essentially nothing: more undetermined regions than
@@ -101,36 +173,59 @@ export function decodeView(text) {
    as a lazily-joined string until something reads it, and reading it makes a second flat copy of the whole book (two
    bytes a character once one page holds a character past U+00FF). When the pages are held beside it and the document's
    length is exactly theirs joined, the glyphs are counted over the pages and the document is never read. */
+/**
+ * @param {I2Text | null | undefined} text
+ * @returns {boolean}
+ */
 function pagesJoinLength(text) {
-  const pages = text && Array.isArray(text.pages) ? text.pages : null;
-  if (!pages || !pages.length || typeof text.document !== "string") return false;
+  const pages = text && isList(text.pages) ? text.pages : null;
+  if (!text || !pages || !pages.length || typeof text.document !== "string") return false;
   let n = 0, held = 0;
   for (const p of pages) {
-    const t = p && typeof p.text === "string" ? p.text : "";
+    const t = isSome(p) && typeof p.text === "string" ? p.text : "";
     if (t.length) { n += t.length; held++; }
   }
   return held > 0 && n + held - 1 === text.document.length;
 }
-export function glyphsOfDocument(text) {
+/**
+ * @param {unknown} given an I2 text
+ * @returns {number | null} null when it holds no document string
+ */
+export function glyphsOfDocument(given) {
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
   if (!text || typeof text.document !== "string") return null;
-  return pagesJoinLength(text) ? text.pages.reduce((n, p) => n + (p && typeof p.text === "string" ? glyphCount(p.text) : 0), 0)
+  /* `pages` is a list wherever `pagesJoinLength` holds */
+  return pagesJoinLength(text) ? (isList(text.pages) ? text.pages : []).reduce((/** @type {number} */ n, p) => n + (isSome(p) && typeof p.text === "string" ? glyphCount(p.text) : 0), 0)
                                : glyphCount(text.document);
 }
 /* The same text without the joined copy, for the stages that read it whole (`docprofile.readText` joins the pages
    itself when the document is absent, R38), or the text itself when its document is not the pages joined. */
-export function withoutJoinedDocument(text) {
-  if (!pagesJoinLength(text)) return text;
+/**
+ * @template T
+ * @param {T} given an I2 text; anything else is handed back as it is
+ * @returns {T | I2Text} the caller's own text, or its members but `document`
+ */
+export function withoutJoinedDocument(given) {
+  const view = /** @type {unknown} */ (given);
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (view);
+  /* `text` is truthy wherever `pagesJoinLength` holds */
+  if (!text || !pagesJoinLength(text)) return given;
   const { document, ...rest } = text;
   return rest;
 }
+/**
+ * @param {unknown} text0 an I2 text
+ * @returns {boolean}
+ */
 export function needsTier2(text0) {
-  const text = decodeView(text0);
+  const text = decodeView(/** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (text0));
   const c = text && text.counts;
-  if (!c || typeof c.chars !== "number" || typeof c.undetermined !== "number") return false;
+  if (!text || !isSome(c) || typeof c.chars !== "number" || typeof c.undetermined !== "number") return false;
   const glyphs = typeof text.document === "string" ? glyphsOfDocument(text) : c.chars;
-  if (!(c.undetermined > glyphs)) return false;
-  const marks = Array.isArray(text.undetermined) ? text.undetermined : [];
-  if (marks.length && marks.every((m) => m && (m.reason === "no_text_layer"
+  /* `glyphs` is a number here: `glyphsOfDocument` answers null only for a text with no document string */
+  if (!(c.undetermined > Number(glyphs))) return false;
+  const marks = isList(text.undetermined) ? text.undetermined : [];
+  if (marks.length && marks.every((m) => isSome(m) && (m.reason === "no_text_layer"
       || m.reason === "image_content_unread" || m.reason === "image_content_undetermined"))) return false;
   return true;
 }
@@ -144,7 +239,33 @@ export function needsTier2(text0) {
    "merged" (the merge ran: `text` is the merged text, tier 1's where no page moved, `note` the merge's own), or
    "refused" (the merge refused: tier 1 stands, `note` its reason). `memberNotes` are the member's own notes.
    `transient` is true when the member was down (the binding threw, an answer that is not JSON) or answered 5xx (R37). */
-export async function tier2Escalate(env, { sha, storeName, text, from, count }) {
+/**
+ * @typedef {"not_needed" | "unbound" | "unavailable" | "no_improvement" | "merged" | "refused"} Tier2Outcome
+ * @typedef {object} Tier2Escalation what one tier-2 escalation answers (R3)
+ * @property {Tier2Outcome} outcome
+ * @property {I2Text | null | undefined} text tier 1's text, or the merged one
+ * @property {(number | null)[]} replaced
+ * @property {(number | null)[]} kept
+ * @property {{tier1: (number | null)[], tier2: (number | null)[]} | null} perPage
+ * @property {string | null} note
+ * @property {string[]} memberNotes
+ * @property {boolean} [transient]
+ */
+/**
+ * @typedef {{method: string, headers: {readonly [name: string]: string}, body: string}} MemberCall a call to a bound member
+ * @typedef {{fetch(url: string, init: MemberCall): Promise<Response>}} MemberBinding a member the reading is bound to (pdf-worker, ocr-worker)
+ * @typedef {{readonly PDF_WORKER?: MemberBinding | null | undefined, readonly OCR_WORKER?: MemberBinding | null | undefined,
+ *   readonly [binding: string]: unknown}} ReadEnv the bindings the reading reaches its members by; others it does not read
+ */
+/**
+ * @param {ReadEnv | null | undefined} env
+ * @param {{sha: string, storeName: string, text: unknown, from?: unknown, count?: unknown}} args `from` and `count` the range the
+ *   reading is on, sent only when both are natural numbers
+ * @returns {Promise<Tier2Escalation>}
+ */
+export async function tier2Escalate(env, { sha, storeName, text: given, from, count }) {
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  /** @type {Tier2Escalation} */
   const out = { outcome: "not_needed", text, replaced: [], kept: [], perPage: null, note: null, memberNotes: [] };
   if (!needsTier2(text)) return out;
   if (!(env && env.PDF_WORKER)) { out.outcome = "unbound"; return out; }
@@ -157,14 +278,16 @@ export async function tier2Escalate(env, { sha, storeName, text, from, count }) 
     });
     if (r.status >= 500) out.transient = true;
     const t2 = await r.json();
-    if (!(r.ok && t2 && t2.ok && t2.text)) { out.outcome = "no_improvement"; return out; }
-    out.memberNotes = (Array.isArray(t2.notes) ? t2.notes : []).filter((n) => typeof n === "string");
+    if (!(r.ok && isSome(t2) && t2.ok && t2.text)) { out.outcome = "no_improvement"; return out; }
+    out.memberNotes = (isList(t2.notes) ? t2.notes : []).filter((n) => typeof n === "string");
     const m = mergeTier2Text(text, t2.text);
     if (m.ok) {
       /* D-251: who made the layer is a fact about the FILE; the member returns no `producer`, so tier 1's is
-         carried when the member supplied none. */
+         carried when the member supplied none. The merged text is never falsy: a paged merge's is an object, a
+         wholesale merge's the member's own `text`, truthy above. */
       out.outcome = "merged";
-      out.text = (text && text.producer && !m.text.producer) ? { ...m.text, producer: text.producer } : m.text;
+      const merged = /** @type {I2Text} the merge's text: tier 1's pages and the member's, or the member's own (R2: the member's answer, read as it always was) */ (m.text);
+      out.text = (text && text.producer && !merged.producer) ? { ...merged, producer: text.producer } : merged;
       out.replaced = m.replaced; out.kept = m.kept || [];
       out.perPage = m.perPageTier || null;
       out.note = tier2Note(m) || null;
@@ -176,9 +299,18 @@ export async function tier2Escalate(env, { sha, storeName, text, from, count }) 
 /* R62 (fix round 10, cause 9): the notes of a PDF's structure read and of the tier-2 member that say the file was repaired, as the reading lists them:
    `{note: "xref_reconstructed"}`, `{note: "pages_missing", missing, of}` (the structure's `pages_missing:<missing>/<of>`) and `{note: "pdf_truncated"}`
    (pdf-worker R10: the file was cut before its trailer). Every other note is the reader's own and informational; each is listed once. */
+/**
+ * @typedef {{note: string, missing?: number, of?: number}} RecoveryNote a note that says the file was repaired (R62)
+ */
+/**
+ * @param {...unknown} lists lists of notes; anything that is not a list holds none
+ * @returns {RecoveryNote[]}
+ */
 export function recoveryNotesOf(...lists) {
-  const out = [], seen = new Set();
-  for (const list of lists) for (const n of Array.isArray(list) ? list : []) {
+  /** @type {RecoveryNote[]} */
+  const out = [];
+  const seen = new Set(/** @type {string[]} */ ([]));
+  for (const list of lists) for (const n of isList(list) ? list : []) {
     if (typeof n !== "string") continue;
     const m = /^pages_missing:(\d+)\/(\d+)$/.exec(n);
     const entry = n === "xref_reconstructed" || n === "pdf_truncated" ? { note: n } : m ? { note: "pages_missing", missing: Number(m[1]), of: Number(m[2]) } : null;
@@ -188,6 +320,10 @@ export function recoveryNotesOf(...lists) {
 }
 
 /* The sentence a reading's basis carries when tier 2 could not help (R3: "the reason is carried"). */
+/**
+ * @param {unknown} failure a tier-2 outcome
+ * @returns {string | null}
+ */
 export function tier2FailureNote(failure) {
   /* DEC-149 (T35-24, K1960): on the reading's basis, so it names the group's Civicsmith, never "this instance". */
   return failure === "unbound"
@@ -217,14 +353,22 @@ export const NAMED_ENGINE_SOURCE = "unmeasured: the engine is NAMED by the docum
 
 /* R10: `layerChain` at the tier, cap undetermined and the reason stated, extended by `ocr(<product>)` when the
    producer marker names OCR software; a refused append keeps the base chain. */
-export function layerChainFor(i2text, { tier, container }) {
+/**
+ * @param {unknown} given an I2 text, whose `producer` may name OCR software
+ * @param {{tier: unknown, container: unknown}} at the tier and the container, as `layerChain` takes them
+ * @returns {Chain}
+ */
+export function layerChainFor(given, { tier, container }) {
+  const i2text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
   const base = layerChain({ tier, container, cap: LAYER_FIDELITY_CAP, measured_by: LAYER_FIDELITY_SOURCE });
   const p = i2text && i2text.producer;
-  if (!p || p.determination !== "ocr") return base;
-  const engine = p.ocr && typeof p.ocr.engine === "string" ? p.ocr.engine.trim() : "";
-  if (!engine) return base;
+  if (!isSome(p) || p.determination !== "ocr") return base;
+  const ocr = p.ocr;
+  const engine = isSome(ocr) && typeof ocr.engine === "string" ? ocr.engine.trim() : "";
+  /* `ocr` is truthy wherever `engine` is not empty */
+  if (!engine || !isSome(ocr)) return base;
   const ext = appendStep(base, {
-    step: "ocr", engine, version: null, field: p.ocr.field, marker: p.ocr.marker,
+    step: "ocr", engine, version: null, field: ocr.field, marker: ocr.marker,
     cap: NAMED_ENGINE_CAP, measured_by: NAMED_ENGINE_SOURCE,
   });
   return Array.isArray(ext) ? ext : base;
@@ -240,21 +384,39 @@ export function layerChainFor(i2text, { tier, container }) {
 export const TIER3_REASONS = Object.freeze(["no_text_layer", "image_content_unread"]);
 
 /* R4: a document is a candidate when a page carries a selecting marker and none carries `encrypted`. */
-export function needsTier3(text) {
-  const marks = (text && Array.isArray(text.undetermined)) ? text.undetermined : [];
-  if (marks.some((m) => m && m.reason === "encrypted")) return false;
-  return marks.some((m) => m && TIER3_REASONS.includes(m.reason));
+/**
+ * Whether `reason` is one of `TIER3_REASONS`: `TIER3_REASONS.includes(reason)`.
+ * @param {unknown} reason
+ * @returns {boolean}
+ */
+const isTier3Reason = (reason) => TIER3_REASONS.some((r) => r === reason);
+/**
+ * @param {unknown} given an I2 text
+ * @returns {boolean}
+ */
+export function needsTier3(given) {
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  const marks = (text && isList(text.undetermined)) ? text.undetermined : [];
+  if (marks.some((m) => isSome(m) && m.reason === "encrypted")) return false;
+  return marks.some((m) => isSome(m) && isTier3Reason(m.reason));
 }
 
 /* R4: the pages asked for are the selected pages, ascending. */
-export function tier3Pages(text) {
-  const marks = (text && Array.isArray(text.undetermined)) ? text.undetermined : [];
-  if (marks.some((m) => m && m.reason === "encrypted")) return [];
+/**
+ * @param {unknown} given an I2 text
+ * @returns {number[]}
+ */
+export function tier3Pages(given) {
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  const marks = (text && isList(text.undetermined)) ? text.undetermined : [];
+  if (marks.some((m) => isSome(m) && m.reason === "encrypted")) return [];
+  /** @type {number[]} */
   const pages = [];
   for (const m of marks) {
-    if (!m || !TIER3_REASONS.includes(m.reason)) continue;
-    if (!Number.isInteger(m.page) || m.page < 0) continue;
-    if (!pages.includes(m.page)) pages.push(m.page);
+    if (!isSome(m) || !isTier3Reason(m.reason)) continue;
+    const page = m.page;
+    if (!isInt(page) || page < 0) continue;
+    if (!pages.includes(page)) pages.push(page);
   }
   return pages.sort((a, b) => a - b);
 }
@@ -277,32 +439,64 @@ export function tier3Pages(text) {
  *
  * A base with no usable per-page text takes the OCR answer whole only when it holds no glyph; otherwise the answer is
  * refused and the base stands (R6). */
-export function mergeTier3Text(base, ocr, eligible, { kept = [] } = {}) {
-  const basePages = (base && Array.isArray(base.pages)) ? base.pages : [];
-  const usable = basePages.filter((p) => p && Number.isInteger(p.page));
-  const ocrPages = (ocr && Array.isArray(ocr.pages)) ? ocr.pages : [];
+/** @typedef {I2PageText & {readonly page: number}} I2Page a page of an I2 text, its `page` an integer */
+/**
+ * Whether `p` is a page with an integer `page`: `p && Number.isInteger(p.page)`.
+ * @param {unknown} p
+ * @returns {p is I2Page}
+ */
+function isPage(p) {
+  return isSome(p) && Number.isInteger(p.page);
+}
+/**
+ * @typedef {{ok: false, filled: number[], appended: number[], refused: number[], refusedWhy: PageReason[], unanswered: number[],
+ *   why: string}} Tier3MergeRefused the merge refused: the base stands
+ * @typedef {{ok: true, text: I2Text | null, filled: number[], appended: number[], refused: number[],
+ *   refusedWhy: PageReason[], unanswered: number[], wholesale: true}} Tier3MergeWholesale the answer taken whole (`text` is the answer)
+ * @typedef {{ok: true, text: I2Text, filled: number[], appended: number[], refused: number[], refusedWhy: PageReason[],
+ *   unanswered: number[], wholesale: false}} Tier3MergePaged the answer merged page by page
+ * @typedef {Tier3MergeRefused | Tier3MergeWholesale | Tier3MergePaged} Tier3Merge what `mergeTier3Text` answers
+ */
+/**
+ * @param {unknown} given the base I2 text
+ * @param {I2Text | null} ocr the member's I2 text
+ * @param {readonly number[]} eligible the pages asked for
+ * @param {{kept?: readonly number[]}} [options] `kept`: the pages an earlier reading already transcribed
+ * @returns {Tier3Merge}
+ */
+export function mergeTier3Text(given, ocr, eligible, { kept = [] } = {}) {
+  const base = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  const basePages = (base && isList(base.pages)) ? base.pages : [];
+  const usable = basePages.filter(isPage);
+  const ocrPages = (ocr && isList(ocr.pages)) ? ocr.pages : [];
   const wanted = new Set(eligible);
   const keptSet = new Set(kept);
 
   if (!usable.length) {
-    const baseText = (typeof (base && base.document) === "string") ? base.document : null;
+    const doc = base && base.document;
+    const baseText = typeof doc === "string" ? doc : null;
     const baseGlyphs = baseText === null ? null : glyphCount(baseText);
-    const reported = (base && base.counts && Number.isFinite(base.counts.chars)) ? base.counts.chars : 0;
+    const counts = base && base.counts;
+    const chars = isSome(counts) ? counts.chars : undefined;
+    /* `Number.isFinite` holds only for a number */
+    const reported = (isSome(counts) && typeof chars === "number" && Number.isFinite(chars)) ? chars : 0;
     if (baseGlyphs === null ? reported > 0 : baseGlyphs > 0)
       return { ok: false, filled: [], appended: [], refused: [], refusedWhy: [], unanswered: [],
                why: word("reading-pipeline.why.document_text_merged", { base_glyphs: String(baseGlyphs === null
                         ? localize("reading-pipeline.index.reported_characters", "{reported} character(s) its producer counted and no text this merge can read", { reported: String(reported) })
                         : localize("reading-pipeline.index.decoded_glyphs", "{glyphs} decoded glyph(s)", { glyphs: String(baseGlyphs) })) }) };
-    return { ok: true, text: ocr, filled: ocrPages.map((p) => p.page).filter(Number.isInteger),
+    return { ok: true, text: ocr, filled: ocrPages.map((p) => p.page).filter(isInt),
              appended: [], refused: [], refusedWhy: [], unanswered: [], wholesale: true };
   }
 
-  const byPage = new Map();
+  const byPage = new Map(/** @type {[number, {ocr: I2Page, append: boolean}][]} */ ([]));
+  /** @type {PageReason[]} */
   const refusedWhy = [];
-  const isFolioRouted = (b) => (Array.isArray(b.undetermined) ? b.undetermined : [])
-    .some((u) => u && u.reason === "image_content_unread");
+  /** @param {I2Page} b @returns {boolean} */
+  const isFolioRouted = (b) => (isList(b.undetermined) ? b.undetermined : [])
+    .some((u) => isSome(u) && u.reason === "image_content_unread");
   for (const p of ocrPages) {
-    if (!p || !Number.isInteger(p.page)) continue;
+    if (!isPage(p)) continue;
     const target = usable.find((b) => b.page === p.page);
     if (!target) { refusedWhy.push({ page: p.page, reason: "no_such_page" }); continue; }
     if (!wanted.has(p.page)) { refusedWhy.push({ page: p.page, reason: "not_asked" }); continue; }
@@ -311,33 +505,50 @@ export function mergeTier3Text(base, ocr, eligible, { kept = [] } = {}) {
     byPage.set(p.page, { ocr: p, append: !empty });
   }
 
-  const discharged = (u) => u && (TIER3_REASONS.includes(u.reason) || u.reason === "image_unread");
-  const filled = [], appended = [], pages = [], undetermined = [];
+  /** @param {unknown} u @returns {boolean} */
+  const discharged = (u) => isSome(u) && (isTier3Reason(u.reason) || u.reason === "image_unread");
+  /** @type {number[]} */
+  const filled = [];
+  /** @type {number[]} */
+  const appended = [];
+  /** @type {I2Page[]} */
+  const pages = [];
+  /** @type {unknown[]} */
+  const undetermined = [];
   for (const b of usable) {
     const hit = byPage.get(b.page);
     const got = hit && hit.ocr;
     const said = got && typeof got.text === "string" ? got.text : "";
-    const fromOcr = got && Array.isArray(got.undetermined) ? got.undetermined : [];
-    if (got && hit.append) {
+    const fromOcr = got && isList(got.undetermined) ? got.undetermined : [];
+    /** @type {I2Page} */
+    let page;
+    if (got && hit && hit.append) {
       filled.push(b.page); appended.push(b.page);
-      const already = keptSet.has(b.page) && said.startsWith(b.text);
-      pages.push({ ...b, text: already ? said : (said.length ? `${b.text}\n${said}` : b.text),
-                   ...(got.unread_words ? { unread_words: got.unread_words } : {}),
-                   undetermined: [...(Array.isArray(b.undetermined) ? b.undetermined : []).filter((u) => !discharged(u)),
-                                  ...fromOcr] });
+      /* an appended page's own text is a string: it holds a glyph */
+      const already = keptSet.has(b.page) && said.startsWith(String(b.text));
+      page = { ...b, text: already ? said : (said.length ? `${b.text}\n${said}` : b.text),
+               ...(got.unread_words ? { unread_words: got.unread_words } : {}),
+               undetermined: [...(isList(b.undetermined) ? b.undetermined : []).filter((u) => !discharged(u)),
+                              ...fromOcr] };
     } else if (got) {
       filled.push(b.page);
-      pages.push({ page: b.page, text: said, undetermined: fromOcr,
-                   ...(got.unread_words ? { unread_words: got.unread_words } : {}) });
+      page = { page: b.page, text: said, undetermined: fromOcr,
+               ...(got.unread_words ? { unread_words: got.unread_words } : {}) };
     } else {
-      pages.push(b);
+      page = b;
     }
-    for (const u of pages[pages.length - 1].undetermined || []) undetermined.push(u);
+    pages.push(page);
+    for (const u of page.undetermined || []) undetermined.push(u);
   }
   const unanswered = eligible.filter((p) => !filled.includes(p));
   const document = pages.map((p) => p.text).filter((t) => typeof t === "string" && t.length).join("\n");
-  const regions = (ocr && Array.isArray(ocr.regions))
-    ? ocr.regions.filter((r) => r && r.source && filled.includes(r.source.page)) : [];
+  /** @param {unknown} r @returns {boolean} `r && r.source && filled.includes(r.source.page)` */
+  const filledRegion = (r) => {
+    const source = isSome(r) ? r.source : undefined;
+    return isSome(source) && filled.some((f) => f === source.page);
+  };
+  const regions = (ocr && isList(ocr.regions)) ? ocr.regions.filter(filledRegion) : [];
+  /** @type {{[member: string]: unknown}} */
   const text = { ...base, document, pages, undetermined,
                  counts: { chars: document.length, undetermined: undetermined.length } };
   if (regions.length) text.regions = regions;
@@ -345,21 +556,43 @@ export function mergeTier3Text(base, ocr, eligible, { kept = [] } = {}) {
            wholesale: false };
 }
 
+/** @type {{readonly [reason: string]: string}} the sentence for each reason the merge refuses a page */
 const REFUSAL_SAYS = {
   no_such_page: word("reading-pipeline.document_page"),
   not_asked: word("reading-pipeline.ocr_member_asked"),
   carries_glyphs: word("reading-pipeline.already_carries_text"),
 };
 
+/**
+ * Whether `p` is a page whose text holds a glyph: `p && typeof p.text === "string" && glyphCount(p.text) > 0`.
+ * @param {unknown} p
+ * @returns {p is Fields}
+ */
+function holdsGlyph(p) {
+  return isSome(p) && typeof p.text === "string" && glyphCount(p.text) > 0;
+}
+
 /* R9 (D-614, D-607, D-635): what the merge did, in the record's own sentence. Each refused page with its own
    reason; the kept-text clause only when a page kept text (`layerPages`, the pages carrying a glyph that were not
    filled); the appended pages said; null when there is nothing to say. Pages are numbered from 1. */
+/**
+ * @typedef {{readonly text?: I2Text | null | undefined, readonly filled?: number[], readonly appended?: number[],
+ *   readonly unanswered: number[], readonly wholesale?: boolean, readonly refusedWhy?: PageReason[]}} Tier3NoteOf
+ *   what `tier3Note` reads of a merge (`mergeTier3Text`'s answer)
+ */
+/**
+ * @param {Tier3NoteOf} m
+ * @param {string | null | undefined} memberNote
+ * @param {unknown} layerPages the pages that kept their own text
+ * @returns {string | null}
+ */
 export function tier3Note(m, memberNote, layerPages) {
+  /** @type {string[]} */
   const say = [];
-  const kept = Array.isArray(layerPages) ? layerPages.length : 0;
+  const kept = isList(layerPages) ? layerPages.length : 0;
   /* K4909: `filled` is the pages the OCR member answered (R29, extraction read it); the member is told only of the pages whose text gained a glyph, and of the ones
      answered with none (every region below its floor) that text recognition could not read */
-  const gainedAt = new Set((m.text && Array.isArray(m.text.pages) ? m.text.pages : []).filter((p) => p && typeof p.text === "string" && glyphCount(p.text) > 0).map((p) => p.page));
+  const gainedAt = new Set((m.text && isList(m.text.pages) ? m.text.pages : []).filter(holdsGlyph).map((p) => p.page));
   const gained = (m.filled || []).filter((p) => gainedAt.has(p));
   const answeredEmpty = (m.filled || []).filter((p) => !gainedAt.has(p));
   if (!m.wholesale && gained.length)
@@ -390,8 +623,40 @@ export const OCR_SAME_PROVENANCE = ["engine", "version", "cap", "measured_by", "
    `notAsked`. R54 (G125a, G137d): a page the member refuses is named with its reason (`refusedWhy`: the refusal's own, a header's
    `IMAGE_TOO_LARGE` or a legibility floor's `PAGE_NOT_LEGIBLE` among them) and the legibility it stated, and a page answered with
    its legibility carries it. */
-const refusalReasonOf = (b) => (b && b.refusal && b.refusal.render && typeof b.refusal.render.reason === "string" ? b.refusal.render.reason
-  : b && typeof b.reason === "string" ? b.reason : "DECLINED");
+/**
+ * @param {unknown} b a member's answer
+ * @returns {string}
+ */
+const refusalReasonOf = (b) => {
+  const refusal = isSome(b) ? b.refusal : undefined;
+  const render = isSome(refusal) ? refusal.render : undefined;
+  return isSome(render) && typeof render.reason === "string" ? render.reason
+    : isSome(b) && typeof b.reason === "string" ? b.reason : "DECLINED";
+};
+/**
+ * @typedef {{page: number | undefined, reason: string}} MemberRefusal a page the member refused (or the caller stated killed), with
+ *   its reason; `page` is undefined only for a lone answer to a call that asked for no page
+ * @typedef {{readonly [page: string]: Fields}} Legibility the legibility the member stated, by page
+ * @typedef {object} OcrLoop what the per-page loop did (D-606, R54, R55)
+ * @property {number} invocations
+ * @property {number} asked
+ * @property {number[]} notAsked
+ * @property {{at: number, rest: number[]} | null} threw
+ * @property {(number | null)[]} strays
+ * @property {number[]} mismatched
+ * @property {(number | undefined)[]} refused
+ * @property {MemberRefusal[]} refusedWhy
+ * @property {number[]} down
+ * @property {{[page: string]: Fields}} legibility
+ * @typedef {{status: number, answer?: Fields | null | undefined, loop?: OcrLoop}} OcrAsked what `askMemberPerPage` answers: the
+ *   first call's status, and, when it was a success, the answer and the loop
+ */
+/**
+ * @param {ReadEnv} env its `OCR_WORKER` is called
+ * @param {{sha: string, storeName: string, wantPages: readonly number[], invocations?: number,
+ *   stampUnit?: ((unit: string) => unknown) | null}} args
+ * @returns {Promise<OcrAsked>}
+ */
 export async function askMemberPerPage(env, { sha, storeName, wantPages, invocations = OCR_INVOCATIONS_PER_REQUEST, stampUnit = null }) {
   if (!(invocations > 0))
     return { status: 200, answer: null, loop: { invocations: 0, asked: 0, notAsked: [...wantPages], threw: null, strays: [], mismatched: [],
@@ -399,32 +664,37 @@ export async function askMemberPerPage(env, { sha, storeName, wantPages, invocat
   /* R59 (fix round 9, G165; K4980): the plane's `stampUnit` is told the page in flight, `"p<page>"`, synchronously before each member
      call (the first call takes the lowest page asked, as the member does), so a kill is charged to that page and not to `whole`.
      A stamp that fails never stops the read: the row is then charged as it was before. */
+  /** @param {number} page */
   const stamp = (page) => {
     if (typeof stampUnit !== "function") return;
     try { stampUnit(`p${page}`); } catch { /* the page stays unstamped */ }
   };
-  const call = (pages) => env.OCR_WORKER.fetch("https://ocr-worker/transcribe", {
+  /* the member is read at each call as `env.OCR_WORKER.fetch` always read it: with none bound, the call throws, as before */
+  /** @param {readonly number[]} pages */
+  const call = (pages) => /** @type {MemberBinding} the bound OCR member (the caller asks only with one bound) */ (env.OCR_WORKER).fetch("https://ocr-worker/transcribe", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ capture_sha: sha, store: storeName, pages }),
   });
   stamp(wantPages.reduce((a, b) => (b < a ? b : a), Infinity));
   const r = await call(wantPages);
   if (!r.ok) return { status: r.status };
-  const first = await r.json();
+  const first = /** @type {Fields | null | undefined} the member's answer, read member by member */ (await r.json());
   const wanted = new Set(wantPages);
-  const deferred = (first && Array.isArray(first.deferred) ? first.deferred : [])
-    .filter((p) => Number.isInteger(p) && wanted.has(p));
+  const deferred = (first && isList(first.deferred) ? first.deferred : [])
+    .filter(isInt).filter((p) => wanted.has(p));
+  /** @type {{asked: number | null, body: Fields | null | undefined}[]} */
   const answers = [{ asked: null, body: first }];
+  /** @type {OcrLoop} */
   const loop = { invocations: 1, asked: 0, notAsked: [], threw: null, strays: [], mismatched: [], refused: [], refusedWhy: [], down: [], legibility: {} };
-  for (let i = 0; i < deferred.length; i++) {
-    const page = deferred[i];
+  for (const [i, page] of deferred.entries()) {
     if (loop.invocations >= invocations) { loop.notAsked = deferred.slice(i); break; }
     loop.invocations++; loop.asked++;
     try {
       stamp(page);
       const rp = await call([page]);
       if (rp.status >= 500) loop.down.push(page);   /* R37: the member was down for this page; it is owed, not declined */
-      const body = rp.ok ? await rp.json() : { ok: false, reason: `HTTP_${rp.status}` };
+      const body = rp.ok ? /** @type {Fields | null | undefined} the member's answer, read member by member */ (await rp.json())
+        : { ok: false, reason: `HTTP_${rp.status}` };
       answers.push({ asked: page, body });
     } catch {
       loop.threw = { at: page, rest: deferred.slice(i) };
@@ -432,37 +702,57 @@ export async function askMemberPerPage(env, { sha, storeName, wantPages, invocat
     }
   }
   for (const a of answers) {
-    const page = a.asked != null ? a.asked : (Number.isInteger(a.body && a.body.page) ? a.body.page : wantPages[0]);
-    const leg = a.body && a.body.legibility && typeof a.body.legibility === "object" ? a.body.legibility : null;
-    if (leg) loop.legibility[page] = leg;
-    if (a.body && a.body.ok === true) continue;
-    if (loop.down.includes(page)) continue;   /* a 5xx is the member down, owed (R37), never the page's refusal */
+    const body = a.body;
+    const bodyPage = body && body.page;
+    /* `a.body.page` as it was read: of an answer that is not an object (a falsy 0 included) it is undefined */
+    const page = a.asked != null ? a.asked : (isInt(bodyPage) ? (isSome(body) ? bodyPage : undefined) : wantPages[0]);
+    const bodyLeg = body && body.legibility;
+    const leg = isSome(bodyLeg) && typeof bodyLeg === "object" ? bodyLeg : null;
+    if (leg) loop.legibility[String(page)] = leg;
+    if (body && body.ok === true) continue;
+    if (loop.down.some((d) => d === page)) continue;   /* a 5xx is the member down, owed (R37), never the page's refusal */
     if (answers.length > 1) loop.refused.push(page);   /* the loop's note names the pages after the first; a lone answer's refusal is the member's note */
-    loop.refusedWhy.push({ page, reason: refusalReasonOf(a.body) });
+    loop.refusedWhy.push({ page, reason: refusalReasonOf(body) });
   }
   if (answers.length === 1) return { status: r.status, answer: first, loop };
-  const ok = answers.filter((a) => a.body && a.body.ok === true);
-  if (!ok.length) return { status: r.status, answer: first, loop };
-  const lead = ok[0].body;
+  /** @type {{asked: number | null, body: Fields}[]} */
+  const ok = [];
+  for (const a of answers) if (a.body && a.body.ok === true) ok.push({ asked: a.asked, body: a.body });
+  const firstOk = ok[0];
+  if (!firstOk) return { status: r.status, answer: first, loop };
+  const lead = firstOk.body;
+  /** @type {unknown[]} */
   const pages = [];
   for (const a of ok) {
-    const leg = a.body.legibility && typeof a.body.legibility === "object" ? a.body.legibility : null;
-    const own = (Array.isArray(a.body.pages) ? a.body.pages : []).map((p) => (leg && p && !p.legibility ? { ...p, legibility: leg } : p));
+    const bodyLeg = a.body.legibility;
+    const leg = bodyLeg && typeof bodyLeg === "object" ? bodyLeg : null;
+    const own = (isList(a.body.pages) ? a.body.pages : []).map((p) => (leg && isSome(p) && !p.legibility ? { ...p, legibility: leg } : p));
     if (a.asked == null) { pages.push(...own); continue; }
     if (OCR_SAME_PROVENANCE.some((k) => a.body[k] !== lead[k])) { loop.mismatched.push(a.asked); continue; }
     for (const p of own) {
-      if (p && p.page === a.asked) pages.push(p);
-      else loop.strays.push(p && Number.isInteger(p.page) ? p.page : null);
+      if (isSome(p) && p.page === a.asked) pages.push(p);
+      else loop.strays.push(isSome(p) && isInt(p.page) ? p.page : null);
     }
   }
   return { status: r.status, answer: { ...lead, pages, deferred: [] }, loop };
 }
 
+/**
+ * @typedef {{readonly notAsked: readonly number[], readonly threw: {readonly at: number, readonly rest: readonly number[]} | null,
+ *   readonly refused: readonly (number | undefined)[], readonly mismatched: readonly number[],
+ *   readonly strays: readonly (number | null)[]}} LoopNoteOf what `tier3LoopNote` reads of a loop (`OcrLoop`)
+ */
 /* D-606 (R4): what the loop did not do, naming the pages (numbered from 1). */
+/**
+ * @param {LoopNoteOf | null | undefined} loop
+ * @returns {string | null}
+ */
 export function tier3LoopNote(loop) {
   if (!loop) return null;
+  /** @type {string[]} */
   const say = [];
-  const named = (ps) => describePages(ps.filter(Number.isInteger));
+  /** @param {readonly unknown[]} ps */
+  const named = (ps) => describePages(ps.filter(isInt));
   if (loop.notAsked.length)
     say.push(localize("reading-pipeline.index.pages_not_asked_request", "{count} of them ({pages}) were not asked for in this request: the OCR member reads one page per call and one request may make at most {limit} such calls here (Cloudflare states a limit of 32 Worker invocations per request — their claim, not measured on this runtime); a re-read (op=pdfstructure&ocr=1) asks for them next",
       { count: String(loop.notAsked.length), pages: String(named(loop.notAsked)), limit: String(OCR_INVOCATIONS_PER_REQUEST) }));
@@ -476,6 +766,11 @@ export function tier3LoopNote(loop) {
     say.push(word("reading-pipeline.page_ocr_member_returned", { strays: String(loop.strays.length) }));
   return say.length ? say.join("; ") : null;
 }
+/**
+ * @param {string | null} note
+ * @param {LoopNoteOf | null | undefined} loop
+ * @returns {string | null}
+ */
 const withLoopNote = (note, loop) => {
   const extra = tier3LoopNote(loop);
   return extra ? (note ? `${note}; ${extra}` : extra) : note;
@@ -491,39 +786,64 @@ const withLoopNote = (note, loop) => {
    under its own chain, so a re-read keeps the AI's pages and never asks the OCR member or the AI for them again. */
 const TRANSCRIBED = ["ocr", "ai_transcription"];
 const SEEDED_STEPS = ["pixels", ...TRANSCRIBED];
-export function tier3SeedFrom(reading, units) {
-  const chain = reading && Array.isArray(reading.text_source) ? reading.text_source : null;
-  if (!chain || checkChain(chain) || !Array.isArray(units) || !units.length) return null;
-  const groups = new Map();
+/**
+ * @typedef {{chain: {readonly step: string, readonly [member: string]: unknown}[], pages: number[]}} SeedPart a tier-3 part a
+ *   stored reading kept: its chain (the stored steps, their stamped extent left off), and the pages it read
+ * @typedef {{parts: SeedPart[], text: Map<number, string>}} Tier3Seed the pages a stored reading already transcribed, and their text
+ */
+/**
+ * @param {unknown} given the stored reading, its `text_source` the chain
+ * @param {unknown} units the record's per-page units, `{page, text}`
+ * @returns {Tier3Seed | null}
+ */
+export function tier3SeedFrom(given, units) {
+  const reading = /** @type {Fields | null | undefined} the caller's reading, read member by member (R2: this module's own item) */ (given);
+  const chain = reading && isList(reading.text_source)
+    ? /** @type {readonly Step[]} the stored chain, read as a chain once `checkChain` passes it (R2: this module's own item) */ (reading.text_source) : null;
+  if (!chain || checkChain(chain) || !isList(units) || !units.length) return null;
+  const groups = new Map(/** @type {[string | undefined, {extent: unknown, chain: {readonly step: string, readonly [member: string]: unknown}[]}][]} */ ([]));
   for (const step of chain) {
     if (!SEEDED_STEPS.includes(step.step)) continue;
     const key = JSON.stringify(step.extent ?? null);
     if (!groups.has(key)) groups.set(key, { extent: step.extent ?? null, chain: [] });
     const { extent, ...bare } = step;
-    groups.get(key).chain.push(bare);
+    /* set just above when it was not there */
+    const group = groups.get(key);
+    if (group) group.chain.push(bare);
   }
+  /** @type {{chain: {readonly step: string, readonly [member: string]: unknown}[], covers: (p: number) => boolean, pages: number[]}[]} */
   const parts = [];
   for (const g of groups.values()) {
     if (!g.chain.some((x) => TRANSCRIBED.includes(x.step)) || checkChain(g.chain)) continue;
     if (g.extent == null && chain.some((x) => !SEEDED_STEPS.includes(x.step))) continue;
-    parts.push({ chain: g.chain, covers: (p) => stepCovers({ step: "ocr", extent: g.extent ?? undefined }, p) });
+    parts.push({ chain: g.chain, covers: (p) => stepCovers({ step: "ocr", extent: g.extent ?? undefined }, p), pages: [] });
   }
-  const text = new Map(), pagesOf = parts.map(() => []);
+  const text = new Map(/** @type {[number, string][]} */ ([]));
   for (const u of units) {
-    if (!u || !Number.isInteger(u.page) || typeof u.text !== "string" || !(glyphCount(u.text) > 0)) continue;
-    const owners = parts.map((pt, i) => (pt.covers(u.page) ? i : -1)).filter((i) => i >= 0);
-    if (owners.length !== 1) continue;
-    text.set(u.page, u.text);
-    pagesOf[owners[0]].push(u.page);
+    if (!isSome(u) || !isInt(u.page) || typeof u.text !== "string" || !(glyphCount(u.text) > 0)) continue;
+    const page = u.page;
+    const owners = parts.filter((pt) => pt.covers(page));
+    const [owner] = owners;
+    if (owners.length !== 1 || !owner) continue;
+    text.set(page, u.text);
+    owner.pages.push(page);
   }
-  const kept = parts.map((pt, i) => ({ chain: pt.chain, pages: pagesOf[i] })).filter((pt) => pt.pages.length);
+  const kept = parts.map((pt) => ({ chain: pt.chain, pages: pt.pages })).filter((pt) => pt.pages.length);
   return kept.length ? { parts: kept, text } : null;
 }
 
 /* D-616: the member's answer with the kept pages added, in the I2 shape the merge reads. */
+/**
+ * @param {OcrText | null} text the member's text, or none
+ * @param {readonly number[]} kept the kept pages
+ * @param {Tier3Seed | null} seed the seed that holds their text, never null when a page is kept
+ * @returns {I2Text | null}
+ */
 function withKeptPages(text, kept, seed) {
-  if (!kept.length) return text;
-  const pages = [...(Array.isArray(text && text.pages) ? text.pages : []),
+  /* `kept` holds a page only when there is a seed (`tier3Extend`) */
+  if (!kept.length || !seed) return text;
+  const held = text && text.pages;
+  const pages = [...(Array.isArray(held) ? held : []),
                  ...kept.map((p) => ({ page: p, text: seed.text.get(p), undetermined: [] }))]
     .sort((a, b) => a.page - b.page);
   const document = pages.map((p) => p.text).filter(Boolean).join("\n");
@@ -536,27 +856,48 @@ function withKeptPages(text, kept, seed) {
    confidence floor reads undetermined and its text is discarded (`applyConfidenceFloor`); a page no region anchors
    is not merged. The chain is `pixels → ocr(engine, version)`, both at the member's cap, naming `calibration` (the
    live calibration of that engine and version, R5) or none. */
+/**
+ * @typedef {{page: number, reason: "ocr_below_floor", font: null, codes: null, count: 1, why: unknown}} FloorMarker a region
+ *   the confidence floor discarded, as a page's marker
+ * @typedef {{page: number, text: string, undetermined: FloorMarker[], unread_words?: number, legibility?: Fields}} OcrPage
+ * @typedef {{document: string, pages: OcrPage[], undetermined: FloorMarker[], counts: {chars: number, undetermined: number},
+ *   regions: Members[]}} OcrText the I2 text the OCR member's answer makes
+ * @typedef {{ok: false, why: string} | {ok: true, text: OcrText, chain: Chain, kept: number, floored: number, note: string | null}} OcrBuilt
+ *   what `ocrTextFromMember` answers
+ */
+/**
+ * @param {unknown} res the member's answer
+ * @param {{calibration?: string | null}} [options] the calibration the chain names, or none
+ * @returns {OcrBuilt}
+ */
 export function ocrTextFromMember(res, { calibration = null } = {}) {
-  const r = res && typeof res === "object" ? res : {};
+  /** @type {Fields} */
+  const r = isSome(res) && typeof res === "object" ? res : {};
   if (r.ok !== true)
     return { ok: false, why: word("reading-pipeline.why.ocr_member_declined", { reason: refusalReasonOf(r) !== "DECLINED" || typeof r.reason === "string" ? ` (${refusalReasonOf(r)})` : "" }) };
   if (!(typeof r.engine === "string" && r.engine) || !(typeof r.version === "string" && r.version))
     return { ok: false, why: word("reading-pipeline.why.ocr_member_name") };
   if (!(typeof r.cap === "string" && r.cap) || !(typeof r.measured_by === "string" && r.measured_by))
     return { ok: false, why: word("reading-pipeline.why.ocr_member_reported") };
-  const pages = Array.isArray(r.pages) ? r.pages : [];
+  const pages = isList(r.pages) ? r.pages : [];
   let anchorless = 0, kept = 0, floored = 0, undetermined = 0;
+  /** @type {(OcrPage & {regions: Members[]})[]} */
   const outPages = [];
   /* R35: the words of a region the confidence floor (or an unusable confidence) discards are counted, never carried:
-     only the count rides on the page, so a reading can say how many words it could not read. */
-  const unreadOf = (before, after) => before.reduce((n, region, i) =>
-    n + (after[i] && after[i].text == null && typeof region.text === "string" ? wordsIn(region.text) : 0), 0);
+     only the count rides on the page, so a reading can say how many words it could not read. An anchored region is
+     never falsy: `checkAnchor` refuses a region with no source. */
+  /** @param {readonly unknown[]} before @param {readonly Members[]} after @returns {number} */
+  const unreadOf = (before, after) => before.reduce((/** @type {number} */ n, region, i) => {
+    const out = after[i];
+    return n + (out && out.text == null && isSome(region) && typeof region.text === "string" ? wordsIn(region.text) : 0);
+  }, 0);
   for (const p of pages) {
-    const pageNo = p && Number.isInteger(p.page) ? p.page : null;
-    if (pageNo == null) continue;
+    const pageNo = isSome(p) && isInt(p.page) ? p.page : null;
+    if (pageNo == null || !isSome(p)) continue;
+    /** @type {unknown[]} */
     const anchored = [];
-    for (const region of (Array.isArray(p && p.regions) ? p.regions : [])) {
-      if (checkAnchor(region && region.source)) { anchorless++; continue; }
+    for (const region of (isList(p.regions) ? p.regions : [])) {
+      if (checkAnchor(isSome(region) ? region.source : region)) { anchorless++; continue; }
       anchored.push(region);
     }
     if (!anchored.length) continue;
@@ -565,8 +906,8 @@ export function ocrTextFromMember(res, { calibration = null } = {}) {
     kept += f.regions.filter((x) => x.text != null).length;
     const unread = unreadOf(anchored, f.regions);
     /* R56 (G137d): the legibility the member stated for the page (one page an answer, so the answer's own when the page has none) */
-    const leg = p.legibility && typeof p.legibility === "object" ? p.legibility
-      : r.legibility && typeof r.legibility === "object" && pages.length === 1 ? r.legibility : null;
+    const leg = isSome(p.legibility) && typeof p.legibility === "object" ? p.legibility
+      : isSome(r.legibility) && typeof r.legibility === "object" && pages.length === 1 ? r.legibility : null;
     outPages.push({ page: pageNo, regions: f.regions, ...(unread ? { unread_words: unread } : {}), ...(leg ? { legibility: leg } : {}),
                     text: f.regions.map((x) => x.text).filter((t) => typeof t === "string").join("\n"),
                     undetermined: f.regions.filter((x) => x.undetermined)
@@ -580,6 +921,7 @@ export function ocrTextFromMember(res, { calibration = null } = {}) {
                              cap: r.cap, measured_by: r.measured_by, calibration });
   if (!Array.isArray(chain))
     return { ok: false, why: word("reading-pipeline.why.ocr_member_provenance", { detail: String(chain.detail) }) };
+  /** @type {OcrText} */
   const text = {
     document: outPages.map((p) => p.text).filter(Boolean).join("\n"),
     pages: outPages.map((p) => ({ page: p.page, text: p.text, undetermined: p.undetermined,
@@ -604,13 +946,52 @@ export function ocrTextFromMember(res, { calibration = null } = {}) {
    made answered 5xx or threw, so the caller can count an attempt against the page; `refused` the pages the member refused, each
    with its reason (final: never owed); `legibility` the legibility the member stated for each page it read or refused (R56). */
 export const PAGE_KILLED_READER = "PAGE_KILLED_READER";
-export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier2PerPage, fmt, seed = null,
+/**
+ * @typedef {{readonly tier1?: readonly (number | null)[], readonly tier2?: readonly (number | null)[]}} Tier2PerPage the
+ *   tier-2 merge's own statement of which pages each tier produced (`Tier2Escalation.perPage`)
+ * @typedef {(asked: {engine: string, version: string}) => unknown} LiveCalibration `calibration.liveCalibration`: the
+ *   calibration of that engine and version (`{calibration_id}`), or none, or a promise of either
+ */
+/* `chain` is answered as it was found, its kind not stated: text-chain's `Chain | null | undefined` (undefined when no
+   page was selected) is what it holds, and stating it waits on the module's tests, which read it as a list
+   (pieces.test.mjs:89, transcribe.test.mjs:582) and hand it to `readingProvenance` (transcribe.test.mjs:522). */
+/**
+ * @template T the caller's text: answered as it was handed in where no page moved
+ * @param {ReadEnv | null | undefined} env its `OCR_WORKER`, when bound, is asked
+ * @param {{sha: string, storeName: string, i2text: T, wiredTier: number | null,
+ *   tier2PerPage?: Tier2PerPage | null, fmt?: unknown, seed?: Tier3Seed | null, liveCalibration?: LiveCalibration | null,
+ *   invocations?: number, killedPages?: unknown, stampUnit?: ((unit: string) => unknown) | null}} args
+ */
+export async function tier3Extend(env, { sha, storeName, i2text: given, wiredTier, tier2PerPage, fmt, seed = null,
                                          liveCalibration = null, invocations = OCR_INVOCATIONS_PER_REQUEST, killedPages = [], stampUnit = null }) {
-  let chain, chainSet = false, ocrNote = null, filled = [], engine = null, unanswered = [], loop = null;
-  let seeded = [], transient = false, owed = [], killed = [], refused = [], legibility = {};
+  /** @type {T | I2Text | null} */
+  let i2text = given;
+  let chain;
+  let chainSet = false;
+  /** @type {string | null} */
+  let ocrNote = null;
+  /** @type {number[]} */
+  let filled = [];
+  /** @type {{engine: string, version: string, calibration: string | null} | null} */
+  let engine = null;
+  /** @type {number[]} */
+  let unanswered = [];
+  /** @type {OcrLoop | null} */
+  let loop = null;
+  /** @type {number[]} */
+  let seeded = [];
+  let transient = false;
+  /** @type {number[]} */
+  let owed = [];
+  /** @type {number[]} */
+  const killed = [];
+  /** @type {MemberRefusal[]} */
+  const refused = [];
+  /** @type {{[page: string]: Fields}} */
+  const legibility = {};
   const wanted = !!(i2text && needsTier3(i2text));
   if (wanted) {
-    const stated = new Set((Array.isArray(killedPages) ? killedPages : []).filter(Number.isInteger));
+    const stated = new Set((isList(killedPages) ? killedPages : []).filter(isInt));
     const wantAll = tier3Pages(i2text);
     for (const p of wantAll) if (stated.has(p)) refused.push({ page: p, reason: PAGE_KILLED_READER });
     const wantPages = wantAll.filter((p) => !stated.has(p));
@@ -620,24 +1001,29 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
     const askPages = wantPages.filter((p) => !kept.includes(p));
     /* The merge and the chain, one rule for the member's answer and for the kept pages alone: `answer` is the I2 text
        merged (the kept pages added), `fresh` the chain of the pages read now (null when none were). */
+    /** @param {I2Text | null} answer @param {Chain | null} freshChain */
     const compose = (answer, freshChain) => {
       const m = mergeTier3Text(baseText, answer, wantPages, { kept });
       if (!m.ok) return m;
       i2text = m.text;
       const appendedTo = Array.isArray(m.appended) ? m.appended : [];
       /* The pages that kept their own text, from the TEXT: a page with no glyph is in no part (D-514), an
-         appended page is in the layer part and the engine's (D-635). */
-      const layerPages = (Array.isArray(m.text.pages) ? m.text.pages : [])
-        .filter((p) => p && Number.isInteger(p.page)
-                    && (!m.filled.includes(p.page) || appendedTo.includes(p.page))
-                    && typeof p.text === "string" && glyphCount(p.text) > 0)
-        .map((p) => p.page);
+         appended page is in the layer part and the engine's (D-635). The merged text is never null here: the
+         answer handed in is an object (`withKeptPages`). */
+      const merged = m.text;
+      /** @type {number[]} */
+      const layerPages = [];
+      for (const p of (merged && isList(merged.pages) ? merged.pages : []))
+        if (isPage(p) && (!m.filled.includes(p.page) || appendedTo.includes(p.page))
+            && typeof p.text === "string" && glyphCount(p.text) > 0) layerPages.push(p.page);
+      /** @type {{pages: readonly (number | null)[], chain: readonly {readonly step: string, readonly [member: string]: unknown}[]}[]} */
       const parts = [];
       /*__REC102_TIER3_LAYER_PARTS_START__*/
       /* REC-102 / D-372: the layer part is partitioned by the tier-2 merge's own per-page statement; a page
          it does not speak for goes to the part at the document's own tier, never guessed into one. With
          no partition this is the one part at `baseTier` it always was. */
-      const layerSet = new Set(layerPages);
+      const layerSet = new Set(/** @type {(number | null)[]} the pages, asked of as the tier-2 statement names them */ (layerPages));
+      /** @type {[number, (number | null)[]][]} */
       const spokenFor = tier2PerPage
         ? [[1, (tier2PerPage.tier1 || []).filter((p) => layerSet.has(p))],
            [2, (tier2PerPage.tier2 || []).filter((p) => layerSet.has(p))]]
@@ -653,6 +1039,7 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
          read now under this build's; one part when the two chains are the same. */
       const keptIn = m.filled.filter((p) => kept.includes(p));
       const fresh = m.filled.filter((p) => !kept.includes(p));
+      /** @type {{chain: readonly {readonly step: string, readonly [member: string]: unknown}[], pages: number[]}[]} */
       const t3parts = [];
       for (const pt of [...(seed ? seed.parts : []).map((x) => ({ chain: x.chain,
                            pages: x.pages.filter((p) => keptIn.includes(p)) })),
@@ -665,8 +1052,8 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
       parts.push(...t3parts);
       /* One part gives its chain back unscoped; two give the scoped chain, its cap undetermined. A refusal
          from the chain builder records no chain. */
-      const merged = mergedChain(parts);
-      chain = Array.isArray(merged) ? merged : null; chainSet = true;
+      const settled = mergedChain(parts);
+      chain = Array.isArray(settled) ? settled : null; chainSet = true;
       /* R30: a kept page the AI read keeps the reading at the AI's tier (R29's 4). */
       if (m.filled.length)
         wiredTier = t3parts.some((pt) => pt.chain.some((s) => s.step === "ai_transcription")) ? 4 : 3;
@@ -682,6 +1069,7 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
       if (!k.ok) seeded = kept;
       ocrNote = word("reading-pipeline.page_document_without", { kept: String(kept.length) });
     } else if (env && env.OCR_WORKER) {
+      /** @type {string | null} */
       let failure = null;
       try {
         const asked = askPages.length ? await askMemberPerPage(env, { sha, storeName, wantPages: askPages, invocations, stampUnit })
@@ -700,16 +1088,19 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
           failure = localize("reading-pipeline.index.ocr_not_asked_inline", "the OCR member was not asked inside this request: {count} page(s) are owed to the reading that follows it", { count: String(askPages.length) });
         } else if (!(asked.status >= 200 && asked.status < 300)) {
           failure = word("reading-pipeline.ocr_member_answered", { status: String(asked.status) });
-          if (asked.status >= 500) { transient = true; owed = askPages; killed.push(askPages[0]); }
+          /* `askPages` holds a page here */
+          const firstAsked = askPages[0];
+          if (asked.status >= 500) { transient = true; owed = askPages; if (firstAsked !== undefined) killed.push(firstAsked); }
         } else {
           const ocrAnswer = asked.answer;
+          /** @type {string | null} */
           let calRef = null;
           try {
             const live = typeof liveCalibration === "function"
               ? await liveCalibration({ engine: String(ocrAnswer && ocrAnswer.engine || ""),
                                         version: String(ocrAnswer && ocrAnswer.version || "") })
               : null;
-            calRef = live && typeof live.calibration_id === "string" ? live.calibration_id : null;
+            calRef = isSome(live) && typeof live.calibration_id === "string" ? live.calibration_id : null;
           } catch { calRef = null; }
           const built = ocrTextFromMember(ocrAnswer, { calibration: calRef });
           if (built.ok) for (const pg of built.text.pages) if (pg.legibility) legibility[pg.page] = pg.legibility;
@@ -717,7 +1108,8 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
             const m = compose(withKeptPages(built.text, kept, seed), built.chain);
             if (!m.ok) failure = withLoopNote(m.why, loop);
             else {
-              engine = { engine: String(ocrAnswer.engine), version: String(ocrAnswer.version), calibration: calRef };
+              /* the answer is an object wherever `built.ok` holds (`ocrTextFromMember`) */
+              engine = { engine: String(ocrAnswer && ocrAnswer.engine), version: String(ocrAnswer && ocrAnswer.version), calibration: calRef };
               ocrNote = withLoopNote(tier3Note(m, built.note, m.layerPages.filter((p) => !m.appendedTo.includes(p))), loop);
               if (seeded.length) ocrNote = `${ocrNote}; ${keptSaid()}`;
             }
@@ -725,7 +1117,9 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
         }
       } catch {
         failure = word("reading-pipeline.ocr_member_reached");
-        transient = true; owed = askPages; if (askPages.length) killed.push(askPages[0]);
+        /* `askPages[0]` is a page exactly when `askPages` holds one */
+        const firstAsked = askPages[0];
+        transient = true; owed = askPages; if (firstAsked !== undefined) killed.push(firstAsked);
       }
       /* R37 (F9): the pages the request did not reach (past its calls, after a call that threw, or a call the member
          failed with a 5xx) are owed, not lost: they are named here for the caller to carry on from the first of them. */
@@ -765,11 +1159,30 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
    as a scan with no engine installed or inside an encrypted file, which the alpha does not OCR, N24) and `pictures_unread` (each unread picture inside a page that holds text, G128b: owed, R48). */
 const PICTURE_UNREAD = ["image_unread", "image_content_undetermined"];
 export const LEGIBLE_SHARE = 0.8;
-function stateOcr(target, left, t3, i2text) {
+/**
+ * @typedef {{page: number, words: unknown, confident_words: unknown, share: unknown, partly: boolean, stored?: boolean}} LegibilityRow
+ *   one page's legibility as the reading states it (R56)
+ * @typedef {{ocr_left?: {cursor: number | undefined, pages: number}, ocr_killed?: readonly number[],
+ *   ocr_refused?: {page: number | undefined, reason: string}[], legibility?: LegibilityRow[], folio_pages?: number[],
+ *   truncated_pages?: number[], units_skipped?: number, pictures_unread?: number, [member: string]: unknown}} OcrStated
+ *   the reading (or a later range's facts) tier 3 states its pages on
+ * @typedef {{readonly killed?: readonly number[], readonly refused?: readonly MemberRefusal[],
+ *   readonly legibility?: {readonly [page: string]: Fields}}} OcrFacts what tier 3 answered of its pages (`tier3Extend`)
+ */
+/**
+ * @template T
+ * @param {T} given the reading, or a later range's facts (an object), written member by member
+ * @param {{readonly cursor: number | undefined, readonly pages: readonly number[]} | null | undefined} left
+ * @param {OcrFacts | null | undefined} t3
+ * @param {I2Text | null | undefined} i2text
+ * @returns {T} `given`, its members written
+ */
+function stateOcr(given, left, t3, i2text) {
+  const target = /** @type {OcrStated} the members tier 3 states, written onto the caller's object */ (given);
   if (left) target.ocr_left = { cursor: left.cursor, pages: left.pages.length };
   if (!t3) t3 = {};
   if (t3.killed && t3.killed.length) target.ocr_killed = t3.killed;
-  const refused = Array.isArray(t3.refused) ? t3.refused : [];
+  const refused = isList(t3.refused) ? t3.refused : [];
   if (refused.length) target.ocr_refused = refused.map((r) => ({ page: r.page, reason: r.reason }));
   const refusedAt = new Set(refused.map((r) => r.page));
   const leg = Object.entries(t3.legibility || {})
@@ -779,40 +1192,48 @@ function stateOcr(target, left, t3, i2text) {
   if (leg.length) target.legibility = leg;
   const owedAt = new Set(left ? left.pages : []);
   let skipped = refusedAt.size, pictures = 0;
-  for (const pg of (i2text && Array.isArray(i2text.pages) ? i2text.pages : [])) {
-    if (!pg || !Number.isInteger(pg.page)) continue;
-    const own = Array.isArray(pg.undetermined) ? pg.undetermined : [];
+  for (const pg of (i2text && isList(i2text.pages) ? i2text.pages : [])) {
+    if (!isPage(pg)) continue;
+    const own = isList(pg.undetermined) ? pg.undetermined : [];
     /* a page still wanting OCR that is neither owed nor refused is stated unread (no engine, a scan in an encrypted file: N24) */
-    if (!refusedAt.has(pg.page) && !owedAt.has(pg.page) && own.some((u) => u && TIER3_REASONS.includes(u.reason))) skipped++;
-    if (typeof pg.text === "string" && glyphCount(pg.text) > 0 && !own.some((u) => u && TIER3_REASONS.includes(u.reason))) {
-      const images = own.filter((u) => u && u.reason === "image_unread").length;
-      pictures += images || (own.some((u) => u && u.reason === "image_content_undetermined") ? 1 : 0);
+    if (!refusedAt.has(pg.page) && !owedAt.has(pg.page) && own.some((u) => isSome(u) && isTier3Reason(u.reason))) skipped++;
+    if (typeof pg.text === "string" && glyphCount(pg.text) > 0 && !own.some((u) => isSome(u) && isTier3Reason(u.reason))) {
+      const images = own.filter((u) => isSome(u) && u.reason === "image_unread").length;
+      pictures += images || (own.some((u) => isSome(u) && u.reason === "image_content_undetermined") ? 1 : 0);
     }
   }
   /* K4904 (2c item 9): the pages whose only text is a folio's glyphs over a picture (D-635's `image_content_unread`), still unread: a pass that rebuilds pages from
      stored units asks OCR for them as pages with no text layer. Absent means none. */
+  /** @type {number[]} */
   const folio = [];
-  for (const pg of (i2text && Array.isArray(i2text.pages) ? i2text.pages : []))
-    if (pg && Number.isInteger(pg.page) && (Array.isArray(pg.undetermined) ? pg.undetermined : []).some((u) => u && u.reason === "image_content_unread") && !owedAt.has(pg.page)) folio.push(pg.page);
+  for (const pg of (i2text && isList(i2text.pages) ? i2text.pages : []))
+    if (isPage(pg) && (isList(pg.undetermined) ? pg.undetermined : []).some((u) => isSome(u) && u.reason === "image_content_unread") && !owedAt.has(pg.page)) folio.push(pg.page);
   if (folio.length) target.folio_pages = [...new Set(folio)].sort((x, y) => x - y);
   /* pdf-worker R10: the pages of a file cut before its trailer that tier 2 could not read are named `truncated` in the text's undetermined list: stated unread
      (so the reading is never `whole`, R48) and listed, 0-based, beside the `pdf_truncated` recovery note (R62) */
-  const cut = [...new Set((i2text && Array.isArray(i2text.undetermined) ? i2text.undetermined : [])
-    .filter((u) => u && u.reason === "truncated" && Number.isInteger(u.page) && !refusedAt.has(u.page)).map((u) => u.page))].sort((x, y) => x - y);
+  /** @type {number[]} */
+  const cutAt = [];
+  for (const u of (i2text && isList(i2text.undetermined) ? i2text.undetermined : []))
+    if (isSome(u) && u.reason === "truncated" && isInt(u.page) && !refusedAt.has(u.page)) cutAt.push(u.page);
+  const cut = [...new Set(cutAt)].sort((x, y) => x - y);
   if (cut.length) { target.truncated_pages = cut; skipped += cut.length; }
   if (skipped) target.units_skipped = (target.units_skipped || 0) + skipped;
   if (pictures) target.pictures_unread = pictures;
-  return target;
+  return given;
 }
 /* R46: the reason a piece that advanced nothing ends its entry with. */
 export const NO_PROGRESS = "NO_PROGRESS";
 export const PASSWORD_REQUIRED = "PASSWORD_REQUIRED";
 export const ENCRYPTED = "ENCRYPTED";
 /* R46: the code pdf-worker's marker in a text's `undetermined` states (password_required before encrypted), or null */
+/**
+ * @param {I2Text | null | undefined} text
+ * @returns {string | null}
+ */
 const encryptedReasonOf = (text) => {
-  const marks = text && Array.isArray(text.undetermined) ? text.undetermined : [];
-  return marks.some((m) => m && m.reason === "password_required") ? PASSWORD_REQUIRED
-    : marks.some((m) => m && m.reason === "encrypted") ? ENCRYPTED : null;
+  const marks = text && isList(text.undetermined) ? text.undetermined : [];
+  return marks.some((m) => isSome(m) && m.reason === "password_required") ? PASSWORD_REQUIRED
+    : marks.some((m) => isSome(m) && m.reason === "encrypted") ? ENCRYPTED : null;
 };
 
 /* ===================================================================== *
@@ -846,16 +1267,22 @@ export const AI_READING_LABEL = localize("reading-pipeline.index.ai_reading_labe
 /* R29: the pages Civicsmith's own text recognition could not read, ascending: a page still carrying a marker that
    selects it for OCR (tier 3 did not fill it), or one OCR filled with no glyph (every region below its floor). None
    for a document with no per-page text, or one carrying `encrypted`. */
-export function tier4Pages(text) {
-  const pages = (text && Array.isArray(text.pages)) ? text.pages : [];
-  const marks = (text && Array.isArray(text.undetermined)) ? text.undetermined : [];
-  if (marks.some((m) => m && m.reason === "encrypted")) return [];
+/**
+ * @param {unknown} given an I2 text
+ * @returns {number[]}
+ */
+export function tier4Pages(given) {
+  const text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  const pages = (text && isList(text.pages)) ? text.pages : [];
+  const marks = (text && isList(text.undetermined)) ? text.undetermined : [];
+  if (marks.some((m) => isSome(m) && m.reason === "encrypted")) return [];
+  /** @type {number[]} */
   const out = [];
   for (const p of pages) {
-    if (!p || !Number.isInteger(p.page) || p.page < 0 || out.includes(p.page)) continue;
-    const own = Array.isArray(p.undetermined) ? p.undetermined : [];
-    const routed = own.some((u) => u && TIER3_REASONS.includes(u.reason));
-    const floored = own.some((u) => u && u.reason === "ocr_below_floor")
+    if (!isPage(p) || p.page < 0 || out.includes(p.page)) continue;
+    const own = isList(p.undetermined) ? p.undetermined : [];
+    const routed = own.some((u) => isSome(u) && isTier3Reason(u.reason));
+    const floored = own.some((u) => isSome(u) && u.reason === "ocr_below_floor")
       && !(typeof p.text === "string" && glyphCount(p.text) > 0);
     if (routed || floored) out.push(p.page);
   }
@@ -865,29 +1292,50 @@ export function tier4Pages(text) {
 /* The parts a settled chain is made of, so the AI's part can be added beside them (`mergedChain`'s input). An
    unscoped chain is one part, over `unscopedPages`; a scoped one is its parts as `mergedChain` stamped them, each
    with its pages and its steps without the stamp. Null when a part cannot be read back. */
+/**
+ * @param {Chain | null | undefined} chain
+ * @param {number[]} unscopedPages
+ * @returns {{pages: readonly unknown[], chain: Chain}[] | null}
+ */
 function partsOfChain(chain, unscopedPages) {
   if (!Array.isArray(chain) || checkChain(chain)) return null;
   const derivations = chain.filter((x) => x && x.extent != null);
   if (!derivations.length) return unscopedPages.length ? [{ pages: unscopedPages, chain }] : [];
-  const parts = new Map();
+  const parts = new Map(/** @type {[string, {pages: readonly unknown[], chain: Chain}][]} */ ([]));
   for (const step of chain) {
     const e = step.extent;
-    if (!(e && e.kind === "pages" && Array.isArray(e.pages))) return null;
-    const key = Number.isInteger(e.part) ? `#${e.part}` : e.pages.join(",");
+    if (!(isSome(e) && e.kind === "pages" && isList(e.pages))) return null;
+    const key = isInt(e.part) ? `#${e.part}` : e.pages.join(",");
     const { extent, ...bare } = step;
     if (!parts.has(key)) parts.set(key, { pages: e.pages.slice(), chain: [] });
-    parts.get(key).chain.push(bare);
+    /* set just above when it was not there */
+    const part = parts.get(key);
+    if (part) part.chain.push(bare);
   }
   return [...parts.values()];
 }
 
+/** @type {{readonly [reason: string]: string}} the sentence for each reason the merge refuses an AI page */
 const AI_REFUSAL_SAYS = {
   no_such_page: word("reading-pipeline.document_page"),
   not_asked: word("reading-pipeline.asked"),
   carries_glyphs: word("reading-pipeline.already_carries_text_reading"),
 };
-const refusalSays = (r) => [r && r.code, r && (r.detail || r.translation)].filter((x) => typeof x === "string" && x)
+/**
+ * @param {unknown} r a refusal
+ * @returns {string}
+ */
+const refusalSays = (r) => [isSome(r) ? r.code : undefined, isSome(r) ? (r.detail || r.translation) : undefined].filter((x) => typeof x === "string" && x)
   .join(": ") || "refused";
+/**
+ * Whether `v` is a function, asked one question: `typeof v === "function"`.
+ * @param {unknown} v
+ * @returns {v is Asked}
+ */
+function isAsked(v) {
+  return typeof v === "function";
+}
+/** @typedef {(question: Fields) => unknown} Asked a function the caller hands in, asked one question (`accountFor`, `useCheck`, `transcribe`) */
 
 /* R29: the tier-4 seam. `chain` is the chain settled through tier 3 (before a Drive export's conversion), `wiredTier`
    its tier. Answers `{i2text, chain, wiredTier, aiNote, filled, engine}`: unchanged, with the reason in `aiNote`,
@@ -895,13 +1343,34 @@ const refusalSays = (r) => [r && r.code, r && (r.detail || r.translation)].filte
    answer that is not `ok`, or `useCheck`'s refusal, each an object), that refusal is also answered as given in
    `aiRefusal`, so the caller can answer it as the refusal it is; every other stop is `aiNote` alone, with no
    `aiRefusal` key. Never throws. */
+/**
+ * @template T
+ * @typedef {object} Tier4Extension what the tier-4 seam answers (R29)
+ * @property {T | I2Text | null} i2text the caller's text, or the merged one
+ * @property {Chain | null | undefined} chain
+ * @property {number | null | undefined} wiredTier
+ * @property {string | null} aiNote
+ * @property {number[]} filled
+ * @property {{engine: string, version: string | null} | null} engine
+ * @property {Fields} [aiRefusal] the paying account's or its limits' refusal, as given
+ */
+/**
+ * @template T the caller's text: answered as it was handed in unless a page was filled
+ * @param {unknown} transcription `{member, project?, accounts, useCheck, transcribe, at?}`, handed in at a member's act
+ * @param {{sha?: string, storeName?: string, i2text: T, chain?: Chain | null | undefined, wiredTier?: number | null}} args
+ * @returns {Promise<Tier4Extension<T>>}
+ */
 export async function tier4Extend(transcription, { sha, storeName, i2text, chain, wiredTier }) {
+  /** @type {Tier4Extension<T>} */
   const out = { i2text, chain, wiredTier, aiNote: null, filled: [], engine: null };
-  if (!transcription || typeof transcription !== "object") return out;
+  const asked = /** @type {Fields | null | undefined} the caller's transcription, read member by member (R2: this module's own item) */ (transcription);
+  if (!asked || typeof asked !== "object") return out;
   const pages = tier4Pages(i2text);
+  /** @param {unknown} why */
   const not = (why) => { out.aiNote = word("reading-pipeline.asked_transcribe", { pages: String(describePages(pages)), why: String(why) }); return out; };
+  /** @param {unknown} r */
   const refused = (r) => {
-    if (r && typeof r === "object") out.aiRefusal = r;
+    if (isSome(r) && typeof r === "object") out.aiRefusal = r;
     return not(refusalSays(r));
   };
   if (!pages.length) {
@@ -909,42 +1378,46 @@ export async function tier4Extend(transcription, { sha, storeName, i2text, chain
     return out;
   }
   const { member = null, project = null, accounts = null, credentials = null, useCheck = null, transcribe = null }
-    = transcription;
+    = asked;
   if (!(typeof member === "string" && member))
     return not(word("reading-pipeline.transcribes_member_act"));
   /* R31 (T48): `accounts` when handed; `credentials` only in its place, through T48. */
   const payer = accounts != null ? accounts : credentials;
-  if (!(payer && typeof payer.accountFor === "function"))
+  if (!(isSome(payer) && isAsked(payer.accountFor)))
     return not(word("reading-pipeline.account_pay_checked"));
+  /** @type {unknown} */
   let account;
   try {
     account = await payer.accountFor({ member, act: { kind: TRANSCRIBE_USE, member,
                                                       ...(project != null ? { project } : {}) } });
   } catch { return not(word("reading-pipeline.account_pay_checked")); }
-  if (!(account && account.ok === true)) return refused(account);
+  if (!(isSome(account) && account.ok === true)) return refused(account);
   /* N835 (ai-use R1): the paying owner is spelled from the bare member id, whether `member` was handed bare or
      stamped `member:<id>`; `member:member:<id>` is no owner ai-use can judge. */
   const owner = account.level === "project" ? `project:${account.project}`
     : account.level === "group" ? "group" : `member:${member.startsWith("member:") ? member.slice(7) : member}`;
-  if (typeof useCheck !== "function") return not(word("reading-pipeline.limits_account_pay"));
-  const at = typeof transcription.at === "string" && transcription.at ? transcription.at : new Date().toISOString();
+  if (!isAsked(useCheck)) return not(word("reading-pipeline.limits_account_pay"));
+  const at = typeof asked.at === "string" && asked.at ? asked.at : new Date().toISOString();
   try {
     const limit = await useCheck({ owner, member, use: TRANSCRIBE_USE, at });
     if (limit) return refused(limit);
   } catch { return not(word("reading-pipeline.limits_account_pay")); }
-  if (typeof transcribe !== "function") return not(word("reading-pipeline.set_transcribe"));
+  if (!isAsked(transcribe)) return not(word("reading-pipeline.set_transcribe"));
+  /** @type {unknown} */
   let res;
   try {
     res = await transcribe({ account, capture_sha: sha, store: storeName, pages: [...pages], use: TRANSCRIBE_USE });
   } catch { return not(word("reading-pipeline.reached")); }
-  const r = res && typeof res === "object" ? res : {};
+  /** @type {Fields} */
+  const r = isSome(res) && typeof res === "object" ? res : {};
   if (r.ok !== true) return not(localize("reading-pipeline.index.ai_declined", "the AI declined{reason}", { reason: typeof r.reason === "string" ? ` (${r.reason})` : "" }));
   const engine = typeof r.engine === "string" ? r.engine.trim() : "";
   if (!engine) return not(word("reading-pipeline.answer_name_model"));
   const version = typeof r.version === "string" && r.version.trim() ? r.version.trim() : null;
-  const answered = (Array.isArray(r.pages) ? r.pages : [])
-    .filter((p) => p && Number.isInteger(p.page) && typeof p.text === "string" && glyphCount(p.text) > 0)
-    .map((p) => ({ page: p.page, text: p.text, undetermined: [] }));
+  /** @type {{page: number, text: string, undetermined: never[]}[]} */
+  const answered = [];
+  for (const p of (isList(r.pages) ? r.pages : []))
+    if (isPage(p) && typeof p.text === "string" && glyphCount(p.text) > 0) answered.push({ page: p.page, text: p.text, undetermined: [] });
   const m = mergeTier3Text(i2text, { pages: answered }, pages);
   if (!m.ok) return not(m.why);
   if (!m.filled.length) return not(word("reading-pipeline.returned_text_page"));
@@ -953,12 +1426,17 @@ export async function tier4Extend(transcription, { sha, storeName, i2text, chain
                             calibration: null });
   if (!Array.isArray(part)) return not(word("reading-pipeline.provenance_refused", { detail: String(part.detail) }));
   const replaced = m.filled.filter((p) => !m.appended.includes(p));
-  const held = (m.text.pages || []).filter((p) => p && Number.isInteger(p.page) && !replaced.includes(p.page)
-                                                  && typeof p.text === "string" && glyphCount(p.text) > 0).map((p) => p.page);
+  /* the merged text is never null: the answer handed in is an object */
+  const mergedText = m.text;
+  /** @type {number[]} */
+  const held = [];
+  for (const p of ((mergedText && mergedText.pages) || []))
+    if (isPage(p) && !replaced.includes(p.page) && typeof p.text === "string" && glyphCount(p.text) > 0) held.push(p.page);
   const parts = partsOfChain(chain, held);
   if (!parts) return not(word("reading-pipeline.chain_text_already"));
   const merged = mergedChain([...parts, { pages: m.filled, chain: part }]);
-  if (!Array.isArray(merged)) return not(word("reading-pipeline.provenance_refused", { detail: String(merged.detail) }));
+  /* never null: `mergedChain` answers null only for no parts, and the AI's part is one */
+  if (!Array.isArray(merged)) return not(word("reading-pipeline.provenance_refused", { detail: String(merged && merged.detail) }));
   out.i2text = m.text; out.chain = merged; out.wiredTier = 4;
   out.filled = m.filled; out.engine = { engine, version };
   const say = [word("reading-pipeline.civicsmith_text_recognition", { filled: String(describePages(m.filled)), filled_2: String(m.filled.length === 1
@@ -991,9 +1469,13 @@ export async function tier4Extend(transcription, { sha, storeName, i2text, chain
    N108 (R15, retrieval R25, D-672): a workbook's unit is its SHEET, `sheet-range` at the whole used range its reader
    names (`sheets[].range`, `usedSheetRange` in the xlsx, ods and csv entries); a sheet whose range the reader could
    not name is no unit, never a guessed rectangle. A workbook's defined names and tables are not units here. */
+/**
+ * @param {Fields} u a sheet of the text
+ * @returns {{sheet: string | null, range: string | null}}
+ */
 const sheetRangeOf = (u) => {
   const r = u.range;
-  return r && r.kind === "sheet-range" && typeof r.sheet === "string" && r.sheet && typeof r.range === "string" && r.range
+  return isSome(r) && r.kind === "sheet-range" && typeof r.sheet === "string" && r.sheet && typeof r.range === "string" && r.range
     ? { sheet: r.sheet, range: r.range } : { sheet: null, range: null };
 };
 /* R47 (fix round 9, G134d; K4831 (7)): the closed list of a unit's kinds. A reader's body units are `body`; every other part it
@@ -1002,53 +1484,88 @@ const sheetRangeOf = (u) => {
    the citation with its kind. A part whose kind is not in the list is read as `body`, never dropped. */
 export const UNIT_KINDS = Object.freeze(["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box",
   "speaker_note", "master_text", "cell_note"]);
-const kindOf = (k) => (UNIT_KINDS.includes(k) ? k : "body");
+/**
+ * The kind itself when `UNIT_KINDS` holds it, else `body`: `UNIT_KINDS.includes(k) ? k : "body"`.
+ * @param {unknown} k
+ * @returns {string}
+ */
+const kindOf = (k) => UNIT_KINDS.find((x) => x === k) ?? "body";
 /* A sheet's `lineRows` when it names one 1-based row per line of its text, else null. */
-const lineRowsOf = (sheet, lines) => (sheet && Array.isArray(sheet.lineRows) && sheet.lineRows.length === lines
-  && sheet.lineRows.every(Number.isInteger) ? sheet.lineRows : null);
+/**
+ * @param {unknown} sheet
+ * @param {number} lines
+ * @returns {readonly number[] | null}
+ */
+const lineRowsOf = (sheet, lines) => {
+  const rows = isSome(sheet) ? sheet.lineRows : undefined;
+  return (sheet && isList(rows) && rows.length === lines && rows.every(isInt) ? rows : null);
+};
+/** @param {string} t @returns {number} */
 const linesIn = (t) => { let n = 1; for (let i = t.indexOf("\n"); i >= 0; i = t.indexOf("\n", i + 1)) n++; return n; };
 /* Every unit of the text, before the wire's cap and budget: null when the text has no unit list. */
+/**
+ * @param {I2Text | null | undefined} i2text
+ * @returns {TextUnit[] | null}
+ */
 function allUnitsOf(i2text) {
   if (!i2text) return null;
   /* R47 (G166; K4985): a paragraph a part names in its `paras` (`office-readers` R38: indices into `paragraphs`) is that part's words
      alone, so it is no body unit; its number stays what it was. */
-  const named = new Set();
-  for (const p of Array.isArray(i2text.parts) ? i2text.parts : [])
-    if (p && typeof p === "object" && Array.isArray(p.paras)) for (const n of p.paras) if (Number.isInteger(n) && n >= 0) named.add(n);
+  const named = new Set(/** @type {number[]} */ ([]));
+  for (const p of isList(i2text.parts) ? i2text.parts : [])
+    if (isSome(p) && typeof p === "object" && isList(p.paras)) for (const n of p.paras) if (isInt(n) && n >= 0) named.add(n);
   /* R47 (G166; K4987): a slide's body unit is its `bodyText` (the text outside its text boxes, '' for a box-only slide) when the entry
-     states one, else its `text`. */
-  const arm = (list, kind, fields, skip = null, textOf = (u) => u.text) => (Array.isArray(list) ? list : [])
-    .map((u, i) => (u && typeof u === "object" && typeof textOf(u) === "string" && glyphCount(textOf(u)) > 0 && !(skip && skip.has(i))
-      ? { extent: { kind, ...fields(u, i) }, seq: i, text: textOf(u), kind: "body", ...(u.hidden === true ? { hidden: true } : {}) } : null))
-    .filter(Boolean);
-  const body = Array.isArray(i2text.pages)      ? arm(i2text.pages, "pdf-page",
-        (u, i) => ({ page: Number.isInteger(u.page) ? u.page : i, rect: null }))
-    : Array.isArray(i2text.paragraphs) ? arm(i2text.paragraphs, "doc-para",
-        (u, i) => ({ para: Number.isInteger(u.para) ? u.para : i, run: null }), named)
-    : Array.isArray(i2text.slides)     ? arm(i2text.slides, "slide-shape",
-        (u, i) => ({ slide: Number.isInteger(u.slide) ? u.slide : i, shape: null }), null, (u) => (typeof u.bodyText === "string" ? u.bodyText : u.text))
-    : Array.isArray(i2text.sheets)     ? arm(i2text.sheets, "sheet-range", sheetRangeOf)
+     states one, else its `text`. Each entry the reader lists is a unit when its text holds a glyph, in the list's order. */
+  /**
+   * @param {Entries} list
+   * @param {string} kind
+   * @param {(u: Fields, i: number) => {readonly [member: string]: unknown}} fields
+   * @param {Set<number> | null} [skip]
+   * @param {(u: Fields) => unknown} [textOf]
+   * @returns {TextUnit[]}
+   */
+  const arm = (list, kind, fields, skip = null, textOf = (u) => u.text) => (isList(list) ? list : [])
+    .flatMap((u, i) => (isSome(u) && typeof u === "object" && typeof textOf(u) === "string" && glyphCount(textOf(u)) > 0 && !(skip && skip.has(i))
+      /* `textOf(u)` is a string here, as it was a moment before */
+      ? [{ extent: { kind, ...fields(u, i) }, seq: i, text: String(textOf(u)), kind: "body", ...(u.hidden === true ? { hidden: /** @type {true} */ (true) } : {}) }] : []));
+  /** @type {TextUnit[] | null} */
+  let body;
+  if (isList(i2text.pages)) body = arm(i2text.pages, "pdf-page",
+        (u, i) => ({ page: Number.isInteger(u.page) ? u.page : i, rect: null }));
+  else if (isList(i2text.paragraphs)) body = arm(i2text.paragraphs, "doc-para",
+        (u, i) => ({ para: Number.isInteger(u.para) ? u.para : i, run: null }), named);
+  else if (isList(i2text.slides)) body = arm(i2text.slides, "slide-shape",
+        (u, i) => ({ slide: Number.isInteger(u.slide) ? u.slide : i, shape: null }), null, (u) => (typeof u.bodyText === "string" ? u.bodyText : u.text));
+  else {
+    const sheets = i2text.sheets;
+    body = isList(sheets) ? arm(sheets, "sheet-range", sheetRangeOf)
         .filter((u) => u.extent.sheet !== null)
         /* R47 (G128h): a sheet's unit carries the row of each of its lines, so a hit names its row */
-        .map((u) => { const rows = u.text.length <= CAPTURE_TEXT_UNIT_CAP ? lineRowsOf(i2text.sheets[u.seq], linesIn(u.text)) : null;
+        .map((u) => { const rows = u.text.length <= CAPTURE_TEXT_UNIT_CAP ? lineRowsOf(sheets[u.seq], linesIn(u.text)) : null;
                       return rows ? { ...u, lineRows: rows } : u; })
-    : null;
-  const parts = Array.isArray(i2text.parts) ? i2text.parts : null;
+      : null;
+  }
+  const parts = isList(i2text.parts) ? i2text.parts : null;
   if (!parts) return body;
   const out = body ? [...body] : [];
   /* R11b (fix round 10): the next seq is found by a loop, never by spreading the units into `Math.max`, which overflows the stack for 120,000 units */
   let seq = 0;
   for (const u of out) if (u.seq >= seq) seq = u.seq + 1;
   for (const p of parts) {
-    if (!(p && typeof p === "object" && typeof p.text === "string" && glyphCount(p.text) > 0)) continue;
+    if (!(isSome(p) && typeof p === "object" && typeof p.text === "string" && glyphCount(p.text) > 0)) continue;
     out.push({ extent: { kind: "doc-part", part: typeof p.part === "string" ? p.part : null, ref: typeof p.ref === "string" ? p.ref : null },
-               seq: seq++, text: p.text, kind: kindOf(p.kind), ...(p.hidden === true ? { hidden: true } : {}) });
+               seq: seq++, text: p.text, kind: kindOf(p.kind), ...(p.hidden === true ? { hidden: /** @type {true} */ (true) } : {}) });
   }
   return out;
 }
 /* R47 (G128d): a unit over the cap as consecutive units of the same element, `run` 0, 1, ... in its extent, each broken at a space
    when one is near (`chunksOf`) and stating the words before its seam (`overlap`), so a phrase across a seam is found. A sheet is
    chunked by blocks of whole rows (R41), never here. Each chunk holds its own words of the text (a word split by the seam is one). */
+/**
+ * @template {{readonly text: string, readonly extent: UnitExtent}} U
+ * @param {U} u
+ * @returns {U[]}
+ */
 function chunkedUnit(u) {
   if (u.text.length <= CAPTURE_TEXT_UNIT_CAP || u.extent.kind === "sheet-range") return [u];
   return chunkUnits(u.text).map((c, k) => withOwnWords({ ...u, extent: { ...u.extent, run: k }, text: c.text,
@@ -1056,16 +1573,27 @@ function chunkedUnit(u) {
 }
 /* R47 (G128d): `text` as chunks of at most the cap, `{text, overlap, lead}`: `overlap` the last two words before the seam (what a
    phrase crossing it needs, up to 256 characters), `lead` 1 when the chunk continues a word the chunk before it cut. */
+/**
+ * @param {string} [text] a text (a caller handing its arguments on may leave it out; there is then no text to chunk)
+ * @param {number} [cap]
+ * @returns {{text: string, overlap: string, lead: number}[]}
+ */
 export function chunkUnits(text, cap = CAPTURE_TEXT_UNIT_CAP) {
+  /** @type {string[]} */
   const cs = chunksOf(text, cap);
   return cs.map((t, k) => {
-    if (k === 0) return { text: t, overlap: "", lead: 0 };
+    /* the chunk before is there for every chunk but the first */
     const before = cs[k - 1];
+    if (k === 0 || before === undefined) return { text: t, overlap: "", lead: 0 };
     const words = before.trimEnd().split(/\s+/);
     return { text: t, overlap: words.slice(-2).join(" ").slice(-256), lead: continuesWord(before, t) ? 1 : 0 };
   });
 }
 /* The UTF-8 length of a string, counted without encoding it (the wire charges every unit, and a book is thousands). */
+/**
+ * @param {string} s
+ * @returns {number}
+ */
 export function utf8Length(s) {
   if (s.length < 4096) return utf8Range(s, 0, s.length);
   /* G82: the native encoder counts a long string a slice at a time, into a scratch buffer, with no copy of the string: a slice never ends between the
@@ -1081,6 +1609,12 @@ export function utf8Length(s) {
 }
 const UTF8_SLICE = 16 * 1024, UTF8_ENCODER = new TextEncoder(), UTF8_SCRATCH = new Uint8Array(UTF8_SLICE * 3 + 4);
 /* The UTF-8 length of `s.slice(from, to)`, counted in place (a pair cut at `to` is a lone surrogate there, as in the slice). */
+/**
+ * @param {string} s
+ * @param {number} from
+ * @param {number} to
+ * @returns {number}
+ */
 function utf8Range(s, from, to) {
   let n = 0;
   for (let i = from; i < to; i++) {
@@ -1096,20 +1630,42 @@ function utf8Range(s, from, to) {
    most that. The index path (a held reading read again, a re-read) has no wire, so its caller hands `Infinity` and
    every unit is given; the index's own bound is the caller's (extraction R22). R47 (fix round 9, G128d): a unit over
    CAPTURE_TEXT_UNIT_CAP is carried as its chunks (`chunkedUnit`), a sheet over it as blocks of whole rows (R41), never cut. */
-export function textUnitsFor(i2text, { budget: wireBudget = ACQUIRE_TEXT_UNITS_BUDGET } = {}) {
-  let textUnits = null, textUnitsOverBound = 0, textUnitsSkipped = null;
+/**
+ * @typedef {{first: UnitExtent, first_seq: number, last: UnitExtent, last_seq: number, units: number}} SkippedRun a run of
+ *   consecutive units the wire left out (D-724): its first and last extent and seq, and how many
+ * @typedef {{textUnits: TextUnit[] | null, textUnitsOverBound: number, textUnitsSkipped: SkippedRun[] | null}} TextUnitsAnswer
+ *   the units the wire carries, how many it left out, and the runs they make; no unit list is null
+ */
+/**
+ * @param {unknown} given an I2 text
+ * @param {{budget?: number | undefined}} [options] the bytes the units may spend
+ * @returns {TextUnitsAnswer}
+ */
+export function textUnitsFor(given, { budget: wireBudget = ACQUIRE_TEXT_UNITS_BUDGET } = {}) {
+  const i2text = /** @type {I2Text | null | undefined} the caller's text, read member by member (R2: this module's own item) */ (given);
+  /** @type {TextUnit[] | null} */
+  let textUnits = null;
+  let textUnitsOverBound = 0;
+  /** @type {SkippedRun[] | null} */
+  let textUnitsSkipped = null;
   if (i2text) {
     const units = allUnitsOf(i2text);
     let budget = wireBudget, dropped = 0;
-    const kept = [], runs = [];
+    /** @type {TextUnit[]} */
+    const kept = [];
+    /** @type {SkippedRun[]} */
+    const runs = [];
+    /** @type {SkippedRun | null} */
     let run = null;
+    /** @param {TextUnit} u */
     const skip = (u) => {
       if (run) { run.last = u.extent; run.last_seq = u.seq; run.units++; return; }
       run = { first: u.extent, first_seq: u.seq, last: u.extent, last_seq: u.seq, units: 1 };
       runs.push(run);
     };
-    const sheets = Array.isArray(i2text.sheets) ? i2text.sheets : [];
+    const sheets = isList(i2text.sheets) ? i2text.sheets : [];
     for (const u0 of (units || [])) {
+      /** @type {TextUnit[]} */
       const pieces = u0.extent.kind === "sheet-range" && u0.text.length > CAPTURE_TEXT_UNIT_CAP
         ? sheetBlocks(u0, sheets[u0.seq]).map(({ leadWords = 0, ...b }) => withOwnWords(b, leadWords)) : chunkedUnit(u0);
       for (const u of pieces) {
@@ -1131,8 +1687,13 @@ export function textUnitsFor(i2text, { budget: wireBudget = ACQUIRE_TEXT_UNITS_B
 const SPACE = /\s/;
 /* `\s` as the regular expression has it, by code unit (G82: a word count over a 17 MB text was most of a tick's compute with a
    regular expression to a character): the ASCII white space, and above U+009F the ones `\s` names. */
+/** @param {number} c @returns {boolean} */
 const isSpaceUnit = (c) => c === 0x20 || (c >= 0x9 && c <= 0xd) || (c >= 0xa0 && (c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
   || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff));
+/**
+ * @param {unknown} s a text; anything else holds no word
+ * @returns {number}
+ */
 export function wordsIn(s) {
   if (typeof s !== "string") return 0;
   let n = 0, inWord = false;
@@ -1148,22 +1709,40 @@ export function wordsIn(s) {
    has once: the header a sheet's later block repeats (R41) and the tail of a word a hard cut split (R41's runs). Those units are
    entered here with their own words, so the pieces' words add up to the text's, never past it; any other unit holds `wordsIn` of
    its text. A cut unit holds fewer words than the text had, as R35 states. */
+/** @type {WeakMap<object, number>} */
 const ownWords = new WeakMap();
+/** @param {{readonly text: string}} u @returns {number} */
 const wordsOfUnit = (u) => ownWords.get(u) ?? wordsIn(u.text);
+/**
+ * @template {{readonly text: string}} U
+ * @param {U} u
+ * @param {number} lead the words it continues from the unit before
+ * @returns {U} `u`
+ */
 const withOwnWords = (u, lead) => { ownWords.set(u, Math.max(0, wordsIn(u.text) - lead)); return u; };
 /* The words a chunk of a run adds: the word it continues from the chunk before is not a new one. */
-const continuesWord = (before, chunk) => before.length > 0 && chunk.length > 0 && !SPACE.test(before[before.length - 1]) && !SPACE.test(chunk[0]);
+/** @param {string} before @param {string} chunk @returns {boolean} */
+const continuesWord = (before, chunk) => before.length > 0 && chunk.length > 0 && !SPACE.test(before.charAt(before.length - 1)) && !SPACE.test(chunk.charAt(0));
 
 /* R35: `{words_total, words_read}` of a text that has text units, else null. `words_total` is the words of every unit the
    text has plus the words an OCR region below its floor held (carried as a count on the page, `unread_words`, never
    as text); `words_read` is the words of the units `textUnitsFor` keeps, a unit cut to its cap by the prefix it keeps. They
    are equal when the whole text was read. */
-export function textWordsFor(i2text, keptUnits = undefined, { budget, all: held } = {}) {
+/**
+ * @param {unknown} given an I2 text
+ * @param {readonly {readonly text: string}[] | null | undefined} [keptUnits] the units kept, when the caller has them
+ * @param {{budget?: number | undefined, all?: readonly {readonly text: string}[] | null | undefined}} [options]
+ * @returns {{words_total: number, words_read: number} | null}
+ */
+export function textWordsFor(given, keptUnits = undefined, { budget, all: held } = {}) {
+  /* read as it always was: a text that is not an object throws below, once it has units */
+  const i2text = /** @type {I2Text} the caller's text, read member by member (R2: this module's own item) */ (given);
   const kept = keptUnits !== undefined ? keptUnits : textUnitsFor(i2text, { budget }).textUnits;
   if (!kept) return null;
   const all = held || allUnitsOf(i2text) || [];   /* `held`: the very list `allUnitsOf(i2text)` gave, handed by a caller that has it */
-  const unread = (Array.isArray(i2text.pages) ? i2text.pages : [])
-    .reduce((n, p) => n + (p && Number.isInteger(p.unread_words) && p.unread_words > 0 ? p.unread_words : 0), 0);
+  const unread = (isList(i2text.pages) ? i2text.pages : [])
+    .reduce((n, p) => n + (p && isInt(p.unread_words) && p.unread_words > 0 ? p.unread_words : 0), 0);
+  /** @param {readonly {readonly text: string}[]} units */
   const sum = (units) => units.reduce((n, u) => n + wordsOfUnit(u), 0);
   return { words_total: sum(all) + unread, words_read: sum(kept) };
 }
@@ -1182,7 +1761,8 @@ export function textWordsFor(i2text, keptUnits = undefined, { budget, all: held 
    with a blank line anywhere keeps its paragraphs (a wrapped paragraph is never split), a one-line text is one unit,
    and an HTML page is read by R32's rule. */
 /* R51: a paragraph of an HTML page is its words with the runs of white space one space; the tab that tells a row's cells apart (html.mjs) stays, so a table keeps its columns */
-const squashHtmlRun = (p) => p.replace(/[ \f\v\u00a0\r\n]+/g, " ").replace(/^[ ]+|[ ]+$/g, "");
+/** @param {string} p @returns {string} */
+const squashHtmlRun = (p) => p.replace(/[ \f\v \r\n]+/g, " ").replace(/^[ ]+|[ ]+$/g, "");
 const BLANK_LINE_RUN = /\r?\n[ \t\f\v\u00a0 ]*(?:\r?\n[ \t\f\v\u00a0 ]*)+/;
 function paragraphsOfText(text, html) {
   const visible = html ? visibleTextOfHtml(text) : text;
