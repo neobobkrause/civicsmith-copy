@@ -19,13 +19,17 @@ const PATHS = {
   "case-editor": `/app/case-editor/${P}`, "review-copy": `/app/review-copy/${P}`, ceremony: `/app/ceremony/${P}/${DR}`,
   published: `/app/published/${C}`, imported: "/app/imported/IMP-2026-0001", docket: `/app/docket/${P}/${C}`, "docket-public": `/app/docket-public/${C}`, doorbell: "/app/doorbell",
 };
+/** PATHS' screens, in its order. @type {Array<keyof typeof PATHS>} */
+const IDS = ["case-editor", "review-copy", "ceremony", "published", "imported", "docket", "docket-public", "doorbell"];
+/** @type {Record<string, boolean>} */
 const PUBLIC = { published: true, "docket-public": true, doorbell: true };
+/** @param {string} id */
 const bootOf = (id) => (PUBLIC[id] ? { session: null } : {});
 
 test("R20 every class the module's screens draw is defined by a served stylesheet (the module's real SCREENS compose; control: the check sees an undefined class)", async () => {
   assert.equal(typeof interfacePage(SCREENS), "string");
-  for (const [id, path] of Object.entries(PATHS)) {
-    const p = await open(path, { boot: bootOf(id) });
+  for (const id of IDS) {
+    const p = await open(PATHS[id], { boot: bootOf(id) });
     assert.deepEqual(undefinedIn(p), [], id);
   }
   const q = await open("/app/review", { boot: { session: null, hash: "#grant=SECRET-1" } });
@@ -76,8 +80,8 @@ const holdsNothing = (p) => main(p).querySelectorAll("section").filter((s) => s.
 const zeros = (p) => text(p).match(/(^|[\s·(])0([\s·).,]|$)/g) || [];
 
 test("R20 each screen over an empty fixture shows no empty section and no zero; a screen with nothing draws its one designed empty state naming the first step", async () => {
-  for (const [id, path] of Object.entries(PATHS)) {
-    const p = await open(path, { boot: bootOf(id), plane: EMPTY });
+  for (const id of IDS) {
+    const p = await open(PATHS[id], { boot: bootOf(id), plane: EMPTY });
     assert.deepEqual(holdsNothing(p).map((s) => s.querySelector("h2").textContent), [], `${id}: an empty section`);
     assert.deepEqual(zeros(p), [], `${id}: a zero drawn`);
     assert.deepEqual(undefinedIn(p), [], `${id}: undefined classes`);
@@ -96,6 +100,7 @@ test("R20 each screen over an empty fixture shows no empty section and no zero; 
 
 test("R20 control: a read that failed is still drawn failed, never as empty or dropped (interface-shell R10)", async () => {
   const failed = refusedIn("SOME_REFUSAL", "The plane refused this read.");
+  /** @type {Array<[keyof typeof PATHS, string]>} */
   const cases = [["case-editor", "casedrafts"], ["review-copy", "casedrafts"], ["imported", "importedcases"], ["docket", "docket"], ["published", "publishedcase"], ["ceremony", "publishpreflight"]];
   for (const [id, op] of cases) {
     const p = await open(PATHS[id], { boot: bootOf(id), plane: { ...EMPTY, [op]: failed } });
@@ -104,8 +109,8 @@ test("R20 control: a read that failed is still drawn failed, never as empty or d
 });
 
 test("R20 no labelled field is drawn by hand: every input has its label from the kit's field, and no screen draws a form wrapper or a bare label with help", async () => {
-  for (const [id, path] of Object.entries(PATHS)) {
-    const p = await open(path, { boot: bootOf(id) });
+  for (const id of IDS) {
+    const p = await open(PATHS[id], { boot: bootOf(id) });
     const html = p.root().innerHTML;
     assert.ok(!/class="[^"]*\bcs-form\b/.test(html), `${id}: no cs-form`);
     const m = main(p);

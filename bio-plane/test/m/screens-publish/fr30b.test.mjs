@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { citeimportedAnswer } from "../case-import/fixtures.mjs";
+import { world as citationWorld, V as citationV } from "../citation/fixture.mjs";
+import { citationOps } from "../../../src/citation/index.mjs";
 import { open, main, drew, drewIn, ops, press, last, fill, tick, until, keptKey, answerSign, choose, day, publishedPlane, FINDING, F1, E1, DETAILS, DETAILS_PUBLIC, ok, refusedIn, word, hasWord, COPY, PREFLIGHT, P, C, DR, importedCase, rerunImport, provided, refusalWords, text } from "./fixtures.mjs";
 
 const EDITOR = `/app/case-editor/${P}/${DR}`;
@@ -234,6 +236,17 @@ test("R58 'Re-run this work in your own project' sends rerunstart with the proje
   assert.ok(drew(q, "screen.imported.rerun_refused_already"));
 });
 
+/** R59: citation's real `citeimported` answer for an import and finding that do not spell another team's finding (FND-2026-0032
+ *  under an import id): its refusal, made on a citation world of its own with the question the case-import helper uses. */
+function citeimportedMalformed() {
+  const w = citationWorld({ inquiry: true, members: ["ann", "alice"] });
+  w.inquiry("INQ-2026-0001-q");
+  const q = new URLSearchParams({ inquiry: "INQ-2026-0001-q", import: "e40f9dd652180d7c06125ac9b903e0c85a3fdf176f1bc70ffbc0195c9c59076f",
+    finding: "FND-2026-0032", edition: "1", role: "supports", note: "the audit is public",
+    viewer: citationV("alice"), author: "member:alice", identity: citationV("alice") });
+  return citationOps(w.cit, new URL(`http://x/?${q}`)).citeimported();
+}
+
 test("R59 an accepted import's finding offers 'Rest one of your team's questions on this' and the act sends the declared fields; a non-accepted import offers none, and IMPORTED_NOT_ACCEPTED is drawn by its words", async () => {
   const CITED = ok((await citeimportedAnswer()).answer); // case-import's real citeimported (citation's citation over its accepted import)
   const p = await open(IMP, { plane: { ...IMPORT(true), citeimported: CITED } });
@@ -248,8 +261,10 @@ test("R59 an accepted import's finding offers 'Rest one of your team's questions
   assert.deepEqual(b, { inquiry: "INQ-2026-0001", import: ACCEPTED.import, finding: FIRST, edition: ACCEPTED.edition, role: "supports", note: "It states the schedule." });
   const none = await open(BARE_IMP, { plane: IMPORT(false) });
   assert.ok(!ops(none).includes("citeimported") && !drew(none, "screen.imported.citeimp.head"));
-  /* a refusal the real op gives: the import and finding do not spell another team's finding */
-  const malformed = ok((await citeimportedAnswer({ finding: "FND-2026-0032" })).answer);
+  /* a refusal the real op gives: the import and finding do not spell another team's finding. citation's real `citeimported`, driven
+     on a citation world of its own as case-import's `citeimportedAnswer` builds it (that helper now refuses to build a pair that
+     spells no finding, so the op is reached directly; ARCH's correction (b) to this conversion) */
+  const malformed = ok(citeimportedMalformed());
   const bad = await open(IMP, { plane: { ...IMPORT(true), citeimported: malformed } });
   fill(bad, { "im-ci-q-0": "INQ-2026-0001" });
   pick(bad, "im-ci-role-0", "cuts_against");
