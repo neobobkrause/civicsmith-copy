@@ -19,14 +19,32 @@ const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "strin
 const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
 const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" }, stage: { value: "paid" },
   basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } };
+/** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
+ *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const at = (v, ...path) => {
+  let x = v;
+  for (const k of path) {
+    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = /** @type {{readonly [member: string]: unknown}} a request's body to this entry, an error it caught, a row of its own storage or a notice item's words, read by member (R2) */ (x)[k];
+  }
+  return x;
+};
+/** A value the code below calls or calls a member of: null or absent, it throws the `TypeError` doing so threw.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => { if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (${what})`); return v; };
+
+/** @param {string} id */
 const info = (id) => ["---", "id: " + id, "object_type: information", "schema: information@1", "group: test-group", 'title: "ledger"', "current_state: collected", "prior_state: null",
   'created: "2026-09-27T00:00:00Z"', 'last_updated: "2026-09-27T00:00:00Z"', "references: []", "state_history: []", "criticality: supporting", "---", "", "## Summary", "", "A ledger.", ""].join("\n");
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class G55Plane extends Store {
   #fired = 0;
   #held = 0;
+  /** @type {((value?: unknown) => void) | null} the gate's release, once the gate is made */
   #release = null;
+  /** @type {Promise<unknown>} */
   #gate = new Promise((r) => { this.#release = r; });
   async alarm() {
     this.#fired++;
@@ -34,14 +52,17 @@ export class G55Plane extends Store {
     if (this.#fired > through) { this.#held++; await this.#gate; }
     await super.alarm();
   }
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url), p = url.pathname;
     if (!p.startsWith("/g55/")) return super.fetch(req);
     try { return json(await this.g55(p.slice(5), url, req.method === "POST" ? await req.json() : {})); }
-    catch (e) { return json({ error: String((e && e.stack) || e).slice(0, 1500) }, 500); }
+    catch (e) { return json({ error: String((e && at(e, "stack")) || e).slice(0, 1500) }, 500); }
   }
+  /** @param {string} step @param {URL} url @param {unknown} a the request's body */
   async g55(step, url, a) {
     const ctx = this.ctx, sql = ctx.storage.sql, record = recordOf(ctx), c = calculationsOf(ctx);
+    /** The first row a statement reads, as the object's own storage holds it. @param {string} s @param {...unknown} b @returns {unknown} */
     const one = (s, ...b) => [...sql.exec(s, ...b)][0];
     if (step === "seed") {
       record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin");
@@ -54,7 +75,7 @@ export class G55Plane extends Store {
         if (!r.ok) throw new Error("identifier " + JSON.stringify(r));
       }
       const parts = ["payer,payee,amount\n"];
-      for (let i = 0; i < a.rows; i++) parts.push("P001,P002," + ((i % 97) + 1) + "\n");   /* every row resolves: every row is a fact */
+      for (let i = 0; i < Number(at(a, "rows")); i++) parts.push(   /* `<` against a number reads it as Number does */"P001,P002," + ((i % 97) + 1) + "\n");   /* every row resolves: every row is a fact */
       const text = parts.join(""), bytes = new TextEncoder().encode(text), capSha = sha256HexSync(text), id = "INFO-2026-0001-doc";
       const r = promotionOf(ctx).promote({ bundleId: id, base: null, snapKey: "k1", author: BOB,
         files: [{ path: "bundle.md", text: info(id) }, { path: "snapshots/doc.csv", blobSha: capSha, bytes: bytes.byteLength },
@@ -63,7 +84,7 @@ export class G55Plane extends Store {
             capture: { method: "acquire", grade: "B", actor_class: "session", sha256: capSha, encoding: "utf8", bytes: bytes.byteLength }, origin: { kind: "named_request" } }] }) }],
         meta: { object_type: "information" }, register: [{ sha256: capSha, path: "snapshots/doc.csv", encoding: "utf8", bytes: bytes.byteLength }] });
       if (!r.ok) throw new Error("promote " + JSON.stringify(r).slice(0, 400));
-      await record.evidenceStore().put(capSha, bytes);
+      await present(record.evidenceStore(), "record.evidenceStore()").put(capSha, bytes);
       const m = contentOf(ctx).mint({ bundleId: id, captureSha: capSha, extent: { kind: "document" }, mintedBy: BOB });
       if (!m.ok) throw new Error("mint " + JSON.stringify(m).slice(0, 400));
       const t = await c.declareTable({ source: m.content_id, schema: { fields: FIELDS }, header: FIELDS.map((f) => f.name), roles: ROLES, by: BOB });
@@ -80,13 +101,14 @@ export class G55Plane extends Store {
     if (step === "state") {
       const facts = one("SELECT COUNT(*) AS n, COUNT(DISTINCT source_row) AS d FROM money_facts");
       const rec = one("SELECT state, next_row, attempts, rows_total FROM calc_ingests ORDER BY rowid DESC LIMIT 1") || null;
-      const open = one("SELECT COUNT(*) AS n FROM money_ingests WHERE open=1").n, marked = one("SELECT COUNT(*) AS n FROM money_ingests").n;
+      const open = at(one("SELECT COUNT(*) AS n FROM money_ingests WHERE open=1"), "n"), marked = at(one("SELECT COUNT(*) AS n FROM money_ingests"), "n");
       const items = noticeProducersOf(ctx).noticeItems({ member: "bob", viewer: BOB, identity: BOB, now: Date.now() }).items.filter((i) => i.kind.startsWith("ingest-"));
       const now = Date.now();
-      return { now, ingestDue: c.ingestDue(now), ingestWake: c.ingestWake(now), facts: facts.n, distinctRows: facts.d, record: rec, openMarkers: open, markers: marked, alarm: await ctx.storage.getAlarm(), firings: this.#fired, held: this.#held,
-        notices: items.map((i) => ({ id: i.id, kind: i.kind, text: i.text ?? i.says ?? null })) };
+      return { now, ingestDue: c.ingestDue(), ingestWake:   /* `ingestDue` takes no argument */ c.ingestWake(now), facts: at(facts, "n"), distinctRows: at(facts, "d"), record: rec, openMarkers: open, markers: marked, alarm: await ctx.storage.getAlarm(), firings: this.#fired, held: this.#held,
+        notices: items.map((i) => ({ id: i.id, kind: i.kind, text: at(i, "text") ?? at(i, "says") ?? null })) };
     }
-    if (step === "release") { this.#release(); return { released: true }; }
+    if (step === "release") { present(this.#release, "this.#release")(); return { released: true }; }
+
     throw new Error("no step " + step);
   }
 }
