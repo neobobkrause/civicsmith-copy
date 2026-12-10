@@ -6,15 +6,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, openIn, planIn, optionOn, refusalSentence } from "./world-D.mjs";
-import { open, main, text, ops, press, last, ok, button, fill, choose, refusedIn, beside, W, D, hasWord, DATA_PLANE, ROUTES, PLAN, PLAN_ID, DET } from "./page.mjs";
+import { open, main, text, ops, press, last, ok, button, fill, choose, refusedIn, beside, W, D, hasWord, DATA_PLANE, ROUTES, PLAN, PLAN_ID, DET, NOW, TODAY } from "./page.mjs";
 
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 const two = (a, b) => `${W(a)} ${W(b)}`;
-const TODAY = new Date().toISOString().slice(0, 10);
-const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+/* a day `n` days from the page's clock (`page.mjs`' `NOW`), never the wall clock */
+const inDays = (n) => new Date(NOW + n * 86400000).toISOString().slice(0, 10);
 const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.getAttribute("value"));
 const body = (p, op) => { const b = { ...last(p, op).body }; delete b.reason; return b; };
 

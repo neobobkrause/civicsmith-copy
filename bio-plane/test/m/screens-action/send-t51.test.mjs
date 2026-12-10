@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, filingIn, openIn, answeredAs } from "./world-C.mjs";
 import { actionDoc } from "./world.mjs";
-import { SCREENS, open, main, text, ops, press, last, ok, refusedIn, button, beside, fill, W, D, hasWord, DATA_PLANE, PLAN_ID, ACTION, ACTION_ID, FILING, FILINGS, READ, STAKE, draft, ROUTES, PROJECT } from "./page.mjs";
+import { SCREENS, open, main, text, ops, press, last, ok, refusedIn, button, beside, fill, W, D, hasWord, DATA_PLANE, TODAY, PLAN_ID, ACTION, ACTION_ID, FILING, FILINGS, READ, STAKE, draft, ROUTES, PROJECT } from "./page.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
 import { writingHelpDraftHeld } from "../wizard-scripts/fixtures.mjs";
@@ -167,7 +167,7 @@ test("R42 (B16 a): after the approval lands the release is said once, by key, wi
   await approve(q);
   assert.equal(last(q, "filingapprove").body.release[0].reason, "Rewritten in the next draft.");
   const handle = q.me && q.me.handle ? q.me.handle : null;
-  if (handle) assert.ok(text(q).includes(W("screen.start-send.release.done", { who: handle, date: D(new Date().toISOString().slice(0, 10)), reason: "Rewritten in the next draft." })));
+  if (handle) assert.ok(text(q).includes(W("screen.start-send.release.done", { who: handle, date: D(TODAY), reason: "Rewritten in the next draft." })));
   assert.ok(text(q).includes("Rewritten in the next draft."), "the reason is kept beside the approval");
 });
 

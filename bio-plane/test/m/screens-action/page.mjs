@@ -46,7 +46,12 @@ export async function choose(p, id, value) {
 /** The member who may read and not act: no capability. */
 export const READER = { ...MEMBER, capabilities: [] };
 
-export const open = (path, plane = {}, o = {}) => boot({ screens: SCREENS, plane, path, ...o });
+/** The time, in milliseconds, a page `open` boots starts its clock at: the fixtures' own day, never the wall clock, so a date a
+    fixture states as still to come stays to come whatever day the tests run (interface-shell's `boot` `now`). */
+export const NOW = Date.parse("2026-11-10T12:00:00Z");
+/** The day `NOW` falls on, as an ISO date. */
+export const TODAY = new Date(NOW).toISOString().slice(0, 10);
+export const open = (path, plane = {}, o = {}) => boot({ screens: SCREENS, plane, path, now: NOW, ...o });
 /** The path's steps, as the kit draws them (a link or span per earlier step, the current page last). */
 export const crumbs = (p) => main(p).querySelector("nav.cs-crumbs").children.filter((e) => e.localName !== "i").map((e) => e.textContent.trim());
 export const main = (p) => p.doc.getElementById("cs-main");
