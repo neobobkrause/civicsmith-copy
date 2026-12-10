@@ -1244,9 +1244,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2840,
+      "bytes": 2889,
       "header": null,
-      "lines": 30,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -1383,6 +1383,11 @@
           "subject": "Release's fresh-build change during the conversion purpose —",
           "line": 30,
           "key": "process/decisions/owner.md§release s fresh build change during the conversion"
+        },
+        {
+          "subject": "Model and effort — owner/model-and-effort.md",
+          "line": 31,
+          "key": "process/decisions/owner.md§model and effort owner model and effort md"
         }
       ]
     },
@@ -1591,6 +1596,22 @@
           "subject": "Lanes and the canon",
           "line": 1,
           "key": "Lanes and the canon"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/model-and-effort.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Model and effort",
+          "line": 1,
+          "key": "Model and effort"
         }
       ]
     },
