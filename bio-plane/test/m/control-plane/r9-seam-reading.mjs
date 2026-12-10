@@ -53,7 +53,7 @@ import { WRAP, readCalls, doCalls } from "./wrap-entry.mjs";
  * @property {Miniflare} mf
  * @property {OcrMember} ocr
  * @property {Map<string, Upstream>} upstream
- * @property {(url: string, init?: RequestInit) => Promise<MfResponse>} plane
+ * @property {(url: string, init?: RequestInit<{}>) => Promise<MfResponse>} plane
  * @property {(auth: Auth, op: string, query?: {[k: string]: unknown}, body?: unknown, extra?: {[name: string]: string}) => Promise<Called>} call
  * @property {() => Promise<Auth>} founder
  * @property {(handle: string) => Promise<Auth>} person
@@ -111,6 +111,10 @@ const namespace = (v) => { if (!isNamespace(v)) throw new TypeError("ns.idFromNa
  * @param {MfHeaders} headers @returns {Counted}
  */
 const countedOf = (headers) => ({ headers: { get: (/** @type {string} */ name) => headers.get(name) } });
+/** The headers of a request or an answer as one record: each part's members in turn, a later member over an earlier one of the same name (what a spread of the parts into one object writes).
+ * @param {...{readonly [name: string]: string}} parts
+ */
+const headersOf = (...parts) => Object.fromEntries(parts.flatMap((p) => Object.entries(p)));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLANE = join(HERE, "../../../src/plane/index.mjs");
@@ -244,7 +248,7 @@ export function ocrMember({ perCall = 1, down = () => false, killPages = [] } = 
     const inside = req.headers.get("x-r9-in-request") === "1";
     log.push({ inside, pages: [...pagesOf(get(b, "pages") || [])] });
     /** @param {unknown} body @param {number} [status] @param {{[name: string]: string}} [headers] */
-    const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+    const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: headersOf({ "content-type": "application/json" }, headers) });
     // fixtures-generic: R9_CALL_INSIDE_A_REQUEST (the double fails any call made inside a request with a code of its own: the finding the walk looks for)
     if (inside) return json({ ok: false, reason: "R9_CALL_INSIDE_A_REQUEST" }, 500);
     // fixtures-generic: R9_DOWN (fault injection: the member is down, with a code of its own)
@@ -402,15 +406,15 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
   });
   const w = { mf, ocr, upstream };
   live.push(w);
-  /** @param {string} url @param {RequestInit} [init] */
+  /** @param {string} url @param {RequestInit<{}>} [init] */
   const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
   /** @param {Auth} auth @param {string} op @param {{[k: string]: unknown}} [query] @param {unknown} [body] @param {{[name: string]: string}} [extra] @returns {Promise<Called>} */
   const call = async (auth, op, query = {}, body = undefined, extra = {}) => {
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const q = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) q.set(k, String(v));
-    const res = await plane(`/api/?${q}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json", ...extra },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const headers = headersOf(auth, { "content-type": "application/json" }, extra);
+    const res = body === undefined ? await plane(`/api/?${q}`, { method: "GET", headers }) : await plane(`/api/?${q}`, { method: "POST", headers, body: JSON.stringify(body) });
     return { status: res.status, body: await res.json(), calls: readCalls(countedOf(res.headers)), res };
   };
   /** @type {Auth | null} */
@@ -450,7 +454,7 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
   /* the capture screen's two acts: the upload, then the filing of the document the upload answered (the promote) */
   /** @param {Auth} auth @param {Uint8Array} bytes @param {UploadHow} [how] @returns {Promise<Upload>} */
   const upload = async (auth, bytes, { name = "doc.bin", type = "application/octet-stream", statement = name, headers = {} } = {}) => {
-    const res = await plane(`/api/?${new URLSearchParams({ op: "captureupload", statement, name, type })}`, { method: "POST", headers: { ...auth, ...headers }, body: bytes });
+    const res = await plane(`/api/?${new URLSearchParams({ op: "captureupload", statement, name, type })}`, { method: "POST", headers: headersOf(auth, headers), body: bytes });
     const body = await res.json();
     return { status: res.status, body, result: get(body, "result"), calls: readCalls(countedOf(res.headers)), res };
   };
@@ -465,8 +469,10 @@ export function world({ tag, ocr = ocrMember(), bindings = {}, serviceBindings =
   const owed = async (sha) => {
     const a = await call(await founder(), "owedwork", { sha });
     const r = get(a.body, "result") ?? a.body;
+    /** @type {Owed} the rows (`owed`) as a list, written over the answer's members below */
+    const rows = { rows: Array.isArray(get(r, "owed")) ? listOf(get(r, "owed")) : [] };
     /** @type {Owed} */
-    const o = { ...rec(r), rows: Array.isArray(get(r, "owed")) ? listOf(get(r, "owed")) : [] };
+    const o = { ...rec(r), ...rows };
     return o;
   };
   /** @param {Auth} auth @param {string} sha @returns {Promise<unknown>} */
