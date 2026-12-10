@@ -7,8 +7,7 @@ import { releaseNoticeStatement, NS_RELEASE_NOTICE } from "../../../src/sshsig.m
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
 import { signIn, fileDocument, resultOf } from "./door.mjs";
 /** @import { World, Member } from './door.mjs' */
-/** @import { RecipeWorld, RecipeSlots } from './recipes.mjs' */
-/** @import { StoreWorldOptions } from './fixtures.mjs' */
+/** @import { StoreWorldOptions, RecipeWorld, RecipeSlots, OwedOptions, Owed, Lapsed, Delivery, ReleaseNoticed } from './fixtures.mjs' */
 
 /** The release key a world made with `releaseKeys: true` verifies a notice against (the private half is a test's, `BIOKEY-RAW1` seed of 32 bytes). @type {string} */
 export const WORLD_RELEASE_KEY = `BIOKEY-RAW1.bio-release.${Buffer.from(new Uint8Array(32).map((_, i) => (i * 41 + 9) % 256)).toString("base64")}`;
@@ -45,16 +44,16 @@ export function worldDelivery(world) {
     let project = ld.state && typeof ld.state.project === "string" ? ld.state.project.trim() : "";
     if (!project) {
       const shell = await cap.heldAt({ sha256: ld.primarySha, viewer: opener });
-      project = shell && shell.held === true && shell.copy && typeof shell.copy.project === "string" ? shell.copy.project : "";
+      project = shell && "held" in shell && shell.held === true && shell.copy && typeof shell.copy.project === "string" ? shell.copy.project : "";
     }
     /** @param {string} document the document filed or linked @param {string} filed the project it is filed under (empty: none) */
     const done = async (document, filed) => {
       if (ld.state && ld.state.fetch_pending && typeof cap.recordFetchDone === "function")
-        await cap.recordFetchDone({ session, document, opener, project: filed || null, at: new Date(world.now()).toISOString() });
+        await cap.recordFetchDone({ session, document, opener, project: filed || null, at: new Date(Number(world.now())).toISOString() });
     };
     if (answer.existed === true) {
       const held = await cap.heldAt({ sha256: sha, viewer: opener });
-      if (held && held.held === true && held.copy && held.copy.document) { await done(held.copy.document, held.copy.project || project); return { ok: true, bundleId: held.copy.document, existed: true }; }
+      if (held && "held" in held && held.held === true && held.copy && held.copy.document) { await done(String(held.copy.document), String(held.copy.project || project)); return { ok: true, bundleId: held.copy.document, existed: true }; }
     }
     const as = await signIn(world, member);
     const title = (doc.reading && doc.reading.title) || String(doc.locator || "A capture");
@@ -79,21 +78,10 @@ export function olderInstallation(makeWorld, opts = {}) {
 
 /** @type {number} */
 const SOURCE_BYTES = 17_400_000;
-/**
- * What `owed` parks: the source's address, the bytes it declares, the project the capture is filed under (absent or null: none), the
- * bytes it then serves as the file, and its media type; `lapsed` also takes how far the clock moves (`by`, ms).
- * @typedef {Object} OwedOptions
- * @property {string} [address]
- * @property {number} [bytes]
- * @property {string | null} [project]
- * @property {string | Uint8Array} [body]
- * @property {string} [type]
- * @property {number} [by]
- */
 /** R19: a capture owed, by the real act: the source at `address` declares `bytes` (too large to wait for), so `as`'s real `acquire` parks it as an owed fetch and answers `fetch_pending`. The
  *  world's `deliver` (or none: it stays owed for ever) decides what the next tick does. The source then serves `body` as the file. Answers `{address, bytes, session, pending, listed}`
  *  (`listed` the member's open captures as the owner answers them; unstated: its parts are the acts' answers).
- *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [options] @returns {Promise<Owed>} */
 export async function owed(world, as, { address = "https://www.govinfo.gov/content/pkg/BUDGET-2021-APP/pdf/BUDGET-2021-APP.pdf", bytes = SOURCE_BYTES, project = null,
                                        body = "%PDF-1.4\n1 0 obj << /Title (Budget) >> endobj\n", type = "application/pdf" } = {}) {
   let parked = true;
@@ -109,7 +97,7 @@ export async function owed(world, as, { address = "https://www.govinfo.gov/conte
 /** R19: a session that left the list, by the store's own clock: a capture owed (`owed`), then the world's clock moved past what the store keeps a session for (`OWED_SESSION_TTL_MS`,
  *  or `by` ms), the scheduler's firing run at the new instant. The member's session locks with so long an idle, so she is signed in again. Answers `{...owed, as, after}`: `as` the fresh
  *  session, `after` her open captures now (unstated, as `owed`'s answer is).
- *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [o] */
+ *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [o] @returns {Promise<Lapsed>} */
 export async function lapsed(world, as, o = {}) {
   const made = await owed(world, as, o);
   await world.tick(o.by ?? OWED_SESSION_TTL_MS + 60_000);
@@ -120,7 +108,7 @@ export async function lapsed(world, as, o = {}) {
 /** R19: a capture owed and delivered, by the real alarm: a world made with `deliver: true` (`worldDelivery`) runs the owed fetch on a tick (up to four); the real `owedFetch` makes the capture, hands the
  *  delivery its document and drops the session. Answers `{...owed, as, after, copy}`: `copy` is `heldat`'s answer for the address (the document the delivery filed; unstated,
  *  as `owed`'s answer is).
- *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [o] */
+ *  @param {RecipeWorld} world @param {Member} as @param {OwedOptions} [o] @returns {Promise<Delivery>} */
 export async function delivered(world, as, o = {}) {
   /** @type {RecipeWorld & RecipeSlots} the same world, with the slots `storeWorld` keeps on it */
   const slots = world;
@@ -142,7 +130,7 @@ export async function delivered(world, as, o = {}) {
  *  clock moves two days so the check runs and stores it. Needs `storeWorld({ releaseKeys: true })`. `as` is an administrator, who reads it (`updatenotice`). The session lapses with the
  *  idle, so she is signed in again. Answers `{notice, as, read}`: `read` her `updatenotice` (unstated: it is the owner's answer).
  *  @param {RecipeWorld} world @param {Member} as
- *  @param {{version?: string, date?: string, security?: boolean, manifest?: string, notes?: {members: string, administrators: string, must_do: string}, key?: string}} [options] */
+ *  @param {{version?: string, date?: string, security?: boolean, manifest?: string, notes?: {members: string, administrators: string, must_do: string}, key?: string}} [options] @returns {Promise<ReleaseNoticed>} */
 export async function releaseNotice(world, as, { version = "0.85.0", date = "2026-10-14", security = false, manifest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
                                                   notes = { members: "Searching is faster.", administrators: "You decide when to update.", must_do: "" }, key = WORLD_RELEASE_KEY } = {}) {
   /** @type {RecipeWorld & RecipeSlots} the same world, with the slots `storeWorld` keeps on it */
