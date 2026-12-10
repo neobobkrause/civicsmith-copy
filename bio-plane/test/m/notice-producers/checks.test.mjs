@@ -5,8 +5,10 @@ import { world, ANN } from "../people/fixture.mjs";
 import { producers, fresh, reader, ofKind, sentences, texts, JUDGMENT, snapshot, hintFailures } from "./fixture.mjs";
 import { TAKE_UP, NOTICED_LABEL, HINT_MARK } from "../../../src/notice-producers/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { FixtureStorage } from "../standards/fixture.mjs" */
 
 const NOW = "2026-10-06T12:00:00Z";
+/** @param {string} from @param {string} to */
 const span = (from, to) => ({ from, to });
 const BOSS = "member:boss";
 
@@ -19,8 +21,10 @@ function door(w, { fenced = false } = {}) {
   w.line("oversees", office, co, span("2000-01-01", "2030-01-01"));
   return { p };
 }
-const shipped = (w) => w.p.listChecks({ viewer: ANN }).checks.find((c) => c.machine && c.name === "revolving door");
+const shipped = (w) => w.p.listChecks({ viewer: ANN }).checks.find((/** @type {{machine?: unknown, name?: unknown}} */ c) => c.machine && c.name === "revolving door");
+/** @param {number} rate */
 const gate = (w, rate) => w.p.recordCheckGate({ check: shipped(w).check, version: 1, goldSet: "desk gold set", falseAlarmRate: rate, by: BOSS });
+/** @param {{st: FixtureStorage}} w @param {string} project @param {string} member */
 const join = (w, project, member) => w.st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, created, updated)
   VALUES (?,?,?,?,?)`, project, member, "joined", NOW, NOW);
 function setup({ fenced = false } = {}) {
@@ -43,9 +47,14 @@ test("R2 R9: a closed gate raises no item and counts none; once the gate is reco
   const r = read("ann", { now: NOW });
   const items = ofKind(r, "interest-check-noticed");
   assert.equal(items.length, 1);
-  const results = w.p.checkResults({ viewer: ANN }).checks[0].results;
+  const answered = w.p.checkResults({ viewer: ANN });
+  assert.ok("checks" in answered, JSON.stringify(answered));
+  const [check] = answered.checks;
+  assert.ok(check && "results" in check, JSON.stringify(answered));
+  const [result] = check.results;
   const it = items[0];
-  assert.equal(it.id, `FINDING::interest-check-noticed::${shipped(w).check}::${results[0].result_id}`);
+  assert.ok(result && it);
+  assert.equal(it.id, `FINDING::interest-check-noticed::${shipped(w).check}::${result.result_id}`);
   assert.equal(it.class, "FINDING");
   assert.equal(it.label, NOTICED_LABEL);
   assert.equal(it.layer, "hypothesis");
@@ -57,11 +66,14 @@ test("R2: the detail states the check's data-defined condition, its denominator 
   const { w, read } = setup();
   gate(w, 0.1);
   const it = ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0];
+  assert.ok(it);
+  const { denominator, derivation } = it.basis;
   assert.deepEqual(it.basis.condition, shipped(w).condition);
   assert.ok(it.detail.includes(JSON.stringify(shipped(w).condition)), "the condition, stated in the detail");
-  assert.equal(it.basis.denominator.label, shipped(w).denominator);
+  assert.ok(denominator && typeof denominator === "object" && "label" in denominator, JSON.stringify(denominator));
+  assert.equal(denominator.label, shipped(w).denominator);
   assert.match(it.detail, new RegExp(shipped(w).denominator));
-  assert.ok(Array.isArray(it.basis.derivation.rows) && it.basis.derivation.rows.length === 3, "every row it rests on");
+  assert.ok(derivation && typeof derivation === "object" && "rows" in derivation && Array.isArray(derivation.rows) && derivation.rows.length === 3, "every row it rests on");
   assert.equal(it.subject.kind, "interest_check_result");
   assert.notEqual(it.subject.kind, "person");
   for (const s of sentences(it)) assert.doesNotMatch(s, JUDGMENT, s);
@@ -95,10 +107,11 @@ test("R2: switched off for a project, a check raises nothing there; a group-wide
   gate(w, 0.1);
   const Q = w.dw.project("ann");
   const it = ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0];
+  assert.ok(it);
   assert.deepEqual(it.basis.projects, [P, Q].sort());
   assert.deepEqual(it.case.ancestors.map((a) => a.id).sort(), [P, Q].sort());
   w.p.switchCheck({ check: shipped(w).check, project: P, on: false, by: ANN });
-  assert.deepEqual(ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0].basis.projects, [Q]);
+  assert.deepEqual(ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0]?.basis.projects, [Q]);
   w.p.switchCheck({ check: shipped(w).check, project: Q, on: false, by: ANN });
   assert.deepEqual(ofKind(read("ann", { now: NOW }), "interest-check-noticed"), []);
   /* a member joined only to the switched-off project gets none */
@@ -123,6 +136,7 @@ test("R8: an interest-check item offers only taking it up as a hunch or hypothes
   const before = snapshot((q) => w.st.sql.exec(q));
   const it = ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0];
   assert.deepEqual(snapshot((q) => w.st.sql.exec(q)), before, "nothing written");
+  assert.ok(it);
   assert.deepEqual(it.options, [TAKE_UP]);
   assert.ok(!it.options.some((o) => /cite|grade|finding|conclude/i.test(o.id)));
   assert.equal(it.basis.gate, "open");
@@ -150,9 +164,10 @@ test("R11: an interest-check item is marked \"Hint · machine work\" in its summ
   gate(w, 0.1);
   assert.equal(HINT_MARK, word("mark.hint.label"));
   const it = ofKind(read("ann", { now: NOW }), "interest-check-noticed")[0];
+  assert.ok(it);
   assert.deepEqual(hintFailures(it, HINT_MARK), []);
   assert.equal(it.summary, `Hint · machine work: a pattern the check "revolving door" finds in held facts`);
-  assert.equal(it.options[0].label, word("notice-producers.label.take_hint_hunch"));
+  assert.equal(it.options[0]?.label, word("notice-producers.label.take_hint_hunch"));
   assert.equal(it.label, "noticed");
   assert.equal(it.kind, "interest-check-noticed");
   assert.match(it.id, /^FINDING::interest-check-noticed::CHK-[^:]+::[^:]+$/);
@@ -161,9 +176,10 @@ test("R11: an interest-check item is marked \"Hint · machine work\" in its summ
 test("R2 R7 (D54; N822, K2408): an administrator at a hidden project's EXISTENCE is told nothing of its contents: no interest-check item for that project, which is never asked about for them; the control: joined, the same administrator receives it", () => {
   const { w, P } = setup();
   gate(w, 0.1);
+  /** @type {unknown[][]} */
   const asked = [];
   const people = { listChecks: (a) => w.p.listChecks(a), checkResults: (a) => { asked.push([a.viewer, a.project]); return w.p.checkResults(a); } };
-  const read = (m) => reader(fresh(w.host, { membership: w.membership, people, duties: w.duties })).read(m, { now: NOW });
+  const read = (/** @type {string} */ m) => reader(fresh(w.host, { membership: w.membership, people, duties: w.duties })).read(m, { now: NOW });
   assert.equal(w.membership.sight(P, BOSS), "existence", "boss, an administrator, sees only that the hidden project exists");
   const r = read("boss");
   assert.deepEqual(ofKind(r, "interest-check-noticed"), []);

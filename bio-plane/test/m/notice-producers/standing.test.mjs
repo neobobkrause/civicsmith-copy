@@ -6,15 +6,18 @@ import assert from "node:assert/strict";
 import { answersWorld, V } from "../answers/fixture.mjs";
 import { producers, reader, ofKind, sentences, notHintFailures } from "./fixture.mjs";
 import { HINT_MARK, NoticeProducers } from "../../../src/notice-producers/index.mjs";
+/** @import { AnswersWorld } from "../answers/fixture.mjs" */
 
 const BOB = V("bob");
 const KIND = "standing-answer";
+/** @param {AnswersWorld} w @param {string} d */
 const day = (w, d) => w.at(`${d}T15:00:00.000Z`);
 
 /* bob's standing question, its first run, then `finds` new budget documents, each found by its own day's run. */
 async function setup(finds = 1) {
   const w = answersWorld();
   const q = w.a.standingQuestionSet({ author: BOB, question: "Anything new on the budget?", query: "title:budget", cadence: "daily", ends: "2026-12-31" });
+  if (!q || !("id" in q)) throw new Error(JSON.stringify(q));
   await w.a.standingTick(w.clock.now);
   for (let i = 1; i <= finds; i++) {
     w.document(`budget ${i}`, { title: `Budget ${i}` });
@@ -38,7 +41,9 @@ test("R4: one FINDING standing-answer per run that found something new, keyed by
     assert.equal(it.subject.id, q.id);
     assert.equal(it.label, word("answers.machine_work_standing"), "labelled as the assistant's machine work");
     assert.equal(it.by, "the assistant's");
-    assert.equal(it.basis.finds.ids.length, 1);
+    const finds = it.basis.finds;
+    assert.ok(finds && "ids" in finds && Array.isArray(finds.ids), JSON.stringify(finds));
+    assert.equal(finds.ids.length, 1);
     assert.match(it.detail, /1 new find/);
   }
   for (const m of ["carol", "alice"]) assert.deepEqual(ofKind(read(m, { now: w.clock.now }), KIND), [], m);
@@ -56,6 +61,7 @@ test("R4: told once: raised once per run and never repeated (a later read answer
 test("R4: the detail names the new finds and the answer as answers holds it, or what held the AI half back, in plain words", async () => {
   const { w, read } = await setup(1);
   const it = ofKind(read("bob", { now: w.clock.now }), KIND)[0];
+  assert.ok(it);
   assert.deepEqual(it.basis.held_back, { condition: "switch_off", switch: "copy" });
   assert.equal(it.basis.answer, null);
   assert.match(it.detail, /did not answer, because the assistant's half of standing questions is switched off in your team's Civicsmith/);
@@ -72,6 +78,7 @@ test("R4: the detail names the new finds and the answer as answers holds it, or 
     entries: [{ question: { id: "STQ-1", question: "q?" }, run: 7, at: "2026-10-07T15:00:00Z", finds: { ids: ["a", "b"] },
                 answer: { sentences: [{ text: "A new budget document is held." }, null] }, held_back: null, withheld: [], label: word("answers.machine_work_standing") }] }) } });
   const a = ofKind(reader(n).read("bob", { now: w.clock.now }), KIND)[0];
+  assert.ok(a);
   assert.match(a.detail, /2 new finds; the assistant's answer: A new budget document is held\./);
 });
 
@@ -79,7 +86,7 @@ test("R4: answers' pages are followed to their bound, and a cut is stated in fac
   const { w } = await setup(0);
   const { fresh } = await import("./fixture.mjs");
   let asked = 0;
-  const n = fresh(w.host, { membership: w.membership, answers: { standingAnswersFor: ({ after }) => {
+  const n = fresh(w.host, { membership: w.membership, answers: { standingAnswersFor: (/** @type {{after?: unknown}} */ { after }) => {
     asked += 1;
     const from = Number(after || 0);
     return { ok: true, cursor: from + 200, entries: Array.from({ length: 200 }, (_, i) => ({ question: { id: "STQ-1", question: "q" }, run: from + i + 1,
@@ -95,7 +102,9 @@ test("R11: a standing answer is no hint: it carries no \"Hint · machine work\" 
   const { w, read } = await setup(1);
   const items = ofKind(read("bob", { now: w.clock.now }), KIND);
   assert.equal(items.length, 1);
-  assert.deepEqual(notHintFailures(items[0], HINT_MARK), []);
+  const [it] = items;
+  assert.ok(it);
+  assert.deepEqual(notHintFailures(it, HINT_MARK), []);
 });
 
 test("R4 (DEC-149, T34-87): what held the AI half back calls the group's Civicsmith \"your group's Civicsmith\", never this copy, plane, instance or server", () => {

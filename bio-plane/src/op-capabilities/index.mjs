@@ -27,12 +27,22 @@
  * being mentioned.
  */
 
+/** @typedef {"contribute" | "publish" | "create_projects"} Capability one of membership's capabilities a row names */
+/** @typedef {{ readonly [op: string]: Capability | null }} NeedsRows an op's name to its capability, or a stated null */
+
+/** @type {NeedsRows | undefined} */
 let rows;
 
+/**
+ * The hand-written rows, built and frozen on the first call; every later call answers the same object.
+ * @returns {NeedsRows}
+ */
 export function needsRows() { return rows ??= build(); }
 
+/** @returns {NeedsRows} */
 function build() {
-  return Object.freeze({
+  /** @type {NeedsRows} */
+  const table = {
   /* contribute: create and revise bundles in the working corpus (5). */
   promote:          "contribute",
   lease:            "contribute",
@@ -923,5 +933,7 @@ function build() {
   renderbatch:           null,
   deeperbatch:           null,
   securityforward:       null,
-  });
+  };
+  Object.freeze(table);
+  return table;
 }
