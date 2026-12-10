@@ -7,6 +7,11 @@ import { word } from "../setup-words/index.mjs";
  * filing-templates' codes (its C-125.9, .24, .25): this module answers its own rows, worded for a wizard script, and the
  * composed catalogue keeps the first source's (control-plane R22). */
 
+/** One catalogue row: its check number, where it is minted, and the member's translation.
+ *  @typedef {{check: string, where: string, translation: string}} CheckRow */
+
+/** A row's `where`: the function of this module's file that mints it, and its region there.
+ *  @param {string} fn @param {string} region @param {string} [file] @returns {string} */
 const at = (fn, region, file = "index.mjs") => `src/wizard-scripts/${file} ${fn} > ${region}`;
 
 export const WIZARD_SCRIPTS_CHECKS = Object.freeze({
@@ -183,7 +188,13 @@ export const WIZARD_SCRIPTS_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** The table's rows by code: its own keys, as `hasOwnProperty` reads them. @type {ReadonlyMap<string, CheckRow>} */
+const ROWS = new Map(Object.entries(WIZARD_SCRIPTS_CHECKS));
+
+/** The row a code names, or null for a code this module does not answer. The code is read as a property key is
+ *  (`String`, as `hasOwnProperty` reads it), so any value may be asked.
+ *  @param {unknown} code
+ *  @returns {CheckRow | null} */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(WIZARD_SCRIPTS_CHECKS, code) ? WIZARD_SCRIPTS_CHECKS[code] : null;
+  return ROWS.get(String(code)) ?? null;
 }

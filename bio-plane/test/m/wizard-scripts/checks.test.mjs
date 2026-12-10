@@ -3,18 +3,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, draft, approved, restart, registration, V, MACHINE, STEPS, step, SCREENS, OPS, MACHINE_REFUSED, MACHINE_DRAFTS,
-         LIBRARY, OFFERED_TEMPLATE } from "./fixture.mjs";
+         LIBRARY, OFFERED_TEMPLATE, okOf, refusalOf, present } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
+/** @import { TestDraft } from "./fixture.mjs" */
+/** @import { CheckOptions, Checked, Registered, WizardRefusal, ScriptsListed, ProposalsListed } from "../../../src/wizard-scripts/index.mjs" */
 
 const A = V("alice"), F = V("frank"), E = V("erin"), D = V("dave");
+/** One of this module's rows, by its code. @typedef {keyof typeof wz.WIZARD_SCRIPTS_CHECKS} CheckCode */
+/** @param {CheckCode} c */
 const row = (c) => wz.WIZARD_SCRIPTS_CHECKS[c];
+/** The refusal `c`, with its row, which the test expects (an answer fails here, as reading a refusal's fields through it
+ *  would). @param {Registered | WizardRefusal} r @param {CheckCode} c @param {string} [why] @returns {WizardRefusal} */
 const refused = (r, c, why = "") => {
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, c, c, row(c).check, row(c).translation], `${why} ${JSON.stringify(r).slice(0, 300)}`);
-  return r;
+  const x = refusalOf(r);
+  assert.deepEqual([x.ok, x.reason, x.code, x.check, x.translation], [false, c, c, row(c).check, row(c).translation], `${why} ${JSON.stringify(r).slice(0, 300)}`);
+  return x;
 };
+/** @type {CheckOptions} */
 const REG = { screens: SCREENS, ops: OPS, machineRefused: MACHINE_REFUSED, machineDrafts: MACHINE_DRAFTS };
+/** @param {Checked} r */
 const codes = (r) => r.refusals.map((x) => [x.code, x.step]);
+/** @param {Checked} r */
 const warns = (r) => r.warnings.map((x) => [x.code, x.step]);
+/** The versions `wizards` lists, which the test expects: a refusal, or the open proposals, fail here, as reading the
+ *  versions through them would. @param {ScriptsListed | ProposalsListed | WizardRefusal} r @returns {ScriptsListed} */
+const scriptsOf = (r) => {
+  const l = okOf(r);
+  if (!("scripts" in l)) return assert.fail(`not the versions listed: ${JSON.stringify(l).slice(0, 300)}`);
+  return l;
+};
 
 test("R12 checkScript answers {refusals, warnings}, each naming its step and carrying its row: WIZARD_NO_STEPS, WIZARD_SCREEN_UNKNOWN, WIZARD_ACT_UNKNOWN, WIZARD_STEP_NO_WHY, WIZARD_DRAFT_REFUSED, WIZARD_STEP_CONCLUDES; a passing list answers none", () => {
   assert.deepEqual(wz.checkScript(STEPS, REG), { refusals: [], warnings: [] }, "negative control");
@@ -24,15 +41,15 @@ test("R12 checkScript answers {refusals, warnings}, each naming its step and car
                    "an op another screen lists is unknown on this one");
   assert.deepEqual(codes(wz.checkScript([step("case-home", "casenote")], { ...REG, ops: ["casejoin"] })), [["WIZARD_ACT_UNKNOWN", 1]], "not in the member op table");
   assert.deepEqual(codes(wz.checkScript([step("case-home", null), step("case-home", "casenote")], REG)), [], "no act is allowed");
-  assert.deepEqual(codes(wz.checkScript([step("case-home", "casenote", { why: "" }), step("case-home", "casenote", { what: " " })], REG)),
+  assert.deepEqual(codes(wz.checkScript([{ ...step("case-home", "casenote"), why: "" }, { ...step("case-home", "casenote"), what: " " }], REG)),
                    [["WIZARD_STEP_NO_WHY", 1], ["WIZARD_STEP_NO_WHY", 2]]);
   const drafts = [{ text: "" }, { file: "x" }, { machine: "notregistered" }, { template: "TPL-2026-0000" }, { text: "a", template: "b" }, "words"];
   for (const d of drafts)
-    assert.deepEqual(codes(wz.checkScript([step("case-home", "casenote", { draft: d }), STEPS[1]], { ...REG, templateOffered: (t) => t === OFFERED_TEMPLATE })),
+    assert.deepEqual(codes(wz.checkScript([{ ...step("case-home", "casenote"), draft: d }, STEPS[1]], { ...REG, templateOffered: (t) => t === OFFERED_TEMPLATE })),
                      [["WIZARD_DRAFT_REFUSED", 1]], JSON.stringify(d));
   for (const d of [{ text: "Our words" }, { template: OFFERED_TEMPLATE }, { machine: "whatchangedpropose" }])
     assert.deepEqual(codes(wz.checkScript([step("case-home", "casenote", { draft: d }), STEPS[1]], { ...REG, templateOffered: (t) => t === OFFERED_TEMPLATE })), [], JSON.stringify(d));
-  const r = wz.checkScript([step("case-home", "casenote"), step("nowhere", null)], REG).refusals[0];
+  const r = present(wz.checkScript([step("case-home", "casenote"), step("nowhere", null)], REG).refusals[0]);
   assert.deepEqual([r.check, r.translation, typeof r.detail], [row("WIZARD_SCREEN_UNKNOWN").check, row("WIZARD_SCREEN_UNKNOWN").translation, "string"]);
   /* never throws on a list, whatever it holds; never writes (it is pure) */
   for (const odd of [[null], [1, "x"], [{}], [{ screen: 3, act: {}, what: 5 }], "x", null, undefined, {}])
@@ -43,7 +60,8 @@ test("R12 checkScript answers {refusals, warnings}, each naming its step and car
 });
 
 test("R12 WIZARD_STEP_CONCLUDES: a draft of the script's own words or a template on an act a machine is refused is refused; a registered labelled machine draft (DEC-101's what changed) is allowed; an act no machine is refused takes any draft", () => {
-  const on = (act, d, screen = "publish") => codes(wz.checkScript([step(screen, act, { draft: d }), STEPS[0]], { ...REG, templateOffered: () => true }));
+  /** @param {string} act @param {TestDraft | undefined} d @param {string} [screen] */
+  const on = (act, d, screen = "publish") => codes(wz.checkScript([{ ...step(screen, act), draft: d }, STEPS[0]], { ...REG, templateOffered: () => true }));
   assert.deepEqual(on("publish", { text: "We find the council in breach" }), [["WIZARD_STEP_CONCLUDES", 1]]);
   assert.deepEqual(on("publish", { template: OFFERED_TEMPLATE }), [["WIZARD_STEP_CONCLUDES", 1]]);
   assert.deepEqual(on("filingapprove", { text: "x" }, "filing-draft"), [["WIZARD_STEP_CONCLUDES", 1]]);
@@ -57,14 +75,14 @@ test("R12 warnings: WIZARD_TRIVIAL (one step) and WIZARD_DUPLICATE (the same (sc
   const one = wz.checkScript([STEPS[0]], REG);
   assert.deepEqual([codes(one), warns(one)], [[], [["WIZARD_TRIVIAL", null]]]);
   const dup = wz.checkScript(STEPS.map((s) => ({ ...s, what: "Other words" })), { ...REG, offered: [{ id: "WIZ-x", steps: STEPS }] });
-  assert.deepEqual([codes(dup), warns(dup), dup.warnings[0].script], [[], [["WIZARD_DUPLICATE", null]], "WIZ-x"]);
+  assert.deepEqual([codes(dup), warns(dup), present(dup.warnings[0]).script], [[], [["WIZARD_DUPLICATE", null]], "WIZ-x"]);
   assert.deepEqual(warns(wz.checkScript([STEPS[1], STEPS[0]], { ...REG, offered: [{ id: "WIZ-x", steps: STEPS }] })), [], "order matters");
   /* submit carries the warnings and passes */
   const w = seeded();
   const a = approved(w);
   const d = w.wz.wizardDraft({ project: w.P, name: "Copy", recorded: STEPS.map((s) => ({ screen: s.screen, act: s.act })), author: A, viewer: A });
   w.wz.wizardRevise({ version: d.version, steps: STEPS, author: A, viewer: A });
-  const s = w.wz.wizardSubmit({ version: d.version, author: A, viewer: A });
+  const s = okOf(w.wz.wizardSubmit({ version: d.version, author: A, viewer: A }));
   assert.deepEqual([s.ok, s.warnings.map((x) => [x.code, x.script])], [true, [["WIZARD_DUPLICATE", a.script]]]);
 });
 
@@ -98,14 +116,15 @@ test("R12 R2 a {template} draft named @ and a handle reaches filing-templates' o
                    ft.templateReview({ version: t.version, outcome: "no_concerns", scope: "legal sufficiency", secretSha: secret }),
                    ft.templateApprove({ version: t.version, by: B, viewer: B })])
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  const on = (template) => [step("case-home", "casenote", { draft: { template } }), STEPS[1]];
+  /** @param {string} template */
+  const on = (template) => [step("case-home", "casenote", { draft: { template } }), present(STEPS[1])];
   /* a script of P: '@records-request' is P's template, found by its handle, and the script submits and is approved */
   const a = approved(w, { name: "Ask for records", steps: on("@records-request") });
-  assert.equal(w.wz.wizardRead({ version: a.version, viewer: F }).offered, true);
+  assert.equal(okOf(w.wz.wizardRead({ version: a.version, viewer: F })).offered, true);
   /* the same ref in a script of Q, where no template goes by that name, is refused naming its step */
   w.join(w.Q, "frank");
   const q = draft(w, { project: w.Q, name: "Elsewhere", steps: on("@records-request") });
-  const sq = w.wz.wizardSubmit({ version: q.version, author: F, viewer: F });
+  const sq = refusalOf(w.wz.wizardSubmit({ version: q.version, author: F, viewer: F }));
   assert.deepEqual([sq.ok, sq.code, sq.step], [false, "WIZARD_DRAFT_REFUSED", 1]);
   /* with no project (op=wizardcheck), a handle resolves among the group's and the active profiles' templates */
   assert.deepEqual(codes(w.wz.wizardCheck({ steps: on("@request-under-the-records-act"), viewer: F })), [], "the profile's, by its label's handle");
@@ -124,7 +143,7 @@ test("R13 wizardRegister once per construction; a second is WIZARD_ALREADY_REGIS
   const w = seeded({ register: false });
   assert.deepEqual(w.wz.registeredScreens(), []);
   assert.deepEqual(w.wz.wizardsAt({ screen: "case-home", viewer: F }).scripts, [], "with none made every screen is unknown");
-  const r = w.wz.wizardRegister(registration());
+  const r = okOf(w.wz.wizardRegister(registration()));
   assert.deepEqual([r.ok, r.screens, r.library, r.broken, r.returned], [true, 3, 2, [], []]);
   assert.deepEqual(w.wz.registeredScreens(), SCREENS.map((s) => ({ id: s.id, acts: [...s.acts] })));
   refused(w.wz.wizardRegister(registration({ screens: [] })), "WIZARD_ALREADY_REGISTERED");
@@ -140,8 +159,8 @@ test("R13 a group script that stops matching the screens is broken at registrati
   assert.deepEqual([gone.registered.broken, gone.registered.returned], [[a.version], []]);
   assert.ok(!gone.wizardsAt({ screen: "case-home", viewer: F }).scripts.some((s) => s.id === a.script), "withheld");
   assert.ok(gone.wizardsAt({ screen: "case-home", viewer: F }).scripts.some((s) => s.id === b.script), "another still offered");
-  assert.equal(gone.wizardRead({ version: a.version, viewer: A }).version.broken, true);
-  assert.deepEqual(gone.wizards({ state: "broken", viewer: A }).scripts.map((s) => s.id), [a.script]);
+  assert.equal(okOf(gone.wizardRead({ version: a.version, viewer: A })).version.broken, true);
+  assert.deepEqual(scriptsOf(gone.wizards({ state: "broken", viewer: A })).scripts.map((s) => s.id), [a.script]);
   /* still broken at the next start: not recorded twice */
   w.clock.now = "2026-10-06T00:00:00Z";
   assert.deepEqual(restart(w, { screens: SCREENS.filter((s) => s.id !== "filing-draft") }).registered.broken, []);
@@ -167,10 +186,10 @@ test("R13 a group script that stops matching the screens is broken at registrati
   assert.deepEqual(Object.fromEntries(tables.map((t) => [t, w.count(t)])), before);
   /* a script whose template is no longer offered breaks too (filing-templates' R25 as its author sees it) */
   const w2 = seeded();
-  const t = approved(w2, { name: "Template", steps: [step("case-home", "casenote", { draft: { template: OFFERED_TEMPLATE } }), STEPS[1]] });
+  const t = approved(w2, { name: "Template", steps: [step("case-home", "casenote", { draft: { template: OFFERED_TEMPLATE } }), present(STEPS[1])] });
   w2.record.setSetting("jurisdiction_profiles", ["none-held"], "test");
   assert.deepEqual(restart(w2).registered.broken, [t.version]);
-  assert.deepEqual(w2.wz.brokenScripts({ viewer: MACHINE }).entries[0].refusal.code, "WIZARD_DRAFT_REFUSED");
+  assert.deepEqual(present(present(w2.wz.brokenScripts({ viewer: MACHINE }).entries[0]).refusal).code, "WIZARD_DRAFT_REFUSED");
 });
 
 test("R14 requiredFailures answers each required Civicsmith script R12 refuses, with its first refusal; [] when every one passes; an optional one is not named", () => {
@@ -181,6 +200,6 @@ test("R14 requiredFailures answers each required Civicsmith script R12 refuses, 
   assert.deepEqual(f.map((x) => [x.id, x.version, x.refusal.code, x.refusal.step]), [["WIZ-2026-9004", "WIZ-2026-9004@3", "WIZARD_SCREEN_UNKNOWN", 2]]);
   /* a required flow fails when its screen leaves the registry */
   const r = wz.requiredFailures(registration({ screens: SCREENS.filter((s) => s.id !== "case-home") }));
-  assert.deepEqual(r.map((x) => [x.id, x.refusal.code, x.refusal.step]), [[LIBRARY[0].id, "WIZARD_SCREEN_UNKNOWN", 1]]);
+  assert.deepEqual(r.map((x) => [x.id, x.refusal.code, x.refusal.step]), [[present(LIBRARY[0]).id, "WIZARD_SCREEN_UNKNOWN", 1]]);
   /* the real library's required flows against the real registry: library.test.mjs (R14, R22) */
 });
