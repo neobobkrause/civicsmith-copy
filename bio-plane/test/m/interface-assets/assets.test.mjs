@@ -30,9 +30,9 @@ const DIR = "docs/development/ux-substrate/visual-language";
 const PAGE = "docs/development/ux-substrate/screens/page.src.html";
 const COMMIT = "2a64c5ae77"; // R10 (T51): the design commit the START names; R9 named 7be06eb4cb and R8 f498560a37 before it
 const R9_COMMIT = "7be06eb4cb";
-/** @param {string[]} args */
+/** @param {string[]} args @returns {Buffer} */
 const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
-/** @param {string} path */
+/** @param {string} path @returns {Buffer} */
 const atCommit = (path) => git(["show", `${ASSETS_COMMIT}:${DIR}/${path}`]);
 /** @param {Readonly<TestFile>} e @returns {Buffer} */
 const bytesOf = (e) => (e.encoding === "base64" ? Buffer.from(e.body, "base64") : Buffer.from(e.body, "utf8"));
@@ -130,7 +130,7 @@ function r2Failures(files) {
 }
 
 /** The writes R3 tries are made on purpose, so the map is taken as one whose names and fields a write may name.
-    @param {{ [name: string]: { [field: string]: unknown } }} files @returns {string[]} */
+    @param {Record<string, Record<string, unknown>>} files @returns {string[]} */
 function r3Failures(files) {
   /** @type {string[]} */
   const out = [];
@@ -174,24 +174,32 @@ globalThis.Date = new Proxy(RealDate, { construct(t, a) { if (globalThis.__on &&
 `;
 /** What the watched child reports: what it saw done while loading, and the module's export names.
     @typedef {{ seen: string[], exports: string[] }} Loaded */
-/** @param {unknown} v @returns {v is unknown[]} */
-const isList = (v) => Array.isArray(v);
-/** @param {unknown} v @param {string} what @returns {string[]} */
-function asStrings(v, what) {
-  if (!isList(v)) throw new Error(`${what}: not a list`);
-  /** @type {string[]} */
+/** The report a child this test starts writes on its stdout: one line per value, the value's name, a space, and the
+    value as JSON.
+    @param {string} text @returns {[string, unknown][]} */
+function reportLines(text) {
+  /** @type {[string, unknown][]} */
   const out = [];
-  for (const s of v) {
-    if (typeof s !== "string") throw new Error(`${what}: not a list of strings`);
-    out.push(s);
+  for (const line of text.split("\n")) {
+    if (line === "") continue;
+    const at = line.indexOf(" ");
+    if (at < 0) throw new Error(`not a report line: ${line}`);
+    out.push([line.slice(0, at), JSON.parse(line.slice(at + 1))]);
   }
   return out;
 }
-/** The child's report, decoded from the JSON this test's own child wrote.
-    @param {unknown} v @returns {Loaded} */
-function asLoaded(v) {
-  if (typeof v !== "object" || v === null || !("seen" in v) || !("exports" in v)) throw new Error(`not the watched child's report: ${JSON.stringify(v)}`);
-  return { seen: asStrings(v.seen, "seen"), exports: asStrings(v.exports, "exports") };
+/** The watched child's report: a `seen` line per thing it saw done, an `export` line per export name in order.
+    @param {string} text @returns {Loaded} */
+function asLoaded(text) {
+  /** @type {Loaded} */
+  const loaded = { seen: [], exports: [] };
+  for (const [name, v] of reportLines(text)) {
+    if (typeof v !== "string") throw new Error(`the watched child's ${name}: not a string`);
+    if (name === "seen") loaded.seen.push(v);
+    else if (name === "export") loaded.exports.push(v);
+    else throw new Error(`the watched child's report: ${name}`);
+  }
+  return loaded;
 }
 /** @param {string} path @returns {Loaded} */
 function loadWatched(path) {
@@ -202,11 +210,12 @@ function loadWatched(path) {
     writeFileSync(hook, watch(url));
     const main = `globalThis.__on = true; const m = await import(${JSON.stringify(url)}); globalThis.__on = false;
       await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
-      process.stdout.write(JSON.stringify({ seen: globalThis.__seen, exports: Object.keys(m).sort() }));`;
+      const lines = [...globalThis.__seen.map((s) => "seen " + JSON.stringify(s)), ...Object.keys(m).sort().map((k) => "export " + JSON.stringify(k))];
+      process.stdout.write(lines.join("\\n"));`;
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(hook).href, "--input-type=module", "-e", main],
       { encoding: "utf8", maxBuffer: 1 << 26 });
     if (r.status !== 0) throw new Error(r.stderr);
-    return asLoaded(JSON.parse(r.stdout));
+    return asLoaded(r.stdout);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 /** @param {Loaded} loaded @returns {string[]} */
@@ -269,8 +278,7 @@ test("R3: ASSET_FILES and each entry are frozen; no write changes the map, an en
 });
 
 test("R3 control: an unfrozen map or entry is refused", () => {
-  const open = { "a.css": Object.freeze({ type: "text/css", body: "" }) };
-  assert.ok(r3Failures(open).length > 0);
+  assert.ok(r3Failures({ "a.css": Object.freeze({ type: "text/css", body: "" }) }).length > 0);
   assert.ok(r3Failures(Object.freeze({ "a.css": { type: "text/css", body: "" } })).length > 0);
 });
 
@@ -376,15 +384,22 @@ test("R5 control: a help cursor, a cursor on .cs-card or a missing light or dark
    face; a face's text is built only on its read. */
 /** What the measuring child reports.
     @typedef {{ importMs: number, atImport: number, onRead: number, chars: number, faces: number }} Heap */
-/** The child's report, decoded from the JSON this test's own child wrote.
-    @param {unknown} v @returns {Heap} */
-function asHeap(v) {
-  if (typeof v === "object" && v !== null && "importMs" in v && "atImport" in v && "onRead" in v && "chars" in v && "faces" in v) {
-    const { importMs, atImport, onRead, chars, faces } = v;
-    if (typeof importMs === "number" && typeof atImport === "number" && typeof onRead === "number" && typeof chars === "number" && typeof faces === "number")
-      return { importMs, atImport, onRead, chars, faces };
+/** The measuring child's report: a line for each of Heap's numbers.
+    @param {string} text @returns {Heap} */
+function asHeap(text) {
+  /** @type {[string, number][]} */
+  const got = [];
+  for (const [name, v] of reportLines(text)) {
+    if (typeof v !== "number") throw new Error(`the measuring child's ${name}: not a number`);
+    got.push([name, v]);
   }
-  throw new Error(`not the measuring child's report: ${JSON.stringify(v)}`);
+  /** @param {string} k */
+  const num = (k) => {
+    const hit = got.find(([name]) => name === k);
+    if (!hit) throw new Error(`the measuring child's report: no ${k}`);
+    return hit[1];
+  };
+  return { importMs: num("importMs"), atImport: num("atImport"), onRead: num("onRead"), chars: num("chars"), faces: num("faces") };
 }
 /** @param {string} path @returns {Heap} */
 function faceHeap(path) {
@@ -395,10 +410,11 @@ function faceHeap(path) {
     const faces = Object.entries(m.ASSET_FILES).filter(([n]) => n.endsWith(".woff2"));
     let chars = 0; for (const [, e] of faces) chars += e.body.length;
     gc(); const h2 = process.memoryUsage().heapUsed;
-    process.stdout.write(JSON.stringify({ importMs, atImport: h1 - h0, onRead: h2 - h1, chars, faces: faces.length }));`;
+    const report = { importMs, atImport: h1 - h0, onRead: h2 - h1, chars, faces: faces.length };
+    process.stdout.write(Object.entries(report).map(([k, v]) => k + " " + JSON.stringify(v)).join("\\n"));`;
   const r = spawnSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], { encoding: "utf8", maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, r.stderr);
-  return asHeap(JSON.parse(r.stdout));
+  return asHeap(r.stdout);
 }
 
 test("R6: a fresh import evaluates no face; each face's base64 is built on its first read, byte-identical to R1's", () => {
