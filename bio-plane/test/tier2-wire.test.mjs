@@ -80,7 +80,8 @@ import { mergeTier2Text, perPageTierWinner } from "../src/textchain.mjs";
 /** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
 /** @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => v !== null && typeof v === "object";
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list read by item. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** One member of a value that is not null or undefined, as the language reads it for the values JSON holds: an
  *  object's member, a text's length or character, and nothing of a number or a boolean.
@@ -236,8 +237,10 @@ const signIn = async (mf) => {
   if (held) return held;
   /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
+    /** @type {SessionHeaders} the credential, where there is one, as a name-value pair */
+    const headers = token ? [["authorization", `Bearer ${token}`]] : [];
     const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
-      headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
+      headers })).json();
     return isMembers(j) && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-rec98");

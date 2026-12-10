@@ -78,7 +78,8 @@ const text = (v) => {
   if (typeof v !== "string") throw new TypeError("includes is not a function");
   return v;
 };
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list read by item. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** A list the code below calls `find` on; anything else throws a TypeError, as calling it would.
  *  @param {unknown} v @returns {unknown[]} */
@@ -126,17 +127,18 @@ const sha = (v) => createHash("sha256").update(v).digest("hex");
 const rP = (r) => (isMembers(r) && "result" in r) ? r.result : r;
 /* A credential travels in the Authorization header, never the address (C-38.10): the suite writes `token=` in its
    queries for brevity, and this lifts it out into the header before the request is sent. */
-/** What a call hands Miniflare past the address: a method, a body and headers as name-value pairs.
- *  @typedef {{method?: string, body?: string | Uint8Array, headers?: ReadonlyArray<[string, string]>}} Init */
+/* A call's method and body are handed to Miniflare beside the headers as members written out, the object the spread
+   of `init` made, so no value of an open kind is spread into its request (R6). No call hands headers of its own. */
+/** What a call hands Miniflare past the address: a method and a body. @typedef {{method: string, body: string | Uint8Array}} Init */
 /** The credential header for `token`, where there is one. @param {string | null} token
  *  @returns {Array<[string, string]>} */
 const auth = (token) => token ? [["Authorization", `Bearer ${token}`]] : [];
 /** @param {string} q @param {Init} [init] */
-const send = (q, init = {}) => {
+const send = (q, init) => {
   const p = new URLSearchParams(q), token = p.get("token");
   p.delete("token");
   return mf.dispatchFetch(`http://x/api/?${p}`,
-    { ...init, headers: [...(init.headers || []), ...auth(token)] });
+    init ? { method: init.method, body: init.body, headers: auth(token) } : { headers: auth(token) });
 };
 /** @param {string} q @param {unknown} body @returns {Promise<unknown>} */
 const POST = async (q, body) => rP(await (await send(q, { method: "POST", body: JSON.stringify(body ?? {}) })).json());
@@ -283,15 +285,14 @@ const pub = await POST(`op=publish&token=${IRIS}`, { project: PROJECT, targets: 
 const at = pub && get(pub, "caseDocument") ? await POST(`op=attribute&token=${OBSERVER}`, { caseId: get(pub, "caseDocument", "case_id"),
   edition: get(pub, "caseDocument", "edition"), observation: OBS, level: "group",
   reason: "The group stands behind this observation for this edition." }) : null;
-/** @type {Members | null} the case document, with the hash the publisher signs */
 const D = pub && get(pub, "caseDocument")
   ? { ...members(get(pub, "caseDocument")), doc_sha: at && get(at, "case_document") && get(at, "case_document", "doc_sha") || get(pub, "caseDocument", "doc_sha") } : null;
 /* Signing a case is refused outside the re-authentication window (credentials R66, R71 (2); REAUTH_DUE): the publisher
    gives her password again, as the ceremony asks, just before she signs (N1052, T48). */
 const ra = await POST(`op=reauth&token=${IRIS}`, { password: "iris-passphrase-6" });
 if (!ra || get(ra, "ok") === false) throw new Error(`reauth iris: ${JSON.stringify(ra)}`);
-const cr = D ? await POST(`op=caseratify&token=${IRIS}`, { caseId: D.case_id, edition: D.edition, expectedSha: D.doc_sha,
-  sig: signBytes(`bio-ratify-case ${D.case_id} ${D.edition} ${D.doc_sha}\n`) }) : null;
+const cr = D ? await POST(`op=caseratify&token=${IRIS}`, { caseId: get(D, "case_id"), edition: get(D, "edition"), expectedSha: D.doc_sha,
+  sig: signBytes(`bio-ratify-case ${get(D, "case_id")} ${get(D, "edition")} ${D.doc_sha}\n`) }) : null;
 /* The ceremony's own order (D-431): the case document, then its finding, then the observation as that case's evidence. */
 const rf = await ratify(F1);
 const ro = await ratify(OBS);
@@ -312,11 +313,11 @@ do {
 } while (cursor);
 const bucketCount = parts.length;
 parts.push({ where: "op=publishedmanifest", text: JSON.stringify(await GET("op=publishedmanifest")) });
-if (D) parts.push({ where: "op=publishedcase", text: JSON.stringify(await GET(`op=publishedcase&id=${encodeURIComponent(String(D.case_id))}`)) });
+if (D) parts.push({ where: "op=publishedcase", text: JSON.stringify(await GET(`op=publishedcase&id=${encodeURIComponent(String(get(D, "case_id")))}`)) });
 /** @param {string} needle @returns {string[]} */
 const partsOf = (needle) => parts.filter((p) => p.text.includes(needle)).map((p) => p.where);
 console.log(`  population: ${bucketCount} bucket object(s) + ${parts.length - bucketCount} manifest read(s); `
-  + `observation ${OBS}, case ${D && D.case_id}`);
+  + `observation ${OBS}, case ${D && get(D, "case_id")}`);
 t("THE POPULATION IS THE OBSERVATION PUBLISHED: its words, its authored provenance document and its bundle.md are published objects",
   [partsOf("MK6-WORDS:").some((w) => w.startsWith("bucket:")),
    parts.some((p) => p.where.startsWith("bucket:") && /"authored":\s*true/.test(p.text) && p.text.includes(REF)),
