@@ -3,8 +3,15 @@
    decoration (R6–R8, R11–R17, R32–R34, R38–R40). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, byId, NOW, iso } from "./world.mjs";
+import { world, byId, NOW, iso, listOf } from "./world.mjs";
+import { feedWithItem } from "./fixtures.mjs";
 import { queueAnswer, QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS, QUEUE_CLASS_LABELS } from "../../../src/queue/index.mjs";
+import { queueRefusal } from "../../../src/queue/checks.mjs";
+/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
+
+/** A member of a field an item's producer wrote, as a plain member read reads it: undefined where the field is no record.
+ *  @param {JsonValue | undefined} v @param {string} k @returns {JsonValue | undefined} */
+const fieldOf = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 import { QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITION_KINDS, MUTE_REFUSAL_DETAIL } from "../../../src/queuestate.mjs";
 import { deriveActs, decorate } from "../../../src/affordances.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
@@ -20,7 +27,7 @@ test("R6: limit clamped to 1–500 (default 200); among equals (here every item,
   w.bundle("INF-1"); w.bundle("INF-2"); w.task("TASK-2026-0002-b", "INF-1"); w.task("TASK-2026-0001-a", "INF-2");
   /* progressions R18: the proposal's one instance, placed on a bundle the reader sees (queue-producers R11, K2581) */
   w.run(`INSERT INTO progression_instances VALUES ('p','E','s',NULL,'INF-1')`);
-  const f = w.feed(null, "class:admin");
+  const f = listOf(w.feed(null, "class:admin"));
   assert.equal(f.ok, true);
   assert.deepEqual(f.items.map((i) => i.class), ["OBLIGATION", "OBLIGATION", "FINDING", "CONDITION"]);
   assert.deepEqual(f.items.slice(0, 2).map((i) => i.id), ["TASK-2026-0001-a", "TASK-2026-0002-b"]);
@@ -34,15 +41,15 @@ test("R6: limit clamped to 1–500 (default 200); among equals (here every item,
   assert.deepEqual(f.classes_deferred, {});
   assert.equal(f.ancestor_depth_bound, 6);
   assert.equal(f.limit, 200); assert.equal(f.item_count, 4); assert.equal(f.truncated, false);
-  const cut = w.q.queueFeed({ member: null, viewer: "class:admin", limit: 2 });
+  const cut = listOf(w.q.queueFeed({ member: null, viewer: "class:admin", limit: 2 }));
   assert.equal(cut.limit, 2); assert.equal(cut.item_count, 2); assert.equal(cut.truncated, true);
   assert.deepEqual(cut.items.map((i) => i.id), ["TASK-2026-0001-a", "TASK-2026-0002-b"]);
   for (const [asked, got] of [[0, 1], [-5, 1], [501, 500], [9999, 500], ["", 200], [null, 200], ["x", 200], ["7", 7]])
-    assert.equal(w.q.queueFeed({ viewer: "class:admin", limit: asked }).limit, got, String(asked));
+    assert.equal(listOf(w.q.queueFeed({ viewer: "class:admin", limit: asked })).limit, got, String(asked));
 });
 
 test("R7: homes are every inquiry and project upward by basis legs and live cites, bounded at 6, hidden ones stated out_of_view", () => {
-  const w = world({ connections: { edgeSevered: (citing, target) => citing === "PRJ-SEV" && target === "INQ-1" } });
+  const w = world({ connections: { edgeSevered: (/** @type {string} */ citing, /** @type {string} */ target) => citing === "PRJ-SEV" && target === "INQ-1" } });
   w.member("alice");
   w.bundle("INF-0");
   let prev = "INF-0";
@@ -72,11 +79,12 @@ test("R7: homes are every inquiry and project upward by basis legs and live cite
 });
 
 test("R8: obligations are the open or forwarded tasks for the member or unassigned on visible subjects; bias debts by recipients", () => {
-  let asked = null;
+  /** @type {{gate: unknown, limit: number}[]} each ask of bias.uncleared, in order */
+  const asked = [];
   const debts = [{ run: "r1", context_type: "inquiry", context_id: "INQ-1", recipients: ["alice"], raised: iso(NOW - 1000) },
                  { run: "r2", context_type: "inquiry", context_id: "INQ-1", recipients: [], raised: iso(NOW - 2000) },
                  { run: "r3", context_type: "inquiry", context_id: "INQ-1", recipients: ["bob"], raised: iso(NOW - 3000) }];
-  const w = world({ bias: { uncleared: (a) => { asked = a; return { debts, limit: a.limit, truncated: false }; } } });
+  const w = world({ bias: { uncleared: (/** @type {{gate: unknown, limit: number}} */ a) => { asked.push(a); return { debts, limit: a.limit, truncated: false }; } } });
   w.member("alice"); w.member("bob");
   w.bundle("INQ-1", "inquiry"); w.bundle("PRJ-H", "project"); w.join("PRJ-H", "bob");
   for (const b of ["INF-1", "INF-2", "INF-3", "INF-4"]) w.bundle(b);
@@ -86,7 +94,7 @@ test("R8: obligations are the open or forwarded tasks for the member or unassign
   w.task("TASK-2026-0004-fwd", "INF-3", { assignee: "alice", role: "member", status: "forwarded" });
   w.task("TASK-2026-0005-done", "INQ-1", { assignee: "alice", status: "resolved", resolvedAt: iso(NOW) });
   w.task("TASK-2026-0006-hid", "PRJ-H");
-  const f = w.feed("alice");
+  const f = listOf(w.feed("alice"));
   const obl = f.items.filter((i) => i.class === "OBLIGATION").map((i) => i.id);
   assert.deepEqual(obl, ["OBLIGATION::bias-debt::r1", "OBLIGATION::bias-debt::r2", "TASK-2026-0001-mine", "TASK-2026-0002-free", "TASK-2026-0004-fwd"]);
   const mine = byId(f)["TASK-2026-0001-mine"];
@@ -95,9 +103,9 @@ test("R8: obligations are the open or forwarded tasks for the member or unassign
   assert.ok(!JSON.stringify(f).includes("PRJ-H"), "a task on a subject the viewer may not see is withheld and not counted");
   assert.equal(f.counts.obligation, 5);
   // a machine credential sees every live task
-  const all = w.feed(null, "class:admin").items.filter((i) => i.class === "OBLIGATION" && !i.id.startsWith("OBLIGATION::")).map((i) => i.id);
+  const all = listOf(w.feed(null, "class:admin")).items.filter((i) => i.class === "OBLIGATION" && !i.id.startsWith("OBLIGATION::")).map((i) => i.id);
   assert.deepEqual(all, ["TASK-2026-0001-mine", "TASK-2026-0002-free", "TASK-2026-0003-bobs", "TASK-2026-0004-fwd", "TASK-2026-0006-hid"]);
-  assert.deepEqual(asked.gate, viewerPredicate("class:admin")); assert.equal(asked.limit, 200);
+  assert.deepEqual(asked.at(-1)?.gate, viewerPredicate("class:admin")); assert.equal(asked.at(-1)?.limit, 200);
   const d = byId(f)["OBLIGATION::bias-debt::r2"];
   assert.equal(d.kind, "bias-debt"); assert.deepEqual(d.recipients, []); assert.ok(d.recipients_stated);
 });
@@ -114,7 +122,7 @@ test("R8: many recently resolved tasks never hide an open one: the read asks for
     w.task(`TASK-2026-${String(i).padStart(4, "0")}-done`, `INF-${i}`, { status: "resolved", created: iso(NOW - i * 1000), resolvedAt: iso(NOW) });
   }
   for (const [member, viewer] of [["alice", "member:alice"], [null, "class:admin"]]) {
-    const f = w.q.queueFeed({ member, viewer, limit: 2 });
+    const f = listOf(w.q.queueFeed({ member, viewer, limit: 2 }));
     assert.deepEqual(f.items.map((i) => i.id), ["TASK-2026-0000-fwd", "TASK-2026-0000-open"], String(member));
     assert.equal(f.truncated, false);
   }
@@ -130,11 +138,11 @@ test("R8: other members' live tasks never crowd a member's own out: the read ask
     w.bundle(`INF-${i}`);
     w.task(`TASK-2026-${String(i).padStart(4, "0")}-bobs`, `INF-${i}`, { assignee: "bob", role: "member", created: iso(NOW - i * 1000) });
   }
-  const f = w.q.queueFeed({ member: "alice", viewer: "member:alice", limit: 2 });
+  const f = listOf(w.q.queueFeed({ member: "alice", viewer: "member:alice", limit: 2 }));
   assert.deepEqual(f.items.map((i) => i.id), ["TASK-2026-0000-free", "TASK-2026-0000-mine"]);
   assert.equal(f.truncated, false);
   // a machine credential still reads every assignee's live task
-  assert.equal(w.q.queueFeed({ member: null, viewer: "class:admin", limit: 500 }).counts.obligation, 14);
+  assert.equal(listOf(w.q.queueFeed({ member: null, viewer: "class:admin", limit: 500 })).counts.obligation, 14);
 });
 
 test("R11: the mint refuses the whole feed for an uncatalogued or misclassed kind, with the check and translation, before any mute", () => {
@@ -157,10 +165,11 @@ test("R11: the mint refuses the whole feed for an uncatalogued or misclassed kin
 });
 
 test("R12: options are affordances' acts on the first 8 subjects, once each; dispositions by class and key", () => {
-  const facts = (target) => ({ ok: true, target, object_type: "information", declared_type: "information", current_state: "collected",
+  const facts = (/** @type {string} */ target) => ({ ok: true, target, object_type: "information", declared_type: "information", current_state: "collected",
     cites_in: { confirmed: 0, severed: 0 }, cites_out: { confirmed: 0, severed: 0, severed_reinstatable: 0 }, rested_on: { working: 0, frozen: 0, severed: 0 } });
+  /** @type {string[]} */
   const seen = [];
-  const w = world({ affordances: { affordanceFacts: (a) => { seen.push(a.target); return facts(a.target); } },
+  const w = world({ affordances: { affordanceFacts: (/** @type {{target: string}} */ a) => { seen.push(a.target); return facts(a.target); } },
                     progressions: { proposalsFeed: () => ({ instances: [], dispositions: [], proposals: [
                       { key: "p::s", progression_key: "p", progression_label: "P", stage_key: "s", stage_label: "S", required: "always",
                         definition_version: 3, n: 1, kinds: ["missing_predecessor"], grade: null, grade_determined: false, overdue: false,
@@ -187,7 +196,7 @@ test("R12: options are affordances' acts on the first 8 subjects, once each; dis
 });
 
 test("R12, R13: a project-scoped finding names its project homes; one project's decision removes it for that project only", () => {
-  const w = world({ basisVersions: { projectsDrawingOn: (inq) => Object.assign([
+  const w = world({ basisVersions: { projectsDrawingOn: (/** @type {string} */ inq) => Object.assign([
       { id: "PRJ-A", title: "A", current: { version: "v1", at: iso(NOW - 1000), by: "alice" } },
       { id: "PRJ-B", title: "B", current: { version: "v2", at: iso(NOW - 2000), by: "bob" } }], { bound: 32, truncated: false }) } });
   w.member("alice"); w.member("bob");
@@ -198,15 +207,15 @@ test("R12, R13: a project-scoped finding names its project homes; one project's 
   assert.equal(it.disposition.scope, "project"); assert.equal(it.disposition.available, true); assert.equal(it.disposition.key, null);
   assert.deepEqual(it.disposition.projects, ["PRJ-A", "PRJ-B"]); assert.deepEqual(it.disposition.requires, ["project", "finding"]);
   w.run(`INSERT INTO finding_dispositions VALUES ('PRJ-A', ?, 'stance-changed-here-not-elsewhere', 'dismissed', 'seen', 'alice', ?)`, id, iso(NOW));
-  let f = w.feed("alice"); it = byId(f)[id];
+  let f = listOf(w.feed("alice")); it = byId(f)[id];
   assert.deepEqual(it.disposition.projects, ["PRJ-B"]);
   assert.deepEqual(it.case.ancestors.map((a) => a.id), ["PRJ-B"]);
   assert.deepEqual(it.case.disposed_by.map((d) => d.id), ["PRJ-A"]);
-  assert.ok(f.disposed.findings.some((d) => d.scope === "project" && d.project === "PRJ-A" && d.finding === id && d.key === `PRJ-A::${id}`));
+  assert.ok(f.disposed.findings.some((d) => d.scope === "project" && "finding" in d && d.project === "PRJ-A" && d.finding === id && d.key === `PRJ-A::${id}`));
   w.run(`INSERT INTO finding_dispositions VALUES ('PRJ-B', ?, 'stance-changed-here-not-elsewhere', 'deferred', 'later', 'alice', ?)`, id, iso(NOW));
-  f = w.feed("alice");
+  f = listOf(w.feed("alice"));
   assert.equal(byId(f)[id], undefined, "every project home decided: it leaves the items");
-  assert.equal(f.disposed.findings.filter((d) => d.finding === id).length, 2);
+  assert.equal(f.disposed.findings.filter((d) => "finding" in d && d.finding === id).length, 2);
   // an item with no project home is not available, for want of a scope
   const w2 = world({ corpusExport: { exportLog: () => ({ exports: [{ seq: 1, at: iso(NOW), scope: "working-corpus", bundles: 1, files: 1, note: null }], truncated: false }) } });
   const e = byId(w2.feed(null, "class:admin"))["FINDING::export-performed::1"];
@@ -222,7 +231,7 @@ test("R14, R31: mutes apply to every item, item mutes first, never to an obligat
   w.run(`INSERT INTO queue_state (member_id, case_id, muted_kinds) VALUES ('alice','INQ-1','authority-undetermined,render-deferred')`);
   w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','CONDITION::governor-holding-host::h.example','CONDITION',?)`, iso(NOW));
   w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','TASK-2026-0001-a','OBLIGATION',?)`, iso(NOW));
-  const f = w.feed("alice");
+  const f = listOf(w.feed("alice"));
   assert.deepEqual(f.items.map((i) => i.id), ["TASK-2026-0001-a"], "an obligation is never suppressed, even with rows naming it");
   assert.deepEqual(f.mute.suppressed.map((s) => [s.id, s.scope, s.case]),
     [["CONDITION::governor-holding-host::h.example", "item", null], ["CONDITION::render-deferred::CR-1", "case", "INQ-1"]]);
@@ -230,7 +239,7 @@ test("R14, R31: mutes apply to every item, item mutes first, never to an obligat
   assert.deepEqual(f.mute.cases, ["INQ-1"]); assert.deepEqual(f.mute.case_kinds, { "INQ-1": ["authority-undetermined", "render-deferred"] });
   assert.deepEqual(f.mute.items, ["CONDITION::governor-holding-host::h.example", "TASK-2026-0001-a"]);
   assert.equal(typeof f.mute.detail, "string");
-  assert.equal(w.feed(null, "class:admin").mute.suppressed.length, 0);
+  assert.equal(listOf(w.feed(null, "class:admin")).mute.suppressed.length, 0);
 });
 
 test("R15: disposed carries the instance-scope decisions, then the project-scope ones that removed an item, at most 64", () => {
@@ -238,10 +247,11 @@ test("R15: disposed carries the instance-scope decisions, then the project-scope
     state: "deferred", reason: "r", decided_by: "alice", at: iso(NOW), definition_version: 1, definition_version_state: "current",
     applies: true, applies_because: "same_version" }));
   const w = world({ progressions: { proposalsFeed: () => ({ instances: [], proposals: [], dispositions: disp }) } });
-  const f = w.feed(null, "class:admin");
+  const f = listOf(w.feed(null, "class:admin"));
   assert.equal(f.disposed.personal, false); assert.equal(f.disposed.bound, 64);
   assert.equal(f.disposed.count, 64); assert.equal(f.disposed.recorded, 70); assert.equal(f.disposed.truncated, true);
   const d = f.disposed.findings[0];
+  if (!d || !("applies" in d)) assert.fail(`the first decision is an instance's: ${JSON.stringify(d)}`);
   assert.deepEqual([d.id, d.scope, d.key, d.definition_version, d.applies], ["FINDING::p::s00", "instance", "p::s00", 1, true]);
 });
 
@@ -254,10 +264,10 @@ test("R16: a FINDING's basis names its source and derivation; a member's mute le
   for (const m of ["alice", "bob"]) { w.join("PRJ-A", m); w.join("PRJ-B", m); }
   w.cite("PRJ-A", "INQ-S"); w.cite("PRJ-B", "INQ-S");
   const id = "FINDING::stance-changed-here-not-elsewhere::INQ-S::PRJ-A";
-  const findings = w.feed("alice").items.filter((i) => i.class === "FINDING");
+  const findings = listOf(w.feed("alice")).items.filter((i) => i.class === "FINDING");
   assert.ok(findings.some((i) => i.id === id), "the sweep has the stance finding to check");
   for (const it of findings) {
-    assert.equal(typeof it.basis.source, "string"); assert.equal(typeof it.basis.detail, "string");
+    assert.equal(typeof fieldOf(it.basis, "source"), "string"); assert.equal(typeof fieldOf(it.basis, "detail"), "string");
     assert.equal(it.assignee, null);
   }
   assert.equal(w.q.queueMute({ member: "alice", item: id, viewer: "member:alice" }).ok, true);
@@ -266,22 +276,29 @@ test("R16: a FINDING's basis names its source and derivation; a member's mute le
 });
 
 test("R17: the control plane's decoration: every option through affordances.decorate with the gate, and no vocabularies; a refusal is 400", () => {
-  const gate = { needs: (op) => (op === "cite" ? "contribute" : null), mode: () => "session" };
-  const r = { ok: true, items: [{ id: "x", options: [{ id: "cite", label: "Cite", weight: "report" }] }, { id: "y" }] };
+  const gate = { needs: (/** @type {string} */ op) => (op === "cite" ? "contribute" : null), mode: () => "session" };
+  /* the store's answer: a real feed list (fixtures.mjs) holding two items, one with an act to decorate and one with none */
+  const base = listOf(feedWithItem());
+  const [item] = base.items;
+  if (!item) assert.fail("the one-item feed holds its item");
+  const r = { ...base, items: [{ ...item, id: "x", options: [{ id: "cite", label: "Cite", weight: "report" }] }, { ...item, id: "y", options: [] }] };
   const a = queueAnswer(r, { gate });
   assert.equal(a.status, 200);
-  assert.deepEqual(a.result.items[0].options, [decorate({ id: "cite", label: "Cite", weight: "report" }, gate)]);
-  assert.deepEqual(a.result.items[1].options, []);
+  const result = listOf(a.result);
+  assert.deepEqual(result.items[0]?.options, [decorate({ id: "cite", label: "Cite", weight: "report" }, gate)]);
+  assert.deepEqual(result.items[1]?.options, []);
   // K1717, K1863: op=affordances publishes the vocabularies once; the queue's answer attaches none, kinds given or not
   assert.equal("vocabularies" in a.result, false);
-  assert.equal("vocabularies" in queueAnswer(r, { gate, kinds: ["records_request"] }).result, false);
+  const withKinds = { gate, kinds: ["records_request"] };
+  const k = queueAnswer(r, withKinds);
+  assert.equal("vocabularies" in ("result" in k ? k.result : {}), false);
   assert.deepEqual(Object.keys(a.result).sort(), Object.keys(r).sort(), "the store's answer, its options decorated, and nothing added");
-  const refused = queueAnswer({ ok: false, reason: "NO_SUCH_KIND" }, { gate });
-  assert.equal(refused.status, 400); assert.equal(refused.refusal.reason, "NO_SUCH_KIND");
+  const refused = queueAnswer(queueRefusal("NO_SUCH_KIND", QUEUE_MINT_CHECKS.NO_SUCH_KIND), { gate });
+  assert.equal(refused.status, 400); assert.equal("refusal" in refused ? refused.refusal?.reason : undefined, "NO_SUCH_KIND");
 });
 
 test("R18: an out-of-inquiry lead offers the inquiry-grain acts on the inquiry it bears on, set-aside only where a project scope exists", () => {
-  const lead = (inq) => ({ request: `CR-${inq}`, run: "r", target: "INQ-A", lead_inquiry: inq, address: "https://x.example/d", host: "x.example",
+  const lead = (/** @type {string} */ inq) => ({ request: `CR-${inq}`, run: "r", target: "INQ-A", lead_inquiry: inq, address: "https://x.example/d", host: "x.example",
     purpose: "investigate", ua_mode: "civicos", capture_sha: null, captured_at: iso(NOW),
     attribution: { ok: true, statement: "the daemon captured this" } });
   const w = world({ captureRequests: { leads: () => ({ requests: [lead("INQ-B"), lead("INQ-C")] }) } });
@@ -304,12 +321,12 @@ test("R32, R33: one state, N homes; a hidden bundle is named nowhere and counted
   w.bundle(doc); w.bundle("INQ-1", "inquiry"); w.bundle("INQ-2", "inquiry"); w.leg("INQ-1", doc); w.leg("INQ-2", doc);
   w.bundle("PRJ-H", "project"); w.cite("PRJ-H", doc);
   w.task("TASK-2026-0001-a", doc);
-  let f = w.feed("alice");
+  let f = listOf(w.feed("alice"));
   assert.equal(f.items.filter((i) => i.id === "TASK-2026-0001-a").length, 1, "one item, however many homes");
   assert.deepEqual(byId(f)["TASK-2026-0001-a"].case.ancestors.map((a) => a.id), ["INQ-1", "INQ-2"]);
   assert.ok(!JSON.stringify(f).includes("PRJ-H"));
   assert.equal(w.tasks.taskResolve({ id: "TASK-2026-0001-a", actor: "alice" }).ok, true);
-  f = w.feed("alice");
+  f = listOf(w.feed("alice"));
   assert.equal(byId(f)["TASK-2026-0001-a"], undefined, "resolved once, it leaves every home");
 });
 
@@ -333,19 +350,20 @@ test("R38: no place is named in the feed's outward text", () => {
 });
 
 test("R39: resolved carries the obligations resolved lately on visible subjects, with who and when: tasks and settled bias debts", () => {
+  /** @type {{gate: unknown, since: string, limit: number} | null} */
   let asked = null;
   const settled = [
     { run: "RUN-1", context_type: "inquiry", context_id: "INQ-1", settled_kind: "resolved", settled_at: iso(NOW - 7200000),
       actor: "bob", reason: "re-read under the new lens" },
     { run: "RUN-2", context_type: "inquiry", context_id: "INQ-1", settled_kind: "lens_returned", settled_at: iso(NOW - 3600000),
       actor: null, reason: null }];
-  const w = world({ bias: { settled: (a) => { asked = a; return { debts: settled, limit: a.limit, truncated: false, since: a.since }; } } });
+  const w = world({ bias: { settled: (/** @type {{gate: unknown, since: string, limit: number}} */ a) => { asked = a; return { debts: settled, limit: a.limit, truncated: false, since: a.since }; } } });
   w.member("alice"); w.bundle("INF-1"); w.bundle("PRJ-H", "project");
-  const hist = (by, at) => [{ at: iso(NOW - 10 * 86400000), event: "created", actor: "alarm" }, { at, event: "resolved", actor: by }];
+  const hist = (/** @type {string} */ by, /** @type {string} */ at) => [{ at: iso(NOW - 10 * 86400000), event: "created", actor: "alarm" }, { at, event: "resolved", actor: by }];
   w.task("TASK-2026-0001-a", "INF-1", { status: "resolved", resolvedAt: iso(NOW - 86400000), history: hist("bob", iso(NOW - 86400000)) });
   w.task("TASK-2026-0002-b", "INF-1", { status: "resolved", resolvedAt: iso(NOW - 40 * 86400000), history: hist("bob", iso(NOW - 40 * 86400000)) });
   w.task("TASK-2026-0003-c", "PRJ-H", { status: "resolved", resolvedAt: iso(NOW - 3600000), history: hist("bob", iso(NOW - 3600000)) });
-  const r = w.feed("alice").resolved;
+  const r = listOf(w.feed("alice")).resolved;
   assert.equal(r.personal, false); assert.equal(r.window_days, 30); assert.equal(r.bound, 64);
   assert.equal(r.since, iso(NOW - 30 * 86400000));
   assert.deepEqual(r.obligations.map((o) => [o.id, o.resolved_by, o.resolved_at]), [["TASK-2026-0001-a", "bob", iso(NOW - 86400000)]]);
@@ -360,12 +378,12 @@ test("R39: resolved carries the obligations resolved lately on visible subjects,
   assert.deepEqual([b.debts[1].resolved_by, b.debts[1].settled_kind], [null, "lens_returned"]);
   assert.ok(b.debts.every((d) => d.resolved_by === null || d.resolved_by === "bob"), "no stand-in name for an absent member");
   // bias's bound and its failure are published, never read as none
-  const w2 = world({ bias: { settled: ({ limit }) => ({ debts: [], limit, truncated: false, undetermined: true,
+  const w2 = world({ bias: { settled: (/** @type {{limit: number}} */ { limit }) => ({ debts: [], limit, truncated: false, undetermined: true,
                                                         stated: word("bias.settled_bias_debts") }) } });
-  const u = w2.feed(null, "class:admin").resolved.bias_debts;
+  const u = listOf(w2.feed(null, "class:admin")).resolved.bias_debts;
   assert.equal(u.read, false); assert.equal(u.stated, word("bias.settled_bias_debts"));
-  const w3 = world({ bias: { settled: ({ limit }) => ({ debts: settled.slice(0, 1), limit, truncated: true }) } });
-  assert.equal(w3.feed(null, "class:admin").resolved.bias_debts.truncated, true);
+  const w3 = world({ bias: { settled: (/** @type {{limit: number}} */ { limit }) => ({ debts: settled.slice(0, 1), limit, truncated: true }) } });
+  assert.equal(listOf(w3.feed(null, "class:admin")).resolved.bias_debts.truncated, true);
 });
 
 test("R40: a snoozed case's lapse is published in mute and each of its items is marked snoozed, never withheld", () => {
@@ -374,7 +392,7 @@ test("R40: a snoozed case's lapse is published in mute and each of its items is 
   const until = iso(NOW + 86400000);
   assert.equal(w.q.queueSnooze({ member: "alice", case: "INQ-1", until, viewer: "member:alice" }).ok, true);
   w.run(`INSERT INTO queue_state (member_id, case_id, snoozed_until) VALUES ('alice','INQ-OLD',?)`, iso(NOW - 1000));
-  const f = w.feed("alice");
+  const f = listOf(w.feed("alice"));
   assert.deepEqual(f.mute.snoozed_until, { "INQ-1": new Date(Date.parse(until)).toISOString() });
   const it = byId(f)["TASK-2026-0001-a"];
   assert.ok(it, "the item is still in the feed");
@@ -385,7 +403,7 @@ test("R40: a snoozed case's lapse is published in mute and each of its items is 
 test("R48 (N301; DEC-107, DEC-131): class_labels are exactly To do, Noticed and Status; the codes are unchanged", () => {
   const w = world();
   w.bundle("INF-1"); w.task("TASK-2026-0001-a", "INF-1");
-  const f = w.feed(null, "class:admin");
+  const f = listOf(w.feed(null, "class:admin"));
   assert.deepEqual(f.class_labels, { OBLIGATION: "To do", FINDING: "Noticed", CONDITION: "Status" });
   // negative control (DEC-131, K1536): the status label is no longer "Signal"
   assert.ok(!Object.values(f.class_labels).includes("Signal"));
@@ -393,7 +411,7 @@ test("R48 (N301; DEC-107, DEC-131): class_labels are exactly To do, Noticed and 
   assert.ok(Object.isFrozen(QUEUE_CLASS_LABELS));
   // the codes: the classes, an item's class and the counts keep their names
   assert.deepEqual(f.classes, ["OBLIGATION", "FINDING", "CONDITION"]);
-  assert.equal(f.items[0].class, "OBLIGATION");
+  assert.equal(f.items[0]?.class, "OBLIGATION");
   assert.deepEqual(Object.keys(f.counts).slice(0, 3), ["obligation", "finding", "condition"]);
   // negative control: the labels are the members' words, never the codes
   for (const [code, label] of Object.entries(f.class_labels)) assert.notEqual(label.toUpperCase(), code);
