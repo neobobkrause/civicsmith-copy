@@ -484,6 +484,7 @@ function render(cs, view) {
   /* R49 (K3560): the question the capture was held for (its held row's `captured_for`, the questions she may see) is
      preselected, else none is; the document's own project's questions come first, then the others she may cite into */
   const pq = project ? later("projectq:" + project, "projectquestions", { project, limit: "100" }) : { state: "empty" };
+  /** @type {Set<string>} */
   const ownQ = new Set(pq.state === "ok" && Array.isArray(pq.value.items) ? pq.value.items.filter((x) => x && x.inquiry).map((x) => String(x.inquiry)) : []);
   const heldFor = row && row.captured_for && Array.isArray(row.captured_for.questions) ? row.captured_for.questions.filter((x) => x && x.question) : [];
   /* R118 (A6, I-11), C16 (P3): a question is named with its project. The document's own project's questions are ONE `projectquestions` read (above);
@@ -492,41 +493,55 @@ function render(cs, view) {
      each such question, never for each project. A question whose project is not known is named by its title alone. */
   const plist = later("projects", "projectlist", { limit: "200" });
   const projects = plist.state === "ok" && plist.value && Array.isArray(plist.value.projects) ? plist.value.projects.filter((x) => x && x.id) : [];
+  /** @type {Map<string, string>} */
   const projectName = new Map(projects.map((x) => [String(x.id), String(x.name || x.title || "")]));
   const ownTitle = (() => {
     const t = pimg && pimg.state === "ok" && pimg.value && typeof pimg.value["bundle.md"] === "string" ? view.parts.front(pimg.value["bundle.md"]).title : "";
     return t ? String(t) : (project ? projectName.get(project) || "" : "");
   })();
-  const projectOf = new Map();
+  /** @type {Map<string, string>} */
+  const projectOf = new Map([]);
   if (project && ownTitle) for (const qid of ownQ) projectOf.set(qid, ownTitle);
-  const titleCount = new Map();
+  /** @type {Map<string, number>} */
+  const titleCount = new Map([]);
   for (const q of qs) { const t = String(q.title || q.bundle_id); titleCount.set(t, (titleCount.get(t) || 0) + 1); }
   for (const q of qs) {
     const qid = String(q.bundle_id);
     if (projectOf.has(qid)) continue;
     let pid = /^PROJ-/.test(String(q.project || "")) ? String(q.project) : "";
-    if (!pid && titleCount.get(String(q.title || q.bundle_id)) > 1 && pq.state !== "loading" && plist.state !== "loading") {
+    /* each question's title was counted just above: the `?? 0` is never reached */
+    if (!pid && (titleCount.get(String(q.title || q.bundle_id)) ?? 0) > 1 && pq.state !== "loading" && plist.state !== "loading") {
       const qi = later("qimg:" + qid, "image", { id: qid });
       const qf = qi.state === "ok" && qi.value && typeof qi.value["bundle.md"] === "string" ? view.parts.front(qi.value["bundle.md"]) : null;
       pid = qf && /^PROJ-/.test(String(qf.project || "")) ? String(qf.project) : "";
     }
-    if (pid && projectName.get(pid)) projectOf.set(qid, projectName.get(pid));
+    /* the name was just found non-empty: the `?? ""` is never reached */
+    if (pid && projectName.get(pid)) projectOf.set(qid, projectName.get(pid) ?? "");
   }
+  /**
+   * @param {string} value a question's id
+   * @param {string} title its title, written out
+   */
   const optionOf = (value, title) => (projectOf.get(value) ? { value, key: "screen.document.cite.option", fills: { question: title, project: projectOf.get(value) } } : { value, text: title });
+  /* the list stays unstated: its options go to the kit's choice beside the kit's own, whose kind the kit states (it states none yet) */
+  /** @typedef {{ value: string, title: string, created: string }} Askable a question she may cite into, as the picker lists it */
   const askable = qs.map((q) => ({ value: String(q.bundle_id), title: String(q.title || q.bundle_id), created: q.created ? String(q.created) : "" }));
-  for (const c of heldFor) if (!askable.some((o) => o.value === String(c.question))) askable.push({ value: String(c.question), title: String(c.title || c.question), created: "" });
+  for (const c of heldFor) if (!askable.some((/** @type {Askable} */ o) => o.value === String(c.question))) askable.push({ value: String(c.question), title: String(c.title || c.question), created: "" });
   const preset = heldFor.length ? String(heldFor[0].question) : "";
   /* C95 (R3): the picker is narrowed by the text typed in its search box (the title, whatever the case), the question chosen kept though the search
      hides it; each option carries its title and, where the list row states it, its date as data text (`screen.document.cite.option` has no
      date fill, so the date is joined to the title in `cs.date`'s plain form) */
   const needle = String(ui.citeSearch || "").trim().toLowerCase();
   const keepQ = String(ui.citeQuestion || preset || "");
-  const plainDate = (iso) => String(iso ? cs.date(String(iso), { year: true }) : "").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
-  const shownQ = askable.filter((o) => !needle || o.value === keepQ || o.title.toLowerCase().includes(needle));
+  /* the five entities the expression names, each to its character ("#39" the last) */
+  /** @param {string} iso a list row's date, written out */
+  const plainDate = (iso) => String(iso ? cs.date(String(iso), { year: true }) : "").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
+  const shownQ = askable.filter((/** @type {Askable} */ o) => !needle || o.value === keepQ || o.title.toLowerCase().includes(needle));
   /* C95 (R3): the question the page's copy was held for leads the list, then the document's own project's questions, then the rest */
+  /** @param {Askable} o a question in the picker */
   const rank = (o) => (preset && o.value === preset ? 0 : ownQ.has(o.value) ? 1 : 2);
-  const cites = shownQ.slice().sort((a, b) => rank(a) - rank(b))
-    .map((o) => optionOf(o.value, o.created && plainDate(o.created) ? o.title + " \u00b7 " + plainDate(o.created) : o.title));
+  const cites = shownQ.slice().sort((/** @type {Askable} */ a, /** @type {Askable} */ b) => rank(a) - rank(b))
+    .map((/** @type {Askable} */ o) => optionOf(o.value, o.created && plainDate(o.created) ? o.title + " \u00b7 " + plainDate(o.created) : o.title));
   /* the reading section is built once the revisions it compares are read (R81), in the slot it holds here */
   const readingAt = out.push("") - 1;
   const readingBody = () => secOf("document.read.title", reading, (r) => {
@@ -543,7 +558,7 @@ function render(cs, view) {
     const tooLarge = tl && Number.isFinite(tl.bytes) && tl.bytes >= 0 && typeof tl.key === "string" ? tl : null;
     /* R130 (G135b): a picture the OCR member refused is drawn by the word held for the member's own reason (`ocr_refused[].reason`, as reading-pipeline carries
        `refusal.render.reason`), each reason once, never the size sentence or the generic "declined (PAGE_NOT_RENDERABLE)"; a reason with no held word is not drawn raw */
-    const refusedCodes = [...new Set((rdObj && Array.isArray(rdObj.ocr_refused) ? rdObj.ocr_refused : []).map((r) => (r && typeof r.reason === "string" ? r.reason : "")).filter((c) => /^[A-Z][A-Z0-9_]*$/.test(c) && heldWord("refusal." + c)))];
+    const refusedCodes = [...new Set((rdObj && Array.isArray(rdObj.ocr_refused) ? rdObj.ocr_refused : []).map((r) => (r && typeof r.reason === "string" ? r.reason : "")).filter((/** @type {string} */ c) => /^[A-Z][A-Z0-9_]*$/.test(c) && heldWord("refusal." + c)))];
     const refusedSaid = refusedCodes.map((c) => cs.w("refusal." + c)).join(" ");
     /* R96 (fix round 10, causes 1, 2a): the reading's own reason decides the sentence. A size refusal (`TOO_LARGE`) is `screen.document.reading.toolarge` with the reading's own
        size and limit, the stored size of the file never drawn as the refused figure; any other final reading is the word held for its reason (`refusal.<reason>`), else the statement
@@ -594,6 +609,7 @@ function render(cs, view) {
     const chosenImg = chosenQ ? later("qimg:" + chosenQ, "image", { id: chosenQ }) : null;
     const chosenFront = chosenImg && chosenImg.state === "ok" && chosenImg.value && typeof chosenImg.value["bundle.md"] === "string" ? view.parts.front(chosenImg.value["bundle.md"]) : null;
     const extentBag = (e) => {
+      /** @type {{ [field: string]: string }} */
       const bag = {};
       for (const [k, v] of Object.entries(e && typeof e === "object" ? e : {})) {
         if (v === undefined || v === null) continue;
@@ -611,40 +627,46 @@ function render(cs, view) {
     const citedHere = (e) => !!chosenFront && (chosenFront.lists.basis || []).some((l) => l && String(l.target) === id && legAt(l, e));
     /* R131 (fix round 9, G134d): the kind of part a passage came from, in the member's words by key, for a unit that carries one of the closed list; a unit stored
        without a kind (a reading made before the kind existed) draws none and is never given `body` by guess */
+    /** @returns {string} */
     const partKind = (u) => {
       const k = u && typeof u.kind === "string" ? u.kind : "";
       return PART_KINDS.includes(k) && heldWord("content.part_kind." + k) ? `<span class="mk-small" data-part-kind="${k}">${cs.w("content.part_kind." + k)}</span>` : "";
     };
+    /** @returns {string} */
     const citedMark = (e) => {
       if (!citedHere(e)) return "";
-      const named = askable.find((o) => o.value === chosenQ);
+      const named = askable.find((/** @type {Askable} */ o) => o.value === chosenQ);
       const qtitle = chosenFront.title ? String(chosenFront.title) : named ? named.title : "";
       return `<span class="mk-small" data-passage-cited="${cs.esc(chosenQ)}"><b>${W("screen.finder.cite.cited")}</b> ${cs.ref("question", chosenQ, qtitle || T("state.undetermined", { reason: "" }), [qtitle])}</span>`;
     };
     /* C30: what the last cite did, drawn beside the passages: cited, or already resting on a passage of this document (which one, and the
        question to narrow it on). The question's own legs on this document name the passage, at the record's page + 1 (R78). */
+    /** @returns {string} */
     const citeDoneHtml = () => {
       const cd = ui.citeDone && typeof ui.citeDone === "object" ? ui.citeDone : null;
       if (!cd || !cd.question || (!cd.cited.length && !cd.already.length)) return "";
       const qi = later("qimg:" + cd.question, "image", { id: cd.question });
       const qf = qi.state === "ok" && qi.value && typeof qi.value["bundle.md"] === "string" ? view.parts.front(qi.value["bundle.md"]) : null;
-      const named = askable.find((o) => o.value === cd.question);
+      const named = askable.find((/** @type {Askable} */ o) => o.value === cd.question);
       const qtitle = qf && qf.title ? String(qf.title) : named ? named.title : "";
       const ref = cs.ref("question", cd.question, qtitle || T("state.undetermined", { reason: "" }), [qtitle]);
       if (cd.cited.length) return `<p class="mk-note" data-cite-done="cited" role="status"><b>${W("screen.finder.cite.cited")}</b> ${ref}</p>`;
+      /** @type {number[]} */
       const places = (qf ? qf.lists.basis || [] : []).filter((l) => l && String(l.target) === id && l.extent_page !== undefined && l.extent_page !== "")
-        .map((l) => pg(Number(l.extent_page))).filter((n) => n !== null);
+        .map((l) => pg(Number(l.extent_page))).filter((/** @type {number | null} */ n) => n !== null);
       return `<p class="mk-note" data-cite-done="already" role="status"><b>${W("screen.finder.a17.left_as_it_was")}</b> ${W("screen.finder.a17.the_question_already_cited_it")}`
         + (places.length ? " · " + places.map((n) => W("screen.document.passage.where", { page: n })).join(", ") : "") + ` · ${ref}</p>`;
     };
     const none = ui.citeNone ? `<details class="mk-details" data-cite="none" open><summary>${cs.w("screen.document.cite.none.summary")}</summary><p class="mk-small">${cs.w("screen.find-in.questionfirst")}</p></details>` : "";
     /* R80, R78: the reading's pages (an extent's page counts from 0, a slide from 1) drawn from one, one at a time, with the kit's
        choice control (interface-shell R90) redrawing in the page: no op, no new read. A text of one page draws no page bar. */
+    /** @returns {number | null} the page drawn, from one */
     const numOf = (p) => { const e = p.extent && typeof p.extent === "object" ? p.extent : null;
       if (e && e.kind === "pdf-page" && Number.isInteger(e.page) && e.page >= 0) return e.page + 1;
       if (e && /^slide/.test(String(e.kind || "")) && Number.isInteger(e.slide) && e.slide >= 1) return e.slide;
       return null; };
-    const nums = list.map(numOf).filter((n) => n !== null);
+    /** @type {number[]} */
+    const nums = list.map(numOf).filter((/** @type {number | null} */ n) => n !== null);
     const unreadN = Array.isArray(r.unread_pages) ? r.unread_pages.filter((n) => Number.isInteger(n) && n >= 0).map((n) => n + 1) : [];
     const pdfTotal = nums.length ? Math.max(...nums, ...unreadN) : 0;
     const pagedByNumber = pdfTotal > 1;
@@ -658,8 +680,8 @@ function render(cs, view) {
     const first = pagedByNumber ? Math.min(...nums) : blocked ? 1 : 0;
     const asked = Number(ui.readpage);
     const cur = paged ? (Number.isInteger(asked) && asked >= 1 && asked <= total ? asked : first) : 0;
-    const shown = pagedByNumber ? list.map((p, i) => [p, i]).filter(([p]) => { const n = numOf(p); return n === cur || (n === null && cur === first); })
-      : blocked ? list.map((p, i) => [p, i]).slice((cur - 1) * BLOCK, cur * BLOCK) : list.map((p, i) => [p, i]);
+    const shown = pagedByNumber ? list.map((p, /** @type {number} */ i) => [p, i]).filter(([p]) => { const n = numOf(p); return n === cur || (n === null && cur === first); })
+      : blocked ? list.map((p, /** @type {number} */ i) => [p, i]).slice((cur - 1) * BLOCK, cur * BLOCK) : list.map((p, /** @type {number} */ i) => [p, i]);
     /* R81: the second tab, the comparison with the revision a question cites, is drawn only where that revision is found (citedRev);
        the compare tab shows the comparison in place of the passages and their pages */
     const compareOn = citedRev >= 0 && ui.readtab === "compare";
@@ -788,7 +810,7 @@ function render(cs, view) {
         /* R86 (C32): each other version is a reference opening that version's document; this copy is not, and a version the record holds
            no document for is a date alone */
         return (newer ? `<p class="cs-due" data-changed="true">${cs.w("screen.document.versions.changed")}</p>` : "")
-          + cs.sheet(list.map((x, i) => {
+          + cs.sheet(list.map((x, /** @type {number} */ i) => {
             const when = x && x.first_retrieved ? cs.date(String(x.first_retrieved), { year: true }) : "";
             return rowOf("", i !== at0 && x && x.bundle_id && when ? cs.ref("document", String(x.bundle_id), when, []) : when,
               i === at0 ? `<span class="mk-small">${cs.w("screen.document.versions.this")}</span>` : "");
@@ -804,12 +826,24 @@ function render(cs, view) {
   {
     const askedFor = ui.asked || {};
     const versions = vc && vc.state === "ok" && vc.value && Array.isArray(vc.value.versions) ? vc.value.versions : [];
+    /**
+     * @param {string} s a capture's digest
+     * @returns {string}
+     */
     const dateOfSha = (s) => { const v = versions.find((x) => x && (x.capture_sha === s || x.sha256 === s)); return v && v.first_retrieved ? String(v.first_retrieved) : ""; };
+    /**
+     * @param {string[]} list dates, written out ("" for none)
+     * @returns {string}
+     */
     const newestOf = (list) => list.filter(Boolean).sort().pop() || "";
     /* R124 (C42; BOB's pending reading, QUESTION J17: kept in this one function so it is easy to change): "Move my citations to this copy" is
        offered only where the newer copy was captured (it is one of `versionchain`'s versions, a capture with a register row, not a change merely
        observed) and has a reading chain (`op=reading` for its digest answers text units). "chain", "nochain" (captured, no text), "nothing"
        (never captured) or "wait" (the reading is not yet read). */
+    /**
+     * @param {string} newer the newer capture's digest ("" for none)
+     * @returns {string}
+     */
     const moveOffer = (newer) => {
       if (!newer || !versions.some((x) => x && (x.capture_sha === newer || x.sha256 === newer))) return "nothing";
       const rd = later("reading:" + newer, "reading", { sha256: newer });
@@ -820,7 +854,9 @@ function render(cs, view) {
       if (words(got.units)) return "chain";
       return got.state === "loading" ? "wait" : got.state === "failed" ? "unread" : "nochain";
     };
+    /** @type {Set<string>} */
     const seenQ = new Set();
+    /** @type {string[]} */
     const rows = [];
     for (const x of backs.filter((b) => b && b.from_type === "inquiry" && b.from)) {
       const qid = String(x.from);
@@ -832,8 +868,9 @@ function render(cs, view) {
       const pi = pid ? later("project:" + pid, "image", { id: pid }) : null;
       const ptitle = pi && pi.state === "ok" && pi.value && typeof pi.value["bundle.md"] === "string" ? String(view.parts.front(pi.value["bundle.md"]).title || "") : "";
       /* the place the question rests on: its legs on this document, each at the record's page + 1 (R78) */
+      /** @type {number[]} */
       const places = (qf ? qf.lists.basis || [] : []).filter((l) => l && String(l.target) === id && l.extent_page !== undefined && l.extent_page !== "")
-        .map((l) => pg(Number(l.extent_page))).filter((n) => n !== null);
+        .map((l) => pg(Number(l.extent_page))).filter((/** @type {number | null} */ n) => n !== null);
       const nt = later("renotices:" + qid, "reevaluationnotices", { holder: qid, state: "all" });
       const list = nt.state === "ok" && nt.value ? (Array.isArray(nt.value.notices) ? nt.value.notices : Array.isArray(nt.value.items) ? nt.value.items : []) : [];
       const mine = list.filter((o) => o && (String(o.target || "") === id || o.capture_sha === sha || o.newer_capture === sha) && (o.notice || o.id));
@@ -842,12 +879,14 @@ function render(cs, view) {
       const closed = mine.filter((o) => stateOf(o) === "adopted" || stateOf(o) === "kept")
         .sort((a, b) => String(a.closed_at || "").localeCompare(String(b.closed_at || "")));
       const ans = askedFor[qid] || null;
+      /** @param {string} inner the row's lines, written out */
       const unseen = (inner) => `<span class="mk-small" data-leg-state="asked">${inner}</span>`;
       let acts = "", meta = [];
       /* C36 (fix round 4, aside): a web page has no page; the section it rests on is its paragraph (counted from 0 in the captured file, drawn from
          one), and the words cited are drawn beside, whatever the kind: a row never ends on a separator with nothing after it */
       const legsHere = (qf ? qf.lists.basis || [] : []).filter((l) => l && String(l.target) === id);
-      const paras = legsHere.map((l) => (l.extent_para !== undefined && l.extent_para !== "" && Number.isInteger(Number(l.extent_para)) ? Number(l.extent_para) + 1 : null)).filter((n) => n !== null);
+      /** @type {number[]} */
+      const paras = legsHere.map((l) => (l.extent_para !== undefined && l.extent_para !== "" && Number.isInteger(Number(l.extent_para)) ? Number(l.extent_para) + 1 : null)).filter((/** @type {number | null} */ n) => n !== null);
       /* G38: the unit a leg cites may sit on a later page of a long reading (`next`): the pages are followed until the unit is found, or none is left; a page
          that cannot be read is said, never taken for the unit's absence */
       let citedFailed = false;
@@ -872,6 +911,7 @@ function render(cs, view) {
           : W(adopted ? "screen.document.a34.moved.noreason" : "screen.document.a34.kept.noreason", fills);
         meta.push(`<span data-leg-state="decided" data-decided="${cs.esc(stateOf(c))}">` + sentence + "</span>");
       } else if (ans || open.length) {
+        /** @type {string[]} */
         const lines = [];
         const legs = ans && ans.state === "ok" ? ans.legs.filter((n) => n && String(n.target) === id) : [];
         const items = legs.length ? legs.map((n) => ({ state: String(n.state || ""), affects: n.affects,
