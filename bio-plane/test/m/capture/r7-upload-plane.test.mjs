@@ -28,8 +28,9 @@ const get = (v, ...path) => {
   return at;
 };
 /** What this suite hands the door with a request: its method, body and headers.
- *  @typedef {{method?: string, body?: string | Uint8Array, headers?: {authorization?: string, "content-type"?: string, range?: string}}} Init */
-/** The founder's credential, as a header. @typedef {{authorization: string}} Auth */
+ *  @typedef {{method?: string, body?: string | Uint8Array, headers?: SentHeaders}} Init */
+/** The headers this suite sends. @typedef {{authorization?: string, "content-type"?: string, range?: string}} SentHeaders */
+/** The founder's credential, as a header (the headers kind, so it is handed on as it is). @typedef {SentHeaders} Auth */
 /** @param {Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {number} ms @returns {Promise<void>} */
