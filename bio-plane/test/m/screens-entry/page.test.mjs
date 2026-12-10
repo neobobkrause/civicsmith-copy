@@ -20,7 +20,9 @@ test("R9 interfacePage composes the six screens (interface-shell R1, R2, R21, R3
   const page = interfacePage(SCREENS);
   const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
   assert.equal(scripts.length, 1, "one script element");
-  assert.match(scripts[0], /^<script src="\/app\/shell-[^"]+\.js" integrity="sha256-[A-Za-z0-9+/=]+">$/);
+  const script = scripts[0];
+  if (script === undefined) return assert.fail("no script element");
+  assert.match(script, /^<script src="\/app\/shell-[^"]+\.js" integrity="sha256-[A-Za-z0-9+/=]+">$/);
   assert.ok(page.includes(`integrity="${interfaceScriptHash(SCREENS)}"`), "integrity is the hash of the shell's script");
 });
 
@@ -64,7 +66,9 @@ test("R5 R8 the reset link: gone from the address before any request, only in pa
 
 test("R6 R7 R8 the one-time password and the invitation: gone from the address, in no request's address, never stored", async () => {
   const { door } = await planeOf();
-  for (const [path, hash, secret] of [["/app/setup", "#boot=otp-sentinel-3", "otp-sentinel-3"], ["/app/join", "#invite=inv-sentinel-3", "inv-sentinel-3"]]) {
+  /** @type {[string, string, string][]} */
+  const flows = [["/app/setup", "#boot=otp-sentinel-3", "otp-sentinel-3"], ["/app/join", "#invite=inv-sentinel-3", "inv-sentinel-3"]];
+  for (const [path, hash, secret] of flows) {
     const p = await boot({ screens: SCREENS, door, session: null, path, hash });
     await p.settle(80);
     assert.equal(p.location.hash, "", path);
