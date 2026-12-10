@@ -233,6 +233,8 @@ test("R3 (T49; K3339): composeNeeds joins the hand-written rows and the families
   Object.freeze(hand);
   /** @type {NeedsRows} */
   const fam = { eventcreate: "contribute", timeline: null };
+  /* the same rows under a name `assert.deepEqual` below does not narrow, for the last composition */
+  const famRows = fam;
   const out = composeNeeds(hand, fam);
   assert.deepEqual(out, { promote: "contribute", ratify: "publish", credit: null, eventcreate: "contribute", timeline: null });
   assert.ok(!Object.isFrozen(out), "a fresh table, for the aliases to be applied over");
@@ -244,7 +246,7 @@ test("R3 (T49; K3339): composeNeeds joins the hand-written rows and the families
   assert.throws(() => composeNeeds(hand, { credit: null }), TypeError);
   /* an empty part composes to the other */
   assert.deepEqual(composeNeeds(hand, {}), { ...hand });
-  assert.deepEqual(composeNeeds({}, fam), fam);
+  assert.deepEqual(composeNeeds({}, famRows), fam);
 });
 
 test("R3 (T49; op-capabilities R1): the hand-written half comes from needsRows() alone — the same frozen object on every call, and a hand-written row is never one the families give (every family op's kind row and every hand row are disjoint over the live tables) (negative control: a family op answered by needsRows() is undefined, not null)", () => {

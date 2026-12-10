@@ -14,7 +14,10 @@ import * as O from "../../../src/op-declarations/index.mjs";
  * @typedef {{classes: string[] | null, machineClasses?: string[], mutating: boolean, stamps?: string[], needs?: string | null,
  *   weight: string, description: string, fields?: Fields}} OwnerRow  an owner's row as a fixture writes it, with op-grades' `weight` and `description`
  */
-/** @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: Fields}} ReadRow  a read row with its fields */
+/**
+ * @typedef {{classes: string[], machineClasses?: string[], mutating: boolean, stamps?: string[], needs?: string | null,
+ *   weight: string, description: string, fields: Fields}} ReadRow  a row with its fields, as `OwnerRow`
+ */
 /**
  * @typedef {{classes?: string[] | null, machineClasses?: string[] | undefined, mutating?: boolean, stamps?: string[],
  *   needs?: string | null}} Change  the fields of heldat's row a case changes
@@ -196,7 +199,10 @@ test("R81: an owner row that agrees with the hand row of heldat is accepted and 
   /* a row that leaves stamps and needs out is judged on the class lists and mutating alone */
   const o = await fresh();
   const { stamps, needs, ...bare } = HELDAT;
-  o.registerDeclaredOps({ capture: { heldat: { ...bare, classes: [...MP].reverse() } } });
+  /** @type {ReadRow} */
+  const reordered = { classes: [...MP].reverse(), machineClasses: bare.machineClasses, mutating: bare.mutating, weight: bare.weight,
+    description: bare.description, fields: bare.fields };
+  o.registerDeclaredOps({ capture: { heldat: reordered } });
   assert.equal(view(o), view(O));
 });
 
