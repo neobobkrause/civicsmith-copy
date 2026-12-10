@@ -149,7 +149,7 @@ async function shared() {
   await w.recipes.project(rosa, "Pothole repairs");
   await w.recipes.project(rosa, "Odd");
   const draft = await rosa.act("casedraft", { body: { project: coliseum, statement: "A draft for review" } });
-  const until = new Date(w.now() + 5 * 86400000).toISOString();
+  const until = new Date(Number(w.now()) + 5 * 86400000).toISOString();
   await rosa.act("reviewgrant", { body: { draft: draft.draftId, recipient: "A neighbour", until } });
   return { w, rosa, coliseum, until };
 }

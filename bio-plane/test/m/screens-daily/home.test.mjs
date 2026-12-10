@@ -70,7 +70,7 @@ async function busy() {
   await rosa.act("ailimitset", { body: { owner: "group", scope: "overall", unit: "usd", period: "month", amount: 60 } });
   await projectWith(w, rosa, "Pothole repairs", 1);
   await projectWith(w, rosa, "Odd", 0);
-  w.tick(Math.max(0, Date.now() - w.now()) + 2000);   // (the look is stamped by the world's clock, a project's change by the wall's: the world's is put past it, so the look follows every change made so far)
+  w.tick(Math.max(0, Date.now() - Number(w.now())) + 2000);   // (the look is stamped by the world's clock, a project's change by the wall's: the world's is put past it, so the look follows every change made so far)
   await rosa.read("lookedsince");           // her look at Home: what changes after it is "since you last looked"
   w.tick(3_600_000);                        // (an hour on, her session has locked: she signs in again)
   const [rosa2, mai2] = [await w.signIn("rosa"), await w.signIn("mai")];
@@ -737,7 +737,9 @@ async function stretch() {
   const held = (await rosa.read("browse", { query: { kinds: "document", limit: "1" } })).total;
   const published = await cases(w, rosa, coliseum);   // (the world's clock is still hours behind the wall's, as a record's stamps need: made before it is brought up)
   for (const label of ["Jo Adams", "Mia Chen", "Sam Ortiz"]) await rosa.act("entitycreate", { body: { kind: "person", label, note: `${label} is named in the lease.` } });
-  const id = (await rosa.read("allocid", { query: { prefix: "ACT", year: instant(w).slice(0, 4) } })).id, at = instant(w);
+  /** @type {any} the world as store-request's `instant` takes it: its stated `World` does not yet take `storeWorld`'s own answer (waits on store-request) */
+  const world = w;
+  const id = (await rosa.read("allocid", { query: { prefix: "ACT", year: instant(world).slice(0, 4) } })).id, at = instant(world);
   const clock = [["a", "2026-10-23", "group"], ["b", "2026-10-14", "body"], ["c", "2026-10-20", "body"]];
   const md = ["---", `id: ${id}`, "object_type: action", `title: ${id}`, "current_state: planned", `created: "${at}"`, `last_updated: "${at}"`, "action_kind: records_request", "risk_tier: 1",
     "counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery", "clock:",
@@ -751,7 +753,7 @@ async function stretch() {
   await founder.act("memberset", { body: { memberId: "dev", status: "revoked" } });
   for (let i = 0; i < 12; i++)
     await w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: "mai", password: "not-her-password", device: "own" }) } });
-  w.tick(Math.max(0, Date.now() - w.now()));   // the failed sign-ins are in an hour that is past and not the last whole one: the level is Raised, not High (a spike going on)
+  w.tick(Math.max(0, Date.now() - Number(w.now())));   // the failed sign-ins are in an hour that is past and not the last whole one: the level is Raised, not High (a spike going on)
   return { w, rosa: await w.signIn("rosa"), mai: await w.signIn("mai"), coliseum, held, published };
 }
 
@@ -780,7 +782,7 @@ test("R64: a home whose fixtures answer each read draws each reading with the re
   assert.ok(members.includes(person("rosa", "CPA", "confirmed")) && members.includes(person("mai", "reporter", "declared")));
   assert.ok(!members.includes("nurse"), "control: a member no longer active has no expertise on hand");
   const adm = area("administration");
-  const level = (await rosa.read("securitymap", { query: { from: new Date(w.now() - 86400000).toISOString(), to: new Date(w.now()).toISOString() } })).level;
+  const level = (await rosa.read("securitymap", { query: { from: new Date(Number(w.now()) - 86400000).toISOString(), to: new Date(Number(w.now())).toISOString() } })).level;
   assert.equal(level, "Raised", "the failed sign-ins of an hour past raise the level");
   assert.ok(adm.includes(`${word("screen.home.rd.level.raised")} ${word("screen.home.rd.security")}`), "security level, over the last 24 hours");
   const q = p.byOp("securitymap")[0].query;

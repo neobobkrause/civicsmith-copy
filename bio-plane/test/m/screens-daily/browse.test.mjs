@@ -317,7 +317,7 @@ test("R55 (C23): the table has a box on each row, so the rows can be held and wa
   assert.ok(main(p).querySelector('.cs-hold button[data-act="watchitem"]'), "Watch is offered in the table");
   await press(p, "select", { nth: stripIndex(p, "select"), values: pick([d.ids.doc]) });
   assert.deepEqual(last(p, "select").body.ids, [d.ids.doc], "the picked row is held");
-  const held = await d.rosa.read("selection", { query: { handle: p.byOp("selection").at(-1).query.handle } });
+  const held = await d.rosa.read("selection", { query: { handle: p.byOp("selection").at(-1)?.query.handle } });
   assert.deepEqual(held.members, [d.ids.doc], "the store holds it");
 });
 

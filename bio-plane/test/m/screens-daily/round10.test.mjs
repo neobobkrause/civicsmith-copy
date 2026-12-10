@@ -24,7 +24,7 @@ async function team() {
   const address = "https://site1.example.org/minutes.html";
   w.script(address, async () => new Response("<html><head><title>Minutes 1</title></head><body><p>The council met.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } }));
   await rosa.act("capturerequest", { body: { address, target: q.id } });
-  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.DAEMON_TOKEN });
+  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.DAEMON_TOKEN) });
   await w.tick(120_000);
   const task = (await rosa.read("tasks")).tasks[0];
   assert.ok(task, "the to-do");

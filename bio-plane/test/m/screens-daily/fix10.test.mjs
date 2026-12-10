@@ -48,6 +48,7 @@ test("R92, R106 (06 §19 (d); a search): every pick box of Find's results is a 4
 /* ---------- R29, R42 (K5148; 03 R24): the viewer is found in a roster by `member`, never by handle alone ---------- */
 
 import { participation } from "../../../src/screens-daily/participation.mjs";
+/** @import { ParticipationKey, ParticipationMemory, ParticipationAsk } from "../../../src/screens-daily/participation.mjs" */
 
 /** The part as `view.parts.participation` hands it to Home and Projects: a row that states `participation` is read by no one; any other is
  *  read once through `projectparticipants` and kept in `view.ui.mine`. The roster's rows are project-roster's (`member`, `handle`, `state`):
@@ -55,9 +56,16 @@ import { participation } from "../../../src/screens-daily/participation.mjs";
  *  answer for a row with no `participation` (project-roster R34 states it on every row), so the part is run here at its own interface. */
 const founderRows = (state) => [{ member: "admin", handle: null, founder: true, state, owner: 1 }, { member: "mai", handle: "mai", state: "joined", owner: 0 }];
 async function stateOf(me, rows, project = { id: "PROJ-7" }) {
-  const view = { ui: {}, me };
+  /** @type {{[key: string]: ParticipationMemory}} the page memory the part keeps its reads in */
+  const ui = {};
+  const view = { ui, me };
   const sets = [];
-  const cs = { set: (k, v) => { sets.push([k, v]); view.ui[k] = v; }, call: async (op, o) => ({ ok: true, result: { ok: true, participants: rows, projectId: o.query.projectId } }) };
+  const cs = {
+    /** @param {ParticipationKey} k @param {ParticipationMemory} v what the part keeps, under its one key */
+    set: (k, v) => { sets.push([k, v]); view.ui[k] = v; },
+    /** @param {string} op @param {ParticipationAsk} o what the part asks the roster with */
+    call: async (op, o) => ({ ok: true, result: { ok: true, participants: rows, projectId: o.query.projectId } }),
+  };
   participation(cs, view, [project]);
   await new Promise((r) => setTimeout(r, 5));
   return participation(cs, view, [project])[project.id] || null;

@@ -9,10 +9,8 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-daily/index.mjs";
-/* The screens as the shell's functions take them. The screen contract stays unstated (ARCH #72), and screens-find's stated `projectRows`
-   part is no interface-shell `ScreenFn` (which is handed unknown arguments), so the screens are handed to the shell through this unstated
-   binding until the two agree. */
-/** @type {any} */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @type {readonly Screen[]} the screens as the shell's functions take them: interface-shell's own stated kind */
 const SHELL_SCREENS = SCREENS;
 import { FRAME } from "../interface-shell/harness.mjs";
 

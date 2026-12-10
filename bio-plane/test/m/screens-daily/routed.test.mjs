@@ -204,7 +204,7 @@ const lastEndorsement = (path) => async () => {
   await rosa.act("reauth", { body: { password: rosa.password } });   // changing administrators asks her password again
   // The page's answers to adminendorse are the world's own, kept as they pass (the invitation the last endorsement makes is in them).
   const door = w.boot(rosa).door, answers = [];
-  const p = await open(w, rosa, path, { adminendorse: counted(async (req) => { const a = await door(req); answers.push(resultOf(a)); return a; }) });
+  const p = await open(w, rosa, path, { adminendorse: counted(async (req) => { const a = await door({ ...req, op: req.op ?? undefined }); answers.push(resultOf(a)); return a; }) });
   await settle();
   const buttonFor = (who) => {
     const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('button[data-act="adminendorse"]') && text(p, r).includes(who));

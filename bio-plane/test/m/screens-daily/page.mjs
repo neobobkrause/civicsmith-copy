@@ -7,10 +7,8 @@ import { boot, ok, refused, refusedIn, settle, textNodes, MEMBER } from "../inte
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
 export { SCREENS, ok, refused, refusedIn, settle, textNodes, MEMBER, word, hasWord };
-/* The screens as the shell's functions take them. The screen contract stays unstated (ARCH #72), and screens-find's stated `projectRows`
-   part is no interface-shell `ScreenFn` (which is handed unknown arguments), so the screens are handed to the shell through this unstated
-   binding until the two agree. */
-/** @type {any} */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @type {readonly Screen[]} the screens as the shell's functions take them: interface-shell's own stated kind */
 const SHELL_SCREENS = SCREENS;
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 /** A day as the page draws it (R6 of interface-shell): by the date words, from an ISO day. */
