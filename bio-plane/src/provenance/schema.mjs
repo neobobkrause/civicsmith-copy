@@ -180,7 +180,7 @@ export const REGISTER_ADDITIVE = [
    table, written before `via` existed, is ever dropped; an upload's statements (R63) live only in tables that have it. */
 /**
  * @typedef {Object} Sql the store's SQL door, `ctx.storage.sql`
- * @property {(query: string, ...bindings: unknown[]) => Iterable<unknown, void, undefined>} exec runs one statement, answering its rows, each as the store holds it
+ * @property {(query: string, ...bindings: unknown[]) => Iterable<unknown, undefined, undefined>} exec runs one statement, answering its rows, each as the store holds it
  */
 /**
  * @typedef {Object} TableInfoRow a row `PRAGMA table_info` answers on this module's store; the code reads only its name
