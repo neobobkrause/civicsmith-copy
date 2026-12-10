@@ -12,6 +12,7 @@ const recording = () => {
   const seen = [];
   /** @param {unknown} body @param {AcquireOpts | null} [opts] */
   const acquire = (body, opts) => { seen.push({ body, opts }); return { status: 200, body: { ok: true } }; };
+  /** @type {*} a stand-in for the store, left unstated: `captureOps` takes the class `Capture`, whose private members no stand-in holds */
   const c = { env: {}, heldCopyToCompare: () => null, acquire };
   return { c, seen };
 };

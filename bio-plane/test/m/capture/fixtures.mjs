@@ -23,7 +23,7 @@ const ENV = { INSTANCE_NAME: "inst", VERSION: "9.9.9" };
 export async function acquireRefusal({ code = "RENDER_DEFERRED", locator = "https://r.example/page" } = {}) {
   const w = code === "RENDER_NO_RENDERER" ? fresh({ evidence: bucket(), env: ENV })
     : code === "RENDER_HOST_COOLING_OFF"
-      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000 }), governorReport: () => ({ recorded: true }), governorConfig: unreached("governorConfig"), isHeld: () => false } })
+      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000, refusals: 1, last_refusal_status: null }), governorReport: () => ({ recorded: true, refusals: 0 }), governorConfig: unreached("governorConfig"), isHeld: () => false } })
       : fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } } });
   if (code === "RENDER_DEFERRED") w.c.renderAdmit = () => { throw new Error("the allowance cannot be read"); };
   if (!["RENDER_DEFERRED", "RENDER_NO_RENDERER", "RENDER_HOST_COOLING_OFF"].includes(code)) throw new Error(`acquireRefusal: no render refusal ${code}`);

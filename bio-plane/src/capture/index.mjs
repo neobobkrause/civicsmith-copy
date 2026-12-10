@@ -82,7 +82,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** @import { CaptureGrade as RegisterGrade, ReceiptArgs, Observation as UploadObservation } from '../provenance/index.mjs' */
 /** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
-/** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
+/** @import { KeyedCredentials, CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
  *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
 /** What `captureOf` is handed: a Durable Object's state (`{storage}`), the host provenance's `provenanceOf` takes; the code still
@@ -125,7 +125,9 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** What the acquisition act asks of attestation's instance through this module's (`cap.attestation`, its R4): the receipt's signature.
  *  This module reads none of it.
  *  @typedef {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined}} CaptureAttestation */
-/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none. @typedef {{attestingKeys(): AttestingKey[] | null | undefined}} CaptureCredentials */
+/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none; and what the acquisition
+ *  act it hands the instance to reads of it (its `KeyedCredentials`: the key for a keyed service, or none).
+ *  @typedef {{attestingKeys(): AttestingKey[] | null | undefined} & (KeyedCredentials | {readonly keyedServiceFor?: null | undefined})} CaptureCredentials */
 /** What `captureOf` and the constructor read of their options (R58, R73, R90). `record` is handed on whole (to attestation's,
  *  credentials', membership's and acquisition's instances), so it is record-core's own kind; the governor is only held and handed on to
  *  the acquisition act (`cap.governor`), so it is the kind that act reads.

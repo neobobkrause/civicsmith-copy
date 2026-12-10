@@ -230,7 +230,7 @@ test("R68: reattest asks attestation's attest for a fresh timestamp over the dig
   const w7 = reWorld();
   let asks = 0;
   const admit = w7.gov.governorAdmit.bind(w7.gov);
-  w7.gov.governorAdmit = /** @param {{host: string}} a */ (a) => (a.host === "web.archive.org" && ++asks > 1 ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000 } : admit(a));
+  w7.gov.governorAdmit = /** @param {{host: string}} a */ (a) => (a.host === "web.archive.org" && ++asks > 1 ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000, refusals: 1, last_refusal_status: null } : admit(a));
   const r7 = await run(authorities(w7.d, { tsa: ["granted"], replay: w7.bytes }), () => w7.c.reattest({ captureSha: w7.d, locator: LOCATOR }));
   const co7 = lateOf(r7, 1);
   assert.equal(co7.matches, "undetermined");
