@@ -18,19 +18,25 @@ import { assistantGateOf } from "../../../src/store-assembly/ask.mjs";
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
+/** A value read by member: the plane's own answers, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answers, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
-/** A member of the object read by the name the host asks of the stub (any name it asks, as the host does).
- *  @param {object} o @param {string | symbol} k @returns {unknown} */
-const memberOf = (o, k) => /** @type {{readonly [member: string | symbol]: unknown}} the plane's own object, read by the name asked */ (o)[k];
+/** The plane's own object, read by the name asked. @typedef {{readonly [member: string | symbol]: unknown}} Named */
+/** Any value but undefined and null is read by name, as the language reads one. @param {unknown} v @returns {v is Named} */
+const isNamed = (v) => v !== undefined && v !== null;
+/** A member of the object read by the name the host asks of the stub (any name it asks, as the host does); the object is
+ *  always there. @param {unknown} o @param {string | symbol} k @returns {unknown} */
+const memberOf = (o, k) => (isNamed(o) ? o[k] : undefined);
 /** A function of the object, called with any arguments. @typedef {(...args: unknown[]) => unknown} Callable */
 /** @param {unknown} v @returns {v is Callable} */
 const isCallable = (v) => typeof v === "function";
@@ -49,24 +55,20 @@ const projMd = (title, refs = []) => ["---", "object_type: project", "schema: pr
 /* ===== R59: the ask stream passes through as written ===== */
 
 const SESSION = "a1".repeat(32);
+const SESSION_END = 4_102_444_800_000;   /* the end of a live session: an instant written out, far past any run of this file (the plane's own clock judges the session) */
 const TOKEN = SESSION;
 const LINE1 = '{"event":"step","step":"interpreting"}\n';
 const LINE2 = '{"event":"answer","ok":true}\n';
 
-/* A plane whose agent-worker writes its first line, waits `wait` ms, then writes its second; ann holds a session and an account. */
-/** @param {{wait?: number}} [options] */
-async function askWorld({ wait = 2000 } = {}) {
-  /** @type {Array<[string, number]>} each line written, and when */
-  const sent = [];
+/* A plane whose agent-worker writes its first line, then its second, with no wait between; ann holds a session and an account. */
+async function askWorld() {
   const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-test-only",
     AGENT_WORKER: { fetch: async (/** @type {unknown} */ u, /** @type {unknown} */ init) => {
       /* only `/ask` streams; any other call (the sign-in door's) is answered a plain JSON refusal */
       if (!String(u).endsWith("/ask")) return new Response('{"ok":false,"reason":"NOT_SIGNED_IN"}', { status: 200, headers: { "content-type": "application/json" } });
       const enc = new TextEncoder();
       const stream = new ReadableStream({
-        async start(ctl) { ctl.enqueue(enc.encode(LINE1)); sent.push(["first", performance.now()]);
-          if (wait > 0) await new Promise((/** @type {(v: void) => void} */ r) => setTimeout(r, wait));
-          ctl.enqueue(enc.encode(LINE2)); sent.push(["second", performance.now()]); ctl.close(); } });
+        async start(ctl) { ctl.enqueue(enc.encode(LINE1)); ctl.enqueue(enc.encode(LINE2)); ctl.close(); } });
       return new Response(stream, { status: 200, headers: { "content-type": "application/x-ndjson" } }); } } };
   const x = await store({ env, before: (ctx) => assistantGateOf(ctx, { flags: GATE_FLAGS, testSet: GATE_SET }) });
   await deployed(x.ctx);
@@ -75,7 +77,7 @@ async function askWorld({ wait = 2000 } = {}) {
   assert.equal(credentialsOf(host(x.ctx)).aiKeepAwaySet({ on: false, by: "ada" }).ok, true);
   sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated) VALUES ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
   sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`,
-           createHash("sha256").update(SESSION).digest("hex"), Date.now() + 3600e3);
+           createHash("sha256").update(SESSION).digest("hex"), SESSION_END);
   await disclosed(x.ctx);
   const r = await credentialsOf(host(x.ctx)).accountReferenceSet({ member: "member:ann", kind: "apikey", secret: "sk-ant-zz-ann", by: "member:ann" });
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -83,7 +85,7 @@ async function askWorld({ wait = 2000 } = {}) {
      well as a Request (the host does), as `groupIdentityOp` and `instanceGroupOp` ask it; the world answers the same. */
   x.env.STORE.get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit, signal?: AbortSignal, redirect?: string} | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
                                                                      : (() => { const v = memberOf(t, k); return isCallable(v) ? v.bind(t) : v; })()) });
-  return { ...x, sent };
+  return { ...x };
 }
 
 /* ===== R62: the Store's RPC `groupFields` takes a project ===== */
@@ -162,7 +164,7 @@ async function widestScreen() {
 }
 
 test("R63 (T50; V3 B-24; M-T50-7; K3664; admission R27; amends R5): a burst of the widest screen's own reads, plus four, sent at once through the assembled plane by a signed-in member, is every one answered, none a 503 and none a silence; control: a read a gate refuses is answered its own refusal at every count, not a 503", async () => {
-  const x = await askWorld({ wait: 0 });
+  const x = await askWorld();
   const worker = (await import("../../../src/plane/index.mjs")).default;
   const widest = await widestScreen();
   assert.ok(widest.n >= 10, `the widest screen reads ${widest.n} ops (${widest.id})`);

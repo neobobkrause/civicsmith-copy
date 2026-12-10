@@ -9,14 +9,17 @@ import { Store as PlaneStore } from "./fixture.mjs";
 import { Miniflare } from "miniflare";
 /** @import { Request as MiniflareRequest } from "miniflare" */
 
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. The Worker's answers and this module's own files
  *  (`wrangler.jsonc`, `package.json`, its lock) are read so (R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -37,7 +40,7 @@ const mf = new Miniflare({
   durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { ADMIN_TOKEN: "adm-plane", MEMBER_TOKEN: "mem-plane", PROBE_TOKEN: "prb-plane", DAEMON_TOKEN: "dmn-plane",
               VERSION: "9.9.9", INSTANCE_NAME: "plane-test" },
-  serviceBindings: { SELF: async (/** @type {MiniflareRequest} */ request) => MF.dispatchFetch(request) },
+  serviceBindings: { SELF: async (/** @type {MiniflareRequest<{}>} */ request) => MF.dispatchFetch(request) },
 });
 MF = mf;
 after(() => mf.dispose());
@@ -99,7 +102,7 @@ test("R6: in the runtime, the door answers through the hooks: the version, the i
 test("R7, R21, R27 (N625, K1683; rev. 2 §4): `wrangler.jsonc`'s `main` names the Worker's entry, its bindings as the deployment has them, `SHEET_WORKER` and `FILE_SCANNER` (the fleet member `file-scanner`) among its services", () => {
   const cfg = jsonc(readFileSync(join(PLANE, "wrangler.jsonc"), "utf8"));
   assert.equal(field(cfg, "main"), "src/plane/index.mjs");
-  assert.ok(existsSync(join(PLANE, /** @type {string} this module's own config (R2), read as it is */ (field(cfg, "main")))));
+  assert.ok(existsSync(join(PLANE, "src/plane/index.mjs")));   /* the file `main` names, as the line above holds it */
   assert.deepEqual(field(cfg, "durable_objects"), { bindings: [{ name: "STORE", class_name: "Store" }] });
   assert.equal(typeof field(entry, String(field(cfg, "durable_objects", "bindings", "0", "class_name"))), "function", "the class the binding names is exported");
   assert.deepEqual(field(cfg, "migrations"), [{ tag: "v1", new_sqlite_classes: ["Store"] }]);
@@ -157,8 +160,11 @@ test("R7 (T39; N810, K2346): `devDependencies` hold `pdfjs-dist` at an exact ver
 });
 
 test("R8: `store.mjs`, `schema.mjs` and `src/index.mjs` do not exist (bundler's `planeMember` re-pointed, K846; N463), and no file imports the three", async () => {
-  for (const f of ["store.mjs", "schema.mjs", "index.mjs"]) assert.equal(existsSync(join(SRC, f)), false, `src/${f}`);
+  assert.equal(existsSync(join(SRC, "store.mjs")), false, "src/store.mjs");
+  assert.equal(existsSync(join(SRC, "schema.mjs")), false, "src/schema.mjs");
+  assert.equal(existsSync(join(SRC, "index.mjs")), false, "src/index.mjs");
   /* No module, no test (the module tests and the old suites kept for the release, K619) and no script imports them. */
+  /** @type {string[]} */
   const offenders = [];
   for (const root of [SRC, join(PLANE, "test"), join(PLANE, "scripts")])
     for (const f of files(root)) offenders.push(...legacyImports(f, readFileSync(f, "utf8")));
@@ -172,6 +178,7 @@ test("R8: `store.mjs`, `schema.mjs` and `src/index.mjs` do not exist (bundler's 
 /* The relative imports in `text` (file `f`) of the three legacy files, the plane's own, relative to `bio-plane/`. */
 /** @param {string} f @param {string} text @returns {string[]} */
 function legacyImports(f, text) {
+  /** @type {string[]} */
   const out = [];
   for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*)["']([^"']+\.mjs)["']/g)) {
     const spec = m[1];   /* the pattern's one group, in every match */

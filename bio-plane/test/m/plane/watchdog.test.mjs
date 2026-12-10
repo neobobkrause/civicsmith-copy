@@ -21,13 +21,16 @@ const entry = await import("../../../src/plane/index.mjs");
    watchdog on purpose (no `STORE`, a stub without `watchdog`), which its stated `WatchdogEnv` does not take. */
 /** @param v */
 const unstated = (v) => v;
+/** A value read by member: a value this test's own stand-ins, the plane's own file or the Store's own answers hold, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const get = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value this test's own stand-ins, the plane's own file or the Store's own answers hold, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -46,8 +49,13 @@ const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot rea
 /** watchdog.mjs's handler, as the test calls it: where loading the file failed (`mod` is then empty), calling it throws the
  *  `TypeError` calling none threw. */
 const watchdogOf = () => { if (!("watchdog" in mod)) throw new TypeError("mod.watchdog is not a function"); return mod.watchdog; };
-/** @param {number} ms @returns {Promise<void>} */
+/** A real wait: a turn of the event loop and more, in which the process reports a rejection nothing caught.
+ *  @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Until every promise that can settle has: the process's next tick comes after them. @returns {Promise<void>} */
+const settled = () => new Promise((r) => process.nextTick(r));
+/* The instant the mock clock stands at where a test stops the clock (the runner's mock timers), written out. */
+const NOW = 1_792_000_000_000;
 
 /** What a scripted object answers its `watchdog(at)`. @typedef {(at: number) => unknown} WatchAnswerOf */
 /** A stub the scripted binding hands out: the name it was got by, and its `watchdog`. @typedef {{id: unknown, watchdog: (at: number) => unknown}} ScriptedStub */
@@ -114,20 +122,31 @@ test("R79: an object that never answers is given the bound, then recorded busy; 
   const unhandled = [];
   const onUnhandled = (/** @type {unknown} */ e) => unhandled.push(e);
   process.on("unhandledRejection", onUnhandled);
+  /** @type {Array<() => void>} the hung call's late rejection, brought by the test once the handler has returned */
+  const late = [];
   /** @returns {Promise<never>} */
-  const hung = () => new Promise((_, reject) => setTimeout(() => reject(new Error("late")), 150));
+  const hung = () => new Promise((_, reject) => { late.push(() => reject(new Error("late"))); });
   const w = binding({ bio: hung, scratch: ok });
   const log = logged();
+  /* the handler's bound runs on the runner's mock timers: the test passes the bound's 40 ms and nothing more */
+  mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    const t0 = Date.now();
-    await assert.rejects(() => watchdogOf()(controller(), w.env, { bound: 40 }), /bio/);
-    assert.ok(Date.now() - t0 < 120, `bounded (${Date.now() - t0} ms)`);
+    let returned = false;
+    const run = watchdogOf()(controller(), w.env, { bound: 40 });
+    run.then(() => { returned = true; }, () => { returned = true; });
+    await settled();   /* both are asked; `scratch` has answered and its bound is cleared */
+    mock.timers.tick(40);
+    await settled();
+    assert.ok(returned, "bounded: the handler has returned at its bound, the hung call still out");
+    await assert.rejects(run, /bio/);
     assert.deepEqual(w.calls.map((c) => c[0]), ["bio", "scratch"]);
     const line = JSON.parse(String(log.lines()[0]));
     assert.deepEqual(list(get(line, "failed"), "line.failed").map((f) => [get(f, "object"), get(f, "why")]), [["bio", "busy"]]);
+    for (const reject of late) reject();
+    mock.timers.reset();
     await sleep(300);
     assert.deepEqual(unhandled, [], "the hung call's later rejection is caught");
-  } finally { log.stop(); process.off("unhandledRejection", onUnhandled); }
+  } finally { mock.timers.reset(); log.stop(); process.off("unhandledRejection", onUnhandled); }
 });
 
 test("R79: an answer that is not an object (nothing, a string) is a broken answer and a failure; both broken: both recorded, one line", async () => {
@@ -188,37 +207,39 @@ async function owedWorld({ alarm = null } = {}) {
 }
 
 
-test("R79 (scheduler R29): `Store.watchdog(at)` sets the alarm of an object that owes work and has none, records what it saw, and runs no work and reads no row", async () => {
+test("R79 (scheduler R29): `Store.watchdog(at)` sets the alarm of an object that owes work and has none, records what it saw, and runs no work and reads no row", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });   /* the clock the Store and its scheduler read stands at NOW */
   const x = await owedWorld();
-  const now = Date.now(), at = now - 1000;
+  const now = NOW, at = now - 1000;
   oldRow(x, now - 20 * 60_000);
   assert.equal(await x.ctx.storage.getAlarm(), null);
   const said = await x.s.watchdog(at);
   assert.equal("rearmed" in said ? said.rearmed : undefined, true);
   const alarm = await x.ctx.storage.getAlarm();
-  assert.ok(alarm !== null && alarm >= now - 1000 && alarm <= Date.now() + 1000, "the alarm is set, at about now");
+  assert.ok(alarm !== null && alarm >= now - 1000 && alarm <= now + 1000, "the alarm is set, at about now");
   assert.deepEqual(x.asked, [], "no work ran");
   const [row] = [...x.ctx.storage.sql.exec(`SELECT attempts, started_at FROM keeps_pending`)];
   assert.deepEqual([must(row, "reading 'attempts'").attempts, must(row, "reading 'started_at'").started_at], [0, null], "the ledger was not touched");
   assert.equal(get(await (await x.fetch("/owedwork?viewer=class:admin")).json(), "result", "watchdog_seen"), at);
   /* the alarm that is set runs the row, which is the whole point */
-  await x.s.onAlarm(Date.now() + 1000);
+  await x.s.onAlarm(now + 1000);
   assert.equal(x.asked.length, 1);
 });
 
-test("R79 (scheduler R29): a spent alarm, long past and never run, is set afresh; a live one in the future with a fresh run is left alone, and the watchdog still records that it came", async () => {
-  const spent = await owedWorld({ alarm: Date.now() - 3 * 3_600_000 });
-  oldRow(spent, Date.now() - 4 * 3_600_000);
-  const a = await spent.s.watchdog(Date.now());
+test("R79 (scheduler R29): a spent alarm, long past and never run, is set afresh; a live one in the future with a fresh run is left alone, and the watchdog still records that it came", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });   /* the clock the Store and its scheduler read stands at NOW */
+  const spent = await owedWorld({ alarm: NOW - 3 * 3_600_000 });
+  oldRow(spent, NOW - 4 * 3_600_000);
+  const a = await spent.s.watchdog(NOW);
   assert.equal("rearmed" in a ? a.rearmed : undefined, true);
-  assert.ok(Number(await spent.ctx.storage.getAlarm()) > Date.now() - 5000, "set afresh, not left in the past");
+  assert.ok(Number(await spent.ctx.storage.getAlarm()) > NOW - 5000, "set afresh, not left in the past");
 
   /* an object that has just run its alarm, with its next one ahead: the daily passes done, so no work is owed */
   const live = await owedWorld();
-  await live.s.onAlarm(Date.now());
-  await live.ctx.storage.setAlarm(Date.now() + 60_000);
+  await live.s.onAlarm(NOW);
+  await live.ctx.storage.setAlarm(NOW + 60_000);
   const base = live.sets();
-  const at = Date.now() - 500;
+  const at = NOW - 500;
   const b = await live.s.watchdog(at);
   assert.equal("rearmed" in b ? b.rearmed : undefined, false);
   assert.equal(live.sets(), base, "nothing set");
@@ -226,14 +247,15 @@ test("R79 (scheduler R29): a spent alarm, long past and never run, is set afresh
   assert.equal(get(seen, "watchdog_seen"), at, "recorded though nothing was done");
   /* a second fire, and one 20 minutes late, change nothing further */
   await live.s.watchdog(at);
-  await live.s.watchdog(Date.now() - 20 * 60_000);
+  await live.s.watchdog(NOW - 20 * 60_000);
   assert.equal(live.sets(), base);
   assert.equal(get(await (await live.fetch("/owedwork?viewer=class:admin")).json(), "result", "watchdog_seen"), at, "never backwards");
 });
 
-test("R80: `owedwork` gives an administrator `last_run`, `alarm_at`, `stale`, `oldest_overdue` and `watchdog_seen`, with and without a digest; a member gets the counts or the entries and none of them; reading it re-arms nothing", async () => {
+test("R80: `owedwork` gives an administrator `last_run`, `alarm_at`, `stale`, `oldest_overdue` and `watchdog_seen`, with and without a digest; a member gets the counts or the entries and none of them; reading it re-arms nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });   /* the clock the Store and its scheduler read stands at NOW */
   const x = await owedWorld();
-  const due = Date.now() - 20 * 60_000;
+  const due = NOW - 20 * 60_000;
   oldRow(x, due);
   const ask = async (/** @type {string} */ q) => get(await (await x.fetch(`/owedwork?${q}`)).json(), "result");
   /* R103 (fix round 9, G94): `watchdog_ran` and `running_since` beside R80's five, an administrator's only */

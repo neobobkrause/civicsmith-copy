@@ -32,13 +32,16 @@ import { untestedLabel, partRefusal } from "../../../src/run-rules/index.mjs";
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
+/** A value read by member: the plane's own answers, its own entry's and the stand-ins' records, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answers, its own entry's and the stand-ins' records, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -53,6 +56,7 @@ const list = (v, what) => { if (!isList(v)) throw new TypeError(`${what}.map is 
 const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (${what})`); return v; };
 
 const SESSION = "s".repeat(64);
+const SESSION_END = 4_102_444_800_000;   /* the end of a live session: an instant written out, far past any run of this file (the plane's own clock judges the session) */
 const SEAL = "a-long-seal-secret-for-the-t46-test";
 /* R47: a sentinel held token, to be found in the binding's request and nowhere else */
 const SIGNIN_TOKEN = "sk-ant-oat01-SENTINEL-held-token-t47";
@@ -87,7 +91,7 @@ async function doors({ gate = null, parts = [], env: extra = {}, account = "apik
   sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
             VALUES ('ann', 'Cover ann', 'h_ann', 'member', 'active', '["contribute"]', 't', 't')`);
   sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`,
-           createHash("sha256").update(SESSION).digest("hex"), Date.now() + 3600e3);
+           createHash("sha256").update(SESSION).digest("hex"), SESSION_END);
   const c = credentialsOf(host(x.ctx));
   if (account === "apikey") {
     await disclosed(x.ctx);   /* R44 (T47): the disclosure first, as the assembled plane asks */
@@ -158,6 +162,7 @@ test("R114 (was R40), R46 (T46; K2999; T47: N955; ai-runs R18; control-plane R77
   const ai = aiRunsOf(host(x.ctx)), was = ai.dispatchMemberRun.bind(ai);
   ai.dispatchMemberRun = async (a) => { seen.push(a); return was(a); };
   try {
+    /** @type {{run: string, by: string, viewer: string, credential: string, at: string, trace?: unknown, memberRef?: unknown}} what the RPC is handed: ai-runs' own arguments (no trace, no member ref) and a credential beside them */
     const args = { run: "RUN-2026-0009-none", by: "member:ann", viewer: "member:ann", credential: "aik-secret-t46", at: "2026-10-12T00:00:00Z" };
     const r = await x.s.dispatchMemberRun(args);
     const { credential: _c, ...given } = args;

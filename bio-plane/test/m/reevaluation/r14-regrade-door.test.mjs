@@ -193,11 +193,10 @@ async function projectOf(auth, title) {
   return id;
 }
 
-/** @param {Auth} auth @param {unknown} body @returns {Promise<{ms: number, status: number, body: unknown}>} */
+/** @param {Auth} auth @param {unknown} body @returns {Promise<{status: number, body: unknown}>} */
 const acquire = async (auth, body) => {
-  const t = Date.now();
   const res = await plane("/api/?op=acquire", { method: "POST", headers: headersOf(auth, true), body: JSON.stringify(body) });
-  return { ms: Date.now() - t, status: res.status, body: await res.json() };
+  return { status: res.status, body: await res.json() };
 };
 /** @param {string} first @returns {Uint8Array} */
 const pageOf = (first) => te(`<html><head><title>Zoning notice</title></head><body><p>${first}</p><p>The commission also reviewed the harbor lease and the parking study for the east district.</p><p>Public comment closes at noon on the last day of the month.</p></body></html>`);
@@ -268,7 +267,7 @@ test("R41 R14 (G89): after a cited page is captured again with its paragraph cha
   const project = await projectOf(adm, "G89 re-grade after the read");
   await post(adm, "projectinvite", {}, { projectId: project, handle: "g89-eve" });
   await post(eve, "projectjoin", {}, { projectId: project });
-  const stamp = Date.now();
+  const stamp = 1_792_000_000_000;   /* a label that sets this test's page and question apart, written out: a number as wide as an instant */
   const name = "page";
   const address = `https://www.example.gov/${name}?g89=1`;
   serve(name, pageOf(`The commission set the zoning hearing for the first Tuesday ${stamp}.`), { type: "text/html" });

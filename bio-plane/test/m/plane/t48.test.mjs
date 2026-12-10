@@ -33,13 +33,16 @@ const unstated = (v) => v;
 /** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
  *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
 const host = (ctx) => ctx;
+/** A value read by member: what this test's own stand-ins were handed, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} what this test's own stand-ins were handed, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -51,6 +54,7 @@ const has = (v, k) => { if (v === null || (typeof v !== "object" && typeof v !==
 const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (${what})`); return v; };
 
 const SESSION = "s".repeat(64);
+const SESSION_END = 4_102_444_800_000;   /* the end of a live session: an instant written out, far past any run of this file (the plane's own clock judges the session) */
 const SEAL = "a-long-seal-secret-for-the-t48-test";
 const SECRET = "sk-ant-zz-t48-ann";
 const READ_PARTS = [...GATE_PARTS];   /* draft:reading is among them (fixture, R50) */
@@ -95,7 +99,7 @@ async function doors({ gate = { flags: READ_FLAGS, testSet: GATE_SET }, parts = 
   member("ann");
   member("bob");
   sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`,
-           createHash("sha256").update(SESSION).digest("hex"), Date.now() + 3600e3);
+           createHash("sha256").update(SESSION).digest("hex"), SESSION_END);
   await disclosed(x.ctx);
   assert.equal((await aiAccountsOf(host(x.ctx)).accountReferenceSet({ member: "member:ann", kind: "apikey", secret: SECRET, by: "member:ann" })).ok, true);
   /* instance-setup R87's `readingLanguage`: the member's own language is the one set by her own act */
