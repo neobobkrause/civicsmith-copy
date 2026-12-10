@@ -50,6 +50,10 @@ export { listenerRefusal } from "../membership/index.mjs";
 
 /** @import { CaseCatalogue, CaseGateArgs, GateArgs, GateVerdict } from '../gate.mjs' */
 /** @import { RecordChecksInput } from './record-checks.mjs' */
+/** @import { BundleHead, RecordContext, RecordCore } from '../record-core/index.mjs' */
+/** @import { Membership, StoreContext } from '../membership/index.mjs' */
+/** @import { SqlHandle } from '../project-roster/index.mjs' */
+/** @import { FrontMap } from '../record-grammar/frontmatter.mjs' */
 /** @typedef {Readonly<Record<string, unknown>>} Obj an object, read member by member */
 /**
  * A catalogue row a refusal carries: its check id, where it is enforced, and its translation.
@@ -204,22 +208,28 @@ export { listenerRefusal } from "../membership/index.mjs";
 /**
  * @typedef {Object} StepContextRest
  * @property {string} bundleId
+ * @property {string | null} base the compare-and-swap as it held (R1): null for a creation, the head's `bundleSha` for a revision
  * @property {readonly PromotedFile[]} files
- * @property {unknown} head the record's head row of the bundle, null for a creation
+ * @property {StepHead | null} head the record's head row of the bundle, null for a creation
  * @property {boolean} creation
  * @property {string | undefined} promotedType
- * @property {unknown} promotedTitle
- * @property {unknown} promotedState
- * @property {unknown} promotedPriorState
- * @property {unknown} promotedClosedReason
- * @property {unknown} promotedCreated
- * @property {unknown} promotedLastUpdated
+ * @property {string | undefined} promotedTitle
+ * @property {string | undefined} promotedState
+ * @property {unknown} promotedPriorState as the document or the envelope states it
+ * @property {unknown} promotedClosedReason as the document or the envelope states it
+ * @property {string | undefined} promotedCreated
+ * @property {string | undefined} promotedLastUpdated
  * @property {string | null} documentType
  * @property {string | null} envelopeType
- * @property {Obj | null} docFm the document's parsed front matter, null when it has none
+ * @property {FrontMap | null} docFm the document's parsed front matter, null when it has none
  * @property {PromotedFile} bundleMd
- * @property {unknown} [bundleSha]
- * @property {unknown} [rowVersion]
+ * @property {string} [bundleSha]
+ * @property {number} [rowVersion]
+ */
+/**
+ * The head row a step receives: record-core's, with the `created` and `last_updated` the held document states, each
+ * undefined where it states none it can read (R11, R12).
+ * @typedef {BundleHead & {created?: string | undefined, lastUpdated?: string | undefined}} StepHead
  */
 /**
  * A registered step's check: run before the write; a refusal (`ok` false) refuses the promotion as it came.
@@ -247,7 +257,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * The post-commit notice (R45).
  * @typedef {Object} CommittedNotice
  * @property {string} bundleId
- * @property {unknown} bundleSha
+ * @property {string} bundleSha
  * @property {string | undefined} type
  * @property {boolean} replay
  */
@@ -255,7 +265,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * The notice of an accepted reopening (R46).
  * @typedef {Object} ReopenedNotice
  * @property {string} target
- * @property {unknown} from
+ * @property {string} from
  * @property {string} at
  * @property {string} author
  * @property {unknown} viewer
@@ -272,7 +282,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * An accepted promotion awaiting its notice (R45).
  * @typedef {Object} PendingNotice
  * @property {string} bundleId
- * @property {unknown} bundleSha
+ * @property {string} bundleSha
  * @property {string | undefined} type
  * @property {boolean} replay
  * @property {string | number} snapKey
@@ -289,16 +299,16 @@ export { listenerRefusal } from "../membership/index.mjs";
 /**
  * `promote`'s acceptance: the bundle, the digest and row version it now holds, its owner (a project's creation), and
  * what a revision carried from the head; a registered projection's keys join it (R39).
- * @typedef {{ok: true, bundleId: string, bundleSha: unknown, rowVersion: unknown, owner: string | null,
- *            visibility?: unknown, type_carried?: {object_type: string, from: string, says: string},
+ * @typedef {{ok: true, bundleId: string, bundleSha: string, rowVersion: number, owner: string | null,
+ *            visibility?: "discoverable" | "hidden", type_carried?: {object_type: string, from: string, says: string},
  *            fields_carried?: {fields: Record<string, unknown>, from: string, says: string},
  *            [member: string]: unknown}} PromoteAccepted
  */
 /**
  * `promote`'s answer to a re-send of the promotion held under its snap key (R4): nothing written.
- * @typedef {{ok: true, bundleId: string, idempotent: true, wrote: false, snapKey: string, bundleSha: unknown,
- *            recorded: {kind: unknown, base: unknown, author: unknown, created: unknown},
- *            current: {bundleSha: unknown, rowVersion: unknown} | null, detail: string,
+ * @typedef {{ok: true, bundleId: string, idempotent: true, wrote: false, snapKey: string, bundleSha: string | null,
+ *            recorded: {kind: string, base: string | null, author: string | null, created: string},
+ *            current: {bundleSha: string, rowVersion: number} | null, detail: string,
  *            [member: string]: unknown}} PromoteIdempotent
  */
 /**
@@ -316,7 +326,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  */
 /**
  * `reopen`'s acceptance; each reopening listener's answer joins it under its module id (R46).
- * @typedef {{ok: true, target: string, from: unknown, to: "open", why: string, author: string, at: string,
+ * @typedef {{ok: true, target: string, from: string, to: "open", why: string, author: string, at: string,
  *            weight: "single", [module: string]: unknown}} ReopenAccepted
  */
 /** @typedef {ReopenAccepted | Refusal | StepRefusal} ReopenAnswer `reopen`'s answer */
@@ -339,10 +349,10 @@ export { listenerRefusal } from "../membership/index.mjs";
  * @property {unknown} title
  * @property {string} origin
  * @property {"derived_from"} rel
- * @property {unknown} owner
+ * @property {unknown} owner the forker's stamp, as the control plane sent it
  * @property {0} participantsCopied
- * @property {unknown} bundleSha
- * @property {unknown} visibility
+ * @property {string | null} bundleSha
+ * @property {unknown} visibility the fork's own, as its creation answered it
  */
 /** @typedef {ForkAccepted | Refusal | StepRefusal} ForkAnswer `forkProject`'s answer */
 /**
@@ -603,7 +613,11 @@ function stepDeclared(held, detail) {
 const NAME_TAKEN = () => ({ ok: false, reason: "NAME_TAKEN",
   detail: localize("promotion.index.project_name_taken", "a project by that name already exists in your team's Civicsmith, compared without regard to case or spacing. This holds for deactivated projects too, because their names are still cited.") });
 
-class Promotion {
+/**
+ * The promotion instance `promotionOf` answers: the one write path (`promote`), `reopen`, `forkProject`,
+ * `bundleHistory`, the two gates, and the registrations later modules make with it (R39, R40, R45, R46, R47).
+ */
+export class Promotion {
   #record; #membership;
   /** @type {unknown} project-roster's handle, made on first use when not given */
   #roster = null;
@@ -727,7 +741,7 @@ class Promotion {
   /**
    * R39: a later module's check, run before the write, and projection, run after it.
    * @param {unknown} module the registering module's name; any other value is refused STEP_MODULE_UNNAMED
-   * @param {{check?: StepCheck | null, project?: StepProjection | null}} [step]
+   * @param {{readonly check?: StepCheck | null, readonly project?: StepProjection | null}} [step]
    * @returns {Refusal | Registered}
    */
   registerStep(module, { check = null, project = null } = {}) {
@@ -1294,7 +1308,6 @@ class Promotion {
       /* END DEC-49 REGION is-revision-regroups-bundle */
       /* R14: a document's id is the bundle it is filed under. */
       const finalMd = files.find((f) => f.path === "bundle.md");
-      /** @type {Obj | null | undefined} */
       const finalFm0 = finalMd && typeof finalMd.text === "string" ? parseFrontmatter(finalMd.text).data : null;
       const finalFm = isObj(finalFm0) ? finalFm0 : null;
       /* DEC-49 REGION is-promote-bundle-id */
@@ -1385,7 +1398,7 @@ class Promotion {
         const machines = [...new Set([normalizeType(head.type), promotedType])]
           .filter((t) => typeof t === "string" && vocabFor(STATES, t));
         for (const mt of machines) {
-          const edges = vocabFor(STATES, mt).edges || {};
+          const edges = vocabFor(STATES, mt)?.edges || {};
           const legalFrom = Object.prototype.hasOwnProperty.call(edges, head.currentState) ? edges[head.currentState] : [];
           if (legalFrom.includes(promotedState)) continue;
           const detail = `${cut(bundleId, 80)} stands at '${head.currentState}' and this promotion names `
@@ -1444,7 +1457,9 @@ class Promotion {
       /** @type {StepContext} the same object as `ctx` */
       const stepCtx = Object.assign(ctx, { bundleId, files, head, creation: !head, promotedType, promotedTitle, promotedState,
                            promotedPriorState, promotedClosedReason, promotedCreated, promotedLastUpdated,
-                           documentType, envelopeType, docFm: finalFm, bundleMd: finalMd });
+                           documentType, envelopeType, docFm: finalFm, bundleMd: finalMd,
+                           /* R1 held above: a creation's base is null, a revision's the head's digest. */
+                           base: head ? head.bundleSha : null });
       for (const s of this.#steps) {
         if (!s.check) continue;
         ctx.state[s.module] = ctx.state[s.module] || {};
@@ -1860,10 +1875,17 @@ const instances = new WeakMap();
 export function promotionOf(host, deps) {
   let p = instances.get(host);
   if (!p) {
-    const record = (deps && deps.record) || recordOf(host);
-    const membership = (deps && deps.membership) || membershipOf(host, { record });
+    /* `host` is read as the store's context only where `deps` hands no record, membership or roster: then it is the
+       Durable Object's state those three take, which a caller handing all of them (a test's `{}`) need not be. What
+       `deps` hands is record-core's and membership's own handle, or a test's stand-in for it (K61), read as that. */
+    /** @type {RecordCore} */
+    const record = /** @type {RecordCore | undefined} */ (deps && deps.record) || recordOf(/** @type {RecordContext} */ (host));
+    /** @type {Membership} */
+    const membership = /** @type {Membership | undefined} */ (deps && deps.membership)
+      || membershipOf(/** @type {StoreContext} */ (host), { record });
     p = new Promotion(record, membership, { now: deps && deps.now, order: deps && deps.order, roster: deps && deps.roster,
-                                           rosterOf: () => projectRosterOf(host, { record, membership }) });
+                                           rosterOf: () => projectRosterOf(/** @type {{storage: {sql: SqlHandle}}} */ (host),
+                                                                           { record, membership }) });
     instances.set(host, p);
     /* record-core R59: the moved checks join the audit, with the caller's release registry from its context. */
     record.registerAuditCheck("promotion", (/** @type {RecordChecksInput} */ { folderName, files, raw, sha256 },
