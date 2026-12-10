@@ -17,15 +17,16 @@ const SESSION = "rs_held_elsewhere";
 const iso = (ms) => new Date(ms).toISOString().split(".")[0] + "Z";
 const NOW = iso(Date.now());
 const SINCE = iso(Date.now() - 1800000);
-const store = { liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: SINCE, updated: NOW, expires: iso(Date.now() + 86400000), primarySha: null,
-  state: { opened_by: "mai", queue: [], fetch_done: { since: SINCE }, fetch_pending: { since: SINCE, declared_bytes: 17400000, why: "over_wait", failed: "CAPTURE_HELD_BY_ANOTHER_BUNDLE" } } }] };
+const store = { liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: SINCE, updated: NOW, expires: iso(Date.now() + 86400000),
+  state: { opened_by: "mai", queue: [], fetch_done: { since: SINCE, sha256: "a".repeat(64), answer: {} }, fetch_pending: { since: SINCE, declared_bytes: 17400000, why: "over_wait", failed: "CAPTURE_HELD_BY_ANOTHER_BUNDLE" } } }] };
 const listing = openCaptures(store, { by: "member:mai", now: NOW });
 const PENDING = ok({ ok: true, fetch_pending: { session: SESSION, since: SINCE, declared_bytes: 17400000, why: "over_wait" } });
 const open = async (path, plane) => { const t = await members({ mai: ["contribute"] }); return openWorld(path, { world: t.world, as: t.mai, plane, screens: [...SCREENS, DOCUMENT_STUB] }); };
 
 test("R58 (B44) the real listing states the refusal under fetch_pending.failed", () => {
-  assert.equal(listing.captures[0].fetch_pending.failed, "CAPTURE_HELD_BY_ANOTHER_BUNDLE");
-  assert.equal(listing.captures[0].failed, undefined);
+  const first = listing.captures[0];
+  assert.equal(first?.fetch_pending?.failed, "CAPTURE_HELD_BY_ANOTHER_BUNDLE");
+  assert.equal(first && Object.getOwnPropertyDescriptor(first, "failed")?.value, undefined);
 });
 
 test("R58 (B44) the watch ends in the held-elsewhere words at once, without three asks and without polling on", async () => {
