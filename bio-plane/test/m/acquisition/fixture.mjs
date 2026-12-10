@@ -20,7 +20,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
 /** @import { RecordCore, MultipartUpload, EvidenceBucket } from '../../../src/record-core/index.mjs' */
 /** @import { StoreContext, Membership } from '../../../src/membership/index.mjs' */
-/** @import { CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
+/** @import { AcquisitionHost, CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
 /** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/index.mjs' */
 /** @import { Attestation as AttestationInstance, ProvenanceSeam } from '../../../src/attestation/index.mjs' */
 /** @import { HeldPart } from '../../../src/acquisition/index.mjs' */
@@ -191,7 +191,7 @@ export function governor({ refuse = [], held = [] } = {}) {
  * @property {boolean} [asked]
  * @property {boolean | null} [registered]
  * @property {boolean | null} [acquired]
- * @property {{state: "named", parts: readonly StoredPart[]} | {state: "none"}} [parts]
+ * @property {{state: "named", parts: readonly StoredPart[]} | {state: "none"} | {state: "unreadable", why: string}} [parts]
  */
 /** R12: one capture of a bundle, and when it was first held. @typedef {{capture_sha: string, held_at: string | null}} FixtureBundleCapture */
 /**
@@ -275,7 +275,7 @@ export function provenance({ registered = [], acquired = [], sql = null, homes =
                  r.addressNorm, r.address ?? r.addressNorm, r.captureSha, r.via || "direct", r.retrievalLocator ?? null, r.retrieved, r.retrieved);
       return { recorded: true };
     },
-    registerHolds(a) { holds.push(a.sha); sync(); return { ...real.provenance.registerHolds(a), ...(a.bundle ? { parts: named[a.sha] ? { state: "named", parts: named[a.sha] } : { state: "none" } } : {}) }; },
+    registerHolds(a) { holds.push(a.sha); sync(); const np = named[a.sha]; return { ...real.provenance.registerHolds(a), ...(a.bundle ? { parts: np ? { state: "named", parts: np } : { state: "none" } } : {}) }; },
     /* R12: the bundle's captures with `held_at` (a test names it in `heldAt`, else the earliest receipt's instant) */
     capturesOf(bundleId) {
       return Object.keys(homes).filter((s) => homes[s] === bundleId).sort().map((s) => ({ capture_sha: s,
@@ -594,7 +594,7 @@ export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, fai
   const store = captureStore({ core, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env }, gov: g, prov: /** @type {StoreProvenance} the stand-in register, or the one a test hands */ (p), failures });
   store.attestation = att;
   /* acquisition's own instance over the same storage (R38–R41, R43), handed in as `store.acquisition` (capture R73's form) */
-  const acq = acquisition ? acquisitionOf(/** @type {StoreContext} the stand-in storage */ (host), { record: core, provenance: p, membership: /** @type {Membership} the stand-in, membership's R64 as acquisition asks it */ (/** @type {unknown} */ (mem)) }) : null;
+  const acq = acquisition ? acquisitionOf(/** @type {AcquisitionHost} the stand-in storage */ (host), { record: core, provenance: p, membership: mem }) : null;
   if (acq) store.acquisition = acq;
   return { s, b, core, gov: g, prov: p, att, store, acq: /** @type {Acquisition} none only where the test asked for none */ (acq), mem, host, rows: (q, ...a) => s.sql.exec(q, ...a),
            signed: () => s.sql.exec("SELECT * FROM signed_receipts"),

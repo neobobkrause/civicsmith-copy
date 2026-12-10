@@ -165,7 +165,8 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  */
 /** A row as the storage answers it, before it is read. @typedef {{readonly [column: string]: unknown}} StoredRow */
 /** The storage whose SQL holds this module's tables. @typedef {{sql: SqlHandle}} AcquisitionStorage */
-/** A host's storage, or the storage itself (membership's form of one). @typedef {StoreContext} AcquisitionHost */
+/** A host's context holding its storage, or the storage itself; its SQL is what this module's tables are read and written
+ *  through. @typedef {{readonly storage: AcquisitionStorage, readonly sql?: undefined} | (AcquisitionStorage & {readonly storage?: undefined})} AcquisitionHost */
 /** provenance R4: a capture's home. @typedef {{readonly bundleId: string}} CaptureHome */
 /**
  * provenance R5, R6: whether the register holds a digest, and the parts a bundle's register document names for it.

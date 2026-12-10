@@ -30,6 +30,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Membership, StoreContext, SqlHandle, RecordServices } from '../membership/index.mjs' */
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
 /** @import { Refusal } from '../record-core/index.mjs' */
+/** @import { Storage as ProvenanceStorage, Evidence as ProvenanceEvidence } from '../provenance/index.mjs' */
 /** @import { ProfileViewOf, CaptureProfile, AnswerRecord, AdminCheck, AcquisitionDeps } from './index.mjs' */
 /** @import { StoredPart, RangeAsk, HeldObject, PartsMade, UnpackEvidence, ThroughStore, PartsSource, StoredFile, EntryRow, HeaderRow, StoredRow, AcquisitionHost, CaptureHome, NamedParts, CaptureGrade, ArchiveReceipt, UnpackProvenance, OwedUnpack, UnpackStore, UnpackInternal, RowExtra, Rowed, RowRefusal, AcquisitionTable, AcquisitionParts, OpenFacts, Settlement, NotArchiveDecision, ArchiveMembership, CoArchiveState, Done, TransactRefusal, StoredCoArchive, UnpackArgs, UnpackMode, HeldParts, ArchiveDocument, UnpackOut, UnpackContext, UnpackAnswer, ProvenanceFile, ListedEntry, HeldBefore, EntryReading, EntryFacts, ScreenEntry, ArchiveListArgs, ArchiveListAnswer } from './index.mjs' */
 
@@ -572,7 +573,8 @@ export function acquisitionOf(host, deps = {}) {
     } else {
       const made = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
       membership = made;
-      provenance = provenanceOf(host, { record, membership: made });
+      /* provenance's own instance is made over a host's context, the form every caller hands (capture, file-safety, store-assembly) */
+      provenance = provenanceOf(/** @type {{storage: ProvenanceStorage}} a host's context */ (host), { record, membership: made });
     }
     a = new Acquisition({ storage, record, provenance, membership });
     a.migrate();
@@ -629,7 +631,7 @@ async function heldParts(inst, store, ev, archiveSha, given) {
   }
   if (!Array.isArray(parts) || !parts.length) return { why: word("acquisition.why.bytes_held_whole") };
   let v;
-  try { v = await partsHeld(ev, (/** @type {string} */ s) => s, parts.map((x, i) => ({ file: `part ${i}`, ...x }))); }
+  try { v = await partsHeld(/** @type {ProvenanceEvidence} provenance's partsHeld asks heads and whole objects (its R7), never a range */ (ev), (/** @type {string} */ s) => s, parts.map((x, i) => ({ file: `part ${i}`, ...x }))); }
   catch { return { why: word("acquisition.why.evidence_store_read") }; }
   if (v.missing.length || v.disagree.length || v.unverified.length)
     return { why: word("acquisition.why.part_missing_disagreeing", { missing: v.missing.length, disagree: v.disagree.length, unverified: v.unverified.length }) };
