@@ -33,9 +33,9 @@ async function documentWithFigure(own, cs, project, tag, sentence, term) {
   const bytes = kit.te(`${sentence}\n\nThe clerk filed the minutes on Tuesday, and the register ${tag} was signed by the chair.`);
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=${encodeURIComponent(tag)}&name=${encodeURIComponent(tag + "-report")}&type=text%2Fplain`, { method: "POST", headers: own.auth, body: bytes })).json(), "result");
   assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: `${tag}-report`, locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, JSON.stringify(filed).slice(0, 400));
+  assert.equal(at(filed, "refused"), undefined, JSON.stringify(filed).slice(0, 400));
   const found = R(await cs.call("findin", { body: { scope: { capture: kit.sha(bytes) }, kinds: ["term"], term } }));
   const item = at(found, "kinds", "0", "items", "0");
   assert.equal(at(item, "words"), sentence, "the figure's sentence is found: " + JSON.stringify(item).slice(0, 300));

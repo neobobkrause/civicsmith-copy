@@ -33,9 +33,9 @@ test("R17, R29 (content R62, C-45.1): `cite` with extent_kind=pdf-page over a do
   const g = docGenerate({ kind: "docx", seed: 5138, size: { units: 4 } });
   const up = at(await (await kit.plane(`/api/?op=captureupload&statement=wcitedocx&name=wcitedocx.docx&type=${encodeURIComponent(g.type)}`, { method: "POST", headers: own.auth, body: Buffer.from(await g.bytes()) })).json(), "result");
   assert.equal(at(up, "ok"), true, text(up).slice(0, 400));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(up, "document"), title: "wcitedocx", locator: at(up, "document", "locator"), project });
-  assert.equal(filed.refused, undefined, text(filed).slice(0, 400));
+  assert.equal(at(filed, "refused"), undefined, text(filed).slice(0, 400));
   /* the reading must have ended, so the capture's format is the one content judges the extent against */
   const read = await kit.until(async () => {
     const r = R(await kit.get(own.auth, { op: "reading", sha256: at(up, "capture", "sha256") }));
@@ -44,7 +44,7 @@ test("R17, R29 (content R62, C-45.1): `cite` with extent_kind=pdf-page over a do
   }, 240000, 2000);
   assert.ok(read, "the reading of the Word file ended");
   const question = await kit.questionOf(own.auth, project, "Which page of the minutes carries the vote?");
-  const sel = R(await cs.call("select", { body: { ids: [filed.bundleId] } }));
+  const sel = R(await cs.call("select", { body: { ids: [at(filed, "bundleId")] } }));
   assert.ok(sel && at(sel, "handle"), "a selection: " + text(sel).slice(0, 300));
 
   const refused = await kit.post(own.auth, "cite", { project: question, handle: at(sel, "handle"), role: "supports", extent_kind: "pdf-page", extent_page: "1" });

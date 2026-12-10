@@ -13,13 +13,16 @@ const REPO = resolve(PLANE, "..");
 const RUNNER_PRELOAD = resolve(REPO, "bio-plane/test/platform-sqlite.mjs");   /* module-tests.mjs: `resolve("bio-plane/test/platform-sqlite.mjs")` from the repository root */
 const PROBE = `import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(":memory:"); db.exec("CREATE TABLE t(v TEXT)");
   try { db.prepare("INSERT INTO t VALUES (?)").run("x".repeat(2_100_000)); process.stdout.write("ACCEPTED"); } catch (e) { process.stdout.write("REFUSED " + e.errcode); }`;
+/** A value read by member: the plane's own answer, read by member (R2). @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member of an answer by its path, read as `v.a.b` reads it: of undefined or null it throws a `TypeError`, as reading a
  *  member of either did (the plane's own answer, read back by its own tests, R2). @param {unknown} v @param {...string} path @returns {unknown} */
 const at = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} the plane's own answer, read by member (R2) */ (x)[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };

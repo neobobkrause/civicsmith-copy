@@ -37,10 +37,10 @@ async function filed(auth, cs, file, words, project) {
   const got = await kit.acquire(auth, { locator: `https://docs.example.org/tasks/${file}`, ...(project ? { project } : {}) });
   const a = R(got.body);
   assert.ok(a && at(a, "document"), "the capture is held: " + JSON.stringify(got.body).slice(0, 500));
-  /** @type {{refused?: unknown, bundleId?: unknown}} what screens-intake's `promoteDocument` answers: `{refused}`, or `{bundleId, ...}` */
+  /** @type {unknown} screens-intake states no kind for the promotion's answer */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: at(a, "document"), title: file.replace(/\.pdf$/, ""), locator: at(a, "document", "locator"), project: project || "" });
-  assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
-  return made.bundleId;
+  assert.equal(at(made, "refused"), undefined, JSON.stringify(made).slice(0, 400));
+  return at(made, "bundleId");
 }
 /* the member's own task list, read until the drain has made the task for the document (the alarm runs about a second after the filing) */
 /** @param {Auth} auth @param {unknown} bundle @returns {Promise<unknown>} */

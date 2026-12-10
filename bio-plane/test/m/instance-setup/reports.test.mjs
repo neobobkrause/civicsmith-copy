@@ -19,17 +19,26 @@ import { PUBLISHED_TOKEN_HASHES, sha256hex } from "../../../src/tokens.mjs";
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the R2 bucket doubles, which
    `envOver` (instance-setup's fixture) takes only as livefire's whole `Bucket` though `selftest` calls the three members
    they have (waits on instance-setup); and an environment with no record-object binding, which `publicInstanceGroup`'s
-   stated `ReportEnv` does not take though it answers one (waits on instance-setup). And Miniflare's record-object
-   namespace and R2 bindings, which miniflare's types give only as `Request_2<any>` (the package's; left as it gives them). */
+   stated `ReportEnv` does not take though it answers one (waits on instance-setup). And Miniflare's R2 bindings, which
+   miniflare's types give only as `Request_2<any>` (the package's; left as it gives them). */
 /** @param v */
 const unstated = (v) => v;
+/* The few members of Miniflare's record-object namespace this suite uses (the tool's description of `miniflare` leaves
+   its kind unresolved): a room's stub by an id from a name, and the stub's fetch, whose answer the wrapper hands on. */
+/** @typedef {{fetch(url: string, init: {method: string, body?: string}): Promise<Response>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => typeof v === "object" && v !== null && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
@@ -46,7 +55,8 @@ const keysOf = (v) => {
 };
 /** A text as the code calls its methods: a value that is none throws a `TypeError`. @param {unknown} v @param {string} what @returns {string} */
 const str = (v, what) => { if (typeof v !== "string") throw new TypeError(`${what} is not a string`); return v; };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list read by item. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** A list as the code calls its methods: a value that is none throws a `TypeError`. @param {unknown} v @param {string} what
  *  @returns {readonly unknown[]} */
@@ -250,12 +260,15 @@ after(async () => { if (mf) await mf.dispose(); });
 /** @param {((path: string, body: unknown, req: Request) => unknown) | null} [edit] @param {{readonly [binding: string]: unknown}} [more] */
 const envWith = async (edit = null, more = {}) => {
   const m = await plane();
-  const ns = unstated(await m.getDurableObjectNamespace("STORE"));
+  /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+  const ns = await m.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
   const real = ns.get(ns.idFromName("scratch"));
   /** @type {StoreChannel} */
   const stub = { async fetch(req) {
     /* node's Request handed across to Miniflare's own, by its URL, method and body */
-    const r = await real.fetch(req.url, { method: req.method, ...(req.method === "POST" ? { body: await req.clone().text() } : {}) });
+    const r = req.method === "POST" ? await real.fetch(req.url, { method: req.method, body: await req.clone().text() })
+      : await real.fetch(req.url, { method: req.method });
     if (!edit) return r;
     const path = new URL(req.url).pathname.slice(1);
     const body = await r.json();

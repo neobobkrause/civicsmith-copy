@@ -16,11 +16,15 @@ import { RUNTIME_ASYMMETRY, FLEET_BINDINGS } from "../../../src/setup.mjs";
 /** @import { SelftestReport } from "../../../src/setup.mjs" */
 /** @import { LivefireReport } from "../../../src/livefire.mjs" */
 
-/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: Miniflare's record-object
-   namespace, which miniflare's types give only as `Request_2<any>` (the package's; left as it gives it). */
-/** @param v */
-const unstated = (v) => v;
+/* The few members of Miniflare this suite uses past the door (the tool's description of `miniflare` leaves the
+   namespace's kind unresolved): a record-object namespace by its binding, a room's stub by an id from a name, and the
+   stub's fetch, whose answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{method: string, headers: {"content-type": string}, body: string}} StubPost */
+/** @typedef {{fetch(url: string, init: StubPost | undefined): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => typeof v === "object" && v !== null && "get" in v && typeof v.get === "function" && "idFromName" in v && typeof v.idFromName === "function";
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const SECRETS = fileURLToPath(new URL("../../../dist/SECRETS.txt", import.meta.url));
@@ -111,19 +115,24 @@ const cpuprobeOf = async (mf, q) => { const r = await call(mf, q); return { ...r
 /** @param {Miniflare} mf @param {string} store the room's name @param {string} path the route and its query @param {unknown} [body]
  *  @returns {Promise<unknown>} the route's `result` */
 const doRoute = async (mf, store, path, body) => {
-  const ns = unstated(await mf.getDurableObjectNamespace("STORE"));
+  /** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+  const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
   const r = await ns.get(ns.idFromName(store)).fetch(`http://x/${path}`, body === undefined ? undefined
     : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return (/** @type {{result: unknown}} this module's own route's answer */ (await r.json())).result;
+  return field(await r.json(), "result");
 };
 
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** Any value but undefined and null is read by member, as the language reads one. @param {unknown} v @returns {v is Members} */
+const isThere = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
  *  of either did; of any other value it is that member, or undefined. @param {unknown} v @param {...string} path @returns {unknown} */
 const field = (v, ...path) => {
   let x = v;
   for (const k of path) {
-    if (x === undefined || x === null) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
-    x = /** @type {{readonly [member: string]: unknown}} a value read by member */ (Object(x))[k];
+    if (!isThere(x)) throw new TypeError(`Cannot read properties of ${x} (reading '${k}')`);
+    x = x[k];
   }
   return x;
 };
