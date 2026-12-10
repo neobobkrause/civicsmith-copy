@@ -13,31 +13,38 @@ import { translated } from "../interface-shell/world.mjs";
 import { scheduled } from "../../../../file-scanner/src/handler.mjs";
 
 const MIN = 60_000;
-const iso = (t) => new Date(t).toISOString();
+const iso = (/** @type {number | undefined} */ t) => new Date(Number(t)).toISOString();
 
 /* the plane: the world over the real file-scanner handler (`scannerTeam`); the administrator reads the interface in another language: only a
    sentence drawn by its key shows it */
 async function seam({ state = null } = {}) {
   const s = await scannerTeam({ state });
-  await translated(s.founder, "es", Object.entries(OWN));
+  await translated(s.founder, "es", [...OWN]);
   // a session is not kept across the minutes the clock is moved: the administrator signs in again each time she opens the screen
   const screen = async () => { s.founder = await s.w.signIn("founder"); return open("security", { world: s.w, as: s.founder }); };
   return { ...s, screen };
 }
 
-/* the member's own words for each sentence under test; `{status}` is filled as the key's fills are */
-const OWN = {
-  "file-safety.index.signatures_refused": "ES rechazada ({status})",
-  "file-safety.index.signatures_refused_unnumbered": "ES rechazada sin numero",
-  "file-safety.index.signatures_run_seed": "ES revision en curso, preparando",
-  "file-safety.index.signatures_run_download": "ES revision en curso, descargando",
-  "file-safety.index.signatures_run_stopped": "ES revision detenida, se reanudara",
-  "act.scanmirror.label.security": "ES Revisar ahora",
-  "screen.security.mirror.started": "ES se ha pedido la revision",
+/** @type {Map<string, string>} the member's own words for each sentence under test, by key; `{status}` is filled as the key's fills are */
+const OWN = new Map([
+  ["file-safety.index.signatures_refused", "ES rechazada ({status})"],
+  ["file-safety.index.signatures_refused_unnumbered", "ES rechazada sin numero"],
+  ["file-safety.index.signatures_run_seed", "ES revision en curso, preparando"],
+  ["file-safety.index.signatures_run_download", "ES revision en curso, descargando"],
+  ["file-safety.index.signatures_run_stopped", "ES revision detenida, se reanudara"],
+  ["act.scanmirror.label.security", "ES Revisar ahora"],
+  ["screen.security.mirror.started", "ES se ha pedido la revision"],
+]);
+/** The member's own words for `key`, filled (`{status}`, the one fill OWN's words name).
+ * @param {string} key a key OWN holds @param {{status?: string}} [fills] @returns {string} */
+const own = (key, fills = {}) => {
+  const text = OWN.get(key);
+  assert.ok(text !== undefined, key + " has the member's own words");
+  return text.replace(/\{(\w+)\}/g, (m, k) => String(k === "status" ? fills.status : undefined));
 };
-const own = (key, fills = {}) => OWN[key].replace(/\{(\w+)\}/g, (m, k) => fills[k]);
+/** @param {string} state the element's `data-state` */
 const line = (o, state) => all(o.tree, (e) => e.attrs["data-state"] === state).map(textOf).map(squash)[0] || null;
-const STALE = (now) => ({ last_attempt: iso(now - 15 * 60 * MIN), last_error: "REFUSED:main.cvd:403" });
+const STALE = (/** @type {number} */ now) => ({ last_attempt: iso(now - 15 * 60 * MIN), last_error: "REFUSED:main.cvd:403" });
 
 test("R15 R77 C84 (S): the press on Security, through the real scanmirror and the real scanner cut after its response, then the words for the run under way, the dead run, and a refusal", async () => {
   const s = await seam({ state: STALE });

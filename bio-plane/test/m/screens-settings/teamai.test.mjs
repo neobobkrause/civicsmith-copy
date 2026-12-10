@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { acts, all, ancestor, day, has, lacks, open, said, textOf, registryOps, SCREENS } from "./kit.mjs";
 import { SHELL_OPS } from "../../../src/interface-shell/index.mjs";
 import { SEAL, team, handleOf, holdKey, spend } from "./seed-security.mjs";
+/** @import { Holder } from "./kit.mjs" */
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 
 const parts = (o) => all(o.tree, (e) => e.tag === "details" && /\bcs-part\b/.test(e.attrs.class || ""));
 const titles = (o) => parts(o).map((d) => textOf(all(d, (h) => h.attrs.class === "t")[0]));
-const btn = (tree, op) => acts(tree).filter((b) => b.attrs["data-act"] === op);
+const btn = (/** @type {Holder} */ tree, /** @type {string} */ op) => acts(tree).filter((b) => b.attrs["data-act"] === op);
 
 test("R48 the reads: the key, the keep-away and the team's account (owner group) for an administrator; the page is the registry's six acts", async () => {
   const { w, founder } = await team();
@@ -30,7 +32,9 @@ test("R48 a card says how the key stands, with this month's meter; then the part
   const a = await open("teamai", { world: w, as: founder });
   const card = all(a.tree, (e) => e.attrs["data-situation"] === "teamkey")[0];
   assert.ok(card, "the card");
-  for (const [k, f] of [["screen.teamai.held"], ["screen.teamai.setby", { who: await handleOf(founder, key.by), date: day(key.set_at) }], ["screen.teamai.on"]]) assert.ok(textOf(card).includes(said(k, f)), k);
+  /** @type {[string, WordVars?][]} each sentence the card says, by its key, and its fills */
+  const sentences = [["screen.teamai.held"], ["screen.teamai.setby", { who: await handleOf(founder, key.by), date: day(key.set_at) }], ["screen.teamai.on"]];
+  for (const [k, f] of sentences) assert.ok(textOf(card).includes(said(k, f)), k);
   const meter = all(card, (e) => /\bmk-meter\b/.test(e.attrs.class || ""))[0];
   assert.ok(meter && textOf(meter).includes("85%") && meter.attrs["data-near"] === "1", "this month's meter on the team's key");
   assert.deepEqual(titles(a), ["screen.panel.uses.heading", "screen.panel.limits.heading", "screen.panel.usage.heading", "screen.members.keepaway.heading", "screen.teamai.key", "screen.panel.changes.heading"].map((k) => said(k)));
@@ -54,6 +58,7 @@ test("R48 the uses and limits of the team's key, its use summed over members nam
   const a = await open("teamai", { world: w, as: founder });
   for (const k of ["screen.panel.uses.heading", "screen.panel.limits.heading", "screen.panel.usage.heading", "screen.panel.changes.heading"]) has(a, k);
   const usage = parts(a).find((d) => textOf(all(d, (h) => h.attrs.class === "t")[0]) === said("screen.panel.usage.heading"));
+  assert.ok(usage, "the usage part is drawn");
   const ut = textOf(usage);
   assert.ok(ut.includes(said("screen.panel.usage.all")), "summed");
   for (const id of [dev.member, ana.member]) assert.ok(!new RegExp(`\\b${id}\\b`).test(ut), `the use names no member (${id})`);

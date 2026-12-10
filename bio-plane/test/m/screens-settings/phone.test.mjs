@@ -17,22 +17,20 @@ const security = async () => { const t = await securityTeam({ state: (now) => ({
 const account = async () => { const t = await teamNamed("full"); return doorOf(t.w, t.dev); };
 const places = async () => { const t = await teamNamed("full"); return doorOf(t.w, t.founder); };
 
-const SCREENS_AT = [
-  ["Security (the scanner's state, its button, the tools and the checkers)", "/app/security", security],
-  ["Account (the key to make or load, the language, the pairing, the links)", "/app/account", account],
-  ["Places (the places chosen, a named office and its confirm, the courts, the rules)", "/app/places", places],
-];
+/** A screen at the phone's width and the desktop's, its page drawn over the world `world` makes.
+ * @param {string} path the screen's address */
+const fits = (path, world) => async () => {
+  const door = await world();
+  const at = (/** @type {number} */ width) => measure({ path, width, ...door, ready: "#cs-main h1", measure: FIT });
+  const phone = await at(390);
+  assert.ok(phone.mainScroll <= 390, `the page is no wider than the screen: ${phone.mainScroll}`);
+  assert.deepEqual(phone.over, [], "nothing passes the screen's edge");
+  assert.deepEqual(phone.small, [], "every control is at least 44 px each way");
+  const wide = await at(1280);
+  assert.ok(wide.mainScroll <= 1280, "the desktop layout fits");
+  assert.deepEqual(wide.over, [], "nothing passes the edge at 1280 px either");
+};
 
-for (const [name, path, world] of SCREENS_AT) {
-  test(`C81 ${name}: at 390 px nothing is cut and every control is at least 44 px each way; at 1280 px nothing is cut (control)`, async () => {
-    const door = await world();
-    const at = (width) => measure({ path, width, ...door, ready: "#cs-main h1", measure: FIT });
-    const phone = await at(390);
-    assert.ok(phone.mainScroll <= 390, `the page is no wider than the screen: ${phone.mainScroll}`);
-    assert.deepEqual(phone.over, [], "nothing passes the screen's edge");
-    assert.deepEqual(phone.small, [], "every control is at least 44 px each way");
-    const wide = await at(1280);
-    assert.ok(wide.mainScroll <= 1280, "the desktop layout fits");
-    assert.deepEqual(wide.over, [], "nothing passes the edge at 1280 px either");
-  });
-}
+test("C81 Security (the scanner's state, its button, the tools and the checkers): at 390 px nothing is cut and every control is at least 44 px each way; at 1280 px nothing is cut (control)", fits("/app/security", security));
+test("C81 Account (the key to make or load, the language, the pairing, the links): at 390 px nothing is cut and every control is at least 44 px each way; at 1280 px nothing is cut (control)", fits("/app/account", account));
+test("C81 Places (the places chosen, a named office and its confirm, the courts, the rules): at 390 px nothing is cut and every control is at least 44 px each way; at 1280 px nothing is cut (control)", fits("/app/places", places));

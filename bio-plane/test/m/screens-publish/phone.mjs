@@ -11,6 +11,10 @@ import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS, plane } from "./fixtures.mjs";
 import { FRAME } from "../interface-shell/harness.mjs";
 import { frameAnswers } from "../interface-shell/frame-answers.mjs";
+/* Unstated: interface-shell's stated screen contract cannot yet take SCREENS as inferred (its acts' `refusals` gain `?: undefined`
+   members under exactOptionalPropertyTypes); waits on interface-shell's screen contract and the module stating its acts by it. */
+/** @type {any} */
+const screens = SCREENS;
 
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
@@ -27,7 +31,7 @@ export async function measure(path, width, { answers = {}, waitFor = "#cs-main h
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
-  const html = interfacePage(SCREENS), script = interfaceScript(SCREENS);
+  const html = interfacePage(screens), script = interfaceScript(screens);
   const all = { ...FRAME, ...(await frameAnswers()), ...plane(answers) };
   const browser = await pw.chromium.launch({ executablePath: EXE });
   try {

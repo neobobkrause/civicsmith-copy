@@ -55,6 +55,7 @@ export const CASE_EDITOR = Object.freeze({
     if (!settled) return out.concat([cs.sec("screen.case-editor.drafts", cs.state("drafts", function () { return ""; }))]).join("");
 
     // R28: who prepared it is the member's handle, never the sign-in name when the handle is known.
+    /** @param {string} id the member field of the draft (`updated_by`, `created_by`) */
     const handleOf = function (x, id) {
       if (x[id + "_handle"]) return String(x[id + "_handle"]);
       return x[id] ? cs.memberName(x[id]) : ""; // R111 (C94): by handle, never the member id
@@ -79,6 +80,7 @@ export const CASE_EDITOR = Object.freeze({
     // D-M2 (R81): on a drafted state the act is "Save these details" and a field edited since the last save says so (`typing`: the shell hands
     // the field's value to the screen about half a second after the last key); a first case prepares the draft
     const edited = function (c2) { c2.set("unsaved", true); };
+    /** @param {boolean} [drafted] */
     const scope = function (authored, drafted) {
       const typing = drafted ? { typing: edited } : {};
       return cs.field("ce-scope", "screen.case-editor.scope.label", { area: true, rec: true, value: authored.scope || "", help: "screen.case-editor.scope.help", ...typing })
@@ -112,9 +114,15 @@ export const CASE_EDITOR = Object.freeze({
     const roleList = Array.isArray(choices.roles) ? choices.roles : [];
     const positionList = Array.isArray(choices.subject_positions) ? choices.subject_positions : [];
     const found = have && Array.isArray(have.findings) ? have.findings : [];
+    /** @type {Readonly<Record<string, string>>} */
     const ROLE = { load_bearing: "screen.case-editor.role.relied", supporting: "screen.case-editor.role.supporting" };
+    /** @type {Readonly<Record<string, string>>} */
     const POSITION = { sought_and_answered: "screen.case-editor.we_asked_and_they_answered", sought_no_answer: "screen.case-editor.we_asked_and_had_no_answer",
       not_sought: "screen.case-editor.we_chose_not_to_give_notice" };
+    /**
+     * @param {Readonly<Record<string, string>>} names
+     * @param {boolean} on
+     */
     const option = function (v, names, on) { return names[v] ? [v, names[v], on] : { value: v, text: v, on: on }; };
     if (found.length && roleList.length) out.push(cs.sec("screen.case-editor.findings_and_their_roles", found.map(function (f, i) {
       return cs.row("", cs.w("screen.published.finding", { n: String(i + 1) }) + " · " + P.findingWords(cs, f, { text: true }), "")
@@ -270,6 +278,7 @@ export const CASE_EDITOR = Object.freeze({
       const bodies = P.later(cs, view, "bodies", "entitieskind", { query: { kind: "body" } }, function (v) { return !v || !Array.isArray(v.entities) || !v.entities.length; });
       out.push(cs.sec(dTitle, cs.state(rd, function (v) {
         const d = v && v.details && typeof v.details === "object" ? v.details : {};
+        /** @param {string} f */
         const val = function (f) { return d[f] && d[f].stated ? d[f].value : null; };
         const area = Array.isArray(val("area")) ? val("area") : [];
         const related = Array.isArray(val("related")) ? val("related") : [];
@@ -277,9 +286,15 @@ export const CASE_EDITOR = Object.freeze({
         const items = rels && Array.isArray(rels.items) ? rels.items : [];
         const contact = val("contact");
         const NOTSTATED = '<span class="muted" data-notstated>' + cs.w("case-inputs.details.not_stated") + "</span>";
+        /** @type {Readonly<Record<string, string>>} */
         const RELATION = { builds_on: "screen.case-editor.details.rel.builds_on", responds_to: "screen.case-editor.details.rel.responds_to", same_matter: "screen.case-editor.details.rel.same",
           disagrees_with: "screen.case-editor.details.rel.disagrees_with", other: "screen.case-editor.details.rel.other" };
+        /**
+         * @param {string} field
+         * @param {number} i
+         */
         const takeOut = function (field, i) { return cs.act("casedetailsset", { label: "screen.case-editor.details.takeout", data: { field: field, mode: "remove", index: String(i) } }); };
+        /** @param {string} field */
         const part = function (field, head, body) { return '<div data-detail="' + field + '"><p><b>' + head + "</b> · " + (d[field] && d[field].stated ? '<span class="muted">' + cs.date(d[field].set_at) + "</span>" : NOTSTATED) + "</p>" + body + "</div>"; };
         const bodyList = bodies.state === "ok" ? bodies.value.entities : [];
         return '<p class="mk-note">' + cs.w("screen.case-editor.details.intro1") + " " + cs.w("screen.case-editor.details.intro2") + "</p>"
@@ -360,6 +375,7 @@ export const CASE_EDITOR = Object.freeze({
           const wc = String(cs.value("ce-wc") || "").trim();
           if (wc && wc !== String(held.whatChanged && held.whatChanged.text || "").trim()) body.whatChanged = { text: wc };
           const found = Array.isArray(copy.findings) ? copy.findings : [];
+          /** @type {Record<string, unknown>} */
           const roles = {};
           found.forEach(function (f, i) { const r = (cs.value("ce-role-" + i) || [])[0]; if (r && f.target) roles[f.target] = r; });
           if (found.some(function (f) { return f.target && roles[f.target] && roles[f.target] !== f.role; })) body.roles = roles;
@@ -459,8 +475,10 @@ export const CASE_EDITOR = Object.freeze({
         if (!c || !c.case_id) return { refuse: "screen.case-editor.details.refused.nocase1" };
         const L = view.ui.later && view.ui.later.details;
         const now = L && L.state === "ok" && L.value && L.value.details ? L.value.details : {};
+        /** @param {string} f */
         const have = function (f) { return now[f] && now[f].stated && Array.isArray(now[f].value) ? now[f].value : []; };
         const field = el.dataset.field, mode = el.dataset.mode;
+        /** @param {string} id */
         const text = function (id) { return String(cs.value(id) || "").trim(); };
         let value = null;
         if (field === "contact") {
@@ -482,7 +500,8 @@ export const CASE_EDITOR = Object.freeze({
         } else if (field === "related") {
           const link = text("cd-rel-link"), relation = text("cd-rel-relation"), words = text("cd-rel-words");
           if (!link || !relation) return { refuse: "screen.case-editor.details.refused.malformed1" };
-          value = have("related").concat([Object.assign({ relation: relation, url: link }, words ? { words: words } : {})]);
+          const row = { relation: relation, url: link };
+          value = have("related").concat([words ? Object.assign(row, { words: words }) : row]);
         } else if (field === "relationships") {
           const who = text("cd-with"), nature = text("cd-nature");
           if (!who || !nature) return { refuse: "screen.case-editor.details.refused.malformed1" };

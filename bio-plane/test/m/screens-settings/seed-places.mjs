@@ -15,7 +15,10 @@ export async function team({ profile = true, env = {}, devCapabilities = null } 
   return { w, founder, dev };
 }
 
-/** An act of a machine class (the root of trust's token): what the team's seeding does, an author the screens read as `class:admin`. Throws when refused. */
+/** An act of a machine class (the root of trust's token): what the team's seeding does, an author the screens read as `class:admin`. Throws when refused.
+ * @param w the world
+ * @param {string} op the act, written out by the caller
+ * @param {unknown} body the act's body, the caller's own */
 export async function machineAct(w, op, body) {
   const a = await w.door({ url: `/api/?op=${op}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, { token: w.env.ADMIN_TOKEN });
   const r = a.json && a.json.result;
@@ -23,13 +26,23 @@ export async function machineAct(w, op, body) {
   return r;
 }
 
-/** The owner's own answer to a request the page cannot be made to send (an act with a body of the caller's choosing): the whole enveloped answer. */
+/** The owner's own answer to a request the page cannot be made to send (an act with a body of the caller's choosing): the whole enveloped answer.
+ * @param w the world
+ * @param as the session that acts
+ * @param {string} op the act, written out by the caller
+ * @param {unknown} body the act's body
+ * @param {{[name: string]: string}} [query] the query's fields */
 export async function rawAnswer(w, as, op, body, query = {}) {
-  const a = await w.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
+  // the address's fields: `op` first, a field of `query` of the same name taking its place (as `{ op, ...query }` gives them)
+  /** @type {Map<string, string>} */
+  const fields = new Map([["op", op]]);
+  for (const [k, v] of Object.entries(query)) fields.set(k, v);
+  const a = await w.door({ url: `/api/?${new URLSearchParams([...fields])}`, init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
   return a.json;
 }
 
 /** `n` offices the team holds, the last made by a machine (so that it reads as seeded), one page and one more of the offices read (500 a page). */
+/** @param w the world @param founder the founder's session @param {number} n how many offices */
 export async function manyOffices(w, founder, n) {
   for (let i = 0; i < n - 1; i++) await founder.act("entitycreate", { body: { kind: "office", label: "Office " + String(i).padStart(4, "0"), note: "n" } });
   await machineAct(w, "entitycreate", { kind: "office", label: "Seeded office", note: "n" });
@@ -71,11 +84,19 @@ export async function holdDoc(w, as, name = "rules.txt", paragraphs = RULES_TEXT
   return { ...h, units: r.text_units };
 }
 
-/** `as` drafts a rule from the passage `unit` (the document's text unit) of `doc`, by the real ruledraft. Answers the owner's answer. */
+/** `as` drafts a rule from the passage `unit` (the document's text unit) of `doc`, by the real ruledraft. Answers the owner's answer.
+ * @param as the session that drafts
+ * @param doc the held document, as `holdDoc` answers it
+ * @param {number} unit the passage's index among the document's text units
+ * @param {string} section the rules' section
+ * @param entry the rule's entry
+ * @param {string} [reason] why it is drafted */
 export const draftRule = (as, doc, unit, section, entry, reason = "It is stated there.") =>
   as.act("ruledraft", { body: { section, entry, source: { captureSha: doc.sha, extent: doc.units[unit].extent }, reason } });
 
+/** @param {string} rule @param {string} applies_to @param {string} citation @param {object} [over] */
 const deadline = (rule, applies_to, citation, over = {}) => ({ rule, applies_to, units: "days", amount: 5, starts: "hearing", citation, effective_from: "2026-07-01", ...over });
+/** @param {string} key @param {string} statement @param {string} citation @param {object} [over] */
 const fact = (key, statement, citation, over = {}) => ({ key, trigger: "pending_measure_or_candidate", statement, citation, effective_from: "2026-03-01", ...over });
 
 /** A team holding rules in each of the states the screen draws (local-facts R10-R13): ana drafted a tier 1 deadline (public comment), a tier 2 one (party
@@ -128,8 +149,8 @@ export async function pickerPages(as, state = "held_and_vouched") {
 /* ---- bias ---- */
 
 import { createHash } from "node:crypto";
-const sha256Hex = (t) => createHash("sha256").update(t).digest("hex");
-const q = (x) => JSON.stringify(String(x));
+const sha256Hex = (/** @type {string} */ t) => createHash("sha256").update(t).digest("hex");
+const q = (/** @type {unknown} */ x) => JSON.stringify(String(x));
 const STATES = ["draft", "proposed", "adopted"];
 
 /** The registry's subject: an entity the team holds under `label`. Answers its entity id. */
@@ -174,9 +195,11 @@ export async function debtOf(t, { text0 = "We read the Department's reports clos
   const doc = await w.recipes.hold(founder, "evidence.txt", "The lease was signed.");
   const id = "INQ-2026-0001-signed", iso = new Date(w.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const { word } = await import("../../../src/setup-words/index.mjs");
+  /** @param {string} state @param {string} prior @param {string[]} extra the front matter's further lines */
   const md = (state, prior, extra) => ["---", "id: " + id, "object_type: inquiry", "schema: inquiry@1", 'title: "Was it signed?"', "current_state: " + state, "prior_state: " + prior, "created: " + q(iso), "last_updated: " + q(iso),
     "references:", "  - target: " + doc.bundle, "    rel: cites", "    status: confirmed", "state_history: []", "surfaced_by: human", 'disposition_reason: ""', "basis:", "  - target: " + doc.bundle, "    role: supports",
     ...extra, "---", "", "## Question", "", "Was it signed?", "", word("conformance.rests"), "", "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "", "## Review Notes", ""].join("\n");
+  /** @param {string} state @param {string} prior @param {string[]} extra the front matter's further lines @param base the bundle it follows, as the owner answered it */
   const promote = (state, prior, extra, base) => founder.act("promote", { body: { bundleId: id, base, snapKey: iso.replace(/[-:]/g, "") + "_" + sha256Hex(id + state).slice(0, 8),
     meta: { object_type: "inquiry", title: "Was it signed?", current_state: state, created: iso, last_updated: iso }, files: [{ path: "bundle.md", text: md(state, prior, extra) }], register: [] } });
   const opened = await promote("open", "null", ["project: " + project], null);

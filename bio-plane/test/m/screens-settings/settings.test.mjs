@@ -6,8 +6,8 @@ import { team, SILENT, REFUSED } from "./seed-account.mjs";
 
 /* The doors to `watching` and `leads` are drawn where the shell knows the ops those screens (another module's) act on; this stand-in names them,
    as the composed page does (interface-shell R12). */
-const stub = (id, op) => ({ id, reads: () => ({}), render: () => "", acts: [{ op, send: () => null }], words: [], parts: {} });
-const open = (id, o) => openPlain(id, { ...o, screens: [...SCREENS, stub("watching", "monitoring"), stub("leads", "lead")] });
+const stub = (/** @type {string} */ id, /** @type {string} */ op) => ({ id, reads: () => ({}), render: () => "", acts: [{ op, send: () => null }], words: [], parts: {} });
+const open = (/** @type {string} */ id, o) => openPlain(id, { ...o, screens: [...SCREENS, stub("watching", "monitoring"), stub("leads", "lead")] });
 const links = (o) => all(o.tree, (e) => e.tag === "a" && e.attrs["data-screen"]).map((e) => e.attrs["data-screen"]);
 
 test("R17 settings: \"Yours\" then, to a session that administers, \"The group's\", each a reference to its screen; a member is drawn only their own", async () => {
