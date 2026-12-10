@@ -327,7 +327,9 @@ test("R43, R4, R6: each R43 op whose owner exports a map is served by it and its
          door's to hand there (control-plane R71); the body's by is driven */
       if (op === "guidepropose" && k === "principal") continue;
       /** @type {Where} */
-      const where = k === "bodyBy" ? { body: { by: SENT } } : { query: { [k]: SENT } };
+      let where;
+      if (k === "bodyBy") where = { body: { by: SENT } };
+      else where = { query: { [k]: SENT } };
       assert.ok(await reaches(map, op, where), `${op}: ${k} does not reach`);
       driven++;
     }
