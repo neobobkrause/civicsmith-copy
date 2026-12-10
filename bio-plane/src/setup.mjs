@@ -2497,11 +2497,33 @@ export class InstanceSetup {
    * (ai-accounts R7, the one site; T37, N765, K231; moved there in T48, N996) as given, carrying the administrator's reason; it ends nothing recorded.
    * ===================================================================== */
 
+  /** @import { Refusal as AiRefusal, Limit as AiLimit } from "./ai-accounts/index.mjs" */
+  /** @import { RecoveryCodesState } from "./credentials/index.mjs" */
+  /** @import { AdmitAnswer } from "./host-governor/index.mjs" */
+  /** @import { RowRefusal } from "./membership/index.mjs" */
+  /**
+   * A refusal in one of this module's own rows (`INSTANCE_SETUP_CHECKS`), as `refusal` builds it; a site adds its own fields.
+   * @typedef {{ok: false, reason: InstanceSetupCode, code: InstanceSetupCode, check: string, translation: string, detail: string}} SetupCodeRefusal
+   */
+  /**
+   * R43: the store's silence, a read that threw or answered nothing readable, with what did not answer in `detail`.
+   * @typedef {{ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER", detail: string}} StoreDidNotAnswer
+   */
+  /**
+   * R53: what `assistantState` answers: the assistant on, off with the keep-away's who, when and reason, or off because the
+   * keep-away was not read (`read: false`).
+   * @typedef {{ok: true, on: true, set_by: null, set_at: null, reason: null, read?: undefined, detail?: undefined}
+   *         | {ok: true, on: false, set_by: string | null, set_at: string | null, reason: string | null, read?: undefined, detail?: undefined}
+   *         | {ok: true, on: false, set_by: null, set_at: null, reason: null, read: false, detail: string}} AssistantState
+   */
+
   /** R53: `{ok, on, set_by, set_at, reason}` from `ai-accounts.aiKeepAwayState()` (its R21; T48, N996): `on: false` exactly while
    *  the group keeps its material away from AI, with that setting's who, when and reason; a keep-away `on` other than
    *  `false` (not read, K2093) is `on: false` with the three null; otherwise `on: true` and the three null. Writes
-   *  nothing and never throws. */
+   *  nothing and never throws.
+   *  @returns {AssistantState} */
   assistantState() {
+    /** @type {AiLimit | null} */
     let k = null;
     try { k = this.#aiAccounts().aiKeepAwayState(); } catch { k = null; }
     if (k && k.on === false) return { ok: true, on: true, set_by: null, set_at: null, reason: null };
@@ -2515,19 +2537,29 @@ export class InstanceSetup {
    *  material away, otherwise that service's one `AI_KEPT_AWAY` refusal with its row and `keep_away: {reason, set_by,
    *  set_at}` (null, and said so, when the setting could not be read). This module holds no copy of the condition and
    *  no row of its own for it. A provider that throws, which credentials R35 says it never does, is the store's
-   *  silence (R43), never an open gate. Writes nothing. */
+   *  silence (R43), never an open gate. Writes nothing.
+   *  @returns {AiRefusal | StoreDidNotAnswer | null} */
   assistantGate() {
     try { return this.#aiAccounts().aiKeptAway(); }
     catch (e) {
       return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-               detail: localize("instance-setup.setup.whether_your_team_keeps_its", "whether your team keeps its material away from every assistant did not answer ({reason}), so no ask is put to an assistant and no run starts.", { reason: String(String(e && e.message || e)
+               detail: localize("instance-setup.setup.whether_your_team_keeps_its", "whether your team keeps its material away from every assistant did not answer ({reason}), so no ask is put to an assistant and no run starts.", { reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e)
                  .slice(0, 160)) }) };
     }
   }
 
+  /**
+   * R54: what `disclosureShown` answers: the showing recorded (`shown` whether it was of the current version's words), or
+   * `DISCLOSURE_MALFORMED`, or `DISCLOSURE_NOT_THE_MEMBERS` naming the member and the stamp.
+   * @typedef {{ok: true, member: string, version: string, shown_at: string, shown: boolean}
+   *         | SetupCodeRefusal | (SetupCodeRefusal & {member: string, by: unknown})} DisclosureShownAnswer
+   */
+
   /** R54, op=disclosureshown: the disclosure was shown to `member` before they connected their own account (a reference
    *  set, or her own Claude subscription signed in: T46, N897 (3)). `by` is
-   *  the control plane's stamp and must be that member's own session: no one records it on another's behalf. */
+   *  the control plane's stamp and must be that member's own session: no one records it on another's behalf.
+   *  @param {{member?: unknown, version?: unknown, by?: unknown}} [args] the request's `member` and `version`, `by` the stamp
+   *  @returns {DisclosureShownAnswer} */
   disclosureShown({ member = null, version = null, by = null } = {}) {
     const m = typeof member === "string" ? member.trim() : "";
     const v = typeof version === "string" ? version.trim() : "";
@@ -2551,14 +2583,18 @@ export class InstanceSetup {
    *  recorded, never whether an account is connected. (T47; N981; K3030; T48, N996) The disclosure-first order is held by
    *  `ai-accounts` (its R23), which asks this read through the registration the composition root makes
    *  (`disclosureReadOf`), so its R1 and `control-plane` R65 refuse `DISCLOSURE_DUE` while it answers `shown: false`.
-   *  Writes nothing and never throws. */
+   *  Writes nothing and never throws.
+   *  @param {{member?: string | null, version?: unknown}} [args] `DisclosureRead`'s argument, and the version asked
+   *  (the current one when absent or blank)
+   *  @returns {DisclosureState} */
   disclosureOf({ member = null, version = ASSISTANT_DISCLOSURE.version } = {}) {
     const m = typeof member === "string" ? member.trim() : "";
     const v = typeof version === "string" && version.trim() ? version.trim() : ASSISTANT_DISCLOSURE.version;
+    /** @type {{shown_at: string} | null} */
     let r = null;
     try {
-      r = m ? this.#one(`SELECT version, shown_at FROM assistant_disclosures WHERE member = ? AND version = ?
-                         ORDER BY seq DESC LIMIT 1`, m, v) : null;
+      r = m ? /** @type {{shown_at: string} | null} a row of its own `assistant_disclosures` */ (this.#one(`SELECT version, shown_at FROM assistant_disclosures WHERE member = ? AND version = ?
+                         ORDER BY seq DESC LIMIT 1`, m, v)) : null;
     } catch { r = null; }
     return r ? { ok: true, member: m, version: v, shown: true, shown_at: r.shown_at }
              : { ok: true, member: m || null, version: v, shown: false, shown_at: null,
@@ -2574,25 +2610,50 @@ export class InstanceSetup {
    * active (R14) or the name is cleared or changed.
    * ===================================================================== */
 
+  /**
+   * A row of the module's own `place_wanted`: a name set (null: cleared), with who and when.
+   * @typedef {{seq: number, name: string | null, set_by: string, set_at: string}} PlaceWantedRow
+   */
+  /**
+   * R62: an open arrival as the reads answer it: the place's name, the profile, its name and covers, and when it was found.
+   * @typedef {{name: string, profile: string, profile_name: string | null, covers: string[], found_at: string}} PlaceArrival
+   */
+  /**
+   * R60: one set or clear of the place's name, as the history answers it.
+   * @typedef {{name: string | null, set_by: string, set_at: string}} PlaceWantedSet
+   */
+  /**
+   * R60: what `placeWantedSet` answers: the name set or cleared with every earlier one, or `NOT_AN_ADMIN`, or
+   * `PLACE_NAME_MALFORMED`.
+   * @typedef {{ok: true, name: string | null, set_by: string, set_at: string, history: PlaceWantedSet[], note: string}
+   *         | RowRefusal | SetupCodeRefusal} PlaceWantedSetAnswer
+   */
+
+  /** @returns {PlaceWantedRow | null} */
   #placeCurrent() {
-    return this.#one(`SELECT seq, name, set_by, set_at FROM place_wanted ORDER BY seq DESC LIMIT 1`) || null;
+    return /** @type {PlaceWantedRow | null} a row of its own `place_wanted` */ (this.#one(`SELECT seq, name, set_by, set_at FROM place_wanted ORDER BY seq DESC LIMIT 1`)) || null;
   }
   /* The held profiles a place can arrive as: every held profile that is not a test profile, by id. */
+  /** @returns {string[]} */
   #heldPlaceIds() {
     return this.#juris().list().filter((p) => p && p.test !== true && typeof p.id === "string").map((p) => p.id);
   }
+  /** @param {string} at @returns {void} */
   #seePlaces(at) {
     this.#sql.exec(`INSERT INTO place_seen (id, profiles, seen_at) VALUES (1, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET profiles = excluded.profiles, seen_at = excluded.seen_at`,
                    JSON.stringify(this.#heldPlaceIds()), at);
   }
+  /** @param {string} why @param {string} at @param {readonly string[] | null} [profiles] the profiles whose arrivals leave;
+   *  null or absent: every open one @returns {void} */
   #leaveArrivals(why, at, profiles = null) {
-    for (const r of this.#rows(`SELECT seq, profile FROM place_arrivals WHERE left_at IS NULL`))
+    for (const r of /** @type {{seq: number, profile: string}[]} rows of its own `place_arrivals` */ (this.#rows(`SELECT seq, profile FROM place_arrivals WHERE left_at IS NULL`)))
       if (!profiles || profiles.includes(r.profile))
         this.#sql.exec(`UPDATE place_arrivals SET left_at = ?, left_why = ? WHERE seq = ?`, at, why, r.seq);
   }
   /* R62: a profile matches the named place when its name or one of its covers, folded as extraction's term fold, is
      exactly the name folded the same way. */
+  /** @param {Profile | null} p @param {string} name @returns {boolean} */
   static #placeMatches(p, name) {
     const want = termFold(name);
     return !!want && [p && p.name, ...(p && Array.isArray(p.covers) ? p.covers : [])]
@@ -2600,10 +2661,13 @@ export class InstanceSetup {
   }
 
   /** R60, op=placewanted: an administrator names the place the group works in that no held profile covers, or clears
-   *  it with `name: null`. `by` is the control plane's stamp (R29). Each set or clear is appended with who and when. */
+   *  it with `name: null`. `by` is the control plane's stamp (R29). Each set or clear is appended with who and when.
+   *  @param {{name?: unknown, by?: unknown}} [args] the request's `name` (null clears it), `by` the stamp
+   *  @returns {PlaceWantedSetAnswer} */
   placeWantedSet({ name = undefined, by = null } = {}) {
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_naming_place", "naming the place your team works in"));
+    /** @type {string | null} */
     let value = null;
     if (name !== null) {
       const s = typeof name === "string" ? name.trim() : "";
@@ -2625,13 +2689,15 @@ export class InstanceSetup {
       this.#leaveArrivals(value === null ? word("setup.leave_arrivals.name_cleared") : word("setup.leave_arrivals.name_changed"), at);
     this.#seePlaces(at);
     return { ok: true, name: value, set_by: by, set_at: at,
-             history: this.#rows(`SELECT name, set_by, set_at FROM place_wanted ORDER BY seq`).map((r) => ({ ...r })),
+             history: /** @type {PlaceWantedSet[]} rows of its own `place_wanted` */ (this.#rows(`SELECT name, set_by, set_at FROM place_wanted ORDER BY seq`)).map((r) => ({ ...r })),
              note: value === null
                ? word("setup.note.place_named_ever")
                : word("setup.note.name_kept_group") };
   }
 
-  /** R60, op=placewantedstate: the named place, to an administrator only, with R62's open arrivals as `matches`. */
+  /** R60, op=placewantedstate: the named place, to an administrator only, with R62's open arrivals as `matches`.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp
+   *  @returns {RowRefusal | {ok: true, name: string | null, set_by: string | null, set_at: string | null, matches: PlaceArrival[]}} */
   placeWanted({ viewer = null } = {}) {
     if (typeof viewer !== "string" || !viewer || !this.#membership().isAdministrator(viewer))
       return notAnAdmin(viewer ?? null, localize("instance-setup.setup.what_reading_place", "reading the place your team named"));
@@ -2642,12 +2708,14 @@ export class InstanceSetup {
 
   /** R62: `{ok, arrivals}`, the open arrivals (those that have not left), each with the profile's name and covers: to
    *  an administrator, and to the plane's own in-process read (`viewer: null`, as `queue-producers` R38 reads it, which
-   *  addresses its item to the administrators); `arrivals: []` to anyone else. Writes nothing; never throws. */
+   *  addresses its item to the administrators); `arrivals: []` to anyone else. Writes nothing; never throws.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp, or null for the plane's own read
+   *  @returns {{ok: true, arrivals: PlaceArrival[]}} */
   placeArrivals({ viewer = null } = {}) {
     try {
       if (viewer !== null && viewer !== undefined
           && (typeof viewer !== "string" || !viewer || !this.#membership().isAdministrator(viewer))) return { ok: true, arrivals: [] };
-      return { ok: true, arrivals: this.#rows(`SELECT name, profile, found_at FROM place_arrivals WHERE left_at IS NULL ORDER BY seq`).map((r) => {
+      return { ok: true, arrivals: /** @type {{name: string, profile: string, found_at: string}[]} rows of its own `place_arrivals` */ (this.#rows(`SELECT name, profile, found_at FROM place_arrivals WHERE left_at IS NULL ORDER BY seq`)).map((r) => {
         const p = this.#juris().get(r.profile);
         return { name: r.name, profile: r.profile, profile_name: p ? p.name ?? null : null,
                  covers: p && Array.isArray(p.covers) ? [...p.covers] : [], found_at: r.found_at };
@@ -2658,18 +2726,22 @@ export class InstanceSetup {
   /* R62, at each start with a place named: every held non-test profile matching the name, not held at the last compare
      (or at the set), and not active, is recorded once as an arrival; then the profiles held now are what the next start
      compares against. */
+  /** @returns {{compared: false, arrived?: undefined} | {compared: true, arrived: number}} */
   #comparePlaces() {
     const cur = this.#placeCurrent();
     if (!cur || cur.name === null) return { compared: false };
     const at = this.#iso();
-    const seenRow = this.#one(`SELECT profiles FROM place_seen WHERE id = 1`);
+    const seenRow = /** @type {{profiles: string} | null} the row of its own `place_seen` */ (this.#one(`SELECT profiles FROM place_seen WHERE id = 1`));
+    /** @type {unknown} the ids it stored itself, as JSON */
     let seen = null;
     try { seen = seenRow ? JSON.parse(seenRow.profiles) : null; } catch { seen = null; }
     const active = new Set(this.#activeIds());
     let found = 0;
-    if (Array.isArray(seen))
+    /** @type {readonly unknown[] | null} */
+    const held = Array.isArray(seen) ? seen : null;
+    if (held)
       for (const id of this.#heldPlaceIds()) {
-        if (seen.includes(id) || active.has(id) || !InstanceSetup.#placeMatches(this.#juris().get(id), cur.name)) continue;
+        if (held.includes(id) || active.has(id) || !InstanceSetup.#placeMatches(this.#juris().get(id), cur.name)) continue;
         const r = this.#rows(`INSERT INTO place_arrivals (place_seq, name, profile, found_at) VALUES (?, ?, ?, ?)
                               ON CONFLICT(place_seq, profile) DO NOTHING RETURNING seq`, cur.seq, cur.name, id, at);
         found += r.length;
@@ -2677,6 +2749,7 @@ export class InstanceSetup {
     this.#seePlaces(at);
     return { compared: true, arrived: found };
   }
+  /** @returns {string[]} */
   #activeIds() {
     const set = this.#record().getSetting("jurisdiction_profiles");
     return Array.isArray(set) ? set.filter((x) => typeof x === "string") : [];
@@ -2687,12 +2760,26 @@ export class InstanceSetup {
    * show each word in it where a translation is held and in English where none is. `null` clears the choice.
    * ===================================================================== */
 
-  /** R64, op=memberlanguageset: `by` (the control plane's stamp) is the member, and nobody sets it for another. */
+  /**
+   * R64: what `memberLanguageSet` answers: the choice recorded (null: cleared), or `MACHINE_CANNOT_SET_LANGUAGE` naming the
+   * stamp, or `translations`' `LANGUAGE_MALFORMED`.
+   * @typedef {{ok: true, member: string, language: string | null, set_at: string, note: string}
+   *         | (SetupCodeRefusal & {by: unknown}) | LanguageRefusal} MemberLanguageSetAnswer
+   */
+  /**
+   * R64: a member's own choice of language as `memberLanguage` answers it, both null when none is set.
+   * @typedef {{ok: true, language: string | null, set_at: string | null}} MemberLanguageState
+   */
+
+  /** R64, op=memberlanguageset: `by` (the control plane's stamp) is the member, and nobody sets it for another.
+   *  @param {{language?: unknown, by?: unknown}} [args] the request's `language` (null clears it), `by` the stamp
+   *  @returns {MemberLanguageSetAnswer} */
   memberLanguageSet({ language = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     /* DEC-49 REGION is-member-language */
     if (!who || /^class:/.test(who))
       return refusal("MACHINE_CANNOT_SET_LANGUAGE", localize("instance-setup.setup.the_language_of_the_screens", "the language of the screens is set by the member, from their own signed-in session. Nothing was changed."), { by: by ?? null });
+    /** @type {string | null} */
     let tag = null;
     if (language !== null) {
       tag = typeof language === "string" ? language.trim() : "";
@@ -2710,13 +2797,16 @@ export class InstanceSetup {
                : word("setup.note.screens_show_word") };
   }
 
-  /** R64, op=memberlanguage: the viewer's own choice, `{language, set_at}`, and nobody else's. Writes nothing. */
+  /** R64, op=memberlanguage: the viewer's own choice, `{language, set_at}`, and nobody else's. Writes nothing.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp
+   *  @returns {MemberLanguageState} */
   memberLanguage({ viewer = null } = {}) {
     const who = typeof viewer === "string" ? viewer.trim() : "";
+    /** @type {{language: string | null, set_at: string} | null} */
     let r = null;
     try {
       r = who && !/^class:/.test(who)
-        ? this.#one(`SELECT language, set_at FROM member_languages WHERE member = ? ORDER BY seq DESC LIMIT 1`, who) : null;
+        ? /** @type {{language: string | null, set_at: string} | null} a row of its own `member_languages` */ (this.#one(`SELECT language, set_at FROM member_languages WHERE member = ? ORDER BY seq DESC LIMIT 1`, who)) : null;
     } catch { r = null; }
     return { ok: true, language: r ? r.language ?? null : null, set_at: r ? r.set_at : null };
   }
@@ -2729,16 +2819,29 @@ export class InstanceSetup {
    * kept from then on, whatever later sets say.
    * ===================================================================== */
 
+  /**
+   * A row of the module's own `member_info_levels`: the level, when the first-month question was answered, and the set.
+   * @typedef {{level: InfoLevel, asked_at: string | null, set_at: string}} InfoLevelRow
+   */
+  /**
+   * R79: what `infoLevelSet` answers: the level recorded, or `MACHINE_CANNOT_SET_INFO_LEVEL` naming the stamp, or
+   * `INFO_LEVEL_UNKNOWN`.
+   * @typedef {{ok: true, member: string, level: InfoLevel, set_at: string, asked_at: string | null, note: string}
+   *         | (SetupCodeRefusal & {by: unknown}) | SetupCodeRefusal} InfoLevelSetAnswer
+   */
+
   /** R79, op=infolevelset: `by` (the control plane's stamp, R29) is the member, and nobody sets it for another. Refusals,
    *  each writing nothing: a missing or machine `by` `MACHINE_CANNOT_SET_INFO_LEVEL`; a `level` other than `prompt` or
    *  `pause`, or an `asked` other than absent, `true` or `false`, `INFO_LEVEL_UNKNOWN` (K2996). Each set is appended with
-   *  when. */
+   *  when.
+   *  @param {{level?: unknown, asked?: unknown, by?: unknown}} [args] the request's `level` and `asked`, `by` the stamp
+   *  @returns {InfoLevelSetAnswer} */
   infoLevelSet({ level = undefined, asked = undefined, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     /* DEC-49 REGION is-info-level */
     if (!who || isMachineIdentity(who))
       return refusal("MACHINE_CANNOT_SET_INFO_LEVEL", localize("instance-setup.setup.how_quickly_explanations_open_is", "how quickly explanations open is set by the member, from their own signed-in session. Nothing was changed."), { by: by ?? null });
-    if (!INFO_LEVELS.includes(level))
+    if (!InstanceSetup.#isInfoLevel(level))
       return refusal("INFO_LEVEL_UNKNOWN", typeof level === "string" && level
         ? localize("instance-setup.setup.level_not_one_of", "'{level}' is not one of {levels}. Nothing was changed.", { level: level.slice(0, 40), levels: INFO_LEVELS.join(" or ") })
         : localize("instance-setup.setup.level_none_given", "The request names no level. A level is chosen as one of {levels}. Nothing was changed.", { levels: INFO_LEVELS.join(" or ") }));
@@ -2755,14 +2858,21 @@ export class InstanceSetup {
                : word("setup.note.explanations_open_longer") };
   }
 
+  /** @param {unknown} v @returns {v is InfoLevel} */
+  static #isInfoLevel(v) { return /** @type {readonly unknown[]} */ (INFO_LEVELS).includes(v); }
+
+  /** @param {string} who @returns {InfoLevelRow | null} */
   #infoLevelRow(who) {
-    return this.#one(`SELECT level, asked_at, set_at FROM member_info_levels WHERE member = ? ORDER BY seq DESC LIMIT 1`, who);
+    return /** @type {InfoLevelRow | null} a row of its own `member_info_levels` */ (this.#one(`SELECT level, asked_at, set_at FROM member_info_levels WHERE member = ? ORDER BY seq DESC LIMIT 1`, who));
   }
 
   /** R79, op=infolevel: the viewer's own `{level, set_at, asked_at}`, and nobody else's: `prompt` with `set_at` null
-   *  when none is set, `asked_at` null until the first-month question is answered. Writes nothing; never throws. */
+   *  when none is set, `asked_at` null until the first-month question is answered. Writes nothing; never throws.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp
+   *  @returns {{ok: true, level: InfoLevel, set_at: string | null, asked_at: string | null}} */
   infoLevel({ viewer = null } = {}) {
     const who = typeof viewer === "string" ? viewer.trim() : "";
+    /** @type {InfoLevelRow | null} */
     let r = null;
     try { r = who && !isMachineIdentity(who) ? this.#infoLevelRow(who) : null; } catch { r = null; }
     return { ok: true, level: r ? r.level : INFO_LEVEL_DEFAULT, set_at: r ? r.set_at : null, asked_at: r ? r.asked_at ?? null : null };
@@ -2777,16 +2887,24 @@ export class InstanceSetup {
 
   /** R66, op=adminrecoverystep: `{ok: true, administrators, codes_held, remaining, met}` to an administrator (`viewer`,
    *  the control plane's stamp, R29), `NOT_AN_ADMIN` to anyone else, a machine credential included. A provider that does
-   *  not answer is the store's silence (R43), never `met: false`. Writes nothing and never throws. */
+   *  not answer is the store's silence (R43), never `met: false`. Writes nothing and never throws.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp
+   *  @returns {{ok: true, administrators: number, codes_held: boolean, remaining: number, met: boolean} | RowRefusal
+   *            | StoreDidNotAnswer} */
   adminRecoveryStep({ viewer = null } = {}) {
+    /** @param {string} what @param {unknown} e what was caught, or why the answer is unreadable @returns {StoreDidNotAnswer} */
     const silent = (what, e) => ({ ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-      detail: localize("instance-setup.setup.what_did_not_answer_string", "{what} did not answer ({reason}), so whether the step is met is not known", { what: String(what), reason: String(String(e && e.message || e).slice(0, 160)) }) });
+      detail: localize("instance-setup.setup.what_did_not_answer_string", "{what} did not answer ({reason}), so whether the step is met is not known", { what: String(what), reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160)) }) });
     const who = typeof viewer === "string" ? viewer.trim() : "";
+    /** @type {boolean} */
     let admin;
-    try { admin = !!who && !/^class:/.test(who) && this.#membership().isAdministrator(who) === true; }
+    try { admin = !!who &&!/^class:/.test(who) && this.#membership().isAdministrator(who) === true; }
     catch (e) { return silent("the membership read of who is an administrator", e); }
     if (!admin) return notAnAdmin(viewer ?? null, localize("instance-setup.setup.what_reading_recovery_step", "reading the step of two administrators holding recovery codes"));
-    let admins, codes;
+    /** @type {string[]} */
+    let admins;
+    /** @type {RecoveryCodesState} */
+    let codes;
     try { admins = this.#membership().activeAdmins(); }
     catch (e) { return silent("the membership read of the administrators", e); }
     try { codes = this.#credentials().recoveryCodesState({ by: who }); }
@@ -2810,13 +2928,34 @@ export class InstanceSetup {
    * answers `ASSISTANT_DRAFT_UNAVAILABLE`, so the page's fields are unchanged.
    * ===================================================================== */
 
+  /**
+   * R65: one drafted field, the checked text with its label naming who asked by their handle. The text is as
+   * wizard-scripts' `checkDraft` gives it, which states no kind yet (its answer reads `text` as possibly absent).
+   * @typedef {{text: string | undefined, label: {kind: "machine", asked_by: string}}} GroupDraftField
+   */
+  /**
+   * R65: the labeled draft `groupDescriptionDraft` answers: each field (set by the time it is answered), with what the
+   * no-added-fact check withheld from each, by field, as that check gives it.
+   * @typedef {{ok: true, withheld: {field: "focus" | "purpose", readonly [part: string]: unknown}[], focus?: GroupDraftField,
+   *            purpose?: GroupDraftField, note?: string}} GroupDraft
+   */
+  /**
+   * R65: what `groupDescriptionDraft` answers: the draft, or `NOT_AN_ADMIN`, R55's gate (`AI_KEPT_AWAY`, or the store's
+   * silence), wizard-scripts' rows (`ASSISTANT_DRAFT_UNAVAILABLE` and the check's own), or this module's
+   * `GROUP_DRAFT_ANSWERS_MALFORMED` and `GROUP_DRAFT_NO_ANSWERS`.
+   * @typedef {GroupDraft | RowRefusal | AiRefusal | StoreDidNotAnswer | ScriptRefusal | SetupCodeRefusal} GroupDraftAnswer
+   */
+
   /** R65, op=groupdescriptiondraft, which the door routes itself and calls here in-process (control-plane R57): `by` and
    *  `viewer` are its stamps (R29) and `assistant` is `{on, account}` as it resolved them (never the key); `answers` is
    *  the request's. The refusals, in order: NOT_AN_ADMIN, AI_KEPT_AWAY (R55's gate), the door's NO_ACCOUNT
    *  (credentials', relayed as given, K2577), AI_USE_SWITCHED_OFF and AI_LIMIT_REACHED (T40: answered there, never minted here), GROUP_DRAFT_ANSWERS_MALFORMED or
    *  GROUP_DRAFT_NO_ANSWERS; then the draft, or, when the draft cannot be served, ASSISTANT_DRAFT_UNAVAILABLE. A draft
    *  carries no project (T40): a project's account handed in serves none. `turn` is the door's call to agent-worker's
-   *  `/draft` (`{answers, account, holdings}` → `{focus, purpose, readLog}`), else the one this module was built with. */
+   *  `/draft` (`{answers, account, holdings}` → `{focus, purpose, readLog}`), else the one this module was built with.
+   *  @param {{answers?: unknown, assistant?: unknown, viewer?: unknown, by?: unknown, turn?: GroupDraftTurn | null}} [args]
+   *  the request's `answers`, the door's `assistant` and `turn`, `viewer` and `by` its stamps
+   *  @returns {Promise<GroupDraftAnswer>} */
   async groupDescriptionDraft({ answers = undefined, assistant = null, viewer = null, by = null, turn = null } = {}) {
     if (typeof by !== "string" || !by || !this.#membership().isAdministrator(by))
       return notAnAdmin(by ?? null, localize("instance-setup.setup.what_asking_draft", "asking the assistant to draft your team's description"));
@@ -2824,14 +2963,14 @@ export class InstanceSetup {
     if (off) return off;
     /* The door resolved no assistant for this request (store-door R10's `{on}`), though the gate now answers open: the
        keep-away changed between the two reads, so no draft is asked for and nothing is minted here (K231). */
-    if (assistant && typeof assistant === "object" && assistant.on === false)
+    if (assistant && typeof assistant === "object" && "on" in assistant && assistant.on === false)
       return draftUnavailable(localize("instance-setup.setup.the_assistant_was_not_on", "the assistant was not on when this request was resolved, so nothing was drafted and the fields are as they were."));
     const served = draftAccount(assistant);
     if (served.project) return projectAccount(localize("instance-setup.setup.fields_as_they_were", "the fields are as they were"));
     /* DEC-49 REGION is-group-draft-answers */
+    /** @type {readonly unknown[] | null} */
     const given = Array.isArray(answers) && answers.length <= GROUP_DRAFT_ANSWERS_MAX ? answers : null;
-    if (!given || given.some((a) => !a || typeof a !== "object" || typeof a.question !== "string"
-                                    || typeof a.text !== "string" || [...a.text].length > GROUP_DRAFT_ANSWER_MAX))
+    if (!given || !given.every(InstanceSetup.#isDraftAnswer))
       return refusal("GROUP_DRAFT_ANSWERS_MALFORMED", localize("instance-setup.setup.draft_answers_malformed", "The answers are a list of at most {max_answers} {question, text}, each text at most {max_text} characters. Nothing was saved.", { max_answers: GROUP_DRAFT_ANSWERS_MAX, max_text: GROUP_DRAFT_ANSWER_MAX }));
     if (given.every((a) => !a.text.trim()))
       return refusal("GROUP_DRAFT_NO_ANSWERS", localize("instance-setup.setup.every_answer_is_empty_so", "every answer is empty, so there is nothing to draft from. Nothing was saved."));
@@ -2841,6 +2980,7 @@ export class InstanceSetup {
     if (typeof draftTurn !== "function") return unavailable();
     const account = served.account;
     const suggestions = !!(account && account.suggestions === true);
+    /** @type {unknown} what the draft service sent, judged here */
     let got = null;
     try { got = await draftTurn({ answers: given.map((a) => ({ question: a.question, text: a.text })), account, holdings: suggestions }); }
     catch { got = null; }
@@ -2848,10 +2988,15 @@ export class InstanceSetup {
     const told = given.map((a) => a.text);
     /* R65: the label names who asked by their handle, as R67's readings do (the id itself for the founder). */
     const askedBy = this.#nameOf(by);
-    const readLog = Array.isArray(got.readLog) ? got.readLog : [];
+    /** @type {readonly unknown[]} */
+    const readLog = "readLog" in got && Array.isArray(got.readLog) ? got.readLog : [];
+    /** @type {GroupDraft} */
     const out = { ok: true, withheld: [] };
-    for (const [field, max] of [["focus", GROUP_FOCUS_MAX], ["purpose", GROUP_PURPOSE_MAX]]) {
-      const text = typeof got[field] === "string" ? got[field] : "";
+    /** @type {readonly ["focus" | "purpose", number][]} */
+    const fields = [["focus", GROUP_FOCUS_MAX], ["purpose", GROUP_PURPOSE_MAX]];
+    for (const [field, max] of fields) {
+      const said = InstanceSetup.#draftFieldOf(got, field);
+      const text = typeof said === "string" ? said : "";
       const checked = checkDraft(text, { told, readLog, firsthand: false, suggestions, askedBy: by });
       if (!checked || checked.ok !== true) return draftRefused(checked);
       if ([...checked.text].length > max) return unavailable();
@@ -2861,13 +3006,26 @@ export class InstanceSetup {
     out.note = word("setup.note.draft_saved_until");
     return out;
   }
+  /* R65: one of the request's answers is `{question, text}`, the text at most GROUP_DRAFT_ANSWER_MAX characters. */
+  /** @param {unknown} a @returns {a is {question: string, text: string}} */
+  static #isDraftAnswer(a) {
+    return !!a && typeof a === "object" && "question" in a && typeof a.question === "string"
+      && "text" in a && typeof a.text === "string" && [...a.text].length <= GROUP_DRAFT_ANSWER_MAX;
+  }
+  /* R65: the field of the draft service's answer, as sent. */
+  /** @param {object} got @param {"focus" | "purpose"} field @returns {unknown} */
+  static #draftFieldOf(got, field) {
+    return field === "focus" ? ("focus" in got ? got.focus : undefined) : ("purpose" in got ? got.purpose : undefined);
+  }
 
   /* Who someone is, by value, beside their id (R75): their handle, or the id itself for the founder. */
+  /** @param {string} id @returns {string} */
   #nameOf(id) {
     try { const f = this.#membership().memberFacts?.(id); if (f && typeof f.handle === "string" && f.handle) return f.handle; }
     catch { /* the id stands */ }
     return id;
   }
+  /** @param {unknown} id @returns {boolean} */
   #isAdmin(id) {
     try { return typeof id === "string" && !!id && this.#membership().isAdministrator(id) === true; } catch { return false; }
   }
@@ -2891,7 +3049,7 @@ export class InstanceSetup {
     try {
       const t = this.#translationsSvc();
       this.#languageRegistered = t.registerMemberLanguageRead(({ viewer = null } = {}) => this.memberLanguage({ viewer }));
-    } catch (e) { return { ok: false, detail: String(e && e.message || e).slice(0, 200) }; }
+    } catch (e) { return { ok: false, detail: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 200) }; }
     return this.#languageRegistered;
   }
 
@@ -2905,14 +3063,61 @@ export class InstanceSetup {
    * deploy code: the installer installs, with Cloudflare's consent (R91). Every table is append-only.
    * ===================================================================== */
 
+  /**
+   * R88: one run of the check as `updateCheckTick` answers it: its instant, its outcome (`found`, `none`, `unreachable`, or
+   * the notice's refusal), and the version and detail when it has them.
+   * @typedef {{at: string, outcome: string, version?: string, detail?: string}} UpdateCheckRun
+   */
+  /**
+   * R88: what asking for the notice came to: the outcome, with the version and detail when it has them.
+   * @typedef {{outcome: string, version?: string, detail?: string}} NoticeAsk
+   */
+  /**
+   * A row of the module's own `release_notices`: a verified notice, exactly as signed (`security` 0 or 1, `notes` the
+   * JSON text signed).
+   * @typedef {{seq: number, version: string, date: string, manifest: string, security: number, notes: string,
+   *            found_at: string}} NoticeRow
+   */
+  /** @import { ReleaseNotes } from "./sshsig.mjs" */
+  /**
+   * R89: a held notice as the reads answer it, its notes as signed.
+   * @typedef {{version: string, date: string, security: boolean, notes: ReleaseNotes, signed: true, found_at: string}} NoticeOut
+   */
+  /**
+   * A row of the module's own `update_decisions`.
+   * @typedef {{version: string, kind: "start" | "later" | "skip", by_member: string, by_name: string | null, at: string,
+   *            until_at: string | null, reason: string | null}} DecisionRow
+   */
+  /**
+   * R90: an administrator's decision on a release, with who (id and name) and when; `until` set for `later`, `reason`
+   * for `skip`.
+   * @typedef {{version: string, kind: "start" | "later" | "skip", by: string, by_name: string, at: string, until: string | null,
+   *            reason: string | null}} UpdateDecision
+   */
+  /**
+   * R89: the release ready to install, with the latest decision on it or null.
+   * @typedef {NoticeOut & {decision: UpdateDecision | null}} ReadyRelease
+   */
+  /**
+   * R90: `UPDATE_NOT_READY`, naming the version the act asked for (null when none).
+   * @typedef {SetupCodeRefusal & {version: string | null}} UpdateNotReady
+   */
+  /**
+   * R89: the release running, when it was first seen, and the administrator whose `updatestart` chose it.
+   * @typedef {{version: string, installed_at: string | null, allowed_by: string | null}} RunningRelease
+   */
+
   /* The version this isolate runs: R17's `VERSION`, `0.0.0` when unset. */
+  /** @returns {string} */
   #runningVersion() { return String(this.#env.VERSION || "0.0.0"); }
 
   /* R88: the group's minute of the day (UTC, 0 to 1439), drawn once at random and kept; never computed from the slug or
      anything sent. Uniform: a draw past the last whole multiple of 1440 is drawn again. */
+  /** @returns {number} */
   #checkMinute() {
-    const held = this.#one(`SELECT minute FROM update_check_slot WHERE id = 1`);
+    const held = /** @type {{minute: number} | null} the row of its own `update_check_slot` */ (this.#one(`SELECT minute FROM update_check_slot WHERE id = 1`));
     if (held) return held.minute;
+    /** @type {number | null} */
     let minute = null;
     if (typeof this.#deps.drawMinute === "function") {
       const d = Number(this.#deps.drawMinute());
@@ -2920,18 +3125,19 @@ export class InstanceSetup {
     }
     const buf = new Uint32Array(1);
     const limit = Math.floor(2 ** 32 / 1440) * 1440;
-    while (minute === null) { crypto.getRandomValues(buf); if (buf[0] < limit) minute = buf[0] % 1440; }
+    while (minute === null) { crypto.getRandomValues(buf); const x = buf[0]; if (x !== undefined && x < limit) minute = x % 1440; }
     this.#sql.exec(`INSERT INTO update_check_slot (id, minute, drawn_at) VALUES (1, ?, ?) ON CONFLICT(id) DO NOTHING`,
                    minute, this.#iso());
-    return this.#one(`SELECT minute FROM update_check_slot WHERE id = 1`).minute;
+    return /** @type {{minute: number}} the row of its own `update_check_slot`, held or just written */ (this.#one(`SELECT minute FROM update_check_slot WHERE id = 1`)).minute;
   }
 
   /** R88, the scheduler consumer's `due` and `wake`: the instant of the group's next daily check, the first of its
-   *  minute of the day after the latest check (after the draw, before any check). Never null. */
+   *  minute of the day after the latest check (after the draw, before any check). Never null.
+   *  @returns {number} milliseconds since the epoch */
   updateCheckWake() {
     const minute = this.#checkMinute();
-    const last = this.#one(`SELECT at FROM update_checks ORDER BY seq DESC LIMIT 1`);
-    const drawn = this.#one(`SELECT drawn_at FROM update_check_slot WHERE id = 1`);
+    const last = /** @type {{at: string} | null} the latest row of its own `update_checks` */ (this.#one(`SELECT at FROM update_checks ORDER BY seq DESC LIMIT 1`));
+    const drawn = /** @type {{drawn_at: string}} the row of its own `update_check_slot`, drawn just above */ (this.#one(`SELECT drawn_at FROM update_check_slot WHERE id = 1`));
     const from = Date.parse(last ? last.at : drawn.drawn_at);
     let t = Math.floor(from / UPDATE_CHECK_EVERY_MS) * UPDATE_CHECK_EVERY_MS + minute * 60_000;
     if (t <= from) t += UPDATE_CHECK_EVERY_MS;
@@ -2939,15 +3145,19 @@ export class InstanceSetup {
   }
 
   /** R88, R92 (T50; N1113), the consumer's `tick`: one check at the alarm's `now` (milliseconds), answered under the
-   *  consumer's key. A failed or tampered fetch stores no notice and raises no item; the next day's run tries again. */
+   *  consumer's key. A failed or tampered fetch stores no notice and raises no item; the next day's run tries again.
+   *  @param {number} [now] the alarm's instant, milliseconds since the epoch
+   *  @returns {Promise<{updatecheck: UpdateCheckRun}>} */
   async updateCheckTick(now) { return { updatecheck: await this.#runUpdateCheck(now) }; }
 
   /* R92: the check's recorded instant is the alarm's `now` when one is handed in, else a read of the clock. */
+  /** @param {number} [now] @returns {Promise<UpdateCheckRun>} */
   async #runUpdateCheck(now) {
-    const at = Number.isFinite(now) ? new Date(now).toISOString() : this.#iso();
+    const at = typeof now === "number" && Number.isFinite(now) ? new Date(now).toISOString() : this.#iso();
+    /** @type {NoticeAsk} */
     let got;
     try { got = await this.#askNotice(); }
-    catch (e) { got = { outcome: "unreachable", detail: localize("instance-setup.setup.check_did_not_complete", "The check did not complete ({why}).", { why: String(e && e.message || e).slice(0, 160) }) }; }
+    catch (e) { got = { outcome: "unreachable", detail: localize("instance-setup.setup.check_did_not_complete", "The check did not complete ({why}).", { why: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160) }) }; }
     this.#sql.exec(`INSERT INTO update_checks (at, outcome, version, detail) VALUES (?, ?, ?, ?)`,
                    at, got.outcome, got.version ?? null, got.detail ? String(got.detail).slice(0, 300) : null);
     return { at, outcome: got.outcome, ...(got.version ? { version: got.version } : {}), ...(got.detail ? { detail: got.detail } : {}) };
@@ -2956,15 +3166,18 @@ export class InstanceSetup {
   /* R88: ask for the notice and judge it: `{outcome, version?, detail?}`. The request is a GET of the fixed address with
      an `accept` and a fixed `user-agent` and nothing else, no redirect followed, at most 64 KiB read; the notice is
      stored only when `signatures.verifyReleaseNotice` says `ok` (R48) and it is newer than any notice already held. */
+  /** @returns {Promise<NoticeAsk>} */
   async #askNotice() {
     const running = this.#runningVersion();
     const host = new URL(RELEASE_NOTICE_ADDRESS).host;
+    /** @type {AdmitAnswer | {admitted: false, reason: string}} */
     let g;
     try { g = this.#governor().governorAdmit({ host }); }
-    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer_2", "the governor did not answer ({reason})", { reason: String(String(e && e.message || e).slice(0, 120)) }) }; }
+    catch (e) { g = { admitted: false, reason: localize("instance-setup.setup.the_governor_did_not_answer_2", "the governor did not answer ({reason})", { reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 120)) }) }; }
     if (!g || !g.admitted)
       return { outcome: "unreachable", detail: word("instance-setup.updates.detail.held", { host, reason: String(g && g.reason) }) };
     if (g.wait_ms) await this.#sleep(g.wait_ms);
+    /** @type {Response | null} */
     let res = null;
     try {
       res = await this.#fetch(RELEASE_NOTICE_ADDRESS, { method: "GET", redirect: "manual",
@@ -2978,8 +3191,9 @@ export class InstanceSetup {
         ? word("instance-setup.updates.detail.redirected", { status }) : word("instance-setup.updates.detail.answered", { status }) };
     const read = await boundedBytes(res, RELEASE_NOTICE_MAX_BYTES);
     if (read.over) return { outcome: "MALFORMED", detail: word("instance-setup.updates.detail.too_big", { bytes: RELEASE_NOTICE_MAX_BYTES }) };
+    /** @type {{readonly [field: string]: unknown} | null} */
     let f = null;
-    try { f = JSON.parse(new TextDecoder().decode(read.bytes)); } catch { f = null; }
+    try { f = /** @type {{readonly [field: string]: unknown} | null} the notice as fetched, from outside the product, judged below */ (JSON.parse(new TextDecoder().decode(read.bytes))); } catch { f = null; }
     if (!f || typeof f !== "object" || Array.isArray(f)) return { outcome: "MALFORMED", detail: word("instance-setup.updates.detail.not_object") };
     if (typeof f.sig !== "string" || !f.sig) return { outcome: "MALFORMED", detail: word("instance-setup.updates.detail.no_signature") };
     const v = await verifyReleaseNotice({ version: f.version, date: f.date, manifest: f.manifest, security: f.security, notes: f.notes },
@@ -2988,9 +3202,9 @@ export class InstanceSetup {
       /* the release the feed names is the one running: nothing newer, which is the steady state; an older one is a replay */
       if (v.reason === "NOT_NEWER" && v.version === v.running)
         return { outcome: "none", version: v.version, detail: word("instance-setup.updates.detail.up_to_date") };
-      return { outcome: String(v.reason), ...(typeof v.version === "string" ? { version: v.version } : {}),
+      return { outcome: String(v.reason), ...("version" in v && typeof v.version === "string" ? { version: v.version } : {}),
                detail: v.reason === "MALFORMED" ? word("instance-setup.updates.detail.malformed", { field: String(v.field ?? "notice").slice(0, 40) })
-                 : v.reason === "NOT_NEWER" ? word("instance-setup.updates.detail.older_than_running", { running: String(v.running) }) : String(v.detail ?? v.reason).slice(0, 160) };
+                 : v.reason === "NOT_NEWER" ? word("instance-setup.updates.detail.older_than_running", { running: String(v.running) }) : String(("detail" in v ? v.detail : undefined) ?? v.reason).slice(0, 160) };
     }
     const n = v.notice;
     const held = this.#noticeRows()[0] ?? null;
@@ -3006,9 +3220,10 @@ export class InstanceSetup {
 
   /* R88: at each start, when the version running differs from the last recorded, the release now running is recorded
      with the instant it was first seen. */
+  /** @returns {{recorded: false, version: string, first_seen_at?: undefined} | {recorded: true, version: string, first_seen_at: string}} */
   #recordRunning() {
     const version = this.#runningVersion();
-    const last = this.#one(`SELECT version FROM running_releases ORDER BY seq DESC LIMIT 1`);
+    const last = /** @type {{version: string} | null} the latest row of its own `running_releases` */ (this.#one(`SELECT version FROM running_releases ORDER BY seq DESC LIMIT 1`));
     if (last && last.version === version) return { recorded: false, version };
     const at = this.#iso();
     this.#sql.exec(`INSERT INTO running_releases (version, first_seen_at) VALUES (?, ?)`, version, at);
@@ -3016,41 +3231,48 @@ export class InstanceSetup {
   }
 
   /* The notices held, newest release first. */
+  /** @returns {NoticeRow[]} */
   #noticeRows() {
-    return this.#rows(`SELECT seq, version, date, manifest, security, notes, found_at FROM release_notices ORDER BY seq`)
+    return /** @type {NoticeRow[]} rows of its own `release_notices` */ (this.#rows(`SELECT seq, version, date, manifest, security, notes, found_at FROM release_notices ORDER BY seq`))
       .sort((a, b) => cmpVersion(b.version, a.version) || b.seq - a.seq);
   }
+  /** @param {NoticeRow} r @returns {NoticeOut} */
   #noticeOut(r) {
-    return { version: r.version, date: r.date, security: r.security === 1, notes: JSON.parse(r.notes), signed: true, found_at: r.found_at };
+    return { version: r.version, date: r.date, security: r.security === 1, notes: /** @type {ReleaseNotes} the notes it stored itself, as signed */ (JSON.parse(r.notes)), signed: true, found_at: r.found_at };
   }
   /* A release's decisions, oldest first. */
+  /** @param {string} version @returns {UpdateDecision[]} */
   #decisionsOf(version) {
-    return this.#rows(`SELECT version, kind, by_member, by_name, at, until_at, reason FROM update_decisions WHERE version = ? ORDER BY seq`, version)
+    return /** @type {DecisionRow[]} rows of its own `update_decisions` */ (this.#rows(`SELECT version, kind, by_member, by_name, at, until_at, reason FROM update_decisions WHERE version = ? ORDER BY seq`, version))
       .map((d) => ({ version: d.version, kind: d.kind, by: d.by_member, by_name: d.by_name ?? d.by_member, at: d.at,
                      until: d.until_at ?? null, reason: d.reason ?? null }));
   }
   /* The newest release held, when it is newer than the running one and not skipped: the one ready to install (R89). A
      skip is final; a release an administrator has chosen to start stays ready until it is the one running. */
+  /** @returns {NoticeRow | null} */
   #readyNotice() {
     const newest = this.#noticeRows()[0] ?? null;
     if (!newest || cmpVersion(newest.version, this.#runningVersion()) <= 0) return null;
     return this.#decisionsOf(newest.version).some((d) => d.kind === "skip") ? null : newest;
   }
   /* R89: the ready release as both reads answer it: the notice, and `decision`, the latest decision on it or null. */
+  /** @param {NoticeRow} row @returns {ReadyRelease} */
   #readyOut(row) {
     const ds = this.#decisionsOf(row.version);
-    return { ...this.#noticeOut(row), decision: ds.length ? ds[ds.length - 1] : null };
+    return { ...this.#noticeOut(row), decision: ds.length ? ds[ds.length - 1] ?? null : null };
   }
   /* R89: the version running, when it was first seen, and the administrator whose `updatestart` chose it. */
+  /** @returns {RunningRelease} */
   #runningOut() {
     const version = this.#runningVersion();
-    const seen = this.#one(`SELECT first_seen_at FROM running_releases WHERE version = ? ORDER BY seq DESC LIMIT 1`, version);
-    const by = this.#one(`SELECT by_member, by_name FROM update_decisions WHERE version = ? AND kind = 'start' ORDER BY seq DESC LIMIT 1`, version);
+    const seen = /** @type {{first_seen_at: string} | null} a row of its own `running_releases` */ (this.#one(`SELECT first_seen_at FROM running_releases WHERE version = ? ORDER BY seq DESC LIMIT 1`, version));
+    const by = /** @type {{by_member: string, by_name: string | null} | null} a row of its own `update_decisions` */ (this.#one(`SELECT by_member, by_name FROM update_decisions WHERE version = ? AND kind = 'start' ORDER BY seq DESC LIMIT 1`, version));
     return { version, installed_at: seen ? seen.first_seen_at : null, allowed_by: by ? by.by_name ?? by.by_member : null };
   }
   /* R106: the release the copy was set up with, the oldest `running_releases` records (R88's first sighting), or null. */
+  /** @returns {{version: string, installed_at: string} | null} */
   #setupOut() {
-    const first = this.#one(`SELECT version, first_seen_at FROM running_releases ORDER BY seq ASC LIMIT 1`);
+    const first = /** @type {{version: string, first_seen_at: string} | null} the first row of its own `running_releases` */ (this.#one(`SELECT version, first_seen_at FROM running_releases ORDER BY seq ASC LIMIT 1`));
     return first ? { version: first.version, installed_at: first.first_seen_at } : null;
   }
   /** R95 (T51; N1239; K3777): what this copy already holds, as the seven flat scalars `op=bootstrap` states to a
@@ -3061,12 +3283,36 @@ export class InstanceSetup {
    *  handle or role, and none is nested. Writes nothing; never throws. */
   /** R105 (fix round 10, K5170; extraction R110): each migration's counts, read only, as extraction states them. The Worker's
    *  `selftest` asks this through the store's route, for an administrator; the store is the only place extraction is held. */
+  /* Its answer is extraction's `migrationCounts`', which extraction does not state yet: left unstated until it does. */
   selftestMigrations() { return extractionOf(this.#ctx).migrationCounts(); }
 
+  /**
+   * R103, R104: what `bootstrapFacts` answers beside the facts: the viewer's own language and the words' stamp (when a
+   * viewer is named) and the fleet's parts the object keeps (when asked).
+   * @typedef {{language?: string | null, words_version?: string | null, kept_parts?: KeptFleetParts | null}} BootstrapOwn
+   */
+  /**
+   * R95: the seven flat facts, each null when it cannot be read now.
+   * @typedef {{team_name: string | null, installed_at: string | null, last_used_at: string | null,
+   *            count_projects: number | null, count_documents: number | null, count_published: number | null,
+   *            count_members: number | null}} BootstrapCounts
+   */
+  /**
+   * R104: the fleet's parts the object keeps, by the three flat keys, with their age by the object's clock.
+   * @typedef {{readonly [part: string]: boolean | number | null, readonly age_ms: number}} KeptFleetParts
+   */
+
+  /** R95, R103, R104, op=bootstrapfacts.
+   *  @param {{facts?: boolean, viewer?: unknown, parts?: boolean}} [args] `facts` false: only the viewer's and the parts;
+   *  `viewer` the stamp; `parts` true: the kept parts too
+   *  @returns {BootstrapOwn | (BootstrapOwn & BootstrapCounts)} */
   bootstrapFacts({ facts = true, viewer = null, parts = false } = {}) {
+    /** @param {() => unknown} f @returns {unknown} */
     const read = (f) => { try { return f(); } catch { return null; } };
+    /** @param {() => unknown} f @returns {string | null} */
     const text = (f) => { const v = read(f); return typeof v === "string" && v ? v : null; };
-    const count = (f) => { const n = read(f); return Number.isInteger(n) && n >= 0 ? n : null; };
+    /** @param {() => unknown} f @returns {number | null} */
+    const count = (f) => { const n = read(f); return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null; };
     /* R103: a signed-in viewer's own screen language (R64) and the stamp of the team's adoptions (`translations` R20), in the
        same answer so `bootstrap` makes one hop for both; a stamp that cannot be read is `null`, never guessed. */
     const viewerOut = viewer ? { language: text(() => this.memberLanguage({ viewer }).language),
@@ -3082,7 +3328,7 @@ export class InstanceSetup {
       last_used_at: text(() => this.#credentials().lastActivity()),
       count_projects: count(() => this.#countProjects()),
       count_documents: count(() => (this.#deps.provenance ?? provenanceOf(this.#ctx)).counts(null).register),
-      count_published: count(() => { const l = this.#publicRead().publishedList(); return Array.isArray(l && l.cases) ? l.cases.length : null; }),
+      count_published: count(() => { const pr = this.#publicRead(); const l = pr ? pr.publishedList() : null; return l && Array.isArray(l.cases) ? l.cases.length : null; }),
       count_members: count(() => { const l = this.#membership().memberList({ administer: false });
         return Array.isArray(l && l.members) ? l.members.filter((x) => x && x.status === "active").length : null; }),
     };
@@ -3090,13 +3336,17 @@ export class InstanceSetup {
   /** R104 (fix round 9, G118b; K4853): the fleet's parts, kept for every isolate. The isolate that asked the fleet tells the object
    *  (`keepFleetParts`), by the three flat keys; the object keeps them with its own time, in memory (a restart loses them, and the
    *  next call asks the fleet once). `keptFleetParts` answers them with their age by the object's clock, or `null` when none is
-   *  kept or they are past `PARTS_KEPT_MS`. Neither writes the record, throws, or answers any key but the three and the age. */
+   *  kept or they are past `PARTS_KEPT_MS`. Neither writes the record, throws, or answers any key but the three and the age.
+   *  @returns {KeptFleetParts | null} */
   keptFleetParts() {
     const k = this.#fleetKept;
     if (!k) return null;
     const age = this.#now() - k.at;
     return age >= 0 && age < PARTS_KEPT_MS ? { ...k.parts, age_ms: age } : null;
   }
+  /** R104: the object keeps the parts an isolate tells it, the three flat keys, or refuses anything else.
+   *  @param {unknown} parts the request's `keep`
+   *  @returns {{ok: false, reason: "PARTS_NOT_KEPT"} | {ok: true, reason?: undefined}} */
   keepFleetParts(parts) {
     const flat = flatParts(parts);
     if (!flat) return { ok: false, reason: "PARTS_NOT_KEPT" };
@@ -3104,6 +3354,7 @@ export class InstanceSetup {
     return { ok: true };
   }
   /* R95: every project the record holds, paged whole through record-core's `listByType`. */
+  /** @returns {number | null} */
   #countProjects() {
     const record = this.#record();
     let n = 0, after = "";
@@ -3116,39 +3367,63 @@ export class InstanceSetup {
     }
   }
 
+  /** @param {string} what @param {unknown} e the value caught @returns {StoreDidNotAnswer} */
   #updateSilence(what, e) {
     return { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER",
-             detail: localize("instance-setup.setup.what_could_not_be_read", "{what} could not be read ({reason}), so it is not known.", { what: String(what), reason: String(String(e && e.message || e).slice(0, 160)) }) };
+             detail: localize("instance-setup.setup.what_could_not_be_read", "{what} could not be read ({reason}), so it is not known.", { what: String(what), reason: String(String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 160)) }) };
   }
+
+  /**
+   * R89: an earlier release as Settings › Updates lists it: skipped (with who, when and why), installed or passed over
+   * (when it was first seen running and who chose it), or replaced by the newest held.
+   * @typedef {{version: string, date: string, security: boolean, skipped_at: string, skipped_by: string, reason: string | null}
+   *         | {version: string, date: string, security: boolean, installed_at: string | null, allowed_by: string | null}
+   *         | {version: string, date: string, security: boolean, replaced_by: string}} EarlierRelease
+   */
+  /**
+   * R89: what `updateNotice` answers an administrator.
+   * @typedef {{ok: true, running: RunningRelease, setup: {version: string, installed_at: string} | null,
+   *            last_check: {at: string, outcome: string} | null, ready: ReadyRelease | null, earlier: EarlierRelease[],
+   *            earlier_limit: number, earlier_truncated: boolean,
+   *            holder: {holders: string, note: string | null, recorded_by: unknown, at: string} | null,
+   *            viewer_holds: boolean | null}} UpdateNotice
+   */
 
   /** R89, op=updatenotice: to an administrator only (`NOT_AN_ADMIN`, a machine included), what Settings › Updates draws:
    *  `running`, `last_check`, `ready` (with `decision`, the latest on it, or null), `earlier` (newest first, at most 50),
    *  `holder` (who holds the hosting account, as `membership.hostingAccess` records it) and `viewer_holds`. A store that
-   *  does not answer is the store's silence (R43). Writes nothing; never throws. */
+   *  does not answer is the store's silence (R43). Writes nothing; never throws.
+   *  @param {{viewer?: unknown}} [args] `viewer` the stamp
+   *  @returns {UpdateNotice | RowRefusal | StoreDidNotAnswer} */
   updateNotice({ viewer = null } = {}) {
     const who = typeof viewer === "string" ? viewer.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who))
       return notAnAdmin(viewer ?? null, localize("instance-setup.setup.what_reading_updates", "reading the updates of your team's Civicsmith"));
     try {
       const running = this.#runningOut();
-      const last = this.#one(`SELECT at, outcome FROM update_checks ORDER BY seq DESC LIMIT 1`);
+      const last = /** @type {{at: string, outcome: string} | null} the latest row of its own `update_checks` */ (this.#one(`SELECT at, outcome FROM update_checks ORDER BY seq DESC LIMIT 1`));
       const readyRow = this.#readyNotice();
       const ready = readyRow ? this.#readyOut(readyRow) : null;
       const newest = this.#noticeRows();
       const rest = newest.filter((r) => !readyRow || r.version !== readyRow.version);
+      /** @type {EarlierRelease[]} */
       const earlier = rest.slice(0, UPDATE_EARLIER_MAX).map((r) => {
         const ds = this.#decisionsOf(r.version);
         const base = { version: r.version, date: r.date, security: r.security === 1 };
         const skip = ds.find((d) => d.kind === "skip");
         if (skip) return { ...base, skipped_at: skip.at, skipped_by: skip.by_name, reason: skip.reason };
         if (cmpVersion(r.version, running.version) <= 0) {
-          const seen = this.#one(`SELECT first_seen_at FROM running_releases WHERE version = ? ORDER BY seq DESC LIMIT 1`, r.version);
+          const seen = /** @type {{first_seen_at: string} | null} a row of its own `running_releases` */ (this.#one(`SELECT first_seen_at FROM running_releases WHERE version = ? ORDER BY seq DESC LIMIT 1`, r.version));
           const start = [...ds].reverse().find((d) => d.kind === "start");
           return { ...base, installed_at: seen ? seen.first_seen_at : null, allowed_by: start ? start.by_name : null };
         }
-        return { ...base, replaced_by: newest[0].version };
+        /* `r` is one of `newest`, so its first is there */
+        return { ...base, replaced_by: (newest[0] ?? r).version };
       });
-      let holder = null, viewerHolds = null;
+      /** @type {{holders: string, note: string | null, recorded_by: unknown, at: string} | null} */
+      let holder = null;
+      /** @type {boolean | null} */
+      let viewerHolds = null;
       try {
         const h = this.#membership().hostingAccess({ limit: 1 });
         if (h && h.ok === true) {
@@ -3164,6 +3439,7 @@ export class InstanceSetup {
 
   /* R89: whether the text a group recorded as who holds the hosting account names `id`, by the member's id or handle as a
      whole word (the record is free text, so this is the one exact reading it allows). */
+  /** @param {unknown} text the record's holders @param {string} id @returns {boolean} */
   #namesMember(text, id) {
     const words = new Set(String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}_:.-]+/u).filter(Boolean));
     return [id, this.#nameOf(id)].some((x) => typeof x === "string" && x && words.has(x.toLowerCase()));
@@ -3173,7 +3449,8 @@ export class InstanceSetup {
    *  for the newest release ready to install, naming no viewer: `ready` as `updateNotice` answers it (with `decision`),
    *  `decisions` every decision on it oldest first, each `{version, kind, by, by_name, at, until, reason}` (`ready: null`
    *  and `decisions: []` when none). A store
-   *  that does not answer is the store's silence (R43). Writes nothing; never throws. */
+   *  that does not answer is the store's silence (R43). Writes nothing; never throws.
+   *  @returns {{ok: true, running: RunningRelease, ready: ReadyRelease | null, decisions: UpdateDecision[]} | StoreDidNotAnswer} */
   updateNoticeState() {
     try {
       const readyRow = this.#readyNotice();
@@ -3184,12 +3461,16 @@ export class InstanceSetup {
 
   /* R90: an update act is an administrator's (`by` the control plane's stamp, R29): `{who}`, or `NOT_AN_ADMIN` first, a
      machine included. */
+  /** @param {unknown} by the stamp @param {string} what the act, for the refusal
+   *  @returns {{refused: RowRefusal, who?: undefined} | {who: string, refused?: undefined}} */
   #updateActor(by, what) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who) || !this.#isAdmin(who)) return { refused: notAnAdmin(by ?? null, what) };
     return { who };
   }
   /* R90: the release an act names must be the one ready to install (R89), else `UPDATE_NOT_READY`. */
+  /** @param {unknown} version the request's
+   *  @returns {{refused: UpdateNotReady, ready?: undefined} | {ready: NoticeRow, refused?: undefined}} */
   #updateReady(version) {
     const v = typeof version === "string" ? version.trim() : "";
     const ready = this.#readyNotice();
@@ -3203,6 +3484,9 @@ export class InstanceSetup {
     /* END DEC-49 REGION is-update-ready */
     return { ready };
   }
+  /** @param {string} version @param {"start" | "later" | "skip"} kind @param {string} who
+   *  @param {{until?: string | null, reason?: string | null}} [also] `until` for `later`, `reason` for `skip`
+   *  @returns {string} the instant recorded */
   #decide(version, kind, who, { until = null, reason = null } = {}) {
     const at = this.#iso();
     this.#sql.exec(`INSERT INTO update_decisions (version, kind, by_member, by_name, at, until_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -3211,7 +3495,10 @@ export class InstanceSetup {
   }
 
   /** R90, op=updatestart: an administrator chooses to update to the release ready, and gets the installer's update page
-   *  set to that release and no other. Nothing is installed by this act, which carries no credential, slug or member. */
+   *  set to that release and no other. Nothing is installed by this act, which carries no credential, slug or member.
+   *  @param {{version?: unknown, by?: unknown}} [args] the request's `version`, `by` the stamp
+   *  @returns {{ok: true, version: string, kind: "start", by: string, at: string, address: string, note: string}
+   *            | RowRefusal | UpdateNotReady} */
   updateStart({ version = null, by = null } = {}) {
     const a = this.#updateActor(by, localize("instance-setup.setup.what_choosing_update", "choosing to update your team's Civicsmith"));
     if (a.refused) return a.refused;
@@ -3224,39 +3511,50 @@ export class InstanceSetup {
   }
 
   /** R90, op=updatelater: an administrator sets the release ready aside: for 14 days, or, for a security release, until
-   *  the start of the next local day (`civil-time`, the profile's zone, else UTC). A newer release replaces it at once. */
+   *  the start of the next local day (`civil-time`, the profile's zone, else UTC). A newer release replaces it at once.
+   *  @param {{version?: unknown, by?: unknown}} [args] the request's `version`, `by` the stamp
+   *  @returns {{ok: true, version: string, kind: "later", by: string, at: string, until: string, zone?: string}
+   *            | RowRefusal | UpdateNotReady} */
   updateLater({ version = null, by = null } = {}) {
     const a = this.#updateActor(by, localize("instance-setup.setup.what_setting_aside_update", "setting aside an update of your team's Civicsmith"));
     if (a.refused) return a.refused;
     const r = this.#updateReady(version);
     if (r.refused) return r.refused;
     const now = this.#instant();
-    let until, zone = null;
+    /** @type {string} */
+    let until;
+    /** @type {string | null} */
+    let zone = null;
     if (r.ready.security === 1) ({ until, zone } = this.#nextLocalDay(now));
     else until = new Date(now + UPDATE_LATER_DAYS * 86_400_000).toISOString();
     const at = this.#decide(r.ready.version, "later", a.who, { until });
     return { ok: true, version: r.ready.version, kind: "later", by: a.who, at, until, ...(zone ? { zone } : {}) };
   }
   /* R90: the start of the next local day after `nowMs` in the first active profile's zone, UTC when none states one. */
+  /** @param {number} nowMs @returns {{until: string, zone: string}} */
   #nextLocalDay(nowMs) {
     const iso = `${new Date(nowMs).toISOString().slice(0, 19)}Z`;
     /* K5292 (jurisdictions R98): the team's governing zone first, then each active profile's own */
     const rec = this.#record();
+    /** @type {string | null} */
     let team = null;
     try { team = governingZone(rec.getSetting("jurisdiction_profiles"), rec.getSetting("team_time_zone")); } catch { team = null; }
-    const zones = [...(team ? [team] : []), ...this.#activeProfiles().map(({ p }) => zoneOf(p)).filter(Boolean), "UTC"];
+    const zones = [...(team ? [team] : []), ...this.#activeProfiles().flatMap(({ p }) => { const z = zoneOf(p); return z ? [z] : []; }), "UTC"];
     for (const zone of zones) {
       const day = localDay(iso, zone);
       if (typeof day !== "string") continue;
       const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
       const b = dayBounds({ value: next, precision: "day", zone });
-      if (b && typeof b.earliest === "string") return { until: b.earliest, zone };
+      if (b && "earliest" in b && typeof b.earliest === "string") return { until: b.earliest, zone };
     }
     return { until: new Date(nowMs + 86_400_000).toISOString(), zone: "UTC" };
   }
 
   /** R90, op=updateskip: an administrator skips the release ready, with a reason (1 to 1,000 characters on one line):
-   *  recorded with who and when and never erased; the release is never ready again, and the next one is offered. */
+   *  recorded with who and when and never erased; the release is never ready again, and the next one is offered.
+   *  @param {{version?: unknown, reason?: unknown, by?: unknown}} [args] the request's `version` and `reason`, `by` the stamp
+   *  @returns {{ok: true, version: string, kind: "skip", by: string, at: string, reason: string}
+   *            | RowRefusal | UpdateNotReady | (SetupCodeRefusal & {version: string})} */
   updateSkip({ version = null, reason = null, by = null } = {}) {
     const a = this.#updateActor(by, localize("instance-setup.setup.what_skipping_update", "skipping an update of your team's Civicsmith"));
     if (a.refused) return a.refused;
@@ -3280,13 +3578,60 @@ export class InstanceSetup {
    * by walking into it. They are measurements of the runtime, not of the corpus (R41).
    * ===================================================================== */
 
+  /**
+   * A row of the module's own `runtime_observations`: one metric's peak, last, count and total, in its unit.
+   * @typedef {{metric: string, peak_ms: number, peak_at: string, peak_detail: string | null, last_ms: number, last_at: string,
+   *            samples: number, total_ms: number, unit: string | null}} ObservationRow
+   */
+  /**
+   * R33: what `recordRuntimeObservation` answers: the metric as it now stands, or `recorded: false` for an observation
+   * not recorded (malformed, or the store did not take it).
+   * @typedef {{recorded: false, metric?: undefined}
+   *         | {metric: string, peak_ms: number, last_ms: number, samples: number, new_peak: boolean, recorded?: undefined}} ObservationRecorded
+   */
+  /**
+   * R34: one metric as `runtimeObservations` answers it, a time's also under its `_ms` names.
+   * @typedef {{metric: string, unit: string, peak: number, peak_at: string, peak_detail: string | null, last: number,
+   *            last_at: string, samples: number, total: number, mean: number | null, peak_ms?: number, last_ms?: number,
+   *            total_ms?: number, mean_ms?: number | null}} RuntimeMetric
+   */
+  /**
+   * A row of the module's own `cpu_probe_runs`.
+   * @typedef {{run: string, started_at: string, iterations: number | null, budget_ms: number | null, ended_at: string | null,
+   *            reason: string | null, completed: number | null, elapsed_ms: number | null}} ProbeRunRow
+   */
+  /**
+   * R35: one completed step of a probe run, as `cpuProbeState` answers it.
+   * @typedef {{step: number, elapsed_ms: number, iterations: number, at: string}} ProbeStep
+   */
+  /**
+   * R36, R40: one probe run as `cpuProbeState` answers it: its steps, whether it returned (null: no start was recorded),
+   * its end when it returned, and, when it was cut off, the bracket its ceiling lies in.
+   * @typedef {{run: string, started_at: string, iterations: number | null, budget_ms: number | null, steps: ProbeStep[],
+   *            returned: boolean | null,
+   *            ended?: {at: string, completed: number | null, elapsed_ms: number | null, reason: string | null},
+   *            bracket?: {last_completed_step: number, above_ms: number, next_step: number}}} ProbeRun
+   */
+  /**
+   * R36, R40: what `cpuProbeState` answers.
+   * @typedef {{steps: number, highest_completed: number, elapsed_at_highest_ms: number, rows: (ProbeStep & {run: string})[],
+   *            runs: ProbeRun[], note: string}} CpuProbeState
+   */
+  /**
+   * R40: what the probe's start and end answer: the run recorded, or `recorded: false` for a call that names no run.
+   * @typedef {{recorded: false, run?: undefined} | {run: string, recorded: true}} ProbeRunRecorded
+   */
+
   /** R33: record what a run cost. The peak is kept beside the last because the peak is the run that will die first
-   *  and a mean would hide it. `unit` is the metric's (R34), fixed by its first observation. Never throws. */
+   *  and a mean would hide it. `unit` is the metric's (R34), fixed by its first observation. Never throws.
+   *  @param {{metric?: unknown, ms?: unknown, detail?: string | null, at?: string | null, unit?: unknown}} [obs] the
+   *  observation as `capture`'s `compute` hands it on
+   *  @returns {ObservationRecorded} */
   recordRuntimeObservation({ metric, ms, detail = null, at = null, unit = null } = {}) {
     try {
       if (typeof metric !== "string" || !metric || typeof ms !== "number" || !Number.isFinite(ms)) return { recorded: false };
       const now = at || stampInstant("second", this.#now());
-      const cur = this.#one(`SELECT * FROM runtime_observations WHERE metric = ?`, metric);
+      const cur = /** @type {ObservationRow | null} a row of its own `runtime_observations` */ (this.#one(`SELECT * FROM runtime_observations WHERE metric = ?`, metric));
       if (!cur) {
         this.#sql.exec(
           `INSERT INTO runtime_observations (metric, peak_ms, peak_at, peak_detail, last_ms, last_at, samples, total_ms, unit)
@@ -3304,9 +3649,11 @@ export class InstanceSetup {
   }
 
   /** R34: every metric in name order, each with the unit it was recorded in. A time is also given under its `_ms`
-   *  names; a count of work never is, so a count is never described as a time. */
+   *  names; a count of work never is, so a count is never described as a time.
+   *  @returns {{metrics: RuntimeMetric[], note: string}} */
   runtimeObservations() {
-    const metrics = this.#rows(`SELECT * FROM runtime_observations ORDER BY metric`).map((r) => {
+    /** @type {RuntimeMetric[]} */
+    const metrics = /** @type {ObservationRow[]} rows of its own `runtime_observations` */ (this.#rows(`SELECT * FROM runtime_observations ORDER BY metric`)).map((r) => {
       const unit = r.unit || unitOfMetric(r.metric);
       const mean = r.samples ? r.total_ms / r.samples : null;
       return { metric: r.metric, unit, peak: r.peak_ms, peak_at: r.peak_at, peak_detail: r.peak_detail ?? null,
@@ -3317,7 +3664,9 @@ export class InstanceSetup {
       note: localize("instance-setup.setup.each_metric_is_stated_in", "each metric is stated in its own unit. A metric in ms is measured wall time across synchronous compute segments, not billed CPU time; a metric in bytes is a count of the work a run handled, not a time. peak is the run that would die first if a ceiling were near; a mean would hide it.") };
   }
 
-  /** R40: a probe run begins. Its steps are numbered and timed from this run's own start. */
+  /** R40: a probe run begins. Its steps are numbered and timed from this run's own start.
+   *  @param {{run?: unknown, iterations?: number | null, budgetMs?: number | null, at?: string | null}} [start] the request's
+   *  @returns {ProbeRunRecorded} */
   recordCpuProbeStart({ run, iterations = null, budgetMs = null, at = null } = {}) {
     if (typeof run !== "string" || !run) return { recorded: false };
     this.#sql.exec(`INSERT INTO cpu_probe_runs (run, started_at, iterations, budget_ms) VALUES (?, ?, ?, ?)
@@ -3326,7 +3675,9 @@ export class InstanceSetup {
   }
 
   /** R35: one completed step of one run (`run`, R40): its number, its elapsed time from its run's start, its
-   *  iterations and the instant. Never throws for a well-formed call. */
+   *  iterations and the instant. Never throws for a well-formed call.
+   *  @param {{run?: string, step?: number, elapsedMs?: number, iterations?: number, at?: string | null}} [done] the request's
+   *  @returns {{run: string, step: number | undefined, elapsed_ms: number | undefined}} */
   recordCpuProbeStep({ run = LEGACY_PROBE_RUN, step, elapsedMs, iterations, at = null } = {}) {
     const now = at || stampInstant("second", this.#now());
     /* A step with no recorded start (a caller that names no run) belongs to a run whose end is not known either. */
@@ -3340,7 +3691,10 @@ export class InstanceSetup {
     return { run, step, elapsed_ms: elapsedMs };
   }
 
-  /** R40: a probe run returned, with what it completed and why it stopped. A run with no end is one cut off. */
+  /** R40: a probe run returned, with what it completed and why it stopped. A run with no end is one cut off.
+   *  @param {{run?: unknown, completed?: number | null, elapsedMs?: number | null, reason?: string | null, at?: string | null}} [end]
+   *  the request's
+   *  @returns {ProbeRunRecorded} */
   recordCpuProbeEnd({ run, completed = null, elapsedMs = null, reason = null, at = null } = {}) {
     if (typeof run !== "string" || !run) return { recorded: false };
     this.#sql.exec(`UPDATE cpu_probe_runs SET ended_at = ?, completed = ?, elapsed_ms = ?, reason = ? WHERE run = ?`,
@@ -3348,14 +3702,23 @@ export class InstanceSetup {
     return { run, recorded: true };
   }
 
-  /** R36, R40: where the probe got to, and so what is known about the ceiling. Writes nothing. */
+  /** R36, R40: where the probe got to, and so what is known about the ceiling. Writes nothing.
+   *  @returns {CpuProbeState} */
   cpuProbeState() {
-    const runs = this.#rows(`SELECT * FROM cpu_probe_runs ORDER BY started_at, run`);
-    const steps = this.#rows(`SELECT run, step, elapsed_ms, iterations, at FROM cpu_probe_steps ORDER BY run, step`);
+    const runs = /** @type {ProbeRunRow[]} rows of its own `cpu_probe_runs` */ (this.#rows(`SELECT * FROM cpu_probe_runs ORDER BY started_at, run`));
+    const steps = /** @type {(ProbeStep & {run: string})[]} rows of its own `cpu_probe_steps` */ (this.#rows(`SELECT run, step, elapsed_ms, iterations, at FROM cpu_probe_steps ORDER BY run, step`));
+    /** @type {Map<string, (ProbeStep & {run: string})[]>} */
     const byRun = new Map(runs.map((r) => [r.run, []]));
-    for (const s of steps) (byRun.get(s.run) || byRun.set(s.run, []).get(s.run)).push(s);
+    for (const s of steps) {
+      let own = byRun.get(s.run);
+      if (!own) { own = []; byRun.set(s.run, own); }
+      own.push(s);
+    }
+    /** @type {(ProbeStep & {run: string})[]} */
     const rows = [];
-    let top = null;
+    /* set inside the map below: typed at the start as what it may hold there, so the reads after it see that */
+    let top = /** @type {ProbeStep | null} */ (null);
+    /** @type {ProbeRun[]} */
     const runOut = runs.map((r) => {
       const own = (byRun.get(r.run) || []).map((s) => ({ step: s.step, elapsed_ms: s.elapsed_ms, iterations: s.iterations, at: s.at }));
       for (const s of own) {
@@ -3377,8 +3740,8 @@ export class InstanceSetup {
       note: !rows.length
         ? "the probe has never run, so nothing is known about the ceiling by measurement"
         : cut.length
-          ? localize("instance-setup.setup.probe_cut_off", "a run completed a step {elapsed_ms} ms into its own isolate, so the ceiling lies above elapsed_at_highest_ms. A run with no recorded end was cut off: the ceiling lies within its bracket, above its last completed step's elapsed time and below what its next step would have cost.", { elapsed_ms: top.elapsed_ms })
-          : localize("instance-setup.setup.probe_none_cut_off", "a run completed a step {elapsed_ms} ms into its own isolate, so the ceiling lies above elapsed_at_highest_ms. No run has been cut off yet, so the ceiling is above everything tried.", { elapsed_ms: top.elapsed_ms }) };
+          ? localize("instance-setup.setup.probe_cut_off", "a run completed a step {elapsed_ms} ms into its own isolate, so the ceiling lies above elapsed_at_highest_ms. A run with no recorded end was cut off: the ceiling lies within its bracket, above its last completed step's elapsed time and below what its next step would have cost.", { elapsed_ms: top ? top.elapsed_ms : 0 })
+          : localize("instance-setup.setup.probe_none_cut_off", "a run completed a step {elapsed_ms} ms into its own isolate, so the ceiling lies above elapsed_at_highest_ms. No run has been cut off yet, so the ceiling is above everything tried.", { elapsed_ms: top ? top.elapsed_ms : 0 }) };
   }
 }
 
