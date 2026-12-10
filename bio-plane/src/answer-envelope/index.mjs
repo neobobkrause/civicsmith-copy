@@ -17,15 +17,17 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{scriptHashes?: string[] | undefined}} PagePolicyOptions */
 /** A store's reply as `doAnswer` keeps it: its HTTP status and its JSON envelope. @typedef {{status: number, body: object}} StoreReply */
 /** The store answered (`ok: true`): its method's answer, and the reply a relay re-wraps at its status.
- *  @typedef {{answered: true, refused?: undefined, result: JsonValue | undefined, reply: StoreReply, correlation?: undefined}} StoreAnswered */
+ *  @typedef {{answered: true, result: JsonValue | undefined, reply: StoreReply}} StoreAnswered */
 /** The store's own refusal (`ok: false` below 500, R3): its reply, relayed at its status by `storeRefusal`.
- *  @typedef {{answered: false, refused: true, result: undefined, reply: StoreReply, correlation?: undefined}} StoreRefused */
-/** The store did not answer (R3): no reply, and the correlation id of the store's internal error where it gave one (R5).
- *  @typedef {{answered: false, refused?: undefined, result: undefined, reply?: undefined, correlation?: string}} StoreSilence */
-/** What `doAnswer` reads of a store's reply (REC-52, R3). @typedef {StoreAnswered | StoreRefused | StoreSilence} StoreAnswer */
+ *  @typedef {{answered: false, refused: true, result: undefined, reply: StoreReply}} StoreRefused */
+/** The store did not answer (R3). @typedef {{answered: false, result: undefined}} StoreSilence */
+/** The store did not answer, and its internal error gave the correlation id its log is kept under (R5).
+ *  @typedef {{answered: false, result: undefined, correlation: string}} StoreSilenceTraced */
+/** What `doAnswer` reads of a store's reply (REC-52, R3). @typedef {StoreAnswered | StoreRefused | StoreSilence | StoreSilenceTraced} StoreAnswer */
 /** A door's row for a code: the code, its check id and its canned translation (DEC-49).
  *  @typedef {{code: string, check: string | null, translation: string}} DoorRow */
-/** The rows of one of the doors' tables, by code (R8). @typedef {Readonly<Record<string, {check: string, translation: string}>>} DoorTable */
+/** A row of one of the doors' tables (R8). @typedef {{check: string, where: string, translation: string}} DoorTableRow */
+/** The rows of one of the doors' tables, by code (R8). @typedef {Readonly<Record<string, DoorTableRow>>} DoorTable */
 /** An answer as the D-262 decoration reads and completes it: a refusal's fields at its top level, and the store's answer
  *  a relay carries under `result`. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown,
  *  translation?: unknown, result?: unknown}} Decorated */
@@ -129,6 +131,7 @@ const hasInlineScript = (html) => (html.replace(/<!--[\s\S]*?-->/g, "").match(/<
 async function withPagePolicy(res, opts = {}) {
   const type = res && res.headers ? res.headers.get("content-type") || "" : "";
   if (!/^\s*text\/html\b/i.test(type)) return res;
+  /** @type {string} */
   let text;
   try { text = await res.text(); } catch (e) { return planeInternalError(e, null); }
   const headers = new Headers(res.headers);
@@ -373,8 +376,8 @@ function storeSilent(op, correlation = undefined) {
 async function relayAnswer(res, op) {
   /* REC-52: the store's envelope is opened by `doAnswer` and nowhere else. */
   const out = await doAnswer(res);
-  if (out.refused) return storeRefusal(out);
-  if (!out.answered) return storeSilent(op, out.correlation);
+  if ("refused" in out) return storeRefusal(out);
+  if (!out.answered) return storeSilent(op, "correlation" in out ? out.correlation : undefined);
   return json({ ok: true, result: out.result }, out.reply.status);
 }
 
@@ -404,8 +407,8 @@ function planeInternalAnswer(correlation) {
   /* END DEC-49 REGION is-plane-internal-error */
 }
 
-/* A door table's row for a code, as reading the table by the code reads it. @param {DoorTable} table @param {string} code */
-/** @param {DoorTable} table @param {string} code @returns {{check: string, translation: string} | undefined} */
+/** A door table's row for a code, read as reading the table by the code reads it.
+ *  @param {DoorTable} table @param {string} code @returns {DoorTableRow | undefined} */
 const rowIn = (table, code) => table[code];
 
 /* D-512: C-66.6's row — a replay the plane could not verify — on `identityFenceRow`'s shape and its refusal to invent. */

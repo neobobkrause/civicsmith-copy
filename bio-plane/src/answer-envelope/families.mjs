@@ -186,9 +186,8 @@ function lazyTable(target, fill) {
   });
 }
 
-/** A source of families: a module's namespace, whose exports named `…_CHECKS` are its families.
- *  @typedef {Readonly<Record<string, unknown>>} FamilySource */
-/** A file of families: its path under `bio-plane/`, and its namespace. @typedef {readonly [string, FamilySource]} FamilyFile */
+/** A file of families: its path under `bio-plane/`, and its namespace, whose exports named `…_CHECKS` are its families.
+ *  @typedef {readonly [string, object]} FamilyFile */
 /** A catalogue row as its owner writes it (`{check, where, translation, …}`, DEC-49). @typedef {object} FamilyRow */
 /** The composed catalogue: each family's rows by code, each code once. @typedef {Readonly<Record<string, Readonly<Record<string, FamilyRow>>>>} Families */
 /** A code's row as `dec49Row` hands it back: its check id (null where its owner names none) and its canned translation.
@@ -294,18 +293,19 @@ const fileTarget = [];
  *  @type {readonly (readonly [string, object])[]} */
 export const CHECK_FAMILY_FILES = lazyTable(fileTarget, (t) => { for (const e of FILE_LIST) t.push(Object.freeze(e)); });
 
-/** @param {FamilyRow} row @returns {row is FamilyRow & {translation: string}} */
+/** @param {FamilyRow} row @returns {boolean} */
 const translated = (row) => !!row && typeof row === "object" && "translation" in row && typeof row.translation === "string" && row.translation !== "";
 
 /* Fills `out` (the target of `CHECK_FAMILIES`) from the sources: each code once, in its first-holding family. */
 /** @param {Record<string, Record<string, FamilyRow>>} out */
 function compose(out) {
-  /** @type {Map<string, [string, FamilyRow]>} code → [family, row], the row that keeps the code */
-  const first = new Map();
+  /* code → [family, row], the row that keeps the code */
+  const first = new Map(/** @type {[string, [string, FamilyRow]][]} */ ([]));
   for (const [, source] of FILE_LIST)
     for (const family of Object.keys(source).sort()) {
       if (!/_CHECKS$/.test(family)) continue;
-      const rows = source[family];
+      /** @type {unknown} */
+      const rows = Reflect.get(source, family);
       if (!rows || typeof rows !== "object" || Array.isArray(rows)) continue;
       for (const [code, row] of Object.entries(/** @type {Readonly<Record<string, unknown>>} */ (rows))) {
         if (!row || typeof row !== "object") continue;
@@ -325,7 +325,7 @@ export const CHECK_FAMILIES = lazyTable(familyTarget, compose);
 /** A row's check id and canned translation, as `dec49Row` hands it back; none for a row with no translation.
  *  @param {FamilyRow} row @returns {CatalogueRow | null} */
 function catalogueRow(row) {
-  if (!translated(row)) return null;
+  if (!("translation" in row) || typeof row.translation !== "string" || row.translation === "") return null;
   const check = "check" in row ? row.check : undefined;
   return { check: typeof check === "string" ? check : null, translation: row.translation };
 }
@@ -336,7 +336,7 @@ let ROWS = null;
 /** @param {string} code @returns {CatalogueRow | null} */
 export function dec49Row(code) {
   if (!ROWS) {
-    ROWS = new Map();
+    ROWS = new Map(/** @type {[string, CatalogueRow][]} */ ([]));
     for (const rows of Object.values(CHECK_FAMILIES))
       for (const [held, row] of Object.entries(rows)) { const kept = catalogueRow(row); if (kept) ROWS.set(held, kept); }
   }
