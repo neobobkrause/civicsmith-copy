@@ -52,7 +52,7 @@ test("R21: a state the live screen reaches is paired at both widths; control: a 
   assert.deepEqual(walk.notes, [localize("journey-check.states.name_not_reached_on_this_instance", "{name}: not reached on this instance", { name: `${unreached.screen}, ${unreached.state}` })]);
 });
 
-test("R21: on the local arm a state that cannot be reached fails by its name, on the live arm it is a note; a reached state passes on both", { timeout: 300000 }, async () => {
+test("R21: a state that cannot be reached is listed by its name as a note on both arms, neither a pass nor a failure; a reached state passes on both", { timeout: 300000 }, async () => {
   const states = CARRIED_STATES.filter((s) => s.screen === "project").slice(0, 2);
   const reached = states[0] ?? assert.fail("no project state"), unreached = states[1] ?? assert.fail("no second project state");
   const name = (/** @type {CarriedState} */ st) => `${st.screen}, ${st.state}`;
@@ -64,9 +64,8 @@ test("R21: on the local arm a state that cannot be reached fails by its name, on
   await walkStates(live, B, mock, { out: live.out, page, base: "http://x", states, reach });
   await ctx.close();
   assert.equal(wrote.length, 2, "the reached state is paired at both widths");
-  assert.deepEqual(local.failures.map((f) => f.kind), [FAIL.STATE]);
-  assert.ok((local.failures[0] ?? assert.fail("no failure")).detail.startsWith(name(unreached)), "the failure names the state");
-  assert.deepEqual(local.notes, []);
+  assert.deepEqual(local.failures, []);
+  assert.deepEqual(local.notes, [localize("journey-check.states.name_not_reached_on_the_local", "{name}: not reached on the local arm, which makes its own data", { name: name(unreached) })]);
   assert.deepEqual(live.failures, []);
   assert.equal(live.notes.length, 1);
 });

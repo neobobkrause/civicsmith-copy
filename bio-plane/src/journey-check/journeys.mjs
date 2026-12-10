@@ -562,6 +562,17 @@ export async function walkWelcome(walk, page, { base, link, member }) {
    "You can't open this" are its designed absence, expected; any other refusal fails the sweep. */
 export const ABSENCE = /^(?:NOT_FOUND|NO_SUCH_[A-Z_]+|[A-Z_]+_NOT_FOUND|NOT_VISIBLE|NOT_A_PARTICIPANT)$/;
 
+/* R8: `op=reading` answering `found: false` at its result says it found no subject, a refusal. A screen that reads a
+   reading and is opened at its bare address is reached before any reading is held, as the design allows, so its step
+   expects that refusal by its code (ARCH's decision "The local walk's unreached states, and a reading not yet held"). */
+/** @type {{ at: RegExp, code: string }} */
+export const NO_READING = Object.freeze({ at: /^result$/, code: "found: false" });
+/** The screens that read a reading where they are opened. @type {readonly string[]} */
+const READS_A_READING = Object.freeze(["standard"]);
+/** What a step that opens screen `id` at its bare address expects: its designed absence, and no reading where it reads one.
+ *  @param {string} id @returns {readonly (RegExp | { at: RegExp, code: string })[]} */
+export const absenceOf = (id) => (READS_A_READING.includes(id) ? [ABSENCE, NO_READING] : [ABSENCE]);
+
 /* `each(page, screen, drawn)`, when given, is done on each screen within its step, once it is opened and judged. */
 /**
  * @param {Walk} walk
@@ -582,7 +593,7 @@ export async function sweep(walk, page, base, { screens = sweepScreens(), journe
       const st = await drawnState(p, s.id);
       if (!st.drawn) walk.fail(FAIL.NOT_DRAWN, `${s.id}: ${st.why}`);
       if (each) await each(p, s, st.drawn);
-    }, { expect: [ABSENCE] }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
+    }, { expect: absenceOf(s.id) }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
   }
 }
 

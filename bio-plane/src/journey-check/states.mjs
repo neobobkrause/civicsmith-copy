@@ -135,7 +135,9 @@ export async function walkStates(walk, b, mock, { out, page = null, base = null,
       }
       await page.setViewportSize(viewportOf(WIDTHS[0]));
     }
-    if (!ok && walk.arm === "local") { walk.fail(FAIL.STATE, localize("journey-check.states.name_not_reached_on_the_local", "{name}: not reached on the local arm, which makes its own data", { name: String(name) })); continue; }
+    /* a state the arm's data does not reach is listed by name, neither a pass nor a failure (ARCH's decision "The local walk's
+       unreached states, and a reading not yet held"); the internal walk walks it by hand */
+    if (!ok && walk.arm === "local") { walk.notes.push(localize("journey-check.states.name_not_reached_on_the_local", "{name}: not reached on the local arm, which makes its own data", { name: String(name) })); continue; }
     if (!ok) { walk.notes.push(localize("journey-check.states.name_not_reached_on_this_instance", "{name}: not reached on this instance", { name: String(name) })); continue; }
     for (const width of WIDTHS)
       written.push(relative(out, await pair(b, livePng[width], design[width], join(out, "pairs", `state-${st.screen}-${(st.state ?? st.option).replace(/[^a-z0-9]+/gi, "-")}-${width}.png`), { title: `${name}, ${width}px` })));

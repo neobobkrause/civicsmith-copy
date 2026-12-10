@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { Walk, FAIL, INTERFACE_MARK, SETUP_PAGE_TITLE, LEGACY_UI_WORKER, documentKind, refusalsIn } from "../../../src/journey-check/walker.mjs";
 import { drawnState, sweepScreens, registryScreens, EXCEPTED, INSTALLER_SCREENS } from "../../../src/journey-check/screens.mjs";
 import { browser } from "../../../src/journey-check/run.mjs";
-import { ABSENCE } from "../../../src/journey-check/journeys.mjs";
+import { ABSENCE, NO_READING, absenceOf } from "../../../src/journey-check/journeys.mjs";
 import { assertDeclared, assertGiven } from "./tables.mjs";
 /** @import { Expected } from "../../../src/journey-check/walker.mjs" */
 
@@ -266,6 +266,15 @@ test("R2 (K3137), R22: the sweep opens every registry screen but `site` (and the
 test("R2 (interface-shell R35): the sweep expects only the absence answers the shell draws as \"Nothing is here\" or \"You can't open this\"", () => {
   for (const c of ["NOT_FOUND", "NO_SUCH_CASE", "PROJECT_NOT_FOUND", "NOT_VISIBLE", "NOT_A_PARTICIPANT"]) assert.ok(ABSENCE.test(c), c);
   for (const c of ["NO_REVIEW_COPY", "REQUIRED_ARGUMENT_MISSING", "SESSION_LOCKED", "NOT_FOUNDED"]) assert.equal(ABSENCE.test(c), false, c);
+});
+
+test("R8: a step that opens the standard screen at its bare address, before any reading is held, expects `op=reading`'s found: false at its result by its code; control: a screen that reads no reading expects only its absence, and found: false elsewhere in an answer is not excused", () => {
+  assert.deepEqual(absenceOf("standard"), [ABSENCE, NO_READING]);
+  assert.deepEqual(absenceOf("members"), [ABSENCE]);
+  const [refusal] = refusalsIn({ ok: true, result: { found: false } });
+  assert.deepEqual([refusal?.code, refusal?.at], [NO_READING.code, "result"]);
+  assert.ok(NO_READING.at.test("result"));
+  assert.equal(NO_READING.at.test("result.items[0]"), false);
 });
 
 test("R25: the old pages stay failures after the old interface is deleted: the setup page's title and a document from a host named civicos fail as OLD_PAGE with the same messages; control: the interface passes", async () => {
