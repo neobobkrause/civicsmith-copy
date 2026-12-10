@@ -40,10 +40,61 @@ import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { normalizeAddress } from "../src/subresources.mjs";
+/** @import { Request as MiniflareRequest } from "miniflare" */
+
+/* ------------------------------------------------------------------ reading what the op answers
+ *
+ * The op's answers and the store's are this module's own (R2): read member by member, as the plain reads they replace
+ * read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
+/** A list an answer holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls `filter` on or reads `length` of; anything else throws a TypeError, as calling it did.
+ *  @param {unknown} v @param {string} what @returns {Listed} */
+const list = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what}.filter is not a function`);
+  return v;
+};
+/** A text the code below calls `slice` on; anything else throws a TypeError, as calling it did.
+ *  @param {unknown} v @param {string} what @returns {string} */
+const text = (v, what) => {
+  if (typeof v !== "string") throw new TypeError(`${what}.slice is not a function`);
+  return v;
+};
+/** `a + b` as the language reads it on JSON values: an object or list is read as its text; then a text on either side
+ *  joins them, else both are read as numbers and added. @param {unknown} a @param {unknown} b @returns {string | number} */
+const plus = (a, b) => {
+  const pa = isMembers(a) ? String(a) : a, pb = isMembers(b) ? String(b) : b;
+  return typeof pa === "string" || typeof pb === "string" ? String(pa) + String(pb) : Number(pa) + Number(pb);
+};
+
+/* The few members of Miniflare this suite uses past the op (the tool's description of `miniflare` leaves the
+   namespace's kind unresolved): a Durable Object namespace by its binding, a stub by an id from a name, and the stub's
+   fetch, whose answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{method: string, headers: {[name: string]: string}, body: string}} StubInit */
+/** @typedef {{fetch(url: string, init: StubInit | {}): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => isMembers(v) && typeof v.get === "function" && typeof v.idFromName === "function";
 
 const SRC = fileURLToPath(new URL("../src/plane/index.mjs", import.meta.url));
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -68,6 +119,7 @@ const mf = new Miniflare({
   r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { ADMIN_TOKEN: "adm-d57", MEMBER_TOKEN: "mem-d57", PROBE_TOKEN: "prb-d57", VERSION: "test",
               GOVERNOR_APPETITE_PER_MIN: "600000", GOVERNOR_SUBRESOURCE_STAGGER_MS: "0" },
+  /** @param {MiniflareRequest<{}>} request */
   outboundService(request) {
     const u = new URL(request.url);
     if (u.hostname !== HOST) return new Response("off-limits", { status: 500 });
@@ -80,37 +132,42 @@ console.log("\n--- a self-linking page, captured through op=acquire ---");
 /* A member's own session (the shared member key is retired, MEMBER_TOKEN_RETIRED): enrolled by the administrator and
    signed in with the member's password; every credential travels in the Authorization header, never the address
    (CREDENTIAL_IN_ADDRESS). */
+/** @returns {Promise<{authorization: string}>} */
 const signIn = async () => {
+  /** @param {string} q @param {unknown} body @param {string} [token] @returns {Promise<unknown>} */
   const post = async (q, body, token) => {
     const j = await (await mf.dispatchFetch(`http://x/api/?${q}`, { method: "POST", body: JSON.stringify(body),
       headers: token ? { authorization: `Bearer ${token}` } : {} })).json();
     return j && typeof j === "object" && "result" in j ? j.result : j;
   };
   const add = await post("op=memberadd", { memberId: "m1", cover: "cover for m1", role: "member", capabilities: ["contribute"] }, "adm-d57");
-  if (!add || !add.invite) throw new Error(`memberadd: ${JSON.stringify(add)}`);
-  const en = await post("op=enroll", { invite: add.invite, handle: "m1", password: "m1-passphrase-d57" });
-  if (!en || !en.ok) throw new Error(`enroll: ${JSON.stringify(en)}`);
+  if (!add || !get(add, "invite")) throw new Error(`memberadd: ${JSON.stringify(add)}`);
+  const en = await post("op=enroll", { invite: get(add, "invite"), handle: "m1", password: "m1-passphrase-d57" });
+  if (!en || !get(en, "ok")) throw new Error(`enroll: ${JSON.stringify(en)}`);
   const lg = await post("op=login", { handle: "m1", password: "m1-passphrase-d57" });
-  if (!lg || !lg.token) throw new Error(`login: ${JSON.stringify(lg)}`);
-  return { authorization: `Bearer ${lg.token}` };
+  if (!lg || !get(lg, "token")) throw new Error(`login: ${JSON.stringify(lg)}`);
+  return { authorization: `Bearer ${get(lg, "token")}` };
 };
 const MEMBER = await signIn();
 const acq = await (await mf.dispatchFetch("http://x/api/?op=acquire",
   { method: "POST", headers: MEMBER, body: JSON.stringify({ locator: CAL, authority: "City of Oakland", subresources: true }) })).json();
-t("the page is acquired", acq.ok, true);
-const SHA = acq.document && acq.document.capture && acq.document.capture.sha256;
-t("and names its capture", /^[0-9a-f]{64}$/.test(SHA || ""), true);
+t("the page is acquired", get(acq, "ok"), true);
+const SHA = get(acq, "document") && get(acq, "document", "capture") && get(acq, "document", "capture", "sha256");
+t("and names its capture", /^[0-9a-f]{64}$/.test(String(SHA || "")), true);
 
 /* The same store the op wrote, reached directly only to SEED the two other
    targets' captures at dates relative to the page's own retrieval instant. */
+/** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
 const ns = await mf.getDurableObjectNamespace("STORE");
+if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
 const st = ns.get(ns.idFromName("bio"));
+/** @param {string} path @param {unknown} [body] */
 const call = async (path, body) => (await st.fetch("http://x" + path, body
   ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})).json();
 
 const first = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: MEMBER })).json();
-t("op=links answers for the capture", first.ok, true);
-const T = first.at;
+t("op=links answers for the capture", get(first, "ok"), true);
+const T = get(first, "at");
 t("and states the retrieval instant the verdicts are judged against", typeof T === "string" && !!Date.parse(T), true);
 
 /* A GENUINE bracket: different bytes captured before and after the page's retrieval. */
@@ -124,44 +181,44 @@ await call("/recordcapturedlocator", { address: C_URL, addressNorm: normalizeAdd
   retrieved: T });
 
 const res = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: MEMBER })).json();
-t("op=links resolves through the surface the UI reads", res.ok, true);
-const deferred = (res.links || []).filter((l) => l.resolution !== "anchor" && l.resolution !== "intra");
-const by = Object.fromEntries(deferred.map((l) => [l.address_norm, l]));
+t("op=links resolves through the surface the UI reads", get(res, "ok"), true);
+const deferred = list(get(res, "links") || [], "res.links").filter((l) => get(l, "resolution") !== "anchor" && get(l, "resolution") !== "intra");
+const by = Object.fromEntries(deferred.map((l) => [String(get(l, "address_norm")), l]));
 const self = by[normalizeAddress(CAL)], churned = by[normalizeAddress(B_URL)], same = by[normalizeAddress(C_URL)];
-console.log(`  (corpus: ${(res.links || []).length} links; tally ${JSON.stringify(res.tally)}; verdicts ${JSON.stringify(res.verdicts)})`);
+console.log(`  (corpus: ${list(get(res, "links") || [], "res.links").length} links; tally ${JSON.stringify(get(res, "tally"))}; verdicts ${JSON.stringify(get(res, "verdicts"))})`);
 
 console.log("\n--- the self-link is still LISTED and COUNTED (how a liar passes) ---");
 t("the self-link is in the answer", !!self, true);
-t("resolved against the record, not dropped as offsite", self && self.resolution, "linked");
-t("its target capture is the document's own digest", self && self.target_capture, SHA);
-t("the tally counts all three held targets, the self-link among them", res.tally && res.tally.linked, 3);
+t("resolved against the record, not dropped as offsite", self && get(self, "resolution"), "linked");
+t("its target capture is the document's own digest", self && get(self, "target_capture"), SHA);
+t("the tally counts all three held targets, the self-link among them", get(res, "tally") && get(res, "tally", "linked"), 3);
 t("and the verdicts account for every one of them",
-  res.verdicts && (res.verdicts.contemporaneous + res.verdicts.superseded + res.verdicts.undetermined), 3);
+  get(res, "verdicts") && plus(plus(get(res, "verdicts", "contemporaneous"), get(res, "verdicts", "superseded")), get(res, "verdicts", "undetermined")), 3);
 
 console.log("\n--- the self-link's basis is a SELF-REFERENCE, never a change ---");
-const selfText = self ? `${self.basis || ""} ${self.detail || ""}` : "";
+const selfText = self ? `${get(self, "basis") || ""} ${get(self, "detail") || ""}` : "";
 t("the self-link does NOT say the target changed", /\bchanged\b/.test(selfText), false);
-t("the self-link states a SELF-REFERENCE basis", /points at the document itself/.test(self && self.basis || ""), true);
-t("and its detail names the self-reference", /^self-reference: /.test(self && self.detail || ""), true);
-t("no hash is printed twice", (selfText.match(new RegExp(SHA.slice(0, 12), "g")) || []).length <= 1, true);
+t("the self-link states a SELF-REFERENCE basis", /points at the document itself/.test(String(self && get(self, "basis") || "")), true);
+t("and its detail names the self-reference", /^self-reference: /.test(String(self && get(self, "detail") || "")), true);
+t("no hash is printed twice", (selfText.match(new RegExp(text(SHA, "SHA").slice(0, 12), "g")) || []).length <= 1, true);
 t("the verdict is one of the three, never a fourth",
-  ["contemporaneous", "superseded", "undetermined"].includes(self && self.verdict), true);
-t("and on one observation it is the resting state, undetermined", self && self.verdict, "undetermined");
+  /** @type {unknown[]} */ (["contemporaneous", "superseded", "undetermined"]).includes(self && get(self, "verdict")), true);
+t("and on one observation it is the resting state, undetermined", self && get(self, "verdict"), "undetermined");
 
 console.log("\n--- one step wider: ONE capture at the retrieval instant is not a bracket ---");
-const sameText = same ? `${same.basis || ""} ${same.detail || ""}` : "";
-t("the same-instant target is listed and linked", same && same.resolution, "linked");
+const sameText = same ? `${get(same, "basis") || ""} ${get(same, "detail") || ""}` : "";
+t("the same-instant target is listed and linked", same && get(same, "resolution"), "linked");
 t("it does NOT say the target changed", /\bchanged\b/.test(sameText), false);
-t("it says it holds one capture", /one capture/.test(same && same.basis || ""), true);
+t("it says it holds one capture", /one capture/.test(String(same && get(same, "basis") || "")), true);
 t("and names that hash once", (sameText.match(/c1c1c1c1c1c1/g) || []).length, 1);
-t("undetermined, not assumed either way", same && same.verdict, "undetermined");
+t("undetermined, not assumed either way", same && get(same, "verdict"), "undetermined");
 
 console.log("\n--- over-strictness: a GENUINE two-capture bracket still reads CHANGED ---");
-t("the churned target is undetermined", churned && churned.verdict, "undetermined");
+t("the churned target is undetermined", churned && get(churned, "verdict"), "undetermined");
 t("and says the target changed between the bracketing captures",
-  /the target changed somewhere between the captures bracketing/.test(churned && churned.basis || ""), true);
+  /the target changed somewhere between the captures bracketing/.test(String(churned && get(churned, "basis") || "")), true);
 t("naming two DIFFERENT hashes",
-  [/b1b1b1b1b1b1/.test(churned && churned.detail || ""), /b2b2b2b2b2b2/.test(churned && churned.detail || "")], [true, true]);
+  [/b1b1b1b1b1b1/.test(String(churned && get(churned, "detail") || "")), /b2b2b2b2b2b2/.test(String(churned && get(churned, "detail") || ""))], [true, true]);
 
 console.log(`\nd57selflink: ${pass} pass, ${fail} fail`);
 await mf.dispose();
