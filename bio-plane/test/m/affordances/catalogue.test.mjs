@@ -62,7 +62,7 @@ const must = (v, what) => {
  *  instance of the owner's kind: kept to this one place) @param {object} fake @returns {never} */
 const standIn = (fake) => /** @type {never} */ (fake);
 /** an owner's op map, as the test lists it: over stand-ins for the owner's instance, body and environment
- *  @typedef {(svc: never, url: URL, body: never, env: never) => object} OpsMap */
+ *  @typedef {(svc: never, url: URL, body: never, env: never, h?: never) => object} OpsMap */
 /** @param {ReadonlyArray<{readonly id: string}>} xs @returns {string[]} */
 const ids = (xs) => xs.map((a) => a.id).sort();
 /* R51 (T45), R52 (T46): the acts an action offers are derived, not listed: every ACTS row whose `types` name an action,
@@ -95,8 +95,7 @@ test("R1 R51 R52: ACTS holds exactly the object-directed acts, each at its weigh
 /* citeproject-inquiry's share (T18 convert): the types each citation act declares are what op=affordances publishes as
    `appliesTo` (R17, the once-loaded shape a surface builds its offer set from), and `deriveActs` reads none of them, so
    they are asserted against R9's own text here rather than against the catalogue that holds them. */
-test("R9 R17: cite, sever and reinstate each declare exactly the types R9 offers them on — an information bundle, a "
-   + "project and an inquiry", () => {
+test("R9 R17: cite, sever and reinstate each declare exactly the types R9 offers them on — an information bundle, a project and an inquiry", () => {
   for (const id of ["cite", "sever", "reinstate"])
     assert.deepEqual([...must(ACTS.find((a) => a.id === id), id).types].sort(), ["information", "inquiry", "project"], id);
 });
@@ -116,8 +115,7 @@ test("R1: PER_ITEM_ACTS holds the four set acts, weight per-item, set key items,
   ]);
 });
 
-test("R12 R24: against a table of every op the catalogue classifies, with each rung-classified op mutating, nothing is "
-   + "unaccounted — the tables are consistent with one another — and every act carries a rung or a stated absence", () => {
+test("R12 R24: against a table of every op the catalogue classifies, with each rung-classified op mutating, nothing is unaccounted — the tables are consistent with one another — and every act carries a rung or a stated absence", () => {
   const ops = new Set([...Object.keys(NON_ACTS), ...ACTS.map((a) => a.id), ...Object.keys(RUNGS), ...Object.keys(RUNG_ABSENT)]);
   const table = [...ops].map((op) => ({ op, mutating: Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op),
     gated: Object.hasOwn(NON_ACTS, op) || ACTS.some((a) => a.id === op) }));
@@ -196,15 +194,13 @@ const views = () => {
   const all = combine(ids); if (all && all.ok) out.push([ids.join("+"), all.view]);
   return out;
 };
-test("R26 R4: risk_tiers is action-grammar's RISK_TIERS (the same reference), and action_kind, with no instance to ask, "
-   + "is actions' answer with no profile active — the product's kinds alone, no kind held here", () => {
+test("R26 R4: risk_tiers is action-grammar's RISK_TIERS (the same reference), and action_kind, with no instance to ask, is actions' answer with no profile active — the product's kinds alone, no kind held here", () => {
   assert.equal(VOCABULARIES.risk_tiers, actionGrammar.RISK_TIERS);
   assert.deepEqual(VOCABULARIES.action_kind, actionGrammar.actionKinds(null));
   assert.equal(VOCABULARIES.action_kind, actionGrammar.PRODUCT_KINDS);
 });
 
-test("R26 R4: vocabulariesFor(kinds) publishes as action_kind exactly the kinds actions answers for the instance's view, "
-   + "the product's kinds then the profiles', and every other vocabulary as the same object", () => {
+test("R26 R4: vocabulariesFor(kinds) publishes as action_kind exactly the kinds actions answers for the instance's view, the product's kinds then the profiles', and every other vocabulary as the same object", () => {
   const vs = views();
   assert.ok(vs.some(([, v]) => actionGrammar.actionKinds(v).length > actionGrammar.PRODUCT_KINDS.length),
     "some profile adds a kind, so the instrument sees the view");
@@ -221,8 +217,7 @@ test("R26 R4: vocabulariesFor(kinds) publishes as action_kind exactly the kinds 
     assert.equal(A.vocabulariesFor(bad).action_kind, actionGrammar.PRODUCT_KINDS, JSON.stringify(bad));
 });
 
-test("R26: no action kind is held in this module — none of the action grammar's own kinds beyond the product's, and no profile's, appears in its "
-   + "published text or tables", () => {
+test("R26: no action kind is held in this module — none of the action grammar's own kinds beyond the product's, and no profile's, appears in its published text or tables", () => {
   const local = actionGrammar.ACTION_KINDS.filter((k) => !actionGrammar.PRODUCT_KINDS.includes(k));
   const fromProfiles = views().flatMap(([, v]) => actionGrammar.actionKinds(v)).filter((k) => !actionGrammar.PRODUCT_KINDS.includes(k));
   const kinds = [...new Set([...local, ...fromProfiles])];
@@ -231,8 +226,7 @@ test("R26: no action kind is held in this module — none of the action grammar'
   assert.deepEqual(kinds.filter((k) => text.includes(k)), []);
 });
 
-test("R5: inquirydivide carries DIVIDE_PROMPT, inquiryground GROUND_PROMPT, attest ATTEST_FENCE, publish "
-   + "SELF_ATTESTED_PROMPT and sourceconsent CONSENT_PROMPT, and every other act's prompt is null", () => {
+test("R5: inquirydivide carries DIVIDE_PROMPT, inquiryground GROUND_PROMPT, attest ATTEST_FENCE, publish SELF_ATTESTED_PROMPT and sourceconsent CONSENT_PROMPT, and every other act's prompt is null", () => {
   /** @param {string} id @param {unknown} prompt @returns {[string, unknown]} */
   const entry = (id, prompt) => [id, prompt];
   const prompts = Object.fromEntries([...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]
@@ -264,8 +258,7 @@ test("R28: SELF_ATTESTED_PROMPT is DEC-81 item 3's reader sentence, verbatim, an
 });
 
 /* R29 (N364): DEC-78 item 5(d), stated in the two sentences sources' consent acts answer with (its R7). */
-test("R29: CONSENT_PROMPT states that consent to publish is permanent for what is published, and that a withdrawal "
-   + "binds only later publications — sources' own two statements", () => {
+test("R29: CONSENT_PROMPT states that consent to publish is permanent for what is published, and that a withdrawal binds only later publications — sources' own two statements", () => {
   const p = A.CONSENT_PROMPT;
   assert.match(p, /consent is permanent for anything published under it/);
   assert.match(p, /stays published, even if the consent is later withdrawn/);
@@ -290,8 +283,7 @@ test("R5: ATTEST_FENCE is DEC-39's wording verbatim, its two letters composed fr
   assert.equal(A.attestFence("C", "B"), quote.replace("Grade B capture", "Grade C capture").replace("Grade A", "Grade B"));
 });
 
-test("R5: the fence's composer throws when either letter is absent; op=acquire's note is capture's and no copy of it "
-   + "is held here (N80)", () => {
+test("R5: the fence's composer throws when either letter is absent; op=acquire's note is capture's and no copy of it is held here (N80)", () => {
   for (const [c, u] of [[null, "A"], ["B", null], [undefined, undefined], ["", "A"], ["B", ""]])
     assert.throws(() => A.attestFence(c, u));
   assert.equal(memberAt(A, "acquireGradeNote"), undefined);
@@ -306,8 +298,7 @@ test("R5: GROUND_PROMPT and every label use none of AND, OR, disjunction, branch
   assert.deepEqual(bad, []);
 });
 
-test("R6: DISPOSITIONS is inquiry's, STAGE_REQUIREDNESS progressions', ENTITY_KINDS and RELATION_KINDS entities', "
-   + "REOPENABLE_FROM promotion's and PER_ITEM_MAX record-core's, re-exported unchanged", () => {
+test("R6: DISPOSITIONS is inquiry's, STAGE_REQUIREDNESS progressions', ENTITY_KINDS and RELATION_KINDS entities', REOPENABLE_FROM promotion's and PER_ITEM_MAX record-core's, re-exported unchanged", () => {
   assert.equal(A.DISPOSITIONS, inquiry.DISPOSITIONS);
   assert.equal(A.STAGE_REQUIREDNESS, progressions.STAGE_REQUIREDNESS);
   assert.equal(A.ENTITY_KINDS, entities.ENTITY_KINDS);
@@ -323,10 +314,7 @@ test("R1 R12: NON_ACTS names no act, and a reason begins `capture-directed:` exa
     ids(CAPTURE_ACTS));
 });
 
-test("R19: `terminal` is given only while STATES.information.edges.retired is empty — retire among it — and "
-   + "`irreversible` only to the two that set when a signed case edition publishes, publishat and publishatmove (K3147: "
-   + "publish now prepares and case-check's publishcheck is graded as it, both `terminal`); IRREVERSIBLE_WEIGHT is "
-   + "op-grades' four", () => {
+test("R19: `terminal` is given only while STATES.information.edges.retired is empty — retire among it — and `irreversible` only to the two that set when a signed case edition publishes, publishat and publishatmove (K3147: publish now prepares and case-check's publishcheck is graded as it, both `terminal`); IRREVERSIBLE_WEIGHT is op-grades' four", () => {
   /* N891: the closed set of `terminal` ops is op-grades' content, pinned in its tests */
   assert.deepEqual(STATES.information.edges.retired, []);
   assert.equal(RUNGS.retire, "terminal");
@@ -487,8 +475,7 @@ function totality(ops, unnamed) {
 }
 const LAYER9 = ["standards", "conformance", "consequences", "filings", "escalation", "actionPlans", "actionClocks", "actions",
   "actionHolds", "actionReplies", "planWork", "caseCheck", "projectRoster", "actionRecords"];
-test("R1 R12: layer 9's ops, read from the owners' own op maps — with the control plane's rows derived from the registries "
-   + "nothing is unaccounted; a gated read carried ungated, an ungated read carried gated and an op named nowhere are each seen", () => {
+test("R1 R12: layer 9's ops, read from the owners' own op maps — with the control plane's rows derived from the registries nothing is unaccounted; a gated read carried ungated, an ungated read carried gated and an op named nowhere are each seen", () => {
   const ops = opsOf(...LAYER9);
   /* the controls bite: the owners hold gated reads (a NON_ACTS row, no grade) and ungated reads (named by no registry) */
   assert.ok(ops.some((op) => Object.hasOwn(NON_ACTS, op) && !isMutating(op)));
@@ -498,9 +485,7 @@ test("R1 R12: layer 9's ops, read from the owners' own op maps — with the cont
 
 const T45_OWNERS = ["actionRecords", "actions", "actionHolds", "actionReplies", "planWork", "caseCheck", "consequences",
   "conformance", "actionPlans", "actionClocks", "filings", "projectRoster"];
-test("R1 R12 R24 R51: T45's layer 8–9 owners' ops — every act directed at an action is an op its owner's map serves; each write "
-   + "decorates with a rung or a stated absence, never both; the acts R51 offers on an action are acts and never non-acts, every "
-   + "other write of those owners an act of another type or a non-act; with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
+test("R1 R12 R24 R51: T45's layer 8–9 owners' ops — every act directed at an action is an op its owner's map serves; each write decorates with a rung or a stated absence, never both; the acts R51 offers on an action are acts and never non-acts, every other write of those owners an act of another type or a non-act; with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
   const m = MAPS();
   const ops = opsOf(...T45_OWNERS);
   /* R51, R52: each act directed at an action beyond R1's four is an op some owner serves */
@@ -521,9 +506,7 @@ test("R1 R12 R24 R51: T45's layer 8–9 owners' ops — every act directed at an
   totality(ops, "actionunnamed");
 });
 
-test("R1 R12 R24 R52: T46's layer 9 ops — escalation's and action-clocks' maps serve the stop, the reopening and the adoption "
-   + "as acts on an action (R52), never non-acts, each decorating with a rung or a stated absence; clockproposals is a gated "
-   + "read and no act; with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
+test("R1 R12 R24 R52: T46's layer 9 ops — escalation's and action-clocks' maps serve the stop, the reopening and the adoption as acts on an action (R52), never non-acts, each decorating with a rung or a stated absence; clockproposals is a gated read and no act; with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
   const ops = opsOf("escalation", "actionClocks");
   for (const op of ["escalationstoppursuing", "escalationreopen", "clockadopt"]) {
     assert.ok(ops.includes(op), op);
@@ -542,8 +525,7 @@ test("R1 R12 R24 R52: T46's layer 9 ops — escalation's and action-clocks' maps
 /* N321 (T13, K424): `op=projectstage` (publication R44) is a read stamping `viewer`, carried as every project read is:
    not mutating and with no `NEEDS` row, `op=profiles`' precedent (K416). So it takes no rung (op-grades R2 grades the ops
    that write) and no `NON_ACTS` row (a row for an ungated op reads `stale`, R12), and no registry names it. */
-test("R12: op=projectstage, an ungated read, is named in no registry, and a table carrying it as one leaves "
-   + "nothing unaccounted; carried as mutating or gated, it would be named", () => {
+test("R12: op=projectstage, an ungated read, is named in no registry, and a table carrying it as one leaves nothing unaccounted; carried as mutating or gated, it would be named", () => {
   const named = (/** @type {string} */ op) => Object.hasOwn(NON_ACTS, op) || Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op)
     || [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
   assert.equal(named("projectstage"), false);
@@ -560,9 +542,7 @@ test("R12: op=projectstage, an ungated read, is named in no registry, and a tabl
    `publishtensions` (K498), read from their owners' maps. The ops that write are graded in op-grades (its R1, R2) and each
    carries a `NON_ACTS` reason unless an act (op-grades R5); the reads carry a `NON_ACTS` reason, so the control plane gates
    each with a `NEEDS` row, as it gates `contradictionpairs` (R12). */
-test("R1 R12 R24: N345's ops — contradiction's op map, with resolutiondefect and publishtensions from their owners': "
-   + "contradictionresolve is an act and never a non-act too, each write decorates with a rung or a stated absence, each read "
-   + "is gated — and with the control plane's rows nothing is unaccounted; carried ungated, a read is not stale (K4279)", () => {
+test("R1 R12 R24: N345's ops — contradiction's op map, with resolutiondefect and publishtensions from their owners': contradictionresolve is an act and never a non-act too, each write decorates with a rung or a stated absence, each read is gated — and with the control plane's rows nothing is unaccounted; carried ungated, a read is not stale (K4279)", () => {
   const m = MAPS();
   assert.ok(m.entities.includes("resolutiondefect"));
   assert.ok(m.caseAuthoring.includes("publishtensions"));
@@ -602,9 +582,7 @@ test("R19: contradiction's reasoned acts are backed by codes its own check table
    maps (membership's signer pair is routed by the control plane alone, so it has no map to read). Each op that writes is
    graded in op-grades (its R1, R2); each carries a `NON_ACTS` reason (op-grades R5; R12) except `sourceconsent`, an act, and
    the ops that hold no account and so have no `NEEDS` row (`knockerconsent`, as `knock`), which no registry names as gated. */
-test("R1 R12: N364's ops — the op maps of sources, capture, the doorbell and case-authoring hold them, sourceconsent is "
-   + "an act and never a non-act — and with the control plane's rows nothing is unaccounted; an ungated read, an ungated "
-   + "write and an op left out are each seen", () => {
+test("R1 R12: N364's ops — the op maps of sources, capture, the doorbell and case-authoring hold them, sourceconsent is an act and never a non-act — and with the control plane's rows nothing is unaccounted; an ungated read, an ungated write and an op left out are each seen", () => {
   const m = MAPS();
   assert.ok(m.sources.includes("sourceconsent"));
   assert.ok(m.caseAuthoring.includes("publishpreflight"));
@@ -621,9 +599,7 @@ test("R1 R12: N364's ops — the op maps of sources, capture, the doorbell and c
 /* R51 (T45): the hold acts, now `action-holds`' (K2781 (1)), are acts on an action: offered where their refusals admit
    the caller (derive.test.mjs, and driven in t45.test.mjs); each decorates with its rung, and a machine is withheld them
    (R20). The release's consequence statement stays published by reference (R4). */
-test("R1 R4 R12 R24 R51: actionhold and actionholdrelease — action-holds' op map holds them and their two reads, both are "
-   + "acts and no non-act, each decorates with a rung and never a bare null, the release's consequence statement is "
-   + "published by reference; with the control plane's rows nothing is unaccounted", () => {
+test("R1 R4 R12 R24 R51: actionhold and actionholdrelease — action-holds' op map holds them and their two reads, both are acts and no non-act, each decorates with a rung and never a bare null, the release's consequence statement is published by reference; with the control plane's rows nothing is unaccounted", () => {
   const ops = Object.keys(actionHoldsOps(standIn({}), new URL("http://x/"), {}));
   for (const op of ["actionhold", "actionholdrelease", "actionholdpreview", "projectholds"]) assert.ok(ops.includes(op), op);
   for (const op of ["actionhold", "actionholdrelease"]) {
@@ -645,9 +621,7 @@ test("R1 R4 R12 R24 R51: actionhold and actionholdrelease — action-holds' op m
    R6; local-facts' four T45 rule acts, its R10–R13, by its R32); every op, the reads included, carries its `NON_ACTS`
    reason, so the control plane gates each with a `NEEDS` row. Their grades and reasons are pinned in op-grades' tests
    (N891); their vocabularies (R30) are R4's test. */
-test("R1 R12 R24: the op maps of filing-templates and local-facts, read from their owners; none is an act; each write "
-   + "decorates with a rung or a stated absence; every write is gated; and with the control plane's rows for them nothing is "
-   + "unaccounted", () => {
+test("R1 R12 R24: the op maps of filing-templates and local-facts, read from their owners; none is an act; each write decorates with a rung or a stated absence; every write is gated; and with the control plane's rows for them nothing is unaccounted", () => {
   const ops = opsOf("filingTemplates", "localFacts");
   assert.ok(![...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => ops.includes(a.id)));
   /* R24: each write decorates with a rung or a stated absence, never both and never neither */
@@ -659,8 +633,7 @@ test("R1 R12 R24: the op maps of filing-templates and local-facts, read from the
   totality(ops, "templateunnamed");
 });
 
-test("R19: TEMPLATE_REASON_REFUSED and FACT_HOW_REFUSED are each a code its owner answers with (its own checks table), "
-   + "in the justification family", () => {
+test("R19: TEMPLATE_REASON_REFUSED and FACT_HOW_REFUSED are each a code its owner answers with (its own checks table), in the justification family", () => {
   assert.ok(Object.hasOwn(filingTemplates.FILING_TEMPLATE_CHECKS, "TEMPLATE_REASON_REFUSED"));
   assert.ok(Object.hasOwn(localFacts.LOCAL_FACTS_CHECKS, "FACT_HOW_REFUSED"));
   for (const c of ["TEMPLATE_REASON_REFUSED", "FACT_HOW_REFUSED"]) assert.ok(JUSTIFICATION_REFUSALS.includes(c), c);
@@ -670,9 +643,7 @@ test("R19: TEMPLATE_REASON_REFUSED and FACT_HOW_REFUSED are each a code its owne
    `VOCABULARIES.rung_consequences`, the very object `CONSEQUENCE_STATEMENTS` (R4); no key added to the decorated act
    (R11), so op=affordances and a queue item's options keep their shape. The statements, their friction and their ops'
    rungs are pinned in op-grades' tests. */
-test("R4 R11 R25: CONSEQUENCE_STATEMENTS is published as VOCABULARIES.rung_consequences by reference, in the static "
-   + "vocabularies, vocabulariesFor and the no-target answer; the decorated act's keys are unchanged by it; and its "
-   + "statements are outward text", () => {
+test("R4 R11 R25: CONSEQUENCE_STATEMENTS is published as VOCABULARIES.rung_consequences by reference, in the static vocabularies, vocabulariesFor and the no-target answer; the decorated act's keys are unchanged by it; and its statements are outward text", () => {
   const C = G.CONSEQUENCE_STATEMENTS;
   assert.ok(Object.keys(C).length > 0, "the instrument has statements to publish");
   assert.equal(VOCABULARIES.rung_consequences, C, "the same object, never a copy");
@@ -694,9 +665,7 @@ test("R4 R11 R25: CONSEQUENCE_STATEMENTS is published as VOCABULARIES.rung_conse
    this one. */
 import { escalationOps } from "../../../src/escalation/index.mjs";
 import { monitoringOps } from "../../../src/monitoring/index.mjs";
-test("R12: T22's new ops — escalation's, capture's, the doorbell's and monitoring's op maps hold them, the four writes "
-   + "and capture's three reads named in NON_ACTS, escalationstatus and doorbellrefused named nowhere — and with the "
-   + "control plane's rows for them nothing is unaccounted", () => {
+test("R12: T22's new ops — escalation's, capture's, the doorbell's and monitoring's op maps hold them, the four writes and capture's three reads named in NON_ACTS, escalationstatus and doorbellrefused named nowhere — and with the control plane's rows for them nothing is unaccounted", () => {
   const url = new URL("http://x/");
   const esc = Object.keys(escalationOps(standIn({}), url, {})), cap = Object.keys(captureOps({}, url, {}, {})),
         mon = Object.keys(monitoringOps(standIn({}), url, {})), door = Object.keys(doorbellOps(standIn({}), url, {}));
@@ -731,9 +700,7 @@ test("R12: T22's new ops — escalation's, capture's, the doorbell's and monitor
 const T23_WRITES = ["whatchangedpropose", "noticepost"];
 const T23_READS = ["escalationreasondraft", "whatchangeddrafts", "sweeps", "noticeprepare", "notices"];
 const T23_PUBLIC = ["activitymethod", "noticespublic", "groupkeyspublic"];
-test("R1 R12 R24: T23's ops — case-inputs' and escalation's op maps hold theirs, each write decorates with a rung "
-   + "or a stated absence, none is an act — and with the control plane's rows for them nothing is unaccounted; an "
-   + "ungated read is not stale (K4279) and an op left out is seen", () => {
+test("R1 R12 R24: T23's ops — case-inputs' and escalation's op maps hold theirs, each write decorates with a rung or a stated absence, none is an act — and with the control plane's rows for them nothing is unaccounted; an ungated read is not stale (K4279) and an op left out is seen", () => {
   const url = new URL("http://x/");
   const ca = Object.keys(caseInputsOps(standIn({}), url, {})), esc = Object.keys(escalationOps(standIn({}), url, {}));
   for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(!Object.keys(caseAuthoringOps({}, url, {})).includes(op), op);
@@ -766,10 +733,7 @@ test("R1 R12 R24: T23's ops — case-inputs' and escalation's op maps hold their
    case-authoring by copy (K3112) and its copies deleted there (K3116). Its three ops keep their names, grades and reasons
    (op-grades' rows are unchanged by the split); none is an act. The reasoned acknowledgement's backing is driven at
    case-inputs' interface in backing.test.mjs. */
-test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares but the ones public-read serves, "
-   + "case-authoring's none of them; STATEMENT_ACK_NO_REASON is a row of case-inputs' checks in the justification family; each "
-   + "write decorates with the rung or ground it declares, none is an act — and with the control plane's rows nothing is "
-   + "unaccounted; an op left out is seen", () => {
+test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares but the ones public-read serves, case-authoring's none of them; STATEMENT_ACK_NO_REASON is a row of case-inputs' checks in the justification family; each write decorates with the rung or ground it declares, none is an act — and with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
   const url = new URL("http://x/");
   const declared = caseInputs.DECLARED_OPS;
   const mapOps = Object.keys(caseInputsOps(standIn({}), url, {})).sort();
@@ -819,9 +783,7 @@ test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares
    table carries them), so it is named nowhere (R12). */
 import { provenanceRouteOps } from "../../../src/provenance-routes/index.mjs";
 import { attestOp } from "../../../src/attestation/index.mjs";
-test("R1 R5 R12 (N512): provenance-routes' op map holds its three ops and attestation answers `attest` — the two route "
-   + "writes no act, `attest` a capture act with the fence and no ACTS row — and with the control plane's rows nothing is "
-   + "unaccounted; an unnamed op is seen", () => {
+test("R1 R5 R12 (N512): provenance-routes' op map holds its three ops and attestation answers `attest` — the two route writes no act, `attest` a capture act with the fence and no ACTS row — and with the control plane's rows nothing is unaccounted; an unnamed op is seen", () => {
   const routeOps = Object.keys(provenanceRouteOps(standIn({}), new URL("http://x/"), {})).sort();
   assert.deepEqual(routeOps, ["provenancechain", "provenanceroute", "provenanceroutes"]);
   assert.equal(typeof attestOp, "function");
@@ -892,9 +854,7 @@ test("R19: the justification family holds DEC-88's and T22's codes, each a row i
 const DOCKET_WRITES = ["docketfile", "docketdecline", "docketpost", "docketpressure"];
 const DOCKET_READS = ["docket", "docketprepare", "docketinvitation"];
 const DOCKET_PUBLIC = ["docketpublic", "docketfeed"];
-test("R1 R4 R12 R19 R24 R34: the docket's ops — docket's op map holds exactly them, DOCKET_NO_REASON is a row of its "
-   + "owner's checks, each write decorates with a rung or a stated absence, none is an act, its four vocabularies are "
-   + "the owner's objects — and with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
+test("R1 R4 R12 R19 R24 R34: the docket's ops — docket's op map holds exactly them, DOCKET_NO_REASON is a row of its owner's checks, each write decorates with a rung or a stated absence, none is an act, its four vocabularies are the owner's objects — and with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
   const ops = Object.keys(docket.docketOps(standIn({}), new URL("http://x/"), {})).sort();
   assert.deepEqual(ops, [...DOCKET_WRITES, ...DOCKET_READS].sort(), "docket's op map holds exactly these");
   assert.ok(Object.hasOwn(docket.DOCKET_CHECKS, "DOCKET_NO_REASON"), "a row of its owner's checks");
@@ -925,10 +885,7 @@ test("R1 R4 R12 R19 R24 R34: the docket's ops — docket's op map holds exactly 
    backing.test.mjs. */
 import { caseImportOps, CASE_IMPORT_CHECKS, DECLARED_OPS } from "../../../src/case-import/index.mjs";
 const IMPORT_PUBLIC = ["casechecker", "casefilespec"];
-test("R1 R4 R12 R19 R24: case-import's ops — its op map holds every op it declares, the codes its declared refusals name "
-   + "are rows of its own checks in the justification family, each write decorates with the rung or ground it declares, "
-   + "none is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted; an op left out is "
-   + "seen", () => {
+test("R1 R4 R12 R19 R24: case-import's ops — its op map holds every op it declares, the codes its declared refusals name are rows of its own checks in the justification family, each write decorates with the rung or ground it declares, none is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted; an op left out is seen", () => {
   const declared = DECLARED_OPS;
   const isAct = (/** @type {string} */ op) => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS].some((a) => a.id === op);
   /* K4225: the op set is the owner's, read from its ops map and its DECLARED_OPS, never a list kept here. op-grades R12's
@@ -977,8 +934,7 @@ test("R1 R4 R12 R19 R24: case-import's ops — its op map holds every op it decl
 });
 
 /* ---- R64 (T50; N1108, N1125; DEC-253; K3366): the acts' names and the prompts, read by key --------------------------------- */
-test("R64: each act's label is word(act.<id>.name) over the 57 ACTS and the 3 CAPTURE_ACTS, and a set act's word(act.<id>.name.selected) "
-   + "over the 4 PER_ITEM_ACTS; the four ids DEC-309 added are keyed; no label is held here as English", () => {
+test("R64: each act's label is word(act.<id>.name) over the 57 ACTS and the 3 CAPTURE_ACTS, and a set act's word(act.<id>.name.selected) over the 4 PER_ITEM_ACTS; the four ids DEC-309 added are keyed; no label is held here as English", () => {
   assert.equal(ACTS.length, 57);
   assert.equal(CAPTURE_ACTS.length, 3);
   assert.equal(PER_ITEM_ACTS.length, 4);
@@ -994,8 +950,7 @@ test("R64: each act's label is word(act.<id>.name) over the 57 ACTS and the 3 CA
   assert.throws(() => A.actName("release", true), /NO_ACT_NAME: act release/, "the .selected word is a set act's only");
 });
 
-test("R64 R5: the prompts are read by key — prompt.inquirydivide, prompt.inquiryground and prompt.attest.fence (its {ceiling} and "
-   + "{unreachable} the two grade letters, R5) — while SELF_ATTESTED_PROMPT and CONSENT_PROMPT stay their owners' sentences", () => {
+test("R64 R5: the prompts are read by key — prompt.inquirydivide, prompt.inquiryground and prompt.attest.fence (its {ceiling} and {unreachable} the two grade letters, R5) — while SELF_ATTESTED_PROMPT and CONSENT_PROMPT stay their owners' sentences", () => {
   assert.equal(A.DIVIDE_PROMPT, word("prompt.inquirydivide"));
   assert.equal(A.GROUND_PROMPT, word("prompt.inquiryground"));
   assert.equal(A.ATTEST_FENCE, word("prompt.attest.fence", { ceiling: EARNED_CAPTURE_CEILING, unreachable: UNREACHABLE_CAPTURE_GRADE }));
@@ -1006,8 +961,7 @@ test("R64 R5: the prompts are read by key — prompt.inquirydivide, prompt.inqui
   assert.throws(() => A.attestFence("B", null));
 });
 
-test("R64 R41: the sentence explainRefusal gives for a code no catalogue row holds is the word refusal.uncatalogued, and the module no longer "
-   + "composes one (NOT_CATALOGUED is gone)", () => {
+test("R64 R41: the sentence explainRefusal gives for a code no catalogue row holds is the word refusal.uncatalogued, and the module no longer composes one (NOT_CATALOGUED is gone)", () => {
   const e = A.explainRefusal({ op: "conclude", code: "SOMETHING_NEW", rowOf: () => null });
   assert.deepEqual([e.translation, e.check, e.detail], [null, null, word("refusal.uncatalogued")]);
   assert.equal(memberAt(A, "NOT_CATALOGUED"), undefined);

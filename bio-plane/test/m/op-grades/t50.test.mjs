@@ -56,10 +56,7 @@ const FOUR = ["notewrite", "membertie", "planopen", "wizarddraft"];
 /* the `undetermined` count R3 reads, DEC-88's 21 less the two R47 moves and R35's, plus R45's actioninquiry: 19 + 4 + 1 */
 const undetermined = () => Object.keys(RUNG_ABSENT).filter((op) => must(RUNG_ABSENT[op], op).ground === "undetermined");
 
-test("R45: each of the fifteen ops has one grade (a writing op) or one read row, and each writing op one directed row; "
-   + "watchitem, secondlook, secondlookclear, projectstakeset, actionstake and actioninquiry are the six writes, "
-   + "lookedat, browse, opencaptures, capturegrade, inquirypartition, instances, projectstake, projectownersgone and "
-   + "stakeatpreparation the nine reads", () => {
+test("R45: each of the fifteen ops has one grade (a writing op) or one read row, and each writing op one directed row; watchitem, secondlook, secondlookclear, projectstakeset, actionstake and actioninquiry are the six writes, lookedat, browse, opencaptures, capturegrade, inquirypartition, instances, projectstake, projectownersgone and stakeatpreparation the nine reads", () => {
   for (const op of REVERSIBLE) assert.equal(RUNGS[op], "reversible", op);
   assert.equal(must(RUNG_ABSENT.actioninquiry, "actioninquiry").ground, "undetermined");
   for (const op of FIFTEEN) assert.equal(Object.hasOwn(T50.T50_RUNGS, op) || Object.hasOwn(T50.T50_RUNG_ABSENT, op) ? 1 : 0,
@@ -82,9 +79,7 @@ test("R45: each of the fifteen ops has one grade (a writing op) or one read row,
   assert.notEqual(gradeOf("browse"), "reversible");
 });
 
-test("R45: the five reversible rows are reversible and each is phone-true (R3's rule, as declaredstakeset); the undetermined "
-   + "row actioninquiry is phone-true; none is a Reasoned act (watchitem, secondlook, secondlookclear, projectstakeset, "
-   + "actionstake, actioninquiry)", () => {
+test("R45: the five reversible rows are reversible and each is phone-true (R3's rule, as declaredstakeset); the undetermined row actioninquiry is phone-true; none is a Reasoned act (watchitem, secondlook, secondlookclear, projectstakeset, actionstake, actioninquiry)", () => {
   for (const op of WRITES) assert.equal(phoneOf(op), true, op);
   for (const op of READS) assert.equal(phoneOf(op), true, op);
   for (const op of WRITES) assert.notEqual(gradeOf(op), "reasoned", op);
@@ -93,16 +88,14 @@ test("R45: the five reversible rows are reversible and each is phone-true (R3's 
   assert.equal(gradeOf("actionstake"), "reversible");
 });
 
-test("R45 R3: the `undetermined` tally rises by one for actioninquiry, and R47's two moves are counted in it; the new "
-   + "undetermined op is the one T50 adds", () => {
+test("R45 R3: the `undetermined` tally rises by one for actioninquiry, and R47's two moves are counted in it; the new undetermined op is the one T50 adds", () => {
   assert.ok(undetermined().includes("actioninquiry"));
   assert.equal(undetermined().filter((op) => op === "actioninquiry").length, 1);
   assert.ok(!undetermined().includes("planopen") && !undetermined().includes("wizarddraft"), "R47's two left the ground");
   assert.equal(undetermined().length, 109, "R3's tally after T50: 110 before, less planopen and wizarddraft, plus actioninquiry");
 });
 
-test("R46: MARKS_KIT_COMMIT is the design commit the tree holds, and MARKS holds the kit's weight for every rungless "
-   + "registered act at that commit; the five R45 grades and actioninquiry hold no mark", () => {
+test("R46: MARKS_KIT_COMMIT is the design commit the tree holds, and MARKS holds the kit's weight for every rungless registered act at that commit; the five R45 grades and actioninquiry hold no mark", () => {
   assert.equal(MARKS_KIT_COMMIT, "0310c4953d");
   for (const op of [...REVERSIBLE, "actioninquiry", "planopen", "wizarddraft", "membertie", "declaretie"])
     assert.ok(!Object.hasOwn(MARKS, op), `${op} is graded, so it takes no mark`);
@@ -118,8 +111,7 @@ test("R46: MARKS_KIT_COMMIT is the design commit the tree holds, and MARKS holds
   assert.equal(MARKS.installupdate, "Reversible", "owed by the install and update: the kit's 1");
 });
 
-test("R46: MARKS equals the kit's WEIGHT at that commit for every rungless registered act, except notewrite, whose weight DEC-300 "
-   + "(5) sets (its source names the ruling); no registered act lacks an entry", () => {
+test("R46: MARKS equals the kit's WEIGHT at that commit for every rungless registered act, except notewrite, whose weight DEC-300 (5) sets (its source names the ruling); no registered act lacks an entry", () => {
   const KIT = readFileSync(root("docs/development/ux-substrate/screens/mock-kit.js"), "utf8");
   /** @type {{[name: string]: number}} */
   const KIT_WEIGHT = Object.fromEntries([...must(must(KIT.match(/const WEIGHT = \{([\s\S]*?)\n\};/), "the kit's WEIGHT")[1], "the kit's WEIGHT").matchAll(/([A-Za-z_0-9]+):(\d)/g)]
@@ -149,8 +141,7 @@ test("R46: MARKS equals the kit's WEIGHT at that commit for every rungless regis
   assert.ok(Object.keys(MARKS).filter((op) => op !== "notewrite").every((op) => !sourceOf(op).startsWith("DEC-300")));
 });
 
-test("R46: every rungless registered act has an entry, and the registry's watchitem, secondlook, secondlookclear, "
-   + "projectstakeset, actionstake and actioninquiry hold no mark", async () => {
+test("R46: every rungless registered act has an entry, and the registry's watchitem, secondlook, secondlookclear, projectstakeset, actionstake and actioninquiry hold no mark", async () => {
   const READ_REGISTRY = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
   assert.ok(isActRegistry(READ_REGISTRY), "the registry fixture is a screen registry");
   const REGISTRY = READ_REGISTRY;
@@ -170,8 +161,7 @@ test("R46: every rungless registered act has an entry, and the registry's watchi
   for (const op of WRITES) assert.ok(!Object.hasOwn(MARKS, op), op);
 });
 
-test("R47: planopen and wizarddraft leave the `undetermined` ground for `reversible`, and membertie (alias declaretie) is "
-   + "reversible in place of reasoned; notewrite stays caller-owned and weighs Reversible; each answers phoneOf true", () => {
+test("R47: planopen and wizarddraft leave the `undetermined` ground for `reversible`, and membertie (alias declaretie) is reversible in place of reasoned; notewrite stays caller-owned and weighs Reversible; each answers phoneOf true", () => {
   assert.equal(RUNGS.planopen, "reversible");
   assert.equal(RUNGS.wizarddraft, "reversible");
   assert.ok(!Object.hasOwn(RUNG_ABSENT, "planopen") && !Object.hasOwn(RUNG_ABSENT, "wizarddraft"));

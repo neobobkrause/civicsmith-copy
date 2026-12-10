@@ -21,8 +21,7 @@ const reasonOf = (op) => must(NON_ACTS[op], `${op}'s NON_ACTS reason`);
 const READS = ["holdsdue", "templatebyhandle", "rulefields"];
 
 /* ---- R48 ----------------------------------------------------------------------------------------------------------- */
-test("R48: holdsdue, templatebyhandle and rulefields are NON_ACTS reads, each with a `read: …` reason that writes nothing, "
-   + "and none has a rung or a ground", () => {
+test("R48: holdsdue, templatebyhandle and rulefields are NON_ACTS reads, each with a `read: …` reason that writes nothing, and none has a rung or a ground", () => {
   for (const op of READS) assert.ok(Object.hasOwn(T51_NON_ACTS, op), op);
   for (const op of READS) {
     assert.equal(NON_ACTS[op], T51_NON_ACTS[op], op);
@@ -36,8 +35,7 @@ test("R48: holdsdue, templatebyhandle and rulefields are NON_ACTS reads, each wi
   assert.match(reasonOf("rulefields"), /\(`local-facts` R18\)/);
 });
 
-test("R48: the three reads are no act (no MACHINE_REFUSALS row, no CONSEQUENCE_STATEMENTS entry, not irreversible) and each "
-   + "answers phone true, the read's rule", () => {
+test("R48: the three reads are no act (no MACHINE_REFUSALS row, no CONSEQUENCE_STATEMENTS entry, not irreversible) and each answers phone true, the read's rule", () => {
   for (const op of READS) {
     assert.equal(Object.hasOwn(MACHINE_REFUSALS, op), false, op);
     assert.equal(Object.hasOwn(CONSEQUENCE_STATEMENTS, op), false, op);
@@ -47,8 +45,7 @@ test("R48: the three reads are no act (no MACHINE_REFUSALS row, no CONSEQUENCE_S
 });
 
 /* ---- R77–R79 (op-declarations): the reads it declares for T51, each accounted here as a read ----------------------- */
-test("R77 R78 R79: each read op-declarations declares for T51 has a NON_ACTS reason beginning \"read: \", and no rung, "
-   + "ground or machine refusal", () => {
+test("R77 R78 R79: each read op-declarations declares for T51 has a NON_ACTS reason beginning \"read: \", and no rung, ground or machine refusal", () => {
   const ops = Object.keys(T51_NON_ACTS);
   assert.equal(ops.length, 17, "the fourteen session reads op-declarations declares for T51 (three of them R48s), publishedfrozen (public), remindersfor (action-clocks R26, fix round 3) and holdsplaced (action-holds R22, K5232)");
   for (const op of ops) {
@@ -60,8 +57,7 @@ test("R77 R78 R79: each read op-declarations declares for T51 has a NON_ACTS rea
 });
 
 /* ---- K5232 (action-holds R22): the places held, listed, a session read beside holdsdue ----------------------------- */
-test("R48 (action-holds R22): holdsplaced is a NON_ACTS read whose reason is the owner's sentence, beginning \"read: \" and "
-   + "ending \"writes nothing\", with no rung, ground or machine refusal, and it answers phone true", () => {
+test("R48 (action-holds R22): holdsplaced is a NON_ACTS read whose reason is the owner's sentence, beginning \"read: \" and ending \"writes nothing\", with no rung, ground or machine refusal, and it answers phone true", () => {
   assert.equal(T51_NON_ACTS.holdsplaced, NON_ACTS.holdsplaced);
   assert.ok(reasonOf("holdsplaced").startsWith("read: "));
   assert.match(reasonOf("holdsplaced"), /writes nothing \(action-holds R22\)$/);
@@ -76,8 +72,7 @@ test("R48 (action-holds R22): holdsplaced is a NON_ACTS read whose reason is the
 });
 
 /* ---- fix round 2, K4323 (DEC-394): the design's new acts ------------------------------------------------------------ */
-test("R46: capturerequests and casedrafts, the reads DEC-394's drawings add, have the kit's mark (Reversible, source the kit at the "
-   + "commit the marks name); contradictionflag has none, its owner grades it", () => {
+test("R46: capturerequests and casedrafts, the reads DEC-394's drawings add, have the kit's mark (Reversible, source the kit at the commit the marks name); contradictionflag has none, its owner grades it", () => {
   assert.equal(MARKS_KIT_COMMIT, "0310c4953d");
   for (const op of ["capturerequests", "casedrafts"]) {
     assert.equal(MARKS[op], "Reversible", op);
@@ -88,8 +83,7 @@ test("R46: capturerequests and casedrafts, the reads DEC-394's drawings add, hav
   assert.equal(Object.hasOwn(MARK_SOURCES, "contradictionflag"), false);
 });
 
-test("R42 R46: over the registered tables every rungless act of the registry at the marks' commit has a mark, and "
-   + "contradictionflag has a rung there", async () => {
+test("R42 R46: over the registered tables every rungless act of the registry at the marks' commit has a mark, and contradictionflag has a rung there", async () => {
   const reg = await registeredOpGrades();
   assert.equal(reg.RUNGS.contradictionflag, "reasoned");
   for (const op of ["capturerequests", "casedrafts"]) {
@@ -101,8 +95,7 @@ test("R42 R46: over the registered tables every rungless act of the registry at 
   assert.equal(Object.hasOwn(WITHOUT, "capturerequests"), false);
 });
 
-test("R1 R5 R51: contradictionflag is reasoned (contradiction R61 refuses it without a reason, FLAG_NO_REASON, in the "
-   + "justification family), writes are never a non-act too, its reason is its owner's word, and its owner's row agrees", async () => {
+test("R1 R5 R51: contradictionflag is reasoned (contradiction R61 refuses it without a reason, FLAG_NO_REASON, in the justification family), writes are never a non-act too, its reason is its owner's word, and its owner's row agrees", async () => {
   assert.equal(RUNGS.contradictionflag, "reasoned");
   assert.ok(JUSTIFICATION_REFUSALS.includes("FLAG_NO_REASON"));
   assert.equal(NON_ACTS.contradictionflag, declaredSentence("contradiction", "contradictionflag"));
