@@ -3,6 +3,7 @@
    project the member holds, a team's name is `groupnameset`, a language is `grouplanguagesset`; the values a test asserts are read
    back from the world's own answers, never copied from a literal. */
 import { boot, counted } from "./harness.mjs";
+/** @import { BootOptions, Page } from "./harness.mjs" */
 import { storeWorld, WORLD_FOUNDER_HANDLE, WORLD_PASSWORD } from "../store-request/fixtures.mjs";
 
 export { storeWorld, WORLD_FOUNDER_HANDLE, WORLD_PASSWORD };
@@ -32,7 +33,8 @@ export async function inWorld({ handle = "rosa", admin = true, capabilities = nu
 
 /** `boot` of the page as `me`, over the world's door and the session its sign-in made; `options` as `boot`'s. The page's clock
     starts at the world's (the `now` `world.boot` hands, else `world.now()`), on which its sessions were signed in, unless
-    `options` gives a `now`. */
+    `options` gives a `now`. `world` and `me` stay unstated (store-request states no kind of either yet).
+    @param {BootOptions} [options] @returns {Promise<Page>} */
 export function bootAs(world, me, options = {}) {
   const { door, session, now } = doorAs(world, me);
   return boot({ now, ...options, door, session });
