@@ -13,7 +13,7 @@ import { hasWord } from "../setup-words/index.mjs";
    be read is `crumb.project.unjoined` (drawn text left in `view.ui` by `render`, since `place` has no kit), never its id; the
    last step says which standard the member is on (the shell draws `screen.standard.crumb` with it). */
 function place(view) {
-  const [first, second] = String(view.subject || "").split("/");
+  const [first = "", second = ""] = String(view.subject || "").split("/");
   /* C62: a standard opened from its project's list carries the project as the address's second step (`/app/standard/<STD>/<PROJ>`) */
   const id = /^PROJ-/.test(first) ? first : /^STD-/.test(first) && /^PROJ-/.test(second || "") ? second : first;
   const std = view.data && view.data.standard && view.data.standard.state === "ok" && view.data.standard.value ? view.data.standard.value : null;
@@ -22,41 +22,41 @@ function place(view) {
   const d = view.data && view.data.project;
   const text = d && d.state === "ok" && d.value && d.value["bundle.md"];
   const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw title is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  /* a JSON text that opens with a quote is a string */
+  try { if (title.startsWith("\"")) { const quoted = JSON.parse(title); if (typeof quoted === "string") title = quoted; } } catch { /* the raw title is drawn */ }
   const settled = d && d.state !== "loading";
   return { project: { id, title: title || (settled ? String((view.ui && view.ui.unjoined) || "") : "") }, last };
 }
 
 function reads(view) {
-  const [id, mode] = String(view.subject || "").split("/");
+  const [id = "", mode] = String(view.subject || "").split("/");
   const state = mode === "adopted" || mode === "all" ? mode : "open";
-  const out = { docs: { op: "heldcaptures", query: { limit: "200", state: "held_and_vouched", fields: "picker" }, empty: (v) => !v || !Array.isArray(v.held) || !v.held.length },
+  return { docs: { op: "heldcaptures", query: { limit: "200", state: "held_and_vouched", fields: "picker" }, empty: (v) => !v || !Array.isArray(v.held) || !v.held.length },
     /* R8 (K5148; WALK-FINAL-08 D9): the registered bodies "Who set it" chooses among */
     bodies: { op: "entitieskind", query: { kind: "body", limit: "200" } }, institutions: { op: "entitieskind", query: { kind: "institution", limit: "200" } },
     /* R64: the team's offices, beside its bodies, are what "Whom it binds" chooses a body among */
-    offices: { op: "entitieskind", query: { kind: "office", limit: "200" } } };
-  if (/^STD-/.test(id)) {
-    out.standard = { op: "standard", query: { id }, subject: true };
-    out.relations = { op: "lawrelations", query: { id } };
-    out.laws = { op: "standards", query: { limit: "200" } };
-    /* C62: the project a standard was opened from, for the path */
-    if (/^PROJ-/.test(mode || "")) out.project = { op: "image", query: { id: mode }, empty: (v) => !v || typeof v !== "object" || !v["bundle.md"] };
-  }
-  /* R19 (N1029): the project's proposals, a member's among them, whether or not the assistant is reachable */
-  if (/^PROJ-/.test(id)) {
-    out.proposals = { op: "standardproposals", query: { project: id, state } };
-    out.project = { op: "image", query: { id }, empty: (v) => !v || typeof v !== "object" || !v["bundle.md"] };
-    /* C61: the standards the record holds, each a door to its page */
-    out.held = { op: "standards", query: { limit: "200" } };
-  }
-  return out;
+    offices: { op: "entitieskind", query: { kind: "office", limit: "200" } },
+    ...(/^STD-/.test(id) ? {
+      standard: { op: "standard", query: { id }, subject: true },
+      relations: { op: "lawrelations", query: { id } },
+      laws: { op: "standards", query: { limit: "200" } },
+      /* C62: the project a standard was opened from, for the path */
+      ...(/^PROJ-/.test(mode || "") ? { project: { op: "image", query: { id: mode }, empty: (v) => !v || typeof v !== "object" || !v["bundle.md"] } } : {}),
+    } : {}),
+    /* R19 (N1029): the project's proposals, a member's among them, whether or not the assistant is reachable */
+    ...(/^PROJ-/.test(id) ? {
+      proposals: { op: "standardproposals", query: { project: id, state } },
+      project: { op: "image", query: { id }, empty: (v) => !v || typeof v !== "object" || !v["bundle.md"] },
+      /* C61: the standards the record holds, each a door to its page */
+      held: { op: "standards", query: { limit: "200" } },
+    } : {}) };
 }
 
 function render(cs, view) {
   const S = "screen.standard.";
   const P = view.parts;
-  const [id, mode] = String(view.subject || "").split("/");
+  const [id = "", mode] = String(view.subject || "").split("/");
   /* the kinds `standards` accepts (R1, `jurisdictions` R23), in the order the choice offers them */
   const KINDS = ["statute", "regulation", "ordinance", "court", "policy", "commitment", "standard"];
   const state = mode === "adopted" || mode === "all" ? mode : "open";
@@ -123,6 +123,8 @@ function render(cs, view) {
   const stdTexts = s && Array.isArray(s.texts) ? s.texts.filter((x) => x && x.content_id) : [];
   const passageOptions = P.textOptions(cs, view, stdTexts);
   const blank = { value: "", text: "" };
+  /** @type {Array<{value: string, text: string} | string[]>} */
+  const blankPairs = [blank];
   if (/^STD-/.test(id)) out.push(cs.sec(S + "laws", cs.state("relations", view, (v) => {
     const all = (v.temporal || []).concat(v.referential || []).filter((r) => !r.withdrawn);
     return all.length ? cs.sheet(all.map((r) => {
@@ -135,7 +137,7 @@ function render(cs, view) {
         `<span class="mk-small">${cs.esc(r.reason || "")}</span>`);
     }).join("")) : "";
   })
-    + cs.choice("st-type", S + "type", [blank].concat(["implements", "refers_to", "amends", "repeals", "defines", "excepts"].map((k) => [k, S + "rel." + k])), {})
+    + cs.choice("st-type", S + "type", blankPairs.concat(["implements", "refers_to", "amends", "repeals", "defines", "excepts"].map((k) => [k, S + "rel." + k])), {})
     + cs.choice("st-to", S + "to", [blank].concat(view.parts.options(view, "laws", (v) => v.items, (x) => ({ value: x.id, text: x.cite || x.id })).filter((o) => o.value !== id)), {})
     + cs.choice("st-citation", "form.choose.passage", [blank].concat(passageOptions), {}) + cs.field("st-effective", S + "effective", { type: "date", help: S + "effective.help" })
     + cs.act("lawrelate", { label: "act.lawrelate.label.standard" })));
@@ -164,12 +166,13 @@ function render(cs, view) {
   if (/^STD-/.test(id)) {
     const records = s && Array.isArray(s.in_force_through) ? s.in_force_through.filter((x) => x && x.id && !x.withdrawn) : [];
     const per = (s && s.period) || {};
+    /** @param {string} k a word key */
     const note = (k) => `<p class="mk-small">${cs.w(k)}</p>`;
     const blankFirst = (list) => [blank].concat(list);
     /* the held standards a choice of act or law offers (this one left out), by citation; and the passages of the one chosen, by their words, read once each */
     const heldActs = view.parts.options(view, "laws", (v) => v.items, (x) => ({ value: x.id, text: x.cite || P.plain(cs, "connection.node.unnamed") })).filter((o) => o.value !== id);
     /* R66: the team's dated events, from the documents it holds (`timeline` by their captures, as Matter's event choice reads them), are offered beside its held standards as the act that adopted it */
-    const unesc = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+    const unesc = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
     const heldShas = P.docsAll(cs, view).rows.map((r) => r && r.capture && r.capture.sha256).filter(Boolean).slice(0, 200);
     const tl = heldShas.length ? P.later(cs, view, "events", "timeline", { query: { captures: heldShas.join(",") } }) : null;
     const tlw = tl && tl.state === "ok" && tl.value && tl.value.world ? tl.value.world : {};
@@ -189,6 +192,13 @@ function render(cs, view) {
         return { value: "att:" + a.attestation_id, text: hit.map((u) => String(u.text).trim()).join(" ").slice(0, 160) || (row && row.title) || P.plain(cs, "screen.person.source") };
       });
     };
+    /**
+     * @param {string} cid the choice's id
+     * @param {string} label its word key, written out
+     * @param {string} help its help's word key, or "" for none
+     * @param {string} passageId the passage choice's id
+     * @param {boolean} [withEvents] the team's dated events offered too
+     */
     const actChoice = (cid, label, help, passageId, withEvents) => {
       const offered = heldActs.concat(withEvents ? events.map((e) => ({ value: e.event_id, text: evName(e) })) : []);
       if (!offered.length) return P.emptyChoice(cs, cid, label);
@@ -202,7 +212,9 @@ function render(cs, view) {
     };
     const actors = ["offices", "bodies"].flatMap((n) => (view.data[n] && view.data[n].state === "ok" && view.data[n].value && Array.isArray(view.data[n].value.entities) ? view.data[n].value.entities : []))
       .filter((e) => e && e.entity_id && e.label).map((e) => ({ value: e.entity_id, text: e.label }));
+    /** @param {string} cid the choice's id */
     const bodyChoice = (cid) => (actors.length ? cs.choice(cid, S + "f.body", blankFirst(actors), {}) + note(S + "f.body.help") : P.emptyChoice(cs, cid, S + "f.body"));
+    /** @param {string} op the act, written out */
     const fold = (op, inner) => `<details class="mk-details"><summary>${cs.w("act." + op + ".label.standard")}</summary>${inner}${cs.act(op, { label: "act." + op + ".label.standard", tone: "primary" })}</details>`;
     const project = /^PROJ-/.test(mode || "") ? mode : "";
     /* R66 (DEC-442): each binding the `standard` read answers (`bindings`), by its kind in the design's words; none recorded says so, exactly then */
@@ -217,7 +229,7 @@ function render(cs, view) {
         const from = b.from && typeof b.from.date === "string" ? b.from.date : "";
         const who = { mode: { html: cs.w(S + "mode." + b.mode) }, author: P.who(cs, b.by), date: { html: cs.date(String(b.at || "").slice(0, 10)) } };
         return cs.row("", `<span data-binding="adoption">${cs.w(S + "binding.adoption", { body: bodyName(b.body), act: actName(b.act), edition: String(b.edition || "") })}<br><span class="mk-small">`
-          + (from ? cs.w(S + "binding.adoption.meta", Object.assign({ from: { html: cs.date(from) } }, who)) : cs.w(S + "binding.adoption.meta.nofrom", who)) + "</span></span>");
+          + (from ? cs.w(S + "binding.adoption.meta", { from: { html: cs.date(from) }, mode: who.mode, author: who.author, date: who.date }) : cs.w(S + "binding.adoption.meta.nofrom", who)) + "</span></span>");
       }
       if (b.kind === "imposition") return cs.row("", `<span data-binding="imposition">${cs.w(S + "binding.imposition", { body: bodyName(b.body), law: citeOf(b.law) })}<br><span class="mk-small">${recorded(b)}</span></span>`);
       if (b.kind === "benchmark") return cs.row("", `<span data-binding="benchmark">${cs.w(S + "binding.benchmark", { body: bodyName(b.body) })}<br><span class="mk-small">${recorded(b)}</span></span>`);
@@ -264,7 +276,7 @@ function render(cs, view) {
   /* "Hold this as a standard", from a passage the member chooses on the document by its words (R34; K5148 D6); the kind opens with nothing chosen (D10)
      and offers every kind the store accepts (D7); "Who set it" chooses a registered body or takes a typed name (D9) */
   out.push(cs.sec(S + "declare", cs.field("st-cite", S + "cite", { help: S + "cite.help" })
-    + cs.choice("st-kind", S + "kindpick", [blank].concat(KINDS.map((k) => [k, S + "kind." + k])), {})
+    + cs.choice("st-kind", S + "kindpick", blankPairs.concat(KINDS.map((k) => [k, S + "kind." + k])), {})
     + (bodies.length ? cs.choice("st-issuer-body", S + "issuer", [blank].concat(bodies), {}) : "") + cs.field("st-issuer", S + "issuer", {})
     + P.docChoice(cs, view, "st-doc", { label: S + "text", help: S + "text.help", passage: false, drive: true, project: /^PROJ-/.test(id) ? id : /^PROJ-/.test(mode || "") ? mode : "" })
     + P.passagePick(cs, view, "st-doc", "st-passage", P.later)
@@ -294,7 +306,7 @@ const acts = rereading([
       const text = at ? [{ capture_sha: at.captureSha, extent: at.extent }] : [];
       const from = String(cs.value("st-from") || "").trim();
       if (!cite || !kind || !issuer || !text.length) return { refuse: "screen.standard.declare.empty" };
-      return { body: Object.assign({ cite, kind, issuer, text }, from ? { period: { from, to: null } } : {}) };
+      return { body: { cite, kind, issuer, text, ...(from ? { period: { from, to: null } } : {}) } };
     },
     done(view, answer, cs) { const r = answer && answer.result !== undefined ? answer.result : answer; if (r && r.id) cs.go("standard", r.id); } },
   /* adopting a proposal is the member's own act, with her own reason */
@@ -309,7 +321,7 @@ const acts = rereading([
   { op: "standardinforcethrough", label: "act.standardinforcethrough.label.standard",
     send(view, el, cs) {
       const at = view.parts.chosen(cs, "st-thr-doc", "st-thr-passage");
-      return { body: Object.assign({ standard: String(view.subject || "").split("/")[0], through: String(cs.value("st-thr-day") || "").trim() }, at ? { source: { captureSha: at.captureSha, extent: at.extent } } : {}) };
+      return { body: { standard: String(view.subject || "").split("/")[0], through: String(cs.value("st-thr-day") || "").trim(), ...(at ? { source: { captureSha: at.captureSha, extent: at.extent } } : {}) } };
     } },
   { op: "standardinforcethroughwithdraw", label: "act.standardinforcethroughwithdraw.label.standard",
     send(view, el, cs) {
@@ -358,7 +370,7 @@ const acts = rereading([
       if (!to || !citation || !type) return { refuse: "screen.standard.relate.empty" };
       if (["amends", "repeals"].includes(type) && !effective) return { refuse: "screen.standard.relate.effective" };
       /* D2: the standard's own id, the subject before any `/` (a standard opened from its project's list carries the project after it) */
-      return { body: Object.assign({ type, from: String(view.subject || "").split("/")[0], to, citation }, effective ? { effective } : {}) };
+      return { body: { type, from: String(view.subject || "").split("/")[0], to, citation, ...(effective ? { effective } : {}) } };
     } },
 ], ["standard", "relations", "laws", "project", "proposals", "held", "bodies", "institutions", "offices"]);
 

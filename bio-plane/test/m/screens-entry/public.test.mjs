@@ -3,6 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { open, has, lacks, said, date, all, actOps, links, SCREENS, team, act, viaDoor, worldOf } from "./kit.mjs";
+/** @import { SentRequest } from "./kit.mjs" */
+
+/** The code the plane refused a request with; none for a request it answered, or none made.
+ *  @param {SentRequest | undefined} r @returns {string | undefined} */
+const codeOf = (r) => (r?.answer?.kind === "refused" ? r.answer.code : undefined);
 
 // ---- tour (R3) ----
 
@@ -31,7 +36,8 @@ test("R3 tour asks no account, sends no op and stores nothing; control: it has n
   assert.deepEqual(actOps(o.tree), []);
   assert.equal(all(o.tree, (e) => ["input", "textarea", "select"].includes(e.tag)).length, 0);
   const s = SCREENS.find((x) => x.id === "tour");
-  assert.deepEqual(s.reads({}), {});
+  if (!s) assert.fail("the module has tour");
+  assert.deepEqual(s.reads({ data: {}, ui: {} }), {});
   assert.deepEqual(s.acts, []);
   assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(s.render.toString()));
 });
@@ -53,7 +59,9 @@ test("R4 forgot: recover sends the handle, the code and the new password in the 
   const r = await o.press("recover", { values: { "fg-handle": "founder", "fg-code": codes[0], "fg-pw": "a long new password", "fg-pw2": "a long new password" } });
   assert.deepEqual(r.sent.map((x) => [x.op, x.body, x.query, x.header]), [["recover", { handle: "founder", code: codes[0], password: "a long new password" }, {}, false]]);
   has(o, "screen.forgot.done", { remaining: "9" });
-  assert.equal(r.sent[0].answer.value.remaining, 9, "the plane's own count: ten issued, one spent");
+  const recovered = r.sent[0]?.answer;
+  if (recovered?.kind !== "ok") assert.fail("the plane answered recover");
+  assert.equal(recovered.value.remaining, 9, "the plane's own count: ten issued, one spent");
   assert.ok(links(o.tree).includes("/app/front"));
   assert.deepEqual(actOps(o.tree), [], "the form is gone once the password is set");
   // the new password is the one the plane now takes
@@ -64,11 +72,11 @@ test("R4 control: two passwords that differ send nothing; a short one sends noth
   const { world } = await founderWithCodes();
   const o = await open("forgot", { world });
   assert.deepEqual((await o.press("recover", { values: { "fg-handle": "founder", "fg-code": CODE, "fg-pw": "a long new password", "fg-pw2": "a long new passwerd" } })).sent, []);
-  assert.equal(o.refused.key, "screen.entry.differ");
+  assert.equal(o.refused?.key, "screen.entry.differ");
   assert.deepEqual((await o.press("recover", { values: { "fg-handle": "founder", "fg-code": CODE, "fg-pw": "short", "fg-pw2": "short" } })).sent, []);
-  assert.equal(o.refused.key, "screen.entry.short");
+  assert.equal(o.refused?.key, "screen.entry.short");
   assert.deepEqual((await o.press("recover", { values: { "fg-handle": "", "fg-code": CODE, "fg-pw": "a long new password", "fg-pw2": "a long new password" } })).sent, []);
-  assert.equal(o.refused.key, "screen.forgot.incomplete");
+  assert.equal(o.refused?.key, "screen.forgot.incomplete");
 });
 
 test("R4 refusal: RECOVERY_REFUSED drawn as its one sentence, the code cleared and the handle kept", async () => {
@@ -76,8 +84,8 @@ test("R4 refusal: RECOVERY_REFUSED drawn as its one sentence, the code cleared a
   const o = await open("forgot", { world });
   /* a code that is none of hers, a handle that is no one's, and a code already spent: the plane gives each the one refusal */
   await o.press("recover", { values: { "fg-handle": "founder", "fg-code": CODE, "fg-pw": "a long new password", "fg-pw2": "a long new password" } });
-  assert.equal(o.requests.at(-1).answer.code, "RECOVERY_REFUSED");
-  assert.equal(o.refused.text, said("refusal.RECOVERY_REFUSED"));
+  assert.equal(codeOf(o.requests.at(-1)), "RECOVERY_REFUSED");
+  assert.equal(o.refused?.text, said("refusal.RECOVERY_REFUSED"));
   assert.equal(o.fields["fg-code"], "");
   assert.equal(o.fields["fg-handle"], "founder");
   lacks(o, "screen.forgot.done", { remaining: "9" });
@@ -113,7 +121,7 @@ test("R16 forgot's handle field carries no founder hint: its help is forgot.hand
     assert.doesNotMatch(o.drawn(), /\badmin\b/i);
     for (const k of ["screen.forgot.handle.help", "signin.founderhint"]) { assert.ok(!o.spec.words.includes(k), k); assert.ok(!o.drawn().includes(k), k); }
     const r = await o.press("recover", { values: { "fg-handle": "mai", "fg-code": "C-1", "fg-pw": "a long new password", "fg-pw2": "a long new password" } });
-    assert.equal(r.sent[0].body.handle, "mai");
+    assert.equal(r.sent[0]?.body?.handle, "mai");
     assert.doesNotMatch(o.drawn(), /\badmin\b/i, "refused");
   }
 });
@@ -121,10 +129,13 @@ test("R16 forgot's handle field carries no founder hint: its help is forgot.hand
 test("R2 R4 forgot paused: eleven refused recoveries from one place, then the page draws SIGN_IN_PAUSED with the plane's stated bound and no time", async () => {
   const { world } = await founderWithCodes();
   const o = await open("forgot", { world });
+  /** @param {number} i @returns {{[id: string]: string}} */
   const values = (i) => ({ "fg-handle": "founder", "fg-code": "wrong-code-" + i, "fg-pw": "a long new password", "fg-pw2": "a long new password" });
   for (let i = 0; i < 11 && !(o.refused && o.refused.code === "SIGN_IN_PAUSED"); i++) await o.press("recover", { values: values(i) });
-  assert.equal(o.refused.code, "SIGN_IN_PAUSED");
-  const stated = o.requests.at(-1).answer.fields.stated;
+  assert.equal(o.refused?.code, "SIGN_IN_PAUSED");
+  const answered = o.requests.at(-1)?.answer;
+  if (answered?.kind !== "refused") assert.fail("the plane refused the recovery");
+  const stated = "stated" in answered.fields ? answered.fields.stated : undefined;
   assert.ok(typeof stated === "string" && stated.length > 0);
   assert.equal(o.refused.text, said("refusal.SIGN_IN_PAUSED", { stated }));
   assert.ok(o.refused.text.includes(stated));
@@ -133,7 +144,8 @@ test("R2 R4 forgot paused: eleven refused recoveries from one place, then the pa
 
 // ---- reset (R5) ----
 
-/* a team with a member, and the reset link the founder's real `passwordresetlink` makes for her (credentials R69) */
+/** a team with a member, and the reset link the founder's real `passwordresetlink` makes for her (credentials R69)
+ *  @param {{name?: string}} [o] */
 async function resetting({ name } = {}) {
   const t = await team(name ? { name } : { name: null, description: null, logo: false });
   await t.world.signIn("mai");
@@ -146,7 +158,8 @@ test("R5 reset: passwordresetlook reads the link in its body and draws for whom 
   const { world, link } = await resetting();
   const o = await open("reset", { fragment: { reset: link }, world });
   assert.deepEqual(o.requests.map((r) => [r.op, r.body, r.query]), [["passwordresetlook", { link }, {}], ["groupidentity", undefined, {}]]);
-  const look = o.requests[0].answer.value;
+  const look = o.view.data.look?.value;
+  if (!look) assert.fail("passwordresetlook answered");
   assert.equal(look.handle, "mai");
   assert.equal(look.expiresAt, "2026-10-08T12:00:00Z", "the plane's own field: the link's end");
   has(o, "screen.reset.for", { handle: "mai", date: { html: date(look.expiresAt) } });
@@ -172,7 +185,7 @@ test("R5 set: 'Set my new password' sends passwordreset with the link and the pa
 test("R5 dead: RESET_LINK_DEAD (looked or pressed) and a missing link each draw 'Ask an administrator for a new one. Nothing was changed.' and no form", async () => {
   const { world, admin, link } = await resetting();
   const looked = await open("reset", { fragment: { reset: DEAD }, world });
-  assert.equal(looked.requests[0].answer.code, "RESET_LINK_DEAD", "the plane's own refusal");
+  assert.equal(codeOf(looked.requests[0]), "RESET_LINK_DEAD", "the plane's own refusal");
   has(looked, "screen.reset.dead"); has(looked, "screen.reset.dead.what");
   assert.deepEqual(actOps(looked.tree), []);
   const none = await open("reset", { world });
@@ -182,7 +195,7 @@ test("R5 dead: RESET_LINK_DEAD (looked or pressed) and a missing link each draw 
   assert.deepEqual(actOps(pressed.tree), ["passwordreset"], "live when read");
   await act(world, admin, "passwordresetlink", { body: { member: "mai" } });
   await pressed.press("passwordreset", { values: { "rs-pw": "my new long password", "rs-pw2": "my new long password" } });
-  assert.equal(pressed.requests.at(-1).answer.code, "RESET_LINK_DEAD");
+  assert.equal(codeOf(pressed.requests.at(-1)), "RESET_LINK_DEAD");
   has(pressed, "screen.reset.dead.what");
   assert.deepEqual(actOps(pressed.tree), []);
 });
@@ -218,8 +231,8 @@ test("R32 reset fills every placeholder: the live page names the team in screen.
   // control: no name set (the world's team is recorded as "town", the short name, which is never drawn)
   const bare = await resetting();
   const o = await open("reset", { fragment: { reset: bare.link }, world: bare.world });
-  assert.equal(o.requests.find((r) => r.op === "groupidentity").answer.value.display_name, null);
-  assert.equal(o.requests.find((r) => r.op === "groupidentity").answer.value.group, "town");
+  assert.equal(o.view.data.identity?.value?.display_name, null);
+  assert.equal(o.view.data.identity?.value?.group, "town");
   has(o, "screen.reset.keeps", { name: { html: said("screen.entry.group") } });
   assert.doesNotMatch(o.text, UNFILLED);
   assert.ok(!o.text.includes("town"), "never the short name");

@@ -56,6 +56,7 @@ function render(cs, view) {
     : view.data.vocab && view.data.vocab.state !== "ok" ? cs.state(view.data.vocab, () => "")
     : kindList.length ? cs.choice("pr-kind", "screen.proceeding.kind", [{ value: "", text: "" }].concat(kindList), {}) + `<p class="mk-small">${cs.w("proceeding.kind.help")}</p>`
     : cs.state({ state: "empty", value: null, refusal: null }, () => "");
+  /** @param {string} summary a word key */
   const addCourt = (summary) => `<details class="mk-details" open><summary>${cs.w(summary)}</summary>`
     + (summary === "screen.proceeding.court.none.summary" ? `<p>${cs.w("court.none")}</p>` : "")
     + cs.field("pr-court-name", "court.add.name", { help: "court.add.help" })
@@ -89,6 +90,11 @@ function render(cs, view) {
     if (!ownItems.length && !ourItems.length && !ours.unread) return `<p class="cs-state" data-state="empty">${cs.w("proceeding.dates.none")}</p>`;
     const st = own.status || null;
     const stage = st ? (st.stage === "undetermined" || !st.stage ? cs.mark("gap", "undetermined", { reason: st.why || "" }) : cs.w("proceeding.dates.stage", { stage: st.label || st.stage })) : "";
+    /**
+     * @param {string} key a word key
+     * @param {string} tag the lane, written out
+     * @param {string} body the lane's html
+     */
     const lane = (key, tag, body) => `<section data-lane="${tag}"><h2 class="mk-lanehead" tabindex="0">${cs.w(key)}</h2>${body}</section>`;
     return (stage ? `<p class="mk-small">${stage}</p>` : "")
       + `<div class="mk-lanes">`
@@ -101,12 +107,14 @@ function render(cs, view) {
       + "</div>";
   }), { help: "proceeding.dates.help" }));
   const parties = view.data.parties && view.data.parties.state === "ok" ? view.data.parties.value.parties || [] : [];
+  /** @type {Array<{value: string, text: string} | string[]>} */
+  const noRole = [{ value: "", text: "" }];
   out.push(cs.sec(S + "parties", cs.state("parties", view, (v) => ((v.parties || []).length
     ? cs.sheet(v.parties.map((x) => cs.row(`<b>${cs.w(S + "role", { role: cs.w(S + "roles." + (["plaintiff", "defendant", "petitioner", "respondent", "appellant", "appellee", "intervenor", "amicus", "complainant", "applicant", "real_party_in_interest", "interested_party"].includes(x.role) ? x.role : "other")) })}</b>`,
       P.refOf(cs, x.party, x.party, []), x.line && x.line.citation ? P.refOf(cs, x.line.citation.captureSha || x.line.citation.capture_sha || "", cs.w(S + "cited"), [], "capture") : "")).join(""))
     : ""))
     + cs.choice("pr-party", S + "party", view.parts.options(view, "people", (v) => v.rows, (r) => ({ value: r.entity, text: r.name || r.entity })), {})
-    + cs.choice("pr-role", S + "rolepick", [{ value: "", text: "" }].concat(["petitioner", "respondent", "plaintiff", "defendant", "appellant", "appellee", "intervenor", "amicus", "other"].map((r) => [r, S + "roles." + r])), {})
+    + cs.choice("pr-role", S + "rolepick", noRole.concat(["petitioner", "respondent", "plaintiff", "defendant", "appellant", "appellee", "intervenor", "amicus", "other"].map((r) => [r, S + "roles." + r])), {})
     + P.docChoice(cs, view, "pr-doc", { passage: false, drive: true }) + P.passagePick(cs, view, "pr-doc", "pr-passage", P.later)
     + cs.act("recordline", { label: "act.recordline.label.proceeding" })));
   out.push(cs.sec(S + "register.head", cs.state("follows", view, (v) => {
@@ -127,6 +135,8 @@ function render(cs, view) {
   const courtSel = String(view.ui["choice:pr-court"] || "");
   const cq = courtSel ? P.later(cs, view, "std:" + courtSel, "standard", { query: { id: courtSel } }) : null;
   const courtPassages = cq && cq.state === "ok" && cq.value ? P.textOptions(cs, view, cq.value.texts) : [];
+  /** @type {Array<{value: string, text: string} | string[]>} */
+  const noType = [{ value: "", text: "" }];
   out.push(cs.sec(S + "orders", (held.length
     ? cs.sheet(held.map((u) => cs.row(cs.mark("kind", "todo"), `${cs.esc((u.performance && u.performance.act) || "")} <span class="mk-small">${P.refOf(cs, u.obligor, u.obligor, [])} · ${cs.esc((u.adoption && u.adoption.clause) || "")}</span>`,
       u.time && u.time.date ? cs.due(u.time.date, u.in_force && u.in_force.state === "met" ? "met" : "") : cs.mark("gap", "undetermined", { reason: cs.w(S + "nodue") }))).join(""))
@@ -137,7 +147,7 @@ function render(cs, view) {
     + cs.choice("pr-court", S + "court", [{ value: "", text: "" }].concat(view.parts.options(view, "standards", (v) => v.items, (x) => ({ value: x.id, text: x.cite || x.id }))), { acts: {} })
     + cs.choice("pr-law", S + "law", [{ value: "", text: "" }].concat(view.parts.options(view, "standards", (v) => v.items, (x) => ({ value: x.id, text: x.cite || x.id }))), {})
     + cs.choice("pr-citation", "form.choose.passage", [{ value: "", text: "" }].concat(courtPassages), {})
-    + cs.choice("pr-type", S + "type", [{ value: "", text: "" }].concat(["interprets", "applies", "holds_invalid", "requires"].map((k) => [k, S + "type." + k])), {})
+    + cs.choice("pr-type", S + "type", noType.concat(["interprets", "applies", "holds_invalid", "requires"].map((k) => [k, S + "type." + k])), {})
     + cs.act("courtlink", { label: "act.courtlink.label.proceeding" })
     + `<p class="mk-note">${cs.w(S + "facts")}</p>`));
   out.push(cs.sec(S + "register", create));
@@ -159,7 +169,7 @@ const acts = rereading([
       const kind = String(cs.value("pr-kind") || "").trim(), label = String(cs.value("pr-label") || "").trim(), note = String(cs.value("pr-note") || "").trim();
       if (!forum || !number || !kind || !note) return { refuse: "screen.proceeding.create.empty" };
       /* `label` is required by `entitycreate`: the neutral label she gave, else the case number as the caption states it */
-      return { body: Object.assign({ kind: "proceeding", label: label || number, note, proceeding: { forum, kind, number } }, label ? { aliases: [label] } : {}) };
+      return { body: { kind: "proceeding", label: label || number, note, proceeding: { forum, kind, number }, ...(label ? { aliases: [label] } : {}) } };
     },
     done(view, answer, cs) {
       const r = answer && answer.result !== undefined ? answer.result : answer;
@@ -184,7 +194,7 @@ const acts = rereading([
     send(view, el, cs) {
       const address = String(cs.value("pr-register") || "").trim();
       if (!/^https:\/\//.test(address)) return { refuse: "screen.proceeding.register.empty" };
-      return { body: Object.assign({ address, proceeding: String(view.subject || "") }, cs.value("pr-login-0") === true ? { gated: { kind: "account" } } : {}) };
+      return { body: { address, proceeding: String(view.subject || ""), ...(cs.value("pr-login-0") === true ? { gated: { kind: "account" } } : {}) } };
     } },
   /* "Hold an order as obligations": what the order requires, of whom, by when, citing its clause */
   { op: "declare", label: "act.declare.label.proceeding",
@@ -194,8 +204,8 @@ const acts = rereading([
       /* the order is the court standard chosen in "pr-court": the store refuses a court source naming none (duties R30) */
       const order = String(cs.value("pr-court") || "").trim();
       if (!obligor || !act || !clause || !order) return { refuse: "screen.proceeding.order.empty" };
-      return { body: Object.assign({ modality: "duty", obligor, performance: { act }, source: { kind: "court", standard: order }, clause, arising_in: String(view.subject || "") },
-        date ? { trigger: { kind: "date", date }, time: { basis: "window", date } } : { trigger: { kind: "source" }, time: { basis: "window" } }) };
+      return { body: { modality: "duty", obligor, performance: { act }, source: { kind: "court", standard: order }, clause, arising_in: String(view.subject || ""),
+        trigger: { kind: date ? "date" : "source", ...(date ? { date } : {}) }, time: { basis: "window", ...(date ? { date } : {}) } } };
     } },
   { op: "courtlink", label: "act.courtlink.label.proceeding",
     send(view, el, cs) {

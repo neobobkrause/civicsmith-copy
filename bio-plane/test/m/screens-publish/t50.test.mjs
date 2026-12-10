@@ -14,7 +14,13 @@ const reach = { assistantstate: ok({ on: true }), accountreference: ok({ held: t
 const edition = (o = {}) => ({ edition: 2, imported_by: "admin", imported_at: "2026-10-01T09:00:00Z", importer: { member: "admin", handle: "rosa", founder: true },
   findings: 3, recreated: 1, recreated_in_part: 1, did_not_recreate: 1, ...o });
 const imp = (id, caseName, group, ed, latest = 2) => ({ import: id, group, case: "CASE-" + id, scope: caseName, latest_edition: latest, editions: [ed] });
-const delay = (ms, answer) => async () => { await new Promise((r) => setTimeout(r, ms)); return answer; };
+/** A plane answer held back until the test lets it go: `answer()` answers only after `release()`, later than the page's first drawing. */
+const held = (answer) => {
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((r) => { release = () => r(undefined); });
+  return { answer: async () => { await gate; return answer; }, release: () => release() };
+};
 
 /* ---------- R25, R26: imported ---------- */
 
@@ -368,10 +374,11 @@ test("R35 the account's refusals are drawn by key, refusal.BAD_ACCOUNT in a fold
 /* ---------- R36: publishedcase read asynchronously ---------- */
 
 test("R36 over a plane that answers publishedcase after a delay, the page and its corrections line appear only with the answer, never as none; a rejected read is drawn failed", async () => {
-  const slow = await open(`/app/published/${C}`, { boot: PUBLIC, plane: { publishedcase: delay(200, ok({ ...PUBLISHED_CASE, corrections: { count: 1, last: { seq: 2, kind: "withdrawal", date: "2026-12-01" } } })) } });
+  const late = held(ok({ ...PUBLISHED_CASE, corrections: { count: 1, last: { seq: 2, kind: "withdrawal", date: "2026-12-01" } } }));
+  const slow = await open(`/app/published/${C}`, { boot: PUBLIC, plane: { publishedcase: late.answer } });
   assert.ok(!drew(slow, "screen.published.corrections.none") && !drew(slow, "screen.published.corrections.heading"), "nothing drawn from a read that has not answered");
   assert.ok(main(slow).querySelector('[data-state="loading"]'), "loading while it waits");
-  await new Promise((r) => setTimeout(r, 300));
+  late.release();
   await slow.settle();
   assert.ok(drew(slow, "screen.published.corrections.some.one", { kind: word("screen.published.corrections.kind.withdrawal"), date: day("2026-12-01") }), "drawn once it arrives");
   for (const bad of [refusedIn("SOME_REFUSAL", "The plane refused this read."), silent]) {
@@ -385,12 +392,13 @@ test("R36 \"Check a file you hold\" waits for the read by that hash: a slow answ
   const pins = [E1, B1];
   const verify = (req) => ok(pins.includes(req.query.sha256) ? { published: true, sha256: req.query.sha256, matches: [{ bundle_id: "FND-2026-0031", published: "2026-11-19T14:00:00Z" }] } : { published: false, sha256: req.query.sha256, matches: [] });
   const base = PUBLISHED_CASE;
-  const slowby = { verify, publishedcase: (req) => (req.query.sha256 ? delay(150, ok({ ...base, asked: "FND-2026-0031", findings: [{ ...base.findings[0], version_sha: B1 }] }))() : ok(base)) };
+  const late = held(ok({ ...base, asked: "FND-2026-0031", findings: [{ ...base.findings[0], version_sha: B1 }] }));
+  const slowby = { verify, publishedcase: (req) => (req.query.sha256 ? late.answer() : ok(base)) };
   const p = await open(`/app/published/${C}`, { boot: PUBLIC, plane: slowby });
   fill(p, { "pb-sha": B1 });
   await p.click(main(p).querySelectorAll('button[data-act="verify"]').find((b) => b.getAttribute("data-check") === "1"));
   assert.ok(!drew(p, "published.check.no") && !drew(p, "published.check.elsewhere"), "nothing is said before the read answers");
-  await new Promise((r) => setTimeout(r, 300));
+  late.release();
   await p.settle();
   assert.ok(drew(p, "published.check.yes", { n: "1", finding: "The 2024 adjustments were made without the council vote the lease requires." }));
   for (const bad of [silent, refusedIn("SOME_REFUSAL", "The plane refused this read.")]) {

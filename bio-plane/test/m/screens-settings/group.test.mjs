@@ -48,7 +48,7 @@ test("R18 group: groupnameset, groupdomainset, grouplanguagesset, courtnoticeset
   const t = await eastoak(await team());
   const a = await open("group", { world: t.w, as: t.founder });
   // a reason given wherever the shell asks one (its R11, by op-grades' rung)
-  const body = async (op, values, data = {}) => { const r = await a.press(op, { values, data, reason: "as agreed" }); if (!r.sent.length) return null; const { reason, ...b } = r.sent[0].body; return op === "strengthbarset" ? r.sent[0].body : b; };
+  const body = async (/** @type {string} */ op, values, data = {}) => { const r = await a.press(op, { values, data, reason: "as agreed" }); if (!r.sent.length) return null; const { reason, ...b } = r.sent[0].body; return op === "strengthbarset" ? r.sent[0].body : b; };
   assert.deepEqual(await body("groupnameset", { "gr-name": " East Oakland Watch Collective " }), { name: "East Oakland Watch Collective" });
   assert.equal(await body("groupnameset", { "gr-name": " " }), null);
   assert.equal(a.refused.key, "screen.group.name.empty");
@@ -213,11 +213,11 @@ test("R40 writinghelp under the field only while the assistant is reachable; its
 });
 
 /* R44 (T50; U4; DEC-290): defined terms where they appear */
-const headingOf = (o, key) => all(o.tree, (e) => e.tag === "h2" && textOf(e) === said(key))[0];
+const headingOf = (o, /** @type {string} */ key) => all(o.tree, (e) => e.tag === "h2" && textOf(e) === said(key))[0];
 test("R44 group: the hosting account and the bar carry their card on the heading; each section opens with its sentence; the card is not said again in the body", async () => {
   const t = await eastoak(await team());
   const a = await open("group", { world: t.w, as: t.rosa });
-  const card = (key) => said(key).slice(0, 30);
+  const card = (/** @type {string} */ key) => said(key).slice(0, 30);
   assert.ok(headingOf(a, "screen.group.hosting.heading").attrs["data-tip"].includes(card("term.hostingaccount.means")), "the hosting account's card");
   assert.ok(headingOf(a, "screen.group.bar.heading").attrs["data-tip"].includes(card("term.bar.team.means")), "the bar's card");
   has(a, "screen.group.hosting.says");
@@ -246,7 +246,7 @@ async function zoned() {
 test("R45 the zone that governs is shown by its name, never its id: the design's seven by label.timezones.*, any other by its generic name and its city", async () => {
   const t = await zoned();
   const { w, rosa, dev, founder } = t;
-  const correct = async (z) => { const r = await founder.act("factconfirm", { body: { act: "correct", value: z, how: "read on the city's site", source: "oaklandca.gov", path: ZONE_PATH, reason: "r" } }); assert.ok(r.ok !== false, "the owner takes the correction"); };
+  const correct = async (/** @type {string} */ z) => { const r = await founder.act("factconfirm", { body: { act: "correct", value: z, how: "read on the city's site", source: "oaklandca.gov", path: ZONE_PATH, reason: "r" } }); assert.ok(r.ok !== false, "the owner takes the correction"); };
   const place = (await rosa.read("profiles")).profiles.find((p) => p.id === PROFILE).name;
   const held = (await rosa.read("factstatus")).facts.find((f) => f.path === ZONE_PATH);
   assert.equal(held.governs.origin, "profile");
@@ -339,7 +339,7 @@ test("R52 a value not set by a member is said as set at setup or by the system, 
   await founder.act("profilesset", { body: { profiles: [PROFILE] } });   // the zone's own line is the profile's: setup
   const lineSetup = said("settings.set.line.setup"), lineSystem = said("settings.set.line.system");
   const count = (o) => o.text.split(lineSetup).length - 1;
-  const seen = async (by) => { if (by) namedBy(w, by); return open("group", { world: w, as: dev }); };
+  const seen = async (/** @type {string | null} */ by) => { if (by) namedBy(w, by); return open("group", { world: w, as: dev }); };
   const f = await seen(null);
   assert.ok(f.text.includes(lineSetup) && !f.text.includes(lineSystem), "admin");
   assert.equal(count(f), 2, "the name's line and the time zone's own");
@@ -446,10 +446,14 @@ test("R69 group draws the team's website file as instance-setup answers it (well
     const o = await open("group", { world: t.w, as: t.rosa });
     const [fold] = folds(o);
     assert.equal(folds(o).length, 1);
-    assert.equal(textOf(all(fold, (e) => e.tag === "summary")[0]), said("screen.domainfile.summary"));
+    assert.ok(fold, "the website file's fold is drawn");
+    const summary = all(fold, (e) => e.tag === "summary")[0];
+    assert.ok(summary, "the fold has its summary");
+    assert.equal(textOf(summary), said("screen.domainfile.summary"));
     has(o, "screen.domainfile.what"); has(o, "screen.domainfile.steps"); has(o, "screen.domainfile.daily");
     const segs = wk.path.split("/").filter(Boolean);
     const pre = all(fold, (e) => e.tag === "pre")[0];
+    assert.ok(pre, "the file's text is drawn");
     assert.deepEqual(JSON.parse(textOf(pre)), wk.body, "the file's text is the answer's body");
     assert.ok(textOf(fold).includes(segs.at(-1)), "named by the last segment of the answer's path");
     const binds = all(fold, (e) => e.tag === "button" && e.attrs["data-shell"] === "bind");
@@ -469,6 +473,7 @@ test("R69 control: an answer with no file draws the steps without one; no claim 
   assert.equal((await fileOf(old.rosa)), null);
   const o = await open("group", { world: old.w, as: old.rosa });
   const [fold] = folds(o);
+  assert.ok(fold, "the website file's fold is drawn");
   assert.equal(all(fold, (e) => e.tag === "pre").length, 0);
   assert.equal(all(fold, (e) => e.tag === "button").length, 0, "no save, no copy");
   assert.deepEqual(all(fold, (e) => e.tag === "li").map((e) => squash(textOf(e))), [said("screen.domainfile.step1"), said("screen.domainfile.step3"), said("screen.domainfile.step5")]);
@@ -538,8 +543,10 @@ test("R66 C85: Take a copy of the record sends her words as the query's note, of
   assert.equal(manifest.at, copy.at, "the file is the answer: the copy the list holds");
   assert.deepEqual([manifest.counts.bundles, manifest.counts.files, manifest.counts.tables, manifest.counts.rows], [copy.bundles, copy.files, copy.tables, copy.rows]);
   // the counts are labelled
-  const offered = squash(textOf(all(a.tree, (x) => x.attrs["data-shown"] === "copy")[0]));
-  const label = (n, one, other) => (n === 1 ? said(one) : said(other, { n: String(n) }));
+  const copyShown = all(a.tree, (x) => x.attrs["data-shown"] === "copy")[0];
+  assert.ok(copyShown, "the copy is drawn");
+  const offered = squash(textOf(copyShown));
+  const label = (n, /** @type {string} */ one, /** @type {string} */ other) => (n === 1 ? said(one) : said(other, { n: String(n) }));
   assert.ok(offered.includes(label(manifest.counts.bundles, "queue.export-performed.records.one", "queue.export-performed.records.other")) && offered.includes(label(manifest.counts.files, "queue.export-performed.files.one", "queue.export-performed.files.other")) && offered.includes(label(manifest.counts.tables, "screen.group.export.count.tables.one", "screen.group.export.count.tables.other")), offered);
   // control: no words, no note
   const bare = await open("group", { world: w, as: founder });
@@ -562,7 +569,9 @@ test("R18 C86: the latest check of the website draws when it was made and the pl
   assert.equal(absent.verdict, "absent");
   const a = await open("group", { world: w, as: rosa });
   has(a, "screen.group.domain.verdict.absent");
-  const line = squash(textOf(all(a.tree, (e) => e.attrs["data-state"] === "domainverdict")[0]));
+  const verdict = all(a.tree, (e) => e.attrs["data-state"] === "domainverdict")[0];
+  assert.ok(verdict, "the check's verdict is drawn");
+  const line = squash(textOf(verdict));
   assert.ok(line.includes(said("screen.group.domain.checked", { date: day(absent.checked_at), time: timeOf(absent.checked_at) })), "when: " + line);
   assert.ok(line.includes(absent.detail), "the plane's verdict: " + line);
   // after the act the check made then is the one drawn
@@ -573,7 +582,9 @@ test("R18 C86: the latest check of the website draws when it was made and the pl
   const later = await latest();
   assert.equal(later.verdict, "mismatched");
   assert.notEqual(later.checked_at, absent.checked_at);
-  const line2 = squash(textOf(all(b.tree, (e) => e.attrs["data-state"] === "domainverdict")[0]));
+  const verdict2 = all(b.tree, (e) => e.attrs["data-state"] === "domainverdict")[0];
+  assert.ok(verdict2, "the later check's verdict is drawn");
+  const line2 = squash(textOf(verdict2));
   assert.ok(line2.includes(said("screen.group.domain.checked", { date: day(later.checked_at), time: timeOf(later.checked_at) })) && line2.includes(later.detail), line2);
   has(b, "screen.group.domain.verdict.mismatched");
   // control: verified draws the verified sentence and no verdict line
@@ -612,7 +623,7 @@ test("R40 R75 C94: who set the stake and who recorded the hosting account are na
   assert.equal(roster.find((m) => m.member_id === "m-7").handle, "luisa");
   assert.ok(!roster.find((m) => m.member_id === "m-9").handle);
   await founder.act("declaredstakeset", { body: { stake: "We rent." } });
-  const at = (sql) => w.sql.exec(sql).toArray()[0].at;
+  const at = (/** @type {string} */ sql) => w.sql.exec(sql).toArray()[0].at;
   // SEED: the recorder is a member the roster knows by another handle; no session of the world acts under an id that is not her handle
   stakeBy(w, "member:m-7"); hostedBy(w, "member:m-7");
   const a = await open("group", { world: w, as: dev });
@@ -631,7 +642,7 @@ test("R40 R75 C94: who set the stake and who recorded the hosting account are na
 test("R66 C85: each count of a copy in the list is drawn with its label (records, files, tables), one or many, a zero as any other; the copy just taken says its tables after a comma", async () => {
   const t = await team();
   const { w, founder } = t;
-  const label = (n, one, other) => (n === 1 ? said(one) : said(other, { n: String(n) }));
+  const label = (n, /** @type {string} */ one, /** @type {string} */ other) => (n === 1 ? said(one) : said(other, { n: String(n) }));
   const counts = (c) => [label(c.bundles, "queue.export-performed.records.one", "queue.export-performed.records.other"), label(c.files, "queue.export-performed.files.one", "queue.export-performed.files.other"), label(c.tables, "screen.group.export.count.tables.one", "screen.group.export.count.tables.other")].join(" · ");
   await founder.act("export", { query: {} });
   copyOf(w, { bundles: 38, files: 112, tables: 14 }, "2026-10-18T14:05:00Z");   // SEED: a record with 38 bundles and a schema of 14 tables is not the world's
@@ -654,7 +665,9 @@ test("R66 C85: each count of a copy in the list is drawn with its label (records
   await taken.press("export", { values: { "gr-exnote": "" } });
   await copyDrawn(taken);   // the copy of a whole record is a large answer: the page has it when it has settled
   const copy = (await founder.read("exportlog")).exports[0];
-  const said1 = squash(textOf(all(taken.tree, (x) => x.attrs["data-shown"] === "copy")[0]));
+  const copy1 = all(taken.tree, (x) => x.attrs["data-shown"] === "copy")[0];
+  assert.ok(copy1, "the copy taken is drawn");
+  const said1 = squash(textOf(copy1));
   const sentence = said("queue.export-performed.summary", { date: day(copy.at), records: label(copy.bundles, "queue.export-performed.records.one", "queue.export-performed.records.other"), files: label(copy.files, "queue.export-performed.files.one", "queue.export-performed.files.other") });
   assert.ok(said1.includes(sentence + ", " + label(copy.tables, "screen.group.export.count.tables.one", "screen.group.export.count.tables.other")), said1);
   // control: one table says the singular (WORLD GAP: a record's tables are the schema's: the real copy's answer with the counts of a small record)
@@ -662,6 +675,8 @@ test("R66 C85: each count of a copy in the list is drawn with its label (records
   const single = await open("group", { world: w, as: founder, table: { export: small } });
   await single.press("export", { values: { "gr-exnote": "" } });
   await copyDrawn(single);
-  const said2 = squash(textOf(all(single.tree, (x) => x.attrs["data-shown"] === "copy")[0]));
+  const copy2 = all(single.tree, (x) => x.attrs["data-shown"] === "copy")[0];
+  assert.ok(copy2, "the single copy is drawn");
+  const said2 = squash(textOf(copy2));
   assert.ok(said2.includes(", " + said("screen.group.export.count.tables.one")) && said2.includes(said("queue.export-performed.records.one")), said2);
 });

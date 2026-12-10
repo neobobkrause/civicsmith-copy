@@ -89,12 +89,12 @@ export const PUBLISHED_CASE = { caseId: C, edition: 2, scope: "The Coliseum leas
  * before the page boots; `plane()` spreads whatever is loaded. */
 /** The group's display name as the frame's `groupidentity` answer states it (instance-setup's fixture): what a test expects a screen to draw. */
 export const groupName = async () => (await frameAnswers()).groupidentity.json.result.display_name;
-export const DEFAULT = {};
+export let DEFAULT = {};
 export async function openDefaults() {
   if (DEFAULT.entitieskind) return DEFAULT;
   const [pr, ci, en] = await Promise.all([import("../public-read/fixtures.mjs"), import("../case-inputs/fixtures.mjs"), import("../entities/fixtures.mjs")]);
   const details = ci.casedetails().recorded, detailsPublic = ci.casedetailspublic().published;
-  Object.assign(DEFAULT, { ...(await frameAnswers()), docketpublic: ok(await pr.docketPublicOfCase()), casedetails: ok(details), casedetailspublic: ok(detailsPublic), entitieskind: ok(en.entitieskind()) });
+  DEFAULT = { ...(await frameAnswers()), docketpublic: ok(await pr.docketPublicOfCase()), casedetails: ok(details), casedetailspublic: ok(detailsPublic), entitieskind: ok(en.entitieskind()) };
   return DEFAULT;
 }
 
@@ -117,7 +117,7 @@ export const provided = {
   casedetailsRelated: async () => { const r = (await import("../case-inputs/fixtures.mjs")).casedetailsRelated(); return { recorded: ok(r.recorded), publicRead: ok(r.publicRead) }; },
   casedetailsNone: async () => { const r = (await import("../case-inputs/fixtures.mjs")).casedetailsNone(); return { recorded: ok(r.recorded), publicRead: ok(r.publicRead) }; },
   /** action-holds' real `holdsdue` answers on a docket entry carrying a legal mark: `answer` before a hold, `placed` after one; `entry`/`case`/`project` as the answer states them. */
-  holdsDueDocket: async () => { const r = (await import("../action-holds/fixtures.mjs")).holdsDueDocketAnswer(); const it = r.answer.items[0]; return { answer: ok(r.answer), placed: ok(r.placed), entry: it.arrived.docket_entry, case: it.arrived.case, project: it.project, note: it.note, marked_at: it.marked_at }; },
+  holdsDueDocket: async () => { const r = (await import("../action-holds/fixtures.mjs")).holdsDueDocketAnswer(); if (r.answer.ok !== true) throw new Error("action-holds' holdsdue refused: " + JSON.stringify(r.answer)); const it = r.answer.items[0]; const arrived = it.arrived; if (!("docket_entry" in arrived)) throw new Error("action-holds' due item arrived from no docket entry: " + JSON.stringify(arrived)); return { answer: ok(r.answer), placed: ok(r.placed), entry: arrived.docket_entry, case: arrived.case, project: it.project, note: it.note, marked_at: it.marked_at }; },
   /** case-import's real refusal of a citation of a finding the team has not accepted (citation's BASIS_REFUSED carrying IMPORTED_NOT_ACCEPTED). */
   citeimportedRefused: async () => ok((await (await import("../case-import/fixtures.mjs")).citeimportedRefusalAnswer()).answer),
   knockerconsent: say(async () => (await import("../sources/fixtures.mjs")).knockerconsent(), (r) => r.answer),
@@ -188,10 +188,12 @@ export async function keptKey() {
   const idb = new Map([["civicsmith-signer", new Map([["keys", new Map([["own", { priv: pair.privateKey, raw32: raw32.buffer.slice(0), label: "bio-ratify" }]])]])]]);
   return idb;
 }
-/** Waits for the page's own work (WebCrypto, the kit's dialogs) until `f()` holds. */
-export async function until(p, f) { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); await p.settle(); }
+/** Waits for the page's own work (WebCrypto, the kit's dialogs) until `f()` holds: the page settled again and again, at most 400 times.
+ * @param {() => unknown} f */
+export async function until(p, f) { for (let i = 0; i < 400 && !f(); i++) await p.settle(); await p.settle(); }
 /** The kit's "What your key signs, exactly" dialog (interface-shell R41): its listed lines, then confirmed or declined. */
 export const signDialog = (p) => p.root().querySelector('[data-overlay="sign"]');
+/** @param {boolean} [yes] @param {string | null} [sent] the op whose request ends the wait, else the dialog's closing */
 export async function answerSign(p, yes = true, sent = null) {
   await until(p, () => signDialog(p));
   const lines = signDialog(p) ? signDialog(p).textContent : "";
@@ -202,7 +204,8 @@ export async function answerSign(p, yes = true, sent = null) {
 
 /** The served page at `path` with this module's screens over a real world (store-request, op-tables §5.3): the world's door answers every
  *  op the `plane` table does not (the table keeps what a world cannot make: a fault, the model's stream, a state no act reaches). `as` is a
- *  signed-in member of the world (`world.signIn`), or none for the public frame. Answers the page with its `world` and `as`. */
+ *  signed-in member of the world (`world.signIn`), or none for the public frame. Answers the page with its `world` and `as`.
+ * @param {string} path */
 export async function openWorld(path, o = {}) {
   if (!storeWorld && !o.world) throw new Error("openWorld: the declared ops were registered before this file was imported, so no world is built here");
   const world = o.world || (await storeWorld());
@@ -213,13 +216,16 @@ export async function openWorld(path, o = {}) {
     door: counted(async (req) => { const a = await door(req); got.push({ op: req.op, answer: a }); return a; }) });
   await p.settle();
   /* `answered(op)`: the world's last answer to `op` (its `result`), what a test reads its expected values from */
-  return Object.assign(p, { world, as, answered: (op) => { const a = got.filter((x) => x.op === op).at(-1); return a && a.answer.json ? (a.answer.json.result !== undefined ? a.answer.json.result : a.answer.json) : undefined; } });
+  /** @param {string} op */
+  const answered = (op) => { const a = got.filter((x) => x.op === op).at(-1); return a && a.answer.json ? (a.answer.json.result !== undefined ? a.answer.json.result : a.answer.json) : undefined; };
+  return Object.assign(p, { world, as, answered });
 }
 
 /* K5202 (case-import's published answers, K5175): the `importedcase` answer as case-import's real code makes it, over a world it builds
  * when called (imported lazily: its fixtures register nothing until a test asks). `accepted`: the import whose latest edition (2) has its
  * findings accepted and one flagged; else a bare import whose only edition (1) has nothing accepted. Answers `{import, edition, answer}`,
  * the answer in the plane's shape (`ok`). */
+/** @param {{ accepted?: boolean }} [o] */
 export async function importedCase({ accepted = true } = {}) {
   const ci = await import("../case-import/fixtures.mjs");
   if (accepted) {
@@ -233,6 +239,7 @@ export async function importedCase({ accepted = true } = {}) {
 
 /* K5202: case-import's real `rerunstart` answer over its rerun world (`twice`: the second, refused declaration), with the import and
  * edition the page is opened at (`edition` 1) and the page's own `importedcase` answer for them. Answers `{import, edition, answer, page}`. */
+/** @param {{ twice?: boolean }} [o] */
 export async function rerunImport({ twice = false } = {}) {
   const ci = await import("../case-import/fixtures.mjs");
   const r = await ci.rerunStartAnswer({ twice });
@@ -240,7 +247,8 @@ export async function rerunImport({ twice = false } = {}) {
   return { import: r.import, edition: 1, answer: ok(r.answer), page };
 }
 
-/** The served page at `path` with this module's screens, over the plane. */
+/** The served page at `path` with this module's screens, over the plane.
+ * @param {string} path */
 export async function open(path, o = {}) {
   await openDefaults();
   const p = await boot({ screens: SCREENS, plane: plane(o.plane || {}), path, ...(o.boot || {}) });
@@ -249,19 +257,30 @@ export async function open(path, o = {}) {
 }
 
 export const main = (p) => p.doc.getElementById("cs-main") || p.root();
+/** @param {unknown} s */
 export const norm = (s) => String(s).replace(/\s+/g, " ").trim();
 export const text = (p, el = main(p)) => norm(el ? el.textContent : "");
 /* R24: a sentence is asserted by its key, never by its English: `word(key, vars)` is what the page draws. */
+/** @param {string} key */
 export const drew = (p, key, vars = {}, el = main(p)) => text(p, el).includes(norm(word(key, vars)));
+/** @param {string} key */
 export const drewIn = (el, key, vars = {}) => norm(el.textContent).includes(norm(word(key, vars)));
 /** The explanation an element carries (`data-tip`): its text, tags removed and entities read. */
-export const tipOf = (el) => norm(String(el.getAttribute("data-tip") || "").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])));
+export const tipOf = (el) => norm(String(el.getAttribute("data-tip") || "").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, entity));
+/** The entities an explanation's text carries, each as the character it reads as. */
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+/** One entity matched by `tipOf`'s pattern, read: `e` is its name, one of the pattern's own.
+ * @param {string} _m @param {keyof typeof ENTITIES} e */
+const entity = (_m, e) => ENTITIES[e];
 /** The day as the page draws a date (`cs.date`, interface-shell R6): `date.daymonthyear` with the month's own word (DEC-333). */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+/** @param {string} iso */
 export const day = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
-/** A time of day `HH:MM` as the page draws it (`time.clock`, the 12-hour clock; DEC-299). */
+/** A time of day `HH:MM` as the page draws it (`time.clock`, the 12-hour clock; DEC-299).
+ * @param {string} hhmm */
 export const clock = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); return word("time.clock", { hour: String(h % 12 || 12), minute: String(m).padStart(2, "0"), ampm: word(h < 12 ? "time.am" : "time.pm") }); };
 export const ops = (p, el = main(p)) => el.querySelectorAll("button[data-act]").map((b) => b.getAttribute("data-act"));
+/** @param {string} op @param {number} [nth] */
 export const button = (p, op, nth = 0) => main(p).querySelectorAll(`button[data-act="${op}"]`)[nth] || null;
 export function fill(p, values) {
   for (const [id, v] of Object.entries(values)) {
@@ -270,12 +289,14 @@ export function fill(p, values) {
     if (el.type === "checkbox" || el.type === "radio") el.checked = !!v; else el.value = v;
   }
 }
-/** Ticks the option `value` of a `cs.checks` group. */
+/** Ticks the option `value` of a `cs.checks` group.
+ * @param {string} id @param {string} value */
 export function tick(p, id, value) {
   const box = p.doc.getElementById(id).querySelectorAll("input").find((i) => i.getAttribute("value") === value);
   box.checked = true;
 }
-/** Presses an act: a reasoned act's reason field answered with `reason`, a dialog confirmed. */
+/** Presses an act: a reasoned act's reason field answered with `reason`, a dialog confirmed.
+ * @param {string} op */
 export async function press(p, op, { nth = 0, values = {}, reason, confirm = true } = {}) {
   fill(p, values);
   const b = button(p, op, nth);
@@ -289,12 +310,14 @@ export async function press(p, op, { nth = 0, values = {}, reason, confirm = tru
   await p.settle();
   return { b, slot: () => p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`) };
 }
+/** @param {string} op */
 export const last = (p, op) => p.byOp(op).at(-1);
 /** The words the page draws for a refusal the plane answered (`refusal.<CODE>` filled from the refusal's own fields, DEC-342); the answer is the plane's `ok(refusal)`. */
 export const refusalWords = (answer) => { const r = answer.json.result; assert(hasWord("refusal." + r.code), `no word for ${r.code}`); return norm(word("refusal." + r.code, r)); };
 /** Every text node drawn that reads as a word key: a key the page holds no word for is drawn as itself (interface-shell R5). */
 export const rawKeys = (root) => textNodes(root).map((t) => String(t.data).trim()).filter((t) => /^[a-z][\w-]*(\.[\w-]+){2,}$/.test(t));
-/** A file chosen in a file field (the stand-in's `files`). */
+/** A file chosen in a file field (the stand-in's `files`).
+ * @param {string} id @param {Uint8Array} bytes @param {string} [name] @param {string} [type] */
 export function choose(p, id, bytes, name = "f.pdf", type) {
   const el = p.doc.getElementById(id);
   el.files = [{ name, ...(type ? { type } : {}), size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) }];
@@ -306,8 +329,10 @@ export const F1 = "FND-2026-0031";
 export const F2 = "FND-2026-0032";
 /** The signer's key as the answer states it (an SSH wire key, base64): its fingerprint is the SHA-256 of these bytes. */
 export const SIGNER_KEY = Buffer.from("civicsmith-test-signer-key-bytes").toString("base64");
+/** @param {string} target @param {string} role @param {string} grade @param {string} axis */
 export const leg = (target, role, grade, axis, o = {}) => ({ target, role, grade, grade_axis: axis, grade_source: "case", target_edition: 1, served: false, cited_edition: null, detail: null, ...o });
-/** A published finding entry of `publishedcase` (public-read R39), with the bytes it was published from. */
+/** A published finding entry of `publishedcase` (public-read R39), with the bytes it was published from.
+ * @param {string} id */
 export const FINDING = (id, o = {}) => ({ bundle_id: id, title: "A finding", edition: 1, bundle_sha: B1, version_sha: B1, role: "load_bearing", ratified_at: "2026-11-18T10:00:00Z",
   attestor: { member: "rosa", key_b64: SIGNER_KEY }, delivered_by: "dev",
   body: { state: "published", from_sha: B1, question: "Were the 2024 rent adjustments lawful?", conclusion: "The 2024 adjustments were made without the council vote the lease requires.",
@@ -319,5 +344,6 @@ export const FINDING = (id, o = {}) => ({ bundle_id: id, title: "A finding", edi
 export const CASE_WITH = (findings, o = {}) => ({ caseId: C, edition: 2, scope: "The Coliseum lease", signed_at: "2026-11-18T10:00:00Z", published_at: "2026-11-19T14:00:00Z",
   editions: [{ edition: 1 }, { edition: 2 }], manifest_sha: SHA, files: [], findings, method: { timeline: [] }, people: [], captures: [], corrections: { count: 0, last: null }, ...o });
 export const publishedPlane = (findings, o = {}) => ({ publishedcase: ok(CASE_WITH(findings, o)) });
-/** The address of a finding's own page. */
+/** The address of a finding's own page.
+ * @param {string} id @param {number} [edition] */
 export const findingPath = (id, edition = 2) => `/app/published/${encodeURIComponent(`${C}/${edition}/${id}`)}`;

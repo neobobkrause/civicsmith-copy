@@ -17,7 +17,7 @@ export const DOORBELL = Object.freeze({
     out.push('<div class="mk-setuphead"><span class="mk-grp">' + cs.esc(group) + "</span></div>");
     out.push(cs.title(group ? cs.w("screen.doorbell.heading", { group: group }) : null));
     out.push('<p class="mk-sub">' + cs.w("screen.doorbell.sub") + "</p>");
-    out.push('<ul class="mk-list" data-what-happens>' + ["only", "reads", "phrase", "court"].map(function (k) { return "<li>" + cs.w("screen.doorbell.happens." + k) + "</li>"; }).join("") + "</ul>");
+    out.push('<ul class="mk-list" data-what-happens>' + ["only", "reads", "phrase", "court"].map(/** @param {string} k a word key */ function (k) { return "<li>" + cs.w("screen.doorbell.happens." + k) + "</li>"; }).join("") + "</ul>");
     if (view.ui.received) {
       out.push('<p class="mk-note" role="status" data-received>' + cs.w("screen.doorbell.received", { at: { html: cs.date(view.ui.received.at) } }) + "</p>");
       // R49 (B420 1; DEC-387): the receipt the answer holds: the fingerprint (shortened in the middle) and size, the pseudonym when a
@@ -69,6 +69,7 @@ export const DOORBELL = Object.freeze({
         const bytes = new Uint8Array(await f.arrayBuffer());
         let bin = "";
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 0x8000)));
+        /** @type {{contentB64: string, fileName?: string, mediaType?: string, note?: string, knockerSecret?: string, generateSecret?: boolean}} */
         const body = { contentB64: btoa(bin) };
         // R9 (C28; doorbell R11): the name and type the file states, so the Inbox row and detail show them
         if (typeof f.name === "string" && f.name.trim()) body.fileName = f.name.trim();

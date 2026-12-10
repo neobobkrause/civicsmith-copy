@@ -42,6 +42,7 @@ export const startSend = Object.freeze({
       standing: { op: "projectlist", query: {}, empty: function () { return false; } },
     };
     const plan = s.slice(0, at), option = s.slice(at + 1);
+    /** @type {{ plan: string, option: string, kind: string, breach: boolean, premise_override?: { reason: string } }} */
     const body = { plan: plan, option: option, kind: view.ui.kind || "records_request", breach: view.ui.breach === true };
     if (view.ui.override) body.premise_override = { reason: view.ui.override };
     return {
@@ -76,6 +77,7 @@ export const startSend = Object.freeze({
     stakeLines: stakeLines, stakeAsk: stakeAsk,
     // R48: the approved filing kept as the team's template, from the approval on (the step is second, send or sent). A filing
     // that needs counsel first (a tier of 3, read from the draft, the action or the stake read) is offered only as a brief.
+    /** @param {string} step the step the action is at, as `stepOf` names it */
     templateKeep: function (cs, view, d, step) {
       if (step !== "second" && step !== "send" && step !== "sent") return "";
       const held = d.open || d.sent;
@@ -179,6 +181,7 @@ export const startSend = Object.freeze({
         const kind = cs.value("start-kind") || "records_request";
         const breach = (cs.value("start-breach") || []).includes("yes");
         const override = String(cs.value("start-override") || "").trim();
+        /** @type {{ plan: string, option: string, kind: string, breach: boolean, premise_override?: { reason: string } }} */
         const body = { plan: s.slice(0, s.indexOf("~")), option: el.dataset.option, kind: kind, breach: breach };
         if (override) body.premise_override = { reason: override };
         view.ui.kind = kind; view.ui.breach = breach; view.ui.override = override;
@@ -194,6 +197,7 @@ export const startSend = Object.freeze({
       send: function (view, el, cs, extra) {
         const s = String(view.subject);
         const override = String(cs.value("start-override") || "").trim();
+        /** @type {{ plan: string, option: string, kind: string, breach: boolean, premise_override?: { reason: string }, why_first?: string, contact?: string }} */
         const body = { plan: s.slice(0, s.indexOf("~")), option: el.dataset.option, kind: cs.value("start-kind") || "records_request",
           breach: (cs.value("start-breach") || []).includes("yes") };
         if (override) body.premise_override = { reason: override };

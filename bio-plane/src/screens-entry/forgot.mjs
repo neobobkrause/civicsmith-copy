@@ -17,7 +17,7 @@ export const forgot = {
     const out = [cs.title(), `<p class="mk-sub">${W(S + "lede")}</p>`];
     if (ui.done) {
       // R12: no count at zero: the last code spent has its own sentence
-      out.push(`<p class="cs-row" data-state="done">${ui.done.remaining > 0 ? W(S + "done", { remaining: String(ui.done.remaining) }) : W(S + "done.last")}</p><div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app/front" data-nav>${W("screen.entry.signin")}</a></div>`);
+      out.push(`<p class="cs-row" data-state="done">${(ui.done.remaining ?? 0) > 0 ? W(S + "done", { remaining: String(ui.done.remaining) }) : W(S + "done.last")}</p><div class="mk-acts"><a class="cs-btn" data-tone="primary" href="/app/front" data-nav>${W("screen.entry.signin")}</a></div>`);
     } else {
       out.push(cs.sec(S + "codes", cs.field("fg-handle", "screen.front.handle", { help: "forgot.handle.help", autocomplete: "username" })
         + cs.field("fg-code", S + "code", { help: S + "code.help", autocomplete: "off" })
@@ -27,6 +27,7 @@ export const forgot = {
     }
     out.push(cs.sec(S + "admin", `<p class="mk-note">${W(S + "admin.what")}</p>`));
     // the hosting account's way (R4): FORGOT_HELP's words, carried by key, for every visitor; never HOSTING_CONTROL
+    /** @type {string[]} */
     const help = [];
     for (let i = 1; i < 20; i++) { const k = S + "help.s" + i; const t = W(k); if (t === k) break; help.push(`<p class="mk-note">${t}</p>`); }
     out.push(cs.sec(S + "help.heading", help.join("")));
