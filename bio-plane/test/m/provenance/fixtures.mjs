@@ -67,14 +67,21 @@ export function provenanceOver({ host, record, membership, promotion, now }) {
  *  `register(sha, {bundleId, path, bytes, encoding})` promotes one bundle holding that capture and answers the
  *  promotion's answer; `provenance.homeOf` and `onTestimony` are the real ones. With nothing registered it is the empty
  *  instance. */
-/** @param {(Own & {promotion: PromotionPort}) | null} [own] */
+/**
+ * What `registeredHomes` answers: the real provenance, its `register` and `many` acts, and the promotion they promote
+ * through.
+ * @typedef {{provenance: ProvenanceService, register: (captureSha: string, how?: RegisterHow) => PromoteAnswer,
+ *            many: (bundleId: string, captures: readonly NamedCapture[], how?: PromoteHow) => PromoteAnswer,
+ *            promotion: PromotionPort}} Homes
+ */
+/** @param {(Own & {promotion: PromotionPort}) | null} [own] @returns {Homes} */
 export function registeredHomes(own = null) {
   if (own) return homesOver(provenanceOver(own), own.promotion, null);
   const w = world();
   return homesOver(w.prov, w.promotion, w);
 }
 
-/** @template W @param {ProvenanceService} provenance @param {PromotionPort} promotion @param {W} w */
+/** @template W @param {ProvenanceService} provenance @param {PromotionPort} promotion @param {W} w @returns {Homes & {world: W}} */
 function homesOver(provenance, promotion, w) {
   let n = 0;
   /** @param {string} bundleId @param {readonly NamedCapture[]} captures @param {PromoteHow} [rest] @returns {PromoteAnswer} */
@@ -149,7 +156,10 @@ export function homeOf({ capture = null, bundleId = "INFO-2026-0001-home", regis
 /** `homeOfWorld`: the real provenance over a record world where `sha` has a registered home (`bundleId`) or none
  *  (`bundleId: null`), with a call counter wrapped around the real `homeOf`. `provenance` carries `homeOf`, `calls()`
  *  counts the asks, and `real` is the instance. */
-/** @param {{sha?: string, bundleId?: string | null}} [options] */
+/**
+ * @param {{sha?: string, bundleId?: string | null}} [options]
+ * @returns {{provenance: {homeOf: (s: string) => Home | null}, calls: () => number, real: ProvenanceService}}
+ */
 export function homeOfWorld({ sha: captureSha = sha("a capture"), bundleId = null } = {}) {
   const { provenance, register } = registeredHomes();
   if (bundleId) {
