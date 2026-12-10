@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6504,
+      "bytes": 6596,
       "header": null,
-      "lines": 60,
+      "lines": 61,
       "last_section": null,
       "homes": [
         {
@@ -425,6 +425,11 @@
           "subject": "Plane's time-measuring tests, and where its conversion stands",
           "line": 60,
           "key": "process/decisions/arch.md§plane s time measuring tests and where its"
+        },
+        {
+          "subject": "The door's arms and the store's answer —",
+          "line": 61,
+          "key": "process/decisions/arch.md§the door s arms and the store s"
         }
       ]
     },
@@ -1049,6 +1054,22 @@
           "subject": "The Document screen's names section and its \"Find the people\" act",
           "line": 1,
           "key": "The Document screen's names section and its \"Find the people\" act"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-door-s-arms-and-the-store-s-answer.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The door's arms and the store's answer",
+          "line": 1,
+          "key": "The door's arms and the store's answer"
         }
       ]
     },
