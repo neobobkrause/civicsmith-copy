@@ -13,12 +13,15 @@ import { open, main, actsIn, button, fill, press, rawKeys, plane, says, section,
 const PROJECT = SCREENS.find((s) => s.id === "project");
 /* a day as `cs.date` draws it (`date.daymonthyear`, `date.month.*`, DEC-333), read through the same words, never copied */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {string} iso @returns {string} */
+const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 const at = () => "/app/project/" + P;
+/** @param {string} id the field's id */
 const options = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
 
 /* the world (store-request's `storeWorld`): a member `ann` who makes projects, a page booted over its real door (op-tables, K5054) */
 const MAKER = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 const pageOf = async (world, as, path, plane = {}, screens = SCREENS) => { const { door, session } = world.boot(as); const b = await boot({ screens, door, session, path, plane }); await b.settle(); return b; };
 const worldWith = async (title = "Pothole repairs") => {
   const world = await storeWorld();
@@ -29,6 +32,7 @@ const worldWith = async (title = "Pothole repairs") => {
 
 test("R1 R9 R28 R29 reads: its stage (the subject), the project, participants, bar, questions, the questions she may see, account, directory, visibility, votes and plans", async () => {
   const p = await open(at());
+  /** @param {string} op */
   const q = (op) => p.byOp(op)[0] && p.byOp(op)[0].query;
   assert.equal(q("image").id, P);
   assert.equal(q("projectstage").project, P);
@@ -276,6 +280,7 @@ test("R28 who can find it: the setting, its history newest first ending with how
 });
 
 /* a project the founder makes, with `mai` (an owner since the founder made her one) and `ana` (joined, not an owner), each by her real acts */
+/** @param {string[]} [extra] more members signed in beside them */
 const crew = async (extra = []) => {
   const world = await storeWorld();
   const founder = await world.signIn(WORLD_FOUNDER_HANDLE);
@@ -340,6 +345,7 @@ test("R29 three owners with one change agreed by one draw waiting for the other 
   const rosa = await world.signIn("rosa", MAKER);
   await founder.act("projectinvite", { query: { projectId: project, handle: "rosa" }, body: {} });
   await rosa.act("projectjoin", { query: { projectId: project }, body: {} });
+  /** @param {string} handle */
   const vote = (as, handle) => as.act("projectowneradd", { query: { projectId: project, handle }, body: {} }).catch((e) => { if (!/CONSENSUS_REQUIRED/.test(String(e.message))) throw e; });
   await vote(founder, "rosa");
   await vote(mai, "rosa");
@@ -386,6 +392,7 @@ test("R30 R54 state c: an administrator at a hidden project's existence, its own
   const rosa = await world.signIn("rosa", { admin: true });
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const cal = await world.signIn("cal", { capabilities: ["contribute", "create_projects"] });
+  /** @param {string} title */
   const strand = async (owner, title) => {
     const id = await world.recipes.project(owner, title);
     await owner.act("projectvisibilityset", { query: { projectId: id, setting: "hidden", reason: "kept to its owner" }, body: {} });
@@ -396,6 +403,7 @@ test("R30 R54 state c: an administrator at a hidden project's existence, its own
   await founder.act("memberset", { body: { memberId: "cal", status: "revoked" } });
   const since = (await rosa.read("projectownersgone", { query: { projectId: project } })).since;
   assert.ok(since, "the plane states when the last owner stopped being active");
+  /** @param {string} path */
   const page = async (as, path, plane = {}) => { const { door, session } = world.boot(as); const b = await boot({ screens: SCREENS, door, session, path, plane }); await b.settle(); return b; };
   const p = await page(rosa, "/app/project/" + project);
   const s = section(p, "project.rescue.title", { date: day(since) });

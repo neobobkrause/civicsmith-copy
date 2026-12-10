@@ -67,6 +67,7 @@ const titleOf = async (as, id) => /^title: "?(.*?)"?$/m.exec((await as.read("ima
 
 test("R2 reads: the inquiry, its strength, basis versions, hunches, what it waits on and what relies on it", async () => {
   const p = await open(at, A);
+  /** @param {string} op */
   const q = (op) => p.byOp(op)[0].query;
   assert.equal(p.byOp("image").find((r) => r.query.id === Q).query.id, Q);
   assert.equal(q("inquirystrength").id, Q);
@@ -122,6 +123,7 @@ test("R2 a question with no project is held against the group's bar; one that me
   const admin = await world.signIn(WORLD_FOUNDER_HANDLE);
   await admin.act("reauth", { body: { password: admin.password } });
   await admin.act("strengthbarset", { body: { capture: "B", reason: "the team's default" } });
+  /** @param {string} grade */
   const rests = async (grade) => {
     const doc = (await world.recipes.hold(ann, POLICY + " " + grade, "The work orders of 2026 " + grade + ".", "")).bundle;
     const q = await world.recipes.question(ann, null, { title: "Seven days " + grade, text: "Do crews repair each pothole within seven days?", legs: [{ target: doc, grade, grade_axis: "capture", grade_source: "capture" }] });
@@ -486,6 +488,7 @@ test("R41 state g: concluded, who and when, the reading's words, what would chan
 
 test("R41 state g: concluded over a project is drawn from the read that names the project (basis-versions answers a conclusion only to it)", async () => {
   const concluded = { conclusion: { claim: { text: "No: 1 in 10 is not repaired in time." }, by: "member:dev", at: "2026-10-13T09:00:00Z" }, conclusion_stance: "concluded" };
+  /** @param {boolean} withdrawn */
   const basis = (withdrawn) => (r) => ok(BASIS(r.query.project ? { ...concluded, ...(withdrawn ? { conclusion_stance: "withdrawn" } : {}) } : {}));
   const p = await open(at, { ...A, plane: { basisversions: basis(false) } });
   const g = section(p, "question.concluded.heading");
@@ -589,6 +592,7 @@ test("R2 controls: a hunch, a check and a narrowing with nothing written are ref
 test("R12 sever is drawn on each live leg (confirmed or proposed) and reinstate on each severed one; a severed leg stays in its section", async () => {
   const p = await open(at, A);
   const sup = section(p, "screen.question.supports.head"), cut = section(p, "screen.question.against.head");
+  /** @param {string} target */
   const rowOf = (sec, target) => sec.querySelectorAll(".cs-row").find((r) => r.querySelector(`a.cs-ref[href="/app/document/${target}"]`));
   assert.deepEqual(actsIn(rowOf(sup, D)), ["sever", "narrow"], "a confirmed leg (R87: and Narrow)");
   assert.deepEqual(actsIn(rowOf(sup, "INFO-2026-0005")), ["reinstate"], "a severed leg, still under Supports");
@@ -605,6 +609,7 @@ test("R12 sever and reinstate select the leg's target, then act on the question 
   const p = await w.page();
   await press(p, "sever", { reason: "it is the 2023 policy", within: section(p, "screen.question.supports.head") });
   /* the page re-reads what her press did: the first leg is severed now, so the leg she reinstates is the one severed before, named by its row */
+  /** @param {string} target */
   const rowOf = (pg, target) => section(pg, "screen.question.supports.head").querySelectorAll(".cs-row").find((r) => r.querySelector(`a.cs-ref[href="/app/document/${target}"]`));
   await press(p, "reinstate", { reason: "the orders were right after all", within: rowOf(p, gone) });
   assert.deepEqual(p.byOp("select").map((r) => r.body), [{ ids: [live] }, { ids: [gone] }]);

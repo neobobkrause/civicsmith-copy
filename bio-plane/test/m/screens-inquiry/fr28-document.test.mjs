@@ -23,6 +23,7 @@ const text = (el) => String(el && el.textContent || "");
 const writes = (p) => p.requests.filter((r) => r.method === "POST" && r.op !== "subscriptionsignin");
 /** The page with the `person` screen standing by (it is another module's: a reference to it is a link only where the page serves it). */
 const PERSON = Object.freeze({ id: "person", reads: () => ({}), render: () => "", acts: [] });
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: [...SCREENS, PERSON], plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
@@ -64,6 +65,7 @@ async function heldCopy() {
   const held = await world.recipes.hold(ann, "Council minutes", MINUTES, project, { type: "text/html", read: true });
   return { world, ann, project, question: q.id, document: held.bundle, sha: held.sha, at: "/app/document/" + held.bundle };
 }
+/** @param {string} md */
 const withMd = (md, extra = {}) => ({ images: { [D]: { "bundle.md": md, "data/provenance.json": provenanceOf(SHA) } }, ...extra });
 const WATCHED = DOCUMENT_MD.replace("\nsource:", "\nmonitoring:\n  enabled: true\n  frequency: weekly\nsource:");
 const UNWATCHED = DOCUMENT_MD.replace("\nsource:", "\nmonitoring:\n  enabled: false\n  frequency: none\nsource:");
@@ -195,6 +197,7 @@ const outcomeWords = (status, note, title = "Pothole repair policy, Administrati
   return hasWord(key) ? word(key, fills) : key;
 };
 test("R93 Check now draws what the check found: four answers draw four different outcomes through the drawing screens-intake owns", async () => {
+  /** @param {string} body the page's body */
   const page = (body) => async () => new Response(`<html><head><title>Council minutes</title></head><body>${body}</body></html>`, { status: 200, headers: { "content-type": "text/html" } });
   /* each answer is the address's own, as the real check finds it: the bytes it captured, other bytes, a 404 again a day after the first (a removal is confirmed only by a second look), no answer at all */
   const answers = [["unchanged", async (c) => c.world.script(c.address, page("<p>The council met.</p>"))],
@@ -273,6 +276,7 @@ test("R111 control: a document she vouched for draws the vouched note and no rel
 });
 
 /* ---- R112 ---- */
+/** @param {number} n */
 const UNITS = (n) => Array.from({ length: n }, (_, i) => ({ seq: i + 1, extent: { kind: "paragraph", para: i }, reference: "u" + (i + 1), truncated: false, text: `Unit ${i + 1} of the page.` }));
 test("R112 a reading of 700 units that carry no page is drawn in one block, with a page bar and the Cite controls of that block only", async () => {
   const p = await openWith(at, { plane: { reading: ok(READING({ text_units: UNITS(700), unread_pages: [] })) } });

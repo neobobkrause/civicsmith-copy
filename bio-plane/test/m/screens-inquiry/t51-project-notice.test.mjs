@@ -16,7 +16,8 @@ import { open, storeWorld, main, actsIn, fill, says, word, rawKeys, SCREENS, P }
 
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {string} iso @returns {string} */
+const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 const DIGEST = "ab12" + "0".repeat(56) + "ef90";
 const NID = "NOTICE-2026-0001-x1y2z3";
 const WORDING = "Checking whether the city repairs reported potholes within its own seven-day rule";
@@ -54,6 +55,7 @@ const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.qu
 const TELL = "screen.project.notice.heading";
 const fold = (p) => main(p).querySelector('[data-fold="noticerefusal"]');
 /* a prepared revision, as network-notices R2 answers it: exactly R3's fields, the statement over its digest */
+/** @param {{revision: number}} rev the revision as written @param {Record<string, string>} [extra] */
 const prepared = (rev, extra = {}) => ({ ok: true, revision: JSON.stringify(rev), digest: DIGEST, statement: `bio-working-on ${NID} ${rev.revision || 1} ${DIGEST}\n`,
   warning: "x", caution: null, expires: "2999-01-01T00:00:00Z", ...extra });
 const REV1 = { format: "civicsmith-working-on/1", group: "river-town", notice: NID, revision: 1, previous: null, wording: WORDING, body: "Using the city's own repair log",
@@ -63,6 +65,7 @@ const NOTICE = (over = {}) => ({ notice: NID, status: "open", opened_at: "2026-1
   attestations: [{ kind: "monthly", as_of: "2026-10-17", json: { activity: { level: "Very active", as_of: "2026-10-17" }, cases: [{ case: "CASE-1", edition: 1 }] } }],
   level: { level: "Very active", as_of: "2026-10-17" }, next_monthly: "2026-11-01", lapse_date: null, missed_monthlies: [], ...over });
 const notices = (...list) => ok({ ok: true, project: P, notices: list, sealed_weeks: [], methodVersion: "civicsmith-working-on-activity/1" });
+/** @param {{revision: number}} rev @param {Record<string, string>} [extra] */
 const prepare = (rev, extra) => ({ noticeprepare: ok(prepared(rev, extra)) });
 
 /** A signing key kept on this device (interface-shell R40's form), and its public line. */
@@ -226,6 +229,7 @@ test("R76 a declined signing sends nothing; the text typed is kept", async () =>
 test("R76 a wording of 281 characters, a wording that is empty, a missing date and a future date are refused in place by their words, nothing sent, the text kept", async () => {
   const p = await openOwner({ plane: { ...prepare(REV1) } });
   await pressMode(p, "noticeprepare", "open");
+  /** @param {Record<string, string>} values @param {string} code */
   const attempt = async (values, code) => {
     fill(p, { ...FORM, ...values });
     await pressMode(p, "noticeprepare", "preview");
@@ -247,6 +251,7 @@ test("R76 a wording of 281 characters, a wording that is empty, a missing date a
 });
 
 test("R76 the plane's refusals of the preview are drawn in plain words in the one fold \"When a notice can't be prepared\", each by its key; NOTICE_SINCE_BEFORE_PROJECT names the date", async () => {
+  /** @type {Array<[string, string[], Record<string, string>]>} */
   const cases = [
     ["NOTICE_ALREADY_OPEN", ["screen.project.notice.this.project.already.has.an", "screen.project.notice.change.that.one.or.stop"], {}],
     ["NOTICE_SINCE_BEFORE_PROJECT", [], { project_created: "2026-10-03" }],
@@ -352,6 +357,7 @@ test("R77 an open notice is drawn to an owner as published: its wording, when, s
 });
 
 test("R77 the level words: the five levels by their keys where the list holds them, none composed where it does not; a lapse running, a missed monthly and a case count of none each draw only what the answer holds", async () => {
+  /** @param {string} level */
   const levelOf = async (level) => section(await openOwner({ plane: { notices: notices(NOTICE({ level: { level, as_of: "2026-10-17" } })) } }), TELL).querySelector('[data-notice="level"]');
   assert.equal((await levelOf("Very active")).textContent, word("network-notices.level.very_active"));
   assert.equal((await levelOf("Some work")).textContent, word("network-notices.level.some_work"));
@@ -483,6 +489,6 @@ test("R77 controls: a project with no notice draws only the entry; a read that f
 
 test("R76 R77 every key the section draws is a word of the list, and the screen holds each", () => {
   const project = SCREENS.find((s) => s.id === "project");
-  assert.ok(project.words.every((k) => hasWord(k)));
-  for (const op of ["noticeprepare", "noticepost"]) assert.ok(project.acts.some((a) => a.op === op) && project.words.includes(`act.${op}.label.project`), op);
+  assert.ok(project?.words.every((k) => hasWord(k)));
+  for (const op of ["noticeprepare", "noticepost"]) assert.ok(project?.acts.some((a) => a.op === op) && project.words.includes(`act.${op}.label.project`), op);
 });
