@@ -56,11 +56,11 @@ const must = (v, what) => { if (v === null || v === undefined) throw new TypeErr
  * @returns {T}
  */
 const mustFor = (v, what) => { if (v === null || v === undefined) throw new TypeError(`Cannot set properties of ${v} (setting '${what}')`); return v; };
-/** A request's headers as the page or this file made them, a record of texts by name: each value as text, as `fetch` reads it.
+/** A request's headers as the page or this file made them (a record by name), as the pairs `fetch` takes: each name with its value as text, as `fetch` reads it.
  * @param {unknown} v
- * @returns {{[name: string]: string}}
+ * @returns {[string, string][]}
  */
-const headersOf = (v) => Object.fromEntries(Object.entries(rec(v)).map(([name, x]) => [name, String(x)]));
+const headersOf = (v) => Object.entries(rec(v)).map(([name, x]) => [name, String(x)]);
 /** A request's body as the page or this file made it, as `fetch` takes it: a text or bytes as they are, none as none, and
  *  any other value as its text, which is how `fetch` sends it.
  * @param {unknown} v

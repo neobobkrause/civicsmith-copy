@@ -131,7 +131,7 @@ test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 
     return { ms: Date.now() - t, status: res.status, body: await res.json(), timing: res.headers.get("server-timing") };
   };
   /** @param {string} sha @returns {Promise<unknown>} */
-  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
 
   /* the small file first: answered with its reading */
   const small = await acquire("fw9.pdf");
