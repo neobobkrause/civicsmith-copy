@@ -302,6 +302,7 @@ test("R9 (T35) recordPersonFact takes an optional question, an inquiry the recor
   /** @param {string} viewer */
   const life = (viewer) => {
     const r = w.p.samePersonCandidates({ entityId: twin, viewer });
+    assert.equal(r.ok, true);
     assert.ok("candidates" in r);
     const first = r.candidates[0];
     assert.ok(first);
@@ -319,6 +320,7 @@ test("R9 (T35) recordPersonFact takes an optional question, an inquiry the recor
   /** @param {string} viewer */
   const lifeOf = (viewer) => {
     const r = w2.p.samePersonCandidates({ entityId: t2, viewer });
+    assert.equal(r.ok, true);
     assert.ok("candidates" in r);
     const first = r.candidates[0];
     assert.ok(first);

@@ -8,6 +8,7 @@ import { BOUNDS } from "../../../src/connection-grammar/index.mjs";
 import { validAt } from "../../../src/civil-time/index.mjs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
 /** @import { WordVars } from '../../../src/setup-words/index.mjs' */
+/** @import { DutiesOfArgs } from '../../../src/duties/index.mjs' */
 /** What lines' `linesOf` is asked (its stated argument). @typedef {{ entity?: unknown, kinds?: unknown, direction?: unknown,
  *  limit?: unknown, viewer?: unknown }} LinesOfArgs */
 
@@ -16,16 +17,21 @@ const day = (from, to) => ({ from, to, precision: "day", zone: "UTC" });
 /** @param {string} k @param {WordVars} [vars] @returns {{ key: string, vars: WordVars }} */
 const keyed = (k, vars = {}) => ({ key: k, vars });
 
-/* Every `why` in an answer that is a string, by its path: none of this module's own reasons is one (R40). */
-/** @param {unknown} v @param {string} [path] @param {string[]} [out] @returns {string[]} */
-function stringWhys(v, path = "", out = []) {
-  if (Array.isArray(v)) v.forEach((x, i) => stringWhys(x, `${path}[${i}]`, out));
-  else if (v && typeof v === "object") {
-    for (const [k, x] of Object.entries(v)) {
-      if (k === "why" && typeof x === "string") out.push(`${path}.${k}`);
-      else stringWhys(x, `${path}.${k}`, out);
-    }
-  }
+/* Every `why` in an answer that is a string, by its path: none of this module's own reasons is one (R40). The answer is
+   walked as JSON writes it out: each own key of each object and list, with the value it holds. */
+/** @param {unknown} v @returns {string[]} */
+function stringWhys(v) {
+  /** @type {string[]} */
+  const out = [];
+  /** the path of each object and list met, the answer itself at the empty path */
+  const paths = new Map([[v, ""]]);
+  JSON.stringify(v, /** @this {unknown} @param {string} k @param {unknown} x @returns {unknown} */ function (k, x) {
+    const holder = paths.get(this) ?? "";
+    const at = k === "" ? "" : Array.isArray(this) ? `${holder}[${k}]` : `${holder}.${k}`;
+    if (k === "why" && typeof x === "string") out.push(at);
+    if (typeof x === "object" && x !== null) { paths.set(x, at); return x; }
+    return null;
+  });
   return out;
 }
 /** @param {{ readonly key: string, readonly vars?: WordVars }} why @returns {string} */
@@ -164,7 +170,7 @@ test("R40 a duty whose in-force answer is unsettled with no reason is answered p
   const w = world();
   /* the real duties and events, their dutiesOf and sequence mocked; their other reads are their own */
   const dutiesOf = w.duties.dutiesOf.bind(w.duties);
-  t.mock.method(w.duties, "dutiesOf", /** @param {{}} [a] */ (a) => { const r = dutiesOf(a); return { ...r, duties: ("duties" in r ? r.duties : []).map((d) => ({ ...d, in_force: { state: "unsettled" } })) }; });
+  t.mock.method(w.duties, "dutiesOf", /** @param {DutiesOfArgs} [a] */ (a) => { const r = dutiesOf(a); return { ...r, duties: ("duties" in r ? r.duties : []).map((d) => ({ ...d, in_force: { state: "unsettled" } })) }; });
   assert.ok(w.ev, "duties' world holds events");
   t.mock.method(w.ev, "sequence", () => (owner.why ? { ...seq.withoutWhy, why: owner.why } : seq.withoutWhy));
   /** @type {string} */

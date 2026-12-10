@@ -79,9 +79,11 @@ test("R7 candidates share a name's fold or a scheme identifier, are explained fi
   const fc = hidden.capture("fenced births", { fenced: true });
   for (const who of [h1, h2]) hidden.p.recordPersonFact({ person: who, kind: "birth", value: "1980-01-01", valid: { from: "1980-01-01", to: null }, citation: doc(fc), by: ANN });
   const seen = hidden.p.samePersonCandidates({ entityId: h1, viewer: ANN });
+  assert.equal(seen.ok, true);
   assert.ok("candidates" in seen);
   assert.equal(seen.candidates[0]?.fields.life.state, "agrees");
   const unseen = hidden.p.samePersonCandidates({ entityId: h1, viewer: OUT });
+  assert.equal(unseen.ok, true);
   assert.ok("candidates" in unseen);
   assert.equal(unseen.candidates[0]?.fields.life.state, "absent");
   assert.equal(reasonOf(w.p.samePersonCandidates({ entityId: post, viewer: ANN })), "NOT_A_PERSON");

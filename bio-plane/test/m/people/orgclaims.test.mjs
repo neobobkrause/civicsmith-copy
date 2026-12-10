@@ -90,6 +90,7 @@ test("R1 a claim across kinds is refused KIND_MISMATCH naming both kinds and wri
   assert.equal(count(w), 0, "no refusal wrote a claim");
   assert.equal(w.p.claimIdentity(claim(w, inst, twin)).ok, true, "control: one kind is claimed");
   const ofInst = w.p.samePersonCandidates({ entityId: inst, viewer: ANN });
+  assert.equal(ofInst.ok, true);
   assert.ok("candidates" in ofInst);
   assert.deepEqual(ofInst.candidates.map((x) => x.entity_id), [twin]);
   const ofPerson = w.p.samePersonCandidates({ entityId: person, viewer: ANN });
@@ -107,6 +108,7 @@ test("R1 a person pair is claimed and its candidates answered as before, and a p
   const inst = w.entity("institution", "Dana Lee Foundation");
   assert.equal(w.p.claimIdentity(claim(w, a, b)).ok, true);
   const cand = w.p.samePersonCandidates({ entityId: a, viewer: ANN });
+  assert.equal(cand.ok, true);
   assert.ok("candidates" in cand);
   assert.deepEqual(cand.candidates.map((x) => x.entity_id), [b]);
   const fact = w.p.recordPersonFact({ person: inst, kind: "birth", value: "x", valid: { from: null, to: null }, citation: {}, by: ANN });

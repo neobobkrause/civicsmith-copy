@@ -302,12 +302,14 @@ test("R18 staffingAt answers, for an organisation and its parts at a date, the p
   };
   const before = lineCount();
   const r = w.p.staffingAt({ organisation: dept, at: "2020-01-01", viewer: ANN });
+  assert.equal(r.ok, true);
   assert.ok("staff" in r);
   assert.deepEqual(r.staff.map((s) => s.person).sort(), [p1, p2].sort());
   assert.deepEqual(r.units, [dept, unit]);
   assert.deepEqual(r.rosters, [{ source: null, level: word("people.held_as_a_table_not") }]);
-  w.p.registerRosterSource("calculations", ({ organisation }) => ({ rows: [{ name: "K. Orr", organisation }] }));
+  w.p.registerRosterSource("calculations", /** @param {{ readonly organisation: string }} args */ ({ organisation }) => ({ rows: [{ name: "K. Orr", organisation }] }));
   const r2 = w.p.staffingAt({ organisation: dept, at: "2020-01-01", viewer: ANN });
+  assert.equal(r2.ok, true);
   assert.ok("rosters" in r2);
   const roster = r2.rosters[0];
   assert.ok(roster && "level" in roster && "answer" in roster);
