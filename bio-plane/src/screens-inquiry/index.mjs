@@ -15,6 +15,7 @@ import { CONTRADICTION_SCREEN } from "./contradiction.mjs";
 import { objectiveScreen } from "./objective.mjs";
 
 /** interface-shell R5's own rows: none since R44 (every word is `words.json`'s, through setup-words). */
+/** @type {readonly never[]} */
 export const SCREEN_WORDS = Object.freeze([]);
 
 /** interface-shell R21: the registry screens this module draws, `project`, `dash-project` (R79), `question`, `document`, `assistant`
