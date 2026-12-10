@@ -22,13 +22,21 @@ const world = () => {
   });
   return { w, a };
 };
-/** @param {AffordanceFactsService} a @param {{[field: string]: string}} query */
-const route = (a, query) => affordancesOps(a, new URL(`http://do/affordancefacts?${new URLSearchParams(query)}`));
+/** What a test asks the route: the query's target and stamps, each written out or absent.
+ *  @typedef {{target?: string, viewer?: string, identity?: string, author?: string, by?: string}} FactsAsk */
+/** @type {readonly ("target" | "viewer" | "identity" | "author" | "by")[]} the query's fields, in the order the asks write them */
+const ASK_FIELDS = ["target", "viewer", "identity", "author", "by"];
+/** @param {AffordanceFactsService} a @param {FactsAsk} query */
+const route = (a, query) => {
+  const params = new URLSearchParams();
+  for (const k of ASK_FIELDS) { const v = query[k]; if (v !== undefined) params.append(k, v); }
+  return affordancesOps(a, new URL(`http://do/affordancefacts?${params}`));
+};
 
 test("R13 R14 R15 R37: the op map holds exactly `affordancefacts`, `affordancescreens` and (R67, R68) `affordancevocab`, and `affordancefacts` it answers affordanceFacts for the query's target, viewer, identity, author and by", () => {
   const { a } = world();
   assert.deepEqual(Object.keys(route(a, {})), ["affordancefacts", "affordancescreens", "affordancevocab"]);
-  /** @type {{[field: string]: string}[]} */
+  /** @type {FactsAsk[]} */
   const asks = [
     { target: IQ.a, viewer: M1, identity: M1, author: M1, by: "m1" },
     { target: IQ.a, viewer: M2, identity: M1, author: "class:ai", by: "class:ai" },

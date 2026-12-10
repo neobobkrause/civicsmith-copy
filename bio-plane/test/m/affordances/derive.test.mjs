@@ -138,6 +138,7 @@ const expected = (f, id) => (ORACLE[id] ?? assert.fail(`no oracle for ${id}`))(f
 /** @type {[string, string][]} */
 const TYPES = [["information", "information"], ["inquiry", "inquiry"], ["inquiry", "focus"], ["inquiry", "problem"],
   ["focus", "focus"], ["project", "project"], ["action", "action"], ["bias", "bias"], ["widget", "widget"]];
+/** @type {Facts[]} */
 const typestates = TYPES.flatMap(([object_type, declared_type]) =>
   [...(vocabFor(STATES, declared_type)?.legal ?? []), "no-such-state"]
     .map((current_state) => ({ object_type, declared_type, current_state })));
@@ -222,8 +223,8 @@ const NAMES = {
   projectleave: ["roster"], projectownerremove: ["roster"], projectownerrescue: ["roster"],
   projectvisibilityset: ["project_target_owner"],
   sourceconsent: ["contradiction_inquiry", "case_member", "roster"],
-  ...Object.fromEntries([...Object.keys(R51), ...Object.keys(R52)].map((id) => [id, ["action"]])),
 };
+for (const id of [...Object.keys(R51), ...Object.keys(R52)]) NAMES[id] = ["action"];
 /** @type {Facts} */
 const PERMISSIVE = { case_member: false, concludes_for_project: true, concluded_for_project: true,
   edition_warranted_for_project: true, project_owner: true, basis_legs: 2,
@@ -404,7 +405,8 @@ test("R10: actor_is_machine true withholds exactly the acts in MACHINE_REFUSALS;
     const base = make(ts, PERMISSIVE, { actor_is_machine: false });
     const all = deriveActs(base).map((a) => a.id);
     assert.deepEqual(deriveActs({ ...base, actor_is_machine: null }).map((a) => a.id), all);
-    const { actor_is_machine: _, ...unsent } = base;
+    const unsent = { ...base };
+    delete unsent.actor_is_machine;
     assert.deepEqual(deriveActs(unsent).map((a) => a.id), all);
     assert.deepEqual(deriveActs({ ...base, actor_is_machine: true }).map((a) => a.id),
       all.filter((id) => !(id in MACHINE_REFUSALS)));
@@ -453,7 +455,8 @@ test("R8 R10: contradictionresolve is withheld on a contradiction inquiry whose 
     const on = (v) => deriveActs({ ...f, contradiction_sides_seen: v }).some((a) => a.id === "contradictionresolve");
     assert.equal(on(false), false, JSON.stringify(ts));
     assert.equal(on(null), on(true), JSON.stringify(ts));
-    const { contradiction_sides_seen: _, ...unsent } = f;
+    const unsent = { ...f };
+    delete unsent.contradiction_sides_seen;
     assert.equal(deriveActs(unsent).some((a) => a.id === "contradictionresolve"), on(true), JSON.stringify(ts));
     if (on(true)) offered++;
   }
