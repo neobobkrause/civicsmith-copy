@@ -62,6 +62,11 @@ export const connect = {
     // a part that opens and closes (R49; the design's `.cs-part`): a number, its title, one line of why; anything needed before the first
     // question is marked "Needed first". A part with nothing in it is never drawn (R28).
     let n = 0;
+    /**
+     * @param {string} title the part's heading, a word key
+     * @param {string} why its explanation, a word key, or "" for none
+     * @param {{needed?: boolean, open?: boolean}} [o] needed before the first question; drawn open
+     */
     const part = (title, why, inner, o = {}) => {
       if (!inner) return;
       n += 1;
@@ -144,6 +149,7 @@ export const connect = {
       const uses = okv(data.uses) && okv(data.uses).uses ? okv(data.uses).uses : null;
       const EVERYDAY = ["ask", "draft", "run", "enquire", "read", "transcribe", "account"], UNASKED = ["suggestions", "standing"];
       // one style for every use: the checkbox beside its plain name, explained by what it covers; the design's `checks`
+      /** @param {string} u the use, written out */
       const box = (u) => `<label><input type="checkbox" id="mu-${u}"${uses && uses[u] ? " checked" : ""}> <b>${W("ai.use." + u + ".name")}</b> · ${W("ai.use." + u + ".means")}</label>`;
       const save = cs.act("accountusesset", { data: { own: "1" } });
       part(S + "part.uses", S + "part.uses.why", uses && save ? `<fieldset class="cs-field" id="mu-every"><legend>${W(S + "uses.everyday")}</legend>${EVERYDAY.map(box).join("")}</fieldset><fieldset class="cs-field" id="mu-unasked"><legend>${W(S + "uses.unasked")}</legend>${UNASKED.map(box).join("")}<p class="mk-note">${W(S + "uses.unasked.help")}</p></fieldset>${save}` : "", { open: true });

@@ -70,6 +70,10 @@ export const teamai = {
 
     // a part that opens and closes (the design's `.cs-part`): a number, its title and one line of why; empty parts are not drawn (R28)
     let n = 0;
+    /**
+     * @param {string} title the part's heading, a word key
+     * @param {boolean} open drawn open
+     */
     const part = (title, why, inner, open) => {
       if (!inner) return;
       n += 1;

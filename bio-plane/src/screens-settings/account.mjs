@@ -172,6 +172,7 @@ export const account = {
         if (!kf.ok && kf.word !== "shell.keyfile.none") return { refuse: cs.w(kf.word) === kf.word ? "shell.signer.notkey" : kf.word };
         let r;
         if (kf.ok) {
+          /** @param {string} k a word key */
           const plain = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
           const me = view.me || {};
           r = await cs.signer.sign([{ label: plain("act.signerregisterown.label.account"), bytes: "bio-register-key " + String(me.handle || me.member || "") + "\n", namespace: "bio-register-key" }], { keyFile: kf.text });

@@ -97,6 +97,7 @@ export const members = {
       };
       // to a member who does not administer: the roster as a table, each column explained, and who changes it (R47)
       if (!admin) {
+        /** @param {string} k the column, written out */
         const th = (k) => `<th><span class="k" tabindex="0" data-level="1" data-tip="${W("column.members." + k + ".shows")}">${W("column.members." + k + ".name")}</span></th>`;
         return h + `<table class="mk-table" data-list="members"><thead><tr>${th("member")}${th("may-do")}${th("expertise")}</tr></thead><tbody>${active.map((m) => `<tr><td>${nameOf(m)}${isFounder(m) && !founderHandle ? `<span class="mk-small">${W("member.founder.unnamed.help")}</span>` : ""}</td><td>${capsOf(m)}</td><td>${expText(m)}</td></tr>`).join("")}</tbody></table><p class="mk-note">${W(S + "member.note")}</p>`;
       }
