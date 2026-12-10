@@ -66,8 +66,10 @@ import { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS, queueRefusal } from "./checks.mjs"
 export { QUEUE_SCHEMA, QUEUE_TABLES, queueOwns } from "./schema.mjs";
 export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, SqlValue, JsonValue, JsonRecord, PerItemApplied, PerItemRefusal } from "../record-core/index.mjs" */
-/** @import { Membership, ViewerGate } from "../membership/index.mjs" */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, JsonValue, JsonRecord, PerItemApplied, PerItemRefusal, Hid, OpsUrl } from "../record-core/index.mjs" */
+/** @import { Membership, RowRefusal, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal } from "../membership/index.mjs" */
+/** @import { Disposed } from "../progressions/index.mjs" */
+/** @import { ProgressionRefusal, GenericRefusal, NotADisposition } from "../progressions/checks.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Progressions, ProgressionsHost, FeedDisposition } from "../progressions/index.mjs" */
 /** @import { BiasService } from "../bias/index.mjs" */
@@ -123,11 +125,18 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  *   reason: string, decided_by: string | null, at: string | null}} ProjectDisposed
  */
 /** D-266: a recorded decision that aged a finding out of the open list, of either scope. @typedef {InstanceDisposed | ProjectDisposed} DisposedRow */
+/**
+ * N172, R6, D-266: what the answer states of the producers' facts (queue-producers R45): the bound on the projects
+ * `objective-gap` and the contradiction producers ask about and whether each cut, and the readings no team could be named
+ * for (their count and the questions they read).
+ * @typedef {{objective_gap_projects_bound: JsonValue, objective_gap_projects_truncated: boolean, contradiction_projects_bound: JsonValue,
+ *   contradiction_projects_truncated: boolean, unattributed_count: number, unattributed_inquiries: JsonValue}} FactsPublished
+ */
 /** R94: what a derivation cost: the rows read and written (null where the runtime states none), and the items each feed gave. @typedef {{rows_read?: number | null, rows_written?: number | null, items_by_producer: {[feed: string]: number}}} DeriveMeasure */
 /**
  * R94: the one derivation of a viewer's feed at one instant, from which the list, the count and the bridge's reads are made.
  * @typedef {{ok: true, items: QueueItem[], suppressed: Suppressed[], mutes: Map<string, Set<string>>, itemMutes: Set<string>,
- *   facts: JsonRecord, noticed: Noticed, feeds: FeedRow[], feedsMs: number, dispAll: DisposedRow[],
+ *   published: FactsPublished, noticed: Noticed, feeds: FeedRow[], feedsMs: number, dispAll: DisposedRow[],
  *   classesAnswered: {[cls: string]: boolean}, allClear: {[cls: string]: boolean}, resolved: Resolved | null,
  *   measure: DeriveMeasure}} Derivation
  */
@@ -216,6 +225,47 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  *   muted?: unknown, answered?: unknown, aside?: unknown, after?: unknown, count?: unknown}} QueueFeedAsk
  */
 /**
+ * op=queuemute's arguments: `member` and `viewer` the control plane's stamps; the item form `item`, or the case form `case`
+ * with `kinds`; `unmute`; `at`, an in-plane caller's instant.
+ * @typedef {{member?: unknown, case?: unknown, kinds?: unknown, item?: unknown, unmute?: unknown, viewer?: string | null | undefined,
+ *   at?: unknown}} QueueMuteAsk
+ */
+/** D-125: one item muted (or unmuted) for this member, with every item she has muted, and the record surfaces it did not touch. @typedef {{ok: true, member: string, form: string, item: string, item_class: string | null, muted_items: string[], added: string[], removed: string[], at: string, wrote: {[table: string]: number}, detail: string}} ItemMuted */
+/** R19, R20: kinds muted (or unmuted) on a case for this member, with the kinds now muted there, and the record surfaces it did not touch. @typedef {{ok: true, member: string, case: string, case_type: string, case_title: string | null, muted_kinds: string[], added: string[], removed: string[], at: string, wrote: {[table: string]: number}, detail: string}} CaseMuted */
+/** op=queuemute's answer. @typedef {ItemMuted | CaseMuted | PlainRefusal} MuteAnswer */
+/**
+ * op=queuesnooze's arguments: `member` and `viewer` the control plane's stamps; the `case`; `until`, an instant or a
+ * calendar date, or `clear`; `at`, an in-plane caller's instant.
+ * @typedef {{member?: unknown, case?: unknown, until?: unknown, clear?: unknown, viewer?: string | null | undefined, at?: unknown}} QueueSnoozeAsk
+ */
+/** R21, R40: a case's re-notification deferred for this member until `snoozed_until` (null when cleared), and the day asked for. @typedef {{ok: true, member: string, case: string, case_type: string, snoozed_until: string | null, at: string, until_day?: string, wrote: {[table: string]: number}, detail: string}} SnoozeDone */
+/** op=queuesnooze's answer. @typedef {SnoozeDone | PlainRefusal} SnoozeAnswer */
+/**
+ * op=proposedispose's arguments: the instance arm's key (`key`, or `progressionKey` and `stageKey`), or the project arm's
+ * `project` and `finding` (with its `kind`); the disposition (`to` or `state`), `reason` and `definitionVersion`;
+ * `decidedBy`, `viewer` and `identity` the control plane's stamps; `items`, a set.
+ * @typedef {{progressionKey?: unknown, stageKey?: unknown, key?: unknown, project?: unknown, finding?: unknown, kind?: unknown,
+ *   to?: unknown, state?: unknown, reason?: unknown, definitionVersion?: unknown, decidedBy?: unknown,
+ *   viewer?: string | null | undefined, identity?: unknown, items?: unknown}} DisposeAsk
+ */
+/** D-266: one project's decision on a finding, recorded for that project alone. @typedef {{ok: true, scope: string, project: string, finding: string, key: string, kind: string | null, to: string, state: string, reason: string, decided_by: string, at: string, bundle: null, detail: string}} ProjectDecided */
+/**
+ * op=proposedispose's answer: the project arm's decision or refusal, the progression arm's (progressions R21, R22), a set's
+ * (record-core R50), or membership's refusal of the project (R78, REC-134, REC-149).
+ * @typedef {ProjectDecided | PlainRefusal | QueueRefusal | Disposed | ProgressionRefusal | GenericRefusal
+ *   | NotADisposition<string> | PerItemApplied | PerItemRefusal | ExistenceRefusal<string> | NoSuchProjectRefusal<string>
+ *   | NotTheOwnerRefusal | (RowRefusal & {project: string, act: "proposedispose", needs: "joined"})} DisposeAnswer
+ */
+/** R42: this module's three figures, each null where it could not be read. @typedef {{findingDispositions: number | null, queueState: number | null, queueItemMutes: number | null}} QueueCounts */
+/** R22: the `queue-renotify` consumer: due when a snooze has expired, waking at the earliest future one. @typedef {{name: string, key: string, due: (now: number) => number | null, wake: (now: number) => number | null, tick: (now: number) => {queuerenotify: {expired: number, next: number | null}}}} RenotifyConsumer */
+/** The ops this module answers, as entries of the plane's one route map, each a function of no arguments. @typedef {{queue: () => QueueFeedAnswer, queuemute: () => MuteAnswer, queuesnooze: () => SnoozeAnswer, proposedispose: () => DisposeAnswer}} QueueOps */
+/** R92: an op declared beside the ops map: who may send it, whether it writes, its weight, its words and the fields it reads. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: (string | string[])[]}}} QueueDeclaredOp */
+/**
+ * R17: the control plane's half of `op=queue`: a refusal passed through with 400, or the answer with every item's options
+ * decorated by `affordances.decorate` (each option then also carries what the gate adds).
+ * @typedef {{status: 400, refusal: QueueRefusal | null | undefined} | {status: 200, result: QueueFeedAnswer}} QueueAnswered
+ */
+/**
  * R91 (L13): what one ask has already read, for its walks and its option derivations: a node's edges, an ancestor's row,
  * a set of subjects' homes and a subject's acts.
  * @typedef {{edges: Map<string, string[]>, rows: Map<string, Row | null>, homes: Map<string, Homes>, acts: Map<unknown, QueueOption[]>}} Memo
@@ -273,6 +323,9 @@ export const QUEUE_SECTIONS = Object.freeze({ civicsmith: Object.freeze(["update
 export const QUEUE_SORTS = Object.freeze(["added", "due", "case", "kind"]);
 
 /* R6: a limit is clamped to 1–max; absent, blank or not a number, it is the default. */
+/** A list a caller hands in (`kinds`), its members read one by one. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+
 /** A subject's or a case's id as a caller hands it: a non-empty text. @param {unknown} x @returns {x is string} */
 const isId = (x) => typeof x === "string" && x !== "";
 
@@ -426,7 +479,9 @@ export class Queue {
       if (typeof real === "function") {
         const had = Object.prototype.hasOwnProperty.call(sql, "exec");
         sql.exec = function (...a) { const c = real.apply(sql, a); cursors.push(c); return c; };
-        restore = () => { if (had) sql.exec = real; else delete sql.exec; };
+        /** @type {{exec?: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>}} the handle, as restored */
+        const handle = sql;
+        restore = () => { if (had) handle.exec = real; else delete handle.exec; };
       }
     } catch { restore = null; }
     /** @type {Derivation | QueueRefusal} */
@@ -1360,11 +1415,11 @@ export class Queue {
    *  never when it is absent; `failed` is what the feed named: the reason codes of R45's entries, or `notice-producers`' failed
    *  producers. A read that said nothing of failure names none. A failure that names the read that refused (`read`) or its
    *  `code` (queue-producers R50) carries them onto its row; a row with no such failure has neither key. */
-  /** @param {JsonRecord} facts @param {Noticed} noticed @param {{[feed: string]: number}} [own] @returns {FeedRow[]} */
+  /* `facts` is the producers' (queue-producers R45), which that module states no kind for. */
+  /** @param {Noticed} noticed @param {{[feed: string]: number}} [own] @returns {FeedRow[]} */
   #feedRows(facts, noticed, own = {}) {
     /* R91 (T51; L13): `ms`, the milliseconds the feed's read took: this module's own measure for `tasks` and `notice-producers`,
        `facts.ms[feed]` (queue-producers R45) for a producer's feed, and null where none is stated, never a made-up number. */
-    /** @type {JsonRecord} */
     const stated = facts.ms && typeof facts.ms === "object" && !Array.isArray(facts.ms) ? facts.ms : {};
     /** @param {string} feed @returns {number | null} */
     const msOf = (feed) => {
@@ -1377,11 +1432,11 @@ export class Queue {
     const absent = new Set();
     /** @type {Map<string, {read?: string, code?: string}>} */
     const named = new Map([]);
-    /** @param {JsonValue | undefined} feed @param {string} code */
+    /** @param {unknown} feed @param {string} code */
     const note = (feed, code) => { if (typeof feed === "string" && feed) codes.set(feed, [...(codes.get(feed) || []), code]); };
     for (const e of Array.isArray(facts.failed) ? facts.failed : [])
       if (typeof e === "string") note(e, "failed");
-      else if (e && typeof e === "object" && !Array.isArray(e)) {
+      else if (e && typeof e === "object") {
         note(e.feed, typeof e.reason === "string" && e.reason ? e.reason : "failed");
         /* R60 (T51 fix round, B7): the read that refused and its code, as the producers name them (queue-producers R50), carried
            onto the feed's row; the first failure that names either one. */
@@ -1392,7 +1447,7 @@ export class Queue {
         if (typeof e.feed === "string" && e.feed && Object.keys(why).length > 0 && !named.has(e.feed)) named.set(e.feed, why);
       }
     for (const e of Array.isArray(facts.absent) ? facts.absent : []) {
-      const feed = typeof e === "string" ? e : e && typeof e === "object" && !Array.isArray(e) ? e.feed : null;
+      const feed = typeof e === "string" ? e : e && typeof e === "object" ? e.feed : null;
       if (typeof feed === "string" && feed) absent.add(feed);
     }
     const known = new Set(Queue.QUEUE_FEEDS.map(([f]) => f));
@@ -1505,7 +1560,6 @@ export class Queue {
       homesOf: (subjects) => this.#queueAncestors(subjects, viewer, memo),
       optionsOf: (subjects) => this.#queueOptions(subjects, viewer, identity, memo) });
     const feedsMs = clock.since(tFeeds);
-    /** @type {JsonRecord} */
     const facts = produced && produced.facts && typeof produced.facts === "object" ? produced.facts : {};
     const fromProducers = produced && Array.isArray(produced.items) ? produced.items.length : 0;
     items.push(...(produced && Array.isArray(produced.items) ? produced.items : []));
@@ -1762,14 +1816,14 @@ export class Queue {
            surface ties a decision to the thing it removed without rebuilding
            the identity from two columns — the drift class IC-53 closed one
            field over. */
-        id: `FINDING::${fieldOf(d, "key")}`, scope: "instance", project: null,
-        key: fieldOf(d, "key"), progression_key: fieldOf(d, "progression_key"), stage_key: fieldOf(d, "stage_key"),
-        state: fieldOf(d, "state"), reason: fieldOf(d, "reason"), decided_by: fieldOf(d, "decided_by"), at: fieldOf(d, "at"),
+        id: `FINDING::${d.key}`, scope: "instance", project: null,
+        key: d.key, progression_key: d.progression_key, stage_key: d.stage_key,
+        state: d.state, reason: d.reason, decided_by: d.decided_by, at: d.at,
         /* REC-184: the definition version the decision judged, and whether it still ages the
            finding — false once the definition is revised, when the finding is an OPEN item again. */
-        definition_version: fieldOf(d, "definition_version"),
-        definition_version_state: fieldOf(d, "definition_version_state"),
-        applies: fieldOf(d, "applies"), applies_because: fieldOf(d, "applies_because"),
+        definition_version: d.definition_version,
+        definition_version_state: d.definition_version_state,
+        applies: d.applies, applies_because: d.applies_because,
       })),
       ...scopedDisposed,
     ];
@@ -1778,7 +1832,17 @@ export class Queue {
     const feeds = this.#feedRows(facts, noticed, { tasks: tasksMs, "notice-producers": noticesMs });
     const classesAnswered = Object.fromEntries(Queue.QUEUE_CLASSES.map((c) => [c, feeds.filter((f) => f.classes.includes(c)).every((f) => f.answered)]));
     const allClear = Object.fromEntries(Queue.QUEUE_CLASSES.map((c) => [c, classesAnswered[c] === true && !items.some((i) => i.class === c)]));
-    return { ok: true, items, suppressed, mutes, itemMutes, facts, noticed, feeds, feedsMs, dispAll, classesAnswered, allClear, resolved: null,
+    /* N172, R6 (N345), D-266: what the answer states of the producers' facts (queue-producers R45), read here where they are
+       the producers' own: each bound and whether it cut, and the readings no team could be named for. */
+    const published = {
+      objective_gap_projects_bound: facts.objective_gap ? facts.objective_gap.bound ?? null : null,
+      objective_gap_projects_truncated: !!(facts.objective_gap && facts.objective_gap.truncated === true),
+      contradiction_projects_bound: facts.contradiction ? facts.contradiction.bound ?? null : null,
+      contradiction_projects_truncated: !!(facts.contradiction && facts.contradiction.truncated === true),
+      unattributed_count: Number(facts.unattributed && facts.unattributed.count) || 0,
+      unattributed_inquiries: facts.unattributed && Array.isArray(facts.unattributed.inquiries) ? facts.unattributed.inquiries : [],
+    };
+    return { ok: true, items, suppressed, mutes, itemMutes, published, noticed, feeds, feedsMs, dispAll, classesAnswered, allClear, resolved: null,
              measure: { items_by_producer: { tasks: fromTasks, "queue-producers": fromProducers, "notice-producers": noticed.items.length } } };
   }
 
@@ -1861,7 +1925,7 @@ export class Queue {
     if (flag(count)) return { ok: true, member: me, count: d.items.length, derivation };
     /* the answer is made from a copy: a caller changing what it was handed changes no other answer made from the derivation */
     const kept = Queue.#copyOf(d);
-    const { items, suppressed, mutes, itemMutes, facts, noticed, feeds, feedsMs, dispAll, classesAnswered, allClear } = kept;
+    const { items, suppressed, mutes, itemMutes, published, noticed, feeds, feedsMs, dispAll, classesAnswered, allClear } = kept;
     /* R40 (DEC-10 (a)): a snoozed case's items are MARKED, never withheld: a surface may hold them back until the
        instant, and the plane keeps reporting them (a snooze defers re-notification; it removes nothing). */
     const snoozes = this.#queueSnoozes(me, now);
@@ -1930,7 +1994,6 @@ export class Queue {
      * every case it appears in. */
     const dispCap = Queue.QUEUE_DISPOSED_MAX;
     const disposedOut = dispAll.slice(0, dispCap);
-    const unattributedInquiries = fieldOf(facts.unattributed, "inquiries");
     return {
       ok: true, member: me, items: out,
       /* REC-57: `truncated` was already here and is UNTOUCHED — this op is the
@@ -2003,12 +2066,12 @@ export class Queue {
       /* R94: how this answer was served: `hit` (the derivation kept) or `miss` (made now, with its figures). */
       derivation,
       /* N172: the bound on the projects `objective-gap` asks about, published beside whether it cut. */
-      objective_gap_projects_bound: facts.objective_gap ? fieldOf(facts.objective_gap, "bound") ?? null : null,
-      objective_gap_projects_truncated: !!(facts.objective_gap && fieldOf(facts.objective_gap, "truncated") === true),
+      objective_gap_projects_bound: published.objective_gap_projects_bound,
+      objective_gap_projects_truncated: published.objective_gap_projects_truncated,
       /* R6 (N345): the bound on the projects the contradiction producers ask about (queue-producers R4), beside
          whether it cut. Neither counts nor names the other side of a conflict a member cannot see. */
-      contradiction_projects_bound: facts.contradiction ? fieldOf(facts.contradiction, "bound") ?? null : null,
-      contradiction_projects_truncated: !!(facts.contradiction && fieldOf(facts.contradiction, "truncated") === true),
+      contradiction_projects_bound: published.contradiction_projects_bound,
+      contradiction_projects_truncated: published.contradiction_projects_truncated,
       /* R51 (T33-83): what `notice-producers` said of its read: each producer's bound and `truncated` as it states
          them, and `failed`, the producers that contributed no item because they could not be read. */
       notice_producers: { ...noticed.facts, failed: [...noticed.failed],
@@ -2018,8 +2081,8 @@ export class Queue {
          hold and inventing one would be the overclaim the silence exists to
          avoid. */
       unattributed_readings: {
-        count: Number(facts.unattributed && fieldOf(facts.unattributed, "count")) || 0,
-        inquiries: facts.unattributed && Array.isArray(unattributedInquiries) ? unattributedInquiries : [],
+        count: published.unattributed_count,
+        inquiries: published.unattributed_inquiries,
         detail: localize("queue.index.readings_of_a_shared_question", "readings of a SHARED question that this read met and could not attribute to a team, so no `new-version-arrived-from-another-team` item was minted for them. The source team is a run's own stored context or it is nothing: a member does not name a team in this record, and guessing one from who authored a reading would manufacture the very connection the notification claims attention for. SO THE COUNT IS PUBLISHED AND THE ATTRIBUTION IS NOT — an empty item list and an unattributable set are different facts and until now they read the same. The questions are named so a member can go and look (op=basisversions); the readings are not named and no author is implied. Why each one could not be attributed is deliberately NOT distinguished: telling a hand-composed reading from one whose run sat under something other than a project would mean projecting a stored column of `ai_runs`, which this reader's declared role forbids (REC-74). Zero means this read attributed everything it met, not that it did not look."),
       },
       counts: {
@@ -2442,7 +2505,8 @@ export class Queue {
    *
    *  It refuses an EMPTY set too. "Mute this case" with no kinds is the delete
    *  button the doctrine forbids, and accepting it as a no-op would leave a
-   *  member believing they had silenced something they had not. */
+   *  member believing they had silenced something they had not.
+   *  @param {QueueMuteAsk} [ask] @returns {MuteAnswer} */
   queueMute({ member = null, case: caseId = null, kinds = null, item = null, unmute = false,
               viewer = null, at = null } = {}) {
     const me = typeof member === "string" ? member.trim() : "";
@@ -2450,8 +2514,10 @@ export class Queue {
       detail: localize("queue.index.a_mute_is_personal_it", "a mute is PERSONAL: it is keyed to the member whose attention it is about, and a machine credential has no member behind it. There is no instance-wide mute and there must not be.") };
     const mutableKinds = [...Object.keys(QUEUE_CONDITION_KINDS), ...Object.keys(QUEUE_FINDING_KINDS)];
     const itemId = typeof item === "string" ? item.trim() : "";
-    const named = Array.isArray(kinds) ? kinds.map((k) => (typeof k === "string" ? k.trim() : "")).filter(Boolean) : [];
+    const named = isList(kinds) ? kinds.map((k) => (typeof k === "string" ? k.trim() : "")).filter(Boolean) : [];
+    /** @type {CaseFound | PlainRefusal | null} */
     let c = null;
+    /** @type {{item?: string, kind?: string, cls: string | null}[]} */
     const subjects = [];
     if (itemId) {
       /* One form per call. An item named beside kinds or a case is ambiguous
@@ -2463,6 +2529,7 @@ export class Queue {
       /* The class is the id's own first segment; an OBLIGATION's id is an
          opaque task id with none, so `tasks` is asked to NAME it — the refusal
          must say OBLIGATION rather than merely "unknown". */
+      /** @type {string | null} */
       let cls = itemClassOf(itemId);
       /* R26: an OBLIGATION published under its own class segment (`OBLIGATION::bias-debt::<run>`, R8) is named
          OBLIGATION too, so it is refused as one rather than as unknown. */
@@ -2482,7 +2549,7 @@ export class Queue {
     }
     for (const sb of subjects) {
       if (sb.kind !== undefined && sb.kind.includes(","))
-        return { ok: false, reason: "BAD_KIND", kind: sb.kind, case: c.id,
+        return { ok: false, reason: "BAD_KIND", kind: sb.kind, case: c ? c.id : null,
           detail: localize("queue.index.a_kind_is_a_slug", "a kind is a slug and may not contain a comma; the stored set is comma-separated") };
       if (sb.cls === null)
         return { ok: false, reason: "UNKNOWN_KIND", ...(sb.item ? { item: sb.item } : { kind: sb.kind }),
@@ -2502,8 +2569,9 @@ export class Queue {
       /* END DEC-49 REGION is-mute-class */
     }
     const stamp = typeof at === "string" && at ? at : new Date(this.#nowMs(null)).toISOString();
-    if (itemId) {
-      const cls = subjects[0].cls;
+    /* the item form named no case (`c` null), the case form one */
+    if (c === null) {
+      const cls = subjects[0] ? subjects[0].cls : null;
       const had = !!this.#one(
         `SELECT item_id FROM queue_item_mutes WHERE member_id=? AND item_id=?`, me, itemId);
       this.#wrote();
@@ -2533,8 +2601,8 @@ export class Queue {
         detail: localize("queue.index.a_mute_is_personal_this", "a mute is PERSONAL: this one item leaves YOUR feed, which says so in its `mute` block. Nothing left the record, no other member's feed moved, no disposition was written, and op=proposals still carries the finding. A finding leaves the team's list only when it is adopted, deferred or dismissed (op=proposedispose). The key is the item's own id, so the same item arising again stays muted for you until you unmute it."),
       };
     }
-    const row = this.#one(
-      `SELECT muted_kinds, snoozed_until, muted_at FROM queue_state WHERE member_id=? AND case_id=?`, me, c.id);
+    const row = /** @type {{muted_kinds: string | null, snoozed_until: string | null, muted_at: string | null} | null} */ (this.#one(
+      `SELECT muted_kinds, snoozed_until, muted_at FROM queue_state WHERE member_id=? AND case_id=?`, me, c.id));
     const had = parseMutedKinds(row ? row.muted_kinds : "");
     /* UNION on repeat, DIFFERENCE on unmute. Union rather than replace because
        a second mute is a member muting MORE, not restating everything they ever
@@ -2583,6 +2651,7 @@ export class Queue {
    *  the same is how an obligation would go quiet on a member who only meant
    *  "not right now". The feed keeps reporting the item; the alarm stops
    *  pushing about it until the instant passes. */
+  /** @param {QueueSnoozeAsk} [ask] @returns {SnoozeAnswer} */
   queueSnooze({ member = null, case: caseId = null, until = null, clear = false,
                 viewer = null, at = null } = {}) {
     const me = typeof member === "string" ? member.trim() : "";
@@ -2591,7 +2660,10 @@ export class Queue {
     const c = this.#queueCaseFor(caseId, viewer);
     if (c.ok !== true) return c;
     const stamp = typeof at === "string" && at ? at : new Date(this.#nowMs(null)).toISOString();
-    let iso = null, dated = null;
+    /** @type {string | null} */
+    let iso = null;
+    /** @type {{day: string, lapsed: boolean} | null} */
+    let dated = null;
     if (!clear) {
       if (typeof until !== "string" || !until)
         return { ok: false, reason: "NO_UNTIL", case: c.id,
@@ -2601,7 +2673,9 @@ export class Queue {
          before TODAY'S local day there (`civil-time.localDay`), never the UTC day. */
       const nowMs = this.#nowMs(null);
       const text = until.trim();
-      let ms = NaN, day = null;
+      let ms = NaN;
+      /** @type {string | null} */
+      let day = null;
       if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
         if (!isCalendarDate(text))
           return { ok: false, reason: "BAD_UNTIL", until, case: c.id,
@@ -2612,7 +2686,8 @@ export class Queue {
             detail: localize("queue.index.a_calendar_date_is_snoozed", "a calendar date is snoozed until the start of that day where this team is, and no time zone is held for this copy (its jurisdiction profile gives none), so the day cannot be read without guessing one. Send an instant instead (ISO-8601, with its time).") };
         const today = localDay(new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, "Z"), zone);
         const range = dayRange(text, text, zone);
-        if (typeof today !== "string" || !range || typeof range.start !== "string")
+        /* civil-time answers a refusal (no `start`) for a day it cannot read */
+        if (typeof today !== "string" || !range || !("start" in range) || typeof range.start !== "string")
           return { ok: false, reason: "BAD_UNTIL", until, case: c.id,
             detail: localize("queue.index.the_day_could_not_be", "the day could not be read in this copy's time zone; send an instant instead") };
         if (text < today)
@@ -2632,8 +2707,8 @@ export class Queue {
       iso = new Date(ms).toISOString();
       if (day !== null) dated = { day, lapsed: ms <= nowMs };
     }
-    const row = this.#one(
-      `SELECT muted_kinds FROM queue_state WHERE member_id=? AND case_id=?`, me, c.id);
+    const row = /** @type {{muted_kinds: string | null} | null} */ (this.#one(
+      `SELECT muted_kinds FROM queue_state WHERE member_id=? AND case_id=?`, me, c.id));
     this.#wrote();
     this.sql.exec(
       `INSERT INTO queue_state (member_id, case_id, muted_kinds, snoozed_until, last_seen, snoozed_at)
@@ -2657,16 +2732,19 @@ export class Queue {
    *  whole of the `queue-renotify` consumer's wake and it holds NO constant of
    *  its own — P-87 by construction rather than by discipline. */
   /** How many snoozes have come due at this instant. */
+  /** @param {number} now @returns {number} */
   #queueRenotifyExpired(now) {
-    return this.#rows(
+    return /** @type {[{c: number}]} */ (this.#rows(
       `SELECT count(*) c FROM queue_state WHERE snoozed_until IS NOT NULL AND snoozed_until<=?`,
-      new Date(now).toISOString())[0].c;
+      new Date(now).toISOString()))[0].c;
   }
 
+  /** @param {number} now @returns {number | null} */
   #queueRenotifyWake(now) {
+    /** @type {number | null} */
     let best = null;
-    for (const r of this.#rows(
-      `SELECT snoozed_until FROM queue_state WHERE snoozed_until IS NOT NULL`)) {
+    for (const r of /** @type {{snoozed_until: string}[]} */ (this.#rows(
+      `SELECT snoozed_until FROM queue_state WHERE snoozed_until IS NOT NULL`))) {
       const ms = Date.parse(r.snoozed_until);
       if (!Number.isFinite(ms) || ms <= now) continue;
       if (best === null || ms < best) best = ms;
@@ -2706,6 +2784,7 @@ export class Queue {
      IS checked is that the project is a real project bundle THIS VIEWER CAN SEE, so a caller
      cannot write a decision under a team it was never invited to. */
   /** R29 (D-623): both of the project arm's no-scope refusals answer here, one code with its row (C-33.50). */
+  /** @param {{[field: string]: JsonValue}} [extra] @returns {QueueRefusal} */
   #noProjectScope(extra) {
     /* DEC-49 REGION is-dispose-scope — R29/C-33.50. The whole of the refusal's site: the code is a STRING LITERAL
        and the check and translation come off its row (R29's test compares them), and a member reads the same
@@ -2719,7 +2798,9 @@ export class Queue {
   /** R28 (T51; C62): the door the bridge names for an OBLIGATION key of `kind`: the door its producer declared on the caller's
    *  live item with that id (`Queue.doorOf`'s first source), else the kind's hand list, else `taskresolve`. The caller's feed is
    *  read once (and once for a whole set); nothing is written, and a feed that cannot be read names the hand list's door. */
+  /** @type {Map<string, QueueFeedAnswer> | null} */
   #bridgeFeeds = null;
+  /** @param {string} id @param {string | null} kind @param {string | null} viewer @param {unknown} identity @returns {Door} */
   #bridgeDoor(id, kind, viewer, identity) {
     if (typeof id !== "string" || !id.trim()) return Queue.doorOf(kind);
     try {
@@ -2730,11 +2811,13 @@ export class Queue {
         feed = this.queueFeed({ member, viewer, limit: 500 });
         if (this.#bridgeFeeds) this.#bridgeFeeds.set(ck, feed);
       }
-      const it = feed && feed.ok === true && Array.isArray(feed.items) ? feed.items.find((i) => i && i.id === id.trim()) : null;
+      const it = feed && feed.ok === true && "items" in feed && Array.isArray(feed.items) ? feed.items.find((i) => i && i.id === id.trim()) : null;
       return Queue.doorOf(kind, it && it.kind === kind && it.class === "OBLIGATION" ? it.door : undefined);
     } catch { return Queue.doorOf(kind); }
   }
 
+  /** R27–R29: op=proposedispose, both arms and the set.
+   *  @param {DisposeAsk} [ask] @returns {DisposeAnswer} */
   proposeDispose({ progressionKey, stageKey, key, project, finding, kind,
                    to, state, reason, definitionVersion = null,
                    decidedBy = null, viewer = null, identity = null, items } = {}) {
@@ -2753,7 +2836,7 @@ export class Queue {
              the decider is a fact about the actor and this is a fact about what the actor READ. */
           { items, progressionKey, stageKey, key, project, finding, kind, to, state, reason,
             definitionVersion },
-          { decidedBy, viewer, identity }, (b) => this.proposeDispose(b));
+          { decidedBy, viewer, identity }, (/** @type {DisposeAsk} */ b) => this.proposeDispose(b));
       } finally { if (own) this.#bridgeFeeds = null; }
     }
     const proj = typeof project === "string" ? project.trim() : "";
@@ -2864,7 +2947,8 @@ export class Queue {
        AND IT UPSERTS ON (project_id, finding_id), WHICH IS D-79's TEETH AT THE JUDGMENT LAYER: a
        team that re-triages a decision it already took keeps ONE row, re-triageable, never a second.
        The finding is AGED out of that team's open list and is deleted from nothing. */
-    if (scoped) {
+    /* `scoped` holds here: the instance arm has answered above */
+    {
       const gate = viewerPredicate(viewer);
       const row = this.#one(
         `SELECT b.bundle_id, b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
@@ -2902,12 +2986,13 @@ export class Queue {
    *  question, as this arm recorded it: the state of the one decision kept for (`project`, `question`), the question's
    *  own id sent as `finding`, else null. It reads that one row and no other project's, so what it answers never depends
    *  on how many projects draw on the question. Registered with `investigation` at start (`queueOf`). Never throws. */
+  /** @param {{project?: unknown, question?: unknown}} [args] @returns {string | null} */
   projectDisposition({ project, question } = {}) {
     const p = typeof project === "string" ? project.trim() : "";
     const q = typeof question === "string" ? question.trim() : "";
     if (!p || !q) return null;
     try {
-      const r = this.#one(`SELECT state FROM finding_dispositions WHERE project_id=? AND finding_id=?`, p, q);
+      const r = /** @type {{state: string} | null} */ (this.#one(`SELECT state FROM finding_dispositions WHERE project_id=? AND finding_id=?`, p, q));
       return r && (r.state === "deferred" || r.state === "dismissed") ? r.state : null;
     } catch { return null; }
   }
@@ -2918,26 +3003,31 @@ export class Queue {
    *  (the caller's `{sql, args}`, or null) left out: `findingDispositions` by `project_id`, `queueState` by `case_id`;
    *  `queueItemMutes` names no bundle and is counted whole. A figure that cannot be read is null, never zero.
    *  Synchronous; writes nothing; never throws. The `tasks` figure is `tasks`' (its R5; N363). */
+  /** @param {Hid | null} [hid] @returns {QueueCounts} */
   counts(hid = null) {
     const h = hid && typeof hid === "object" && typeof hid.sql === "string" && Array.isArray(hid.args) ? hid : null;
+    /** @param {string} t @param {...string} keys @returns {number | null} */
     const c = (t, ...keys) => {
       try {
         const conds = h ? keys.map((k) => `COALESCE(${k}, '') NOT IN ${h.sql}`) : [];
         const args = h ? keys.flatMap(() => h.args) : [];
-        const n = Number(this.#one(`SELECT count(*) AS c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
-          ...args).c);
+        const n = Number(/** @type {{c: SqlValue}} */ (this.#one(`SELECT count(*) AS c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
+          ...args)).c);
         return Number.isFinite(n) ? n : null;
       } catch { return null; }
     };
     return { findingDispositions: c("finding_dispositions", "project_id"),
              queueState: c("queue_state", "case_id"), queueItemMutes: c("queue_item_mutes") };
   }
+  /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["findingDispositions", "queueState", "queueItemMutes"]);
 
   static PER_ITEM_MAX = PER_ITEM_MAX;   /* affordances.mjs: ONE number, published as set_acts[].max_items */
+  /** @param {string} act @param {unknown} body @param {{readonly [field: string]: unknown}} stamped @param {(b: DisposeAsk) => DisposeAnswer} one */
   #perItem(act, body, stamped, one) {
     const a = PER_ITEM_ACTS.find((x) => x.id === act);
-    return perItem(act, body, stamped, one, { itemKeys: a && a.item_keys, sharedKeys: a && a.shared_keys });
+    /* an absent row hands none, which `perItem` reads as null */
+    return perItem(act, body, stamped, one, { itemKeys: a ? a.item_keys : null, sharedKeys: a ? a.shared_keys : null });
   }
 
   /* ------------------------------------------------------------------ the scheduler consumer (R22)
@@ -2945,24 +3035,32 @@ export class Queue {
 
   /** R22: the `queue-renotify` consumer: due when a snooze has expired, waking at the earliest future one; it writes
    *  nothing. */
+  /** @returns {RenotifyConsumer} */
   renotifyConsumer() {
     return { name: "queue-renotify", key: "queuerenotify",
-      due:  (now) => this.#queueRenotifyExpired(now) > 0 ? now : null,
-      wake: (now) => this.#queueRenotifyWake(now),
-      tick: (now) => ({ queuerenotify: { expired: this.#queueRenotifyExpired(now),
+      due:  (/** @type {number} */ now) => this.#queueRenotifyExpired(now) > 0 ? now : null,
+      wake: (/** @type {number} */ now) => this.#queueRenotifyWake(now),
+      tick: (/** @type {number} */ now) => ({ queuerenotify: { expired: this.#queueRenotifyExpired(now),
                                          next: this.#queueRenotifyWake(now) } }) };
   }
 }
 
-const OF = new WeakMap();
+/** @type {WeakMap<object, Queue>} */
+const OF = new WeakMap([]);
+
+/* K61: the storage a queue is kept for: a Durable Object state's, or the storage itself handed in its place. The second arm
+   is left unstated: the host this module states (`QueueHost`) always holds a storage, which is what its providers take (ARCH,
+   "A user states the host its providers accept"); removing the arm is a behaviour correction, not this conversion's. */
+const storageOf = (ctx) => (ctx && ctx.storage ? ctx.storage : ctx);
 
 /** K61: the one queue instance for this Durable Object's storage (`ctx`, or the storage itself); a later caller's `now`
  *  is adopted or refused (R53), its other deps are those of the first caller. On first reaching it,
  *  its three tables are declared to record-core's purge (R36) and its three figures registered with record-core's
  *  counts (R42), and, unless `deps.start` is false, its `queue-renotify` consumer is registered (R22). The inbox's
  *  registrations (the drain, the grammar, the TASK seed, its figure) are `tasks`' (N363, draft §3.3). */
+/** @param {QueueHost} ctx @param {QueueDeps | null} [deps] @returns {Queue} */
 export function queueOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = storageOf(ctx);
   let q = OF.get(storage);
   /* R53 (capture R90's rule): a later caller's clock is adopted when no caller supplied one, and refused when it is
      another function than the one a caller did; judged before anything else, so a refused call changes nothing. */
@@ -2973,7 +3071,8 @@ export function queueOf(ctx, deps = {}) {
     q.adoptClock(deps.now);
   }
   if (!q) {
-    q = new Queue({ host: ctx, storage, deps: { ...(deps || {}) } });
+    const made = new Queue({ host: ctx, storage, deps: { ...(deps || {}) } });
+    q = made;
     OF.set(storage, q);
     const record = (deps && deps.record) || recordOf(ctx);
     record.declarePurge("queue", [
@@ -2982,17 +3081,17 @@ export function queueOf(ctx, deps = {}) {
       { name: "finding_dispositions", keys: [] },
     ]);
     /* R42 (N342): the three figures `op=stats` and purge's proof read (record-core R63). */
-    record.registerCounts("queue", [...Queue.COUNT_KEYS], (hid) => q.counts(hid));
+    record.registerCounts("queue", [...Queue.COUNT_KEYS], (hid) => made.counts(hid));
     if (!deps || deps.start !== false) {
       const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
-      scheduler.register("queue", q.renotifyConsumer());
+      scheduler.register("queue", made.renotifyConsumer());
     }
     /* R27 (K2523; investigation R2): the project arm's read of a question's own set-aside, registered once with
        `investigation` (earlier, K31's pattern), so a milestone waiting on a question this project deferred or dismissed
        reads stuck. With the scheduler's registration, or whenever a caller hands `investigation` in. */
     if (!deps || deps.start !== false || deps.investigation) {
       const investigation = (deps && deps.investigation) || investigationOf(ctx);
-      const r = investigation.registerProjectDisposition("queue", (a) => q.projectDisposition(a));
+      const r = investigation.registerProjectDisposition("queue", (a) => made.projectDisposition(a));
       if (r && r.ok === false) throw new Error(`queue: registerProjectDisposition refused: ${r.reason || r.code}`);
     }
   }
@@ -3003,8 +3102,10 @@ export function queueOf(ctx, deps = {}) {
    them in, plane R5, and control-plane's `dispatch` answers every store request over it). `member`, `viewer` and
    `identity` are the control plane's stamps, read from the URL AFTER the body spread so a body never supplies one
    (R37); the decider and the actor ride in the body, stamped there by the control plane. */
+/** @param {Queue} q @param {OpsUrl} url @param {{readonly [field: string]: unknown} | null | undefined} body the request's body, the act's fields
+ *  @returns {QueueOps} */
 export function queueOps(q, url, body) {
-  const s = (k) => url.searchParams.get(k);
+  const s = (/** @type {string} */ k) => url.searchParams.get(k);
   return {
     /* R53 (N983): judged at this module's clock; a `now` in the query or the body is never read. */
     queue: () => q.queueFeed({ member: s("member"), viewer: s("viewer"), limit: s("limit"), sort: s("sort"),
@@ -3020,15 +3121,22 @@ export function queueOps(q, url, body) {
  *  refusal is passed through with status 400; an answer has every option decorated, so an option equals the act
  *  `op=affordances` publishes for that subject. It attaches no vocabularies: `op=affordances` publishes them once, and
  *  the app reads them there (K1717, K1863). Pure; never throws on a well-formed answer. */
+/** @param {QueueFeedAnswer | null | undefined} r the store's answer to `op=queue` @param {{gate?: unknown}} [opts] the control plane's act gate
+ *  @returns {QueueAnswered} */
 export function queueAnswer(r, { gate } = {}) {
   if (!r || r.ok !== true) return { status: 400, refusal: r };
   /* R55, R59, R61: the muted list, what a member answered and the set-aside findings are each the answer in place of the
      feed: they have no items to decorate. R93: nor has the count. */
-  if (Array.isArray(r.muted) || Array.isArray(r.answered) || Array.isArray(r.aside) || (typeof r.count === "number" && !Array.isArray(r.items)))
+  if (("muted" in r && Array.isArray(r.muted)) || ("answered" in r && Array.isArray(r.answered)) || ("aside" in r && Array.isArray(r.aside))
+      || ("count" in r && typeof r.count === "number" && !("items" in r && Array.isArray(r.items))))
     return { status: 200, result: r };
   return { status: 200, result: {
     ...r,
-    items: (r.items || []).map((i) => ({ ...i, options: (i.options || []).map((a) => decorate(a, gate)) })),
+    items: (("items" in r && r.items) || []).map((i) => {
+      /** @type {QueueOption[]} each as `affordances.decorate` makes it over the gate */
+      const options = (i.options || []).map((a) => decorate(a, gate));
+      return { ...i, options };
+    }),
   } };
 }
 
@@ -3039,6 +3147,7 @@ export function queueAnswer(r, { gate } = {}) {
    in-plane callers and tests send. A SET (`items`, queue-states' set arm) names each item's identity in its own item, so `items`
    satisfies the two identity groups; the disposition and the reason stay top-level, because the set shares them onto every item
    (`#perItem`). */
+/** @type {Readonly<{proposedispose: QueueDeclaredOp, queuemute: QueueDeclaredOp, queuesnooze: QueueDeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   proposedispose: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: localize("queue.declared.proposedispose", "ages a DERIVED proposal, keyed by (progression, stage) — not a bundle"),
     fields: { accepts: ["items","key","progressionKey","stageKey","project","finding","kind","to","state","reason","definitionVersion"],
