@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6157,
+      "bytes": 6367,
       "header": null,
-      "lines": 57,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
@@ -410,6 +410,16 @@
           "subject": "ai-runs counts usage on the store's clock —",
           "line": 57,
           "key": "process/decisions/arch.md§ai runs counts usage on the store s"
+        },
+        {
+          "subject": "reading-pipeline's memory test samples what is held —",
+          "line": 58,
+          "key": "process/decisions/arch.md§reading pipeline s memory test samples what is"
+        },
+        {
+          "subject": "journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md",
+          "line": 59,
+          "key": "process/decisions/arch.md§journey check s conversion corrections arch journey check"
         }
       ]
     },
@@ -465,7 +475,7 @@
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1367,
+      "bytes": 2522,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -702,6 +712,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/journey-check-s-conversion-corrections.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1552,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "journey-check's conversion corrections",
+          "line": 1,
+          "key": "journey-check's conversion corrections"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/language-facilities-the-tool-leaves-unclassified.md",
       "group": "record-arch",
       "kind": "subject",
@@ -810,6 +836,22 @@
           "subject": "Reaches upward by path, and the test runners",
           "line": 1,
           "key": "Reaches upward by path, and the test runners"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/reading-pipeline-s-memory-test-samples-what-is-held.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1259,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "reading-pipeline's memory test samples what is held",
+          "line": 1,
+          "key": "reading-pipeline's memory test samples what is held"
         }
       ]
     },
@@ -1624,9 +1666,9 @@
       "path": "process/decisions/owner/model-and-effort.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 1007,
+      "bytes": 1211,
       "header": null,
-      "lines": 4,
+      "lines": 5,
       "last_section": null,
       "homes": [
         {
@@ -1656,9 +1698,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15896,
+      "bytes": 16848,
       "header": null,
-      "lines": 53,
+      "lines": 55,
       "last_section": null,
       "homes": [
         {
@@ -1720,9 +1762,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 8228,
+      "bytes": 8893,
       "header": null,
-      "lines": 32,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {

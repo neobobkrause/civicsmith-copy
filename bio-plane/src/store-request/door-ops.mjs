@@ -105,6 +105,10 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
 /** The pack's part of the `agentpack` answer: the fences, and the rendered pack or, where it could not be rendered, why.
  *  @typedef {{fences: MachineFence[], pack: Pack | null, pack_absent?: string | null}} PackServed */
 
+/* Handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"; ARCH #77 to store-request #6):
+   `draftCheckOp`'s `store`, stated `StoreCall` (any answer), handed to signin-door's `tokenRefusedSeen`, which states `AskStore` (an answer of its own
+   `StoreAnswer`). The two wait on signin-door and answer-envelope stating one kind for a store's answer. */
+const unstated = (v) => v;
 /** @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => !!v && typeof v === "object";
 /** @param {unknown} v @returns {v is Members} */
@@ -211,7 +215,7 @@ export async function draftCheckOp({ op, stub, viaSession, sessMember, session, 
   let drafted = null;
   try { drafted = await res.json(); } catch { drafted = null; }
   if (!isMembers(drafted)) return storeSilent(op);
-  await tokenRefusedSeen({ member: by, answer: drafted, store });
+  await tokenRefusedSeen({ member: by, answer: drafted, store: unstated(store) });
   if (drafted.ok === true)
     await doAnswer(stub.fetch(new Request(`http://do/askusage?viewer=${encodeURIComponent(String(viewer))}`, { method: "POST",
       headers: { "content-type": "application/json" },

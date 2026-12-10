@@ -55,3 +55,5 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - The earlier process's one-off scripts leave the reader — arch/the-earlier-process-s-one-off-scripts-leave-the-reader.md
 - The Document screen's names section and its "Find the people" act — arch/the-document-screen-s-names-section-and-its-resolve-act.md
 - ai-runs counts usage on the store's clock — arch/ai-runs-counts-usage-on-the-store-s-clock.md
+- reading-pipeline's memory test samples what is held — arch/reading-pipeline-s-memory-test-samples-what-is-held.md
+- journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md

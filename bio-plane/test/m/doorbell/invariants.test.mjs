@@ -126,6 +126,7 @@ const doAnswer = async (res) => {
     ? out.correlation : undefined;
   return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
 };
+/** The store-silence refusal, as capture's `relayUnanswered` calls it. @param {string} op @param {string | null} [correlation] */
 const storeSilent = (op, correlation = undefined) =>
   json({ ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer", correlation }, 502);
 const storeRefusal = (out, extra = {}) => json({ ...out.reply.body, ...extra }, out.reply.status);

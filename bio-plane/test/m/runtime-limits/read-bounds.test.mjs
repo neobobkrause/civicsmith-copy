@@ -293,6 +293,16 @@ test("R35: the six rows (provenance part_verify_bytes 8 MiB, acquisition odf_dig
   }
 });
 
+test("R30: the row doorbell quotes (doorbell knock_bytes, 8 MiB) holds one figure in all three columns, and boundOf and statement answer it (R31)", () => {
+  const n = 8 * MiB;
+  const row = READ_BOUNDS.doorbell?.knock_bytes;
+  assert.ok(row, "doorbell/knock_bytes");
+  assert.deepEqual({ standard: row.standard, alpha: row.alpha, protective: row.protective }, { standard: n, alpha: n, protective: n });
+  assert.equal(row.key, "limit.doorbell.knock_bytes");
+  assert.equal(boundOf("doorbell", "knock_bytes"), n);
+  assert.deepEqual(statement("doorbell", "knock_bytes", n + 1), { size: n + 1, bound: n, key: "limit.doorbell.knock_bytes" });
+});
+
 /* the one declaration of the whole-read row by a document's kind (K4965; R36) */
 test("R36: wholeReadRow(kind) gives pdf, csv and text their own bytes row, every other kind or none the whole-load row pdf.bytes, and boundOf of the row is its active figure", () => {
   /** @type {Array<[unknown, [string, string]]>} */
