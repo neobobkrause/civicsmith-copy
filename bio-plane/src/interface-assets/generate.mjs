@@ -24,18 +24,29 @@ const MOCK_ONLY = ["mk-device", "mk-scaler", "mk-mockctl", "mk-osprompt", "vtabs
 const PAGE_OWN = ["anat", "asfig", "viewer", "vlist"];
 const EXCLUDED = new Set([...MOCK_ONLY, ...PAGE_OWN]);
 
-/* The page's one <style>, its {{…}} placeholders (where the page inlines the faces and the stylesheet) removed. */
+/**
+ * The page's one <style>, its {{…}} placeholders (where the page inlines the faces and the stylesheet) removed (R7).
+ * @param {string} html the page's text
+ * @returns {string}
+ * @throws {Error} when the page holds no <style>
+ */
 export function pageStyle(html) {
   const m = /<style>([\s\S]*?)<\/style>/.exec(html);
   if (!m) throw new Error("page.src.html: no <style>");
-  return m[1].replace(/\{\{[A-Z_]+\}\}/g, "");
+  return (m[1] ?? "").replace(/\{\{[A-Z_]+\}\}/g, "");
 }
+
+/** @typedef {{ prelude: string, block: string }} CssItem a rule's or a block at-rule's prelude and block */
+/** @typedef {{ phone: boolean, sel: string }} Carried a carried selector, and whether it was a phone rule's */
 
 /* A stylesheet's top-level items: {prelude, block} for a rule or an at-rule with a block. Comments are dropped; strings
    are kept whole, so a brace or a comma inside one never splits. */
+/** @param {string} css @returns {CssItem[]} */
 function items(css) {
+  /** @type {CssItem[]} */
   const out = [];
   let i = 0, prelude = "";
+  /** @param {number} j @returns {number} */
   const skipString = (j) => { const q = css[j]; j++; while (j < css.length && css[j] !== q) j += css[j] === "\\" ? 2 : 1; return j + 1; };
   while (i < css.length) {
     const c = css[i];
@@ -61,9 +72,13 @@ function items(css) {
 }
 
 /* A selector list split at its top-level commas (never inside (), [] or a string). */
+/** @param {string} prelude @returns {string[]} */
 function selectors(prelude) {
+  /** @type {string[]} */
   const out = [];
-  let depth = 0, cur = "", q = null;
+  let depth = 0, cur = "";
+  /** @type {string | null} */
+  let q = null;
   for (const c of prelude) {
     if (q) { cur += c; if (c === q) q = null; continue; }
     if (c === '"' || c === "'") q = c;
@@ -76,9 +91,11 @@ function selectors(prelude) {
   return out;
 }
 
-const classes = (sel) => [...sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
+/** @param {string} sel @returns {string[]} */
+const classes = (sel) => [...sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1] ?? "");
 /* R7: a selector is carried when it names an mk- or cs- class, or one of PRODUCT's, and no mock-only or page class;
    `.mk-page` becomes `.cs-frame`, and a phone rule's prefix PHONE_WEIGHT. Answers {phone, sel} or null. */
+/** @param {string} sel @returns {Carried | null} */
 function carry(sel) {
   const phone = sel.startsWith(PHONE);
   const rest = phone ? sel.slice(PHONE.length).trim() : sel;
@@ -88,23 +105,42 @@ function carry(sel) {
   return { phone, sel: phone ? PHONE_WEIGHT + out : out };
 }
 
+/** The selectors when every one is carried, else null. @param {(Carried | null)[]} s @returns {Carried[] | null} */
+function allCarried(s) {
+  /** @type {Carried[]} */
+  const out = [];
+  for (const x of s) { if (!x) return null; out.push(x); }
+  return out;
+}
+
+/** @param {string} block @returns {string} */
 const decls = (block) => block.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
 
 /* R7: shell.css from the page's <style>: the product rules in source order, then every rule written under the phone
    frame inside the 760 px query, its prefix PHONE_WEIGHT. A rule whose selectors are not all carried is not carried; a
    rule mixing phone and other selectors is carried as one rule of each. An @media block keeps its carried rules. */
+/**
+ * @param {string} html the design page's text
+ * @returns {string} shell.css's text
+ * @throws {Error} when the page holds no <style>
+ */
 export function shellCss(html) {
-  const general = [], phone = [];
+  /** @type {string[]} */
+  const general = [];
+  /** @type {string[]} */
+  const phone = [];
   for (const it of items(pageStyle(html))) {
     if (it.prelude.startsWith("@media")) {
-      const inner = items(it.block).map((r) => ({ r, s: selectors(r.prelude).map(carry) }))
-        .filter(({ s }) => s.every((x) => x && !x.phone)).map(({ r, s }) => `  ${s.map((x) => x.sel).join(", ")} { ${decls(r.block)} }`);
+      const inner = items(it.block).flatMap((r) => {
+        const s = allCarried(selectors(r.prelude).map(carry));
+        return s && s.every((x) => !x.phone) ? [`  ${s.map((x) => x.sel).join(", ")} { ${decls(r.block)} }`] : [];
+      });
       if (inner.length) general.push(`${it.prelude} {\n${inner.join("\n")}\n}`);
       continue;
     }
     if (it.prelude.startsWith("@")) continue;
-    const s = selectors(it.prelude).map(carry);
-    if (!s.length || s.some((x) => !x)) continue;
+    const s = allCarried(selectors(it.prelude).map(carry));
+    if (!s || !s.length) continue;
     const body = decls(it.block);
     const plain = s.filter((x) => !x.phone), ph = s.filter((x) => x.phone);
     if (plain.length) general.push(`${plain.map((x) => x.sel).join(", ")} { ${body} }`);
@@ -118,8 +154,11 @@ export function shellCss(html) {
 function main() {
   const HERE = dirname(fileURLToPath(import.meta.url));
   const ROOT = join(HERE, "../../..");
+  /** @param {string[]} args @returns {Buffer} */
   const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
+  /** @param {string} path @returns {Buffer} */
   const at = (path) => git(["show", `${COMMIT}:${path}`]);
+  /** @param {string} path @returns {Buffer} */
   const show = (path) => at(`${DIR}/${path}`);
 
   const faces = git(["ls-tree", "--name-only", `${COMMIT}`, `${DIR}/fonts/`]).toString("utf8").split("\n")
@@ -129,15 +168,19 @@ function main() {
   const css = show("civicsmith.css").toString("utf8")
     + show("faces.css").toString("utf8").replace(/url\("fonts\/([^"]+)"\)/g, 'url("/app/assets/fonts/$1")');
   const lit = JSON.stringify;
+  /** @param {string} type @param {string} body @returns {string} */
   const plain = (type, body) => `Object.freeze({ type: ${lit(type)}, body: ${lit(body)} })`;
+  /** @param {string} name @param {string} code @returns {[string, string]} */
+  const entry = (name, code) => [name, code];
+  /** @type {[string, string][]} */
   const entries = [
     ["civicsmith.css", plain("text/css", css)],
     ["shell.css", plain("text/css", shellCss(at(PAGE).toString("utf8")))],
     ["icons.svg", plain("image/svg+xml", show("icons.svg").toString("utf8"))],
     // R6: a face's base64 is a literal inside its own function, compiled and evaluated only when its body is read.
-    ...faces.map((f) => [`fonts/${f}`, `face(() => ${lit(show(`fonts/${f}`).toString("base64"))})`]),
+    ...faces.map((f) => entry(`fonts/${f}`, `face(() => ${lit(show(`fonts/${f}`).toString("base64"))})`)),
     ...["source-serif-4", "source-sans-3", "source-code-pro"].map((n) =>
-      [`fonts/OFL-${n}.txt`, plain("text/plain", show(`fonts/OFL-${n}.txt`).toString("utf8"))]),
+      entry(`fonts/OFL-${n}.txt`, plain("text/plain", show(`fonts/OFL-${n}.txt`).toString("utf8")))),
   ];
 
   const out = `/* GENERATED: do not edit by hand. interface-assets R1–R10 (DEC-138; N897 (1); N559; N1039; K3254): the visual
@@ -147,8 +190,24 @@ function main() {
    never parsed in the global scope (R6). The map and each entry are frozen (R3); the module imports nothing (R4).
    Written by generate.mjs beside this file; bio-plane/test/m/interface-assets/assets.test.mjs checks every entry
    byte for byte against git. */
+/**
+ * One published file (R1): its media type and its body, a face's bytes as base64.
+ * @typedef {Object} AssetFile
+ * @property {"text/css" | "image/svg+xml" | "font/woff2" | "text/plain"} type
+ * @property {string} body the file's text, or a face's bytes as base64 where \`encoding\` says so
+ * @property {"base64"} [encoding] on a face only
+ */
+/**
+ * The published files by name (R1, R7), the map and each file frozen (R3).
+ * @typedef {Readonly<{
+${entries.map(([name]) => ` *   ${lit(name)}: Readonly<AssetFile>,`).join("\n")}
+ * }>} AssetFiles
+ */
+/** @type {string} the design commit the files are read at (R1, R10) */
 export const ASSETS_COMMIT = ${lit(COMMIT)};
+/** @type {(read: () => string) => Readonly<AssetFile>} a face whose base64 is built on its first read (R6) */
 const face = (read) => Object.freeze({ type: "font/woff2", encoding: "base64", get body() { return read(); } });
+/** @type {AssetFiles} */
 export const ASSET_FILES = Object.freeze({
 ${entries.map(([name, e]) => `  ${lit(name)}: ${e},`).join("\n")}
 });
