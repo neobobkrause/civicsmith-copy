@@ -602,11 +602,17 @@ test("R10: no verifying call creates or changes a file, fresh or stale, installe
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("R10: verifying the repository's own fleet writes nothing", async () => {
-  const m = present(discoverMembers().find((x) => x.name === "agent-worker"));
+test("R10, R46: verifying the repository's own fleet writes nothing, and two builds of it from one checkout give the same bytes", async () => {
+  const listed = present(discoverMembers().find((x) => x.name === "agent-worker"));
+  const bundle = listed.bundle;
+  if (!bundle) throw new Error("agent-worker declares no bundle");
+  const m = { ...listed, bundle };
   const before = snapshot(m.abs);
-  const { manifest, committed } = verifyStatic(m);
-  if (freshBuildRunnable(m, given(manifest)).runnable) await verifyFresh(m, given(committed));
+  /* R46: the comparand is a fresh build of the checkout, never a committed bundle. */
+  const built = await buildMember(m, { write: false });
+  const again = await verifyFresh(listed, built.bytes);
+  assert.equal(again.checked, true, again.reason ?? "");
+  assert.equal(Buffer.compare(present(again.built ?? undefined).bytes, built.bytes), 0, "a second build gives the same bytes");
   assert.deepEqual(snapshot(m.abs), before);
 });
 
