@@ -53,6 +53,36 @@ import { verifySshsig, NS_RELEASE } from "../../bio-plane/src/sshsig.mjs";
    so is the block on who controls the copy, which the claim page shows in the same words (instance-setup R47). */
 import { GROUP_SLUG_RE, hostingControlBlock } from "../../bio-plane/src/setup-fleet.mjs";
 
+/**
+ * The progress page's writer (`streamPage`): each member streams one script into the page; `body` is the run's choices with
+ * `extra` beside them, for an act that begins the run again.
+ * @typedef {{step: (id: string, label: string) => Promise<void>, ok: (id: string, label?: string) => Promise<void>,
+ *   no: (id: string, label?: string) => Promise<void>, fail: (said: string, d?: string, at?: string | null) => Promise<void>,
+ *   says: (text: string) => Promise<void>, wait: (text: string) => Promise<void>, done: (inner: string) => Promise<void>,
+ *   retry: (label: string) => Promise<void> | undefined, body: (extra?: BeginBody) => BeginBody}} Emit
+ */
+/**
+ * A run's choices, as a new `POST /begin` carries them to begin the run again (R71, R84); never a credential.
+ * @typedef {{slug?: string, mode?: string, lock?: string, account?: string, subdomain?: string, version?: string,
+ *   alongside?: boolean, profiles?: readonly string[], securityVpc?: string, typed?: string}} BeginBody
+ */
+/**
+ * The run's choices as `POST /begin` wrote them into its cookie (this module's own channel), and the run's place on the
+ * account's lock, which `/callback` sets before the run begins.
+ * @typedef {{v: string, s: string, slug: string, mode: string, t: number, ai?: string, p?: readonly string[], sl?: string,
+ *   ac?: string, sd?: string, vpc?: string, r?: string, al?: 1, ty?: string, lk?: string, lock: RunLock}} Saved
+ */
+/** The run's own id on the account's lock, and the run it continues. @typedef {{id: string, again: string | null}} RunLock */
+/** A wait on Cloudflare, drawn as it begins (`waited`, seconds so far, is 0 then; `bound`, the seconds it may last).
+ *  @typedef {(waited: number, bound: number) => Promise<void>} OnWait */
+/** What `POST /begin` is sent, as the installer's pages send it (each value is checked before it is kept). @typedef {{mode?: unknown,
+ *  slug?: unknown, version?: unknown, typed?: unknown, instanceAi?: unknown, profiles?: unknown, securityVpc?: unknown, account?: unknown,
+ *  subdomain?: unknown, alongside?: unknown, lock?: unknown}} BeginRequest */
+/** One check of the finished panel: its state and its line. @typedef {{r: "ok" | "no" | "und", text: string}} Check */
+/** What a run holds to let the account's lock go when it ends. @typedef {{drop: (() => Promise<void>) | null}} Guard */
+/** @import { ReadyStop } from "./ready.mjs" */
+/** A part the release installed, and its version. @typedef {{name: string, version: string}} PartRow */
+
 export const CFG = {
   CLIENT_ID: "1c2fdba3fc71cf88d26fcd7b90df95de",
   AUTHORIZE: "https://dash.cloudflare.com/oauth2/auth",
@@ -100,9 +130,12 @@ async function fetchRepoManifest() {
    the Blob and never read whole by the engine (`arrayBuffer()` holds the chunks and then their concatenation). Chunks are folded
    into the Blob a few MB at a time, so the pending pieces are few. `take` answers `{blob, sha}`. */
 const BLOB_TYPE = "application/javascript+module", BLOB_STEP = 1 << 22;
+/** @param {ReadableStream<Uint8Array>} stream @returns {Promise<{blob: Blob, sha: string}>} */
 async function blobOf(stream) {
   const sha = new Sha256(), reader = stream.getReader();
-  let blob = new Blob([], { type: BLOB_TYPE }), pending = [], held = 0;
+  let blob = new Blob([], { type: BLOB_TYPE }), held = 0;
+  /** @type {Uint8Array[]} */
+  let pending = [];
   const fold = () => { if (pending.length) blob = new Blob([blob, ...pending], { type: BLOB_TYPE }); pending = []; held = 0; };
   for (let r = await reader.read(); !r.done; r = await reader.read()) {
     sha.update(r.value); pending.push(r.value); held += r.value.length;
@@ -115,22 +148,16 @@ async function fetchRepoAsset(man) {
   const ra = await fetch(CFG.RELEASE_LATEST + "/" + (man.asset || "bio-plane.bundled.mjs"), { redirect: "follow", headers: relHeaders });
   if (!ra.ok) throw new Error("asset http " + ra.status);
   const { blob, sha: got } = await blobOf(ra.body ?? new Blob([]).stream());
-  if (got !== man.sha256) {
-    const e = new Error("integrity"); e.integrity = true; throw e;
-  }
+  if (got !== man.sha256) throw Object.assign(new Error("integrity"), { integrity: true });
   /* What is read from the verified bytes (R20's limits, R15's build fields, the signature) is read from one view of the Blob,
      made now and let go at the end of this function, so the release is held as the Blob and, for this moment only, as the view
      (the signature check takes its message whole). They are never decoded into a string (a 29 MB module with a few non-Latin-1
      characters is a 58 MB string). */
   const bytes = new Uint8Array(await blob.arrayBuffer());
   if (ARMED_SIGNERS.length) {
-    if (typeof man.sig !== "string" || !man.sig.trim()) {
-      const e = new Error("unsigned"); e.unsigned = true; throw e;
-    }
+    if (typeof man.sig !== "string" || !man.sig.trim()) throw Object.assign(new Error("unsigned"), { unsigned: true });
     const v = await verifySshsig(man.sig, bytes, NS_RELEASE, ARMED_SIGNERS);
-    if (!v.ok) {
-      const e = new Error("signature"); e.signature = true; e.reason = v.reason; throw e;
-    }
+    if (!v.ok) throw Object.assign(new Error("signature"), { signature: true, reason: v.reason });
   }
   return { blob, sha: got, limits: planeLimits(bytes), capable: reportsBuilds(bytes) };
 }
@@ -155,6 +182,7 @@ async function unpackBuiltIn() {
   if (sha !== RELEASE_MANIFEST.sha256) throw new Error("the built-in release does not expand to the release that was signed");
   return blob;
 }
+/** @type {Promise<Blob> | null} */
 let builtInBlob = null;
 async function builtInRelease() {
   builtInBlob ??= unpackBuiltIn().catch((e) => { builtInBlob = null; throw e; });
@@ -170,6 +198,7 @@ const builtInBase = (repoMan) => (repoMan && String(repoMan.version) === RELEASE
    repository and always has its built-in copy to stand on. It never installs
    anything that failed verification, and it always says which copy it used
    and why, in words a person can act on. */
+/** @param {Emit} emit */
 async function selectRelease(emit) {
   await emit.step("rel", word("installer.step.release.install"));
   /* The manifest travels with the selection (IC-82): the fleet half reads
@@ -220,8 +249,10 @@ async function selectRelease(emit) {
    against ARMED_SIGNERS, which are `signatures`' RELEASE_KEYS, R43) and to R20's (it states its limits). R8's "newer than the
    built-in" does not choose: V does. A release of any other version, or one failing a check, is not installed, and the answer
    says why in words; nothing is uploaded. Answers `{version, blob, capable, sha?, from, man, limits}` like selectRelease, or `{stop}`. */
+/** @param {Emit} emit @param {string | undefined} V the version the cookie names (`/callback` checked it) */
 async function selectChosen(emit, V) {
   await emit.step("rel", word("installer.step.release.update", { version: V }));
+  /** @param {string} said */
   const stop = (said) => { emit.no("rel"); return { stop: said }; };
   const unlimited = (lim) => stop(lim.why === "none" ? word("installer.update.stopped.nolimits", { version: V }) : word("installer.update.stopped.badlimits", { version: V }));
   let man = null, unreachable = false;
@@ -254,21 +285,28 @@ async function selectChosen(emit, V) {
 /* ------------------------------------------------------------------ utils */
 
 const enc = new TextEncoder();
+/** @param {string} s */
 const s256 = async (s) => b64url(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 
+/** @typedef {{readonly [name: string]: string}} SetCookie the headers a route adds to its answer (its cookie) */
+/** @param {unknown} o @param {number} [status] @param {SetCookie} [headers] */
 const json = (o, status = 200, headers = {}) =>
   new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", ...headers } });
+/** @param {string} s @param {number} [status] @param {SetCookie} [headers] */
 const html = (s, status = 200, headers = {}) =>
   new Response(s, { status, headers: { "content-type": "text/html; charset=utf-8", ...headers } });
 
 /* Only what the browser will render as text gets escaped. Secrets we
    generate are base64url and need no escaping, but error detail from the
    management API is arbitrary text and goes through here. */
+/** @param {unknown} s */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+/** @param {unknown} s */
 const slugOk = (s) => typeof s === "string" && GROUP_SLUG_RE.test(s) && s !== "newgroup";
 
+/** @param {Request} req @param {string} name */
 const readCookie = (req, name) => {
   const raw = req.headers.get("cookie") || "";
   for (const part of raw.split(/;\s*/)) {
@@ -277,6 +315,7 @@ const readCookie = (req, name) => {
   }
   return null;
 };
+/** @param {string} v @param {number} maxAge */
 const setCookie = (v, maxAge) =>
   `${CFG.COOKIE}=${v}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 
@@ -285,6 +324,7 @@ const setCookie = (v, maxAge) =>
 /* R66, R71 (F4, F6): the sign-in's token exchange waits out what waiting can mend, as every call to Cloudflare does: a 429 or a
    5xx or a dropped connection backs off within the bound (a wait is drawn through `onWait`), and what is still failing at the
    bound is a lasting failure, named. An answer that refuses the code is the stop it always was. */
+/** @param {string} code @param {string} verifier @param {OnWait | null} [onWait] */
 async function exchange(code, verifier, onWait = null) {
   const body = new URLSearchParams({
     grant_type: "authorization_code", code, redirect_uri: CFG.REDIRECT,
@@ -323,6 +363,7 @@ export const RETIRED_BINDINGS = Object.freeze([
 ]);
 const HELD_CHOICES = new Set(PROFILE_CHOICES.map((p) => p.id));
 /* The refusal for a `profiles` value /begin cannot bind, or null. */
+/** @param {unknown} v @param {unknown} mode */
 function profilesRefusal(v, mode) {
   if (v === undefined) return null;
   if (mode === "update") return word("installer.profiles.refused.update");
@@ -349,6 +390,7 @@ const UNDETERMINED_BUILDS = word("installer.verify.undetermined");
 const STATE_WORD = Object.freeze({ go: word("installer.state.go"), ok: word("installer.state.ok"), no: word("installer.state.no") });
 /* R69: how long a progress page may hear nothing before it says the run stopped (longer than the 5-minute wait it draws for Cloudflare). */
 const STREAM_QUIET_MS = 8 * 60e3;
+/** @param {string} title @param {string} slug @param {string | null} [retry] */
 function progressShell(title, slug, retry = null) {
   return `${pageHead(title, { noindex: true })}
 <body class="cs"><main class="cs-frame ng">
@@ -408,17 +450,25 @@ window.addEventListener("load",lost);setInterval(()=>{if(!ended&&Date.now()-seen
 /* R19: every value streamed into a <script> is JSON with `<`, `>`, `&` and the two JavaScript line separators escaped,
    so text from the management API (an error message, an account's name) can never close the script element it rides
    in; the page then sets it as text, never as markup. */
+/** @param {unknown} v */
 const jsLit = (v) => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g,
   (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+/** @param {unknown} s */
 const jsStr = (s) => jsLit(String(s ?? ""));
 
+/** @param {SetCookie} headers @param {string} shell @param {(emit: Emit) => Promise<unknown>} run @param {BeginBody | null} [again] */
 function streamPage(headers, shell, run, again = null) {
+  /** @type {TransformStream<Uint8Array, Uint8Array>} */
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
+  /** @param {string} s */
   const write = (s) => w.write(enc.encode(s));
   /* R51: the line in progress, which a stop names. */
+  /** @type {Map<string, string>} */
   const lines = new Map();
+  /** @type {string | null} */
   let current = null;
+  /** @type {Emit} */
   const emit = {
     step: (id, label) => { lines.set(id, label); current = id;
       return write(`<script>step(${jsStr(id)},${jsStr(label)})</script>\n`); },
@@ -461,6 +511,7 @@ function streamPage(headers, shell, run, again = null) {
 
 /* R71 (F6): the one act of the page that asks for approval again: a new `POST /begin` carrying what the run was, after which
    the run continues from where it stopped. It carries the choices the run held, never a credential. */
+/** @param {BeginBody} body */
 function approvePanel(body) {
   const label = body.mode === "update" ? word("act.bootstrap.label.update") : word("act.bootstrap.label.install");
   return `<div class="ng-acts"><button class="cs-btn" data-tone="primary" data-begin="${esc(JSON.stringify(body))}">${esc(label)}</button></div><p class="err" id="begin-err" role="alert"></p>`;
@@ -468,6 +519,7 @@ function approvePanel(body) {
 
 /* R84 (6): the account of this run. One account is used; with several the founder chooses one by name (a new `POST /begin`
    carrying the choice, as every choice is) and nothing is touched meanwhile. Answers the account, or null after drawing the choice. */
+/** @param {Emit} emit @param {string | undefined} chosen */
 async function accountOf(emit, accts, chosen) {
   const pick = pickAccount(accts, chosen);
   if (pick.acct) { emit.ok("acct", word("installer.account.using", { account: pick.acct.name })); return pick.acct; }
@@ -477,6 +529,7 @@ async function accountOf(emit, accts, chosen) {
 }
 /* R84: a readiness stop, drawn as the install's stops are: one sentence and the way on; an unmet permission asks to approve again
    (R71); every other ends with "Check again", which begins the run again with the choices kept (`emit.retry`). */
+/** @param {Emit} emit @param {string} step @param {ReadyStop} stop */
 async function halt(emit, step, stop) {
   emit.no(step);
   if (stop.approveAgain) throw Object.assign(new Error(stop.said), { approveAgain: true, said: stop.said });
@@ -488,6 +541,7 @@ async function halt(emit, step, stop) {
 
 
 /* DIST-9: say which way the organisation `ai` credential went — never its value. */
+/** @param {Emit} emit @param {string} mode @param {boolean} carried */
 async function instanceAiNotice(emit, mode, carried) {
   await emit.step("ai", word("installer.step.aikey"));
   if (carried) return emit.ok("ai", word("installer.ai.given"));
@@ -497,6 +551,7 @@ async function instanceAiNotice(emit, mode, carried) {
 /* K1541, R36 and R17 (T36) on an update: the seal secret added only where none was held, and every retired binding an
    earlier installer left (RETIRED_BINDINGS: a team-wide Claude credential, the shared member key, the assistant choice)
    removed. Each outcome is said; an unread settings page is said as unread, never as "none". */
+/** @param {Emit} emit @param {Session} token @param {string} acct @param {string} slug @param {string | undefined} seal */
 async function accountSecretsNotice(emit, token, acct, slug, held, seal) {
   await emit.step("keys", word("installer.step.memberkeys"));
   if (!held) return emit.no("keys", word("installer.keys.unread"));
@@ -523,6 +578,7 @@ async function accountSecretsNotice(emit, token, acct, slug, held, seal) {
 /* R37 (T36; N721, DEC-172; K1957): the installer takes no choice about the assistant and binds no Claude credential
    (R36); the page says where its two settings are made, in the install page's own words (ui.mjs, ASSISTANT_OFFER). */
 export const ASSISTANT_OWN_ACCOUNTS = ASSISTANT_OFFER.replace(/\s+/g, " ").trim();
+/** @param {Emit} emit */
 async function assistantNotice(emit) {
   await emit.step("assist", word("installer.step.assistant"));
   emit.ok("assist", ASSISTANT_OWN_ACCOUNTS);
@@ -554,6 +610,7 @@ async function foreignContainers(api, names, release, loaded) {
   const [spaces, apps, scripts] = await Promise.all([listNamespaces(api), listApps(api), listScripts(api)]);
   const mine = new Map(spaces.filter((s) => s && (s.script === names.slug || memberScripts.has(s.script))).map((s) => [s.id, s]));
   const wanted = new Set((loaded?.members || []).flatMap((L) => (L.classes || []).map((c) => `${L.m.member}/${c.class_name}`)));
+  /** @type {string[]} */
   const retired = [];
   for (const a of apps) {
     const ns = a && a.durable_objects ? mine.get(a.durable_objects.namespace_id) : null;
@@ -580,6 +637,7 @@ async function foreignContainers(api, names, release, loaded) {
 
 /* R62, R63: what the account already holds, drawn: each copy by its own worker's answers (stored nowhere), and the installer's
    own counts where the worker states none. */
+/** @param {Session} token @param {string} acct @param {readonly string[]} memberNames @param {string | null} [only] @param {OnWait | null} [onWait] */
 async function describeHeld(token, acct, inv, memberNames, only = null, onWait = null) {
   const api = apiOf(token, acct);
   let prefix = null;
@@ -599,22 +657,27 @@ async function describeHeld(token, acct, inv, memberNames, only = null, onWait =
 
 /* ---------------------------------------------------------------- the install */
 
+/** @param {Emit} emit0 @param {string} code @param {Saved} saved */
 async function runInstall(emit0, code, saved) {
+  /** @type {Guard} */
   const guard = { drop: null };
   try { return await installRun(emit0, code, saved, guard); }
   finally { if (guard.drop) await guard.drop(); }
 }
 
+/** @param {Emit} emit0 @param {string} code @param {Saved} saved @param {Guard} guard */
 async function installRun(emit0, code, saved, guard) {
   const slug = saved.slug;
   const alongside = saved.al === 1;
   const names = namesFor(slug, SLUG_SCHEME);
   let token, scope, api;
   /* R66: a wait on Cloudflare is drawn once as it begins, and the lock (R69) is touched with it. */
+  /** @type {OnWait} */
   const onWait = async (waited) => {
     if (api) touchLock(api, saved.lock.id).catch(() => {});
     if (waited === 0) await emit0.wait(word("screen.install.progress.retrying", { minutes: WAIT_BOUND_MINUTES }));
   };
+  /** @type {Emit} */
   const emit = { ...emit0, step: async (id, label) => { if (api) await touchLock(api, saved.lock.id).catch(() => {}); return emit0.step(id, label); } };
 
   await emit.step("auth", word("installer.step.auth"));
@@ -716,6 +779,7 @@ async function installRun(emit0, code, saved, guard) {
   await emit.step("room", word("installer.step.room"));
   let registered = null;
   try {
+    /** @type {(() => Promise<ReadyStop | null>)[]} */
     const stops = [
       async () => containersStop(await containersState(api), {
         said: word("screen.install.stopped.plan") + " " + word("installer.install.stopped.plan.why"),
@@ -756,6 +820,7 @@ async function installRun(emit0, code, saved, guard) {
     throw e;
   }
   /* R74 (F11): an install that continues an unfinished copy meets the same check as an update, before it creates anything. */
+  /** @type {string[]} */
   let retiredParts = [];
   if (resumed) {
     try {
@@ -769,6 +834,7 @@ async function installRun(emit0, code, saved, guard) {
      live there. If storage cannot be created, nothing is installed, and the page explains the one Cloudflare prerequisite in
      plain terms. */
   await emit.step("r2", word("installer.step.storage"));
+  /** @type {string[]} */
   const completed = [];
   try { const there = await ensureBuckets(token, acct.id, names); if (there.length) completed.push(word("installer.partial.what.storage")); emit.ok("r2", word("screen.install.progress.storage")); }
   catch (e) {
@@ -795,6 +861,7 @@ async function installRun(emit0, code, saved, guard) {
      bindings); bytes that match with a binding missing are uploaded, never skipped (S7). */
   const held = (await bindingsOf(api, slug));
   const sync = held ? await planeInSync(token, acct.id, slug, release, held, { names, members: present, profiles }) : false;
+  /** @type {string[]} */
   const planeNotes = [];
   const note = planeNote(planeNotes);
   try {
@@ -835,6 +902,7 @@ async function installRun(emit0, code, saved, guard) {
   }
 
   /* R33: the plane just uploaded, read back and hashed against the release; a mismatch is a lag the verdict names. */
+  /** @type {string[]} */
   const byteLags = [];
   const readBackInto = async () => { const lag = await readBack(token, acct.id, slug, release);
     if (lag && !byteLags.includes(lag)) byteLags.push(lag); };
@@ -903,6 +971,7 @@ async function installRun(emit0, code, saved, guard) {
 
   /* R51: the checks the finished panel shows, each as it came out. */
   const servingLags = served ? served.lags.length : null;
+  /** @type {Check[]} */
   const checks = [
     { r: st ? "ok" : "no", text: st ? word("screen.install.ready.answers") + "." : word("installer.check.noanswer") },
     !st ? { r: "no", text: word("installer.check.builds.notchecked") }
@@ -916,8 +985,10 @@ async function installRun(emit0, code, saved, guard) {
         : word("installer.check.log.undetermined") },
   ];
   /* R61: every part and its version, from the one release's own statement. */
+  /** @type {PartRow[]} */
   const parts = [{ name: "civicsmith", version: release.version }, ...((fleet?.done || []).map((m) => ({ name: m, version: String(release.man?.version ?? release.version) })))];
   /* R69 (K3747): the mark written last. Without it a later run takes this copy for one this installer did not finish. */
+  /** @type {string | null} */
   let markLag = null;
   try { await putSecret(token, acct.id, slug, MARK, release.version); }
   catch (e) { if (approve(e)) throw e; markLag = word("installer.mark.failed", { said: e.message }); }
@@ -929,10 +1000,12 @@ async function installRun(emit0, code, saved, guard) {
 
 /* G54: the plane's upload reads the account's settings back for the logs it switched on; when they cannot be read the upload goes on and
    the step says so through `opts.note`, and the founder reads it among the run's other notes (the final panel, the update's page). */
+/** @param {string[]} notes @returns {(said: string) => void} */
 const planeNote = (notes) => (said) => { if (!notes.includes(said)) notes.push(said); };
 const NO_KEY = word("installer.success.nokey");
 /* R45 (T36): the security-tools paragraph of the final panel and the update's last screen: where the organization's own
    tools are added (setup-page R30), that the installer takes none, and what the operator's VPC choice did. */
+/** @param {string | null | undefined} vpc */
 function securityToolsNote(vpc) {
   return `<div class="card" id="security-tools"><p style="margin:0">${esc(SECURITY_TOOLS.replace(/\s+/g, " ").trim())} ${esc(vpcServiceOk(vpc)
     ? word("installer.security.note.named")
@@ -943,9 +1016,12 @@ function securityToolsNote(vpc) {
    note, R34's block, and the hand-over to `<address>/app/setup#boot=<password>` (screens-entry's setup reads it there;
    the page's script reads the password from `out-boot` at the click, so it is written into the page once). */
 const CHECK_WORD = Object.freeze({ ok: word("installer.check.passed"), no: word("installer.check.notyet"), und: word("installer.check.undetermined") });
+/** @param {readonly Check[]} checks */
 const checkRows = (checks) => `<h2 id="checks-heading">${esc(word("installer.checks.heading"))}</h2><div class="cs-sheet ng-log" id="checks">${checks.map((c) =>
   `<div class="cs-row" data-r="${c.r === "und" ? "go" : c.r}"><span class="mk">${CHECK_WORD[c.r]}</span><span>${esc(c.text)}</span><span></span></div>`).join("")}</div>`;
 export const HANDOVER_PATH = "/app/setup";
+/** @param {string | null} base @param {{boot: string, probe: string}} secrets @param {boolean} verified @param {string | null | undefined} vpc
+ *  @param {readonly Check[]} checks @param {readonly PartRow[]} parts @param {readonly string[]} notes @param {string} told */
 function successPanel(base, secrets, verified, verdict = null, vpc = null, checks = [], parts = [], notes = [], told = "") {
   const lagging = !!(verdict && !verdict.confirmed);
   const lives = word("installer.success.lives");
@@ -983,6 +1059,7 @@ ${/* R34 (DEC-109, K1038): before the hand-over to where the founder chooses a p
 }
 
 /* R61: every part the release installed, with its version, from the release's own statement. */
+/** @param {readonly PartRow[]} parts */
 const partRows = (parts) => `<h2 id="parts-heading">${esc(word("installer.parts.heading"))}</h2><div class="cs-sheet ng-log" id="parts">${parts.map((p) =>
   `<div class="cs-row" data-r="ok"><span class="mk"></span><span class="mono">${esc(p.name)} ${esc(p.version)}</span><span></span></div>`).join("")}</div>`;
 
@@ -1001,6 +1078,7 @@ const SEMVER = /^\d+\.\d+\.\d+$/;
 /* What an update says of the team's recording: nothing when the copy records a group; the telling when it records none, or
    when the read was not answered. `recorded` is `readGroup`'s answer. `before` (the version read before the upload) says which
    paragraph explains it. */
+/** @param {string} recorded @param {string | null} before */
 function groupUnrecorded(recorded, before) {
   if (recorded === "recorded") return null;
   if (recorded === "unread" || before === null || !SEMVER.test(String(before))) return "unknown";
@@ -1009,6 +1087,7 @@ function groupUnrecorded(recorded, before) {
 /* F12 (R18, R78, K3892): `runAgain` is true only for a copy KNOWN to be unfinished, where running the installer again resumes it and
    records the name. A finished copy (or one the run could not tell) is sent to the "already holds a copy" page by that advice,
    which records nothing: it is told `installer.team.unrecorded.how.finished` in its place (DEC-365). */
+/** @param {string | null} kind @param {string} slug @param {string | null | undefined} before @param {boolean} [runAgain] */
 function groupNotice(kind, slug, before, runAgain = false) {
   if (!kind) return "";
   const why = kind === "certain" ? word("installer.team.unrecorded.certain", { before, first: FIRST_GROUP_RELEASE })
@@ -1022,6 +1101,7 @@ function groupNotice(kind, slug, before, runAgain = false) {
 /* R78 (K3868, K3878): the copy's own answer about its producing team, read with `Authorization: Bearer` only when a
    credential is given (never in an address, R15, `admission` R20). "recorded" (a group), "none" (`group: null`), or
    "unread" (no address, no answer, an answer that is no object). */
+/** @param {string | null} base @param {string | null} [credential] */
 async function readGroup(base, credential = null) {
   if (!base) return "unread";
   try {
@@ -1034,6 +1114,7 @@ async function readGroup(base, credential = null) {
   } catch { return "unread"; }
 }
 /* R78: the install's step that records the short name. Already recorded: nothing is done and nothing is said. */
+/** @param {Emit} emit @param {string | null} base @param {string} boot @param {string} slug */
 async function recordTeam(emit, base, boot, slug) {
   const seen = await readGroup(base, boot);
   if (seen === "recorded") return "recorded";
@@ -1057,8 +1138,10 @@ async function recordTeam(emit, base, boot, slug) {
 
 /* R52 (DEC-201 (8)): the version before and after, as two lines, on the update's last screen; the version before is the
    one `op=bootstrap` answered before the upload (R17), or said unread. */
+/** @param {string | null} before @param {string} after */
 function versionLines(before, after) {
   const signed = ARMED_SIGNERS.length ? word("installer.update.after.signed") : "";
+  /** @param {string} v */
   const bold = (v) => `<b class="id">${esc(v)}</b>`;
   return `<div class="cs-sheet ng-log" id="versions">`
     + `<div class="cs-row" data-r="ok"><span class="mk">${esc(word("installer.update.label.before"))}</span><span>${before
@@ -1067,23 +1150,29 @@ function versionLines(before, after) {
     + `<div class="cs-row" data-r="ok"><span class="mk">${esc(word("installer.update.label.after"))}</span><span>${around(word("installer.update.after", { version: SLOT, signed: "\u0002" }), bold(after)).replace("\u0002", esc(signed))}</span><span></span></div></div>`;
 }
 
+/** @param {Emit} emit0 @param {string} code @param {Saved} saved */
 async function runUpdate(emit0, code, saved) {
+  /** @type {Guard} */
   const guard = { drop: null };
   try { return await updateRun(emit0, code, saved, guard); }
   finally { if (guard.drop) await guard.drop(); }
 }
 
+/** @param {Emit} emit00 @param {string} code @param {Saved} saved @param {Guard} guard */
 async function updateRun(emit00, code, saved, guard) {
   const slug = saved.slug, V = saved.r;
   let api;
   /* R66: a wait is drawn once as it begins, and the lock (R69) is touched with it. */
+  /** @type {OnWait} */
   const onWait = async (waited) => {
     if (api) touchLock(api, saved.lock.id).catch(() => {});
     if (waited === 0) await emit00.wait(word("screen.install.progress.retrying", { minutes: WAIT_BOUND_MINUTES }));
   };
+  /** @type {Emit} */
   const emit = { ...emit00, step: async (id, label) => { if (api) await touchLock(api, saved.lock.id).catch(() => {}); return emit00.step(id, label); } };
   /* R52, R55, R75: every stop of an update is one sentence by key, and each says that your team's Civicsmith keeps running as it
      was, before its upload changed anything. */
+  /** @param {string} said @param {string} [d] */
   const stopped = (said, d = "") => emit.fail(said, d);
   let token, scope;
 
@@ -1160,6 +1249,7 @@ async function updateRun(emit00, code, saved, guard) {
   }
 
   /* R74: before any upload, the copy's container applications are told from something not recognized as this copy's. */
+  /** @type {string[]} */
   let retiredParts = [];
   try {
     const held = await foreignContainers(api, names, release, loaded);
@@ -1210,6 +1300,7 @@ async function updateRun(emit00, code, saved, guard) {
   const seal = held && held.get(SEAL_BINDING) !== "secret_text" ? rand(32) : undefined;
   /* R67: the deployment the copy runs now, so an update whose new version never answers can put it back. */
   const previous = await currentDeployment(token, acct.id, slug);
+  /** @type {string[]} */
   const planeNotes = [];
   try { await uploadUpdate(token, acct.id, slug, withR2, release, { members: present, instanceAi, seal, ownHosts, names, note: planeNote(planeNotes) }); emit.ok("up"); }
   catch (e) {
@@ -1219,6 +1310,7 @@ async function updateRun(emit00, code, saved, guard) {
   }
 
   /* R33: as on install, the uploaded plane is read back and hashed against the release. */
+  /** @type {string[]} */
   const byteLags = [];
   const readBackInto = async () => { const lag = await readBack(token, acct.id, slug, release);
     if (lag && !byteLags.includes(lag)) byteLags.push(lag); };
@@ -1310,6 +1402,7 @@ ${lagList(verdict)}<p>${esc(word("installer.update.lagging.after"))}</p></div>`
 
 /* `installremove`: what removing the copy at `slug` would delete, drawn and not done. The holdings are read as R63 reads them
    (the copy's own worker, else the installer's counts from Cloudflare's API), so the page lists what the exists page showed. */
+/** @param {Emit} emit @param {string} code @param {Saved} saved */
 async function runRemoveView(emit, code, saved) {
   const slug = saved.slug;
   let token, acct;
@@ -1337,14 +1430,18 @@ async function runRemoveView(emit, code, saved) {
 
 /* `installremoveconfirm`: deletes every resource the copy holds in the account, each named as it goes, and, when the account is
    clear, offers the new install (a new consent). Only the typed short name reaches here (checked at /begin and again here). */
+/** @param {Emit} emit @param {string} code @param {Saved} saved */
 async function runRemoveRun(emit, code, saved) {
+  /** @type {Guard} */
   const guard = { drop: null };
   try { return await runRemove(emit, code, saved, guard); }
   finally { if (guard.drop) await guard.drop(); }
 }
+/** @param {Emit} emit0 @param {string} code @param {Saved} saved @param {Guard} guard */
 async function runRemove(emit0, code, saved, guard) {
   const slug = saved.slug;
   let token, acct, api;
+  /** @type {Emit} */
   const emit = { ...emit0, step: async (id, label) => { if (api) await touchLock(api, saved.lock.id).catch(() => {}); return emit0.step(id, label); } };
   await emit.step("auth", word("installer.step.auth"));
   try { const ex = await exchange(code, saved.v); token = new Session(ex.token); emit.ok("auth"); }
@@ -1393,7 +1490,12 @@ async function runRemove(emit0, code, saved, guard) {
 /* R53 (DEC-122 (3); K3100): one of interface-assets' files (ASSET_FILES: the stylesheet, the icons, the 15 faces and their
    licences), as its own bytes and type, cacheable for good (each is frozen at ASSETS_COMMIT); null for any other name.
    Nothing is read or stored: the bytes are this bundle's. */
+/** @type {Map<string, Uint8Array>} */
 const ASSET_BYTES = new Map();
+/**
+ * @param {string} name the file's name under ASSET_PREFIX
+ * @returns {Response | null} the file's bytes and type, or null for a name interface-assets does not hold
+ */
 export function assetResponse(name) {
   if (!Object.hasOwn(ASSET_FILES, name)) return null;
   const f = ASSET_FILES[name];
@@ -1404,7 +1506,9 @@ export function assetResponse(name) {
     "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
 }
 
-export default {
+/** @typedef {{fetch(req: Request & {cf?: unknown}, env?: unknown): Promise<Response>}} InstallerWorker */
+/** The installer Worker: its routes (`fetch` takes the request, and no environment: it has no binding). @type {InstallerWorker} */
+const worker = {
   async fetch(req) {
     const url = new URL(req.url);
 
@@ -1426,8 +1530,8 @@ export default {
        browser the authorize URL. The verifier belongs to this browser and
        only ever travels back to this same origin. */
     if (req.method === "POST" && url.pathname === "/begin") {
-      const body = await req.json().catch(() => ({}));
-      const mode = ["update", "remove", "removeconfirm"].includes(body.mode) ? body.mode : "install";
+      const body = /** @type {BeginRequest} what this installer's own pages send */ (await req.json().catch(() => ({})));
+      const mode = /** @type {readonly unknown[]} */ (["update", "remove", "removeconfirm"]).includes(body.mode) ? body.mode : "install";
       /* R2: a slug is a string in the grammar; a number or anything else is refused, never coerced into one. */
       const slug = typeof body.slug === "string" ? body.slug.trim() : "";
       if (!slugOk(slug))
@@ -1486,16 +1590,18 @@ export default {
 
     /* The return address. Only Cloudflare sends anyone here. */
     if (req.method === "GET" && url.pathname === "/callback") {
+      /** @type {SetCookie} */
       const clear = { "set-cookie": setCookie("deleted", 0) };
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
       const err = url.searchParams.get("error");
 
+      /** @type {Saved | null} */
       let saved = null;
       const raw = readCookie(req, CFG.COOKIE);
       if (raw) {
-        try { saved = JSON.parse(new TextDecoder().decode(
-          Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))); }
+        try { saved = /** @type {Saved} the cookie /begin wrote */ (JSON.parse(new TextDecoder().decode(
+          Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))))); }
         catch { saved = null; }
       }
 
@@ -1532,9 +1638,11 @@ export default {
     return html(plainPage(word("installer.notfound.title"), word("installer.notfound.what"), ""), 404);
   },
 };
+export default worker;
 
 /* R22: a refusal page names Civicsmith (PRODUCT), and the group by the name it chose when this browser's request carried
    one; before a group has chosen a name (the 404, an unverifiable return) it speaks to "your team". */
+/** @param {string} head @param {string} what @param {string} detail @param {string} [slug] */
 function plainPage(head, what, detail, slug) {
   const group = typeof slug === "string" && slugOk(slug)
     ? around(word("installer.plain.forteam", { name: SLOT }), `<b class="mono" id="group">${esc(slug)}</b>`) : esc(word("installer.plain.team"));
