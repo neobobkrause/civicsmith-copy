@@ -22,12 +22,13 @@
 /* The page holds each function below as its own text, so no value is declared at this module's scope: R34's fact path and zones
    are written inside each function that uses them (S-1). */
 
-/** @import { Screen, Read, Identity, Boot, Me, Fragment, Fills, Profiles, Offices, Tool, Catalogue, Members, Hosting, Choices, ChoiceOption, Ui, Kit, View } from "./index.mjs" */
+/** @import { Screen, Read, Identity, Boot, Me, Fragment, Fills, Profiles, Tool, Catalogue, Hosting, Choices, ChoiceOption, Ui, Kit, View, Reads } from "./index.mjs" */
 
 /** @type {Screen} */
 export const setup = {
   id: "setup",
 
+  /** @param {View} view @returns {Reads} */
   reads(view) {
     /** @type {Me} */
     const me = view.me || {};

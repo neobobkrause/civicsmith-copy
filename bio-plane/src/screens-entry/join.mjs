@@ -13,6 +13,7 @@
 export const join = {
   id: "join",
 
+  /** @param {View} view @returns {Reads} */
   reads(view) {
     const f = view.fragment || {};
     const ui = view.ui || {};

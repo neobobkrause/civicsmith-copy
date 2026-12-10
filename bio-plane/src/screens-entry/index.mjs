@@ -96,7 +96,7 @@ import { READS } from "./words.mjs";
 /**
  * Who is signed in, as the shell read it (`whoami`).
  * @typedef {Object} Me
- * @property {string} [session]
+ * @property {boolean} [session] whether a member's session asked
  * @property {boolean} [rootOfTrust] the founder
  * @property {string | null} [handle]
  */
