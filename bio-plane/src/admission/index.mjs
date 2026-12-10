@@ -67,6 +67,7 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
 /** @import { CheckRow, AdmissionChecks, NamespaceChecks, AiScopeChecks, OperatorFenceChecks, GroupIdentityFenceChecks } from './checks.mjs' */
 /** @import { WordVars } from '../setup-words/index.mjs' */
 /** @import { RowRefusal as CredentialsRefusal } from '../credentials/index.mjs' */
+/** @import { OpSpec, SessionOps, Citations } from '../op-declarations/index.mjs' */
 
 /** @import { StoreEnv, PlaceEnv } from '../store-place.mjs' */
 
@@ -168,20 +169,14 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
 /** A session's kind: the founder's (`admin`) or a member's. @typedef {"admin" | "member"} SessionKind */
 /** The class a caller is admitted as. @typedef {BindingClass | SessionKind | "ai"} CallerClass */
 /** A namespace (D-456). @typedef {"bio" | "scratch"} Namespace */
-/**
- * An op's row as the gates read it (op-declarations' `OPS`): the classes it admits (`null` for a public op), the
- * machine classes that bound a caller not arriving by a session, and whether it writes.
- * @typedef {Object} OpSpec
- * @property {string[] | null} [classes]
- * @property {string[]} [machineClasses]
- * @property {boolean} [mutating]
- */
-/** A gated op's row (`classes` a list), as `admit` reads it. @typedef {OpSpec & {readonly classes: string[]}} GatedSpec */
+/* An op's row as the gates read it is op-declarations' `OpSpec` (its `OPS`): the classes it admits (`null` for a public
+   op), the machine classes that bound a caller not arriving by a session, and whether it writes. */
+/** A gated op's row (`classes` a list), as `admit` reads it. @typedef {OpSpec & {readonly classes: readonly string[]}} GatedSpec */
 /**
  * The session tables `sessionOpGate` and `admit` judge by: op-declarations' `SESSION_OPS` and `UNATTENDED_BY_DECISION`
- * (its R5), or a caller's own of the same shape.
- * @typedef {{readonly SESSION_OPS: {readonly admin: ReadonlySet<string>, readonly member: ReadonlySet<string>},
- *   readonly UNATTENDED_BY_DECISION: Readonly<Record<string, string>>}} SessionTables
+ * (its R5), or a caller's own of the same shape, whose two sets are a `ReadonlySet`'s.
+ * @typedef {{readonly SESSION_OPS: SessionOps | {readonly admin: ReadonlySet<string>, readonly member: ReadonlySet<string>},
+ *   readonly UNATTENDED_BY_DECISION: Citations}} SessionTables
  */
 
 
@@ -197,7 +192,7 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  */
 /** R10: an agent credential refused at the gate. @typedef {AiCredentialRevoked | AiCredentialExpired | AiBeyondTaskScope} AiScopeRefusal */
 /** @typedef {RefusalHead<"AI_SCOPE_UNKNOWN_OP"> & {detail: string, op: string}} AiScopeUnknownOp */
-/** @typedef {RefusalHead<"AI_SCOPE_BEYOND_MEMBER_REACH"> & {detail: string, op: string, classes: string[] | null}} AiScopeBeyondMemberReach */
+/** @typedef {RefusalHead<"AI_SCOPE_BEYOND_MEMBER_REACH"> & {detail: string, op: string, classes: readonly string[] | null}} AiScopeBeyondMemberReach */
 /** @typedef {RefusalHead<"AI_CONFINEMENT_NOT_SCRATCH"> & {detail: string, asked: string, confinements: string[]}} AiConfinementNotScratch */
 /** R13: a declaration refused at the mint, naming the op and the minting class. @typedef {(AiScopeUnknownOp | AiScopeBeyondMemberReach | AiConfinementNotScratch) & {op: string, cls: string}} AiMintRefusal */
 /**
@@ -254,6 +249,9 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  * R21, R27: a window's bound, at most `limit` requests in any `windowMs` milliseconds.
  * @typedef {{readonly limit: number, readonly windowMs: number}} WindowBound
  */
+
+/** A list, read entry by entry (`Array.isArray`). @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 export const SCRATCH = "scratch";
 /* D-456 (C-78.1): the namespaces, exact and case-sensitive (a Durable Object name is an exact string). */
@@ -653,8 +651,8 @@ export function resolveSession(sess) {
 /** @param {OpSpec | null | undefined} spec @param {string} op @returns {boolean} */
 export function aiReachesAsMember(spec, op) {
   if (GOVERNANCE_ACTIONS.includes(op) || IDENTITY_ACTIONS.includes(op)) return false;
-  return !!spec && Array.isArray(spec.classes) && spec.classes.includes("member")
-    && !Array.isArray(spec.machineClasses);
+  return !!spec && isList(spec.classes) && spec.classes.includes("member")
+    && !isList(spec.machineClasses);
 }
 
 /* R26: the reads that answer who a source is (`sources` R1, R9); an agent reaches them only by a declared scope. */
@@ -773,25 +771,27 @@ export function runsNamed({ url = null, body = null } = {}) {
  * @returns {{refusal: GateRefusal<AiScopeUnknownOp | AiScopeBeyondMemberReach>, writes?: undefined} | {writes: string[], refusal?: undefined}}
  */
 export function aiScopeDeclaration(writes) {
-  const asked = Array.isArray(writes) ? writes.map((w) => String(w ?? "").trim()).filter(Boolean) : [];
+  const asked = isList(writes) ? writes.map((w) => String(w ?? "").trim()).filter(Boolean) : [];
 
   /* DEC-49 REGION is-ai-scope-declaration */
   for (const op of asked) {
-    if (!Object.prototype.hasOwnProperty.call(OPS, op))
+    /* an op OPS holds as its own member is its spec, a frozen object (op-declarations R5) */
+    const spec = Object.prototype.hasOwnProperty.call(OPS, op) ? OPS[op] : undefined;
+    if (!spec)
       return { refusal: { status: 403, body: { ok: false, reason: "AI_SCOPE_UNKNOWN_OP", ...aiScopeRow("AI_SCOPE_UNKNOWN_OP"),
         detail: `'${op.slice(0, 60)}' is not an operation this instance performs. A scope naming something `
         + `nothing recognises would sit in the record looking like a permission and meaning nothing, `
         + `which is exactly what declaring the scope on the record rather than in a settings row is `
         + `for (D-199 (2)).`, op } } };
-    if (!aiReachesAsMember(OPS[op], op))
+    if (!aiReachesAsMember(spec, op))
       return { refusal: { status: 403, body: { ok: false, reason: "AI_SCOPE_BEYOND_MEMBER_REACH", ...aiScopeRow("AI_SCOPE_BEYOND_MEMBER_REACH"),
-        detail: Array.isArray(OPS[op].machineClasses)
+        detail: isList(spec.machineClasses)
           ? `'${op.slice(0, 60)}' is reached by a member only from that member's own signed-in `
             + `session, and no agent credential is among the credentials it admits, so it cannot be `
             + `handed to an agent. This is a property of the operation and not a list of forbidden `
             + `ones: its OPS row names the credentials that reach it, and an agent's is not one.`
           : localize("admission.index.op_is_not_reachable_by", "'{op}' is not reachable by a member of this team, so it cannot be handed to an agent. This is a property of the operation and not a list of forbidden ones: the unattended worker's own verbs carry no member class by construction, so they are outside every scope anybody can author.", { op: String(op.slice(0, 60)) }),
-        op, classes: Array.isArray(OPS[op].classes) ? OPS[op].classes : null } } };
+        op, classes: isList(spec.classes) ? spec.classes : null } } };
   }
   /* END DEC-49 REGION is-ai-scope-declaration */
 
@@ -1056,7 +1056,7 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
   if (cls === "ai" && aiCred) {
     const scoped = aiTaskScope(aiCred, op, spec, { named: runsNamed({ url, body }) });
     if (scoped.refusal) return { refusal: scoped.refusal };
-  } else if (!(viaSession || !Array.isArray(spec.machineClasses) ? spec.classes : spec.machineClasses).includes(cls)) {
+  } else if (!(viaSession || !isList(spec.machineClasses) ? spec.classes : spec.machineClasses).includes(cls)) {
     /* REC-159: a row carrying `machineClasses` judges a caller that did NOT arrive by a session against THAT list. */
     return { refusal: { status: 403, body: { ok: false, reason: "CLASS_FORBIDDEN", ...admissionRow("CLASS_FORBIDDEN"),
       error: "forbidden for token class", op, cls } } };
@@ -1139,7 +1139,7 @@ export function reauthAsked(acts, op, { url = null, body = null } = {}) {
     if (e && typeof e === "object" && "field" in e && typeof e.field === "string") {
       const v = argumentOf({ url, body }, e.field);
       if (v === undefined) return false;
-      return !("values" in e) || !Array.isArray(e.values) || e.values.map(String).includes(String(v));
+      return !("values" in e) || !isList(e.values) || e.values.map((x) => String(x)).includes(String(v));
     }
   } catch { return true; }
   return true;
@@ -1251,7 +1251,11 @@ export async function readerOf(url, env, storeName, presented, doAnswer, credent
   const cls = bound;
   if (cls) {
     const scope = scopeFor(cls, url);
-    const inScope = OPS.index.classes.includes(cls) && !scope.error && scope.name === storeName;
+    /* op-declarations declares `index` gated (its R2), so its row is there and its classes a list; a table without
+       one throws a TypeError here, as reading its classes did */
+    const index = OPS.index;
+    if (!index || index.classes === null) throw new TypeError("admission: op-declarations' OPS declares no gated index op");
+    const inScope = index.classes.includes(cls) && !scope.error && scope.name === storeName;
     return { viewer: inScope ? `${MACHINE_CLASS_PREFIX}${cls}` : "", cls };
   }
   if (AI_TOKEN_SHAPE.test(t)) {
@@ -1261,7 +1265,9 @@ export async function readerOf(url, env, storeName, presented, doAnswer, credent
       if (looked.silent) return { silent: looked.silent };
       cred = looked.cred;
     }
-    const scoped = cred ? aiTaskScope(cred, "index", OPS.index) : null;
+    /* no `index` row (op-declarations declares one) admits no agent, as aiTaskScope answers for none */
+    const index = OPS.index;
+    const scoped = cred && index ? aiTaskScope(cred, "index", index) : null;
     return { viewer: scoped && !scoped.refusal ? scoped.viewer : "", cls: "ai" };
   }
   if (SESSION_TOKEN_SHAPE.test(t)) {

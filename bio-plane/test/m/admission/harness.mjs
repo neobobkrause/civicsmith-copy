@@ -337,8 +337,12 @@ export async function gate(env, { op, token, params = {}, method = "POST", table
   const pinned = A.pinnedNamespaceGate(url, op, spec);
   if (pinned) return { refusal: pinned };
   if (spec.classes === null) return { public: true, url, credential };
+  /* the gated spec admit takes: the row's own members, its classes a list here */
+  /** @type {GatedSpec} */
+  const gated = spec.machineClasses === undefined ? { classes: spec.classes, mutating: spec.mutating }
+    : { classes: spec.classes, machineClasses: spec.machineClasses, mutating: spec.mutating };
   /** @type {AdmitAsk} */
-  const asked = { url, env, op, spec, method, presented, doAnswer, credential, body };
+  const asked = { url, env, op, spec: gated, method, presented, doAnswer, credential, body };
   if (tables) asked.tables = tables;
   if (reauthActs) asked.reauthActs = reauthActs;
   if (background !== undefined) asked.background = background;
