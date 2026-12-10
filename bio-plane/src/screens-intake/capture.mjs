@@ -45,7 +45,8 @@ async function projectOf(cs, id) {
     const md = r && typeof r["bundle.md"] === "string" ? r["bundle.md"] : null;
     return md === null ? null : md.split(/\n---\s*\n/)[0] || "";
   };
-  const field = (fm, name) => { const m = new RegExp("^" + name + ":\\s*(.*?)\\s*$", "m").exec(fm); return m ? m[1].replace(/^["']|["']$/g, "") : ""; };
+  /** @param {string} name the front matter's field, written out */
+  const field = (fm, name) => { const m = new RegExp("^" + name + ":\\s*(.*?)\\s*$", "m").exec(fm); return m ? (m[1] ?? "").replace(/^["']|["']$/g, "") : ""; };
   let project = id, question = "";
   if (!/^PROJ-/.test(id)) {
     const fm = await front(id);
@@ -83,6 +84,7 @@ function notMemberWords(cs, f) {
 /* G75 (fix round 7): a held row's name where it stored none: the chain a delivery names a document by (R54), from what the row gives: its own
  * title; else its host and the day it was captured (`document.untitled.web`, the day of its source's `retrieved`); with neither, `screen.held.untitled`.
  * Plain text, at most 200 characters; never "Untitled capture" for a row whose host and day are known. */
+/** @returns {string} the row's name, plain text */
 function heldTitle(cs, r) {
   const plain = (t) => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   const own = r && typeof r.title === "string" ? r.title.replace(/\s+/g, " ").trim() : "";
@@ -128,6 +130,7 @@ function titleOf(cs, o) {
 function refusalHtml(cs, r) {
   const a = r && typeof r === "object" ? r : {};
   const code = String(a.code || a.reason || "");
+  /** @type {Record<string, string | number>} */
   const fills = {};
   for (const k of Object.keys(a)) if (typeof a[k] === "string" || typeof a[k] === "number") fills[k] = a[k];
   if (code && cs.w("refusal." + code) !== "refusal." + code) return cs.w("refusal." + code, fills);
@@ -153,8 +156,10 @@ async function promoteDocument(cs, o) {
   const id = slug ? `${mid.id}-${slug}` : mid.id;
   const sha = doc.capture && doc.capture.sha256;
   /* UTF-8 length, computed from the code points (REC-178: a file's bytes is its UTF-8 length, never text.length). */
-  const len = (s) => { let n = 0; for (const ch of String(s)) { const c = ch.codePointAt(0); n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return n; };
+  /** @param {string} s a file's text */
+  const len = (s) => { let n = 0; for (const ch of String(s)) { const c = ch.codePointAt(0) ?? 0; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return n; };
   /* record-grammar's canonical JSON: keys sorted, no space */
+  /** @returns {string} the canonical text */
   const canon = (v) => Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
     : v !== null && typeof v === "object" ? "{" + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}"
     : JSON.stringify(v);
@@ -173,7 +178,9 @@ async function promoteDocument(cs, o) {
      browser, so the bound is local, with room for the rest of the file; control-plane's suite fails if promotion's moves). A door-read document embeds
      its reading and units whole, so over the bound the file is composed again without them: the document is promoted unread and followed as a deferred
      large file is. `prov.length` first (a code unit is never fewer than one byte), then the UTF-8 length. */
-  const PROV_EMBED_MAX = 1048576 - 65536; /* inside the function: the page is served function by function */
+  /** @copyof promotion:INLINE_MAX */
+  const INLINE_MAX = 1048576; /* inside the function: the page is served function by function */
+  const PROV_EMBED_MAX = INLINE_MAX - 65536;
   /* G126h (fix round 9; R61; K4835): the door's units are chunked and never cut, and a sheet is not read at the door past its gate (the door gives the first
      look and the job row reads the rest), so the size of the file is the only test of whether a reading that arrives fits */
   let prov = JSON.stringify({ documents: [doc] }, null, 1), readingDropped = false;
@@ -229,6 +236,10 @@ function readProjectQuestions(cs, ui, pid) {
 function renderCapture(cs, view) {
   const at = view.parts.forOf(view), tab = at.tab;
   const U = view.ui || {};
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const said = (k, f) => `<p class="mk-note" role="status">${cs.w(k, f)}</p>`;
   /* C94 (interface-shell R111): a member is named by the handle the shell knows for her id (the founder and a member with no handle by its
      fallback word) and linked by `memberHref`, never by the id; "" for no member */
@@ -256,6 +267,7 @@ function renderCapture(cs, view) {
       + "</p>" : "";
   /* a sentence by its own key where the words table holds it, else `alt()`: the nearest held rows stand in until the design's rows reach the table (K4269); the
      rows owed are named in the job record. A drawn-screen module holds no English and adds no marker of its own (K4640). */
+  /** @param {string} k a word key */
   const keyedW = (k, f, alt) => { const t = cs.w(k, f); return t === k ? alt() : t; };
   /* R57 (fix round 4b, F1; K4487): a capture or upload answered `reading_pending` says the reading follows. The nearest held row stands in
      (`screen.document.text.unread.next`, K4269; its own row is owed, named in the job record). R65 (fix round 9, G135f): once the job row has been read
@@ -281,6 +293,7 @@ function renderCapture(cs, view) {
   const jobLine = (ans) => {
     const job = view.parts.jobStateOf(ans);
     if (!job) return "";
+    /** @param {string} st the reading's state, written out */
     const mk = (st, html) => `<p class="mk-note" role="status" data-reading="${st}" data-job-state="${job.state}">${html}</p>`;
     if (job.state === "queued") return mk("queued", keyedW("screen.capture.read.queued", {}, () => cs.w("screen.capture.reading.pending")));
     if (job.state === "fetching") return mk("fetching", keyedW("screen.capture.read.fetching", {}, () => `<b>${cs.w("screen.capture.address.working.head")}</b>`));
@@ -330,6 +343,7 @@ function renderCapture(cs, view) {
     return readDrawn(r);
   };
   /* R21: a refused promotion is drawn on its tab in words (`refusalHtml`), else the shell's own for a failure with none */
+  /** @param {string} t the tab, written out */
   const refusedPromotion = (t) => U.promoteRefused && U.promoteRefused.tab === t
     ? `<p class="cs-state" data-state="failed" role="alert">${U.promoteRefused.html || cs.w("shell.unread")}</p>` : "";
   /* R36 (DEC-292 D14; K3726): Add opened from a question says what it files under, first. The project and question are read
@@ -356,12 +370,14 @@ function renderCapture(cs, view) {
     /* R29 (N1117; DEC-321 (1)): opened from a question, "For which question", preset to it and changeable among the
        questions the member may see (`cs.choice` over record data); the routed one stays chosen though the list omits it */
     const D = view.data || {};
+    /** @type {Record<string, boolean>} */
     const seenQ = {};
     const qs = (D.questions && D.questions.state === "ok" && D.questions.value && Array.isArray(D.questions.value.hits) ? D.questions.value.hits : [])
       .filter((h) => { const k = String(h && h.bundle_id); if (seenQ[k]) return false; seenQ[k] = true; return true; });
     /* C35, G111 (fix round 8; K4164, K4814): whose project each question is in. The settle reads only the routed question's own project (at most one
        `projectquestions`); the team's other projects are read afterwards, off the settle path, each once and kept in page memory (`qs:<id>`). A question
        no read names stays by its title. */
+    /** @type {Record<string, string>} */
     const ownerOf = {};
     const projectsRead = D.projects && D.projects.state === "ok" && D.projects.value && Array.isArray(D.projects.value.projects) ? D.projects.value.projects : [];
     if (/^INQ-/.test(at.id)) {
@@ -391,6 +407,7 @@ function renderCapture(cs, view) {
     /* G2 (fix round 6; DEC-418, U452): a capture being fetched after the answer: `screen.capture.fetch.pending` ({size}, {project}) and `.fetch.why`. Until the
        design's rows reach the table (the close) the nearest held rows stand in (K4269): screen.capture.address.working.head, size.mb and capture.filed.project. */
     const mb = (n) => cs.w("size.mb", { n: (n / 1048576).toFixed(1) });
+    /** @param {string} k a word key */
     const keyed = (k, f, alt) => { const t = cs.w(k, f); return t === k ? alt() : t; };
     const fetchingLine = (b, f, why) => {
       const size = b !== null ? mb(b) : "", project = f && f.id ? f.title : "";
@@ -658,17 +675,17 @@ async function sendAcquire(view, el, cs) {
      with no subject send none, and no `capturerequest` is made for it */
   const chosen = view.parts.forOf(view).id;
   const question = /^INQ-/.test(chosen) ? String(cs.value("ci-for") || chosen).trim() : "";
-  const body = question ? { locator: address, for: question } : { locator: address };
   /* G2 (fix round 6; K4562): a capture too large for the request is fetched afterwards and filed under the project the page names, so the project rides */
+  let project = "";
   if (chosen) {
     const f = await view.parts.filedFor(view, cs);
     /* G74 (fix round 7): a project the member is neither in nor invited to takes nothing from her: no look, no fetch, nothing filed */
     if (f && f.id && f.member === false) { const nm = view.parts.notMemberWords(cs, f); return { refuse: nm.key, fills: nm.fills }; }
-    if (f && f.id) body.project = f.id;
+    if (f && f.id) project = f.id;
   }
   /* R45: the page as a visitor saw it is asked for only when that is chosen; the site's own copy sends no `render` */
   const visitor = cs.value("ci-render-1") === true;
-  if (visitor) body.render = true;
+  const body = { locator: address, ...(question ? { for: question } : {}), ...(project ? { project } : {}), ...(visitor ? { render: true } : {}) };
   cs.set("render", visitor);
   if (el && el.dataset && el.dataset.again === "1") { cs.set("a64", null); begin(); return { body }; }
   cs.set("a64", { looking: true });
@@ -908,7 +925,7 @@ async function refusedHtml(view, cs, r) {
     const x = got && typeof got.result === "object" && got.result ? got.result : got;
     const front = x && typeof x["bundle.md"] === "string" ? x["bundle.md"].split(/\n---\s*\n/)[0] : "";
     const m = /^title:\s*(.*?)\s*$/m.exec(front || "");
-    title = m ? m[1].replace(/^["']|["']$/g, "") : "";
+    title = m ? (m[1] ?? "").replace(/^["']|["']$/g, "") : "";
   } catch (e) { title = ""; }
   return `${html} ${cs.ref("document", holder, title || plain(cs.w("shell.card.document")).replace(/<[^>]*>/g, ""), [])}`;
 }
@@ -996,14 +1013,22 @@ function checkOutcome(cs, answer, title) {
 /* R67 (fix round 9; K4969): the one classification of a capture's `supporting.reasons`, for every screen that states why supporting files were not kept
    (the Add screen's line, screens-inquiry's Document page): by code, `CAP_REACHED` with a `limit` the cap, `TOO_LARGE` and `BUDGET_EXHAUSTED` too large, any other
    code unavailable; a reason's `count` summed (else 1); a non-object skipped. A kind with no reason is absent. */
+/**
+ * @typedef {Object} SupportingReasons
+ * @property {{n: number, cap: number}} [cap] the reasons the cap stopped, and the cap
+ * @property {{n: number}} [toolarge] the reasons too large
+ * @property {{n: number}} [unavailable] the reasons unavailable
+ */
+/** @returns {SupportingReasons} */
 function supportingReasons(reasons) {
+  /** @type {SupportingReasons} */
   const why = {};
   for (const r of Array.isArray(reasons) ? reasons : []) {
     if (!r || typeof r !== "object") continue;
     const code = String(r.reason || r.code || ""), n = Number.isFinite(r.count) && r.count > 0 ? r.count : 1;
     const kind = code === "CAP_REACHED" && Number.isFinite(r.limit) ? "cap" : code === "TOO_LARGE" || code === "BUDGET_EXHAUSTED" ? "toolarge" : "unavailable";
-    why[kind] = why[kind] || (kind === "cap" ? { n: 0, cap: r.limit } : { n: 0 });
-    why[kind].n += n;
+    if (kind === "cap") { const c = why.cap || { n: 0, cap: r.limit }; c.n += n; why.cap = c; }
+    else { const c = why[kind] || { n: 0 }; c.n += n; why[kind] = c; }
   }
   return why;
 }
@@ -1026,6 +1051,7 @@ async function sendUpload(view, el, cs) {
   /* G74 (fix round 7): the same for a file: bytes are not sent for a project the member is neither in nor invited to */
   if (view.parts.forOf(view).id) { const f = await view.parts.filedFor(view, cs); if (f && f.id && f.member === false) { const nm = view.parts.notMemberWords(cs, f); return { refuse: nm.key, fills: nm.fills }; } }
   /* R27 (control-plane R100): the file's declared media type rides beside `statement` and `name`; an empty type sends none */
+  /** @type {{statement: string, name: string, type?: string}} */
   const query = { statement, name: file.name };
   if (typeof file.type === "string" && file.type) query.type = file.type;
   /* R34: the file's name and declared type are kept as the act is sent; `doneUpload` uses them, never the input read afterwards. The file itself and the
@@ -1061,16 +1087,16 @@ function sha256Hasher() {
   const block = (u, o) => {
     for (let i = 0; i < 16; i++) W[i] = (u[o + 4 * i] << 24) | (u[o + 4 * i + 1] << 16) | (u[o + 4 * i + 2] << 8) | u[o + 4 * i + 3];
     for (let i = 16; i < 64; i++) {
-      const x = W[i - 15], y = W[i - 2];
-      W[i] = (W[i - 16] + (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + W[i - 7] + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10))) | 0;
+      const x = W[i - 15] ?? 0, y = W[i - 2] ?? 0;
+      W[i] = ((W[i - 16] ?? 0) + (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + (W[i - 7] ?? 0) + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10))) | 0;
     }
-    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    let a = H[0] ?? 0, b = H[1] ?? 0, c = H[2] ?? 0, d = H[3] ?? 0, e = H[4] ?? 0, f = H[5] ?? 0, g = H[6] ?? 0, h = H[7] ?? 0;
     for (let i = 0; i < 64; i++) {
-      const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0;
+      const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + (K[i] ?? 0) + (W[i] ?? 0)) | 0;
       const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
       h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
     }
-    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    H[0] = (H[0] ?? 0) + a; H[1] = (H[1] ?? 0) + b; H[2] = (H[2] ?? 0) + c; H[3] = (H[3] ?? 0) + d; H[4] = (H[4] ?? 0) + e; H[5] = (H[5] ?? 0) + f; H[6] = (H[6] ?? 0) + g; H[7] = (H[7] ?? 0) + h;
   };
   const feed = (u) => {
     let i = 0;
@@ -1108,11 +1134,12 @@ async function sendInParts(view, cs) {
   const set = (p) => cs.set("parted", p);
   let k = cs;
   const alive = () => view.ui.sent === sent;
-  const step = () => new Promise((resolve) => k.later(0, (kk) => { k = kk; resolve(); }));
+  const step = () => new Promise((resolve) => k.later(0, (kk) => { k = kk; resolve(undefined); }));
   const ended = async (a, upload) => {
     if (upload) { try { await k.call("captureuploadabort", { body: { upload } }); } catch (e) { /* the server expires it */ } }
     set({ failed: (a && view.parts.refusalHtml(cs, a)) || cs.w("shell.unread") });
   };
+  /** @param {string} phase the upload's phase, written out */
   const step1 = (n, m, phase) => set({ phase, done: n, total: m });
   set({ phase: "hashing", done: 0, total: file.size });
   const whole = view.parts.sha256Hasher();
@@ -1128,11 +1155,12 @@ async function sendInParts(view, cs) {
   const begin = async () => {
     const q = { sha256: wholeHex, bytes: file.size, statement: query.statement, name: query.name, ...(query.type ? { type: query.type } : {}) };
     const a = body(await k.call("captureuploadbegin", { body: q }));
-    if (!a || a.ok === false) { await ended(a, ""); return false; }
-    upload = String(a.upload); began = a; digests = []; at = Number.isInteger(a.next) ? a.next : 0; tries = 0;
-    return true;
+    if (!a || a.ok === false) { await ended(a, ""); return null; }
+    upload = String(a.upload); digests = []; at = Number.isInteger(a.next) ? a.next : 0; tries = 0;
+    return a;
   };
-  if (!(await begin())) return;
+  began = await begin();
+  if (!began) return;
   for (let i = 0; i < began.parts; ) {
     if (!alive()) return;
     const lo = i * began.part_bytes, slice = file.slice(lo, Math.min(file.size, lo + began.part_bytes));
@@ -1146,7 +1174,7 @@ async function sendInParts(view, cs) {
     const r = body(await k.call("captureuploadpart", { query: { upload, index: String(i), sha256: digest }, raw: slice }));
     if (r && r.ok !== false) { digests[i] = digest; i++; tries = 0; continue; }
     const code = r && String(r.code || r.reason || "");
-    if ((code === "UPLOAD_LOST" || code === "UPLOAD_EXPIRED") && restarts++ < 1) { if (!(await begin())) return; i = 0; digests = []; continue; }
+    if ((code === "UPLOAD_LOST" || code === "UPLOAD_EXPIRED") && restarts++ < 1) { began = await begin(); if (!began) return; i = 0; digests = []; continue; }
     if (code === "PART_OUT_OF_ORDER" && Number.isInteger(r.next) && r.next >= 0 && r.next < began.parts && tries++ < 3) { at = r.next; i = 0; continue; }
     if ((code === "PART_IN_PROGRESS" || !r) && tries++ < 3) continue;
     return ended(r, upload);
@@ -1210,12 +1238,15 @@ function readingOf(a, doc) {
   const r = a && a.reading && typeof a.reading === "object" ? a.reading : doc && doc.reading && typeof doc.reading === "object" ? doc.reading : null;
   if (!r) return { read: false, present: false, own: false };
   const units = Array.isArray(a && a.text_units) ? a.text_units : Array.isArray(doc && doc.text_units) ? doc.text_units : Array.isArray(r.text_units) ? r.text_units : [];
+  /** @param {string} k the reading's field, written out */
   const n = (k) => (Number.isInteger(r[k]) && r[k] >= 0 ? r[k] : null);
   const cmp = (a && a.completeness) || r.completeness;
   const words = units.filter((u) => u && String(u.text || "").trim()).length;
   const failure = typeof r.failure === "string" && ["final", "transient", "resource"].includes(r.failure) ? r.failure : "";
   const owed = r.more === true || (r.ocr_left !== undefined && r.ocr_left !== null && r.ocr_left !== false) || r.tier3_candidate === true || failure === "transient" || failure === "resource";
+  /** @param {string} k the reading's field, written out */
   const fig = (k) => (Number.isFinite(r[k]) && r[k] >= 0 ? { [k]: r[k] } : {});
+  /** @param {string} k the reading's field, written out */
   const txt = (k) => (typeof r[k] === "string" && r[k] ? { [k]: r[k].slice(0, 200) } : {});
   const refusal = failure === "final" && typeof r.reason === "string" && r.reason ? { reason: r.reason, ...fig("size"), ...fig("bound"), ...fig("n"), ...txt("part"), ...txt("kind"), ...txt("name") } : null;
   const cstate = cmp && typeof cmp === "object" && ["partial", "stated"].includes(cmp.state);
@@ -1244,6 +1275,7 @@ function pictureOf(doc, sent) {
  * (`screen.capture.read.refused.<reason>`); until the design's rows reach the table the nearest held rows stand in (K4269) with the same figures. A cause with no
  * sentence is `shell.unread`. */
 function readRefusalHtml(cs, f) {
+  /** @param {string} k a word key */
   const keyedW = (k, fl, alt) => { const t = cs.w(k, fl); return t === k ? alt() : t; };
   const bytes = (n) => (!Number.isFinite(n) ? "" : n < 1024 ? cs.w("size.small") : n < 1048576 ? cs.w("size.kb", { n: String(Math.round(n / 1024)) })
     : n >= 1073741824 ? cs.w("size.gb", { n: (n / 1073741824).toFixed(1) }) : cs.w("size.mb", { n: (n / 1048576).toFixed(1) }));
