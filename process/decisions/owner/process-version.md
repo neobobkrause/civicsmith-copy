@@ -1,5 +1,5 @@
 ### Subject: Process version
-Rule now: when round 3 of tranche t4 is over, ARCH moves civicsmith to the latest Process4 version (the owner's instruction of 10 Dec 2026, about 18:22 UTC, typed in the coordinator's session; passed to ARCH #76 exactly as typed). It does not change the running or stopped state, or his stop at the end of the purpose "convert every module" (see "Halting development"). ARCH carries out the move (design part 6, section 7).
+Rule now: ARCH moves civicsmith to the latest Process4 version twice more: when round 3 of tranche t4 is over (the owner's instruction of 10 Dec 2026, about 18:22 UTC), and again when the conversion rounds are done, that is when the purpose "convert every module" is complete (his instruction of 10 Dec 2026, about 20:03 UTC, which also sets the slot number to 0 then; see "Slots"). Both were typed in the coordinator's session and passed to ARCH #76 exactly as typed. The coordinator reads the two as naming different moments, so both stand; the owner has been told this reading and may correct it. Neither changes the running or stopped state, or his stop at the end of the purpose "convert every module" (see "Halting development"). ARCH carries out each move (design part 6, section 7).
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -49,5 +49,6 @@ Rule now: when round 3 of tranche t4 is over, ARCH moves civicsmith to the lates
 - 10 Dec 2026: "Decision: update civicsmith to the latest process4 update as soon as this round is over. So soon as the process has been updated, lift the halt at the end of this round, start the second round of this purpose but halt when the condition of this purpose is met. Don't start the fixes round." (typed in coordinator #50's session about 05:20 UTC; passed to ARCH #73 exactly as typed; see also "Halting development")
 - 10 Dec 2026: "Instruction: when round 2 is over, move civicsmith to the latest Process4 version before round 3 opens." (typed in coordinator #52's session about 14:25 UTC, while round 2 runs; passed to ARCH #75 exactly as typed)
 - 10 Dec 2026: "Instruction: when round 3 is over, move civicsmith to the latest Process4 version" (typed in coordinator #53's session about 18:22 UTC, while round 3 runs; passed to ARCH #76 exactly as typed)
+- 10 Dec 2026: "Instruction: when the conversion rounds are done update CivicSmith to the latest process4 version and set the slot number to 0." (typed in coordinator #53's session about 20:03 UTC, while round 3 runs; passed to ARCH #76 exactly as typed)
 Shown to the owner: 10 Dec 2026.
 

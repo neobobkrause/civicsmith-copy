@@ -1656,9 +1656,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15896,
+      "bytes": 16518,
       "header": null,
-      "lines": 53,
+      "lines": 54,
       "last_section": null,
       "homes": [
         {
@@ -1720,9 +1720,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 8228,
+      "bytes": 8893,
       "header": null,
-      "lines": 32,
+      "lines": 33,
       "last_section": null,
       "homes": [
         {
