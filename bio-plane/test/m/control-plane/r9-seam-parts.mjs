@@ -252,9 +252,10 @@ export function sections(kit, counting) {
       query.op = op;
       const headers = { ...d.auth };
       headers["content-type"] = "application/json";
-      const r = await (req.body === undefined
+      const body = at(req, "body");   /* the page's body, of no kind interface-shell states: read as it is */
+      const r = await (body === undefined
         ? k.plane(`/api/?${new URLSearchParams(query)}`, { method: "GET", headers })
-        : k.plane(`/api/?${new URLSearchParams(query)}`, { method: "POST", headers, body: JSON.stringify(req.body) }));
+        : k.plane(`/api/?${new URLSearchParams(query)}`, { method: "POST", headers, body: JSON.stringify(body) }));
       return { status: r.status, json: await r.json().catch(() => null) };
     }];
     const plane = Object.fromEntries(Object.keys(OPS).map(answering));
