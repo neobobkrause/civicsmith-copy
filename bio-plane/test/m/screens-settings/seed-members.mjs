@@ -7,11 +7,16 @@ export const DAY = 24 * 3600 * 1000;
 const JSON_POST = { method: "POST", headers: { "content-type": "application/json" } };
 
 /** A public key line's base64 field, as a member pastes it (`ssh-ed25519 <this> comment`): `tag` makes it distinct. */
+/** @param {string} tag a letter that makes the key distinct @returns {string} */
 export const key = (tag) => "AAAAC3NzaC1lZDI1NTE5AAAAI" + String(tag).padEnd(40, "0");
 export const KEYS = Object.freeze({ founder: key("F"), rosa: key("R"), lu: key("L"), dev: key("D"), devOld: key("X") });
 
 /** An act made as the page's door would carry it, answered whatever the owner says (the world's `act` throws on a refusal). Answers the
- *  owner's `result`. */
+ *  owner's `result`.
+ * @param w the world
+ * @param as the session that acts, or null
+ * @param {string} op the op, written out by the caller
+ * @param {{query?: {[name: string]: string}, body?: unknown}} [ask] the query's fields and the body the act sends (absent: a read) */
 export async function attempt(w, as, op, { query = {}, body } = {}) {
   const a = await w.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`, init: body === undefined ? { method: "GET" } : { ...JSON_POST, body: JSON.stringify(body) } }, as);
   return a.json && a.json.result !== undefined ? a.json.result : a.json;
@@ -31,11 +36,14 @@ export function recorded(w) {
       return a;
     } };
   } } });
-  const last = (op) => { const x = answers.filter((r) => r.op === op); return x.length ? x[x.length - 1].answer : undefined; };
+  const last = (/** @type {string} */ op) => { const x = answers.filter((r) => r.op === op); return x.length ? x[x.length - 1].answer : undefined; };
   return { world, answers, last };
 }
 
-/** A member who joined under an id other than the handle she chose: `memberadd` under `memberId`, her `enroll` as `handle`, `login`. */
+/** A member who joined under an id other than the handle she chose: `memberadd` under `memberId`, her `enroll` as `handle`, `login`.
+ * @param w the world
+ * @param founder the founder's session, who adds her
+ * @param {{memberId: string, handle: string, cover: string}} who her member id, the handle she chose, and the cover note */
 export async function joined(w, founder, { memberId, handle, cover }) {
   const added = await founder.act("memberadd", { body: { memberId, cover, capabilities: ["contribute"] } });
   const password = `${handle}-world-passphrase`;
@@ -43,6 +51,7 @@ export async function joined(w, founder, { memberId, handle, cover }) {
   if (!enrolled || enrolled.ok === false) throw new Error("seed-members: enroll refused: " + JSON.stringify(enrolled).slice(0, 300));
   const signed = await attempt(w, null, "login", { body: { handle, password, device: "own" } });
   const me = { handle, member: memberId, token: signed.token, password };
+  /** @param {string} op @param {{query?: {[name: string]: string}, body?: unknown}} [ask] */
   me.act = async (op, { query = {}, body = {} } = {}) => {
     const r = await attempt(w, me, op, { query, body });
     if (r && r.ok === false) throw new Error(`seed-members: ${op} was refused: ${JSON.stringify(r).slice(0, 300)}`);
@@ -53,6 +62,7 @@ export async function joined(w, founder, { memberId, handle, cover }) {
 
 /** A claimed world: the founder holding the handle `founder`, or (the default) none, as a founder holds none until she chooses one
  *  (membership R144): the claim made by the real `claim` with no handle. */
+/** @param {boolean} named */
 export async function claimed(named) {
   if (named) return storeWorld();
   const w = await storeWorld({ claimed: false });
@@ -85,6 +95,7 @@ export async function team({ named = false } = {}) {
  *  older one of dev's that rosa withdrew a day after that. Ana has none. */
 export async function keyed(t) {
   const { w } = t;
+  /** @param {string} k the key @param {string} [comment] its comment */
   const own = (as, k, comment) => as.act("signerregisterown", { body: { keyB64: k, ...(comment ? { comment } : {}) } });
   await own(t.dev, KEYS.devOld, "old phone");
   await own(t.founder, KEYS.founder);
@@ -103,10 +114,9 @@ export async function keyed(t) {
 }
 /** The team's sessions made again, after the clock moved. */
 async function refreshed(t) {
-  const out = { w: t.w };
-  out.founder = await t.w.signIn(t.founder.handle);
-  for (const h of ["rosa", "lu", "dev", "ana"]) out[h] = await t.w.signIn(h);
-  return out;
+  const founder = await t.w.signIn(t.founder.handle);
+  const rosa = await t.w.signIn("rosa"), lu = await t.w.signIn("lu"), dev = await t.w.signIn("dev"), ana = await t.w.signIn("ana");
+  return { w: t.w, founder, rosa, lu, dev, ana };
 }
 
 /** A removal under way: rosa has voted to remove lu, which three administrators need two votes to carry (the founder is awaited). */
@@ -117,7 +127,8 @@ export async function removing(t) {
   return t;
 }
 
-/** A team of `n` administrators (the founder, rosa, lu, ...) and no one else. */
+/** A team of `n` administrators (the founder, rosa, lu, ...) and no one else.
+ * @param {number} n how many administrators, the founder among them */
 export async function admins(n, { named = false } = {}) {
   const w = await claimed(named);
   const founder = await w.signIn(named ? "founder" : "admin");
@@ -135,18 +146,20 @@ export const EMPTY_ROSTER = rosterOf([]);
 /** The same roster as the owner answered it, without the founder's row (an unclaimed team lists none). */
 export const withoutFounder = (rows) => rows.filter((m) => !(m.member_id === "admin" || m.founder === true));
 /** The faults: a read that never answers, one the store did not answer, and the arithmetic an administrator is refused. */
-export const WAITING = (op) => ({ [op]: "pending" });
-export const SILENT = (op) => ({ [op]: "none" });
+export const WAITING = (/** @type {string} */ op) => ({ [op]: "pending" });
+export const SILENT = (/** @type {string} */ op) => ({ [op]: "none" });
 export const ARITH_REFUSED = { adminarith: refuse("NOT_AN_ADMIN") };
 
 /** A key list in which a key of an active member is shown withdrawn by a member who has left (credentials R7 refuses the reactivation): the
  *  owner's own rows, one changed; the roster lists only active members, so no act makes the two disagree. */
+/** @param {string} keyB64 the key shown withdrawn */
 export const keysOfAMemberWhoLeft = (signers, keyB64) => ({
   signerlist: env({ signers: signers.map((k) => (k.key_b64 === keyB64 ? { ...k, member_status: "revoked", attests_why: "member_revoked" } : k)) }),
 });
 
 /** Rows written before the registrar and the instant were kept (credentials R21): a NULL registrar, a NULL status author and instant; `''` for
  *  a registration instant the store did not keep (its column is not null). `w.sql` seeds them: no act writes a key without who made it. */
+/** @param w the world @param {{unregistered: string, unattributed: string, undated: string}} keys the keys whose rows lose their registrar, their status author, their instant */
 export function legacyKeys(w, { unregistered, unattributed, undated }) {
   w.sql.exec("UPDATE signers SET registered_by = NULL WHERE key_b64 = ?", unregistered);
   w.sql.exec("UPDATE signers SET status_by = NULL, status_at = NULL WHERE key_b64 = ?", unattributed);
@@ -154,6 +167,7 @@ export function legacyKeys(w, { unregistered, unattributed, undated }) {
 }
 /** Keys registered or withdrawn by a member the roster does not hold (`ghost-7`) or who has no handle yet (`mai-k`): `w.sql` seeds the
  *  actors; no act registers a key as a member that is not there. */
+/** @param w the world @param {{registeredBy: string, withdrawnBy: string}} keys the key ghost-7 registered and the key mai-k withdrew */
 export function strangersKeys(w, { registeredBy, withdrawnBy }) {
   w.sql.exec("UPDATE signers SET registered_by = 'ghost-7', status_by = 'ghost-7' WHERE key_b64 = ?", registeredBy);
   w.sql.exec("UPDATE signers SET status_by = 'mai-k' WHERE key_b64 = ?", withdrawnBy);

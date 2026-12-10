@@ -113,7 +113,7 @@ test("R15 securitytooltest and securitytoolremove from the tool's row panel; a r
   const s = await scannerTeam({ signatures: HOUR });
   const { toolId } = await addSophos(s.founder);
   const a = await open("security", { world: s.w, as: s.founder });
-  for (const op of ["securitytooltest", "securitytoolremove"]) assert.ok(acts(panelOf(a.tree, toolId, toolId)).some((b) => b.attrs["data-act"] === op), op);
+  for (const op of ["securitytooltest", "securitytoolremove"]) assert.ok(acts(panelOf(a.tree, toolId)).some((b) => b.attrs["data-act"] === op), op);
   // the scanner is taken away (a platform binding): the owner refuses the test in its own words
   const gone = s.w.env.FILE_SCANNER;
   delete s.w.env.FILE_SCANNER;

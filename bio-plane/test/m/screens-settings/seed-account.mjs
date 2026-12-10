@@ -18,12 +18,14 @@ export async function team() {
 export function freshKey() {
   const { publicKey } = generateKeyPairSync("ed25519");
   const pub = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
-  const u32 = (n) => Buffer.from([0, 0, 0, n]);
+  const u32 = (/** @type {number} */ n) => Buffer.from([0, 0, 0, n]);
   return Buffer.concat([u32(11), Buffer.from("ssh-ed25519"), u32(32), pub]).toString("base64");
 }
 
 /** The faults a read can show at the platform's edge: a read the store did not answer, and a provider's refusal. */
+/** @param {...string} ops the reads that answer nothing */
 export const SILENT = (...ops) => Object.fromEntries(ops.map((op) => [op, "none"]));
+/** @param {string} op the read refused @param {string} code the refusal's code */
 export const REFUSED = (op, code) => ({ [op]: refuse(code) });
 
 /** The draft the assistant's model gives (agent-worker R59), an externally driven answer: the world's door does not ask the model after

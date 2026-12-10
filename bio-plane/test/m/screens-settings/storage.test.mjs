@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { all, has, lacks, open, storeWorld, SCREENS } from "./kit.mjs";
 import { KEYS } from "../../../src/screens-settings/keys.mjs";
 import { sized } from "./seed-group.mjs";
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 
 const G = "screen.group.storage.";
 const FACTORS = ["plan", "pare", "latency", "limits"].map((k) => G + "factors." + k);
@@ -20,10 +21,12 @@ async function gauge(bytes, { table } = {}) {
   o.stated = (await founder.read("stats")).dbBytes;
   return o;
 }
+/** The size sentence's fills: the size used, in GB, against the 10 GB limit, and the whole percent.
+ * @param {string} used @param {string} percent @returns {WordVars} */
 const size = (used, percent) => ({ used, limit: "10", percent });
 
 test("R79 G42 group: the size against 10 GB as GB and a whole percent, no warning below 70 %", async () => {
-  for (const [bytes, fills] of [[0, size("0.0", "0")], [6_999_999_999, size("6.9", "69")]]) {
+  for (const { bytes, fills } of [{ bytes: 0, fills: size("0.0", "0") }, { bytes: 6_999_999_999, fills: size("6.9", "69") }]) {
     const o = await gauge(bytes);
     assert.equal(o.stated, bytes, "the record states its size");
     has(o, G + "head");
@@ -34,7 +37,7 @@ test("R79 G42 group: the size against 10 GB as GB and a whole percent, no warnin
 });
 
 test("R79 G42 group: from 7,000,000,000 B (70 %) the first warning, naming the four factors, one key to a sentence", async () => {
-  for (const [bytes, fills] of [[7_000_000_000, size("7.0", "70")], [8_999_999_999, size("8.9", "89")]]) {
+  for (const { bytes, fills } of [{ bytes: 7_000_000_000, fills: size("7.0", "70") }, { bytes: 8_999_999_999, fills: size("8.9", "89") }]) {
     const o = await gauge(bytes);
     has(o, G + "size", fills);
     assert.equal(drawn(o, "storagewarn1"), 1, `${bytes}: the first warning`);
@@ -46,7 +49,7 @@ test("R79 G42 group: from 7,000,000,000 B (70 %) the first warning, naming the f
 });
 
 test("R79 G42 group: from 9,000,000,000 B (90 %), and over 100 %, the second warning says writes fail at the limit, naming the four factors", async () => {
-  for (const [bytes, fills] of [[9_000_000_000, size("9.0", "90")], [10_500_000_000, size("10.5", "105")]]) {
+  for (const { bytes, fills } of [{ bytes: 9_000_000_000, fills: size("9.0", "90") }, { bytes: 10_500_000_000, fills: size("10.5", "105") }]) {
     const o = await gauge(bytes);
     has(o, G + "size", fills);
     assert.equal(drawn(o, "storagewarn2"), 1, `${bytes}: the second warning`);

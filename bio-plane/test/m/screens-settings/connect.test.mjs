@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { acts, all, ancestor, day, has, lacks, open, said, textOf } from "./kit.mjs";
 import * as S from "./seed-connect.mjs";
+/** @import { WordVars } from '../../../src/setup-words/index.mjs' */
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
 const situations = (o) => all(o.tree, (e) => e.attrs["data-situation"]).map((e) => e.attrs["data-situation"]);
@@ -128,8 +129,12 @@ test("R4, R5, R13 connecting, in DEC-156's order: the subscription (only while b
   assert.deepEqual(order, ["subscriptionsignin:start", "subscriptionsignin:code", "reauth"], "the password given beforehand comes last (the registry's reauth)");
   // (R13) the flat `part_signin` (instance-setup R82): `false` not installed, `null` could not be read; the API key either way. The platform's agent-worker
   // is not bound (false), or answers its version without saying whether its runner is bound (null)
-  for (const [part, worker, key, fills] of [[false, false, "instance.part.signin.absent", {}],
-    [null, S.agentWorker({ runner: undefined }), "instance.part.unknown", { part: said("screen.connect.signin.part") }]]) {
+  /** @type {WordVars} no fills */
+  const noFills = {};
+  /** @type {WordVars} the part that could not be read */
+  const signinPart = { part: said("screen.connect.signin.part") };
+  for (const { part, worker, key, fills } of [{ part: false, worker: false, key: "instance.part.signin.absent", fills: noFills },
+    { part: null, worker: S.agentWorker({ runner: undefined }), key: "instance.part.unknown", fills: signinPart }]) {
     const tp = await S.team({ worker });
     await S.disclose(tp.dev);
     assert.equal((await tp.dev.read("bootstrap")).part_signin, part);

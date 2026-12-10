@@ -51,12 +51,20 @@ test("R16 each word a row: its English, meaning note, state, its text with who a
   const a = await open("translations", { world: t.w, as: t.founder, table: t.table, subject: "es" });
   const home = await wordOf(t.founder, HOME), changed = await wordOf(t.founder, CHANGED), noted = await wordOf(t.founder, NOTED), prot = await wordOf(t.founder, PROTECTED);
   assert.deepEqual([home.state, home.adopted_by_name, changed.english_changed, prot.state, noted.state], ["shown", "ana", true, "awaiting", "missing"], "the owner's states");
-  const row = textOf(rowOf(a.tree, HOME));
+  const homeRow = rowOf(a.tree, HOME);
+  assert.ok(homeRow, "the home word's row is drawn");
+  const row = textOf(homeRow);
   assert.ok(row.includes(home.en) && row.includes(said("screen.translations.state.shown")) && row.includes(home.text) && row.includes(said("screen.translations.adopted", { by: "ana" })));
-  assert.ok(textOf(rowOf(a.tree, CHANGED)).includes(said("screen.translations.changed")));
+  const changedRow = rowOf(a.tree, CHANGED);
+  assert.ok(changedRow, "the changed word's row is drawn");
+  assert.ok(textOf(changedRow).includes(said("screen.translations.changed")));
   assert.ok(!row.includes(said("screen.translations.changed")), "control: only the word whose English changed says so");
-  assert.ok(textOf(rowOf(a.tree, NOTED)).includes(noted.note), "the meaning note");
-  assert.ok(textOf(rowOf(a.tree, PROTECTED)).includes(prot.means), "what the word means");
+  const notedRow = rowOf(a.tree, NOTED);
+  assert.ok(notedRow, "the noted word's row is drawn");
+  assert.ok(textOf(notedRow).includes(noted.note), "the meaning note");
+  const protRow = rowOf(a.tree, PROTECTED);
+  assert.ok(protRow, "the protected word's row is drawn");
+  assert.ok(textOf(protRow).includes(prot.means), "what the word means");
 });
 
 test("R16 the panel: translationadopt (typed, or a stored draft kept as drafted), translationconfirm (an awaiting protected word), translationrevert (an administrator's)", async () => {
@@ -131,9 +139,12 @@ test("R31 translations: every language is listed by its name in the member's lan
   // a word's row: its English and its meaning, and no key (control: no row shows a screen. key)
   const w = await open("translations", { world: t.w, as: t.founder, table: t.table, subject: "es" });
   assert.ok(!w.text.includes(HOME) && !/\b(screen|rail|mark|act)\.[a-z]/.test(w.text.replace(/screen\.[a-z-]+\.[a-z.]+ /g, "")), "no key is drawn");
-  const home = textOf(rowOf(w.tree, HOME, "Home"));
+  const homeRow = rowOf(w.tree, HOME, "Home");
+  assert.ok(homeRow, "the home word's row is drawn");
+  const home = textOf(homeRow);
   const noted = await wordOf(t.founder, NOTED);
-  assert.ok(home.includes("Home") && textOf(rowOf(w.tree, NOTED, noted.en)).includes(noted.note));
+  const notedRow = rowOf(w.tree, NOTED, noted.en);
+  assert.ok(home.includes("Home") && notedRow && textOf(notedRow).includes(noted.note));
   assert.ok(!all(w.tree, (e) => e.tag === "code").length, "no key in a code box");
   assert.ok(!w.text.includes(said("screen.translations.col.key")), "no key column");
   // the grant names the language, not its tag

@@ -21,6 +21,8 @@ const reply = (body, status = 200) => new Response(JSON.stringify(body), { statu
  *  (the model's own count, for the member the ask's account names), as the real agent-worker does under the ask's grant. */
 export function agentWorker(opts = {}) {
   const runner = "runner" in opts ? opts.runner : true, version = opts.version || {};
+  /** @type {Map<string, {code: string, extra: object}>} the refusal each sign-in step answers, by the step */
+  const refusals = new Map();
   const aw = {
     world: null,
     sent: [],
@@ -31,11 +33,12 @@ export function agentWorker(opts = {}) {
       : step === "code" ? { ok: true, connected: true, token: SIGNIN_TOKEN, valid_for: "1 year" } : { ok: true }),
     ask: () => ({ event: "answer", ok: true }),
     /** The runner answers a sign-in's `steps` with the refusal `code` (agent-worker R84's `SIGNIN_CODES`), `extra` its detail, its words and its own trace: an
-     *  answer of the platform's external party. Its state read is answered as before. */
-    refuse(code, extra = {}, steps = ["start", "code", "signout"]) { for (const step of steps) aw.refusals[step] = { code, extra }; },
-    refusals: {},
+     *  answer of the platform's external party. Its state read is answered as before.
+     * @param {string} code @param {object} [extra] @param {string[]} [steps] */
+    refuse(code, extra = {}, steps = ["start", "code", "signout"]) { for (const step of steps) aw.refusals.set(step, { code, extra }); },
+    refusals,
     /** The model's count of one call it made for `member`, to the store's `askusage` route (ai-use R1), the route the door's draft path posts to too. */
-    count: (member, mode = "ask") => aw.world.store.dispatch(new Request(`http://do/askusage?viewer=${encodeURIComponent(member)}`, { method: "POST",
+    count: (/** @type {string} */ member, mode = "ask") => aw.world.store.dispatch(new Request(`http://do/askusage?viewer=${encodeURIComponent(member)}`, { method: "POST",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ mode, ...aw.usage }) })),
     async fetch(url, init) {
       const path = new URL(url).pathname;
@@ -43,7 +46,7 @@ export function agentWorker(opts = {}) {
       const body = JSON.parse(init.body);
       aw.sent.push({ path, body });
       if (path === "/signin") {
-        const refused = aw.refusals[body.step];
+        const refused = aw.refusals.get(body.step);
         if (refused) return reply({ ok: false, reason: refused.code, code: refused.code, ...refused.extra }, 409);
         const out = await aw.signin(body.step, body);
         if (out instanceof Error) throw out;
@@ -145,6 +148,7 @@ export async function lastTrace(t) {
  *  `period`, `amount` and `reached` and no `used`, which the screen reads (screens-settings R37, R49, R50). This is `as`'s own real answer
  *  to `aiusage`, with `used` added to each limit of the payers, as the screen's table of reads (`table`) answers it; the read of an owner
  *  (`aiusage` with `owner`) is the world's real answer unchanged. Reported to the lead as a world gap. */
+/** @param t the team @param as the session that reads @param {number} used what each payer's limit has used */
 export const withUsed = (t, as, used) => async (q) => {
   const answered = await t.w.door({ url: "/api/?" + new URLSearchParams({ op: "aiusage", ...q }) }, as);
   const r = answered.json && answered.json.result;
@@ -154,6 +158,7 @@ export const withUsed = (t, as, used) => async (q) => {
 
 /** A fault at the page's edge: the sign-in door's answer to `steps` never comes (`"pending"`); its other steps (the state read) are the world's own
  *  answers. A runner that never answers cannot be a double, for the page's harness waits for the door while it works. */
+/** @param t the team @param as the session the door answers @param {...string} steps the steps never answered */
 export const unanswered = (t, as, ...steps) => async (q, b) => (steps.includes(b.step) ? "pending"
   : (await t.w.door({ url: "/api/?op=subscriptionsignin", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) } }, as)).json);
 

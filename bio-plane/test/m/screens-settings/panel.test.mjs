@@ -70,10 +70,14 @@ test("R9 its limits as a table with one form: set (overall, a use within or on t
   assert.equal(rows.length, held.length);
   const rowOf = (l) => rows.find((r) => textOf(r).includes(said(l.scope === "overall" ? "screen.panel.scope.overall" : l.scope === "per_member" ? "screen.panel.scope.per_member" : `ai.use.${l.scope}.name`)));
   const overall = held.find((l) => l.scope === "overall"), perMember = held.find((l) => l.scope === "per_member"), ask = held.find((l) => l.scope === "ask");
-  assert.ok(textOf(rowOf(overall)).includes(dollars(overall.amount)));
+  const overallRow = rowOf(overall);
+  assert.ok(overallRow, "the overall limit's row is drawn");
+  assert.ok(textOf(overallRow).includes(dollars(overall.amount)));
   assert.ok(rowOf(perMember));
   assert.equal(ask.reached, true, "the use has passed its figure");
-  assert.ok(textOf(rowOf(ask)).includes(said("screen.panel.ontop")) && textOf(rowOf(ask)).includes(said("screen.panel.reached")));
+  const askRow = rowOf(ask);
+  assert.ok(askRow, "the use's limit's row is drawn");
+  assert.ok(textOf(askRow).includes(said("screen.panel.ontop")) && textOf(askRow).includes(said("screen.panel.reached")));
   const scopes = all(all(lim, (e) => e.attrs.id === "aig-scope")[0], (e) => e.tag === "option").map((o) => o.attrs.value);
   assert.ok(scopes.includes("per_member") && scopes.includes("explore") && scopes[0] === "overall");
   assert.equal(all(lim, (e) => e.tag === "button" && e.attrs["data-act"] === "ailimitset" && e.attrs["data-remove"] === "").length, 1, "one form");
@@ -97,6 +101,7 @@ test("R9 its limits as a table with one form: set (overall, a use within or on t
 
 test("R9 a refused limit is drawn with ai.limitfield.* naming the field (AI_LIMIT_INVALID)", async () => {
   // what a member can type that the owner refuses, one for each field it names (the page sends the typed unit, period and scope as chosen)
+  /** @type {{[field: string]: {[id: string]: string}}} each field the owner names, and what is typed in its box */
   const typed = { amount: { "aig-amount": "0.001" }, unit: { "aig-unit": "gallons" }, period: { "aig-period": "decade" }, scope: { "aig-scope": "everything" } };
   const t = await keyed();
   for (const [field, bad] of Object.entries(typed)) {
@@ -206,6 +211,7 @@ test("R26 thirty bars, oldest first, the newest marked today so far; the summary
       const label = said("screen.panel.scope.overall") + " · " + said("screen.panel.unit.usd") + " · " + said("screen.panel.period." + p.period);
       assert.ok(a.text.includes(said("ai.usage.meter", { label, used: dollars(p.used), limit: dollars(p.limit) })), `${p.period}: used against the limit`);
       const meter = m.find((x) => textOf(x).includes(said("ai.usage.meter", { label, used: dollars(p.used), limit: dollars(p.limit) })));
+      assert.ok(meter, `${p.period}: the meter is drawn`);
       const pct = Math.round(100 * p.used / p.limit);
       assert.equal(meter.attrs["data-near"], pct >= 80 ? "1" : undefined, `${p.period}: ${pct}% ${pct >= 80 ? "is" : "is not"} near the limit`);
       assert.equal(textOf(meter).includes(said("ai.usage.meter.near")), pct >= 80);
@@ -263,8 +269,13 @@ test("R26 (K3293) aiUsageBars is a part of the module: it draws the bars and a m
   const members = SCREENS.find((s) => s.id === "teamai");
   assert.equal(typeof members.parts.aiUsageBars, "function");
   assert.equal(members.parts.aiUsageBars, SCREENS.find((s) => s.id === "connect").parts.aiUsageBars, "one function for every screen that draws it");
-  // a screen's functions are self-contained in the page: the answer is written into the host's source
-  const hosted = (value) => ({ ...members, reads: () => ({}), render: new Function("cs", "view", `return cs.title() + view.parts.aiUsageBars(cs, view, { owner: "group", value: ${JSON.stringify(value)} });`) });
+  // a screen's functions are self-contained in the page: the answer is written into the host's source (the page holds each function by its
+  // own text, interface-shell's toSource), so the host's render gives the answer, as JSON, in the text it is written into the page by
+  const hosted = (value) => {
+    const render = (cs, view) => cs.title() + view.parts.aiUsageBars(cs, view, { owner: "group", value });
+    render.toString = () => `function (cs, view) { return cs.title() + view.parts.aiUsageBars(cs, view, { owner: "group", value: ${JSON.stringify(value)} }); }`;
+    return { ...members, reads: () => ({}), render };
+  };
   const t = await keyed([{ scope: "overall", unit: "usd", period: "month", amount: 60 }, { scope: "overall", unit: "usd", period: "day", amount: 12 }]);
   await using(t, t.dev);
   const over = await t.founder.read("aiuseovertime", group());

@@ -55,12 +55,16 @@ test("R27 an administrator who holds the hosting account: what runs now, the rel
   // the acts: Update (primary and outward), Not now, Skip this version under a disclosure
   assert.deepEqual(ops(a), ["bootstrap", "runtime", "selftest", "updatelater", "updateskip", "updatestart"], "the choice, and (R68) the copy's three reports");
   const up = acts(a.tree).find((b) => b.attrs["data-act"] === "updatestart");
+  assert.ok(up, "the update act is drawn");
   assert.equal(up.attrs["data-tone"], "primary");
   assert.equal(a.s.acts.find((x) => x.op === "updatestart").outward, true);
   assert.ok(textOf(up).includes(said("updates.act.update")) && textOf(up).includes(said("mark.outward.means").slice(0, 0)));
-  assert.equal(textOf(acts(a.tree).find((b) => b.attrs["data-act"] === "updatelater")).includes(said("updates.act.later")), true);
+  const later = acts(a.tree).find((b) => b.attrs["data-act"] === "updatelater");
+  assert.ok(later, "the not-now act is drawn");
+  assert.equal(textOf(later).includes(said("updates.act.later")), true);
   const skip = all(ready, (e) => e.tag === "details")[0];
-  assert.ok(skip && textOf(all(skip, (e) => e.tag === "summary")[0]) === said("updates.act.skip"), "under a disclosure");
+  const skipSummary = skip ? all(skip, (e) => e.tag === "summary")[0] : undefined;
+  assert.ok(skip && skipSummary && textOf(skipSummary) === said("updates.act.skip"), "under a disclosure");
   assert.ok(textOf(skip).includes(said("updates.skip.says", { version: n.ready.version })) && textOf(skip).includes(said("updates.skip.why")));
   assert.ok(acts(skip).some((b) => b.attrs["data-act"] === "updateskip"));
   assert.equal(all(a.tree, (e) => e.attrs["data-shell"] === "bind").length, 0, "the holder is handed no hand-off");
@@ -314,7 +318,8 @@ test("R68 What each part runs (bootstrap with members): each part named as the a
   assert.deepEqual([owner["pdf-worker"].state, owner["ocr-worker"].state, owner["sheet-worker"].state, owner["agent-runner"].state, owner["file-scanner"].version], ["SERVING", "SILENT", "MISNAMED", "UNBOUND", "0.82.0"], "what the owner answers");
   const sheet = part(a, "screen.updates.health.head");
   const rows = all(sheet, (e) => /cs-row/.test(e.attrs.class || ""));
-  const rowOf2 = (name) => rows.find((x) => textOf(x).includes(name));
+  /** The part's row whose text names `name`, asserted drawn. @param {string} name a part's drawn name */
+  const rowOf2 = (name) => { const row = rows.find((x) => textOf(x).includes(name)); assert.ok(row, "a row naming " + name + " is drawn"); return row; };
   const P = "screen.updates.health.part.";
   const pdf = textOf(rowOf2(said(P + "pdf-worker")));
   assert.ok(pdf.includes(said(P + "state.answering")) && pdf.includes(said(P + "release", { version: owner["pdf-worker"].version })), "a serving part is named by the design's words and shows its release");

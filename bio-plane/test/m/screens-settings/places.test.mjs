@@ -274,7 +274,9 @@ test("R19 C64: an office a member named is listed with the mark and the administ
   assert.ok(textOf(own).includes(said("screen.places.offices.bygroup")), "control: marked by its origin as before");
   // a member who does not administer is shown the mark and is offered no confirm
   const m = await open("places", { world: w, as: dev });
-  assert.ok(textOf(officeLine(m, NAMED.entity_id)).includes(said("screen.request.nameoffice.mark")));
+  const mine = officeLine(m, NAMED.entity_id);
+  assert.ok(mine, "the office a member named is listed");
+  assert.ok(textOf(mine).includes(said("screen.request.nameoffice.mark")));
   assert.deepEqual(ops(m), []);
 });
 
@@ -286,8 +288,10 @@ test("R19 C64: the administrator's confirm sends officeconfirm with the office's
   const r = await a.press("officeconfirm", { data: { office: NAMED.entity_id } });
   assert.deepEqual(r.sent.filter((x) => x.op === "officeconfirm").map((x) => x.body), [{ entityId: NAMED.entity_id }], "entityId, camel case, and nothing else");
   assert.ok(a.p.requests.filter((x) => x.op === "entitieskind" && x.query.kind === "office").length > before, "the offices are read again");
-  assert.ok(!textOf(officeLine(a, NAMED.entity_id)).includes(said("screen.request.nameoffice.mark")), "the mark is gone");
-  assert.equal(acts(officeLine(a, NAMED.entity_id)).length, 0, "and no confirm");
+  const confirmed = officeLine(a, NAMED.entity_id);
+  assert.ok(confirmed, "the confirmed office is still listed");
+  assert.ok(!textOf(confirmed).includes(said("screen.request.nameoffice.mark")), "the mark is gone");
+  assert.equal(acts(confirmed).length, 0, "and no confirm");
   assert.equal(a.refused, null, "done, nothing refused");
   assert.equal((await officesOf(founder)).find((o) => o.entity_id === NAMED.entity_id).named_by_member, false, "the world holds it confirmed");
   // a repeat (the page opened earlier pressed after it) answers already: drawn as done, not refused
@@ -302,7 +306,8 @@ test("R19 C64: each refusal of the confirm is drawn beside it by its own words (
     assert.ok(a.refused, code + " is drawn beside the act");
     assert.equal(owner.code, code, "the owner's refusal is " + code);
     assert.equal(a.refused.text, hasWord("refusal." + code) ? said("refusal." + code) : owner.translation, code);
-    assert.ok(officeLine(a, NAMED.entity_id) && textOf(officeLine(a, NAMED.entity_id)).includes(said("screen.request.nameoffice.mark")), code + ": the mark stays");
+    const line = officeLine(a, NAMED.entity_id);
+    assert.ok(line && textOf(line).includes(said("screen.request.nameoffice.mark")), code + ": the mark stays");
   };
   // a stale page's id, or the id of a subject of another kind, or of an office no member named: the page sends it and the owner refuses it
   const stale = async (code, id) => {

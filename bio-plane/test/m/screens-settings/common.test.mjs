@@ -99,7 +99,9 @@ const pressOf = async (t, p) => (typeof p.press === "function" ? p.press(t) : p.
 
 /** Each press, over the world its team is made in: `body(t, p, o, press)` is the test of one press. The acts that change the world
  *  are pressed over one world per team and screen in the order listed (a world that is read only is shared by the tests that only read it). */
-async function eachPress(body, { shared = false, over = () => ({}) } = {}) {
+/** @param {{shared?: boolean, over?: (p: {op: string}) => {[op: string]: string}}} [opts] */
+async function eachPress(body, opts = {}) {
+  const { shared = false, over = () => ({}) } = opts;
   let team = null, built = null;
   for (const p of PRESSES) {
     const key = p.team + "/" + p.screen + (p.fresh ? "/" + p.op : "");
@@ -116,29 +118,32 @@ const readOnly = new Map();
 function teamNamedOf(name) { if (!readOnly.has(name)) readOnly.set(name, name === "rules" ? rulesTeam() : teamNamed(name)); return readOnly.get(name); }
 
 /* The reads an act changes (R8), named by what each owner's act writes. */
-const CHANGES = {
-  memberadd: ["roster"], membercaps: ["roster"], memberset: ["roster"], adminendorse: ["roster"], adminremove: ["roster"], expertiseconfirm: ["roster", "expertise"],
-  expertisewithdraw: ["roster", "expertise"], memberpairingset: ["pairings"], invitewithdraw: ["roster"], websitekeycreate: [], joinlinkenable: [], groupkeyset: ["groupkey"], groupkeyswitch: ["groupkey"], groupkeyremove: ["groupkey", "uses"],
-  accountusesset: ["uses", "history"], ailimitset: ["limits"], aikeepaway: ["keepaway"], memberlanguageset: ["language"], infolevelset: [], expertisedeclare: ["expertise"],
-  setpassword: [], signout: [], signouteverywhere: [], signerregisterown: ["signers"], signerrevokeown: ["signers"], groupkeynoticeseen: ["notice"], disclosureshown: ["disclosure"],
-  subscriptionsignin: ["signin", "reference"], accountreferenceset: ["reference", "uses"], accountreferenceremove: ["reference", "uses"], subscriptiondisconnect: ["signin", "reference"],
-  notewrite: ["notes"], noterevise: ["notes"], notedelete: ["notes"], noteturn: ["notes"], writinghelp: [],
-  passwordresetlink: [], signerset: ["signers"], signeradd: ["signers"], ruleconfirm: ["rules"], rulewithdraw: ["rules"], ruledraft: ["rules"], groupnameset: ["identity"], groupdomainset: ["identity"], grouplanguagesset: ["languages"], courtnoticeset: ["court"],
-  hostingaccessset: ["hosting"], strengthbarset: ["bar"], profilesset: ["profiles"], placewanted: ["place"], officesseed: ["offices"], entitycreate: ["offices"],
-  recoverycodesissue: ["codes"], groupdescriptionset: ["description"], groupdescriptiondraft: [], securitymap: ["map"], securitytooladd: ["tools"], securitytooltest: ["tools"],
-  securitytoolremove: ["tools"], translationadopt: ["words"], translationconfirm: ["words"], translationrevert: ["words"], translationgrant: [],
-};
+/** @type {Map<string, string[]>} each act's op, and the reads it changes */
+const CHANGES = new Map([
+  ["memberadd", ["roster"]], ["membercaps", ["roster"]], ["memberset", ["roster"]], ["adminendorse", ["roster"]], ["adminremove", ["roster"]], ["expertiseconfirm", ["roster", "expertise"]],
+  ["expertisewithdraw", ["roster", "expertise"]], ["memberpairingset", ["pairings"]], ["invitewithdraw", ["roster"]], ["websitekeycreate", []], ["joinlinkenable", []], ["groupkeyset", ["groupkey"]], ["groupkeyswitch", ["groupkey"]], ["groupkeyremove", ["groupkey", "uses"]],
+  ["accountusesset", ["uses", "history"]], ["ailimitset", ["limits"]], ["aikeepaway", ["keepaway"]], ["memberlanguageset", ["language"]], ["infolevelset", []], ["expertisedeclare", ["expertise"]],
+  ["setpassword", []], ["signout", []], ["signouteverywhere", []], ["signerregisterown", ["signers"]], ["signerrevokeown", ["signers"]], ["groupkeynoticeseen", ["notice"]], ["disclosureshown", ["disclosure"]],
+  ["subscriptionsignin", ["signin", "reference"]], ["accountreferenceset", ["reference", "uses"]], ["accountreferenceremove", ["reference", "uses"]], ["subscriptiondisconnect", ["signin", "reference"]],
+  ["notewrite", ["notes"]], ["noterevise", ["notes"]], ["notedelete", ["notes"]], ["noteturn", ["notes"]], ["writinghelp", []],
+  ["passwordresetlink", []], ["signerset", ["signers"]], ["signeradd", ["signers"]], ["ruleconfirm", ["rules"]], ["rulewithdraw", ["rules"]], ["ruledraft", ["rules"]], ["groupnameset", ["identity"]], ["groupdomainset", ["identity"]], ["grouplanguagesset", ["languages"]], ["courtnoticeset", ["court"]],
+  ["hostingaccessset", ["hosting"]], ["strengthbarset", ["bar"]], ["profilesset", ["profiles"]], ["placewanted", ["place"]], ["officesseed", ["offices"]], ["entitycreate", ["offices"]],
+  ["recoverycodesissue", ["codes"]], ["groupdescriptionset", ["description"]], ["groupdescriptiondraft", []], ["securitymap", ["map"]], ["securitytooladd", ["tools"]], ["securitytooltest", ["tools"]],
+  ["securitytoolremove", ["tools"]], ["translationadopt", ["words"]], ["translationconfirm", ["words"]], ["translationrevert", ["words"]], ["translationgrant", []],
+]);
 
 test("R8 every act of every screen, once answered, reads again what it changes and draws it", async () => {
   await eachPress(async (t, p, o, press, as) => {
     const me = await as.read("whoami"), subject = subjectOf(p.screen);
     const spec = o.s.acts.find((a) => a.op === p.op);
-    for (const r of CHANGES[p.op]) assert.ok((spec.rereads || Object.keys(o.s.reads({ me, subject, ui: {} }))).includes(r), `${p.screen} ${p.op} re-reads ${r}`);
+    const changes = CHANGES.get(p.op);
+    assert.ok(changes, `${p.op} names the reads it changes`);
+    for (const r of changes) assert.ok((spec.rereads || Object.keys(o.s.reads({ me, subject, ui: {} }))).includes(r), `${p.screen} ${p.op} re-reads ${r}`);
     const r = await o.press(p.op, press);
     assert.ok(r.sent.length >= 1 && !r.refused, `${p.screen} ${p.op} sent: ${JSON.stringify(o.refused)}`);
     const reread = r.sent.slice(1).map((x) => x.op);
     const reads = o.s.reads({ me, subject, ui: {} });
-    for (const name of CHANGES[p.op]) if (reads[name]) assert.ok(reread.includes(reads[name].op), `${p.screen} ${p.op}: ${name} (${reads[name].op}) read again`);
+    for (const name of changes) if (reads[name]) assert.ok(reread.includes(reads[name].op), `${p.screen} ${p.op}: ${name} (${reads[name].op}) read again`);
   });
 });
 
@@ -205,7 +210,8 @@ const served = (() => {
 // what the kit itself draws (`cs.rows`, the crumbs; interface-shell owns them and its R56 lists them), not a class this module writes
 const KIT_DRAWN = new Set(["cs-panel", "cs-r", "cs-rows", "cs-crumbs", "cs-pickc"]);
 // a state each read can be in: answering, or not at all (failed)
-const failing = (ops) => Object.fromEntries(ops.map((k) => [k, "none"]));
+/** @param {string[]} ops @returns {{[op: string]: string}} each op answered not at all */
+const failing = (ops) => { /** @type {[string, string][]} */ const pairs = ops.map((k) => [k, "none"]); return Object.fromEntries(pairs); };
 const runOpen = async (id, run, over = {}) => {
   const t = await teamNamed(run.team), as = t[run.who];
   return { t, as, me: await as.read("whoami"), o: await open(id, { world: t.w, as, subject: run.subject ?? null, table: { ...(run.table ? run.table(t) : {}), ...over } }) };

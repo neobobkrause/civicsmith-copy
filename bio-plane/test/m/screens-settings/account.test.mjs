@@ -211,10 +211,11 @@ test("R57 (1) Make your signing key: the tick, the optional passphrase field (a 
   const field = a.b.doc.getElementById("ma-pass");
   assert.equal(field.getAttribute("type"), "password", "a password field");
   const reg = acts(a.tree).find((b) => b.attrs["data-act"] === "signerregisterown");
+  assert.ok(reg, "the register act is drawn");
   assert.equal(textOf(reg).startsWith(said("act.signerregisterown.label.account")), true, "Register your signing key");
   // the kit is asked with what the member typed, deferring the file
   let asked = null, pending = null;
-  const kit = { value: (id) => ({ "ma-keep": false, "ma-pass": "a typed passphrase" }[id]), keyFile: NO_FILE, now: () => Date.parse("2026-10-18T10:00:00Z"), signer: { register: async (o) => { asked = o; return { ok: true, kept: false, keyB64: "AAAAC3NzaC1lZDI1NTE5AAAAIFreshKey0000000000000000000000000000001", line: LINE, file: "BIOKEY1.FILE" }; } } };
+  const kit = { value: (/** @type {string} a field's id */ id) => (id === "ma-keep" ? false : id === "ma-pass" ? "a typed passphrase" : undefined), keyFile: NO_FILE, now: () => Date.parse("2026-10-18T10:00:00Z"), signer: { register: async (o) => { asked = o; return { ok: true, kept: false, keyB64: "AAAAC3NzaC1lZDI1NTE5AAAAIFreshKey0000000000000000000000000000001", line: LINE, file: "BIOKEY1.FILE" }; } } };
   const view = { ui: {} };
   const sent = await regSpec().send(view, {}, kit);
   assert.deepEqual(asked, { keep: false, passphrase: "a typed passphrase", defer: true });

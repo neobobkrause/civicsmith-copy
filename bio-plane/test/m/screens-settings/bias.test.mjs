@@ -9,8 +9,8 @@ import { env } from "./fixtures.mjs";
 import { SEAL, holdKey, biasTeam, subjectNamed, writeSet, adoptSet, debtOf } from "./seed-places.mjs";
 
 const ops = (o) => [...new Set(acts(o.tree).map((b) => b.attrs["data-act"]))].sort();
-const part = (o, name) => all(o.tree, (e) => e.attrs["data-part"] === name)[0];
-const req = (o, op) => o.p.requests.filter((r) => r.op === op);
+const part = (o, /** @type {string} */ name) => all(o.tree, (e) => e.attrs["data-part"] === name)[0];
+const req = (o, /** @type {string} */ op) => o.p.requests.filter((r) => r.op === op);
 const rows = (n) => all(n, (e) => /cs-row/.test(e.attrs.class || ""));
 const lensOf = (as, scopeId = null) => as.read("biasmanifest", { query: scopeId ? { scope: "project", scopeId } : { scope: "instance" } });
 const proposed = async (as) => (await as.read("list", { query: { type: "bias", state: "proposed", limit: "50" } })).bundles;
@@ -298,7 +298,7 @@ test("R65 control: a request that carries a field its owner does not declare is 
 test("R65 C87: Propose statements from it with the policy empty, and Save the set with a required box empty, send nothing and name the box; filled, they send (control)", async () => {
   const t = await biasTeam();
   const a = await open("bias", { world: t.w, as: t.founder });
-  const named = (labelKey) => said("shell.field.needed", { field: said(labelKey) });
+  const named = (/** @type {string} */ labelKey) => said("shell.field.needed", { field: said(labelKey) });
   const none = await a.press("biasinhale", { values: { "bi-policy": "  " } });
   assert.deepEqual(none.sent, []);
   assert.equal(a.refused.text, named("screen.bias.the_policy_in_its_own"), a.refused && a.refused.text);
