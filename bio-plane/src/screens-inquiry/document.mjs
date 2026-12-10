@@ -1723,6 +1723,11 @@ const acts = [
     send(view, el, cs) {
       const f = { acknowledgment: String(cs.value("document-release-ack") || "").trim(), mitigation: String(cs.value("document-release-mitigation") || "").trim() };
       if (!f.acknowledgment || !f.mitigation) return { refuse: "screen.document.release.empty" };
+      /**
+       * @param {string} key the outcome's slot, a name the act writes
+       * @param a the op's answer, as the kit hands it over
+       * @returns {boolean}
+       */
       const said = (key, a) => {
         const r = a && a.result !== undefined ? a.result : a;
         const ok = !!(a && a.ok !== false && r && r.ok !== false);
@@ -1749,6 +1754,7 @@ const acts = [
       return cs.w(k) !== k ? cs.w(k) : r.translation ? cs.esc(String(r.translation)) : cs.w("shell.unread");
     } },
     send(view, el, cs) {
+      /** @type {{ sha256: string, archive?: boolean, locator?: string }} */
       const body = { sha256: el.dataset.sha || "" };
       const md = view.data.capture && view.data.capture.state === "ok" ? String(view.data.capture.value["bundle.md"] || "") : "";
       const loc = md && !/Authored through op=testify/.test(md) ? String(view.parts.front(md).maps.source && view.parts.front(md).maps.source.locator || "") : "";
@@ -1781,6 +1787,7 @@ const acts = [
       ILLEGAL_TRANSITION: (r, cs) => { const k = "screen.document.retire.refused.illegal"; return cs.w(k) !== k ? cs.w(k) : ""; },
       CITED: (r, cs) => {
         const page = Array.isArray(r.pageCiters) ? r.pageCiters : [];
+        /** @type {string[]} */
         const named = (Array.isArray(r.offenders) ? r.offenders : []).flatMap((o) => (o && Array.isArray(o.citedBy) ? o.citedBy : [])).map(String);
         const ids = named.length ? named.filter((x, i) => named.indexOf(x) === i) : page.filter((c) => c.type === "inquiry").map((c) => c.id);
         const refs = ids.map((id) => {
@@ -1927,7 +1934,12 @@ const acts = [
       const L = view.ui.later || {};
       /* G38: the passages are those the page offered, every page of the reading read so far (the pages are in the page's memory, in order, so an index the
          page drew is the same here) */
-      const units = (r, key, sha) => view.parts.readPages((k) => L[k] || { state: "loading" }, key, sha, r && r.state === "ok" ? r.value : null, null).units
+      /**
+       * @param r the reading's first page, as its read answers it
+       * @param {string} key the reading's name in the page's memory
+       * @param {string} sha the capture's digest
+       */
+      const units = (r, key, sha) => view.parts.readPages((/** @type {string} */ k) => L[k] || { state: "loading" }, key, sha, r && r.state === "ok" ? r.value : null, null).units
         .filter((u) => u && String(u.text || "").trim() && u.extent && typeof u.extent === "object");
       const hereAt = String(cs.value("document-flag-here") || "");
       const here = hereAt !== "" && /^\d+$/.test(hereAt) ? units(L.reading, "readafter:", String(el.dataset.sha || ""))[Number(hereAt)] : null;
