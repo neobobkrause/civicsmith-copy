@@ -6,6 +6,8 @@ import { planeCronsOfStream } from "./statements.mjs";
 import { setSchedules } from "./containers.mjs";
 import { word, hasWord } from "../../../bio-plane/src/setup-words/index.mjs";
 import { selfBinding, BROWSER_BINDING, memberBindings, instanceAiBinding, sealBinding, profilesBinding, ownHostsBinding, storeLocationBinding, heldPlace, SEAL_BINDING, PROFILES_BINDING } from "./bindings.mjs";
+/** @import { Session } from "./api.mjs" */
+/** @import { Release, Secrets, Note, InstallOpts, UpdateOpts, InSyncArgs } from "./kinds.mjs" */
 
 /* R39 (K4566; fix round 6, G1) — THE PLANE'S SCHEDULE. The plane's one cron is the watchdog that heals a stalled object, and
    nothing in the account sets it but this: a script's upload carries no schedule. It is read from the signed bundle's own
@@ -15,11 +17,23 @@ import { selfBinding, BROWSER_BINDING, memberBindings, instanceAiBinding, sealBi
    `installer.fleet.why.program`; the row owed is `installer-steps.plane.crons`, one line for "this release does not say when
    the plane's watchdog runs". Cloudflare's own refusal is thrown with its message, as every other upload's. The schedule
    takes up to 15 minutes to reach the platform; that wait is not the installer's. */
+/**
+ * @param {Release} release
+ * @returns {Promise<readonly string[]>} the plane's one schedule, as its bundle states it
+ * @throws {Error} when the release states none, or unreadably
+ */
 async function cronsOf(release) {
   const r = await planeCronsOfStream(release.blob.stream());
   if (!r.ok) throw new Error(word("installer.fleet.why.program"));
   return r.crons;
 }
+/**
+ * @param {Session} token
+ * @param {string} acct
+ * @param {string} slug
+ * @param {readonly string[]} crons
+ * @returns what Cloudflare answers (installer-account's `cf`; unstated)
+ */
 const setPlaneSchedules = (token, acct, slug, crons) => setSchedules(token, acct, slug, crons);
 
 /* R40 (G54, K4702) — THE PLANE'S WORKERS LOGS. A script upload that states no `observability` leaves the logs off, so both
@@ -27,11 +41,20 @@ const setPlaneSchedules = (token, acct, slug, crons) => setSchedules(token, acct
    the account's settings are read back once the script is there: a plane that does not hold `enabled: true` stops the act.
    Stand-in for the sentence: `installer.fleet.why.program`; the row owed is `installer-steps.plane.observability`, one line
    for "your Cloudflare account did not switch on the plane's logs". */
+/** @type {Readonly<{ enabled: true }>} the plane's Workers Logs setting, as its `wrangler.jsonc` states it */
 export const OBSERVABILITY = Object.freeze({ enabled: true });
 /* Refused only when the settings ARE read (they state their bindings) and the setting is not enabled. A read that fails, or
    answers nothing readable, is unknown, never "off" (as `heldBindings`): the act continues and `opts.note` is told, in words,
    that the logs could not be confirmed (row `installer.fleet.logsunconfirmed`, written by `installer`); an approval or a lasting wait is
    rethrown as everywhere. */
+/**
+ * @param {Session} token
+ * @param {string} acct
+ * @param {string} slug
+ * @param {Note | undefined} note
+ * @returns {Promise<void>}
+ * @throws {Error} when the settings are read and do not state the logs enabled
+ */
 async function observabilityHeld(token, acct, slug, note) {
   let s;
   try { s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`); }
@@ -48,6 +71,16 @@ async function observabilityHeld(token, acct, slug, note) {
    the script the same PUT creates, and nothing here can prove Cloudflare accepts
    that self-reference without a real install, which is deploy-gated. So the
    install degrades rather than failing — see the retry in runInstall. */
+/**
+ * @param {Session} token the run's connection to Cloudflare
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {Secrets} secrets
+ * @param {Release} release
+ * @param {InstallOpts} [opts]
+ * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
+ * @throws {Error} a refusal, the release's schedule unstated, or the logs not on
+ */
 async function uploadInstall(token, acct, slug, secrets, release, opts = {}) {
   const names = opts.names;
   const crons = await cronsOf(release);
@@ -114,6 +147,16 @@ async function uploadInstall(token, acct, slug, secrets, release, opts = {}) {
    is supplied fresh. No migrations field, because the Store class already
    exists and its storage backend never changes. Updates therefore cannot
    touch passwords or the record, and the success page says so. */
+/**
+ * @param {Session} token the run's connection to Cloudflare
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {boolean} withR2 whether the buckets are restated (else kept)
+ * @param {Release} release
+ * @param {UpdateOpts} [opts]
+ * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
+ * @throws {Error} a refusal, the held place unreadable, the release's schedule unstated, or the logs not on
+ */
 async function uploadUpdate(token, acct, slug, withR2, release, opts = {}) {
   const names = opts.names;
   const crons = await cronsOf(release);
@@ -213,6 +256,15 @@ async function uploadUpdate(token, acct, slug, withR2, release, opts = {}) {
    the kind it would send; any one missing and the plane is uploaded, bytes identical or not (S7). Secrets cannot be read, so a
    secret counts by its name. R42: a room never moves, so `STORE_LOCATION` and `STORE_GENERATION` are not compared: a held
    value that differs from what an install would send, or none, never makes the plane out of sync. */
+/**
+ * @param {Session} token the run's connection to Cloudflare
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {Release} release
+ * @param held the bindings the plane script holds, as Cloudflare lists them (installer-account's `cf`; unstated)
+ * @param {InSyncArgs} args
+ * @returns {Promise<boolean>} whether the plane is already as the release wants it
+ */
 async function planeInSync(token, acct, slug, release, held, { names, members, profiles }) {
   const have = new Map(held.map((b) => [b.name, b]));
   const wants = [["STORE", "durable_object_namespace"], ["VERSION", "plain_text"], ["INSTANCE_NAME", "plain_text"], ["ADMIN_TOKEN", "secret_text"],
@@ -226,11 +278,27 @@ async function planeInSync(token, acct, slug, release, held, { names, members, p
   return (await scriptHash(token, acct, slug)) === (await releaseSha(release));
 }
 /* A secret set on its own, without an upload (R69: a run that resumes states the credentials it has just generated). */
+/**
+ * @param {Session} token the run's connection to Cloudflare
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {string} name the secret's binding name
+ * @param {string} text its value
+ * @returns what Cloudflare answers (installer-account's `cf`; unstated)
+ */
 async function putSecret(token, acct, slug, name, text) {
   return cf(token, `/accounts/${acct}/workers/scripts/${slug}/secrets`, { method: "PUT", body: JSON.stringify({ name, text, type: "secret_text" }) });
 }
+/**
+ * @param {Session} token the run's connection to Cloudflare
+ * @param {string} acct the account's id
+ * @param {string} slug the plane's script name
+ * @param {Secrets} secrets credentials just generated
+ * @param held the bindings the plane script holds, as Cloudflare lists them (installer-account's `cf`; unstated)
+ * @returns {Promise<void>}
+ */
 async function rotateSecrets(token, acct, slug, secrets, held) {
-  for (const [name, text] of [["ADMIN_TOKEN", secrets.boot], ["PROBE_TOKEN", secrets.probe], ["DAEMON_TOKEN", secrets.daemon]]) await putSecret(token, acct, slug, name, text);
+  for (const [name, text] of /** @type {[string, string][]} */ ([["ADMIN_TOKEN", secrets.boot], ["PROBE_TOKEN", secrets.probe], ["DAEMON_TOKEN", secrets.daemon]])) await putSecret(token, acct, slug, name, text);
   if (!held.some((b) => b.name === SEAL_BINDING)) await putSecret(token, acct, slug, SEAL_BINDING, secrets.seal);
 }
 export { uploadInstall, uploadUpdate, planeInSync, putSecret, rotateSecrets };
