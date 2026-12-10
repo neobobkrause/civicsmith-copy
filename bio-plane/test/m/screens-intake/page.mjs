@@ -9,6 +9,12 @@ import { OWED_SESSION_TTL_MS } from "../../../src/acquisition/index.mjs";
 
 export { ok, refused, refusedIn, bytes, MEMBER, ADMIN, word, hasWord };
 
+/* SCREENS as the tests hand it to the shell's own functions (interfacePage, interfaceScript, checkScreens, checkClasses), held unstated on purpose:
+   screens-capture's CAPTURE_SCREEN parts do not yet meet interface-shell's stated Screen. Waits on screens-capture (ARCH #73; decision "A conversion
+   leaves unstated what a provider cannot yet take"). */
+/** @type {any} */
+export const SHELL_SCREENS = SCREENS;
+
 /* A fresh real world with the members a test names signed in by the real acts: `members({ mai: ["contribute", "create_projects"], rosa: [] })` answers `{ world, mai, rosa }`. */
 export async function members(spec = {}, opts = {}) {
   const { storeWorld } = await import("../store-request/fixtures.mjs");   
@@ -32,6 +38,8 @@ let standIns = false;
 function standInOps() {
   if (standIns) return;
   standIns = true;
+  /* held unstated on purpose: test-support's owner rows and op-declarations' registered rows state this line differently (ARCH #72) */
+  /** @type {any} */
   const rows = collectOwnerRows();
   try { registerDeclaredOps({ "screens-intake fixture": Object.fromEntries(NEW_OPS.filter((op) => rows[op]).map((op) => [op, rows[op].mutating && rows[op].needs === undefined ? { ...rows[op], needs: "contribute", stamps: ["author", "viewer"] } : rows[op]])) }); } catch { /* read already */ }
 }
@@ -80,13 +88,15 @@ export async function open(path, { plane = {}, me = MEMBER, reachable = false, s
    real modules from what real acts made. `plane` keeps only faults (a refusal, a silence, a delay) a real act cannot make. A test
    makes its state by `as.act(op, {query, body})` or a recipe, and reads values from those answers, never from a literal. */
 export async function openWorld(path, { world, as, plane = {}, screens = SCREENS, ...rest } = {}) {
-  const { door: worlds, session } = world.boot(as);
+  /* the page's clock starts at the world's (interface-shell boot's `now`, store-request bootOf's `now`), so the sessions the world dates are current on the page */
+  const booted = world.boot(as);
+  const worlds = booted.door, session = booted.session, now = booted.now;
   /* the sign-in is the member's `as` (a member who signed in again, `lapse`, goes on as hers): the page's own header is dropped and the door adds hers */
   const dropAuth = (h) => (h && !(h instanceof Headers) ? Object.fromEntries(Object.entries(h).filter(([k]) => k.toLowerCase() !== "authorization")) : h);
   const door = (req) => (req && typeof req === "object" && !(req instanceof Request)
     ? worlds({ ...req, ...(req.headers ? { headers: dropAuth(req.headers) } : {}), ...(req.init ? { init: { ...req.init, ...(req.init.headers ? { headers: dropAuth(req.init.headers) } : {}) } } : {}) })
     : worlds(req));
-  const p = await boot({ screens, path, door, session, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])), ...rest });
+  const p = await boot({ screens, path, door, session, now, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])), ...rest });
   await p.settle();
   await idle(p);
   return p;
@@ -148,4 +158,5 @@ export const saysIn = (el, key, vars) => el.textContent.includes(word(key, vars)
 /* R54: a document with no title, no file name is named by its host and the day it was captured (`document.untitled.web`) */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 export const dayOf = (iso) => { const d = new Date(iso); return word("date.daymonthyear", { day: String(d.getUTCDate()), month: word(`date.month.${MONTHS[d.getUTCMonth()]}`), year: String(d.getUTCFullYear()) }); };
-export const untitled = (site = "www.example.gov") => word("document.untitled.web", { site, date: dayOf(Date.now()) });
+/* `at`: the instant of capture by the world's clock (`t.world.now()`), the clock the page and the store share */
+export const untitled = (at, site = "www.example.gov") => word("document.untitled.web", { site, date: dayOf(at) });
