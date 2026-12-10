@@ -130,7 +130,10 @@ const idsOf = (acts, what) => list(acts, what).map((a) => get(a, "id"));
 const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
 
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the facts the store answered,
+   read off its JSON and handed to affordances' `deriveActs`, which states it takes its `Facts`: affordances offers no
+   reader of its `Facts` from the store's answer, and a kind or a guard written for it here would relabel affordances'
+   own (S4, R2). It waits on affordances. */
 /** @param v */
 const unstated = (v) => v;
 
@@ -456,13 +459,13 @@ test("R15 R18 (N874): roster is null for a credential's `by` — `class:ai/<toke
       const f = await facts(p, { ...who, by });
       assert.equal(get(f, "roster"), null, `${p} ${by}`);
       assert.deepEqual(f, base, `${p}: ${by} answers as class:ai`);
-      assert.deepEqual(idsOf(deriveActs(f), "acts").filter((id) => holds(ROSTER, id)), [], `${p} ${by}`);
+      assert.deepEqual(idsOf(deriveActs(unstated(f)), "acts").filter((id) => holds(ROSTER, id)), [], `${p} ${by}`);
     }
   }
   /* negative control: the same projects asked with a member's `by` read a roster, and ruth's rescue of PR is open */
   assert.deepEqual([get(await facts(W.PA, { viewer: "member:pam", by: "iris" }), "roster", "owner"),
                     get(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" }), "roster", "rescue_open")], [true, true]);
-  assert.ok(list(deriveActs(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" })), "acts").some((a) => get(a, "id") === "projectownerrescue"));
+  assert.ok(list(deriveActs(unstated(await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", by: "ruth" }))), "acts").some((a) => get(a, "id") === "projectownerrescue"));
   /* and the act agrees (R18): a credential stamp is no administrator, so the rescue the null withholds is refused it */
   for (const by of ["class:ai", "class:ai/tok-aff-1"])
     assert.equal(codeOf(await DO(`projectownerrescue?projectId=${W.PR}&handle=ruth&by=${E(by)}&viewer=admin`,
@@ -537,13 +540,13 @@ test("R13 R14 R16 R18 (D54): an administrator neither invited nor joined to a hi
     assert.deepEqual([get(f, "project_target_owner"), get(f, "project_participant")], [false, false], viewer);
     assert.deepEqual(get(f, "roster"), { owner: false, state: null, owner_floor_clear: null, other_owner_committed: null,
                                  rescue_open: false }, viewer);
-    assert.deepEqual(idsOf(deriveActs(f), "acts"), [], `${viewer}: PH's owner is active, so no rescue`);
+    assert.deepEqual(idsOf(deriveActs(unstated(f)), "acts"), [], `${viewer}: PH's owner is active, so no rescue`);
   }
   /* PR: hidden, its sole owner deactivated — the rescue is open to ruth, offered, and accepted (a parameter's refusal) */
   const pr = await facts(W.PR, { viewer: "member:ruth", identity: "member:ruth", author: "member:ruth", by: "ruth" });
   assert.equal(get(pr, "current_state"), null);
   assert.equal(get(pr, "roster", "rescue_open"), true);
-  assert.deepEqual(idsOf(deriveActs(pr), "acts"), ["projectownerrescue"]);
+  assert.deepEqual(idsOf(deriveActs(unstated(pr)), "acts"), ["projectownerrescue"]);
   assert.deepEqual(await offered(W.RUTH, W.PR), ["projectownerrescue"]);
   assert.equal(codeOf(await POST(`op=projectownerrescue&token=${W.RUTH}&projectId=${W.PR}&handle=__nobody__&reason=${E("stranded")}`)),
     "NO_SUCH_HANDLE");
@@ -738,7 +741,7 @@ test("R17: with a target, R13's refusal as given, else the target's type, state,
       assert.deepEqual(keysOf(r).sort(), ["acts", "capture_acts", "current_state", "object_type", "target", "vocabularies"]);
       const f = await facts(id, { viewer: `member:${who}`, identity: `member:${who}`, author: `member:${who}`, by: who });
       assert.deepEqual([get(r, "target"), get(r, "object_type"), get(r, "current_state")], [get(f, "target"), get(f, "object_type"), get(f, "current_state")]);
-      assert.deepEqual(idsOf(get(r, "acts"), "acts"), idsOf(deriveActs(f), "acts"), `${who} on ${id}`);
+      assert.deepEqual(idsOf(get(r, "acts"), "acts"), idsOf(deriveActs(unstated(f)), "acts"), `${who} on ${id}`);
       for (const a of list(get(r, "acts"), "acts")) {
         const d = decorate(present(ACTS.find((x) => x.id === get(a, "id")), "the act"), null);
         assert.deepEqual(keysOf(a).sort(), Object.keys(d).sort());

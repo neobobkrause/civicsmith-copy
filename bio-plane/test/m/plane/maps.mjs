@@ -110,8 +110,8 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: ratification's
    `publishSchedule`, for publish-schedule's ops (ratification states its `ScheduleServices`, publish-schedule its class
    `PublishSchedule`; it waits on ratification and publish-schedule); and the request's body, handed as the door decoded it
-   to the owners whose maps state the body they read as their own kind (extraction, observation-log, run-productions,
-   lines, duties, progressions, basis-versions, host-governor, following; each waits on its owner). */
+   to the owners whose maps state the body they read as their own kind (capture, extraction, observation-log,
+   run-productions, lines, duties, progressions, basis-versions, host-governor, following; each waits on its owner). */
 /** @param v */
 const unstated = (v) => v;
 /** A value a member is read off, as the language reads it: anything but undefined and null. Here: the body as the door
@@ -144,7 +144,7 @@ export const MODULE_MAPS = [
   /* R75 (T51 fix round 4; K4429): the plane's own store-internal route, `pendingadd`, directly after acquisition's pair: the door's
      deferred reading (control-plane R120) written down for the object's alarm. R75 amends R9 for it and for `pending-work`. */
   ["plane", (c, u) => pendingOps(pendingOf(c), u)],
-  ["capture", (c, u, b, e) => captureOps(captureOf(c), u, b, e)],
+  ["capture", (c, u, b, e) => captureOps(captureOf(c), u, unstated(b), e)],
   ["doorbell", (c, u, b) => doorbellOps(doorbellOf(c), u, b)],   /* R37: directly after capture's */
   ["file-safety", (c, u, b, e) => fileSafetyOps(fileSafetyOf(c), u, b, e)],   /* R26: directly after doorbell's */
   ["calibration", (c, u, b) => calibrationOps(calibrationOf(c), u, b)],

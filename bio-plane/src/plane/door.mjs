@@ -82,15 +82,22 @@ import { storeStub } from "../store-place.mjs";
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: answer-envelope's `doAnswer`
    and `storeRefusal` (and, for publication and provenance, its `storeSilent`), where an arm states a function of another
    kind (each waits on answer-envelope and on that arm: public-read, publication, doorbell, instance-setup, queue,
-   provenance, attestation, host-governor, monitoring, extraction, connections, ratification); control-plane's
+   provenance, attestation, host-governor, monitoring, extraction, connections, ratification; affordances, whose
+   `StoreAnswer` states the store's result as its own `StoreResult` where answer-envelope states any JSON, and whose
+   `storeRefusal` takes that answer where answer-envelope's takes one with its reply; and capture, whose `StoreSilentFn`
+   takes a null correlation, whose `StoreRefusalFn` takes an answer without a reply and whose `DoAnswerFn` answers its own
+   `Answered`, where answer-envelope states none of these); control-plane's
    `caseReader`, whose answer, handed to
    publication's `readerOf`, may be a silence without a viewer where publication states a viewer always present (waits on
    control-plane, admission and publication); extraction's `acquireReadingOp`, handed capture's acquired answer as the
    door reads it (waits on capture and extraction, which each state the answer in a kind of its own); bias's `withBiasChecks`, which states a gate ratification's
    `WithBiasChecks` does not take (waits on bias and ratification); and the stamps an arm states narrower than the door
    hands them: queue's `viewer` and `member`, instance-setup's `viewer`, connections' `viewer` and `identity`, always text,
-   where a session's stamps may be null, and ratification's `sessViewer`, always text (waits on queue, instance-setup,
-   connections and ratification). */
+   where a session's stamps may be null, ratification's `sessViewer`, always text, and capture's `sessMember`, text or
+   absent, where the door hands null for no session's member (waits on queue, instance-setup, connections, ratification
+   and capture); and capture's `readAcquired`, which capture states answers its `ReadResult` (a `Response` or none to
+   relay), where the hook answers what extraction's `acquireReadingOp` states, a reply that may be null (waits on capture
+   and extraction). */
 /** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
@@ -198,7 +205,7 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
   }
   if (op === "affordances") {
     /** @type {AffordancesDoor<Response | Promise<Response> | null | undefined, Response, Response, Response> & Timed} */
-    const io = { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author,
+    const io = { json, doAnswer: unstated(doAnswer), storeSilent, storeRefusal: unstated(storeRefusal), gate: ACT_GATE, viewer, identity, author,
       by, storeName, cls };
     timed(io, stateTiming);
     return affordancesOp(url, store(), io);
@@ -238,11 +245,12 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
     return governorOpResponse(op, url, store, io);
   }
   {
-    /** @type {CaptureHandlers & Timed} */
-    const io = { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
-      requiredArgument, cls, member: viaSession, sessMember, storeName, key: (/** @type {string} */ s) => captureKey(storeName, s), viewer,
+    /* `timings` is the door's own member beside capture's `Handlers`, which states none of that name (capture reads none). */
+    /** @type {CaptureHandlers & Timed & {timings: unknown}} */
+    const io = { json, storeSilent: unstated(storeSilent), storeRefusal: unstated(storeRefusal), doAnswer: unstated(doAnswer), storageAbsent,
+      requiredArgument, cls, member: viaSession, sessMember: unstated(sessMember), storeName, key: (/** @type {string} */ s) => captureKey(storeName, s), viewer,
       timings, trace,   /* control-plane R115: `acquire`'s stage timings; capture R99: the door's `trace`, sent to the object as a header so it holds them under it (plane R73) */
-      readAcquired: async (/** @type {{document?: unknown} | null | undefined} */ answer, /** @type {PlaneStub} */ st) => {
+      readAcquired: unstated(async (/** @type {{document?: unknown} | null | undefined} */ answer, /** @type {PlaneStub} */ st) => {
         /* R75 (K4440; control-plane R120): the door asks of the document just filed whether its reading will not fit the bound; if so the read
            step is skipped and the document answered with `reading_pending: true`, the reading following by `readHeld` and the object's alarm.
            A hook that throws defers nothing: the kept capture is read as it always was. (R76 amended, K4916) Its answer is awaited: a promise of
@@ -253,7 +261,7 @@ export async function gatedOp({ req, url, env, op, cls, viaSession, sessMember, 
         const stamps = { json, storeSilent, storeRefusal: unstated(storeRefusal), doAnswer: unstated(doAnswer), storeName };
         return deferred ? { body: { ...answer, reading_pending: true } }
                         : acquireReadingOp(unstated(answer), st, stamps);
-      } };
+      }) };
     timed(io, stateTiming);
     const c = await captureOp(op, req, url, env, store, io);
     if (c) return c;

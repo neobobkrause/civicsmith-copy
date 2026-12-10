@@ -40,7 +40,10 @@ const get = (v, ...path) => {
   return cur;
 };
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
-   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). Here: the test door's `doAnswer`,
+   which hands back the stub's answer as it came, its result read off the store's JSON, where affordances'
+   `AffordancesDoor` states it answers its `StoreAnswer`: affordances offers no reader of a `StoreAnswer` from JSON, and a
+   kind written for it here would relabel affordances' own (S4). It waits on affordances. */
 /** @param {*} v @returns {*} */
 const unstated = (v) => v;
 
@@ -93,7 +96,7 @@ async function door(query = "") {
   const storeRefusal = (out) => { throw new Error(`store refused: ${JSON.stringify(out)}`); };
   /** @type {unknown} the door's answer: what `json` above made */
   const res = await affordancesOp(new URL(`http://x/api/?op=affordances${query}`), stub,
-    { json, doAnswer, storeSilent, storeRefusal, gate: { needs: () => null, mode: () => "session" }, viewer: null, identity: null, author: null, by: null,
+    { json, doAnswer: unstated(doAnswer), storeSilent, storeRefusal, gate: { needs: () => null, mode: () => "session" }, viewer: null, identity: null, author: null, by: null,
       storeName: "t", cls: "admin" });
   const status = get(res, "status");
   if (!isReply(res)) throw new TypeError("res.json is not a function");
