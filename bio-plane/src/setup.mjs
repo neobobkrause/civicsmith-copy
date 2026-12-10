@@ -4074,10 +4074,11 @@ export const INSTANCE_SETUP_OPS = Object.freeze(["selftest", "livefire", "runtim
  *  `viewer` the door's viewer stamp for that caller, `scratch` the rehearsal namespace's name.
  *  @param {string} op @param {URL} url the request's address (`cpuprobe` reads `iterations` and `budget_ms` from its query)
  *  @param {ReportEnv} env @param {string} storeName
- *  @param {InstanceSetupOpOptions} options the caller's stamps and the door's functions
+ *  @param {InstanceSetupOpOptions} [options] the caller's stamps and the door's functions
  *  @returns {Promise<Response | null>} the op's answer, or null for an op not in INSTANCE_SETUP_OPS */
 export async function instanceSetupOp(op, url, env, storeName, { cls = null, viewer = "", scratch = "scratch", json,
-                                                                  doAnswer, storeSilent, storeRefusal }) {
+                                                                  doAnswer, storeSilent, storeRefusal } =
+                                                                  /** @type {InstanceSetupOpOptions} the old default, kept */ ({})) {
   const io = { json, doAnswer, storeSilent, storeRefusal };
   const store = () => storeStub(env, storeName);
   /* selftest reports deployment health as JSON, so "did the deploy work" is a
