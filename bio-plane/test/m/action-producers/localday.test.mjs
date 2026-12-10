@@ -10,11 +10,12 @@ import assert from "node:assert/strict";
 import { world, byId, NOW } from "./world.mjs";
 
 const LA = "America/Los_Angeles";
-const page = (items) => ({ ok: true, items, limit: 500, truncated: false, cursor: null });
-const placeOf = (zone) => () => (zone === null ? { time_zone: null } : { time_zone: { value: zone, status: "ruled", basis: "TEST" } });
-const ms = (s) => Date.parse(s);
+const page = (/** @type {unknown[]} */ items) => ({ ok: true, items, limit: 500, truncated: false, cursor: null });
+const placeOf = (/** @type {string | null} */ zone) => () => (zone === null ? { time_zone: null } : { time_zone: { value: zone, status: "ruled", basis: "TEST" } });
+const ms = (/** @type {string} */ s) => Date.parse(s);
 
 /* Every provider whose days R20 governs, answering one subject each; `zone` the instance's (null: none held). */
+/** @param {string | null} zone @param {object} [extra] */
 function zoned(zone, extra = {}) {
   const w = world({
     actions: { place: placeOf(zone) },
