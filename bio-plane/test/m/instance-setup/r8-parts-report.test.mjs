@@ -51,8 +51,15 @@ async function counted(more = {}, now = null) {
     paths.push(new URL(req.url).pathname.slice(1) + (req.method === "POST" ? " POST" : "")); return inner.fetch(req, init); } };
   return { w, stub, paths };
 }
-/** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
-const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
+/** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** The body of a bootstrap answer, its fields (each answer read here is an object of them).
+ *  @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] @returns {Promise<{readonly [field: string]: unknown}>} */
+const ask = async (env, stub, extra = {}) => {
+  const body = (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
+  assert.ok(isFields(body));
+  return body;
+};
 
 test("R104 two bootstrap answers in 10 s ask each fleet binding once; a third a minute on asks again; the kept parts are the same answer", async () => {
   /* the object and the Worker read one clock, as on the platform */
@@ -98,7 +105,11 @@ test("R104 the parts of a read given its versions (members=1) are the versions i
   const f = fleet();
   const env = f.env();
   const withMembers = await ask(env, stub, { members: true });
-  assert.equal(withMembers.memberVersions["file-scanner"].state, "SERVING");
+  const versions = withMembers.memberVersions;
+  assert.ok(isFields(versions));   /* the versions asked, by member, read next */
+  const scanner = versions["file-scanner"];
+  assert.ok(isFields(scanner));
+  assert.equal(scanner.state, "SERVING");
   const plain = await ask(env, stub);
   /* members=1 asked the whole fleet itself; the plain read after it asks (once) because that read kept nothing */
   assert.equal(plain.part_scanner, true);
