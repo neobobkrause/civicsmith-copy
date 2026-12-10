@@ -47,6 +47,7 @@ const UNGROUPED = readRefusals().visible;
 const IMPORTS = (await importedCasesAnswer()).answer;
 /** hypotheses' real list (R3) of a question holding a live hunch and a withdrawn one; `HUNCH` is the live one, held by `HUNCH_BY` (a member id) */
 export const HUNCHES = listAnswer();
+if (!("hypotheses" in HUNCHES)) throw new Error("hypotheses' list of the question answered a refusal");
 export const HUNCH = HUNCHES.hypotheses.find((h) => h.status === "live");
 export const HUNCH_BY = HUNCH.held_by.replace(/^member:/, "");
 /** instance-setup's real `groupidentity` answer (R11): the group's slug, its recorded name, no domain, no declared stake */

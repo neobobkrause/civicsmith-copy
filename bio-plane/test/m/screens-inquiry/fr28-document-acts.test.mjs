@@ -48,7 +48,8 @@ test("R96 the OCR act sends the capture and ocr=1 and reads the document again; 
   /* the PDF is the world's own, held; the world reads no text from a generated PDF, so its reading is scripted with unread pages (needed: a recipe for a held PDF read in part). The press is extraction's
      real answer (K5240, its R103): `op=pdfstructure&ocr=1` makes no OCR call and owes the page (`performed: false`, `owed: true`); `performed: true` is the OCR pass's, not the press's */
   const re = await reextraction();
-  assert.equal(re.press.body.reextraction.performed, false, "the press's real answer: owed, not yet performed");
+  assert.partialDeepStrictEqual(re.press.body, { reextraction: { performed: false } }, "the press's real answer: owed, not yet performed");
+  assert.ok(re.pass, "the ledger holds the pass");
   assert.equal(re.pass.reextraction.performed, true, "the ledger's pass is the performed one");
   const partial = READING({ capture_sha: w.sha });
   const p = await pageOn(w.world, w.ann, w.at, { plane: { reading: ok(partial), pdfstructure: { status: re.press.status, json: re.press.body } } });
