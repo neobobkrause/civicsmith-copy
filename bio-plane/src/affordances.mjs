@@ -486,7 +486,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {boolean} [refused]
  * @property {boolean} [answered]
  * @property {string} [correlation]
- * @property {StoreResult | null} [result]
+ * @property {StoreResult | null | undefined} [result]
  */
 /**
  * The Durable Object stub the door asks: a GET of a store route's address, whose reply (`R`, a `Promise<Response>` in
@@ -505,10 +505,10 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {(op: string, correlation?: string) => S} storeSilent
  * @property {(out: StoreAnswer) => F} storeRefusal
  * @property {Gate | null} gate
- * @property {string | null} [viewer]
- * @property {string | null} [identity]
- * @property {string | null} [author]
- * @property {string | null} [by]
+ * @property {string | null | undefined} [viewer]
+ * @property {string | null | undefined} [identity]
+ * @property {string | null | undefined} [author]
+ * @property {string | null | undefined} [by]
  * @property {string} [storeName]
  * @property {string} [cls]
  */
