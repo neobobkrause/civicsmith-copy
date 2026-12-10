@@ -365,7 +365,9 @@ test("R15: a state move along an undeclared edge is refused (BIAS_ILLEGAL_TRANSI
   const types = [...new Set(Object.keys(STATES).map(normalizeType))];
   assert.ok(types.length >= 5, `the declared types: ${types}`);
   for (const type of types) {
-    const edges = vocabFor(STATES, type).edges;
+    const vocab = vocabFor(STATES, type);
+    assert.ok(vocab, `${type} has a declared state table`);
+    const edges = vocab.edges;
     const states = Object.keys(edges);
     for (const from of states) for (const to of states) {
       if (from === to) continue;
