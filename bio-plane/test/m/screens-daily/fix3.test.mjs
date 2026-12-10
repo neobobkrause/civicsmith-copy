@@ -194,32 +194,36 @@ const big = () => (bigWorld ||= (async () => {
   return { w, mai };
 })());
 
-for (const [where, path] of [["home", "/app"], ["queue", "/app/queue"]]) {
-  test(`R88 (C14, P2.3; ${where}): the doors and the vouch to-dos share one heldcaptures read, the picker with one limit of 500; the to-dos keep the rows whose actor is the member, all 201 of them`, timeout, async () => {
-    const { w, mai } = await big();
-    const p = await open(w, mai, path);
-    await settle();
-    const reads = p.byOp("heldcaptures");
-    assert.equal(reads.length, 1, "one read of the held captures");
-    assert.equal(reads[0].query.fields, "picker");
-    assert.equal(reads[0].query.limit, "500");
-    assert.equal(reads[0].query.member, undefined, "the read is not narrowed to her: the doors count everyone's");
-    const t = text(p);
-    assert.ok(t.includes(word("screen.home.todo.vouch", { count: "201", place: GATE })), "her 201 captures are one to-do at the gate: none lost past 200");
-    assert.ok(!t.includes(word("screen.home.todo.vouch", { count: "2", place: LOT })), "control: another member's captures are not her to-dos");
-    assert.ok(t.includes("203"), "the door to Held captures counts every row");
-    assert.equal(button(p, "release").dataset.ids.split(",").length, 201, "the act carries all of hers");
-  });
-
-  test(`R88 (C14, P2.3; ${where}): control: a member with three captures and nobody else's draws three, from the same one read`, timeout, async () => {
-    const { w, mai } = await desk();
-    for (let i = 0; i < 3; i++) await held(w, mai, { title: "Photo M" + i, address: GATE });
-    const p = await open(w, mai, path);
-    await settle();
-    assert.equal(p.byOp("heldcaptures").length, 1);
-    assert.ok(text(p).includes(word("screen.home.todo.vouch", { count: "3", place: GATE })));
-  });
-}
+/* Each case is run for Home and the queue, each named written out below. */
+/** @param {string} path */
+const oneHeldRead = (path) => async () => {
+  const { w, mai } = await big();
+  const p = await open(w, mai, path);
+  await settle();
+  const reads = p.byOp("heldcaptures");
+  assert.equal(reads.length, 1, "one read of the held captures");
+  assert.equal(reads[0].query.fields, "picker");
+  assert.equal(reads[0].query.limit, "500");
+  assert.equal(reads[0].query.member, undefined, "the read is not narrowed to her: the doors count everyone's");
+  const t = text(p);
+  assert.ok(t.includes(word("screen.home.todo.vouch", { count: "201", place: GATE })), "her 201 captures are one to-do at the gate: none lost past 200");
+  assert.ok(!t.includes(word("screen.home.todo.vouch", { count: "2", place: LOT })), "control: another member's captures are not her to-dos");
+  assert.ok(t.includes("203"), "the door to Held captures counts every row");
+  assert.equal(button(p, "release").dataset.ids.split(",").length, 201, "the act carries all of hers");
+};
+/** @param {string} path */
+const threeFromOneRead = (path) => async () => {
+  const { w, mai } = await desk();
+  for (let i = 0; i < 3; i++) await held(w, mai, { title: "Photo M" + i, address: GATE });
+  const p = await open(w, mai, path);
+  await settle();
+  assert.equal(p.byOp("heldcaptures").length, 1);
+  assert.ok(text(p).includes(word("screen.home.todo.vouch", { count: "3", place: GATE })));
+};
+test("R88 (C14, P2.3; home): the doors and the vouch to-dos share one heldcaptures read, the picker with one limit of 500; the to-dos keep the rows whose actor is the member, all 201 of them", timeout, oneHeldRead("/app"));
+test("R88 (C14, P2.3; home): control: a member with three captures and nobody else's draws three, from the same one read", timeout, threeFromOneRead("/app"));
+test("R88 (C14, P2.3; queue): the doors and the vouch to-dos share one heldcaptures read, the picker with one limit of 500; the to-dos keep the rows whose actor is the member, all 201 of them", timeout, oneHeldRead("/app/queue"));
+test("R88 (C14, P2.3; queue): control: a member with three captures and nobody else's draws three, from the same one read", timeout, threeFromOneRead("/app/queue"));
 
 test("R88 (C14, P2.3): vouching re-reads the one held-captures read, so the to-do and the door both go", timeout, async () => {
   const { w, mai } = await desk();
@@ -237,6 +241,9 @@ test("R88 (C14, P2.3): vouching re-reads the one held-captures read, so the to-d
 /* ---------- R89 (C22): Find names the places the frontier counts ---------- */
 
 const LEVELS = ["document", "content", "meaning", "internet"];
+/** A level's answer of `per`, the four levels named written out; any other asked for answers none.
+ *  @template D, C, M, I @param {{document: D, content: C, meaning: M, internet: I}} per @param {unknown} level */
+const levelOf = (per, level) => (level === "document" ? per.document : level === "content" ? per.content : level === "meaning" ? per.meaning : level === "internet" ? per.internet : undefined);
 const GOT = { found: true, built: true, never_looked: [], never_looked_count: 0, tally: { LOOKED_FOUND: 4, LOOKED_ABSENT: 1 }, note: "" };
 const rowsOfLevels = (p) => main(p).querySelectorAll(".cs-row").filter((r) => LEVELS.some((l) => r.querySelector("b") && r.querySelector("b").textContent === word("screen.answers.level." + l)));
 const SHA = (c) => c.repeat(64);
@@ -249,7 +256,7 @@ test("R89 (C22): every place the frontier counts is named: by its own words, els
     meaning: GOT, internet: GOT,
   };
   const plane = {
-    frontier: (req) => ok(per[req.query.level]),
+    frontier: (req) => ok(levelOf(per, req.query.level)),
     search: (req) => { const ids = [...String(req.query.q).matchAll(/id:([A-Za-z0-9-]+)/g)].map((m) => m[1]); titled.push(ids);
       return ok({ total: 2, hits: ids.filter((i) => i !== "INF-5").map((i) => ({ bundle_id: i, title: i === "INF-3" ? "Council minutes 2024" : "Lease amendment" })) }); },
   };
@@ -268,7 +275,7 @@ test("R89 (C22): every place the frontier counts is named: by its own words, els
 
 test("R89 (C22) control: a level with nothing left unlooked names no place; places that name themselves ask for no title", async () => {
   const per = { document: { ...GOT, never_looked_count: 2, never_looked: [{ subject: "https://a.example/x" }, { subject: "https://b.example/y" }] }, content: GOT, meaning: GOT, internet: GOT };
-  const p = await openRaw("/app/finder", { frontier: (req) => ok(per[req.query.level]), search: ok({ total: 0, hits: [] }) });
+  const p = await openRaw("/app/finder", { frontier: (req) => ok(levelOf(per, req.query.level)), search: ok({ total: 0, hits: [] }) });
   await press(p, "frontier", { reason: "looking" });
   await settle();
   const rows = rowsOfLevels(p);
@@ -301,9 +308,10 @@ const FULL = () => (fullPlane ||= (async () => {
     lookedsince: ok({ since: "2026-10-01T00:00:00Z" }), inbox: ok({ inbox: [{ id: 1, status: "new" }] }),
     heldcaptures: forward(w, mai, "heldcaptures"), startfrom: forward(w, mai, "startfrom"), groupidentity: forward(w, mai, "groupidentity") };
 })());
-const MEASURE = (W) => ({ ...FIT(W), lefts: Array.from(document.querySelectorAll("#cs-main div.cs-ladder")).concat(Array.from(document.querySelectorAll("#cs-main span.cs-ladder"))).map((l) => Math.round(l.getBoundingClientRect().left)),
+/* Run in the page after `FIT`, its answer beside FIT's: where each row's stage boxes start, and the top of each box. */
+const LADDERS = () => ({ lefts: Array.from(document.querySelectorAll("#cs-main div.cs-ladder")).concat(Array.from(document.querySelectorAll("#cs-main span.cs-ladder"))).map((l) => Math.round(l.getBoundingClientRect().left)),
   tops: Array.from(document.querySelectorAll("#cs-main div.cs-ladder")).map((l) => Array.from(l.children).map((c) => Math.round(c.getBoundingClientRect().top))) });
-const run = async (path, width) => measure({ path, width, plane: await FULL(), ready: "#cs-main .cs-row", measure: new Function("W", `const FIT = ${FIT.toString()}; return (${MEASURE.toString()})(W);`) });
+const run = async (path, width) => measure({ path, width, plane: await FULL(), ready: "#cs-main .cs-row", measure: [FIT, LADDERS] });
 
 test("R90 (C23): the Projects stage boxes start at one left edge on every row, whatever the name, owner and last change beside them", { timeout: 120000 }, async () => {
   const m = await run("/app/projects", 1280);
@@ -315,17 +323,19 @@ test("R90 (C23): the Projects stage boxes start at one left edge on every row, w
   assert.ok(m.mainScroll <= 1280);
 });
 
-for (const [where, path] of [["Home", "/app"], ["Projects", "/app/projects"]]) {
-  test(`R92 (C81; ${where}): at 390 px no part of the main area runs past the screen and every control is at least 44 px; control: at 1280 px the layout is the desktop's`, { timeout: 120000 }, async () => {
-    const m = await run(path, 390);
-    assert.ok(m.mainScroll <= 390, "the main area is no wider than the screen: " + m.mainScroll);
-    assert.deepEqual(m.over, [], "nothing past the edge");
-    assert.deepEqual(m.small, [], "every target is at least 44 px");
-    const d = await run(path, 1280);
-    assert.ok(d.mainScroll <= 1280 && d.over.length === 0, "the desktop page fits");
-    for (const tops of d.tops) assert.equal(new Set(tops).size, 1, "the desktop's stage boxes stay on one line");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const fitsAt390 = (path) => async () => {
+  const m = await run(path, 390);
+  assert.ok(m.mainScroll <= 390, "the main area is no wider than the screen: " + m.mainScroll);
+  assert.deepEqual(m.over, [], "nothing past the edge");
+  assert.deepEqual(m.small, [], "every target is at least 44 px");
+  const d = await run(path, 1280);
+  assert.ok(d.mainScroll <= 1280 && d.over.length === 0, "the desktop page fits");
+  for (const tops of d.tops) assert.equal(new Set(tops).size, 1, "the desktop's stage boxes stay on one line");
+};
+test("R92 (C81; Home): at 390 px no part of the main area runs past the screen and every control is at least 44 px; control: at 1280 px the layout is the desktop's", { timeout: 120000 }, fitsAt390("/app"));
+test("R92 (C81; Projects): at 390 px no part of the main area runs past the screen and every control is at least 44 px; control: at 1280 px the layout is the desktop's", { timeout: 120000 }, fitsAt390("/app/projects"));
 
 /* ---------- R91 (C70): the vouch band counted ---------- */
 
@@ -390,27 +400,29 @@ async function newer(n) {
   return { w, mai, notices: item.basis.notices };
 }
 
-for (const [where, path] of [["queue", "/app/queue"], ["home", "/app"]]) {
-  test(`R93 (${where}): one press of Keep or Adopt is sent once for each notice the item stands for; control: an item of one notice sends one`, timeout, async () => {
-    const three = await newer(3);
-    const p = await open(three.w, three.mai, path);
-    await settle();
-    await press(p, "keepversion");
-    assert.deepEqual(p.byOp("keepversion").map((r) => r.body.notice).sort(), three.notices, "every notice is closed");
-    assert.equal((await three.mai.read("queue")).items.filter((i) => i.kind === "newer-capture-affects-reference").length, 0, "the real notices are closed");
-    const two = await newer(2);
-    const a = await open(two.w, two.mai, path);
-    await settle();
-    const f = button(a, "adoptversion").dataset.f;
-    await press(a, "adoptversion", { values: { [f + "-why"]: "It corrects the date" } });
-    assert.deepEqual(a.byOp("adoptversion").map((r) => [r.body.notice, r.body.why]).sort(), two.notices.map((n) => [n, "It corrects the date"]), "the same reason for each");
-    const solo = await newer(1);
-    const one = await open(solo.w, solo.mai, path);
-    await settle();
-    await press(one, "keepversion");
-    assert.deepEqual(one.byOp("keepversion").map((r) => r.body.notice), solo.notices);
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const pressedOnce = (path) => async () => {
+  const three = await newer(3);
+  const p = await open(three.w, three.mai, path);
+  await settle();
+  await press(p, "keepversion");
+  assert.deepEqual(p.byOp("keepversion").map((r) => r.body.notice).sort(), three.notices, "every notice is closed");
+  assert.equal((await three.mai.read("queue")).items.filter((i) => i.kind === "newer-capture-affects-reference").length, 0, "the real notices are closed");
+  const two = await newer(2);
+  const a = await open(two.w, two.mai, path);
+  await settle();
+  const f = button(a, "adoptversion").dataset.f;
+  await press(a, "adoptversion", { values: { [f + "-why"]: "It corrects the date" } });
+  assert.deepEqual(a.byOp("adoptversion").map((r) => [r.body.notice, r.body.why]).sort(), two.notices.map((n) => [n, "It corrects the date"]), "the same reason for each");
+  const solo = await newer(1);
+  const one = await open(solo.w, solo.mai, path);
+  await settle();
+  await press(one, "keepversion");
+  assert.deepEqual(one.byOp("keepversion").map((r) => r.body.notice), solo.notices);
+};
+test("R93 (queue): one press of Keep or Adopt is sent once for each notice the item stands for; control: an item of one notice sends one", timeout, pressedOnce("/app/queue"));
+test("R93 (home): one press of Keep or Adopt is sent once for each notice the item stands for; control: an item of one notice sends one", timeout, pressedOnce("/app"));
 
 test("R93: a refusal on one of the notices is shown once, and the rest are not sent after it", timeout, async () => {
   const { w, mai, notices } = await newer(3);

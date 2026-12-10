@@ -29,19 +29,21 @@ const PICKS = () => Array.from(document.querySelectorAll('#cs-main input[type=ch
   return { id: e.id, cls: e.className, w: Math.round(r.width), h: Math.round(r.height) };
 });
 
-for (const [where, path] of [["the browse", "/app/finder"], ["a search", "/app/finder/pothole"]]) {
-  test(`R92, R106 (06 §19 (d); ${where}): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's`, { timeout: 120000 }, async () => {
-    const { plane } = await team();
-    const m = await measure({ path, width: 390, plane, ready: "#cs-main .cs-row", measure: new Function(`return (${PICKS.toString()})();`) });
-    assert.equal(m.length, 2, "a box on each result");
-    for (const b of m) {
-      assert.ok(/\bmk-pick\b/.test(b.cls), "the box carries the kit's pick class: " + JSON.stringify(b));
-      assert.ok(b.w >= 44 && b.h >= 44, "44 px: " + JSON.stringify(b));
-    }
-    const wide = await measure({ path, width: 1280, plane, ready: "#cs-main .cs-row", measure: new Function(`return (${PICKS.toString()})();`) });
-    assert.equal(wide.length, 2, "the desktop draws the same boxes");
-  });
-}
+/* Run for each place, each case named written out below. */
+/** @param {string} path */
+const picksAre44 = (path) => async () => {
+  const { plane } = await team();
+  const m = await measure({ path, width: 390, plane, ready: "#cs-main .cs-row", measure: PICKS });
+  assert.equal(m.length, 2, "a box on each result");
+  for (const b of m) {
+    assert.ok(/\bmk-pick\b/.test(b.cls), "the box carries the kit's pick class: " + JSON.stringify(b));
+    assert.ok(b.w >= 44 && b.h >= 44, "44 px: " + JSON.stringify(b));
+  }
+  const wide = await measure({ path, width: 1280, plane, ready: "#cs-main .cs-row", measure: PICKS });
+  assert.equal(wide.length, 2, "the desktop draws the same boxes");
+};
+test("R92, R106 (06 §19 (d); the browse): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's", { timeout: 120000 }, picksAre44("/app/finder"));
+test("R92, R106 (06 §19 (d); a search): every pick box of Find's results is a 44 px target at 390 px; control: the same box at 1280 px is the desktop's", { timeout: 120000 }, picksAre44("/app/finder/pothole"));
 
 /* ---------- R29, R42 (K5148; 03 R24): the viewer is found in a roster by `member`, never by handle alone ---------- */
 

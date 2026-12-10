@@ -15,11 +15,10 @@ import { open as openRaw, ok, settle, text, ops, button, press, beside, last, ma
 const timeout = { timeout: 180000 };
 const SCR = { screens: withScreens("document", "project") };
 const open = (w, as, path, plane = {}) => openRaw(path, plane, { ...w.boot(as), ...SCR });
-const screens = ["queue", "home"];
-const at = { queue: "/app/queue", home: "/app" };
 const PERMIT = "https://city.example/permit";
 const hex = (s) => createHash("sha256").update(s).digest("hex");
 const stamp = (w) => new Date(w.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** @param {string} op @param {{[name: string]: string}} [query] */
 const raw = (w, as, op, body, query = {}) => w.door({ url: `/api/?${new URLSearchParams({ op, ...query })}`,
   init: body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } }, as);
 const resultOf = (a) => (a && a.json && a.json.result !== undefined ? a.json.result : a && a.json);
@@ -72,8 +71,8 @@ async function propose(w, founder, who) {
   const r = resultOf(await raw(w, founder, "memberadd", { memberId: who, cover: `the world's member ${who}`, role: "admin" }));
   if (!r || r.reason !== "CONSENSUS_REQUIRED") throw new Error("memberadd did not wait for the others: " + JSON.stringify(r).slice(0, 300));
 }
-/** The queue's own item of `kind` for `as`. */
-const itemOf = async (as, kind, pick = () => true) => (await as.read("queue")).items.find((i) => i.kind === kind && pick(i));
+/** The queue's own item of `kind` for `as`, the first `pick` (where given) says yes to. */
+const itemOf = async (as, kind, pick) => (await as.read("queue")).items.find((i) => i.kind === kind && (pick === undefined || pick(i)));
 /** The people an item names, as the page names them: by handle (the record's items carry member ids). */
 const namesOf = async (as) => Object.fromEntries((await as.read("memberlist")).members.map((m) => [m.member_id, m.handle || m.member_id]));
 const list = (names, xs) => (xs || []).map((x) => names[x] || x).join(", ");
@@ -86,191 +85,207 @@ test("R75 (words): the words the authority form and the routed items read are he
     "queue.endorsement-owed.owner.detail", "queue.expertise-confirmation-owed.summary", "queue.expertise-confirmation-owed.detail", "act.projectownerremove.label.queue"]) assert.ok(hasWord(k), k);
 });
 
-for (const where of screens) {
-  test(`R75 (${where}): an authority task opens a small form, neither answer preselected; "I know who issued it" sends the issuer and how she knows`, timeout, async () => {
-    const { w, rosa } = await group([]);
-    const { bundle, task } = await permit(w, rosa);
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    assert.ok(text(p).includes(word("screen.queue.routed.auth.item")));
-    assert.ok(main(p).querySelector(`a.cs-ref[href="/app/document/${bundle}"]`), "it names the document by its title");
-    const b = button(p, "taskdecide");
-    assert.ok(b, "the form's act is drawn");
-    const f = b.dataset.f;
-    const radios = main(p).querySelectorAll(`#${f}-who input[type="radio"]`);
-    assert.deepEqual(radios.map((r) => r.getAttribute("value")), ["known", "unknown"]);
-    assert.ok(radios.every((r) => !r.checked), "neither is preselected");
-    assert.ok(text(p, main(p).querySelector(`#${f}-who legend`)).includes(word("screen.queue.routed.auth.question")));
-    const form = text(p, b.closest("details"));
-    for (const k of ["screen.queue.routed.auth.cannot", "screen.queue.routed.auth.issuer.label", "screen.queue.routed.auth.tried.label", "screen.queue.routed.auth.tried.help1"]) assert.ok(form.includes(word(k)), k);
-    assert.ok(b.textContent.startsWith(word("screen.queue.routed.auth.record")), "the answer is recorded by its own button");
-    // control: nothing chosen sends nothing
-    await press(p, "taskdecide");
-    assert.equal(p.byOp("taskdecide").length, 0);
-    // known without the issuing party, then without how she knows: nothing is sent, each refused beside the act
-    await press(p, "taskdecide", { values: { [`${f}-who-0`]: true } });
-    assert.equal(p.byOp("taskdecide").length, 0);
-    const missingParty = await press(p, "taskdecide", { values: { [`${f}-how`]: "Its letterhead" } });
-    assert.equal(beside(p, missingParty), word("screen.queue.routed.auth.refused.issuer2"));
-    const missingHow = await press(p, "taskdecide", { values: { [`${f}-issuer`]: "Public Works", [`${f}-how`]: "" } });
-    assert.equal(beside(p, missingHow), word("screen.queue.routed.auth.refused.basis"));
-    assert.equal(p.byOp("taskdecide").length, 0);
-    await press(p, "taskdecide", { values: { [`${f}-how`]: " Its letterhead " } });
-    assert.deepEqual(last(p, "taskdecide").body, { id: task, outcome: "determined", authority: "Public Works", basis: "Its letterhead" });
-    assert.equal(await itemOf(rosa, "authority-undetermined"), undefined, "the real to-do is resolved");
-  });
-
-  test(`R75 (${where}): "I could not tell" requires what she tried and sends no issuer; a resolved item is gone on the next read`, timeout, async () => {
-    const { w, rosa } = await group([]);
-    const { task } = await permit(w, rosa);
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    const f = button(p, "taskdecide").dataset.f;
-    const noTried = await press(p, "taskdecide", { values: { [`${f}-who-1`]: true, [`${f}-issuer`]: "Ignored" } });
-    assert.equal(p.byOp("taskdecide").length, 0, "I could not tell without what she tried sends nothing");
-    assert.equal(beside(p, noTried), word("screen.queue.routed.auth.refused.basis"));
-    await press(p, "taskdecide", { values: { [`${f}-tried`]: "The clerk's office" } });
-    assert.deepEqual(last(p, "taskdecide").body, { id: task, outcome: "undetermined_after_review", basis: "The clerk's office" });
-    assert.equal(button(p, "taskdecide"), null, "the item leaves with the next read");
-    assert.doesNotMatch(text(p), /overdue/i);
-  });
-
-  test(`R75 (${where}): an authority task is passed on with taskforward, and its refusals are drawn in their own words`, timeout, async () => {
-    const { w, rosa, ana, ben } = await group(["ana", "ben"]);
-    const mine = await permit(w, rosa);
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    const fwd = await press(p, "taskforward");
-    assert.equal(p.byOp("taskforward").length, 0, "control: no member, nothing sent");
-    assert.equal(beside(p, fwd), word(where === "home" ? "screen.home.fieldfirst" : "screen.queue.fieldfirst"));
-    await press(p, "taskforward", { values: { [button(p, "taskforward").dataset.f + "-to"]: "@ana" } });
-    assert.deepEqual(last(p, "taskforward").body, { id: mine.task, to: "ana" });
-    assert.ok(await itemOf(ana, "authority-undetermined"), "the real to-do is hers now");
-    // The refusal is the record's own: a to-do ben looks at is handed on to ana by an administrator while his page is open, and what he sends then is not his to send.
-    const theirs = await permit(w, rosa, { title: "Second permit", address: "https://city.example/second-permit" });
-    await rosa.act("taskforward", { body: { id: theirs.task, to: "ben" } });
-    await ben.read("lookedsince");
-    const q = await open(w, ben, at[where]);
-    await settle();
-    await rosa.act("taskforward", { body: { id: theirs.task, to: "ana" } });
-    const f = button(q, "taskdecide").dataset.f;
-    const b = await press(q, "taskdecide", { values: { [`${f}-who-1`]: true, [`${f}-tried`]: "The clerk" } });
-    assert.equal(beside(q, b), `${word("screen.queue.routed.auth.refused.yours1")} ${word("screen.queue.routed.auth.refused.yours2")}`);
-  });
-
-  test(`R75 (${where}): an endorsement owed names the person with who has agreed and who is awaited and sends adminendorse for her; an expertise item names the member and the label and sends expertiseconfirm`, timeout, async () => {
-    const { w, rosa, mai } = await group(["mai"]);
-    await propose(w, await w.signIn("founder"), "ana");
-    await mai.act("expertisedeclare", { body: { memberId: "mai", label: "tenant law" } });
-    await rosa.act("reauth", { body: { password: rosa.password } });
-    const names = await namesOf(rosa);
-    const owed = await itemOf(rosa, "endorsement-owed");
-    assert.ok(owed.basis.have.length && owed.basis.awaiting.length, "the record says who has agreed and who is awaited");
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    assert.ok(text(p).includes(word("queue.endorsement-owed.summary", { who: "ana", have: list(names, owed.basis.have), awaiting: list(names, owed.basis.awaiting) })));
-    assert.ok(text(p).includes(word("queue.endorsement-owed.detail")));
-    assert.ok(text(p).includes(word("queue.expertise-confirmation-owed.summary", { who: "mai", label: "tenant law" })));
-    assert.ok(text(p).includes(word("queue.expertise-confirmation-owed.detail")));
-    assert.ok(button(p, "adminendorse").textContent.startsWith(word(`act.adminendorse.label.${where}`)));
-    await press(p, "adminendorse", { reason: "I know her work" });
-    assert.deepEqual(Object.keys(last(p, "adminendorse").body).sort(), ["memberId", "reason"]);
-    assert.equal(last(p, "adminendorse").body.memberId, "ana");
-    await press(p, "expertiseconfirm", { reason: "I have read her cases" });
-    assert.equal(last(p, "expertiseconfirm").body.memberId, "mai");
-    assert.equal(last(p, "expertiseconfirm").body.label, "tenant law");
-    assert.equal(await itemOf(rosa, "expertise-confirmation-owed"), undefined, "the real expertise is confirmed");
-  });
-
-  test(`R75 (${where}), C75: passing a task on to oneself is refused in words, nothing sent`, timeout, async () => {
-    const { w, rosa } = await group([]);
-    await permit(w, rosa);
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    const self = await press(p, "taskforward", { values: { [button(p, "taskforward").dataset.f + "-to"]: "@rosa" } });
-    assert.equal(p.byOp("taskforward").length, 0);
-    assert.equal(beside(p, self), word("refusal.ALREADY_THEIRS"));
-  });
-
-  test(`R82 (${where}): endorsing the last administrator keeps the invitation the answer carries and shows it once, with the sentence that no email is sent`, timeout, async () => {
-    const { w, rosa } = await group([]);
-    const cy = await w.signIn("cy", { admin: true });
-    const founder = await w.signIn("founder");
-    await propose(w, founder, "ana");
-    await propose(w, founder, "bo");
-    // cy has endorsed ana, so rosa's endorsement completes it; bo still awaits cy as well
-    await cy.act("reauth", { body: { password: cy.password } });
-    await raw(w, cy, "adminendorse", { memberId: "ana" });
-    await rosa.act("reauth", { body: { password: rosa.password } });   // changing administrators asks her password again
-    // The page's answers to adminendorse are the world's own, kept as they pass (the invitation the last endorsement makes is in them).
-    const door = w.boot(rosa).door, answers = [];
-    const p = await open(w, rosa, at[where], { adminendorse: counted(async (req) => { const a = await door(req); answers.push(resultOf(a)); return a; }) });
-    await settle();
-    const buttonFor = (who) => {
-      const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('button[data-act="adminendorse"]') && text(p, r).includes(who));
-      return main(p).querySelectorAll('button[data-act="adminendorse"]').indexOf(row.querySelector('button[data-act="adminendorse"]'));
-    };
-    assert.ok(!text(p).includes("#invite="), "control: nothing is drawn before the act");
-    await press(p, "adminendorse", { nth: buttonFor("ana"), reason: "I know her work" });
-    const answer = answers.at(-1);
-    assert.ok(answer.invite && answer.memberId === "ana", "the last endorsement makes the invitation");
-    const link = "/#invite=" + encodeURIComponent(answer.invite);
-    assert.equal(main(p).querySelectorAll("code").filter((c) => c.textContent.endsWith(link)).length, 1, "the link is drawn once");
-    assert.ok(text(p).includes(word("screen.members.invite.noemail")), "with the sentence that the group's Civicsmith sends no email");
-    assert.ok(text(p).includes(word("screen.members.invite.shown", { handle: "ana", expires: dmy(String(answer.expires).slice(0, 10)) })), "and who it is for and when it expires");
-    // the next endorsement answers with no invitation (bo still awaits cy): the link is not drawn any more
-    await press(p, "adminendorse", { reason: "I know him too" });
-    assert.ok(!answers.at(-1).invite, "the next answer carries no invitation");
-    assert.equal(main(p).querySelectorAll("code").filter((c) => c.textContent.includes("#invite=")).length, 1, "control: an answer with no invite draws no link of its own");
-    // The record answers a vote short of the last as a refusal (CONSENSUS_REQUIRED), not as an answer with no invite: the page keeps the earlier link until the next visit.
-    const later = await open(w, rosa, at[where]);
-    await settle();
-    assert.equal(main(later).querySelectorAll("code").filter((c) => c.textContent.includes("#invite=")).length, 0, "control: the link is not drawn on the next visit");
-    assert.ok(!text(later).includes(word("screen.members.invite.noemail")));
-  });
-
-  test(`R75 (${where}): nobody agreed or awaited is "no one yet"; with no handle in fills the member's id is drawn`, timeout, async () => {
-    const { w, rosa } = await group([]);
-    await propose(w, await w.signIn("founder"), "ana");
-    // No act of the record leaves a proposal with nobody agreed or awaited, so the real item is changed to that state: the one place the queue's answer is not the store's own.
-    const real = await itemOf(rosa, "endorsement-owed");
-    const none = { ...real, fills: {}, basis: { have: [], awaiting: [] } };
-    const p = await open(w, rosa, at[where], { queue: ok({ items: [none], item_count: 1 }) });
-    await settle();
-    const nobody = word("queue.owed.nobody");
-    assert.ok(text(p).includes(word("queue.endorsement-owed.summary", { who: "ana", have: nobody, awaiting: nobody })));
-  });
-
-  test(`R75 (${where}): an owner vote names the person, the project and who has agreed and sends projectowneradd; a vote to remove an owner is the project's own, so it is worded and opened, not drawn as an act`, timeout, async () => {
-    const { w, rosa, ben, cy, mai } = await group(["ben", "cy", "mai"]);
-    const project = await w.recipes.project(rosa, "Pothole repairs");
-    for (const member of [mai, ben, cy]) {
-      await rosa.act("projectinvite", { query: { projectId: project, handle: member.handle } });
-      await member.act("projectjoin", { query: { projectId: project } });
-    }
-    await rosa.act("projectowneradd", { query: { projectId: project, handle: "mai" } });           // the sole owner acts alone
-    await rosa.act("projectowneradd", { query: { projectId: project, handle: "cy" } }).catch(() => {});
-    await raw(w, rosa, "projectowneradd", {}, { projectId: project, handle: "cy" });
-    await mai.act("projectowneradd", { query: { projectId: project, handle: "cy" } });
-    await raw(w, mai, "projectowneradd", {}, { projectId: project, handle: "ben" });                // mai proposes ben as an owner: rosa and cy are awaited
-    await raw(w, mai, "projectownerremove", { reason: "She has moved on" }, { projectId: project, handle: "cy", reason: "She has moved on" });
-    const add = await itemOf(rosa, "endorsement-owed", (i) => i.basis.change === "add");
-    const remove = await itemOf(rosa, "endorsement-owed", (i) => i.basis.change === "remove");
-    assert.ok(add && remove, "the record owes her both votes");
-    const p = await open(w, rosa, at[where]);
-    await settle();
-    const names = await namesOf(rosa);
-    const said = (item, key, who) => word(key, { who, project: "Pothole repairs", agreed: list(names, item.basis.agreed), awaiting: list(names, item.basis.awaiting) });
-    assert.ok(text(p).includes(said(add, "queue.endorsement-owed.owner.summary.add", "ben")));
-    assert.ok(text(p).includes(said(remove, "queue.endorsement-owed.owner.summary.remove", "cy")));
-    assert.ok(text(p).includes(word("queue.endorsement-owed.owner.detail")));
-    assert.ok(main(p).querySelector(`a.cs-ref[href="/app/project/${project}"]`), "the project is a reference");
-    assert.deepEqual(ops(p).filter((o) => o.startsWith("projectowner")), ["projectowneradd"], "the removal is no act of this screen");
-    await press(p, "projectowneradd", { reason: "She has done the work" });
-    assert.deepEqual({ ...last(p, "projectowneradd").query, ...last(p, "projectowneradd").body, reason: undefined }, { op: "projectowneradd", projectId: project, handle: "ben", reason: undefined });
-    assert.ok(main(p).querySelectorAll(`a[data-nav][href="/app/project/${project}"]`).some((a) => a.textContent === word(where === "home" ? "screen.home.open" : "screen.queue.open")), "the removal opens the project");
-  });
-}
+/* Each case is run for the queue and Home, each named written out below. */
+/** @param {string} path */
+const authorityForm = (path) => async () => {
+  const { w, rosa } = await group([]);
+  const { bundle, task } = await permit(w, rosa);
+  const p = await open(w, rosa, path);
+  await settle();
+  assert.ok(text(p).includes(word("screen.queue.routed.auth.item")));
+  assert.ok(main(p).querySelector(`a.cs-ref[href="/app/document/${bundle}"]`), "it names the document by its title");
+  const b = button(p, "taskdecide");
+  assert.ok(b, "the form's act is drawn");
+  const f = b.dataset.f;
+  const radios = main(p).querySelectorAll(`#${f}-who input[type="radio"]`);
+  assert.deepEqual(radios.map((r) => r.getAttribute("value")), ["known", "unknown"]);
+  assert.ok(radios.every((r) => !r.checked), "neither is preselected");
+  assert.ok(text(p, main(p).querySelector(`#${f}-who legend`)).includes(word("screen.queue.routed.auth.question")));
+  const form = text(p, b.closest("details"));
+  for (const k of ["screen.queue.routed.auth.cannot", "screen.queue.routed.auth.issuer.label", "screen.queue.routed.auth.tried.label", "screen.queue.routed.auth.tried.help1"]) assert.ok(form.includes(word(k)), k);
+  assert.ok(b.textContent.startsWith(word("screen.queue.routed.auth.record")), "the answer is recorded by its own button");
+  // control: nothing chosen sends nothing
+  await press(p, "taskdecide");
+  assert.equal(p.byOp("taskdecide").length, 0);
+  // known without the issuing party, then without how she knows: nothing is sent, each refused beside the act
+  await press(p, "taskdecide", { values: { [`${f}-who-0`]: true } });
+  assert.equal(p.byOp("taskdecide").length, 0);
+  const missingParty = await press(p, "taskdecide", { values: { [`${f}-how`]: "Its letterhead" } });
+  assert.equal(beside(p, missingParty), word("screen.queue.routed.auth.refused.issuer2"));
+  const missingHow = await press(p, "taskdecide", { values: { [`${f}-issuer`]: "Public Works", [`${f}-how`]: "" } });
+  assert.equal(beside(p, missingHow), word("screen.queue.routed.auth.refused.basis"));
+  assert.equal(p.byOp("taskdecide").length, 0);
+  await press(p, "taskdecide", { values: { [`${f}-how`]: " Its letterhead " } });
+  assert.deepEqual(last(p, "taskdecide").body, { id: task, outcome: "determined", authority: "Public Works", basis: "Its letterhead" });
+  assert.equal(await itemOf(rosa, "authority-undetermined"), undefined, "the real to-do is resolved");
+};
+/** @param {string} path */
+const couldNotTell = (path) => async () => {
+  const { w, rosa } = await group([]);
+  const { task } = await permit(w, rosa);
+  const p = await open(w, rosa, path);
+  await settle();
+  const f = button(p, "taskdecide").dataset.f;
+  const noTried = await press(p, "taskdecide", { values: { [`${f}-who-1`]: true, [`${f}-issuer`]: "Ignored" } });
+  assert.equal(p.byOp("taskdecide").length, 0, "I could not tell without what she tried sends nothing");
+  assert.equal(beside(p, noTried), word("screen.queue.routed.auth.refused.basis"));
+  await press(p, "taskdecide", { values: { [`${f}-tried`]: "The clerk's office" } });
+  assert.deepEqual(last(p, "taskdecide").body, { id: task, outcome: "undetermined_after_review", basis: "The clerk's office" });
+  assert.equal(button(p, "taskdecide"), null, "the item leaves with the next read");
+  assert.doesNotMatch(text(p), /overdue/i);
+};
+/** @param {string} where @param {string} path */
+const passedOn = (where, path) => async () => {
+  const { w, rosa, ana, ben } = await group(["ana", "ben"]);
+  const mine = await permit(w, rosa);
+  const p = await open(w, rosa, path);
+  await settle();
+  const fwd = await press(p, "taskforward");
+  assert.equal(p.byOp("taskforward").length, 0, "control: no member, nothing sent");
+  assert.equal(beside(p, fwd), word(where === "home" ? "screen.home.fieldfirst" : "screen.queue.fieldfirst"));
+  await press(p, "taskforward", { values: { [button(p, "taskforward").dataset.f + "-to"]: "@ana" } });
+  assert.deepEqual(last(p, "taskforward").body, { id: mine.task, to: "ana" });
+  assert.ok(await itemOf(ana, "authority-undetermined"), "the real to-do is hers now");
+  // The refusal is the record's own: a to-do ben looks at is handed on to ana by an administrator while his page is open, and what he sends then is not his to send.
+  const theirs = await permit(w, rosa, { title: "Second permit", address: "https://city.example/second-permit" });
+  await rosa.act("taskforward", { body: { id: theirs.task, to: "ben" } });
+  await ben.read("lookedsince");
+  const q = await open(w, ben, path);
+  await settle();
+  await rosa.act("taskforward", { body: { id: theirs.task, to: "ana" } });
+  const f = button(q, "taskdecide").dataset.f;
+  const b = await press(q, "taskdecide", { values: { [`${f}-who-1`]: true, [`${f}-tried`]: "The clerk" } });
+  assert.equal(beside(q, b), `${word("screen.queue.routed.auth.refused.yours1")} ${word("screen.queue.routed.auth.refused.yours2")}`);
+};
+/** @param {string} where @param {string} path */
+const endorsementOwed = (where, path) => async () => {
+  const { w, rosa, mai } = await group(["mai"]);
+  await propose(w, await w.signIn("founder"), "ana");
+  await mai.act("expertisedeclare", { body: { memberId: "mai", label: "tenant law" } });
+  await rosa.act("reauth", { body: { password: rosa.password } });
+  const names = await namesOf(rosa);
+  const owed = await itemOf(rosa, "endorsement-owed");
+  assert.ok(owed.basis.have.length && owed.basis.awaiting.length, "the record says who has agreed and who is awaited");
+  const p = await open(w, rosa, path);
+  await settle();
+  assert.ok(text(p).includes(word("queue.endorsement-owed.summary", { who: "ana", have: list(names, owed.basis.have), awaiting: list(names, owed.basis.awaiting) })));
+  assert.ok(text(p).includes(word("queue.endorsement-owed.detail")));
+  assert.ok(text(p).includes(word("queue.expertise-confirmation-owed.summary", { who: "mai", label: "tenant law" })));
+  assert.ok(text(p).includes(word("queue.expertise-confirmation-owed.detail")));
+  assert.ok(button(p, "adminendorse").textContent.startsWith(word(`act.adminendorse.label.${where}`)));
+  await press(p, "adminendorse", { reason: "I know her work" });
+  assert.deepEqual(Object.keys(last(p, "adminendorse").body).sort(), ["memberId", "reason"]);
+  assert.equal(last(p, "adminendorse").body.memberId, "ana");
+  await press(p, "expertiseconfirm", { reason: "I have read her cases" });
+  assert.equal(last(p, "expertiseconfirm").body.memberId, "mai");
+  assert.equal(last(p, "expertiseconfirm").body.label, "tenant law");
+  assert.equal(await itemOf(rosa, "expertise-confirmation-owed"), undefined, "the real expertise is confirmed");
+};
+/** @param {string} path */
+const notToOneself = (path) => async () => {
+  const { w, rosa } = await group([]);
+  await permit(w, rosa);
+  const p = await open(w, rosa, path);
+  await settle();
+  const self = await press(p, "taskforward", { values: { [button(p, "taskforward").dataset.f + "-to"]: "@rosa" } });
+  assert.equal(p.byOp("taskforward").length, 0);
+  assert.equal(beside(p, self), word("refusal.ALREADY_THEIRS"));
+};
+/** @param {string} path */
+const lastEndorsement = (path) => async () => {
+  const { w, rosa } = await group([]);
+  const cy = await w.signIn("cy", { admin: true });
+  const founder = await w.signIn("founder");
+  await propose(w, founder, "ana");
+  await propose(w, founder, "bo");
+  // cy has endorsed ana, so rosa's endorsement completes it; bo still awaits cy as well
+  await cy.act("reauth", { body: { password: cy.password } });
+  await raw(w, cy, "adminendorse", { memberId: "ana" });
+  await rosa.act("reauth", { body: { password: rosa.password } });   // changing administrators asks her password again
+  // The page's answers to adminendorse are the world's own, kept as they pass (the invitation the last endorsement makes is in them).
+  const door = w.boot(rosa).door, answers = [];
+  const p = await open(w, rosa, path, { adminendorse: counted(async (req) => { const a = await door(req); answers.push(resultOf(a)); return a; }) });
+  await settle();
+  const buttonFor = (who) => {
+    const row = main(p).querySelectorAll(".cs-row").find((r) => r.querySelector('button[data-act="adminendorse"]') && text(p, r).includes(who));
+    return main(p).querySelectorAll('button[data-act="adminendorse"]').indexOf(row.querySelector('button[data-act="adminendorse"]'));
+  };
+  assert.ok(!text(p).includes("#invite="), "control: nothing is drawn before the act");
+  await press(p, "adminendorse", { nth: buttonFor("ana"), reason: "I know her work" });
+  const answer = answers.at(-1);
+  assert.ok(answer.invite && answer.memberId === "ana", "the last endorsement makes the invitation");
+  const link = "/#invite=" + encodeURIComponent(answer.invite);
+  assert.equal(main(p).querySelectorAll("code").filter((c) => c.textContent.endsWith(link)).length, 1, "the link is drawn once");
+  assert.ok(text(p).includes(word("screen.members.invite.noemail")), "with the sentence that the group's Civicsmith sends no email");
+  assert.ok(text(p).includes(word("screen.members.invite.shown", { handle: "ana", expires: dmy(String(answer.expires).slice(0, 10)) })), "and who it is for and when it expires");
+  // the next endorsement answers with no invitation (bo still awaits cy): the link is not drawn any more
+  await press(p, "adminendorse", { reason: "I know him too" });
+  assert.ok(!answers.at(-1).invite, "the next answer carries no invitation");
+  assert.equal(main(p).querySelectorAll("code").filter((c) => c.textContent.includes("#invite=")).length, 1, "control: an answer with no invite draws no link of its own");
+  // The record answers a vote short of the last as a refusal (CONSENSUS_REQUIRED), not as an answer with no invite: the page keeps the earlier link until the next visit.
+  const later = await open(w, rosa, path);
+  await settle();
+  assert.equal(main(later).querySelectorAll("code").filter((c) => c.textContent.includes("#invite=")).length, 0, "control: the link is not drawn on the next visit");
+  assert.ok(!text(later).includes(word("screen.members.invite.noemail")));
+};
+/** @param {string} path */
+const nobodyYet = (path) => async () => {
+  const { w, rosa } = await group([]);
+  await propose(w, await w.signIn("founder"), "ana");
+  // No act of the record leaves a proposal with nobody agreed or awaited, so the real item is changed to that state: the one place the queue's answer is not the store's own.
+  const real = await itemOf(rosa, "endorsement-owed");
+  const none = { ...real, fills: {}, basis: { have: [], awaiting: [] } };
+  const p = await open(w, rosa, path, { queue: ok({ items: [none], item_count: 1 }) });
+  await settle();
+  const nobody = word("queue.owed.nobody");
+  assert.ok(text(p).includes(word("queue.endorsement-owed.summary", { who: "ana", have: nobody, awaiting: nobody })));
+};
+/** @param {string} where @param {string} path */
+const ownerVote = (where, path) => async () => {
+  const { w, rosa, ben, cy, mai } = await group(["ben", "cy", "mai"]);
+  const project = await w.recipes.project(rosa, "Pothole repairs");
+  for (const member of [mai, ben, cy]) {
+    await rosa.act("projectinvite", { query: { projectId: project, handle: member.handle } });
+    await member.act("projectjoin", { query: { projectId: project } });
+  }
+  await rosa.act("projectowneradd", { query: { projectId: project, handle: "mai" } });           // the sole owner acts alone
+  await rosa.act("projectowneradd", { query: { projectId: project, handle: "cy" } }).catch(() => {});
+  await raw(w, rosa, "projectowneradd", {}, { projectId: project, handle: "cy" });
+  await mai.act("projectowneradd", { query: { projectId: project, handle: "cy" } });
+  await raw(w, mai, "projectowneradd", {}, { projectId: project, handle: "ben" });                // mai proposes ben as an owner: rosa and cy are awaited
+  await raw(w, mai, "projectownerremove", { reason: "She has moved on" }, { projectId: project, handle: "cy", reason: "She has moved on" });
+  const add = await itemOf(rosa, "endorsement-owed", (i) => i.basis.change === "add");
+  const remove = await itemOf(rosa, "endorsement-owed", (i) => i.basis.change === "remove");
+  assert.ok(add && remove, "the record owes her both votes");
+  const p = await open(w, rosa, path);
+  await settle();
+  const names = await namesOf(rosa);
+  const said = (item, key, who) => word(key, { who, project: "Pothole repairs", agreed: list(names, item.basis.agreed), awaiting: list(names, item.basis.awaiting) });
+  assert.ok(text(p).includes(said(add, "queue.endorsement-owed.owner.summary.add", "ben")));
+  assert.ok(text(p).includes(said(remove, "queue.endorsement-owed.owner.summary.remove", "cy")));
+  assert.ok(text(p).includes(word("queue.endorsement-owed.owner.detail")));
+  assert.ok(main(p).querySelector(`a.cs-ref[href="/app/project/${project}"]`), "the project is a reference");
+  assert.deepEqual(ops(p).filter((o) => o.startsWith("projectowner")), ["projectowneradd"], "the removal is no act of this screen");
+  await press(p, "projectowneradd", { reason: "She has done the work" });
+  assert.deepEqual({ ...last(p, "projectowneradd").query, ...last(p, "projectowneradd").body, reason: undefined }, { op: "projectowneradd", projectId: project, handle: "ben", reason: undefined });
+  assert.ok(main(p).querySelectorAll(`a[data-nav][href="/app/project/${project}"]`).some((a) => a.textContent === word(where === "home" ? "screen.home.open" : "screen.queue.open")), "the removal opens the project");
+};
+test("R75 (queue): an authority task opens a small form, neither answer preselected; \"I know who issued it\" sends the issuer and how she knows", timeout, authorityForm("/app/queue"));
+test("R75 (queue): \"I could not tell\" requires what she tried and sends no issuer; a resolved item is gone on the next read", timeout, couldNotTell("/app/queue"));
+test("R75 (queue): an authority task is passed on with taskforward, and its refusals are drawn in their own words", timeout, passedOn("queue", "/app/queue"));
+test("R75 (queue): an endorsement owed names the person with who has agreed and who is awaited and sends adminendorse for her; an expertise item names the member and the label and sends expertiseconfirm", timeout, endorsementOwed("queue", "/app/queue"));
+test("R75 (queue), C75: passing a task on to oneself is refused in words, nothing sent", timeout, notToOneself("/app/queue"));
+test("R82 (queue): endorsing the last administrator keeps the invitation the answer carries and shows it once, with the sentence that no email is sent", timeout, lastEndorsement("/app/queue"));
+test("R75 (queue): nobody agreed or awaited is \"no one yet\"; with no handle in fills the member's id is drawn", timeout, nobodyYet("/app/queue"));
+test("R75 (queue): an owner vote names the person, the project and who has agreed and sends projectowneradd; a vote to remove an owner is the project's own, so it is worded and opened, not drawn as an act", timeout, ownerVote("queue", "/app/queue"));
+test("R75 (home): an authority task opens a small form, neither answer preselected; \"I know who issued it\" sends the issuer and how she knows", timeout, authorityForm("/app"));
+test("R75 (home): \"I could not tell\" requires what she tried and sends no issuer; a resolved item is gone on the next read", timeout, couldNotTell("/app"));
+test("R75 (home): an authority task is passed on with taskforward, and its refusals are drawn in their own words", timeout, passedOn("home", "/app"));
+test("R75 (home): an endorsement owed names the person with who has agreed and who is awaited and sends adminendorse for her; an expertise item names the member and the label and sends expertiseconfirm", timeout, endorsementOwed("home", "/app"));
+test("R75 (home), C75: passing a task on to oneself is refused in words, nothing sent", timeout, notToOneself("/app"));
+test("R82 (home): endorsing the last administrator keeps the invitation the answer carries and shows it once, with the sentence that no email is sent", timeout, lastEndorsement("/app"));
+test("R75 (home): nobody agreed or awaited is \"no one yet\"; with no handle in fills the member's id is drawn", timeout, nobodyYet("/app"));
+test("R75 (home): an owner vote names the person, the project and who has agreed and sends projectowneradd; a vote to remove an owner is the project's own, so it is worded and opened, not drawn as an act", timeout, ownerVote("home", "/app"));
 
 test("R75: control: an item of another kind is drawn as before: no form, no routed sentence, its own words and its act", timeout, async () => {
   const { w, rosa, mai } = await group(["mai"]);
@@ -281,8 +296,8 @@ test("R75: control: an item of another kind is drawn as before: no form, no rout
   const orders = await w.recipes.hold(mai, "Work orders", "812 of 903 reports", project);
   await mai.act("checkrequest", { body: { target: orders.bundle, member: "rosa", note: "Check the first count" } });
   const other = await itemOf(rosa, "check-requested");
-  for (const where of screens) {
-    const p = await open(w, rosa, at[where]);
+  for (const path of ["/app/queue", "/app"]) {
+    const p = await open(w, rosa, path);
     await settle();
     assert.ok(text(p).includes(other.summary));
     assert.deepEqual(ops(p).filter((o) => ["taskdecide", "adminendorse", "projectowneradd", "expertiseconfirm"].includes(o)), []);

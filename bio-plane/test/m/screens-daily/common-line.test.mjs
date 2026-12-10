@@ -39,11 +39,12 @@ const teamOf = (kind) => (teams[kind] ||= (async () => {
 /** Opens `path` as the team `kind` ("full" or "empty") sees it, `over` on top of the world's plane. */
 const open = async (path, kind, over = {}) => { const { w, as } = await teamOf(kind); return openRaw(path, { ...(kind === "full" ? { queue: FULL_QUEUE } : {}), ...over }, w.boot(as)); };
 const FULL = "full", EMPTY = "empty";
-const ROUTES = { home: "/app", elsewhere: "/app/elsewhere", projects: "/app/projects", queue: "/app/queue", finder: "/app/finder/pothole", "find-in": "/app/find-in/PROJ-1", answers: "/app/answers" };
+/** Each screen's id and the path it is drawn at. @type {[string, string][]} */
+const ROUTES = [["home", "/app"], ["elsewhere", "/app/elsewhere"], ["projects", "/app/projects"], ["queue", "/app/queue"], ["finder", "/app/finder/pothole"], ["find-in", "/app/find-in/PROJ-1"], ["answers", "/app/answers"]];
 
 test("R21 (interface-shell R56): the module's real SCREENS compose under the shell's class check, and every class each screen draws, with data and empty, is one a served stylesheet defines", async () => {
   assert.doesNotThrow(() => interfacePage(SCREENS));
-  for (const [name, plane] of Object.entries({ full: FULL, empty: EMPTY })) for (const [id, path] of Object.entries(ROUTES)) {
+  for (const [name, plane] of [["full", FULL], ["empty", EMPTY]]) for (const [id, path] of ROUTES) {
     const p = await open(path, plane);
     for (const el of main(p).querySelectorAll("[class]")) for (const c of el.getAttribute("class").split(/\s+/).filter(Boolean))
       assert.ok(defined(c), `${id} (${name}) draws class "${c}", which no served stylesheet defines`);
@@ -54,7 +55,7 @@ test("R21 (interface-shell R56): the module's real SCREENS compose under the she
 });
 
 test("R21: every labelled field is drawn with the kit's field; no screen draws cs-form or a bare label with .help", async () => {
-  for (const [id, path] of Object.entries(ROUTES)) {
+  for (const [id, path] of ROUTES) {
     const p = await open(path, FULL);
     assert.ok(!main(p).querySelector(".cs-form"), id);
     for (const label of main(p).querySelectorAll("label")) {
@@ -72,7 +73,7 @@ const shown = (p) => main(p).childNodes.filter((n) => !(n.localName === "section
 
 test("R21 (DEC-219 (3)): each screen drawn over an empty fixture shows no empty section and no zero; a screen with nothing to show draws its one designed empty state", async () => {
   const ZERO = /(^|[^\d.,$])0 [a-z]|· 0\b/i;
-  for (const [id, path] of Object.entries(ROUTES)) {
+  for (const [id, path] of ROUTES) {
     const p = await open(path, EMPTY);
     for (const s of main(p).querySelectorAll("section")) {
       const inner = s.childNodes.filter((n) => n.localName !== "h2");

@@ -217,9 +217,10 @@ test("R28: a project changed in the same second as her last look, before it, is 
   const w = await storeWorld();
   const rosa = await w.signIn("rosa", { admin: true });
   for (const name of ["Before the look", "Same second", "After the look"]) await w.recipes.project(rosa, name);
-  const at = { "Before the look": "2026-10-26T07:42:46Z", "Same second": "2026-10-26T07:42:47Z", "After the look": "2026-10-26T07:42:48Z" };
+  /** Each project's last change, by its name written out. @param {unknown} name */
+  const at = (name) => (name === "Before the look" ? "2026-10-26T07:42:46Z" : name === "Same second" ? "2026-10-26T07:42:47Z" : name === "After the look" ? "2026-10-26T07:42:48Z" : undefined);
   const p = await openW(w, rosa, "/app", {
-    projectlist: shaped(w, rosa, (r) => { for (const x of r.projects) x.lastChange = at[x.name]; }),
+    projectlist: shaped(w, rosa, (r) => { for (const x of r.projects) x.lastChange = at(x.name); }),
     lookedsince: () => ok({ since: "2026-10-26T07:42:47.304Z" }),
   });
   await settle();
