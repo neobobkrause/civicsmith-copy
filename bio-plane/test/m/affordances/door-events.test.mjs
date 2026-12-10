@@ -25,24 +25,73 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 
-const FIVE = { event_kinds: EVENT_KINDS, dated_fact_kinds: DATED_KINDS, event_statuses: STATUSES,
-  participant_roles: ROLES, event_relation_kinds: RELATION_KINDS };
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path`, member by member, as reading `v.a.b` reads it: a member of null or undefined throws a TypeError,
+ *  a member of any other value that is no object is undefined.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const get = (v, ...path) => {
+  let cur = v;
+  for (const k of path) {
+    if (cur === null || cur === undefined) throw new TypeError(`Cannot read properties of ${cur} (reading '${k}')`);
+    cur = isAnswer(cur) ? cur[k] : undefined;
+  }
+  return cur;
+};
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
+/* The few members of Miniflare this test uses (the tool's description of `miniflare` leaves the namespace's kind
+   unresolved): a Durable Object namespace by its binding, a stub by an id from a name, and the stub's fetch, whose
+   answer's JSON is read here. */
+/** @typedef {{json(): Promise<unknown>}} StubAnswer */
+/** @typedef {{fetch(url: string): Promise<StubAnswer>}} Stub */
+/** @typedef {{idFromName(name: string): unknown, get(id: unknown): Stub}} Namespace */
+/** @param {unknown} v @returns {v is Namespace} */
+const isNamespace = (v) => isAnswer(v) && typeof v.get === "function" && typeof v.idFromName === "function";
+/** The namespace Miniflare answers for STORE; anything else throws a TypeError, as calling its members would.
+ *  @returns {Promise<Namespace>} */
+const storeNamespace = async () => {
+  /** @type {unknown} */
+  const ns = await mf.getDurableObjectNamespace("STORE");
+  if (!isNamespace(ns)) throw new TypeError("Miniflare answered no Durable Object namespace for STORE");
+  return ns;
+};
+/** What the door's `json` answers, as this test hands it in. @typedef {{status: number, json(): Promise<unknown>}} Reply */
+/** @param {unknown} v @returns {v is Reply} */
+const isReply = (v) => isAnswer(v) && typeof v.json === "function";
+
+/** The events' five vocabularies, each with its owner's values, in the order the door's answer is read.
+ *  @type {ReadonlyArray<readonly [string, readonly string[]]>} */
+const FIVE = [["event_kinds", EVENT_KINDS], ["dated_fact_kinds", DATED_KINDS], ["event_statuses", STATUSES],
+  ["participant_roles", ROLES], ["event_relation_kinds", RELATION_KINDS]];
 
 /* the door's arm, over the real store, in an isolate where events never started */
+/** @param {string} [query] @returns {Promise<{status: unknown, result: unknown}>} */
 async function door(query = "") {
-  const ns = await mf.getDurableObjectNamespace("STORE");
+  const ns = await storeNamespace();
   const real = ns.get(ns.idFromName("bio"));
   /* the store's answer as the door reads it (`doAnswer`'s shape, which lives in a later module): the real Durable Object's body */
-  const stub = { fetch: async (u) => { const b = await (await real.fetch(String(u))).json(); return { answered: true, result: b.result ?? b }; } };
+  const stub = { fetch: /** @param {string} u */ async (u) => { const b = await (await real.fetch(String(u))).json(); return { answered: true, result: get(b, "result") ?? b }; } };
+  /** @param {unknown} body @param {number} status @returns {Reply} */
   const json = (body, status) => ({ status, json: async () => body });
+  /** @param {unknown} r */
   const doAnswer = async (r) => r;
+  /** @param {string} op @returns {never} */
   const storeSilent = (op) => { throw new Error(`store silent: ${op}`); };
+  /** @param {unknown} out @returns {never} */
   const storeRefusal = (out) => { throw new Error(`store refused: ${JSON.stringify(out)}`); };
   const gate = { needs: () => null, mode: () => "session" };
+  /** @type {unknown} the door's answer: what `json` above made */
   const res = await affordancesOp(new URL(`http://x/api/?op=affordances${query}`), stub,
     { json, doAnswer, storeSilent, storeRefusal, gate, viewer: null, identity: null, author: null, by: null,
       storeName: "t", cls: "admin" });
-  return { status: res.status, result: (await res.json()).result };
+  const status = get(res, "status");
+  if (!isReply(res)) throw new TypeError("res.json is not a function");
+  return { status, result: get(await res.json(), "result") };
 }
 
 test("R39: this isolate has not started events (the Worker's case)", () => {
@@ -52,29 +101,29 @@ test("R39: this isolate has not started events (the Worker's case)", () => {
 test("R39: the door's op=affordances answer holds the events' five vocabularies, the owner's values, a word each", async () => {
   const { status, result } = await door();
   assert.equal(status, 200);
-  const v = result.vocabularies;
-  for (const [key, values] of Object.entries(FIVE)) {
-    assert.ok(v[key], `${key} is in the door's answer`);
-    assert.deepEqual(v[key].values, [...values], key);
-    for (const val of values) assert.equal(typeof v[key].words[val].word, "string", `${key}.${val} has a word`);
+  const v = get(result, "vocabularies");
+  for (const [key, values] of FIVE) {
+    assert.ok(get(v, key), `${key} is in the door's answer`);
+    assert.deepEqual(get(v, key, "values"), [...values], key);
+    for (const val of values) assert.equal(typeof get(v, key, "words", val, "word"), "string", `${key}.${val} has a word`);
   }
 });
 
 test("R39: a role's word at the door is the one the Durable Object composes (the owner's registered word), not a provisional one", async () => {
   const { result } = await door();
-  const ns = await mf.getDurableObjectNamespace("STORE");
+  const ns = await storeNamespace();
   const fromStore = (await (await ns.get(ns.idFromName("bio")).fetch("http://do/affordancevocab")).json());
-  const stored = (fromStore.result ?? fromStore).events_vocabularies;
-  assert.deepEqual(result.vocabularies.participant_roles, stored.participant_roles);
-  for (const r of ROLES) assert.notEqual(result.vocabularies.participant_roles.words[r].provisional, true, r);
+  const stored = get(get(fromStore, "result") ?? fromStore, "events_vocabularies");
+  assert.deepEqual(get(result, "vocabularies", "participant_roles"), get(stored, "participant_roles"));
+  for (const r of ROLES) assert.notEqual(get(result, "vocabularies", "participant_roles", "words", r, "provisional"), true, r);
 });
 
 test("R39: vocabulariesFor, which both arms of the door use, fills only the five, only from a well-formed store answer, and leaves the rest", () => {
   const good = { values: ["x"], words: { x: { word: "x" } } };
-  const withStore = vocabulariesFor(null, { events_vocabularies: { event_kinds: good, line_kinds: good, participant_roles: { values: "no" } } });
+  const withStore = vocabulariesFor(null, unstated({ events_vocabularies: { event_kinds: good, line_kinds: good, participant_roles: { values: "no" } } }));
   assert.deepEqual(withStore.event_kinds, good);
   assert.equal(Object.hasOwn(withStore, "participant_roles"), false, "a malformed vocabulary is left out");
   assert.notDeepEqual(withStore.line_kinds, good, "only the events' five are carried");
-  assert.equal(Object.hasOwn(vocabulariesFor(null, {}), "event_kinds"), false, "a store that carries none leaves them out, never empty");
+  assert.equal(Object.hasOwn(vocabulariesFor(null, unstated({})), "event_kinds"), false, "a store that carries none leaves them out, never empty");
   assert.equal(Object.hasOwn(vocabulariesFor(null), "event_kinds"), false);
 });
