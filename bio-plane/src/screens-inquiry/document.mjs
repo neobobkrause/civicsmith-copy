@@ -1028,8 +1028,18 @@ function render(cs, view) {
   /* a revision's bytes, as the image answer holds them (promotion R58, record-core R15): the newest revision's file is the live
      one; an older revision's is the snapshot the promotion that replaced it archived, `_history/<name>_<snapKey>.<ext>` by the
      key of that replacing revision (the nearest newer one that wrote the file), or the live file when none did */
+  /**
+   * @param {string} path a file's path in the copy
+   * @param {string} key the replacing revision's snapshot key
+   * @returns {string}
+   */
   const snapPath = (path, key) => { const cut = path.lastIndexOf("/"), dir = cut === -1 ? "" : path.slice(0, cut + 1), name = cut === -1 ? path : path.slice(cut + 1), dot = name.lastIndexOf(".");
     return dot === -1 ? `_history/${dir}${name}_${key}` : `_history/${dir}${name.slice(0, dot)}_${key}${name.slice(dot)}`; };
+  /**
+   * @param {string} path a file's path in the copy
+   * @param {number} i the revision's place in `revs`
+   * @returns {string | null}
+   */
   const bytesOf = (path, i) => {
     for (let j = i - 1; j >= 0; j--) {
       const files = Array.isArray(revs[j].files) ? revs[j].files : [];
@@ -1039,6 +1049,11 @@ function render(cs, view) {
     return typeof v === "string" ? v : null;
   };
   /* the standing, the grade and who vouched, as one revision's own bytes state them; null when the answer holds none */
+  /** @typedef {{ standing: string, vouched: string, grade: string }} RevisionFacts the standing, who vouched and the grade, as the screen writes them out */
+  /**
+   * @param {number} i the revision's place in `revs`
+   * @returns {RevisionFacts | null}
+   */
   const factsOf = (i) => {
     const t = bytesOf("bundle.md", i);
     if (t === null) return null;
@@ -1048,26 +1063,64 @@ function render(cs, view) {
     try { const pj = JSON.parse(String(bytesOf("data/provenance.json", i) || "")); const g = pj && pj.documents && pj.documents[0] && pj.documents[0].capture ? String(pj.documents[0].capture.grade || "") : ""; grade = /^[A-D]$/.test(g) ? g : ""; } catch { grade = ""; }
     return { standing: String(f.current_state || ""), vouched: verified.length ? String(verified[verified.length - 1].author || "") : "", grade };
   };
+  /**
+   * @param {string} to the standing a state names, written out
+   * @returns {string}
+   */
   const standingWord = (to) => (to === "collected" ? W("screen.document.a27.held_until_vouched_for") : to === "verified" ? W("screen.document.a27.now_used_by_the_team")
     : to === "retired" ? W("state.item.retired.name") : undetermined(to));
   const filesOf = (r) => (Array.isArray(r.files) ? r.files.filter((f) => f && f.path) : []);
+  /**
+   * @param r a revision, as the read answers it
+   * @returns {string}
+   */
   const titleOf = (r) => T("screen.document.revision.title", { n: String(r.seq) });
   /* R65, R81: two revisions side by side, the older on the left (`ia`, `ib` index `revs`): the standing, the grade and who vouched,
      each marked where the two differ, and, for a copy that came as a set of files, the files that changed between them */
+  /**
+   * @param {number} ia the older revision's place in `revs`
+   * @param {number} ib the newer revision's place in `revs`
+   * @returns {string}
+   */
   const comparePanel = (ia, ib) => {
     const fa = factsOf(ia), fb = factsOf(ib);
+    /**
+     * @param {boolean} same whether the two sides agree
+     * @param {boolean} left whether this is the left side
+     * @param {string} inner the HTML drawn
+     * @returns {string}
+     */
     const edit = (same, left, inner) => (same ? inner : left ? `<del>${inner}</del>` : `<ins>${inner}</ins>`);
+    /**
+     * @param {string} st the standing, written out
+     * @returns {string}
+     */
     const standingLine = (st) => (st === "collected" ? W("screen.document.a27.standing_held_until_vouched_for") : st === "verified" ? W("screen.document.a27.standing_used_by_the_team")
       : st === "retired" ? W("state.item.retired.name") : undetermined(st));
+    /**
+     * @param {RevisionFacts | null} f this side's facts
+     * @param {RevisionFacts | null} g the other side's facts
+     * @param {boolean} left whether this is the left side
+     * @returns {string}
+     */
     const lines = (f, g, left) => (!f ? `<p>${cs.mark("gap", "undetermined")} ${W("screen.document.revision.nobytes")}</p>`
       : `<p>${edit(!g || f.standing === g.standing, left, standingLine(f.standing))}</p>`
       + `<p>${W("screen.document.compare.grade")} ${edit(!g || f.grade === g.grade, left, f.grade ? cs.grade("capture", f.grade) : cs.mark("gap", "undetermined"))}</p>`
       + `<p>${edit(!g || f.vouched === g.vouched, left, f.vouched ? W("screen.document.a27.vouched_for_by_dev.2", { member: who(f.vouched) }) : W("screen.document.a27.vouched_for_by_nobody"))}</p>`);
+    /**
+     * @param {number} i the revision's place in `revs`
+     * @param {RevisionFacts | null} f this side's facts
+     * @param {RevisionFacts | null} g the other side's facts
+     * @param {boolean} left whether this is the left side
+     * @returns {string}
+     */
     const side = (i, f, g, left) => `<div><h3>${cs.esc(titleOf(revs[i]))}</h3><span class="mk-date">${at(revs[i].at)} · ${cs.esc(who(revs[i].author))}</span>${lines(f, g, left)}</div>`;
     /* a set of files: the files that changed between the two, each with its digest on either side */
     let changed = "";
     if (isSet) {
-      const fa2 = new Map(filesOf(revs[ia]).map((f) => [String(f.path), String(f.sha256 || "")])), fb2 = new Map(filesOf(revs[ib]).map((f) => [String(f.path), String(f.sha256 || "")]));
+      /* each side's files, each path to its digest, written out */
+      /** @type {Map<string, string>} */
+      const fa2 = new Map(filesOf(revs[ia]).map((f) => [String(f.path), String(f.sha256 || "")])), /** @type {Map<string, string>} */ fb2 = new Map(filesOf(revs[ib]).map((f) => [String(f.path), String(f.sha256 || "")]));
       changed = [...new Set([...fa2.keys(), ...fb2.keys()])].filter((p) => fa2.get(p) !== fb2.get(p))
         .map((p) => `<p class="mk-small id" data-file-changed="${cs.esc(p)}">${cs.esc(p)} ${fa2.has(p) ? `<del>${W("screen.document.compare.fingerprint", { digest: shortOf(fa2.get(p)) })}</del>` : ""} ${fb2.has(p) ? `<ins>${W("screen.document.compare.fingerprint", { digest: shortOf(fb2.get(p)) })}</ins>` : ""}</p>`).join("");
     }
@@ -1077,6 +1130,7 @@ function render(cs, view) {
      capture the leg pins) matched to a revision's `capture_sha`, among the questions the screen already reads (backlinks, each question's
      image). A leg with only a `content_id` is not matched, as no read this screen makes answers it; a capture no revision lists is not
      guessed. -1 when there is none. */
+  /** @type {number} */
   const citedRev = (() => {
     for (const x of backs.filter((b) => b && b.from_type === "inquiry" && b.from)) {
       const qi = later("qimg:" + String(x.from), "image", { id: String(x.from) });
@@ -1090,6 +1144,7 @@ function render(cs, view) {
     return -1;
   })();
   /* R81: the compare tab shows the cited revision beside the current copy; the browser act `revisioncompare` sets the pair (nothing sent) */
+  /** @returns {string} */
   const compareTab = () => {
     const cited = revs[citedRev], current = revs[0];
     const shownNow = ui.revcmp && String(ui.revcmp.a) === String(cited.seq) && String(ui.revcmp.b) === String(current.seq);
@@ -1117,9 +1172,11 @@ function render(cs, view) {
     const states = Array.isArray(h.states) ? h.states.filter((s) => s && typeof s === "object") : [];
     const hop = regDocs[0] && Array.isArray(regDocs[0].provenance_chain) ? regDocs[0].provenance_chain[0] : null;
     const rel = hop && typeof hop.who === "string" ? /Civicsmith\/([^\s)]+)/.exec(hop.who) : null;
+    /** @type {string[]} */
     const parts = [];
     if (rel) parts.push(cs.sheet(rowOf("", `<b>${W("screen.document.record.release", { version: { html: `<span class="id" data-release="1">${cs.esc(rel[1])}</span>` } })}</b>`, "", W("screen.document.a27.the_release_of_civicsmith_that_wrote_thi"))));
     const first = revs.length ? revs[revs.length - 1] : null;
+    /** @type {string[]} */
     const log = [];
     if (first) {
       const f0 = factsOf(revs.length - 1);
@@ -1134,11 +1191,11 @@ function render(cs, view) {
     }
     if (log.length) parts.push(`<p class="mk-note">${W("screen.document.a27.everything_done_to_this_copy_s_standing_")} ${W("screen.document.a27.none_of_it_is_ever_changed_or_removed")}</p>` + cs.sheet(log.join("")));
     if (revs.length > 1) {
-      const revRows = revs.map((r, i) => rowOf("", `<b>${cs.esc(titleOf(r))}</b>` + (i === 0 ? ` <span class="mk-small">${W("document.versions.thiscopy")}</span>` : ""), "",
+      const revRows = revs.map((r, /** @type {number} */ i) => rowOf("", `<b>${cs.esc(titleOf(r))}</b>` + (i === 0 ? ` <span class="mk-small">${W("document.versions.thiscopy")}</span>` : ""), "",
         [dayOf(r.at), cs.esc(who(r.author))].filter(Boolean).join(" · ")
         + (isSet ? filesOf(r).map((f) => ` <span class="id">${cs.esc(String(f.path))} ${cs.esc(shortOf(String(f.sha256 || "")))}</span>`).join("") : "")));
       const opts = revs.map((r) => ({ value: String(r.seq), text: titleOf(r) }));
-      const cmp = ui.revcmp && opts.some((o) => o.value === String(ui.revcmp.a)) && opts.some((o) => o.value === String(ui.revcmp.b)) ? ui.revcmp : null;
+      const cmp = ui.revcmp && opts.some((/** @type {{ value: string }} */ o) => o.value === String(ui.revcmp.a)) && opts.some((/** @type {{ value: string }} */ o) => o.value === String(ui.revcmp.b)) ? ui.revcmp : null;
       let panel = "";
       if (cmp) {
         panel = comparePanel(revs.findIndex((r) => String(r.seq) === String(cmp.a)), revs.findIndex((r) => String(r.seq) === String(cmp.b)));
@@ -1162,6 +1219,12 @@ function render(cs, view) {
      (nothing is sent). The second, the current revision's `bundle_sha`, is for a copy that came as a set of files only. */
   if (sha) {
     const setSha = isSet && revs.length && /^[0-9a-f]{64}$/.test(String(revs[0].sha256 || "")) ? String(revs[0].sha256) : "";
+    /**
+     * @param {string} value the fingerprint, in full
+     * @param {string} titleKey its title's word key
+     * @param {string} whyKey the word key that says what it is computed from
+     * @param {string} tag which fingerprint, as the page marks it
+     */
     const fp = (value, titleKey, whyKey, tag) => rowOf("", `<b>${W(titleKey)}</b> <span class="id">${cs.esc(shortOf(value))}</span>`, cs.act("hashcopy", { label: "shell.copy", data: { value }, tone: "quiet" }),
       `<span class="id" data-fingerprint="${tag}">${cs.esc(value)}</span> · ${W(whyKey)}`);
     out.push(cs.sec("screen.document.fingerprints.head", cs.sheet(fp(sha, "screen.document.a26.this_copy_s_words_and_file", "screen.document.a26.computed_from_the_exact_bytes_of_this_co", "capture")
@@ -1209,12 +1272,36 @@ function render(cs, view) {
       }
       for (const r of linked) if (!g.held.some((o) => String(o.target_bundle) === String(r.target) || (o.address && o.address === r.address)))
         g.held.push({ address: String(r.address || ""), target_bundle: String(r.target), verdict: r.verdict, target_retrieved: r.at, title: r.title });
+      /**
+       * @param {string} k the verdict's word key, after `screen.document.links.verdict.`
+       * @returns {string}
+       */
       const word = (k) => W("screen.document.links.verdict." + k);
+      /**
+       * @param r a link row, as the read answers it
+       * @param {string} group the group it is drawn in
+       * @returns {string}
+       */
       const verdictOf = (r, group) => (group === "inside" ? word("final") : group === "beside" ? word("checked") : group === "refused" ? word("refused")
         : r.verdict === "contemporaneous" ? word("same") : r.verdict === "superseded" ? word("different") : r.verdict === "undetermined" ? word("notestablished")
         : group === "outside" ? word("nocapture") : "");
+      /**
+       * @param r a link row, as the read answers it
+       * @returns {string}
+       */
       const addr = (r) => `<span class="id">${cs.esc(String(r.address) + (r.fragment && !String(r.address).includes("#") ? "#" + r.fragment : ""))}</span>`;
+      /**
+       * @param {string} verdict the verdict's word, drawn
+       * @param {string} why what it means, drawn
+       * @returns {string}
+       */
       const meta = (verdict, why) => (verdict ? `<b>${verdict}</b>` : "") + (why ? " · " + why : "");
+      /**
+       * @param {string} key the group's word key, after `screen.document.links.group.`
+       * @param list the group's rows
+       * @param draw how one row is drawn
+       * @returns {string}
+       */
       const groupOf = (key, list, draw) => (list.length ? `<p class="mk-small"><b>${W("screen.document.links.group." + key, { n: String(list.length) })}</b></p>` + cs.sheet(list.map(draw).join("")) : "");
       const leaving = ui.leaving ? String(ui.leaving) : "";
       const leave = leaving && g.outside.some((r) => String(r.address) === leaving)
@@ -1253,13 +1340,24 @@ function render(cs, view) {
      row with its files indented under it; one radio choice kept in page memory (`view.ui[<choice>]`), so a choice made on another page replaces it; typing in
      the find box narrows the pages read so far to documents whose name holds the text (the read takes no name filter). The words `screen.document.pick.*`
      are drawn where the list holds them, else the nearest held row stands in (the rows are owed to the words list). */
+  /** @type {(k: string) => boolean} */
   const pickHeld = () => true; /* B68 (K5197): every screen.document.pick.* key is drawn by key; rows.mjs is regenerated after PLANE #63 Wave B */
+  /**
+   * @param {string} phase which read: this project's (`own`) or the rest (`all`)
+   * @param {string | null} after the cursor the previous read handed back, or none
+   */
   const pickRead = (phase, after) => later("pick:" + phase + ":" + (after || ""), "heldcaptures",
     { state: "held_and_vouched", sort: "project", limit: "20", ...(phase === "own" ? { project } : {}), ...(after ? { after } : {}) });
+  /**
+   * @param row a held row, as the read answers it
+   * @param {string} phase which read it came from: `own` or `all`
+   * @returns {boolean}
+   */
   const pickKeep = (row, phase) => !!row && typeof row.bundle_id === "string" && row.bundle_id !== id
     && (!project || (phase === "own" ? String(row.project || "") === project : String(row.project || "") !== project));
   /* the reads are one stream of rows (this project's, then the rest), cut into pages of 20: page `want` reads until it is full and one row past it is known (the
      stream's end, or a `next` that stands), never further */
+  /** @param {number} want the page asked, counted from zero */
   const pickPages = (want) => {
     const rows = [], need = 20 * (want + 1);
     let phase = project ? "own" : "all", after = null, state = "ok", failed = null, end = false, total = null;
@@ -1280,16 +1378,25 @@ function render(cs, view) {
     for (let i = 0; i < rows.length && pages.length <= want; i += 20) pages.push({ rows: rows.slice(i, i + 20), total });
     return { pages, more: rows.length > need || (!end && state === "ok" && rows.length >= need), state, failed };
   };
+  /** @param {string} pid a project's id */
   const projName = (pid) => {
     const t = later("project:" + pid, "image", { id: pid });
     const ft = t && t.state === "ok" && t.value && typeof t.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(t.value["bundle.md"]) : null;
-    let name = ft ? ft[1].trim() : "";
-    try { if (name.startsWith("\"")) name = JSON.parse(name); } catch { /* raw */ }
+    /* the group `(.*)` always takes part where the expression matched: the `?? ""` is never reached */
+    let name = ft ? (ft[1] ?? "").trim() : "";
+    /* JSON text that starts with a quote is a string, so the read is always one */
+    try { if (name.startsWith("\"")) { const j = JSON.parse(name); if (typeof j === "string") name = j; } } catch { /* raw */ }
     return name ? { text: name } : { key: t && t.state === "loading" ? "state.loading" : "shell.unread" };
   };
   /* no document to offer (every read answered, none but this one): neither fold is drawn */
   const offered = pickPages(0).pages.length > 0;
   /* `kind` names the fold's own memory: the choice (`choice`), its page (`pickpage:<kind>`) and its find text (`pickfind:<kind>`) */
+  /**
+   * @param {string} kind the fold's name, which names its memory
+   * @param {string} choice the choice's name in the page memory
+   * @param {string} labelKey the picker's label, a word key
+   * @returns {string}
+   */
   const picker = (kind, choice, labelKey) => {
     const pageKey = "pickpage:" + kind, findKey = "pickfind:" + kind;
     const page = Math.max(0, Number.isInteger(Number(ui[pageKey])) ? Number(ui[pageKey]) : 0);
@@ -1297,8 +1404,17 @@ function render(cs, view) {
     const chosen = String(ui[choice] || "");
     const needle = String(ui[findKey] || "").trim();
     const low = needle.toLowerCase();
+    /**
+     * @param r a held row, as the read answers it
+     * @returns {string}
+     */
     const nameOf = (r) => String(r.title || r.bundle_id);
+    /**
+     * @param f an archive's file, as the read answers it
+     * @returns {string}
+     */
     const fileName = (f) => String(f.name || f.document);
+    /** @param {string} t a name drawn */
     const has = (t) => !low || t.toLowerCase().includes(low);
     /* narrowing covers every page read so far; without it, the page asked */
     const source = needle ? got.pages.slice(0, page + 1).flatMap((p) => p.rows) : (got.pages[page] ? got.pages[page].rows : []);
@@ -1316,13 +1432,20 @@ function render(cs, view) {
       if (!groups.has(pid)) groups.set(pid, []);
       groups.get(pid).push(x);
     }
+    /** @param {string} p a project's id, "" for none */
     const rank = (p) => (project && p === project ? 0 : p === "" ? 2 : 1);
     const order = [...groups.keys()].sort((a, b) => rank(a) - rank(b));
+    /**
+     * @param {string} value the choice's value
+     * @param {string} text the choice's text
+     */
     const opt = (value, text) => ({ value, text, on: value === chosen });
     let n = 0;
     const groupHtml = order.map((pid) => {
       const legend = pid ? projName(pid) : { key: pickHeld("screen.document.pick.noproject") ? "screen.document.pick.noproject" : "screen.held.noproject" };
+      /** @type {string[]} */
       const parts = [];
+      /** @type {{ value: string, text: string, on: boolean }[]} */
       let seg = [];
       const flush = () => { if (seg.length) parts.push(cs.checks("document-pick-" + kind + "-" + (n++), legend, seg, { radio: true, redraw: choice })); seg = []; };
       for (const x of groups.get(pid)) {
@@ -1370,12 +1493,20 @@ function render(cs, view) {
     const matches = rs.state === "ok" && rs.value && Array.isArray(rs.value.resolutions) ? rs.value.resolutions.filter((x) => x && x.ref && x.entity_id) : [];
     /* DEC-394 (3d, 3e; R126, R127): two folds beneath the matches. The names the record matched to no subject are those `resolutions` states as
        `unresolved` (entities R11's `unresolved`, `{ref, label, page?}`); the read states none today, so with none the fold is not drawn. */
+    /**
+     * @param {unknown} t a text, written as it is
+     * @returns {string}
+     */
     const quote = (t) => "\u201c" + String(t) + "\u201d";
+    /**
+     * @param {unknown} t a text, written as it is
+     * @returns {string}
+     */
     const excerpt = (t) => { const x = String(t).replace(/\s+/g, " ").trim(); return x.length > 90 ? x.slice(0, 89) + "\u2026" : x; };
     const unmatched = rs.state === "ok" && rs.value && Array.isArray(rs.value.unresolved) ? rs.value.unresolved.filter((x) => x && x.ref) : [];
     const testifyHtml = unmatched.length
       ? `<details class="mk-details" data-fold="testify"><summary>${W("screen.document.testify.head")}</summary><p class="mk-note">${W("screen.document.testify.note1")} ${W("screen.document.testify.note2")} ${W("screen.document.testify.note3")}</p>`
-        + cs.choice("document-testify-which", "screen.document.testify.which", unmatched.map((x, i) => ({ value: String(i), text: quote(x.label || x.ref) + (pg(Number(x.page)) !== null && x.page !== null && x.page !== undefined && x.page !== "" ? " \u00b7 " + T("screen.document.passage.where", { page: pg(Number(x.page)) }) : "") })), { value: "0" })
+        + cs.choice("document-testify-which", "screen.document.testify.which", unmatched.map((x, /** @type {number} */ i) => ({ value: String(i), text: quote(x.label || x.ref) + (pg(Number(x.page)) !== null && x.page !== null && x.page !== undefined && x.page !== "" ? " \u00b7 " + T("screen.document.passage.where", { page: pg(Number(x.page)) }) : "") })), { value: "0" })
         + `<p class="mk-small">${W("screen.document.testify.which.help")}</p>`
         + cs.field("document-testify-who", "screen.document.testify.who", {})
         + cs.field("document-testify-how", "screen.document.testify.how", { area: true, rec: true, help: ["screen.document.testify.how.help", "screen.document.testify.how.help2"] })
@@ -1383,9 +1514,18 @@ function render(cs, view) {
     /* R127: a passage of this reading beside a passage of another document the member can see; the other document is chosen (the choice redraws the
        page, `ui.flagOther`) and its passages are its own reading's */
     const flagUnits = (us) => us.filter((u) => u && String(u.text || "").trim() && u.extent && typeof u.extent === "object");
+    /**
+     * @param u a passage, as the reading answers it
+     * @returns {string}
+     */
     const flagLabel = (u) => quote(excerpt(u.text)) + (u.extent && u.extent.kind === "pdf-page" && Number.isInteger(u.extent.page) ? " \u00b7 " + T("screen.document.passage.where", { page: u.extent.page + 1 }) : "");
     /* G38 (R127): the passages offered are those of every page of a long reading (`next`), this one's and the other's, read once the fold can be drawn
        (another document exists to set it beside, R137's picker offers one); a page still on its way or not readable is said in the fold, never taken for the end of the reading */
+    /**
+     * @param first the reading's first page, as its read answers it
+     * @param {string} key the key the later pages are read under
+     * @param {string} shaOf the capture read
+     */
     const flagPaged = (first, key, shaOf) => (offered && first ? view.parts.readPages(readOf, key, shaOf, first, null)
       : { units: first && Array.isArray(first.text_units) ? first.text_units : [], state: "ok" });
     const hereRead = flagPaged(rv0, "readafter:", sha);
