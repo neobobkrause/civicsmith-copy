@@ -1863,8 +1863,9 @@ export class Actions {
       if (cf.some((x) => x.severity === "error")) return refuse("CORRESPONDENCE_REFUSED", undefined, { findings: findingsOf(cf) });
       for (const leg of (Actions.#isList(nextFm.action_basis) ? nextFm.action_basis : [])) {
         if (!Actions.#isRead(leg) || typeof leg.target !== "string") continue;
+        /* `actor` is handed on unstated: it waits on promotion stating the step package's `actorViewer` and `viewer` as its code hands them. */
         if (!this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=?`, leg.target)
-            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, actor)))
+            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, unstated(actor))))
           return refuse("ACTION_BASIS_REFUSED", undefined, { target: leg.target, findings: [{ check: "C-2.10",
             detail: `action_basis target '${leg.target}' does not resolve in this store: an action that names why it `
                   + "exists names something that exists, or it points a reader at nothing while claiming a reason" }] });
