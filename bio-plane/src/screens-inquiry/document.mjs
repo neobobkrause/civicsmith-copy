@@ -1299,10 +1299,10 @@ function render(cs, view) {
       /* T51 fix round 10 (B89, C-M12): the fold stays open once the other document is chosen or a passage is picked, and each pick is drawn as the member
          left it (read from the page before it is redrawn), so a redraw keeps it */
       ? `<details class="mk-details" data-fold="contradict"${flagPick || String(cs.value("document-flag-here") || cs.value("document-flag-there") || "") ? " open" : ""}><summary>${W("screen.document.contradict.head")}</summary><p class="mk-note">${W("screen.document.contradict.note1")} ${W("screen.document.contradict.note2")}</p>`
-        + cs.choice("document-flag-here", "screen.document.contradict.here", [{ value: "", text: "" }].concat(flagHere.map((u, i) => ({ value: String(i), text: flagLabel(u) }))), { value: String(cs.value("document-flag-here") || "") })
+        + cs.choice("document-flag-here", "screen.document.contradict.here", [{ value: "", text: "" }].concat(flagHere.map((u, /** @type {number} */ i) => ({ value: String(i), text: flagLabel(u) }))), { value: String(cs.value("document-flag-here") || "") })
         + `<p class="mk-small">${W("screen.document.contradict.here.help")}</p>`
         + picker("flag", "flagOther", "screen.document.contradict.other")
-        + (flagPick ? cs.choice("document-flag-there", pickHeld("screen.document.pick.passage") ? "screen.document.pick.passage" : "screen.document.contradict.other", [{ value: "", text: "" }].concat(flagThere.map((u, i) => ({ value: String(i), text: flagLabel(u) }))), { value: String(cs.value("document-flag-there") || "") }) : "")
+        + (flagPick ? cs.choice("document-flag-there", pickHeld("screen.document.pick.passage") ? "screen.document.pick.passage" : "screen.document.contradict.other", [{ value: "", text: "" }].concat(flagThere.map((u, /** @type {number} */ i) => ({ value: String(i), text: flagLabel(u) }))), { value: String(cs.value("document-flag-there") || "") }) : "")
         + `<p class="mk-small">${W("screen.document.contradict.other.help")}</p>`
         + flagState + cs.field("document-flag-why", "screen.document.contradict.why", { area: true, rec: true, help: "screen.document.contradict.why.help" })
         + cs.act("contradictionflag", { data: { sha } }) + own("contradictionflag") + "</details>" : "";
@@ -1331,7 +1331,7 @@ function render(cs, view) {
         const said = how + " · " + said0;
         const grade = /^[A-D]$/.test(String(n.grade || "")) ? cs.grade("subject", String(n.grade)) : cs.mark("gap", "undetermined");
         const ms = c && Array.isArray(c.mentions) ? c.mentions.filter((m) => m && m.ref) : [];
-        const pick = ms.length ? cs.choice("document-mention-" + String(n.entity_id), "act.connectionchoose.label.document", [{ value: "", text: "" }].concat(ms.map((m, i) => {
+        const pick = ms.length ? cs.choice("document-mention-" + String(n.entity_id), "act.connectionchoose.label.document", [{ value: "", text: "" }].concat(ms.map((m, /** @type {number} */ i) => {
           const at0 = m.position && Number.isInteger(m.position.page) ? pg(m.position.page) : null;
           return { value: String(i), text: [String(m.ref), at0 !== null ? T("screen.document.passage.where", { page: at0 }) : ""].filter(Boolean).join(" · ") };
         })), { value: "" }) : "";
@@ -1350,7 +1350,7 @@ function render(cs, view) {
               [["name", "screen.document.claim.basis.name"], ["corroborated_name", "screen.document.claim.basis.corroborated"], ["identifier", "screen.document.claim.basis.identifier"]], { value: "name" })
           + cs.field("document-claim-note", "screen.document.claim.note", { area: true, rec: true }) + own("identityclaim") : "")
         + (matches.length ? `<details class="mk-details" data-fold="defect"><summary>${W("screen.document.defect.summary")}</summary><p class="mk-note">${W("screen.document.defect.says")}</p>`
-          + cs.choice("document-defect-which", "screen.document.defect.which", [{ value: "", text: "" }].concat(matches.map((x, i) => ({ value: String(i), text: `\u201c${x.ref}\u201d \u00b7 ${labelOf.get(String(x.entity_id)) || x.entity_id}` }))), { value: "" })
+          + cs.choice("document-defect-which", "screen.document.defect.which", [{ value: "", text: "" }].concat(matches.map((x, /** @type {number} */ i) => ({ value: String(i), text: `\u201c${x.ref}\u201d \u00b7 ${labelOf.get(String(x.entity_id)) || x.entity_id}` }))), { value: "" })
           + `<p class="mk-small">${W("screen.document.defect.which.help")}</p>`
           + cs.field("document-defect-why", "screen.document.defect.why", { area: true, rec: true, help: "screen.document.defect.why.help" })
           + `<p class="mk-note">${W("screen.document.defect.at")}</p>` + cs.act("resolutiondefect", { label: "act.resolutiondefect.label.document", data: { sha } }) + own("resolutiondefect") + "</details>" : "")
@@ -1429,6 +1429,7 @@ function render(cs, view) {
     else if (plist.length) {
       /* R84 (C25): a flow the document is threaded under is threaded to another of its steps by `thread` with the flow's key, the entity
          and one placement for the step chosen among the flow's own (`progression`); each flow and entity once */
+      /** @type {{ key: string, entity: string, label: string }[]} */
       const flows = [];
       for (const x of plist) if (x && x.progression_key && x.entity_id && !flows.some((f) => f.key === String(x.progression_key) && f.entity === String(x.entity_id)))
         flows.push({ key: String(x.progression_key), entity: String(x.entity_id), label: String(x.progression_label || x.label || x.progression_key) });
@@ -1485,11 +1486,13 @@ function render(cs, view) {
       || (prov && prov.origin_statement && typeof prov.origin_statement.text === "string" && prov.origin_statement.text.trim() ? prov.origin_statement : null);
     if (!src) return "";
     const keys = ["screen.capture.file.how", "screen.capture.file.where", "screen.capture.file.what"].map((k) => [k, T(k)]);
+    /** @type {{ key: string, value: string }[]} */
     const got = [];
     for (const ln of String(src.text).split(/\r?\n/)) {
       const hit = keys.find(([, lab]) => ln.startsWith(lab + ": "));
       if (hit) got.push({ key: hit[0], value: ln.slice(hit[1].length + 2) });
-      else if (got.length) got[got.length - 1].value += "\n" + ln;
+      /* the last field is there whenever `got` holds one: `last` is never undefined here */
+      else if (got.length) { const last = got[got.length - 1]; if (last) last.value += "\n" + ln; }
     }
     const fields = got.filter((g) => g.value.trim());
     /* a statement in none of the labels' words is drawn as the member wrote it, under no head */
@@ -1509,7 +1512,11 @@ function render(cs, view) {
 
 /** R117 (L9, L20): a refusal whose answer carries `findings[]` is drawn by its first finding, not by the code's generic sentence: the
  *  word held for the finding's code where there is one, else the finding's own words (`translation`, else `detail`) with its check.
- *  A refusal with no finding is the word held for its code, else the plane's words. Self-contained (the page carries it by its text). */
+ *  A refusal with no finding is the word held for its code, else the plane's words. Self-contained (the page carries it by its text).
+ * @param refusal the refusal, as the plane's answer carries it
+ * @param cs the kit
+ * @returns {string} the refusal's words, as HTML
+ */
 function findingsRefusal(refusal, cs) {
   const r = refusal && typeof refusal === "object" ? refusal : {};
   const f = (Array.isArray(r.findings) ? r.findings : []).find((x) => x && typeof x === "object" && (x.code || x.translation || x.detail));
@@ -1517,6 +1524,7 @@ function findingsRefusal(refusal, cs) {
     const key = f.code ? "refusal." + f.code : "";
     /* R117 (C41; basis-version-grammar R11): a finding that refuses a version for legs left unplaced carries `legs`, the ids of those legs; each is
        named by its document's title (`legTitles`, read by the act's `failed`), the plain word `shell.card.document` for one with none, drawn once */
+    /** @type {string[]} */
     const ids = Array.isArray(f.legs) ? f.legs.map(String).filter(Boolean) : [];
     const titles = r.legTitles && typeof r.legTitles === "object" ? r.legTitles : {};
     const names = ids.map((id) => (titles[id] ? cs.esc(String(titles[id])) : cs.w("shell.card.document")));
@@ -1529,11 +1537,18 @@ function findingsRefusal(refusal, cs) {
 }
 
 /** C41 (R117): before a refused version is drawn, the titles of the documents its first finding's `legs` name are read (`image`), handed to
- *  `findingsRefusal` as `legTitles`. Self-contained. */
+ *  `findingsRefusal` as `legTitles`. Self-contained.
+ * @param view the screen's view
+ * @param answer the act's answer
+ * @param cs the kit
+ * @returns {Promise<void>}
+ */
 async function legTitlesFailed(view, answer, cs) {
   if (!answer || answer.kind !== "refused") return;
   const f = (Array.isArray(answer.fields && answer.fields.findings) ? answer.fields.findings : []).find((x) => x && typeof x === "object" && (x.code || x.translation || x.detail));
+  /** @type {string[]} */
   const ids = f && Array.isArray(f.legs) ? f.legs.map(String).filter(Boolean) : [];
+  /** @type {{ [id: string]: string }} */
   const legTitles = {};
   for (const id of ids) {
     try {
@@ -1547,7 +1562,11 @@ async function legTitlesFailed(view, answer, cs) {
 }
 
 /** R129 (cite-refusal; citation R21): a cite refused is drawn by its first finding as R117 draws it (the same reading of `findings` as `findingsRefusal`, here whole because a
- *  refusal's function is carried by its own text). citation answers no `repairs` since R21 retired its C-2.8 arm (K5101), so no repair control is drawn (fix round 10, item 35). Self-contained. */
+ *  refusal's function is carried by its own text). citation answers no `repairs` since R21 retired its C-2.8 arm (K5101), so no repair control is drawn (fix round 10, item 35). Self-contained.
+ * @param refusal the refusal, as the plane's answer carries it
+ * @param cs the kit
+ * @returns {string} the refusal's words, as HTML
+ */
 function citeRefusal(refusal, cs) {
   const r = refusal && typeof refusal === "object" ? refusal : {};
   const f = (Array.isArray(r.findings) ? r.findings : []).find((x) => x && typeof x === "object" && (x.code || x.translation || x.detail));
