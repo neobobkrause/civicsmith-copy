@@ -18,15 +18,18 @@ export async function inWorld({ handle = "rosa", admin = true, capabilities = nu
 }
 
 /** `boot` of the page as `me`, over the world's door and the session its sign-in made; `options` as `boot`'s. The page's clock
-    starts at the world's (`world.now()`), on which its sessions were signed in, unless `options` gives a `now`. */
+    starts at the world's (the `now` `world.boot` hands, else `world.now()`), on which its sessions were signed in, unless
+    `options` gives a `now`. */
 export function bootAs(world, me, options = {}) {
-  return boot({ now: world.now(), ...options, ...doorAs(world, me) });
+  const { door, session, now } = doorAs(world, me);
+  return boot({ now, ...options, door, session });
 }
 
-/** `world.boot(me)` with its door counted, so `settle` waits for the world's work behind a test's wrapper of it. */
+/** `world.boot(me)` with its door counted, so `settle` waits for the world's work behind a test's wrapper of it, and the
+    world's clock (`now`: the one `world.boot` hands, else `world.now()`), for `boot`'s page clock. */
 export function doorAs(world, me) {
-  const { door, session } = world.boot(me);
-  return { door: counted(door), session };
+  const b = world.boot(me);
+  return { door: counted(b.door), session: b.session, now: b.now ?? world.now() };
 }
 
 /** `n` open obligations in `me`'s queue, by `n` real `checkrequest` acts of `me` on a project they start. Answers the queue's items. */
