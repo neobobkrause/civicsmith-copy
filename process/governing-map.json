@@ -1244,9 +1244,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2707,
+      "bytes": 2840,
       "header": null,
-      "lines": 29,
+      "lines": 30,
       "last_section": null,
       "homes": [
         {
@@ -1378,6 +1378,11 @@
           "subject": "following's test correction — owner/following-s-test-correction.md",
           "line": 29,
           "key": "process/decisions/owner.md§following s test correction owner following s test"
+        },
+        {
+          "subject": "Release's fresh-build change during the conversion purpose —",
+          "line": 30,
+          "key": "process/decisions/owner.md§release s fresh build change during the conversion"
         }
       ]
     },
@@ -1650,6 +1655,22 @@
           "subject": "Putting a module first",
           "line": 1,
           "key": "Putting a module first"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/release-s-fresh-build-change-during-the-conversion-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 951,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Release's fresh-build change during the conversion purpose",
+          "line": 1,
+          "key": "Release's fresh-build change during the conversion purpose"
         }
       ]
     },
