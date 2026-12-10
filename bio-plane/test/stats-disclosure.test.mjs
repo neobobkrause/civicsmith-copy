@@ -81,38 +81,84 @@ const mf = new Miniflare({
   bindings: { ADMIN_TOKEN: "adm-r129s", MEMBER_TOKEN: "mem-r129s", PROBE_TOKEN: "prb-r129s", VERSION: "test" },
 });
 
+/* ------------------------------------------------------------------ reading what the ops answer
+ *
+ * The ops' answers are this module's own (R2): read member by member, as the plain reads they replace read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
+/** `v?.a?.b`: a step from null or undefined reads undefined. @param {unknown} v @param {...(string | number)} path
+ *  @returns {unknown} */
+const opt = (v, ...path) => {
+  let at = v;
+  for (const k of path) at = at === null || at === undefined ? undefined : isMembers(at) ? at[k] : undefined;
+  return at;
+};
+/** `k in r`, as the language reads it: a value that is no object throws a TypeError. @param {unknown} r @param {string} k
+ *  @returns {boolean} */
+const has = (r, k) => {
+  if (!isMembers(r)) throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${String(r)}`);
+  return k in r;
+};
+/** `v`, where it is defined; else a TypeError, as hashing undefined throws one. @param {string | undefined} v
+ *  @returns {string} */
+const must = (v) => { if (v === undefined) throw new TypeError('The "data" argument must be of type string. Received undefined'); return v; };
+
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} v @returns {string} */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 /* A credential travels in the Authorization header, never the address (admission R20, `CREDENTIAL_IN_ADDRESS`; K2166). */
+/** What a call hands Miniflare past the address: a method, a body and headers as name-value pairs.
+ *  @typedef {{method?: string, body?: string, headers?: ReadonlyArray<[string, string]>}} Init */
+/** The credential header for `tok`, where there is one. @param {unknown} tok @returns {Array<[string, string]>} */
+const auth = (tok) => tok ? [["authorization", `Bearer ${tok}`]] : [];
+/** @param {string} op @param {string} qs @param {unknown} tok @param {Init} [init] @returns {Promise<unknown>} */
 const raw = async (op, qs, tok, init = {}) => (await mf.dispatchFetch(`http://x/api/?op=${op}${qs ? `&${qs}` : ""}`,
-  { ...init, headers: { ...(init.headers || {}), ...(tok ? { authorization: `Bearer ${tok}` } : {}) } })).json();
-const rP = (r) => (r && typeof r === "object" && "result" in r) ? r.result : r;
+  { ...init, headers: [...(init.headers || []), ...auth(tok)] })).json();
+/** @param {unknown} r @returns {unknown} */
+const rP = (r) => (isMembers(r) && "result" in r) ? r.result : r;
+/** @param {string} op @param {unknown} body @param {unknown} [tok] @param {string} [qs] @returns {Promise<unknown>} */
 const post = async (op, body, tok, qs = "") => rP(await raw(op, qs, tok, { method: "POST", body: JSON.stringify(body ?? {}) }));
+/** @param {unknown} tok @param {string} [qs] @returns {Promise<unknown>} */
 const stats = async (tok, qs = "") => rP(await raw("stats", qs, tok));
 /* [has leads, has observations, observationsNonLead is a number, has dbBytes] */
-const shape = (r) => [!!r && "leads" in r, !!r && "observations" in r,
-                      typeof (r && r.observationsNonLead) === "number", !!r && "dbBytes" in r];
+/** @param {unknown} r @returns {boolean[]} */
+const shape = (r) => [!!r && has(r, "leads"), !!r && has(r, "observations"),
+                      typeof (r && get(r, "observationsNonLead")) === "number", !!r && has(r, "dbBytes")];
 const MEMBER_SHAPE = [false, false, true, false];
 const ADMIN_SHAPE = [false, false, true, true];
-const sansDb = (r) => { if (!r || typeof r !== "object") return r; const { dbBytes, ...rest } = r; return rest; };
+/** @param {unknown} r @returns {unknown} */
+const sansDb = (r) => { if (!r || !isMembers(r)) return r; const { dbBytes, ...rest } = r; return rest; };
 const ADMIN = "adm-r129s";
 
 try {
+/** @param {string} memberId @param {string} role @returns {Promise<unknown>} */
 const enrol = async (memberId, role) => {
   const add = await post("memberadd", { memberId, cover: `cover for ${memberId}`, role,
                                         capabilities: ["contribute", "publish"] }, ADMIN);
-  const en = await post("enroll", { invite: add.invite, handle: memberId, password: `${memberId}-passphrase-1` });
-  if (!en.ok) throw new Error(`enroll ${memberId}: ${JSON.stringify(en)}`);
+  const en = await post("enroll", { invite: get(add, "invite"), handle: memberId, password: `${memberId}-passphrase-1` });
+  if (!get(en, "ok")) throw new Error(`enroll ${memberId}: ${JSON.stringify(en)}`);
   /* T48 (T48-8; N1052, K3192): a member signs in by the handle they chose at enrolment (credentials R67), never by a
      `{role}` (the founder's handle is `admin`, reserved, membership R141) */
   const lg = await post("login", { handle: memberId, password: `${memberId}-passphrase-1` });
-  if (!lg.token) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
-  return lg.token;
+  if (!get(lg, "token")) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
+  return get(lg, "token");
 };
 const RUTH = await enrol("ruth", "admin");
 await enrol("ada", "admin");                 /* ADMINS_FIRST: a group's second member is an administrator */
@@ -123,44 +169,48 @@ const VERA = await enrol("vera", "member");
    fixture is the shape that has passed three times here over nothing. */
 const s0 = await stats(ADMIN);
 t("FIXTURE: the admin's op=stats answers, carries `observationsNonLead` and `dbBytes`, and neither `leads` "
-  + "nor `observations`", [typeof s0?.bundles, ...shape(s0)], ["number", ...ADMIN_SHAPE]);
+  + "nor `observations`", [typeof opt(s0, "bundles"), ...shape(s0)], ["number", ...ADMIN_SHAPE]);
 
 /* the admin's answer is compared with `dbBytes` set aside — its STATED residue (F2). */
 /* T41 (RECORD-CORE #19): no binding class `member` exists since T36 (admission R5, K2166), so the shared member TOKEN's
    arms are gone; a member reaches op=stats only through a session, which every arm below still covers. */
-const VIEWERS = { "the admin TOKEN": ADMIN, "sam's member SESSION": SAM, "the probe TOKEN": "prb-r129s" };
+/** The callers, by their label, in the order the arms ask them. @type {ReadonlyArray<readonly [string, unknown]>} */
+const VIEWERS = [["the admin TOKEN", ADMIN], ["sam's member SESSION", SAM], ["the probe TOKEN", "prb-r129s"]];
+/** @param {unknown} tok @returns {Promise<string>} */
 const view = async (tok) => JSON.stringify(tok === ADMIN ? sansDb(await stats(tok)) : await stats(tok));
 
 /* ================= A. THE HEADLINE CONTROL: byte-identical across a colleague's lead ======== */
 console.log("\n--- A. no class's op=stats moves when a colleague writes and follows a lead ---");
+/** @type {{[label: string]: string}} */
 const before = {};
-for (const [k, tok] of Object.entries(VIEWERS)) before[k] = await view(tok);
+for (const [k, tok] of VIEWERS) before[k] = await view(tok);
 const L = await post("lead", { words: "I was told the contract was amended; look at the March agenda." }, VERA);
-const lk = await post("leadlook", { lead: L && L.lead_id, state: "LOOKED_ABSENT", detail: "no such item" }, VERA);
+const lk = await post("leadlook", { lead: L && get(L, "lead_id"), state: "LOOKED_ABSENT", detail: "no such item" }, VERA);
 t("A0: vera's lead and her look both LANDED (so the control below has a subject)",
-  [!!(L && L.lead_id), lk && lk.ok], [true, true]);
-const rd = await raw("leadread", `id=${L && L.lead_id}`, VERA);
+  [!!(L && get(L, "lead_id")), lk && get(lk, "ok")], [true, true]);
+const rd = await raw("leadread", `id=${L && get(L, "lead_id")}`, VERA);
 t("A0b: and the look is really in the log — vera reads it back under authority_kind 'lead'",
-  [rP(rd)?.looks?.length, rP(rd)?.looks?.[0]?.authority_kind], [1, "lead"]);
-for (const [k, tok] of Object.entries(VIEWERS)) {
+  [opt(rP(rd), "looks", "length"), opt(rP(rd), "looks", 0, "authority_kind")], [1, "lead"]);
+for (const [k, tok] of VIEWERS) {
   const now = await view(tok);
   t(`A1: ${k}'s WHOLE op=stats answer${tok === ADMIN ? " (dbBytes set aside)" : ""} is byte-identical before `
-    + "and after vera's lead and look", sha(now), sha(before[k]));
+    + "and after vera's lead and look", sha(now), sha(must(before[k])));
 }
 
 /* ================= B. PRESENCE ================================================================ */
 console.log("\n--- B. `leads`/`observations` absent for all; `observationsNonLead` for all; `dbBytes` admin only ---");
-const ALL = { ...VIEWERS, "vera's own member SESSION": VERA, "ruth's admin-ROLE member SESSION": RUTH };
-for (const [k, tok] of Object.entries(ALL)) {
+/** @type {ReadonlyArray<readonly [string, unknown]>} */
+const ALL = [...VIEWERS, ["vera's own member SESSION", VERA], ["ruth's admin-ROLE member SESSION", RUTH]];
+for (const [k, tok] of ALL) {
   const r = await stats(tok);
   /* G42 (K4638): an administering member (ruth) is stamped capacity and reads `dbBytes` floored to a whole 100 MB */
   t(`B1: ${k} receives op=stats: \`observationsNonLead\` a number, no \`leads\`, no \`observations\`, and `
     + (tok === ADMIN ? "`dbBytes` (the admin CLASS keeps capacity)" : tok === RUTH ? "`dbBytes` floored to a whole 100 MB (G42)"
                                                                           : "no `dbBytes` — absent, not zero"),
-    [typeof r?.bundles, ...shape(r), ...(tok === RUTH ? [r?.dbBytes % 1e8] : [])],
+    [typeof opt(r, "bundles"), ...shape(r), ...(tok === RUTH ? [Number(opt(r, "dbBytes")) % 1e8] : [])],
     ["number", ...(tok === ADMIN || tok === RUTH ? ADMIN_SHAPE : MEMBER_SHAPE), ...(tok === RUTH ? [0] : [])]);
 }
-for (const [k, tok] of Object.entries({ "sam's member SESSION": SAM, "the probe TOKEN": "prb-r129s" })) {
+for (const [k, tok] of /** @type {ReadonlyArray<readonly [string, unknown]>} */ ([["sam's member SESSION", SAM], ["the probe TOKEN", "prb-r129s"]])) {
   const plain = JSON.stringify(await stats(tok));
   const asked = JSON.stringify(await stats(tok, "operator=1&proof=1&whole=1&capacity=1"));
   t(`B2: ${k} sending capacity=1/operator=1/proof=1/whole=1 gets the byte-identical answer — the server's `
@@ -172,31 +222,33 @@ for (const [k, tok] of Object.entries({ "sam's member SESSION": SAM, "the probe 
   const r = await stats(ADMIN, "capacity=0");
   t("B3: OVER-STRICTNESS — the admin TOKEN sending capacity=0 still receives `dbBytes` and an otherwise "
     + "identical answer (the stamp is the server's in both directions)",
-    [typeof r?.dbBytes, sha(JSON.stringify(sansDb(r)))], ["number", sha(plain)]);
+    [typeof opt(r, "dbBytes"), sha(JSON.stringify(sansDb(r)))], ["number", sha(plain)]);
 }
 
 /* ================= C. THE LIAR ARM: the log count MOVES on a non-lead observation ============ */
 console.log("\n--- C. `observationsNonLead` moves when a non-lead row is written, and means one thing ---");
-const LIVE = { "the admin TOKEN": ADMIN, "sam's member SESSION": SAM };
+/** @type {ReadonlyArray<readonly [string, unknown]>} */
+const LIVE = [["the admin TOKEN", ADMIN], ["sam's member SESSION", SAM]];
+/** @type {{[label: string]: unknown}} */
 const c0 = {};
-for (const [k, tok] of Object.entries(LIVE)) c0[k] = (await stats(tok))?.observationsNonLead;
+for (const [k, tok] of LIVE) c0[k] = opt(await stats(tok), "observationsNonLead");
 t("C0: every caller of the live store reads the SAME `observationsNonLead` — one meaning for every caller",
   new Set(Object.values(c0)).size === 1 && typeof c0["the admin TOKEN"] === "number", true);
 /* A NON-lead observation: a meaning-level derivation attempt (op=connect, REC-95's writer), which
    writes one LOOKED_ABSENT row for an entity nothing concerns. */
 const cn = await post("connect", { entityId: "person:rec131" }, ADMIN);
-t("C1a: the non-lead writer ran (op=connect answered ok)", cn && cn.ok, true);
-for (const [k, tok] of Object.entries(LIVE)) {
-  const now = (await stats(tok))?.observationsNonLead;
+t("C1a: the non-lead writer ran (op=connect answered ok)", cn && get(cn, "ok"), true);
+for (const [k, tok] of LIVE) {
+  const now = opt(await stats(tok), "observationsNonLead");
   t(`C1: ${k}'s \`observationsNonLead\` MOVED by exactly one on a non-lead observation`,
-    typeof now === "number" && now - c0[k], 1);
+    typeof now === "number" && now - Number(c0[k]), 1);
 }
-const p0 = (await stats("prb-r129s"))?.observationsNonLead;
+const p0 = opt(await stats("prb-r129s"), "observationsNonLead");
 const pc = await post("connect", { entityId: "person:rec131-scratch" }, "prb-r129s");
-const p1 = (await stats("prb-r129s"))?.observationsNonLead;
+const p1 = opt(await stats("prb-r129s"), "observationsNonLead");
 t("C2: the probe's `observationsNonLead` (the SCRATCH store) MOVED by one on a scratch non-lead observation — "
   + "the probe's discriminating arm",
-  [pc && pc.ok, typeof p1 === "number" && typeof p0 === "number" && p1 - p0], [true, 1]);
+  [pc && get(pc, "ok"), typeof p1 === "number" && typeof p0 === "number" && p1 - p0], [true, 1]);
 
 /* ================= D. THE SECOND AND THIRD DOORS ============================================ */
 console.log("\n--- D. op=selftest and op=livefire relay the store's stats under the same rule ---");
@@ -205,53 +257,54 @@ const stM = await raw("selftest", "", SAM);
 const stP = await raw("selftest", "", "prb-r129s");
 const stA = await raw("selftest", "", ADMIN);
 t("D1: selftest answers every class with the store's stats embedded",
-  [typeof stM?.store?.bundles, typeof stP?.store?.bundles, typeof stA?.store?.bundles], ["number", "number", "number"]);
+  [typeof opt(stM, "store", "bundles"), typeof opt(stP, "store", "bundles"), typeof opt(stA, "store", "bundles")], ["number", "number", "number"]);
 t("D2: the member's and the probe's selftest carry the member shape (no `dbBytes`), the admin's the admin "
   + "shape; the member's count matches its op=stats",
-  [...shape(stM?.store), ...shape(stP?.store), ...shape(stA?.store), stM?.store?.observationsNonLead],
-  [...MEMBER_SHAPE, ...MEMBER_SHAPE, ...ADMIN_SHAPE, sM?.observationsNonLead]);
+  [...shape(opt(stM, "store")), ...shape(opt(stP, "store")), ...shape(opt(stA, "store")), opt(stM, "store", "observationsNonLead")],
+  [...MEMBER_SHAPE, ...MEMBER_SHAPE, ...ADMIN_SHAPE, opt(sM, "observationsNonLead")]);
 const lfP = await raw("livefire", "", "prb-r129s");
 t("D3: the probe's op=livefire storeState carries the member shape — no `dbBytes`, `leads` or `observations`",
-  shape(lfP?.storeState), MEMBER_SHAPE);
+  shape(opt(lfP, "storeState")), MEMBER_SHAPE);
 const lfA = await raw("livefire", "", ADMIN);
-t("D4: OVER-STRICTNESS — the admin's op=livefire storeState keeps `dbBytes`", shape(lfA?.storeState), ADMIN_SHAPE);
+t("D4: OVER-STRICTNESS — the admin's op=livefire storeState keeps `dbBytes`", shape(opt(lfA, "storeState")), ADMIN_SHAPE);
 
 /* ================= F. THE dbBytes CONTROL: a lead that allocates pages ======================= */
 console.log("\n--- F. a lead near the 128 KiB cap grows the database; only the admin can see it did ---");
+/** @type {{[label: string]: string}} */
 const fBefore = {};
-for (const [k, tok] of Object.entries(VIEWERS)) fBefore[k] = JSON.stringify(await stats(tok));
+for (const [k, tok] of VIEWERS) fBefore[k] = JSON.stringify(await stats(tok));
 const BIG = "I was told the minutes were rewritten after the vote. ".repeat(2300).slice(0, 126 * 1024);
 const LB = await post("lead", { words: BIG }, VERA);
-const lkB = await post("leadlook", { lead: LB && LB.lead_id, state: "LOOKED_ABSENT", detail: "not in the archive" }, VERA);
+const lkB = await post("leadlook", { lead: LB && get(LB, "lead_id"), state: "LOOKED_ABSENT", detail: "not in the archive" }, VERA);
 t(`F0a: vera's LARGE lead (${BIG.length} chars, under C-54.4's cap) and her look both LANDED`,
-  [!!(LB && LB.lead_id), lkB && lkB.ok], [true, true]);
+  [!!(LB && get(LB, "lead_id")), lkB && get(lkB, "ok")], [true, true]);
 const sAfter = await stats(ADMIN);
-const grew = sAfter?.dbBytes - JSON.parse(fBefore["the admin TOKEN"])?.dbBytes;
+const grew = Number(opt(sAfter, "dbBytes")) - Number(opt(JSON.parse(must(fBefore["the admin TOKEN"])), "dbBytes"));
 t(`F0: THE ARM IS ARMED — the database GREW across the large lead (dbBytes +${grew}), so an arm that put `
   + "`dbBytes` back for a member would move that member's answer", grew > 0, true);
-for (const [k, tok] of Object.entries(VIEWERS)) {
+for (const [k, tok] of VIEWERS) {
   if (tok === ADMIN) continue;
   const now = JSON.stringify(await stats(tok));
   t(`F1: ${k}'s WHOLE op=stats answer is byte-identical across the large lead`
-    + (tok === "prb-r129s" ? " (NON-DISCRIMINATING: the probe reads scratch)" : ""), sha(now), sha(fBefore[k]));
+    + (tok === "prb-r129s" ? " (NON-DISCRIMINATING: the probe reads scratch)" : ""), sha(now), sha(must(fBefore[k])));
 }
 t("F2: THE STATED RESIDUE — the admin's answer differs across the large lead ONLY in `dbBytes`",
-  sha(JSON.stringify(sansDb(sAfter))), sha(JSON.stringify(sansDb(JSON.parse(fBefore["the admin TOKEN"])))));
+  sha(JSON.stringify(sansDb(sAfter))), sha(JSON.stringify(sansDb(JSON.parse(must(fBefore["the admin TOKEN"]))))));
 
 /* ================= E. purge's proof is intact and WHOLE ===================================== */
 console.log("\n--- E. purge's before/after are its proof, read from the store, and stay whole ---");
 const sLive = await stats(ADMIN);
 const pg = rP(await raw("purge", "confirm=bio", ADMIN));
 t("E1: a whole-store purge of the live store still PROVES what it took — `leads` carried, two leads removed",
-  [pg?.ok, pg?.before?.leads, pg?.removed?.leads, pg?.after?.leads], [true, 2, 2, 0]);
+  [opt(pg, "ok"), opt(pg, "before", "leads"), opt(pg, "removed", "leads"), opt(pg, "after", "leads")], [true, 2, 2, 0]);
 t("E2: and its proof carries `observations` over the WHOLE log — the wire's non-lead count plus vera's two "
   + "lead looks — and NOT the wire's key",
-  [typeof pg?.before?.observations === "number" && pg.before.observations - sLive.observationsNonLead,
-   !!pg?.before && "observationsNonLead" in pg.before], [2, false]);
+  [typeof opt(pg, "before", "observations") === "number" && Number(get(pg, "before", "observations")) - Number(get(sLive, "observationsNonLead")),
+   !!opt(pg, "before") && has(get(pg, "before"), "observationsNonLead")], [2, false]);
 t("E3: and `dbBytes`, as op=purge has always answered; afterwards the log is empty in both counts",
-  [typeof pg?.before?.dbBytes, pg?.after?.observations, (await stats(ADMIN))?.observationsNonLead], ["number", 0, 0]);
+  [typeof opt(pg, "before", "dbBytes"), opt(pg, "after", "observations"), opt(await stats(ADMIN), "observationsNonLead")], ["number", 0, 0]);
 } catch (e) {
-  console.log(`  FAIL  the suite threw: ${e && e.stack || e}`);
+  console.log(`  FAIL  the suite threw: ${e && opt(e, "stack") || e}`);
   fail++;
 } finally {
   await mf.dispose();
