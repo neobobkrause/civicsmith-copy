@@ -11,34 +11,53 @@ import { webcrypto } from "node:crypto";
 import { verifySshsig, NS_RATIFY } from "../../../src/sshsig.mjs";
 import { boot, STORE_KEY } from "./harness.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Element } from "./dom.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/* The stand-in screens' functions are called in the page with the kit (`cs`), the view and an element: values of the page's own
+   run-time, of no kind the module states, so a parameter a function reads is stated loosely (`any`), one it does not read `unknown`. */
 
 /* `account`'s two signer acts drive the kit: register (keep from the screen's own tick) and sign a listed set */
+/** @satisfies {Screen} */
 const ACCOUNT = {
   id: "account", reads: () => ({}),
   acts: [
-    { op: "signerregisterown", async send(view, el, cs) { const r = await cs.signer.register({ keep: cs.value("keep") }); cs.set("reg", JSON.stringify(r)); return null; } },
-    { op: "signerrevokeown", async send(view, el, cs) {
+    { op: "signerregisterown",
+      /** @param {unknown} view @param {unknown} el @param {any} cs */
+      async send(view, el, cs) { const r = await cs.signer.register({ keep: cs.value("keep") }); cs.set("reg", JSON.stringify(r)); return null; } },
+    { op: "signerrevokeown",
+      /** @param {unknown} view @param {unknown} el @param {any} cs */
+      async send(view, el, cs) {
       const r = await cs.signer.sign([{ label: "The case", bytes: "bio-ratify case-1 aaa\n", namespace: "bio-ratify" }, { label: "A finding", bytes: "bio-ratify f-2 bbb\n", namespace: "bio-ratify" }, { label: "Evidence", bytes: "bio-docket d-3 1 ccc\n", namespace: "bio-docket" }]);
       cs.set("sig", JSON.stringify(r)); return null; } },
-    { op: "setpassword", async send(view, el, cs) { cs.set("line", JSON.stringify(await cs.signer.publicLine({ keep: true }))); return null; } },
+    { op: "setpassword",
+      /** @param {unknown} view @param {unknown} el @param {any} cs */
+      async send(view, el, cs) { cs.set("line", JSON.stringify(await cs.signer.publicLine({ keep: true }))); return null; } },
   ],
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     return '<label><input type="checkbox" id="keep"> ' + cs.w("signing.ceremony.keepkey") + "</label>" + cs.act("signerregisterown") + cs.act("signerrevokeown") + cs.act("setpassword")
       + '<pre id="reg">' + cs.esc(view.ui.reg || "") + '</pre><pre id="sig">' + cs.esc(view.ui.sig || "") + '</pre><pre id="line">' + cs.esc(view.ui.line || "") + "</pre>";
   },
 };
+/** The kit's answer the screen wrote at `id`, read back (JSON.parse's unknown: the module's own answer, R2 case 6); null before it is written.
+    @param {Page} p @param {string} id */
 const out = (p, id) => { const t = p.doc.getElementById(id).textContent; return t ? JSON.parse(t) : null; };
+/** @param {Page} p @param {string} op @returns {Promise<void>} */
 async function press(p, op) {
   await p.click(`button[data-act="${op}"]`);
   const go = p.root().querySelector('[data-shell="reason-send"], [data-shell="confirm"]');
   if (go) { const ta = p.root().querySelector("[data-slot] textarea"); if (ta) ta.value = "mine"; await p.click(go); }
 }
 /* the page runs PBKDF2 for a key file: let it finish */
+/** @param {Page} p @param {() => unknown} f @returns {Promise<void>} */
 async function until(p, f) { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); await p.settle(); }
+/** @param {Page} p @param {string} kind */
 const overlay = (p, kind) => p.root().querySelector(`[data-overlay="${kind}"]`);
 const STATEMENTS = ["bio-ratify case-1 aaa\n", "bio-ratify f-2 bbb\n", "bio-docket d-3 1 ccc\n"];
 const NS = ["bio-ratify", "bio-ratify", "bio-docket"];
 
+/** @param {string} sig @param {string} message @param {string} ns @param {string} line @returns {boolean} */
 function sshKeygenVerifies(sig, message, ns, line) {
   const dir = mkdtempSync(join(tmpdir(), "shell-sig-"));
   try {
@@ -91,10 +110,10 @@ test("R40 R42 unticked, the page makes a key file in signatures R43's passphrase
   assert.equal(reg.ok, true);
   assert.equal(reg.kept, false);
   assert.equal(p.files.length, 1);
-  assert.equal(p.files[0].name, "bio-signing-key.txt");
-  const file = (await p.files[0].blob.text()).trim();
+  assert.equal(p.files[0]?.name, "bio-signing-key.txt");
+  const file = (await p.files[0]?.blob.text()).trim();
   assert.match(file, /^BIOKEY1\.bio-ratify\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.600000$/);
-  assert.equal(p.objectUrls[0].released, true);
+  assert.equal(p.objectUrls[0]?.released, true);
   assert.equal(idb.has("civicsmith-signer") ? idb.get("civicsmith-signer").get("keys").size : 0, 0, "IndexedDB holds nothing");
   for (const v of [...p.local.values(), ...p.store.values()]) { assert.ok(!String(v).includes(PASS)); assert.ok(!String(v).includes("BIOKEY")); }
   for (const r of p.requests) assert.ok(!JSON.stringify(r).includes(PASS) && !JSON.stringify(r).includes("BIOKEY"));
@@ -130,8 +149,8 @@ test("R41 cs.signer.sign draws What your key signs, exactly (each statement), as
   await press(p, "signerrevokeown");
   const dlg = overlay(p, "sign");
   assert.equal(dlg.querySelector("h2").textContent, word("shell.signer.exactly"));
-  assert.deepEqual(dlg.querySelectorAll("li code").map((x) => x.textContent), STATEMENTS);
-  assert.deepEqual(dlg.querySelectorAll("li b").map((x) => x.textContent), ["The case", "A finding", "Evidence"]);
+  assert.deepEqual(dlg.querySelectorAll("li code").map((/** @type {Element} */ x) => x.textContent), STATEMENTS);
+  assert.deepEqual(dlg.querySelectorAll("li b").map((/** @type {Element} */ x) => x.textContent), ["The case", "A finding", "Evidence"]);
   assert.equal(dlg.querySelector("#cs-key-file"), null, "a kept key asks for no file");
   assert.equal(p.root().querySelectorAll('[data-shell="dialog-yes"]').length, 1, "one confirmation for the whole list");
   await p.click('[data-shell="dialog-yes"]');
@@ -195,10 +214,11 @@ test("R42 the only key material any page keeps is the non-extractable kept key; 
 
 test("R68 R41 at the phone width a statement the key signs, a long unbroken line of it, wraps in the dialog (a break opportunity every 16 characters) and stays whole as text", async () => {
   const LINE = "bio-ratify " + "9f8e7d6c5b4a3928".repeat(6);
-  const ACCOUNT_LONG = { ...ACCOUNT, acts: [{ op: "signerrevokeown", async send(view, el, cs) {
+  const ACCOUNT_LONG = { ...ACCOUNT, acts: [{ op: "signerrevokeown",
+    /** @param {unknown} view @param {unknown} el @param {any} cs */ async send(view, el, cs) {
     const r = await cs.signer.sign([{ label: "9f8e7d6c5b4a3928".repeat(4), bytes: "bio-ratify " + "9f8e7d6c5b4a3928".repeat(6), namespace: "bio-ratify" }]);
     cs.set("sig", JSON.stringify(r)); return null; } }],
-    render(cs) { return cs.act("signerrevokeown") + '<pre id="sig"></pre>'; } };
+    /** @param {any} cs */ render(cs) { return cs.act("signerrevokeown") + '<pre id="sig"></pre>'; } };
   const p = await boot({ screens: [ACCOUNT_LONG], path: "/app/account", phone: true });
   await press(p, "signerrevokeown");
   const dlg = overlay(p, "sign");
@@ -211,15 +231,19 @@ test("R68 R41 at the phone width a statement the key signs, a long unbroken line
 });
 
 /* R116: a key file's text handed to `cs.signer.sign(statements, {keyFile})`; the screen holds the text in a field of its own */
+/** @satisfies {Screen} */
 const KEYED = {
   id: "account", reads: () => ({}),
   acts: [
-    { op: "signerregisterown", async send(view, el, cs) { const r = await cs.signer.register({ keep: cs.value("keep"), passphrase: cs.value("pp"), defer: true }); cs.set("reg", JSON.stringify(r)); return null; } },
-    { op: "signerrevokeown", async send(view, el, cs) {
+    { op: "signerregisterown",
+      /** @param {unknown} view @param {unknown} el @param {any} cs */ async send(view, el, cs) { const r = await cs.signer.register({ keep: cs.value("keep"), passphrase: cs.value("pp"), defer: true }); cs.set("reg", JSON.stringify(r)); return null; } },
+    { op: "signerrevokeown",
+      /** @param {unknown} view @param {unknown} el @param {any} cs */ async send(view, el, cs) {
       const kf = cs.value("kf");
       const r = await cs.signer.sign([{ label: "The case", bytes: "bio-ratify case-1 aaa\n", namespace: "bio-ratify" }], kf ? { keyFile: kf } : {});
       cs.set("sig", JSON.stringify(r)); return null; } },
   ],
+  /** @param {any} cs @param {any} view */
   render(cs, view) {
     return '<label><input type="checkbox" id="keep"> ' + cs.w("signing.ceremony.keepkey") + '</label><input id="pp"><textarea id="kf"></textarea>' + cs.act("signerregisterown") + cs.act("signerrevokeown")
       + '<pre id="reg">' + cs.esc(view.ui.reg || "") + '</pre><pre id="sig">' + cs.esc(view.ui.sig || "") + "</pre>";

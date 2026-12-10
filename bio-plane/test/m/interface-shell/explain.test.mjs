@@ -6,11 +6,15 @@ import { OPS } from "../../../src/op-declarations/index.mjs";
 import { WORD_ROWS, word } from "../../../src/setup-words/index.mjs";
 import { boot, ok, refused, pending, nestedTips } from "./harness.mjs";
 import { ALL } from "./screens.fixture.mjs";
+/** @import { Page } from "./harness.mjs" */
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
 
 const IMAGE = ok({ title: "A lease", pages: 3, grade: "B", why: "w", project: { id: "P1", title: "Pothole repairs" }, passages: [{ n: 1, text: "Closed" }] });
 const HELDA = ok({ items: [{ id: "h1", title: "Minutes", at: "2026-10-01" }, { id: "h2", title: "Budget", at: "2026-10-02" }] });
 const PLANE = { image: IMAGE, heldcaptures: HELDA, projectdirectory: ok({ projects: [{ id: "P1", title: "Pothole", questions: 2, due: "2026-10-20" }] }) };
-const en = (k) => WORD_ROWS.find((r) => r[0] === k)[1];
+/** @param {string} k @returns {string} */
+const en = (k) => { const row = WORD_ROWS.find((r) => r[0] === k); assert.ok(row, k); return row[1]; };
+/** @param {Page} p */
 const tip = (p) => p.doc.getElementById("cs-tip");
 const MONTH = 31 * 24 * 3600 * 1000;
 
@@ -64,6 +68,7 @@ test("R14 timings: a pointer resting 0.5 s opens level 1, and level 2 at Explain
 test("R14 nothing is hidden at either level: the same explanations exist promptly and on a longer pause", async () => {
   const a = await boot({ screens: ALL, path: "/app/document/c1", plane: PLANE, local: { "cs-level": "prompt" } });
   const b = await boot({ screens: ALL, path: "/app/document/c1", plane: PLANE, local: { "cs-level": "pause" } });
+  /** @param {Page} p @returns {string[]} */
   const tips = (p) => p.root().querySelectorAll("#cs-main [data-tip]").map((e) => e.getAttribute("data-tip"));
   assert.deepEqual(tips(a), tips(b));
   assert.ok(tips(a).length > 5);
@@ -77,7 +82,10 @@ test("R15 no explaining element sits inside another, on every screen in every st
     if (d) await p.click(d);
     assert.deepEqual(nestedTips(p.root()).map((e) => e.outerHTML.slice(0, 60)), [], path);
   }
-  const s = { id: "home", reads: () => ({}), acts: [], render: (cs) => '<span id=o data-tip="Outer" data-level="2">' + cs.mark("origin", "machine") + "</span>" };
+  /** @satisfies {Screen} */
+  const s = { id: "home", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => '<span id=o data-tip="Outer" data-level="2">' + cs.mark("origin", "machine") + "</span>" };
   const p = await boot({ screens: [s] });
   const o = p.doc.getElementById("o");
   assert.ok(o.getAttribute("data-tip").startsWith("Outer"));
@@ -117,7 +125,7 @@ test("R17 the explanation level is the member's: the masthead shows it and switc
   assert.ok(ctl().textContent.includes(en("shell.level.button.pause")));
   assert.equal(p.local.get("cs-level"), "pause");
   assert.equal(p.byOp("infolevelset").length, served ? 1 : 0);
-  if (served) assert.deepEqual(p.byOp("infolevelset")[0].body, { level: "pause" });
+  if (served) assert.deepEqual(p.byOp("infolevelset")[0]?.body, { level: "pause" });
   p.fire(p.doc.body, "keydown", { key: "I", altKey: true, shiftKey: true });
   await p.settle();
   assert.ok(ctl().textContent.includes(en("shell.level.button.prompt")));
@@ -141,7 +149,7 @@ test("R17 after the member's first month the shell asks once whether to keep the
   await p.click('[data-level-to="prompt"]');
   assert.equal(p.root().querySelector('[data-shell="level-keep"]'), null);
   assert.ok(p.root().querySelector("#cs-main").textContent.includes(word("level.keep.later")), "level.keep.later once, after the answer");
-  if (served) assert.deepEqual(p.byOp("infolevelset")[0].body, { level: "prompt", asked: true });
+  if (served) assert.deepEqual(p.byOp("infolevelset")[0]?.body, { level: "prompt", asked: true });
   const again = await boot({ screens: ALL, plane: PLANE, local: Object.fromEntries(p.local) });
   assert.equal(again.root().querySelector('[data-shell="level-keep"]'), null);
   const answered = await boot({ screens: ALL, plane: { ...PLANE, infolevel: ok({ level: "prompt", set_at: "2026-01-01T00:00:00Z", asked_at: "2026-02-01T00:00:00Z" }) }, local: { "cs-first:mai": String(Date.now() - MONTH) } });
@@ -149,7 +157,7 @@ test("R17 after the member's first month the shell asks once whether to keep the
   const sw = await boot({ screens: ALL, plane: PLANE, local: { "cs-first:mai": String(Date.now() - MONTH) } });
   await sw.click('[data-level-to="pause"]');
   assert.equal(sw.local.get("cs-level"), "pause");
-  if (served) assert.deepEqual(sw.byOp("infolevelset")[0].body, { level: "pause", asked: true });
+  if (served) assert.deepEqual(sw.byOp("infolevelset")[0]?.body, { level: "pause", asked: true });
   /* control: asked on Home only (not on another screen), and never of a member whose level is not the default */
   const other = await boot({ screens: ALL, path: "/app/queue", plane: PLANE, local: { "cs-first:mai": String(Date.now() - MONTH) } });
   assert.equal(other.root().querySelector('[data-shell="level-keep"]'), null);
@@ -183,7 +191,10 @@ test("R18 appearance is Follow my device, Light or Dark, kept on the device; pri
 
 test("R14 (K3302 (4)) a section's explanation is its word escaped once: data-tip holds the word as HTML, and the opened explanation reads the word exactly (an apostrophe, an ampersand and a bracket among it)", async () => {
   const { boot: b } = await import("./harness.mjs");
-  const s = { id: "home", words: [["screen.home.t.x", "X", false], ["screen.home.t.x.holds", "Don't wait & see <now>", false]], reads: () => ({}), acts: [], render: (cs) => cs.sec("screen.home.t.x", "<p>y</p>") };
+  /** @satisfies {Screen} */
+  const s = { id: "home", words: [["screen.home.t.x", "X", false], ["screen.home.t.x.holds", "Don't wait & see <now>", false]], reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.sec("screen.home.t.x", "<p>y</p>") };
   const p = await b({ screens: [s] });
   const h2 = p.root().querySelector("section > h2");
   assert.equal(h2.getAttribute("data-tip"), "Don&#39;t wait &amp; see &lt;now&gt;", "the attribute holds the word's HTML, once");
