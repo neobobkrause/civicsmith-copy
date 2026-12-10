@@ -147,8 +147,36 @@ import { NS_FLEET, fleetStatement, NS_RELEASE_NOTICE, releaseNoticeStatement } f
 import { parseJsonc } from "./jsonc.mjs";
 import { resolveVersion } from "./resolve-version.mjs";
 import { signSshsig, signerPublicLine } from "./sign-sshsig.mjs";   /* signatures' release signer (its R33, R35) */
+/** @import { FleetMember, BundledMember, BindingUnit } from "./fleet-bundle.mjs" */
+/** @import { JsonValue, JsonArray } from "./jsonc.mjs" */
+/** @import { FleetCompat } from "../src/sshsig.mjs" */
+
+/**
+ * A service binding of a member, copied from its `wrangler.jsonc` exactly as written (signed and published as is).
+ * @typedef {{binding: JsonValue | undefined, service: JsonValue | undefined}} ServiceEntry
+ */
+/**
+ * A member's upload facts, copied from its `wrangler.jsonc`: its date, and its flags exactly as written.
+ * @typedef {{date: string, flags: JsonValue}} CompatEntry
+ */
+/**
+ * One upload part of a release entry: a declared part copied from the tree (`from`), or a part this file makes
+ * (`data`): a container descriptor or a Worker part. `type` is the module type the member's own rules give it.
+ * @typedef {{path: string, type: JsonValue, sha256: string, bytes: number, from: string, data?: undefined}
+ *   | {path: string, type: JsonValue, sha256: string, bytes: number, data: Uint8Array, from?: undefined}} PartEntry
+ */
+/**
+ * One asset of the release, the plane's or a member's, as it is proved, signed and published.
+ * @typedef {{member: string, asset: string, sha256: string, bytes: number, from: string, services: ServiceEntry[],
+ *   parts: PartEntry[], compat?: CompatEntry}} AssetEntry
+ */
+/**
+ * `release/RELEASE.json` as this file writes it and reads it back (its own file, R2): the members it reads.
+ * @typedef {{version?: unknown, sha256?: unknown, sig?: string, signer?: unknown}} ReleaseFile
+ */
 
 const argv = process.argv.slice(2);
+/** @param {string} n @returns {string | null} */
 const flag = (n) => { const i = argv.indexOf(n); return i === -1 ? null : (argv[i + 1] ?? ""); };
 const DRY = argv.includes("--dry-run");
 const SIGN = argv.includes("--sign");
@@ -160,10 +188,54 @@ const RELEASE_DIR = join(REPO_ROOT, "release");
 const RELEASE_JSON = join(RELEASE_DIR, "RELEASE.json");
 const NOTICE_JSON = join(RELEASE_DIR, "NOTICE.json");
 
+/** @type {(code: string, msg: string, detail?: string | null) => never} */
 const die = (code, msg, detail) => {
   console.error(`REFUSED [${code}]: ${msg}`);
   if (detail) console.error(detail);
   process.exit(1);
+};
+
+/* Reading a member's parsed `wrangler.jsonc` (bundler's `JsonValue`) as the language read it before its kind was
+   stated: a member of an object, nothing from a list, a text, a number or a boolean, and a TypeError where the
+   language raised one (a member read from null, a list's method called on what is no list, a walk over what cannot
+   be walked, a text's method called on what is no text). */
+/** @param {JsonValue | undefined} v @param {string} key @returns {JsonValue | undefined} */
+const memberOf = (v, key) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${key}')`);
+  return typeof v === "object" && !Array.isArray(v) ? v[key] : undefined;
+};
+/** @param {JsonValue} v @param {string} method @returns {JsonArray} */
+const listFor = (v, method) => {
+  if (Array.isArray(v)) return v;
+  throw new TypeError(`${method} is not a function`);
+};
+/** How the language names a value it cannot walk. @param {unknown} v @returns {string} */
+const notIterable = (v) => (v !== null && typeof v === "object" ? "object" : `${typeof v} ${String(v)}`);
+/** @param {JsonValue} v @returns {Iterable<JsonValue>} */
+const walkOf = (v) => {
+  if (Array.isArray(v) || typeof v === "string") return v;
+  throw new TypeError(`${notIterable(v)} is not iterable (cannot read property Symbol(Symbol.iterator))`);
+};
+/** @param {JsonValue | undefined} v @param {string} name @param {string} method @returns {string} */
+const textFor = (v, name, method) => {
+  if (typeof v === "string") return v;
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${method}')`);
+  throw new TypeError(`${name}.${method} is not a function`);
+};
+/* A member's declared upload parts (bundler's `BundleBlock.assets`, a value of no stated kind), walked as the language
+   walked them, and each a path, as `join` takes one. */
+/** @param {unknown} v @returns {Iterable<unknown>} */
+const declaredParts = (v) => {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v;
+  throw new TypeError(`${notIterable(v)} is not iterable (cannot read property Symbol(Symbol.iterator))`);
+};
+/** @param {unknown} v @returns {string} */
+const pathFor = (v) => {
+  if (typeof v === "string") return v;
+  const received = v === null ? "null" : Array.isArray(v) ? "an instance of Array" : typeof v === "object" ? "an instance of Object"
+    : `type ${typeof v} (${String(v)})`;
+  throw new TypeError(`The "path" argument must be of type string. Received ${received}`);
 };
 
 /* R30: SIGNING HAPPENS IN THE SIGNING ENVIRONMENT ONLY, and this is checked before anything else, the seed
@@ -205,6 +277,7 @@ const leftOut = discovered.filter((m) => isContainer(m) && !m.bundle);
 for (const m of leftOut)
   console.log(`left out: ${m.name} — a container member with no Worker bundle to host its class (bundler R24, K1730); `
     + "the release and its fleet signature do not carry it");
+/** @type {Map<string, PartEntry[]>} */
 const containerPartsOf = new Map();
 const carried = discovered.filter((x) => !leftOut.includes(x)).map((x) => x.name);
 for (const m of discovered.filter((x) => isContainer(x) && x.bundle)) {
@@ -239,7 +312,8 @@ for (const m of discovered.filter((x) => isContainer(x) && x.bundle)) {
      image's from the member's committed package statement pinned with its base digest — so the fleet signature states
      what each image runs without building it. Unread is a refusal, never an empty list. */
   const full = containerParts(m, carried);
-  if (full.unread)
+  /* `{missing}` cannot come back here: the same descriptor passed above (bundler's containerParts), so no parts is unread. */
+  if (full.parts === undefined)
     die("CONTAINER_PACKAGES_UNREAD", `${m.name} is a container member and ${full.unread}.`,
       "The release lists every package each of the member's images installs: from the member's own package-lock.json\n"
       + "(its packages not marked dev), or, for an image whose packages are not npm's, from the package statement its\n"
@@ -250,13 +324,17 @@ for (const m of discovered.filter((x) => isContainer(x) && x.bundle)) {
 }
 
 const members = discovered.filter((m) => !leftOut.includes(m));
-const all = [plane, ...members];
+/* Every member left has its `bundle`: one without is refused NO_ARTIFACT above, or left out as a container. */
+/** @type {BundledMember[]} */
+const all = [plane];
+for (const m of members) if (m.bundle) all.push({ ...m, bundle: m.bundle });
 
 /* ---- A MEMBER'S BUCKETS AND SCHEDULE (R25; N772, K2155) ---------------------
    A member whose own config binds an R2 bucket or states a cron carries one `Worker` part, `worker.json`, so the
    fleet signature covers what an installer must bind and schedule for it. Checked HERE, before any build runs or
    anything is written, like a container's descriptor: a bucket with no role the installer can bind is a release that
    cannot install that member whole. */
+/** @type {Map<string, PartEntry>} */
 const workerPartOf = new Map();
 for (const m of members) {
   const wpath = join(m.abs, "wrangler.jsonc");
@@ -274,6 +352,7 @@ for (const m of members) {
     bytes: w.part.bytes.length, data: w.part.bytes });
 }
 
+/** @param {BundledMember} m @returns {Buffer} */
 function committedArtifact(m) {
   const p = join(m.abs, m.bundle.outfile);
   /* The fleet's one rebuild command (N31, bundler R21), as every staleness finding names it: it builds
@@ -288,7 +367,9 @@ for (const m of all) console.log(`   ${m.name.padEnd(14)} ${m.bundle.outfile}`);
 
 /* ---- REFUSAL 1: every asset proved fresh, by the landed guard -------------- */
 
+/** @type {AssetEntry[]} */
 const entries = [];
+/** @type {BindingUnit[]} */
 const bindingUnits = [];   /* R39: each member's configuration and the names its fresh bundle exports */
 for (const m of all) {
   const committed = committedArtifact(m);
@@ -331,7 +412,9 @@ for (const m of all) {
   const wcfg = existsSync(wrangler)
     ? parseJsonc(readFileSync(wrangler, "utf8"), `${m.name}/wrangler.jsonc`)
     : null;
-  const services = (wcfg?.services || []).map((s) => ({ binding: s.binding, service: s.service }));
+  /** @type {ServiceEntry[]} */
+  const services = listFor((wcfg === null ? undefined : memberOf(wcfg, "services")) || [], "((intermediate value) || []).map")
+    .map((s) => ({ binding: memberOf(s, "binding"), service: memberOf(s, "service") }));
   bindingUnits.push({ name: m.name, config: wcfg, exports: bundleExports(m, built) });
   /* IC-82, under FLEET's copy-never-default condition: the member's UPLOAD
      FACTS are COPIED from its own config at cut time, and a member whose
@@ -340,24 +423,29 @@ for (const m of all) {
      should have been refused by. An ABSENT flags key is wrangler's own
      spelling of the empty list (ocr-worker's deliberate, commented state) and
      is copied as the stated []; an absent compatibility_date is the gap. */
+  /** @type {CompatEntry | null} */
   let compat = null;
   if (m.name !== "bio-plane") {
-    if (!wcfg || typeof wcfg.compatibility_date !== "string" || !wcfg.compatibility_date) {
+    const date = wcfg ? memberOf(wcfg, "compatibility_date") : undefined;
+    if (typeof date !== "string" || !date) {
       die("MEMBER_COMPAT_UNSTATED",
         `${m.name}'s wrangler.jsonc states no compatibility_date, and IC-82 forbids defaulting one.`,
         "The manifest COPIES upload facts from the member's own config. State the date there\n"
         + "(FLEET's file, FLEET's truth), then assemble again.");
     }
-    compat = { date: wcfg.compatibility_date, flags: wcfg.compatibility_flags || [] };
+    compat = { date, flags: memberOf(wcfg, "compatibility_flags") || [] };
   }
   /* Each part's module type, from the member's own `rules` — the very rules
      3607b5c had to fix. A part no rule covers refuses; extension inference is
      the defect IC-82 exists to keep out of group accounts. */
+  /** @param {string} g @returns {RegExp} */
   const globToRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*\*\//g, "(?:.*/)?").replace(/\*\*/g, ".*").replace(/\*/g, "[^/]*") + "$");
+  /** @param {string} rel @returns {JsonValue | undefined} */
   const typeOfPart = (rel) => {
-    for (const r of wcfg?.rules || []) {
-      if ((r.globs || []).some((g) => globToRe(g).test(rel))) return r.type;
+    for (const r of walkOf((wcfg === null ? undefined : memberOf(wcfg, "rules")) || [])) {
+      if (listFor(memberOf(r, "globs") || [], "(r.globs || []).some").some((g) => globToRe(textFor(g, "g", "replace")).test(rel)))
+        return memberOf(r, "type");
     }
     return null;
   };
@@ -369,8 +457,10 @@ for (const m of all) {
      SAID it was complete. Each part is hashed HERE and the hash is required to
      match the committed manifest, so the guard's reading and the release's
      reading cannot diverge. */
+  /** @type {PartEntry[]} */
   const parts = [];
-  for (const rel of m.bundle.assets || []) {
+  for (const part of declaredParts(m.bundle.assets || [])) {
+    const rel = pathFor(part);
     const abs = join(m.abs, rel);
     if (!existsSync(abs)) {
       die("MEMBER_PART_MISSING",
@@ -418,9 +508,11 @@ for (const m of all) {
     console.log(`       + ${parts.length} upload part(s): `
       + parts.map((x) => `${x.path} (${x.bytes} B)`).join(", "));
   }
-  entries.push({ member: m.name, asset: `${m.name}.bundled.mjs`, sha256: sha256(committed),
-                 bytes: committed.length, from: join(m.abs, m.bundle.outfile), services, parts,
-                 ...(compat ? { compat } : {}) });
+  /** @type {AssetEntry} */
+  const entry = { member: m.name, asset: `${m.name}.bundled.mjs`, sha256: sha256(committed),
+                 bytes: committed.length, from: join(m.abs, m.bundle.outfile), services, parts };
+  if (compat) entry.compat = compat;   /* the last member, as it always was */
+  entries.push(entry);
   console.log(`guard: ${m.name} fresh — ${built.bytes.length} B, sha256 ${sha256(committed).slice(0, 16)}…`);
 }
 
@@ -473,9 +565,13 @@ const version = flag("--version") || resolveVersion().version;
    no longer match the manifest under the same version number. A version is a
    promise about bytes; re-using one is the release-channel form of the record
    claiming more than it can support. Bump the version instead. */
+const planeEntry = entries.find((e) => e.member === "bio-plane");
+/* Never: the plane is the first of `all`, so its entry is the first pushed. */
+if (!planeEntry) throw new Error("the plane's entry is missing");
 {
-  const prev = existsSync(RELEASE_JSON) ? JSON.parse(readFileSync(RELEASE_JSON, "utf8")) : null;
-  const planeFresh = entries.find((e) => e.member === "bio-plane");
+  /** @type {ReleaseFile | null} */
+  const prev = existsSync(RELEASE_JSON) ? /** @type {ReleaseFile} this file's own release/RELEASE.json */ (JSON.parse(readFileSync(RELEASE_JSON, "utf8"))) : null;
+  const planeFresh = planeEntry;
   if (prev && prev.version === version && prev.sha256 && prev.sha256 !== planeFresh.sha256) {
     die("VERSION_ALREADY_RELEASED",
       `${version} has already been released, with a DIFFERENT plane asset.`,
@@ -488,15 +584,22 @@ const version = flag("--version") || resolveVersion().version;
 
 /* ---- REFUSAL 2/3: the canonical payload naming the plane AND the members --- */
 
-const planeEntry = entries.find((e) => e.member === "bio-plane");
-const fleetEntries = entries.filter((e) => e.member !== "bio-plane")
-  .sort((a, b) => a.member.localeCompare(b.member));
+/* Every member's entry carries its compat: one with none was refused MEMBER_COMPAT_UNSTATED above. */
+/** @type {Array<AssetEntry & {compat: CompatEntry}>} */
+const fleetEntries = [];
+for (const e of entries) if (e.member !== "bio-plane" && e.compat) fleetEntries.push({ ...e, compat: e.compat });
+fleetEntries.sort((a, b) => a.member.localeCompare(b.member));
 
 /* Built by the SHARED statement function, never here. */
 const payload = fleetStatement({
   version,
   plane: { sha256: planeEntry.sha256, bytes: planeEntry.bytes, asset: "bio-plane.bundled.mjs" },
-  members: fleetEntries,   /* carries services AND parts; both are signed */
+  /* carries services AND parts; both are signed. The statement renders each binding as its text and refuses a part
+     whose type is no text (PART_TYPE_UNSTATED), so the copy below, in the kinds signatures states, renders and refuses
+     exactly as the entries themselves; the entries are what RELEASE.json publishes. */
+  members: fleetEntries.map((e) => ({ member: e.member, sha256: e.sha256, bytes: e.bytes, asset: e.asset, compat: e.compat,
+    services: e.services.map((x) => ({ binding: String(x.binding), service: String(x.service) })),
+    parts: e.parts.map((p) => ({ path: p.path, type: typeof p.type === "string" ? p.type : "", sha256: p.sha256, bytes: p.bytes })) })),
 });
 
 console.log("\n──── the payload fleetSig covers ────");
@@ -519,6 +622,7 @@ if (!existsSync(notesPath))
     + `  ${notesRel}  { "date": "YYYY-MM-DD", "security": false,\n`
     + '    "notes": { "members": "…", "administrators": "…", "must_do": "" } }');
 const NOTES_KEYS = ["date", "security", "notes", "version"];
+/** @type {(field: string, why: string) => never} */
 const notesUnreadable = (field, why) => die("NOTES_UNREADABLE", `${notesRel} cannot make the release notice: ${field}.`, why);
 let notesFile;
 try { notesFile = JSON.parse(readFileSync(notesPath, "utf8")); }
@@ -527,10 +631,12 @@ if (!notesFile || typeof notesFile !== "object" || Array.isArray(notesFile))
   notesUnreadable("(the file)", "  it is not a JSON object { date, security, notes }.");
 for (const k of Object.keys(notesFile))
   if (!NOTES_KEYS.includes(k)) notesUnreadable(k, `  the notes file states \`${k}\`, which the notice does not carry; a field is copied, never ignored.`);
-if (notesFile.version !== undefined && notesFile.version !== version)
-  notesUnreadable("version", `  the notes file is for ${JSON.stringify(notesFile.version)}, and this release is ${version}.`);
-const notice = { version, date: notesFile.date, manifest: sha256(Buffer.from(payload, "utf8")),
-  security: notesFile.security, notes: notesFile.notes };
+const notesVersion = "version" in notesFile ? notesFile.version : undefined;
+if (notesVersion !== undefined && notesVersion !== version)
+  notesUnreadable("version", `  the notes file is for ${JSON.stringify(notesVersion)}, and this release is ${version}.`);
+const notice = { version, date: "date" in notesFile ? notesFile.date : undefined, manifest: sha256(Buffer.from(payload, "utf8")),
+  security: "security" in notesFile ? notesFile.security : undefined, notes: "notes" in notesFile ? notesFile.notes : undefined };
+/** @type {Uint8Array} */
 let noticeStatement;
 try { noticeStatement = Buffer.from(releaseNoticeStatement(notice)); }
 catch (e) {
@@ -540,7 +646,8 @@ catch (e) {
 }
 console.log(`notice: ${version} of ${notice.date}, manifest ${notice.manifest.slice(0, 16)}…, security ${notice.security ? "yes" : "no"} — from ${notesRel}`);
 
-const existing =existsSync(RELEASE_JSON) ? JSON.parse(readFileSync(RELEASE_JSON, "utf8")) : {};
+/** @type {ReleaseFile} */
+const existing =existsSync(RELEASE_JSON) ? /** @type {ReleaseFile} this file's own release/RELEASE.json */ (JSON.parse(readFileSync(RELEASE_JSON, "utf8"))) : {};
 
 /* ---- THE SIGNER IS THE SEED'S OWN KEY (bundler R30, T47; N944, K2937) ------
    0.82.0's first signing run signed with Bob's new key and then refused itself as PLANE_SIG_DOES_NOT_COVER_ASSET:
@@ -549,14 +656,19 @@ const existing =existsSync(RELEASE_JSON) ? JSON.parse(readFileSync(RELEASE_JSON,
    against that key and written with its line. A RELEASE.json naming another key is refused HERE, naming both keys and
    nothing secret, before anything is signed or written: a key rotation is the act that edits `signer` (Distribution
    §10), never a signing run. No signer named at all is no disagreement: the derived line is written. */
+/** @param {unknown} line @returns {string | undefined} */
 const keyOf = (line) => (typeof line === "string" ? line.trim().split(/\s+/).slice(0, 2).join(" ") : JSON.stringify(line));
+/** @param {unknown} line @returns {boolean} */
 const named = (line) => line !== undefined && line !== null && !(typeof line === "string" && !line.trim());
-let seed = null;
+/** @type {string} the release seed's envelope, read only with --sign */
+let seed = "";
 let signer = existing.signer;
 if (SIGN) {
-  seed = process.env.BIO_RELEASE_SEED;
-  if (!seed) die("NO_SEED", "--sign needs BIO_RELEASE_SEED and it is not set.",
+  const envSeed = process.env.BIO_RELEASE_SEED;
+  if (!envSeed) die("NO_SEED", "--sign needs BIO_RELEASE_SEED and it is not set.",
     "It is the signing environment's secret and is never printed (R30).");
+  seed = envSeed;
+  /** @type {string} */
   let derived;
   try { derived = signerPublicLine(seed); }
   catch (e) {
@@ -598,6 +710,7 @@ const NS_RELEASE = "bio-release";
  *  directory". The doctrine is unaffected: stock ssh-keygen remains the
  *  ACCEPTANCE authority and `verifyWith` below is run on everything signed here,
  *  including immediately after signing it. See ./sign-sshsig.mjs (signatures). */
+/** @param {Uint8Array} bytes @param {string} ns @returns {string} */
 function signWith(bytes, ns) {
   try { return signSshsig(seed, bytes, ns); }
   catch (e) {
@@ -608,6 +721,8 @@ function signWith(bytes, ns) {
 }
 
 /** Stock `ssh-keygen -Y verify` is the acceptance authority, here as everywhere. */
+/** @param {unknown} signer @param {string} sig @param {string | Uint8Array} bytes @param {string} ns
+ *  @returns {{ok: boolean, reason: string | null}} */
 function verifyWith(signer, sig, bytes, ns) {
   /* No signer named in RELEASE.json is no key to accept anything for: a refusal, never a crash. */
   if (typeof signer !== "string" || !signer.trim())
@@ -626,15 +741,21 @@ function verifyWith(signer, sig, bytes, ns) {
   finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-let fleetSig = flag("--fleet-sig") ? readFileSync(flag("--fleet-sig"), "utf8") : null;
+const fleetSigFile = flag("--fleet-sig");
+/** @type {string | null} */
+let fleetSig = fleetSigFile ? readFileSync(fleetSigFile, "utf8") : null;
 /* R30: a plane signature made in the signing environment arrives as a file; otherwise RELEASE.json's (R23). */
-let planeSig = flag("--plane-sig") ? readFileSync(flag("--plane-sig"), "utf8") : (existing.sig ?? null);
+const planeSigFile = flag("--plane-sig");
+/** @type {string | null} */
+let planeSig = planeSigFile ? readFileSync(planeSigFile, "utf8") : (existing.sig ?? null);
 /* R32: the notice's signature, made in the signing environment, arrives as a file; with --sign it is made below. */
-let noticeSig = flag("--notice-sig") ? readFileSync(flag("--notice-sig"), "utf8") : null;
+const noticeSigFile = flag("--notice-sig");
+/** @type {string | null} */
+let noticeSig = noticeSigFile ? readFileSync(noticeSigFile, "utf8") : null;
 const planeBytes = readFileSync(planeEntry.from);
 
 if (SIGN) {
-  fleetSig = signWith(payload, NS_FLEET);
+  fleetSig = signWith(Buffer.from(payload, "utf8"), NS_FLEET);   /* the payload's bytes, as signSshsig reads its text */
   planeSig = signWith(planeBytes, NS_RELEASE);
   noticeSig = signWith(noticeStatement, NS_RELEASE_NOTICE);
   console.log("signed: the plane asset, the fleet payload and the release notice, with the release key");
