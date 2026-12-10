@@ -62,7 +62,7 @@ test("R24 d R-LOG: a captureupload arrival is logged at once with its size, its 
     assert.ok(Number.isFinite(arrived) && arrived >= before - 1 && arrived <= NOW + 1, `the arrival instant ${at(line, "arrived_at")}`);
     for (const secret of [SECRET, STATEMENT, encodeURIComponent(STATEMENT), NAME, "authorization", "bearer"]) assert.equal(must(seen[0], "toLowerCase").toLowerCase().includes(secret.toLowerCase()), false, `the line holds ${secret}`);
     assert.deepEqual(keysOf(line).sort(), ["arrived_at", "cf_ray", "event", "size"], "the fields and no other");
-  } finally { mock.timers.reset(); spy.mock.restore(); }
+  } finally { mock.timers.reset(); mock.restoreAll(); }
 });
 
 test("R24 d R-LOG: no content-length or no cf-ray states null, never a made-up figure; every arrival gets its line; any other op gets none", async () => {
@@ -78,5 +78,5 @@ test("R24 d R-LOG: no content-length or no cf-ray states null, never a made-up f
     assert.equal(seen.length, 2, "two uploads, two lines; whoami and version none");
     assert.deepEqual([at(seen[0], "size"), at(seen[0], "cf_ray")], [null, null]);
     assert.equal(at(seen[1], "size"), 4096);
-  } finally { spy.mock.restore(); }
+  } finally { mock.restoreAll(); }
 });

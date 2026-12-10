@@ -11,6 +11,7 @@ import { parseJsonc } from "../../../scripts/jsonc.mjs";
 import { deriveLimits } from "../../../scripts/derive-bindings.mjs";
 import { SUBRESOURCE_CAP } from "../../../src/subresources.mjs";
 /** @import { JsonValue, JsonObject } from "../../../scripts/jsonc.mjs" */
+/** @import { Limits } from "../../../scripts/derive-bindings.mjs" */
 
 const PLANE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** The plane's own deployment config, parsed by bundler's JSONC reader and shaped where it is read (R2: the module's own
@@ -20,7 +21,7 @@ const configObject = (v) => { if (v === null || typeof v !== "object" || Array.i
 /** @returns {JsonObject} */
 const config = () => configObject(parseJsonc(readFileSync(join(PLANE, "wrangler.jsonc"), "utf8"), "wrangler.jsonc"));
 /** A value a member is read off, as the language reads it: anything but undefined and null. Here: a parsed value of the plane's own file, read by member (R2).
- *  @typedef {{readonly [member: string]: unknown}} Members */
+ *  @typedef {{[member: string]: unknown}} Members */
 /** @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => v !== undefined && v !== null;
 /** A member read off a value as the language reads it: of undefined or null it throws a `TypeError`, as reading a member
@@ -36,6 +37,10 @@ const get = (v, ...path) => {
 /** A value's own keys, as `Object.keys` lists them: of undefined or null it throws the `TypeError` it threw.
  *  @param {unknown} v @returns {string[]} */
 const keysOf = (v) => { if (v === undefined || v === null) throw new TypeError("Cannot convert undefined or null to object"); return Object.keys(v); };
+/** `deriveLimits` of a parsed config: the config is handed as the one member `deriveLimits` reads of it, its `limits`, the
+ *  value as it was parsed; a config with none (undefined or null) is handed as one that states none.
+ *  @param {JsonObject} cfg @returns {Limits} */
+const limitsOf = (cfg) => { const limits = get(cfg, "limits"); return isMembers(limits) ? deriveLimits({ limits }) : deriveLimits({}); };
 
 /* The ceiling R13 states: the declared subrequest limit, once deriveLimits carries it. */
 const DECLARED = 10000;
@@ -50,20 +55,20 @@ test("R13: wrangler.jsonc, parsed as JSONC, sets `limits.subrequests` to 10000, 
   const cfg = config();
   assert.equal(get(cfg, "limits", "subrequests"), DECLARED);
   assert.ok(Number.isInteger(get(cfg, "limits", "subrequests")));
-  const derived = deriveLimits(cfg);
+  const derived = limitsOf(cfg);
   assert.equal(derived.subrequests, DECLARED, "carried unchanged into the upload's metadata");
   assert.deepEqual(keysOf(get(cfg, "limits")).filter((k) => !Object.hasOwn(derived, k)), [], "no declared limit dropped");
 });
 
 test("R13: the ceiling covers ten captures at today's SUBRESOURCE_CAP, read from the constant's export", () => {
-  const ceiling = deriveLimits(config()).subrequests;
+  const ceiling = limitsOf(config()).subrequests;
   assert.ok(Number.isInteger(SUBRESOURCE_CAP) && SUBRESOURCE_CAP > 0);
   assert.ok(covers(ceiling, SUBRESOURCE_CAP),
     `${ceiling} subrequests must be at least ten times 2 × (1 + ${SUBRESOURCE_CAP}) = ${10 * captureWidth(SUBRESOURCE_CAP)}`);
 });
 
 test("R13 negative controls: a cap raised past the ceiling's margin fails the check; a config with no limit, or a limit that is not a positive whole number, is refused by deriveLimits as NO_SUBREQUEST_LIMIT", () => {
-  const ceiling = deriveLimits(config()).subrequests;
+  const ceiling = limitsOf(config()).subrequests;
   /* the largest cap the ceiling covers, and the first it does not */
   const most = Math.floor(ceiling / 20) - 1;
   assert.equal(covers(ceiling, most), true);
