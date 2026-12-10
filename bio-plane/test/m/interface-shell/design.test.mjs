@@ -16,11 +16,17 @@ import { inWorld, bootAs, obligations } from "./world.mjs";
 import { documentOf } from "./dom.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { ALL, HELD } from "./screens.fixture.mjs";
+/** @import { Screen, ScreenFn, Guide } from "../../../src/interface-shell/index.mjs" */
+/** @import { Page, WhoAmI } from "./harness.mjs" */
+/** @import { Element } from "./dom.mjs" */
 
+/** @param {string} html */
 const styleOf = (html) => /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+/** @param {Page} p @param {string} op */
 const btn = (p, op) => p.root().querySelector(`button[data-act="${op}"]`);
 /* a screen's function as its own source text, so a value it names travels with it into the page (R21's contract) */
-const fn = (body) => new Function("cs", "view", body);
+/** @param {string} body @returns {ScreenFn} */
+const fn = (body) => /** @type {ScreenFn} */ (new Function("cs", "view", body));
 const DESIGN_WORDS = new Map(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words.map((r) => [r.key, r.en]));
 
 test("R52 no style the shell carries gives cursor: help to any element, nor a pointer to an element that only explains itself; control: the rail's grip keeps col-resize and cs.areas crosshair", () => {
@@ -42,7 +48,7 @@ test("R53 the test-instance band spans the working frame: above the frame, outsi
     assert.equal(band.parentElement, p.doc.body, "a block of the page, not of a column");
     assert.equal(band.nextElementSibling, p.root(), "directly above the frame");
     assert.equal(p.root().querySelector(".cs-band[data-band=test]"), null, "never inside the rail or the work");
-    assert.equal(p.root().children[0].getAttribute("data-frame"), "working");
+    assert.equal(p.root().children[0]?.getAttribute("data-frame"), "working");
     assert.ok(band.textContent.includes(word("instance.test.band")) && band.textContent.includes(word("instance.test.notice")));
     /* as wide as the frame: the body is one column (R57's page rules), the band and the frame each its full width */
     assert.match(styleOf(p.html), /body\.cs\{[^}]*flex-direction:column/);
@@ -56,6 +62,7 @@ test("R53 the test-instance band spans the working frame: above the frame, outsi
 test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PATH at its merge (4664e8efd4): elsewhere Home › Where else to go, updates Settings › Updates; each drawn; Updates listed among the Settings sections after Security only for a member who administers (control: a member sees none)", async () => {
   const src = execFileSync("git", ["show", "4664e8efd4:docs/development/ux-substrate/screens/mock-shell.js"], { encoding: "utf8" });
   const PATH = new Function(/(const PATH = \{[\s\S]*?\n\};)/.exec(src)[1] + "; return PATH;")();
+  /** @param {string} k */
   const step = (k) => (/^screen\./.test(k) ? DESIGN_WORDS.get(k) : DESIGN_WORDS.get("rail." + k + ".name"));
   assert.deepEqual(PATHS.elsewhere.map(step), PATH.elsewhere);
   assert.deepEqual(PATHS.updates.map(step), PATH.updates);
@@ -64,16 +71,23 @@ test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PAT
   assert.equal(SETTINGS_SCREENS.indexOf("updates"), SETTINGS_SCREENS.indexOf("security") + 1, "after Security");
   assert.deepEqual(ADMIN_SCREENS, ["updates"]);
   /* drawn: each path, its place linked and current */
-  const own = (id) => ({ id, reads: () => ({}), acts: [], render: (cs) => cs.title() });
-  for (const [id, place, words] of [["elsewhere", "home", [word("rail.home.name"), word("screen.elsewhere.name")]], ["updates", "settings", [word("rail.settings.name"), word("screen.updates.name")]]]) {
+  /** @param {string} id @returns {Screen} */
+  const own = (id) => ({ id, reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.title() });
+  /** @type {[string, string, string[]][]} */
+  const drawn = [["elsewhere", "home", [word("rail.home.name"), word("screen.elsewhere.name")]], ["updates", "settings", [word("rail.settings.name"), word("screen.updates.name")]]];
+  for (const [id, place, words] of drawn) {
     const p = await boot({ screens: [...ALL, own(id)], path: "/app/" + id, plane: { whoami: ok(ADMIN) } });
-    const steps = p.root().querySelector(".cs-crumbs").children.filter((e) => e.localName !== "i");
+    /** @type {Element[]} */
+    const steps = p.root().querySelector(".cs-crumbs").children.filter((/** @type {Element} */ e) => e.localName !== "i");
     assert.deepEqual(steps.map((e) => e.textContent), words, id);
-    assert.equal(steps[0].getAttribute("href"), place === "home" ? "/app" : "/app/" + place);
+    assert.equal(steps[0]?.getAttribute("href"), place === "home" ? "/app" : "/app/" + place);
     assert.ok(p.root().querySelector(`.cs-rail a[href="${place === "home" ? "/app" : "/app/" + place}"]`).hasAttribute("aria-current"), id);
   }
   /* the Settings sections: Updates after Security, for an administrator only */
   const screens = [...ALL, own("security"), own("updates")];
+  /** @param {WhoAmI} who */
   const listed = async (who) => (await boot({ screens, path: "/app/settings", plane: { whoami: ok(who) } })).root().querySelectorAll("#cs-main .cs-row a").map((a) => a.getAttribute("href"));
   assert.deepEqual(await listed(ADMIN), ["/app/members", "/app/security", "/app/updates"]);
   assert.deepEqual(await listed(MEMBER), ["/app/members", "/app/security"], "control: a member who does not administer sees no Updates");
@@ -81,6 +95,7 @@ test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PAT
 
 test("R55 (amended by R73) the one op a screen needs that the registry does not list stays a named re-point: stepsourcewithdraw on explore; control: a screen naming another unlisted op still throws", () => {
   assert.deepEqual(RE_POINTS, { explore: ["stepsourcewithdraw"], document: ["readheld", "resolve"], person: ["linecurrentthrough"], setup: ["factconfirm"], question: ["leggrade"], queue: ["signerknown"] });
+  /** @param {string} id @param {...string} ops @returns {Screen} */
   const r = (id, ...ops) => ({ id, render: () => "", acts: ops.map((op) => ({ op })) });
   assert.equal(checkScreens([r("explore", "stepsourcewithdraw")]), true);
   assert.ok(interfacePage([r("explore", "stepsourcewithdraw")]).length > 1000, "served");
@@ -93,6 +108,7 @@ test("R56 the page links civicsmith.css and then shell.css, both before its own 
   assert.deepEqual(links, ["/app/assets/civicsmith.css", "/app/assets/shell.css"]);
   assert.ok(html.indexOf("/app/assets/shell.css") < html.indexOf("<style>"));
   assert.ok(Object.hasOwn(ASSET_FILES, "shell.css"), "interface-assets serves it (its R7)");
+  /** @param {string} cls @returns {Screen} */
   const stand = (cls) => ({ id: "home", reads: () => ({}), acts: [], render: fn(`return '<div class="${cls}">' + cs.title() + "</div>";`) });
   assert.throws(() => interfacePage([stand("cs-nonesuch")]), /screen home.*cs-nonesuch/);
   assert.throws(() => interfacePage([stand("mk-door cs-nonesuch")]), /cs-nonesuch/, "every class of the attribute");
@@ -169,6 +185,7 @@ test("R58 while testInstance is true the band is part of the page as served, bef
   assert.equal(documentOf(interfacePage(ALL)).getElementById("cs-testband"), null);
 });
 
+/** @satisfies {Guide} */
 const MARKER = { words: [], ops: [], acts: [], render: () => "", marks: () => '<span class="cs-wizmark" id="chip">2 wizards</span>' };
 
 test("R59 the guide's marks are drawn inside the screen's title row, after its heading, never a block above the path or the heading (the screen's own title row when it draws one); control: a screen with no marks keeps its title row unchanged", async () => {
@@ -180,10 +197,13 @@ test("R59 the guide's marks are drawn inside the screen's title row, after its h
   assert.equal(chip.parentElement.getAttribute("data-guide-from"), "marks");
   assert.equal(p.root().querySelector("#cs-main").children[0].localName, "nav", "the path first");
   /* a screen that draws its own title row keeps it, the marks after its heading */
-  const own = { id: "held", reads: () => ({}), acts: [], render: (cs) => '<div class="mk-titlerow">' + cs.title() + '<span class="mk-small" id="mine">x</span></div>' };
+  /** @satisfies {Screen} */
+  const own = { id: "held", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => '<div class="mk-titlerow">' + cs.title() + '<span class="mk-small" id="mine">x</span></div>' };
   const q = await boot({ screens: [own], guide: MARKER, path: "/app/held" });
   const row2 = q.doc.getElementById("mine").parentElement;
-  assert.deepEqual(row2.children.map((e) => e.localName + (e.id ? "#" + e.id : "")), ["h1", "span", "span#mine"]);
+  assert.deepEqual(row2.children.map((/** @type {Element} */ e) => e.localName + (e.id ? "#" + e.id : "")), ["h1", "span", "span#mine"]);
   assert.equal(row2.children[1].getAttribute("data-guide-from"), "marks");
   assert.equal(q.root().querySelectorAll(".mk-titlerow").length, 1);
   /* control: no marks, the title as the screen drew it */
@@ -216,8 +236,13 @@ test("R60 the masthead never draws a count at zero, never the group's slug (\"Yo
 });
 
 test("R61 absence: a subject read refused with an absence code draws only Nothing is here, with the way back to its place; a subject screen opened with no subject likewise, reading nothing; a refusal with its own words draws them alone; a failure without words draws could not be read with its reference; control: a 5xx still draws can't be reached", async () => {
-  const calc = { id: "calculation", reads: (view) => ({ c: { op: "calculation", query: { id: view.subject }, subject: true } }), acts: [{ op: "testify" }],
+  /** @satisfies {Screen} */
+  const calc = { id: "calculation",
+    /** @param {any} view */
+    reads: (view) => ({ c: { op: "calculation", query: { id: view.subject }, subject: true } }), acts: [{ op: "testify" }],
+    /** @param {any} cs @param {any} view */
     render: (cs, view) => cs.state("c", view, (c) => cs.title(c.name)) + cs.act("testify") };
+  /** @param {Page} p */
   const only = (p) => { const main = p.root().querySelector("#cs-main"); return { main, kind: (main.querySelector("[data-unavailable]") || { getAttribute: () => null }).getAttribute("data-unavailable") }; };
   for (const code of ["NO_CALC", "NO_ENTITY", "NO_NODE", "NOT_FOUND", "NO_SUCH_CALCULATION", "CALCULATION_NOT_FOUND"]) {
     const p = await boot({ screens: [calc], path: "/app/calculation/c9", plane: { calculation: refused(code, "words of its own") } });
@@ -234,12 +259,15 @@ test("R61 absence: a subject read refused with an absence code draws only Nothin
   const own = { ...calc, ABSENT_CODES: ["CALC_GONE_ZZ"] };
   const o = await boot({ screens: [own], path: "/app/calculation/c9", plane: { calculation: refused("CALC_GONE_ZZ") } });
   assert.equal(only(o).kind, "nothing");
-  assert.throws(() => interfacePage([{ ...calc, ABSENT_CODES: "NO" }]), /calculation.*ABSENT_CODES/);
+  /** @type {any} a screen whose ABSENT_CODES is no list: the refusal of it is the test's point */
+  const malformed = { ...calc, ABSENT_CODES: "NO" };
+  assert.throws(() => interfacePage([malformed]), /calculation.*ABSENT_CODES/);
   /* a bare subject screen: nothing is read */
   const bare = await boot({ screens: [calc], path: "/app/calculation" });
   assert.equal(only(bare).kind, "nothing");
   assert.equal(bare.byOp("calculation").length, 0);
   /* a refusal's own words alone; a failure without words, "could not be read" with its reference and no code */
+  /** @param {unknown} answer the read's answer, handed to the plane as it is */
   const words = async (answer) => (await boot({ screens: [HELD], path: "/app/held", plane: { heldcaptures: answer } })).root().querySelector('#cs-main [data-state="failed"]').textContent;
   assert.equal(await words(refused("NOT_AN_ADMIN", "Only an administrator can do this.")), word("refusal.NOT_AN_ADMIN"));
   /* R83: a coded refusal with neither a word nor a translation is drawn as refusal.uncatalogued, its code and the reference */
@@ -256,7 +284,10 @@ test("R61 absence: a subject read refused with an absence code draws only Nothin
 });
 
 test("R62 cs.field draws the label bold with its help beneath, tied by aria-describedby, separate boxes; at the phone width cs.rows draws each row as the design's one-line row, no label for an empty cell, no column empty in every row; controls: a member with no expertise shows no Expertise label, and on a wide screen every column is drawn", async () => {
-  const form = { id: "account", reads: () => ({}), acts: [], render: (cs) => cs.field("lang", "shell.reason", { help: "shell.reason.help" }) };
+  /** @satisfies {Screen} */
+  const form = { id: "account", reads: () => ({}), acts: [],
+    /** @param {any} cs */
+    render: (cs) => cs.field("lang", "shell.reason", { help: "shell.reason.help" }) };
   const f = await boot({ screens: [form], path: "/app/account" });
   const field = f.doc.getElementById("lang").parentElement;
   assert.ok(field.classList.contains("cs-field"));
@@ -267,7 +298,9 @@ test("R62 cs.field draws the label bold with its help beneath, tied by aria-desc
   assert.equal(label.textContent, word("shell.reason"), "the label alone");
   assert.equal(f.doc.getElementById("lang").getAttribute("aria-describedby"), help.id);
   assert.ok(/\.cs-field\s*>\s*label\s*\{[^}]*font-weight:\s*600/.test(ASSET_FILES["civicsmith.css"].body), "bold");
+  /** @satisfies {Screen} */
   const roster = { id: "members", reads: () => ({ m: { op: "members" } }), acts: [{ op: "memberset" }],
+    /** @param {any} cs */
     render: (cs) => cs.state("m", (v) => cs.rows({ id: "m", cols: ["shell.copy", "shell.cancel", "shell.confirm", "shell.sections"], items: v.items, key: (i) => i.id, name: (i) => cs.esc(i.name),
       cells: (i) => [cs.esc(i.role), cs.esc(i.expertise || ""), ""] })) };
   const M = ok({ items: [{ id: "a", name: "Mai", role: "member", expertise: "" }, { id: "b", name: "Rosa", role: "administrator", expertise: "law" }] });
@@ -276,7 +309,7 @@ test("R62 cs.field draws the label bold with its help beneath, tied by aria-desc
   assert.equal(rows[0].querySelector(".mk-rowname").textContent, "Maimember", "the name and its first value on one line");
   assert.ok(rows[0].classList.contains("mk-r"));
   assert.equal(rows[0].querySelectorAll("td[data-label]").length, 0, "no label for Mai's empty expertise");
-  assert.deepEqual(rows[1].querySelectorAll("td[data-label]").map((t) => t.getAttribute("data-label")), [word("shell.confirm")], "Rosa's expertise labelled");
+  assert.deepEqual(rows[1].querySelectorAll("td[data-label]").map((/** @type {Element} */ t) => t.getAttribute("data-label")), [word("shell.confirm")], "Rosa's expertise labelled");
   /* R84: at the phone width a table restacks as cards with no header row */
   assert.equal(p.root().querySelector("thead"), null);
   assert.equal(p.root().querySelectorAll("th").length, 0);
@@ -291,6 +324,7 @@ test("R63 R69 the phone's More page heads with screen.more.sub and lists the pla
   const p = await boot({ screens: ALL, path: "/app/more", phone: true });
   const main = p.root().querySelector("#cs-main");
   assert.equal(main.querySelector(".mk-sub").textContent, word("screen.more.sub"), "the page's line");
+  /** @type {Element[]} */
   const rows = main.querySelectorAll(".mk-morerows > .mk-morerow");
   assert.deepEqual(rows.map((r) => r.querySelector("a.cs-ref").textContent), ["projects", "people", "settings"].map((k) => word("rail." + k + ".name")));
   rows.forEach((r, i) => {
@@ -308,11 +342,13 @@ test("R63 R69 the phone's More page heads with screen.more.sub and lists the pla
 });
 
 test("R64 an act R11 draws with no weight carries the mark MARKS names, a mark and its explanation only: Sign in, Search, Capture and Mute draw theirs (Reversible: none above it), a Terminal-marked act its mark; control: Search still runs on press, and a weighed act carries its weight, not a mark. (fix round 2, C76) Start a project is marked Reasoned and asks nothing, so it draws no mark", async () => {
+  /** @type {[string, string][]} */
   const cases = [["front", "login"], ["finder", "search"], ["capture", "acquire"], ["queue", "queuemute"], ["connect", "subscriptiondisconnect"]];
   for (const [id, op] of cases) {
     assert.ok(Object.hasOwn(MARKS, op), op + " in MARKS");
+    /** @satisfies {Screen} */
     const s = { id, reads: () => ({}), acts: [{ op, send: fitSend(op) }], render: fn(`return cs.act("${op}");`) };
-    const p = await boot({ screens: [s], path: "/app/" + id, plane: { whoami: ok({ ...ADMIN, capabilities: ["contribute", "create_projects", "publish"] }) } });
+    const p = await boot({ screens: [s], path: "/app/" + id, plane: { whoami: ok(/** @satisfies {WhoAmI} */ ({ ...ADMIN, capabilities: ["contribute", "create_projects", "publish"] })) } });
     const b = btn(p, op);
     assert.ok(b, op);
     const w = b.querySelector(".w");
@@ -332,7 +368,10 @@ test("R64 an act R11 draws with no weight carries the mark MARKS names, a mark a
     assert.equal(p.byOp(op).length, 1, op + " runs on press");
   }
   /* control: a weighed act carries its weight */
-  const c = { id: "document", reads: () => ({}), acts: [{ op: "release", send: fitSend("release") }, { op: "cite" }], render: (cs) => cs.act("release") + cs.act("cite") };
+  /** @satisfies {Screen} */
+  const c = { id: "document", reads: () => ({}), acts: [{ op: "release", send: fitSend("release") }, { op: "cite" }],
+    /** @param {any} cs */
+    render: (cs) => cs.act("release") + cs.act("cite") };
   const q = await boot({ screens: [c], path: "/app/document/x" });
   assert.equal(btn(q, "release").querySelector(".w").hasAttribute("data-mark"), false);
   assert.equal(btn(q, "cite").querySelector(".w"), null, "R77: a Reversible act draws no weight");

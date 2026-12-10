@@ -9,13 +9,18 @@ import { readFileSync } from "node:fs";
 import { REGISTERED } from "./register-owners.mjs";
 import { BROWSER_ACTS, OPS } from "../../../src/op-declarations/index.mjs";
 
+/** A screen registry as R76 reads it: each screen's id and acts, each act's status and op.
+ *  @typedef {{readonly screens: ReadonlyArray<{readonly id: string, readonly acts: ReadonlyArray<{readonly status?: unknown, readonly op: string}>}>}} ActRegistry */
+
+/** @param {ActRegistry} registry @returns {string[]} */
 export const browserActs = (registry) => {
   const rows = registry.screens.flatMap((s) => s.acts.filter((a) => a.status === "owed").map((a) => ({ screen: s.id, op: a.op })));
   const names = Object.keys(BROWSER_ACTS).sort();
   for (const act of names) {
-    const found = rows.filter((r) => r.op === BROWSER_ACTS[act].registry);
-    assert.equal(found.length, 1, `${act}: not exactly one owed row for ${BROWSER_ACTS[act].registry}`);
-    assert.equal(found[0].screen, BROWSER_ACTS[act].screen, `${act}: on another screen`);
+    const spec = BROWSER_ACTS[act];
+    const found = rows.filter((r) => r.op === spec?.registry);
+    assert.equal(found.length, 1, `${act}: not exactly one owed row for ${spec?.registry}`);
+    assert.equal(found[0]?.screen, spec?.screen, `${act}: on another screen`);
   }
   return names;
 };
@@ -26,6 +31,7 @@ export const browserActs = (registry) => {
    registry's own owed rows (K3268: no hand list): every owed act that is no op, no browser act (R76) and no installer
    route; an act leaves the list when it becomes an op. */
 const INSTALLER = ["installalongside", "installremove", "installremoveconfirm", "installupdate"];
+/** @param {string} file @param {string} [dir] @returns {string[]} */
 const owedActs = (file, dir = "./fixtures/") => {
   const rows = JSON.parse(readFileSync(new URL(`${dir}${file}`, import.meta.url), "utf8"));
   return [...new Set(rows.screens.flatMap((s) => s.acts).filter((a) => a.status === "owed")
@@ -37,6 +43,7 @@ const OWED_ALL = owedActs("registry-43379a1a44.json");
 const DECLARED_BY_OWNERS = new Set(Object.values(REGISTERED).flatMap((rows) => Object.keys(rows)));
 /** The owed acts an owner declares (class (a) of R21, R80): each is read as served by its declaration, so it is an op. */
 export const OWED_SERVED_BY_OWNERS = OWED_ALL.filter((act) => DECLARED_BY_OWNERS.has(act) && !Object.hasOwn(BROWSER_ACTS, act)).sort();
+/** @param {readonly string[]} acts @returns {string[]} */
 const notBuilt = (acts) => acts
   .filter((act) => !Object.hasOwn(OPS, act) && !Object.hasOwn(BROWSER_ACTS, act) && !INSTALLER.includes(act)).sort();
 /** The owed acts of the registry at `43379a1a44` that no op, browser act or installer route is (what t34 to t51 read). */

@@ -12,6 +12,19 @@ import { caseCarriageOf, obscuredKey } from "../../../src/case-carriage/index.mj
 import { schedulerOf } from "../../../src/scheduler/index.mjs";
 import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { sha } from "../provenance/fixture.mjs";
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { BucketStandIn } from "../case-carriage/fixture.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The member `k` of an answer; undefined where it is no object. @param {unknown} v @param {string} k @returns {unknown} */
+const answerAt = (v, k) => (isAnswer(v) ? v[k] : undefined);
+/** An assembled object, as these helpers read it: its state. @typedef {{readonly ctx: AssemblyHost}} Held */
 
 const NOW = Date.parse("2026-10-08T12:00:00Z");
 /* A one-page PDF showing "Hello" whose document information names who made it, so doc-clean rewrites it (its R6). */
@@ -28,17 +41,20 @@ function memberPdf() {
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
 }
+/** @param {Held} x */
 const queued = (x) => [...x.ctx.storage.sql.exec(`SELECT capture FROM document_copy_queue ORDER BY capture`)].map((r) => r.capture);
 let n = 0;
 /* A receipt through the plane's one provenance (its R13), as an acquisition, a knock or an unpack records it. */
+/** @param {Held} x @param {string} captureSha @param {string} via */
 const receipt = (x, captureSha, via) =>
   provenanceOf(x.ctx).recordReceipt({ addressNorm: `e.org/t39-${++n}`, captureSha, retrieved: new Date(NOW).toISOString(), via });
 
 /* One object over a fresh storage, its namespace `namespace` (null: an object with no known name, `bio`, R2). */
+/** @param {{readonly namespace?: string | null, readonly env?: {readonly CAPTURES?: BucketStandIn}}} [options] */
 async function built({ namespace = null, env = {} } = {}) {
   const st = storage();
-  if (namespace) st.ctx.id = { equals: (m) => m === namespace, toString: () => namespace };
-  const fullEnv = { STORE: { idFromName: (m) => m }, ...env };
+  if (namespace) st.ctx.id = { equals: (/** @type {unknown} */ m) => m === namespace, toString: () => namespace };
+  const fullEnv = unstated({ STORE: { idFromName: (/** @type {string} */ m) => m }, ...env });
   const s = assembleStore(st.ctx, fullEnv);
   for (const b of st.blocked) await b;
   return { s, ctx: st.ctx, env: fullEnv };
@@ -70,10 +86,11 @@ test("R16 (T39): the scheduler reaches the same case-carriage instance: its onCo
   assert.ok(schedulerOf(x.ctx).consumers().includes("document-copy"), schedulerOf(x.ctx).consumers().join());
   assert.deepEqual(schedulerOf(x.ctx).faults(), [], "its onCopyWork registration was taken");
   const again = cc.onCopyWork("scheduler", () => null);
+  assert.ok(again !== null, "the second registration is answered");
   assert.equal(again.ok, false, JSON.stringify(again));
-  assert.equal(again.code ?? again.reason, "LISTENER_DECLARED", JSON.stringify(again));
+  assert.equal(answerAt(again, "code") ?? answerAt(again, "reason"), "LISTENER_DECLARED", JSON.stringify(again));
   /* negative control: a module that never registered may */
-  assert.equal(cc.onCopyWork("zz-probe", () => null).ok, true);
+  assert.equal(answerAt(cc.onCopyWork("zz-probe", () => null), "ok"), true);
 });
 
 test("R16 (T39): with `CAPTURES` bound and a member PDF queued, one onAlarm answers doccopy with copied: 1, and the copy lies under <namespace>/obscured/<sha> in that bucket; with no bucket bound (K2380) copyWake answers null, so the alarm takes no copy work and the document stays pending", async () => {
@@ -91,12 +108,14 @@ test("R16 (T39): with `CAPTURES` bound and a member PDF queued, one onAlarm answ
     assert.equal(d.state, "copy", JSON.stringify(d));
     assert.match(d.copy ?? "", /^[0-9a-f]{64}$/);
     assert.notEqual(d.copy, original, "a rewritten copy, not the original");
-    const held = CAPTURES.held.get(obscuredKey(ns, d.copy));
-    assert.ok(held, `the copy is held at ${obscuredKey(ns, d.copy)}`);
-    assert.equal(obscuredKey(ns, d.copy), `${ns}/obscured/${d.copy}`);
-    assert.equal(sha(held.bytes), d.copy);
-    assert.equal(held.opts.customMetadata.original, original, "labelled derived, naming its original");
-    assert.ok(CAPTURES.held.get(`${ns}/captures/${original}`).bytes.equals(bytes), "the stored original keeps its bytes");
+    const copy = d.copy;
+    assert.ok(typeof copy === "string", "the copy is named");
+    const held = CAPTURES.held.get(obscuredKey(ns, copy));
+    assert.ok(held, `the copy is held at ${obscuredKey(ns, copy)}`);
+    assert.equal(obscuredKey(ns, copy), `${ns}/obscured/${copy}`);
+    assert.equal(sha(held.bytes), copy);
+    assert.equal(held.opts.customMetadata?.original, original, "labelled derived, naming its original");
+    assert.ok(CAPTURES.held.get(`${ns}/captures/${original}`)?.bytes.equals(bytes), "the stored original keeps its bytes");
     assert.deepEqual(queued(x), [], "nothing left queued");
   }
   /* negative control (K2380; rule 4 (18)): no evidence bucket bound, case-carriage's copyWake answers null with work

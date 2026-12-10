@@ -4,7 +4,9 @@ import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
+/** @import { Presenter, WorldDoor } from './door.mjs' */
 
+/** A GET of `op` with `query` through the world's door, as `as`. @param {{readonly door: WorldDoor}} w @param {Presenter | null} as @param {string} op @param {string} [query] */
 const call = (w, as, op, query = "") => w.door({ url: `/api/?op=${op}${query}`, init: { method: "GET" } }, as);
 
 test("R16: signIn({admin: true}) makes an active administrator by the real acts, the third and the fourth too (every administrator endorses); the second is refused by nothing", async () => {
@@ -28,7 +30,7 @@ test("R16: signIn answers the member's password: the claim's for the founder, th
   const founder = await w.signIn("admin");
   const ruth = await w.signIn("ruth");
   assert.equal(founder.password, w.password);
-  assert.equal(typeof ruth.password, "string"); assert.ok(ruth.password.length >= 8); assert.notEqual(ruth.password, founder.password);
+  assert.equal(typeof ruth.password, "string"); assert.ok(String(ruth.password).length >= 8); assert.notEqual(ruth.password, founder.password);
   const again = await w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "ruth", password: ruth.password, device: "own" }) } });
   assert.ok(again.json.result.token, JSON.stringify(again.json).slice(0, 200));

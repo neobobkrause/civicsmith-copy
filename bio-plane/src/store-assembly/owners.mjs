@@ -17,7 +17,25 @@ import { actionPlansOf } from "../action-plans/index.mjs";
 import { extractionOf } from "../extraction/index.mjs";
 import { projectRosterOf } from "../project-roster/index.mjs";
 
-/** The getters of `ctx`'s one instances, for `controlPlaneOwnerOps(of, url, body)`. */
+/** @import { AiUseContext } from "../ai-use/index.mjs" */
+/** @import { RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
+/** @import { CaseAccountHost } from "../case-account/index.mjs" */
+/** @import { ReviewHost } from "../review/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { StepsHost } from "../steps/index.mjs" */
+/** @import { InvestigationHost } from "../investigation/index.mjs" */
+/** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
+/** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { ExtractionStorage } from "../extraction/index.mjs" */
+/** @import { FilingsHost } from "../filings/index.mjs" */
+/** @import { ActionPlansHost } from "../action-plans/index.mjs" */
+/** The Durable Object's state the getters build their owners on: each owner's stated host, for every owner that states
+ *  one (capture states none, and waits on it; extraction's is its storage, or a state holding it).
+ *  @typedef {AiUseContext & RunsHost & CaseAccountHost & ReviewHost & LegEarningHost & StepsHost & InvestigationHost
+ *  & QuestionExplorerHost & ActionClocksHost & FilingsHost & ActionPlansHost & {readonly storage: ExtractionStorage}} OwnersHost */
+
+/** The getters of `ctx`'s one instances, for `controlPlaneOwnerOps(of, url, body)`.
+ *  @param {OwnersHost} ctx @param {RunsEnv | null | undefined} env the bindings ai-runs reads */
 export const ownerGettersOf = (ctx, env) => ({
   aiUse: () => aiUseOf(ctx), aiRuns: () => aiRunsOf(ctx, env),
   /* (T42; N839; K2656) the plane's one case-account instance (R38), for control-plane R71's account ops; never case-authoring's pass-through */

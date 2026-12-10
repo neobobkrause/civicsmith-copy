@@ -7,11 +7,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok, silent, textNodes, fitSend, ADMIN } from "./harness.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Screen, ScreenFn } from "../../../src/interface-shell/index.mjs" */
 
 /* the Timeline's unread vocabulary (screens-investigate `timeline.mjs`): `state.failed` over `shell.noanswer`, both through the kit's `w` */
+/** @satisfies {Screen} */
 const draws = { id: "timeline", words: [], reads: () => ({ vocab: { op: "affordances" } }), acts: [],
-  render: new Function("cs", "view", `window.__cs = cs;
-    return view.data.vocab && view.data.vocab.state === "failed" ? '<p class="cs-state" data-state="failed" role="alert">' + cs.w("state.failed", { reason: cs.w("shell.noanswer") }) + '</p>' : "<p>wait</p>";`) };
+  render: /** @type {ScreenFn} */ (new Function("cs", "view", `window.__cs = cs;
+    return view.data.vocab && view.data.vocab.state === "failed" ? '<p class="cs-state" data-state="failed" role="alert">' + cs.w("state.failed", { reason: cs.w("shell.noanswer") }) + '</p>' : "<p>wait</p>";`)) };
 
 test("R5 (C59) a word handed to another word as a fill is drawn escaped once: the Timeline's unread vocabulary reads 'your team's Civicsmith did not answer' with a plain apostrophe", async () => {
   const p = await boot({ screens: [draws], path: "/app/timeline/P1", plane: { affordances: silent } });
@@ -30,7 +32,9 @@ test("R5 (C59) control: record data handed to a word as a fill is escaped once, 
   assert.equal(cs.w("state.failed", { reason: { html: "<i>kept</i>" } }), head + "<i>kept</i>");
   assert.equal(cs.w("shell.noanswer"), word("shell.noanswer").replace(/'/g, "&#39;"));
   /* the shell's own refusal draw: an act the store did not answer */
+  /** @satisfies {Screen} */
   const act = { id: "home", words: [], reads: () => ({}), acts: [{ op: "taskresolve", send: fitSend("taskresolve") }],
+    /** @param {any} c */
     render: (c) => c.act("taskresolve", { label: "act.taskresolve.label.home" }) };
   const q = await boot({ screens: [act], path: "/app", plane: { whoami: ok({ ...ADMIN, capabilities: ["contribute", "administer"] }), taskresolve: silent } });
   await q.click('button[data-act="taskresolve"]');
