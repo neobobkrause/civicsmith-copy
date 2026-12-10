@@ -19,6 +19,10 @@ export const PUBLISHED_PAGES = Object.freeze({
 
   /* R38: the notice that the view is the reader's own, which minimums she asked for, how many findings are shown of how many,
      and that the team's signature covers the whole case. No count is drawn when every finding is shown or none is. */
+  /**
+   * @param {number} shown how many findings are drawn
+   * @param {number} total how many the edition holds
+   */
   notice: function (cs, view, shown, total) {
     const fl = view.ui.floor || {}, hidden = total - shown;
     const asked = cs.w("screen.published.you.asked.for.findings.held", { capture: fl.capture || "–", connection: fl.connection || "–" });
@@ -30,8 +34,13 @@ export const PUBLISHED_PAGES = Object.freeze({
 
   /* R38: the filtered view (the drawing's state e): the notice, the way back and the print, then only the findings at or above
      the minimum, each as the case page draws one; with none, the note in the fold the drawing gives it. */
+  /**
+   * @param {string} caseId the case's id, as text
+   * @param {string} head the case's head, drawn
+   */
   filtered: function (cs, view, e, caseId, head) {
     const P = view.parts, list = Array.isArray(e.findings) ? e.findings : [];
+    /** @type {string[]} */
     const kept = [];
     list.forEach(function (f, i) { if (P.meets(view, f)) kept.push(P.card(cs, view, f, i + 1, e, caseId, { link: true })); });
     return head + P.notice(cs, view, kept.length, list.length)
@@ -43,20 +52,30 @@ export const PUBLISHED_PAGES = Object.freeze({
 
   /* R39: the print layout (the drawing's state g): the case's head, the whole case or the filtered view saying so, every finding
      open with its sources listed, and the signature line at the foot. Nothing here is a control: the page prints what is drawn. */
+  /**
+   * @param {string} caseId the case's id, as text
+   * @param {string} head the case's head, drawn
+   */
   printLayout: function (cs, view, e, caseId, head, group) {
     const P = view.parts, list = Array.isArray(e.findings) ? e.findings : [], filtered = !!P.floorOf(view);
     const shown = list.map(function (f, i) { return { f: f, n: i + 1 }; }).filter(function (x) { return P.meets(view, x.f); });
     const cards = shown.map(function (x) { return P.card(cs, view, x.f, x.n, e, caseId, { open: true }); }).join("");
     // the sources the case publishes, by their fingerprints and grades where the edition states them; else how many it names only
-    const named = {};
-    list.forEach(function (f) { P.legs(f).forEach(function (l) { if (l.served !== true && l.target) named[l.target] = true; }); });
+    // each named source once, by its target as text; "__proto__" is never counted (a plain object's member of that name took no value)
+    /** @type {string[]} */
+    const named = [];
+    list.forEach(function (f) {
+      P.legs(f).forEach(function (l) {
+        if (l.served !== true && l.target) { const t = String(l.target); if (t !== "__proto__" && named.indexOf(t) < 0) named.push(t); }
+      });
+    });
     const evidence = Array.isArray(e.captures) ? e.captures : Array.isArray(e.materials) ? e.materials : [];
     const rows = evidence.filter(function (x) { return x && /^[0-9a-f]{64}$/.test(String(x.sha256 || x.capture_sha || "").toLowerCase()); }).map(function (x) {
       const sha = String(x.sha256 || x.capture_sha).toLowerCase();
       return cs.row("", '<span class="rec">' + cs.esc(x.title || x.label || x.locator || "") + "</span>", '<span class="id">' + cs.esc(sha.slice(0, 12)) + "</span>"
         + (x.grade ? " " + P.gradeMark(cs, x.grade_axis || "capture", x.grade) : ""));
     }).join("");
-    const nameless = Object.keys(named).length;
+    const nameless = named.length;
     const sources = rows ? P.sec(cs, "screen.published.evidence", cs.sheet(rows))
       : nameless ? '<p class="mk-note">' + cs.w("screen.published.sources.nonepublished", { count: String(nameless) }) + "</p>" : "";
     // the foot: who signed for the team and when, the key's fingerprint, the address to check it at, a line to sign by hand
@@ -74,6 +93,7 @@ export const PUBLISHED_PAGES = Object.freeze({
   },
 
   /* R37: one finding's own page (the drawing's state f), from the finding the answer was asked for. */
+  /** @param {string} caseId the case's id, as text */
   finding: function (cs, view, e, caseId, f) {
     const P = view.parts, body = f.body || {}, n = P.placeOf(e, f.bundle_id);
     const edition = e.edition !== undefined ? e.edition : "";
@@ -107,7 +127,7 @@ export const PUBLISHED_PAGES = Object.freeze({
 
     // "What it rests on": one row for each leg of the signed bytes, in order, by what the answer states of it
     const legs = P.legs(f);
-    out += P.secTips(cs, "screen.published.what.it.rests.on", cs.sheet(legs.map(function (l, i) {
+    out += P.secTips(cs, "screen.published.what.it.rests.on", cs.sheet(legs.map(/** @param {number} i the leg's place, from 0 */ function (l, i) {
       const grade = P.gradeMark(cs, l.grade_axis, l.grade);
       const title = P.titleOf(l);
       let what;
@@ -126,7 +146,7 @@ export const PUBLISHED_PAGES = Object.freeze({
     // "What rests on what": the chain from the documents up to the finding, a line for each leg
     const graph = (Array.isArray(f.names) ? f.names : []).length || (Array.isArray(f.serves) ? f.serves : []).length || legs.length;
     const unresolved = Array.isArray(f.unresolved) ? f.unresolved : [];
-    out += graph || unresolved.length ? P.secTips(cs, "screen.published.what.rests.on.what", '<p class="mk-note">' + cs.w("screen.published.read.each.line.from.the") + "</p>" + cs.sheet(legs.map(function (l, i) {
+    out += graph || unresolved.length ? P.secTips(cs, "screen.published.what.rests.on.what", '<p class="mk-note">' + cs.w("screen.published.read.each.line.from.the") + "</p>" + cs.sheet(legs.map(/** @param {number} i the leg's place, from 0 */ function (l, i) {
       const fills = { leg: String(i + 1), n: String(n) };
       const key = P.cuts(l) ? "screen.published.holds.leg.3.which.cuts" : l.served === true ? "screen.published.is.leg.4.which.supports" : "screen.published.holds.leg.2.which.supports";
       const title = P.titleOf(l);
