@@ -5,10 +5,30 @@ import assert from "node:assert/strict";
 import { boot, frame, io, read } from "./fixture.mjs";
 import { INSTANCE_SETUP_CHECKS, INSTANCE_SETUP_TABLES, INSTANCE_SETUP_TABLE_DECLARATIONS, INFO_LEVELS, INFO_LEVEL_DEFAULT,
          ASSISTANT_DISCLOSURE, bootstrapReport, memberVersions, FLEET_BINDINGS } from "../../../src/setup.mjs";
+/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { InstanceSetup, InstanceSetupCode, BootstrapEnv, FleetEnv } from "../../../src/setup.mjs" */
 
-const call = async (m, path, body) => (await frame(m, new Request(`http://do/${path}`,
-  body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) }))).json();
+/** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/**
+ * A route's reply through the frame as these tests read it: its `ok`, and the route's answer as `result`.
+ * @typedef {{ok?: unknown, result: {readonly [field: string]: unknown}}} RouteReply
+ */
+/** The frame's reply to one of this module's own routes, read for its answer (the module's own channel).
+ *  @param {unknown} out @returns {out is RouteReply} */
+const isReply = (out) => isFields(out) && "result" in out && isFields(out.result);
+/** @param {InstanceSetup} m @param {string} path @param {unknown} [body] @returns {Promise<RouteReply>} */
+const call = async (m, path, body) => {
+  const res = await frame(m, new Request(`http://do/${path}`,
+    body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) }));
+  assert.ok(res);
+  const out = await res.json();
+  assert.ok(isReply(out));
+  return out;
+};
+/** @param {{st: {db: DatabaseSync}}} w */
 const levelRows = (w) => w.st.db.prepare(`SELECT * FROM member_info_levels`).all();
+/** @param {string} s @returns {() => number} */
 const at = (s) => () => Date.parse(s);
 
 /* ---- R79: a member's explanation level ---- */
@@ -20,6 +40,7 @@ test("R79 infoLevelSet records the member's own level, prompt or pause, appended
   assert.equal(INFO_LEVEL_DEFAULT, "prompt");
   assert.deepEqual(w.m.infoLevel({ viewer: "ruth" }), { ok: true, level: "prompt", set_at: null, asked_at: null });
   const r = w.m.infoLevelSet({ level: "pause", by: "ruth" });
+  assert.ok(r.ok === true);
   assert.deepEqual([r.ok, r.member, r.level, r.set_at, r.asked_at], [true, "ruth", "pause", "2026-10-12T09:00:00.000Z", null]);
   assert.deepEqual(w.m.infoLevel({ viewer: "ruth" }), { ok: true, level: "pause", set_at: "2026-10-12T09:00:00.000Z", asked_at: null });
   /* nobody else's: another member still reads the default */
@@ -40,9 +61,12 @@ test("R79 asked: true records asked_at in the same act, and a later set without 
   assert.equal(w.m.infoLevel({ viewer: "ruth" }).asked_at, null, "control: a set without asked records none");
   now = "2026-11-13T09:00:00Z";
   const r = w.m.infoLevelSet({ level: "prompt", asked: true, by: "ruth" });
+  assert.ok(r.ok === true);
   assert.equal(r.asked_at, "2026-11-13T09:00:00.000Z");
-  for (const [t, args] of [["2026-11-14T09:00:00Z", { level: "pause" }], ["2026-11-15T09:00:00Z", { level: "prompt", asked: false }],
-                           ["2026-11-16T09:00:00Z", { level: "pause", asked: true }]]) {
+  /** @type {[string, {level: string, asked?: boolean}][]} */
+  const sets = [["2026-11-14T09:00:00Z", { level: "pause" }], ["2026-11-15T09:00:00Z", { level: "prompt", asked: false }],
+                ["2026-11-16T09:00:00Z", { level: "pause", asked: true }]];
+  for (const [t, args] of sets) {
     now = t;
     w.m.infoLevelSet({ ...args, by: "ruth" });
     assert.deepEqual(w.m.infoLevel({ viewer: "ruth" }), { ok: true, level: args.level, set_at: new Date(t).toISOString(),
@@ -57,20 +81,25 @@ test("R79 refusals, each writing nothing: a missing or machine by MACHINE_CANNOT
   const w = await boot();
   assert.equal(INSTANCE_SETUP_CHECKS.MACHINE_CANNOT_SET_INFO_LEVEL.check, "C-64.28");
   assert.equal(INSTANCE_SETUP_CHECKS.INFO_LEVEL_UNKNOWN.check, "C-64.29");
-  for (const [args, code] of [
+  /** @type {[{level?: unknown, asked?: unknown, by?: string}, InstanceSetupCode][]} */
+  const cases = [
     [{ level: "pause" }, "MACHINE_CANNOT_SET_INFO_LEVEL"], [{ level: "pause", by: " " }, "MACHINE_CANNOT_SET_INFO_LEVEL"],
     [{ level: "pause", by: "class:ai" }, "MACHINE_CANNOT_SET_INFO_LEVEL"], [{ level: "pause", by: "class:probe" }, "MACHINE_CANNOT_SET_INFO_LEVEL"],
     [{ by: "ruth" }, "INFO_LEVEL_UNKNOWN"], [{ level: "", by: "ruth" }, "INFO_LEVEL_UNKNOWN"],
     [{ level: "hidden", by: "ruth" }, "INFO_LEVEL_UNKNOWN"], [{ level: "Prompt", by: "ruth" }, "INFO_LEVEL_UNKNOWN"],
     [{ level: 1, by: "ruth" }, "INFO_LEVEL_UNKNOWN"], [{ level: "pause", asked: "yes", by: "ruth" }, "INFO_LEVEL_UNKNOWN"],
-    [{ level: "pause", asked: 1, by: "ruth" }, "INFO_LEVEL_UNKNOWN"]]) {
+    [{ level: "pause", asked: 1, by: "ruth" }, "INFO_LEVEL_UNKNOWN"]];
+  for (const [args, code] of cases) {
     const r = w.m.infoLevelSet(args);
     const row = INSTANCE_SETUP_CHECKS[code];
+    assert.ok(r.ok === false, JSON.stringify(args));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], JSON.stringify(args));
     assert.equal(typeof r.detail, "string");
   }
   assert.equal(levelRows(w).length, 0, "nothing written on a refusal");
-  for (const code of ["MACHINE_CANNOT_SET_INFO_LEVEL", "INFO_LEVEL_UNKNOWN"]) {
+  /** @type {InstanceSetupCode[]} */
+  const codes = ["MACHINE_CANNOT_SET_INFO_LEVEL", "INFO_LEVEL_UNKNOWN"];
+  for (const code of codes) {
     const row = INSTANCE_SETUP_CHECKS[code];
     assert.match(row.where, /^src\/setup\.mjs infoLevelSet > is-info-level$/);
     assert.match(row.translation, /Nothing was changed\.$/);
@@ -97,19 +126,28 @@ test("R79 R28 member_info_levels is this module's own table, declared to record-
   const d = INSTANCE_SETUP_TABLE_DECLARATIONS.find((t) => t.name === "member_info_levels");
   const lang = INSTANCE_SETUP_TABLE_DECLARATIONS.find((t) => t.name === "member_languages");
   assert.deepEqual({ ...d, name: null }, { ...lang, name: null });
+  assert.ok(d);
   assert.equal(d.purge, "exempt");
 });
 
 /* ---- R80, R81, R17: op=bootstrap ---- */
 
 const stub = { async fetch() { return Response.json({ ok: true, result: { claimed: false, rearmed: false, consumedAt: null, storeVersion: "s" } }); } };
-const bootBody = async (env, opts = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...opts }))).body;
+/** op=bootstrap's body, an object of fields. @param {BootstrapEnv} env @param {{members?: boolean}} [opts] */
+const bootBody = async (env, opts = {}) => {
+  const body = (await read(await bootstrapReport(env, "fp", { stub, ...io, ...opts }))).body;
+  assert.ok(isFields(body));
+  return body;
+};
 /* A member answering its own /version, counting the calls it is asked. */
+/** @param {unknown} body @param {number} [status] */
 const member = (body, status = 200) => {
+  /** @type {{calls: number, url?: string, fetch(url: string): Promise<Response>}} */
   const b = { calls: 0, async fetch(url) { b.calls += 1; b.url = String(url); return new Response(JSON.stringify(body), { status }); } };
   return b;
 };
 const never = () => ({ calls: 0, fetch() { this.calls += 1; return new Promise(() => {}); } });
+/** @param {unknown} runner @param {{readonly [field: string]: unknown}} [more] */
 const worker = (runner, more = {}) => member({ ok: true, name: "agent-worker", version: "aw-9", ...(runner === undefined ? {} : { runner }), ...more });
 const scanner = () => member({ name: "file-scanner", version: "fs-2" });
 
@@ -124,6 +162,7 @@ test("R80 op=bootstrap answers test_instance true exactly when ai-runs.testInsta
   /* a store answer carrying the key does not set it: the fact is the deployment's alone */
   const lying = { async fetch() { return Response.json({ ok: true, result: { test_instance: true, parts: "x", part_signin: true } }); } };
   const b = (await read(await bootstrapReport({ INSTANCE_NAME: "biosmoke7" }, "fp", { stub: lying, ...io }))).body;
+  assert.ok(isFields(b));
   assert.equal(b.test_instance, false);
   /* R82: nor do the parts: the retired nested key is never relayed, and the flat keys are the deployment's */
   assert.deepEqual(["parts" in b, b.part_signin], [false, false]);
@@ -133,11 +172,13 @@ test("R80 op=bootstrap answers test_instance true exactly when ai-runs.testInsta
 });
 
 const PART_KEYS = ["part_signin", "part_scanner", "part_safe_view"];
+/** @param {BootstrapEnv} env @param {{members?: boolean}} [opts] */
 const partsOf = async (env, opts) => {
   const b = await bootBody(env, opts);
   assert.equal("parts" in b, false, "R82: no nested parts key");
   return Object.fromEntries(PART_KEYS.map((k) => [k, b[k]]));
 };
+/** @param {boolean | null} signin @param {boolean | null} scan */
 const P = (signin, scan) => ({ part_signin: signin, part_scanner: scan, part_safe_view: scan });
 
 test("R81 R82 op=bootstrap answers the parts as three flat scalar keys part_signin, part_scanner, part_safe_view, without members=1: a fleet with no agent-runner and no FILE_SCANNER answers all three false; part_signin follows R17's agent-runner answer, part_scanner and part_safe_view FILE_SCANNER's, always alike", async () => {
@@ -153,7 +194,9 @@ test("R81 R82 op=bootstrap answers the parts as three flat scalar keys part_sign
   assert.deepEqual(await partsOf({ AGENT_WORKER: worker(undefined) }), P(null, false), "an agent-worker that says nothing of its runner");
   assert.deepEqual(await partsOf({ AGENT_WORKER: worker("yes") }), P(null, false));
   /* each part names no reason beyond the part: a scalar, never a nested value */
-  for (const v of Object.values(await partsOf({ AGENT_WORKER: worker(true) }))) assert.ok([true, false, null].includes(v));
+  /** @type {readonly unknown[]} */
+  const scalars = [true, false, null];
+  for (const v of Object.values(await partsOf({ AGENT_WORKER: worker(true) }))) assert.ok(scalars.includes(v));
   /* asked once each, also with members=1 (the members' own answers are read for both) */
   const aw = worker(true), fs = scanner();
   assert.deepEqual(await partsOf({ AGENT_WORKER: aw, FILE_SCANNER: fs }, { members: true }), P(true, true));
@@ -169,7 +212,12 @@ test("R81 R82 a FILE_SCANNER that does not answer in time answers part_scanner: 
 
 test("R17 (T46) memberVersions reads agent-runner from agent-worker's /version runner: SERVING with agent-worker's version on runner: true, UNBOUND on runner: false, and agent-worker's own state (UNBOUND, SILENT, MISNAMED) otherwise, never UNBOUND merely because the plane holds no AGENT_RUNNER binding", async () => {
   assert.deepEqual(FLEET_BINDINGS.find(([m]) => m === "agent-runner"), ["agent-runner", "AGENT_RUNNER"]);
-  const run = async (env) => (await memberVersions(env))["agent-runner"];
+  /** @param {FleetEnv} env */
+  const run = async (env) => {
+    const runner = (await memberVersions(env))["agent-runner"];
+    assert.ok(runner);
+    return runner;
+  };
   assert.deepEqual(await run({ AGENT_WORKER: worker(true) }), { binding: "AGENT_WORKER", via: "agent-worker", state: "SERVING", version: "aw-9" });
   assert.deepEqual(await run({ AGENT_WORKER: worker(false) }), { binding: "AGENT_WORKER", via: "agent-worker", state: "UNBOUND" });
   /* control: the plane's own AGENT_RUNNER binding (or its absence) is not what is read */
@@ -227,6 +275,7 @@ test("R54 (T46) disclosureOf answers shown: false for a member with no disclosur
    SERVING through its binding); one that answers it 503 (the old stub) read false and UNBOUND although agent-worker served. */
 test("R17 R81 R82 C92 C93 a runner that answers its version while not ready reads part_signin true and agent-runner SERVING through agent-worker's binding alone; the runner refusing its version reads false and UNBOUND (control: no agent-worker binding is UNBOUND)", async () => {
   /* agent-worker's /version states `runner` from the remote class's answer to its version request (agent-worker R110) */
+  /** @param {number} remoteStatus */
   const asking = (remoteStatus) => ({
     async fetch() {
       return Response.json({ ok: true, name: "agent-worker", version: "aw-9", runner: remoteStatus === 200 });
@@ -237,7 +286,11 @@ test("R17 R81 R82 C92 C93 a runner that answers its version while not ready read
   assert.deepEqual((await memberVersions({ AGENT_WORKER: notReady }))["agent-runner"],
     { binding: "AGENT_WORKER", via: "agent-worker", state: "SERVING", version: "aw-9" }, "bound by its binding, not UNBOUND");
   assert.deepEqual(await partsOf({ AGENT_WORKER: refused }), P(false, false));
-  assert.equal((await memberVersions({ AGENT_WORKER: refused }))["agent-runner"].state, "UNBOUND");
+  const refusedRunner = (await memberVersions({ AGENT_WORKER: refused }))["agent-runner"];
+  assert.ok(refusedRunner);
+  assert.equal(refusedRunner.state, "UNBOUND");
   assert.deepEqual(await partsOf({}), P(false, false), "a missing runner reads false");
-  assert.equal((await memberVersions({}))["agent-runner"].state, "UNBOUND");
+  const missingRunner = (await memberVersions({}))["agent-runner"];
+  assert.ok(missingRunner);
+  assert.equal(missingRunner.state, "UNBOUND");
 });

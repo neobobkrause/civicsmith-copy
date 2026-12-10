@@ -11,13 +11,20 @@ import { bootstrapReport, selftest, publicInstanceGroup, instanceGroupOp, groupI
          NO_GROUP_RECORDED } from "../../../src/setup.mjs";
 import { livefire } from "../../../src/livefire.mjs";
 import { PUBLISHED_TOKEN_HASHES, sha256hex } from "../../../src/tokens.mjs";
+/** @import { RoomStub } from "../../../src/setup.mjs" */
+/** @import { StoreChannel } from "../../../src/livefire.mjs" */
 
+/** A bootstrap store that records each address it is asked. @typedef {RoomStub & {seen: string[]}} RecordingStub */
+
+/** `fn`'s answer, while `v`'s hash is a published value.
+ *  @template T @param {string} v @param {() => Promise<T>} fn @returns {Promise<T>} */
 const published = async (v, fn) => {
   const h = await sha256hex(v);
   PUBLISHED_TOKEN_HASHES.add(h);
   try { return await fn(); } finally { PUBLISHED_TOKEN_HASHES.delete(h); }
 };
 const LIVE = "a-live-admin-token-0123456789";
+/** @param {{readonly [key: string]: unknown}} [state] the store's bootstrap answer @returns {RecordingStub} */
 const bootstrapStub = (state = { claimed: false, rearmed: false, consumedAt: null, storeVersion: "store-7" }) => ({
   seen: [],
   async fetch(input) {
@@ -26,6 +33,7 @@ const bootstrapStub = (state = { claimed: false, rearmed: false, consumedAt: nul
     return Response.json({ ok: true, result: state });
   },
 });
+/** A fleet member answering its name and version. @param {string} name @param {string} version @param {number} [status] */
 const member = (name, version, status = 200) => ({ fetch: async () => new Response(JSON.stringify({ name, version }), { status }) });
 
 test("R17 op=bootstrap: service, this isolate's version (0.0.0 unset), bootstrapConfigured a live ADMIN_TOKEN, membership's bootstrapState and the store's own storeVersion; members=1 adds each member's own /version", async () => {
@@ -62,19 +70,26 @@ test("R17 op=bootstrap: service, this isolate's version (0.0.0 unset), bootstrap
   assert.deepEqual([silent.status, silent.body.reason], [502, "STORE_DID_NOT_ANSWER"]);
 });
 
+/** An R2 bucket holding what it is handed; `broken` garbles each read. @param {boolean} [broken] */
 const bucket = (broken = false) => {
+  /** @type {Map<string, string>} */
   const held = new Map();
   return {
     held,
+    /** @param {string} k @param {string} v */
     async put(k, v) { held.set(k, typeof v === "string" ? v : new TextDecoder().decode(v)); },
+    /** @param {string} k */
     async get(k) { return held.has(k) ? { text: async () => (broken ? "garbled" : held.get(k)) } : null; },
+    /** @param {string} k */
     async delete(k) { held.delete(k); },
   };
 };
 
 test("R18 op=selftest: bindings (STORE; CAPTURES and PUBLISHED true or not configured; token bindings live or not; DAEMON_TOKEN not configured when unset), r2Configured, the store's stats and an R2 round trip under scratch; ok false on half a fence, a silent store or a failed round trip", async () => {
   const stats = { bundles: 3 };
+  /** @type {string[]} */
   const seen = [];
+  /** @type {RoomStub} */
   const store = { async fetch(u) { seen.push(String(u)); return Response.json({ ok: true, result: stats }); } };
   const tokens = { ADMIN_TOKEN: LIVE, PROBE_TOKEN: LIVE + "p" };
   const caps = bucket();
@@ -92,7 +107,9 @@ test("R18 op=selftest: bindings (STORE; CAPTURES and PUBLISHED true or not confi
   const bare = await read(await selftest(envOver(store, { ...tokens, DAEMON_TOKEN: "short" }), "bio", { cls: "member", viewer: "v" }, io));
   assert.deepEqual([bare.body.ok, bare.body.r2Configured, bare.body.captures, bare.body.bindings.CAPTURES, bare.body.bindings.DAEMON_TOKEN],
                    [true, false, "not configured", "not configured", true]);
-  assert.match(seen.at(-1), /capacity=0/);
+  const lastSeen = seen.at(-1);
+  assert.ok(typeof lastSeen === "string");
+  assert.match(lastSeen, /capacity=0/);
   await published("short", async () => {
     const d = await read(await selftest(envOver(store, { ...tokens, DAEMON_TOKEN: "short" }), "bio", {}, io));
     assert.deepEqual([d.body.bindings.DAEMON_TOKEN, d.body.ok], [false, true]);
@@ -152,13 +169,16 @@ test("R3 R10 R11 over the wire: a credentialed reader gets the row or the identi
   assert.deepEqual([...PUBLIC_GROUP_PROJECTIONS], ["instancegrouppublic", "groupidentitypublic"]);
   assert.deepEqual(await publicInstanceGroup(env, "bio", "instancegroup", doAnswer), { answered: false, result: undefined });
   assert.deepEqual(await publicInstanceGroup({}, "bio", "instancegrouppublic", doAnswer), { answered: false, result: undefined });
-  assert.deepEqual((await publicInstanceGroup(env, "bio", "groupidentitypublic", doAnswer)).result.display_name, "River Town Watch");
+  const identity = (await publicInstanceGroup(env, "bio", "groupidentitypublic", doAnswer)).result;
+  assert.ok(typeof identity === "object" && identity !== null && "display_name" in identity);
+  assert.deepEqual(identity.display_name, "River Town Watch");
 });
 
 /* ---------------------------------------------------------------------------------------------- R19 on the real plane */
 
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 let mf = null;
+/** The real plane, made once. */
 const plane = async () => {
   if (mf) return mf;
   mf = new Miniflare({
@@ -175,10 +195,12 @@ const plane = async () => {
 after(async () => { if (mf) await mf.dispose(); });
 
 /* The real scratch store behind a wrapper that can rewrite one answer, so one behaviour is broken per arm. */
+/** @param {((path: string, body: unknown, req: Request) => unknown) | null} [edit] @param {{readonly [binding: string]: unknown}} [more] */
 const envWith = async (edit = null, more = {}) => {
   const m = await plane();
   const ns = await m.getDurableObjectNamespace("STORE");
   const real = ns.get(ns.idFromName("scratch"));
+  /** @type {StoreChannel} */
   const stub = { async fetch(req) {
     /* node's Request handed across to Miniflare's own, by its URL, method and body */
     const r = await real.fetch(req.url, { method: req.method, ...(req.method === "POST" ? { body: await req.clone().text() } : {}) });
@@ -188,7 +210,7 @@ const envWith = async (edit = null, more = {}) => {
     const edited = await edit(path, body, req);
     return new Response(JSON.stringify(edited ?? body), { status: r.status, headers: { "content-type": "application/json" } });
   } };
-  return { STORE: { idFromName: (n) => n, get: () => stub }, CAPTURES: await m.getR2Bucket("CAPTURES"),
+  return { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => stub }, CAPTURES: await m.getR2Bucket("CAPTURES"),
            PUBLISHED: await m.getR2Bucket("PUBLISHED"), ADMIN_TOKEN: "adm-livefire-0123456789",
            PROBE_TOKEN: "prb-livefire-0123456789", ...more };
 };
@@ -209,7 +231,7 @@ test("R19 livefire against the scratch store: every assertion by name, verdict p
     "R2 capture round trip through binding", "R2 range read"]) assert.ok(names.includes(want), want);
   assert.equal(out.r2.configured, true);
   assert.equal(out.store, "scratch");
-  assert.ok(out.r2.sizes.every((s) => typeof s.putMs === "number" && typeof s.getMBps === "number"));
+  assert.ok(out.r2.sizes.every((s) => "putMs" in s && typeof s.putMs === "number" && "getMBps" in s && typeof s.getMBps === "number"));
 });
 
 test("R19 each broken behaviour fails its own assertion by name: verdict fail, failing never empty, ok still true", { timeout: 600000 }, async () => {
@@ -238,7 +260,9 @@ test("R19 each broken behaviour fails its own assertion by name: verdict fail, f
      when short or published, and a shared member bearer left bound is never read, so it fails nothing */
   for (const name of ["ADMIN_TOKEN", "PROBE_TOKEN", "DAEMON_TOKEN"]) {
     const s = await livefire(await envWith(null, { [name]: "short" }), "scratch", { viewer: "class:probe" });
-    assert.deepEqual(s.assertions.find((a) => a.name === "no configured token is shorter than 16 characters").got, [name], name);
+    const shortest = s.assertions.find((a) => a.name === "no configured token is shorter than 16 characters");
+    assert.ok(shortest);
+    assert.deepEqual(shortest.got, [name], name);
   }
   const member = await published("mem-livefire-published-value", async () =>
     livefire(await envWith(null, { MEMBER_TOKEN: "mem-livefire-published-value" }), "scratch", { viewer: "class:probe" }));
@@ -263,11 +287,14 @@ test("R17 R18 R37 R38 the report ops' dispatch, moved out of src/index.mjs: INST
   assert.deepEqual([...INSTANCE_SETUP_OPS], ["selftest", "livefire", "runtime", "cpuprobe"]);
   assert.ok(Object.isFrozen(INSTANCE_SETUP_OPS));
   const w = await boot();
+  /** @type {string[]} */
   const seen = [];
   const inner = stubOver(w.m, { stats: async () => ({ bundles: 0 }), capturelimit: async () => ({ ceiling: 50 }) });
+  /** @type {RoomStub} */
   const store = { fetch: async (input, init) => { seen.push(String(input instanceof Request ? input.url : input)); return inner.fetch(input, init); } };
+  /** @type {string[]} */
   const asked = [];
-  const env = { STORE: { idFromName: (n) => { asked.push(n); return n; }, get: () => store }, ADMIN_TOKEN: LIVE, PROBE_TOKEN: LIVE + "p" };
+  const env = { STORE: { idFromName: (/** @type {string} */ n) => { asked.push(n); return n; }, get: () => store }, ADMIN_TOKEN: LIVE, PROBE_TOKEN: LIVE + "p" };
   const url = (q = "") => new URL(`http://x/api/?${q}`);
   const st = await read(await instanceSetupOp("selftest", url(), env, "scratch", { cls: "probe", viewer: "class:probe", ...io }));
   assert.deepEqual([st.status, st.body.tokenClass, st.body.ok], [200, "probe", true]);

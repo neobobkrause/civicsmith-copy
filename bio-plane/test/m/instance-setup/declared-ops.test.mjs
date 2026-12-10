@@ -11,33 +11,60 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { boot, providers, stubOver, envOver, io } from "./fixture.mjs";
 import { NS_RELEASE_NOTICE, releaseNoticeStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
+/** @import { InstanceSetup, SetupEnv } from "../../../src/setup.mjs" */
+/** @import { OpFields } from "../../declared-ops.mjs" */
 
+/** The ops this module declares, by name.
+ *  @typedef {"declaredstakeset" | "disclosureshown" | "groupdomainset" | "grouplanguagesset" | "grouplogoset" | "groupnameset"
+ *    | "infolevelset" | "memberlanguageset" | "officesseed" | "placewanted" | "profilesset" | "runtime" | "selftest"
+ *    | "updatelater" | "updateskip" | "updatestart"} DeclaredOpName */
+/** @type {DeclaredOpName[]} */
 const OPS = ["declaredstakeset", "disclosureshown", "groupdomainset", "grouplanguagesset", "grouplogoset", "groupnameset", "infolevelset",
   "memberlanguageset", "officesseed", "placewanted", "profilesset", "runtime", "selftest", "updatelater", "updateskip", "updatestart"];
 
 /* a refusal names a field by its code, where the code is the field's own refusal, or by the field as a whole word of its detail */
+/** @param {unknown} v @returns {string} the value as text, empty for none */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {{[field: string]: string[]}} [codes] each field's own refusal codes
+ *  @returns {(answer: unknown, field: string) => boolean} whether an answer is a refusal naming the field */
 const named = (codes = {}) => (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c)) return true;
-  return new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  /** @type {{code?: unknown, reason?: unknown, detail?: unknown}} every object has these, perhaps undefined */
+  const a = answer;
+  if ((codes[field] || []).some((c) => a.code === c || a.reason === c)) return true;
+  return new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([a.code, a.detail].map(words).join(" "));
 };
 /* the same answer is the same refusal or the same success: the instants and counts inside an answer are not compared */
-const sameCode = (x, y) => !!x && !!y && x.ok === y.ok && (x.code ?? x.reason ?? null) === (y.code ?? y.reason ?? null) && x.status === y.status;
+/** @param {unknown} x @param {unknown} y @returns {boolean} */
+const sameCode = (x, y) => {
+  if (!x || !y) return false;
+  /** @type {{ok?: unknown, code?: unknown, reason?: unknown, status?: unknown}} every value has these, perhaps undefined */
+  const a = x;
+  /** @type {{ok?: unknown, code?: unknown, reason?: unknown, status?: unknown}} every value has these, perhaps undefined */
+  const b = y;
+  return a.ok === b.ok && (a.code ?? a.reason ?? null) === (b.code ?? b.reason ?? null) && a.status === b.status;
+};
 
+/** @param {SetupEnv} [env] the Worker's environment the module boots with */
 const world = async (env = { INSTANCE_NAME: "river-town" }) => {
   const w = await boot({ env });
   w.prov.answer = () => new Response("", { status: 404 });
   return w;
 };
 /* the ops map called as the door calls it: the stamps in the address, the request's fields as the body */
+/** @param {string} op @param {{[stamp: string]: string}} stamps the control plane's stamps
+ *  @param {() => Promise<{m: InstanceSetup}>} [make] the world the op runs in
+ *  @returns {(fields: OpFields) => Promise<unknown>} the op called with the request's fields */
 const route = (op, stamps, make = world) => async (fields) => {
   const w = await make();
   const url = new URL("http://x/?" + new URLSearchParams({ op, ...stamps }));
-  return instanceSetupOps(w.m, url, fields)[op]();
+  const ops = instanceSetupOps(w.m, url, fields);
+  assert.ok(ops[op]);
+  return ops[op]();
 };
 
 /* ---- the update acts need a release ready to install: a notice signed with a throwaway release key, found by the check ---- */
+/** @param {Uint8Array} bytes @returns {string} */
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 const SEED = `BIOKEY-RAW1.bio-release.${b64(new Uint8Array(32).map((_, i) => (i * 41 + 9) % 256))}`;
 const KEYS = [signerPublicLine(SEED)];
@@ -54,6 +81,7 @@ const readyWorld = async () => {
 
 /* ---- the Worker-side ops: the door resolves the store and the class and hands them in ---- */
 const LIVE = "a-live-admin-token-0123456789";
+/** @param {string} op @returns {(fields: OpFields) => Promise<Response | null>} the op answered at the Worker */
 const atWorker = (op) => async (fields) => {
   const w = await world();
   const store = stubOver(w.m, { stats: async () => ({ bundles: 0 }), capturelimit: async () => ({ ceiling: 50 }) });
@@ -63,6 +91,10 @@ const atWorker = (op) => async (fields) => {
 };
 
 const PNG = b64(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]));
+/* `op` is left unstated: its row, `DECLARED_OPS[op]`, holds read-only lists, and test-support's `OpDeclaration` does not
+   yet take them. */
+/** @param op the op's name, one of OPS @param {(fields: OpFields) => unknown} call the op as the door runs it
+ *  @param {{values?: OpFields, refusedNaming?: (answer: unknown, field: string) => unknown}} [rest] */
 const holds = (op, call, rest = {}) => declaredOpHolds({ op, declaration: DECLARED_OPS[op], call, same: sameCode, refusedNaming: named(), ...rest });
 
 test("R101 instance-setup declares exactly the ops the screens send that it serves, each as a frozen row of classes, mutating, weight, description and fields", () => {

@@ -8,12 +8,26 @@
 import { stepContext } from "../promotion/index.mjs";
 import { provenanceOf } from "../provenance/index.mjs";
 import { membershipOf } from "../membership/index.mjs";
+/** @import { StepContext } from "../promotion/index.mjs" */
+/** @import { Storage, Refused } from "../provenance/index.mjs" */
+
+/**
+ * The step `promotionStep` answers: the testimony slot's check, and the projection that re-derives the sight row and
+ * answers `{testimony}` on the testimony path only, else null.
+ * @typedef {Object} PromotionStep
+ * @property {(c: StepContext) => Refused | null} check
+ * @property {(c: StepContext) => {testimony: {[member: string]: unknown}} | null} project
+ */
 
 /** R5: the step, `{check, project}` for `promotion.registerStep` (promotion R39), over `host`'s record. `check` is the
  *  testimony slot's check (a refusal refuses the promotion); `project`, run after the commit in the same transaction,
  *  re-derives the promoted bundle's sight row and runs the slot's projection, whose refusal throws so the whole promotion
  *  rolls back, and answers `{testimony}` on the testimony path only, else null. The keys promotion's own answer carries
- *  (`bundleId`, `bundleSha`, `rowVersion`, `owner`, `visibility`) are promotion's, so the step adds none of them. */
+ *  (`bundleId`, `bundleSha`, `rowVersion`, `owner`, `visibility`) are promotion's, so the step adds none of them.
+ * @param {{storage: Storage}} host the Durable Object's state, as provenance and membership read it
+ * @returns {PromotionStep}
+ * @throws {Error} from `project`, when the testimony slot's projection refuses
+ */
 export function promotionStep(host) {
   return {
     check: (c) => provenanceOf(host).testimonySlot().check(c),
@@ -28,10 +42,12 @@ export function promotionStep(host) {
          this transaction, so an authored record never exists without the content its readers expect. A refusal throws to
          roll the whole promotion back rather than return a half. */
       const slot = provenanceOf(host).testimonySlot().project(c);
-      if (slot && slot.ok === false)
+      /* the slot answers null or an object (provenance's `TestimonySlot`), so `in` asks only what `slot.ok` read */
+      if (slot && "ok" in slot && slot.ok === false)
         throw new Error(`MK-1: the observation's testimony work was refused: ${slot.code || slot.reason}`);
-      /* MK-1: present only on the testimony path, so no other caller's answer gains a key. */
-      return slot && slot.testimony ? { testimony: slot.testimony } : null;
+      /* MK-1: present only on the testimony path, so no other caller's answer gains a key. The slot carries `ok` only on
+         a refusal (provenance's `Refused`, `ok` false, thrown above), so a slot here never carries it. */
+      return slot && !("ok" in slot) && slot.testimony ? { testimony: slot.testimony } : null;
     },
   };
 }

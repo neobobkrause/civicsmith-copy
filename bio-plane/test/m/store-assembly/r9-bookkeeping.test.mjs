@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import * as core from "../../../src/record-core/index.mjs";
 import * as plane from "../../../src/store-assembly/pending.mjs";
 import { storage } from "../record-core/storage.mjs";
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 
 const SHA = "a".repeat(64);
+/** @param {{readonly sql: {readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>}}} s a storage, whose statements this only runs */
 const tables = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name);
 const ledger = () => {
   const s = storage();
@@ -20,14 +22,18 @@ const ledger = () => {
 };
 
 test("R91: every table the plane's ledger creates, other than the record's own, is on the bookkeeping list (read from the plane's exported DDL)", () => {
-  const ddl = Object.entries(plane).filter(([k, v]) => /_DDL$/.test(k) && typeof v === "string");
+  /** @type {{readonly [name: string]: unknown}} the plane's exports, by name */
+  const exported = plane;
+  const ddl = Object.entries(exported).filter(([k, v]) => /_DDL$/.test(k) && typeof v === "string");
   assert.ok(ddl.length >= 4, "the plane exports the DDL of its tables");
   const s = storage();
-  for (const [, text] of ddl) s.sql.exec(text);
+  for (const [, text] of ddl) if (typeof text === "string") s.sql.exec(text);   /* each is, by the filter above */
   const own = new Set(tables(storage()));   /* the record's own schema */
   const made = tables(s).filter((t) => !own.has(t));
   assert.ok(made.length >= 4, "the ledger made its tables");
-  for (const t of made) assert.ok(core.BOOKKEEPING_TABLES.includes(t), `${t} is bookkeeping`);
+  /** @type {readonly unknown[]} the bookkeeping list, read as a list any table name is looked for in */
+  const bookkeeping = core.BOOKKEEPING_TABLES;
+  for (const t of made) assert.ok(bookkeeping.includes(t), `${t} is bookkeeping`);
 });
 
 test("R91: landing a batch (a row in job_batches alone) leaves writeCount() as it was", () => {

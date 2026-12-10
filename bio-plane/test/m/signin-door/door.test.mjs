@@ -8,52 +8,129 @@ import { subscriptionSignin, subscriptionDisconnect, signoutLeaver, leaverOf, to
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { accountReference, tokenMalformedHold, subscriptionDisconnect as accountDisconnect } from "../ai-accounts/fixtures.mjs";
 import { refusedAnswer } from "../answer-envelope/fixtures.mjs";
+/** @import { DoorEnv, AskStore, StoreAnswer, StoreInit, DoorAnswer, JsonRecord, Json, RunnerResponse, TraceLine } from '../../../src/signin-door/index.mjs' */
+
+/** One request the stand-in store saw: its route, path, query, parsed body and headers.
+ *  @typedef {{route: string, path: string, params: {[name: string]: string}, body: Json | undefined, headers: {[name: string]: string}}} StoreCall */
+/** What a route answers: a result as the store sends it (answered), `"refused"` or `"silent"` (strings, so `Json`), or
+ *  none (`{ok: true}`).
+ *  @typedef {Json | undefined} RouteResult */
+/** A route of the stand-in store: its answer, or a function of the call. @typedef {RouteResult | ((call: StoreCall) => RouteResult)} RouteValue */
+/** @typedef {{[route: string]: RouteValue}} Routes */
+/** The stand-in store: the ask the door is handed, every call it saw, and those of one route.
+ *  @typedef {{ask: AskStore, calls: StoreCall[], of: (route: string) => StoreCall[]}} StandInStore */
+/** One request the stand-in runner was sent. @typedef {{url: string, path: string, body: JsonRecord, headers: {[name: string]: string}}} Sent */
+/** How the stand-in runner answers a step's body. @typedef {(body: JsonRecord) => Response} Reply */
+/** The stand-in `AGENT_WORKER` binding, recording what it is sent.
+ *  @typedef {{sent: Sent[], fetch: (url: string, init: {method: string, headers: {[name: string]: string}, body: string}) => Promise<RunnerResponse>}} StandInRunner */
+/** @typedef {{env?: DoorEnv, routes?: Routes, reply?: Reply}} WorldOptions */
+
+/** An object or a list, read by its members' values. @type {(v: unknown) => v is {[field: string]: unknown}} */
+const hasMembers = (v) => v !== null && typeof v === "object";
+/** Whether `v` is JSON throughout, walked without recursion (what `JSON.parse` answers always is).
+ *  @type {(v: unknown) => v is Json} */
+const isJson = (v) => {
+  /** @type {unknown[]} */
+  const stack = [v];
+  while (stack.length) {
+    const x = stack.pop();
+    if (x === null || typeof x === "string" || typeof x === "number" || typeof x === "boolean") continue;
+    if (!hasMembers(x)) return false;
+    for (const y of Object.values(x)) stack.push(y);
+  }
+  return true;
+};
+/** @type {(v: Json | undefined) => v is JsonRecord} */
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** The JSON `text` holds, read back: text the door or this test wrote, so JSON throughout.
+ *  @param {string} text @returns {Json} */
+function jsonOf(text) {
+  /** @type {unknown} */
+  const v = JSON.parse(text);
+  assert.ok(isJson(v), "JSON");
+  return v;
+}
+/** The JSON object `text` holds. @param {string} text @returns {JsonRecord} */
+function recordOf(text) {
+  const v = jsonOf(text);
+  assert.ok(isRecord(v), "a JSON object");
+  return v;
+}
+/** Another module's answer as the store sends it to the door: its JSON text, read back. @param {unknown} v @returns {Json} */
+const asSent = (v) => jsonOf(JSON.stringify(v));
+/** The `i`th of `list`; one that is not there fails the test, as reading its member would.
+ *  @template T @param {readonly T[]} list @param {number} i @returns {T} */
+function item(list, i) {
+  const v = list[i];
+  assert.ok(v !== undefined, `no item ${i}`);
+  return v;
+}
 
 const ANN = "member:ann";
+/** @type {DoorEnv} */
 const TEST_ENV = { CIVICSMITH_TEST_INSTANCE: "civ-test", INSTANCE_NAME: "civ-test" };
+/** @type {DoorEnv} */
 const PROD_ENV = { INSTANCE_NAME: "oakland" };
+/** @type {JsonRecord} */
 const keptAway = { ok: false, reason: "AI_KEPT_AWAY", code: "AI_KEPT_AWAY", detail: "kept away", keep_away: { reason: "a case" } };
+/** @type {JsonRecord} */
 const disclosureDue = { ok: false, reason: "DISCLOSURE_DUE", code: "DISCLOSURE_DUE", check: "C-29.40",
                         translation: "Read what connecting means first.", detail: "not yet shown", member: "ann" };
 /* ai-accounts' published state of a member whose subscription is connected and its token held */
 const ACCOUNT = await accountReference();
 
-/* The stand-in store: `routes[name]` is a result (answered), `"refused"`, `"silent"` or a function of the call. */
+/* The stand-in store: `routes[name]` is a result (answered, as the store sends it: as JSON), `"refused"`, `"silent"` or
+   a function of the call. */
+/** @param {Routes} [routes] @returns {StandInStore} */
 function storeOf(routes = {}) {
+  /** @type {StoreCall[]} */
   const calls = [];
-  const fn = async (path, init = {}) => {
+  /** @param {string} path @param {StoreInit} init @returns {Promise<StoreAnswer>} */
+  const ask = async (path, init) => {
     const url = new URL(`http://do/${path}`);
     const route = url.pathname.slice(1);
-    const call = { route, path, params: Object.fromEntries(url.searchParams), body: init.body ? JSON.parse(init.body) : undefined,
-                   headers: init.headers ?? {} };
+    /** @type {{[name: string]: string}} */
+    const params = {};
+    for (const [k, v] of url.searchParams) params[k] = v;
+    /** @type {StoreCall} */
+    const call = { route, path, params, body: init.body ? jsonOf(init.body) : undefined, headers: init.headers ?? {} };
     calls.push(call);
-    let r = routes[route];
-    if (typeof r === "function") r = r(call);
+    const given = routes[route];
+    const r = typeof given === "function" ? given(call) : given;
     if (r === "silent") return { answered: false, result: undefined };
     if (r === "refused") return refusedAnswer();
     return { answered: true, result: r ?? { ok: true } };
   };
-  fn.calls = calls;
-  fn.of = (route) => calls.filter((c) => c.route === route);
-  return fn;
+  return { ask, calls, of: (route) => calls.filter((c) => c.route === route) };
 }
+/** @param {number} status @param {Json} body @returns {Response} */
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-function agentWorker(reply = (body) => json(200, body.step === "start" ? { ok: true, address: "https://claude.ai/oauth/x", attempt: "att-1" }
-                                                   : { ok: true, member: body.member })) {
+/** @param {Reply} [reply] @returns {StandInRunner} */
+function agentWorker(reply = (body) => (body.step === "start" ? json(200, { ok: true, address: "https://claude.ai/oauth/x", attempt: "att-1" })
+                                                    : json(200, { ok: true, member: body.member }))) {
+  /** @type {Sent[]} */
   const sent = [];
   return { sent, fetch: async (url, init) => {
-    const body = JSON.parse(init.body);
+    const body = recordOf(init.body);
     sent.push({ url: String(url), path: new URL(String(url)).pathname, body, headers: init.headers });
-    return reply(body);
+    const res = reply(body);
+    return { status: res.status, json: () => res.json() };
   } };
 }
+/** @param {WorldOptions} [opts] */
 function world({ env = PROD_ENV, routes = {}, reply } = {}) {
   const aw = agentWorker(reply);
+  /** @type {TraceLine[]} */
   const lines = [];
-  const store = storeOf({ aikeptaway: { ok: true }, signindisclosuredue: { ok: true },
-                          accountreference: ACCOUNT.with, ...routes });
+  /** @type {Routes} */
+  const all = { aikeptaway: { ok: true }, signindisclosuredue: { ok: true } };
+  all.accountreference = asSent(ACCOUNT.with);
+  for (const [route, v] of Object.entries(routes)) all[route] = v;
+  const store = storeOf(all);
+  /** @type {DoorEnv} */
   const e = { ...env, AGENT_WORKER: aw };
-  const go = (asked, member = ANN) => subscriptionSignin({ env: e, member, asked, store, log: (l) => lines.push(l) });
+  /** @param {JsonRecord} asked @param {string} [member] @returns {Promise<DoorAnswer>} */
+  const go = (asked, member = ANN) => subscriptionSignin({ env: e, member, asked, store: store.ask, log: (l) => lines.push(l) });
   return { aw, lines, store, env: e, go };
 }
 
@@ -66,15 +143,16 @@ test("R1: `start`, `code` and `signout` reach agent-worker's POST /signin as `{m
     const r = await w.go({ step, code: CODE, member: "member:forged", by: "member:forged" });
     assert.equal(r.status, 200, step);
     assert.equal(w.aw.sent.length, 1, step);
-    assert.equal(w.aw.sent[0].path, "/signin");
-    const { member, step: s, code } = w.aw.sent[0].body;
+    const sent = item(w.aw.sent, 0);
+    assert.equal(sent.path, "/signin");
+    const { member, step: s, code } = sent.body;
     assert.deepEqual([member, s, code], [ANN, step, step === "code" ? CODE : undefined], step);
     if (step === "start") assert.deepEqual([r.body.address, r.body.attempt], ["https://claude.ai/oauth/x", "att-1"], "relayed");
     else assert.equal(r.body.member, ANN);
     assert.equal(JSON.stringify(r.body).includes(CODE), false, `${step}: no code in the answer`);
     assert.equal(JSON.stringify(w.lines).includes(CODE), false, `${step}: no code in a log line`);
     assert.equal(JSON.stringify(w.store.calls).includes(CODE), false, `${step}: no code in a store request`);
-    assert.equal(w.aw.sent[0].url.includes(CODE) || JSON.stringify(w.aw.sent[0].headers).includes(CODE), false);
+    assert.equal(sent.url.includes(CODE) || JSON.stringify(sent.headers).includes(CODE), false);
   }
   /* the runner's refusal, at its status and in its words */
   const w = world({ reply: () => json(409, { ok: false, reason: "NOT_THIS_MEMBER", detail: "another member's sign-in" }) });
@@ -87,7 +165,9 @@ test("R1 (ai-accounts R18): a `code` answer carrying `connected: true` for that 
   const w = world({ reply: (b) => json(200, { ok: true, connected: true, member: b.member }) });
   await w.go({ step: "code", code: "c" });
   assert.deepEqual(w.store.of("subscriptionconnected").map((c) => c.params), [{ by: ANN }]);
-  for (const answer of [{ ok: true, connected: false, member: ANN }, { ok: true, connected: true, member: "member:bea" }]) {
+  /** @type {JsonRecord[]} */
+  const others = [{ ok: true, connected: false, member: ANN }, { ok: true, connected: true, member: "member:bea" }];
+  for (const answer of others) {
     const x = world({ reply: () => json(200, answer) });
     await x.go({ step: "code", code: "c" });
     assert.deepEqual(x.store.of("subscriptionconnected"), [], JSON.stringify(answer));
@@ -101,7 +181,9 @@ test("R1 (ai-accounts R7; K2200 (9)): while the group keeps its material away, `
   for (const step of ["start", "code"]) {
     const w = world({ routes: { aikeptaway: keptAway } });
     const r = await w.go({ step, code: "c" });
-    assert.deepEqual([r.status, r.body.ok, r.body.reason, r.body.keep_away.reason], [403, false, "AI_KEPT_AWAY", "a case"], step);
+    const away = r.body.keep_away;
+    assert.ok(isRecord(away), step);
+    assert.deepEqual([r.status, r.body.ok, r.body.reason, away.reason], [403, false, "AI_KEPT_AWAY", "a case"], step);
     assert.deepEqual(w.aw.sent, [], `${step}: nothing sent`);
     assert.deepEqual(w.store.of("signindisclosuredue"), [], `${step}: the keep-away refusal comes first`);
   }
@@ -126,7 +208,9 @@ test("R1: with no `AGENT_WORKER` binding the door answers 503 AGENT_WORKER_UNBOU
   delete w.env.AGENT_WORKER;
   const r = await w.go({ step: "signout" });
   assert.deepEqual([r.status, r.body.reason], [503, "AGENT_WORKER_UNBOUND"]);
-  for (const reply of [() => { throw new Error("down"); }, () => new Response("<html>"), () => json(200, [1])]) {
+  /** @type {Reply[]} */
+  const broken = [() => { throw new Error("down"); }, () => new Response("<html>"), () => json(200, [1])];
+  for (const reply of broken) {
     const s = await world({ reply }).go({ step: "signout" });
     assert.deepEqual([s.status, s.body.reason], [502, "AGENT_WORKER_SILENT"]);
   }
@@ -144,15 +228,18 @@ test("R1 (ai-accounts R18, R27): `leaverOf` names the member a successful `subsc
   assert.equal(leaverOf("subscriptiondisconnect", {}, { ok: true, disconnected: true }, ANN), ANN);
   assert.equal(leaverOf("memberset", { memberId: "bea", status: "revoked" }, { ok: true, memberId: "bea" }, "admin"), "member:bea");
   assert.equal(leaverOf("adminremove", { memberId: "bea" }, { ok: true, memberId: "bea", removed: true }, "admin"), "member:bea");
-  for (const [op, asked, result] of [["subscriptiondisconnect", {}, { ok: false, reason: "NOT_YOUR_ACCOUNT" }],
-                                     ["memberset", { memberId: "bea", status: "active" }, { ok: true, memberId: "bea" }],
-                                     ["adminremove", { memberId: "bea" }, { ok: false, reason: "VOTES_SHORT" }],
-                                     ["adminremove", { memberId: "bea" }, { ok: true, removed: false }],
-                                     ["groupnameset", {}, { ok: true }]])
+  /** @type {[string, JsonRecord, JsonRecord][]} */
+  const nobody = [["subscriptiondisconnect", {}, { ok: false, reason: "NOT_YOUR_ACCOUNT" }],
+                  ["memberset", { memberId: "bea", status: "active" }, { ok: true, memberId: "bea" }],
+                  ["adminremove", { memberId: "bea" }, { ok: false, reason: "VOTES_SHORT" }],
+                  ["adminremove", { memberId: "bea" }, { ok: true, removed: false }],
+                  ["groupnameset", {}, { ok: true }]];
+  for (const [op, asked, result] of nobody)
     assert.equal(leaverOf(op, asked, result, ANN), null, op);
   const aw = agentWorker(() => json(200, { ok: true }));
   await signoutLeaver({ AGENT_WORKER: aw }, "member:bea");
-  assert.deepEqual([aw.sent[0].path, aw.sent[0].body], ["/signin", { member: "member:bea", step: "signout" }]);
+  const sent = item(aw.sent, 0);
+  assert.deepEqual([sent.path, sent.body], ["/signin", { member: "member:bea", step: "signout" }]);
   await signoutLeaver({ AGENT_WORKER: { fetch: async () => { throw new Error("down"); } } }, "member:bea");
   await signoutLeaver({}, "member:bea");
   const none = agentWorker();
@@ -169,7 +256,7 @@ test("R2 (ai-accounts R23; K231): `start` is refused DISCLOSURE_DUE as `ai-accou
   for (const k of Object.keys(disclosureDue)) assert.deepEqual(r.body[k], disclosureDue[k], `relayed ${k}`);
   assert.deepEqual(w.aw.sent, [], "nothing sent");
   assert.deepEqual(w.store.calls.map((c) => c.route).slice(0, 2), ["aikeptaway", "signindisclosuredue"], "after keep-away");
-  assert.deepEqual(w.store.of("signindisclosuredue")[0].params, { by: ANN }, "asked for the stamped member");
+  assert.deepEqual(item(w.store.of("signindisclosuredue"), 0).params, { by: ANN }, "asked for the stamped member");
   for (const bad of ["silent", "refused"]) {
     const x = world({ routes: { signindisclosuredue: bad } });
     assert.equal((await x.go({ step: "start" })).body.ok, false, bad);
@@ -191,18 +278,23 @@ test("R3 (N1001; agent-worker R83): each request gets a fresh `trace`, sent with
   const w = world();
   const a = await w.go({ step: "start" });
   const b = await w.go({ step: "signout" });
-  assert.match(a.body.trace, /^[0-9a-f-]{36}$/);
+  const trace = a.body.trace;
+  assert.ok(typeof trace === "string", "a trace");
+  assert.match(trace, /^[0-9a-f-]{36}$/);
   assert.notEqual(a.body.trace, b.body.trace, "fresh per request");
   const expected = await memberRefOf(PROD_ENV, ANN);
+  assert.ok(expected !== null, "a member ref");
   assert.match(expected, /^[0-9a-f]{12}$/);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`oakland${ANN}`));
   assert.equal(expected, [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12));
-  assert.deepEqual([w.aw.sent[0].headers[TRACE_HEADER], w.aw.sent[0].headers[MEMBER_REF_HEADER]], [a.body.trace, expected]);
+  const sent = item(w.aw.sent, 0);
+  assert.deepEqual([sent.headers[TRACE_HEADER], sent.headers[MEMBER_REF_HEADER]], [a.body.trace, expected]);
   assert.deepEqual(w.lines.map((l) => [l.event, l.trace, l.member_ref]), [["signin.door", a.body.trace, expected],
                                                                           ["signin.door", b.body.trace, expected]]);
   assert.equal(JSON.stringify(w.lines).includes(ANN), false, "the bare id in no line off a test instance");
   assert.equal(await memberRefOf(TEST_ENV, ANN), ANN, "the bare id on a test instance");
   /* every path answers a trace and writes one line */
+  /** @type {[WorldOptions, JsonRecord][]} */
   const paths = [
     [{ routes: { aikeptaway: keptAway } }, { step: "start" }],
     [{ routes: { aikeptaway: "silent" } }, { step: "start" }],
@@ -217,7 +309,7 @@ test("R3 (N1001; agent-worker R83): each request gets a fresh `trace`, sent with
     const r = await x.go(asked);
     assert.match(String(r.body.trace), /^[0-9a-f-]{36}$/, JSON.stringify(asked));
     assert.equal(x.lines.length, 1, JSON.stringify(asked));
-    assert.equal(x.lines[0].trace, r.body.trace);
+    assert.equal(item(x.lines, 0).trace, r.body.trace);
   }
   const unbound = world();
   delete unbound.env.AGENT_WORKER;
@@ -231,10 +323,11 @@ test("R4 (K3060 D10; ai-accounts R19; agent-worker R81): on `code` the door send
   const w = world({ env: TEST_ENV, routes: { signintokenhold: { ok: true, since: "2026-10-14T00:00:00Z" } },
                     reply: (b) => json(200, { ok: true, connected: true, member: b.member, token: TOKEN, valid_for: "1 year" }) });
   const r = await w.go({ step: "code", code: "c", attempt: "att-1" });
-  assert.deepEqual(w.aw.sent[0].body, { member: ANN, step: "code", code: "c", hold: true, attempt: "att-1" });
+  assert.deepEqual(item(w.aw.sent, 0).body, { member: ANN, step: "code", code: "c", hold: true, attempt: "att-1" });
   const holds = w.store.of("signintokenhold");
   assert.equal(holds.length, 1);
-  assert.deepEqual([holds[0].params, holds[0].body], [{ by: ANN }, { token: TOKEN, validFor: "1 year" }]);
+  const hold = item(holds, 0);
+  assert.deepEqual([hold.params, hold.body], [{ by: ANN }, { token: TOKEN, validFor: "1 year" }]);
   assert.deepEqual([r.status, r.body.ok, r.body.held, r.body.since], [200, true, true, "2026-10-14T00:00:00Z"]);
   assert.equal("token" in r.body || "valid_for" in r.body || "fact" in r.body, false);
   assert.deepEqual(w.store.of("subscriptionconnected"), [], "the hold records the fact");
@@ -243,11 +336,13 @@ test("R4 (K3060 D10; ai-accounts R19; agent-worker R81): on `code` the door send
   for (const c of w.store.calls.filter((c) => c.route !== "signintokenhold"))
     assert.equal(JSON.stringify(c).includes(TOKEN), false, `${c.route}: no other store request (the kept trace included)`);
   assert.equal(JSON.stringify(w.aw.sent).includes(TOKEN), false, "no request to agent-worker");
-  assert.equal(w.lines[0].held, true);
+  assert.equal(item(w.lines, 0).held, true);
   /* the hold refused, or not answered: held false with the fact's code, and still no token */
   const malformed = await tokenMalformedHold();
-  for (const [hold, code] of [[malformed.tooShort, "SUBSCRIPTION_TOKEN_MALFORMED"], ["silent", "STORE_DID_NOT_ANSWER"]]) {
-    const x = world({ routes: { signintokenhold: hold }, reply: (b) => json(200, { ok: true, member: b.member, token: TOKEN, valid_for: "1 year" }) });
+  /** @type {[RouteValue, string][]} */
+  const unheld = [[asSent(malformed.tooShort), "SUBSCRIPTION_TOKEN_MALFORMED"], ["silent", "STORE_DID_NOT_ANSWER"]];
+  for (const [refusal, code] of unheld) {
+    const x = world({ routes: { signintokenhold: refusal }, reply: (b) => json(200, { ok: true, member: b.member, token: TOKEN, valid_for: "1 year" }) });
     const a = await x.go({ step: "code", code: "c" });
     assert.deepEqual([a.body.held, a.body.fact], [false, { code }], code);
     assert.equal(JSON.stringify([a.body, x.lines]).includes(TOKEN), false);
@@ -265,17 +360,20 @@ test("R4 (K3060 D10; ai-accounts R19; agent-worker R81): on `code` the door send
   const ctl = world();
   await ctl.go({ step: "start" });
   await ctl.go({ step: "code", code: "c", attempt: "x".repeat(201) });
-  assert.equal("hold" in ctl.aw.sent[0].body, false);
-  assert.equal("attempt" in ctl.aw.sent[1].body, false);
+  assert.equal("hold" in item(ctl.aw.sent, 0).body, false);
+  assert.equal("attempt" in item(ctl.aw.sent, 1).body, false);
 });
 
 test("R4 (ai-accounts R19, R23): `state` is answered from `accountReferenceState`'s `subscription` (the store's `accountreference`, member and viewer the stamp), nothing sent to the runner; a read that fails is answered as a failure, never as not connected", async () => {
   const w = world();
   const r = await w.go({ step: "state" });
   assert.deepEqual(w.aw.sent, []);
-  assert.deepEqual(w.store.of("accountreference")[0].params, { member: ANN, viewer: ANN });
+  assert.deepEqual(item(w.store.of("accountreference"), 0).params, { member: ANN, viewer: ANN });
   assert.equal(r.status, 200);
-  for (const [k, v] of Object.entries(ACCOUNT.with.subscription)) assert.deepEqual(r.body[k], v, k);
+  const account = ACCOUNT.with;
+  assert.ok(account.ok, "ai-accounts' reference read");
+  /* the subscription as the store sends it, as JSON */
+  for (const [k, v] of Object.entries(recordOf(JSON.stringify(account.subscription)))) assert.deepEqual(r.body[k], v, k);
   assert.deepEqual([r.body.ok, r.body.step], [true, "state"]);
   const silent = await world({ routes: { accountreference: "silent" } }).go({ step: "state" });
   assert.deepEqual([silent.status, silent.body.ok, silent.body.reason, "connected" in silent.body], [502, false, "STORE_DID_NOT_ANSWER", false]);
@@ -285,17 +383,19 @@ test("R4 (ai-accounts R19, R23): `state` is answered from `accountReferenceState
 
 test("R4 (ai-accounts R18, R19): `subscriptionDisconnect` reaches the store's `subscriptiondisconnect` (ai-accounts drops the token there) with `by` the stamp, then sends `signout` for that member; a runner that cannot be reached changes nothing of the answer; a refused disconnect sends nothing", async () => {
   for (const throws of [false, true]) {
-    const store = storeOf({ subscriptiondisconnect: await accountDisconnect() });
+    const store = storeOf({ subscriptiondisconnect: asSent(await accountDisconnect()) });
     const aw = agentWorker(() => { if (throws) throw new Error("down"); return json(200, { ok: true }); });
-    const out = await subscriptionDisconnect({ env: { AGENT_WORKER: aw }, member: ANN, store });
+    const out = await subscriptionDisconnect({ env: { AGENT_WORKER: aw }, member: ANN, store: store.ask });
     assert.deepEqual([out.answered, out.result], [true, { ok: true, disconnected: true }]);
-    assert.deepEqual(store.of("subscriptiondisconnect")[0].params, { by: ANN });
+    assert.deepEqual(item(store.of("subscriptiondisconnect"), 0).params, { by: ANN });
     assert.deepEqual(aw.sent.map((s) => s.body), [{ member: ANN, step: "signout" }]);
   }
   const store = storeOf({ subscriptiondisconnect: { ok: false, reason: "NOT_YOUR_ACCOUNT" } });
   const aw = agentWorker();
-  const out = await subscriptionDisconnect({ env: { AGENT_WORKER: aw }, member: ANN, store });
-  assert.equal(out.result.reason, "NOT_YOUR_ACCOUNT");
+  const out = await subscriptionDisconnect({ env: { AGENT_WORKER: aw }, member: ANN, store: store.ask });
+  const refused = out.result;
+  assert.ok(isRecord(refused), "the store's result");
+  assert.equal(refused.reason, "NOT_YOUR_ACCOUNT");
   assert.deepEqual(aw.sent, [], "control: refused, nothing sent");
 });
 
@@ -303,39 +403,44 @@ test("R4 (ai-accounts R19): an ask or draft answered SIGNIN_TOKEN_REFUSED, at th
   for (const answer of [{ ok: false, reason: "SIGNIN_TOKEN_REFUSED" }, { ok: false, code: "SIGNIN_TOKEN_REFUSED" },
                         { ok: true, result: { ok: false, reason: "SIGNIN_TOKEN_REFUSED" } }]) {
     const store = storeOf({ signintokenrefused: { ok: true, dropped: true } });
-    assert.equal(await tokenRefusedSeen({ member: ANN, answer, store }), true);
+    assert.equal(await tokenRefusedSeen({ member: ANN, answer, store: store.ask }), true);
     assert.deepEqual(store.of("signintokenrefused").map((c) => c.params), [{ by: ANN }]);
   }
   for (const answer of [{ ok: false, reason: "NO_ACCOUNT" }, { ok: true, result: { ok: true } }, null, "SIGNIN_TOKEN_REFUSED"]) {
     const store = storeOf();
-    assert.equal(await tokenRefusedSeen({ member: ANN, answer, store }), false);
+    assert.equal(await tokenRefusedSeen({ member: ANN, answer, store: store.ask }), false);
     assert.deepEqual(store.calls, [], JSON.stringify(answer));
   }
   const store = storeOf();
-  assert.equal(await tokenRefusedSeen({ member: null, answer: { ok: false, reason: "SIGNIN_TOKEN_REFUSED" }, store }), false);
+  assert.equal(await tokenRefusedSeen({ member: null, answer: { ok: false, reason: "SIGNIN_TOKEN_REFUSED" }, store: store.ask }), false);
 });
 
 /* ================================================================ R5 */
 
 test("R5 (connect §3): `signintrace` off a test instance answers SIGNINTRACE_NOT_TEST and asks nothing; on one, the store's `signintraceread`; the door keeps its line through `signintracekeep` on a test instance only", async () => {
-  for (const env of [PROD_ENV, {}, { CIVICSMITH_TEST_INSTANCE: "a", INSTANCE_NAME: "b" }, { CIVICSMITH_TEST_INSTANCE: "", INSTANCE_NAME: "" }]) {
+  /** @type {DoorEnv[]} */
+  const notTest = [PROD_ENV, {}, { CIVICSMITH_TEST_INSTANCE: "a", INSTANCE_NAME: "b" }, { CIVICSMITH_TEST_INSTANCE: "", INSTANCE_NAME: "" }];
+  for (const env of notTest) {
     assert.equal(testInstanceOf(env), false, JSON.stringify(env));
     const store = storeOf();
-    const r = await signintrace({ env, store });
+    const r = await signintrace({ env, store: store.ask });
     assert.deepEqual([r.status, r.body.ok, r.body.reason], [403, false, "SIGNINTRACE_NOT_TEST"]);
     assert.deepEqual(store.calls, []);
   }
+  /** @type {JsonRecord[]} */
   const lines = [{ event: "signin.door", trace: "t" }];
   const store = storeOf({ signintraceread: { ok: true, max: 200, lines } });
-  const r = await signintrace({ env: TEST_ENV, store });
+  const r = await signintrace({ env: TEST_ENV, store: store.ask });
   assert.deepEqual([r.status, r.body.lines], [200, lines]);
-  const silent = await signintrace({ env: TEST_ENV, store: storeOf({ signintraceread: "silent" }) });
+  const silent = await signintrace({ env: TEST_ENV, store: storeOf({ signintraceread: "silent" }).ask });
   assert.deepEqual([silent.status, silent.body.reason], [502, "STORE_DID_NOT_ANSWER"]);
   const t = world({ env: TEST_ENV });
   await t.go({ step: "signout" });
   const kept = t.store.of("signintracekeep");
   assert.equal(kept.length, 1);
-  assert.deepEqual(kept[0].body.line, t.lines[0]);
+  const keptBody = item(kept, 0).body;
+  assert.ok(isRecord(keptBody), "the kept line's request");
+  assert.deepEqual(keptBody.line, item(t.lines, 0));
   const p = world();
   await p.go({ step: "signout" });
   assert.deepEqual(p.store.of("signintracekeep"), [], "control: nothing kept off a test instance");
