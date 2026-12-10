@@ -8,10 +8,33 @@ import { REGISTERED } from "./register-owners.mjs";
 import { linkSweepOps } from "../../../src/link-sweep/index.mjs";
 
 const { OPS, SESSION_OPS, NEEDS, UNATTENDED_BY_DECISION, ACT_GATE, PLAN_RUN_SCOPE } = O;
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v));
+/** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
+/** A spec as the test compares it, or a drifted copy of one: any member may be missing.
+ *  @typedef {{readonly classes?: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating?: boolean}} SpecLike */
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** @param {string} op @returns {OpSpec} */
+const specOf = (op) => must(OPS[op], op);
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The member `k` of an answer; undefined where it is no object. @param {unknown} v @param {string} k @returns {unknown} */
+const at = (v, k) => (isAnswer(v) ? v[k] : undefined);
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @type {Array<[string, List]>} every export that is an array, in the namespace's order */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
+/** @param {string} op */
 const listsHolding = (op) => LISTS.filter(([, list]) => list.includes(op)).map(([name]) => name).sort();
-const plain = (spec) => ({ ...spec, ...(Array.isArray(spec.classes) ? { classes: [...spec.classes] } : {}),
-                           ...(Array.isArray(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
+/** @param {SpecLike} spec */
+const plain = (spec) => ({ ...spec, ...(isList(spec.classes) ? { classes: [...spec.classes] } : {}),
+                           ...(isList(spec.machineClasses) ? { machineClasses: [...spec.machineClasses] } : {}) });
 const MEMBER_PROBE = ["admin", "member", "probe"];
 const SESSION_ONLY = { classes: ["admin", "member"], machineClasses: [], mutating: false };
 const PUBLIC = { classes: null, mutating: false };
@@ -42,16 +65,19 @@ const R6_T23 = {
   publicread:          { spec: PUBLIC, like: "publishedmanifest", needs: undefined, lists: [] },
 };
 const ALL = { ...R10, ...R6_T23 };
-const PUBLIC_OPS = Object.keys(ALL).filter((op) => ALL[op].spec.classes === null);
-const SESSION_REACHED = Object.keys(ALL).filter((op) => ALL[op].spec.classes !== null);
+const PUBLIC_OPS = Object.entries(ALL).filter(([, row]) => row.spec.classes === null).map(([op]) => op);
+const SESSION_REACHED = Object.entries(ALL).filter(([, row]) => row.spec.classes !== null).map(([op]) => op);
 
 /* The stamps each list confers at the door (control-plane reads the lists): `viewer` for the action layer's reads, the
    draft's read and the notices' act and reads; `proposedBy` for the draft (case-authoring R39, as `templatepropose`'s
    `proposer`); `by` for the two acts an owner performs on a notice. A public read's list stamps nothing. */
+/** @type {{readonly [list: string]: readonly string[]}} */
 const STAMPS = { ACTION_LAYER_READS: ["viewer"], WHAT_CHANGED_PROPOSAL_ACTIONS: ["proposedBy", "viewer"],
                  WHAT_CHANGED_READS: ["viewer"], NETWORK_NOTICES_ACTIONS: ["viewer"], NETWORK_NOTICES_READS: ["viewer"],
                  NETWORK_NOTICES_BY: ["by"], NETWORK_NOTICES_PUBLIC_READS: [] };
+/** @param {string} op */
 const stampsOf = (op) => [...new Set(listsHolding(op).flatMap((l) => STAMPS[l] ?? []))].sort();
+/** @type {{readonly [op: string]: readonly string[]}} */
 const R10_STAMPS = { escalationreasondraft: ["viewer"], whatchangedpropose: ["proposedBy", "viewer"],
                      whatchangeddrafts: ["viewer"], sweeps: ["viewer"], noticeprepare: ["by", "viewer"],
                      noticepost: ["by", "viewer"], notices: ["viewer"], directorysubmission: ["viewer"],
@@ -61,12 +87,12 @@ test("R10, R2: OPS holds a spec for each op T23 adds — escalationreasondraft a
   assert.equal(Object.keys(R10).length, 10);
   for (const [op, want] of Object.entries(ALL)) {
     assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
-    assert.deepEqual(plain(OPS[op]), want.spec, op);
-    if (want.like) assert.deepEqual(plain(OPS[op]), plain(OPS[want.like]), `${op} as ${want.like}`);
+    assert.deepEqual(plain(specOf(op)), want.spec, op);
+    if ("like" in want && want.like) assert.deepEqual(plain(specOf(op)), plain(specOf(want.like)), `${op} as ${want.like}`);
     assert.ok(!JSON.stringify(OPS[op]).includes('"ai"'), op);
   }
   /* The draft reaches an agent credential by its scope alone: member admitted, no machineClasses, no bearer fence. */
-  assert.ok(OPS.whatchangedpropose.classes.includes("member") && !("machineClasses" in OPS.whatchangedpropose)
+  assert.ok(must(specOf("whatchangedpropose").classes, "whatchangedpropose's classes").includes("member") && !("machineClasses" in specOf("whatchangedpropose"))
             && !O.GOVERNANCE_ACTIONS.includes("whatchangedpropose") && !O.IDENTITY_ACTIONS.includes("whatchangedpropose"));
   /* Negative controls: the whole-spec comparison sees a drifted class, fence or mutation. */
   assert.notDeepEqual(plain({ ...OPS.noticepost, machineClasses: ["admin"] }), R10.noticepost.spec);
@@ -75,13 +101,16 @@ test("R10, R2: OPS holds a spec for each op T23 adds — escalationreasondraft a
 });
 
 test("R10, R2: no machine class, agent credential or operator token reaches a notice op — machineClasses [] on each, so every bearer (admin, member, probe, daemon) is refused and only a session's kind is admitted", () => {
-  const admitsBearer = (op, cls) => Array.isArray(OPS[op].classes)
-    && (Array.isArray(OPS[op].machineClasses) ? OPS[op].machineClasses : OPS[op].classes).includes(cls);
+  /** @param {string} op @param {string} cls */
+  const admitsBearer = (op, cls) => {
+    const { classes, machineClasses } = specOf(op);
+    return isList(classes) && (isList(machineClasses) ? machineClasses : classes).includes(cls);
+  };
   for (const op of ["noticeprepare", "noticepost", "notices", "directorysubmission"]) {
-    assert.deepEqual([...OPS[op].machineClasses], [], op);
+    assert.deepEqual([...must(specOf(op).machineClasses, `${op}'s machineClasses`)], [], op);
     for (const cls of ["admin", "member", "probe", "daemon"]) assert.equal(admitsBearer(op, cls), false, `${op}: ${cls}`);
     /* An agent credential is admitted only to an op a member reaches with no machineClasses (R2): not these. */
-    assert.ok("machineClasses" in OPS[op], op);
+    assert.ok("machineClasses" in specOf(op), op);
   }
   /* Negative control: an op without the fence admits a bearer. */
   assert.equal(admitsBearer("whatchangedpropose", "probe"), true);
@@ -106,7 +135,7 @@ test("R10, R3: each session-reached op T23 adds is in SESSION_OPS.member and SES
     }
     assert.equal(ACT_GATE.needs(op), want.needs ?? null, op);
     /* contribute exactly for every mutating op a member's session reaches */
-    assert.equal(NEEDS[op] === "contribute", OPS[op].mutating && SESSION_OPS.member.has(op), op);
+    assert.equal(NEEDS[op] === "contribute", specOf(op).mutating && SESSION_OPS.member.has(op), op);
     assert.ok(!Object.hasOwn(UNATTENDED_BY_DECISION, op), op);
   }
   /* Negative control: escalationstatus, whose shape escalationreasondraft takes, has no row, so the row is R10's own. */
@@ -125,7 +154,7 @@ test("R10, R4: the act lists name each of T23's ops, so its stamps are named —
   assert.deepEqual([...O.WHAT_CHANGED_PROPOSAL_ACTIONS], ["whatchangedpropose"]);
   assert.deepEqual([...O.WHAT_CHANGED_READS], ["whatchangeddrafts"]);
   assert.deepEqual([...O.LINK_SWEEP_READS], ["sweeps"]);
-  assert.equal(O.MONITORING_READS, undefined);
+  assert.equal(new Map(Object.entries(O)).get("MONITORING_READS"), undefined);
   assert.deepEqual([...O.NETWORK_NOTICES_ACTIONS], ["noticepost"]);
   assert.deepEqual([...O.NETWORK_NOTICES_READS], ["noticeprepare", "notices", "directorysubmission"]);
   assert.deepEqual([...O.NETWORK_NOTICES_BY], ["noticeprepare", "noticepost"]);
@@ -164,13 +193,13 @@ test("R10, R6 (N506, K1207): sweeps is declared for link-sweep's map — every o
     assert.ok(Object.hasOwn(OPS, op), `${op} has no spec`);
     assert.ok(op === "sweeps" || declared.includes(op), `${op}: neither R10's sweeps nor declared by link-sweep`);
   }
-  assert.deepEqual(plain(OPS.sweeps), R10.sweeps.spec);
+  assert.deepEqual(plain(specOf("sweeps")), R10.sweeps.spec);
   for (const op of declared.filter((o) => served.includes(o))) {
-    assert.equal(OPS[op].mutating, REGISTERED["link-sweep"][op].mutating, op);
+    assert.equal(specOf(op).mutating, at(REGISTERED["link-sweep"]?.[op], "mutating"), op);
     assert.ok(SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op), `${op} is not in both session sets`);
   }
   assert.deepEqual([...O.LINK_SWEEP_READS].sort(), ["sweeps"]);
-  assert.ok(served.filter((op) => !OPS[op].mutating).includes("sweeps"));
+  assert.ok(served.filter((op) => !specOf(op).mutating).includes("sweeps"));
   /* Negative control: a map that serves an op with no spec is seen. */
   const unspecified = [...served, "sweepretry"].filter((op) => !Object.hasOwn(OPS, op));
   assert.deepEqual(unspecified, ["sweepretry"]);
