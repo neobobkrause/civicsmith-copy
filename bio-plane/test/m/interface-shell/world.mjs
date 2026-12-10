@@ -8,7 +8,20 @@ import { storeWorld, WORLD_FOUNDER_HANDLE, WORLD_PASSWORD } from "../store-reque
 export { storeWorld, WORLD_FOUNDER_HANDLE, WORLD_PASSWORD };
 import { sha256HexSync } from "../../../src/record-grammar/index.mjs";
 
-/** A fresh world, with `handle` signed in (an administrator unless `admin: false`; the founder when `founder: true`). Answers `{world, me}`. */
+/* `world` (store-request's `storeWorld()`) and `me` (its `signIn`'s member) are left unstated below, as are the answers made of them:
+   store-request states no kind of either yet. `options` of `bootAs` is `boot`'s, which the harness states no kind of yet. */
+
+/**
+ * @typedef {Object} InWorldOptions
+ * @property {string | undefined} [handle] the member signed in ("rosa")
+ * @property {boolean | undefined} [admin] an administrator (true)
+ * @property {readonly string[] | null | undefined} [capabilities] the member's capabilities (null: signIn's own)
+ * @property {boolean | undefined} [founder] the world's founder signed in instead of `handle` (false)
+ */
+/**
+ * A fresh world, with `handle` signed in (an administrator unless `admin: false`; the founder when `founder: true`). Answers `{world, me}`.
+ * @param {InWorldOptions} [options]
+ */
 export async function inWorld({ handle = "rosa", admin = true, capabilities = null, founder = false } = {}) {
   const world = await storeWorld();
   /* the founder is the team's one active administrator from the claim; an administrator `signIn` adds is proposed, and the acts of instance-setup and
@@ -32,7 +45,12 @@ export function doorAs(world, me) {
   return { door: counted(b.door), session: b.session, now: b.now ?? world.now() };
 }
 
-/** `n` open obligations in `me`'s queue, by `n` real `checkrequest` acts of `me` on a project they start. Answers the queue's items. */
+/**
+ * `n` open obligations in `me`'s queue, by `n` real `checkrequest` acts of `me` on a project they start. Answers the queue's items.
+ * @param world
+ * @param me
+ * @param {number} n
+ */
 export async function obligations(world, me, n) {
   const project = await world.recipes.project(me, "Stormwater");
   for (let i = 0; i < n; i++) await me.act("checkrequest", { body: { target: project, member: me.member, note: "Check " + (i + 1) } });
@@ -43,13 +61,22 @@ export async function obligations(world, me, n) {
 export const passwordOf = (world, me) => (me.handle === WORLD_FOUNDER_HANDLE ? world.password : world.__passwords.get(me.handle));
 
 /** `me`'s session idle for `minutes`, as the store reads it: a seeded `last_active` on the session's own row (the store counts idle from the
- *  instance clock, `env.BIO_NOW_MS`, which the world pins; op-tables §5.4). An own device locks at 30 minutes (credentials R65). */
+ *  instance clock, `env.BIO_NOW_MS`, which the world pins; op-tables §5.4). An own device locks at 30 minutes (credentials R65).
+ * @param world
+ * @param me
+ * @param {number} minutes
+ * @returns {void}
+ */
 export function idleFor(world, me, minutes) {
   world.sql.exec("UPDATE sessions SET last_active = ? WHERE token_sha = ?", world.now() - minutes * 60 * 1000, sha256HexSync(me.token));
 }
 
 /** The interface in `language` as the team's translator keeps it: the language offered, the founder granted it, each `[key, text]` adopted, and
- *  `me` reading that language. Answers the words the store then holds in it. `me` must be the founder. */
+ *  `me` reading that language. Answers the words the store then holds in it. `me` must be the founder.
+ * @param me
+ * @param {string} language
+ * @param {ReadonlyArray<readonly [string, string]>} pairs each `[key, text]`
+ */
 export async function translated(me, language, pairs) {
   await me.act("grouplanguagesset", { body: { languages: [language] } });
   await me.act("translationgrant", { body: { member: me.member, language } });
