@@ -802,9 +802,9 @@ async function grantAdmit(env, url, op, spec, token) {
     method: "POST", body: JSON.stringify({ token, op: own ? AI_GRANT_OPS[0] : op, write: own ? false : spec.mutating }) })));
   if (!out.answered) return { silent: { op: "aigrantadmit", correlation: out.correlation } };
   const g = objectOf(out.result) ?? {};
-  /* credentials' live grant always names its viewer (`aiGrantAdmit`) */
-  if (g.ok === true && typeof g.viewer === "string") return { caller: { cls: "ai", viaSession: false, member: null, viewer: null, identity: null, rights: null,
-    caps: null, aiCred: { tokenId: "grant", principal: g.viewer, grant: token },
+  /* a held grant (`ok: true`) admits, its viewer handed on as credentials answers it (unstated: credentials states no kind for it) */
+  if (g.ok === true) return { caller: { cls: "ai", viaSession: false, member: null, viewer: null, identity: null, rights: null,
+    caps: null, aiCred: { tokenId: "grant", principal: unstated(g.viewer), grant: token },
     storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
   return g.reason === "GRANT_OP_REFUSED" ? { refusal: { status: 403, body: g } } : {};
 }
