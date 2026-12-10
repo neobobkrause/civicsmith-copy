@@ -11,12 +11,23 @@ import { acquireTimingsOf } from "../../../src/store-assembly/acquire-timings.mj
 import { extractionOf } from "../../../src/extraction/index.mjs";
 export { default } from "../../../src/plane/index.mjs";
 
+/** A value the code below calls a member of: null or absent, it throws the `TypeError` reading a member of either threw.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => { if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (${what})`); return v; };
+/** A real pause of `ms` milliseconds. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** @param {ArrayBuffer} buf */
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** @param {Uint8Array} bytes */
 const sha = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+/** @param {unknown} v @param {number} [status] */
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 export class Held extends Store {
+  /** @type {unknown[]} what the reading owner's double was asked, with the instant */
   readHeldCalls = [];
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/l75/")) return super.fetch(req);
@@ -27,10 +38,12 @@ export class Held extends Store {
       const n = Number(url.searchParams.get("n")), mib = Number(url.searchParams.get("mib"));
       const whole = new Uint8Array(mib * 1024 * 1024);
       for (let i = 0; i < whole.length; i += 65536) crypto.getRandomValues(whole.subarray(i, Math.min(i + 65536, whole.length)));
-      const size = Math.ceil(whole.length / n), parts = [];
+      const size = Math.ceil(whole.length / n);
+      /** @type {string[]} */
+      const parts = [];
       for (let at = 0; at < whole.length; at += size) {
         const p = whole.slice(at, at + size), d = await sha(p);
-        await ev.put(d, p); parts.push(d);
+        await present(ev, "ev").put(d, p); parts.push(d);
       }
       return json({ sha: await sha(whole), parts, bytes: whole.length });
     }
@@ -42,7 +55,7 @@ export class Held extends Store {
     }
     if (step === "state") {
       const d = url.searchParams.get("sha");
-      return json({ pending: pendingOf(ctx).list(), whole: !!(await ev.head(d)), alarm: await ctx.storage.getAlarm(), now: Date.now(),
+      return json({ pending: pendingOf(ctx).list(), whole: !!(await present(ev, "ev").head(d)), alarm: await ctx.storage.getAlarm(), now: Date.now(),
                     readHeld: this.readHeldCalls });
     }
     if (step === "hang") {
@@ -54,12 +67,14 @@ export class Held extends Store {
     if (step === "ocr") {
       /* R77 (fix round 5, B38): an `ocr` entry due now whose passes take `ms` each (the OCR member's 24 pages), 3 passes; the times each pass began are read back */
       const d = url.searchParams.get("sha"), ms = Number(url.searchParams.get("ms") || 2000);
+      /** @type {number[] | undefined} the instants the passes began */
       this.passes = [];
       // fixtures-own: synthetic the OCR owner is a timed driver: each pass takes `ms` and the third ends the row; the figures under test are the times the plane ran the passes, not what the reader answers
       extractionOf(ctx).readHeld = async (a) => {
-        this.passes.push(Date.now());
-        await new Promise((r) => setTimeout(r, ms));
-        return { ok: true, read: true, owed: this.passes.length < 3, why: this.passes.length < 3 ? "READING_HELD" : undefined };
+        present(this.passes, "this.passes").push(Date.now());
+        await pause(ms);
+        return { ok: true, read: true, owed: present(this.passes, "this.passes").length < 3, why: present(this.passes, "this.passes").length < 3 ? "READING_HELD" : undefined };
+
       };
       return json({ owed: await pendingOf(ctx).owe({ kind: "ocr", sha: d }), at: Date.now() });
     }
