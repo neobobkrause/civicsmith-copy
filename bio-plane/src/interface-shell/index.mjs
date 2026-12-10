@@ -20,8 +20,9 @@ import { shellProgram } from "./browser.mjs";
    (`ScreenFn`), and no more. */
 /**
  * A screen's or the guide's own function (R21 1.): self-contained, serialised by its text, and called in the page by
- * the browser program with the values it makes; this module never calls it.
- * @typedef {(...args: never[]) => unknown} ScreenFn
+ * the browser program (`browser.mjs`) with the values it makes (the kit, the view, an element), which it hands as values of no
+ * stated kind; index.mjs never calls it.
+ * @typedef {(...args: unknown[]) => unknown} ScreenFn
  */
 /**
  * A word a screen or the guide may draw (R21 1., R5, R70): a key of `setup-words`' list (or the shell's), or the
