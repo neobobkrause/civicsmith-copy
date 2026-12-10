@@ -21,7 +21,12 @@ const WITH = { ...ACTION, correspondence: [ACTION.correspondence[0], { ...ACTION
   entries: [{ ord: 2 }, { ord: 3 }] };
 const plane = (over = {}) => ({ ...DATA_PLANE, action: ok(WITH), affordances: ok(VOC), heldcaptures: HELD, actioncorrespond: ok({}), ...over });
 /** The fields the last `actioncorrespond` sent, but its op and reason. @param {Page} p @returns {{[name: string]: string}} */
-const sentOf = (p) => Object.fromEntries(Object.entries(last(p, "actioncorrespond").query).filter(([k]) => k !== "op" && k !== "reason"));
+const sentOf = (p) => {
+  /** @type {{[name: string]: string}} */
+  const sent = {};
+  for (const [k, v] of Object.entries(last(p, "actioncorrespond").query)) if (k !== "op" && k !== "reason") sent[k] = v;
+  return sent;
+};
 /** Each option of the choice `id`: its value and its text, trimmed. @param {Page} p @param {string} id @returns {[string | null, string][]} */
 const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map(/** @param {Element} o @returns {[string | null, string]} */ (o) => [o.getAttribute("value"), o.textContent.trim()]);
 

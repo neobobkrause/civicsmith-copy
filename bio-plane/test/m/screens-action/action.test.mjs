@@ -139,10 +139,13 @@ test("R12: the pressure marks from pressurefor are drawn with where each arrived
 test("R12: the marks are paged by `after`: the next page is read from the cursor until none follows", async () => {
   /** A mark on this action's reply `ord`, its note `note`, as `pressurefor` lists one. @param {number} ord @param {string} note */
   const mark = (ord, note) => ({ arrived: { action: ACTION_ID, ord }, project: PROJECT, kind: "other", note, by: "member:mai", at: "2026-10-04T09:00:00Z" });
-  const pages = { undefined: { ...PRESSURE, items: [mark(2, "first page")], truncated: true, cursor: `${ACTION_ID}#2` },
-    [`${ACTION_ID}#2`]: { ...PRESSURE, items: [mark(3, "second page")], truncated: true, cursor: `${ACTION_ID}#3` },
-    [`${ACTION_ID}#3`]: { ...PRESSURE, items: [mark(4, "third page")], truncated: false, cursor: null } };
-  const p = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: (/** @type {PageRequest} */ r) => ok(pages[r.query.after]) });
+  /** @typedef {Readonly<{arrived: Readonly<{action: string, ord: number}>, project: string, kind: string, note: string, by: string, at: string}>} Mark
+      @typedef {Readonly<{ok: boolean, items: readonly Mark[], limit: number, truncated: boolean, cursor: string | null}>} MarksPage */
+  /** Each page of marks by the `after` it is read with (none for the first). @type {Map<string | undefined, MarksPage>} */
+  const pages = new Map([[undefined, { ...PRESSURE, items: [mark(2, "first page")], truncated: true, cursor: `${ACTION_ID}#2` }],
+    [`${ACTION_ID}#2`, { ...PRESSURE, items: [mark(3, "second page")], truncated: true, cursor: `${ACTION_ID}#3` }],
+    [`${ACTION_ID}#3`, { ...PRESSURE, items: [mark(4, "third page")], truncated: false, cursor: null }]]);
+  const p = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: (/** @type {PageRequest} */ r) => ok(pages.get(r.query.after)) });
   for (const s of ["first page", "second page", "third page"]) assert.ok(text(p).includes(s), s);
   assert.deepEqual(p.byOp("pressurefor").map((r) => r.query.after), [undefined, `${ACTION_ID}#2`, `${ACTION_ID}#3`]);
 });

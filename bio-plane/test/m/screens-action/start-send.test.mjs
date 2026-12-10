@@ -12,6 +12,10 @@ import { OPS } from "../../../src/op-declarations/index.mjs";
 /** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
 /** @import { Element } from "../interface-shell/dom.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
+/** A draft as `draft` makes one, with the approvals and the sending a test records on it.
+    @typedef {Readonly<{filing: string, form: string, purpose: string, label: string, at: string,
+      approval: Readonly<{approved_by: string, at: string, sha: string}> | null, second_approval: Readonly<{approved_by: string}> | null,
+      second_needed: boolean, signatories: readonly string[], voice: string, sending: Readonly<{ord: number, sent_on: string, reference: string}> | null}>} Draft */
 
 const STEP1 = `/app/start-send/${PLAN_ID}~opt-1`;
 const STEP2 = `/app/start-send/${ACTION_ID}`;
@@ -102,6 +106,7 @@ test("R3: 'Approve this text' is terminal: its dialog says approving fixes it an
 
 test("R3: where the project asks a second approval, the screen says it waits and offers filingsecondapprove, never the send; control: once given, the send", async () => {
   const waiting = draft({ approval: { approved_by: "member:dev", at: "x", sha: "s" }, second_needed: true });
+  /** @type {readonly Draft[]} */
   let drafts = [waiting];
   const p = await open(STEP2, { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)), filingsecondapprove: () => { drafts = [{ ...waiting, second_approval: { approved_by: "member:mai" } }]; return ok({}); } });
   said(p, "screen.start-send.waitsecond");
@@ -112,9 +117,11 @@ test("R3: where the project asks a second approval, the screen says it waits and
 });
 
 test("R3: 'I have sent it · record the sending' is outward and records the day, how and the office's reference; the screen then says it was sent", async () => {
+  /** @type {readonly Draft[]} */
   let drafts = [draft({ approval: { approved_by: "member:mai", at: "x", sha: "s" } })];
   const p = await open(STEP2, { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)),
-    filingrecordsent: () => { drafts = [{ ...drafts[0], sending: { ord: 1, sent_on: "2026-10-10", reference: "R-12" } }]; return ok({}); } });
+    filingrecordsent: () => { const recorded = drafts[0]; assert.ok(recorded, "the approved draft");
+      drafts = [{ ...recorded, sending: { ord: 1, sent_on: "2026-10-10", reference: "R-12" } }]; return ok({}); } });
   const b = button(p, "filingrecordsent");
   assert.ok(b.textContent.includes(W("screen.start-send.recordsent")));
   assert.ok(b.querySelector("svg use[href$='#i-outward']"), "outward mark");

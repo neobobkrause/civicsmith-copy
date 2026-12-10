@@ -10,7 +10,7 @@ import { SCREENS, open, main, text, ops, press, last, ok, refusedIn, button, bes
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
 import { writingHelpDraftHeld } from "../wizard-scripts/fixtures.mjs";
-/** @import { Page, PageRequest, PlaneEntry } from "../interface-shell/harness.mjs" */
+/** @import { Page, PageRequest, PlaneEntry, PlaneAnswer } from "../interface-shell/harness.mjs" */
 /** @import { Element } from "../interface-shell/dom.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
@@ -21,7 +21,7 @@ const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 /** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 /** A refusal as an owner answers it, with the fields of its own answer.
-    @param {string} code @param {Readonly<{[member: string]: unknown}>} [extra] */
+    @param {string} code @param {Readonly<{[member: string]: unknown}>} [extra] @returns {PlaneAnswer} */
 const refusedWith = (code, extra = {}) => ({ status: 200, json: { ok: true, result: { ok: false, reason: code, code, ...extra } } });
 const APPROVED = { approved_by: "member:mai", at: "2026-10-10T09:00:00Z", sha: "s" };
 /** The slot drawn beside the act button `b`. @param {Page} p @param {Element} b */
