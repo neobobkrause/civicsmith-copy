@@ -3591,6 +3591,16 @@ export class Actions {
   /* R25 (T45): what T45 adds to the read: the gate's ground and its disclosures (R74–R76, R8 (d)), the addressing
      (R9's press holder and venue delivery point, R77–R79), receipt, reply owed and responses (R80–R83, R85, R86, R94),
      the scope and promises (R87, R88), and recognition's basis (R93). Each derived on read, never written. */
+  /** R9 (T45): the venue's delivery point as the read answers it: the venue fact's value and citation (null when it
+   *  states none) and the sentence saying it is where the action is delivered, never the addressee.
+   *  @typedef {{ value: string, citation: string | null, says: string }} DeliveryPoint */
+  /** R93: what a recognition rests on, as the read answers it: `compliant`, `success`, or `promise_only` with its
+   *  sentence's key and words (R99).
+   *  @typedef {{ basis: "compliant" } | { basis: "success" }
+   *            | { basis: "promise_only", key: ActionsWordKey, says: string }} RecognitionBasis */
+  /** The two members the read answers only where they apply: `delivery_point` beside an office addressee whose kind's
+   *  venue states one (R9), `recognition_basis` for a kind the view marks `shape: recognition` (R93); absent otherwise.
+   *  @typedef {{ delivery_point?: DeliveryPoint, recognition_basis?: RecognitionBasis }} T45Stated */
   #t45Read(id, fm, viewer, ledger) {
     const dets = this.#legDeterminations(fm, viewer);
     const live = dets.filter(({ d }) => d.live !== false && !d.superseded_by);
@@ -3601,7 +3611,7 @@ export class Actions {
       ORDER BY seq`, id, field).map((r) => { let v = null; try { v = JSON.parse(r.value); } catch { v = null; }
         return { seq: r.seq, value: v, ...(r.reason !== null ? { reason: r.reason } : {}), by: r.by, at: r.at }; });
     const owed = fm.reply_owed === false ? false : true;
-    const out = {
+    const block = {
       /* R8 (d): the live noncompliant determinations a breach action rests on, beside any override. */
       breach_rests_on: live.filter(({ d }) => !d.void && Actions.#noncompliant(d)).map(({ id: x }) => x),
       disclosures: this.#disclosures(fm, live, id),
@@ -3633,6 +3643,8 @@ export class Actions {
       scope: this.records.scopeOf(id),
       promises: this.records.promisesOf(id),
     };
+    /** @type {typeof block & T45Stated} the block, and the two members stated on it below where they apply */
+    const out = block;
     /* R9 (T45): the venue's delivery point beside an office addressee, where the profile's venue for the kind states one. */
     const facts = kindEntry && kindEntry.venue && Array.isArray(kindEntry.venue.facts) ? kindEntry.venue.facts : [];
     const dp = facts.find((f) => f && f.fact === "delivery_point");
