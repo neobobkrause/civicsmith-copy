@@ -10,12 +10,18 @@ export const PARTS = Object.freeze({
   },
   /** A read made as the screen draws, once per key: its outcome, in R10's four states, kept in the screen's memory
    *  (`view.ui.later`) and drawn on arrival. A refusal (the plane's `ok: false` or explore's `refused`) is `failed`. */
+  /**
+   * @param {string} key the read's key in the screen's memory, written out
+   * @param {string} op the op, written out
+   * @param {{[member: string]: unknown}} [o] the request, its members written out
+   */
   later(cs, view, key, op, o) {
     const L = view.ui.later || (view.ui.later = {});
     const q = JSON.stringify(o || {});
     if (!L[key] || L[key].q !== q) {
       L[key] = { q, state: "loading", value: null, refusal: null };
-      const settle = (x) => { L[key] = Object.assign({ q }, x); cs.set("later", L); };
+      /** @param {{state: string, value: unknown, refusal: {code: string, words: string} | null}} x the outcome, in R10's states */
+      const settle = (x) => { L[key] = { q, state: x.state, value: x.value, refusal: x.refusal }; cs.set("later", L); };
       cs.call(op, o || {}).then((a) => {
         const r = a && typeof a === "object" && a.result !== undefined ? a.result : a;
         const bad = !a || a.ok === false || (r && typeof r === "object" && (r.ok === false || typeof r.refused === "string"));
@@ -39,11 +45,20 @@ export const PARTS = Object.freeze({
     return named || text(c.name) || text(c.label) || text(c.office) || text(c.description);
   },
   /** A word as plain text for a record or a request body, not for the page: `cs.w` escapes it as HTML, this undoes that. */
+  /**
+   * @param {string} key a word key
+   * @param {{[name: string]: unknown}} [fills] the word's fills, their names written out
+   */
   plain(cs, key, fills) {
-    return cs.w(key, fills).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+    return cs.w(key, fills).replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
   },
   /** B14 (K4259): a section that is itself the read of a registry act the design draws as a section, not a button (`instance`,
    *  `progression`): the section carries the act in `data-act`, as the design's `sec(…, {act})` does. Answers HTML. */
+  /**
+   * @param {string} html the section, as the kit draws it
+   * @param {string} op the act's op, written out
+   * @returns {string} the section's HTML
+   */
   actSec(html, op) {
     return String(html).replace(/^<section class="cs-section"/, '<section class="cs-section" data-act="' + String(op).replace(/[^a-z]/g, "") + '"');
   },
@@ -54,6 +69,7 @@ export const PARTS = Object.freeze({
     const held = (k) => typeof k === "string" && cs.w(k) !== cs.esc(k);
     const draw = (x) => {
       if (!(x !== null && typeof x === "object" && !Array.isArray(x) && held(x.key))) return cs.w("state.undetermined", { reason: { html: cs.w("people.why.owner_settle_validity") } });
+      /** @type {{[name: string]: unknown}} */
       const vars = {};
       for (const [n, v] of Object.entries(x.vars && typeof x.vars === "object" ? x.vars : {})) vars[n] = v !== null && typeof v === "object" && typeof v.key === "string" ? { html: draw(v) } : v;
       return cs.w(x.key, vars);
@@ -68,6 +84,7 @@ export const PARTS = Object.freeze({
    *  screen's own read (`view.data.docs`); while it says `truncated` with a `next`, the following page is read by that cursor (1000 rows,
    *  `extra` being the screen's own filter, e.g. `{project}`), twice at most, each kept in `view.ui.later` and drawn on arrival. Answers
    *  `{ rows, more }`: every row read so far, and whether documents remain unread (the bound kept, or a page that did not answer). */
+  /** @param {{[member: string]: unknown}} [extra] the screen's own filter, its members written out */
   docsAll(cs, view, extra) {
     const d = view.data && view.data.docs;
     const first = d && d.state === "ok" && d.value && Array.isArray(d.value.held) ? d.value : null;
@@ -83,7 +100,8 @@ export const PARTS = Object.freeze({
       const q = JSON.stringify(query);
       if (!L[key] || L[key].q !== q) {
         L[key] = { q, state: "loading", value: null };
-        const settle = (x) => { L[key] = Object.assign({ q }, x); cs.set("later", L); };
+        /** @param {{state: string, value: unknown}} x the page's outcome */
+        const settle = (x) => { L[key] = { q, state: x.state, value: x.value }; cs.set("later", L); };
         cs.call("heldcaptures", { query }).then((a) => {
           const r = a && typeof a === "object" && a.result !== undefined ? a.result : a;
           const good = a && a.ok !== false && r && typeof r === "object" && r.ok !== false && Array.isArray(r.held);
@@ -104,15 +122,16 @@ export const PARTS = Object.freeze({
    *  are two or more documents) narrows the choice by title on the page, reading nothing more. With none, the choice's empty state is
    *  drawn and nothing is sent. The passage on the document is the whole document until the page lets a member select its words. The
    *  digests shown are kept in `view.ui["docshown:" + id]` for the passage picker of the same choice. */
+  /** @param {string} id the choice's id, written out */
   docChoice(cs, view, id, o) {
     const d = view.data && view.data.docs;
     o = o || {};
     if (d && d.state === "failed") return cs.state("docs", view, () => "");
-    const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+    const plain = (t) => String(t).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
     const all = this.docsAll(cs, view, o.query);
     const held = all.rows.filter((r) => r && r.capture && typeof r.capture.sha256 === "string" && r.capture.sha256);
     /* R34 (K5148): `newest` lists the documents newest first (a screen with no project of its own, Explore); a stable sort keeps the owner's order within a day */
-    const rows = o.newest ? held.map((r, i) => [r, i]).sort((a, b) => String(b[0].collected_since || "").localeCompare(String(a[0].collected_since || "")) || a[1] - b[1]).map((x) => x[0]) : held;
+    const rows = o.newest ? held.map((r, /** @type {number} */ i) => [r, i]).sort((a, b) => String(b[0].collected_since || "").localeCompare(String(a[0].collected_since || "")) || a[1] - b[1]).map((x) => x[0]) : held;
     const here = typeof o.project === "string" ? o.project : "";
     const ordered = here ? rows.filter((r) => r.project === here).concat(rows.filter((r) => r.project !== here)) : rows;
     const titleOf = (r) => (typeof r.title === "string" && r.title ? r.title : plain(cs.w("screen.held.untitled")));
@@ -151,11 +170,19 @@ export const PARTS = Object.freeze({
   },
   /** R23, R34, C59: a choice with nothing to choose from (none held), drawn under its own label in a slot of its own, so the empty state is never taken for
    *  the sentence of the control before it. Answers HTML. */
+  /**
+   * @param {string} id the choice's id, written out
+   * @param {string} labelKey the choice's label, a word key
+   */
   emptyChoice(cs, id, labelKey) {
     return `<div class="cs-field" data-empty="${cs.esc(id)}"><p class="mk-small"><b>${cs.w(labelKey)}</b></p><p class="cs-state" data-state="empty">${cs.w("state.empty")}</p></div>`;
   },
   /** R34, C59: the passage the member chose: the chosen document's digest and, when she selected words in `wordsId`'s picker, the extent of
    *  the first unit selected (a unit's extent is `content`'s own), else the whole document; null with no document chosen. */
+  /**
+   * @param {string} id the document choice's id, written out
+   * @param {string} [wordsId] the words picker's id, written out
+   */
   chosen(cs, id, wordsId) {
     const s = String(cs.value(id) || "").trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(s)) return null;
@@ -172,6 +199,10 @@ export const PARTS = Object.freeze({
    *  selection (`wordsId` + the first 12 of its digest, as `chosen` reads it). A document with no reading, or whose reading cannot be read, says
    *  why the words are not there (`retrieval.notread.not_extracted`, the design's own sentence for a capture nothing has read), never
    *  "Nothing here" and never "Could not read this". `later` is `PARTS.later`. With no document held, nothing (the document choice says so). */
+  /**
+   * @param {string} docId the document choice's id, written out
+   * @param {string} wordsId the words picker's id, written out
+   */
   passagePick(cs, view, docId, wordsId, later) {
     const rows = this.docsAll(cs, view).rows;
     const shown = view.ui && view.ui["docshown:" + docId];
@@ -197,6 +228,7 @@ export const PARTS = Object.freeze({
   },
   /** A record id drawn as a reference to its screen (interface-shell R16): a person or organisation the record follows
    *  opens `person`, a document, capture, question or project its own; anything else carries its card only. */
+  /** @param {string} [kind] the reference's kind, written out */
   refOf(cs, id, label, facts, kind) {
     const s = String(id || "");
     const k = kind || (/^ENT-/.test(s) ? "person" : /^[0-9a-f]{64}$/.test(s) ? "capture" : /^(INFO|INF)-/.test(s) ? "document"
@@ -205,24 +237,32 @@ export const PARTS = Object.freeze({
   },
   /** A record document's front matter: its top-level scalars, and its `references` as `{target, rel, status}`. */
   front(text) {
+    /** @type {{refs: {[field: string]: string}[], [field: string]: unknown}} */
     const out = { refs: [] };
     if (typeof text !== "string") return out;
-    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0];
-    let inRefs = false, cur = null;
+    // A split answers at least one piece: the head is always there.
+    const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0] ?? "";
+    let inRefs = false;
+    /** @type {{[field: string]: string} | null} */
+    let cur = null;
     for (const line of head.split("\n")) {
       if (/^references:\s*$/.test(line)) { inRefs = true; continue; }
       if (inRefs && /^\s+-\s*/.test(line)) { cur = {}; out.refs.push(cur); }
       if (inRefs && /^\s+/.test(line) && cur) {
         const m = /^\s+(?:-\s*)?(\w+):\s*(.*)$/.exec(line);
-        if (m) cur[m[1]] = m[2].trim();
+        // The field and its value are the pattern's two groups, which always take part in a match.
+        if (m) cur[m[1] ?? ""] = (m[2] ?? "").trim();
         continue;
       }
       inRefs = false;
       const m = /^(\w+):\s*(.*)$/.exec(line);
       if (m) {
-        let v = m[2].trim();
-        try { if (v.startsWith("\"")) v = JSON.parse(v); } catch { /* the raw value is kept */ }
-        out[m[1]] = v;
+        // The field and its value are the pattern's two groups, which always take part in a match.
+        const said = (m[2] ?? "").trim();
+        /** @type {unknown} */
+        let v = said;
+        try { if (said.startsWith("\"")) v = JSON.parse(said); } catch { /* the raw value is kept */ }
+        out[m[1] ?? ""] = v;
       }
     }
     return out;
@@ -244,6 +284,11 @@ export const PARTS = Object.freeze({
    *  node a reference with its kind's word and a control to make it the centre, each step with its word, grade and
    *  citation. `o`: `{names, groupOf(kind), trail, act}`; `act` names the op a node's control sends (or null: a plain link
    *  to Explore). No score, rank or "most connected" is drawn (K1486). */
+  /**
+   * @param {{names?: {[id: string]: unknown}, groupOf?: (kind: string) => unknown, trail?: unknown[], act?: string | null,
+   *   idonly?: {[id: string]: number}, words: {cited: string, declared: string, hunch: string, nosource: string, attached: string}}} o
+   *   the graph's options, their names written out (`words` holds word keys)
+   */
   graph(cs, g, o) {
     /* a read that answered nothing is a read that failed, never an empty graph (R18) */
     if (!g || !Array.isArray(g.nodes)) return `<p class="cs-state" data-state="failed" role="alert">${cs.w("state.failed", { reason: { html: cs.w("shell.noanswer") } })}</p>`;
@@ -260,15 +305,17 @@ export const PARTS = Object.freeze({
     const classOf = (st) => (hidden(st) ? "lead" : st.kind === "step_source" ? "step_source" : (o && o.groupOf && o.groupOf(st.kind)) || "ment");
     const adj = (id) => steps.filter((s) => s.from === id || s.to === id).map((s) => (s.from === id ? s.to : s.from));
     const ring1 = nodes.filter((n) => n.ring === 1).map((n) => n.id);
+    /** @type {{[id: string]: [number, number]}} */
     const pos = {}; pos[centre] = [CX, CY];
-    ring1.forEach((id, i) => { const t = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, ring1.length); pos[id] = [CX + R1 * Math.cos(t) * 1.5, CY + R1 * Math.sin(t) * 0.9]; });
-    ring1.forEach((p, i) => {
+    ring1.forEach((id, /** @type {number} */ i) => { const t = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, ring1.length); pos[id] = [CX + R1 * Math.cos(t) * 1.5, CY + R1 * Math.sin(t) * 0.9]; });
+    ring1.forEach((p, /** @type {number} */ i) => {
       const t = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, ring1.length);
       const kids = adj(p).filter((x) => x !== centre && !ring1.includes(x) && !pos[x] && nodes.some((n) => n.id === x));
-      kids.forEach((id, j) => { const a = t + (j - (kids.length - 1) / 2) * 0.55; pos[id] = [CX + R2 * Math.cos(a) * 1.25, CY + R2 * Math.sin(a) * 0.93]; });
+      kids.forEach((id, /** @type {number} */ j) => { const a = t + (j - (kids.length - 1) / 2) * 0.55; pos[id] = [CX + R2 * Math.cos(a) * 1.25, CY + R2 * Math.sin(a) * 0.93]; });
     });
-    nodes.forEach((n, i) => { if (!pos[n.id]) pos[n.id] = [60 + (i % 10) * 80, H - 30]; });
+    nodes.forEach((n, /** @type {number} */ i) => { if (!pos[n.id]) pos[n.id] = [60 + (i % 10) * 80, H - 30]; });
     /* R35: an ENT- node's kind word is its `entity_kind` (explore R25); a document and a payment keep their own */
+    /** @type {Record<string, string>} */
     const KIND_OF = { person: "person", office: "office", body: "org", institution: "org", movement: "org", program: "org", fund: "fund" };
     const thingOf = (id) => {
       if (/^(INFO|INF)-/.test(id)) return "doc";
@@ -282,23 +329,31 @@ export const PARTS = Object.freeze({
     const label = (id) => {
       const n = nodes.find((x) => x.id === id);
       const l = n && typeof n.label === "string" && n.label.trim() ? n.label : names[id];
-      return l || unnamed.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+      return l || unnamed.replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
     };
     const isUnnamed = (id) => { const n = nodes.find((x) => x.id === id); return !(n && typeof n.label === "string" && n.label.trim()) && !names[id]; };
     /* a card says what the thing is: a money trail and a payment, which the kit holds no kind word for, carry their kind as their fact (DEC-160) */
-    const plainOf = (t) => t.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]));
+    const plainOf = (t) => t.replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
     const tipOf = (id) => cs.w("connection.node.unnamed.tip", { kind: cs.w("connection.thing." + (thingOf(id) || "entity")) });
+    /**
+     * @param {string | null} t the thing's word, as `thingOf` answers it
+     * @param {number} r the node's radius
+     */
     const shape = (t, r) => (t === "person" ? `<circle r="${r}"/>` : t === "doc" ? `<path d="M${-r} ${-r * 0.85} h${r * 1.45} l${r * 0.55} ${r * 0.55} v${r * 1.15} h${-2 * r} z"/>`
       : t === "pay" ? `<path d="M0 ${-r} L${r} 0 L0 ${r} L${-r} 0 z"/>` : `<rect x="${-r}" y="${-r * 0.78}" width="${2 * r}" height="${1.56 * r}" rx="3"/>`);
-    const pairCount = {}, pairSeen = {};
+    /** @type {{[pair: string]: number}} */
+    const pairCount = {};
+    /** @type {{[pair: string]: number}} */
+    const pairSeen = {};
     const drawn = steps.filter((s) => pos[s.from] && pos[s.to]);
     drawn.forEach((s) => { const k = [s.from, s.to].sort().join("|"); pairCount[k] = (pairCount[k] || 0) + 1; });
     const ringOf = (id) => (id === centre ? 0 : ring1.includes(id) ? 1 : 2);
     const edgeSvg = drawn.map((s) => {
-      const [ax, ay] = pos[s.from], [bx, by] = pos[s.to];
+      // A step is drawn only when both its ends have a place (`drawn`): the fallback is never taken.
+      const [ax, ay] = pos[s.from] ?? [0, 0], [bx, by] = pos[s.to] ?? [0, 0];
       const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
       const k = [s.from, s.to].sort().join("|"); const idx = pairSeen[k] = (pairSeen[k] || 0) + 1;
-      const off = (idx - 1 - (pairCount[k] - 1) / 2) * 26; const side = off === 0 ? (ny < 0 ? 1 : -1) : Math.sign(off);
+      const off = (idx - 1 - ((pairCount[k] ?? 0) - 1) / 2) * 26; const side = off === 0 ? (ny < 0 ? 1 : -1) : Math.sign(off);
       const ra = (s.from === centre ? 30 : 22) + 3, rb = (s.to === centre ? 30 : 22) + 3;
       const x1 = ax + ux * ra + nx * off, y1 = ay + uy * ra + ny * off, x2 = bx - ux * rb + nx * off, y2 = by - uy * rb + ny * off;
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
@@ -315,7 +370,8 @@ export const PARTS = Object.freeze({
         + (letter ? `<g class="gchip${c === "same" ? " subject" : ""}" transform="translate(${mx.toFixed(1)} ${my.toFixed(1)})"><rect x="-9" y="-8" width="18" height="16" rx="2"/><text text-anchor="middle" y="4">${cs.esc(letter)}</text></g>` : "") + "</g>";
     }).join("");
     const nodeSvg = nodes.map((n) => {
-      const [x, y] = pos[n.id]; const c = n.id === centre, r = c ? 30 : 22, t = thingOf(n.id), lim = limit.has(n.id) && !c;
+      // Every node was given a place above: the fallback is never taken.
+      const [x, y] = pos[n.id] ?? [0, 0]; const c = n.id === centre, r = c ? 30 : 22, t = thingOf(n.id), lim = limit.has(n.id) && !c;
       const nm = label(n.id); const short = nm.length > 26 ? nm.slice(0, 25) + "…" : nm;
       return `<g class="node${c ? " center" : ""}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" data-node="${cs.esc(n.id)}"${isUnnamed(n.id) ? ` data-tip="${cs.esc(tipOf(n.id))}"` : ""}>${shape(t, r)}${lim ? `<circle class="lim" r="${r + 7}"/>` : ""}`
         + `<text class="n" y="${r + 16}" text-anchor="middle">${cs.esc(short)}</text>${lim ? `<text class="lim" y="${r + 30}" text-anchor="middle">${cs.w("connection.graph.limit")}</text>` : ""}</g>`;
@@ -325,7 +381,7 @@ export const PARTS = Object.freeze({
       : `<a class="cs-btn" data-tone="quiet" data-nav href="/app/explore/${encodeURIComponent(id)}">${cs.w("connection.graph.click")}</a>`);
     const list = nodes.map((n) => {
       const t = thingOf(n.id);
-      return cs.row("", `<b>${cs.ref(/^ENT-/.test(n.id) ? "person" : /^(INFO|INF)-/.test(n.id) ? "document" : "record", n.id, label(n.id), isUnnamed(n.id) ? [tipOf(n.id).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'" }[e]))]
+      return cs.row("", `<b>${cs.ref(/^ENT-/.test(n.id) ? "person" : /^(INFO|INF)-/.test(n.id) ? "document" : "record", n.id, label(n.id), isUnnamed(n.id) ? [tipOf(n.id).replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"))]
         : /^MSR-/.test(n.id) ? [plainOf(cs.w("screen.money.name"))] : /^MNY-/.test(n.id) ? [plainOf(cs.w("connection.thing.pay"))] : [])}</b>${t ? ` <span class="mk-small"${isUnnamed(n.id) ? ` data-tip="${cs.esc(tipOf(n.id))}"` : ""}>${cs.w("connection.thing." + t)}</span>` : ""}`
         + (o && o.idonly && o.idonly[n.id] && isUnnamed(n.id) ? `<br><span class="mk-small" data-why="${cs.esc(n.id)}">${cs.w("screen.explore.unnamed.why", { n: String(o.idonly[n.id]) })}</span>` : "")
         + (limit.has(n.id) && n.id !== centre ? ` <span class="mk-small" data-limit="${cs.esc(n.id)}"><b>${cs.w("connection.graph.limit")}</b> · ${cs.w("connection.graph.limit.means")}</span>` : ""),
@@ -337,7 +393,7 @@ export const PARTS = Object.freeze({
       const ev = (Array.isArray(s.evidence) ? s.evidence : []).map((e) => {
         const spelt = /^capture:([0-9a-f]{64})$/.exec(String(e.source || ""));
         if (/^testimony:/.test(String(e.source || ""))) return `<span class="mk-small">${cs.w("screen.explore.testimony")}</span>`;
-        return e.capture_sha || spelt ? cs.ref("capture", e.capture_sha || spelt[1], cs.w(o.words.cited), []) : e.source ? cs.esc(String(e.source)) : "";
+        return e.capture_sha || spelt ? cs.ref("capture", e.capture_sha || (spelt && spelt[1]), cs.w(o.words.cited), []) : e.source ? cs.esc(String(e.source)) : "";
       }).filter(Boolean).join(" ");
       const letter = s.grade && /^[A-D]$/.test(s.grade.assertion || "") ? cs.grade("connection", s.grade.assertion) : "";
       /* R35, R17: a step a member backed with a passage shows who attached it and when beside its citation, */
@@ -363,6 +419,7 @@ export const PARTS = Object.freeze({
   },
   /** R43: `{entity id: n}` from an `entityidonly` outcome (`later`'s object), only the counts above 0; a read not yet answered or failed gives none. */
   idonlyMap(io) {
+    /** @type {{[id: string]: number}} */
     const out = {};
     const rows = io && io.state === "ok" && io.value && Array.isArray(io.value.entities) ? io.value.entities : [];
     for (const r of rows) if (r && typeof r.entity_id === "string" && Number(r.documents) > 0) out[r.entity_id] = Number(r.documents);
@@ -374,6 +431,7 @@ export const PARTS = Object.freeze({
     if (!(g && Array.isArray(g.steps) && g.steps.length)) return {};
     const v = later(cs, view, "vocab", "affordances", { query: {} });
     const ck = v.state === "ok" && v.value && v.value.vocabularies && v.value.vocabularies.connection_kinds;
+    /** @type {{[kind: string]: unknown}} */
     const m = {};
     if (ck && Array.isArray(ck.values)) for (const k of ck.values) m[k] = (ck.words && ck.words[k] && ck.words[k].group) || (ck.groups && ck.groups[k]) || null;
     return m;
@@ -381,6 +439,7 @@ export const PARTS = Object.freeze({
   /** R24, R27: the group a connection kind belongs to (`pos`, `part`, `money`, `ment`, `same`, `step_source`), from the vocabulary `affordances` answers. */
   groupMap(v) {
     const ck = v && v.vocabularies && v.vocabularies.connection_kinds;
+    /** @type {{[kind: string]: unknown}} */
     const m = {};
     if (ck && Array.isArray(ck.values)) for (const k of ck.values) m[k] = (ck.words && ck.words[k] && ck.words[k].group) || (ck.groups && ck.groups[k]) || null;
     return m;
@@ -389,10 +448,12 @@ export const PARTS = Object.freeze({
   /** R34, C95: the questions a choice offers, from the read `view.data[name]` (`list` of inquiries): the questions the project cites first, then the
    *  rest in the owner's order; `value` is the first cited one that the read holds (the question the page was opened for: a list never starts on
    *  an arbitrary question), none when the project cites none (then `value` is undefined and no option is drawn chosen). `{options, value}`. */
+  /** @param {string} name the read's name, written out */
   asked(view, name, cited) {
     const d = view.data && view.data[name];
     const rows = d && d.state === "ok" && d.value && Array.isArray(d.value.bundles) ? d.value.bundles : [];
     const mine = (Array.isArray(cited) ? cited : []).filter((x) => typeof x === "string" && x);
+    /** @type {{value: unknown, text: unknown}[]} */
     const all = rows.filter((b) => b && b.bundle_id).map((b) => ({ value: b.bundle_id, text: b.title || b.bundle_id }));
     const options = all.filter((o) => mine.includes(o.value)).concat(all.filter((o) => !mine.includes(o.value)));
     const pre = options.find((o) => mine.includes(o.value));
@@ -401,6 +462,7 @@ export const PARTS = Object.freeze({
 
   /** R23: the options of a choice among record data, from a read the screen made (`view.data[name]`): the rows `pick(v)`
    *  lists, each `{value, text}` by `map(row)`; none while the read has not answered (the choice is then empty). */
+  /** @param {string} name the read's name, written out */
   options(view, name, pick, map) {
     const d = view.data && view.data[name];
     const rows = d && d.state === "ok" && d.value ? pick(d.value) : [];

@@ -27,6 +27,7 @@ function render(cs, view) {
   const P = view.parts;
   const from = String(view.subject || "");
   const ui = view.ui;
+  /** @type {string[]} */
   const out = [cs.title()];
   /* R29: opened with no centre, the screen says where to start and asks the plane nothing (never the plane's refusal) */
   if (!from.trim()) return out.join("") + `<p class="cs-state" data-state="empty">${cs.w(S + "nocentre")}</p>`;
@@ -53,7 +54,7 @@ function render(cs, view) {
   const centre = String(ui.centre || from);
   const at = ui.at || P.today(cs);
   const gk = Array.isArray(ui.graphKinds) ? ui.graphKinds : null;
-  const gq = P.later(cs, view, "graph", "exploregraph", { body: Object.assign({ centre, at: { value: at, precision: "day", zone: "UTC" }, rings: 2 }, gk && gk.length ? { kinds: gk } : {}) });
+  const gq = P.later(cs, view, "graph", "exploregraph", { body: gk && gk.length ? { centre, at: { value: at, precision: "day", zone: "UTC" }, rings: 2, kinds: gk } : { centre, at: { value: at, precision: "day", zone: "UTC" }, rings: 2 } });
   out.push(cs.sec(S + "graph", cs.state(gq, (g) => P.graph(cs, g, { idonly: P.idonlyMap(P.unnamedIds(g) ? P.later(cs, view, "idonly", "entityidonly", { query: { ids: P.unnamedIds(g) } }) : null), groupOf, trail: Array.isArray(ui.trail) && ui.trail.length ? ui.trail : [centre], act: "explore", names: fromName ? { [from]: fromName } : {}, words: { cited: S + "g.cited", declared: S + "g.declared", hunch: S + "g.hunch", nosource: S + "g.nosource", attached: S + "attached" } }))));
 
   /* the chains, as the last walk answered them */
@@ -91,6 +92,7 @@ function render(cs, view) {
         + (attached ? ` <span class="mk-small" data-attached="${cs.esc(h.id)}">${cs.w(S + "attached", { by: P.who(cs, h.attached_by), date: cs.date(h.at || "") })}</span> ` : "")
         + (h.undetermined && h.undetermined.why ? ` ${cs.mark("gap", "undetermined")} <span class="mk-small">${P.why(cs, h.undetermined.why)}</span>` : "") + "</li>";
     };
+    /** @param {number} i the chain's place in the answer's paths */
     const chain = (path, i) => {
       const lead = path.label === "lead";
       const grade = path.grade && /^[A-D]$/.test(path.grade.assertion || "") ? cs.grade("connection", path.grade.assertion) : cs.mark("gap", "unrated");
@@ -143,6 +145,7 @@ const acts = [
       view.ui.graphKinds = kinds;
       view.ui.at = at;
       view.ui.to = to;
+      /** @type {{ from: string, at: { value: string, precision: string, zone: string }, to?: string, kinds?: string[] }} */
       const body = { from: String(view.subject || ""), at: { value: at, precision: "day", zone: "UTC" } };
       if (to) body.to = to;
       if (kinds.length) body.kinds = kinds;
@@ -163,6 +166,7 @@ const acts = [
       const to = String(cs.value("explore-to") || "").trim();
       if (!preset || !/^\d{4}-\d{2}-\d{2}$/.test(at)) return { refuse: "screen.explore.at.empty" };
       view.ui.preset = preset;
+      /** @type {{ preset: string, from?: string, at: { value: string, precision: string, zone: string }, to?: string, a?: string | undefined, b?: string }} */
       const body = { preset, from: String(view.subject || ""), at: { value: at, precision: "day", zone: "UTC" } };
       if (to) body.to = to;
       if (preset === "overlaps") { body.a = body.from; body.b = to; delete body.from; delete body.to; }
