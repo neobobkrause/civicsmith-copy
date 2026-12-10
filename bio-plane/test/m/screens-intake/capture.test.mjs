@@ -913,7 +913,7 @@ test("R33 a page that states no title and whose address gives only a host is tit
 
 test("R33 control: a capture whose reading is null (or absent) is titled by R54's rule, its host and the day, never the address's file part; a blank title is none", async () => {
   /* a page with no title, an empty title, a blank title, and a plain text file (a reading with no title at all), each at an address with a path but no file part */
-  /** @param {number} at the instant of capture by the world's clock */
+  /** @param {number | undefined} at the instant of capture by the world's clock (the world states its now as possibly unset) */
   const untitledAt = (at) => word("document.untitled.web", { site: "www.example.gov", date: dayOf(at) });
   for (const [body, type] of [[notice(), "text/html"], [notice(""), "text/html"], [notice("   "), "text/html"], ["The housing office posted this notice.\n", "text/plain"]]) {
     const t = await team();
