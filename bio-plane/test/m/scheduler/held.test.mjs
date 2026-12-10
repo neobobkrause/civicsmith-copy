@@ -3,8 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, consumer, NOW } from "./fixture.mjs";
+/** @import { CountingConsumer } from "./fixture.mjs" */
 
 const PAST = NOW - 60_000;
+/** A promise of `v` that settles on a later turn of the event loop (an owner answering asynchronously).
+ *  @template T @param {T} v @returns {Promise<T>} */
+const slow = (v) => new Promise((r) => setTimeout(() => r(v), 1));
 
 test("R27: a registered consumer whose tick throws and whose wake stays in the past is ticked once; the next firing does not tick it and the alarm is not set at or before now; after an arm it is ticked again", async () => {
   const { s, st } = world();
@@ -49,8 +53,10 @@ test("R27: a consumer whose tick answers but does not advance its wake is held a
 
 test("R27 control: a consumer whose tick moves its wake to a later instant is not held and ticks at that wake; one whose wake is later than now is never held", async () => {
   const { s } = world();
-  let wake = PAST, mover;
-  mover = consumer("mover", { key: "mover", due: () => wake, wake: () => wake, tick: (now) => { wake = mover.ticks.length < 2 ? now + 1000 : null; return { ok: 1 }; } });
+  /** @type {number | null} */
+  let wake = PAST;
+  /** @type {CountingConsumer} its tick reads its own count */
+  const mover = consumer("mover", { key: "mover", due: () => wake, wake: () => wake, tick: (now) => { wake = mover.ticks.length < 2 ? now + 1000 : null; return { ok: 1 }; } });
   const later = consumer("later", { key: "later", due: () => null, wake: () => NOW + 9000, tick: () => ({ ok: 1 }) });
   s.register("m", mover); s.register("m", later);
   const r1 = await s.onAlarm(NOW);
@@ -72,8 +78,7 @@ test("R27: this module's own consumers are not held by it (they keep their own r
 
 test("R27: a consumer's due, wake and tick may answer promises; each is awaited before its answer is read, and a rejected one is that tick's {error}", async () => {
   const { s, st } = world();
-  const slow = (v) => new Promise((r) => setTimeout(() => r(v), 1));
-  const ok = consumer("async-ok", { key: "aok", due: () => slow(NOW), wake: () => slow(NOW + 7000), tick: () => slow({ done: 1 }) });
+  const ok =consumer("async-ok", { key: "aok", due: () => slow(NOW), wake: () => slow(NOW + 7000), tick: () => slow({ done: 1 }) });
   const bad = consumer("async-bad", { key: "abad", due: () => slow(NOW), wake: () => slow(null), tick: () => Promise.reject(new Error("rejected")) });
   const badWake = consumer("async-wake", { key: "awake", due: () => slow(null), wake: () => Promise.reject(new Error("wake rejected")), tick: () => ({}) });
   for (const c of [ok, bad, badWake]) s.register("m", c);
@@ -91,7 +96,6 @@ test("R27: a consumer's due, wake and tick may answer promises; each is awaited 
 });
 
 test("R27, R26: question-explorer's exploreDue, exploreWake and exploreTick answering promises are awaited (a due count of 1 is due now, a wake is its instant)", async () => {
-  const slow = (v) => new Promise((r) => setTimeout(() => r(v), 1));
   const { s, st } = world({ "question-explore": { due: () => slow(1), wake: () => slow(NOW + 4000), tick: async () => slow({ gate: "open" }) } });
   const r = await s.onAlarm(NOW);
   assert.deepEqual(r.explore, { gate: "open" });

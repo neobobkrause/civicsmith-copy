@@ -8,8 +8,16 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { interfaceWords, INTERFACE_WORDS_COMMIT } from "../../../src/translations/index.mjs";
 import { WORD_ROWS, WORDS_COMMIT } from "../../../src/setup-words/index.mjs";
+/** @import { InterfaceWord, WorkspaceWord } from "../../../src/translations/index.mjs" */
+/** @import { WordRow } from "../../../src/setup-words/rows.mjs" */
 
-const SRC = (f) => fileURLToPath(new URL(`../../../src/${f}`, import.meta.url));
+const SRC = (/** @type {string} */ f) => fileURLToPath(new URL(`../../../src/${f}`, import.meta.url));
+/** A word the list holds. @param {InterfaceWord | undefined} w @returns {InterfaceWord} */
+const held = (w) => { assert.ok(w); return w; };
+/** A row the list holds. @param {WordRow | undefined} r @returns {WordRow} */
+const rowHeld = (r) => { assert.ok(r); return r; };
+/** A word the workspace holds. @param {WorkspaceWord | undefined} w @returns {WorkspaceWord} */
+const inWorkspace = (w) => { assert.ok(w); return w; };
 
 test("R2 interfaceWords() is setup-words' WORD_ROWS in its order, each row as a frozen {key, en, note, means, protected}, the list frozen, and INTERFACE_WORDS_COMMIT is its WORDS_COMMIT", () => {
   assert.equal(INTERFACE_WORDS_COMMIT, WORDS_COMMIT);
@@ -24,7 +32,7 @@ test("R2 interfaceWords() is setup-words' WORD_ROWS in its order, each row as a 
   /* frozen: a write changes nothing, and throws in strict mode */
   assert.throws(() => { interfaceWords().push({}); }, TypeError);
   assert.throws(() => { interfaceWords()[0].en = "changed"; }, TypeError);
-  assert.equal(interfaceWords()[0].en, WORD_ROWS[0][1]);
+  assert.equal(held(interfaceWords()[0]).en, rowHeld(WORD_ROWS[0])[1]);
 });
 
 test("R2 a word keeps its key when its English changes (DEC-179 (3)): every adoption records the English it translated, and a shown word whose recorded English is not the list's answers english_changed: true; control: one whose recorded English is the list's answers false", async () => {
@@ -34,13 +42,18 @@ test("R2 a word keeps its key when its English changes (DEC-179 (3)): every adop
   await c.group("ruth");
   const w = boot({ more: { membership: c.m, aiAccounts: c.a } });
   w.m.translationGrant({ member: "ruth", language: "es", by: "admin" });
-  const [a, b] = interfaceWords().filter((x) => !x.protected && !/\{/.test(x.en));
+  const [first, second] = interfaceWords().filter((x) => !x.protected && !/\{/.test(x.en));
+  const a = held(first), b = held(second);
   assert.equal(w.m.translationAdopt({ language: "es", key: a.key, text: "Uno", by: "ruth" }).ok, true);
   assert.equal(w.m.translationAdopt({ language: "es", key: b.key, text: "Dos", by: "ruth" }).ok, true);
   w.st.db.prepare(`UPDATE translation_adoptions SET en = 'An older English' WHERE key = ?`).run(a.key);
-  const words = w.m.translations({ language: "es", viewer: "admin" }).words;
-  assert.deepEqual([words.find((x) => x.key === a.key).english_changed, words.find((x) => x.key === b.key).english_changed], [true, false]);
-  assert.equal(w.st.db.prepare(`SELECT en FROM translation_adoptions WHERE key = ?`).get(b.key).en, b.en, "the English it translated");
+  const workspace = w.m.translations({ language: "es", viewer: "admin" });
+  assert.equal(workspace.ok, true);
+  const words = workspace.words;
+  assert.deepEqual([inWorkspace(words.find((x) => x.key === a.key)).english_changed, inWorkspace(words.find((x) => x.key === b.key)).english_changed], [true, false]);
+  const kept = w.st.db.prepare(`SELECT en FROM translation_adoptions WHERE key = ?`).get(b.key);
+  assert.ok(kept);
+  assert.equal(kept.en, b.en, "the English it translated");
 });
 
 /* Fix round 7 G84 (K4753): the plane's top level is budgeted, and `bundler` R31 only warns, so this bounds load-time work for
@@ -59,10 +72,13 @@ test("R2 importing the module does no pass over the word list: a child process c
     const t = await import(${JSON.stringify(SRC("translations/index.mjs"))});
     const atImport = n;
     t.interfaceWords();
-    console.log(JSON.stringify({ atImport, afterCall: n }));`;
-  const out = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", child], { encoding: "utf8" }).trim().split("\n").pop());
-  assert.equal(out.atImport, 0);
-  assert.ok(out.afterCall > 0, "control: the counter sees a pass over WORD_ROWS when the list is built");
+    console.log(atImport, n);`;
+  const last = execFileSync(process.execPath, ["--input-type=module", "-e", child], { encoding: "utf8" }).trim().split("\n").pop();
+  assert.ok(last);
+  /* the child's last line: the passes counted at import, then after the first call */
+  const [atImport, afterCall] = last.split(" ").map(Number);
+  assert.equal(atImport, 0);
+  assert.ok((afterCall ?? 0) > 0, "control: the counter sees a pass over WORD_ROWS when the list is built");
 });
 
 test("R2 interfaceWords() deep-equals the list of the old constant over the real table and answers the same frozen array on every call", () => {

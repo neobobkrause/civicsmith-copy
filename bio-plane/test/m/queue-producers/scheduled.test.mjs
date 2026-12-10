@@ -9,11 +9,24 @@ import { world, byId, NOW, iso, said, atWord } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { publishScheduleOf } from "../../../src/publish-schedule/index.mjs";
 
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonList, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+/** @import { AfterArgs, StandInsOver } from "./world.mjs" */
+
+/** The value, failing the test when there is none. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A member as a list, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonList} */
+const asList = (v, what) => { if (!Array.isArray(v)) assert.fail(`${what} is not a list`); return v; };
+
+/** An entry publish-schedule's `scheduledEditions` answers, `over` set over it. @param {JsonRecord} [over] */
 const entry = (over = {}) => ({ case: "CASE-1", edition: 2, project: "PRJ-1", state: "waiting", signer: "KEY-O", set_by: "carol",
   signed_at: iso(NOW - 3600000), at: { date: "2026-09-03", time: "09:30", zone: "America/Los_Angeles" },
   publish_at: "2026-09-03T16:30:00Z", moves: [], outcome_at: null, reasons: null, ...over });
 
+/** A world whose publish-schedule answers `editions` (or what it makes of each read), `extra` laid over its stand-ins; each
+ *  read it was asked kept in `asked2`.
+ *  @param {JsonRecord[] | ((a: AfterArgs) => JsonRecord[])} editions @param {StandInsOver} [extra] */
 function scheduled(editions, extra = {}) {
+  /** @type {AfterArgs[]} */
   const asked = [];
   const w = world({ publishSchedule: { scheduledEditions: (a) => {
     asked.push(a);
@@ -23,9 +36,9 @@ function scheduled(editions, extra = {}) {
   w.member("owner"); w.member("carol"); w.member("bob"); w.member("admin", { role: "admin" });
   w.bundle("PRJ-1", "project"); w.bundle("PRJ-2", "project");
   w.join("PRJ-1", "owner", { owner: true }); w.join("PRJ-1", "carol"); w.join("PRJ-1", "bob"); w.join("PRJ-2", "owner", { owner: true });
-  w.asked2 = asked;
-  return w;
+  return Object.assign(w, { asked2: asked });
 }
+/** @param {FeedAnswer} r @param {RegExp} re @returns {QueueItem[]} */
 const ofKind = (r, re) => r.items.filter((i) => re.test(i.kind));
 
 test("R37: a waiting edition is one CONDITION edition-scheduled, keyed CONDITION::edition-scheduled::<case>@<edition>, saying \"Signed · publishes <date, time>\" as set, offering the move and the cancel", () => {
@@ -43,7 +56,7 @@ test("R37: a waiting edition is one CONDITION edition-scheduled, keyed CONDITION
   assert.deepEqual(it.subject, { kind: "case_edition", id: "CASE-1@2", case: "CASE-1", edition: 2, project: "PRJ-1" });
   assert.deepEqual(it.case.ancestors.map((a) => [a.id, a.depth]), [["PRJ-1", 0]], "homed under the case's project");
   assert.deepEqual(it.options.map((o) => o.id), ["publishatmove", "publishatcancel"]);
-  assert.deepEqual(it.recipients.sort(), ["carol", "owner"]);
+  assert.deepEqual(asList(it.recipients, "its recipients").sort(), ["carol", "owner"]);
   assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 3600000), ms: 3600000 }, "aged from its signing");
   assert.equal(it.basis.source, "publish-schedule.scheduledEditions");
   assert.deepEqual(it.basis.at, { date: "2026-09-03", time: "09:30", zone: "America/Los_Angeles" });
@@ -52,7 +65,7 @@ test("R37: a waiting edition is one CONDITION edition-scheduled, keyed CONDITION
   const moved = scheduled([entry({ at: { date: "2026-09-04", time: "18:05", zone: "America/Los_Angeles" },
     moves: [{ at: { date: "2026-09-03", time: "09:30", zone: "America/Los_Angeles" }, by: "owner" }] })]).read("owner");
   assert.deepEqual(ofKind(moved, /^edition-scheduled$/).map((i) => i.id), ["CONDITION::edition-scheduled::CASE-1@2"]);
-  const mv = byId(moved)["CONDITION::edition-scheduled::CASE-1@2"];
+  const mv = found(byId(moved)["CONDITION::edition-scheduled::CASE-1@2"], "the moved edition's status");
   assert.equal(mv.summary, said("queue.edition-scheduled.summary", { when: atWord("2026-09-04", 18, 5), case: "CASE-1", edition: 2 }));
   assert.equal(mv.detail, [said("queue.edition-scheduled.detail", { when: atWord("2026-09-04", 18, 5) }),
     said("queue.edition-scheduled.detail.zone", { zone: "America/Los_Angeles" }), said("queue.edition-scheduled.detail.moved.one")].join(" "));
@@ -67,14 +80,14 @@ test("R37: once published, one FINDING edition-published-as-scheduled naming the
     entry({ case: "CASE-C", state: "cancelled", outcome_at: iso(NOW - 1000) })]);
   const r = w.read("owner");
   const m = byId(r);
-  const pub = m["FINDING::edition-published-as-scheduled::CASE-P@2"];
+  const pub = found(m["FINDING::edition-published-as-scheduled::CASE-P@2"], "the published edition's finding");
   assert.deepEqual([pub.class, pub.kind], ["FINDING", "edition-published-as-scheduled"]);
   assert.equal(pub.summary, said("queue.edition-published-as-scheduled.summary", { case: "CASE-P", edition: 2, when: atWord("2026-09-03", 9, 30) }), "the set time");
   /* the instant published, read in the group's zone through civil-time (R43): 23:59 UTC is 4:59 PM the day before there */
   assert.equal(pub.detail, said("queue.edition-published-as-scheduled.detail", { when: atWord("2026-09-03", 9, 30), published: atWord("2026-08-31", 16, 59) }));
   assert.deepEqual(pub.age, { state: "determined", since: iso(NOW - 60000), ms: 60000 });
   assert.deepEqual(pub.options, []);
-  const stop = m["FINDING::scheduled-edition-stopped::CASE-S@2"];
+  const stop = found(m["FINDING::scheduled-edition-stopped::CASE-S@2"], "the stopped edition's finding");
   assert.deepEqual([stop.class, stop.kind], ["FINDING", "scheduled-edition-stopped"]);
   for (const x of reasons) assert.ok(stop.detail.includes(x.translation), `names ${x.code} in its own translation`);
   assert.equal(stop.detail, said("queue.scheduled-edition-stopped.detail", { reasons: reasons.map((x) => x.translation).join(" ") }));
@@ -89,6 +102,7 @@ test("R37: the items go to the member who set the time and the case's project's 
   const w = scheduled([entry(), entry({ case: "CASE-2", project: "PRJ-2", set_by: "token:admin" }),
                        entry({ case: "CASE-3", project: "PRJ-H", set_by: "owner" })]);
   w.bundle("PRJ-H", "project");
+  /** @param {string | null} who @param {string} [viewer] @returns {string[]} */
   const ids = (who, viewer) => ofKind(w.read(who, viewer), /^edition-scheduled$/).map((i) => i.id).sort();
   assert.deepEqual(ids("owner"), ["CONDITION::edition-scheduled::CASE-1@2", "CONDITION::edition-scheduled::CASE-2@2"],
     "an owner of each project; PRJ-H, which owner may not see, is withheld though owner set its time");
@@ -97,18 +111,19 @@ test("R37: the items go to the member who set the time and the case's project's 
   assert.deepEqual(ids("admin"), [], "an administrator is not named by R37");
   assert.deepEqual(ids(null, "class:admin"), [], "a caller with no member");
   assert.ok(!JSON.stringify(w.read("owner")).includes("PRJ-H"), "the hidden project is named nowhere");
-  const two = byId(w.read("owner"))["CONDITION::edition-scheduled::CASE-2@2"];
+  const two = found(byId(w.read("owner"))["CONDITION::edition-scheduled::CASE-2@2"], "CASE-2's status");
   assert.deepEqual(two.recipients, ["owner"], "a machine that set the time is no recipient");
 });
 
 test("R37: the read is followed by its cursor, and an unreadable time is said so, never guessed", () => {
+  /** @type {{ readonly [after: string]: JsonRecord[] }} */
   const pages = { null: [entry({ case: "CASE-A" })], "c1": [entry({ case: "CASE-B", at: { date: "2026-9-3", time: "9:30", zone: null } })] };
   const w = world({ publishSchedule: { scheduledEditions: ({ after }) => ({ ok: true, limit: 500,
     editions: pages[String(after)] || [], cursor: after === null ? "c1" : null }) } });
   w.member("owner"); w.bundle("PRJ-1", "project"); w.join("PRJ-1", "owner", { owner: true });
   const m = byId(w.read("owner"));
   assert.ok(m["CONDITION::edition-scheduled::CASE-A@2"] && m["CONDITION::edition-scheduled::CASE-B@2"], "both pages read");
-  assert.equal(m["CONDITION::edition-scheduled::CASE-B@2"].summary, said("queue.edition-scheduled.summary", { when: "", case: "CASE-B", edition: 2 }),
+  assert.equal(found(m["CONDITION::edition-scheduled::CASE-B@2"], "CASE-B's status").summary, said("queue.edition-scheduled.summary", { when: "", case: "CASE-B", edition: 2 }),
     "R43: an unreadable time leaves {when} empty and the sentence closed up, never guessed");
 });
 
@@ -139,7 +154,12 @@ function real() {
   w.member("owner"); w.member("carol"); w.member("bob"); w.member("ada", { role: "admin" });
   w.bundle("PRJ-1", "project"); w.join("PRJ-1", "owner", { owner: true }); w.join("PRJ-1", "carol"); w.join("PRJ-1", "bob");
   let n = 0;
-  w.edition = (caseId, state, over = {}) => {
+  /** A row of publish-schedule's table for the case's edition 1 in the state, `over` setting its project, time, setter, moves,
+   *  outcome and reasons.
+   *  @param {string} caseId @param {string} state
+   *  @param {{ project?: string, date?: string, time?: string, publish_at?: string, set_by?: string, moves?: JsonRecord[],
+   *    outcome_at?: string, reasons?: JsonRecord[] }} [over] */
+  const edition = (caseId, state, over = {}) => {
     n += 1;
     w.run(`INSERT OR IGNORE INTO cases (case_id, project_id) VALUES (?, ?)`, caseId, over.project ?? "PRJ-1");
     w.run(`INSERT INTO scheduled_editions (case_id, edition, doc_sha, sig_armored, signer, delivered_by, signed_at, at_date,
@@ -149,7 +169,7 @@ function real() {
       "America/Los_Angeles", over.publish_at ?? `2026-09-03T16:${String(30 + n).padStart(2, "0")}:00Z`, over.set_by ?? "carol", state,
       "{}", JSON.stringify(over.moves ?? []), over.outcome_at ?? null, over.reasons ? JSON.stringify(over.reasons) : null);
   };
-  return w;
+  return Object.assign(w, { edition });
 }
 
 test("R37: through the real publish-schedule read, a waiting edition is one status, a published and a stopped one a finding each, a cancelled one nothing, to the setter and the owners only", () => {
@@ -164,15 +184,18 @@ test("R37: through the real publish-schedule read, a waiting edition is one stat
   assert.deepEqual(ours, ["CONDITION::edition-scheduled::CASE-W@1", "FINDING::edition-published-as-scheduled::CASE-P@1",
     "FINDING::scheduled-edition-stopped::CASE-S@1"], "each state's one item; the cancelled edition earns none");
   const m = byId(r);
-  const wait = m["CONDITION::edition-scheduled::CASE-W@1"];
+  const wait = found(m["CONDITION::edition-scheduled::CASE-W@1"], "the waiting edition's status");
   assert.equal(wait.summary, said("queue.edition-scheduled.summary", { when: atWord("2026-09-03", 9, 30), case: "CASE-W", edition: 1 }));
   assert.ok(!/4:3\d PM|UTC/.test(`${wait.summary} ${wait.detail}`), "never the UTC instant (R36)");
   assert.ok(wait.detail.includes(word("queue.edition-scheduled.detail.moved.one")), "the move publish-schedule R3 kept is said, on the same item");
   assert.deepEqual(wait.subject, { kind: "case_edition", id: "CASE-W@1", case: "CASE-W", edition: 1, project: "PRJ-1" });
   assert.deepEqual(wait.case.ancestors.map((a) => [a.id, a.depth]), [["PRJ-1", 0]], "homed under the case's project (publication R40)");
-  assert.deepEqual(wait.recipients.sort(), ["carol", "owner"]);
-  assert.ok(m["FINDING::scheduled-edition-stopped::CASE-S@1"].detail.includes(reasons[0].translation), "the reason in its own translation");
-  assert.ok(m["FINDING::edition-published-as-scheduled::CASE-P@1"].detail.includes(atWord("2026-08-31", 16, 59)), "the instant published, in the group's zone");
+  assert.deepEqual(asList(wait.recipients, "its recipients").sort(), ["carol", "owner"]);
+  assert.ok(found(m["FINDING::scheduled-edition-stopped::CASE-S@1"], "the stopped edition's finding").detail
+    .includes(found(reasons[0], "the stop's reason").translation), "the reason in its own translation");
+  assert.ok(found(m["FINDING::edition-published-as-scheduled::CASE-P@1"], "the published edition's finding").detail
+    .includes(atWord("2026-08-31", 16, 59)), "the instant published, in the group's zone");
+  /** @param {string} who @returns {string[]} */
   const mine = (who) => ofKind(w.read(who), /scheduled|published-as/).map((i) => i.id).sort();
   assert.deepEqual(mine("carol"), ours, "the member who set the time");
   assert.deepEqual(mine("bob"), [], "a member who neither set it nor owns the project");
