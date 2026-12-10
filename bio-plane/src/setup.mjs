@@ -1000,9 +1000,132 @@ function cmpVersion(a, b) {
  * `deps` lets a test hand its own record-core, membership, promotion, governor, scheduler, capture, `fetch` and
  * `sleep`; each defaults to the module's own factory on the same `ctx`.
  * ===================================================================== */
-export class InstanceSetup {
-  #ctx; #env; #deps; #sql; #started = false; #languageRegistered = null; #fleetKept = null;
 
+/* The kinds the class states (S4). Its SQL's are its own; each provider's is that provider's, imported, never copied. */
+
+/** @import { RecordCore, RecordContext, RecordStorage } from "./record-core/index.mjs" */
+/** @import { Membership, StoreContext as MembershipContext } from "./membership/index.mjs" */
+/** @import { Credentials, MovedServices, StoreContext as CredentialsContext } from "./credentials/index.mjs" */
+/** @import { AiAccounts, StoreContext as AiAccountsContext } from "./ai-accounts/index.mjs" */
+/** @import { HostGovernor, GovernorContext } from "./host-governor/index.mjs" */
+/** @import { PublicRead, PublicReadHost } from "./public-read/index.mjs" */
+/** @import { Entities, EntitiesHost } from "./entities/index.mjs" */
+/** @import { Lines, Ctx as LinesContext } from "./lines/index.mjs" */
+/** @import { ProvenanceService, Storage as ProvenanceStorage } from "./provenance/index.mjs" */
+/** @import { Finding } from "./record-grammar/frontmatter.mjs" */
+
+/**
+ * A value in a row this module's statements read: its own columns, and the ones it reads of `PRAGMA table_info`, are
+ * text and integers (a `node:sqlite` store may answer an integer as a bigint), or null.
+ * @typedef {string | number | bigint | null} SqlValue
+ */
+
+/**
+ * A value this module binds to a statement's `?`: a value of its own columns, or none (a value a caller left out arrives
+ * as `undefined`).
+ * @typedef {SqlValue | undefined} SqlBinding
+ */
+
+/**
+ * One row this module's own SQL reads, column name to value.
+ * @typedef {Readonly<Record<string, SqlValue>>} SqlRow
+ */
+
+/**
+ * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
+ * runs one statement with its bound values and answers the rows it reads (none for a write).
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} SqlHandle
+ */
+
+/**
+ * What the module is built on (K61): a Durable Object's state, whose `storage` holds the SQL handle, as each provider the
+ * module reaches on the same `ctx` states what it is handed (record-core, membership, credentials, ai-accounts,
+ * host-governor, public-read, entities, lines and provenance; promotion takes any object, and scheduler, capture and
+ * translations state none yet).
+ * @typedef {RecordContext & MembershipContext & CredentialsContext & AiAccountsContext & GovernorContext & PublicReadHost
+ *           & EntitiesHost & LinesContext & {storage: ProvenanceStorage}} SetupContext
+ */
+
+/**
+ * The Worker's bindings, each read by its name: `BIO_NOW_MS` (the instance clock's pin, K5132), `GROUP_DOMAIN_RECHECK_MS`,
+ * `INSTANCE_NAME` (the team the installer bound), `JURISDICTION_PROFILES` (the installer's comma-separated profiles) and
+ * `VERSION` (the running build); each is judged where it is read. The whole is handed on to scheduler and capture.
+ * @typedef {{readonly [binding: string]: unknown}} SetupEnv
+ */
+
+/**
+ * A held capture as the seeds read it (R51): its text, the address it was taken from, and when it was first retrieved.
+ * @typedef {{readonly text: string, readonly locator: string, readonly at: string | null}} HeldCapture
+ */
+
+/**
+ * R65: the door's call to agent-worker's `/draft`: the answers, the account the door resolved (`{kind, level}`, never a
+ * project's) and whether the account takes suggestions, answering what the draft service sent (`{focus, purpose,
+ * readLog}`), judged where it is read.
+ * @typedef {(ask: {answers: {question: string, text: string}[], account: unknown, holdings: boolean}) => unknown} GroupDraftTurn
+ */
+
+/**
+ * The jurisdictions reads the module makes (R12, R13), as `jurisdictions` states them; a test may hand its own.
+ * @typedef {{readonly list: typeof heldProfiles, readonly get: typeof heldProfile, readonly combine: typeof combineProfiles}} JurisdictionReads
+ */
+
+/**
+ * What a test may hand in place of each provider or host facility; each absent one defaults to the module's own factory
+ * on the same `ctx` (or the host's facility). `scheduler`, `capture` and `translations` are untyped providers, `promotion`
+ * names no kind for its instance, and `queue-producers` is a later module, so those four are stated without a kind.
+ * @typedef {Object} SetupDeps
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {Credentials & MovedServices} [credentials]
+ * @property {AiAccounts} [aiAccounts]
+ * @property [promotion]
+ * @property {HostGovernor} [governor]
+ * @property [scheduler]
+ * @property [capture]
+ * @property [translations]
+ * @property [queueProducers] `queue-producers`' instance, with which `placeArrivals` is registered (R62)
+ * @property {PublicRead | null} [publicRead] null: no public-read to register with
+ * @property {typeof lawStagesFindings} [lawStagesFindings]
+ * @property {typeof fetch} [fetch]
+ * @property {(ms: number) => Promise<unknown>} [sleep]
+ * @property {() => number} [now] the instance clock, ms since the epoch
+ * @property {JurisdictionReads} [jurisdictions]
+ * @property {Entities} [entities]
+ * @property {Lines} [lines]
+ * @property {ProvenanceService} [provenance]
+ * @property {(sha: string) => Promise<HeldCapture | null>} [readCapture]
+ * @property {GroupDraftTurn} [groupDraftTurn]
+ * @property {() => number} [drawMinute] R88: the minute of the day, drawn
+ * @property {readonly string[]} [releaseKeys] R88: the keys a release notice is verified against, else `RELEASE_KEYS`
+ */
+
+/**
+ * R54: what `disclosureOf` answers: whether the member was shown the assistant disclosure of the version, and when.
+ * @typedef {{ok: true, member: string, version: string, shown: true, shown_at: string}
+ *         | {ok: true, member: string | null, version: string, shown: false, shown_at: null, detail: string}} DisclosureState
+ */
+
+/**
+ * R54: the read `ai-accounts` asks before a member's own account is connected (its R23), as `disclosureReadOf` answers it.
+ * @typedef {(args?: {member?: string | null}) => DisclosureState} DisclosureRead
+ */
+
+export class InstanceSetup {
+  /** @type {SetupContext} */ #ctx;
+  /** @type {SetupEnv} */ #env;
+  /** @type {SetupDeps} */ #deps;
+  /** @type {SqlHandle} */ #sql;
+  #started = false;
+  /* what translations' registration answered: translations states no kind yet */
+  #languageRegistered = null;
+  /** @type {{at: number, parts: Readonly<Record<string, boolean | null>>} | null} */ #fleetKept = null;
+
+  /**
+   * @param {SetupContext} ctx
+   * @param {SetupEnv | null} [env]
+   * @param {SetupDeps | null} [deps]
+   */
   constructor(ctx, env = {}, deps = {}) {
     this.#ctx = ctx;
     this.#env = env || {};
@@ -1010,35 +1133,54 @@ export class InstanceSetup {
     this.#sql = (ctx && ctx.storage ? ctx.storage : ctx).sql;
   }
 
+  /** @returns {RecordCore} */
   #record() { return this.#deps.record ?? recordOf(this.#ctx); }
+  /** @returns {Membership} */
   #membership() { return this.#deps.membership ?? membershipOf(this.#ctx); }
+  /** @returns {Credentials & MovedServices} */
   #credentials() { return this.#deps.credentials ?? credentialsOf(this.#ctx, { record: this.#record(), membership: this.#membership() }); }
-  /* N996 §5 (T48): the keep-away reads and the account reference's disclosure order are `ai-accounts`'. */
+  /** N996 §5 (T48): the keep-away reads and the account reference's disclosure order are `ai-accounts`'.
+   *  @returns {AiAccounts} */
   #aiAccounts() { return this.#deps.aiAccounts ?? aiAccountsOf(this.#ctx, { record: this.#record(), membership: this.#membership() }); }
+  /* promotion's instance on this storage: promotion names no kind for it yet. */
   #promotion() { return this.#deps.promotion ?? promotionOf(this.#ctx); }
+  /** @returns {HostGovernor} */
   #governor() { return this.#deps.governor ?? governorOf(this.#ctx); }
+  /* scheduler's and capture's instances on this storage: neither states a kind yet. */
   #scheduler() { return this.#deps.scheduler ?? schedulerOf(this.#ctx, this.#env); }
   #capture() { return this.#deps.capture ?? captureOf(this.#ctx, { env: this.#env }); }
+  /* `queue-producers`' instance (a later module, so unnamed here), or null when none was handed. */
   #queueProducers() { return this.#deps.queueProducers ?? null; }
-  /* R78: public-read's one instance on this storage (the plane builds it first); a test hands its own, or null. */
+  /** R78: public-read's one instance on this storage (the plane builds it first); a test hands its own, or null.
+   *  @returns {PublicRead | null} */
   #publicRead() { return this.#deps.publicRead !== undefined ? this.#deps.publicRead : publicReadOf(this.#ctx); }
-  /* R76: action-grammar's check, as imported; a test may hand its own. */
+  /** R76: action-grammar's check, as imported; a test may hand its own.
+   *  @param {unknown} stages @returns {Finding[]} */
   #lawStagesFindings(stages) { return (this.#deps.lawStagesFindings ?? lawStagesFindings)(stages); }
+  /** The module's two requests out (R31's well-known read, R88's release notice): an address and how it is asked.
+   *  @param {[url: string, init: {method?: string, redirect: string, headers: Record<string, string>}]} a
+   *  @returns {Promise<Response>} */
   #fetch(...a) { return (this.#deps.fetch ?? globalThis.fetch)(...a); }
+  /** @param {number} ms @returns {Promise<unknown>} */
   #sleep(ms) { return this.#deps.sleep ? this.#deps.sleep(ms) : new Promise((s) => setTimeout(s, ms)); }
+  /** @returns {number} */
   #now() { return this.#deps.now ? this.#deps.now() : Date.now(); }
-  /* The instance clock (K5132): an injected clock, then `env.BIO_NOW_MS`, then the wall. Every instant the module records
-     reads it; a measured duration reads `#now()`, which stays on the wall. An absent value falls through, never the epoch. */
+  /** The instance clock (K5132): an injected clock, then `env.BIO_NOW_MS`, then the wall. Every instant the module records
+   *  reads it; a measured duration reads `#now()`, which stays on the wall. An absent value falls through, never the epoch.
+   *  @returns {number} */
   #instant() {
     if (this.#deps.now) return this.#deps.now();
     const raw = this.#env.BIO_NOW_MS;
     if (raw !== undefined && raw !== null && raw !== "") { const v = Number(raw); if (Number.isFinite(v) && v >= 0) return v; }
     return Date.now();
   }
+  /** @returns {string} */
   #iso() { return new Date(this.#instant()).toISOString(); }
 
+  /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? /** @type {SqlRow} */ (r[0]) : null; }
 
   /* ---- start (the Suggestions' "Factory and start") ---- */
 
@@ -3037,14 +3179,25 @@ export class InstanceSetup {
    combined `action_kinds` entry that gives one (its R25, R29). A fact no active profile states, or that `combine`
    withholds (a conflict) or cannot give (its errors), is ABSENT, never an empty list: the reader then reads it
    undetermined, which is what it is. Nothing here chooses between profiles or supplies a default. */
+/** @import { Combination, ActionKind, Venue, Deadline, LegalOrganisation, RecordsLaw, RecordsHelp } from "../../jurisdictions/types.mjs" */
+/**
+ * R12 (N420): the facts of the active profiles' combined view `agent-worker` and the screens read, each absent when no
+ * active profile states it or `combine` withholds it.
+ * @typedef {{deadlines?: Deadline[], legal_organisations?: LegalOrganisation[], venues?: {kind: string, venue: Venue}[],
+ *            records_laws?: RecordsLaw[], records_help?: RecordsHelp, name?: string}} ProfileView
+ */
+/** @param {Combination} combined @returns {ProfileView} */
 function profileView(combined) {
+  /** @type {ProfileView} */
   const view = {};
   const v = combined && combined.ok === true && combined.view && typeof combined.view === "object" ? combined.view : null;
   if (!v) return view;
-  for (const fact of ["deadlines", "legal_organisations"])
-    if (Array.isArray(v[fact]) && v[fact].length) view[fact] = v[fact];
+  /* the two facts in turn, `deadlines` then `legal_organisations` */
+  if (Array.isArray(v.deadlines) && v.deadlines.length) view.deadlines = v.deadlines;
+  if (Array.isArray(v.legal_organisations) && v.legal_organisations.length) view.legal_organisations = v.legal_organisations;
   const venues = (Array.isArray(v.action_kinds) ? v.action_kinds : [])
-    .filter((k) => k && typeof k.kind === "string" && k.venue && typeof k.venue === "object")
+    .filter(/** @param {ActionKind} k @returns {k is ActionKind & {venue: Venue}} */
+            (k) => !!(k && typeof k.kind === "string" && k.venue && typeof k.venue === "object"))
     .map((k) => ({ kind: k.kind, venue: k.venue }));
   if (venues.length) view.venues = venues;
   /* (fix round 4, C64-law) the law picker, "Change the law" and the records help read these three, as `combine` gives them */
@@ -3054,9 +3207,14 @@ function profileView(combined) {
   return view;
 }
 
+/** @type {WeakMap<object, InstanceSetup>} */
 const INSTANCES = new WeakMap();
 
-/** The one instance of this module for a Durable Object's storage (K61). `deps` is read on the first call only. */
+/** The one instance of this module for a Durable Object's storage (K61). `deps` is read on the first call only.
+ *  @param {SetupContext} ctx
+ *  @param {SetupEnv | null} [env]
+ *  @param {SetupDeps} [deps]
+ *  @returns {InstanceSetup} */
 export function instanceSetupOf(ctx, env = null, deps = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let m = INSTANCES.get(storage);
@@ -3068,8 +3226,10 @@ export function instanceSetupOf(ctx, env = null, deps = {}) {
  *  is connected, `disclosureOf({member})` of this module's instance on the storage. This module registers nothing with
  *  `ai-accounts` itself: the composition root registers it, `ai-accounts.registerDisclosureRead(DISCLOSURE_READER,
  *  disclosureReadOf(m))` (`plane`'s T48-78), and `ai-accounts` R1 and `control-plane` R65 then refuse `DISCLOSURE_DUE`
- *  through `ai-accounts.disclosureDue` while it answers `shown: false`. */
+ *  through `ai-accounts.disclosureDue` while it answers `shown: false`.
+ *  @type {"instance-setup"} */
 export const DISCLOSURE_READER = "instance-setup";
+/** @param {InstanceSetup} m @returns {DisclosureRead} */
 export function disclosureReadOf(m) {
   return ({ member = null } = {}) => m.disclosureOf({ member });
 }
