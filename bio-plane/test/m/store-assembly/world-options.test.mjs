@@ -13,20 +13,30 @@ const { captureOf } = await import("../../../src/capture/index.mjs");
 const { releaseNoticeStatement, NS_RELEASE_NOTICE } = await import("../../../src/sshsig.mjs");
 const { signSshsig, signerPublicLine } = await import("../../../scripts/sign-sshsig.mjs");
 const { owedRunAnswer } = await import("../acquisition/fixtures.mjs");
+/** @import { World } from "./world.mjs" */
+/** @import { OwedRender } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { AcquireOpts } from "../../../src/acquisition/index.mjs" */
 
-const answer = async (res) => ({ status: res.status, json: await res.json() });
-const sha = (b) => createHash("sha256").update(b).digest("hex");
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+
+const answer = async (/** @type {Response} */ res) => ({ status: res.status, json: await res.json() });
+const sha = (/** @type {string} */ b) => createHash("sha256").update(b).digest("hex");
 const TSA = "https://tsa.world-options.example/";
 
 test("R94 (K5200; SCREENS-ENTRY #13 J15): a world's network script answers that world alone: another world made after it is refused, its own scheduler's firing and `within` reach it, and a bare call reaches the latest world's", async () => {
   const a = await storeWorld();
   a.script(TSA, async () => new Response("a's answer"));
+  /** @type {string[]} */
   const fetched = [];
-  schedulerOf(a.ctx, a.env).register("world-options", { name: "fetcher", key: "fetcher", due: (now) => (fetched.length ? null : now), wake: () => null,
+  schedulerOf(a.ctx, a.env).register("world-options", { name: "fetcher", key: "fetcher", due: (/** @type {number} */ now) => (fetched.length ? null : now), wake: () => null,
     tick: async () => { fetched.push(await (await fetch(`${TSA}tick`)).text()); return { fetcher: { ok: true } }; } });
   const b = await storeWorld();
   assert.equal(await a.within(async () => (await fetch(`${TSA}x`)).text()), "a's answer", "a call in a's context is a's");
-  await assert.rejects(b.within(() => fetch(`${TSA}x`)), (e) => e instanceof TypeError && /fetch failed/.test(e.message), "b's context does not reach a's script");
+  await assert.rejects(b.within(() => fetch(`${TSA}x`)), (/** @type {unknown} */ e) => e instanceof TypeError && /fetch failed/.test(e.message), "b's context does not reach a's script");
   await assert.rejects(fetch(`${TSA}x`), TypeError, "a bare call reaches the latest world's network, b's, which scripts nothing");
   await a.tick(1);
   assert.deepEqual(fetched, ["a's answer"], "a's firing, run after b was made, reached a's script");
@@ -38,12 +48,12 @@ test("R94 (K5200; SCREENS-ENTRY #13 J15): a world's network script answers that 
 
 test("R94 (K5200; SCREENS-ENTRY #13 J15): no script of an earlier test answers a later test's world", async () => {
   const c = await storeWorld();
-  await assert.rejects(fetch(`${TSA}x`), (e) => e instanceof TypeError && /fetch failed/.test(e.message));
+  await assert.rejects(fetch(`${TSA}x`), (/** @type {unknown} */ e) => e instanceof TypeError && /fetch failed/.test(e.message));
   await assert.rejects(c.within(() => fetch("https://other.world-options.example/y")), TypeError);
 });
 
 test("R90 (K5200; STORE-REQUEST #6 J17 (2)): `instanceName: null` is a first boot with no name bound, as an older installation had: no producing team is recorded and a promote that names the team is refused GROUP_UNDETERMINED; the default world, and one that names its team, record it", async () => {
-  const promote = (w) => {
+  const promote = (/** @type {World} */ w) => {
     const now = new Date(WORLD_NOW).toISOString();
     const front = ["---", "id: INFO-2026-0001-minutes", "object_type: information", "schema: information@2", "title: \"minutes\"", "current_state: collected",
       "prior_state: null", `created: ${now}`, `last_updated: ${now}`, "criticality: supporting", "source_status: unchanged", "source:", "  locator: \"upload\"",
@@ -59,7 +69,7 @@ test("R90 (K5200; STORE-REQUEST #6 J17 (2)): `instanceName: null` is a first boo
   assert.equal(JSON.stringify(refused.json).includes("GROUP_UNDETERMINED"), true, JSON.stringify(refused.json).slice(0, 300));
   const named = await storeWorld();
   assert.equal(instanceSetupOf(named.ctx, named.env).producingGroup(), WORLD_INSTANCE_NAME, "control: the default world names the team");
-  assert.equal((await promote(named)).json.result.ok, true);
+  assert.equal(fields(fields((await promote(named)).json).result).ok, true);
   const own = await storeWorld({ instanceName: "harbor" });
   assert.equal(instanceSetupOf(own.ctx, own.env).producingGroup(), "harbor", "a name the test gives is the team");
   const again = await storeWorld({ instanceName: null });
@@ -67,21 +77,27 @@ test("R90 (K5200; STORE-REQUEST #6 J17 (2)): `instanceName: null` is a first boo
 });
 
 test("R1 R90 (K5200; STORE-REQUEST #6 J17 (3a)): `storeWorld({deliver})` hands the delivery to the owed-work ledger as the class does: an owed render's run is handed it and it reaches the delivery with the answer and the session; a world given none hands the run none", async () => {
+  /** @type {OwedRender[]} */
   const calls = [];
-  const spy = async (a) => { calls.push(a); return { ok: true }; };
+  const spy = async (/** @type {OwedRender} */ a) => { calls.push(a); return { ok: true }; };
   const w = await storeWorld({ deliver: spy });
-  let handed = null;
-  acquisitionOf(w.ctx).owedRun = async (_cap, _e, o) => { handed = o; return owedRunAnswer({ kind: "outstanding" }); };
+  let handed = /** @type {AcquireOpts | null} */ (null);
+  acquisitionOf(w.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts} */ o) => { handed = o; return owedRunAnswer({ kind: "outstanding" }); };
   await captureOf(w.ctx).owedLater({ kind: "subresources", sha: sha("shell"), session: "s-render" });
   await w.tick(1000);
-  assert.equal(typeof handed.deliver, "function", "the world hands `deliver`");
-  await handed.deliver({ answer: { ok: true }, session: "s-render" });
+  assert.ok(handed, "the run was handed its options");
+  const run = handed;
+  assert.equal(typeof run.deliver, "function", "the world hands `deliver`");
+  assert.ok(run.deliver);
+  await run.deliver({ answer: { ok: true }, session: "s-render" });
   assert.equal(calls.length, 1);
-  assert.deepEqual([calls[0].answer, calls[0].session, calls[0].ctx === w.ctx, calls[0].env === w.env], [{ ok: true }, "s-render", true, true]);
+  const call = calls[0];
+  assert.ok(call);
+  assert.deepEqual([("answer" in call ? call.answer : undefined), ("session" in call ? call.session : undefined), call.ctx === w.ctx, call.env === w.env], [{ ok: true }, "s-render", true, true]);
   /* control: a world made with none hands the run none */
   const bare = await storeWorld();
-  let bareHanded = null;
-  acquisitionOf(bare.ctx).owedRun = async (_cap, _e, o) => { bareHanded = o; return owedRunAnswer({ kind: "outstanding" }); };
+  let bareHanded = /** @type {AcquireOpts | null} */ (null);
+  acquisitionOf(bare.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts} */ o) => { bareHanded = o; return owedRunAnswer({ kind: "outstanding" }); };
   await captureOf(bare.ctx).owedLater({ kind: "subresources", sha: sha("shell"), session: "s-render" });
   await bare.tick(1000);
   assert.ok(bareHanded, "the run was made");
@@ -89,13 +105,14 @@ test("R1 R90 (K5200; STORE-REQUEST #6 J17 (3a)): `storeWorld({deliver})` hands t
 });
 
 test("R1 R90 (K5200; STORE-REQUEST #6 J18 (c)): `storeWorld({releaseKeys})` is the list of keys instance-setup verifies a release notice against: a notice signed with the test's key is stored by the daily check, one signed with another key is refused, and a world with no keys verifies against the product's, which refuse both", async () => {
-  const b64 = (bytes) => Buffer.from(bytes).toString("base64");
-  const seed = (n) => `BIOKEY-RAW1.bio-release.${b64(new Uint8Array(32).map((_, i) => (i * n + 9) % 256))}`;
+  const b64 = (/** @type {Uint8Array} */ bytes) => Buffer.from(bytes).toString("base64");
+  const seed = (/** @type {number} */ n) => `BIOKEY-RAW1.bio-release.${b64(new Uint8Array(32).map((_, i) => (i * n + 9) % 256))}`;
   const KEY = seed(41), OTHER = seed(43);
   const keys = [signerPublicLine(KEY)];
   const notice = { version: "0.85.0", date: "2026-10-14", manifest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", security: false,
     notes: { members: "Searching is faster.", administrators: "You decide when to update.", must_do: "" } };
-  const feed = (priv) => JSON.stringify({ ...notice, sig: signSshsig(priv, releaseNoticeStatement(notice), NS_RELEASE_NOTICE), signer: signerPublicLine(priv) });
+  const feed = (/** @type {string} */ priv) => JSON.stringify({ ...notice, sig: signSshsig(priv, releaseNoticeStatement(notice), NS_RELEASE_NOTICE), signer: signerPublicLine(priv) });
+  /** @param {World} world @param {string} priv */
   const stored = async (world, priv) => {
     world.script(RELEASE_NOTICE_ADDRESS, async () => new Response(feed(priv), { status: 200 }));
     await world.tick(2 * 86_400_000);
