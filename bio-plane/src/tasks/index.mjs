@@ -49,41 +49,270 @@ import { word, localize } from "../setup-words/index.mjs";
 export { TASKS_SCHEMA, TASKS_TABLES, tasksOwns } from "./schema.mjs";
 export { QUEUE_MACHINE_CHECKS, TASK_ACTOR_CHECKS, QUEUE_INBOX_CHECKS, CHECK_REQUEST_CHECKS, TASK_EVENT_KIND, checkInboxGrammar } from "./checks.mjs";
 
+/** @import { RecordCore, MintExhausted, PerItemApplied, PerItemRefusal, Hid, OpsUrl, CountsAnswer } from "../record-core/index.mjs" */
+/** @import { Membership, SqlValue as RosterValue } from "../membership/index.mjs" */
+/** @import { MemberFacts, NoSuchMember, Refusal as RosterRefusal } from "../member-roster/index.mjs" */
+/** @import { Home } from "../provenance/index.mjs" */
+/** @import { CheckCode, InboxFinding } from "./checks.mjs" */
+
+/* ---- the module's own kinds ---- */
+
+/** A value a column holds or a statement binds, as SQLite hands it over. @typedef {string | number | bigint | null} SqlCell */
+/** A row a statement answers, column by column. @typedef {{readonly [column: string]: SqlCell}} SqlRow */
+/** The storage's SQL, as this module asks it. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} TasksSql */
+/**
+ * A Durable Object's storage, as this module reads it: its SQL, and its synchronous transaction where it has one.
+ * @typedef {{sql: TasksSql, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} TasksStorage
+ */
+/** The Durable Object's `ctx`, with its storage: what this module and its providers are made on. @typedef {{storage: TasksStorage}} TasksHost */
+/** The instance's bindings: `BIO_NOW_MS` (the clock) and `TASK_DRAIN_DELAY_MS` (R1), each as the binding holds it. @typedef {{readonly [binding: string]: unknown}} TasksEnv */
+/**
+ * What this module asks of provenance: the bundle a capture is filed in (its R4) and a member's decision on a captured
+ * document (its R65), whose answer this module reads for `ok` and hands back as it came.
+ * @typedef {Object} TasksProvenance
+ * @property {(captureSha: unknown) => Home | null} homeOf
+ * @property {(args: {bundle?: unknown, capture?: unknown, outcome?: unknown, authority?: unknown, basis?: unknown, by?: unknown, viewer?: unknown}) => {ok: boolean} | null | undefined} declareAuthority
+ */
+/** What this module asks of connections: whether a citing edge is severed (its R22). @typedef {{edgeSevered: (citingId: string, targetId: string, rel?: string | null) => boolean}} TasksConnections */
+/**
+ * What this module asks of promotion: its step (R39), the C-19.1 check at the write, and the notice of a committed
+ * promotion (R45).
+ * @typedef {Object} TasksPromotion
+ * @property {(module: string, step: {check: (c: InboxStepContext) => InboxRefused | null}) => unknown} registerStep
+ * @property {(module: string, fn: () => Promise<null>) => unknown} onCommitted
+ */
+/**
+ * What `tasksOf` reads on its first call for a host (K61): each provider, made on the same host when not given and
+ * reached when first asked; `env` the instance's bindings; `now` a clock, `() => ms`, in place of `env`'s; `start` false
+ * to skip the scheduler, capture and commit registrations (R1). `capture` and `scheduler` are those modules' instances,
+ * whose kinds those modules do not yet state, so this module states none for them.
+ * @typedef {Object} TasksDeps
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {TasksProvenance} [provenance]
+ * @property {TasksConnections} [connections]
+ * @property {TasksPromotion} [promotion]
+ * @property {unknown} [capture]
+ * @property {unknown} [scheduler]
+ * @property {TasksEnv} [env]
+ * @property {() => number} [now]
+ * @property {boolean} [start]
+ */
+/**
+ * What `new Tasks` is made from: the host, its storage, and what `tasksOf` was given.
+ * @typedef {{host: TasksHost, storage: TasksStorage, deps: TasksDeps}} TasksParts
+ */
+
+/**
+ * One entry of a task's history (D-98): what happened, who did it, when; a decision carries its `outcome` (R20), a take
+ * the taker's `handle` (R14). The actor is as stamped (a signer, as publication's row holds it).
+ * @typedef {Object} HistoryEntry
+ * @property {string} at
+ * @property {string} event
+ * @property {SqlCell} actor
+ * @property {string | null} [outcome]
+ * @property {string | null} [handle]
+ */
+/**
+ * A row of the `tasks` table, as read back (schema.mjs).
+ * @typedef {Object} TaskRow
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} refers_to
+ * @property {string | null} capture_sha
+ * @property {string} subject_text
+ * @property {string | null} subject_desc
+ * @property {string | null} locators the JSON list, or null
+ * @property {string} assignee
+ * @property {string} assignee_role
+ * @property {string} status
+ * @property {string} created
+ * @property {string | null} resolved_at
+ * @property {string} history the JSON list of `HistoryEntry`
+ */
+/** R19: the sign request an owner's To do answers to. @typedef {{request: string, case: string, edition: number}} SignOf */
+/**
+ * A task as `taskList` (R2) and R6's reads give it: the grammar's task (C-19.1), with `sign` on a sign request's To do
+ * (R19) and `door` on an authority task (R24).
+ * @typedef {Object} Task
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} refers_to
+ * @property {{text: string, description?: string}} subject
+ * @property {string[]} [locators]
+ * @property {string} assignee
+ * @property {string} assignee_role
+ * @property {string} status
+ * @property {string} created
+ * @property {string} [resolved_at]
+ * @property {HistoryEntry[]} history
+ * @property {SignOf | null} [sign]
+ * @property {string[]} [door]
+ */
+/**
+ * R1: a task the drain makes, before the grammar is asked of it; its assignee is the member membership answers.
+ * @typedef {Object} DraftTask
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} refers_to
+ * @property {{text: string}} subject
+ * @property {readonly string[]} [locators]
+ * @property {RosterValue} assignee
+ * @property {string} assignee_role
+ * @property {string} status
+ * @property {string} created
+ * @property {readonly HistoryEntry[]} history
+ */
+/** R1: where the routing order sends a task, and why (reported, never stored). @typedef {{assignee: RosterValue, assignee_role: string, basis: string}} Route */
+/** A C-19.1 error, as a refusal names it. @typedef {{check: string, detail: string}} TaskFinding */
+/** R1: a candidate task the grammar refuses. @typedef {{ok: false, reason: "UNGRAMMATICAL", findings: TaskFinding[]}} Ungrammatical */
+/** R4 (C-19.2): the refusal at the write. @typedef {{ok: false, reason: "INBOX_REFUSED", code: "INBOX_REFUSED", check: string, translation: string, findings: TaskFinding[], detail: string}} InboxRefused */
+/** A file of a promotion, as the C-19.1 check reads it. @typedef {{readonly path?: unknown, readonly text?: unknown}} InboxStepFile */
+/**
+ * What the C-19.1 check reads of a promotion (promotion R39's step context): its files, and whether it is a replay.
+ * @typedef {Object} InboxStepContext
+ * @property {ReadonlyArray<InboxStepFile | null | undefined>} [files]
+ * @property {unknown} [replay]
+ * @property {{readonly replay?: unknown} | null} [pkg]
+ */
+/**
+ * What the C-19.1 audit check reads of a bundle image (record-core R59).
+ * @typedef {{readonly files?: Map<string, string | Uint8Array> | null, readonly resolveTarget?: ((id: unknown) => boolean) | null}} InboxAuditImage
+ */
+/** The error this module throws inside a transaction when no TASK id can be drawn, as its own catch reads it back (R1, R13, R19). @typedef {{readonly exhausted?: unknown}} MintMarker */
+/** A refusal with a reason and nothing more. @typedef {{ok: false, reason: string}} Bare */
+/** A refusal with a reason and a sentence. @typedef {{ok: false, reason: string, detail: string}} Explained */
+/** The machine fence's refusal (C-32.10, C-32.11). @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} MachineRefused */
+/**
+ * C-76.1: the task-actor fence's refusal, naming who holds the task.
+ * @typedef {{ok: false, reason: "TASK_NOT_YOURS", code: "TASK_NOT_YOURS", check: string, translation: string, detail: string, assignee: string, assignee_role: string}} NotYours
+ */
+/** R3: a task that is not there, or not seen. @typedef {{ok: false, reason: "NO_SUCH_TASK"}} NoSuchTask */
+/** What a C-138 refusal names beside its row. @typedef {{max?: number, taken?: {handle: string | null, at: string}, verdicts?: string[], record?: CheckRecord, first?: SignRequested}} CheckRefusalExtra */
+/** One refusal of C-138 (R17), with what it names beside it. @typedef {CheckRefusalExtra & {ok: false, reason: CheckCode, code: CheckCode, check: string, translation: string, detail: string}} CheckRefusal */
+/** R3: an already resolved task, answered and not written. @typedef {{ok: true, id: string | null, already: true, resolved_at: string | null}} AlreadyResolved */
+/** R3, R20, R21: a resolved task. @typedef {{ok: true, id: string | null, status: "resolved", resolved_at: string}} Resolved */
+/** R3: a forwarded task. @typedef {{ok: true, id: string | null, assignee: string, assignee_role: string, from: string, at: string}} Forwarded */
+/** R20: a decided task. @typedef {{ok: true, id: string, status: "resolved", resolved_at: string, outcome: string | null}} Decided */
+
+/** R13: a row of `check_requests`, as read back. @typedef {{readonly request: string, readonly target: string, readonly label: string | null, readonly member: string | null, readonly note: string | null, readonly by: string, readonly at: string, readonly addressed: number}} CheckRequestRow */
+/** R14: a row of `check_takes`, as read back. @typedef {{readonly taker: string, readonly handle: string | null, readonly at: string}} CheckTakeRow */
+/** R15: a row of `check_records`, as read back. @typedef {{readonly check_id: string, readonly request: string, readonly target: string, readonly checker: string, readonly handle: string | null, readonly label: string | null, readonly expertise: string | null, readonly verdict: string, readonly reason: string | null, readonly at: string}} CheckRecordRow */
+/** R19: a row of `sign_requests`, as read back. @typedef {{readonly request: string, readonly case_id: string, readonly edition: number, readonly project: string, readonly by: string, readonly at: string, readonly asked: number}} SignRequestRow */
+/** R15: a recorded check. @typedef {{check: string, request: string, target: string, checker: string | null, handle: string | null, label: string | null, expertise: string | null, verdict: string, reason: string | null, at: string}} CheckRecord */
+/** R15: a check just recorded. @typedef {CheckRecord & {ok: true}} CheckRecorded */
+/** R13: an asked check. @typedef {{ok: true, request: string, at: string, addressed: number}} CheckRequested */
+/** R14: a take, or the taker's second. @typedef {{ok: true, already: true, request: string, taken: {handle: string | null, at: string}} | {ok: true, request: string, target: string, taken: {handle: string | null, at: string}, todo: string}} CheckTaken */
+/** R16: one request as its requester reads it. @typedef {{request: string, target: string, label: string | null, member: string | null, note: string | null, at: string, addressed: number, taken: {handle: string | null, at: string} | null, check: CheckRecord | null}} RequestRead */
+/** R16: the requester's requests; `next` the id to pass as `after`. @typedef {{ok: true, requests: RequestRead[], limit: number, truncated: boolean, next: string | null | undefined}} CheckRequestsRead */
+/** R19: a sign request, as the first ask recorded it. @typedef {{request: string, case: string, edition: number, by: string, at: string, asked: number}} SignRequested */
+/** R19: an ask to sign. @typedef {{ok: true, request: string, case: string | null, edition: number, at: string, asked: number}} SignAsked */
+/** R19: a case edition that is not prepared, or not seen. @typedef {{ok: false, reason: "NO_SUCH_CASE_EDITION", code: "NO_SUCH_CASE_EDITION", detail: string}} NoSuchEdition */
+
+/** R1: a task the drain made. @typedef {{id: string, refers_to: string, assignee: RosterValue, assignee_role: string, basis: string}} DrainCreated */
+/** R1: a re-capture folded into its live task. @typedef {{id: string, refers_to: string}} DrainFolded */
+/** R1: an event kept: not yet filed, or no id could be drawn (record-core R62). @typedef {{captureSha: string, attempts: number, detail: string, code?: "MINT_EXHAUSTED", check?: string}} DrainWaiting */
+/** R1: a candidate task the grammar refused. @typedef {{captureSha: string, refers_to: string, findings: TaskFinding[]}} DrainRefused */
+/** R1: what one drain did. @typedef {{drained: number, created: DrainCreated[], folded: DrainFolded[], waiting: DrainWaiting[], refused: DrainRefused[]}} Drain */
+/** R1: the drain's answer: what it did, the events of its kind still queued, and the cap it ran under. @typedef {Drain & {ok: true, remaining: number, limit: number}} TaskDrained */
+/** R1: the scheduler consumer. @typedef {{name: string, key: string, due: (now: number) => number, wake: (now: number) => number | null, tick: (now?: number) => {drain: TaskDrained}}} DrainConsumer */
+/** R2: the inbox's answer. @typedef {{ok: true, tasks: Task[], limit: number, truncated: boolean, counts: {open: SqlCell, forwarded: SqlCell, resolved: SqlCell, queued: number}}} TaskListed */
+
+/** R1: what the drain is asked. @typedef {{readonly limit?: unknown, readonly actor?: string | null | undefined, readonly now?: string | null | undefined}} TaskDrainArgs */
+/** R2: what the inbox is asked. @typedef {{readonly assignee?: string | null | undefined, readonly status?: string | null | undefined, readonly refersTo?: string | null | undefined, readonly limit?: number | string | null | undefined, readonly viewer?: string | null | undefined}} TaskListArgs */
+/** R3; `items` a set under the PER-ITEM weight. @typedef {{readonly id?: string | null | undefined, readonly to?: unknown, readonly actor?: string | null | undefined, readonly now?: string | null | undefined, readonly items?: unknown}} TaskForwardArgs */
+/** R3; `items` a set under the PER-ITEM weight. @typedef {{readonly id?: string | null | undefined, readonly actor?: string | null | undefined, readonly now?: string | null | undefined, readonly items?: unknown}} TaskResolveArgs */
+/** R20. @typedef {{readonly id?: string | null | undefined, readonly outcome?: string | null | undefined, readonly authority?: string | null | undefined, readonly basis?: string | null | undefined, readonly actor?: string | null | undefined, readonly now?: string | null | undefined}} TaskDecideArgs */
+/** R13; `by` and `viewer` the control plane's stamps. @typedef {{readonly target?: string | null | undefined, readonly label?: string | null | undefined, readonly member?: string | null | undefined, readonly note?: string | null | undefined, readonly by?: string | null | undefined, readonly viewer?: string | null | undefined, readonly now?: string | null | undefined}} CheckRequestArgs */
+/** R14. @typedef {{readonly request?: string | null | undefined, readonly by?: string | null | undefined, readonly now?: string | null | undefined}} CheckTakeArgs */
+/** R15. @typedef {{readonly request?: string | null | undefined, readonly verdict?: string | null | undefined, readonly reason?: string | null | undefined, readonly by?: string | null | undefined, readonly now?: string | null | undefined}} CheckRecordArgs */
+/** R19. @typedef {{readonly case?: string | null | undefined, readonly edition?: number | string | null | undefined, readonly by?: string | null | undefined, readonly viewer?: string | null | undefined, readonly now?: string | null | undefined}} SignRequestArgs */
+
+/** R3: the forward's answer. @typedef {PerItemApplied | PerItemRefusal | Explained | MachineRefused | NoSuchTask | CheckRefusal | NotYours | NoSuchMember | {ok: false, reason: "ALREADY_THEIRS"} | Ungrammatical | Forwarded} TaskForwardAnswer */
+/** R3, R21: the resolve's answer. @typedef {PerItemApplied | PerItemRefusal | Explained | MachineRefused | NoSuchTask | AlreadyResolved | NotYours | CheckRefusal | Ungrammatical | Resolved} TaskResolveAnswer */
+/** R20: the decision's answer; provenance's own answer (its R65) is handed back as it came, read only for `ok`. @typedef {Explained | CheckRefusal | NoSuchTask | AlreadyResolved | NotYours | Ungrammatical | {ok: boolean} | {ok: false, reason: "AUTHORITY_REFUSED"} | Decided} TaskDecideAnswer */
+
+/**
+ * R22, R23: an op's whole declaration, read from its arm: class, mutating, weight, description and fields.
+ * @typedef {Readonly<{classes: string[], machineClasses?: string[], mutating: boolean, weight: string, refusal?: string,
+ *   needs?: string | null, stamps?: string[], description: string, fields: Readonly<{accepts: string[], requires: (string | string[])[]}>}>} TasksDeclaredOp
+ */
+/**
+ * The request's body, as the ops read it (each op reads its own fields; the control plane stamps the task acts' `actor`).
+ * @typedef {{readonly id?: string | null, readonly to?: string | null, readonly actor?: string | null, readonly now?: string | null,
+ *   readonly items?: unknown, readonly outcome?: string | null, readonly authority?: string | null, readonly basis?: string | null,
+ *   readonly target?: string | null, readonly label?: string | null, readonly member?: string | null, readonly note?: string | null,
+ *   readonly request?: string | null, readonly verdict?: string | null, readonly reason?: string | null, readonly case?: string | null,
+ *   readonly edition?: number | string | null, readonly limit?: number | string | null,
+ *   readonly [field: string]: unknown}} TasksOpsBody
+ */
+/**
+ * This module's entries of the plane's one op map (K3).
+ * @typedef {{taskdrain: () => TaskDrained, tasks: () => TaskListed, taskforward: () => TaskForwardAnswer,
+ *   taskresolve: () => TaskResolveAnswer, taskdecide: () => TaskDecideAnswer,
+ *   checkrequest: () => CheckRefusal | RosterRefusal | MintExhausted | CheckRequested,
+ *   checktake: () => CheckRefusal | MintExhausted | CheckTaken, checkrecord: () => CheckRefusal | CheckRecorded,
+ *   checkrequests: () => CheckRequestsRead, checksof: () => CheckRecord[],
+ *   signrequest: () => CheckRefusal | NoSuchEdition | MintExhausted | SignAsked}} TasksOps
+ */
+
 /* The id suffix the TASK grammar requires: lowercase alphanumeric groups joined
    by single dashes, never empty, never leading or trailing dashes. Derived from
    the subject so an id is legible, but it is an IDENTIFIER and not a rendering:
    the subject itself is carried in the bounded field the grammar checks. */
+/** @param {unknown} subject @returns {string} */
 const taskSlug = (subject) => {
   const s = String(subject || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
   return s || "authority";
 };
 /* R1, R2, R6: a limit is clamped to 1–max; absent, blank or not a number, it is the default. */
+/** @param {unknown} limit @param {number} dflt @param {number} max @returns {number} */
 const clampLimit = (limit, dflt, max) => {
   const n = limit === null || limit === undefined || limit === "" ? NaN : Math.floor(Number(limit));
   return Number.isFinite(n) ? Math.max(1, Math.min(max, n)) : dflt;
 };
+/**
+ * The members a read's argument may carry, each as the caller handed it (R6, R16).
+ * @typedef {{readonly viewer?: unknown, readonly limit?: unknown, readonly statuses?: unknown, readonly assignees?: unknown,
+ *   readonly since?: unknown, readonly id?: unknown, readonly after?: unknown, readonly target?: unknown}} Query
+ */
 /* R6: a read's argument as an object; anything else (null, a bare id) is an empty query, which the gate denies. */
+/** @param {unknown} q @returns {Query} */
 const asQuery = (q) => (q && typeof q === "object" && !Array.isArray(q) ? q : {});
+/** A list a caller hands in (R6's `statuses` and `assignees`, a promotion's files), each item as handed. @typedef {ReadonlyArray<unknown>} HandedList */
+/** A value that is a list, as a list of what it holds. @param {unknown} v @returns {v is HandedList} */
+const isList = (v) => Array.isArray(v);
 
 /* R13–R17 (DEC-135): the task kind a check request's To do carries; the verdicts R15 records; the bounds R13 and R15 set. */
+/** @type {"check-requested"} */
 export const CHECK_TASK_KIND = "check-requested";
+/** @typedef {"check" | "concern"} Verdict */
+/** @type {readonly Verdict[]} */
 const CHECK_VERDICTS = Object.freeze(["check", "concern"]);
+/** R15: a verdict R15 records. @param {unknown} v @returns {v is Verdict} */
+const isVerdict = (v) => /** @type {readonly unknown[]} */ (CHECK_VERDICTS).includes(v);
 const CHECK_NOTE_MAX = 1000, CHECK_REASON_MAX = 4000;
 /* R19 (DEC-207 (8)): the task kind an owner's To do to sign a prepared edition carries. */
+/** @type {"sign-requested"} */
 export const SIGN_TASK_KIND = "sign-requested";
 /* R24 (K4210): the doors an authority task offers, the one a screen leads with first; queue R12 reads them. */
+/** @type {readonly string[]} */
 const AUTHORITY_DOOR = ["taskdecide", "taskforward", "taskresolve"];
 /* membership R21's normalisation of a label (trimmed, whitespace collapsed, at most 120), so the label recorded on a
    request is the one membership R106 addressed by. */
+/** @param {unknown} label @returns {string} */
 const normLabel = (label) => String(label ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
 /* A text the member wrote, trimmed; empty reads as null. */
+/** @param {unknown} v @returns {string | null} */
 const trimmed = (v) => { const t = v === null || v === undefined ? "" : String(v).trim(); return t || null; };
 /* R10, R13–R15, R19 (K3145): the member a `by` stamp names. The control plane stamps a session's `by` in the viewer's
    form, `member:<id>` (admission's `resolveSession`; the founder's bare `admin`, a machine's `class:<cls>`), so the
    `member:` prefix is folded here and every sight, ownership and fact is asked of `member:<id>` once, never
    `member:member:<id>`. A bare id (a caller in process) is taken as it is. */
+/** @param {string | null} by @returns {string | null} */
 const memberOfStamp = (by) => (typeof by === "string" && by.startsWith("member:") ? by.slice("member:".length) : by);
 /* An opaque id for a request or a check: 16 characters drawn at random, telling no reader how many exist. */
+/** @param {string} prefix @returns {string} */
 const opaque = (prefix) => {
   const A = "abcdefghijklmnopqrstuvwxyz0123456789", u = new Uint8Array(16);
   crypto.getRandomValues(u);
@@ -91,38 +320,63 @@ const opaque = (prefix) => {
 };
 
 export class Tasks {
-  #host; #deps; #env; #clock; #storage;
+  /** @type {TasksHost} */ #host;
+  /** @type {TasksDeps} */ #deps;
+  /** @type {TasksEnv} */ #env;
+  /** @type {(() => number) | null} */ #clock;
+  /** @type {TasksStorage} */ #storage;
+  /* Made by `tasksOf` from a `TasksParts`. The parameter's kind is left unstated: its default (`{}`) holds no host or
+     storage, and only a run-time change could make the two agree. */
   constructor({ host, storage, deps = {} } = {}) {
     this.#host = host;
     this.#storage = storage;
+    /** @type {TasksSql} the storage's SQL */
     this.sql = storage.sql;
     this.#deps = deps || {};
     this.#env = (deps && deps.env) || {};
     this.#clock = deps && typeof deps.now === "function" ? deps.now : null;
   }
 
-  /** The table pass: the table R8 names, created where it is absent. Idempotent. */
+  /** The table pass: the table R8 names, created where it is absent. Idempotent. @returns {void} */
   migrate() {
     for (const stmt of TASKS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";"))
       if (stmt.trim()) this.sql.exec(stmt);
   }
 
-  /* ------------------------------------------------------------------ the providers (Uses), reached lazily */
-  #dep(name, make) {
-    if (!(name in this.#deps) || this.#deps[name] === undefined) this.#deps[name] = make();
-    return this.#deps[name];
+  /* ------------------------------------------------------------------ the providers (Uses), reached lazily
+     Each is the one `deps` names, else its module's instance on the same host, made when first asked and kept. */
+  get #record() {
+    const d = this.#deps;
+    return !("record" in d) || d.record === undefined ? (d.record = recordOf(this.#host)) : d.record;
   }
-  get #record() { return this.#dep("record", () => recordOf(this.#host)); }
-  get #membership() { return this.#dep("membership", () => membershipOf(this.#host)); }
-  get #provenance() { return this.#dep("provenance", () => provenanceOf(this.#host)); }
-  get #capture() { return this.#dep("capture", () => captureOf(this.#host)); }
-  get #connections() { return this.#dep("connections", () => connectionsOf(this.#host)); }
-  get #scheduler() { return this.#dep("scheduler", () => schedulerOf(this.#host, this.#env)); }
+  get #membership() {
+    const d = this.#deps;
+    return !("membership" in d) || d.membership === undefined ? (d.membership = membershipOf(this.#host)) : d.membership;
+  }
+  get #provenance() {
+    const d = this.#deps;
+    return !("provenance" in d) || d.provenance === undefined ? (d.provenance = provenanceOf(this.#host)) : d.provenance;
+  }
+  get #capture() {
+    const d = this.#deps;
+    return !("capture" in d) || d.capture === undefined ? (d.capture = captureOf(this.#host)) : d.capture;
+  }
+  get #connections() {
+    const d = this.#deps;
+    return !("connections" in d) || d.connections === undefined ? (d.connections = connectionsOf(this.#host)) : d.connections;
+  }
+  get #scheduler() {
+    const d = this.#deps;
+    return !("scheduler" in d) || d.scheduler === undefined ? (d.scheduler = schedulerOf(this.#host, this.#env)) : d.scheduler;
+  }
 
+  /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {SqlRow | null | undefined} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
-  /** The instant this act is at: the clock a test gave, else the instance binding `BIO_NOW_MS`, else the wall clock. */
+  /** The instant this act is at: the clock a test gave, else the instance binding `BIO_NOW_MS`, else the wall clock.
+   *  @returns {number} */
   #nowMs() {
     if (this.#clock) return this.#clock();
     const v = Number(this.#env && this.#env.BIO_NOW_MS);
@@ -134,6 +388,7 @@ export class Tasks {
      membership offers the ONE predicate (`viewerPredicate`), not a SQL compiler, so this module compiles its own gate
      from it, as queue did. A machine credential (`scope: member`) is not filtered; an absent or unrecognised viewer
      compiles to DENY. */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: RosterValue[]}} */
   #bundleGate(col, viewer) {
     if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
       throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}). `
@@ -184,14 +439,16 @@ export class Tasks {
    *  record where evidence is shared and projects point at it.
    *
    *  Returns a `basis` for the drain report but never stores it on the task:
-   *  the grammar is closed and a field invented here would be a second grammar. */
+   *  the grammar is closed and a field invented here would be a second grammar.
+   *  @param {string} bundleId @returns {Route} */
   #routeTask(bundleId) {
     const info = this.#record.bundleInfo(bundleId);
     const b = info ? { object_type: info.type } : null;
     /* membership R65 (the owners, in the order they became owners) and R68 (each one's status): the first active. */
+    /** @param {SqlCell | undefined} projectId @returns {{readonly member_id: RosterValue} | null} */
     const ownerOf = (projectId) => {
       const id = this.#membership.projectOwners(projectId)
-        .find((m) => (this.#membership.memberFacts(m) || {}).status === "active");
+        .find((m) => this.#membership.memberFacts(m)?.status === "active");
       return id ? { member_id: id } : null;
     };
     if (b && b.object_type === "project") {
@@ -217,6 +474,8 @@ export class Tasks {
        the one considered. Falling through costs a task a step down a chain
        that already existed and ends at `unassigned`, which is visible and
        routable by hand; addressing it to someone who left is not. */
+    /* `refs` and `bundles` are record-core's tables, read here by their columns: their rows' kinds are record-core's to
+       state, so the edges map states none, and connections is asked with each citing project as the row holds it. */
     const citeEdges = new Map();
     for (const r of this.#rows(
       `SELECT r.bundle_id AS project_id, r.kind FROM refs r
@@ -245,11 +504,17 @@ export class Tasks {
     return { assignee: "unassigned", assignee_role: "group-admin", basis: word("tasks.why.project_manager_active") };
   }
 
-  /** A stored row as the grammar's task: the shape `taskList` gives (R2) and R6's reads give. */
+  /** A stored row as the grammar's task: the shape `taskList` gives (R2) and R6's reads give. Its two JSON columns are
+   *  this module's own, decoded here (R2): the lists this module wrote. What it answers is a `Task`, its optional members
+   *  spread in where they hold.
+   *  @param {TaskRow} row */
   #taskOf(row) {
-    let locators = null, history = [];
-    try { locators = row.locators ? JSON.parse(row.locators) : null; } catch { locators = null; }
-    try { history = JSON.parse(row.history); } catch { history = []; }
+    /** @type {string[] | null} */
+    let locators = null;
+    /** @type {HistoryEntry[]} */
+    let history = [];
+    try { locators = row.locators ? /** @type {string[] | null} */ (JSON.parse(row.locators)) : null; } catch { locators = null; }
+    try { history = /** @type {HistoryEntry[]} */ (JSON.parse(row.history)); } catch { history = []; }
     return {
       id: row.id, kind: row.kind, refers_to: row.refers_to,
       subject: { text: row.subject_text, ...(row.subject_desc ? { description: row.subject_desc } : {}) },
@@ -266,11 +531,14 @@ export class Tasks {
   /** The C-19.1 grammar, run against a candidate task before it is stored.
    *  R4: the ONE function `checks.mjs` holds, the same one the promotion check and the audit check below run, never a
    *  copy: a second grammar pretending to be the same one is the failure this reuse exists to avoid. */
+  /** @param {Task | DraftTask} task @returns {Ungrammatical | null} */
   #refuseUngrammatical(task) {
+    /** @type {InboxFinding[]} */
     const findings = [];
+    /* the task's `refers_to` is the bundle id this module wrote, a string, which the grammar hands back as it is */
     checkInboxGrammar(
       { files: new Map([["data/inbox.json", JSON.stringify({ tasks: [task] })]]),
-        resolveTarget: (id) => this.#record.bundleInfo(id) !== null },
+        resolveTarget: (id) => this.#record.bundleInfo(String(id)) !== null },
       findings);
     const errs = findings.filter((x) => x.severity === "error");
     return errs.length ? { ok: false, reason: "UNGRAMMATICAL", findings: errs.map((e) => ({ check: e.check, detail: e.message })) } : null;
@@ -280,11 +548,13 @@ export class Tasks {
    *  A task list is validated where it lands, not only by the audit: a malformed `data/inbox.json` never lands, so
    *  nobody has to read it to find out it was junk. A replay is historical and not authorship, so it is exempt from
    *  THIS check and nothing else, and the manifest marks it; a promotion carrying no `data/inbox.json` is not asked. */
+  /** @param {InboxStepContext | null | undefined} c @returns {InboxRefused | null} */
   inboxCheck(c) {
-    const files = Array.isArray(c && c.files) ? c.files : [];
+    const files = c && isList(c.files) ? c.files : [];
     const replay = !!(c && (c.replay || (c.pkg && c.pkg.replay)));
     const inbox = replay ? null : files.find((f) => f && f.path === "data/inbox.json");
     if (!inbox || typeof inbox.text !== "string") return null;
+    /** @type {InboxFinding[]} */
     const found = [];
     checkInboxGrammar({ files: new Map([["data/inbox.json", inbox.text]]) }, found);
     const errs = found.filter((x) => x.severity === "error");
@@ -300,11 +570,13 @@ export class Tasks {
 
   /** R4 (N325): C-19.1 in the audit over one bundle image (record-core R59), as `checkBundle` ran it: each error is a
    *  C-19.1 finding, a reference resolved against the whole store by the audit's own `resolveTarget`. */
+  /** @param {InboxAuditImage | null | undefined} image @returns {InboxFinding[]} */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
     if (!files) return [];
+    /** @type {InboxFinding[]} */
     const findings = [];
-    checkInboxGrammar({ files, resolveTarget: typeof image.resolveTarget === "function" ? image.resolveTarget : undefined },
+    checkInboxGrammar({ files, resolveTarget: image && typeof image.resolveTarget === "function" ? image.resolveTarget : undefined },
       findings);
     return findings;
   }
@@ -314,11 +586,13 @@ export class Tasks {
   /** R5 (N342; record-core R63): this module's figure, `tasks`, the rows of its table with those naming a bundle in `hid`
    *  (the caller's `{sql, args}`, or null) left out by `refers_to`. A figure that cannot be read is null, never zero.
    *  Synchronous; writes nothing; never throws. */
+  /** @param {Hid | null} [hid] @returns {CountsAnswer} its one figure, `tasks` */
   counts(hid = null) {
     const h = hid && typeof hid === "object" && typeof hid.sql === "string" && Array.isArray(hid.args) ? hid : null;
     try {
-      const n = Number(this.#one(`SELECT count(*) AS c FROM tasks${h ? ` WHERE COALESCE(refers_to, '') NOT IN ${h.sql}` : ""}`,
-        ...(h ? h.args : [])).c);
+      /* a count answers one row (R2: this module's own table, read back) */
+      const n = Number(/** @type {{readonly c: SqlCell}} */ (this.#one(`SELECT count(*) AS c FROM tasks${h ? ` WHERE COALESCE(refers_to, '') NOT IN ${h.sql}` : ""}`,
+        ...(h ? h.args : []))).c);
       return { tasks: Number.isFinite(n) ? n : null };
     } catch { return { tasks: null }; }
   }
@@ -328,7 +602,8 @@ export class Tasks {
    *  in a live row, at start and again before this module's first mint, so an id a store minted before the ledger
    *  existed is never drawn twice, even after a purge deletes the row it stood in. On a store whose ledger table (or
    *  whose `tasks`) is not yet created it learns nothing and never throws: a throw at construction would take the
-   *  instance down, and the next call learns. */
+   *  instance down, and the next call learns.
+   *  @returns {void} */
   seedLedger() {
     if (this.#seeded) return;
     try {
@@ -344,7 +619,8 @@ export class Tasks {
    *  applies the routing order and the grammar, and folds a repeat into the
    *  live task rather than spawning a duplicate. An event whose capture has not
    *  been promoted into any bundle yet simply WAITS: at capture time no bundle
-   *  exists, and inventing a refers_to would be worse than being patient. */
+   *  exists, and inventing a refers_to would be worse than being patient.
+   *  @param {TaskDrainArgs} [args] @returns {TaskDrained} */
   taskDrain({ limit = 50, actor = "consumer", now = null } = {}) {
     const cap = clampLimit(limit, 50, 500);
     const at = now && ISO_INSTANT.test(now) ? now : stampInstant("second", this.#nowMs());
@@ -353,7 +629,9 @@ export class Tasks {
        folded, refused or counted here; provenance R4: the bundle a capture is filed in. (T36) Read in pages: a waiting
        event does not use up `limit`, so each page asks for what `limit` has left, and the next is read past the last
        event's `cursor` while a page came back full, so waiting events at the head never hide a filed one behind them. */
+    /** @type {Drain} */
     const out = { drained: 0, created: [], folded: [], waiting: [], refused: [] };
+    /** @param {{readonly kind: unknown, readonly capture_sha: unknown}} q */
     const drop = (q) => this.#capture.taskEventRemove({ kind: q.kind, captureSha: q.capture_sha });
     this.#eachQueued(() => cap - out.drained, (e) => {
       const q = { ...e, capture_sha: e.captureSha, attempts: Number(e.attempts) || 0 };
@@ -365,8 +643,8 @@ export class Tasks {
           detail: "the capture is not yet filed in any record; the event is kept, not dropped" });
         return;
       }
-      const live = this.#one(
-        `SELECT * FROM tasks WHERE refers_to=? AND kind=? AND status IN ('open','forwarded')`, reg.bundle_id, q.kind);
+      const live = /** @type {TaskRow | null | undefined} */ (this.#one(
+        `SELECT * FROM tasks WHERE refers_to=? AND kind=? AND status IN ('open','forwarded')`, reg.bundle_id, q.kind));
       if (live) {
         /* The RULED fold. The task already in front of a member is the one that
            matters; a re-capture adds a dated note to it and nothing else. */
@@ -432,14 +710,13 @@ export class Tasks {
         assignee_role: task.assignee_role, basis: route.basis });
       out.drained++;
     }, () => out.drained < cap);
-    out.remaining = this.#capture.taskEventCount({ kind: TASK_EVENT_KIND });
+    const remaining = this.#capture.taskEventCount({ kind: TASK_EVENT_KIND });
     /* REC-57: `remaining` answers "is this all of it" (a non-zero remainder says
        the queue is not drained), so no `truncated` is minted beside it. The other
        half is the bound: a caller that sees work left needs to know what cap
        produced this pass to decide between running it again and asking for a
        bigger one. */
-    out.limit = cap;
-    return { ok: true, ...out };
+    return { ok: true, ...out, remaining, limit: cap };
   }
 
   /** Read the inbox (R2). Filterable by assignee and status, because the first
@@ -455,7 +732,8 @@ export class Tasks {
    *  The three task COUNTS are gated with the rows for REC-25's reason: a count
    *  bigger than the list says something is hidden, which is half the leak.
    *  `queued` is not — `task_queue` rows carry a capture sha and no bundle, so
-   *  the number names nothing. */
+   *  the number names nothing.
+   *  @param {TaskListArgs} [args] @returns {TaskListed} */
   taskList({ assignee = null, status = null, refersTo = null, limit = 200, viewer = null } = {}) {
     this.#closeSigned();
     const cap = clampLimit(limit, 200, 1000);
@@ -469,12 +747,14 @@ export class Tasks {
        the three figures are per STATUS over the whole visible set and take no
        notice of `assignee` or `refers` — so asking for one row past the cap is
        what makes the bound a fact rather than an inference. */
-    const page = this.#rows(
+    const page = /** @type {TaskRow[]} */ (this.#rows(
       `SELECT tk.* FROM tasks tk WHERE ${where.join(" AND ")} ORDER BY tk.created DESC, tk.id LIMIT ?`,
-      ...args, cap + 1);
+      ...args, cap + 1));
     const rows = page.slice(0, cap);
-    const n = (st) => this.#one(
-      `SELECT count(*) c FROM tasks tk WHERE tk.status=? AND (${seen.sql})`, st, ...seen.args).c;
+    /* a count answers one row */
+    /** @param {string} st @returns {SqlCell} */
+    const n = (st) => /** @type {{readonly c: SqlCell}} */ (this.#one(
+      `SELECT count(*) c FROM tasks tk WHERE tk.status=? AND (${seen.sql})`, st, ...seen.args)).c;
     return {
       ok: true,
       tasks: rows.map((r) => this.#taskOf(r)),
@@ -499,39 +779,44 @@ export class Tasks {
    *  (N373, K566), and of any assignee or, when `assignees` is given (an array of member ids, `"unassigned"` a value
    *  like any other), only of those (N410), newest first (`created` descending, then `id`), at most `limit` (1–1,000,
    *  default 200), each as `taskList` gives a task. The cap is taken over the tasks so filtered, so tasks of other
-   *  statuses or other assignees never crowd them out; an empty `statuses` or `assignees` answers none. */
+   *  statuses or other assignees never crowd them out; an empty `statuses` or `assignees` answers none.
+   *  @param {unknown} [q] its `viewer`, `limit`, `statuses` and `assignees`, each as handed (anything but an object is an empty query) @returns {Task[]} */
   recentTasks(q = {}) {
     const { viewer = null, limit = 200, statuses = null, assignees = null } = asQuery(q);
     this.#closeSigned();
     try {
       const cap = clampLimit(limit, 200, 1000);
-      const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : null);
+      /** @param {unknown} a @returns {string[] | null} */
+      const strings = (a) => (isList(a) ? a.filter((x) => typeof x === "string") : null);
       const only = strings(statuses), whose = strings(assignees);
       if ((only && !only.length) || (whose && !whose.length)) return [];
       const seen = this.#bundleGate("tk.refers_to", viewer);
+      /** @param {string} col @param {string[] | null} xs @returns {string} */
       const among = (col, xs) => (xs ? ` AND ${col} IN (${xs.map(() => "?").join(",")})` : "");
-      return this.#rows(`SELECT tk.* FROM tasks tk WHERE (${seen.sql})${among("tk.status", only)}${among("tk.assignee", whose)}
+      return /** @type {TaskRow[]} */ (this.#rows(`SELECT tk.* FROM tasks tk WHERE (${seen.sql})${among("tk.status", only)}${among("tk.assignee", whose)}
           ORDER BY tk.created DESC, tk.id LIMIT ?`,
-        ...seen.args, ...(only || []), ...(whose || []), cap).map((r) => this.#taskOf(r));
+        ...seen.args, ...(only || []), ...(whose || []), cap)).map((r) => this.#taskOf(r));
     } catch { return []; }
   }
 
   /** R6: the resolved tasks with `resolved_at` at or after `since` on subjects the viewer may see, `resolved_at`
-   *  descending, then `id`, at most `limit` (1–1,000, default 200), each as `taskList` gives a task. */
+   *  descending, then `id`, at most `limit` (1–1,000, default 200), each as `taskList` gives a task.
+   *  @param {unknown} [q] its `viewer`, `since` and `limit`, each as handed (anything but an object is an empty query) @returns {Task[]} */
   resolvedTasks(q = {}) {
     const { viewer = null, since = null, limit = 200 } = asQuery(q);
     this.#closeSigned();
     try {
       const cap = clampLimit(limit, 200, 1000);
       const seen = this.#bundleGate("tk.refers_to", viewer);
-      return this.#rows(
+      return /** @type {TaskRow[]} */ (this.#rows(
         `SELECT tk.* FROM tasks tk WHERE tk.status='resolved' AND tk.resolved_at >= ? AND (${seen.sql})
-          ORDER BY tk.resolved_at DESC, tk.id LIMIT ?`, String(since ?? ""), ...seen.args, cap).map((r) => this.#taskOf(r));
+          ORDER BY tk.resolved_at DESC, tk.id LIMIT ?`, String(since ?? ""), ...seen.args, cap)).map((r) => this.#taskOf(r));
     } catch { return []; }
   }
 
   /** R6 (N374, K565): whether a task has that id on a subject the viewer may see, behind `taskList`'s gate (R2, R9), so
-   *  a task the viewer may not see answers as no task. An absent or unrecognised viewer is denied, so it answers false. */
+   *  a task the viewer may not see answers as no task. An absent or unrecognised viewer is denied, so it answers false.
+   *  @param {unknown} [q] its `id` and `viewer`, each as handed (anything but an object is an empty query) @returns {boolean} */
   taskExists(q = {}) {
     const { id = null, viewer = null } = asQuery(q);
     if (typeof id !== "string" || !id) return false;
@@ -575,7 +860,8 @@ export class Tasks {
    *  *is this a person at all*.
    *
    *  Returns a TASK_NOT_YOURS refusal (N382: its own code, apart from intent's NOT_YOURS) NAMING who it is with, NO_SUCH_TASK
-   *  for an administrator who does not see the subject (K2575), or null to proceed. */
+   *  for an administrator who does not see the subject (K2575), or null to proceed.
+   *  @param {TaskRow} row @param {string} actor @param {string} verb @returns {NotYours | NoSuchTask | null} */
   #refuseNotYours(row, actor, verb) {
     if (row.assignee === "unassigned") return null;
     if (actor === row.assignee) return null;
@@ -614,12 +900,13 @@ export class Tasks {
    *  this identity — rather than `isMachineIdentity`, which also refuses a bare
    *  class word: the bare string "admin" is a LEGITIMATE actor here, ROOT_ADMIN's
    *  own session, so a bare-class arm would refuse the root administrator's
-   *  browser. Both predicates derive from record-grammar's one prefix list (`MACHINE_CLASS_PREFIX`). */
+   *  browser. Both predicates derive from record-grammar's one prefix list (`MACHINE_CLASS_PREFIX`).
+   *  @param {TaskForwardArgs} [args] @returns {TaskForwardAnswer} */
   taskForward({ id = null, to = null, actor = null, now = null, items } = {}) {
     /* D-126: WITH `items`, a SET under the PER-ITEM weight; the actor (the control plane's stamp) is forced
        onto every item. */
     if (items !== undefined)
-      return this.#perItem("taskforward", { items, to, now }, { actor }, (b) => this.taskForward(b));
+      return this.#perItem("taskforward", { items, to, now }, { actor }, (/** @type {TaskForwardArgs} */ b) => this.taskForward(b));
     if (!actor) return { ok: false, reason: "NO_ACTOR", detail: "a forward is recorded under the member who made it" };
     /* DEC-49 REGION is-machine-forward — REC-64/C-32.10. The fence alone: the second, independent fence (C-76.1)
        is behind it, so the span stops before that one. */
@@ -632,7 +919,7 @@ export class Tasks {
                      + "surface a task and route it at drain time, and may not re-address one. "
                      + "Sign in as a member." };
     /* END DEC-49 REGION is-machine-forward */
-    const row = this.#one(`SELECT * FROM tasks WHERE id=?`, id);
+    const row = /** @type {TaskRow | null | undefined} */ (this.#one(`SELECT * FROM tasks WHERE id=?`, id));
     if (!row) return { ok: false, reason: "NO_SUCH_TASK" };
     /* R3 (DEC-135 (2), (6)): a check request is addressed by expertise and sight, or to a member its requester names,
        and is never reassigned. */
@@ -647,7 +934,7 @@ export class Tasks {
     /* membership R68: an active member by that id. None (absent, unknown, or not active) is membership's one answer to
        that condition, `noSuchMember` (its R121, C-96.47; N793, K231: one code, one site), `member` the `to` asked. */
     const facts = typeof to === "string" && to ? this.#membership.memberFacts(to) : null;
-    const target = facts && facts.status === "active" ? { member_id: to } : null;
+    const target = typeof to === "string" && facts && facts.status === "active" ? { member_id: to } : null;
     if (!target) return noSuchMember(typeof to === "string" ? to : null);
     if (target.member_id === row.assignee) return { ok: false, reason: "ALREADY_THEIRS" };
     const at = now && ISO_INSTANT.test(now) ? now : stampInstant("second", this.#nowMs());
@@ -673,11 +960,12 @@ export class Tasks {
    *
    *  `taskDrain` is deliberately untouched and is the daemon's path: draining
    *  turns queued events into tasks and ROUTES them, which is surfacing work
-   *  rather than discharging it. Nothing a drain does closes an obligation. */
+   *  rather than discharging it. Nothing a drain does closes an obligation.
+   *  @param {TaskResolveArgs} [args] @returns {TaskResolveAnswer} */
   taskResolve({ id = null, actor = null, now = null, items } = {}) {
     /* D-126: WITH `items`, a SET under the PER-ITEM weight; the actor is forced onto every item. */
     if (items !== undefined)
-      return this.#perItem("taskresolve", { items, now }, { actor }, (b) => this.taskResolve(b));
+      return this.#perItem("taskresolve", { items, now }, { actor }, (/** @type {TaskResolveArgs} */ b) => this.taskResolve(b));
     if (!actor) return { ok: false, reason: "NO_ACTOR", detail: "a resolution is recorded under the member who made it" };
     /* DEC-49 REGION is-machine-resolve — REC-64/C-32.11. The fence alone. */
     if (isMachineStamp(actor))                          /* REC-46: the NARROW predicate, deliberately — see taskForward */
@@ -690,7 +978,7 @@ export class Tasks {
                      + "work, and closing nobody's work is still closing. Sign in as a member." };
     /* END DEC-49 REGION is-machine-resolve */
     this.#closeSigned();
-    const row = this.#one(`SELECT * FROM tasks WHERE id=?`, id);
+    const row = /** @type {TaskRow | null | undefined} */ (this.#one(`SELECT * FROM tasks WHERE id=?`, id));
     if (!row) return { ok: false, reason: "NO_SUCH_TASK" };
     if (row.status === "resolved") return { ok: true, id, already: true, resolved_at: row.resolved_at };
     const fenced = this.#refuseNotYours(row, actor, "resolve");
@@ -700,8 +988,9 @@ export class Tasks {
        it closes their own To do and nothing else, the request staying open to the others. It is no C-19.1 task (that
        grammar is the drained inbox's), so it is written here directly. */
     if (row.kind === CHECK_TASK_KIND) {
-      const link = this.#one(`SELECT c.request, k.taker FROM check_todos c LEFT JOIN check_takes k ON k.request = c.request
-                                WHERE c.task=?`, id);
+      const link = /** @type {{readonly request: string, readonly taker: string | null} | null | undefined} */ (this.#one(
+        `SELECT c.request, k.taker FROM check_todos c LEFT JOIN check_takes k ON k.request = c.request
+                                WHERE c.task=?`, id));
       if (link && link.taker && link.taker === row.assignee)
         /* DEC-49 REGION is-check-closes-by-record */
         return Tasks.#checkRefusal("CHECK_CLOSES_BY_RECORD",
@@ -732,7 +1021,9 @@ export class Tasks {
   /** Decide an authority task (R20; K4169, UC-046): the member's decision on who issued the captured document, recorded
    *  through provenance's `declareAuthority` (its R65) and the task resolved in the one transaction, so either both happen
    *  or neither. The refusals are R3's, in R3's order, with the two of this act's own, then provenance's, carried as they
-   *  come. A machine is refused by shape before the task is read (as C-32.10, C-32.11). */
+   *  come. A machine is refused by shape before the task is read (as C-32.10, C-32.11). Provenance's answers, its
+   *  refusals among them, are handed back as they came; this module reads only their `ok`.
+   *  @param {TaskDecideArgs} [args] @returns {TaskDecideAnswer} */
   taskDecide({ id = null, outcome = null, authority = null, basis = null, actor = null, now = null } = {}) {
     if (!actor) return { ok: false, reason: "NO_ACTOR", detail: localize("tasks.decide.no_actor", "a decision is recorded under the member who made it") };
     if (isMachineStamp(actor))
@@ -740,7 +1031,8 @@ export class Tasks {
       return Tasks.#checkRefusal("MACHINE_CANNOT_DECIDE",
         localize("tasks.decide.machine_refused", "deciding who issued a document is a named member's judgement, and this caller is no member's session; nothing was written"));
       /* END DEC-49 REGION is-machine-decide */
-    const row = typeof id === "string" && id ? this.#one(`SELECT * FROM tasks WHERE id=?`, id) : null;
+    const row = typeof id === "string" && id
+      ? /** @type {TaskRow | null | undefined} */ (this.#one(`SELECT * FROM tasks WHERE id=?`, id)) : null;
     if (!row) return { ok: false, reason: "NO_SUCH_TASK" };
     if (row.kind !== TASK_EVENT_KIND || typeof row.capture_sha !== "string" || !row.capture_sha)
       /* DEC-49 REGION is-authority-task */
@@ -760,7 +1052,7 @@ export class Tasks {
     if (bad) return bad;
     /* provenance R65 and this task's resolution in one unit: a refusal writes nothing there and the task is untouched; a
        failure after the decision is recorded rolls it back with the task's own write */
-    return this.#atomically(() => {
+    return this.#atomically(/** @returns {TaskDecideAnswer} */ () => {
       const made = this.#provenance.declareAuthority({ bundle: row.refers_to, capture: row.capture_sha, outcome, authority, basis,
                                                       by: actor, viewer: `member:${actor}` });
       if (!made || made.ok !== true) return made || { ok: false, reason: "AUTHORITY_REFUSED" };
@@ -776,14 +1068,16 @@ export class Tasks {
      the taker. The taker records a check or a reasoned concern (R15), which gates nothing. Every row is appended in this
      module's own tables and never overwritten (R17). Sight is membership R80's `inSight`, for `by` as `member:<by>`. */
 
-  /** One refusal of C-138 (R17), with its row's check and translation (DEC-49). */
+  /** One refusal of C-138 (R17), with its row's check and translation (DEC-49).
+   *  @param {CheckCode} code @param {string} detail @param {CheckRefusalExtra} [extra] @returns {CheckRefusal} */
   static #checkRefusal(code, detail, extra = {}) {
     const row = CHECK_REQUEST_CHECKS[code];
     return { ...extra, ok: false, reason: code, code, check: row.check, translation: row.translation, detail };
   }
 
   /** R13–R15, Design Requirement 12: only a member asks, takes or checks. An empty `by` or a machine stamp is refused by
-   *  shape, before anything is read. */
+   *  shape, before anything is read.
+   *  @param {string | null} by @returns {CheckRefusal | null} */
   #refuseMachineCheck(by) {
     if (typeof by === "string" && by && !isMachineStamp(by)) return null;
     /* DEC-49 REGION is-machine-check */
@@ -793,9 +1087,12 @@ export class Tasks {
   }
 
   /** R14, R15: the request `request` names, when it exists, `by` is an active member and the target is in `by`'s sight;
-   *  else `NO_SUCH_CHECK_REQUEST`, one answer for each. */
+   *  else `NO_SUCH_CHECK_REQUEST`, one answer for each.
+   *  @param {string | null} request @param {string | null} by
+   *  @returns {{row: CheckRequestRow, facts: MemberFacts, refused?: undefined} | {refused: CheckRefusal, row?: undefined, facts?: undefined}} */
   #requestFor(request, by) {
-    const row = typeof request === "string" && request ? this.#one(`SELECT * FROM check_requests WHERE request=?`, request) : null;
+    const row = typeof request === "string" && request
+      ? /** @type {CheckRequestRow | null | undefined} */ (this.#one(`SELECT * FROM check_requests WHERE request=?`, request)) : null;
     const facts = row ? this.#membership.memberFacts(by) : null;
     if (row && facts && facts.status === "active" && this.#membership.inSight(row.target, `member:${by}`)) return { row, facts };
     /* DEC-49 REGION is-check-request */
@@ -804,17 +1101,21 @@ export class Tasks {
     /* END DEC-49 REGION is-check-request */
   }
 
-  /** The instant an act is at: the given one when it is an ISO instant, else the instance's clock. */
+  /** The instant an act is at: the given one when it is an ISO instant, else the instance's clock.
+   *  @param {string | null | undefined} now @returns {string} */
   #instant(now) { return now && ISO_INSTANT.test(now) ? now : stampInstant("second", this.#nowMs()); }
 
-  /** One synchronous unit: the storage's transaction when it has one (a Durable Object's), else the call itself. */
+  /** One synchronous unit: the storage's transaction when it has one (a Durable Object's), else the call itself.
+   *  @template T @param {() => T} fn @returns {T} */
   #atomically(fn) {
     return this.#storage && typeof this.#storage.transactionSync === "function" ? this.#storage.transactionSync(fn) : fn();
   }
 
   /** R14: a To do for `member` on the request: a task of kind `check-requested` on the target, open, role `member`,
    *  linked to the request. Throws a MINT_EXHAUSTED marker when no TASK id can be drawn, which the caller's transaction
-   *  turns into R62's answer with nothing written. */
+   *  turns into R62's answer with nothing written.
+   *  @param {{readonly request: string, readonly target: string | null, readonly label: string | null, readonly note: string | null, readonly by: string | null}} req
+   *  @param {string | null | undefined} member the addressee (R13), or the taker @param {string} at @returns {string} */
   #addTodo(req, member, at) {
     this.seedLedger();
     const id = this.#record.mintOpaqueId("TASK", at.slice(0, 4), "-check",
@@ -831,21 +1132,26 @@ export class Tasks {
     return id;
   }
 
-  /** R14, R15: the request's To dos that are still open, each `{task, member, history}`. */
+  /** R14, R15: the request's To dos that are still open, each `{task, member, history}`.
+   *  @param {string} request @returns {{readonly task: string, readonly member: string, readonly history: string}[]} */
   #openTodos(request) {
-    return this.#rows(`SELECT t.id AS task, c.member AS member, t.history AS history FROM check_todos c
-                         JOIN tasks t ON t.id = c.task WHERE c.request=? AND t.status <> 'resolved' ORDER BY t.id`, request);
+    return /** @type {{readonly task: string, readonly member: string, readonly history: string}[]} */ (this.#rows(`SELECT t.id AS task, c.member AS member, t.history AS history FROM check_todos c
+                         JOIN tasks t ON t.id = c.task WHERE c.request=? AND t.status <> 'resolved' ORDER BY t.id`, request));
   }
 
-  /** Close one To do, appending `entry` to its history (R14's `taken`, R15's `resolved`). */
+  /** Close one To do, appending `entry` to its history (R14's `taken`, R15's `resolved`). Its history is this module's
+   *  own column, decoded here (R2).
+   *  @param {{readonly task: string | null, readonly history: string}} todo @param {HistoryEntry} entry @returns {void} */
   #closeTodo(todo, entry) {
+    /** @type {HistoryEntry[]} */
     let history = [];
-    try { history = JSON.parse(todo.history); } catch { history = []; }
+    try { history = /** @type {HistoryEntry[]} */ (JSON.parse(todo.history)); } catch { history = []; }
     history.push(entry);
     this.sql.exec(`UPDATE tasks SET status='resolved', resolved_at=?, history=? WHERE id=?`, entry.at, JSON.stringify(history), todo.task);
   }
 
-  /** R13: ask for a check on `target`, by expertise `label` or of the named `member`, with an optional `note`. */
+  /** R13: ask for a check on `target`, by expertise `label` or of the named `member`, with an optional `note`.
+   *  @param {CheckRequestArgs} [args] @returns {CheckRefusal | RosterRefusal | MintExhausted | CheckRequested} */
   checkRequest({ target = null, label, member, note = null, by: stamp = null, now = null } = {}) {
     const by = memberOfStamp(stamp);
     const machine = this.#refuseMachineCheck(by);
@@ -868,6 +1174,7 @@ export class Tasks {
       return Tasks.#checkRefusal("CHECK_ADDRESS_ONE",
         "a check is addressed by an expertise label or to one named member, exactly one of the two; nothing was written");
       /* END DEC-49 REGION is-check-address */
+    /** @type {(string | null | undefined)[]} */
     let addressees;
     if (byLabel) {
       /* membership R106: who the label reaches among those who can see the target; its own refusal of an empty label. */
@@ -899,21 +1206,24 @@ export class Tasks {
         for (const m of addressees) this.#addTodo(req, m, at);
       });
     } catch (e) {
-      if (e && e.exhausted) return mintExhausted("TASK");
+      /* this module's own marker (`#addTodo`), read for its flag alone */
+      const caught = /** @type {MintMarker | null | undefined} */ (e);
+      if (caught && caught.exhausted) return mintExhausted("TASK");
       throw e;
     }
     /* the number addressed, never who (R13) */
     return { ok: true, request: req.request, at, addressed: addressees.length };
   }
 
-  /** R14: take the request. Exactly one take succeeds: the take is one conditional write under the request's key. */
+  /** R14: take the request. Exactly one take succeeds: the take is one conditional write under the request's key.
+   *  @param {CheckTakeArgs} [args] @returns {CheckRefusal | MintExhausted | CheckTaken} */
   checkTake({ request = null, by: stamp = null, now = null } = {}) {
     const by = memberOfStamp(stamp);
     const machine = this.#refuseMachineCheck(by);
     if (machine) return machine;
     const { row: req, facts, refused } = this.#requestFor(request, by);
     if (refused) return refused;
-    const held = this.#one(`SELECT taker, handle, at FROM check_takes WHERE request=?`, req.request);
+    const held = /** @type {CheckTakeRow | null | undefined} */ (this.#one(`SELECT taker, handle, at FROM check_takes WHERE request=?`, req.request));
     if (held && held.taker === by) return { ok: true, already: true, request: req.request, taken: { handle: held.handle, at: held.at } };
     if (held)
       /* DEC-49 REGION is-check-taken */
@@ -922,12 +1232,14 @@ export class Tasks {
       /* END DEC-49 REGION is-check-taken */
     const at = this.#instant(now);
     const handle = facts.handle ?? null;
+    /** @type {string | null} */
     let todo = null;
     try {
       todo = this.#atomically(() => {
         this.sql.exec(`INSERT OR IGNORE INTO check_takes (request, taker, handle, at) VALUES (?,?,?,?)`, req.request, by, handle, at);
-        const won = this.#one(`SELECT taker FROM check_takes WHERE request=?`, req.request);
+        const won = /** @type {{readonly taker: string} | null | undefined} */ (this.#one(`SELECT taker FROM check_takes WHERE request=?`, req.request));
         if (!won || won.taker !== by) return null;
+        /** @type {string | null} */
         let mine = null;
         for (const t of this.#openTodos(req.request)) {
           if (t.member === by) { mine = mine || t.task; continue; }
@@ -937,26 +1249,29 @@ export class Tasks {
         return mine || this.#addTodo({ ...req }, by, at);
       });
     } catch (e) {
-      if (e && e.exhausted) return mintExhausted("TASK");
+      /* this module's own marker (`#addTodo`), read for its flag alone */
+      const caught = /** @type {MintMarker | null | undefined} */ (e);
+      if (caught && caught.exhausted) return mintExhausted("TASK");
       throw e;
     }
     if (!todo) return this.checkTake({ request, by: stamp, now });     /* another take landed first: answer as it stands */
     return { ok: true, request: req.request, target: req.target, taken: { handle, at }, todo };
   }
 
-  /** R15: the taker records a check or a reasoned concern; one record per request; it gates nothing. */
+  /** R15: the taker records a check or a reasoned concern; one record per request; it gates nothing.
+   *  @param {CheckRecordArgs} [args] @returns {CheckRefusal | CheckRecorded} */
   checkRecord({ request = null, verdict = null, reason = null, by: stamp = null, now = null } = {}) {
     const by = memberOfStamp(stamp);
     const machine = this.#refuseMachineCheck(by);
     if (machine) return machine;
     const { row: req, facts, refused } = this.#requestFor(request, by);
     if (refused) return refused;
-    const take = this.#one(`SELECT taker FROM check_takes WHERE request=?`, req.request);
+    const take = /** @type {{readonly taker: string} | null | undefined} */ (this.#one(`SELECT taker FROM check_takes WHERE request=?`, req.request));
     if (!take || take.taker !== by)
       /* DEC-49 REGION is-check-taker */
       return Tasks.#checkRefusal("CHECK_NOT_YOURS", "a check is recorded by the member who took the request; nothing was written");
       /* END DEC-49 REGION is-check-taker */
-    if (!CHECK_VERDICTS.includes(verdict))
+    if (!isVerdict(verdict))
       /* DEC-49 REGION is-check-verdict */
       return Tasks.#checkRefusal("CHECK_VERDICT_UNKNOWN", "the verdict is `check` or `concern`; nothing was written",
         { verdicts: [...CHECK_VERDICTS] });
@@ -971,7 +1286,7 @@ export class Tasks {
       return Tasks.#checkRefusal("CHECK_REASON_TOO_LONG",
         `the reason is over ${CHECK_REASON_MAX} characters once trimmed; nothing was written`, { max: CHECK_REASON_MAX });
       /* END DEC-49 REGION is-check-reason-length */
-    const first = this.#one(`SELECT * FROM check_records WHERE request=?`, req.request);
+    const first = /** @type {CheckRecordRow | null | undefined} */ (this.#one(`SELECT * FROM check_records WHERE request=?`, req.request));
     if (first)
       /* DEC-49 REGION is-check-recorded */
       return Tasks.#checkRefusal("CHECK_ALREADY_RECORDED", "this request's check is already recorded; nothing was written",
@@ -979,12 +1294,14 @@ export class Tasks {
       /* END DEC-49 REGION is-check-recorded */
     const at = this.#instant(now);
     /* membership R24: the checker's current state for the label at this instant; a named-member request has no label */
+    /** @type {"confirmed" | "self-declared" | null} */
     let expertise = null;
     if (req.label) {
       const list = this.#membership.expertiseList({ memberId: by });
       const cur = list && Array.isArray(list.expertise) ? list.expertise.find((x) => x.label === req.label) : null;
       expertise = cur && cur.state === "confirmed" ? "confirmed" : cur && cur.state === "declared" ? "self-declared" : null;
     }
+    /** @type {CheckRecord} */
     const rec = { check: opaque("chk"), request: req.request, target: req.target, checker: by, handle: facts.handle ?? null,
                   label: req.label ?? null, expertise, verdict, reason: why, at };
     this.#atomically(() => {
@@ -998,25 +1315,29 @@ export class Tasks {
     return { ok: true, ...rec };
   }
 
+  /** @param {CheckRecordRow} r @returns {CheckRecord} */
   static #recordOf(r) {
     return { check: r.check_id, request: r.request, target: r.target, checker: r.checker, handle: r.handle ?? null,
              label: r.label ?? null, expertise: r.expertise ?? null, verdict: r.verdict, reason: r.reason ?? null, at: r.at };
   }
 
   /** R16: the requests the viewer made, newest first, those whose target the viewer may no longer see left out and not
-   *  counted, at most `limit` (1–500, default 200) with `truncated` and `next` (the id to pass as `after`). */
+   *  counted, at most `limit` (1–500, default 200) with `truncated` and `next` (the id to pass as `after`).
+   *  @param {unknown} [q] its `viewer`, `after` and `limit`, each as handed (anything but an object is an empty query) @returns {CheckRequestsRead} */
   checkRequests(q = {}) {
     const { viewer = null, after = null, limit = 200 } = asQuery(q);
     const cap = clampLimit(limit, 200, 500);
+    /** @type {CheckRequestsRead} */
     const none = { ok: true, requests: [], limit: cap, truncated: false, next: null };
     try {
       const me = viewerPredicate(viewer).member;
       if (!me) return none;
-      let rows = this.#rows(`SELECT * FROM check_requests WHERE by=? ORDER BY at DESC, request DESC`, me);
+      let rows = /** @type {CheckRequestRow[]} */ (this.#rows(`SELECT * FROM check_requests WHERE by=? ORDER BY at DESC, request DESC`, me));
       if (typeof after === "string" && after) {
         const i = rows.findIndex((r) => r.request === after);
         rows = i >= 0 ? rows.slice(i + 1) : [];
       }
+      /** @type {CheckRequestRow[]} */
       const seen = [];
       for (const r of rows) {
         if (!this.#membership.inSight(r.target, viewer)) continue;
@@ -1024,10 +1345,11 @@ export class Tasks {
         if (seen.length > cap) break;
       }
       const page = seen.slice(0, cap);
-      return { ok: true, limit: cap, truncated: seen.length > cap, next: seen.length > cap ? page[page.length - 1].request : null,
+      /* past the cap, the page holds `cap` requests (at least one), so its last is there */
+      return { ok: true, limit: cap, truncated: seen.length > cap, next: seen.length > cap ? page[page.length - 1]?.request : null,
         requests: page.map((r) => {
-          const take = this.#one(`SELECT handle, at FROM check_takes WHERE request=?`, r.request);
-          const rec = this.#one(`SELECT * FROM check_records WHERE request=?`, r.request);
+          const take = /** @type {{readonly handle: string | null, readonly at: string} | null | undefined} */ (this.#one(`SELECT handle, at FROM check_takes WHERE request=?`, r.request));
+          const rec = /** @type {CheckRecordRow | null | undefined} */ (this.#one(`SELECT * FROM check_records WHERE request=?`, r.request));
           return { request: r.request, target: r.target, label: r.label ?? null, member: r.member ?? null, note: r.note ?? null,
                    at: r.at, addressed: Number(r.addressed), taken: take ? { handle: take.handle ?? null, at: take.at } : null,
                    check: rec ? Tasks.#recordOf(rec) : null };
@@ -1035,12 +1357,13 @@ export class Tasks {
     } catch { return none; }
   }
 
-  /** R16: every check recorded on `target`, oldest first; a target the viewer may not see answers `[]`. */
+  /** R16: every check recorded on `target`, oldest first; a target the viewer may not see answers `[]`.
+   *  @param {unknown} [q] its `target` and `viewer`, each as handed (anything but an object is an empty query) @returns {CheckRecord[]} */
   checksOf(q = {}) {
     const { target = null, viewer = null } = asQuery(q);
     try {
       if (!this.#membership.inSight(target, viewer)) return [];
-      return this.#rows(`SELECT * FROM check_records WHERE target=? ORDER BY at, check_id`, target).map((r) => Tasks.#recordOf(r));
+      return /** @type {CheckRecordRow[]} */ (this.#rows(`SELECT * FROM check_records WHERE target=? ORDER BY at, check_id`, target)).map((r) => Tasks.#recordOf(r));
     } catch { return []; }
   }
 
@@ -1056,7 +1379,8 @@ export class Tasks {
 
   /** R19: the edition `(caseId, edition)` as prepared and unsigned, with its project, or null. The project is the case's
    *  (`cases`), else the one the preparation's own frontmatter names (`case_project`, as case-authoring reads it); it is
-   *  a project bundle held here, or there is none. Never throws. */
+   *  a project bundle held here, or there is none. Never throws.
+   *  @param {string} caseId @param {number} edition */
   #preparedEdition(caseId, edition) {
     try {
       const doc = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=? AND sig_armored IS NULL`, caseId, edition);
@@ -1064,33 +1388,41 @@ export class Tasks {
       const cased = this.#one(`SELECT project_id FROM cases WHERE case_id=?`, caseId);
       let project = cased ? cased.project_id : null;
       if (!project) {
-        const named = (parseFrontmatter(String(doc.text)).data || {}).case_project;
+        const named = parseFrontmatter(String(doc.text)).data?.case_project;
         project = typeof named === "string" && named.trim() ? named.trim() : null;
       }
-      const info = project ? this.#record.bundleInfo(project) : null;
+      /* `cases.project_id` is a TEXT column holding a project's bundle id; a cell of any other kind names no bundle,
+         as record-core's `bundleInfo` would answer for it */
+      const info = typeof project === "string" && project ? this.#record.bundleInfo(project) : null;
       return info && info.type === "project" ? { caseId, edition, project } : null;
     } catch { return null; }
   }
 
-  /** R19: the sign request an owner's To do answers to, as a task carries it (`sign`), or null. */
+  /** R19: the sign request an owner's To do answers to, as a task carries it (`sign`), or null.
+   *  @param {string} task @returns {SignOf | null} */
   #signOf(task) {
     try {
-      const r = this.#one(`SELECT r.request, r.case_id, r.edition FROM sign_todos t JOIN sign_requests r ON r.request = t.request
-                            WHERE t.task=?`, task);
+      const r = /** @type {{readonly request: string, readonly case_id: string, readonly edition: number} | null | undefined} */ (this.#one(
+        `SELECT r.request, r.case_id, r.edition FROM sign_todos t JOIN sign_requests r ON r.request = t.request
+                            WHERE t.task=?`, task));
       return r ? { request: r.request, case: r.case_id, edition: Number(r.edition) } : null;
     } catch { return null; }
   }
 
   /** R19: every open To do to sign whose edition is now signed is closed, in the signing's instant and under its signer
    *  (publication R40: `case_documents`' `ratified_at` and `attestor_member`). Asked before every read of and act on the
-   *  inbox; on a store without the tables it does nothing and never throws. */
+   *  inbox; on a store without the tables it does nothing and never throws. The task's id and history are this module's
+   *  own columns, read back (R2); the instant and the signer are publication's, as the row holds them.
+   *  @returns {void} */
   #closeSigned() {
+    /** @type {{readonly task: string, readonly history: string, readonly at: SqlCell | undefined, readonly signer: SqlCell | undefined}[]} */
     let due;
     try {
-      due = this.#rows(`SELECT t.id AS task, t.history AS history, d.ratified_at AS at, d.attestor_member AS signer
+      due = /** @type {{readonly task: string, readonly history: string, readonly at: SqlCell | undefined, readonly signer: SqlCell | undefined}[]} */ (
+        this.#rows(`SELECT t.id AS task, t.history AS history, d.ratified_at AS at, d.attestor_member AS signer
                           FROM sign_todos s JOIN tasks t ON t.id = s.task AND t.status <> 'resolved'
                           JOIN sign_requests r ON r.request = s.request
-                          JOIN case_documents d ON d.case_id = r.case_id AND d.edition = r.edition AND d.sig_armored IS NOT NULL`);
+                          JOIN case_documents d ON d.case_id = r.case_id AND d.edition = r.edition AND d.sig_armored IS NOT NULL`));
     } catch { return; }
     for (const d of due) {
       const at = typeof d.at === "string" && ISO_INSTANT.test(d.at) ? d.at : this.#instant(null);
@@ -1100,7 +1432,8 @@ export class Tasks {
 
   /** R19: ask the owners of the case's project to sign the prepared `edition` of `case`. Refusals, each writing nothing:
    *  `MACHINE_CANNOT_ASK_SIGN` (an empty or machine `by`); `NO_SUCH_CASE_EDITION` (absent, invisible to `by`, or not
-   *  prepared: one answer); `SIGN_ALREADY_ASKED`, answered with the first request. */
+   *  prepared: one answer); `SIGN_ALREADY_ASKED`, answered with the first request.
+   *  @param {SignRequestArgs} [args] @returns {CheckRefusal | NoSuchEdition | MintExhausted | SignAsked} */
   signRequest({ case: caseId = null, edition = null, by: stamp = null, now = null } = {}) {
     const by = memberOfStamp(stamp);
     if (typeof by !== "string" || !by || isMachineStamp(by))
@@ -1114,10 +1447,13 @@ export class Tasks {
     if (!prepared || !facts || facts.status !== "active" || !this.#membership.inSight(prepared.project, `member:${by}`))
       return { ok: false, reason: "NO_SUCH_CASE_EDITION", code: "NO_SUCH_CASE_EDITION",
                detail: "no edition of that case is prepared and waiting to be signed where you can see it; nothing was written" };
+    /** @returns {SignRequested | null} */
     const firstOf = () => {
-      const r = this.#one(`SELECT * FROM sign_requests WHERE case_id=? AND edition=?`, caseId, ed);
+      const r = /** @type {SignRequestRow | null | undefined} */ (this.#one(`SELECT * FROM sign_requests WHERE case_id=? AND edition=?`, caseId, ed));
       return r ? { request: r.request, case: r.case_id, edition: Number(r.edition), by: r.by, at: r.at, asked: Number(r.asked) } : null;
     };
+    /* `first` is the first ask, which `firstOf` reads back; after a lost race it is read again (below), and its kind is
+       left unstated here, since that read may in principle find none */
     const already = (first) =>
       /* DEC-49 REGION is-sign-asked */
       Tasks.#checkRefusal("SIGN_ALREADY_ASKED",
@@ -1129,14 +1465,14 @@ export class Tasks {
     const at = this.#instant(now);
     /* membership R65 (the owners, in the order they became owners) and R68: each active owner */
     const owners = this.#membership.projectOwners(prepared.project)
-      .filter((m) => (this.#membership.memberFacts(m) || {}).status === "active");
+      .filter((m) => this.#membership.memberFacts(m)?.status === "active");
     const request = opaque("signreq");
     let won = false;
     try {
       this.#atomically(() => {
         this.sql.exec(`INSERT OR IGNORE INTO sign_requests (request, case_id, edition, project, by, at, asked) VALUES (?,?,?,?,?,?,?)`,
           request, caseId, ed, prepared.project, by, at, owners.length);
-        const first = this.#one(`SELECT request FROM sign_requests WHERE case_id=? AND edition=?`, caseId, ed);
+        const first = /** @type {{readonly request: string} | null | undefined} */ (this.#one(`SELECT request FROM sign_requests WHERE case_id=? AND edition=?`, caseId, ed));
         if (!first || first.request !== request) return;
         won = true;
         const subject = word("tasks.edition_prepared_ready", { ed: String(ed), case_id: String(caseId) });
@@ -1155,7 +1491,9 @@ export class Tasks {
         }
       });
     } catch (e) {
-      if (e && e.exhausted) return mintExhausted("TASK");
+      /* this module's own marker (above), read for its flag alone */
+      const caught = /** @type {MintMarker | null | undefined} */ (e);
+      if (caught && caught.exhausted) return mintExhausted("TASK");
       throw e;
     }
     if (!won) return already(firstOf());     /* another ask landed first: answered with it */
@@ -1163,14 +1501,19 @@ export class Tasks {
   }
 
   static PER_ITEM_MAX = PER_ITEM_MAX;   /* affordances.mjs: ONE number, published as set_acts[].max_items */
+  /** record-core R50–R52: a set under the PER-ITEM weight. An act affordances does not list has no item or shared keys
+   *  (`perItem` reads an absent list as none).
+   *  @param {string} act @param {{readonly [field: string]: unknown}} body @param {{readonly [field: string]: unknown}} stamped
+   *  @param {unknown} one @returns {PerItemApplied | PerItemRefusal} */
   #perItem(act, body, stamped, one) {
     const a = PER_ITEM_ACTS.find((x) => x.id === act);
-    return perItem(act, body, stamped, one, { itemKeys: a && a.item_keys, sharedKeys: a && a.shared_keys });
+    return perItem(act, body, stamped, one, { itemKeys: a ? a.item_keys : null, sharedKeys: a ? a.shared_keys : null });
   }
 
   /* ------------------------------------------------------------------ the scheduler consumer (R1)
      `scheduler` is earlier and keeps its registry; this module registers into it at start (K31, scheduler R8). */
 
+  /** @returns {number} */
   #drainDelayMs() {
     const v = Number(this.#env && this.#env.TASK_DRAIN_DELAY_MS);
     return Number.isFinite(v) && v >= 0 ? v : Tasks.TASK_DRAIN_DELAY_MS;
@@ -1182,8 +1525,10 @@ export class Tasks {
 
   /** After a tick that drained nothing: the earliest instant a waiting event is next due, each backed off by its own
    *  attempts (capture R45), an event at the retry limit wanting none; null when none wants one. (T36) Taken over every
-   *  waiting event of R1's kind, read in pages as R1 reads them, not over the first page alone. */
+   *  waiting event of R1's kind, read in pages as R1 reads them, not over the first page alone.
+   *  @param {number} now @returns {number | null} */
   #backoffWake(now) {
+    /** @type {number | null} */
     let at = null;
     this.#eachQueued(() => Tasks.TASK_DRAIN_ALARM_BATCH, (e) => {
       const a = Number(e.attempts) || 0;
@@ -1202,9 +1547,13 @@ export class Tasks {
   /** R1, R18 (T36; capture R45's `after` and `cursor`): this module's kind of capture's queue, oldest first, in pages. Each
    *  page asks for `size()` events past the last event read; the next is read only while the page came back full (as many
    *  as it asked for) and `more()` holds. No event is visited twice in one read: an event already visited is skipped, and
-   *  a page that brings none new, or whose last event carries no cursor, ends the read rather than reading the head again. */
+   *  a page that brings none new, or whose last event carries no cursor, ends the read rather than reading the head again.
+   *  Each event is capture's, of the kind capture R45 hands back, which capture does not yet state, so `visit` states none.
+   *  @param {() => number} size @param visit @param {() => boolean} [more] @returns {void} */
   #eachQueued(size, visit, more = () => true) {
+    /** @type {Set<string>} */
     const read = new Set();
+    /** @type {string | null} */
     let after = null;
     for (;;) {
       const n = size();
@@ -1218,6 +1567,7 @@ export class Tasks {
         fresh++;
         visit(e);
       }
+      /** @type {unknown} */
       const last = events.length ? events[events.length - 1].cursor : null;
       if (events.length < n || !fresh || typeof last !== "string" || !last || !more()) return;
       after = last;
@@ -1225,7 +1575,8 @@ export class Tasks {
   }
 
   /** R1: the `task-drain` consumer: due at every firing; its wake is the delay after a tick that drained something (or
-   *  an arming since), the backed-off backstop after one that drained nothing, and null with no event queued. */
+   *  an arming since), the backed-off backstop after one that drained nothing, and null with no event queued.
+   *  @returns {DrainConsumer} */
   drainConsumer() {
     return { name: "task-drain", key: "drain",
       due:  (now) => now,
@@ -1237,40 +1588,50 @@ export class Tasks {
 }
 
 /* R18: the drain's back-off constants, exported by name. */
+/** @type {number} */
 export const TASK_DRAIN_BACKSTOP_MS = Tasks.TASK_DRAIN_BACKSTOP_MS;
+/** @type {number} */
 export const TASK_DRAIN_RETRY_LIMIT = Tasks.TASK_DRAIN_RETRY_LIMIT;
 
+/** @type {WeakMap<object, Tasks>} */
 const OF = new WeakMap();
+/** The storage a host carries (the store hands its `ctx`; a storage handed itself is its own). @param {TasksHost | TasksStorage} h @returns {TasksStorage} */
+const storageOf = (h) => (h && h.storage ? h.storage : h);
 
 /** K61: the one tasks instance for this Durable Object's storage (`ctx`, or the storage itself). On first reaching it,
  *  its TASK ledger is seeded (R5) and its table declared to record-core's purge (R8). When that declaration holds, its
  *  figure is registered with record-core's counts (R5), C-19.1 with promotion and with record-core's audit (R4), and,
  *  unless `deps.start` is false, its scheduler consumer, capture's task notice (R1; capture R44) and promotion's commit
  *  notice (its R45). A table another module already declared means that module holds the inbox (as queue did until
- *  N363's removal), so this module then registers nothing further: one live registration each. */
+ *  N363's removal), so this module then registers nothing further: one live registration each.
+ *  @param {TasksHost} ctx @param {TasksDeps | null} [deps] @returns {Tasks} */
 export function tasksOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = storageOf(ctx);
   let t = OF.get(storage);
   if (!t) {
-    t = new Tasks({ host: ctx, storage, deps: { ...(deps || {}) } });
-    OF.set(storage, t);
+    /** @type {TasksParts} */
+    const parts = { host: ctx, storage, deps: { ...deps } };
+    const made = new Tasks(parts);
+    t = made;
+    OF.set(storage, made);
     const record = (deps && deps.record) || recordOf(ctx);
-    t.seedLedger();
+    made.seedLedger();
     /* R8, R17: every table of this module, the inbox and the check tables, to the whole-store purge only. */
     const held = record.declarePurge("tasks", TASKS_TABLES.map((name) => ({ name, keys: [] })));
     if (held && held.ok === true) {
-      record.registerCounts("tasks", [...Tasks.COUNT_KEYS], (hid) => t.counts(hid));
-      record.registerAuditCheck("tasks", (image) => t.audit(image));
+      record.registerCounts("tasks", [...Tasks.COUNT_KEYS], (hid) => made.counts(hid));
+      record.registerAuditCheck("tasks", (image) => made.audit(image));
+      /** @type {TasksPromotion} */
       const promotion = (deps && deps.promotion)
-        || promotionOf(ctx, { record, ...(deps && deps.membership ? { membership: deps.membership } : {}) });
-      promotion.registerStep("tasks", { check: (c) => t.inboxCheck(c) });
+        || (deps && deps.membership ? promotionOf(ctx, { record, membership: deps.membership }) : promotionOf(ctx, { record }));
+      promotion.registerStep("tasks", { check: (c) => made.inboxCheck(c) });
       if (!deps || deps.start !== false) {
         const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
-        scheduler.register("tasks", t.drainConsumer());
+        scheduler.register("tasks", made.drainConsumer());
         const capture = (deps && deps.capture) || captureOf(ctx);
-        capture.on("task", "tasks", async () => ({ armedAt: await t.armDrain() }));
+        capture.on("task", "tasks", async () => ({ armedAt: await made.armDrain() }));
         /* a committed promotion may have filed a waiting capture: the drain is re-armed at its delay (R18) */
-        promotion.onCommitted("tasks", async () => { await t.armDrain(); return null; });
+        promotion.onCommitted("tasks", async () => { await made.armDrain(); return null; });
       }
     }
   }
@@ -1282,6 +1643,7 @@ export function tasksOf(ctx, deps = {}) {
    and the task acts' `actor`, which the control plane writes into the body) aside; `requires` the ones it refuses without,
    a list where any of several satisfies it. Class, mutating, weight and description are copied from the op's rows in
    `op-declarations` and `op-grades`, which agree; `taskdecide` has none, and is declared here alone. */
+/** @type {Readonly<{taskdecide: TasksDeclaredOp, taskforward: TasksDeclaredOp, taskresolve: TasksDeclaredOp, checkrequest: TasksDeclaredOp, signrequest: TasksDeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   taskdecide: Object.freeze({ classes: ["admin", "member"], machineClasses: [], mutating: true, weight: "reasoned",
     refusal: "AUTHORITY_NO_BASIS", needs: null, stamps: [],
@@ -1305,10 +1667,14 @@ export const DECLARED_OPS = Object.freeze({
 
 /* The ops this module answers, as entries of the plane's one op map (K3), which control-plane's routes spread in
    (`control-plane/dispatch.mjs`). `viewer` is the control plane's stamp, read from the URL so a body never supplies one
-   (R10); the task acts' actor rides in the body, stamped there by the control plane; the check acts' `by` is the URL's. */
+   (R10); the task acts' actor rides in the body, stamped there by the control plane; the check acts' `by` is the URL's.
+   The body is the request's, this module's own door (R2), each field as the op reads it. */
+/** @param {Tasks} t @param {OpsUrl} url @param {TasksOpsBody | null | undefined} body @returns {TasksOps} */
 export function tasksOps(t, url, body) {
+  /** @param {string} k */
   const s = (k) => url.searchParams.get(k);
   /* the instance's clock stamps an act on a task: a body's own `now` is not read, so no caller dates a history entry */
+  /** @param {TasksOpsBody | null | undefined} b @returns {TasksOpsBody} the body without its `now` */
   const act = (b) => { const { now: _now, ...rest } = b || {}; return rest; };
   return {
     taskdrain: () => t.taskDrain(body || {}),

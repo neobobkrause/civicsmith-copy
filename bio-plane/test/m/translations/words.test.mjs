@@ -8,8 +8,10 @@ import { world as aiAccountsWorld } from "../ai-accounts/fixture.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { interfaceWords, TRANSLATION_TEXT_MAX } from "../../../src/translations/index.mjs";
 import { keysRead } from "../../../src/translations/words.mjs";
+/** @import { InterfaceWord, NotDraftedWhy } from "../../../src/translations/index.mjs" */
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+const READS = /** @type {{modules: {translations: {reads: string[]}}}} the design stream's declaration, as written */ (
+  JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
   .modules.translations.reads;
 
 test("R17 a draft hand-back answers not_drafted as {key, why} with why a word key and its fills, in order: left out, two lines, a differing placeholder, and a word both missing and named by the hand-back; word(why.key, why.vars) is a non-empty string for each and no why is a string; control: a draft passing every check is drafted", async () => {
@@ -19,16 +21,21 @@ test("R17 a draft hand-back answers not_drafted as {key, why} with why a word ke
   w.m.translationGrant({ member: "ruth", language: "es", by: "admin" });
   const plain = interfaceWords().filter((x) => !/\{/.test(x.en) && !x.protected);
   const withPlaceholder = interfaceWords().find((x) => /\{[a-z]+\}/.test(x.en));
-  const [good, leftOut, twoLines, reported] = [plain[0], plain[1], plain[2], plain[3]];
+  assert.ok(withPlaceholder);
+  /** @param {number} i @returns {InterfaceWord} */
+  const nth = (i) => { const x = plain[i]; assert.ok(x); return x; };
+  const [good, leftOut, twoLines, reported] = [nth(0), nth(1), nth(2), nth(3)];
   const keys = [good.key, leftOut.key, twoLines.key, withPlaceholder.key, reported.key];
   const asked = w.m.translationDraft({ language: "es", direction: "to_language", keys, by: "ruth" });
+  assert.ok("words" in asked);
   const rec = await w.m.translationDraftRecord({ language: "es", direction: "to_language", keys, words: asked.words, by: "ruth",
     draft: { words: [{ key: good.key, text: `ES ${good.en}` }, { key: twoLines.key, text: "one\ntwo" },
                      { key: withPlaceholder.key, text: "ES with no placeholder" }] },
     not_drafted: [reported.key] });
   assert.equal(rec.ok, true);
+  assert.ok("drafted" in rec);
   assert.deepEqual(rec.drafted.map((d) => d.key), [good.key]);
-  const byKey = new Map(rec.not_drafted.map((d) => [d.key, d.why]));
+  const byKey = new Map(rec.not_drafted.map(/** @returns {[string, NotDraftedWhy]} */ (d) => [d.key, d.why]));
   assert.deepEqual(rec.not_drafted.map((d) => d.key), [leftOut.key, twoLines.key, withPlaceholder.key, reported.key]);
   assert.deepEqual(byKey.get(leftOut.key), { key: "translations.not_drafted.not_answered", vars: {} });
   assert.deepEqual(byKey.get(twoLines.key), { key: "translations.not_drafted.not_one_line", vars: { max: TRANSLATION_TEXT_MAX } });

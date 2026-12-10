@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, NOW, iso } from "./world.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
 
-const hidOf = (viewer) => {
+const hidOf = (/** @type {string} */ viewer) => {
   const gate = viewerPredicate(viewer);
   return { sql: `(SELECT bundle_id FROM bundles EXCEPT SELECT b.bundle_id FROM bundles b WHERE (${gate.sql}))`, args: gate.args };
 };
@@ -20,7 +20,7 @@ function seeded() {
   w.run(`INSERT INTO queue_item_mutes (member_id, item_id, item_class, muted_at) VALUES ('alice','FINDING::x','FINDING',?), ('bob','CONDITION::y','CONDITION',?)`, iso(NOW), iso(NOW));
   return w;
 }
-const direct = (w, t) => w.all(`SELECT count(*) c FROM ${t}`)[0].c;
+const direct = (w, /** @type {string} */ t) => w.all(`SELECT count(*) c FROM ${t}`)[0].c;
 
 test("R42: the three figures, registered with record-core's counts, equal the direct count(*) whole; no tasks figure", () => {
   const w = seeded();
@@ -33,7 +33,8 @@ test("R42: the three figures, registered with record-core's counts, equal the di
   assert.deepEqual(Object.fromEntries(Object.keys(whole).map((k) => [k, all[k]])), whole, "reached through record-core R63");
   assert.deepEqual(Object.keys(all).filter((k) => k in whole), Object.keys(whole), "in registration order");
   // registered once: a second registration of any of the three is record-core's COUNTS_DECLARED
-  assert.equal(w.record.registerCounts("queue", ["queueState"], () => ({})).reason, "COUNTS_DECLARED");
+  const declared = w.record.registerCounts("queue", ["queueState"], () => ({}));
+  assert.equal("reason" in declared ? declared.reason : undefined, "COUNTS_DECLARED");
   // the tasks figure is tasks' own registration (its R5), not this module's
   assert.equal("tasks" in w.q.counts(), false);
   assert.equal(w.record.counts(null).tasks, direct(w, "tasks"));

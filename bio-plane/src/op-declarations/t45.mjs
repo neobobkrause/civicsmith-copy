@@ -12,9 +12,23 @@
 
    `T45_SHARES` adds T45's ops to an owner whose family exists (its `ops` merged, its `extra` merged, and `actor` or
    `proposer` given where the family had none); `T45_FAMILIES` are the owners T45 gives a family. */
-const QUERY = (key) => Object.freeze({ key, at: "query" });
-const BODY = (key) => Object.freeze({ key, at: "body" });
+/** @param {string} key @returns {Stamp} */
+const QUERY = (key) => {
+  /** @type {Stamp} */
+  const st = { key, at: "query" };
+  Object.freeze(st);
+  return st;
+};
+/** @param {string} key @returns {Stamp} */
+const BODY = (key) => {
+  /** @type {Stamp} */
+  const st = { key, at: "body" };
+  Object.freeze(st);
+  return st;
+};
 
+/** @import { Shares, FamilyDecl, Stamp } from "./index.mjs" */
+/** @type {Shares} */
 const T45_SHARES = Object.freeze({
   /* following R22–R25 (D6d; K2781 (2)): a follow's end changed by its author, a watch linked to the plan that set it
      running and the once-only question answered (MACHINE_CANNOT_FOLLOW, MACHINE_CANNOT_LINK_WATCH), `by` from the
@@ -45,6 +59,7 @@ const T45_SHARES = Object.freeze({
   "instance-setup": Object.freeze({ cite: "instance-setup R77; R49", ops: Object.freeze({ declaredstakeset: "admin" }) }),
 });
 
+/** @type {readonly FamilyDecl[]} */
 const T45_FAMILIES = Object.freeze([
   /* action-holds R1–R12 (K2781 (1)): the hold notice recorded sent and pressure recorded outside any action, each a
      member's (MACHINE_CANNOT_SEND, MACHINE_CANNOT_MARK_PRESSURE), `author` from the query. The ops moved from

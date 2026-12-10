@@ -6,17 +6,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, NOW, iso } from "./world.mjs";
 
+/** @import { FeedAnswer, QueueItem, JsonRecord, JsonValue } from "../../../src/queue-producers/index.mjs" */
+
+/** A member read as a list, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what */
+const list = (v, what) => { if (!Array.isArray(v)) assert.fail(`not a list: ${what}`); return v; };
+/** An item found, failing the test when there is none. @param {QueueItem | undefined} it @param {string} what @returns {QueueItem} */
+const found = (it, what) => { if (!it) assert.fail(`no item: ${what}`); return it; };
+
 /* action-producers' local-fact-due item as it answers it (R7): one per fact and status, its subject the first action that reads the fact. */
+/** @param {string} action @param {string} path @param {string} status @returns {JsonRecord} */
 const fact = (action, path, status) => ({
   id: `OBLIGATION::local-fact-due::${path}::${status}`, class: "OBLIGATION", kind: "local-fact-due",
   case: { state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] },
   subject: { kind: "action", id: action, project: null, path, fact: path.split("/").pop(), status, why: null },
   summary: `deadline on ${action} (${status})`, detail: "a deadline on this action", basis: { path, status, actions: [action] },
   age: { state: "undetermined" }, recipients: ["alice"], options: [] });
+/** @param {string} id @returns {JsonRecord} */
 const notice = (id) => ({ id, class: "FINDING", kind: "interest-check-noticed", case: { state: "determined", ungrouped: true, reasons: [], depth_bound: null, ancestors: [] },
   subject: { kind: "information", id: "INF-1" }, summary: "the same thing was noticed", detail: "noticed", basis: { source: "x" }, age: { state: "undetermined" },
   recipients: ["alice"], options: [] });
+/** @param {JsonRecord[]} items */
 const withAction = (items) => world({ actionProducers: { actionItems: () => ({ items, facts: {} }) } });
+/** @param {FeedAnswer} r @param {string} kind */
 const idsOf = (r, kind) => r.items.filter((i) => i.kind === kind).map((i) => i.id);
 
 test("R8, R52 (C69): one action's deadline whose facts stand in four statuses is one to do, not four", () => {
@@ -25,9 +36,10 @@ test("R8, R52 (C69): one action's deadline whose facts stand in four statuses is
   const r = w.read("alice");
   const got = r.items.filter((i) => i.kind === "local-fact-due");
   assert.equal(got.length, 1, "one item for the one matter");
-  assert.equal(got[0].subject.id, "ACT-1");
-  assert.deepEqual(got[0].basis.statuses.sort(), ["disputed", "unconfirmed"], "the statuses it stands for are kept on the basis");
-  assert.deepEqual(got[0].basis.paths.sort(), ["p/a/holidays", "p/a/hours", "p/a/time_zone"], "so are the facts, once each");
+  const one = found(got[0], "the one item");
+  assert.equal(one.subject.id, "ACT-1");
+  assert.deepEqual(list(one.basis.statuses, "statuses").sort(), ["disputed", "unconfirmed"], "the statuses it stands for are kept on the basis");
+  assert.deepEqual(list(one.basis.paths, "paths").sort(), ["p/a/holidays", "p/a/hours", "p/a/time_zone"], "so are the facts, once each");
 });
 
 test("R8, R52 (C69): which of the repeats stands is the same at every read, whatever order the provider answered them in", () => {
@@ -49,7 +61,7 @@ test("R8, R52 (C69): control: two actions' deadlines are two matters, two items;
   const w = withAction([fact("ACT-1", "p/a/hours", "unconfirmed"), fact("ACT-2", "p/b/hours", "unconfirmed"), fact("ACT-2", "p/b/holidays", "disputed")]);
   const got = w.read("alice").items.filter((i) => i.kind === "local-fact-due");
   assert.deepEqual(got.map((i) => i.subject.id).sort(), ["ACT-1", "ACT-2"]);
-  assert.equal(got.find((i) => i.subject.id === "ACT-1").basis.statuses.length, 1);
+  assert.equal(list(found(got.find((i) => i.subject.id === "ACT-1"), "ACT-1").basis.statuses, "statuses").length, 1);
 });
 
 test("R8, R52 (C69): a repeated item names each repeat only once in the answer, and the other items and their order are as before", () => {

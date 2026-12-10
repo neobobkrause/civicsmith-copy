@@ -8,11 +8,28 @@ import { world, byId, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { coreDueKinds } from "../docket/fixtures.mjs";
 
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+/** @import { StandInsOver, ViewerArgs, LimitedPageArgs } from "./world.mjs" */
+/** @import { CoreItem } from "../../../src/docket/index.mjs" */
+
 const DAY = 86400000;
+/** @param {FeedAnswer} r @param {string} kind */
 const ofKind = (r, kind) => r.items.filter((i) => i.kind === kind);
+/** A value the test found, asserted present. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A member read as a string, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {string} */
+const str = (v, what) => { if (typeof v !== "string") assert.fail(`not a string: ${what}`); return v; };
+/** A member read as a record, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(`not a record: ${what}`);
+  return v;
+};
+/** An item's sentences: its summary, its detail, its basis's detail and its options' labels. @param {QueueItem} it @returns {string[]} */
+const sentences = (it) => [it.summary, it.detail, str(it.basis.detail, `${it.id}'s basis detail`), ...it.options.map((o) => str(o.label, `${it.id}'s option label`))];
 
 /* olga owns PRJ-1 (CASE-1's project), alice is a member of it; PRJ-H is a project alice may not see, owned by alice's
    co-owner hank and holding CASE-H; CASE-X names no project. */
+/** @param {StandInsOver} [fakes] */
 function docketWorld(fakes) {
   const w = world(fakes);
   w.member("ada", { role: "admin" }); w.member("alice"); w.member("olga"); w.member("hank");
@@ -29,6 +46,7 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
      recipient rule is what is measured. */
   const fx = coreDueKinds();
   const real = [...fx.due.items, ...fx.otherDue.items, ...fx.hankDue.items];
+  /** @type {ViewerArgs[]} */
   const asked = [];
   const answer = { ok: true, items: real, count: real.length, wrote: false };
   const w = world({ docket: { coreDue: (a) => { asked.push(a); return answer; } } });
@@ -39,10 +57,14 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
   w.run(`INSERT INTO cases (case_id, project_id) VALUES (?, 'PRJ-P'), (?, 'PRJ-Q'), (?, 'PRJ-R')`, fx.case, fx.caseQ, fx.caseR);
   /* the items are three days old at this read (their `since` is 2026-10-01 in the fixture) */
   const LATER = Date.parse("2026-10-04T12:00:00Z");
+  /** @param {string} m */
   const read = (m) => w.read(m, undefined, { now: LATER });
+  /** @param {CoreItem} i */
   const key = (i) => `OBLIGATION::docket-core-due::${i.case}::${i.kind}::${i.ref}`;
+  /** @param {FeedAnswer} r */
   const ids = (r) => ofKind(r, "docket-core-due").map((i) => i.id).sort();
-  const item = (kind) => fx.due.items.find((i) => i.kind === kind);
+  /** @param {string} kind */
+  const item = (kind) => found(fx.due.items.find((i) => i.kind === kind), `docket's ${kind}`);
   const alice = read("alice");
   assert.deepEqual(asked.at(-1), { viewer: "member:alice" }, "docket's read, under the viewer");
   assert.deepEqual(ids(alice), fx.due.items.map(key).sort(), "the case's manager: one item per core item of the case she manages");
@@ -55,7 +77,8 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
   assert.deepEqual(asked, [], "and docket is not asked for it");
   const m = byId(alice);
   const resp = item("response"), stmt = item("statement"), ed = item("edition"), te = item("tension");
-  const sub = m[key(resp)], st = m[key(stmt)], e = m[key(ed)], t = m[key(te)];
+  const sub = found(m[key(resp)], "the response's item"), st = found(m[key(stmt)], "the statement's item"),
+    e = found(m[key(ed)], "the edition's item"), t = found(m[key(te)], "the tension's item");
   assert.deepEqual([sub.class, sub.kind], ["OBLIGATION", "docket-core-due"]);
   assert.deepEqual(sub.subject, { kind: "case", id: fx.case, project: "PRJ-P", item: "response", ref: resp.ref, edition: 1 },
     "its subject the case, naming the item and its edition");
@@ -64,6 +87,7 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
   assert.deepEqual(e.options.map((o) => o.id), ["docketprepare"], "a newer edition: placement only");
   assert.deepEqual(t.options.map((o) => o.id), ["docketprepare"], "an undisclosed tension: placement only");
   /* R43: the sentences by key, the item named by `what` and the edition where one is stated */
+  /** @param {string} k */
   const what = (k) => word(`queue.docket-core-due.what.${k}`), tail = word("queue.docket-core-due.detail.tail");
   assert.equal(sub.summary, word("queue.docket-core-due.summary.edition", { case: fx.case, what: what("response"), edition: 1 }));
   assert.equal(sub.detail, `${word("queue.docket-core-due.detail.response")} ${tail}`);
@@ -79,7 +103,7 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
   assert.equal(sub.basis.source, "docket.coreDue");
   assert.equal(e.basis.what_changed, ed.what_changed, "a newer edition says what changed");
   for (const it of ofKind(alice, "docket-core-due"))
-    for (const s of [it.summary, it.detail, it.basis.detail, ...it.options.map((o) => o.label)])
+    for (const s of sentences(it))
       assert.doesNotMatch(s, /\b(obligation|condition|subject)s?\b/i, `${it.id}: "${s}"`);
   // raised once: the same read twice is the same items; it leaves when the item is placed, declined, receipted or disclosed
   assert.deepEqual(ids(read("alice")), ids(alice));
@@ -88,6 +112,7 @@ test("R30 (docket R9; DEC-116 item 2): one OBLIGATION docket-core-due per core i
 });
 
 test("R31 (reevaluation R30; DEC-116 items 3, 7): FINDINGs edition-withdrawn and edition-contested, one per (dependent, entry) reevaluation.docketDependents answers, keyed FINDING::<kind>::<dependent>::<entry>, homed under the dependent's ancestors; leaving when the cause closes", () => {
+  /** @type {LimitedPageArgs[]} */
   const asked = [];
   const entries = [
     { dependent: "INQ-1", entry: "CASE-1#4", kind: "withdrawal", case: "CASE-1", since: iso(NOW - 3 * DAY), withdrawn_editions: [1, 2],
@@ -108,25 +133,27 @@ test("R31 (reevaluation R30; DEC-116 items 3, 7): FINDINGs edition-withdrawn and
   assert.deepEqual(ids, ["FINDING::edition-contested::INQ-1::DKT-2026-0007", "FINDING::edition-withdrawn::INQ-1::CASE-1#4",
     "FINDING::edition-withdrawn::INQ-2::CASE-2#1"], "one per (dependent, entry); a cause of another kind is no item here");
   const m = byId(r);
-  const wd = m["FINDING::edition-withdrawn::INQ-1::CASE-1#4"], ct = m["FINDING::edition-contested::INQ-1::DKT-2026-0007"];
+  const wd = found(m["FINDING::edition-withdrawn::INQ-1::CASE-1#4"], "the withdrawal's item"),
+    ct = found(m["FINDING::edition-contested::INQ-1::DKT-2026-0007"], "the contest's item");
+  const other = found(m["FINDING::edition-withdrawn::INQ-2::CASE-2#1"], "the other withdrawal's item");
   assert.deepEqual([wd.class, wd.kind, ct.class, ct.kind], ["FINDING", "edition-withdrawn", "FINDING", "edition-contested"]);
   assert.deepEqual(wd.subject, { kind: "bundle", id: "INQ-1", case: "CASE-1", entry: "CASE-1#4", editions: [1, 2] });
   assert.deepEqual(ct.subject, { kind: "bundle", id: "INQ-1", case: "CASE-1", entry: "DKT-2026-0007", editions: [2] });
   assert.deepEqual(wd.case.ancestors.map((a) => a.id), ["INQ-1", "PRJ-1"], "homed under the dependent and its ancestors");
-  assert.deepEqual(m["FINDING::edition-withdrawn::INQ-2::CASE-2#1"].case.ancestors.map((a) => a.id), ["INQ-2", "PRJ-2"]);
+  assert.deepEqual(other.case.ancestors.map((a) => a.id), ["INQ-2", "PRJ-2"]);
   assert.deepEqual(wd.age, { state: "determined", since: iso(NOW - 3 * DAY), ms: 3 * DAY }, "aged from the cause's since");
-  assert.equal(m["FINDING::edition-withdrawn::INQ-2::CASE-2#1"].age.state, "undetermined");
+  assert.equal(other.age.state, "undetermined");
   assert.deepEqual(wd.options, [{ id: "opt", on: ["INQ-1"] }]);
   const named = word("queue.docket-case.named", { case: "CASE-1" });
   assert.equal(wd.summary, word("queue.edition-withdrawn.summary", { name: "Was the contract bid?" }));
   assert.equal(wd.detail, word("queue.edition-withdrawn.detail.other", { case: named, editions: "1, 2" }));
   assert.equal(ct.summary, word("queue.edition-contested.summary", { case: named, name: "Was the contract bid?" }));
   assert.equal(ct.detail, word("queue.edition-contested.detail.numbered", { case: named, edition: 2 }));
-  assert.equal(m["FINDING::edition-withdrawn::INQ-2::CASE-2#1"].detail,
+  assert.equal(other.detail,
     word("queue.edition-withdrawn.detail.one", { case: word("queue.docket-case.named", { case: "CASE-2" }), editions: "1" }), "one edition reads .one");
   assert.deepEqual([wd.detail_key, ct.detail_key], ["queue.edition-withdrawn.detail.other", "queue.edition-contested.detail.numbered"]);
-  assert.equal(wd.basis.source, "reevaluation.docketDependents"); assert.deepEqual(wd.basis.legs, entries[0].legs);
-  for (const it of [wd, ct]) for (const s of [it.summary, it.detail, it.basis.detail])
+  assert.equal(wd.basis.source, "reevaluation.docketDependents"); assert.deepEqual(wd.basis.legs, found(entries[0], "the first entry").legs);
+  for (const it of [wd, ct]) for (const s of [it.summary, it.detail, str(it.basis.detail, `${it.id}'s basis detail`)])
     assert.doesNotMatch(s, /\b(obligation|condition|subject)s?\b/i, s);
   // it leaves when the cause closes (the read no longer answers it)
   w.fakes.reevaluation.docketDependents = () => ({ ok: true, entries: entries.slice(1, 2), truncated: false, cursor: null });
@@ -139,5 +166,5 @@ test("R31 (reevaluation R30; DEC-116 items 3, 7): FINDINGs edition-withdrawn and
   w.fakes.reevaluation.docketDependents = () => { n += 1;
     return { ok: true, entries: [{ ...entries[0], entry: `CASE-1#${n}` }], truncated: true, cursor: `INQ-1#CASE-1#${n}` }; };
   const cut = ofKind(w.read("alice"), "edition-withdrawn");
-  assert.equal(n, 20); assert.equal(cut.length, 20); assert.ok(cut.every((i) => i.basis.bound.truncated === true));
+  assert.equal(n, 20); assert.equal(cut.length, 20); assert.ok(cut.every((i) => rec(i.basis.bound, "the item's bound").truncated === true));
 });

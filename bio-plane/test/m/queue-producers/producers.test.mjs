@@ -6,7 +6,25 @@ import assert from "node:assert/strict";
 import { world, byId, NOW, iso, said, dayWord, sha, homed, MONITORING } from "./world.mjs";
 import { flaggedRefusal } from "../monitoring/fixtures.mjs";
 
+/** @import { FeedAnswer, ItemAge, JsonValue, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+/** @import { NoticesArgs, ViewerArgs } from "./world.mjs" */
+/** @import { FlaggedRead } from "../../../src/monitoring/index.mjs" */
+
+/** basis-versions' projects drawing on an inquiry: the list, its bound and whether it cut. @param {JsonRecord[]} list */
 const drawing = (list) => Object.assign(list, { bound: 32, truncated: false });
+/** A value the test found, asserted present. @template T @param {T | undefined} x @param {string} what @returns {T} */
+const found = (x, what) => { if (x === undefined) assert.fail(`not found: ${what}`); return x; };
+/** A member read as a record, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) assert.fail(`not a record: ${what}`);
+  return v;
+};
+/** A member read as a list of records, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord[]} */
+const recs = (v, what) => { if (!Array.isArray(v)) assert.fail(`not a list: ${what}`); return v.map((x) => rec(x, what)); };
+/** An item's age, which the test expects undetermined. @param {ItemAge} age */
+const undetermined = (age) => { if (age.state !== "undetermined") assert.fail(`determined since ${age.since}`); return age; };
+/** An item's age, which the test expects determined. @param {ItemAge} age */
+const determined = (age) => { if (age.state !== "determined") assert.fail(`undetermined: ${age.reason}`); return age; };
 
 test("R2: proposals are one FINDING per open proposal, keyed <progression>::<stage>, subjects gated, age derived_on_read", () => {
   const w = world({ progressions: { proposalsFeed: () => ({ instances: [], dispositions: [], proposals: [
@@ -16,11 +34,11 @@ test("R2: proposals are one FINDING per open proposal, keyed <progression>::<sta
       instances: [{ progression_key: "p", entity_id: "E", grade: "B", grade_determined: true, overdue: true, deadline: null }] }] }) } });
   w.member("alice"); w.bundle("INF-1"); w.bundle("PRJ-H", "project");
   w.run(`INSERT INTO progression_instances VALUES ('p','E','s','c1','INF-1'), ('p','E','s','c2','PRJ-H')`);
-  const it = byId(w.read("alice"))["FINDING::p::s"];
+  const it = found(byId(w.read("alice"))["FINDING::p::s"], "the proposal's item");
   assert.equal(it.kind, "overdue_successor");
   assert.deepEqual(it.subject.bundles, ["INF-1"]);
   assert.deepEqual(it.prior_disposition, { state: "deferred" });
-  assert.equal(it.age.reason, "derived_on_read");
+  assert.equal(undetermined(it.age).reason, "derived_on_read");
 });
 
 test("R2: out-of-inquiry-lead per captured lead, homed under the inquiry it bears on, never the run's", () => {
@@ -30,10 +48,10 @@ test("R2: out-of-inquiry-lead per captured lead, homed under the inquiry it bear
     provenance: homed({ [sha("s1")]: "INF-D" }) });
   w.bundle("INQ-A", "inquiry"); w.bundle("INQ-B", "inquiry"); w.bundle("INF-D");
   w.bundle("PRJ-A", "project"); w.cite("PRJ-A", "INQ-A"); w.bundle("PRJ-B", "project"); w.cite("PRJ-B", "INQ-B");
-  const it = byId(w.read(null, "class:admin"))["FINDING::out-of-inquiry-lead::CR-1"];
+  const it = found(byId(w.read(null, "class:admin"))["FINDING::out-of-inquiry-lead::CR-1"], "the lead's item");
   assert.deepEqual(it.case.ancestors.map((a) => a.id), ["PRJ-B"]);
   assert.equal(it.basis.bears_on, "INQ-B"); assert.equal(it.basis.found_while_working, "INQ-A");
-  assert.equal(it.basis.basis_entry.state, "absent"); assert.equal(it.subject.bundle_id, "INF-D");
+  assert.equal(rec(it.basis.basis_entry, "the basis entry").state, "absent"); assert.equal(it.subject.bundle_id, "INF-D");
 });
 
 test("R2: stance-changed, new-version-from-another-team and shared-inquiry-concluded, over a question two visible projects draw on", () => {
@@ -52,11 +70,11 @@ test("R2: stance-changed, new-version-from-another-team and shared-inquiry-concl
   const f = w.read(null, "class:admin"), m = byId(f);
   assert.ok(m["FINDING::stance-changed-here-not-elsewhere::INQ-S::PRJ-A"]);
   assert.ok(m["FINDING::stance-changed-here-not-elsewhere::INQ-S::PRJ-B"]);
-  const v = m["FINDING::new-version-arrived-from-another-team::INQ-S::v3"];
+  const v = found(m["FINDING::new-version-arrived-from-another-team::INQ-S::v3"], "the new version's item");
   assert.equal(v.basis.from_project, "PRJ-A"); assert.deepEqual(v.case.ancestors.map((a) => a.id), ["PRJ-B"]);
-  assert.deepEqual(v.case.excluded.map((e) => e.id), ["PRJ-A"]);
+  assert.deepEqual(recs(v.case.excluded, "excluded").map((e) => e.id), ["PRJ-A"]);
   assert.deepEqual(f.facts.unattributed, { count: 1, inquiries: ["INQ-S"] });
-  const c = m["FINDING::shared-inquiry-concluded-by-another-project::INQ-S::PRJ-A"];
+  const c = found(m["FINDING::shared-inquiry-concluded-by-another-project::INQ-S::PRJ-A"], "the conclusion's item");
   assert.deepEqual(c.case.ancestors.map((a) => a.id), ["PRJ-B"]); assert.equal(c.basis.version, "v1");
 });
 
@@ -65,14 +83,15 @@ test("R2: export-performed, one per export, to an administrator member or the ad
     exports: [{ seq: 2, at: iso(NOW), scope: "working-corpus", bundles: 3, files: 4, note: null },
               { seq: 1, at: iso(NOW - 1), scope: "working-corpus", bundles: 1, files: 1, note: "n" }] }) } });
   w.member("ada", { role: "admin" }); w.member("alice");
+  /** @param {FeedAnswer} f */
   const ids = (f) => f.items.filter((i) => i.kind === "export-performed").map((i) => i.id);
   assert.deepEqual(ids(w.read("ada")).sort(), ["FINDING::export-performed::1", "FINDING::export-performed::2"]);
   assert.deepEqual(ids(w.read(null, "class:admin")).sort(), ["FINDING::export-performed::1", "FINDING::export-performed::2"]);
   assert.deepEqual(ids(w.read("alice")), []);
   assert.deepEqual(ids(w.read(null, "class:member")), []);
-  const e = byId(w.read("ada"))["FINDING::export-performed::2"];
+  const e = found(byId(w.read("ada"))["FINDING::export-performed::2"], "the export's item");
   assert.ok(!("catalogue_id" in e), "R8: queue stamps the catalogue id at its mint");
-  assert.deepEqual(e.basis.bounds.limit, 200, "the latest 200");
+  assert.deepEqual(rec(e.basis.bounds, "the bounds").limit, 200, "the latest 200");
   /* K899 (1): text a member reads says "record" where it said "bundle"; the field names stay. */
   assert.equal(e.summary, said("queue.export-performed.summary", { scope: "", date: dayWord("2026-09-01"),
     records: said("queue.export-performed.records.other", { n: 3 }), files: said("queue.export-performed.files.other", { n: 4 }) }));
@@ -81,19 +100,22 @@ test("R2: export-performed, one per export, to an administrator member or the ad
 });
 
 test("R2 (N172): newer-capture-affects-reference, one per open notice reevaluation answers the viewer, homed under its holder", () => {
-  let asked = null;
-  const w = world({ reevaluation: { notices: (a) => { asked = a; return { ok: true, limit: 1000, truncated: false, notices: [
+  /** @type {NoticesArgs[]} */
+  const asked = [];
+  const w = world({ reevaluation: { notices: (a) => { asked.push(a); return { ok: true, limit: 1000, truncated: false, notices: [
     { notice: "RN-1", kind: "leg", holder: "INQ-1", ord: 0, target: "INF-1", content_id: "c".repeat(64), capture_sha: "a",
       newer_capture: "b", grade: "affected", affects: "the passage moved", raised_at: iso(NOW - 60000), state: "open" }] }; } } });
   w.member("alice"); w.bundle("INQ-1", "inquiry"); w.bundle("PRJ-1", "project"); w.join("PRJ-1", "alice"); w.cite("PRJ-1", "INQ-1");
-  const it = byId(w.read("alice"))["FINDING::newer-capture-affects-reference::RN-1"];
-  assert.deepEqual([asked.state, asked.viewer], ["open", "member:alice"]);
+  const it = found(byId(w.read("alice"))["FINDING::newer-capture-affects-reference::RN-1"], "the notice's item");
+  const a = found(asked.at(-1), "reevaluation's read");
+  assert.deepEqual([a.state, a.viewer], ["open", "member:alice"]);
   assert.deepEqual(it.case.ancestors.map((a) => [a.id, a.depth]), [["INQ-1", 0], ["PRJ-1", 1]]);
-  assert.equal(it.age.ms, 60000);
+  assert.equal(determined(it.age).ms, 60000);
   assert.deepEqual([it.subject.kind, it.subject.id, it.basis.source], ["notice", "RN-1", "reevaluation.notices"]);
 });
 
 test("R2 (N172): objective-gap per gap of each visible project the member participates in, at most 50, the bound published", () => {
+  /** @type {string[]} */
   const asked = [];
   const w = world({ intent: { gaps: ({ project }) => { asked.push(project); return { ok: true, gaps: project === "PROJ-002"
     ? [{ key: "intent::PROJ-002::proc::E1", grade: null, instances: [], surfaced_by: "machine",
@@ -104,7 +126,7 @@ test("R2 (N172): objective-gap per gap of each visible project the member partic
   const f = w.read("alice");
   assert.equal(asked.length, 50); assert.ok(!asked.includes("PROJ-051") && !asked.includes("PROJ-900"));
   assert.deepEqual(f.facts.objective_gap, { bound: 50, truncated: true });
-  const it = byId(f)["FINDING::objective-gap::intent::PROJ-002::proc::E1"];
+  const it = found(byId(f)["FINDING::objective-gap::intent::PROJ-002::proc::E1"], "the gap's item");
   assert.deepEqual(it.case.ancestors.map((a) => a.id), ["PROJ-002"]);
   asked.length = 0; w.read(null, "class:admin");
   assert.equal(asked.length, 50, "no member: every visible project, bounded");
@@ -114,27 +136,34 @@ test("R2 (N229, N330): source-modified and source-removed per document monitorin
   /* monitoring's own reads over real monitors (its published fixture): one document found modified, one found removed */
   const F = MONITORING.seeded, MOD = F.bundles.modified, REM = F.bundles.removed, X = "INFO-2026-0699-unreadable";
   const LATER = F.now + 100000;
-  let asked = null;
-  const w = world({ monitoring: { flagged: (a) => { asked = a; return F.flagged; } } });
+  const first = found(F.flagged.items[0], "the first flagged document");
+  /** @type {ViewerArgs[]} */
+  const asked = [];
+  const w = world({ monitoring: { flagged: (a) => { asked.push(a); return F.flagged; } } });
   w.member("alice");
   for (const b of [MOD, REM]) w.bundle(b);
   w.bundle("INQ-1", "inquiry"); w.leg("INQ-1", MOD);
   const m = byId(w.read("alice", "member:alice", { now: LATER }));
-  assert.deepEqual(asked, { viewer: "member:alice" }, "the viewer is monitoring's to gate by (its R48)");
-  const mod = m[`FINDING::source-modified::${MOD}`];
+  assert.deepEqual(asked.at(-1), { viewer: "member:alice" }, "the viewer is monitoring's to gate by (its R48)");
+  const mod = found(m[`FINDING::source-modified::${MOD}`], "the modified document's item");
   assert.equal(mod.kind, "source-modified"); assert.deepEqual(mod.subject, { kind: "bundle", id: MOD });
   assert.deepEqual(mod.case.ancestors.map((a) => a.id), ["INQ-1"]);
-  assert.deepEqual([mod.basis.source, mod.basis.source_status, mod.basis.since], ["monitoring.flagged", "modified", F.flagged.items[0].since]);
+  assert.deepEqual([mod.basis.source, mod.basis.source_status, mod.basis.since], ["monitoring.flagged", "modified", first.since]);
   assert.deepEqual(mod.basis.bound, { limit: F.flagged.limit, truncated: false });
-  assert.deepEqual([mod.age.state, mod.age.ms], ["determined", 100000]);
-  assert.equal(m[`FINDING::source-removed::${REM}`].kind, "source-removed");
+  const age = determined(mod.age);
+  assert.deepEqual([age.state, age.ms], ["determined", 100000]);
+  assert.equal(found(m[`FINDING::source-removed::${REM}`], "the removed document's item").kind, "source-removed");
   assert.equal(Object.keys(m).filter((id) => /^FINDING::source-(modified|removed)::/.test(id)).length, 2);
   /* an answer cut at its limit says so; a row whose instant cannot be read has its age undetermined (monitoring gives neither here: the real answer, varied) */
   w.bundle(X);
-  w.fakes.monitoring.flagged = () => ({ ...F.flagged, truncated: true, items: [...F.flagged.items, { ...F.flagged.items[0], bundleId: X, since: "not an instant" }] });
+  const flagged = F.flagged;
+  if (!flagged.ok) assert.fail("monitoring's seeded read answers its list");
+  /** @type {FlaggedRead} */
+  const cut = { ...flagged, truncated: true, items: [...flagged.items, { ...first, bundleId: X, since: "not an instant" }] };
+  w.fakes.monitoring.flagged = () => cut;
   const t = byId(w.read("alice", "member:alice", { now: LATER }));
-  assert.deepEqual(t[`FINDING::source-modified::${MOD}`].basis.bound, { limit: F.flagged.limit, truncated: true });
-  assert.equal(t[`FINDING::source-modified::${X}`].age.state, "undetermined");
+  assert.deepEqual(found(t[`FINDING::source-modified::${MOD}`], "the modified document's item").basis.bound, { limit: F.flagged.limit, truncated: true });
+  assert.equal(found(t[`FINDING::source-modified::${X}`], "the unreadable instant's item").age.state, "undetermined");
   assert.equal(Object.keys(t).filter((id) => /^FINDING::source-(modified|removed)::/.test(id)).length, 3);
   // a read monitoring could not make mints nothing
   const w2 = world({ monitoring: { flagged: () => flaggedRefusal() } });
@@ -150,7 +179,8 @@ test("R40 (T48): source-modified and source-removed carry title; an untitled doc
     w.member("alice");
     ids.forEach((id, i) => w.bundle(id, "information", { title: titles[i] }));
     const m = byId(w.read("alice", "member:alice", { now: F.now }));
-    const items = [m[`FINDING::source-modified::${ids[0]}`], m[`FINDING::source-removed::${ids[1]}`]];
+    const items = [found(m[`FINDING::source-modified::${ids[0]}`], "the modified document's item"),
+                   found(m[`FINDING::source-removed::${ids[1]}`], "the removed document's item")];
     items.forEach((it, i) => {
       assert.equal(it.title, titles[i]);
       if (titles[i]) assert.ok(it.summary.includes(titles[i]), `control: a titled summary names the title (${titles[i]})`);
@@ -173,10 +203,13 @@ test("R2, R11 (K2581; D54): a proposal whose only instance lies in a hidden proj
   w.bundle("PRJ-H", "project"); w.join("PRJ-H", "hank", { owner: true });
   w.bundle("DOC-H"); w.run(`UPDATE bundles SET project='PRJ-H' WHERE bundle_id='DOC-H'`);
   w.run(`INSERT INTO progression_instances VALUES ('p','E','s','c1','DOC-H')`);
+  /** @param {string} who */
   const it = (who) => byId(w.read(who))["FINDING::p::s"];
+  /** @param {string} who */
+  const told = (who) => found(it(who), `${who}'s item`);
   assert.equal(it("ada"), undefined, "D54: no item, and so no count, of an instance she may not see");
   assert.ok(!JSON.stringify(w.read("ada")).includes("DOC-H"));
-  assert.deepEqual([it("hank").basis.n, it("hank").subject.bundles], [1, ["DOC-H"]], "a member of the project is told");
+  assert.deepEqual([told("hank").basis.n, told("hank").subject.bundles], [1, ["DOC-H"]], "a member of the project is told");
   w.discoverable("PRJ-H");
-  assert.deepEqual([it("ada").basis.n, it("ada").subject.bundles], [1, ["DOC-H"]], "a discoverable project is seen whole by administrators");
+  assert.deepEqual([told("ada").basis.n, told("ada").subject.bundles], [1, ["DOC-H"]], "a discoverable project is seen whole by administrators");
 });

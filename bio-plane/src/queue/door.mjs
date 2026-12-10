@@ -6,8 +6,28 @@
  * the Durable Object stub the op is scoped to. connections' `linkProjectOp` is the precedent. */
 import { queueAnswer } from "./index.mjs";
 
+/** @import { JsonValue } from "../record-core/index.mjs" */
+/** @import { QueueFeedAnswer } from "./index.mjs" */
+
+/** The Durable Object stub the op is scoped to: `fetch` asks it for a route. @typedef {{fetch: (route: string) => unknown}} DoorStore */
+/**
+ * The store's envelope as the control plane's `doAnswer` reads it: `refused` (the store's own refusal), else `answered`
+ * with its `result` (`op=queue`'s answer), else a silence with its `correlation`.
+ * @typedef {{refused?: unknown, answered?: unknown, correlation?: string, result?: QueueFeedAnswer | null}} DoorEnvelope
+ */
+/** What the door answers the caller with, as the control plane's `json` writes it. @typedef {{readonly [field: string]: JsonValue | QueueFeedAnswer | undefined}} DoorBody */
+/**
+ * What the control plane hands the door (layers.md ruling 2): its envelope helpers, each answering the control plane's
+ * response `R`, the stamps it decided (`member`, `viewer`), its act gate, and the store's name and the caller's token class.
+ * @template R
+ * @typedef {{json: (body: DoorBody, status: number) => R, doAnswer: (pending: unknown) => DoorEnvelope | Promise<DoorEnvelope>,
+ *   storeRefusal: (out: DoorEnvelope) => R, storeSilent: (op: string, correlation?: string) => R, gate?: unknown,
+ *   member: string, viewer: string, storeName?: string, cls?: string}} DoorStamps
+ */
+
 /* The ops `queueOp` answers, which the control plane routes here (host-governor's `GOVERNOR_OPS` precedent). The
    personal half and the dispose act reach the store through the control plane's generic forward (`queueOps`). */
+/** @type {readonly string[]} */
 export const QUEUE_DOOR_OPS = Object.freeze(["queue"]);
 
 /** op=queue (REC-20, ruled by DEC-16). The member's ONE feed: OBLIGATIONs from `tasks` and the items `queue-producers`
@@ -30,7 +50,10 @@ export const QUEUE_DOOR_OPS = Object.freeze(["queue"]);
  *
  *  REC-52: a store silence is `storeSilent`, never `NO_QUEUE` or an empty feed — the plane inventing a word the store
  *  never said. A store refusal (`ok` not true) is passed through with status 400 (R17). One store call: the
- *  vocabularies are `op=affordances`' alone (R17; K1717, K1863), so `actions`' kinds are not asked here. */
+ *  vocabularies are `op=affordances`' alone (R17; K1717, K1863), so `actions`' kinds are not asked here.
+ *  @template R
+ *  @param {URL} url the caller's request @param {DoorStore} store @param {DoorStamps<R>} stamps
+ *  @returns {Promise<R>} */
 export async function queueFeedOp(url, store, { json, doAnswer, storeRefusal, storeSilent, gate, member, viewer,
                                                storeName, cls }) {
   const inner = new URL("http://do/queue");
@@ -51,7 +74,10 @@ export async function queueFeedOp(url, store, { json, doAnswer, storeRefusal, st
 }
 
 /** The control plane's dispatch of this module's door op, moved out of `src/index.mjs` with the stamps it hands, which
- *  stay the control plane's. Answers the op's response, or null for an op that is not this module's. */
+ *  stay the control plane's. Answers the op's response, or null for an op that is not this module's.
+ *  @template R
+ *  @param {string} op @param {URL} url @param {() => DoorStore} getStore @param {DoorStamps<R>} stamps
+ *  @returns {Promise<R | null>} */
 export async function queueOp(op, url, getStore, stamps) {
   if (op === "queue") return queueFeedOp(url, getStore(), stamps);
   return null;

@@ -9,9 +9,17 @@ import { world, NOW, iso } from "./world.mjs";
 import { busy } from "./every.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { World } from "./world.mjs" */
+/** @import { FeedAnswer, QueueItem } from "../../../src/queue-producers/index.mjs" */
+
+/** A member's viewer stamp. @param {string} m @returns {string} */
 const V = (m) => `member:${m}`;
+/** The read's items of one kind. @param {FeedAnswer} r @param {string} k @returns {QueueItem[]} */
 const kind = (r, k) => r.items.filter((i) => i.kind === k);
+/** @param {FeedAnswer} r @returns {QueueItem[]} */
 const owed = (r) => kind(r, "endorsement-owed");
+/** The entry at `n` of a list, failing the test when there is none. @template T @param {readonly T[]} xs @param {number} n @returns {T} */
+const nth = (xs, n) => xs[n] ?? assert.fail(`no entry at ${n}`);
 
 /* Three administrators; "newbie" proposed by ada, whose own endorsement stands. */
 function proposal() {
@@ -23,13 +31,14 @@ function proposal() {
   w.run(`INSERT INTO admin_votes (kind, target, voter, reason, created) VALUES ('add','newbie','ada',NULL,?)`, iso(NOW - 3600000));
   return w;
 }
+/** @param {World} w @param {string} voter */
 const endorse = (w, voter) => w.run(`INSERT INTO admin_votes (kind, target, voter, reason, created) VALUES ('add','newbie',?,NULL,?)`, voter, iso(NOW));
 
 test("R46: a proposal makes one OBLIGATION endorsement-owed for each administrator who has not endorsed, keyed OBLIGATION::endorsement-owed::admin::<proposed>::<member>, to her alone, with no project home, aged from the proposal, offering adminendorse as its door", () => {
   const w = proposal();
   const bob = owed(w.read("bob", V("bob")));
   assert.deepEqual(bob.map((i) => i.id), ["OBLIGATION::endorsement-owed::admin::newbie::bob"], "one item");
-  const it = bob[0];
+  const it = nth(bob, 0);
   assert.deepEqual([it.class, it.kind, it.recipients], ["OBLIGATION", "endorsement-owed", ["bob"]]);
   assert.deepEqual(it.subject, { kind: "member", id: "newbie" });
   assert.deepEqual(it.case.ancestors, [], "no project home"); assert.equal(it.case.ungrouped, true);
@@ -45,7 +54,7 @@ test("R46: a proposal makes one OBLIGATION endorsement-owed for each administrat
   assert.deepEqual(owed(w.read("bob", V("bob"))), [], "an endorsement clears hers");
   const cy = owed(w.read("cy", V("cy")));
   assert.deepEqual(cy.map((i) => i.id), ["OBLIGATION::endorsement-owed::admin::newbie::cy"]);
-  assert.deepEqual(cy[0].basis.have, ["ada", "bob"]); assert.deepEqual(cy[0].basis.awaiting, ["cy"]);
+  assert.deepEqual(nth(cy, 0).basis.have, ["ada", "bob"]); assert.deepEqual(nth(cy, 0).basis.awaiting, ["cy"]);
   /* it leaves when the member is no longer proposed */
   w.run(`UPDATE members SET status='active' WHERE member_id='newbie'`);
   assert.deepEqual(owed(w.read("cy", V("cy"))), []);
@@ -67,6 +76,7 @@ function parkside() {
   w.discoverable("PRJ-1");
   return w;
 }
+/** @param {World} w @param {string} kind @param {string} target @param {string} voter @param {string} [project] */
 const vote = (w, kind, target, voter, project = "PRJ-1") =>
   w.run(`INSERT INTO project_owner_votes (project_id, kind, target, voter, reason, created) VALUES (?,?,?,?,NULL,?)`, project, kind, target, voter, iso(NOW));
 
@@ -75,7 +85,7 @@ test("R47: a two-of-three add makes one OBLIGATION endorsement-owed for the owne
   vote(w, "add", "dee", "ann"); vote(w, "add", "dee", "bob");
   const cal = owed(w.read("cal", V("cal")));
   assert.deepEqual(cal.map((i) => i.id), ["OBLIGATION::endorsement-owed::owner::PRJ-1::add:dee::cal"], "one item, for the owner who has not voted");
-  const it = cal[0];
+  const it = nth(cal, 0);
   assert.deepEqual([it.class, it.kind, it.recipients], ["OBLIGATION", "endorsement-owed", ["cal"]]);
   assert.deepEqual(it.subject, { kind: "project", id: "PRJ-1", name: "Parkside", change: "add", target: "dee" });
   assert.deepEqual(it.case.ancestors, [], "no project home");
@@ -94,7 +104,7 @@ test("R47: a removal names projectownerremove as its door and is told to the own
   vote(w, "remove", "cal", "ann");
   assert.deepEqual(owed(w.read("bob", V("bob"))).map((i) => [i.id, i.door, i.subject.change]),
     [["OBLIGATION::endorsement-owed::owner::PRJ-1::remove:cal::bob", "projectownerremove", "remove"]]);
-  assert.equal(owed(w.read("bob", V("bob")))[0].options[0].id, "projectownerremove");
+  assert.equal(nth(nth(owed(w.read("bob", V("bob"))), 0).options, 0).id, "projectownerremove");
   assert.deepEqual(owed(w.read("cal", V("cal"))), [], "the target neither votes nor is awaited at three owners");
 });
 
@@ -117,6 +127,7 @@ function declaration() {
   assert.equal(r.ok, true, JSON.stringify(r));
   return w;
 }
+/** @param {FeedAnswer} r @returns {QueueItem[]} */
 const waiting = (r) => kind(r, "expertise-confirmation-owed");
 
 test("R48: a declaration makes one OBLIGATION expertise-confirmation-owed for each administrator, keyed ...::<member>::<label> (the same for both), offering expertiseconfirm as its door; one confirmation clears both", () => {
@@ -124,7 +135,7 @@ test("R48: a declaration makes one OBLIGATION expertise-confirmation-owed for ea
   const ada = waiting(w.read("ada", V("ada"))), bob = waiting(w.read("bob", V("bob")));
   assert.deepEqual(ada.map((i) => i.id), ["OBLIGATION::expertise-confirmation-owed::cy::tax law"]);
   assert.deepEqual(bob.map((i) => i.id), ["OBLIGATION::expertise-confirmation-owed::cy::tax law"], "an item for two administrators");
-  const it = ada[0];
+  const it = nth(ada, 0);
   assert.deepEqual([it.class, it.kind, it.recipients], ["OBLIGATION", "expertise-confirmation-owed", ["ada"]]);
   assert.deepEqual(it.subject, { kind: "member", id: "cy", label: "tax law" });
   assert.deepEqual(it.case.ancestors, [], "no project home");
@@ -132,7 +143,7 @@ test("R48: a declaration makes one OBLIGATION expertise-confirmation-owed for ea
   assert.deepEqual(it.options, [{ id: "expertiseconfirm", label: word("act.expertiseconfirm.label.queue"), weight: "single" }]);
   assert.ok(it.summary.includes("cy") && it.summary.includes("tax law"), `names the member and the label: ${it.summary}`);
   assert.ok(!/[{}]/.test(it.summary + it.detail), "no unfilled placeholder");
-  assert.equal(it.age.state, "determined"); assert.equal(typeof it.age.ms, "number");
+  assert.equal(it.age.state, "determined"); assert.equal(typeof ("ms" in it.age ? it.age.ms : undefined), "number");
   /* one confirmation clears both */
   const c = w.membership.members.expertiseConfirm({ memberId: "cy", label: "tax law", by: "ada" });
   assert.equal(c.ok, true, JSON.stringify(c));
@@ -169,11 +180,11 @@ test("R46, R47, R48, R45: the members feed fails on its own: a member-roster rea
 test("R46 (B7): the endorsement item carries the proposed member's handle as fills.who; a member with no handle carries none, and the id stays", () => {
   const w = proposal();
   w.run(`UPDATE members SET handle='nova' WHERE member_id='newbie'`);
-  const named = owed(w.read("bob", V("bob")))[0];
+  const named = nth(owed(w.read("bob", V("bob"))), 0);
   assert.deepEqual(named.fills, { who: "nova" }, "her handle");
   assert.equal(named.subject.id, "newbie", "the subject still names her id");
   const w2 = proposal();
-  const bare = owed(w2.read("bob", V("bob")))[0];
+  const bare = nth(owed(w2.read("bob", V("bob"))), 0);
   assert.deepEqual(bare.fills, {}, "no handle, no who");
   assert.equal(bare.id, "OBLIGATION::endorsement-owed::admin::newbie::bob", "the id stays");
   assert.equal(bare.subject.id, "newbie");
@@ -182,11 +193,11 @@ test("R46 (B7): the endorsement item carries the proposed member's handle as fil
 test("R47 (B7): the owner-vote item carries the target's handle as fills.who; a target with no handle carries none, and her id stays", () => {
   const w = parkside();
   vote(w, "add", "dee", "ann"); vote(w, "add", "dee", "bob");
-  assert.deepEqual(owed(w.read("cal", V("cal")))[0].fills, { who: "dee" }, "dee's handle");
+  assert.deepEqual(nth(owed(w.read("cal", V("cal"))), 0).fills, { who: "dee" }, "dee's handle");
   const v = parkside();
   v.member("eve");
   vote(v, "add", "eve", "ann"); vote(v, "add", "eve", "bob");
-  const bare = owed(v.read("cal", V("cal")))[0];
+  const bare = nth(owed(v.read("cal", V("cal"))), 0);
   assert.deepEqual(bare.fills, {}, "no handle, no who");
   assert.equal(bare.id, "OBLIGATION::endorsement-owed::owner::PRJ-1::add:eve::cal", "the id stays");
   assert.equal(bare.subject.target, "eve", "the target stays her id");
@@ -194,11 +205,11 @@ test("R47 (B7): the owner-vote item carries the target's handle as fills.who; a 
 
 test("R48 (B7): the expertise item carries the declarer's handle as fills.who; a declarer with no handle carries none, and her id stays", () => {
   const w = declaration();
-  assert.deepEqual(waiting(w.read("ada", V("ada")))[0].fills, { who: "cy" }, "cy's handle");
+  assert.deepEqual(nth(waiting(w.read("ada", V("ada"))), 0).fills, { who: "cy" }, "cy's handle");
   const v = declaration();
   v.member("dan");
   assert.equal(v.membership.members.expertiseDeclare({ memberId: "dan", label: "tax law" }).ok, true);
-  const bare = waiting(v.read("ada", V("ada"))).find((i) => i.subject.id === "dan");
+  const bare = waiting(v.read("ada", V("ada"))).find((i) => i.subject.id === "dan") ?? assert.fail("dan's item");
   assert.deepEqual(bare.fills, {}, "no handle, no who");
   assert.equal(bare.id, "OBLIGATION::expertise-confirmation-owed::dan::tax law", "the id stays");
 });
@@ -209,6 +220,7 @@ function claimedGroup() {
   const w = world();
   w.member("bob", { role: "admin", handle: "bob" });
   w.run(`INSERT INTO credentials (role, salt, hash, iterations, updated) VALUES ('admin','s','h',1,?)`, iso(NOW));
+  /** @param {string} by */
   const propose = (by) => {
     w.run(`INSERT INTO members (member_id, cover, handle, role, status, invited_by, created, updated, pairing_published)
            VALUES ('newbie','newbie','newbie','member','proposed',?,?,?,0)`, by, iso(NOW - 3600000), iso(NOW - 3600000));
@@ -222,8 +234,8 @@ test("R46 (A-06): the founder proposes: the second administrator's item counts t
   propose("admin");
   const bob = owed(w.read("bob", V("bob")));
   assert.deepEqual(bob.map((i) => i.id), ["OBLIGATION::endorsement-owed::admin::newbie::bob"]);
-  assert.deepEqual(bob[0].basis.have, ["admin"], "the founder has agreed");
-  assert.deepEqual(bob[0].basis.awaiting, ["bob"]);
+  assert.deepEqual(nth(bob, 0).basis.have, ["admin"], "the founder has agreed");
+  assert.deepEqual(nth(bob, 0).basis.awaiting, ["bob"]);
   assert.deepEqual(owed(w.read("admin", V("admin"))), [], "control: the founder proposed it, so she is owed nothing");
 });
 
@@ -232,6 +244,6 @@ test("R46 (A-06): the second administrator proposes: the founder has the item, n
   propose("bob");
   const f = owed(w.read("admin", V("admin")));
   assert.deepEqual(f.map((i) => i.id), ["OBLIGATION::endorsement-owed::admin::newbie::admin"], "the founder is an administrator");
-  assert.deepEqual(f[0].basis.have, ["bob"]); assert.deepEqual(f[0].basis.awaiting, ["admin"]);
+  assert.deepEqual(nth(f, 0).basis.have, ["bob"]); assert.deepEqual(nth(f, 0).basis.awaiting, ["admin"]);
   assert.deepEqual(owed(w.read("bob", V("bob"))), [], "control: the proposer has none");
 });
