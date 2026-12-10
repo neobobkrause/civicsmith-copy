@@ -11,6 +11,47 @@
 
 import { localize } from "../setup-words/index.mjs";
 import { byteLedger } from "../byte-ledger.mjs";
+/** @import { AiUse } from "../ai-use/index.mjs" */
+/** @import { AiRuns } from "../ai-runs/index.mjs" */
+/** @import { CaseAccount } from "../case-account/index.mjs" */
+/** @import { Review } from "../review/index.mjs" */
+/** @import { LegEarning } from "../leg-earning/index.mjs" */
+/** @import { Capture } from "../capture/index.mjs" */
+/** @import { Steps } from "../steps/index.mjs" */
+/** @import { Investigation } from "../investigation/index.mjs" */
+/** @import { QuestionExplorer } from "../question-explorer/index.mjs" */
+/** @import { ActionClocks } from "../action-clocks/index.mjs" */
+/** @import { Filings } from "../filings/index.mjs" */
+/** @import { ActionPlans } from "../action-plans/index.mjs" */
+/** @import { Extraction } from "../extraction/index.mjs" */
+/** @import { ProjectRoster } from "../project-roster/index.mjs" */
+
+/**
+ * R86–R89: the getters the map is handed, each answering its owner's one instance, asked only when one of its ops is
+ * served. `extraction` and `projectRoster` may be absent: the map then holds no `readheldfor`, no `projectlist`.
+ * @typedef {Object} OwnerGetters
+ * @property {() => AiUse} aiUse
+ * @property {() => AiRuns} aiRuns
+ * @property {() => CaseAccount} caseAccount
+ * @property {() => Review} review
+ * @property {() => LegEarning} legEarning
+ * @property {() => Capture} capture
+ * @property {() => Steps} steps
+ * @property {() => Investigation} investigation
+ * @property {() => QuestionExplorer} questionExplorer
+ * @property {() => ActionClocks} actionClocks
+ * @property {() => Filings} filings
+ * @property {() => ActionPlans} actionPlans
+ * @property {() => Extraction} [extraction]
+ * @property {() => ProjectRoster} [projectRoster]
+ */
+/** @import { DeclaredOp } from "./declared.mjs" */
+/**
+ * R85: the ops this map serves that no owner declares.
+ * @typedef {{readonly captureupload: DeclaredOp, readonly accountdrafts: DeclaredOp, readonly accountpropose: DeclaredOp,
+ *   readonly clockpropose: DeclaredOp}} OwnerMapDeclaredOps
+ */
+/** The store request's body as this map reads it, field by field (R2: the door's own request). @typedef {{readonly [field: string]: unknown}} OpBody */
 
 /* store-assembly R85 (was control-plane R112; K4206, K4210; op-declarations R80, op-grades R49): the ops this map serves and no
    owner declares, declared here beside the map. THE COPY WINDOW (K5052 (4)): while `control-plane` still declares them, they are
@@ -18,7 +59,8 @@ import { byteLedger } from "../byte-ledger.mjs";
    `store-assembly`, and Wave B, which deletes control-plane's copy, names this export `DECLARED_OPS`. Each row's classes,
    machineClasses, mutating, stamps and needs are the hand rows' (`op-declarations` and `control-plane`'s stamps); its weight is the grade's ground or rung, its description the grade's
    sentence as a word key; its fields are what the arm reads (accepts) and what a refusal names when absent (requires). */
-export const OWNER_MAP_DECLARED_OPS = Object.freeze({
+/** @type {OwnerMapDeclaredOps} */
+export const OWNER_MAP_DECLARED_OPS = {
   captureupload: { classes: ["admin", "member"], machineClasses: [], mutating: true, stamps: ["viewer", "by"], needs: "contribute",
     weight: "undetermined", description: localize("control-plane.declared.captureupload", "upload-directed: a member's bytes held as a capture under their digest, in her own name, with its receipt; reached from the upload, never beside a bundle"),
     fields: { accepts: ["statement", "name", "type", "step"], requires: ["statement"] } },
@@ -31,27 +73,39 @@ export const OWNER_MAP_DECLARED_OPS = Object.freeze({
   clockpropose: { classes: ["admin", "member", "probe"], mutating: true, stamps: ["viewer", "proposer"], needs: "contribute",
     weight: "reversible", description: localize("control-plane.declared.clockpropose", "action-directed: keyed by (action, rule, proposer); a proposal stored apart, never a clock entry until a member adopts it"),
     fields: { accepts: ["target", "rule"], requires: ["target", "rule"] } },
-});
+};
+Object.freeze(OWNER_MAP_DECLARED_OPS);   /* frozen in place, as before: the same object `Object.freeze` answered */
 
 /* The `by` stamp is the actor in the viewer's form (`member:<id>`, the founder's `admin`, a machine `class:<cls>`); the
    owners that compare a bare member id with their roster are handed the bare id, and a machine stamp unchanged, so the
    owner refuses it by name. */
+/** @param {string | null} by @returns {string | null} */
 const bare = (by) => (typeof by === "string" && by.startsWith("member:") ? by.slice("member:".length) : by ?? null);
 /* steps, investigation and question-explorer ask membership's `positionalMember` of their actor, so the founder's
    session (`admin` in the viewer's form) is handed as its positional identity, `member:admin`. */
+/** @param {string | null} by @returns {string | null} */
 const positional = (by) => (by === "admin" ? "member:admin" : by ?? null);
 /* the request's length as the door declares it in the address (`declared`, from Content-Length): a whole number or nothing */
+/** @param {(k: string) => string | null} q @returns {{declared?: number}} */
 const declaredOf = (q) => {
   const d = q("declared");
   return typeof d === "string" && /^[0-9]{1,15}$/.test(d) ? { declared: Number(d) } : {};
 };
 /* only the fields an act names cross from the body: a machine arm's `run` or a caller's `at` never does */
+/** @param {OpBody} b @param {readonly string[]} keys @returns {OpBody} */
 const pick = (b, keys) => Object.fromEntries(keys.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
 
+/** R86–R89: the store's door map for these ops, each arm calling its owner's service by name and answering as it answers.
+ *  @param {OwnerGetters} of each owner's one instance, asked only when its op is served
+ *  @param {URL} url the store request's address, carrying the door's stamps (`by`, `viewer`, `principal`, `proposer`) in its query
+ *  @param {unknown} body the parsed body (R2: this map's own door, each field read as the act it reaches states it) */
 export function ownerOps(of, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  /** @type {OpBody} */
+  const b = body && typeof body === "object" && !Array.isArray(body) ? /** @type {OpBody} the door's own request (R2) */ (body) : {};
   /* a field the caller may send in the address or the body, the body's first */
+  /** @param {string} k @returns {unknown} */
   const f = (k) => (b[k] !== undefined ? b[k] : q(k));
   return {
     /* ai-use R10, R11 (K2569): an estimate and an actual, answered only to the paying account's owners. */
@@ -67,7 +121,7 @@ export function ownerOps(of, url, body) {
     /* case-account R1, R3 (R71; T42, N839, K2656): a proposed account of a case, labelled with its proposer as
        `whatchangedpropose`'s are, asked of `case-account` itself, never through `case-authoring`'s pass-through. */
     accountpropose: () => of.caseAccount().accountPropose({ ...b, proposedBy: bare(q("by")), viewer: q("viewer") }),
-    accountdrafts: () => of.caseAccount().accountDrafts({ case: f("case"), viewer: q("viewer") }),
+    accountdrafts: () => of.caseAccount().accountDrafts({ case: /** @type {string | null} the request's own field (R2), checked by the act */ (f("case")), viewer: q("viewer") }),
     /* review R30, R31, R33 (K2529): the approval rule, an approval, and the comments on a case (`draft` optional). */
     approvalruleset: () => of.review().approvalRuleSet({ approvers: b.approvers, by: bare(q("by")) }),
     caseapprove: () => of.review().caseApprove({ case: f("case"), edition: f("edition"), docSha: f("docSha"),
@@ -111,13 +165,13 @@ export function ownerOps(of, url, body) {
        The arm exists once the plane hands the getter `of.extraction` (a door without it routes no `readheldfor`). */
     ...(typeof of?.extraction === "function" ? {
       /* named apart from extraction's member op `readheld` (R80 as amended), which is the one the plane serves under that name */
-      readheldfor: () => of.extraction().readHeld({ sha: q("sha"), storeName: q("store") || "bio" }) } : {}),
+      readheldfor: () => of.extraction?.().readHeld({ sha: q("sha"), storeName: q("store") || "bio" }) } : {}),
     /* R118 (fix round 3, C14, P2.2; project-roster R42, review R43): `projectlist` is project-roster's read, handed the reader of
        the drafts shared for review, review's `sharedDraftsByProject({projectIds, viewer})`, as its `sharedDraftsOf`; project-roster
        calls it once for the page's projects. It replaces the roster's own arm (the one that reads `env.sharedDraftsOf`, which the
        door never holds), with the same request fields. Present once the plane hands the getter `of.projectRoster`. */
     ...(typeof of?.projectRoster === "function" ? {
-      projectlist: () => of.projectRoster().projectList({ viewer: q("viewer"), limit: q("limit"), after: q("after"),
+      projectlist: () => of.projectRoster?.().projectList({ viewer: q("viewer"), limit: q("limit"), after: q("after"),
         sharedDraftsOf: (asked) => of.review().sharedDraftsByProject(asked) }) } : {}),
     /* R71 (steps R9): STORE-INTERNAL, no spec, so no caller reaches it (R2): the door ties a member's landed capture to
        the step she named, `recordProduct` asked only for a step she may see; one she may not is answered as steps
@@ -128,94 +182,82 @@ export function ownerOps(of, url, body) {
       return s.recordProduct({ step: b.step, record: { kind: "capture", id: b.capture }, by: positional(q("by")) });
     },
 
-    /* steps R1–R24 (K2560, K2570): a step's acts, `by` the door's; its reads, `viewer` the door's. */
-    ...acts(() => of.steps(), {
-      stepcreate: ["stepCreate", ["place", "work", "byWhen", "project"]],
-      stepstart: ["stepStart", ["step"]],
-      stepend: ["stepEnd", ["step", "end", "outcomes", "learned", "reason"]],
-      stepdelete: ["stepDelete", ["step", "question"]],
-      steprefer: ["stepRefer", ["step", "question"]],
-      stepproduct: ["stepProduct", ["step", "record"]],
-      stepwait: ["stepWait", ["step", "on"]],
-      stepwaitremove: ["stepWaitRemove", ["wait"]],
-      stepreminder: ["stepReminder", ["step", "at"]],
-      stepcostadd: ["stepCostAdd", ["step", "kind", "amount", "currency", "what"]],
-      stepcostremove: ["stepCostRemove", ["cost"]],
-      costmessage: ["costMessage", ["step", "text"]],
-      questionfollow: ["questionFollow", ["question", "on"]],
-      stepaccept: ["stepAccept", ["proposal", "form", "work", "project", "reason"]],
-      stepoutcome: ["stepOutcome", ["step", "question", "outcome"]],
-      steplearn: ["stepLearn", ["step", "text"]],
-      stepbywhen: ["stepByWhen", ["step", "byWhen"]],
-    }, b, q),
-    ...reads(() => of.steps(), {
-      stepslike: ["stepsLike", ["work", "questions", "limit"]],
-      stepproposals: ["stepProposals", ["after", "limit"]],
-      costmessages: ["costMessages", []],
-      questionfollowstate: ["following", ["question"]],
-      stepproducts: ["productsOf", ["step"]],
-      recordsteps: ["stepsOf", ["record"]],   /* the instance's method, not the factory */
-    }, f, q),
+    /* steps R1–R24 (K2560, K2570): a step's acts, `by` the door's; its reads, `viewer` the door's. An act: the named fields
+       from the body, then `by`, the door's, as the owner's positional identity. A read: the named fields from the address
+       or the body, then `viewer`, the door's. */
+    stepcreate: () => of.steps().stepCreate({ ...pick(b, ["place", "work", "byWhen", "project"]), by: positional(q("by")) }),
+    stepstart: () => of.steps().stepStart({ ...pick(b, ["step"]), by: positional(q("by")) }),
+    stepend: () => of.steps().stepEnd({ ...pick(b, ["step", "end", "outcomes", "learned", "reason"]), by: positional(q("by")) }),
+    stepdelete: () => of.steps().stepDelete({ ...pick(b, ["step", "question"]), by: positional(q("by")) }),
+    steprefer: () => of.steps().stepRefer({ ...pick(b, ["step", "question"]), by: positional(q("by")) }),
+    stepproduct: () => of.steps().stepProduct({ ...pick(b, ["step", "record"]), by: positional(q("by")) }),
+    stepwait: () => of.steps().stepWait({ ...pick(b, ["step", "on"]), by: positional(q("by")) }),
+    stepwaitremove: () => of.steps().stepWaitRemove({ ...pick(b, ["wait"]), by: positional(q("by")) }),
+    stepreminder: () => of.steps().stepReminder({ ...pick(b, ["step", "at"]), by: positional(q("by")) }),
+    stepcostadd: () => of.steps().stepCostAdd({ ...pick(b, ["step", "kind", "amount", "currency", "what"]), by: positional(q("by")) }),
+    stepcostremove: () => of.steps().stepCostRemove({ ...pick(b, ["cost"]), by: positional(q("by")) }),
+    costmessage: () => of.steps().costMessage({ ...pick(b, ["step", "text"]), by: positional(q("by")) }),
+    questionfollow: () => of.steps().questionFollow({ ...pick(b, ["question", "on"]), by: positional(q("by")) }),
+    stepaccept: () => of.steps().stepAccept({ ...pick(b, ["proposal", "form", "work", "project", "reason"]), by: positional(q("by")) }),
+    stepoutcome: () => of.steps().stepOutcome({ ...pick(b, ["step", "question", "outcome"]), by: positional(q("by")) }),
+    steplearn: () => of.steps().stepLearn({ ...pick(b, ["step", "text"]), by: positional(q("by")) }),
+    stepbywhen: () => of.steps().stepByWhen({ ...pick(b, ["step", "byWhen"]), by: positional(q("by")) }),
+    stepslike: () => of.steps().stepsLike({ ...named(f, ["work", "questions", "limit"]), viewer: q("viewer") }),
+    stepproposals: () => of.steps().stepProposals({ ...named(f, ["after", "limit"]), viewer: q("viewer") }),
+    costmessages: () => of.steps().costMessages({ ...named(f, []), viewer: q("viewer") }),
+    questionfollowstate: () => of.steps().following({ ...named(f, ["question"]), viewer: q("viewer") }),
+    stepproducts: () => of.steps().productsOf({ ...named(f, ["step"]), viewer: q("viewer") }),
+    recordsteps: () => of.steps().stepsOf({ ...named(f, ["record"]), viewer: q("viewer") }),   /* the instance's method, not the factory */
     /* `steps`: one step by its id, else the steps on a question, in a project, or the group's */
     steps: () => {
       const s = of.steps(), viewer = q("viewer"), page = { state: f("state"), after: f("after"), limit: f("limit") };
       if (f("step")) return s.step({ step: f("step"), viewer });
-      if (f("question")) return s.stepsOn({ question: f("question"), viewer, ...page });
-      if (f("project")) return s.stepsIn({ project: f("project"), viewer, ...page });
+      if (f("question")) return s.stepsOn({ question: /** @type {string | null} the request's own field (R2), checked by the act */ (f("question")), viewer, ...page });
+      if (f("project")) return s.stepsIn({ project: /** @type {string | null} the request's own field (R2), checked by the act */ (f("project")), viewer, ...page });
       return s.stepsOfGroup({ viewer, ...page });
     },
 
     /* investigation R1–R20 (K2560): its acts and reads; `milestonereminder`'s `at` is the body's calendar day,
        untouched; `milestonerevise` hands on only the fields the body names. */
-    ...acts(() => of.investigation(), {
-      milestoneset: ["milestoneSet", ["project", "name", "date", "waitsOn"]],
-      milestonerevise: ["milestoneRevise", ["milestone", "name", "date", "waitsOn"]],
-      milestoneremove: ["milestoneRemove", ["milestone", "reason"]],
-      milestoneitemremove: ["milestoneItemRemove", ["milestone", "item", "reason"]],
-      milestonereminder: ["milestoneReminder", ["milestone", "at"]],
-      reportkeep: ["reportKeep", ["project", "question", "text", "since", "corrects"]],
-      interviewkeep: ["interviewKeep", ["project", "answers", "from_draft"]],
-      narrativeclaim: ["narrativeClaim", ["project", "source", "text", "about"]],
-      claimfindstep: ["claimFindStep", ["claim", "question"]],
-      claimfound: ["claimFound", ["claim", "record", "step"]],
-      planaccept: ["planAccept", ["proposal", "form", "text", "reason"]],
-      projectwatch: ["projectWatch", ["project"]],
-      projectclosewithgaps: ["projectCloseWithGaps", ["project", "reason", "note"]],
-    }, b, q),
-    ...reads(() => of.investigation(), {
-      milestones: ["milestonesOf", ["project"]],
-      reportdraft: ["reportDraft", ["project", "question"]],
-      reports: ["reportsOf", ["project"]],
-      interview: ["interviewOf", ["project"]],
-      interviewform: ["interviewForm", ["project"]],
-      claims: ["claimsOf", ["project"]],
-      investigationproposals: ["planProposals", ["project"]],
-      quietstate: ["quietState", ["project"]],
-      projectstanding: ["projectStanding", ["project"]],
-    }, f, q),
+    milestoneset: () => of.investigation().milestoneSet({ ...pick(b, ["project", "name", "date", "waitsOn"]), by: positional(q("by")) }),
+    milestonerevise: () => of.investigation().milestoneRevise({ ...pick(b, ["milestone", "name", "date", "waitsOn"]), by: positional(q("by")) }),
+    milestoneremove: () => of.investigation().milestoneRemove({ ...pick(b, ["milestone", "reason"]), by: positional(q("by")) }),
+    milestoneitemremove: () => of.investigation().milestoneItemRemove({ ...pick(b, ["milestone", "item", "reason"]), by: positional(q("by")) }),
+    milestonereminder: () => of.investigation().milestoneReminder({ ...pick(b, ["milestone", "at"]), by: positional(q("by")) }),
+    reportkeep: () => of.investigation().reportKeep({ ...pick(b, ["project", "question", "text", "since", "corrects"]), by: positional(q("by")) }),
+    interviewkeep: () => of.investigation().interviewKeep({ ...pick(b, ["project", "answers", "from_draft"]), by: positional(q("by")) }),
+    narrativeclaim: () => of.investigation().narrativeClaim({ ...pick(b, ["project", "source", "text", "about"]), by: positional(q("by")) }),
+    claimfindstep: () => of.investigation().claimFindStep({ ...pick(b, ["claim", "question"]), by: positional(q("by")) }),
+    claimfound: () => of.investigation().claimFound({ ...pick(b, ["claim", "record", "step"]), by: positional(q("by")) }),
+    planaccept: () => of.investigation().planAccept({ ...pick(b, ["proposal", "form", "text", "reason"]), by: positional(q("by")) }),
+    projectwatch: () => of.investigation().projectWatch({ ...pick(b, ["project"]), by: positional(q("by")) }),
+    projectclosewithgaps: () => of.investigation().projectCloseWithGaps({ ...pick(b, ["project", "reason", "note"]), by: positional(q("by")) }),
+    milestones: () => of.investigation().milestonesOf({ ...named(f, ["project"]), viewer: q("viewer") }),
+    reportdraft: () => of.investigation().reportDraft({ ...named(f, ["project", "question"]), viewer: q("viewer") }),
+    reports: () => of.investigation().reportsOf({ ...named(f, ["project"]), viewer: q("viewer") }),
+    interview: () => of.investigation().interviewOf({ ...named(f, ["project"]), viewer: q("viewer") }),
+    interviewform: () => of.investigation().interviewForm({ ...named(f, ["project"]), viewer: q("viewer") }),
+    claims: () => of.investigation().claimsOf({ ...named(f, ["project"]), viewer: q("viewer") }),
+    investigationproposals: () => of.investigation().planProposals({ ...named(f, ["project"]), viewer: q("viewer") }),
+    quietstate: () => of.investigation().quietState({ ...named(f, ["project"]), viewer: q("viewer") }),
+    projectstanding: () => of.investigation().projectStanding({ ...named(f, ["project"]), viewer: q("viewer") }),
 
     /* question-explorer R6 (K2570): a find taken up or muted by the member it was offered to; its doors read by her
        sight, a find not offered to her answered as absent, in the owner's own words (EXPLORE_NO_SUCH_FIND). */
-    ...acts(() => of.questionExplorer(), {
-      findaccept: ["findAccept", ["find", "question", "form", "edit"]],
-      findmute: ["findMute", ["find", "question"]],
-    }, b, q),
+    findaccept: () => of.questionExplorer().findAccept({ ...pick(b, ["find", "question", "form", "edit"]), by: positional(q("by")) }),
+    findmute: () => of.questionExplorer().findMute({ ...pick(b, ["find", "question"]), by: positional(q("by")) }),
     finddoors: () => {
-      const e = of.questionExplorer(), find = f("find"), question = f("question");
+      const e = of.questionExplorer();
+      const find = /** @type {string | null} the request's own field (R2), checked by the act */ (f("find"));
+      const question = /** @type {string | null} */ (f("question"));
       const doors = e.findDoors({ find, question, viewer: q("viewer") });
       return doors ?? e.findMute({ find, question, by: null });
     },
   };
 }
 
-/* An act: the named fields from the body, then `by`, the door's, as the owner's positional identity. */
-function acts(owner, table, b, q) {
-  return Object.fromEntries(Object.entries(table).map(([op, [method, keys]]) =>
-    [op, () => owner()[method]({ ...pick(b, keys), by: positional(q("by")) })]));
-}
-/* A read: the named fields from the address or the body, then `viewer`, the door's. */
-function reads(owner, table, f, q) {
-  return Object.fromEntries(Object.entries(table).map(([op, [method, keys]]) =>
-    [op, () => owner()[method]({ ...Object.fromEntries(keys.map((k) => [k, f(k)]).filter(([, v]) => v !== undefined && v !== null)),
-                                 viewer: q("viewer") })]));
+/* A read: the named fields from the address or the body, each sent only when it is present; `viewer`, the door's, is set after. */
+/** @param {(k: string) => unknown} f the field reader @param {readonly string[]} keys @returns {OpBody} */
+function named(f, keys) {
+  return Object.fromEntries(keys.map(/** @param {string} k @returns {[string, unknown]} */ (k) => [k, f(k)]).filter(([, v]) => v !== undefined && v !== null));
 }

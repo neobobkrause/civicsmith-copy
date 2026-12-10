@@ -21,25 +21,72 @@ export const UNPACK_BATCH = 10;
 /* R25: the page the drain reads capture's queue in, capture R45's largest `limit`. */
 export const UNPACK_PAGE = 1000;
 
+/**
+ * R45: an `archive-unpack` event of capture's queue, the parts the back-off reads: how often it was tried, and when last
+ * (capture writes the instant as text; none before the first try).
+ * @typedef {{readonly attempts?: number, readonly lastTry?: string | null}} UnpackTries
+ */
+/**
+ * R45, R25: an event as the drain reads it of capture's queue: the archive's digest, its place in the queue's order
+ * (`cursor`), and (G129e) the project the archive was filed under, when it names one.
+ * @typedef {UnpackTries & {readonly captureSha: string, readonly cursor?: string, readonly project?: string | null}} UnpackEvent
+ */
+/**
+ * What the drain calls of capture's queue (its R45): a page of the kind's events past a cursor, and the event's end
+ * (`taskEventRemove`) or attempt (`taskEventAttempt`), whose answers the drain does not read.
+ * @typedef {Object} UnpackQueue
+ * @property {(q: {kind: string, limit: number, after?: string}) => readonly UnpackEvent[] | null | undefined} taskEvents
+ * @property {(q: {kind: string, captureSha: string}) => unknown} taskEventRemove
+ * @property {(q: {kind: string, captureSha: string, at: string}) => unknown} taskEventAttempt
+ */
+/** The object's loopback binding (`SELF`): the Worker, asked a request. @typedef {{readonly fetch: (req: Request) => Promise<Response>}} UnpackSelf */
+/**
+ * The object's environment, the two bindings the drain needs (admission R20): without both it is not configured.
+ * @typedef {{readonly SELF?: UnpackSelf | null, readonly DAEMON_TOKEN?: string | null}} UnpackEnv
+ */
+/** How a Worker answer ends an event. @typedef {"remove" | "attempt"} UnpackOutcome */
+/**
+ * One event a tick asked: the archive, the Worker's status (0 when it did not answer), how it ended, and the `reason` the
+ * answer named, as it named it.
+ * @typedef {{archive: string, status: number, outcome: UnpackOutcome, reason?: {}}} UnpackResult
+ */
+/** A tick that ran: the events asked, ended, retried, and each one's result. @typedef {{configured: true, asked: number, removed: number, retried: number, results: UnpackResult[]}} UnpackDrained */
+/** A tick of a drain that is not configured, and why. @typedef {{configured: false, why: string}} UnpackUnconfigured */
+/**
+ * The consumer the scheduler is handed (scheduler R8): `due` and `wake` an instant in ms or none, `tick` one drain.
+ * @typedef {Object} UnpackConsumer
+ * @property {string} name
+ * @property {string} key
+ * @property {(now: number) => number | null} due
+ * @property {(now: number) => number | null} wake
+ * @property {(now: number) => Promise<{archiveunpack: UnpackDrained | UnpackUnconfigured}>} tick
+ */
+
+/** @param {number} ms @returns {string} */
 const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** When an event is next due, in milliseconds, or null when it has met the retry limit. Never tried: now. */
+/** When an event is next due, in milliseconds, or null when it has met the retry limit. Never tried: now.
+ *  @param {UnpackTries | null | undefined} ev @param {number} now @returns {number | null} */
 export function unpackDueAt(ev, now) {
   const a = Number(ev && ev.attempts) || 0;
   if (a <= 0) return now;
   if (a >= UNPACK_RETRY_LIMIT) return null;
-  const last = Date.parse(ev && ev.lastTry);
+  /* Date.parse reads its argument as text, as `String` writes it */
+  const last = Date.parse(String(ev && ev.lastTry));
   return Number.isFinite(last) ? last + UNPACK_BACKSTOP_MS * 2 ** (a - 1) : now;
 }
 
-/** How a Worker answer ends an event: `remove` (done, or refused for good) or `attempt` (try again later). */
+/** How a Worker answer ends an event: `remove` (done, or refused for good) or `attempt` (try again later). `body` is the
+ *  answer as the Worker sent it, read here only for `ok: false`.
+ *  @param {number} status @param {unknown} body @returns {UnpackOutcome} */
 export function unpackOutcome(status, body) {
-  if (status >= 200 && status < 300 && !(body && body.ok === false)) return "remove";
+  if (status >= 200 && status < 300 && !(typeof body === "object" && body !== null && "ok" in body && body.ok === false)) return "remove";
   if (status >= 400 && status < 500 && status !== 408 && status !== 429) return "remove";
   return "attempt";
 }
 
-/** The consumer `{name, key, due, wake, tick}` over capture's queue and the object's environment. */
+/** The consumer `{name, key, due, wake, tick}` over capture's queue and the object's environment.
+ *  @param {{capture: () => UnpackQueue, env: UnpackEnv | null | undefined}} parts @returns {UnpackConsumer} */
 export function archiveUnpackConsumer({ capture, env }) {
   const configured = () => !!(env && env.SELF && typeof env.SELF.fetch === "function"
                               && typeof env.DAEMON_TOKEN === "string" && env.DAEMON_TOKEN !== "");
@@ -47,20 +94,26 @@ export function archiveUnpackConsumer({ capture, env }) {
      page's last event while a page comes back full, so the events at the retry limit, which stay queued at the head,
      never hide the newer ones behind them; a cursor that does not move on ends the read, so none is read twice. */
   const events = () => {
+    /** @type {UnpackEvent[]} */
     const all = [];
     try {
+      /** @type {string | null} */
       let after = null;
       for (;;) {
+        /** @type {readonly UnpackEvent[]} */
         const page = capture().taskEvents({ kind: ARCHIVE_UNPACK, limit: UNPACK_PAGE, ...(after !== null ? { after } : {}) }) || [];
         all.push(...page);
-        const last = page.length ? page[page.length - 1].cursor : null;
+        /** @type {string | null | undefined} */
+        const last = page.length ? page[page.length - 1]?.cursor : null;
         if (page.length < UNPACK_PAGE || typeof last !== "string" || last === "" || last === after) break;
         after = last;
       }
     } catch { /* what was read stands */ }
     return all;
   };
+  /** @param {number} now @returns {number | null} */
   const next = (now) => {
+    /** @type {number | null} */
     let at = null;
     for (const ev of events()) { const d = unpackDueAt(ev, now); if (d !== null && (at === null || d < at)) at = d; }
     return at;
@@ -70,16 +123,22 @@ export function archiveUnpackConsumer({ capture, env }) {
     due: (now) => { if (!configured()) return null; const at = next(now); return at !== null && at <= now ? now : null; },
     wake: (now) => { if (!configured()) return null; const at = next(now); return at === null ? null : Math.max(at, now); },
     tick: async (now) => {
-      if (!configured())
+      /* the binding and the credential `configured` checks, read once for the tick */
+      const self = env && env.SELF, token = env && env.DAEMON_TOKEN;
+      if (!configured() || !self || typeof token !== "string")
         return { archiveunpack: { configured: false, why: "SELF or DAEMON_TOKEN is not bound, so no archive is unpacked by the daemon" } };
       const due = events().filter((ev) => { const d = unpackDueAt(ev, now); return d !== null && d <= now; }).slice(0, UNPACK_BATCH);
+      /** @type {UnpackDrained} */
       const out = { configured: true, asked: 0, removed: 0, retried: 0, results: [] };
       for (const ev of due) {
         out.asked++;
-        let status = 0, body = null;
+        /** @type {number} */
+        let status = 0;
+        /** @type {unknown} the Worker's answer, as it sent it */
+        let body = null;
         try {
-          const res = await env.SELF.fetch(new Request("https://self/api/?op=unpack", { method: "POST",
-            headers: { authorization: `Bearer ${env.DAEMON_TOKEN}`, "content-type": "application/json" },
+          const res = await self.fetch(new Request("https://self/api/?op=unpack", { method: "POST",
+            headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
             /* G129e: the project the archive was filed under, when its event names one, rides with the call, so a continuation's members land in it */
             body: JSON.stringify({ archiveSha: ev.captureSha, ...(typeof ev.project === "string" && ev.project ? { project: ev.project } : {}) }) }));
           status = res.status;
@@ -88,7 +147,7 @@ export function archiveUnpackConsumer({ capture, env }) {
         const outcome = unpackOutcome(status, body);
         if (outcome === "remove") { capture().taskEventRemove({ kind: ARCHIVE_UNPACK, captureSha: ev.captureSha }); out.removed++; }
         else { capture().taskEventAttempt({ kind: ARCHIVE_UNPACK, captureSha: ev.captureSha, at: stamp(now) }); out.retried++; }
-        out.results.push({ archive: ev.captureSha, status, outcome, ...(body && body.reason ? { reason: body.reason } : {}) });
+        out.results.push({ archive: ev.captureSha, status, outcome, ...(typeof body === "object" && body !== null && "reason" in body && body.reason ? { reason: body.reason } : {}) });
       }
       return { archiveunpack: out };
     },

@@ -6,7 +6,26 @@
    (its Wave B, K5201), so this is their one `DECLARED_OPS` (`declarations.mjs` registers it under `store-assembly`). */
 import { localize } from "../setup-words/index.mjs";
 
-export const DECLARED_OPS = Object.freeze({
+/**
+ * R83–R85 (op-declarations R80, op-grades R49): one op's row as this module declares it, for both registrations. `classes`
+ * and `machineClasses` are the credentials that reach it, `mutating` whether it writes, `stamps` the door's stamps it reads,
+ * `needs` its `NEEDS` row (absent where the hand row has none), `weight` its grade's rung, ground or `read`, `description` its
+ * grade's sentence (a `setup-words` key's words), `fields` what the arm reads (`accepts`) and what a refusal names when absent
+ * (`requires`).
+ * @typedef {Object} DeclaredOp
+ * @property {string[]} classes
+ * @property {string[]} [machineClasses]
+ * @property {boolean} mutating
+ * @property {string[]} stamps
+ * @property {string | null} [needs]
+ * @property {string} weight
+ * @property {string} description
+ * @property {{accepts: string[], requires: string[]}} fields
+ */
+/** R84: the ops the assembly answers itself. @typedef {{readonly ask: DeclaredOp, readonly readtranslate: DeclaredOp, readonly owedwork: DeclaredOp}} AssemblyDeclaredOps */
+
+/** @type {AssemblyDeclaredOps} */
+export const DECLARED_OPS = {
   ask: { classes: ["admin", "member"], machineClasses: [], mutating: true, weight: "caller-owned",
     description: localize("store-assembly.declared.ask", "member-directed: a member's own question to the assistant under their own account; no object is before them"),
     stamps: ["viewer", "member"],
@@ -19,4 +38,5 @@ export const DECLARED_OPS = Object.freeze({
     description: localize("store-assembly.declared.owedwork", "what the object still owes one document, or the counts of what it owes: the keeps, readings, scan pages, supporting files and archive entries left for its alarm, each owed or ended for a stated reason; writes nothing"),
     stamps: ["viewer"],
     fields: { accepts: ["sha"], requires: [] } },
-});
+};
+Object.freeze(DECLARED_OPS);   /* frozen in place, as before: the same object `Object.freeze` answered */
