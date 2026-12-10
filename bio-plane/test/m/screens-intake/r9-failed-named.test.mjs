@@ -18,8 +18,8 @@ const iso = (ms) => new Date(ms).toISOString().split(".")[0] + "Z";
 const ADDRESS = "https://www.govinfo.gov/content/pkg/BUDGET-2021-APP/pdf/BUDGET-2021-APP.pdf";
 const OTHER = "https://www.example.gov/other/page.html";
 const SESSION = "rs_n1";
-const sessionStore = (startedMs, failed = "CAPTURE_HELD_BY_ANOTHER_BUNDLE") => ({ liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: iso(startedMs), updated: iso(Date.now()), expires: iso(Date.now() + 29 * 86400000), primarySha: null,
-  state: { opened_by: "mai", queue: [], fetch_done: { since: iso(startedMs) }, fetch_pending: { since: iso(startedMs), declared_bytes: 17400000, why: "over_wait", failed } } }] });
+const sessionStore = (startedMs, failed = "CAPTURE_HELD_BY_ANOTHER_BUNDLE") => ({ liveCaptureSessions: () => [{ session: SESSION, locator: ADDRESS, created: iso(startedMs), updated: iso(Date.now()), expires: iso(Date.now() + 29 * 86400000),
+  state: { opened_by: "mai", queue: [], fetch_done: { since: iso(startedMs), sha256: "a".repeat(64), answer: {} }, fetch_pending: { since: iso(startedMs), declared_bytes: 17400000, why: "over_wait", failed } } }] });
 const listingAt = (startedMs, failed) => openCaptures(sessionStore(startedMs, failed), { by: "member:mai", now: iso(Date.now()) });
 /* the world each page is opened over: mai, who captures; rosa, who has no capture (her listing is the owner's empty one) */
 let team = null;
@@ -60,7 +60,9 @@ test("R58 (N1) the failed line is listed for a day from the fetch and not after 
   assert.equal(failedLines(old).length, 0, "26 hours after: not drawn");
   assert.ok(!says(old, "refusal.CAPTURE_HELD_BY_ANOTHER_BUNDLE"));
   const stated = listingAt(Date.now() - 26 * 3600000);
-  stated.captures[0].fetch_pending.failed_at = iso(Date.now() - 3600000);
+  const statedFirst = stated.captures[0];
+  assert.ok(statedFirst && statedFirst.fetch_pending, "the listing holds the session's owed fetch");
+  statedFirst.fetch_pending.failed_at = iso(Date.now() - 3600000);
   const named = await open("/app/capture/address", { opencaptures: ok(stated) });
   assert.equal(failedLines(named).length, 1, "a failure instant the listing states governs: an hour ago");
 });

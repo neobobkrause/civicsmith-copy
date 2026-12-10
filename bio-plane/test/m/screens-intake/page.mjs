@@ -32,6 +32,8 @@ let standIns = false;
 function standInOps() {
   if (standIns) return;
   standIns = true;
+  /* held unstated on purpose: test-support's owner rows and op-declarations' registered rows state this line differently (ARCH #72) */
+  /** @type {any} */
   const rows = collectOwnerRows();
   try { registerDeclaredOps({ "screens-intake fixture": Object.fromEntries(NEW_OPS.filter((op) => rows[op]).map((op) => [op, rows[op].mutating && rows[op].needs === undefined ? { ...rows[op], needs: "contribute", stamps: ["author", "viewer"] } : rows[op]])) }); } catch { /* read already */ }
 }
