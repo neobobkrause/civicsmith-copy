@@ -178,6 +178,7 @@ function render(cs, view) {
       const button = cs.act("release", { label: "act.release.label.dash-project", data: { ids: g.ids.join(","), f }, tone: "primary" });
       if (!button) return;
       /* a capture with no place (an upload) is vouched for in a step of its own, by the keys that say no place */
+      /** @type {{key: string, fills?: Record<string, string>}} the step's words: a word key and its fills */
       const text = g.place ? (g.ids.length === 1 ? { key: "screen.dash-project.next.vouch.one", fills: { place: g.place } }
           : { key: "screen.dash-project.next.vouch", fills: { count: String(g.ids.length), place: g.place } })
         : g.ids.length === 1 ? { key: "screen.dash-project.next.vouch.noplace.one" }

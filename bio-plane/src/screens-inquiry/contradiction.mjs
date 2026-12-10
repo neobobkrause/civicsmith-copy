@@ -326,8 +326,8 @@ const PASSAGE_WRONG = (r, cs) => cs.w("screen.contradiction.you.did.not.say.whic
 
 /* The acts. A request holds exactly the fields `contradiction` declares; each field is read by `cs.value`, and an act whose own
    words are its `reasonField` sends nothing, and says so in the design's words, while those words are empty. */
-const acts = [
-  { op: "contradictionclarify", label: "act.contradictionclarify.label.contradiction", reasonField: "reason",
+/* each act its own constant, so the list holds each one's own kind (interface-shell's ScreenAct takes each) */
+const CLARIFY = { op: "contradictionclarify", label: "act.contradictionclarify.label.contradiction", reasonField: "reason",
     refusals: { CANDIDATE_CLOSED: CLOSED, NO_SUCH_CANDIDATE: (r, cs) => cs.w("screen.contradiction.you.cannot.see.both.passages.so") + " " + cs.w("screen.contradiction.a.member.who.can.see.both"),
       CLARIFY_NO_EXPLANATION: (r, cs) => cs.w("screen.contradiction.you.named.a.respect.but.gave") + " " + cs.w("screen.contradiction.say.how.they.differ.or.accept"),
       EVIDENCE_NOT_SEEN: (r, cs) => cs.w("screen.contradiction.one.of.the.things.you.named") + " " + cs.w("screen.contradiction.choose.something.else.or.remove.it"), WRONG_SIDE_UNNAMED: PASSAGE_WRONG, WRONG_SIDE_NO_REASON: PASSAGE_WRONG },
@@ -345,22 +345,22 @@ const acts = [
       if (v("cd-qb")) qualifiers.b = v("cd-qb");
       return { body: { candidate, choice: "differs", coordinates: cs.value("cd-coords") || [], explanation, reason: explanation,
         ...(Object.keys(qualifiers).length ? { qualifiers } : {}), ...(evidence.length ? { evidence } : {}) } };
-    } },
-  { op: "contradictiontakeup", label: "act.contradictiontakeup.label.contradiction", reasonField: "question",
+    } };
+const TAKE_UP = { op: "contradictiontakeup", label: "act.contradictiontakeup.label.contradiction", reasonField: "question",
     refusals: { CANDIDATE_CLOSED: (r, cs) => cs.w("screen.contradiction.someone.already.closed.this.and.it") + " " + cs.w("screen.contradiction.if.it.was.already.taken.up"), TAKE_UP_NO_QUESTION: WORDED, TAKE_UP_NO_FRAME: WORDED },
     send(view, el, cs) {
       const S = view.parts.K.S, question = String(cs.value("cd-q") == null ? "" : cs.value("cd-q")).trim();
       return question ? { body: { candidate: view.parts.parse(view.subject).candidate, question, frame: String(cs.value("cd-frame") || "") } } : { refuse: S + "the.question.is.empty.or.the" };
-    } },
-  { op: "contradictiondismiss", label: "act.contradictiondismiss.label.contradiction", reasonField: "reason",
+    } };
+const DISMISS = { op: "contradictiondismiss", label: "act.contradictiondismiss.label.contradiction", reasonField: "reason",
     refusals: { RECORD_CANNOT_BE_DISMISSED: (r, cs) => cs.w("screen.contradiction.this.is.a.conflict.the.record.2") + " " + cs.w("screen.contradiction.say.how.the.two.differ.or"),
       CANDIDATE_CLOSED: (r, cs) => cs.w("screen.contradiction.someone.already.dismissed.or.resolved.it") + " " + cs.w("screen.contradiction.it.stays.as.they.left.it"),
       CANDIDATE_TAKEN_UP: (r, cs) => cs.w("screen.contradiction.someone.already.dismissed.or.resolved.it") + " " + cs.w("screen.contradiction.it.stays.as.they.left.it") },
     send(view, el, cs) {
       const reason = String(cs.value("cd-dis") || ""), words = String(cs.value("cd-diswords") || "").trim();
       return reason ? { body: { candidate: view.parts.parse(view.subject).candidate, reason, ...(words ? { words } : {}) } } : { refuse: "refusal.DISMISSAL_REASON_UNKNOWN" };
-    } },
-  { op: "contradictionresolve", label: "act.contradictionresolve.label.contradiction", reasonField: "conclusion",
+    } };
+const RESOLVE = { op: "contradictionresolve", label: "act.contradictionresolve.label.contradiction", reasonField: "conclusion",
     refusals: { NOT_A_CONTRADICTION_INQUIRY: (r, cs) => cs.w("screen.contradiction.this.is.not.a.question.taken") + " " + cs.w("screen.contradiction.open.it.from.the.contradiction.itself"),
       RESOLUTION_INCOMPLETE: MISSING_ANSWER, RESOLUTION_MISSING: MISSING_ANSWER, RESOLUTION_KIND_UNKNOWN: MISSING_ANSWER, NO_CONCLUSION: NOT_CONCLUDED, NO_FALSIFIER: NOT_CONCLUDED },
     send(view, el, cs) {
@@ -383,16 +383,16 @@ const acts = [
       if (kind === "conflict_of_norms") resolution.canon = v("cd-canon") || "unreconciled";
       const none = (cs.value("cd-nofals") || []).length > 0, falsifier = v("cd-fals"), version = v("cd-version");
       return { body: { inquiry: c ? c.inquiry : "", resolution, conclusion, ...(version ? { version } : {}), ...(none ? { noFalsifier: true } : falsifier ? { falsifier } : {}) } };
-    } },
+    } };
   /* optional words: the shell asks its reason first (this op is graded undetermined, so Reasoned in the browser, DEC-87) */
-  { op: "contradictionoptin", label: "act.contradictionoptin.label.contradiction",
+const OPT_IN = { op: "contradictionoptin", label: "act.contradictionoptin.label.contradiction",
     refusals: { NOT_A_PARTY: (r, cs) => cs.w("screen.contradiction.that.project.does.not.rest.on") + " " + cs.w("screen.contradiction.choose.a.project.that.does"), NOT_A_PROJECT_CONFLICT: (r, cs) => cs.w("screen.contradiction.this.is.a.lead.not.a"),
       CANDIDATE_CLOSED: (r, cs) => cs.w("screen.contradiction.someone.already.closed.it.and.it") },
     send(view, el, cs) {
       const p = view.parts.parse(view.subject), words = String(cs.value("cd-optwords") || "").trim();
       return { body: { candidate: p.candidate, project: String(cs.value("cd-proj") || p.project), ...(words ? { words } : {}) } };
-    } },
-  { op: "contradictionrespond", label: "act.contradictionrespond.label.contradiction", reasonField: "text",
+    } };
+const RESPOND = { op: "contradictionrespond", label: "act.contradictionrespond.label.contradiction", reasonField: "text",
     refusals: { RESPONSE_BEFORE_OPT_IN: (r, cs) => cs.w("screen.contradiction.your.project.has.not.asked.to"), RESPONSE_NO_TEXT: (r, cs) => cs.w("screen.contradiction.the.response.is.empty") + " " + cs.w("screen.contradiction.say.something.in.your.own.words"),
       DISCLOSURE_NOT_YOURS: SHARE, DISCLOSURE_MALFORMED: SHARE },
     send(view, el, cs) {
@@ -403,9 +403,9 @@ const acts = [
       if (share.includes("email")) disclose.email = String(cs.value("cd-email") || "").trim();
       return { body: { candidate: p.candidate, project: p.project, text, ...(Object.keys(disclose).length ? { disclose } : {}) } };
     },
-    done(view, answer, cs) { cs.fill("cd-resp", ""); cs.set("seq", (view.ui.seq || 0) + 1); } },
+    done(view, answer, cs) { cs.fill("cd-resp", ""); cs.set("seq", (view.ui.seq || 0) + 1); } };
   /* entry 25: help wording the member's own words, never a reason; told only what she typed, filled into her field as a draft */
-  { op: "writinghelp", label: "act.writinghelp.label.contradiction",
+const WRITING_HELP = { op: "writinghelp", label: "act.writinghelp.label.contradiction",
     send(view, el, cs) {
       const h = view.parts.K.HELP[el.dataset.field];
       if (!h) return null;
@@ -420,8 +420,8 @@ const acts = [
       cs.fill(h[1], String(a.text || ""));
       cs.set("draft", { field, untested: a.untested === true || (typeof a.untested === "string" && a.untested !== "") });
       return { stay: true };
-    } },
-];
+    } };
+const acts = [CLARIFY, TAKE_UP, DISMISS, RESOLVE, OPT_IN, RESPOND, WRITING_HELP];
 
 /** The keys the screen names beyond its own family (R44: every one a words.json word). */
 /** R139 (DEC-440): the reader ids a side's kind has a word for, `screen.contradiction.doctype.<id>` (an id with no row is drawn nothing) */
