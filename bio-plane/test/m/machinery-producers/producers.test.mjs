@@ -94,12 +94,15 @@ test("R2 (N229, N330): archive-fallback-eligible per address monitoring.archiveE
   const lateRow = rowWith(dueItem, { bundle: "INF-1", address: "https://late.example/", due_at: iso(AT - 3 * H), interval_ms: H });
   const soonRow = rowWith(dueItem, { bundle: "INF-2", address: "https://soon.example/", due_at: iso(AT - H / 2), interval_ms: H });
   const unscheduledRow = rowWith(unscheduled, { bundle: "INF-4" });
+  /* monitoring's held pause (its R30), as an administrator's pause by "ada" with no instant held */
+  /** @param {string | null} by @param {string | null} at @returns {{paused: true, by: string | null, at: string | null}} */
+  const pausedBy = (by, at) => ({ paused: true, by, at });
   /** @type {number | null} */
   let askedAt = null;
   /* monitoring's real answers; only what the test varies is set: the page's bound and pause, and two due items' instants (the
      real fixture's due item has never been checked: no instant, so never overdue) */
   const w = world({
-    monitoring: { archiveEligible: (now) => { askedAt = now; return { ...page, truncated: true, paused: { paused: true, by: "ada", at: null } }; },
+    monitoring: { archiveEligible: (now) => { askedAt = now; return { ...page, truncated: true, paused: pausedBy("ada", null) }; },
                   monitoring: () => ({ ...plan, items: [lateRow, soonRow, dueItem, unscheduledRow, scheduled] }) } });
   for (const b of ["INF-1", "INF-2", bundles.due, "INF-4", scheduledBundle, "INF-G"]) w.bundle(b);
   w.run(`INSERT INTO register (capture_sha, bundle_id, path, encoding, registered, bytes) VALUES ('cg','INF-G','snapshots/x','utf8',?,1)`, iso(NOW));
@@ -114,7 +117,7 @@ test("R2 (N229, N330): archive-fallback-eligible per address monitoring.archiveE
   assert.ok(a && a.kind === "archive-fallback-eligible" && "paused" in a.basis && a.age.state === "determined",
     "the address's item is raised, carrying the pause, its age known");
   assert.deepEqual(a.subject.bundles, ["INF-G"]);
-  assert.deepEqual([a.basis.source, a.basis.bound, a.basis.paused], ["monitoring.archiveEligible", { limit: 50, truncated: true }, { paused: true, by: "ada", at: null }]);
+  assert.deepEqual([a.basis.source, a.basis.bound, a.basis.paused], ["monitoring.archiveEligible", { limit: 50, truncated: true }, pausedBy("ada", null)]);
   assert.deepEqual(a.basis.reachability, first.reachability);
   assert.equal(a.age.ms, AT - Date.parse(first.first_failure_since));
   assert.deepEqual(kinds("monitoring-recheck-due"),
