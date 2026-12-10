@@ -28,6 +28,7 @@ async function world() {
   return { ...w, c };
 }
 /* The nine routes are `translations`' (store.mjs filters them out of instance-setup's map), so they are asked of its one instance. */
+/** @param {unknown} T translations' instance @param {string} path @param {unknown} [body] */
 const callT = async (T, path, body) => {
   const url = new URL(`http://do/${path}`);
   return { ok: true, result: await translationsOps(T, url, body === undefined ? null : body)[url.pathname.slice(1)]() };
@@ -36,6 +37,7 @@ const callT = async (T, path, body) => {
 test("R94 the nine translation routes are `translations`' alone: instance-setup's map holds none of them, and each answers through translations' one instance what `translations` answers: grant, adopt, mark, the workspace and the words, and the door's draft, hand-back, confirm and undo; a body naming its own `by` grants nothing (control)", async () => {
   const w = await world();
   const T = translationsOf(w.ctx);
+  /** @param {object} ops */
   const names = (ops) => Object.keys(ops).filter((k) => /^translation|^interfacewords$/.test(k)).sort();
   assert.deepEqual(names(instanceSetupOps(w.m, new URL("http://do/x"), {})), []);
   assert.equal(names(translationsOps(T, new URL("http://do/x"), {})).length, 9);
@@ -65,6 +67,7 @@ test("R94 the nine translation routes are `translations`' alone: instance-setup'
 
 test("R94 memberLanguageSet then interfacewords with no language answers the set language; the delegates read it through the registration at start; control: a member with none set is answered every word in English", async () => {
   const w = await world();
+  assert.ok("language" in w.started);
   assert.deepEqual(w.started.language, { ok: true });
   const T = translationsOf(w.ctx);
   T.translationGrant({ member: "ruth", language: "es", by: "admin" });
@@ -106,12 +109,15 @@ test("R94 an InstanceSetup built and not started registers no member-language re
 
 
 test("R94 this module's declaration lists none of the seven translation tables and creates none of them; `translations` holds them; the word list is re-exported as `translations` holds it", async () => {
+  /** @type {readonly string[]} */
+  const tables = INSTANCE_SETUP_TABLES;
   for (const t of TABLES) {
-    assert.equal(INSTANCE_SETUP_TABLES.includes(t), false, t);
+    assert.equal(tables.includes(t), false, t);
     assert.equal(INSTANCE_SETUP_TABLE_DECLARATIONS.some((d) => d.name === t), false, t);
   }
   const { store, ctx, m } = bare();
   m.migrate();
+  /** @param {string} t */
   const has = (t) => store.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t);
   for (const t of TABLES) assert.equal(has(t), undefined, `${t} is not created by this module's migrate`);
   translationsOf(ctx);
