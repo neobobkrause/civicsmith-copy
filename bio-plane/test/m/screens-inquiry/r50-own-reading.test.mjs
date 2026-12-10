@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { boot, counted } from "../interface-shell/harness.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { storeWorld, press, fill, says, section, word, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const OWN = { capabilities: ["contribute", "create_projects"] };
@@ -19,7 +20,7 @@ async function stateWorld() {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [leg], draw: true })).id;
   const bare = (await world.recipes.question(ann, project, { title: "Resting on nothing", text: "Is anything held?", legs: [], draw: true })).id;
   const b = world.boot(ann);
-  const page = async (/** @type {string} */ qid, o = {}) => { const p = await boot({ screens: SCREENS, ...b, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
+  const page = async (/** @type {string} */ qid, o = {}) => { const p = await boot({ screens: SHELL_SCREENS, ...b, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
   return { world, ann, project, id, bare, door: b.door, page };
 }
 /** @param {string} own the member's own reading */

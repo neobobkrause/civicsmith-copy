@@ -13,6 +13,7 @@ import { storeWorld } from "./fixtures.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { reviewcopy } from "../review/fixtures.mjs";
 import { instant, hex } from "../store-request/door.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 
 const GATE = "https://records.example.org/east-gate";
@@ -383,7 +384,7 @@ test("R79 R21 bare, not found: only 'Nothing is here' (interface-shell R61); R60
 test("R79 R20 the module's real SCREENS compose under the shell with `dash-project` among them, each class defined; a request writes nothing", async () => {
   const { SCREENS } = await import("../../../src/screens-inquiry/index.mjs");
   const t = await state();
-  const p = await boot({ screens: SCREENS, ...t.world.boot(t.mai), path: "/app/dash-project/" + t.project });
+  const p = await boot({ screens: SHELL_SCREENS, ...t.world.boot(t.mai), path: "/app/dash-project/" + t.project });
   await p.settle();
   assert.ok(main(p).querySelector("h1") && section(p, "screen.dash-project.glance.heading"));
   const writes = p.requests.filter((r) => r.method !== "GET" && !["whoami"].includes(r.op) && /^(release|select|adoptversion|keepversion)$/.test(r.op || ""));

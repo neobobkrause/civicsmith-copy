@@ -8,6 +8,7 @@ import { boot, ok } from "../interface-shell/harness.mjs";
 import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction.mjs";
 import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { open, plane, main, press, actsIn, storeWorld, word, P, SHA, D, DOCUMENT_MD } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* ---- C-M2 ---- */
 /** @param {{ attestor: string, at: string, counts: boolean }[]} attestations */
@@ -39,7 +40,7 @@ const stateB = async (n = 2) => {
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const legs = docs.map((target, i) => ({ target, role: "supports", grade: GRADES[i], grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs, draw: true })).id;
-  const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
   p.question = id;
   return p;
@@ -78,7 +79,7 @@ const cand = (o = {}) => ({ candidate: CAND, key: "K4", why: "Two documents abou
   default_question: "Which date does the rent adjustment take effect?", ...o });
 const answer = (c) => ok({ ok: true, wrote: false, on: { candidate: CAND }, candidates: [c], empty: null });
 const IMAGES = { [A_DOC]: { "bundle.md": docMd(A_DOC, "Lease amendment, March 2024") }, [B_DOC]: { "bundle.md": docMd(B_DOC, "Rent notice, September 2026") } };
-const SERVED = [...SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+const SERVED = [...SHELL_SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
 const openLead = async (c) => {
   const p = await boot({ screens: SERVED, path: "/app/contradiction/" + CAND, plane: plane({ images: IMAGES, plane: {
     contradictioncandidates: answer(c), contradictionnotices: ok({ ok: true, notices: [] }) } }) });

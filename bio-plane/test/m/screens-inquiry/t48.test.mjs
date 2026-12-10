@@ -7,6 +7,7 @@ import { boot, ok, refusedIn, silent, ADMIN } from "../interface-shell/harness.m
 import { interfacePage } from "../../../src/interface-shell/index.mjs";
 import { SCREEN_WORDS } from "../../../src/screens-inquiry/index.mjs";
 import { open, storeWorld, WORLD_FOUNDER_HANDLE, main, plane, says, word, SCREENS, P, Q, D, SHA, BASIS, READING, PROJECT_QUESTIONS, DOCUMENT_MD, inquiryMd } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const RUN = "RUN-" + "b".repeat(16);
 const text = (el) => el.textContent;
@@ -145,7 +146,7 @@ test("R19 the module holds no copy of a words.json word, and none spelled \"labe
 /* projectai draws screens-settings' AI account panel (R14, `view.parts`); its classes are that module's (its R20), so a
    stand-in that draws nothing leaves only this module's own */
 function noPanel() { return ""; }
-const OWN_ONLY = SCREENS.map((s) => (s.id === "projectai" ? { ...s, parts: { ...s.parts, aiPanel: noPanel } } : s));
+const OWN_ONLY = SHELL_SCREENS.map((s) => (s.id === "projectai" ? { ...s, parts: { ...s.parts, aiPanel: noPanel } } : s));
 
 test("R20 the module's real screens compose under interface-shell R56: every class they draw is one a served stylesheet defines", () => {
   assert.equal(typeof interfacePage(OWN_ONLY), "string");

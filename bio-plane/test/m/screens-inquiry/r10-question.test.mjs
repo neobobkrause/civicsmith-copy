@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, SCREENS, main, press, says, fill, section } from "./fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const GRADES = ["B", "B", "C"];
@@ -20,7 +21,7 @@ const stateB = async (n = 3) => {
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const legs = docs.map((target, i) => ({ target, role: "supports", grade: GRADES[i], grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs, draw: true })).id;
-  const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
   p.question = id;
   p.project = project;
@@ -147,7 +148,7 @@ test("R17b R2 a leg citing a footnote is placed by the footnote's own reference;
   const audit = await world.recipes.pdf(ann, "The audit", { pages: 3, project });
   const doc = async (leg) => {
     const id = (await world.recipes.question(ann, project, { title: "Where is it", text: "Is it so?", legs: [leg], draw: true })).id;
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
     await p.settle();
     return p;
   };

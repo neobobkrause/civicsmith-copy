@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, main, says, section, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const PDF_WORDS = "The Director shall repair each reported pothole within seven calendar days of the report.";
 const WEB_WORDS = "Potholes reported through 311 are repaired within seven days.";
@@ -22,7 +23,7 @@ const worldOf = async (withExtents = true) => {
     legs: docs.map((target) => ({ target, role: "supports", ...(withExtents ? { extent_kind: "doc-para", extent_para: 1 } : {}) })), draw: true })).id;
   await ann.act("inquiryground", { body: { target: id, grounds: [{ ground: "part 1", legs: [0, 1] }, { ground: "part 2", legs: [2] }], reason: "my reading" } });
   const page_ = async (o = {}) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -80,7 +81,7 @@ test("R2 R24 R25 C14 the question reads what depends on the reading shown once t
     if (!req.query.project) release();
     return answer;
   };
-  const p = await boot({ screens: SCREENS, ...booted, door: slow, path: "/app/question/" + w.id });
+  const p = await boot({ screens: SHELL_SCREENS, ...booted, door: slow, path: "/app/question/" + w.id });
   await p.settle();
   const ind = p.byOp("partitionindependence");
   assert.equal(ind.length, 1, "the independence is asked once, for the reading the project stands on: " + JSON.stringify(ind.map((r) => r.query)));

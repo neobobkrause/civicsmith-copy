@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { boot, ok } from "../interface-shell/harness.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { open, main, actsIn, says, word, D, SHA, DOCUMENT_MD, SCREENS, storeWorld } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
@@ -31,7 +32,7 @@ async function openIn(path, { images = {}, reading, world = null, as = null } = 
   const me = as || await w.signIn("ann", { capabilities: ["contribute"] });
   const booted = w.boot(me);
   const plane = { image: (r) => ok(Object.hasOwn(images, r.query.id) ? images[r.query.id] : null), ...(reading ? { reading } : {}) };
-  const p = await boot({ screens: SCREENS, ...booted, path, plane });
+  const p = await boot({ screens: SHELL_SCREENS, ...booted, path, plane });
   await p.settle();
   return p;
 }

@@ -10,6 +10,7 @@ import { interfacePage } from "../../../src/interface-shell/index.mjs";
 import { OPS, BROWSER_ACTS } from "../../../src/op-declarations/index.mjs";
 import { refusedIn, silent, pending, ok, boot } from "../interface-shell/harness.mjs";
 import { open, main, rawKeys, plane, word, inquiryMd, INQUIRY_REFS, LEGS, SCREENS, storeWorld, P, Q, D } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const REGISTRY = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
 const PATHS = { project: "/app/project/" + P, question: "/app/question/" + Q, document: "/app/document/" + D, projectai: "/app/projectai/" + P };
@@ -58,7 +59,7 @@ const GRADED = await (async () => {
     { target: dir.bundle, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" },
     { target: memo, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }] });
   const booted = world.boot(ann);
-  return { open: async () => { const b = await boot({ screens: SCREENS, ...booted, path: "/app/project/" + project }); await b.settle(); return b; } };
+  return { open: async () => { const b = await boot({ screens: SHELL_SCREENS, ...booted, path: "/app/project/" + project }); await b.settle(); return b; } };
 })();
 /** @param {string} id a screen's id */
 const base = (id) => (id === "projectai" ? AI : {});
@@ -69,8 +70,9 @@ const VARIANTS = { refused: refusedIn("SOME_REFUSAL", "The plane refused this re
 const NOT_NAMED = { project: ["owed:projectstakeset K3230"], assistant: ["ask"] };
 /* T50: the registry still owes `projectstakeset` (K3230, "owed:"); R53 draws it, re-pointed by interface-shell. Labels the requirements name by key. */
 /* fix round 4 (R129): `readheld` on `document` is interface-shell's re-point (R117) until the registry lists it, labelled by the nearest held row until the design writes its own */
+/* R139 (T51 fix round 10): `leggrade` on `question` ("Record this grade", citation R24), drawn before the registry this test reads lists it (ARCH #73) */
 /** @type {Record<string, string[]>} */
-const OWED = { project: ["projectstakeset"], document: ["readheld"] };
+const OWED = { project: ["projectstakeset"], document: ["readheld"], question: ["leggrade"] };
 /** @type {Record<string, string | Record<string, string>>} */
 const LABEL = { readheld: "document.read.title", citeimported: "act.owed_citeimported.label.question", withdrawimported: "act.owed_withdrawimported.label.question", projectstakeset: "stake.project.save", themeplace: { question: "theme.question.place", document: "theme.place" }, themepropose: "theme.propose", thread: "progression.thread.here",
   hashcopy: "shell.copy", revisioncompare: "screen.document.revisions.compare.act", linkopen: "act.owed_linkopen.label.document",
@@ -121,7 +123,7 @@ test("R5 the dock in every state of its reads draws no key bare", async () => {
 });
 
 test("R5 R14–R16 R25 R28–R33 R37 R41 each screen draws its requirements' acts, each the registry's, labelled by act.<op>.label.<screen>, each an op OPS holds; the shell serves them", () => {
-  assert.equal(typeof interfacePage(SCREENS), "string", "interface-shell R21's check passes");
+  assert.equal(typeof interfacePage(SHELL_SCREENS), "string", "interface-shell R21's check passes");
   for (const s of SCREENS) {
     const reg = REGISTRY.screens.find((x) => x.id === s.id);
     assert.ok(reg, `${s.id} is a registry screen`);

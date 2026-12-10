@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { open, storeWorld, main, actsIn, fill, press, inquiryMd, INQUIRY_REFS, BASIS, says, word, lead, SCREENS, P, Q, D, SHA, POLICY } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const at = "/app/question/" + Q;
 const OWN = { capabilities: ["contribute", "create_projects"] };
@@ -26,7 +27,7 @@ const worldOf = async (docs = [{ title: "Pothole repair policy" }]) => {
     legs: legs ? legs(targets) : [{ target: targets[0], role: "supports" }], draw })).id;
   /** @param {string} id */
   const page = async (id, o = {}) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };

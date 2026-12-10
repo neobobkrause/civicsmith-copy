@@ -105,8 +105,8 @@ test("R65 control: an answer with no states draws only the first revision's row 
   const p = await open(at, { images: { [D]: noRelease }, plane: { bundlehistory: HIST({ states: [], revisions: REVS().slice(2) }) } });
   const s = record(p);
   assert.equal(s.querySelectorAll(".cs-sheet .cs-row").length, 1, "only the first revision");
-  assert.equal(s.querySelector("[data-release]"), null, "a `who` that carries no Civicsmith/<version> draws no release line");
-  assert.equal(s.querySelector("details"), null);
+  assert.ok(!s.querySelector("[data-release]"), "a `who` that carries no Civicsmith/<version> draws no release line");
+  assert.ok(!s.querySelector("details"));
   /* a document whose record holds no revision cannot exist: every promotion writes a manifest row (record-core/index.mjs:1048) and the image always carries _history/promotion_*.json (:840) */
 });
 
@@ -288,7 +288,7 @@ test("R67 pressing an outside link opens the warning and not the address; \"Open
   assert.equal(dlg.querySelector(".id").textContent, "https://example.org/311", "the address in the data face");
   await p.click(dlg.querySelector('button[data-step="open"]'));
   assert.deepEqual(opened, [["https://example.org/311", "_blank", "noopener"]]);
-  assert.equal(main(p).querySelector('[data-dialog="leave"]'), null, "the warning closes");
+  assert.ok(!main(p).querySelector('[data-dialog="leave"]'), "the warning closes");
   assert.equal(p.requests.length, before, "nothing sent to the plane");
 });
 
@@ -299,7 +299,7 @@ test("R67 \"Stay in the record\" closes the warning and opens nothing; a script 
   p.win.open = (/** @type {string[]} */ ...a) => opened.push(a);
   await ask(p, "https://example.org/code");
   await p.click(main(p).querySelector('[data-dialog="leave"] button[data-step="stay"]'));
-  assert.equal(main(p).querySelector('[data-dialog="leave"]'), null);
+  assert.ok(!main(p).querySelector('[data-dialog="leave"]'));
   assert.deepEqual(opened, []);
   assert.equal(p.root().querySelectorAll('button[data-act="linkopen"][data-address^="javascript"]').length, 0);
 });
@@ -337,14 +337,14 @@ test("R68 each name drawn with its grade as one mark (A, B, C), the number of me
 test("R68 control: a name whose grade or basis the read does not hold draws neither a letter nor a guess; a failed read is drawn failed", async () => {
   const p = await open(at, { plane: { resolutions: NAMED({ more: [{ entity_id: "ENT-30", label: "Old Name", kind: "organization", grade: null, matched_by: null, mentions: 1 }] }), connections: CONNS } });
   const row = section(p, "document.names.title").querySelectorAll(".cs-row")[3];
-  assert.equal(row.querySelector(".cs-grade"), null, "no letter the read does not hold");
+  assert.ok(!row.querySelector(".cs-grade"), "no letter the read does not hold");
   assert.ok(row.querySelector('.cs-gap[data-gap="undetermined"]'));
   assert.ok(says(row, "screen.document.names.matched.none"), "a null basis says so by its key");
   for (const k of ["identifier", "reference_key", "label", "testimony"]) assert.ok(!says(row, "screen.document.names.matched." + k), "and draws no guess: " + k);
   const w = await member({ kind: "page" });
   const none = await pageOn(w.world, w.ann, w.at, { plane: { connections: CONNS } });
   assert.equal(none.byOp("resolutions").length, 1, "the world's own answer: the document names no one");
-  assert.equal(section(none, "document.names.title"), undefined, "R20: no names, no section");
+  assert.ok(!section(none, "document.names.title"), "R20: no names, no section");
   const failed = await open(at, { plane: { resolutions: refusedIn("NO_SHA", "The names could not be read just now.") } });
   assert.ok(section(failed, "document.names.title").textContent.includes("The names could not be read just now."));
 });

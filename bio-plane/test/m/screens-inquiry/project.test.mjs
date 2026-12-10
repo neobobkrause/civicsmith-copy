@@ -6,6 +6,7 @@ import { ok, refusedIn, MEMBER, ADMIN, boot } from "../interface-shell/harness.m
 import { NEEDS } from "../../../src/op-declarations/index.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { open, main, actsIn, button, fill, press, rawKeys, plane, says, section, lead, word, projectWith, storeWorld, WORLD_FOUNDER_HANDLE, SCREENS, P, Q, Q2 } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* every owner's declarations, registered once before the first read (test-support R17, K4245): the project's acts name ops its owners declare */
 
@@ -404,7 +405,7 @@ test("R30 R54 state c: an administrator at a hidden project's existence, its own
   const since = (await rosa.read("projectownersgone", { query: { projectId: project } })).since;
   assert.ok(since, "the plane states when the last owner stopped being active");
   /** @param {string} path */
-  const page = async (as, path, plane = {}) => { const b = await boot({ screens: SCREENS, ...world.boot(as), path, plane }); await b.settle(); return b; };
+  const page = async (as, path, plane = {}) => { const b = await boot({ screens: SHELL_SCREENS, ...world.boot(as), path, plane }); await b.settle(); return b; };
   const p = await page(rosa, "/app/project/" + project);
   const s = section(p, "project.rescue.title", { date: day(since) });
   assert.ok(s, "the title carries the date the last owner stopped being active (`projectownersgone`'s since)");

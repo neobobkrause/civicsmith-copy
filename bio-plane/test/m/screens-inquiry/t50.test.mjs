@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE, main, actsIn, press, fill, says, section, word, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /** A project with `n` held documents and a question in it resting on them, drawn into the project: all by real acts over the world.
  *  Answers `{world, ann, project, docs, id, page(opts)}`; `page` boots the question's page over the world (`plane` overrides only the ops it names). */
@@ -196,7 +197,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   await ann.act("themeplace", { body: { theme: made.theme_id, target: held.bundle, note: "ref" } });
   const at = "/app/document/" + held.bundle;
   const pageOf = async (who) => {
-    const page = await boot({ screens: SCREENS, ...world.boot(who), path: at });
+    const page = await boot({ screens: SHELL_SCREENS, ...world.boot(who), path: at });
     await page.settle();
     return page;
   };
@@ -210,7 +211,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   /* control: a document the viewer did not capture draws no held banner */
   const theirs = await world.recipes.hold(ann, "Her own memo", "Held by Ann alone.");
   const rosa = await world.signIn("rosa", { capabilities: ["contribute", "create_projects"] });
-  const o = await boot({ screens: SCREENS, ...world.boot(rosa), path: "/app/document/" + theirs.bundle });
+  const o = await boot({ screens: SHELL_SCREENS, ...world.boot(rosa), path: "/app/document/" + theirs.bundle });
   await o.settle();
   assert.ok(main(o).textContent.includes("Her own memo"), "the document itself is drawn");
   assert.equal(main(o).querySelector("[data-held]"), null);

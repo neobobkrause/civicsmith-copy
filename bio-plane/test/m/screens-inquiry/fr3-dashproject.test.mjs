@@ -8,6 +8,7 @@ import { dashProjectScreen } from "../../../src/screens-inquiry/dashproject.mjs"
 import { boot, refused } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE } from "./fixtures.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const SCREEN = dashProjectScreen(COMMON);
 const SCREENS = [SCREEN];
@@ -31,7 +32,7 @@ async function state({ newer = false } = {}) {
     question = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
   }
   const open = async (as, plane) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
     await p.settle();
     return p;
   };
@@ -70,7 +71,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   }
   await founder.act("projectowneradd", { query: { projectId: project, handle: "rosa" }, body: {} });
   const open = async (as, plane) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
     await p.settle();
     return p;
   };

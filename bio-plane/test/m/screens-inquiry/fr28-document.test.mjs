@@ -15,6 +15,7 @@ import { documentScreen } from "../../../src/screens-inquiry/document.mjs";
 import { checkOutcome } from "../../../src/screens-intake/index.mjs";
 import { COMMON } from "../../../src/screens-inquiry/common.mjs";
 import { main, actsIn, fill, press, says, section, word, day, plane, storeWorld, WORLD_FOUNDER_HANDLE, READING, DOCUMENT_MD, provenanceOf, SCREENS, P, Q, D, SHA, NEWER } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
@@ -100,7 +101,7 @@ test("R84 control: no stage chosen sends nothing and says so beside the act; a d
   assert.equal(p.byOp("thread").length, 0, "nothing is sent");
   assert.ok(says(slot, "capture.fieldneeded", { field: word("progression.steps") }), "the missing field is named by its key");
   const none = await pageOn(t.world, t.made.as, "/app/document/" + (await t.world.recipes.page(t.made.as, "Alone", {})).bundle);
-  assert.equal(section(none, "progression.threadedto"), undefined);
+  assert.ok(!section(none, "progression.threadedto"));
   assert.equal(none.byOp("progression").length, 0, "no flow, no flow read");
 });
 
@@ -241,12 +242,12 @@ test("R95 each name row is a reference opening person with the entity id", async
 });
 
 test("R95 control: without the page serving person, the name is the kit's card, not a link; no names, no section", async () => {
-  const p = await boot({ screens: SCREENS, plane: plane({ plane: { resolutions: NAMES } }), path: at });
+  const p = await boot({ screens: SHELL_SCREENS, plane: plane({ plane: { resolutions: NAMES } }), path: at });
   await p.settle();
   assert.equal(section(p, "document.names.title").querySelectorAll("a.cs-ref").length, 0);
   assert.ok(text(section(p, "document.names.title")).includes("L. Chen"));
   const none = await openWith(at);
-  assert.equal(section(none, "document.names.title"), undefined);
+  assert.ok(!section(none, "document.names.title"));
 });
 
 /* ---- R111 ---- */
@@ -272,7 +273,7 @@ test("R111 control: a document she vouched for draws the vouched note and no rel
   fill(p, { "document-release-ack": "Checked", "document-release-mitigation": "None needed" });
   await press(p, "release");
   assert.ok(main(p).querySelector("[data-vouched]"), "the vouched note");
-  assert.equal(main(p).querySelector("[data-held]"), null);
+  assert.ok(!main(p).querySelector("[data-held]"));
 });
 
 /* ---- R112 ---- */
@@ -296,7 +297,7 @@ test("R112 a reading of 700 units that carry no page is drawn in one block, with
 
 test("R112 control: a short reading draws no page bar; a PDF reading pages by its pages as before", async () => {
   const short = await openWith(at, { plane: { reading: ok(READING({ text_units: UNITS(5), unread_pages: [] })) } });
-  assert.equal(main(short).querySelector("[data-pagebar]"), null);
+  assert.ok(!main(short).querySelector("[data-pagebar]"));
   assert.equal(main(short).querySelectorAll("blockquote").length, 5);
   const pdf = await openWith(at);
   assert.ok(says(main(pdf).querySelector("[data-pagebar]"), "document.read.page", { n: "3", count: "10" }), "the PDF's own pages (3 to 10, the unread ones counted)");
@@ -317,7 +318,7 @@ async function vouchedCopy() {
 test("R113 Stop using this copy, confirmed with a reason, sends select then retire with the handle, says the copy is retired by key and reads the document again", async () => {
   const c = await vouchedCopy();
   const p = await pageOn(c.world, c.ann, c.at);
-  assert.equal(main(p).querySelector("[data-retired]"), null, "not retired before");
+  assert.ok(!main(p).querySelector("[data-retired]"), "not retired before");
   await press(p, "retire");
   dialog(p).querySelector("textarea").value = "mistaken capture, wrong page";
   await p.click(dialog(p).querySelector('[data-shell="confirm"]'));
@@ -417,7 +418,7 @@ test("R118 the screen puts no weight mark of its own on Ask whether a newer copy
   for (const op of ["monitor", "monitorset"]) {
     const b = main(p).querySelector(`button[data-act="${op}"]`);
     assert.ok(b, op);
-    assert.equal(b.querySelector(".w"), null, `${op} draws no weight mark`);
+    assert.ok(!b.querySelector(".w"), `${op} draws no weight mark`);
   }
   assert.ok(main(p).querySelector('button[data-act="versionnotice"]'));
   const screen = SCREENS.find((s) => s.id === "document");

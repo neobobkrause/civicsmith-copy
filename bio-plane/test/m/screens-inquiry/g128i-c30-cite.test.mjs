@@ -8,6 +8,7 @@ import { world, V } from "../citation/fixture.mjs";
 import { ok } from "../interface-shell/harness.mjs";
 import { main, fill, press, says, word, plane, SCREENS, Q, D, P } from "./fixtures.mjs";
 import { boot } from "../interface-shell/harness.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
@@ -17,7 +18,7 @@ const ANN = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("a
 const QUESTION_WITH_LEG = { images: { [Q]: { "bundle.md": ["---", `id: ${Q}`, "object_type: inquiry", 'title: "Seven days"', `project: ${P}`, "references:", `  - target: ${D}`, "    rel: cites", "    status: confirmed",
   "basis:", `  - target: ${D}`, "    role: supports", "    grade: B", "    extent_page: 2", "---", "", "## Question", "", "Is it?", ""].join("\n") } } };
 /** @param {string} path */
-async function openWith(path, o = {}) { const p = await boot({ screens: SCREENS, plane: plane(o), path }); await p.settle(); return p; }
+async function openWith(path, o = {}) { const p = await boot({ screens: SHELL_SCREENS, plane: plane(o), path }); await p.settle(); return p; }
 
 /** the plane's two answers to the same cite: the first writes, the second finds it already written */
 async function twoCites() {

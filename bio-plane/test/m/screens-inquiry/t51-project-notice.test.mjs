@@ -59,9 +59,9 @@ const fold = (p) => main(p).querySelector('[data-fold="noticerefusal"]');
 const prepared = (rev, extra = {}) => ({ ok: true, revision: JSON.stringify(rev), digest: DIGEST, statement: `bio-working-on ${NID} ${rev.revision || 1} ${DIGEST}\n`,
   warning: "x", caution: null, expires: "2999-01-01T00:00:00Z", ...extra });
 const REV1 = { format: "civicsmith-working-on/1", group: "river-town", notice: NID, revision: 1, previous: null, wording: WORDING, body: "Using the city's own repair log",
-  since: "2026-10-03", posted: "2026-10-17", collaborate: true, doorbell: "doorbell", status: "open" };
+  since: "2026-10-01", posted: "2026-10-17", collaborate: true, doorbell: "doorbell", status: "open" };
 const NOTICE = (over = {}) => ({ notice: NID, status: "open", opened_at: "2026-10-17T09:00:00Z",
-  revisions: [{ revision: 1, digest: DIGEST, json: { wording: WORDING, body: "Using the city's own repair log", since: "2026-10-03", posted: "2026-10-17", collaborate: true, status: "open" }, published_at: "2026-10-17T09:00:00Z" }],
+  revisions: [{ revision: 1, digest: DIGEST, json: { wording: WORDING, body: "Using the city's own repair log", since: "2026-10-01", posted: "2026-10-17", collaborate: true, status: "open" }, published_at: "2026-10-17T09:00:00Z" }],
   attestations: [{ kind: "monthly", as_of: "2026-10-17", json: { activity: { level: "Very active", as_of: "2026-10-17" }, cases: [{ case: "CASE-1", edition: 1 }] } }],
   level: { level: "Very active", as_of: "2026-10-17" }, next_monthly: "2026-11-01", lapse_date: null, missed_monthlies: [], ...over });
 const notices = (...list) => ok({ ok: true, project: P, notices: list, sealed_weeks: [], methodVersion: "civicsmith-working-on-activity/1" });
@@ -92,7 +92,7 @@ async function pressSigned(p, yes = true, sent = "noticepost") {
   return lines;
 }
 const tick = async (p) => { const c = p.doc.getElementById("project-notice-ack"); c.checked = true; p.fire(c, "change"); await p.settle(); };
-const FORM = { "project-notice-wording": WORDING, "project-notice-body": "Using the city's own repair log", "project-notice-matter": "Pothole repair policy", "project-notice-since": "2026-10-03" };
+const FORM = { "project-notice-wording": WORDING, "project-notice-body": "Using the city's own repair log", "project-notice-matter": "Pothole repair policy", "project-notice-since": "2026-10-01" };
 async function previewed(extra = {}, boot = {}) {
   const p = await openOwner({ plane: { ...prepare(REV1), ...extra }, ...boot });
   await pressMode(p, "noticeprepare", "open");
@@ -154,12 +154,12 @@ test("R76 controls: a member who is not an owner is drawn no section and sends n
 test("R76 Preview sends noticeprepare with the fields and writes nothing; the answer is drawn as the outward ceremony: the exact wording, the date and openness, the warning in the design's words, the statement; the sign button is absent until the box is ticked", async () => {
   const p = await previewed();
   const q = p.byOp("noticeprepare")[0];
-  assert.deepEqual(q.body, { project: p.w.project, wording: WORDING, body: "Using the city's own repair log", matter: "Pothole repair policy", since: "2026-10-03", collaborate: true });
+  assert.deepEqual(q.body, { project: p.w.project, wording: WORDING, body: "Using the city's own repair log", matter: "Pothole repair policy", since: "2026-10-01", collaborate: true });
   assert.equal(p.byOp("noticepost").length, 0, "nothing is published by a preview");
   const c = section(p, "screen.project.notice.once.you.preview.it");
   assert.ok(c, "the ceremony");
   assert.equal(c.querySelector('[data-notice="wording"]').textContent, WORDING, "the exact wording");
-  assert.ok(says(c, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-03") }) && says(c, "network-notices.others_working_welcome"), "the date and openness");
+  assert.ok(says(c, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-01") }) && says(c, "network-notices.others_working_welcome"), "the date and openness");
   assert.ok(c.querySelector(".cs-tag-outward") && says(c, "screen.connect.outward"), "the outward tag");
   assert.ok(says(c, "screen.project.notice.anyone.can.read.this.including") && says(c, "screen.project.notice.stopping.the.notice.later.ends"), "the warning, in the design's words");
   assert.ok(says(c, "screen.project.notice.i.understand.that.this.is"));
@@ -263,13 +263,13 @@ test("R76 the plane's refusals of the preview are drawn in plain words in the on
   ];
   /* the world's own refusal where an act of the world makes the state; the two it cannot make are network-notices' published answers, played back where the page sends the preview:
      NOTICE_NO_GROUP_SLUG (a project in a team that recorded no name: an older installation refuses every project, GROUP_UNDETERMINED, so none can be made there) and
-     NOTICE_WORDING_MALFORMED past the page's own check (a wording the page lets through that the owner refuses) */
+     NOTICE_WORDING_MALFORMED past the page's own check (a wording the page lets through that the owner refuses); and NOTICE_SINCE_IN_FUTURE, which the page,
+     on the world's clock, refuses in place before sending (the R76 bounds test presses it), so the owner's answer is played back */
   const refusedBy = {
     NOTICE_ALREADY_OPEN: async () => { const w = await ownerWorld(); const p = await openOwner({}, w); await openNotice(w); return { p, since: w.since }; },
     NOTICE_SINCE_BEFORE_PROJECT: async () => { const w = await ownerWorld(); return { p: await openOwner({}, w), since: "2026-09-15", w }; },
     NOTICE_NO_INSTANCE_KEY: async () => { const w = await ownerWorld({ bound: false }); return { p: await openOwner({}, w), since: w.since }; },
     NOTICE_PROJECT_CLOSED: async () => { const w = await ownerWorld(); const p = await openOwner({}, w); await w.ann.act("projectclose", { body: { project: w.project, reason: "resolved" } }); return { p, since: w.since }; },
-    NOTICE_SINCE_IN_FUTURE: async () => { const w = await ownerWorld(); return { p: await openOwner({}, w), since: "2026-10-10" }; },
   };
   for (const [code, keys, fields] of cases) {
     let p, since = "2026-10-03", created = "2026-10-03";
@@ -335,7 +335,7 @@ test("R77 an open notice is drawn to an owner as published: its wording, when, s
   assert.ok(pub, "state g");
   assert.equal(pub.querySelector('[data-notice="wording"]').textContent, WORDING);
   assert.ok(says(pub, "state.item.published.name") && pub.textContent.includes(day("2026-10-17")), "published");
-  assert.ok(says(pub, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-03") }) && says(pub, "network-notices.others_working_welcome"));
+  assert.ok(says(pub, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-01") }) && says(pub, "network-notices.others_working_welcome"));
   assert.equal(pub.querySelector('[data-notice="level"]').textContent, word("network-notices.level.very_active"), "the level of the five, in its words");
   assert.ok(says(pub, "network-notices.status.open"), "the notice's state, by its key");
   assert.ok(says(s, "screen.project.notice.thenotice"), "the notice's heading");

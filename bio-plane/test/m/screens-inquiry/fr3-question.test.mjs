@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok } from "../interface-shell/harness.mjs";
 import { open, storeWorld, main, press, inquiryMd, INQUIRY_REFS, LEGS, BASIS, says, word, day, lead, section, SCREENS, P, Q, D, SHA, POLICY, waitsSetAside, ASIDE_TITLE, HUNCHES, HUNCH } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const at = "/app/question/" + Q;
 
@@ -24,7 +25,7 @@ const worldOf = async (docs, legs = []) => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?",
     legs: targets.map((target, i) => ({ target, role: "supports", ...(legs[i] || {}) })), draw: true })).id;
   const page = async (o = {}) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };

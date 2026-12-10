@@ -11,6 +11,7 @@ import { hasWord } from "../../../src/setup-words/index.mjs";
 import { divideAnswers } from "../inquiry/fixtures.mjs";
 import { BUNDLE_ID_RE } from "../../../src/record-grammar/ids.mjs";
 import { open, storeWorld, WORLD_FOUNDER_HANDLE, main, actsIn, button, fill, press, rawKeys, inquiryMd, INQUIRY_REFS, LEGS, BASIS, plane, says, section, day, word, SCREENS, POLICY, P, Q, D } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* K4245 (test-support R17): every owner's declarations registered once, before the first read, by the one registrar */
 
@@ -183,7 +184,7 @@ const changedWorld = async () => {
   const ann = await world.signIn("ann", OWN);
   const made = await world.recipes.newerCapture(ann);
   const page = async (id = made.question) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(made.as), path: "/app/question/" + id });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(made.as), path: "/app/question/" + id });
     await p.settle();
     return p;
   };

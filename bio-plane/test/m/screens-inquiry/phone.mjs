@@ -10,6 +10,7 @@ import { interfacePage, interfaceScript, scriptPath } from "../../../src/interfa
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { FRAME, SESSION, STORE_KEY } from "../interface-shell/harness.mjs";
 import { SCREENS, plane } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /**
  * @param {string} p a path from the checkout's root
@@ -34,7 +35,7 @@ export async function onPhone({ path, o = {}, width = 390, controls = [], before
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
   const answers = { ...FRAME, ...plane(o) };
-  const html = interfacePage(SCREENS), script = interfaceScript(SCREENS);
+  const html = interfacePage(SHELL_SCREENS), script = interfaceScript(SHELL_SCREENS);
   const browser = await pw.chromium.launch({ executablePath: EXE });
   try {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });

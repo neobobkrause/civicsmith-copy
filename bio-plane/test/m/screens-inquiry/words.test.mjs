@@ -8,6 +8,7 @@ import { hasWord } from "../../../src/setup-words/index.mjs";
 import { SCREEN_WORDS } from "../../../src/screens-inquiry/index.mjs";
 import { boot } from "../interface-shell/harness.mjs";
 import { open, main, section, says, word, day, storeWorld, SCREENS, P, Q, D } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
   .modules["screens-inquiry"];
@@ -38,7 +39,7 @@ test("R44 over fixtures, what the screens draw for a sample of their keys equals
   await w.recipes.questions(own, proj, 2);
   const held = (await own.read("projectstage", { query: { project: proj } })).questions.read;
   assert.equal(held, 2);
-  const p = await boot({ screens: SCREENS, ...w.boot(own), path: "/app/project/" + proj });
+  const p = await boot({ screens: SHELL_SCREENS, ...w.boot(own), path: "/app/project/" + proj });
   await p.settle();
   assert.ok(section(p, "screen.project.stage.head") && says(main(p), "screen.project.stage.read", { count: String(held) }));
   assert.equal(main(p).querySelector('button[data-act="promote"]').childNodes[0].data || main(p).querySelector('button[data-act="promote"]').textContent.split(word("weight.reversible.name"))[0],
@@ -51,7 +52,7 @@ test("R44 over fixtures, what the screens draw for a sample of their keys equals
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Stormwater");
-  const a = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/projectai/" + project });
+  const a = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/projectai/" + project });
   await a.settle();
   assert.ok(says(main(a), "screen.projectai.account.none") && says(main(a), "screen.projectai.keepaway.off"));
 });

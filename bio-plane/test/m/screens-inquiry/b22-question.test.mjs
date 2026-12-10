@@ -7,6 +7,7 @@ import { boot, ok, refusedIn } from "../interface-shell/harness.mjs";
 import { open, storeWorld, SCREENS, main, actsIn, button, fill, press, rawKeys, inquiryMd, INQUIRY_REFS, LEGS, says, section, word, P, Q } from "./fixtures.mjs";
 import { importedNamed, citeimportedRefusalAnswer } from "../case-import/fixtures.mjs";
 import { V, F1, F2 } from "../case-import/fixture.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const at = "/app/question/" + Q;
 /* another team's case, imported by the real `case-import` (its published `importedNamed`) and its first finding accepted by the module's own act:
@@ -41,7 +42,7 @@ const worldOf = async ({ accept = true } = {}) => {
   const imp = await world.recipes.imported(ann, { accept, title: TITLES[F1] });
   const question = async (title = "Seven days") => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
   const pageOf = async (/** @type {string} */ id, o = {}) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };

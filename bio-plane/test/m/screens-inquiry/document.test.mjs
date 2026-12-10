@@ -119,8 +119,8 @@ test("R32 control: a capture graded B draws B; one no read grades draws no grade
   const p = await pageOn(w.world, w.ann, w.at);
   assert.equal(p.byOp("capturegrade")[0].query.capture, w.sha);
   assert.equal(p.answers("capturegrade")[0].grade.grade, null, "the real read grades a file brought in by a member as none");
-  assert.equal(main(p).querySelector(".mk-facts .cs-grade"), null);
-  assert.equal(main(p).querySelector(".mk-facts .cs-gap"), null);
+  assert.ok(!main(p).querySelector(".mk-facts .cs-grade"));
+  assert.ok(!main(p).querySelector(".mk-facts .cs-gap"));
 });
 
 test("R32 R39 the title is the document's, never the address's last segment or its id", async () => {
@@ -139,7 +139,7 @@ test("R32 a testimony offers Find in as a link and its words, and neither Watch 
   assert.ok(says(link, "act.findin.label.document"));
   assert.ok(m.querySelectorAll("blockquote").length > 0, "its words");
   assert.ok(!actsIn(m).includes("monitorset") && !actsIn(m).includes("monitor"));
-  assert.equal(m.querySelector('a[data-outward="1"]'), null, "its source is not an address");
+  assert.ok(!m.querySelector('a[data-outward="1"]'), "its source is not an address");
 });
 
 test("R32 \"Its versions\" draws its refusal by its words", async () => {
@@ -177,7 +177,7 @@ test("R32 R67 R68 the links this page carries, held ones a reference; the names 
   const l = section(p, "document.links.title");
   assert.ok(says(l, "screen.document.links.group.outside", { n: "1" }) && says(l, "screen.document.links.group.held", { n: "1" }));
   assert.ok(l.querySelector('a.cs-ref[href="/app/document/INFO-2026-0011"]'));
-  assert.equal(l.querySelector('a[href="https://example.org/311"]'), null, "R67: an outside address is not a bare anchor");
+  assert.ok(!l.querySelector('a[href="https://example.org/311"]'), "R67: an outside address is not a bare anchor");
   const n = section(p, "document.names.title");
   assert.ok(says(n, "document.names.row", { n: "4", page: String(one(1)), chosen: word("document.names.chosen.record") }));
   fill(p, { "document-mention-ENT-17": "1" });
@@ -187,8 +187,8 @@ test("R32 R67 R68 the links this page carries, held ones a reference; the names 
   assert.equal(p.location.pathname, "/app/explore/" + D);
   /* control: no links and no names, no section */
   const none = await open(at);
-  assert.equal(section(none, "document.links.title"), undefined);
-  assert.equal(section(none, "document.names.title"), undefined);
+  assert.ok(!section(none, "document.links.title"));
+  assert.ok(!section(none, "document.names.title"));
 });
 
 test("R3 pagetranscribe only while the assistant is reachable (DEC-190); transcribe wherever pages are unread", async () => {
@@ -197,7 +197,7 @@ test("R3 pagetranscribe only while the assistant is reachable (DEC-190); transcr
   assert.ok(actsIn(main(p)).includes("transcribe"));
   const none = await open(at, { boot: { plane: { ...plane({ plane: { reading: ok(READING({ unread_pages: [] })) } }), ...REACH } } });
   assert.ok(!actsIn(main(none)).includes("transcribe") && !actsIn(main(none)).includes("pagetranscribe"));
-  assert.equal(section(none, "screen.document.unread.head"), undefined);
+  assert.ok(!section(none, "screen.document.unread.head"));
 });
 
 test("R3 an unchanged version chain marks nothing changed; the grade note answers \"Why B?\"", async () => {
@@ -205,7 +205,7 @@ test("R3 an unchanged version chain marks nothing changed; the grade note answer
   const p = await pageOn(w.world, w.ann, w.at);
   assert.equal(p.answers("versionchain")[0].versions.length, 1, "the record holds one version of the address");
   assert.ok(!main(p).querySelector("[data-changed]"));
-  assert.equal(section(p, "screen.document.versions.head"), undefined, "R20: a chain of one version draws no versions section");
+  assert.ok(!section(p, "screen.document.versions.head"), "R20: a chain of one version draws no versions section");
   await press(p, "gradenote", { reason: "to see why" });
   assert.equal(p.byOp("gradenote").at(-1).query.capture, w.sha);
   const note = (await w.ann.read("gradenote", { query: { capture: w.sha } })).note;

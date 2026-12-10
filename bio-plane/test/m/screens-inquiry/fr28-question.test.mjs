@@ -14,6 +14,7 @@ import { instant, hex } from "../store-request/door.mjs";
 import { holdRefusals } from "../hypotheses/fixtures.mjs";
 import { groundAnswers } from "../inquiry/fixtures.mjs";
 import { open, storeWorld, main, actsIn, button, fill, press, rawKeys, inquiryMd, INQUIRY_REFS, LEGS, BASIS, says, section, word, POLICY, SCREENS, P, Q, D } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* K4245 (test-support R17): every owner's declarations registered once, before the first read, by the one registrar */
 
@@ -42,7 +43,7 @@ const worldOf = async (/** @type {{ titles?: string[], legs?: { grade?: string, 
     await ann.act("withdrawconclusion", { query: { target: id, project, reason: "new evidence" } });
   }
   const page = async (o = {}, path = "/app/question/" + id) => {
-    const p = await boot({ screens: SCREENS, ...world.boot(ann), path, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path, ...o });
     await p.settle();
     return p;
   };
@@ -74,7 +75,7 @@ const narrowWorld = async () => {
   const w = { world, ann, project, targets: [target], id, reading: "reading-1" };
   const cands = ok(candidatesOf(w, target));
   const b = world.boot(ann);
-  return { w, page: async () => { const p = await boot({ screens: SCREENS, ...b, path: "/app/question/" + id, plane: { narrowcandidates: cands } }); await p.settle(); return p; } };
+  return { w, page: async () => { const p = await boot({ screens: SHELL_SCREENS, ...b, path: "/app/question/" + id, plane: { narrowcandidates: cands } }); await p.settle(); return p; } };
 };
 
 test("R87 Narrow on a reading's piece of evidence reads narrowcandidates for its target, version and ord, lists the proposed parts as machine work; choosing one sends narrow with the declared fields (the guard accepts it)", async () => {
@@ -204,7 +205,7 @@ const strengthWorld = async (/** @type {{ left?: string[], hunch?: boolean }} */
   /* her answer to each passage: one set of reasons that rests on all of them, so the strength is shown */
   await a.act("inquiryground", { body: { target: id, grounds: [{ ground: "part 1", legs: legs.map((_, i) => i) }], reason: "my reading" } });
   const answer = await a.read("inquirystrength", { query: { id } });
-  const page = async () => { const p = await boot({ screens: SCREENS, ...world.boot(a), path: "/app/question/" + id }); await p.settle(); return p; };
+  const page = async () => { const p = await boot({ screens: SHELL_SCREENS, ...world.boot(a), path: "/app/question/" + id }); await p.settle(); return p; };
   return { world, a, id, answer, titleOf: (/** @type {string} */ t) => titles.get(t) || "", page };
 };
 
@@ -240,7 +241,7 @@ test("R116 the ungraded legs are named by their documents' titles, never their i
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?", draw: true,
     legs: [{ target: policy, role: "supports", extent_kind: "doc-para", extent_para: 1 }, { target: policy, role: "supports", extent_kind: "doc-para", extent_para: 2 }, { target: orders, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }] })).id;
   await ann.act("inquiryground", { body: { target: id, grounds: [{ ground: "part 1", legs: [0, 1, 2] }], reason: "my reading" } });
-  const p = await boot({ screens: SCREENS, ...world.boot(ann), path: "/app/question/" + id });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
   const box = main(p).querySelector(".mk-strengthbox");
   assert.ok(says(box, "strength.arithmetic.unrated_no_leg_on_this_axis", { axis: word("mark.scale.connection.name"), legs: POLICY + ", Work orders" }), "the titles once, joined");
@@ -337,7 +338,7 @@ test("R91 acts act for the question's home project: the address <question>/<proj
     const want = part ? other : project;
     const b = world.boot(ann);
     const path = "/app/question/" + id + (part ? "/" + other : "");
-    const pageOf = async () => { const p = await boot({ screens: SCREENS, ...b, path }); await p.settle(); return p; };
+    const pageOf = async () => { const p = await boot({ screens: SHELL_SCREENS, ...b, path }); await p.settle(); return p; };
     /* each act on a page drawn before it: the owner's answer to the one before changes what the page draws */
     const cur = await pageOf();
     const alt = main(cur).querySelector('[data-reading="alt"]');

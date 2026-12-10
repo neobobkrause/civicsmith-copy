@@ -9,6 +9,7 @@ import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction
 import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { plane, main, says, word, day, storeWorld, WORLD_FOUNDER_HANDLE, P, SHA, DOCUMENT_MD } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), INQ = "INQ-2026-0020-which-date";
@@ -32,7 +33,7 @@ const answer = (c) => ok({ ok: true, wrote: false, on: { candidate: CAND }, cand
 const IMAGES = { [A_DOC]: { "bundle.md": docMd(A_DOC, "Lease amendment, March 2024") }, [B_DOC]: { "bundle.md": docMd(B_DOC, "Rent notice, September 2026") },
   [INQ]: { "bundle.md": ["---", `id: ${INQ}`, "object_type: inquiry", "title: \"Which date does the rent adjustment take effect?\"", `project: ${P}`, "---", ""].join("\n") } };
 const ROSTER = ok({ ok: true, members: [{ member_id: "admin", handle: "sparky", founder: true }, { member_id: "u-7", handle: "rosa" }] });
-const SERVED = [...SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+const SERVED = [...SHELL_SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
 /** @param {string} path */
 const open = async (path, c, o = {}) => {
   const p = await boot({ screens: SERVED, path, plane: plane({ images: IMAGES, plane: { contradictioncandidates: answer(c), contradictionfacts: ok(FACTS), contradictionnotices: ok({ ok: true, notices: [] }),
