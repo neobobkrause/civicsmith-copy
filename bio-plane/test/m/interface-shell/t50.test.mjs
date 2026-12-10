@@ -83,7 +83,11 @@ test("R73 the registry is the design's: RE_POINTS holds only the named exception
   const screens = [];
   /** @type {Guide | null} */
   let guide = null;
-  for (const load of SCREEN_MODULES) { const x = await load(); screens.push(...x.SCREENS); if ("GUIDE" in x && x.GUIDE) guide = x.GUIDE; }
+  /* screens-wizards states its GUIDE as `{}`, which interface-shell's Guide does not take yet: handed on unstated (ARCH, "A conversion
+     leaves unstated what a provider cannot yet take") */
+  /** @param v */
+  const unstatedGuide = (v) => v;
+  for (const load of SCREEN_MODULES) { const x = await load(); screens.push(...x.SCREENS); if ("GUIDE" in x && x.GUIDE) guide = unstatedGuide(x.GUIDE); }
   assert.equal(checkScreens(screens), true, "every act of the nine modules' screens is admitted");
   assert.ok(interfaceScript(screens, { guide }).length > 100000);
   /** @param {string} id @param {...string} ops @returns {Screen} */
