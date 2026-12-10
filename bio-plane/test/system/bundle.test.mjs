@@ -28,8 +28,9 @@ const mf = new Miniflare({
 });
 /* The probe token rides the Authorization header: the plane refuses a credential in the address (C-38.10,
    CREDENTIAL_IN_ADDRESS), which this suite met as a crash on `lf.assertions` while it still sent `&token=` (T37-3). */
-const AUTH = { headers: { authorization: "Bearer probe-local-fixture-2026" } };
-const j = async (p) => (await (await mf.dispatchFetch("http://x" + p, AUTH)).json());
+/** @param {string} p */
+const j = async (p) =>
+  (await (await mf.dispatchFetch("http://x" + p, { headers: { authorization: "Bearer probe-local-fixture-2026" } })).json());
 const st = await j("/?op=selftest");
 console.log("selftest bindings:", JSON.stringify(st.bindings));
 const lf = await j("/?op=livefire");
