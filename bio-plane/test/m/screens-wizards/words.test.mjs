@@ -23,11 +23,14 @@ test("R13 each key the module reads is asserted with hasWord and listed by the p
 });
 
 test("R1 R2 R13 every key the source names literally is a held word listed by its part; Civicsmith's step words are carried for every library script", () => {
-  for (const f of ["library.mjs", "guide.mjs"]) {
-    const src = readFileSync(new URL(`../../../src/screens-wizards/${f}`, import.meta.url), "utf8");
+  /** @type {[string, string][]} each source file's name and its text, read from the module's own folder by a written-out path */
+  const sources = [["library.mjs", readFileSync(new URL("../../../src/screens-wizards/library.mjs", import.meta.url), "utf8")], ["guide.mjs", readFileSync(new URL("../../../src/screens-wizards/guide.mjs", import.meta.url), "utf8")]];
+  for (const [f, src] of sources) {
     for (const m of src.matchAll(/"((?:screen\.(?:wizards|guide)|guide|ai\.label|wizard\.(?:subject|marks?|guide)|refusal)\.[\w.]+)"/g)) {
-      if (m[1].endsWith(".")) continue;
-      assert.ok(hasWord(m[1]) && listed.has(m[1]), `${f}: ${m[1]}`);
+      /* the pattern's one group always takes part in its match */
+      const k = m[1];
+      if (k?.endsWith(".")) continue;
+      assert.ok(k !== undefined && hasWord(k) && listed.has(k), `${f}: ${k}`);
     }
   }
   assert.ok([...listed].some((k) => /^wizard\.WIZ-[0-9a-f]+\.step1\.what$/.test(k)));

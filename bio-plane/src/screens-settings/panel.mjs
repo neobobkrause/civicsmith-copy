@@ -12,6 +12,7 @@ import { KEYS } from "./keys.mjs";
 
 /** The keys the AI account panel draws (R9, R26, R39): `screens-inquiry`'s `projectai` lists them too, for the words its page carries. */
 const USE_KINDS = ["ask", "draft", "run", "standing", "enquire", "read", "transcribe", "account", "explore", "suggestions"];
+/** @type {ReadonlyArray<string>} */
 export const PANEL_KEYS = Object.freeze([...KEYS.filter((k) => k.startsWith("screen.panel.")), ...USE_KINDS.map((u) => `ai.use.${u}.name`),
   "ai.explore.no", "ai.explore.ask", "ai.explore.yes", "ai.refused.limitinvalid", "ai.refused.unitunavailable", "ai.refused.switchvalue",
   ...["bars", "bars.means", "day", "today", "summary", "meter", "meter.means", "meter.near", "nolimit"].map((k) => `ai.usage.${k}`),
@@ -24,7 +25,7 @@ export const PANEL_KEYS = Object.freeze([...KEYS.filter((k) => k.startsWith("scr
 export function aiPanel(cs, view, o) {
   const W = cs.w, E = cs.esc, S = "screen.panel.";
   // a word as plain text, for another word's fills (the kit escapes fills, interface-shell R5)
-  const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
   const USES = ["ask", "draft", "run", "standing", "enquire", "read", "transcribe", "account", "suggestions"];
   const p = o.owner === "group" ? "aig" : "aio";
   const name = (by) => (o.names ? o.names(by) : cs.memberName(String(by || "").replace(/^member:/, "")));
@@ -33,9 +34,10 @@ export function aiPanel(cs, view, o) {
   const unitName = (u) => T(S + "unit." + u);
   const amountOf = (a, u) => u === "usd" ? "$" + Number(a).toFixed(2) : Number(a).toLocaleString("en");
   const dollars = (d) => "$" + Number(d || 0).toFixed(2);
-  const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
   const data = view.data || {};
   const out = [];
+  /** @param {string} titleKey the section's heading, a word key */
   const section = (titleKey, inner) => {
     const which = titleKey === S + "uses.heading" ? "uses" : titleKey === S + "limits.heading" ? "limits" : titleKey === S + "usage.heading" ? "usage" : "changes";
     if (!inner || (o.only && o.only !== which)) return;
@@ -76,6 +78,7 @@ export function aiPanel(cs, view, o) {
     if (!U.length) return "";
     const unstated = (r) => r.cost_unstated || r.total_cost_usd === null || r.total_cost_usd === undefined;
     const cost = (r) => unstated(r) ? W(S + "notstated") : E("$" + Number(r.total_cost_usd).toFixed(2));
+    /** @param {string} k the column summed, written out */
     const sum = (k) => U.reduce((t, r) => t + (Number(r[k]) || 0), 0);
     return `<table class="mk-table"><thead><tr><th>${W(S + "col.month")}</th><th>${W(S + "col.calls")}</th><th>${W(S + "col.tokens")}</th><th>${W(S + "col.dollars")}</th></tr></thead><tbody>${U.map((r) => `<tr><td>${W("ai.use." + r.use + ".name")}</td><td>${E(Number(r.calls || 0).toLocaleString("en"))}</td><td>${E(Number(r.tokens || 0).toLocaleString("en"))}</td><td>${cost(r)}</td></tr>`).join("")}<tr><td>${W(S + "usage.all")}</td><td>${E(sum("calls").toLocaleString("en"))}</td><td>${E(sum("tokens").toLocaleString("en"))}</td><td>${U.some(unstated) ? W(S + "notstated") : E("$" + sum("total_cost_usd").toFixed(2))}</td></tr></tbody></table><p class="mk-note">${W(o.owner === "group" ? S + "usage.group" : S + "usage.own")}</p>`;
   }) + overTime(data.over));
@@ -99,11 +102,11 @@ export function aiPanel(cs, view, o) {
  *  failed, never as zeros. The panel (`aiPanel`) and `screens-inquiry`'s `projectai` draw it as a part. */
 export function aiUsageBars(cs, view, o) {
   const W = cs.w, E = cs.esc, S = "screen.panel.";
-  const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  const T = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
   const scopeName = (s) => T(s === "overall" ? S + "scope.overall" : s === "per_member" ? S + "scope.per_member" : "ai.use." + s + ".name");
   const unitName = (u) => T(S + "unit." + u);
   const dollars = (d) => "$" + Number(d || 0).toFixed(2);
-  const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
   const r0 = o && o.value;
   if (!r0) return "";
   const r = typeof r0 === "object" && ["loading", "failed", "ok", "empty"].indexOf(r0.state) >= 0 ? r0 : { state: "ok", value: r0 };
@@ -137,7 +140,10 @@ export function aiUsageBars(cs, view, o) {
 }
 
 /** The request one of the panel's acts sends, from the pressed control's data and the form's fields; `{refuse}` (a word
- *  drawn beside the act, nothing sent) when the form cannot make a valid one. */
+ *  drawn beside the act, nothing sent) when the form cannot make a valid one.
+ * @param {string} op the act, `accountusesset` or `ailimitset`
+ * @param {string} owner the account's owner, `group` or `member:<id>`
+ */
 export function aiPanelSend(op, owner, el, cs) {
   const p = owner === "group" ? "aig" : "aio";
   const ds = (el && el.dataset) || {};
@@ -156,7 +162,8 @@ export function aiPanelSend(op, owner, el, cs) {
 
 /** R9's refusal of a limit: `ai.refused.limitinvalid` with its field's words (`ai.limitfield.*`). */
 export function aiLimitRefused(refusal, cs) {
-  const T = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  /** @param {string} k a word key */
+  const T = (k) => String(cs.w(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
   const f = refusal && ["owner", "scope", "unit", "period", "amount", "inclusive", "use", "count"].includes(refusal.field) ? refusal.field : "amount";
   return cs.w("ai.refused.limitinvalid", { field: T("ai.limitfield." + f) });
 }

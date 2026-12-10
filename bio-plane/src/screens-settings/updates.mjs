@@ -26,7 +26,7 @@ export const updates = {
 
   render(cs, view) {
     const W = cs.w, E = cs.esc, S = "screen.updates.";
-    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    const D = (iso) => String(cs.date(iso, { year: true })).replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const me = view.me || {};
     const ui = view.ui || {};
     const data = view.data || {};
@@ -34,7 +34,7 @@ export const updates = {
     if (me.administer !== true) {
       out.push(cs.state(data.roster, (v) => {
         const admins = (Array.isArray(v.members) ? v.members : []).filter((m) => m.role === "admin" && m.status === "active")
-          .map((m) => (m.founder === true || m.member_id === "admin" ? m.handle || String(W("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (x, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) : m.handle || m.member_id));
+          .map((m) => (m.founder === true || m.member_id === "admin" ? m.handle || String(W("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (x, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) : m.handle || m.member_id));
         return admins.length ? `<p data-state="admins">${W(S + "admins", { admins: admins.join(", ") })}</p>` : "";
       }));
       return out.join("");
@@ -42,7 +42,8 @@ export const updates = {
     // who allowed or skipped a release, as plain text for a word's fill (R37: every fill filled). A member by their handle; the founder
     // by hers while her own session answers it. An install with no member behind it (setup, the founder before she has a handle, a
     // token or a seed) has no one to name: it is drawn by the `_setup` words, never as "allowed by set at setup" (R33, R37)
-    const T = (k) => String(W(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    /** @param {string} k a word key */
+    const T = (k) => String(W(k)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     const who = (x) => {
       const id = String(x || "").replace(/^member:/, "");
       if (id === "" || /^(token|class):/.test(id) || ["daemon", "system", "seed", "bootstrap"].indexOf(id) >= 0) return null;
@@ -52,6 +53,7 @@ export const updates = {
     // R68: the three reports of the copy. Each is asked by its own act and drawn from the answer it gave; a part is named as the answer names it
     // (record data), and a number is the answer's own. A sentence the design has no word for is not drawn (the job REPORTs it)
     const H = "screen.updates.health.";
+    /** @param {string} k the icon's name, written out */
     const icon = (k) => (typeof cs.icon === "function" ? cs.icon(k) : "");
     const num = (x) => (typeof x === "number" && Number.isFinite(x) ? String(Math.round(x * 100) / 100) : "");
     const data1 = (x) => `<span class="mk-data">${E(String(x))}</span>`;
@@ -72,7 +74,8 @@ export const updates = {
         const NAMES = { "agent-worker": W(H + "part.agent-worker"), "pdf-worker": W(H + "part.pdf-worker"), "ocr-worker": W(H + "part.ocr-worker"), "sheet-worker": W(H + "part.sheet-worker"), "file-scanner": W(H + "part.file-scanner"), "agent-runner": W(H + "part.agent-runner") };
         const release = (r) => (r.version ? W(H + "part.release", { version: String(r.version) }) : "");
         const rows = Object.entries(pv).filter(([, r]) => r && typeof r === "object").map(([part, r]) => {
-          const name = Object.hasOwn(NAMES, part) ? NAMES[part] : data1(part);
+          const name = part === "agent-worker" ? NAMES["agent-worker"] : part === "pdf-worker" ? NAMES["pdf-worker"] : part === "ocr-worker" ? NAMES["ocr-worker"]
+            : part === "sheet-worker" ? NAMES["sheet-worker"] : part === "file-scanner" ? NAMES["file-scanner"] : part === "agent-runner" ? NAMES["agent-runner"] : data1(part);
           return r.state === "SERVING" ? cs.row(icon("accepted"), `${name} · ${W(H + "part.state.answering")} · ${release(r)}`)
             : r.state === "SILENT" ? cs.row(icon("refused"), `${name} · ${W(H + "part.silent")}`)
               : r.state === "UNBOUND" ? cs.row(icon("undetermined"), `${name} · ${W(H + "part.state.unbound")}`)
@@ -127,6 +130,7 @@ export const updates = {
       const r = v.ready;
       if (r && r.version) {
         const notes = r.notes || {};
+        /** @param {string} key the note's heading, a word key */
         const part = (key, text) => (typeof text === "string" && text.trim() ? `<dt>${W(key)}</dt><dd>${E(text)}</dd>` : "");
         let body = cs.sheet(cs.row("", `${W("updates.ready.release", { version: r.version, date: D(r.date) })}${secure(r)}`, "", W("updates.ready.signed")));
         const parts = part("updates.notes.members", notes.members) + part("updates.notes.admins", notes.administrators) + part("updates.notes.must", notes.must_do);

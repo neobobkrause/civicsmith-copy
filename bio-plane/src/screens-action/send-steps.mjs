@@ -47,11 +47,13 @@ export function draftOf(a) {
 
 /** R11: reads the prepared draft the action holds, once per filing, through `filingread`; keeps it in the page's memory
  *  as `ui.draft` (and a new text field id, so the redraw draws its text). Answers the read's state while it is not there. */
+/** @param {string} filing the filing's id */
 export function readFiling(cs, view, filing) {
   const ui = view.ui;
   const L = ui.read || (ui.read = {});
   if (!L[filing]) {
     L[filing] = { state: "loading" };
+    /** @param {{state: string, refusal?: {code: string, words: unknown} | null}} o the read's state */
     const settle = function (o) { L[filing] = o; cs.set("read", L); };
     cs.call("filingread", { query: { filing: filing } }).then(function (a) {
       const r = a && a.result !== undefined ? a.result : a;
@@ -70,12 +72,17 @@ export function readFiling(cs, view, filing) {
 
 /** R27: the kit's read-only sentence for a member who may read and not act, the screen's own name its noun (`shell.readonly`,
  *  `interface-shell` R94); "" for a member who may act. */
+/** @param {string} noun the screen's name, a word key (`screen.<name>.name`) */
 export function readOnly(cs, noun) {
   return typeof cs.readonly === "function" ? cs.readonly(String(noun).replace(/^screen\.(.+)\.name$/, "shell.readonly.noun.$1")) : "";
 }
 
 /** R28: a kind in its words, `screen.action.kind.<kind>` (or `screen.start-send.kind.<kind>` with `lower`), else the profile's
  *  own label from `action_kind_labels`, else "" (a kind with neither is not drawn, and is never worded "Other"). */
+/**
+ * @param {string} kind the action's kind
+ * @param {boolean} lower true for `start-send`'s words
+ */
 export function kindWord(cs, kind, lower, labels) {
   const key = (lower ? "screen.start-send.kind." : "screen.action.kind.") + kind;
   if (cs.w(key) !== cs.esc(key)) return cs.w(key);
@@ -85,6 +92,7 @@ export function kindWord(cs, kind, lower, labels) {
 
 /** R28: the kinds the vocabulary offers (`affordances`' `action_kind`, read at each call) as `cs.choice` options: a kind with
  *  words by its key, a profile's own by its label (record data), a kind with neither not at all. */
+/** @param {boolean} [lower] true for `start-send`'s words */
 export function kindsOf(cs, view, lower) {
   const vocab = view.data.vocab;
   const v = vocab && vocab.state === "ok" && vocab.value && vocab.value.vocabularies ? vocab.value.vocabularies : {};
@@ -198,6 +206,7 @@ export function stakeAsk(cs, view) {
  *  is given a reference to the project's page, where Join is drawn. "" for any other state, including one not read (the plane still
  *  refuses what she may not do). The state is her own `participation` on the `projectlist` row of the action's project (`standing`,
  *  project-roster R34), read with the screen's others. */
+/** @param {string} [project] the project's id; else the action's own */
 export function joinFirst(cs, view, project) {
   const a = view.data.action && view.data.action.state === "ok" && view.data.action.value ? view.data.action.value : null;
   const id = project || (a && typeof a.project === "string" ? a.project : "");
@@ -229,6 +238,7 @@ export function languagesOf(view) {
 export function marksFields(cs, view) {
   const L = view.parts.languagesOf(view);
   const a = view.data.action && view.data.action.state === "ok" && view.data.action.value ? view.data.action.value : {};
+  /** @param {string} tag a language tag */
   const nameOf = function (tag) {
     try { const n = new Intl.DisplayNames([L.mine || "en"], { type: "language" }).of(String(tag)); return n ? n.charAt(0).toUpperCase() + n.slice(1) : String(tag); } catch (e) { return String(tag); }
   };
@@ -257,6 +267,7 @@ export function marksBody(cs, view) {
 
 /** R18 (fix round 10; diagnosis 11 §7a): a determination named by its act, never by an id: the kind of event (where the read carries it; the
  *  list does not), its day and the office (`noOffice` leaves the office out), as plain text the kit escapes; "" where the record gives none of them. */
+/** @param {boolean} [noOffice] true to leave the office out */
 export function actName(cs, d, noOffice) {
   const act = d && d.act && typeof d.act === "object" ? d.act : {};
   const ev = d && d.event && typeof d.event === "object" ? d.event : null;
@@ -269,12 +280,14 @@ export function actName(cs, d, noOffice) {
 }
 
 /** R18: a standard named by its citation, as `standards` lists it (`{id, cite}`); "" where the list does not hold it, never the standard's id. */
+/** @param {string} id the standard's id */
 export function citeOf(items, id) {
   const hit = (Array.isArray(items) ? items : []).find(function (x) { return x && x.id === id; });
   return hit && typeof hit.cite === "string" ? hit.cite.trim() : "";
 }
 
 /** The steps drawn: `o.request` adds the period, form and cost limit fields (R8) and the portal's warning and number. */
+/** @param {{request?: boolean}} [o] `request` on the `request` screen */
 export function sendSteps(cs, view, filings, o) {
   const P = view.parts;
   const req = !!(o && o.request);
@@ -283,6 +296,7 @@ export function sendSteps(cs, view, filings, o) {
   const nosend = '<p class="mk-note">' + cs.w("screen.start-send.nosend") + "</p>";
   // R19: a sentence whose particulars (the law's citation, the portal, its button, the department) the record does not
   // give is not drawn, never drawn with a placeholder in it
+  /** @param {string} key a word key */
   const part = function (key) { const s = cs.w(key); return /\{\w+\}/.test(s) ? "" : s; };
   const ui = view.ui;
   const n = String(ui.draftN || 0);
@@ -426,13 +440,15 @@ export const PREPARE = Object.freeze({
       const from = String(cs.value("req-from") || ""), to = String(cs.value("req-to") || ""), cost = String(cs.value("req-cost") || "").trim();
       // C64-template: the plane refuses a fill the text has no blank for (`FILL_UNKNOWN_BLANK`), so a box is sent only where her text names
       // its blank (`{{period}}`, `{{form}}`, `{{cost_limit}}`); a plain request names none and sends no fills
-      const named = {};
-      String(text).replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, function (m, n) { named[n] = true; return m; });
+      /** @type {Set<string>} */
+      const named = new Set();
+      String(text).replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, /** @param {string} m @param {string} n a blank's name */ function (m, n) { named.add(n); return m; });
+      /** @type {{period?: string, form?: string, cost_limit?: string}} */
       const fills = {};
-      if ((from || to) && named.period) fills.period = from + " – " + to;
+      if ((from || to) && named.has("period")) fills.period = from + " – " + to;
       const form = cs.value("req-form");
-      if (form && named.form) fills.form = String(form);
-      if (cost && named.cost_limit) fills.cost_limit = cost;
+      if (form && named.has("form")) fills.form = String(form);
+      if (cost && named.has("cost_limit")) fills.cost_limit = cost;
       if (Object.keys(fills).length) body.fills = fills;
     }
     return { body: body };
@@ -455,7 +471,10 @@ export const PREPARE_FILING = Object.freeze({
   },
   send: function (view, el, cs) {
     const text = String(cs.value("send-text-" + (view.ui.draftN || 0)) || "").trim();
-    return { body: text ? { action: view.subject, text: text } : { action: view.subject } };
+    /** @type {{action: unknown, text?: string}} */
+    const body = { action: view.subject };
+    if (text) body.text = text;
+    return { body: body };
   },
   done: keepDraft,
 });
@@ -472,17 +491,18 @@ export const APPROVE = Object.freeze({
     // replaced by the confirmation each press of a terminal act asks first
     ASSERTION_UNRESOLVED: function (refusal, cs) {
       const list = Array.isArray(refusal.sentences) ? refusal.sentences.filter(function (x) { return x && typeof x.text === "string"; }) : [];
-      cs.set("assertions", { filing: typeof refusal.filing === "string" ? refusal.filing : "", items: list.map(function (x, i) { return { index: typeof x.index === "number" ? x.index : i, text: x.text }; }) });
+      cs.set("assertions", { filing: typeof refusal.filing === "string" ? refusal.filing : "", items: list.map(function (x, /** @type {number} */ i) { return { index: typeof x.index === "number" ? x.index : i, text: x.text }; }) });
       return cs.w("refusal.ASSERTION_UNRESOLVED");
     },
     // B16 (a): the sentences the record contradicts, held until released with a reason (drawn by the steps, above the approval)
     CONTRADICTED_HELD: function (refusal, cs) {
       const list = Array.isArray(refusal.sentences) ? refusal.sentences.filter(function (x) { return x && typeof x.text === "string"; }) : [];
-      cs.set("contradicted", { filing: typeof refusal.filing === "string" ? refusal.filing : "", items: list.map(function (x, i) { return { index: typeof x.index === "number" ? x.index : i, text: x.text }; }) });
+      cs.set("contradicted", { filing: typeof refusal.filing === "string" ? refusal.filing : "", items: list.map(function (x, /** @type {number} */ i) { return { index: typeof x.index === "number" ? x.index : i, text: x.text }; }) });
       return cs.w("refusal.CONTRADICTED_HELD");
     },
   },
   send: function (view, el, cs) {
+    /** @type {{filing: unknown, text?: string, resolutions?: unknown[], release?: {ord: unknown, reason: string}[]}} */
     const body = { filing: el.dataset.filing };
     const own = view.ui.draft && view.ui.draft.id === el.dataset.filing;
     let edited = "";
@@ -505,6 +525,7 @@ export const APPROVE = Object.freeze({
     // B16 (a): a sentence ticked for release goes with the approval as `release: [{ord, reason}]` (the sentence's index and a
     // non-blank reason of at most 500 characters); a tick with no reason is refused in place
     const held = view.ui.contradicted && view.ui.contradicted.filing === el.dataset.filing && Array.isArray(view.ui.contradicted.items) ? view.ui.contradicted.items : [];
+    /** @type {{ord: unknown, reason: string}[]} */
     const release = [];
     for (const x of held) {
       const pick = cs.value("release-pick-" + x.index);
@@ -558,6 +579,7 @@ export const TEMPLATE_SAVE = Object.freeze({
   send: function (view, el, cs) {
     const name = String(cs.value("template-name") || "").trim();
     if (!name || name.length > 200 || /[\r\n]/.test(name)) return { refuse: "refusal.TEMPLATE_NAME_REFUSED" };
+    /** @type {{filing: unknown, name: string, use: string, project?: string, notes?: string}} */
     const body = { filing: el.dataset.filing, name: name, use: cs.value("template-use") === "brief" ? "brief" : "file" };
     // C65: the template is kept in the project the action belongs to, a scope its drafting rule accepts for a joined member; the filing's
     // own basis names a project only when it rests on a determination, so a request or a start from a plan would otherwise ask for none
@@ -577,6 +599,7 @@ export const RECORD_SENT = Object.freeze({
     const account = String(cs.value("send-account") || "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(at)) return { refuse: "screen.start-send.sentat.needed" };
     if (!account) return { refuse: "screen.start-send.how.needed" };
+    /** @type {{filing: unknown, at: string, account: string, reference?: string}} */
     const body = { filing: el.dataset.filing, at: at, account: account };
     const ref = String(cs.value("send-reference") || "").trim();
     if (ref) body.reference = ref;
@@ -611,6 +634,11 @@ export const WRITE_HELP = Object.freeze({
 
 /** A read a screen makes itself, once per query and token, kept in the page's memory (`view.ui.later`); answers
  *  `{state: "loading" | "ok" | "failed", value?, refusal?}`. */
+/**
+ * @param {string} key the read's name in page memory, written out or built from an id
+ * @param {string} op the op it sends, written out
+ * @param {string} [token] what else makes a read new ("" for nothing)
+ */
 export function later(cs, view, key, op, query, token) {
   const L = view.ui.later || (view.ui.later = {});
   const q = JSON.stringify(query) + "#" + (token || "");

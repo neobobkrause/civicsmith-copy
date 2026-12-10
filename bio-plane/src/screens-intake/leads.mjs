@@ -20,8 +20,8 @@ function renderLeads(cs, view) {
   /* C94 (interface-shell R111): a member is named by the shell's name for her id (her handle; a fallback word where none is known), never the id */
   const handleOf = (m) => { const x = String(m || "").replace(/^member:/, ""); return x ? cs.memberName(x) : ""; };
   const nameOf = (p) => (projects.find((x) => x && x.id === p) || {}).name || "";
-  const STATE = { LOOKED_ABSENT: "absent", LOOKED_INDETERMINATE: "unclear", partial: "part", PRESENT: "found" };
-  const stateWord = (s) => (STATE[s] ? cs.w("screen.leads.state." + STATE[s]) : cs.w("screen.leads.state.never"));
+  const stateKey = (s) => (s === "LOOKED_ABSENT" ? "absent" : s === "LOOKED_INDETERMINATE" ? "unclear" : s === "partial" ? "part" : s === "PRESENT" ? "found" : "");
+  const stateWord = (s) => (stateKey(s) ? cs.w("screen.leads.state." + stateKey(s)) : cs.w("screen.leads.state.never"));
   /* the lead this page shows: the one its address names, else the one the member opened (kept in page memory) */
   const open = id ? (D.one && D.one.state === "ok" ? D.one.value : null) : U.open || null;
   const help = view.reachable ? `<div class="mk-acts">${cs.act("writinghelp", { label: "act.writinghelp.label.leads" })}</div>` : "";
