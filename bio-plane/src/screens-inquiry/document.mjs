@@ -71,8 +71,10 @@ function place(view) {
   if (!m) return {};
   const t = view.ui && view.ui.later && view.ui.later["project:" + m[1]];
   const ft = t && t.state === "ok" && t.value && typeof t.value["bundle.md"] === "string" ? /^title:\s*(.*)$/m.exec(t.value["bundle.md"]) : null;
-  let title = ft ? ft[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* raw */ }
+  /* the title's group always takes part where the expression matched: the `?? ""` is never reached */
+  let title = ft ? (ft[1] ?? "").trim() : "";
+  /* a title starting with a quote is JSON-read; JSON text that starts with a quote is a string, so the read is always one */
+  try { if (title.startsWith("\"")) { const j = JSON.parse(title); if (typeof j === "string") title = j; } } catch { /* raw */ }
   return { project: { id: m[1], title } };
 }
 
@@ -84,11 +86,17 @@ function render(cs, view) {
   if (!id) return "";
   const ui = view.ui;
   const d = view.data || {};
+  /**
+   * @param {string} key the read's name in the screen's memory
+   * @param {string} op the op read
+   * @param {unknown} query its query, sent as it is
+   */
   const later = (key, op, query) => {
     const L = ui.later || (ui.later = {});
     const q = JSON.stringify(query);
     if (!L[key] || L[key].q !== q) {
       L[key] = { q, state: "loading" };
+      /** @param {object} o the read's outcome */
       const settle = (o) => { L[key] = Object.assign({ q }, o); cs.set("later", L); };
       cs.call(op, { query }).then((a) => {
         const r = a && a.result !== undefined ? a.result : a;
@@ -107,21 +115,36 @@ function render(cs, view) {
     return L[key];
   };
   /* R78: a page the record counts from zero is drawn from one; a run of pages as "7–9", the value sent staying the record's */
+  /** @param {number} p a page as the record counts it, from zero */
   const pg = (p) => (Number.isInteger(p) && p >= 0 ? p + 1 : null);
   /* G38: a page of the reading, for `view.parts.readPages` (the reading is one op, its pages the same op after a cursor) */
+  /**
+   * @param {string} k the page's name in the screen's memory
+   * @param {unknown} q its query, sent as it is
+   */
   const readOf = (k, q) => later(k, "reading", q);
+  /** @param {number[]} list page numbers, as drawn */
   const pagesText = (list) => {
-    const n = list.slice().sort((a, b) => a - b), runs = [];
+    const n = list.slice().sort((a, b) => a - b);
+    /** @type {[number, number][]} */
+    const runs = [];
     for (const p of n) {
       const last = runs[runs.length - 1];
       if (last && p === last[1] + 1) last[1] = p; else runs.push([p, p]);
     }
     return runs.map(([a, b]) => (a === b ? String(a) : a + "–" + b)).join(", ");
   };
+  /** @param {string} key the act whose outcome is drawn */
   const own = (key) => (ui.outcome && ui.outcome[key]
     ? `<p class="${ui.outcome[key].ok ? "mk-note" : "mk-msg"}" role="${ui.outcome[key].ok ? "status" : "alert"}" data-outcome="${key}">${ui.outcome[key].html}</p>` : "");
   /* a section that holds nothing is not drawn (R20): a read answered empty, or a body that draws nothing, makes no
      section; a read still pending or failed is drawn as such */
+  /**
+   * @param {string} titleKey a word key, the section's title
+   * @param r the read, or its name in the screen's data
+   * @param inner what draws its body
+   * @param [opts] the section's options, for the kit
+   */
   const secOf = (titleKey, r, inner, opts) => {
     const read = typeof r === "string" ? d[r] : r;
     if (read && read.state === "empty") return "";
@@ -146,21 +169,41 @@ function render(cs, view) {
   /* R65, R66: a copy that came as a set of files lists more than one entry of `documents` in its provenance register */
   const isSet = regDocs.length > 1;
   const locator = doc && doc.source ? String(doc.source.locator || "") : "";
+  /** @type {string[]} */
   const out = [];
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const T = (k, f) => view.parts.plain(cs, k, f);
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const W = (k, f) => cs.w(k, f);
   /* C81: the shell's phone grid places a row's act by its position (the text beside the first part, the act below it); a row drawn with an empty
      first part leaves no first element, so its act took the text's column and was squeezed to its own width, cut at the screen's edge. A row
      that has an act is given a first part that draws nothing. */
+  /**
+   * @param {string} a the row's first part, as HTML
+   * @param b the row's text
+   * @param [c] its act
+   * @param [meta] its meta line, for the kit
+   */
   const rowOf = (a, b, c, meta) => cs.row(a === "" && c ? '<span aria-hidden="true"></span>' : a, b, c, meta);
   /* C94 (interface-shell R111): a member the record names is drawn by her handle (`cs.memberName`, the founder included), an id with no handle known
      by the kit's plain word, never the id; the module's own `who` only where the kit does not hold the function */
+  /** @param {unknown} x a member, as a read answers her */
   const who = (x) => {
     const id = x && typeof x === "object" ? x : String(x == null ? "" : x).replace(/^(member:|token:)/, "");
     if (id === "") return "";
     return typeof cs.memberName === "function" ? cs.memberName(id) : view.parts.who(cs, x);
   };
   /* R6, R65: a moment with its time of day, through `time.at` ({date} by `cs.date`, {time} through `time.clock`, 12 hours) */
+  /**
+   * @param {unknown} iso the moment, as its read answers it
+   * @returns {string}
+   */
   const at = (iso) => {
     const t = new Date(String(iso || ""));
     if (!iso || isNaN(t.getTime())) return "";
@@ -168,15 +211,19 @@ function render(cs, view) {
     const clock = W("time.clock", { hour: String(h % 12 === 0 ? 12 : h % 12), minute: String(t.getMinutes()).padStart(2, "0"), ampm: { html: W(h < 12 ? "time.am" : "time.pm") } });
     return W("time.at", { date: { html: cs.date(String(iso), { year: true }) }, time: { html: clock } });
   };
+  /** @param {unknown} iso the day, as its read answers it */
   const dayOf = (iso) => (iso ? cs.date(String(iso), { year: true }) : "");
+  /** @param {unknown} raw the reason, as its read answers it */
   const undetermined = (raw) => W("state.undetermined", { reason: raw ? { html: `<span class="id">${cs.esc(String(raw))}</span>` } : "" });
+  /** @param {unknown} h a digest, as its read answers it */
   const shortOf = (h) => String(h).slice(0, 8) + "…" + String(h).slice(-4);
   const text = d.capture && d.capture.state === "ok" ? String(d.capture.value["bundle.md"] || "") : "";
   /* a member's firsthand observation (provenance's `op=testify`): her words, never an address to watch */
   const testimony = /Authored through op=testify/.test(text);
   const outside = /^https?:\/\//i.test(locator);
   /* R32, R39: the document's own title, never the address's last segment nor its id */
-  const slug = outside ? decodeURIComponent(String(locator.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "")) : "";
+  /* split always hands back a first element: the `?? ""` is never reached */
+  const slug = outside ? decodeURIComponent(String((locator.split(/[?#]/)[0] ?? "").replace(/\/+$/, "").split("/").pop() || "")) : "";
   /* the head is set below, once the reading is known: the record's one rule for a document's name (R3, C25) */
   out.push(cs.title(T("state.undetermined", { reason: "" }), { thing: "document" }));
   if (!doc) { out.push(cs.state("capture", view, () => "")); return out.join(""); }
@@ -263,6 +310,7 @@ function render(cs, view) {
      "(multipart)" final whose bytes now detect) offers "Read it" instead; a text reading with `more` is being read and is never drawn as complete. */
   const rdObj = rv0 && rv0.reading && typeof rv0.reading === "object" ? rv0.reading : null;
   const cellsHeld = !!rdObj && Array.isArray(rdObj.cells_held) && rdObj.cells_held.some((n) => typeof n === "string" && n !== "");
+  /** @param {string} k the flag's name */
   const flagOf = (k) => !!rv0 && (rv0[k] === true || (!!rdObj && rdObj[k] === true));
   const failure = rv0 ? String((rdObj && rdObj.failure) || rv0.failure || "") : "";
   const isMore = flagOf("more"), isRepairable = flagOf("repairable");
@@ -286,21 +334,26 @@ function render(cs, view) {
     });
   }
   /* R96 (C17; reading-pipeline R35): the reading counts its words, `words_read` of `words_total`; drawn only when it states both */
+  /** @param {string} k the count's name */
   const wordsOf = (k) => { const v = rv0 ? (rv0[k] !== undefined ? rv0[k] : rv0.reading && typeof rv0.reading === "object" ? rv0.reading[k] : undefined) : undefined; return Number.isInteger(v) && v >= 0 ? v : null; };
   const wRead = wordsOf("words_read"), wTotal = wordsOf("words_total");
   /* G13 (R96; extraction R90): a text read in pieces states how far, `read_through` of `total` (bytes of text); the words of the first piece are not the capture's */
   const numOf0 = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
   const readThrough = rv0 ? numOf0(rv0.read_through) : null, readTotal = rv0 ? numOf0(rv0.total) : null;
   /* a size as the original-file card draws it (`size.*`) */
+  /** @param {number} n a size in bytes */
   const sizeWord = (n) => (n < 1024 ? T("size.small") : n >= 1073741824 ? T("size.gb", { n: (n / 1073741824).toFixed(1) })
     : n >= 1048576 ? T("size.mb", { n: (n / 1048576).toFixed(1) }) : T("size.kb", { n: String(Math.round(n / 1024)) }));
   /* R96 (fix round 10, causes 1, 2a; K5055): what a stored statement says is decided by the reading's OWN reason and figures (`reason`, `size`, `bound`, `name`/`metric`), never by the
      stored size of the file (`bytes`, the register's, which measures nothing that was refused). A figure is drawn in the unit it measures: bytes as `size.*`, and, where the size and the
      limit would print alike after rounding, as the exact count; a row, column, cell or object count as the exact count (its unit word is the row owed
      `screen.document.reading.unit.<metric>`, drawn when held, else the count alone). */
+  /** @param {number} n a count */
   const grouped = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  /** @param {string} k the stated field's name */
   const statedOf = (k) => (rdObj && rdObj[k] !== undefined ? rdObj[k] : rv0 ? rv0[k] : undefined);
   const stateReason = typeof statedOf("reason") === "string" ? String(statedOf("reason")) : "";
+  /** @param {string} k the stated figure's name */
   const statedFig = (k) => (Number.isFinite(statedOf(k)) && statedOf(k) >= 0 ? Number(statedOf(k)) : null);
   const metricOf = (() => {
     const m = String(statedOf("metric") || statedOf("unit") || "").toLowerCase();
@@ -309,6 +362,10 @@ function render(cs, view) {
     /* DEC-432 (B60): the `_chars` metrics (`text_chars`, `chars`) are the design's one unit `characters` */
     return /bytes?$/.test(pick) ? "bytes" : /(^|_)chars$|^characters$/.test(pick) ? "characters" : pick;
   })();
+  /**
+   * @param {number} n the figure
+   * @param {boolean} alike whether the size and the limit print alike after rounding
+   */
   const figure = (n, alike) => {
     if (metricOf === "bytes" && !alike) return sizeWord(n);
     const unit = metricOf === "bytes" ? "screen.document.reading.unit.bytes" : "screen.document.reading.unit." + metricOf;
@@ -322,11 +379,13 @@ function render(cs, view) {
   const pagesPending = shownPages.state === "loading", pagesFailed = shownPages.failed;
   const unitsCut = shownPages.more;
   /* a row of the design (DEC-418) when the words list holds it, else the nearest held row stands in (the row owed is named in the job record) */
+  /** @param {string} key a word key */
   const heldWord = (key) => cs.w(key) !== key;
   /* R3, C25 (screens-intake R54; acquisition R98): ONE rule for a document's name, the one the capture screen follows: its own title (the reading's
      `title` once read, else the title the capture's document states), else its file name (an upload's own, or the name its source states, never
      the file part of an address unless the source states that very name), else its host and the day captured (`document.untitled.web`, never the
      host alone); a record id is never a name (R39) */
+  /** @param {unknown} t a title, as its read answers it */
   const clean = (t) => (typeof t === "string" ? t.replace(/\s+/g, " ").trim().slice(0, 200) : "");
   const reg0 = regDocs[0] || {};
   const statedFile = clean(reg0.capture && reg0.capture.file_name) || clean(reg0.name_stated && reg0.name_stated.text);
@@ -342,15 +401,18 @@ function render(cs, view) {
   /* R131: the closed list of the kinds a unit names (reading-pipeline R47); `content.part_kind.<kind>` is the word of each */
   const PART_KINDS = ["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
   const UNREAD_KINDS = ["rtf", "email", "legacy_word", "legacy_excel", "legacy_powerpoint", "legacy_office", "tiff", "gif", "webp", "heic", "avif", "bmp", "jp2", "ico"];
+  /** @type {{ [type: string]: string }} */
   const KIND_OF_TYPE = { "text/rtf": "rtf", "application/rtf": "rtf", "message/rfc822": "email", "application/msword": "legacy_word", "application/vnd.ms-excel": "legacy_excel",
     "application/vnd.ms-powerpoint": "legacy_powerpoint", "image/tiff": "tiff", "image/gif": "gif", "image/webp": "webp", "image/heic": "heic", "image/heif": "heic",
     "image/avif": "avif", "image/bmp": "bmp", "image/x-ms-bmp": "bmp", "image/jp2": "jp2", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico" };
+  /** @type {{ [ext: string]: string }} */
   const KIND_OF_EXT = { rtf: "rtf", eml: "email", msg: "email", doc: "legacy_word", xls: "legacy_excel", ppt: "legacy_powerpoint", tif: "tiff", tiff: "tiff", gif: "gif",
     webp: "webp", heic: "heic", heif: "heic", avif: "avif", bmp: "bmp", jp2: "jp2", ico: "ico" };
   const recordKind = (() => {
     const prof = reg0.profile && typeof reg0.profile === "object" ? reg0.profile : {};
     const fmt = String((prof.format && typeof prof.format === "object" ? prof.format.format : prof.format) || "").toLowerCase();
-    const type = String(prof.source_content_type || prof.content_type || "").toLowerCase().split(";")[0].trim();
+    /* split always hands back a first element: the `?? ""` is never reached */
+    const type = (String(prof.source_content_type || prof.content_type || "").toLowerCase().split(";")[0] ?? "").trim();
     const ext = (/\.([a-z0-9]+)$/.exec(String(reg0.file || (reg0.capture && reg0.capture.file_name) || "").toLowerCase()) || [])[1] || "";
     if (KIND_OF_TYPE[type]) return KIND_OF_TYPE[type];
     if (UNREAD_KINDS.includes(fmt)) return fmt;
@@ -361,6 +423,7 @@ function render(cs, view) {
   const basisOf = rdObj && typeof rdObj.basis === "string" ? rdObj.basis.trim() : "";
   /* "RTF is not read yet", "email is not read yet", "legacy Word is not read yet", "(type) is not read yet": the key of the kind when the words list holds it, else the
      sentence the reading itself states (the same words, the plane's), else nothing: never a raw key and never a sentence of this module's own */
+  /** @param {string} k the kind no reader opens */
   const unreadSaid = (k) => {
     if (k === "undetermined") return basisOf ? cs.esc(basisOf) : "";
     const key = UNREAD_KINDS.includes(k) ? "reading-pipeline.index.unsupported_" + k : "reading-pipeline.index.unsupported_kind";
@@ -451,6 +514,7 @@ function render(cs, view) {
     const notWalked = sup && typeof sup.not_walked === "string" ? sup.not_walked : "";
     if (Number.isFinite(kept) && (skipped > 0 || notWalked)) {
       const total = Number.isFinite(Number(sup.total)) ? Number(sup.total) : kept + (Number.isFinite(skipped) ? skipped : 0);
+      /** @type {{ [kind: string]: { n: number, cap: unknown } }} */
       const why = {};
       for (const r of Array.isArray(sup.reasons) ? sup.reasons : []) {
         if (!r || typeof r !== "object") continue;
@@ -459,8 +523,9 @@ function render(cs, view) {
         why[kind] = why[kind] || { n: 0, cap: kind === "cap" ? r.limit : 0 };
         why[kind].n += n;
       }
+      /* the filter keeps only the kinds `why` holds: the `?.` never stops short */
       const lines = ["cap", "toolarge", "unavailable"].filter((k) => why[k])
-        .map((k) => `<p class="mk-small muted" data-supporting-why="${k}">${cs.w("screen.capture.supporting." + k, { n: String(why[k].n), cap: String(why[k].cap) })}</p>`).join("");
+        .map((k) => `<p class="mk-small muted" data-supporting-why="${k}">${cs.w("screen.capture.supporting." + k, { n: String(why[k]?.n), cap: String(why[k]?.cap) })}</p>`).join("");
       const stopped = notWalked ? (/^(TOO_LARGE_TO_PARSE|PRIMARY_TOO_LARGE)$/.test(notWalked) ? "toolarge" : notWalked === "RENDER_PENDING" ? "pending" : "unavailable") : "";
       out.push(`<div class="mk-note" role="status" data-supporting="1">${skipped > 0 ? `<p>${cs.w("screen.capture.supporting.kept", { kept: String(kept), total: String(total) })}</p>` : ""}${lines}`
         + (stopped ? `<p class="mk-small muted" data-supporting-notwalked="${stopped}">${cs.w("screen.document.supporting.notwalked." + stopped)}</p>` : "") + "</div>");
