@@ -95,10 +95,11 @@ const get = (v, ...path) => {
 /** `v?.a`: undefined from null or undefined, else `v.a` as `get` reads it. @param {unknown} v @param {string} member
  *  @returns {unknown} */
 const maybe = (v, member) => (v === null || v === undefined ? undefined : get(v, member));
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list an answer holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** A list the code below calls a list's method on or reads the length of; anything else throws a TypeError, as calling
- *  it did. @param {unknown} v @param {string} what @returns {unknown[]} */
+ *  it did. @param {unknown} v @param {string} what @returns {Listed} */
 const list = (v, what) => {
   if (!isList(v)) throw new TypeError(`${what} is not a list`);
   return v;

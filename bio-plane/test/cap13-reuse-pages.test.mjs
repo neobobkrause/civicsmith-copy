@@ -74,10 +74,11 @@ const get = (v, ...path) => {
 /** `v?.a`: undefined from null or undefined, else `v.a` as `get` reads it. @param {unknown} v @param {string} member
  *  @returns {unknown} */
 const maybe = (v, member) => (v === null || v === undefined ? undefined : get(v, member));
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list an answer holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** A list the code below calls `find` or `filter` on; anything else throws a TypeError, as calling it did.
- *  @param {unknown} v @param {string} what @returns {unknown[]} */
+ *  @param {unknown} v @param {string} what @returns {Listed} */
 const list = (v, what) => {
   if (!isList(v)) throw new TypeError(`${what} is not a list`);
   return v;
@@ -178,9 +179,8 @@ const partFor = (res, p) => list(get(res, "subresources") || [], "res.subresourc
 const whyNot = (res, p) => list((get(res, "snapshot") && get(res, "snapshot", "reuse") && get(res, "snapshot", "reuse", "not_reused")) || [], "res.snapshot.reuse.not_reused")
   .filter((n) => new URL(String(get(n, "url"))).pathname === p).map((n) => get(n, "why"));
 
-/** @type {{getDurableObjectNamespace(bindingName: string, workerName?: string): Promise<unknown>}} */
-const namespaces = mf;
-const ns = await namespaces.getDurableObjectNamespace("STORE");
+/** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+const ns = await mf.getDurableObjectNamespace("STORE");
 if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
 const stub = ns.get(ns.idFromName("bio"));
 /** @param {string} path @param {unknown} [body] */

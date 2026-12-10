@@ -59,10 +59,11 @@ const get = (v, ...path) => {
   }
   return at;
 };
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list an answer holds, its elements read member by member. @typedef {readonly unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
 const isList = (v) => Array.isArray(v);
 /** A list the code below calls `filter` on or reads `length` of; anything else throws a TypeError, as calling it did.
- *  @param {unknown} v @param {string} what @returns {unknown[]} */
+ *  @param {unknown} v @param {string} what @returns {Listed} */
 const list = (v, what) => {
   if (!isList(v)) throw new TypeError(`${what}.filter is not a function`);
   return v;
@@ -156,9 +157,8 @@ t("and names its capture", /^[0-9a-f]{64}$/.test(String(SHA || "")), true);
 
 /* The same store the op wrote, reached directly only to SEED the two other
    targets' captures at dates relative to the page's own retrieval instant. */
-/** @type {{getDurableObjectNamespace(bindingName: string, workerName?: string): Promise<unknown>}} */
-const namespaces = mf;
-const ns = await namespaces.getDurableObjectNamespace("STORE");
+/** @type {unknown} Miniflare's answer, whose kind its description leaves unresolved: guarded below */
+const ns = await mf.getDurableObjectNamespace("STORE");
 if (!isNamespace(ns)) throw new TypeError("ns.idFromName is not a function");
 const st = ns.get(ns.idFromName("bio"));
 /** @param {string} path @param {unknown} [body] */
@@ -183,7 +183,6 @@ await call("/recordcapturedlocator", { address: C_URL, addressNorm: normalizeAdd
 const res = await (await mf.dispatchFetch(`http://x/api/?op=links&capture=${SHA}`, { headers: MEMBER })).json();
 t("op=links resolves through the surface the UI reads", get(res, "ok"), true);
 const deferred = list(get(res, "links") || [], "res.links").filter((l) => get(l, "resolution") !== "anchor" && get(l, "resolution") !== "intra");
-/** @type {{[address: string]: unknown}} */
 const by = Object.fromEntries(deferred.map((l) => [String(get(l, "address_norm")), l]));
 const self = by[normalizeAddress(CAL)], churned = by[normalizeAddress(B_URL)], same = by[normalizeAddress(C_URL)];
 console.log(`  (corpus: ${list(get(res, "links") || [], "res.links").length} links; tally ${JSON.stringify(get(res, "tally"))}; verdicts ${JSON.stringify(get(res, "verdicts"))})`);
