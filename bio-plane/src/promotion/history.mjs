@@ -122,10 +122,11 @@ export const MECHANICAL_APPEND_FILES = ["data/changes.json", "data/provenance.js
 /* Held in a Map, in the order the paths were first written: a front matter key is a name (record-grammar's grammar),
    never an index, so the order is the one an object's keys gave; `__proto__` is skipped, as writing it on an object
    never made a key. */
-/** @param {unknown} fm @returns {Map<string, string>} */
+/* A value record-grammar's `canonicalJson` writes no text for (as `JSON.stringify` writes none) is held as undefined. */
+/** @param {unknown} fm @returns {Map<string, string | undefined>} */
 function flattenFm(fm) {
-  const out = new Map(/** @type {[string, string][]} */ ([]));
-  /** @param {string} k @param {string} v */
+  const out = new Map(/** @type {[string, string | undefined][]} */ ([]));
+  /** @param {string} k @param {string | undefined} v */
   const put = (k, v) => { if (k !== "__proto__") out.set(k, v); };
   if (!isRecord(fm)) return out;
   for (const [k, v] of Object.entries(fm)) {

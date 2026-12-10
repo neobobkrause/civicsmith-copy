@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, promotionOps } from "../../../src/promotion/index.mjs";
 import { makePromotion, doc, T0 } from "./fixtures.mjs";
+/** @import { DeclaredOp } from "../../../src/promotion/index.mjs" */
 /** @typedef {Record<string, unknown>} Fields an op's fields, as the declaration's check gives them */
 /* an origin project that ann has joined, minted afresh in each owner the arm is asked of */
 const mkOrigin = async () => {
@@ -45,12 +46,12 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async
 };
 
 test("R60 promotion declares reopen: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "reopen", declaration: DECLARED_OPS["reopen"], call: mk("reopen", {"viewer":"member:ann","author":"member:ann"}),
+  await declaredOpHolds({ op: "reopen", declaration: declared(DECLARED_OPS["reopen"]), call: mk("reopen", {"viewer":"member:ann","author":"member:ann"}),
     refusedNaming: named({"target":["NO_TARGET"],"reason":["NO_REASON"]}) });
 });
 
 test("R60 promotion declares projectfork: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectfork", declaration: DECLARED_OPS["projectfork"], call: mk("projectfork", {"viewer":"member:ann","by":"ann"}, async () => (mkOrigin()), null, (fields, env) => (("projectId" in fields ? { ...fields, projectId: typeof env === "object" && env !== null && "origin" in env ? env.origin : undefined } : fields))),
+  await declaredOpHolds({ op: "projectfork", declaration: declared(DECLARED_OPS["projectfork"]), call: mk("projectfork", {"viewer":"member:ann","by":"ann"}, async () => (mkOrigin()), null, (fields, env) => (("projectId" in fields ? { ...fields, projectId: typeof env === "object" && env !== null && "origin" in env ? env.origin : undefined } : fields))),
     refusedNaming: named({"projectId":["NO_SUCH_PROJECT"],"title":["NO_TITLE"]}), values: { projectId: "origin", title: "The fork" }, outside: ["newId"] });
 });
 
@@ -60,15 +61,20 @@ const promotePackage = (over = {}) => ({ snapKey: "o", meta: {}, files: [{ path:
 
 /* a creation mints its project id afresh in each store (the random suffix), so "the op dropped the field" is judged on the answer
    without its minted id and digest: the outcome, owner and visibility must still be the same */
-/** @param {Readonly<Record<string, unknown>>} x @param {Readonly<Record<string, unknown>>} y @returns {boolean} */
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isAnswer = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} x @param {unknown} y @returns {boolean} */
 const sameExceptMinted = (x, y) => {
   /** @param {Readonly<Record<string, unknown>>} answer */
   const strip = ({ bundleId, bundleSha, ...rest }) => rest;
-  return JSON.stringify(strip(x)) === JSON.stringify(strip(y));
+  return isAnswer(x) && isAnswer(y) && JSON.stringify(strip(x)) === JSON.stringify(strip(y));
 };
+/* a row of DECLARED_OPS as test-support's `declaredOpHolds` takes a declaration: the row's own values, its lists copied */
+/** @param {DeclaredOp} d */
+const declared = (d) => ({ ...d, classes: [...d.classes], fields: { accepts: [...d.fields.accepts], requires: [...d.fields.requires] } });
 
 test("R61 promotion declares promote: its requires alone raise no refusal naming a declared field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
   const base = promotePackage();
-  await declaredOpHolds({ op: "promote", declaration: DECLARED_OPS["promote"], call: mk("promote", {"viewer":"member:ann"}),
+  await declaredOpHolds({ op: "promote", declaration: declared(DECLARED_OPS["promote"]), call: mk("promote", {"viewer":"member:ann"}),
     values: { files: base.files, meta: base.meta, snapKey: base.snapKey }, outside: ["undeclared_field_promote"], same: sameExceptMinted });
 });
