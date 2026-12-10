@@ -40,8 +40,9 @@ import { fileURLToPath } from "node:url";
 import { statSync, existsSync } from "node:fs";
 import { generate as sheetGenerate, truthOf as sheetTruthOf } from "../../../sheetgen.mjs";   /* test-support's seeded generator (G123d, G123e): the harness writes no sheet of its own */
 import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
-/** @import { SheetRecipe, SheetTruth, Mark } from "../../../sheetgen.mjs" */
+/** @import { SheetRecipe, SheetTruth } from "../../../sheetgen.mjs" */
 /** @import { EvidenceBytes } from "../../../../src/record-core/index.mjs" */
+/** @import { UploadDocument } from "../../../../src/capture/index.mjs" */
 /** @import { Completeness, HeldCells } from "../../../../src/extraction/index.mjs" */
 /** @import { SqlValue, FixtureRow } from "../fixture.mjs" */
 
@@ -68,7 +69,7 @@ import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
  */
 /**
  * What one run feeds and asks (see SPEC in the header).
- * @typedef {{doc: ShapeDoc, feed?: string, fault?: {remote?: boolean} | null, keepLater?: string, maxTicks?: number, search?: string[],
+ * @typedef {{doc: ShapeDoc, feed?: string, fault?: {remote?: boolean} | null, keepLater?: string, maxTicks?: number, search?: readonly (string | null)[] | undefined,
  *   marks?: string[], noReading?: boolean, project?: boolean, ops?: ShapeOp[], opsAfter?: ShapeOp[], readingEachTick?: boolean,
  *   cellsOf?: boolean, cellRanges?: boolean, readingFor?: boolean, pageAll?: boolean, profileFirstTick?: string, faults?: ShapeFaults}} ShapeSpec
  */
@@ -123,6 +124,11 @@ import { g44Plan, xlsxFile, odsFile, bytesOfStream } from "./g44-gen.mjs";
 /** One line the child writes. @typedef {ErrorEvent | FedEvent | OpEvent | TickEvent | DoneEvent | CellsEvent | RangesEvent | StageEvent | ReadingEvent | PagesEvent} ShapeEvent */
 /** A request to the object's door, as a `Request` takes it (the harness sends a method and a body).
  *  @typedef {{method: string, body?: string, headers?: Record<string, string>, signal?: AbortSignal, redirect?: string}} StubInit */
+/** The document the child builds for a file held directly (no upload): as the capture screen's, with no parts.
+ *  @typedef {{file: string, locator: string, retrieved: string, profile: {format: {format: string, confidence: string, signals: string[]}},
+ *    authority_state: string, authority_basis: string, origin: {kind: string},
+ *    capture: {sha256: string, bytes: number, content_type: string, method: string, grade: string, actor_class: string, encoding: string},
+ *    parts?: {sha256: string, file: string, bytes: number}[]}} HeldDocument */
 /** The garbage collections of one tick, from `--trace-gc`. @typedef {{scavenges: number, markCompacts: number, ms: number}} GcTick */
 /**
  * One run, as `shapeRun` answers it (see USE in the header).
@@ -186,10 +192,11 @@ export const csvDoc = (bytes) => ({ kind: "csv", bytes, name: "table.csv", type:
  * @returns {Promise<ShapeDoc>}
  */
 export const sheetDoc = async (recipe) => {
-  /** a mark's row by its text, as `Object.fromEntries` keys it (a null text is the key "null") @param {Mark} m @returns {[string, number]} */
-  const markEntry = (m) => [String(m.text), m.row];
   const g = sheetGenerate(recipe), t = g.truth; let n = 0; for await (const c of g.chunks()) n += c.length;
-  return { kind: "gensheet", recipe, bytes: n, name: `table.${g.ext}`, type: g.type, marks: t.marks.map((m) => m.text), markRows: Object.fromEntries(t.marks.map(markEntry)), lastRow: t.fileRows, headerRows: t.headerRows };
+  /** @type {{[mark: string]: number}} each mark's row by its text (a null text is the key "null"), a later mark of the same text over an earlier */
+  const markRows = {};
+  for (const m of t.marks) markRows[String(m.text)] = m.row;
+  return { kind: "gensheet", recipe, bytes: n, name: `table.${g.ext}`, type: g.type, marks: t.marks.map((m) => m.text), markRows, lastRow: t.fileRows, headerRows: t.headerRows };
 };
 /** @param {number} rows @returns {Promise<ShapeDoc>} */
 export const xlsxRowsDoc = (rows) => sheetDoc({ kind: "xlsx", seed: `hx${rows}`, size: { rows, cols: 3 }, header: "one", types: ["text", "integer", "text"] });
@@ -329,7 +336,7 @@ async function child(spec) {
     /** @param {FixtureRow[]} rows */
     const cur = (rows) => { let i = 0;
       /** @type {ReturnType<typeof raw>} the fixture's cursor, as `raw` answers it */
-      const k = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; }, [Symbol.iterator]() { return k; },
+      const k = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; }, [Symbol.iterator]() { return { next() { return k.next(); } }; },
       toArray() { const o = rows.slice(i); i = rows.length; return o; }, one() { const r = k.toArray(); if (r.length !== 1) throw new Error(`expected one row, got ${r.length}`); return r[0]; } }; return k; };
     sqlApi.exec = /** @param {string} q @param {...(SqlValue | boolean | undefined)} a */ (q, ...a) => {
       if (faults.deadCtx.has(c)) throw new Error("the object was killed");
@@ -393,8 +400,8 @@ async function child(spec) {
   let sha;
   /** @type {number} */
   let bytes;
-  /** The document filed: the one the upload answered, or the one built here for a held file.
-   *  @type {{file: string, locator: string, parts?: {sha256: string, file: string, bytes: number}[], profile?: {format?: unknown}, [member: string]: unknown}} */
+  /** The document filed: the one the upload answered (capture's), or the one built here for a held file.
+   *  @type {UploadDocument | HeldDocument} */
   let document;
   let keepPending = false, uploadMs = 0, parts = 1;
   const t0 = Date.now();
@@ -410,7 +417,7 @@ async function child(spec) {
   } else {
     const up = await captureOf(ctx).uploadCapture({ bytes: source, statement: "the shape harness's file", name: doc.name, type: doc.type, by: "member:ann", boundMs: 1 });
     if (!up || up.ok !== true) { emit({ ev: "error", message: "the upload was refused: " + JSON.stringify(up).slice(0, 300) }); process.exit(4); }
-    sha = up.capture.sha256; bytes = up.capture.bytes; document = up.document; keepPending = up.keep_pending === true; parts = (document.parts || []).length || 1;
+    sha = up.capture.sha256; bytes = up.capture.bytes; document = must(up.document, "parts"); keepPending = up.keep_pending === true; parts = (document.parts || []).length || 1;
   }
   uploadMs = Date.now() - t0; gate.refuse = false;
   const now = "2026-10-22T00:00:00Z", title = doc.name;
@@ -577,9 +584,10 @@ async function child(spec) {
   const last = sql(`SELECT seq, ref, extent, substr(text,1,60) AS text FROM capture_text WHERE capture_sha=? ORDER BY seq DESC LIMIT 1`, sha)[0] || null;
   /** @type {{[term: string]: SearchSeen}} */
   const search = {};
-  for (const term of spec.search || []) {
+  for (const mark of spec.search || []) {
+    const term = String(mark);   /* a document's mark may be null (sheetgen's): it keys, is asked and is looked for as the text "null", as it was */
     try { const r = await call(`http://do/search?q=${encodeURIComponent("passage:" + term)}&viewer=${encodeURIComponent("class:admin")}&limit=5`, { method: "POST", body: "null" });
-          const j = await r.json(); const res = at(j, "result") || {}; search[term] = { status: r.status, total: at(res, "total") ?? null, hits: Array.isArray(at(res, "hits")) ? listOf(at(res, "hits")).length : null, first: at(res, "hits") && at(res, "hits", "0") ? { raw: JSON.stringify(at(res, "hits", "0")).slice(0, 900), bundle: at(res, "hits", "0", "bundle_id"), snippet: JSON.stringify(at(res, "hits", "0")).includes(term) ? term : (JSON.stringify(at(res, "hits", "0")).match(/ENDMARKER|FIRSTROWMARK|MIDROWMARK|LASTROWMARK/)?.[0] ?? null) } : null }; }
+          const j = await r.json(); const res = at(j, "result") || {}; search[term] = { status: r.status, total: at(res, "total") ?? null, hits: Array.isArray(at(res, "hits")) ? listOf(at(res, "hits")).length : null, first: at(res, "hits") && at(res, "hits", "0") ? { raw: JSON.stringify(at(res, "hits", "0")).slice(0, 900), bundle: at(res, "hits", "0", "bundle_id"), snippet: JSON.stringify(at(res, "hits", "0")).includes(term) ? mark : (JSON.stringify(at(res, "hits", "0")).match(/ENDMARKER|FIRSTROWMARK|MIDROWMARK|LASTROWMARK/)?.[0] ?? null) } : null }; }
     catch (e) { search[term] = { error: String(at(e, "message") || e).slice(0, 200) }; }
   }
   emit({ ev: "done", ticks: n, totalMs: Date.now() - T0, left: open().map((r) => must(r, "kind").kind), rows: rows(), units: units(), state, extents, last, found, markExtents, search, largest: largest(true), gen,
@@ -619,7 +627,9 @@ async function child(spec) {
     const edge = blocks.length >= 2 ? must(blocks[Math.floor((blocks.length - 1) / 2)], "1")[1] : null;
     const boundRows = Math.min(gen.lastRow, Math.ceil(CELLS_RANGE_MAX / width) * 2 + 10);
     /** @type {{[label: string]: [number, number]}} */
-    const wanted = edge ? { last: [gen.lastRow, gen.lastRow], edge: [edge - 2, edge + 3], bound: [1, boundRows] } : { last: [gen.lastRow, gen.lastRow], bound: [1, boundRows] };
+    const wanted = { last: [gen.lastRow, gen.lastRow] };
+    if (edge) wanted.edge = [edge - 2, edge + 3];
+    wanted.bound = [1, boundRows];
     /** @type {{[label: string]: RangeSeen}} */
     const ranges = {};
     for (const [label, [from, to]] of Object.entries(wanted)) {
@@ -650,7 +660,9 @@ async function child(spec) {
     try {
       const { contentOf } = await import("../../../../src/content/index.mjs"), content = contentOf(unstated(ctx)), last = String.fromCharCode(64 + width);
       /** @type {{[label: string]: [number, number]}} */
-      const citeOf = edge ? { edge: [edge - 2, edge + 3], bound: [1, boundRows] } : { bound: [1, boundRows] };
+      const citeOf = {};
+      if (edge) citeOf.edge = [edge - 2, edge + 3];
+      citeOf.bound = [1, boundRows];
       for (const [label, [from, to]] of Object.entries(citeOf)) {
         const m = content.contentMint({ bundleId: id, extent: { kind: "sheet-range", sheet, range: `A${from}:${last}${to}` }, mintedBy: "member:ann", viewer: "member:ann", at: now });
         if (!m || m.ok !== true) { cited[label] = { error: "the range was not citable: " + JSON.stringify(m).slice(0, 200) }; continue; }

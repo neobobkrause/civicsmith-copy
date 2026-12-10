@@ -31,11 +31,12 @@ import { MEASURED_CSV_TEXT_BOUND_BYTES } from "../../../../src/csv-reader/index.
  *    readonly code?: number | null | undefined, readonly done: RunDone | null, readonly ticks: readonly RunTick[], readonly cells: RunCells | null,
  *    readonly largestStored: number | null | undefined, readonly overBound: boolean, readonly readingDied?: boolean | undefined}} RunSeen */
 
-/* A stand-in past a stated kind, handed as it is: its kind left unstated until the harness takes what this file hands
-   (ARCH, "A conversion leaves unstated what a provider cannot yet take"). A document's marks (`ShapeDoc.marks`, sheetgen's
-   texts, which may be null) are handed as the run's search terms, which the harness states as texts only. */
-/** @param v */
-const unstated = (v) => v;
+/** The last place the bytes `sig` stand in `b`, or -1 where they stand nowhere, as `Buffer.lastIndexOf` of them answers.
+ *  @param {Uint8Array} b @param {readonly number[]} sig @returns {number} */
+const lastIndexOfBytes = (b, sig) => {
+  for (let i = b.length - sig.length; i >= 0; i--) { let j = 0; while (j < sig.length && b[i + j] === sig[j]) j++; if (j === sig.length) return i; }
+  return -1;
+};
 /** The case a name names, as indexing the cases by it found it; none throws the TypeError calling it did.
  *  @param {G41Cases} cases @param {string} name @param {string} what @returns {() => Promise<G41Case>} */
 const caseOf = (cases, name, what) => {
@@ -80,7 +81,7 @@ export async function declaredSheetBytes(recipe) {
   /** @type {Buffer[]} */
   const parts = []; for await (const c of sheetGenerate(recipe).chunks()) parts.push(Buffer.from(c));
   const b = Buffer.concat(parts);
-  const z64 = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x06, 0x06])), eocd = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const z64 = lastIndexOfBytes(b, [0x50, 0x4b, 0x06, 0x06]), eocd = lastIndexOfBytes(b, [0x50, 0x4b, 0x05, 0x06]);
   let off = z64 >= 0 ? Number(b.readBigUInt64LE(z64 + 48)) : b.readUInt32LE(eocd + 16), total = 0;
   while (off + 46 <= b.length && b.readUInt32LE(off) === 0x02014b50) {
     const nl = b.readUInt16LE(off + 28), xl = b.readUInt16LE(off + 30), cl = b.readUInt16LE(off + 32), name = b.toString("utf8", off + 46, off + 46 + nl);
@@ -97,7 +98,7 @@ export async function declaredSheetBytes(recipe) {
 export async function runRefused(name, { bound }) {
   const { label, doc } = await caseOf(REFUSED_CASES, name, "REFUSED_CASES[name]")();
   const cap = g41Cap(doc.bytes);
-  const r = await shapeRun({ doc, search: unstated(doc.marks), readingEachTick: true, cellsOf: false, maxTicks: 50 }, { capMB: cap });
+  const r = await shapeRun({ doc, search: doc.marks, readingEachTick: true, cellsOf: false, maxTicks: 50 }, { capMB: cap });
   /** @type {string[]} */
   const f = [];
   if (r.died) f.push(`the child died: ${r.error || r.stderr || r.signal || "exit " + r.code}`);
@@ -123,7 +124,7 @@ export async function runRefused(name, { bound }) {
 export async function runCase(name, capOverride = null) {
   const { label, doc } = await caseOf(CASES, name, "CASES[name]")();
   const cap = capOverride ?? g41Cap(doc.bytes);
-  const r = await shapeRun({ doc, search: unstated(doc.marks), readingEachTick: true, cellsOf: true, maxTicks: 600 }, { capMB: cap });
+  const r = await shapeRun({ doc, search: doc.marks, readingEachTick: true, cellsOf: true, maxTicks: 600 }, { capMB: cap });
   return { name, label, cap, r, failed: failures(r, doc.bytes) };
 }
 

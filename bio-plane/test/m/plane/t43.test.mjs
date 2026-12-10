@@ -4,14 +4,10 @@
 import "../../../src/store-assembly/register.mjs";   /* R68: the start's registration before any op table is read */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { storage } from "./fixture.mjs";
 import { SCREEN_REGISTRY } from "../../../src/wizard-scripts/index.mjs";
 
-/** @param {string} rel */
-const fixture = (rel) => new Uint8Array(readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
 const SENTINEL = "sk-ant-SENTINEL-T43-0000";
 
 /* ===== R24 ===== */
