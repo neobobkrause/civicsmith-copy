@@ -11,21 +11,37 @@ import { store } from "./fixture.mjs";
 import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
+/** @import { PlaneHost } from "../../../src/plane/store.mjs" */
+/** @import { PendingHolder, LastRun } from "../../../src/store-assembly/pending.mjs" */
+/** @import { ReadHeldCall, Fields } from "../../../src/extraction/index.mjs" */
 
+/** The fixture's state, a stand-in over node:sqlite, as the Store takes it and hands it to each module's `…Of` (plane's
+ *  `PlaneHost`, which store-assembly leaves unstated). @param {PlaneHost} ctx @returns {PlaneHost} */
+const host = (ctx) => ctx;
+/** A value the code below reads a member of: absent, it throws the `TypeError` reading a member of undefined threw.
+ *  @template T @param {T | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined) throw new TypeError(`Cannot read properties of undefined (${what})`); return v; };
+
+/** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
+/** @returns {Promise<void>} */
 const yields = () => new Promise((r) => setTimeout(r, 1));   /* a turn of the event loop */
+/** What a test drives of its world: the statements it runs, its pending-work holder, its alarm and a digest's reading runs.
+ *  @typedef {{statements: (n: number) => void, jobs: PendingHolder, fire: (at: number) => Promise<unknown>, runs: (d: string) => LastRun[]}} World */
+/** @param {(opts?: ReadHeldCall) => Promise<Fields>} readAnswer the reading owner's double */
 async function world(readAnswer) {
   const x = await store({ env: { CAPTURES: bucketStandIn() } });
   // fixtures-own: synthetic the reader is a driver that runs a stated number of statements in a stated number of stretches; the figure under test is the plane's count of them, not anything the answer says
-  extractionOf(x.ctx).readHeld = readAnswer;
-  x.jobs = pendingOf(x.ctx);
-  x.runs = (d) => x.jobs.ledgerLast({ sha: d }).filter((l) => l.kind === "reading");
-  x.fire = (at) => x.s.onAlarm(at);
-  x.statements = (n) => { for (let i = 0; i < n; i++) x.ctx.storage.sql.exec("SELECT 1 AS one"); };
-  return x;
+  extractionOf(host(x.ctx)).readHeld = readAnswer;
+  const jobs = pendingOf(host(x.ctx));
+  return { ...x, jobs,
+    runs: (/** @type {string} */ d) => jobs.ledgerLast({ sha: d }).filter((l) => l.kind === "reading"),
+    fire: (/** @type {number} */ at) => x.s.onAlarm(at),
+    statements: (/** @type {number} */ n) => { for (let i = 0; i < n; i++) x.ctx.storage.sql.exec("SELECT 1 AS one"); } };
 }
 
 test("R78 R28b: a pass that runs 1,500 statements and never yields states them all, where the lag meter's stretch has nothing to say", async () => {
+  /** @type {World} */
   let x;
   x = await world(async () => { x.statements(1_500); return { ok: true, read: true, counters: { written: 4_096 } }; });
   const d = sha("a pass that never yields");
@@ -33,33 +49,41 @@ test("R78 R28b: a pass that runs 1,500 statements and never yields states them a
   await x.fire(Date.now() + 1_000);
   const [last] = x.runs(d);
   assert.ok(last, "the pass was recorded");
-  assert.ok(Number.isInteger(last.max_run_statements) && last.max_run_statements >= 1_500, `max_run_statements ${last.max_run_statements}`);
+  const most = last.max_run_statements;
+  assert.ok(Number.isInteger(most) && most !== null && most >= 1_500, `max_run_statements ${most}`);
   assert.equal(last.units, 4_096);
 });
 
 test("R78 R28b: a yield ends the count: two stretches of 700 statements with a turn of the event loop between them state 700 and not 1,400", async () => {
+  /** @type {World} */
   let x;
   x = await world(async () => { x.statements(700); await yields(); x.statements(700); return { ok: true, read: true, counters: { written: 1 } }; });
   const d = sha("a pass that yields once");
   x.jobs.registerJob({ kind: "reading", sha: d });
   await x.fire(Date.now() + 1_000);
-  const [last] = x.runs(d);
-  assert.ok(last.max_run_statements >= 700 && last.max_run_statements < 1_000, `max_run_statements ${last.max_run_statements}`);
+  const last = must(x.runs(d)[0], "last");
+  const most = last.max_run_statements;
+  assert.ok(most !== null && most >= 700 && most < 1_000, `max_run_statements ${most}`);   /* none: `null >= 700` is false, as it was */
 });
 
 test("R78 R28b: a row keeps the largest figure over all its runs: a later and smaller pass does not lower it", async () => {
-  let x, pass = 0;
+  /** @type {World} */
+  let x;
+  let pass = 0;
   x = await world(async () => { pass++; x.statements(pass === 1 ? 1_200 : 30); return pass < 3 ? { ok: true, read: false, more: true, counters: { written: pass } } : { ok: true, read: true, counters: { written: 9 } }; });
   const d = sha("a reading of three passes");
   x.jobs.registerJob({ kind: "reading", sha: d });
+  /** @type {Array<number | null | undefined>} each pass's figure, as the row holds it (none: no row) */
   const seen = [];
-  for (let i = 0; i < 3; i++) { await x.fire(Date.now() + 1_000 + i * 7_200_000); seen.push(x.runs(d)[0] && x.runs(d)[0].max_run_statements); }
+  for (let i = 0; i < 3; i++) { await x.fire(Date.now() + 1_000 + i * 7_200_000); const row = x.runs(d)[0]; seen.push(row && must(x.runs(d)[0], "x.runs(d)[0]").max_run_statements); }
   assert.equal(pass, 3, "three passes were made");
-  assert.ok(seen[0] >= 1_200, `the first pass ${seen[0]}`);
-  assert.deepEqual(seen.slice(1).map((v) => v >= seen[0]), [true, true], `the figure after each later and smaller pass: ${JSON.stringify(seen)}`);
+  const first = seen[0];
+  assert.ok(first !== null && first !== undefined && first >= 1_200, `the first pass ${first}`);   /* none: `>= 1_200` is false of null and undefined, as it was */
+  assert.deepEqual(seen.slice(1).map((v) => v !== null && v !== undefined && v >= first), [true, true], `the figure after each later and smaller pass: ${JSON.stringify(seen)}`);
 });
 
 test("R78 R28b (control): a pass that only waits (NO_HOME) states its few statements; a row that ran none is NULL, never zero", async () => {
+  /** @type {World} */
   let x;
   x = await world(async () => ({ ok: true, read: false, why: "NO_HOME" }));
   const d = sha("a capture with no home yet");
@@ -67,10 +91,12 @@ test("R78 R28b (control): a pass that only waits (NO_HOME) states its few statem
   await x.fire(Date.now() + 1_000);
   const [last] = x.runs(d);
   assert.ok(last, "the waiting pass was recorded");
-  assert.ok(last.max_run_statements === null || (last.max_run_statements >= 1 && last.max_run_statements < 100), `a waiting pass ran few statements: ${last.max_run_statements}`);
+  const most = last.max_run_statements;
+  assert.ok(most === null || (most >= 1 && most < 100), `a waiting pass ran few statements: ${most}`);
   /* an unmeasured run: the row noted at its end as `final` states no figure at all */
   const y = await world(async () => ({ ok: true, read: true }));
   const e = sha("a row ended without a run");
   y.ctx.storage.sql.exec(`INSERT INTO keeps_last (sha, kind, outcome, at) VALUES (?, 'reading', 'final', 1)`, e);
-  assert.equal(y.runs(e)[0].max_run_statements, null);
+  assert.equal(must(y.runs(e)[0], "y.runs(e)[0]").max_run_statements, null);
+
 });
