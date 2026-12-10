@@ -355,16 +355,18 @@ async function questionOf(auth, project, question) {
   return id;
 }
 
-/* G60: a member's own revision of her filed document under a snap key the history cannot name (a promotion's `snapKey` is any non-blank string; the history
-   files it writes are named by it, and C-12.2 maps each back to a manifest entry by the stamp's shape). The record keeps it; the case gate, which reads each
-   cited member's image at signing, finds it. The revision carries the document's stored bytes by their address, as the screens carry them. */
+/* G60: a member's own revision of her filed document, under a valid stamp, that carries a history file the manifest does not list (C-12.2 maps each history
+   file back to a manifest entry by any key the manifest lists, record-grammar R65; `_history/stray_unlisted.txt` names none). The record keeps it; the case
+   gate, which reads each cited member's image at signing, finds it. The revision carries the document's stored bytes by their address, as the screens carry them. */
 async function reviseUnnamed(cs, bundle, size) {
   const img = R(await cs.call("image", { query: { id: bundle } }));
   const row = R(await cs.call("list", {})).find((b) => b.bundle_id === bundle);
   assert.ok(row && row.bundle_sha, "the document's head: " + JSON.stringify(row));
   const files = Object.keys(img).filter((k) => !k.startsWith("_history/")).map((path) => ({ path,
     ...(path === "bundle.md" ? { text: img[path] + "\n" } : path.startsWith("snapshots/upload-") ? { blobSha: path.slice(17), sha256: path.slice(17), bytes: size } : { text: img[path] }) }));
-  const done = R(await cs.call("promote", { body: { bundleId: bundle, base: row.bundle_sha, snapKey: "not-a-stamp", meta: { object_type: "information" }, files } }));
+  files.push({ path: "_history/stray_unlisted.txt", text: "A history file the manifest does not list.\n" });
+  const stamp = new Date().toISOString().split(".")[0].replace(/[-:]/g, "") + "Z_" + Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+  const done = R(await cs.call("promote", { body: { bundleId: bundle, base: row.bundle_sha, snapKey: stamp, meta: { object_type: "information" }, files } }));
   assert.equal(done.ok, true, "the revision is kept: " + JSON.stringify(done).slice(0, 400));
 }
 
