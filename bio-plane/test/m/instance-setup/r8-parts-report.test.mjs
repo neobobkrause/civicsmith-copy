@@ -51,12 +51,14 @@ async function counted(more = {}, now = null) {
     paths.push(new URL(req.url).pathname.slice(1) + (req.method === "POST" ? " POST" : "")); return inner.fetch(req, init); } };
   return { w, stub, paths };
 }
+/** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
+const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
 /** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
 const isFields = (v) => typeof v === "object" && v !== null;
-/** The body of a bootstrap answer, its fields (each answer read here is an object of them).
+/** The body of a bootstrap answer whose fields a test reads (each such answer is an object of them).
  *  @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] @returns {Promise<{readonly [field: string]: unknown}>} */
-const ask = async (env, stub, extra = {}) => {
-  const body = (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
+const askFields = async (env, stub, extra = {}) => {
+  const body = await ask(env, stub, extra);
   assert.ok(isFields(body));
   return body;
 };
@@ -67,9 +69,9 @@ test("R104 two bootstrap answers in 10 s ask each fleet binding once; a third a 
   const { stub } = await counted({}, now);
   const f = fleet();
   const env = f.env();
-  const first = await ask(env, stub, { now });
+  const first = await askFields(env, stub, { now });
   now.advance(10 * SECOND);
-  const second = await ask(env, stub, { now });
+  const second = await askFields(env, stub, { now });
   assert.deepEqual(f.calls, { AGENT_WORKER: 1, FILE_SCANNER: 1 }, "red before the fix: 2 each");
   for (const k of ["part_signin", "part_scanner", "part_safe_view"]) assert.equal(second[k], first[k], k);
   assert.deepEqual([first.part_signin, first.part_scanner, first.part_safe_view], [true, true, true]);
@@ -84,8 +86,8 @@ test("R104 a bootstrap that finds the ask still running shares it and starts no 
   const gate = deferred();
   const f = fleet({ gate });
   const env = f.env();
-  const a = ask(env, stub);
-  const b = ask(env, stub);
+  const a = askFields(env, stub);
+  const b = askFields(env, stub);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(f.calls, { AGENT_WORKER: 1, FILE_SCANNER: 1 }, "concurrent callers share one ask");
   assert.ok(gate.release);
@@ -95,7 +97,7 @@ test("R104 a bootstrap that finds the ask still running shares it and starts no 
   assert.deepEqual([y.part_signin, y.part_scanner], [true, true]);
   /* a later one is answered from the kept parts, at once */
   const t0 = Date.now();
-  const later = await ask(env, stub);
+  const later = await askFields(env, stub);
   assert.ok(Date.now() - t0 < 1000, "kept parts are served at once");
   assert.equal(later.part_scanner, true);
 });
@@ -104,13 +106,13 @@ test("R104 the parts of a read given its versions (members=1) are the versions i
   const { stub } = await counted();
   const f = fleet();
   const env = f.env();
-  const withMembers = await ask(env, stub, { members: true });
+  const withMembers = await askFields(env, stub, { members: true });
   const versions = withMembers.memberVersions;
   assert.ok(isFields(versions));   /* the versions asked, by member, read next */
   const scanner = versions["file-scanner"];
   assert.ok(isFields(scanner));
   assert.equal(scanner.state, "SERVING");
-  const plain = await ask(env, stub);
+  const plain = await askFields(env, stub);
   /* members=1 asked the whole fleet itself; the plain read after it asks (once) because that read kept nothing */
   assert.equal(plain.part_scanner, true);
   assert.equal(f.calls.FILE_SCANNER, 2);
@@ -144,7 +146,7 @@ test("R104 bootstrap states fleet;dur (0 when kept) and facts;dur (the store hop
   const ok = await bootstrapOp(new URL("http://x/?op=bootstrap"), env, "fp", { stub, ...io, stateTiming: () => { throw new Error("sink"); } });
   assert.equal(ok.status, 200);
   /* no sink: nothing to call */
-  assert.equal((await ask(env, stub)).ok, true);
+  assert.equal((await askFields(env, stub)).ok, true);
 });
 
 const WORDS = { stamp: "w-1" };
@@ -156,13 +158,13 @@ test("R103 a signed-in caller's bootstrap answers the viewer's language and the 
   assert.equal(w.m.memberLanguageSet({ language: "es", by: "ada" }).ok, true);
   const f = fleet();
   const env = f.env();
-  const before = await ask(env, stub, { caller: { viewer: "ada" } });
+  const before = await askFields(env, stub, { caller: { viewer: "ada" } });
   assert.equal(before.language, "es");
   assert.equal(before.words_version, "w-1");
   assert.deepEqual(paths.filter((p) => p === "bootstrapfacts").length, 1, "one hop for the viewer's keys (the keep's one write is a POST beside it)");
   WORDS.stamp = "w-2";
-  assert.equal((await ask(env, stub, { caller: { viewer: "ada" } })).words_version, "w-2", "an adoption changes the stamp");
-  const none = await ask(env, stub, { caller: { viewer: "ruth" } });
+  assert.equal((await askFields(env, stub, { caller: { viewer: "ada" } })).words_version, "w-2", "an adoption changes the stamp");
+  const none = await askFields(env, stub, { caller: { viewer: "ruth" } });
   assert.equal(none.language, null);
   assert.equal(none.words_version, "w-2");
   /* a member is told none of the seven */
@@ -176,16 +178,16 @@ test("R103 control: without a session neither key is in the answer, whatever the
   w.m.memberLanguageSet({ language: "es", by: "ada" });
   const env = fleet().env();
   for (const caller of [undefined, null, {}, { cls: "probe" }, { viewer: "" }, { viewer: "  " }, { viewer: "class:admin" }, { viewer: 7 }]) {
-    const b = await ask(env, stub, { caller });
+    const b = await askFields(env, stub, { caller });
     for (const k of BOOTSTRAP_VIEWER_KEYS) assert.equal(k in b, false, `${JSON.stringify(caller)} ${k}`);
   }
   assert.equal(paths.includes("bootstrapfacts"), false, "a stranger costs no second hop");
-  const admin = await ask(env, stub, { caller: { cls: "admin" } });
+  const admin = await askFields(env, stub, { caller: { cls: "admin" } });
   for (const k of BOOTSTRAP_FACT_KEYS) assert.ok(k in admin, k);
   for (const k of BOOTSTRAP_VIEWER_KEYS) assert.equal(k in admin, false, k);
   /* an administrator's session is both: the seven and the viewer's two, in one hop */
   paths.length = 0;
-  const both = await ask(env, stub, { caller: { administrator: true, viewer: "ada" } });
+  const both = await askFields(env, stub, { caller: { administrator: true, viewer: "ada" } });
   assert.equal(both.language, "es");
   assert.equal(both.words_version, "w-1");
   for (const k of BOOTSTRAP_FACT_KEYS) assert.ok(k in both, k);
@@ -193,16 +195,16 @@ test("R103 control: without a session neither key is in the answer, whatever the
   /* a stamp that cannot be read, or a store route that does not answer, is null: never omitted, never guessed */
   const broken = await counted({ translations: { registerMemberLanguageRead: () => registered, wordsVersion() { throw new Error("no"); } } });
   broken.w.m.memberLanguageSet({ language: "es", by: "ada" });
-  const b = await ask(env, broken.stub, { caller: { viewer: "ada" } });
+  const b = await askFields(env, broken.stub, { caller: { viewer: "ada" } });
   assert.deepEqual([b.language, b.words_version], ["es", null]);
   const silentFacts = stubOver(broken.w.m, { bootstrap: () => storeAnswer }, { silent: ["bootstrapfacts"] });
-  const c = await ask(env, silentFacts, { caller: { viewer: "ada" } });
+  const c = await askFields(env, silentFacts, { caller: { viewer: "ada" } });
   assert.deepEqual([c.language, c.words_version], [null, null]);
   /* the store's own bootstrap answer sets neither key */
   const lying = stubOver(w.m, { bootstrap: () => ({ ...storeAnswer, language: "xx", words_version: "lie" }) });
-  const d = await ask(env, lying, { caller: { viewer: "ruth" } });
+  const d = await askFields(env, lying, { caller: { viewer: "ruth" } });
   assert.deepEqual([d.language, d.words_version], [null, "w-1"]);
-  const e = await ask(env, lying, {});
+  const e = await askFields(env, lying, {});
   assert.equal("language" in e, false);
   assert.equal("words_version" in e, false);
 });

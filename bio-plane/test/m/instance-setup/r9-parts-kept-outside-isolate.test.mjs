@@ -50,6 +50,15 @@ async function theObject(now, more = {}, silent = []) {
 }
 /** The body of a bootstrap answer. @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] */
 const ask = async (env, stub, extra = {}) => (await read(await bootstrapReport(env, "fp", { stub, ...io, ...extra }))).body;
+/** An answer's fields. @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** The body of a bootstrap answer whose fields a test reads (each such answer is an object of them).
+ *  @param {BootstrapEnv} env @param {RoomStub} stub @param {AskExtra} [extra] @returns {Promise<{readonly [field: string]: unknown}>} */
+const askFields = async (env, stub, extra = {}) => {
+  const body = await ask(env, stub, extra);
+  assert.ok(isFields(body));
+  return body;
+};
 /** The door's `result`, from an envelope that carries one: each route read here answers an object.
  *  @param {Response} res @returns {Promise<object>} */
 const resultOf = async (res) => {
@@ -63,9 +72,9 @@ test("R104 two different environments (two isolates) over one object within a mi
   const { stub } = await theObject(now);
   const f = fleet();
   const member = { caller: { viewer: "ada" } };
-  const first = await ask(f.env(), stub, { now, ...member });
+  const first = await askFields(f.env(), stub, { now, ...member });
   now.advance(2.5 * SECOND);
-  const second = await ask(f.env(), stub, { now, ...member });
+  const second = await askFields(f.env(), stub, { now, ...member });
   assert.deepEqual(f.calls, { AGENT_WORKER: 1, FILE_SCANNER: 1 }, "red before the fix: 2 each, one ask for each isolate");
   assert.deepEqual([first.part_signin, first.part_scanner, first.part_safe_view], [true, true, true]);
   for (const k of PARTS) assert.equal(second[k], first[k], `${k}: the second isolate states the first's`);
@@ -151,13 +160,13 @@ test("R104 (K4870) a stranger keeps per isolate and makes no visit to the object
   const member = { caller: { viewer: "ada" } };
   await ask(f.env(), stub, { now, ...member });
   paths.length = 0;
-  const stranger = await ask(f.env(), stub, { now });
+  const stranger = await askFields(f.env(), stub, { now });
   for (const k of BOOTSTRAP_FACT_KEYS) assert.equal(k in stranger, false, k);
   assert.deepEqual(paths, ["bootstrap"], "a stranger's one visit is the one the call always made");
   assert.deepEqual(f.calls, { AGENT_WORKER: 2, FILE_SCANNER: 2 }, "a stranger's isolate asks for itself, and tells the object nothing");
   /* no member bound: the ask is answered at once, UNBOUND, and the object is not written */
   const bare = await theObject(now);
-  const none = await ask({ VERSION: "plane-9" }, bare.stub, { now, ...member });
+  const none = await askFields({ VERSION: "plane-9" }, bare.stub, { now, ...member });
   assert.deepEqual([none.part_signin, none.part_scanner, none.part_safe_view], [false, false, false]);
   assert.equal(bare.paths.some((p) => p.endsWith("POST")), false, "nothing to keep");
   /* an object that does not answer the keep: the answer is whole, and the next isolate asks again */
@@ -166,9 +175,9 @@ test("R104 (K4870) a stranger keeps per isolate and makes no visit to the object
   const dumbStub = { fetch: (input, init) => { const req = input instanceof Request ? input : new Request(input, init);
     return req.method === "POST" ? Promise.resolve(new Response("boom", { status: 500 })) : deaf.stub.fetch(req); } };
   const g = fleet();
-  const a = await ask(g.env(), dumbStub, { now, ...member });
+  const a = await askFields(g.env(), dumbStub, { now, ...member });
   assert.equal(a.part_scanner, true);
-  const b = await ask(g.env(), dumbStub, { now, ...member });
+  const b = await askFields(g.env(), dumbStub, { now, ...member });
   assert.equal(b.part_scanner, true);
   assert.deepEqual(g.calls, { AGENT_WORKER: 2, FILE_SCANNER: 2 }, "the keep was not written, so the second isolate asked");
 });
@@ -218,6 +227,6 @@ test("R104 R-LOG the isolate entry: an id made once per isolate, present on ever
   assert.ok(silentIsolate);
   assert.equal(silentIsolate.desc, first.desc);
   /* a sink that takes two arguments, or throws, never fails the report */
-  assert.equal((await ask(f.env(), stub, { now, stateTiming: (n, m) => { void n; void m; } })).ok, true);
-  assert.equal((await ask(f.env(), stub, { now, stateTiming: () => { throw new Error("sink"); } })).ok, true);
+  assert.equal((await askFields(f.env(), stub, { now, stateTiming: (n, m) => { void n; void m; } })).ok, true);
+  assert.equal((await askFields(f.env(), stub, { now, stateTiming: () => { throw new Error("sink"); } })).ok, true);
 });
