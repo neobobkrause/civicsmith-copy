@@ -17,24 +17,61 @@ const { readHeldAnswer: { read: readDone, pieces: piecesOf } } = await import(".
 const { owedFetchAnswer, owedRunAnswer } = await import("../acquisition/fixtures.mjs");
 import { captureOf } from "../../../src/capture/index.mjs";
 import { pendingOf, PENDING_KINDS } from "../../../src/store-assembly/pending.mjs";
+/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { AlarmedStore } from "./alarmed-store.mjs" */
+/** @import { AcquireOpts, CaptureStore } from "../../../src/acquisition/index.mjs" */
+/** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/** @import { OwedRender } from "../../../src/store-assembly/assemble.mjs" */
 
-const sha = (b) => createHash("sha256").update(b).digest("hex");
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** A member of an answer, asserted a list. @param {unknown} v @returns {List} */
+const list = (v) => { assert.ok(isList(v), "the member is a list"); return v; };
+/** The hook the assembly hands extraction's `registerOwe`, as this test calls it. @typedef {(entry: {readonly kind: string, readonly sha: string}) => unknown} OweHook */
+/** @param {unknown} v @returns {v is OweHook} */
+const isOweHook = (v) => typeof v === "function";
+/** A fetch row as acquisition's `owedFetch` is handed it: its kind and session. @typedef {{readonly kind?: unknown, readonly session?: unknown}} FetchRow */
+/** What a world's `owedFetch` was handed. @typedef {{cap: CaptureStore, entry: FetchRow, o: AcquireOpts}} Fetched */
+/** The test's scripts of acquisition's `owedFetch` and extraction's `readHeld`.
+ *  @typedef {{readonly fetchAnswer?: ((entry: FetchRow, o: AcquireOpts) => unknown) | null,
+ *    readonly readAnswer?: ((a: ReadHeldCall) => unknown) | null}} Scripts */
+
+const sha = (/** @type {string} */ b) => createHash("sha256").update(b).digest("hex");
 /* R74: the rows still held as work (owed, or ended for a stated reason); a finished row stays in the job table for its readers */
+/** @param {{readonly ctx: AssemblyHost}} x */
 const rows = (x) => [...x.ctx.storage.sql.exec(`SELECT * FROM keeps_pending WHERE state <> 'finished' ORDER BY registered_at, sha, kind`)];
 /* R76 (fix round 9, G129c): "three interruptions end the whole read" is retired; a run that dies three times on the unit it was on (here the
    whole: no page or piece) states that unit, which ends the row */
 const stopped = "PAGE_KILLED_READER";
 let began = () => {};
 const NEVER = () => { began(); return new Promise(() => {}); };
+/** @param {AlarmedStore} x @param {number} at */
 const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { began = () => r("killed"); })]);
 
+/** @param {DatabaseSync} [db] @param {Scripts} [scripts] */
 async function world(db, { fetchAnswer = null, readAnswer = null } = {}) {
   /* the delivery the assembly is handed (control-plane's `deliverOwedRender` in the class, a later module's): the test's own */
+  /** @type {OwedRender[]} */
   const delivered = [];
-  const x = await store({ db, env: { CAPTURES: bucketStandIn() }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
-  x.fetched = []; x.read = []; x.delivered = delivered;
-  if (fetchAnswer) acquisitionOf(x.ctx).owedFetch = async (cap, entry, o) => { x.fetched.push({ cap, entry, o }); const k = fetchAnswer(entry, o); return k && k.kind ? owedFetchAnswer(k) : k; };   /* `{kind, reason}`: acquisition's published answer of that kind */
-  if (readAnswer) extractionOf(x.ctx).readHeld = async (a) => { x.read.push(a); const k = readAnswer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
+  const made = await store({ db, env: { CAPTURES: bucketStandIn() }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
+  /** @type {{fetched: Fetched[], read: ReadHeldCall[], delivered: OwedRender[]}} */
+  const kept = { fetched: [], read: [], delivered };
+  const x = Object.assign(made, kept);
+  if (fetchAnswer) acquisitionOf(x.ctx).owedFetch = async (/** @type {CaptureStore} */ cap, /** @type {FetchRow} */ entry, /** @type {AcquireOpts} */ o) => { x.fetched.push({ cap, entry, o }); const k = fetchAnswer(entry, o); return isFields(k) && k.kind ? owedFetchAnswer(k) : k; };   /* `{kind, reason}`: acquisition's published answer of that kind */
+  if (readAnswer) extractionOf(x.ctx).readHeld = async (/** @type {ReadHeldCall} */ a) => { x.read.push(a); const k = readAnswer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
   return x;
 }
 
@@ -43,8 +80,8 @@ test("R67 (G2): `fetch` is a ledger kind, keyed by its capture session, never by
   const x = await world();
   const own = captureOf(x.ctx);
   assert.deepEqual(await own.owedLater({ kind: "fetch", session: "s-large-1", sha: sha("the shell") }), { ok: true });
-  const [r] = rows(x);
-  assert.deepEqual([r.kind, r.sha, JSON.parse(r.detail)], ["fetch", "s-large-1", { sha: sha("the shell") }]);
+  const r = must(rows(x)[0], "the row");
+  assert.deepEqual([r.kind, r.sha, JSON.parse(String(r.detail))], ["fetch", "s-large-1", { sha: sha("the shell") }]);
   for (const bad of [{ kind: "fetch" }, { kind: "fetch", session: "" }, { kind: "fetch", session: "s".repeat(201) }, { kind: "fetch", sha: sha("a digest is not its key") }, { kind: "fetch", session: 7 }]) {
     assert.deepEqual(await own.owedLater(bad), { ok: false, reason: "PENDING_MALFORMED" }, JSON.stringify(bad));
   }
@@ -59,17 +96,18 @@ test("R67 (G2): the tick runs a due `fetch` row through acquisition's `owedFetch
   const at = Date.now() + 1000;
   await x.s.onAlarm(at);
   assert.deepEqual(x.fetched.map((f) => f.entry), [{ kind: "fetch", session: "s-ok" }], "one heavy row for each tick: the oldest");
-  assert.equal(typeof x.fetched[0].o.deliver, "function", "the door's deliver is handed on");
-  assert.ok("storeName" in x.fetched[0].o && "env" in x.fetched[0].o);
-  assert.equal(x.fetched[0].cap, captureOf(x.ctx), "over the capture instance, as owedRun is");
+  const first = must(x.fetched[0], "the first fetch");
+  assert.equal(typeof first.o.deliver, "function", "the door's deliver is handed on");
+  assert.ok("storeName" in first.o && "env" in first.o);
+  assert.equal(first.cap, captureOf(x.ctx), "over the capture instance, as owedRun is");
   await x.s.onAlarm(at + 1000);
   await x.s.onAlarm(at + 2000);
   const left = rows(x);
   assert.deepEqual(left.map((r) => [r.sha, r.final_why]), [["s-final", "CAPTURE_HELD_BY_ANOTHER_BUNDLE"], ["s-slow", null]], "the ok one ended, the final one is stated, the slow one is owed");
-  const slow = left.find((r) => r.sha === "s-slow");
+  const slow = must(left.find((r) => r.sha === "s-slow"), "the slow row");
   assert.equal(slow.attempts, 1);
   assert.equal(slow.last_why, "DELIVERY_FAILED");
-  assert.ok(slow.due_at > at + 2000, "backed off");
+  assert.ok(Number(slow.due_at) > at + 2000, "backed off");
 });
 
 test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever its kind, beside the light ones; with no owner of `owedFetch` the row waits, owed", async () => {
@@ -80,7 +118,7 @@ test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever it
   await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-b" });
   await new Promise((r) => setTimeout(r, 2));
   await x.call(`/pendingadd?kind=reading&sha=${d}`);
-  const asked = (await x.s.onAlarm(Date.now() + 1000)).pendingwork;
+  const asked = fields((await x.s.onAlarm(Date.now() + 1000)).pendingwork);
   assert.equal(x.fetched.length + x.read.length, 1, "one heavy row in the tick");
   assert.equal(asked.asked, 1);
   /* control: a light row runs beside the one heavy row */
@@ -88,15 +126,15 @@ test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever it
   await captureOf(y.ctx).owedLater({ kind: "fetch", session: "s-a" });
   acquisitionOf(y.ctx).owedRun = async () => owedRunAnswer({ kind: "done" });
   await captureOf(y.ctx).owedLater({ kind: "subresources", session: "s-light" });
-  const out = (await y.s.onAlarm(Date.now() + 1000)).pendingwork;
-  assert.deepEqual(out.results.map((r) => r.kind).sort(), ["fetch", "subresources"]);
+  const out = fields((await y.s.onAlarm(Date.now() + 1000)).pendingwork);
+  assert.deepEqual(list(out.results).map((r) => fields(r).kind).sort(), ["fetch", "subresources"]);
   /* and with no owner: the row is owed, tried again later */
   const z = await store({ env: { CAPTURES: bucketStandIn() } });
   const { owedFetch } = await import("../../../src/acquisition/index.mjs");
   if (typeof owedFetch !== "function") {
     await captureOf(z.ctx).owedLater({ kind: "fetch", session: "s-none" });
     await z.s.onAlarm(Date.now() + 1000);
-    const [r] = rows(z);
+    const r = must(rows(z)[0], "the row");
     assert.deepEqual([r.final_why, r.last_why], [null, "NO_OWNER"]);
   }
 });
@@ -107,15 +145,15 @@ test("R67 (G2): a fetch interrupted as an isolate stops is counted as a reading'
   const db = x.db;
   let at = Date.now() + 1000;
   assert.equal(await alarm(x, at), "killed");
-  assert.equal(rows(x)[0].attempts, 1, "counted before it ran");
+  assert.equal(must(rows(x)[0], "the row").attempts, 1, "counted before it ran");
   for (let i = 0; i < 3; i++) {
     x = await world(db, { fetchAnswer: NEVER });   /* the object restarts: the row found started is an interrupted run */
     at += 1000;
     await x.s.onAlarm(at);
-    assert.equal(rows(x)[0].interrupted, i + 1);
+    assert.equal(must(rows(x)[0], "the row").interrupted, i + 1);
     if (i < 2) { at += 3_600_000; assert.equal(await alarm(x, at), "killed"); }
   }
-  const [r] = rows(x);
+  const r = must(rows(x)[0], "the row");
   assert.equal(r.final_why, stopped, "the third interruption ends it, stated");
   const asked = x.fetched.length;
   await x.s.onAlarm(at + 10 * 3_600_000);
@@ -125,12 +163,12 @@ test("R67 (G2): a fetch interrupted as an isolate stops is counted as a reading'
 test("R67 (G2): `owedwork` answers a `fetch` row by its session key, which is no digest; a key no row holds is BAD_SHA", async () => {
   const x = await world();
   await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-big" });
-  const ask = async (k) => (await (await x.fetch(`/owedwork?viewer=member:ann&sha=${k}`)).json()).result;
+  const ask = async (/** @type {string} */ k) => fields(fields(await (await x.fetch(`/owedwork?viewer=member:ann&sha=${k}`)).json()).result);
   const said = await ask("s-big");
-  assert.deepEqual(said.owed.map((e) => [e.kind, e.state, e.sha]), [["fetch", "owed", "s-big"]]);
+  assert.deepEqual(list(said.owed).map((o) => fields(o)).map((e) => [e.kind, e.state, e.sha]), [["fetch", "owed", "s-big"]]);
   assert.equal((await ask("s-none")).reason, "BAD_SHA");
-  const counts = (await (await x.fetch(`/owedwork?viewer=member:ann`)).json()).result;
-  assert.deepEqual(counts.owed.fetch, { owed: 1, final: 0 });
+  const counts = fields(fields(await (await x.fetch(`/owedwork?viewer=member:ann`)).json()).result);
+  assert.deepEqual(fields(counts.owed).fetch, { owed: 1, final: 0 });
 });
 
 /* ---- R68: a reading goes on by its cursor ---- */
@@ -143,7 +181,7 @@ test("R68 (G13): a reading answered `more` with a cursor is asked again at the n
   await x.call(`/pendingadd?kind=reading&sha=${d}`);
   let at = Date.now() + 1000;
   for (let i = 0; i < 3; i++) { await x.s.onAlarm(at); at += 1000; }
-  assert.deepEqual(x.read.map((a) => a.detail), [{}, made[0].detail, made[1].detail], "each piece is asked with the cursor the last left");
+  assert.deepEqual(x.read.map((a) => a.detail), [{}, must(made[0], "piece 1").detail, must(made[1], "piece 2").detail], "each piece is asked with the cursor the last left");
   assert.equal(rows(x).length, 0, "ended with the last piece");
   /* between pieces the row is owed and due, its tries cleared, its cursor kept; each piece moves the cursor (R76's control: a row that
      advances each tick is never ended by the no-progress rule) */
@@ -152,16 +190,17 @@ test("R68 (G13): a reading answered `more` with a cursor is asked again at the n
   const y = await world(undefined, { readAnswer: () => loop[n++ % 4] });
   await y.call(`/pendingadd?kind=reading&sha=${d}`);
   for (let i = 0, t = Date.now() + 1000; i < 40; i++, t += 1000) await y.s.onAlarm(t);
-  const [r] = rows(y);
-  assert.deepEqual([r.attempts, r.final_why, JSON.parse(r.detail)], [0, null, loop[39 % 4].detail], "forty pieces and it is still owed: no count or clock ends it");
+  const r = must(rows(y)[0], "the row");
+  assert.deepEqual([r.attempts, r.final_why, JSON.parse(String(r.detail))], [0, null, must(loop[39 % 4], "piece 40").detail], "forty pieces and it is still owed: no count or clock ends it");
   assert.equal(y.read.length, 40);
 });
 
 test("R68 (G13): one heavy piece for each tick across rows: two readings going on by cursor take turns, none is read twice in a tick", async () => {
   const a = sha("text a"), b = sha("text b");
   const made = await piecesOf(3);
+  /** @type {{[sha: string]: typeof made}} */
   const seq = { [a]: [...made], [b]: [...made] };
-  const x = await world(undefined, { readAnswer: (q) => seq[q.sha].shift() });
+  const x = await world(undefined, { readAnswer: (q) => must(seq[String(q.sha)], "the text's pieces").shift() });
   await x.call(`/pendingadd?kind=reading&sha=${a}`);
   await new Promise((r) => setTimeout(r, 2));
   await x.call(`/pendingadd?kind=reading&sha=${b}`);
@@ -179,9 +218,10 @@ test("R68 (G13): the interrupted-run accounting is kept across pieces: a piece t
   const d = sha("a long text whose pieces are killed now and then");
   /* extraction's real ticks of a text of four pieces: three `more` (each moving the cursor), then read */
   const list = await piecesOf(4);
+  /** @type {Array<() => unknown>} */
   const script = [];
-  const answer = () => script.shift()();
-  const more = (k) => () => list[k];
+  const answer = () => must(script.shift(), "a scripted answer")();
+  const more = (/** @type {number} */ k) => () => list[k];
   let x = await world(undefined, { readAnswer: answer });
   await x.call(`/pendingadd?kind=reading&sha=${d}`);
   const db = x.db;
@@ -196,22 +236,22 @@ test("R68 (G13): the interrupted-run accounting is kept across pieces: a piece t
   at += 3_600_000;
   script.push(more(1));
   await x.s.onAlarm(at);                                            /* reaped (one interruption); piece 2 again, at the cursor it was killed at */
-  assert.deepEqual(x.read.map((a) => a.detail), [list[0].detail], "asked again at the cursor it stopped at");
-  let [r] = rows(x);
-  assert.deepEqual([r.interrupted, JSON.parse(r.detail)], [0, list[1].detail], "the cursor moved: progress clears the count");
+  assert.deepEqual(x.read.map((a) => a.detail), [must(list[0], "piece 1").detail], "asked again at the cursor it stopped at");
+  let r = must(rows(x)[0], "the row");
+  assert.deepEqual([r.interrupted, JSON.parse(String(r.detail))], [0, must(list[1], "piece 2").detail], "the cursor moved: progress clears the count");
   /* three kills on the piece: a real text answer's detail names no window (REPORT: the ledger names a window from the row's own `detail.cursor`), so
      every kill is charged to the whole read, and the third ends it, stated (PAGE_KILLED_READER); the reader is handed no window to step past */
-  for (let i = 0; i < 3 && rows(x)[0].final_why === null; i++) {
+  for (let i = 0; i < 3 && must(rows(x)[0], "the row").final_why === null; i++) {
     at += 3_600_000;
     script.push(NEVER);
     if (i > 0) await restart();
     const out = await alarm(x, at);
     /* the unit is the whole read, so the first kill (cleared of the row's count by progress) still stands in the unit's attempts: the reap after the
        second kill here is the third against the whole, and ends the row before the tick reads again */
-    assert.ok(out === "killed" || rows(x)[0].final_why === stopped, `kill ${i + 1}`);
+    assert.ok(out === "killed" || must(rows(x)[0], "the row").final_why === stopped, `kill ${i + 1}`);
   }
-  assert.equal(rows(x)[0].interrupted, 2, "two kills counted on the row; the third, the first piece's, is the unit's");
-  [r] = rows(x);
+  assert.equal(must(rows(x)[0], "the row").interrupted, 2, "two kills counted on the row; the third, the first piece's, is the unit's");
+  r = must(rows(x)[0], "the row");
   assert.equal(r.final_why, stopped, "charged to the whole read: the third kill ends it, stated");
   assert.ok(x.read.every((a) => a.killedCursor === undefined), "no window named by a real text answer's detail: none handed to step past");
   /* control: a reading that never answers `more` is handed no cursor but the empty one */
@@ -222,12 +262,15 @@ test("R68 (G13): the interrupted-run accounting is kept across pieces: a piece t
 });
 
 test("R69 (G8, G13): the assembly hands extraction the ledger's `owedLater` at construction, once, so what extraction owes (the repair of an old reading, a partial text's restart) reaches the ledger; an extraction without `registerOwe` is built as before", async () => {
+  /** @type {unknown[]} */
   const given = [];
   const d = sha("a reading extraction owes at start");
   const x = await store({ before: (ctx) => { extractionOf(ctx).registerOwe = (fn) => given.push(fn); } });
   assert.equal(given.length, 1, "handed once, at construction");
   /* R75 (fix round 9; K4898 (1)): the hook IS the registrar, synchronous, answering the row's state */
-  assert.deepEqual(given[0]({ kind: "reading", sha: d }), { ok: true, existed: false, state: "queued" });
+  const owe = given[0];
+  assert.ok(isOweHook(owe), "the hook handed is a function");
+  assert.deepEqual(owe({ kind: "reading", sha: d }), { ok: true, existed: false, state: "queued" });
   assert.deepEqual(pendingOf(x.ctx).list().map((r) => [r.sha, r.kind, r.state]), [[d, "reading", "owed"]]);
   /* control: where extraction has no `registerOwe` the object is built and owes nothing */
   const y = await store({});
@@ -238,6 +281,7 @@ test("R69 (G8, G13): the assembly hands extraction the ledger's `owedLater` at c
 import { multipartBucket } from "../record-core/storage.mjs";
 
 test("R67 (G2) seam: a 9 MiB source declared by Content-Length is parked by the real `acquire` as a `fetch` row of the assembly's ledger, no body byte pulled; the tick runs the real `owedFetch`, which pulls the body and hands the document to the door's `deliver`", async () => {
+  /** @type {OwedRender[]} */
   const delivered = [];
   const x = await store({ env: { CAPTURES: multipartBucket() }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
   const BIG = new Uint8Array(9 * 1024 * 1024);
@@ -245,7 +289,7 @@ test("R67 (G2) seam: a 9 MiB source declared by Content-Length is parked by the 
   let pulled = 0;
   const real = globalThis.fetch;
   globalThis.fetch = async () => {
-    const stream = new ReadableStream({ pull(c) { if (pulled >= BIG.length) return c.close(); const n = Math.min(262144, BIG.length - pulled); c.enqueue(BIG.subarray(pulled, pulled + n)); pulled += n; } }, { highWaterMark: 0 });
+    const stream = new ReadableStream({ /** @param {ReadableStreamDefaultController<Uint8Array>} c */ pull(c) { if (pulled >= BIG.length) return c.close(); const n = Math.min(262144, BIG.length - pulled); c.enqueue(BIG.subarray(pulled, pulled + n)); pulled += n; } }, { highWaterMark: 0 });
     return new Response(stream, { headers: { "content-type": "application/pdf", "content-length": String(BIG.length) } });
   };
   try {
