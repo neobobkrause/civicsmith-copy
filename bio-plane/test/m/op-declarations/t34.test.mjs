@@ -25,46 +25,102 @@ import { peopleOps } from "../../../src/people/index.mjs";
 import { workbooksOps } from "../../../src/workbooks/ops.mjs";
 import { answersOps } from "../../../src/answers/ops.mjs";
 import { hypothesesOps } from "../../../src/hypotheses/index.mjs";
+/** @import { OpSpec, OpFamily } from "../../../src/op-declarations/index.mjs" */
+/** @import { ActRegistry } from "./browser.mjs" */
+/** @typedef {{readonly [field: string]: unknown}} Body  a request's body, as the test writes it */
+/** @typedef {{readonly query?: {readonly [key: string]: string}, readonly body?: Body}} Where  what a request carries */
+/**
+ * @typedef {(svc: never, url: URL, body: never, env: never, h: never) => object} OpsMap
+ *   an owner's map, as the test drives it: over a stand-in for the owner's instance, body and environment
+ */
+/** The library as the design writes it: its scripts, each version's steps, each step by the act it names.
+ *  @typedef {{readonly scripts: ReadonlyArray<{readonly versions: ReadonlyArray<{readonly steps: ReadonlyArray<{readonly act?: unknown}>}>}>}} Library */
+/** An object, read member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the value is an object"); return v; };
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is ActRegistry} */
+const isActRegistry = (v) => isFields(v) && isList(v.screens) && v.screens.every((s) => isFields(s) && typeof s.id === "string"
+  && isList(s.acts) && s.acts.every((a) => isFields(a) && typeof a.op === "string"));
+/** @param {unknown} v @returns {v is Library} */
+const isLibrary = (v) => isFields(v) && isList(v.scripts) && v.scripts.every((s) => isFields(s) && isList(s.versions)
+  && s.versions.every((ver) => isFields(ver) && isList(ver.steps) && ver.steps.every(isFields)));
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** the test's stand-in for an owner's instance, body and environment: a recording service (no instance of the owner's
+ *  kind: kept to this one place) @param {object} fake @returns {never} */
+const standIn = (fake) => /** @type {never} */ (fake);
 
 const { OPS, SESSION_OPS, NEEDS, OP_STAMPS, OP_ALIASES, OP_FAMILIES, GOVERNANCE_ACTIONS, IDENTITY_ACTIONS,
         UNATTENDED_BY_DECISION, ACT_GATE } = O;
 const MP = ["admin", "member", "probe"];
+/** @param {string} op @returns {OpSpec} */
+const specOf = (op) => must(OPS[op], op);
+/** @param {string} owner @returns {OpFamily} */
+const familyNamed = (owner) => must(OP_FAMILIES[owner], `${owner}'s family`);
+/** @param {unknown} s @returns {unknown} */
 const plain = (s) => JSON.parse(JSON.stringify(s));
+/** @param {string} op @returns {boolean} */
 const both = (op) => SESSION_OPS.member.has(op) && SESSION_OPS.admin.has(op);
+/** @param {string} op @returns {boolean} */
 const neither = (op) => !SESSION_OPS.member.has(op) && !SESSION_OPS.admin.has(op);
-const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...OP_STAMPS[op]].sort() : null);
+/** @param {string} op @returns {string[] | null} */
+const stamps = (op) => (Object.hasOwn(OP_STAMPS, op) ? [...must(OP_STAMPS[op], op)].sort() : null);
+/** @param {string} op @returns {string[]} the op's stamps, a TypeError where it has no row */
+const stampsHeld = (op) => must(stamps(op), `${op}'s stamps`);
 /* every exported list of op names (the act lists, the family-derived lists, the scope's two) */
-const LISTS = Object.entries(O).filter(([, v]) => Array.isArray(v))
-  .concat([["PLAN_RUN_SCOPE.reads", O.PLAN_RUN_SCOPE.reads], ["PLAN_RUN_SCOPE.writes", O.PLAN_RUN_SCOPE.writes]]);
+/** @type {Array<[string, readonly unknown[]]>} */
+const LISTS = [];
+for (const [name, v] of Object.entries(O)) if (isList(v)) LISTS.push([name, v]);
+LISTS.push(["PLAN_RUN_SCOPE.reads", O.PLAN_RUN_SCOPE.reads], ["PLAN_RUN_SCOPE.writes", O.PLAN_RUN_SCOPE.writes]);
+/** @param {string} op @returns {string[]} */
 const listsOf = (op) => LISTS.filter(([, l]) => l.includes(op)).map(([n]) => n).sort();
+/** @param {string} op @returns {boolean} */
 const unfenced = (op) => !GOVERNANCE_ACTIONS.includes(op) && !IDENTITY_ACTIONS.includes(op);
 /* no table names an op that has no spec */
+/** @param {string} op @returns {boolean} */
 const inNoTable = (op) => !Object.hasOwn(OPS, op) && !Object.hasOwn(NEEDS, op) && neither(op) && !Object.hasOwn(OP_STAMPS, op)
   && listsOf(op).length === 0 && !Object.hasOwn(UNATTENDED_BY_DECISION, op);
 
 /* An owner's map over a service that records each method it is called with and its arguments. */
 const recorder = () => {
+  /** @type {Array<[string | symbol, unknown[]]>} */
   const calls = [];
-  const svc = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : (...args) => { calls.push([k, args]); return { ok: true }; }) });
+  const svc = standIn(new Proxy({}, { get: (_, k) => (k === "then" ? undefined
+    : (/** @type {unknown[]} */ ...args) => { calls.push([k, args]); return { ok: true }; }) }));
   return { svc, calls };
 };
+/** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<Array<[string | symbol, unknown[]]>>} */
 const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
   const url = new URL("http://plane/");
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   const r = recorder();
-  const map = mapFn(r.svc, url, body, r.svc, r.svc);
-  try { await map[op](); } catch { /* recorded already */ }
+  const map = mapFn(r.svc, url, standIn(body), r.svc, r.svc);
+  /* the op's arm, named by the op the test drives (a computed member of the owner's answer) */
+  try { await Reflect.get(map, op).call(map); } catch { /* recorded already */ }
   return r.calls;
 };
 const SENT = "member:sentinel-34";
 
 const ROOT = new URL("../../../../", import.meta.url);
-const registry = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
+/** @type {unknown} the registry at PR #33's head, kept in the tests' fixtures */
+const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
+assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
+const registry = registryRead;
+/** @param {string} status @returns {string[]} */
 const actsOf = (status) => [...new Set(registry.screens.flatMap((s) => s.acts).filter((a) => a.status === status).map((a) => a.op))];
 
 /* R21 (T37; DEC-182 (1), (4)): the registry as PR #14 left it names no function no op serves. The five T34 named back
    to BOB are gone from its functions: four withdrawn, their buttons re-pointed to declared ops, and `setpassword` an
    owed act declared under its own name (R39). */
+/** @type {string[]} */
 const UNSERVED = [];
 const WITHDRAWN = { projectcreated: "promote", countask: "calculationcreate", registerproceeding: "entitycreate",
                     deadlinecompute: "clockpropose" };
@@ -97,9 +153,9 @@ test("R21, R5: every act the screen registry marks `function` is an op under its
   assert.equal(Object.keys(OP_ALIASES).length + named.length + UNSERVED.length, fns.length);
   /* T35 (K1901): the person screen names `personexpunge` itself (DEC-142), so it is a declared op of people's family
      and no alias names `expunge`, which is no op */
-  const onScreen = (op) => registry.screens.some((sc) => sc.acts.some((x) => x.op === op));
+  const onScreen = (/** @type {string} */ op) => registry.screens.some((sc) => sc.acts.some((x) => x.op === op));
   assert.ok(onScreen("personexpunge") && !onScreen("expunge") && !fns.includes("expunge"));
-  assert.ok(Object.hasOwn(OP_FAMILIES.people.kinds, "personexpunge") && !Object.hasOwn(OP_ALIASES, "personexpunge"));
+  assert.ok(Object.hasOwn(familyNamed("people").kinds, "personexpunge") && !Object.hasOwn(OP_ALIASES, "personexpunge"));
   assert.ok(inNoTable("expunge") && !Object.values(OP_ALIASES).includes("personexpunge"));
   /* negative control */
   assert.ok(!Object.hasOwn(OPS, "createeventnow"));
@@ -142,12 +198,12 @@ test("R21 (K4254): strengthbarset is no alias of strengthbar — strength declar
   assert.equal(NEEDS.strengthbarset, NEEDS.strengthbar);
   assert.ok(O.DECLARATION_ACTIONS.includes("strengthbarset") && unfenced("strengthbarset"));
   assert.deepEqual(stamps("strengthbarset"), ["author", "viewer"]);
-  assert.equal(OP_FAMILIES.strength.owner, "strength");
-  assert.ok(Object.hasOwn(OP_FAMILIES.strength.kinds, "strengthbarset"));
+  assert.equal(familyNamed("strength").owner, "strength");
+  assert.ok(Object.hasOwn(familyNamed("strength").kinds, "strengthbarset"));
   /* R34 (K4262, B20): affordances explains strengthbarset under its own name, so it is named under no ground; strengthbar, which no
      screen sends and the design gives no text, takes the unexplained ground */
   assert.ok(explained("strengthbarset") && !explained("strengthbar"));
-  const groundsOf = (op) => Object.entries(O.ACT_HELP_ABSENT).filter(([, g]) => g.ops.includes(op)).map(([k]) => k);
+  const groundsOf = (/** @type {string} */ op) => Object.entries(O.ACT_HELP_ABSENT).filter(([, g]) => g.ops.includes(op)).map(([k]) => k);
   assert.deepEqual(groundsOf("strengthbarset"), []);
   assert.deepEqual(groundsOf("strengthbar"), ["unexplained"]);
   /* negative control */
@@ -155,13 +211,15 @@ test("R21 (K4254): strengthbarset is no alias of strengthbar — strength declar
 });
 
 test("R21: each alias names the function its op's arm calls — driven through the owner's own map, the method called is the alias's name, case aside (negative control: another op's arm calls another method)", async () => {
+  /** @type {{readonly [owner: string]: OpsMap}} */
   const MAPS = { events: eventsOps, lines: linesOps, money: moneyOps, duties: dutiesOps, people: peopleOps,
                  workbooks: workbooksOps, answers: answersOps };
   let checked = 0;
   for (const [al, op] of Object.entries(OP_ALIASES)) {
     const owner = Object.values(OP_FAMILIES).find((f) => Object.hasOwn(f.kinds, op))?.owner;
-    if (!MAPS[owner]) continue;
-    const calls = await drive(MAPS[owner], op);
+    const mapFn = MAPS[String(owner)];
+    if (!mapFn) continue;
+    const calls = await drive(mapFn, op);
     assert.ok(calls.some(([k]) => String(k).toLowerCase() === al), `${owner}.${op} calls ${calls.map(([k]) => String(k))}, not ${al}`);
     checked++;
   }
@@ -176,7 +234,7 @@ test("R21: each alias names the function its op's arm calls — driven through t
 
 test("R21, R27 (K1901; T36, K2084; T37, K2159, K2171; T38, K2300): an act the registry marks `owed` is no op until its ruling's op is declared under its own name, and then it is that op, read as served with no alias made — on PR #14's registry the ten T34's and T35's ops declare, the nine R32 and R33 declare the eight T37 declares (R35–R39) and, on PR #15's registry, R40's obscuremarkwithdraw (T38), `owed:placewanted` gone; (T43; DEC-189 (3), DEC-190) 37 of them re-pointed to their declared ops and subscriptionsignin and projectaikeepaway owed and served; (R47, T44; DEC-191, K2732) on PR #25's registry pagetranscribe a served act, owed no longer, declared once under its own name with no alias; no spec names `owed:`; (R52, T46; N937, DEC-194, DEC-197) on PR #28's registry the seven owed acts are each declared under its own name — subscriptionsignin, projectaikeepaway, R49's itemtakeup, actionscope and filingsecondapprove, R50's infolevelset and R51's escalationstoppursuing — none aliased, and handlechange is no longer on the registry, still declared (R53); (R54, R60, T47) re-pinned at PR #33's head: all of them declared acts, the one owed act passwordresetlink, declared by R57 (negative control: an owed act with no spec is seen)", () => {
   for (const op of Object.keys(OPS)) assert.ok(!op.includes(":") && !op.includes(" "), op);
-  const owed = actsOf("owed").map((a) => a.replace(/^owed:/, "").split(" ")[0]);
+  const owed = actsOf("owed").map((a) => String(a.replace(/^owed:/, "").split(" ")[0]));
   /* the registry as PR #13 left it (T36): the owed acts whose ops this module declares under those names — T34's and
      T35's ten, and the nine R32 and R33 declare (DEC-168–DEC-173); the registry no longer marks `placewanted` */
   const DECLARED = ["archivelist", "findin", "groupdescriptiondraft", "memberlanguageset", "notedelete", "noterevise",
@@ -199,6 +257,7 @@ test("R21, R27 (K1901; T36, K2084; T37, K2159, K2171; T38, K2300): an act the re
      served under its declared op with no alias */
   /* T47 (R54, R60; DEC-198, DEC-199, DEC-217): the registry at PR #33's head marks neither owed any longer: both are
      `declared` acts under their own names, so every one of the list is re-pointed now */
+  /** @type {string[]} */
   const STILL_OWED = [];
   const FORMERLY_OWED = ["subscriptionsignin", "projectaikeepaway"];
   const served = [...actsOf("declared"), ...actsOf("function")];
@@ -220,7 +279,7 @@ test("R21, R27 (K1901; T36, K2084; T37, K2159, K2171; T38, K2300): an act the re
     assert.ok(served.includes(op) && !owed.includes(op), `${op} is not a served act of the registry`);
     assert.equal(registry.screens.flatMap((s) => s.acts).filter((a) => a.op === op && a.status === "declared").length, 1,
                  `${op} is not declared once`);
-    assert.ok(Object.hasOwn(O.OP_FAMILIES.extraction.kinds, op), `${op}: not in extraction's family`);
+    assert.ok(Object.hasOwn(familyNamed("extraction").kinds, op), `${op}: not in extraction's family`);
   }
   /* T46 (R52; PR #28, `3f40899950`): the owed acts are seven, each declared here under its own name — the two above,
      R49's three (K2780), R50's and R51's — so none is left without a spec (infolevelset's, owed with none until T46, is
@@ -250,9 +309,9 @@ test("R21, R27 (K1901; T36, K2084; T37, K2159, K2171; T38, K2300): an act the re
   /* R80: an owed act an owner declares is read as served by its declaration (`register-owners.mjs`), an op like any other */
   assert.deepEqual([...new Set(owed)].sort(), [...new Set([...STILL_OWED, ...OWED_T47, ...OWED_T48, ...OWED_T49, ...OWED_T50, ...INSTALLER_ROUTES, ...OWED_BY_FIX_ROUND_AT_43379A1A44, ...OWED_SERVED_BY_OWNERS, ...BROWSER])].sort());
   for (const op of OWED_SERVED_BY_OWNERS) assert.ok(Object.hasOwn(OPS, op) && !Object.hasOwn(OP_ALIASES, op), `${op}: declared by its owner and not an op`);
-  assert.ok(Object.hasOwn(OP_FAMILIES.membership.kinds, "founderhandleset") && SESSION_OPS.admin.has("founderhandleset")
+  assert.ok(Object.hasOwn(familyNamed("membership").kinds, "founderhandleset") && SESSION_OPS.admin.has("founderhandleset")
             && !SESSION_OPS.member.has("founderhandleset"), "founderhandleset: not membership's founder-only op");
-  for (const op of OWED_T48) assert.ok(both(op) && OP_FAMILIES["instance-setup"].kinds[op] === "admin", `${op}: not an instance-setup admin act`);
+  for (const op of OWED_T48) assert.ok(both(op) && familyNamed("instance-setup").kinds[op] === "admin", `${op}: not an instance-setup admin act`);
   for (const op of [...DECLARED, ...STILL_OWED, ...SERVED_T44, ...OWED_T46, ...OWED_T47, ...OWED_T48, ...OWED_T49, ...OWED_T50]) {
     assert.ok(Object.hasOwn(OPS, op), `${op} is owed or re-pointed and declared: no spec`);
     assert.ok(!Object.hasOwn(OP_ALIASES, op) && !Object.values(OP_ALIASES).includes(op), `${op} is aliased`);
@@ -270,7 +329,7 @@ test("R22, R6: membership's T34 ops — the ten administrator's acts with hostin
     assert.deepEqual(plain(OPS[op]), plain(OPS.hostingaccessset), op);
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, op);
     assert.ok(both(op) && unfenced(op), op);
-    assert.ok(stamps(op).includes("by") && !stamps(op).includes("bodyBy"), op);
+    assert.ok(stampsHeld(op).includes("by") && !stampsHeld(op).includes("bodyBy"), op);
     const calls = await drive(membershipOps, op, { query: { by: SENT } });
     assert.ok(JSON.stringify(calls).includes(SENT), `${op}: the query's by does not reach membership`);
   }
@@ -308,10 +367,10 @@ test("R23 (K1873): tasks' checkrequest, checktake and checkrecord mutating, cont
     assert.deepEqual(stamps(op), ["viewer"], op);
     assert.ok(both(op), op);
   }
-  assert.deepEqual(OP_FAMILIES.tasks.actor, { key: "by", at: "query" });
+  assert.deepEqual(familyNamed("tasks").actor, { key: "by", at: "query" });
   /* a caller not arriving by a session is judged against machineClasses: no binding class is admitted to any of the five */
   const BINDING = ["admin", "member", "probe", "daemon"];
-  const machineAdmits = (op) => BINDING.filter((c) => (OPS[op].machineClasses ?? OPS[op].classes).includes(c));
+  const machineAdmits = (/** @type {string} */ op) => BINDING.filter((c) => (specOf(op).machineClasses ?? must(specOf(op).classes, `${op}'s classes`)).includes(c));
   for (const op of ["checkrequest", "checktake", "checkrecord", "checkrequests", "checksof"]) assert.deepEqual(machineAdmits(op), [], op);
   /* negative control: an open read (checks' old posture) admits the bearers */
   assert.deepEqual(machineAdmits("timeline"), ["admin", "member", "probe"]);
@@ -336,15 +395,15 @@ test("R24, R20 (T41, DEC-188 (8): groupswitchset retired to R41's accountusesset
   /* T48 (R68): the group's key ops are ai-accounts' family and map now, `groupkeyset`'s key a body field: the query's copy
      does not reach it */
   for (const op of KEY) {
-    assert.ok(Object.hasOwn(OP_FAMILIES["ai-accounts"].kinds, op), `${op}: not in ai-accounts' family`);
-    assert.ok(!Object.hasOwn(OP_FAMILIES.credentials.kinds, op), `${op}: still in credentials' family`);
+    assert.ok(Object.hasOwn(familyNamed("ai-accounts").kinds, op), `${op}: not in ai-accounts' family`);
+    assert.ok(!Object.hasOwn(familyNamed("credentials").kinds, op), `${op}: still in credentials' family`);
   }
   assert.ok(!JSON.stringify(await drive(aiAccountsOps, "groupkeyset", { query: { key: SENT } })).includes(SENT));
   assert.ok(JSON.stringify(await drive(aiAccountsOps, "groupkeyset", { body: { key: SENT } })).includes(SENT));
   /* T41 (DEC-188 (8); K2484): the group's switches are set only by R41's accountusesset (`owner` group) */
   assert.ok(inNoTable("groupswitchset"), "groupswitchset is declared");
   assert.ok(!Object.keys(credentialsOps({}, new URL("http://plane/"), {}, {}, {})).includes("groupswitchset"));
-  assert.ok(!Object.keys(aiAccountsOps({}, new URL("http://plane/"), {}, {})).includes("groupswitchset"));
+  assert.ok(!Object.keys(aiAccountsOps(standIn({}), new URL("http://plane/"), {}, {})).includes("groupswitchset"));
   assert.ok(Object.hasOwn(OPS, "accountusesset"));
   /* R20: the key is reached through R24's acts only — no other op names it (network-notices' public read of the
      group's signing keys, `groupkeyspublic`, is no API key), and ask carries no key field */
@@ -357,14 +416,14 @@ test("R24, R20 (T41, DEC-188 (8): groupswitchset retired to R41's accountusesset
      subscription ops, each a member's own act, neither a group's or a project's */
   assert.deepEqual(Object.keys(OPS).filter((op) => /subscription/.test(op)).sort(), ["subscriptiondisconnect", "subscriptionsignin"]);
   /* T48 (R68): the disconnection is ai-accounts' with the other account ops; the sign-in stays credentials' */
-  assert.equal(OP_FAMILIES["ai-accounts"].kinds.subscriptiondisconnect, "own");
-  assert.equal(OP_FAMILIES.credentials.kinds.subscriptionsignin, "own");
+  assert.equal(familyNamed("ai-accounts").kinds.subscriptiondisconnect, "own");
+  assert.equal(familyNamed("credentials").kinds.subscriptionsignin, "own");
   /* negative control: a retired name added back would be seen */
   assert.ok(!inNoTable("groupkeyswitch"));
 });
 
 test("R25 (T41; N823, K2438: served by ratification and publish-schedule): publishat with caseratify's gate — admin, member, probe, a member session's only (machineClasses []), NEEDS publish, both sets, caseratify's act lists and stamps, served by ratification's map; publishatmove and publishatcancel mutating, NEEDS publish, by stamped (query); publishschedule a read, viewer stamped, a present null — the three in publish-schedule's family and served by its map (publish-schedule R3, R4); none in a bearer fence (negative control)", async () => {
-  assert.deepEqual(plain(OPS.publishat), { classes: plain(OPS.caseratify).classes, machineClasses: [], mutating: true });
+  assert.deepEqual(plain(OPS.publishat), { classes: fields(plain(OPS.caseratify)).classes, machineClasses: [], mutating: true });
   assert.equal(NEEDS.publishat, NEEDS.caseratify);
   assert.equal(NEEDS.publishat, "publish");
   assert.ok(both("publishat") && both("caseratify"));
@@ -381,7 +440,7 @@ test("R25 (T41; N823, K2438: served by ratification and publish-schedule): publi
   assert.deepEqual(stamps("publishschedule"), ["viewer"]);
   assert.ok(JSON.stringify(await drive(publishScheduleOps, "publishschedule", { query: { viewer: SENT } })).includes(SENT));
   for (const op of ["publishatmove", "publishatcancel", "publishschedule"])
-    assert.equal(OP_FAMILIES["publish-schedule"].kinds[op] !== undefined && !Object.hasOwn(OP_FAMILIES, "publication"), true, op);
+    assert.equal(familyNamed("publish-schedule").kinds[op] !== undefined && !Object.hasOwn(OP_FAMILIES, "publication"), true, op);
   for (const op of ["publishat", "publishatmove", "publishatcancel", "publishschedule"]) assert.ok(both(op) && unfenced(op), op);
   /* publishat's `at` is the ceremony's body, read by ratification whole */
   assert.ok(JSON.stringify(await drive(ratificationOps, "publishat", { body: { at: { date: SENT } } })).includes(SENT));
@@ -397,7 +456,7 @@ test("R26: placewanted an administrator's own session (officesseed's spec), by s
   assert.deepEqual(plain(OPS.placewantedstate), { classes: ["admin", "member"], machineClasses: [], mutating: false });
   assert.ok(Object.hasOwn(NEEDS, "placewantedstate") && NEEDS.placewantedstate === null);
   assert.deepEqual(stamps("placewantedstate"), ["viewer"]);
-  for (const op of ["placewanted", "placewantedstate"]) assert.ok(both(op) && OPS[op].classes !== null, op);
+  for (const op of ["placewanted", "placewantedstate"]) assert.ok(both(op) && specOf(op).classes !== null, op);
 });
 
 test("R27 (T35; N701, K1869 (3); T37, its T35 and T36 sentences retired): DEC-148's library marks seven acts owed — memberlanguageset and startfrom (Welcome a new member), publishat (Publication ceremony), translationdraft and translationadopt (Translate the interface), subscriptionsignin and translationconfirm (optional scripts) — and all seven are declared under their own names, in both session sets; (T43, DEC-189 (3)) the library names each by its op, subscriptionsignin alone still owed; (R52, T46) on PR #28's library four owed acts — actionscope, itemtakeup, escalationstoppursuing (K2780) and subscriptionsignin (DEC-156) — each declared under its own name, in both session sets, no alias; (R54, R60, T47) at PR #33's head none owed, the four named by their ops (negative control: an undeclared act is in no table)", () => {
@@ -415,7 +474,10 @@ test("R27 (T35; N701, K1869 (3); T37, its T35 and T36 sentences retired): DEC-14
   for (const op of LATER) assert.ok(Object.hasOwn(OPS, op) && both(op) && !Object.hasOwn(OP_ALIASES, op), op);
   /* T43 (DEC-189 (3); K2704): the library as it stands on `tranche/T43` names ten of those eleven by the served op
      itself, owed no longer; subscriptionsignin alone stays owed, read as served (R36) */
-  const acts = new Set(JSON.parse(lib).scripts.flatMap((s) => s.versions.flatMap((v) => v.steps.map((st) => st.act))));
+  /** @type {unknown} the design's library, read back */
+  const libRead = JSON.parse(lib);
+  assert.ok(isLibrary(libRead), "the library's scripts, versions and steps");
+  const acts = new Set(libRead.scripts.flatMap((s) => s.versions.flatMap((v) => v.steps.map((st) => st.act))));
   /* T47 (R54, R60): at PR #33's head the library names subscriptionsignin by its op too */
   for (const op of [...SERVED, ...UNSERVED_OWED, ...LATER])
     assert.ok(acts.has(op), `${op}: the library does not name the served op`);
@@ -436,7 +498,7 @@ test("R28: memberlanguageset a member's own act (admin, member, probe; machineCl
   assert.deepEqual(plain(OPS.memberlanguageset), { classes: MP, machineClasses: [], mutating: true });
   assert.deepEqual(stamps("memberlanguageset"), ["by", "viewer"]);
   for (const op of ["memberlanguage", "startfrom"]) {
-    assert.equal(OPS[op].mutating, false, op);
+    assert.equal(specOf(op).mutating, false, op);
     assert.deepEqual(stamps(op), ["viewer"], op);
   }
   for (const op of ["memberlanguageset", "memberlanguage", "startfrom"]) {
@@ -452,8 +514,8 @@ test("R29: groupdescriptiondraft and writinghelp — a session's only (admin, me
     assert.ok(Object.hasOwn(NEEDS, op) && NEEDS[op] === null, op);
     assert.ok(both(op) && unfenced(op) && !AI_GRANT_OPS.includes(op), op);
   }
-  assert.ok(Object.hasOwn(OP_FAMILIES["instance-setup"].kinds, "groupdescriptiondraft"));
-  assert.ok(Object.hasOwn(OP_FAMILIES["wizard-scripts"].kinds, "writinghelp"));
+  assert.ok(Object.hasOwn(familyNamed("instance-setup").kinds, "groupdescriptiondraft"));
+  assert.ok(Object.hasOwn(familyNamed("wizard-scripts").kinds, "writinghelp"));
 });
 
 test("R15: baseupdates a member session's read (admin, member; machineClasses []), viewer stamped, a present null row, in both session sets", () => {
@@ -464,18 +526,18 @@ test("R15: baseupdates a member session's read (admin, member; machineClasses []
 
 test("R19 (K1807): hypotheses' notes — notewrite and noteturn a member's (machineClasses []), contribute, by stamped from the body, notes a read stamped viewer — each reaching hypotheses where it reads it", async () => {
   for (const op of ["notewrite", "noteturn"]) {
-    assert.equal(OP_FAMILIES.hypotheses.kinds[op], "member", op);
+    assert.equal(familyNamed("hypotheses").kinds[op], "member", op);
     assert.deepEqual(plain(OPS[op]), { classes: ["admin", "member"], machineClasses: [], mutating: true }, op);
     assert.equal(NEEDS[op], "contribute", op);
     assert.deepEqual(stamps(op), ["bodyBy", "viewer"], op);
     assert.ok(JSON.stringify(await drive(hypothesesOps, op, { body: { by: SENT } })).includes(SENT), op);
   }
-  assert.equal(OP_FAMILIES.hypotheses.kinds.notes, "read");
+  assert.equal(familyNamed("hypotheses").kinds.notes, "read");
   assert.deepEqual(stamps("notes"), ["viewer"]);
   assert.ok(JSON.stringify(await drive(hypothesesOps, "notes", { query: { viewer: SENT } })).includes(SENT));
 });
 
 test("R3 (K1805): askusage's recorded decision names calls beside usage", () => {
-  assert.match(UNATTENDED_BY_DECISION.askusage, /usage/);
-  assert.match(UNATTENDED_BY_DECISION.askusage, /`calls` beside `usage`/);
+  assert.match(must(UNATTENDED_BY_DECISION.askusage, "askusage's citation"), /usage/);
+  assert.match(must(UNATTENDED_BY_DECISION.askusage, "askusage's citation"), /`calls` beside `usage`/);
 });
