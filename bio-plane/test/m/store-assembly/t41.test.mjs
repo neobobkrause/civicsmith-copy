@@ -52,11 +52,8 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
-/** the body of an answer the Store's RPC hands back as a Response @param {unknown} res @returns {Promise<unknown>} */
-const jsonOf = async (res) => {
-  assert.ok(res instanceof Response, "the RPC answers a Response");
-  return res.json();
-};
+/** the body of the Response the Store's RPC hands back @param {Response} res @returns {Promise<unknown>} */
+const jsonOf = async (res) => res.json();
 
 /** @param {string | {readonly name: string}} t @returns {string} */
 const nameOf = (t) => (typeof t === "string" ? t : t.name);
@@ -253,8 +250,8 @@ test("R49 (K2500; answers R30): answers is handed no ceilingRefusal; the ask and
   const seen = [];
   a.askAccount = async (args) => { seen.push(args); return was(args); };
   try {
-    assert.equal(memberAt(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }), "status"), 200);
-    assert.equal(memberAt(await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" }), "status"), 200);
+    assert.equal((await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })).status, 200);
+    assert.equal((await x.s.draft({ op: "writinghelp", member: "ann", session: SESSION, told: "t", act: "conclude", field: "reason" })).status, 200);
     assert.deepEqual(seen.map((s) => [memberAt(s, "member"), memberAt(s, "kind")]), [["member:ann", "ask"], ["member:ann", "draft"]]);
     assert.equal(x.asks.length, 2);
     assert.equal(memberAt(must(x.asks[0], "the first post")[1], "account", "secret"), "sk-ant-zz-ann", "the account askAccount answered is the one posted");

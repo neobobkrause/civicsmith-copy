@@ -93,7 +93,7 @@ test("R1 R90 (K5200; STORE-REQUEST #6 J17 (3a)): `storeWorld({deliver})` hands t
   assert.equal(calls.length, 1);
   const call = calls[0];
   assert.ok(call);
-  assert.deepEqual([("answer" in call ? call.answer : undefined), ("session" in call ? call.session : undefined), call.ctx === w.ctx, call.env === w.env], [{ ok: true }, "s-render", true, true]);
+  assert.deepEqual([call.answer, call.session, call.ctx === w.ctx, call.env === w.env], [{ ok: true }, "s-render", true, true]);
   /* control: a world made with none hands the run none */
   const bare = await storeWorld();
   let bareHanded = /** @type {AcquireOpts | null} */ (null);

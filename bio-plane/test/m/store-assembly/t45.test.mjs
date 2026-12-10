@@ -50,11 +50,6 @@ const listAt = (v, ...path) => {
   if (!isList(l)) throw new TypeError(`${path.join(".")} is no list`);
   return l;
 };
-/** the Response the store's RPC answers @param {unknown} v @returns {Response} */
-const response = (v) => {
-  assert.ok(v instanceof Response, "the store answers a Response");
-  return v;
-};
 /** a value the test matches as text; it must be text @param {unknown} v @returns {string} */
 const text = (v) => {
   assert.ok(typeof v === "string", `${JSON.stringify(v)} is text`);
@@ -231,9 +226,9 @@ async function doors({ gate = null, parts = [] } = {}) {
   assert.equal((await credentialsOf(x.ctx).accountReferenceSet({ member: "member:ann", kind: "apikey", secret: "sk-ant-zz-ann",
                                                                  by: "member:ann" })).ok, true);
   const grants = () => at([...sql.exec(`SELECT count(*) c FROM ai_grants`)][0], "c");
-  const ask = async () => { const r = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })); return { status: r.status, r }; };
+  const ask = async () => { const r = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }); return { status: r.status, r }; };
   /** @param {object} a the draft's own arguments, beside ann's */
-  const draft = async (a) => { const r = response(await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a })); return { status: r.status, body: await r.json() }; };
+  const draft = async (a) => { const r = await x.s.draft({ member: "ann", session: SESSION, pack: { layers: [] }, ...a }); return { status: r.status, body: await r.json() }; };
   return { ...x, asks, grants, ask, draft };
 }
 const ROW = AI_RUN_OPEN_CHECKS.AI_RUN_MODE_NOT_DEPLOYED;

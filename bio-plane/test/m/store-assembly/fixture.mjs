@@ -14,9 +14,10 @@ export { assembleStore, STEP_ORDER, stepOrderFrom, FIRST_LAYER_11, namespaceOf }
 /** @import { AssemblyHost, AssemblyEnv, AssembledStore, OwedRender } from "../../../src/store-assembly/assemble.mjs" */
 /** A row as node:sqlite reads it. @typedef {{[column: string]: unknown}} FixtureRow */
 /** The arguments of the Store's `ask` and `draft` RPCs, each read by its body. @typedef {{readonly [field: string]: unknown}} FixtureArgs */
-/** The assembled store, with the Store's RPC bodies (`ask`, `draft`) and the store's own door with `acquire`'s trace
- *  stamped (`fetch`). @typedef {AssembledStore & {ask: (args?: FixtureArgs | null) => Promise<unknown>,
- *  draft: (args?: FixtureArgs | null) => Promise<unknown>, fetch: (req: Request) => Promise<Response>}} FixtureStoreApi */
+/** The assembled store, with the Store's RPC bodies (`ask`, `draft`, each answering the Response the Store's RPC answers)
+ *  and the store's own door with `acquire`'s trace stamped (`fetch`).
+ *  @typedef {AssembledStore & {ask: (args?: FixtureArgs | null) => Promise<Response>,
+ *  draft: (args?: FixtureArgs | null) => Promise<Response>, fetch: (req: Request) => Promise<Response>}} FixtureStoreApi */
 /** `store()`'s answer: the assembled store (`s`), the object's state (`ctx`), its database (`db`) and bindings (`env`), the
  *  route map of a path (`routes`), the route a path names, awaited and read back as JSON (`call`), and the store's own door
  *  (`fetch`).
@@ -31,7 +32,7 @@ export { assembleStore, STEP_ORDER, stepOrderFrom, FIRST_LAYER_11, namespaceOf }
  */
 /** `store()`'s options: the database (a fresh one by default), the bindings the test adds, a test's own deps handed
  *  before construction (`before(ctx, env)`), and `control-plane`'s owed-render delivery.
- *  @typedef {{readonly db?: DatabaseSync, readonly env?: AssemblyEnv | null,
+ *  @typedef {{readonly db?: DatabaseSync | undefined, readonly env?: AssemblyEnv | null,
  *  readonly before?: ((ctx: AssemblyHost, env: AssemblyEnv) => unknown) | null,
  *  readonly deliver?: ((owed: OwedRender) => unknown) | null}} FixtureOptions */
 
@@ -133,7 +134,8 @@ export async function store({ db, env: extra, before = null, deliver = null } = 
 
 /** R35 (credentials R64): the assistant's disclosure recorded as shown to `member`, by that member, as the assembled store
  *  asks before it sets her API-key reference (`accountreferenceset` is refused DISCLOSURE_DUE until then). */
-/** @param {AssemblyHost} ctx @param {string} [member] */
+/** @param {AssemblyHost} ctx @param {string} [member]
+ *  @returns {Promise<{readonly ok: true, readonly [field: string]: unknown}>} the record's answer, its `ok` checked here */
 export async function disclosed(ctx, member = "member:ann") {
   const { instanceSetupOf, ASSISTANT_DISCLOSURE } = await import("../../../src/setup.mjs");
   const r = instanceSetupOf(ctx).disclosureShown({ member, version: ASSISTANT_DISCLOSURE.version, by: member });

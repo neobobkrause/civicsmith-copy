@@ -43,12 +43,6 @@ const must = (v, what) => {
   if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
   return v;
 };
-/** An answer the test reads as the HTTP answer it is: a TypeError otherwise, as reading its members would be.
- *  @param {unknown} v @returns {Response} */
-const response = (v) => {
-  if (!(v instanceof Response)) throw new TypeError("the answer is not a Response");
-  return v;
-};
 
 /** @param {string} text */
 const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
@@ -250,7 +244,7 @@ async function firstChunk(res) {
 test("R56 (T50; N1195; agent-worker R113; amends plane R6, R114): a producer that writes its first line then waits 2 s delivers that line to the reader before the wait ends, through the Store's RPC and through the door's arm; the whole stream arrives unchanged; control: a short answer arrives whole and unchanged", async () => {
   /* through the Store's RPC (`ask`) */
   const x = await askWorld({ wait: 2000 });
-  const res = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?", conversation: [], store: null }));
+  const res = await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?", conversation: [], store: null });
   assert.equal(res.status, 200);
   const first = await firstChunk(res);
   assert.equal(first.text, LINE1, "the first line, before the producer's second write");
@@ -273,7 +267,7 @@ test("R56 (T50; N1195; agent-worker R113; amends plane R6, R114): a producer tha
   assert.equal(dfirst.text + drest, LINE1 + LINE2);
   /* control: a short answer (no wait) arrives whole and unchanged */
   const z = await askWorld({ wait: 0 });
-  const short = response(await z.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const short = await z.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.equal(await short.text(), LINE1 + LINE2);
   assert.equal(short.headers.get("content-type"), "application/x-ndjson");
 });

@@ -86,8 +86,8 @@ const asking = (x) => async (fields) => {
   const env = { STORE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ ask: (/** @type {FixtureArgs} */ a) => x.s.ask(a) }) } };
   return askOp({ req, url, env, viaSession: true, sessMember: "ann" });
 };
-/** @param {FixtureStore} x @returns {(fields: OpFields) => Promise<unknown>} */
-const reading = (x) => async (fields) =>
+/** @param {FixtureStore} x @returns {(fields: OpFields) => Promise<Response>} */
+const reading =(x) => async (fields) =>
   x.s.draft({ op: "readtranslate", member: "ann", session: SESSION, pack: { layers: [] }, ...fields });
 /* the same answer whatever the grant or instant a call minted */
 /** @param {unknown} a @param {unknown} b @returns {boolean} */
@@ -109,7 +109,6 @@ test("R84 the assembly declares readtranslate: its requires alone raise no refus
     values: { subject: { kind: "note", id: x.note }, language: "es" }, same: sameAnswer });
   /* control: with its subject the reading is made, so the refusal above was for the missing field alone */
   const res = await reading(x)({ subject: { kind: "note", id: x.note } });
-  assert.ok(res instanceof Response, "the draft path answers a Response");
   const ok = await res.json();
   assert.equal(at(ok, "ok"), true, JSON.stringify(ok));
   assert.deepEqual(at(ok, "label"), { kind: "machine" });

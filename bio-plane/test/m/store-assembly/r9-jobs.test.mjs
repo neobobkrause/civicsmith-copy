@@ -60,7 +60,7 @@ const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { beg
 /** @param {DatabaseSync} [db] @param {{readonly readAnswer?: ReadAnswer | null}} [options]
  *  the assembled store, with the reads its scripted owner was asked (`read`) and the job table's holder (`jobs`) */
 async function world(db, { readAnswer = null } = {}) {
-  const x = await store({ ...(db ? { db } : {}), env: { CAPTURES: bucketStandIn() }, before: null });
+  const x = await store({ db, env: { CAPTURES: bucketStandIn() }, before: null });
   /** @type {ReadHeldCall[]} */
   const read = [];
   if (readAnswer) extractionOf(x.ctx).readHeld = async (a) => { read.push(a ?? {}); const k = readAnswer(a ?? {}); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */

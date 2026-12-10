@@ -257,5 +257,5 @@ test("R64 B29 (seam, control-plane): the alarm runs a pending render with the `d
   assert.ok(deliver, "the assembly hands `deliver`");
   await deliver({ answer: { ok: true }, session: "s-render" });
   assert.equal(calls.length, 1, "and it reaches the delivery it was given");
-  assert.deepEqual([answerAt(calls[0], "answer"), answerAt(calls[0], "session"), calls[0]?.ctx === x.ctx, calls[0]?.env === x.env], [{ ok: true }, "s-render", true, true]);
+  assert.deepEqual([calls[0]?.answer, calls[0]?.session, calls[0]?.ctx === x.ctx, calls[0]?.env === x.env], [{ ok: true }, "s-render", true, true]);
 });

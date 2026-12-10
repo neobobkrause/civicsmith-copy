@@ -254,6 +254,7 @@ export async function servedThroughDoor(x, twin, owners, { skip = NOT_COMPARED }
     const path = `${op}?viewer=member:nobody&by=member:nobody&author=member:nobody&project=PROJ-2026-none&case=CASE-2026-none&edition=1&language=es&id=X-none&plan=PLAN-2026-none`;
     const res = await x.fetch(`/${path}`, { method: "POST", body: "{}" });
     const fn = MODULE_MAPS.find(([m]) => m === owner)[1];
+    /** @type {unknown} */
     let direct;
     try { direct = await fn(twin.ctx, new URL(`http://do/${path}`), {}, twin.env)[op](); } catch (e) { direct = { threw: String(e) }; }
     const got = JSON.parse(mask(await res.text())), want = JSON.parse(mask(JSON.stringify({ ok: true, result: direct ?? null })));

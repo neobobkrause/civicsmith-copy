@@ -21,8 +21,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /** @import { AssemblyHost, AssemblyEnv, AssembledStore, OwedRender } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { AlarmAnswer } from "../../../src/scheduler/index.mjs" */
 /** The world's bindings (R90, R93): the store's bindings, the record-object binding answering `idFromName`, the in-memory
- *  evidence bucket and the pinned clock, which `tick` moves.
- *  @typedef {AssemblyEnv & {BIO_NOW_MS: number}} WorldEnv */
+ *  evidence bucket (its own kind, which the store takes as its evidence bucket) and the pinned clock, which `tick` moves
+ *  (absent where a test removed the pin, so the store reads the wall).
+ *  @typedef {{CAPTURES: MemoryBucket, BIO_NOW_MS?: number} & AssemblyEnv} WorldEnv */
 /** A store request as `store-request`'s `innerRequest` makes it (R92): its address, its body (a JSON value, text, bytes or a
  *  stream), its headers and, where it is not the body's default, its method.
  *  @typedef {{readonly url: string, readonly body?: unknown, readonly headers?: {readonly [name: string]: string},
@@ -33,9 +34,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /** R92: the claim's answer, the store's `claim` route's result, read member by member.
  *  @typedef {{readonly ok: true, readonly [field: string]: unknown}} WorldFounder */
 /** R92: the founder's password and the handle chosen at the claim. @typedef {{readonly password?: string | undefined, readonly handle?: string | null}} WorldClaim */
-/** R90-R94: `storeWorld`'s options. `claimed: false` an unclaimed instance; `now` the pinned instant; `env` the bindings the
- *  test adds; `instanceName` the installer's slug (`null` binds none); `deliver` and `releaseKeys` as `assembleStore` takes them.
- *  @typedef {{readonly claimed?: boolean, readonly now?: number, readonly env?: AssemblyEnv,
+/** R90-R94: `storeWorld`'s options. `claimed: false` an unclaimed instance; `now` the pinned instant (undefined, the default
+ *  pin); `env` the bindings the test adds (an evidence bucket among them is one `memoryBucket` made); `instanceName` the installer's slug (`null` binds none); `deliver` and `releaseKeys`
+ *  as `assembleStore` takes them.
+ *  @typedef {{readonly claimed?: boolean, readonly now?: number | undefined,
+ *  readonly env?: {readonly CAPTURES?: MemoryBucket} & AssemblyEnv,
  *  readonly instanceName?: string | null, readonly deliver?: ((owed: OwedRender) => unknown) | null,
  *  readonly releaseKeys?: readonly string[] | null}} WorldOptions */
 /** R90-R94: a world: the assembled store (`store`), the Durable Object's state (`ctx`, so a test reads an owner's
@@ -53,7 +56,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  *  @property {boolean} claimed
  *  @property {string | null | undefined} password
  *  @property {WorldFounder | null} founder
- *  @property {() => number} now
+ *  @property {() => number | undefined} now
  *  @property {(claim?: WorldClaim) => Promise<WorldFounder>} claim
  *  @property {(request: WorldRequest) => Promise<Response>} send
  *  @property {(by?: number) => Promise<AlarmAnswer>} tick
@@ -155,6 +158,23 @@ const toBytes = async (v) => {
     return new Uint8Array(await new Response(v).arrayBuffer());
   throw new TypeError("bucket: a value R2 does not take");
 };
+/** R90: an object's metadata as the bucket answers it (R2's `head`, `put`, `list`, a multipart upload's `complete`).
+ *  @typedef {{readonly key: string, readonly size: number, readonly etag: string, readonly httpEtag: string,
+ *  readonly uploaded: Date, readonly httpMetadata: unknown, readonly customMetadata: unknown, readonly range?: HeldRange}} HeldHead */
+/** R90: an object the bucket answers with its bytes (R2's `get`), whole or the range asked for.
+ *  @typedef {HeldHead & {readonly body: ReadableStream<Uint8Array> | null, arrayBuffer: () => Promise<ArrayBuffer>,
+ *  bytes: () => Promise<Uint8Array>, text: () => Promise<string>, json: () => Promise<unknown>}} HeldBody */
+/** R90: one multipart upload of the bucket's (R2's).
+ *  @typedef {{readonly key: string, readonly uploadId: string,
+ *  uploadPart: (n: number, value: unknown) => Promise<{partNumber: number, etag: string}>,
+ *  complete: (list: ReadonlyArray<{readonly partNumber: number}>) => Promise<HeldHead>, abort: () => Promise<void>}} HeldUpload */
+/** R90: the in-memory bucket `memoryBucket` answers, with R2's surface, and the objects it holds (`objects`).
+ *  @typedef {{readonly objects: Map<string, HeldObject>, head: (key: string) => Promise<HeldHead | null>,
+ *  get: (key: string, opts?: {readonly range?: {readonly offset?: number | null, readonly length?: number | null, readonly suffix?: number | null} | null} | null) => Promise<HeldBody | null>,
+ *  put: (key: string, value: unknown, opts?: PutOptions) => Promise<HeldHead>, delete: (keys: string | readonly string[]) => Promise<void>,
+ *  list: (options?: {readonly prefix?: string, readonly limit?: number, readonly cursor?: string | null}) => Promise<{objects: HeldHead[], truncated: boolean, cursor?: string, delimitedPrefixes: string[]}>,
+ *  createMultipartUpload: (key: string, opts?: PutOptions) => Promise<HeldUpload>,
+ *  resumeMultipartUpload: (key: string, uploadId: string) => HeldUpload}} MemoryBucket */
 /** An object the bucket holds: its bytes, etag, upload time and metadata.
  *  @typedef {{bytes: Uint8Array, etag: string, uploaded: Date, httpMetadata: unknown, customMetadata: unknown}} HeldObject */
 /** A range of an object's bytes. @typedef {{offset: number, length: number}} HeldRange */
@@ -183,11 +203,10 @@ function rangeOf(size, r) {
 }
 /** R90: an in-memory bucket over `objects` (key → held object), with R2's `head`, `get` (`range`), `put`, `delete`, `list` and
  *  multipart upload.
- *  @param {Map<string, HeldObject>} [objects] */
-export function memoryBucket(objects = new Map()) {
+ *  @param {Map<string, HeldObject>} [objects] @returns {MemoryBucket} */
+export function memoryBucket(objects = new Map(/** @type {Array<[string, HeldObject]>} */ ([]))) {
   let etags = 0;
-  /** @type {Map<string, {key: string, parts: Map<number, Uint8Array>, opts: PutOptions}>} */
-  const uploads = new Map();
+  const uploads = new Map(/** @type {Array<[string, {key: string, parts: Map<number, Uint8Array>, opts: PutOptions}]>} */ ([]));
   /** @param {Uint8Array} bytes @param {PutOptions} [opts] @returns {HeldObject} */
   const hold = (bytes, opts = {}) => ({ bytes, etag: `w${++etags}`, uploaded: new Date(), httpMetadata: opts.httpMetadata ?? {},
                                         customMetadata: opts.customMetadata ?? {} });
@@ -248,14 +267,15 @@ export function memoryBucket(objects = new Map()) {
     /** @param {string} key @param {PutOptions} [opts] */
     async createMultipartUpload(key, opts = {}) {
       const uploadId = `u${uploads.size + 1}-${++etags}`;
-      uploads.set(uploadId, { key, parts: new Map(), opts });
+      uploads.set(uploadId, { key, parts: new Map(/** @type {Array<[number, Uint8Array]>} */ ([])), opts });
       return upload(key, uploadId);
     },
     /** @param {string} key @param {string} uploadId */
     resumeMultipartUpload(key, uploadId) { return upload(key, uploadId); },
   };
 }
-/** What `put` is told of an object: its metadata. @typedef {{readonly httpMetadata?: unknown, readonly customMetadata?: unknown}} PutOptions */
+/** What `put` is told of an object: its metadata, and the digest R2 checks the bytes by (the memory bucket checks none).
+ *  @typedef {{readonly httpMetadata?: unknown, readonly customMetadata?: unknown, readonly sha256?: string}} PutOptions */
 /** @param {Map<string, HeldObject>} objects @returns {Map<string, HeldObject>} */
 const copyObjects = (objects) => new Map([...objects].map(([k, h]) => [k, { ...h, bytes: h.bytes.slice() }]));
 
@@ -339,8 +359,7 @@ async function claimOver(store, { password, handle = null } = {}) {
   return result;
 }
 
-/** @type {Map<string, Promise<{bytes: Uint8Array, objects: Map<string, HeldObject>, founder: WorldFounder | null, ms: number}>>} */
-const BASES = new Map();   /* one base for each kind: claimed or not, and the installer's name for the instance (null: none bound) */
+const BASES = new Map(/** @type {Array<[string, Promise<{bytes: Uint8Array, objects: Map<string, HeldObject>, founder: WorldFounder | null, ms: number}>]>} */ ([]));   /* one base for each kind: claimed or not, and the installer's name for the instance (null: none bound) */
 let printed = false;
 /** @param {number} t0 */
 const ms = (t0) => Math.round(performance.now() - t0);
@@ -353,7 +372,7 @@ function baseOf(claimed, instanceName) {
   if (!built) BASES.set(kind, built = (async () => {
     const t0 = performance.now();
     const db = new DatabaseSync(":memory:");
-    const objects = new Map();
+    const objects = new Map(/** @type {Array<[string, HeldObject]>} */ ([]));
     const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: memoryBucket(objects), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), BIO_NOW_MS: WORLD_NOW };
     const { store } = await assembled(db, env);
     let founder = null;
@@ -411,7 +430,7 @@ export async function storeWorld({ claimed = true, now = WORLD_NOW, env: extra =
     /** R93: the pinned clock moved on by `ms` and the scheduler's firing run at the new instant, its answer answered */
     async tick(by = 0) {
       if (!Number.isFinite(by) || by < 0) throw new Error("storeWorld: tick takes milliseconds, zero or more");
-      env.BIO_NOW_MS = env.BIO_NOW_MS + by;
+      env.BIO_NOW_MS = Number(env.BIO_NOW_MS) + by;   /* an unpinned world's (the pin removed) is NaN, as the sum was */
       return within(() => schedulerOf(ctx, env).onAlarm(env.BIO_NOW_MS));
     },
     /** R94: the network's answer for requests `match` names (a URL prefix, a RegExp or a predicate of the Request), this world's alone */

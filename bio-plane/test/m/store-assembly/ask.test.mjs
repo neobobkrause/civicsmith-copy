@@ -80,8 +80,8 @@ async function world({ account = true, worker = true } = {}) {
 
 test("R49, B2 (K1674): the assembled store's `ask(args)` (`askOnObject`): a member's ask mints their grant, unseals their own account and carries both to agent-worker's /ask, whose stream comes back unchanged", async () => {
   const x = await world();
-  const res = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?",
-                              conversation: [], store: null }));
+  const res = await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?",
+                              conversation: [], store: null });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "application/x-ndjson");
   assert.equal(await res.text(), '{"event":"step","step":"interpreting"}\n{"event":"answer","ok":true}\n');
@@ -118,15 +118,15 @@ test("B2 (K1684): a presented grant is carried as given and no grant is minted",
 
 test("B2 negative controls: no account, another's session, and no assistant member are each refused in their owner's words, and nothing is asked", async () => {
   const none = await world({ account: false });
-  const r1 = response(await none.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const r1 = await none.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.equal(r1.ok, false);
   assert.match(JSON.stringify(await r1.json()), /NO_ACCOUNT/);
   const x = await world();
-  const r2 = response(await x.s.ask({ member: "member:ann", session: "t".repeat(64), question: "q" }));
+  const r2 = await x.s.ask({ member: "member:ann", session: "t".repeat(64), question: "q" });
   assert.equal(r2.status, 403);
   assert.match(JSON.stringify(await r2.json()), /NOT_YOUR_ACCOUNT/);
   const unbound = await world({ worker: false });
-  const r3 = response(await unbound.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const r3 = await unbound.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.equal(r3.status, 503);
   assert.deepEqual(await r3.json(), { ok: false, reason: "AGENT_WORKER_UNBOUND",
     detail: word("refusal.AGENT_WORKER_UNBOUND") }, "DEC-149: the member is told in the group's own words, read by key (R95)");
@@ -153,7 +153,7 @@ function keptAway(body, label) {
 test("B7 (K1690, K2162; N765: instance-setup R55, credentials R35, R51): while the group keeps its material away, an ask is refused AI_KEPT_AWAY, carrying the administrator's reason, before any grant is minted or any account read; switched back, it is asked", async () => {
   const x = await world();
   assert.equal(credentialsOf(x.ctx).aiKeepAwaySet({ on: true, reason: "kept away for the test", by: "ada" }).ok, true);
-  const r = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const r = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.equal(r.status, 403);
   const body = await r.json();
   keptAway(body, "ask");
@@ -162,7 +162,7 @@ test("B7 (K1690, K2162; N765: instance-setup R55, credentials R35, R51): while t
   assert.equal(at([...x.ctx.storage.sql.exec(`SELECT count(*) c FROM ai_grants`)][0], "c"), 0, "no grant minted");
   /* negative control: keep-away switched off again, the same ask is asked */
   assert.equal(credentialsOf(x.ctx).aiKeepAwaySet({ on: false, by: "ada" }).ok, true);
-  assert.equal(response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })).status, 200);
+  assert.equal((await x.s.ask({ member: "member:ann", session: SESSION, question: "q" })).status, 200);
   assert.equal(x.asks.length, 1);
 });
 
@@ -232,16 +232,16 @@ test("K1806, R49 (agent-worker R6, R54; credentials R35; K1755; T46: N897 (3)): 
   const set = await c.groupKeySet({ key: "sk-ant-zz-group", by: "ada" });
   assert.equal(set.ok, true, JSON.stringify(set));
   /* held but off (off by default): no account serves ann, so nothing is minted and nothing asked */
-  const off = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const off = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.match(JSON.stringify(await off.json()), /NO_ACCOUNT/);
   assert.equal((await c.groupKeySwitch({ on: true, by: "ada" })).ok, true);
   /* on, but ann has not read the notice that her questions go to Anthropic under the group's account (credentials R36) */
-  const due = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
+  const due = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });
   assert.match(JSON.stringify(await due.json()), /GROUP_KEY_NOTICE_DUE/);
   assert.equal(x.asks.length, 0, "nothing reached agent-worker");
   assert.equal((await c.groupKeyNoticeSeen({ member: "member:ann", by: "member:ann" })).ok, true);
   assert.equal((await c.accountUsesSet({ owner: "group", switch: "suggestions", on: true, by: "ada" })).ok, true);
-  const r = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?" }));
+  const r = await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?" });
   assert.equal(r.status, 200);
   assert.equal(x.asks.length, 1);
   assert.deepEqual(at(x.asks[0], 1, "account"), { kind: "apikey", level: "group", secret: "sk-ant-zz-group", member: "member:ann", suggestions: true },
@@ -262,7 +262,7 @@ const PACK = { layers: ["writing_help"] };
 const ask = (extra = {}) => ({ op: "writinghelp", member: "ann", session: SESSION, told: "what I saw", act: "conclude",
                                field: "reason", firsthand: false, pack: PACK, ...extra });
 /** @param {{readonly s: FixtureStoreApi}} x @param {FixtureArgs} [extra] @returns {Promise<{status: number, body: unknown}>} */
-const draft = async (x, extra = {}) => { const res = response(await x.s.draft(ask(extra))); return { status: res.status, body: await res.json() }; };
+const draft = async (x, extra = {}) => { const res = await x.s.draft(ask(extra)); return { status: res.status, body: await res.json() }; };
 
 test("R49 (N686; K2062; agent-worker R59): the assembled store's `draft(args)` (`draftOnObject`): a member's draft carries their account in R6's shape and the door's pack to agent-worker's /draft, with no grant while their suggestions switch is off; agent-worker's answer comes back at its status with the switch and an empty read log", async () => {
   const x = await world();
@@ -323,7 +323,7 @@ test("R49 (T37; K2238; agent-worker R68, run-rules R22): a translation draft car
   const TPACK = { layers: ["interface_translation"] };
   for (const direction of ["to_language", "to_english"]) {
     const asked = { op: "translationdraft", member: "ann", session: SESSION, pack: TPACK, direction, language: "es", words };
-    const res = response(await x.s.draft(asked));
+    const res = await x.s.draft(asked);
     const r = await res.json();
     assert.equal(res.status, 200);
     assert.deepEqual([at(r, "grant"), at(r, "suggestions"), at(r, "read")], [null, true, []], "no grant, so no read log");
@@ -379,7 +379,7 @@ test("R49 negative controls (N686; N765): no assistant member, the group keeping
   const silentAgent = silent.env.AGENT_WORKER;
   assert.ok(silentAgent, "agent-worker is bound");
   silentAgent.fetch = async () => { throw new Error("gone"); };
-  const r5 = response(await silent.s.draft(ask()));
+  const r5 = await silent.s.draft(ask());
   assert.equal(r5.status, 502);
   assert.equal(at(await r5.json(), "reason"), "AGENT_WORKER_SILENT");
 });

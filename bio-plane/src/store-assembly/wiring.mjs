@@ -106,6 +106,7 @@ export function rosterReads({ sql, sight = viewerPredicate }) {
 export function officePorts(instanceSetup) {
   /** @param {"officeOf" | "officeEntityOf"} name @param {...unknown} a */
   const ask = (name, ...a) => {
+    /** @type {OfficeReads | null | undefined} */
     let s;
     try { s = instanceSetup(); } catch { return null; }
     if (!s || typeof s[name] !== "function") return null;
@@ -118,7 +119,8 @@ export function officePorts(instanceSetup) {
 /** K1569 (duties R9; civil-time R9): the `factOf` civil-time reads a calendar entry's status through: a closure-list
  *  entry is the profile's list, never a local fact (K1519); an office-calendar entry is local-facts' answer, read as
  *  action-clocks' `factReader` reads it (its R12). */
-/** @param {() => LocalFacts} localFacts @returns {FactOf} */
+/** @param {() => LocalFacts | null | undefined} localFacts local-facts' instance, asked at each read; none, an
+ *  office-calendar entry is absent @returns {FactOf} */
 export function dutiesFactOf(localFacts) {
   return (h) => {
     if (h && typeof h === "object" && h.list !== undefined && h.list !== null) return { status: "profile_list" };
@@ -152,6 +154,7 @@ export function retrievalTerms({ standards, lines, sql }) {
       if (!at) return [];
       const offices = [...sql().exec(`SELECT DISTINCT r.entity_id AS id FROM resolutions r JOIN entities e
                                         ON e.entity_id = r.entity_id WHERE r.bundle_id = ? AND e.kind = 'office'`, bundleId)];
+      /** @type {string[]} */
       const out = [];
       for (const { id } of offices) {
         const h = lines().holderAt({ office: id, at, viewer: MACHINE_VIEWER });
