@@ -18,8 +18,34 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { caseAuthoringOf } from "../../../src/case-authoring/index.mjs";
 import { aiRunsOf } from "../../../src/ai-runs/index.mjs";
 
+/** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** A list the test reads. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is Items} */
+const isItems = (v) => Array.isArray(v);
+/** An answer whose members the test reads: an object, a TypeError otherwise, as reading a member of it would be.
+ *  @param {unknown} v @returns {Fields} */
+const fields = (v) => {
+  if (!isFields(v)) throw new TypeError("the answer is not an object");
+  return v;
+};
+/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {Items} */
+const items = (v) => {
+  if (!isItems(v)) throw new TypeError("the answer is not a list");
+  return v;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+
+/** @param {string} rel */
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const SCAN = new Uint8Array(readFileSync(here("../../../../pdf-worker/test/fixtures/scan-dct-page.pdf")));
+/** @param {Uint8Array} b */
 const shaOf = (b) => createHash("sha256").update(b).digest("hex");
 
 /* ---- R33 ---- */
@@ -36,9 +62,13 @@ test("R33: case-account is one instance per host, built with ai-runs' instance a
 /* ---- R52 ---- */
 
 test("R52: a sign-in account carries its held token as `secret` in agent-worker R6's shape; an answer refusing that token has credentials drop it, once", () => {
+  /* the stand-in for ai-accounts' `AiAccounts`, typed by the members the wiring reads: their answers are the test's own,
+     narrower than ai-accounts states them, so it is no whole `AiAccounts` (that would change what it answers) */
+  /** @type {Array<{member?: unknown} | undefined>} */
   const dropped = [];
-  const accounts = { accountReferenceState: () => ({ ok: true, subscription: { uses: { suggestions: true } } }), groupKeySwitches: () => ({}),
-                     subscriptionTokenRefused: (a) => { dropped.push(a); return { ok: true }; } };
+  const accounts = { accountReferenceState: (/** @type {{member?: unknown, viewer?: unknown} | undefined} */ _args) => ({ ok: true, subscription: { uses: { suggestions: true } } }),
+                     groupKeySwitches: () => ({}),
+                     subscriptionTokenRefused: (/** @type {{member?: unknown} | undefined} */ a) => { dropped.push(a); return { ok: true }; } };
   const ref = { kind: "signin", level: "member", key: "held-signin-token", member: "member:ann" };
   const { account, suggestions } = wireAccount(accounts, ref, "member:ann");
   assert.deepEqual(account, { kind: "signin", level: "member", secret: "held-signin-token", member: "member:ann", suggestions: true });
@@ -59,20 +89,22 @@ test("R52: a sign-in account carries its held token as `secret` in agent-worker 
 
 /* agent-worker's `/transcribe` binding, recording every request (an env binding the test hands in, R94) */
 function binding() {
+  /** @type {unknown[]} */
   const seen = [];
-  return { seen, fetch: async (u, init) => { const body = JSON.parse(init.body); seen.push(body);
-    return new Response(JSON.stringify({ ok: true, engine: "claude-test", version: null, pages: body.pages.map((p) => ({ page: p.page, text: "words" })) }),
+  return { seen, fetch: async (/** @type {string} */ u, /** @type {{body: string}} */ init) => { const body = JSON.parse(init.body); seen.push(body);
+    return new Response(JSON.stringify({ ok: true, engine: "claude-test", version: null, pages: items(fields(body).pages).map((p) => ({ page: fields(p).page, text: "words" })) }),
       { status: 200, headers: { "content-type": "application/json" } }); } };
 }
+/** @param {Uint8Array} bytes */
 async function transcriberWith(bytes) {
   const evidence = memoryBucket(), worker = binding();
-  const env = { STORE: { idFromName: (n) => n }, CAPTURES: evidence, AGENT_WORKER: worker };
+  const env = { STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: evidence, AGENT_WORKER: worker };
   const x = await store({ env });
   const sha = shaOf(bytes);
   await evidence.put(`bio/captures/${sha}`, bytes);
   const tx = transcriberOf(x.ctx, env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" });
   const account = { ok: true, kind: "apikey", level: "member", key: "sk-ant-R58" };
-  return { ...x, worker, sha, ask: (pages) => tx.transcribe({ account, capture_sha: sha, pages }) };
+  return { ...x, evidence, worker, sha, ask: (/** @type {number[]} */ pages) => tx.transcribe({ account, capture_sha: sha, pages }) };
 }
 
 test("R58: a capture over the inline ceiling is not loaded into the request: every asked page is named owed and kept as a job row, nothing posted", async () => {
@@ -97,21 +129,21 @@ test("R58: a capture over the inline ceiling is not loaded into the request: eve
 
 test("R58: a capture within the ceiling is read in the request by ranges; asked pages beyond TRANSCRIBE_PAGES_MAX are named unread and owed, never dropped", async () => {
   const t = await transcriberWith(SCAN);
-  const asked = [...Array(TRANSCRIBE_PAGES_MAX + 2).keys()];
+  const asked = Array.from({ length: TRANSCRIBE_PAGES_MAX + 2 }, (_, i) => i);
   const r = await t.ask(asked);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(t.worker.seen.length, 1, "posted once");
   assert.deepEqual(r.asked, asked);
   assert.ok(r.sent.includes(0), "the scan's page is read in the request");
   const beyond = asked.slice(TRANSCRIBE_PAGES_MAX);
-  for (const page of beyond) assert.ok(r.unread.some((u) => u.page === page && u.reason === PAGES_MAX), `page ${page} named unread`);
+  for (const page of beyond) assert.ok(r.unread.some((/** @type {unknown} */ u) => fields(u).page === page && fields(u).reason === PAGES_MAX), `page ${page} named unread`);
   /* every asked page that was not sent is stated, none dropped */
-  for (const page of asked) assert.ok(r.sent.includes(page) || r.unread.some((u) => u.page === page), `page ${page} stated`);
+  for (const page of asked) assert.ok(r.sent.includes(page) || r.unread.some((/** @type {unknown} */ u) => fields(u).page === page), `page ${page} stated`);
   assert.deepEqual(r.owed, beyond);
   assert.deepEqual(pendingOf(t.ctx).jobRow({ sha: t.sha, kind: "ocr" }).detail.pages, beyond);
   /* control: a capture the evidence store does not hold answers EVIDENCE_ABSENT, nothing posted */
   const none = await transcriberWith(new Uint8Array([1, 2, 3]));
-  await none.env.CAPTURES.delete(`bio/captures/${none.sha}`);
+  await none.evidence.delete(`bio/captures/${none.sha}`);   /* the store's CAPTURES binding, the bucket handed in */
   assert.equal((await none.ask([0])).reason, "EVIDENCE_ABSENT");
   assert.equal(none.worker.seen.length, 0);
 });
@@ -119,7 +151,7 @@ test("R58: a capture within the ceiling is read in the request by ranges; asked 
 /* ---- R63 ---- */
 
 test("R63: acquiretimings answers `restarted: true` beside the stage times when the record survived an object restart over the same storage; a record of the running instance answers none", async () => {
-  const db = new DatabaseSync(":memory:"), env = { STORE: { idFromName: (n) => n } };
+  const db = new DatabaseSync(":memory:"), env = { STORE: { idFromName: (/** @type {string} */ n) => n } };
   const a = storage(db);
   const first = assembleStore(a.ctx, env);
   for (const p of a.blocked) await p;
@@ -128,17 +160,17 @@ test("R63: acquiretimings answers `restarted: true` beside the stage times when 
   t.fetchStartedAt = 10;
   t.fetchMs = 25;
   const live = await (await first.dispatch(new Request("http://do/acquiretimings?trace=trace-r63"))).json();
-  assert.equal(live.ok, true);
-  assert.ok(live.result.stageTimes, "the running instance's stages");
-  assert.equal(live.result.restarted, undefined, "control: the running instance's record says no restart");
+  assert.equal(fields(live).ok, true);
+  assert.ok(fields(fields(live).result).stageTimes, "the running instance's stages");
+  assert.equal(fields(fields(live).result).restarted, undefined, "control: the running instance's record says no restart");
   /* the object restarted: a new instance over the same storage */
   const b = storage(db);
   const second = assembleStore(b.ctx, env);
   for (const p of b.blocked) await p;
   const after = await (await second.dispatch(new Request("http://do/acquiretimings?trace=trace-r63"))).json();
-  assert.equal(after.result.restarted, true);
-  assert.deepEqual(after.result.stageTimes, live.result.stageTimes, "the stages that ran, as recorded");
+  assert.equal(fields(fields(after).result).restarted, true);
+  assert.deepEqual(fields(fields(after).result).stageTimes, fields(fields(live).result).stageTimes, "the stages that ran, as recorded");
   /* control: a trace never opened answers no stages and no restart */
   const none = await (await second.dispatch(new Request("http://do/acquiretimings?trace=never"))).json();
-  assert.deepEqual(none.result, { ok: true, stageTimes: null });
+  assert.deepEqual(fields(none).result, { ok: true, stageTimes: null });
 });

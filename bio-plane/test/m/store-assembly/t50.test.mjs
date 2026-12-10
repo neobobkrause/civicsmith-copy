@@ -18,12 +18,45 @@ import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 import { askOp, assistantGateOf } from "../../../src/store-assembly/ask.mjs";
 import { projectReachReaders } from "../../../src/store-assembly/wiring.mjs";
+/** @import { FixtureStoreApi } from "./fixture.mjs" */
 
+/** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** A list the test reads. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is Items} */
+const isItems = (v) => Array.isArray(v);
+/** An answer whose members the test reads: an object, a TypeError otherwise, as reading a member of it would be.
+ *  @param {unknown} v @returns {Fields} */
+const fields = (v) => {
+  if (!isFields(v)) throw new TypeError("the answer is not an object");
+  return v;
+};
+/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {Items} */
+const items = (v) => {
+  if (!isItems(v)) throw new TypeError("the answer is not a list");
+  return v;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads as the HTTP answer it is: a TypeError otherwise, as reading its members would be.
+ *  @param {unknown} v @returns {Response} */
+const response = (v) => {
+  if (!(v instanceof Response)) throw new TypeError("the answer is not a Response");
+  return v;
+};
+
+/** @param {string} text */
 const mask = (text) => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<instant>").replace(/"(ms|feeds_ms)":[\d.]+/g, '"$1":"<n>"');
 
 /* ===== R41: the 15 ops op-declarations R73 declares, each in its owner's map ===== */
 
 /* each op with the module whose own map serves it (`op-declarations` R60's owners) */
+/** @type {Array<[string, string]>} */
 const T50_OPS = [["watchitem", "following"], ["secondlook", "following"], ["secondlookclear", "following"],
   ["actionstake", "action-records"], ["actioninquiry", "action-records"], ["projectstakeset", "project-roster"],
   ["lookedat", "membership"], ["opencaptures", "capture"], ["projectstake", "project-roster"],
@@ -41,9 +74,10 @@ test("R41 (T50; op-declarations R73; amends R6): each of the 15 new ops is in th
     assert.deepEqual(serving, [owner], `${op} is served by ${owner}'s map alone`);
     assert.ok(keys.includes(op), `the route map lacks ${op}`);
     const res = await x.fetch(`/${op}?${q}`, { method: "POST", body: JSON.stringify({}) });
-    const fn = MODULE_MAPS.find(([m]) => m === owner)[1];
+    const fn = must(MODULE_MAPS.find(([m]) => m === owner), owner)[1];
+    /** @type {unknown} */
     let direct;
-    try { direct = await fn(twin.ctx, new URL(`http://do/${op}?${q}`), {}, twin.env)[op](); }
+    try { direct = await must(fn(twin.ctx, new URL(`http://do/${op}?${q}`), {}, twin.env)[op], op)(); }
     catch (e) { direct = { threw: String(e) }; }
     assert.ok([200, 400, 404, 403, 409].includes(res.status), `${op}: status ${res.status}`);
     if (res.status === 200) assert.deepEqual(JSON.parse(mask(await res.text())), JSON.parse(mask(JSON.stringify({ ok: true, result: direct ?? null }))), op);
@@ -57,7 +91,7 @@ test("R41 (T50; op-declarations R73; amends R6): each of the 15 new ops is in th
 test("R41 (T50; following R34; retrieval R86): following is built with the plane's one retrieval and registers its watch marks with it before the first request, once; a second registration is refused naming following", async () => {
   const x = await store();
   const f = followingOf(x.ctx);
-  assert.equal(f.marksRegistered.ok, true, JSON.stringify(f.marksRegistered));
+  assert.equal(must(f.marksRegistered, "following's registration").ok, true, JSON.stringify(f.marksRegistered));
   assert.equal(f.retrieval, retrievalOf(x.ctx), "following reads the plane's one retrieval instance");
   const second = retrievalOf(x.ctx).registerBrowseMarks("probe", () => ({ items: [] }));
   assert.equal(second.ok, false);
@@ -68,6 +102,7 @@ test("R41 (T50; following R34; retrieval R86): following is built with the plane
 
 /* ===== R41: the readers of a project's reach ===== */
 
+/** @param {string} title @param {ReadonlyArray<{target: string, rel: string, status?: string}>} [refs] */
 const projMd = (title, refs = []) => ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
   "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`, `objective: "Find out."`,
   refs.length ? "references:\n" + refs.map((r) => `  - target: ${r.target}\n    rel: ${r.rel}${r.status ? `\n    status: ${r.status}` : ""}`).join("\n") : "references: []",
@@ -81,8 +116,10 @@ async function reachWorld() {
   const sql = x.ctx.storage.sql;
   sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
             VALUES ('alice', 'Cover alice', 'h_alice', 'member', 'active', '["contribute"]', 't', 't')`);
+  /** @param {string} id @param {string | null} [project] */
   const bundle = (id, project = null) => sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, project)
     VALUES (?, 'information', 'g', ?, 'forming', 't', 't', 'sha', ?)`, id, `record ${id}`, project);
+  /** @param {string} title @param {ReadonlyArray<{target: string, rel: string, status?: string}>} refs */
   const promote = (title, refs) => {
     const r = promotionOf(x.ctx).promote({ base: null, snapKey: `k-${title}`, author: "member:alice", ownerMemberId: "alice",
       files: [{ path: "bundle.md", text: projMd(title, refs) }], meta: { object_type: "project" } });
@@ -93,17 +130,19 @@ async function reachWorld() {
   const B = promote("Project B", [{ target: "B-CITED", rel: "cites" }]);
   for (const id of ["CITED", "SEV", "OTHER", "B-CITED", "LOOSE", "LOOSE2", "HELD"]) bundle(id);
   bundle("REC-A", A); bundle("REC-B", B);
+  /** @param {string} n @param {string} home */
   const cap = (n, home) => sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered) VALUES (?, ?, 'doc.txt', 'utf8', 1, '2026-09-27T00:00:00Z')`,
     createHash("sha256").update(n).digest("hex"), home);
   cap("a", "REC-A"); cap("b", "REC-B"); cap("l", "HELD"); cap("m", "LOOSE2");
   /* K3771: REC-A holds a file whose digest is the capture homed in HELD; REC-B one whose digest is homed in LOOSE; a file
      whose digest no register row names adds nothing */
+  /** @param {string} b @param {string} p @param {string} n */
   const file = (b, p, n) => sql.exec(`INSERT INTO files (bundle_id, path, content, bytes, sha256) VALUES (?, ?, 'x', 1, ?)`, b, p, n);
   file("REC-A", "held.txt", createHash("sha256").update("l").digest("hex")); file("REC-A", "none.txt", "f".repeat(64));
   file("REC-B", "b.txt", createHash("sha256").update("m").digest("hex"));
   const m = membershipOf(x.ctx);
   for (const id of [A, B, "CITED", "SEV", "OTHER", "B-CITED", "LOOSE", "REC-A", "REC-B"]) m.reindexProjectSight?.(id);
-  return { ...x, A, B, m, sha: (n) => createHash("sha256").update(n).digest("hex") };
+  return { ...x, A, B, m, sha: (/** @type {string} */ n) => createHash("sha256").update(n).digest("hex") };
 }
 
 test("R41 (T50; membership R150): the plane registers, once each, the provenance and connections readers: a viewer carrying project A reaches A's own records and captures' homes and the records A's document cites, never project B's, never another record; control: a second registration of either reader is refused LISTENER_DECLARED", async () => {
@@ -125,7 +164,7 @@ test("R41 (T50; membership R150): the plane registers, once each, the provenance
   /* a second registration of either reader is refused naming its slot */
   for (const module of ["provenance", "connections"]) {
     const again = w.m.registerProjectReach(module, () => ["LOOSE"]);
-    assert.deepEqual([again.ok, again.reason, again.module], [false, "LISTENER_DECLARED", module]);
+    assert.deepEqual([again.ok, "reason" in again ? again.reason : undefined, again.module], [false, "LISTENER_DECLARED", module]);
   }
   assert.equal(w.m.inSight("LOOSE", pv), false, "the refused registration widened nothing");
 });
@@ -162,16 +201,18 @@ const LINE1 = '{"event":"step","step":"interpreting"}\n';
 const LINE2 = '{"event":"answer","ok":true}\n';
 
 /* A plane whose agent-worker writes its first line, waits `wait` ms, then writes its second; ann holds a session and an account. */
+/** @param {{wait?: number}} [options] */
 async function askWorld({ wait = 2000 } = {}) {
+  /** @type {Array<[string, number]>} */
   const sent = [];
   const env = { ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-test-only",
-    AGENT_WORKER: { fetch: async (u, init) => {
+    AGENT_WORKER: { fetch: async (/** @type {string} */ u, /** @type {unknown} */ init) => {
       /* only `/ask` streams; any other call (the sign-in door's) is answered a plain JSON refusal */
       if (!String(u).endsWith("/ask")) return new Response('{"ok":false,"reason":"NOT_SIGNED_IN"}', { status: 200, headers: { "content-type": "application/json" } });
       const enc = new TextEncoder();
       const stream = new ReadableStream({
         async start(ctl) { ctl.enqueue(enc.encode(LINE1)); sent.push(["first", performance.now()]);
-          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          if (wait > 0) await new Promise((/** @type {(value?: unknown) => void} */ r) => setTimeout(r, wait));
           ctl.enqueue(enc.encode(LINE2)); sent.push(["second", performance.now()]); ctl.close(); } });
       return new Response(stream, { status: 200, headers: { "content-type": "application/x-ndjson" } }); } } };
   const x = await store({ env, before: (ctx) => assistantGateOf(ctx, { flags: GATE_FLAGS, testSet: GATE_SET }) });
@@ -187,14 +228,20 @@ async function askWorld({ wait = 2000 } = {}) {
   assert.equal(r.ok, true, JSON.stringify(r));
   /* the door's arm asks the `bio` object over its RPC: here, this object. A Durable Object stub's `fetch` takes an address as
      well as a Request (the host does), as `groupIdentityOp` and `instanceGroupOp` ask it; the world answers the same. */
-  x.env.STORE.get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (r, init) => t.fetch(r instanceof Request ? r : new Request(r, init))
-                                                                     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+  /* the store's own surface, each member read by the name asked (a computed member of the store: the language's
+     `Reflect.get` answers it untyped, kept to this one place) */
+  /** @param {FixtureStoreApi} t @param {string | symbol} k @returns {unknown} */
+  const member = (t, k) => { const v = Reflect.get(t, k); return typeof v === "function" ? v.bind(t) : v; };
+  /** @typedef {{method?: string, headers?: Headers | {[name: string]: string}, body?: NodeBodyInit}} StubInit */
+  must(x.env.STORE, "the STORE binding").get = () => new Proxy(x.s, { get: (t, k) => (k === "fetch" ? (/** @type {Request | string} */ r, /** @type {StubInit | undefined} */ init) => t.fetch(r instanceof Request ? r : new Request(r, init))
+                                                                     : member(t, k)) });
   return { ...x, sent };
 }
 
 /* the first chunk the reader gets, and when */
+/** @param {Response} res */
 async function firstChunk(res) {
-  const reader = res.body.getReader();
+  const reader = must(res.body, "the answer's body").getReader();
   const t0 = performance.now();
   const { value } = await reader.read();
   return { text: new TextDecoder().decode(value), at: performance.now() - t0, reader };
@@ -203,7 +250,7 @@ async function firstChunk(res) {
 test("R56 (T50; N1195; agent-worker R113; amends plane R6, R114): a producer that writes its first line then waits 2 s delivers that line to the reader before the wait ends, through the Store's RPC and through the door's arm; the whole stream arrives unchanged; control: a short answer arrives whole and unchanged", async () => {
   /* through the Store's RPC (`ask`) */
   const x = await askWorld({ wait: 2000 });
-  const res = await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?", conversation: [], store: null });
+  const res = response(await x.s.ask({ member: "member:ann", session: SESSION, question: "Who holds the clerk's office?", conversation: [], store: null }));
   assert.equal(res.status, 200);
   const first = await firstChunk(res);
   assert.equal(first.text, LINE1, "the first line, before the producer's second write");
@@ -226,7 +273,7 @@ test("R56 (T50; N1195; agent-worker R113; amends plane R6, R114): a producer tha
   assert.equal(dfirst.text + drest, LINE1 + LINE2);
   /* control: a short answer (no wait) arrives whole and unchanged */
   const z = await askWorld({ wait: 0 });
-  const short = await z.s.ask({ member: "member:ann", session: SESSION, question: "q" });
+  const short = response(await z.s.ask({ member: "member:ann", session: SESSION, question: "q" }));
   assert.equal(await short.text(), LINE1 + LINE2);
   assert.equal(short.headers.get("content-type"), "application/x-ndjson");
 });
@@ -245,13 +292,17 @@ test("R42 (T50; N1084; translations R12; amends R2, R6): the plane builds transl
   const keys = Object.keys(x.s.routes(u, null));
   for (const op of NINE) assert.equal(keys.filter((k) => k === op).length, 1, `${op} once`);
   /* each is translations' handler: replaced on the instance, the route map reaches the replacement */
-  const m = translationsOf(x.ctx), seen = [];
+  const m = translationsOf(x.ctx);
+  /** @type {unknown[]} */
+  const seen = [];
   const was = m.translations.bind(m);
   m.translations = (a) => { seen.push(a); return was(a); };
   try { await x.call("/translations?language=es&viewer=member:nobody"); } finally { m.translations = was; }
   assert.equal(seen.length, 1, "op=translations is translations' own handler");
   /* through the door, as translations' own map answers it called directly */
-  for (const op of ["translations", "interfacewords"]) {
+  /** @type {ReadonlyArray<"translations" | "interfacewords">} */
+  const TWO = ["translations", "interfacewords"];
+  for (const op of TWO) {
     const q = `${op}?language=es&viewer=member:nobody`;
     const res = await x.fetch(`/${q}`, { method: "POST", body: "{}" });
     const direct = await translationsOps(translationsOf(twin.ctx), new URL(`http://do/${q}`), {})[op]();

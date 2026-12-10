@@ -13,6 +13,9 @@ const { readHeldAnswer: { read: readDone, piece, final: readFinal } } = await im
 
 const D = "c".repeat(64);
 
+/** @template T
+ *  @param {{rss: number, heapTotal: number, heapUsed: number, external: number, arrayBuffers: number}} shape
+ *  @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function reporting(shape, fn) {
   const real = process.memoryUsage;
   process.memoryUsage = Object.assign(() => shape, { rss: real.rss });
@@ -65,6 +68,7 @@ test("R72 (G69): a later run replaces the last run of its (digest, kind); a fina
   const h = pendingOf(ctx, { now: () => t, clock: () => t, workers: { reading: async () => { t += 100 * (n + 1); return answers[n++]; } } });
   h.migrate();
   await h.owe({ kind: "reading", sha: D });
+  /** @type {unknown[][]} */
   const seen = [];
   for (let i = 0; i < 3; i++) {
     await h.consumer().tick(t + 10 * 3_600_000 * (i + 1));

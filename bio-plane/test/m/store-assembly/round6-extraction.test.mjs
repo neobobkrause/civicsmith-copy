@@ -17,18 +17,60 @@ import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { acquireReadingOp } from "../../../src/extraction/ops.mjs";
 import { RENDER_DEFAULTS } from "../../../src/render.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { FixtureStore, FixtureStoreApi } from "./fixture.mjs" */
+/** @import { ReadingAnswer } from "../../../src/extraction/index.mjs" */
+/** @import { NoShaRefusal } from "../../../src/extraction/checks.mjs" */
+/** @import { DoAnswer, StoreReply, StorePost } from "../../../src/extraction/ops.mjs" */
 
+/** An answer read member by member. @typedef {{readonly [member: string]: unknown}} Fields */
+/** A list the test reads. @typedef {readonly unknown[]} Items */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** @param {unknown} v @returns {v is Items} */
+const isItems = (v) => Array.isArray(v);
+/** An answer whose members the test reads: an object, a TypeError otherwise, as reading a member of it would be.
+ *  @param {unknown} v @returns {Fields} */
+const fields = (v) => {
+  if (!isFields(v)) throw new TypeError("the answer is not an object");
+  return v;
+};
+/** A list the test calls a list's method on: a TypeError otherwise, as calling it would be. @param {unknown} v @returns {Items} */
+const items = (v) => {
+  if (!isItems(v)) throw new TypeError("the answer is not a list");
+  return v;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** The reading `readingFor` answers, read as a reading: its refusal of no digest is a TypeError here, as the test reads a
+ *  reading's members. @param {NoShaRefusal | ReadingAnswer} r @returns {ReadingAnswer} */
+const aReading = (r) => {
+  if (r.ok !== true) throw new TypeError(`no reading: ${r.reason}`);
+  return r;
+};
+
+/** @param {string | Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** @param {number} ms */
+const sleep = (ms) => new Promise((/** @type {(v?: unknown) => void} */ r) => setTimeout(r, ms));
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 /* control-plane's `doAnswer`, R23/R25, as extraction's relays tests state it */
+/** @type {DoAnswer} */
 const doAnswer = async (res) => {
-  let r = null, out = null;
+  /** @type {StoreReply | null} */
+  let r = null;
+  /** @type {unknown} */
+  let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
   if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
-  const reply = { status: typeof r.status === "number" ? r.status : 200, body: out };
-  if (out.ok === true) return { answered: true, result: out.result, reply };
-  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  const status = must(r, "the store's reply").status;
+  const reply = { status: typeof status === "number" ? status : 200, body: out };
+  if (fields(out).ok === true) return { answered: true, result: fields(out).result, reply };
+  if (fields(out).ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
   return { answered: false, result: undefined };
 };
 
@@ -37,19 +79,25 @@ const SHELL = new TextEncoder().encode("<!doctype html><html><head><title>A noti
 const RENDERED = "<!doctype html><html><body><p>rendered notice text alpha beta gamma</p></body></html>";
 const renderAnswer = { ok: true, html: RENDERED, elapsed_ms: 1234, engine: "Chrome", engine_version: "1", viewport: { width: 1280, height: 800 },
   dpr: 1, locale: "en-US", timezone: "UTC", navigated_to: PAGE, status: 200, requests: [], scripts: [], wait: { asked: RENDER_DEFAULTS.wait, fired: "networkidle" } };
+/** @param {number} ms */
 const slowRenderer = (ms) => ({ fetch: async () => { await sleep(ms); return new Response(JSON.stringify(renderAnswer)); } });
 
 /* a store as the door's `store()` hands it, whose first `extractread` is lost: the stub throws, as the walker's three of twelve did */
+/** @param {FixtureStoreApi} s @param {{lose?: number}} [options] */
 const flaky = (s, { lose = 1 } = {}) => {
+  /** @type {string[]} */
   const lost = [];
-  return { lost, fetch: async (path, init) => {
+  return { lost, fetch: async (/** @type {string} */ path, /** @type {StorePost | undefined} */ init) => {
     if (String(path).includes("/extractread") && lost.length < lose) { lost.push(String(path)); throw new Error("the Durable Object's stub could not be reached"); }
     return s.fetch(new Request(String(path), init));
   } };
 };
+/** @template T @param {() => Promise<T>} fn @returns {Promise<{value: T, logged: string[]}>} */
 const quiet = async (fn) => {
-  const logged = [], was = console.error;
-  console.error = (...a) => logged.push(a.join(" "));
+  /** @type {string[]} */
+  const logged = [];
+  const was = console.error;
+  console.error = (/** @type {unknown[]} */ ...a) => logged.push(a.join(" "));
   try { return { value: await fn(), logged }; } finally { console.error = was; }
 };
 
@@ -66,23 +114,25 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
   const shell = sha(SHELL);
   assert.equal(pressed.body.document.capture.sha256, shell, "the shell is kept while the render is pending");
   assert.equal(typeof pressed.body.document.render_pending.session, "string", "the render is in flight past the wait");
-  assert.ok(await recordOf(x.ctx).evidenceStore().head(shell), "kept");
+  assert.ok(await must(recordOf(x.ctx).evidenceStore(), "the evidence store").head(shell), "kept");
   /* the door's read of the kept capture (plane/door.mjs `readAcquired`), the first call to the stub lost */
   const st = flaky(x.s);
   const { value: read, logged } = await quiet(() => acquireReadingOp(pressed.body, st, { json, storeSilent, doAnswer, storeName: "bio" }));
   assert.equal(st.lost.length, 1, "the stub failed once");
-  assert.equal(read.response, undefined, "never a 502 for a kept capture");
-  assert.equal(read.body.ok, true);
-  assert.equal(read.body.reading_pending, true);
-  assert.equal(read.body.document.capture.sha256, shell);
-  assert.equal(read.body.document.reading, undefined);
-  assert.equal(read.body.diag.message, "the Durable Object's stub could not be reached");
+  assert.equal("response" in read ? read.response : undefined, undefined, "never a 502 for a kept capture");
+  const body = must("body" in read ? read.body : undefined, "the read's body");
+  assert.equal(body.ok, true);
+  assert.equal(body.reading_pending, true);
+  assert.equal(body.document.capture.sha256, shell);
+  assert.equal(body.document.reading, undefined);
+  assert.equal(body.diag.message, "the Durable Object's stub could not be reached");
   assert.equal(logged.length, 1);
-  assert.equal(JSON.parse(logged[0]).event, "extraction.acquire_read_unanswered");
+  assert.equal(fields(JSON.parse(must(logged[0], "the logged line"))).event, "extraction.acquire_read_unanswered");
   /* the door owes it (`pendReading`: the store-internal `pendingadd`), and the member's promotion gives it its home */
   const owed = await x.fetch(`/pendingadd?kind=reading&sha=${shell}&store=bio`, { method: "POST" });
   assert.equal(owed.status, 200);
-  const readings = () => pendingOf(x.ctx).list().filter((r) => r.kind === "reading").map((r) => [r.sha, r.state]);
+  const readings = () => pendingOf(x.ctx).list().filter((/** @type {unknown} */ r) => fields(r).kind === "reading")
+    .map((/** @type {unknown} */ r) => [fields(r).sha, fields(r).state]);
   assert.deepEqual(readings(), [[shell, "owed"]], "an owed row (beside the render's own, which the pending capture owes)");
   x.ctx.storage.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
     VALUES ('INFO-2026-0001', 'information', 'g', 't', 'collected', '2026-01-01', '2026-01-01', 'x', 1)`);
@@ -90,16 +140,17 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
     VALUES (?,?,?,?,?,?,?,?,?,?)`, shell, "INFO-2026-0001", "snapshots/page.html", "binary", SHELL.length, "2026-10-22T00:00:00Z", "2026-10-22T00:00:00Z", 0, null, null);
   x.ctx.storage.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?,?,?,?,?,?)`,
     "INFO-2026-0001", "data/provenance.json", JSON.stringify({ documents: [pressed.body.document] }), null, 1, "x");
-  assert.equal(extractionOf(x.ctx).readingFor(shell, "class:admin").found, false, "no reading before the alarm");
+  assert.equal(aReading(extractionOf(x.ctx).readingFor(shell, "class:admin")).found, false, "no reading before the alarm");
   await x.s.alarm();
-  const got = extractionOf(x.ctx).readingFor(shell, "class:admin");
+  const got = aReading(extractionOf(x.ctx).readingFor(shell, "class:admin"));
   assert.equal(got.found, true, "the alarm read it");
-  assert.match(got.text_units.map((u) => u.text).join(" "), /the notice text of the shell/, "R-STOP: the words are in the text units");
+  assert.match(must(got.text_units, "the text units").map((u) => u.text).join(" "), /the notice text of the shell/, "R-STOP: the words are in the text units");
   assert.deepEqual(readings(), [], "the reading's entry ended");
   /* control: the same read, the stub answering, is on the document and logs nothing */
   const ok = await quiet(() => acquireReadingOp(pressed.body, flaky(x.s, { lose: 0 }), { json, storeSilent, doAnswer, storeName: "bio" }));
-  assert.equal(ok.value.body.reading_pending, undefined);
-  assert.equal(ok.value.body.document.reading.found !== undefined, true);
+  const okBody = must("body" in ok.value ? ok.value.body : undefined, "the read's body");
+  assert.equal(okBody.reading_pending, undefined);
+  assert.equal(okBody.document.reading.found !== undefined, true);
   assert.deepEqual(ok.logged, []);
 });
 
@@ -108,6 +159,7 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
 const OLD = () => ({ found: false, entities: [], failure: "final", content_type: null, text_source: null,
   basis: localize("reading-pipeline.index.document_not_read_text", "the document was not read as text ({why}), so no reading was attempted",
     { why: localize("reading-pipeline.index.multipart", "multipart") }) });
+/** @param {string} b @param {string} p @param {number} bytes @param {string} d @returns {(x_: FixtureStore) => unknown} */
 const row = (b, p, bytes, d) => x_ => x_.ctx.storage.sql.exec(
   `INSERT OR IGNORE INTO register (capture_sha,bundle_id,path,encoding,bytes,registered,last_registered,authored,author,observed_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
   d, b, p, "binary", bytes, "2026-10-22T00:00:00Z", "2026-10-22T00:00:00Z", 0, null, null);
@@ -115,7 +167,7 @@ const row = (b, p, bytes, d) => x_ => x_.ctx.storage.sql.exec(
 test("R89 (G8) seam: an old 'not read as text' reading of a text held in two parts is owed by the start-up repair through the plane's ledger, with no press; the alarm reads it and `op=reading` has its words; a reading with text is never owed", { timeout: 60_000 }, async () => {
   const bucket = multipartBucket();
   const x = await store({ env: { CAPTURES: bucket } });
-  const ev = recordOf(x.ctx).evidenceStore();
+  const ev = must(recordOf(x.ctx).evidenceStore(), "the evidence store");
   const text = new TextEncoder().encode("The board met on the first Tuesday and approved the minutes without objection. ".repeat(20));
   const whole = sha(text);
   const half = text.length >> 1;
@@ -134,7 +186,7 @@ test("R89 (G8) seam: an old 'not read as text' reading of a text held in two par
   /* a reading with text, in the same store, is not owed */
   const fine = sha("another notice");
   ex.writeReading({ bundleId: "INFO-2026-0125", captureSha: fine, reading: { found: true, entities: [{ kind: "meeting", key: "1" }], basis: "read" }, composed: true });
-  assert.equal(ex.readingFor(whole, "class:admin").repairable, true);
+  assert.equal(aReading(ex.readingFor(whole, "class:admin")).repairable, true);
   /* these readings are the old chain's, written before this release: the store has no record of the repair migration, as a
      store that predates it has none (the plane registers the ledger at construction, store.mjs, so the first boot above ran the
      migration over an empty store); then the release's boot over the same storage (the deploy's restart) */
@@ -142,12 +194,13 @@ test("R89 (G8) seam: an old 'not read as text' reading of a text held in two par
   const y = await store({ db: x.db, env: { CAPTURES: bucket } });
   const ey = extractionOf(y.ctx);
   /* the plane's composition handed the ledger in beside capture's `owedLater` (store.mjs); the repair runs, with no press */
+  /** @param {() => boolean} f @param {number} [ms] */
   const until = async (f, ms = 5000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await sleep(10); } return f(); };
   assert.ok(await until(() => pendingOf(y.ctx).list().length > 0), "the repair owed the ledger");
-  assert.deepEqual(pendingOf(y.ctx).list().map((r) => [r.sha, r.kind, r.state]), [[whole, "reading", "owed"]]);
+  assert.deepEqual(pendingOf(y.ctx).list().map((/** @type {unknown} */ r) => [fields(r).sha, fields(r).kind, fields(r).state]), [[whole, "reading", "owed"]]);
   await y.s.alarm();
-  const got = ey.readingFor(whole, "class:admin");
-  assert.match(got.text_units.map((u) => u.text).join(" "), /The board met on the first Tuesday/, "R-STOP: the words are in the text units");
+  const got = aReading(ey.readingFor(whole, "class:admin"));
+  assert.match(must(got.text_units, "the text units").map((u) => u.text).join(" "), /The board met on the first Tuesday/, "R-STOP: the words are in the text units");
   assert.equal("repairable" in got, false);
   assert.deepEqual(pendingOf(y.ctx).list(), [], "the entry ended");
 });
@@ -156,13 +209,14 @@ test("R89 (G8) seam: an old 'not read as text' reading of a text held in two par
 
 /* 120,000 lines of 100 bytes with their break, then ENDMARKER: 12,000,060 bytes, no blank line (reading-pipeline R40's own file). */
 const LINES = 120000;
+/** @param {number} i */
 const lineOf = (i) => `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
 const longLog = () => Array.from({ length: LINES }, (_, i) => lineOf(i)).concat(["ENDMARKER" + " ".repeat(51)]).join("\n");
 
 test("R90 (G13) seam: the 12,000,060 B text, promoted, is read to its last line by the ledger's alarm, a piece a tick: midway a search finds only what is read and the reading says it has more; at the end ENDMARKER is in the index, the state is whole and the entry has ended", { timeout: 600_000 }, async () => {
   const bucket = multipartBucket();
   const x = await store({ env: { CAPTURES: bucket } });
-  const ev = recordOf(x.ctx).evidenceStore();
+  const ev = must(recordOf(x.ctx).evidenceStore(), "the evidence store");
   const bytes = new TextEncoder().encode(longLog());
   assert.equal(bytes.length, 12000060);
   const d = sha(bytes);
@@ -178,23 +232,27 @@ test("R90 (G13) seam: the 12,000,060 B text, promoted, is read to its last line 
   /* the door's deferral of a read that will not fit the request (control-plane R120, G5): owed to the ledger */
   assert.equal((await x.fetch(`/pendingadd?kind=reading&sha=${d}&store=bio`, { method: "POST" })).status, 200);
   const ex = extractionOf(x.ctx);
-  const fts = (term) => x.db.prepare(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`).all(term).length;
-  const owed = () => pendingOf(x.ctx).list().filter((r) => r.sha === d && r.kind === "reading");
+  const fts = (/** @type {string} */ term) => x.db.prepare(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`).all(term).length;
+  const owed = () => pendingOf(x.ctx).list().filter((/** @type {unknown} */ r) => fields(r).sha === d && fields(r).kind === "reading");
   assert.equal(owed().length, 1);
-  let ticks = 0, midway = null;
+  let ticks = 0;
+  /** @type {{reading: ReadingAnswer, end: number, some: number, entry: unknown} | null} */
+  let midway = null;
   while (owed().length && owed()[0].state === "owed" && ticks < 80) {
     await x.s.alarm();
     ticks++;
-    if (ticks === 3) midway = { reading: ex.readingFor(d, "class:admin"), end: fts("ENDMARKER"), some: fts("council"), entry: owed()[0] };
+    if (ticks === 3) midway = { reading: aReading(ex.readingFor(d, "class:admin")), end: fts("ENDMARKER"), some: fts("council"), entry: owed()[0] };
   }
   assert.ok(ticks > 6 && ticks < 80, `read in ${ticks} ticks`);
-  assert.equal(midway.reading.more, true, "midway the reading says it has more");
-  assert.ok(midway.reading.read_through > 0 && midway.reading.read_through < midway.reading.total);
-  assert.equal(midway.end, 0, "midway a search finds only what is read: the last line is not found");
-  assert.ok(midway.some > 0);
-  assert.equal(midway.entry.state, "owed", "and the entry is still the ledger's");
+  const mid = must(midway, "the reading midway");
+  assert.equal(mid.reading.more, true, "midway the reading says it has more");
+  /* the comparisons as the language makes them of a count that may be null: as numbers */
+  assert.ok(Number(mid.reading.read_through) > 0 && Number(mid.reading.read_through) < Number(mid.reading.total));
+  assert.equal(mid.end, 0, "midway a search finds only what is read: the last line is not found");
+  assert.ok(mid.some > 0);
+  assert.equal(fields(mid.entry).state, "owed", "and the entry is still the ledger's");
   assert.deepEqual(owed(), [], "at the end the entry has ended");
-  const got = ex.readingFor(d, "class:admin");
+  const got = aReading(ex.readingFor(d, "class:admin"));
   assert.deepEqual([got.more, got.read_through, got.total], [false, 12000060, 12000060]);
   assert.equal(fts("ENDMARKER"), 1, "R-STOP: the last line is in the index");
   const st = x.db.prepare(`SELECT state, offered, written, over_bound FROM capture_text_state WHERE capture_sha=?`).get(d);
@@ -203,5 +261,5 @@ test("R90 (G13) seam: the 12,000,060 B text, promoted, is read to its last line 
   assert.deepEqual({ ...last }, { seq: LINES, text: "ENDMARKER" });
   const near = x.db.prepare(`SELECT ref FROM capture_text WHERE capture_sha=? AND seq=?`).get(d, LINES - 5);
   assert.ok(near, "a passage near the end is in the index with its address");
-  assert.equal(got.reading.words_read, got.reading.words_total, "every word read");
+  assert.equal(must(got.reading, "the reading").words_read, must(got.reading, "the reading").words_total, "every word read");
 });
