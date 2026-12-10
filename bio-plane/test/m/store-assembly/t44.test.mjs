@@ -12,19 +12,46 @@ import { store } from "./fixture.mjs";
 import { transcriberOf, renderAsked, renderPages, TRANSCRIBE_IMAGE_MAX_BYTES } from "../../../src/store-assembly/transcribe.mjs";
 import { renderPageToPixels } from "../../../../pdf-worker/src/pagepixels.mjs";
 import { renderPictureToPixels, PICTURE_SOURCE_MAX } from "../../../../pdf-worker/src/picturepixels.mjs";
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
+/** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => v !== null && typeof v === "object";
+/** The value at `path` in an answer, member by member; undefined where a step is no object.
+ *  @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+const at = (v, ...path) => {
+  let cur = v;
+  for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
+  return cur;
+};
+/** A list, its items still to be read as `unknown`. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+
+/** @param {string} rel */
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url));
-const VARIANTS = JSON.parse(readFileSync(here("../../../../pdf-worker/test/fixtures/picture-variants.json"), "utf8")).variants;
-const variant = (name) => new Uint8Array(Buffer.from(VARIANTS.find((v) => v.name === name).b64, "base64"));
+const VARIANTS = at(JSON.parse(readFileSync(here("../../../../pdf-worker/test/fixtures/picture-variants.json"), "utf8")), "variants");
+assert.ok(isList(VARIANTS), "the picture variants are a list");
+/** @param {string} name */
+const variant = (name) => {
+  const b64 = at(VARIANTS.find((v) => at(v, "name") === name), "b64");
+  assert.ok(typeof b64 === "string", `the variant ${name} carries its bytes`);
+  return new Uint8Array(Buffer.from(b64, "base64"));
+};
 const PROGRESSIVE = variant("refuse-progressive");
 const BASELINE = variant("orient-none");
 const SCAN = new Uint8Array(readFileSync(here("../../../../pdf-worker/test/fixtures/scan-dct-page.pdf")));
+/** @param {Uint8Array} b */
 const shaOf = (b) => createHash("sha256").update(b).digest("hex");
 const SENTINEL = "sk-ant-SENTINEL-T44-0000";
 const ACCOUNT = { ok: true, kind: "apikey", level: "member", key: SENTINEL };
 
 /* A baseline JPEG whose frame header says `w` × `h` (its SOF0 rewritten), so the picture renderer judges the frame
    before any decode. */
+/** @param {number} w @param {number} h */
 function framed(w, h) {
   const b = new Uint8Array(BASELINE);
   for (let i = 2; i < b.length - 9; i++)
@@ -53,43 +80,58 @@ const VECTOR = vectorPdf();
 
 /* The evidence bucket, in memory. */
 function bucket() {
-  const held = new Map();
+  /** @type {Array<[string, Uint8Array]>} none held at first */
+  const none = [];
+  const held = new Map(none);
+  /** @param {string} k @param {Uint8Array} b */
   const object = (k, b) => ({ key: k, size: b.length, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) });
-  return { async put(k, v) { held.set(k, v); return { key: k, size: v.length }; },
-           async get(k) { return held.has(k) ? object(k, held.get(k)) : null; },
-           async head(k) { return held.has(k) ? { key: k, size: held.get(k).length } : null; } };
+  return {
+           /** @param {string} k @param {Uint8Array} v */
+           async put(k, v) { held.set(k, v); return { key: k, size: v.length }; },
+           /** @param {string} k */
+           async get(k) { const b = held.get(k); return held.has(k) && b !== undefined ? object(k, b) : null; },
+           /** @param {string} k */
+           async head(k) { return held.has(k) ? { key: k, size: held.get(k)?.length } : null; } };
 }
 /* agent-worker's `/transcribe`, recording every request. */
 function agentWorker() {
+  /** @type {unknown[]} */
   const seen = [];
-  return { seen, fetch: async (u, init) => { const body = JSON.parse(init.body); seen.push(body);
+  return { seen, fetch: async (/** @type {string | URL | Request} */ u, /** @type {{readonly body: string}} */ init) => {
+    const body = JSON.parse(init.body); seen.push(body);
+    const pages = at(body, "pages");
+    assert.ok(isList(pages), "a transcription asks its pages");
     return new Response(JSON.stringify({ ok: true, engine: "claude-test", version: null,
-      pages: body.pages.map((p) => ({ page: p.page, text: "words" })), not_transcribed: [] }),
+      pages: pages.map((p) => ({ page: at(p, "page"), text: "words" })), not_transcribed: [] }),
       { status: 200, headers: { "content-type": "application/json" } }); } };
 }
 /* The AI path of one act on an assembled store over a fresh storage, `bytes` held in its evidence store. */
+/** @param {Uint8Array} bytes */
 async function pathFor(bytes) {
   const evidence = bucket(), worker = agentWorker();
-  const env = { STORE: { idFromName: (n) => n }, ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t44-test", CAPTURES: evidence,
-                AGENT_WORKER: worker };
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, ACCOUNT_SEAL_SECRET: "a-long-seal-secret-for-the-t44-test", CAPTURES: evidence,
+                AGENT_WORKER: worker });
   const st = await store({ env });
   const d = shaOf(bytes);
   await evidence.put(`bio/captures/${d}`, bytes);
   const tx = transcriberOf(st.ctx, env).transcription({ member: "member:ann", at: "2026-10-11T06:00:00Z" });
-  return { worker, ctx: st.ctx, ask: (pages) => tx.transcribe({ account: ACCOUNT, capture_sha: d, pages }) };
+  return { worker, ctx: st.ctx, ask: (/** @type {number[]} */ pages) => tx.transcribe({ account: ACCOUNT, capture_sha: d, pages }) };
 }
 
 /* ===== R57 ===== */
 
 test("R57 (T44; N869; DEC-191 (5)): a progressive JPEG's page is answered NO_PAGE_RENDERED with `refused` naming the picture renderer's UNSUPPORTED_JPEG_PROCESS and its process; nothing is posted", async () => {
   const own = await renderPictureToPixels(PROGRESSIVE, 0, { maxEdge: 1568, grey: true });
-  assert.equal(own.reason, "UNSUPPORTED_JPEG_PROCESS", JSON.stringify(own));
+  assert.equal(at(own, "reason"), "UNSUPPORTED_JPEG_PROCESS", JSON.stringify(own));
   const x = await pathFor(PROGRESSIVE);
+  /** @type {unknown} the act's answer, read member by member */
   const r = await x.ask([0]);
   assert.deepEqual(r, { ok: false, reason: "NO_PAGE_RENDERED",
-                        refused: [{ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS", process: own.process }],
+                        refused: [{ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS", process: at(own, "process") }],
                         asked: [0], sent: [], owed: [] }, "R58: the pages asked and sent are stated");
-  assert.match(r.refused[0].process, /progressive/);
+  const process = at(r, "refused", 0, "process");
+  assert.ok(typeof process === "string", "the refusal names its process");
+  assert.match(process, /progressive/);
   assert.equal(x.worker.seen.length, 0, "nothing posted");
   assert.ok(!JSON.stringify(r).includes(SENTINEL));
 });
@@ -97,7 +139,7 @@ test("R57 (T44; N869; DEC-191 (5)): a progressive JPEG's page is answered NO_PAG
 test("R57 (T44; N869; DEC-191 (5)): an oversized frame (a JPEG over PICTURE_SOURCE_MAX) is refused IMAGE_TOO_LARGE in `refused`, as the picture renderer answers it, with no process; nothing is posted", async () => {
   assert.ok(20000 * 15000 * 3 > PICTURE_SOURCE_MAX);
   const own = await renderPictureToPixels(HUGE, 0, { maxEdge: 1568, grey: true });
-  assert.equal(own.reason, "IMAGE_TOO_LARGE", JSON.stringify(own));
+  assert.equal(at(own, "reason"), "IMAGE_TOO_LARGE", JSON.stringify(own));
   const x = await pathFor(HUGE);
   assert.deepEqual(await x.ask([0]), { ok: false, reason: "NO_PAGE_RENDERED", refused: [{ page: 0, reason: "IMAGE_TOO_LARGE" }],
                                          asked: [0], sent: [], owed: [] });
@@ -106,7 +148,7 @@ test("R57 (T44; N869; DEC-191 (5)): an oversized frame (a JPEG over PICTURE_SOUR
 
 test("R57 (T44; N869): a PDF page that paints no image is refused NOT_IMAGE_ONLY in `refused`, the page renderer's key; nothing is posted", async () => {
   const own = await renderPageToPixels(VECTOR, 0, { decodeDct: true });
-  assert.equal(own.reason, "NOT_IMAGE_ONLY", JSON.stringify(own));
+  assert.equal(at(own, "reason"), "NOT_IMAGE_ONLY", JSON.stringify(own));
   const x = await pathFor(VECTOR);
   assert.deepEqual(await x.ask([0]), { ok: false, reason: "NO_PAGE_RENDERED", refused: [{ page: 0, reason: "NOT_IMAGE_ONLY" }],
                                          asked: [0], sent: [], owed: [] });
@@ -115,23 +157,31 @@ test("R57 (T44; N869): a PDF page that paints no image is refused NOT_IMAGE_ONLY
 
 test("R57 (T44) negative control: a rendered page is posted, and the answer carries no `refused`; a page that renders is never in `refused` beside one that does not", async () => {
   const x = await pathFor(SCAN);
+  /** @type {unknown} the act's answer, read member by member */
   const r = await x.ask([0]);
+  assert.ok(isAnswer(r), "the act answers");
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(Object.hasOwn(r, "refused"), false);
   assert.equal(x.worker.seen.length, 1);
   /* page 1 of a one-page scan is refused, page 0 sent: the act posts page 0 and answers no `refused` */
   const y = await pathFor(SCAN);
+  /** @type {unknown} the act's answer, read member by member */
   const ry = await y.ask([0, 1]);
+  assert.ok(isAnswer(ry), "the act answers");
   assert.equal(ry.ok, true);
   assert.equal(Object.hasOwn(ry, "refused"), false);
-  assert.deepEqual(y.worker.seen[0].pages.map((p) => p.page), [0]);
+  const posted = at(y.worker.seen[0], "pages");
+  assert.ok(isList(posted), "the posted request names its pages");
+  assert.deepEqual(posted.map((p) => at(p, "page")), [0]);
   /* R58: the page not sent is named unread, never dropped silently */
-  assert.deepEqual([ry.asked, ry.sent, ry.unread.map((u) => u.page)], [[0, 1], [0], [1]]);
+  const unread = ry.unread;
+  assert.ok(isList(unread), "the pages not sent are listed");
+  assert.deepEqual([ry.asked, ry.sent, unread.map((u) => at(u, "page"))], [[0, 1], [0], [1]]);
 });
 
 test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in ascending order: the renderer's own key, DECODE_FAILED for a renderer that throws or answers no PNG, IMAGE_TOO_LARGE for a PNG over TRANSCRIBE_IMAGE_MAX_BYTES, `process` only when the renderer's detail names one", async () => {
-  const png = (n) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47]); return b; };
-  const render = async (bytes, page) => {
+  const png = (/** @type {number} */ n) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47]); return b; };
+  const render = unstated(async (/** @type {Uint8Array} */ bytes, /** @type {number} */ page) => {
     if (page === 0) return { ok: false, reason: "PAGE_HAS_TEXT_LAYER", why: "w", page };
     if (page === 1) throw new Error("bad");
     if (page === 2) return { ok: true, mediaType: "image/jpeg", bytes: new Uint8Array(10) };
@@ -140,17 +190,21 @@ test("R57 (T44; N869): `refused` holds one entry per asked page not sent, in asc
     if (page === 5) return { ok: false, reason: "NOT_A_PDF" };
     if (page === 6) return { ok: true, mediaType: "image/png", bytes: new Uint8Array(0) };
     return { ok: true, mediaType: "image/png", bytes: png(16) };
-  };
+  });
   const picture = async () => { throw new Error("no picture"); };
   const out = await renderAsked(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0, 0], render, picture);
   assert.deepEqual(out.refused, [{ page: 0, reason: "PAGE_HAS_TEXT_LAYER" }, { page: 1, reason: "DECODE_FAILED" },
     { page: 2, reason: "DECODE_FAILED" }, { page: 3, reason: "IMAGE_TOO_LARGE" },
     { page: 4, reason: "UNSUPPORTED_JPEG_PROCESS", process: "lossless-huffman" }, { page: 5, reason: "DECODE_FAILED" },
     { page: 6, reason: "DECODE_FAILED" }]);
-  assert.deepEqual(out.sent.map((p) => p.page), [7]);
+  const sent = out.sent;
+  assert.ok(isList(sent), "the pages sent are listed");
+  assert.deepEqual(sent.map((p) => at(p, "page")), [7]);
   /* renderPages answers the same pages sent */
-  assert.deepEqual((await renderPages(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0], render, picture)).map((p) => p.page), [7]);
+  /** @type {List} the pages rendered, read member by member */
+  const rendered = await renderPages(new Uint8Array(1), [7, 6, 5, 4, 3, 2, 1, 0], render, picture);
+  assert.deepEqual(rendered.map((p) => at(p, "page")), [7]);
   /* a picture renderer's refusal after NOT_A_PDF is the picture's, never NOT_A_PDF */
-  const pictured = await renderAsked(new Uint8Array(1), [5], render, async () => ({ ok: false, reason: "NOT_A_PICTURE" }));
+  const pictured = await renderAsked(new Uint8Array(1), [5], render, unstated(async () => ({ ok: false, reason: "NOT_A_PICTURE" })));
   assert.deepEqual(pictured.refused, [{ page: 5, reason: "NOT_A_PICTURE" }]);
 });

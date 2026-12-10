@@ -15,6 +15,22 @@ import { inquiryFindings } from "../../../src/inquiry/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { WorkProductsRegistered } from "../../../src/bias/index.mjs" */
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+
+/** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
+const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A route's answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
+/** A registration's refusal reason; a registration that is not refused has none. @param {WorkProductsRegistered} a */
+const reasonOf = (a) => (a.ok === false ? a.reason : undefined);
 
 const GROUP = "lens-watch";
 const DOC = "INFO-2026-1201-doc", LENS = "BIAS-2026-1201-lens";
@@ -23,13 +39,14 @@ const TEXT0 = "Claims from this office need a second, independent record before 
 const TEXT1 = "Claims from this office need two independent records before they bear load.";
 
 const head = ["---", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`];
-const projMd = (title) => [...head, "object_type: project", "schema: project@1", `title: "${title}"`,
+const projMd = (/** @type {string} */ title) => [...head, "object_type: project", "schema: project@1", `title: "${title}"`,
   "current_state: forming", "prior_state: null", `objective: "Find out what happened."`, "references: []", "state_history: []",
   "---", "", "## Objective", "",
   "Find out.", ""].join("\n");
-const infoMd = (id) => [...head, `id: ${id}`, "object_type: information", "schema: information@1", `title: "Document ${id}"`,
+const infoMd = (/** @type {string} */ id) => [...head, `id: ${id}`, "object_type: information", "schema: information@1", `title: "Document ${id}"`,
   "current_state: collected", "prior_state: null", "references: []", "state_history: []", "criticality: supporting", "---",
   "", "## Summary", "", "A document.", ""].join("\n");
+/** @param {string} state @param {string} prior @param {string} text */
 const lensMd = (state, prior, text) => [...head, `id: ${LENS}`, "object_type: bias", `title: "Project lens"`,
   `current_state: ${state}`, `prior_state: ${prior}`, `group: ${GROUP}`, "statements:", `  - id: "s1"`,
   `    kind: "scrutiny"`, `    subject: "ENT-2026-0007"`, `    text: ${JSON.stringify(text)}`,
@@ -37,7 +54,7 @@ const lensMd = (state, prior, text) => [...head, `id: ${LENS}`, "object_type: bi
   "---", "", "## Statements", "", "The lens.", "", "## Adoption", "", "Adopted.", "", "## What This Does Not Enforce", "",
   "It does not check whether a second source was independent of the first.", "", "## Session Log", "", "## Review Notes",
   ""].join("\n");
-/** A question citing DOC and stating project `P`, open or concluded. */
+/** A question citing DOC and stating project `P`, open or concluded. @param {string} id @param {string} P @param {boolean} concluded */
 const inquiryMd = (id, P, concluded) => [...head, `id: ${id}`, "object_type: inquiry", "schema: inquiry@1",
   `title: "Was the transfer made (${id})?"`, `current_state: ${concluded ? "concluded" : "open"}`,
   `prior_state: ${concluded ? "open" : "null"}`, `group: ${GROUP}`, "references:", `  - target: ${DOC}`, "    rel: cites",
@@ -48,10 +65,12 @@ const inquiryMd = (id, P, concluded) => [...head, `id: ${id}`, "object_type: inq
   word("conformance.falsify"), "", "## Session Log", "", "## Review Notes", ""].join("\n");
 
 /** The world on one composed object `x`: the group, member ruth, her project, one document, and helpers to promote the
- *  lens, adopt it for the project, read the lens in force and conclude a question under it. */
+ *  lens, adopt it for the project, read the lens in force and conclude a question under it.
+ *  @param {{readonly ctx: AssemblyHost}} x */
 function world(x) {
   const promotion = promotionOf(x.ctx), bias = biasOf(x.ctx);
   let n = 0;
+  /** @param {string} bundleId @param {string} text @param {string} object_type @param {string} [author] @param {{}} [extra] */
   const promote = (bundleId, text, object_type, author = "member:ruth", extra = {}) => {
     const h = recordOf(x.ctx).head(bundleId);
     const r = promotion.promote({ bundleId, base: h ? h.bundleSha : null, snapKey: `k${++n}`, author,
@@ -67,6 +86,7 @@ function world(x) {
   assert.equal(made.ok, true, JSON.stringify(made).slice(0, 600));
   const P = made.bundleId;
   promote(DOC, infoMd(DOC), "information");
+  /** @param {string} state @param {string} prior @param {string} [text] */
   const lensAt = (state, prior, text = TEXT0) => promote(LENS, lensMd(state, prior, text), "bias");
   return {
     P, bias,
@@ -85,8 +105,9 @@ function world(x) {
                                                            by: "ruth", viewer: "member:ruth" });
       assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
     },
+    /** @param {string} id */
     conclude(id) { promote(id, inquiryMd(id, P, false), "inquiry"); promote(id, inquiryMd(id, P, true), "inquiry"); },
-    debt: (run) => [...x.ctx.storage.sql.exec(`SELECT * FROM bias_debts WHERE run = ?`, run)][0] ?? null,
+    debt: (/** @type {string} */ run) => [...x.ctx.storage.sql.exec(`SELECT * FROM bias_debts WHERE run = ?`, run)][0] ?? null,
   };
 }
 
@@ -94,7 +115,7 @@ test("R12: on the composition root, a question concluded under its project's len
   const x = await store();
   const w = world(x);
   w.adopt();
-  const then = w.lensNow();
+  const then = there(w.lensNow());
   assert.match(then, /^[0-9a-f]{64}$/);
   /* D54 (K2408; N822): the founder, not on this hidden project, sees no lens of it; negative control: once the owner
      makes it discoverable, the founder's sight of it is as before D54, the same lens */
@@ -106,8 +127,8 @@ test("R12: on the composition root, a question concluded under its project's len
   /* bias holds inquiry's findings as kind `finding`: the question's finding is offered, with the lens it was made under */
   const src = inquiryFindings(x.ctx);
   assert.deepEqual(src.list("", 50), [`finding:${Q}`]);
-  assert.deepEqual((await src.read(`finding:${Q}`)).lens, { basis: "at_open", statements_sha: then });
-  assert.equal(w.bias.registerWorkProducts("finding", src).reason, "WORK_PRODUCTS_DECLARED", "the plane registered the kind");
+  assert.deepEqual(there(await src.read(`finding:${Q}`)).lens, { basis: "at_open", statements_sha: then });
+  assert.equal(reasonOf(w.bias.registerWorkProducts("finding", src)), "WORK_PRODUCTS_DECLARED", "the plane registered the kind");
   /* the lens unchanged: no debt */
   assert.equal(w.debt(`finding:${Q}`), null);
   /* the project's lens changes: the plane's alarm reaches the scheduler, whose bias-debt tick raises the finding's debt */
@@ -120,16 +141,16 @@ test("R12: on the composition root, a question concluded under its project's len
   assert.ok(JSON.stringify(r).includes(`finding:${Q}`), JSON.stringify(r).slice(0, 800));
   const d = w.debt(`finding:${Q}`);
   assert.ok(d, "the debt is raised");
-  assert.deepEqual([d.context_type, d.context_id, d.moved_basis, d.lens_then, d.lens_now, JSON.parse(d.recipients), d.cleared_at],
+  assert.deepEqual([d.context_type, d.context_id, d.moved_basis, d.lens_then, d.lens_now, JSON.parse(String(d.recipients)), d.cleared_at],
                    ["project", w.P, "at_open", then, now, ["ruth"], null]);
   /* disclosed through the door: the debt reads back to the member who concluded it */
-  const shown = await x.call(`/biasdebt?run=${encodeURIComponent(`finding:${Q}`)}&viewer=member:ruth`);
+  const shown = fields(await x.call(`/biasdebt?run=${encodeURIComponent(`finding:${Q}`)}&viewer=member:ruth`));
   assert.deepEqual([shown.found, shown.open], [true, true], JSON.stringify(shown).slice(0, 400));
 });
 
 test("R12 negative control: on a composed host whose `finding` kind is not inquiry's, the same lens change raises no debt on the finding", async () => {
   const st = storage();
-  const env = { STORE: { idFromName: (n) => n } };
+  const env = unstated({ STORE: { idFromName: (/** @type {string} */ n) => n } });
   /* the kind is taken before the plane registers it: the plane's registration is refused, so inquiry's findings are
      not bias's work products on this host */
   const empty = { list: () => [], read: async () => null, visible: async () => false };
@@ -147,8 +168,10 @@ test("R12 negative control: on a composed host whose `finding` kind is not inqui
 });
 
 test("R12: the registration does not create bias first: bias keeps its environment's BIAS_DEBT_DELAY_MS and BIAS_DEBT_BATCH, and with none set, its defaults", async () => {
-  for (const [env, delay, batch] of [[{ BIAS_DEBT_DELAY_MS: "7000", BIAS_DEBT_BATCH: "3" }, 7000, 3],
-                                     [{}, BIAS_DEBT_DELAY_MS, BIAS_DEBT_BATCH]]) {
+  /** @type {Array<[AssemblyEnv, number, number]>} */
+  const cases = [[{ BIAS_DEBT_DELAY_MS: "7000", BIAS_DEBT_BATCH: "3" }, 7000, 3],
+                                     [{}, BIAS_DEBT_DELAY_MS, BIAS_DEBT_BATCH]];
+  for (const [env, delay, batch] of cases) {
     const x = await store({ env });
     const w = world(x);
     w.adopt();

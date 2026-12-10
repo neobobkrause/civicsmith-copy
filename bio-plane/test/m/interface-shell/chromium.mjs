@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 
+/** @param {string} p a path from the product's root @returns {string} */
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
+/* playwright-core, loaded from the first home that has it, or null: its kind is left unstated, as the tool describes no
+   playwright and the package is a host facility that reaches out (ARCH: host facilities that modules' tests use) */
 function engine() {
   const homes = ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"]);
   for (const home of homes) {
@@ -18,11 +21,40 @@ function engine() {
 }
 const EXE = process.env.CHROMIUM || "/opt/pw-browsers/chromium";
 
+/**
+ * @typedef {Object} Plane a member's session as `whoami` answers it, with the fields the frame's own reads take from it, each list empty
+ * @property {boolean} session
+ * @property {string} member
+ * @property {string} handle
+ * @property {string} tokenClass
+ * @property {boolean} administer
+ * @property {string[]} capabilities
+ * @property {readonly []} items
+ * @property {readonly []} projects
+ * @property {string} display_name
+ * @property {readonly []} members
+ */
+/**
+ * @typedef {Object} ChromiumOptions
+ * @property {number} [width] the viewport's width in px (390)
+ * @property {string} [path] the address the page is opened at (/app/question/Q1)
+ * @property {string} [ready] a selector drawn once the page is ready (#cs-main)
+ * @property {((op: string | null, url: URL) => unknown) | null} [answer] an op's own result; undefined for `plane`'s
+ * @property {Array<{ op: string | null, query: { [name: string]: string } }> | null} [record] where each op request is recorded
+ * @property {unknown} [plane] the result every other op answers (PLANE)
+ */
 /* a member's session as `whoami` answers it, and the frame's own reads answered with it (the scripted plane answers every op alike) */
+/** @type {Plane} */
 export const PLANE = { session: true, member: "mai", handle: "mai", tokenClass: "admin", administer: true, capabilities: ["contribute", "create_projects", "publish"], items: [], projects: [], display_name: "A team", members: [] };
 
 /** Draws `screens` at `path` in Chromium at `width` px; `answer(op, url)` may answer an op with a result (default `PLANE`), and
- *  `seen` collects each request's op. Calls `fn(page, seen)` once `ready` (a selector) is drawn, closes the browser, answers fn's result. */
+ *  `seen` collects each request's op. Calls `fn(page, seen)` once `ready` (a selector) is drawn, closes the browser, answers fn's result.
+ *  `screens` (the shell's screens, as `interfacePage` takes them) and `fn` (a function of playwright's page) are left unstated:
+ *  the first waits on the shell's own screen kind, the second on a description of playwright, which the tool does not have.
+ * @param screens
+ * @param {ChromiumOptions} options
+ * @param fn
+ */
 export async function inChromium(screens, { width = 390, path = "/app/question/Q1", ready = "#cs-main", answer = null, record = null, plane = PLANE } = {}, fn) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");

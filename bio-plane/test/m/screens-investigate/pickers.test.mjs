@@ -91,37 +91,38 @@ async function scene() {
   return { world, me, project, PATHS, titles: { lease: "Lease amendment 1", rent: "Rent schedule", minutes: "Vouched minutes", draft: "Withdrawn draft" } };
 }
 
-const SCREENS_WITH_A_PICKER = [
-  ["standard", "st-doc"],
-  ["person", "person-fact-doc"],
-  ["proceeding", "pr-doc"],
-  ["timeline", "tl-doc"],
-  ["calculation", "calc-content"],
-  ["money", "mf-doc"],
-];
+/** The screens with a document picker, by name, and the id of each one's picker. */
+const PICKER_OF = { standard: "st-doc", person: "person-fact-doc", proceeding: "pr-doc", timeline: "tl-doc", calculation: "calc-content", money: "mf-doc" };
 /** The picker's choices by title (a choice reads the title and the day the record has held it since). */
 const titles = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.split(" · ")[0]).filter((t) => t);
 let shared = null;
 const theScene = () => (shared ||= scene());
 
-for (const [name, field] of SCREENS_WITH_A_PICKER) {
-  test(`R52 ${name}: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered`, async () => {
-    const S = await theScene();
-    const p = await openAs(S.world, S.me, S.PATHS[name]);
-    const q = p.byOp("heldcaptures");
-    assert.ok(q.length >= 1, "the documents are read");
-    for (const r of q) assert.equal(r.query.state, "held_and_vouched", "every read of the documents asks for held and vouched");
-    /* the timeline's picker is the project's own list (every read of it names the project) */
-    const list = (await S.me.read("heldcaptures", { query: { state: "held_and_vouched", fields: "picker", limit: "200", ...(name === "timeline" ? { project: S.project } : {}) } })).held;
-    assert.deepEqual(titles(p, field).sort(), list.map((h) => h.title).sort(), "the owner's list, as the store answers it");
-    assert.ok(titles(p, field).includes(S.titles.minutes) && titles(p, field).includes(S.titles.lease) && titles(p, field).includes(S.titles.rent), "the vouched document beside the held ones");
-    /* the default list (what the screens asked before) holds no vouched document: the cause of the fix */
-    const before = (await S.me.read("heldcaptures", { query: { fields: "picker", limit: "200" } })).held.map((h) => h.title);
-    assert.ok(!before.includes(S.titles.minutes), "the default list holds no vouched document");
-    /* a document in neither state is in neither list, so it is not offered */
-    assert.ok(!before.includes(S.titles.draft) && !titles(p, field).includes(S.titles.draft));
-  });
-}
+/** @param {"standard" | "person" | "proceeding" | "timeline" | "calculation" | "money"} name */
+const offersTheVouched = async (name) => {
+  const field = PICKER_OF[name];
+  const S = await theScene();
+  const p = await openAs(S.world, S.me, S.PATHS[name]);
+  const q = p.byOp("heldcaptures");
+  assert.ok(q.length >= 1, "the documents are read");
+  for (const r of q) assert.equal(r.query.state, "held_and_vouched", "every read of the documents asks for held and vouched");
+  /* the timeline's picker is the project's own list (every read of it names the project) */
+  const list = (await S.me.read("heldcaptures", { query: { state: "held_and_vouched", fields: "picker", limit: "200", ...(name === "timeline" ? { project: S.project } : {}) } })).held;
+  assert.deepEqual(titles(p, field).sort(), list.map((h) => h.title).sort(), "the owner's list, as the store answers it");
+  assert.ok(titles(p, field).includes(S.titles.minutes) && titles(p, field).includes(S.titles.lease) && titles(p, field).includes(S.titles.rent), "the vouched document beside the held ones");
+  /* the default list (what the screens asked before) holds no vouched document: the cause of the fix */
+  const before = (await S.me.read("heldcaptures", { query: { fields: "picker", limit: "200" } })).held.map((h) => h.title);
+  assert.ok(!before.includes(S.titles.minutes), "the default list holds no vouched document");
+  /* a document in neither state is in neither list, so it is not offered */
+  assert.ok(!before.includes(S.titles.draft) && !titles(p, field).includes(S.titles.draft));
+};
+
+test("R52 standard: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("standard"));
+test("R52 person: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("person"));
+test("R52 proceeding: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("proceeding"));
+test("R52 timeline: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("timeline"));
+test("R52 calculation: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("calculation"));
+test("R52 money: the document picker offers a vouched document beside a held one, asking heldcaptures for held_and_vouched; control: a document in neither state is not offered", () => offersTheVouched("money"));
 
 test("R52 the one time the picker is drawn from a matter (the thread and discharge folds) it offers the vouched document too", async () => {
   const S = await theScene();

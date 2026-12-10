@@ -15,18 +15,38 @@ import { inquiryOf, Inquiry } from "../inquiry/index.mjs";
 import { basisVersionsOf, BasisVersions } from "../basis-versions/index.mjs";
 import { observationLogOf, ObservationLog } from "../observation-log/index.mjs";
 
+/** @import { RecordContext, Hid, RecordCoreOps, Figures } from "../record-core/index.mjs" */
+/** @import { InquiryHost } from "../inquiry/index.mjs" */
+/** @import { RunProductionsHost } from "../run-productions/index.mjs" */
+/** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** The storage's SQL as this module reads it: its one count of the log's rows (`count(*) c`), read from its own query.
+ *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly c: number}>}} CountSql */
+/** The Durable Object's state the stats sight reads its owners' instances over: each owner's stated host, for every
+ *  owner that states one as one kind, and the storage's SQL it counts the log's rows with.
+ *  @typedef {{readonly storage: {readonly sql: CountSql}} & RecordContext & InquiryHost & RunProductionsHost & BasisVersionsHost} StatsHost */
+/** One owner's figure source: its name, its figure names and its counts on `ctx` through the caller's sight.
+ *  @typedef {readonly [string, readonly string[], (ctx: StatsHost, hid: Hid | null) => {readonly [figure: string]: number | null | undefined}]} OwnerCounts */
+
+/** @param v */
+const unstated = (v) => v;
+
 /* The name the stats source is registered under: this module's (it was `plane` while plane held the composition). */
+/** @type {string} */
 export const STATS_SOURCE = "store-assembly";
 
 /* R100 (K861 (1)): each owner's exported figure source, registered by the assembly under its owner's name, in the order
    `op=stats` has answered its keys since plane held them (K923). Each is asked of
    its owner's instance when the figures are read, never at registration, so no factory is built here before its turn
    in the composition (R2). */
+/** @type {readonly OwnerCounts[]} */
 const OWNERS = Object.freeze([
   ["record-core", RecordCore.COUNT_KEYS, (ctx, hid) => recordOf(ctx).ownCounts(hid)],
   ["membership", Membership.COUNT_KEYS, (ctx, hid) => membershipOf(ctx).counts(hid)],
-  /* N783 (K2270): `projectOwnerVotes`, membership's until the split, project-roster's (its R17). */
-  ["project-roster", ProjectRoster.COUNT_KEYS, (ctx, hid) => projectRosterOf(ctx).counts(hid)],
+  /* N783 (K2270): `projectOwnerVotes`, membership's until the split, project-roster's (its R17). The caller's sight is
+     handed on as record-core hands it, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot
+     yet take"): record-core's `Hid` states its bindings any SQLite value, project-roster's `counts` states fewer; it
+     waits on record-core and project-roster. */
+  ["project-roster", ProjectRoster.COUNT_KEYS, (ctx, hid) => projectRosterOf(ctx).counts(unstated(hid))],
   ["run-productions", RunProductions.COUNT_KEYS, (ctx, hid) => runProductionsOf(ctx).counts(hid)],
   ["inquiry", Inquiry.COUNT_KEYS, (ctx, hid) => inquiryOf(ctx).counts(hid)],
   ["observation-log", ObservationLog.COUNT_KEYS, (ctx, hid) => observationLogOf(ctx).counts(hid)],
@@ -34,7 +54,7 @@ const OWNERS = Object.freeze([
 ]);
 
 /** R100: every owner's figure source registered through record-core R63 under the owner's own name. Answers each
- *  registration's answer, in order. */
+ *  registration's answer, in order. @param {StatsHost} ctx */
 export function registerOwnersCounts(ctx) {
   const record = recordOf(ctx);
   return OWNERS.map(([module, keys, counts]) => record.registerCounts(module, [...keys], (hid) => counts(ctx, hid)));
@@ -48,7 +68,8 @@ export function registerOwnersCounts(ctx) {
 let deepRead = false;
 
 /** R100: the route map with its `stats` arm wrapped, so `deep=1` with `capacity=1` (the control plane's stamp, never the
- *  body's) makes that one read carry `textIndexOk`. Every other key of the map is untouched. */
+ *  body's) makes that one read carry `textIndexOk`. Every other key of the map is untouched.
+ *  @param {RecordCoreOps} ops @param {URL} url @returns {RecordCoreOps} */
 export function withDeepStats(ops, url) {
   const stats = ops.stats;
   return { ...ops, stats: () => {
@@ -57,7 +78,7 @@ export function withDeepStats(ops, url) {
   } };
 }
 
-/** R100: the assembly's own stats sight, registered as the instance's stats source (record-core R65). */
+/** R100: the assembly's own stats sight, registered as the instance's stats source (record-core R65). @param {StatsHost} ctx */
 export function registerStats(ctx) {
   return recordOf(ctx).registerStatsSource(STATS_SOURCE, ({ viewer, proof }) => figures(ctx, { proof, viewer }));
 }
@@ -65,7 +86,9 @@ export function registerStats(ctx) {
 /** The one body behind both answers, so the wire's counts and purge's proof cannot drift apart on any key but the ones
  *  the ruling names. `proof` is PRIVATE: only `purge` passes it (D-113: its before/after are its proof), and that proof
  *  stays WHOLE (§5: *the purge proof's own count stays whole*): record-core keeps its `observations` and `leads`
- *  (observation-log's figures) and drops `observationsNonLead` (its R64, R65). No route reaches it. */
+ *  (observation-log's figures) and drops `observationsNonLead` (its R64, R65). No route reaches it.
+ *  @param {StatsHost} ctx @param {{readonly proof: boolean, readonly viewer: string | null | undefined}} read
+ *  @returns {Figures} */
 function figures(ctx, { proof, viewer }) {
   /* D-464 — A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT (Membership v2 §7.9, *"Not its existence"*): a count over
    * rows the caller could not all read discloses that they exist. The fix is subtraction, never a second rule: `hid` is

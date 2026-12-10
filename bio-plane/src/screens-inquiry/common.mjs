@@ -6,18 +6,37 @@
  *  JSON-read); a key with no value followed by `  - k: v` items as a list of maps (`references`, `basis`, `grounds`);
  *  one followed by `  k: v` lines as a map (`source`); and, from the body, the `## Question` text and the Session Log's
  *  regroupings (`### Session <at> | Grouped|Restructured | <who>`, with their `Reason:` and `Strength before:` lines). */
+/**
+ * @typedef {{ [field: string]: string }} FrontItem one `  - k: v` item, or one `  k: v` map, its values read as `front`'s scalars are
+ * @typedef {{ [key: string]: FrontItem[] }} FrontLists
+ * @typedef {{ [key: string]: FrontItem }} FrontMaps
+ * @typedef {{ at: string, act: string, who: string, reason: string, before: string }} FrontLogEntry one regrouping of the Session Log
+ * @typedef {{ lists: FrontLists, maps: FrontMaps, question: string, log: FrontLogEntry[],
+ *   [field: string]: string | readonly string[] | FrontLists | FrontMaps | FrontLogEntry[] }} Front the front matter's top-level scalars by name (`[]` an empty list), beside its lists, maps, question and log
+ */
+/**
+ * @param {unknown} text the document's text; anything else reads as an empty front
+ * @returns {Front}
+ */
 export function front(text) {
+  /** @type {Front} */
   const out = { lists: {}, maps: {}, question: "", log: [] };
   if (typeof text !== "string") return out;
-  const val = (v) => { v = String(v).trim(); try { if (v.startsWith("\"")) v = JSON.parse(v); } catch { /* raw */ } return v; };
-  const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0];
-  let key = null, cur = null;
+  /* a value starting with a quote is JSON-read; JSON text that starts with a quote is a string, so the read is always one */
+  /** @param {string | undefined} v */
+  const val = (v) => { v = String(v).trim(); try { if (v.startsWith("\"")) { const j = JSON.parse(v); if (typeof j === "string") v = j; } } catch { /* raw */ } return v; };
+  /* each regex group below always takes part where its expression matched, and split always hands back a first element: the `?? ""` are never reached */
+  const head = text.replace(/^---\s*\n/, "").split(/\n---\s*(\n|$)/)[0] ?? "";
+  /** @type {string | null} */
+  let key = null;
+  /** @type {FrontItem | null} */
+  let cur = null;
   for (const line of head.split("\n")) {
     const top = /^(\w+):\s*(.*)$/.exec(line);
     if (top) {
-      key = top[2].trim() === "" ? top[1] : null;
+      key = (top[2] ?? "").trim() === "" ? (top[1] ?? "") : null;
       cur = null;
-      if (!key) out[top[1]] = top[2].trim() === "[]" ? [] : val(top[2]);
+      if (!key) out[top[1] ?? ""] = (top[2] ?? "").trim() === "[]" ? [] : val(top[2]);
       continue;
     }
     if (!key) continue;
@@ -25,22 +44,22 @@ export function front(text) {
     if (item) {
       cur = {};
       (out.lists[key] || (out.lists[key] = [])).push(cur);
-      cur[item[1]] = val(item[2]);
+      cur[item[1] ?? ""] = val(item[2]);
       continue;
     }
     const sub = /^(\s+)(\w+):\s*(.*)$/.exec(line);
-    if (sub && cur && sub[1].length >= 4) cur[sub[2]] = val(sub[3]);
-    else if (sub) (out.maps[key] || (out.maps[key] = {}))[sub[2]] = val(sub[3]);
+    if (sub && cur && (sub[1] ?? "").length >= 4) cur[sub[2] ?? ""] = val(sub[3]);
+    else if (sub) (out.maps[key] || (out.maps[key] = {}))[sub[2] ?? ""] = val(sub[3]);
   }
   const q = /\n## Question\s*\n+([\s\S]*?)(\n## |$)/.exec(text);
-  out.question = q ? q[1].trim() : "";
+  out.question = q ? (q[1] ?? "").trim() : "";
   const log = /\n## Session Log\s*\n([\s\S]*?)(\n## (?!#)|$)/.exec(text);
-  if (log) for (const part of log[1].split(/\n(?=### Session )/)) {
+  if (log) for (const part of (log[1] ?? "").split(/\n(?=### Session )/)) {
     const h = /^### Session (\S+) \| (Grouped|Restructured) \| (.+)$/m.exec(part);
     if (!h) continue;
     const reason = /^Reason:\s*(.*)$/m.exec(part);
     const before = /^Strength before:\s*(.*?)\.?\s*$/m.exec(part);
-    out.log.push({ at: h[1], act: h[2], who: h[3].trim(), reason: reason ? reason[1].trim() : "", before: before ? before[1].trim() : "" });
+    out.log.push({ at: h[1] ?? "", act: h[2] ?? "", who: (h[3] ?? "").trim(), reason: reason ? (reason[1] ?? "").trim() : "", before: before ? (before[1] ?? "").trim() : "" });
   }
   return out;
 }
@@ -49,11 +68,20 @@ export function front(text) {
  *  screen's memory and drawn on arrival. An answer `ok: false` (top level or in `result`) is failed, with its words;
  *  `found: false` is empty. A refusal keeps its answer's fields (a project seen only to exist names its `name` and
  *  `owners`). */
+/**
+ * @param cs the kit
+ * @param ui the screen's memory
+ * @param {string} key the read's name in the screen's memory
+ * @param {string} op the op read
+ * @param {unknown} query its query, sent as it is
+ * @param {string | number | null} [token] a token, to read again
+ */
 export function later(cs, ui, key, op, query, token) {
   const L = ui.later || (ui.later = {});
   const q = JSON.stringify(query) + "#" + (token || "");
   if (!L[key] || L[key].q !== q) {
     L[key] = { q, state: "loading" };
+    /** @param {object} o the read's outcome */
     const settle = (o) => { L[key] = Object.assign({ q }, o); cs.set("later", L); };
     cs.call(op, { query }).then((a) => {
       const r = a && a.result !== undefined ? a.result : a;
@@ -68,27 +96,45 @@ export function later(cs, ui, key, op, query, token) {
   return L[key];
 }
 
-/** A word as plain text, for record-data options, a title and a fill (the kit escapes each once more). */
+/** A word as plain text, for record-data options, a title and a fill (the kit escapes each once more).
+ * @param cs the kit
+ * @param {string} key a word key
+ * @param {{ [name: string]: unknown }} [fills] its fills
+ * @returns {string}
+ */
 export function plain(cs, key, fills) {
-  return String(cs.w(key, fills)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  /* the five entities the expression names, each to its character ("#39" the last) */
+  return String(cs.w(key, fills)).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
 }
 
 /** A member as drawn (R40): her handle; the founder with no handle by `member.founder.unnamed`, never `admin`. A screen
     that reads the founder's handle passes it as `founder` (R46): the credential `admin` is then drawn by that handle. */
+/**
+ * @param cs the kit
+ * @param x a roster row, or a member's id, as a read answers it
+ * @param founder the founder's handle, where the screen reads it
+ * @returns {string}
+ */
 export function who(cs, x, founder) {
+  /* the five entities the expression names, each to its character ("#39" the last) */
   if (x && typeof x === "object") {
     if (x.handle) return String(x.handle);
-    if (x.founder === true) return String(cs.w("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+    if (x.founder === true) return String(cs.w("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'"));
     return "";
   }
   const s = String(x == null ? "" : x).replace(/^(member:|token:)/, "");
   if (s === "admin" && founder) return String(founder);
-  return s === "admin" ? String(cs.w("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) : s;
+  return s === "admin" ? String(cs.w("member.founder.unnamed")).replace(/&(amp|lt|gt|quot|#39);/g, (m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? '"' : "'")) : s;
 }
 
 /** R40 (K5148; WALK-FINAL-03 R24): whether the roster row `x` is the viewer (`view.me`, `whoami`'s answer). project-roster R29 answers a participant by
  *  `handle` (null for a founder who chose none) and marks the founder's row `founder: true`; it carries no `member`, a row that does is matched by it. So
  *  a row is hers when its `member` is hers, when it is the founder's and `whoami` names the member `admin`, or when its handle is hers. Self-contained. */
+/**
+ * @param view the screen's view
+ * @param x a roster row, as a read answers it
+ * @returns {boolean}
+ */
 export function isMe(view, x) {
   const me = view && view.me ? view.me : null;
   if (!me || !x || typeof x !== "object") return false;
@@ -96,14 +142,22 @@ export function isMe(view, x) {
   return (member !== "" && String(x.member || "") === member) || (member === "admin" && x.founder === true) || (!!x.handle && x.handle === me.handle);
 }
 
-/** R60: a project she cannot see, drawn as the shell's "unavailable" state b ("You can't open this"), with nothing beneath. */
+/** R60: a project she cannot see, drawn as the shell's "unavailable" state b ("You can't open this"), with nothing beneath.
+ * @param cs the kit
+ * @returns {string}
+ */
 export function unavailable(cs) {
   return `<p class="cs-state" data-state="empty" data-unavailable="notyours"><b>${cs.w("shell.unavailable.notyours.title")}</b> ${cs.w("shell.unavailable.notyours.says")}</p>`;
 }
 
 
 /** R57: the ending's own words, never its code: `ai.run.ending.<bound>`, `ai.run.ending.unknown` for any other; a run that
- *  completed is `completed` when it left a proposal that waits (`left`), `completed.none` when it left none. */
+ *  completed is `completed` when it left a proposal that waits (`left`), `completed.none` when it left none.
+ * @param cs the kit
+ * @param {unknown} bound the run's ending, as its answer states it
+ * @param {unknown} [left] whether it left a proposal that waits (`false` for none)
+ * @returns {string}
+ */
 export function ending(cs, bound, left) {
   const b = String(bound || "");
   if (b === "completed") return cs.w(left === false ? "ai.run.ending.completed.none" : "ai.run.ending.completed");
@@ -113,7 +167,12 @@ export function ending(cs, bound, left) {
 
 /** R57: the cost line, to the account's owners only (`session.cost` is absent for anyone else, and before anything is
  *  reported): `so far` while it works, `final` once it has ended; money where the account reports it, tokens and calls
- *  otherwise; never a zero for a figure not reported. */
+ *  otherwise; never a zero for a figure not reported.
+ * @param cs the kit
+ * @param session the run's session, as its read answers it
+ * @param {unknown} [ended] whether the run has ended
+ * @returns {string}
+ */
 export function costLine(cs, session, ended) {
   const c = session && session.cost;
   if (!c || typeof c !== "object") return "";
@@ -133,10 +192,21 @@ export function costLine(cs, session, ended) {
 
 /** R58: a run's steps as its log makes them, each row added as it arrives (a polite live region), from the entries' fields
  *  (`read: {record, n, total, outcome}`, a compose tick's `found`, the check's ticks): no English is parsed. `title(record)`
- *  names a document the member may see; a refused read, or one she may not see, names none. */
+ *  names a document the member may see; a refused read, or one she may not see, names none.
+ * @param cs the kit
+ * @param entries the run's log entries, as its read answers them
+ * @param {{ title?: (record: string) => string }} [o] how a document the member may see is named
+ * @returns {{ html: string, answered: boolean, none: boolean }}
+ */
 export function progress(cs, entries, o) {
   const list = Array.isArray(entries) ? entries : [];
+  /** @type {string[]} */
   const rows = [];
+  /**
+   * @param {string} key a word key
+   * @param {{ [name: string]: unknown }} vars its fills
+   * @param {string} [attrs] the row's attributes, written out
+   */
   const tick = (key, vars, attrs) => rows.push(`<li${attrs || ""}><span aria-hidden="true">\u2713</span> ${cs.w(key, vars)}</li>`);
   let total = 0, lastRead = false, found = null, checks = [], checked = null, composing = false;
   for (const e of list) {
@@ -172,11 +242,19 @@ export const KIND_IDS = Object.freeze(["csv", "docx", "html", "jpeg", "odp", "od
 /** C36 (R2, R3, R24, R34): the words of the passage a leg cites, from a reading's text units. `want` is the leg's extent as the record states it
  *  (`{page: "2"}`, `{kind: "doc-para", para: "2"}`: strings); a unit's extent is the extent grammar's (reading-pipeline R15), the fields it does not
  *  narrow to null (`rect`, `run`), and a null field states nothing. A leg draws a unit's words when it names exactly the fields the unit states,
- *  equal; a leg narrower (a rect) or wider (no page) than the unit is not the unit's words, and a leg that names nothing has none. */
+ *  equal; a leg narrower (a rect) or wider (no page) than the unit is not the unit's words, and a leg that names nothing has none.
+ * @param units the reading's text units, as its read answers them
+ * @param {{ [field: string]: string } | null} [want] the leg's extent, as `legExtent` gives it
+ * @returns {string}
+ */
 export function legWords(units, want) {
+  /**
+   * @param {object} e a unit's extent
+   * @returns {Array<[string, string]>}
+   */
   const stated = (e) => Object.entries(e).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, String(v)]);
   const keys = Object.keys(want || {}).filter((k) => k !== "kind");
-  if (!keys.length || !Array.isArray(units)) return "";
+  if (!want || !keys.length || !Array.isArray(units)) return "";
   const hit = units.find((u) => {
     if (!u || !u.extent || typeof u.extent !== "object" || !String(u.text || "").trim()) return false;
     const have = stated(u.extent);
@@ -187,8 +265,12 @@ export function legWords(units, want) {
 }
 
 /** C36: a leg's extent as the record states it, from its own `extent_*` fields (every one but the capture and how it was cited as) and an
- *  `extent` object when it has one; the leg's fields win. */
+ *  `extent` object when it has one; the leg's fields win.
+ * @param x a leg, as a read answers it
+ * @returns {{ [field: string]: string }}
+ */
 export function legExtent(x) {
+  /** @type {{ [field: string]: string }} */
   const bag = {};
   if (!x) return bag;
   for (const [k, v] of Object.entries(x)) if (k.startsWith("extent_") && k !== "extent_capture" && k !== "extent_cited_as" && v !== undefined && v !== null && v !== "") bag[k.slice(7)] = String(v);
@@ -202,8 +284,16 @@ export function legExtent(x) {
  *  read `{sha256, after: next}` kept under `key` + the first page's totals + `next`, so a reading that grows while it is being read (its totals change) is read
  *  again and not taken from a page kept while it was shorter, and every consumer of one reading shares its pages. Returns `{units, state, more, failed}`:
  *  `state` `loading` while a page is on its way (the units so far), `failed` when one was refused (`failed` is that read; the units so far), else `ok`; `more`
- *  whether a page remains unread. A cursor that comes round again ends the walk. Self-contained. */
+ *  whether a page remains unread. A cursor that comes round again ends the walk. Self-contained.
+ * @param read the screen's own reader
+ * @param {string} key the reading's name in the screen's memory
+ * @param {unknown} sha the capture's digest, sent as it is
+ * @param first the first page, as `op=reading` answers it
+ * @param done whether the units so far are enough
+ * @param {number | null} [limit] the most pages followed
+ */
 export function readPages(read, key, sha, first, done, limit) {
+  /** @returns {string | null} */
   const cursorOf = (v) => (v && v.next !== undefined && v.next !== null && v.next !== "" ? String(v.next) : null);
   const version = first ? [first.units_total, first.read_through, first.total].map((v) => (v === undefined || v === null ? "" : String(v))).join("/") : "";
   let units = first && Array.isArray(first.text_units) ? first.text_units.slice() : [];
@@ -224,13 +314,18 @@ export function readPages(read, key, sha, first, done, limit) {
 /** G12c (R1, R9; strength R6 as T51 fix round 6 amends it): the strength of many questions in ONE read for each 50 of them (`inquirystrength` with `ids`,
  *  comma-joined, strength's batch), never one read for each question. `read(key, query)` is the screen's own reader (`later`/`ask`); `esc` the kit's.
  *  Returns `of(id)`: that question's read as the single read gives it (`{state, value}`), loading while its batch is, failed with the plane's words when
- *  its entry is a refusal or the batch left it out. The answer holds `results`, one entry for each id asked, keyed by id. */
+ *  its entry is a refusal or the batch left it out. The answer holds `results`, one entry for each id asked, keyed by id.
+ * @param read the screen's own reader
+ * @param {unknown} ids the questions' ids
+ * @param esc the kit's escape
+ */
 export function strengths(read, ids, esc) {
   const list = [...new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))];
+  /** @type {string[][]} */
   const chunks = [];
   for (let i = 0; i < list.length; i += 50) chunks.push(list.slice(i, i + 50));
   const reads = chunks.map((c) => read("strengths:" + c.join(","), { ids: c.join(",") }));
-  return (id) => {
+  return (/** @type {unknown} */ id) => {
     const i = chunks.findIndex((c) => c.includes(String(id)));
     const r = i < 0 ? null : reads[i];
     if (!r || r.state === "loading") return { state: "loading" };

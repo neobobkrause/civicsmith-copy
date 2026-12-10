@@ -45,49 +45,60 @@ async function quiet(p) {
 const select = async (p, id, sha) => { fill(p, { [id]: sha }); p.fire(p.doc.getElementById(id), "change"); await quiet(p); };
 
 /** The four screens that offer a passage picker: where each is opened over `w`, and the ids of its document choice and its words. */
-const SCREENS = [
-  ["person", (w) => "/app/person/" + w.person, "person-fact-doc", "person-fact-passage"],
-  ["organization", (w) => "/app/person/" + w.org, "person-fact-doc", "person-fact-passage"],
-  ["money", (w) => "/app/money/" + w.trail, "mf-doc", "mf-passage"],
-  ["timeline", (w) => "/app/timeline/" + w.project, "tl-doc", "tl-passage"],
-];
+const SCREENS = {
+  person: { at: (w) => "/app/person/" + w.person, doc: "person-fact-doc", words: "person-fact-passage" },
+  organization: { at: (w) => "/app/person/" + w.org, doc: "person-fact-doc", words: "person-fact-passage" },
+  money: { at: (w) => "/app/money/" + w.trail, doc: "mf-doc", words: "mf-passage" },
+  timeline: { at: (w) => "/app/timeline/" + w.project, doc: "tl-doc", words: "tl-passage" },
+};
 
-for (const [name, at, doc, words] of SCREENS) {
-  test(`R34 C59 ${name}: "Choose the passage on the document" is drawn with the chosen document's words, from its reading; control: a document with a reading lists its passages`, async () => {
-    const w = await twoDocuments();
-    const p = await openAs(w.world, w.me, at(w));
-    assert.equal(heading(p, words).length, 1, "the heading is drawn, once");
-    assert.ok(heading(p, words)[0].textContent.includes(word("form.choose.passage")));
-    const chosen = p.doc.getElementById(doc).value;
-    const units = { [w.first.sha]: w.firstUnits, [w.second.sha]: w.secondUnits };
-    assert.ok(units[chosen], "a held document is the one chosen");
-    assert.deepEqual(unitsOf(p, words), units[chosen].map((u) => u.text), "the chosen document's words");
-    assert.equal(p.byOp("reading")[0].query.sha256, chosen);
-    assert.ok(!main(p).querySelector('[data-state="failed"]'), "nothing failed");
-    /* choosing the other document redraws the words from that document's reading */
-    const other = chosen === w.first.sha ? w.second.sha : w.first.sha;
-    await select(p, doc, other);
-    assert.deepEqual(unitsOf(p, words), units[other].map((u) => u.text));
-  });
+/** C59 on the screen at `at(w)`: the passage picker `words` draws the words of the document chosen in `doc`.
+ *  @param {typeof SCREENS.person} screen */
+const drawsTheChosenWords = async ({ at, doc, words }) => {
+  const w = await twoDocuments();
+  const p = await openAs(w.world, w.me, at(w));
+  assert.equal(heading(p, words).length, 1, "the heading is drawn, once");
+  assert.ok(heading(p, words)[0].textContent.includes(word("form.choose.passage")));
+  const chosen = p.doc.getElementById(doc).value;
+  const units = { [w.first.sha]: w.firstUnits, [w.second.sha]: w.secondUnits };
+  assert.ok(units[chosen], "a held document is the one chosen");
+  assert.deepEqual(unitsOf(p, words), units[chosen].map((u) => u.text), "the chosen document's words");
+  assert.equal(p.byOp("reading")[0].query.sha256, chosen);
+  assert.ok(!main(p).querySelector('[data-state="failed"]'), "nothing failed");
+  /* choosing the other document redraws the words from that document's reading */
+  const other = chosen === w.first.sha ? w.second.sha : w.first.sha;
+  await select(p, doc, other);
+  assert.deepEqual(unitsOf(p, words), units[other].map((u) => u.text));
+};
 
-  test(`R34 N3 ${name}: a document with no reading, or one that cannot be read, says why; never "Nothing here" nor "Could not read this"; control: a document with a reading draws no such sentence`, async () => {
-    /* held and not yet read: the store's own answer; then a reading the store answered with no words, one it refused, and one it gave no reason for (faults) */
-    const w = await twoDocuments({ read: false });
-    const faults = [null, () => ({ status: 200, json: { ok: true, result: { ok: true, sha256: w.first.sha, unread_pages: [], text_units: [] } } }), refusedIn("NOT_READ", ""),
-      () => ({ status: 200, json: { ok: true, result: { ok: false } } })];
-    for (const reading of faults) {
-      const p = await openAs(w.world, w.me, at(w), { plane: reading ? { reading } : {} });
-      const sec = main(p).textContent;
-      assert.ok(sec.includes(NOT_READ), "the reason is said");
-      assert.ok(!sec.includes(word("shell.unread")), "not 'could not read this'");
-      assert.ok(!wordsOf(p, words),  "no words to select");
-      assert.ok(heading(p, words).length === 1, "the heading stays");
-    }
-    const r = await twoDocuments();
-    const read = await openAs(r.world, r.me, at(r));
-    assert.ok(!main(read).textContent.includes(NOT_READ), "control: a reading draws no reason");
-  });
-}
+/** N3 on the screen at `at(w)`: a document with no reading, or one that cannot be read, says why beside the passage picker `words`.
+ *  @param {typeof SCREENS.person} screen */
+const saysWhyUnread = async ({ at, words }) => {
+  /* held and not yet read: the store's own answer; then a reading the store answered with no words, one it refused, and one it gave no reason for (faults) */
+  const w = await twoDocuments({ read: false });
+  const faults = [null, () => ({ status: 200, json: { ok: true, result: { ok: true, sha256: w.first.sha, unread_pages: [], text_units: [] } } }), refusedIn("NOT_READ", ""),
+    () => ({ status: 200, json: { ok: true, result: { ok: false } } })];
+  for (const reading of faults) {
+    const p = await openAs(w.world, w.me, at(w), { plane: reading ? { reading } : {} });
+    const sec = main(p).textContent;
+    assert.ok(sec.includes(NOT_READ), "the reason is said");
+    assert.ok(!sec.includes(word("shell.unread")), "not 'could not read this'");
+    assert.ok(!wordsOf(p, words),  "no words to select");
+    assert.ok(heading(p, words).length === 1, "the heading stays");
+  }
+  const r = await twoDocuments();
+  const read = await openAs(r.world, r.me, at(r));
+  assert.ok(!main(read).textContent.includes(NOT_READ), "control: a reading draws no reason");
+};
+
+test("R34 C59 person: \"Choose the passage on the document\" is drawn with the chosen document's words, from its reading; control: a document with a reading lists its passages", () => drawsTheChosenWords(SCREENS.person));
+test("R34 N3 person: a document with no reading, or one that cannot be read, says why; never \"Nothing here\" nor \"Could not read this\"; control: a document with a reading draws no such sentence", () => saysWhyUnread(SCREENS.person));
+test("R34 C59 organization: \"Choose the passage on the document\" is drawn with the chosen document's words, from its reading; control: a document with a reading lists its passages", () => drawsTheChosenWords(SCREENS.organization));
+test("R34 N3 organization: a document with no reading, or one that cannot be read, says why; never \"Nothing here\" nor \"Could not read this\"; control: a document with a reading draws no such sentence", () => saysWhyUnread(SCREENS.organization));
+test("R34 C59 money: \"Choose the passage on the document\" is drawn with the chosen document's words, from its reading; control: a document with a reading lists its passages", () => drawsTheChosenWords(SCREENS.money));
+test("R34 N3 money: a document with no reading, or one that cannot be read, says why; never \"Nothing here\" nor \"Could not read this\"; control: a document with a reading draws no such sentence", () => saysWhyUnread(SCREENS.money));
+test("R34 C59 timeline: \"Choose the passage on the document\" is drawn with the chosen document's words, from its reading; control: a document with a reading lists its passages", () => drawsTheChosenWords(SCREENS.timeline));
+test("R34 N3 timeline: a document with no reading, or one that cannot be read, says why; never \"Nothing here\" nor \"Could not read this\"; control: a document with a reading draws no such sentence", () => saysWhyUnread(SCREENS.timeline));
 
 test("R34 C59 money and timeline send the passage chosen on screen, and the whole document when none is chosen", async () => {
   const w = await twoDocuments();
@@ -187,15 +198,19 @@ test("R34 C95 timeline: the cited question is the chosen one; control: none cite
 
 /* C14 (R34, R52; shell R113): the picker reads when the screen opens, once, with `fields=picker`; choosing, searching and acts that file no
  * document read nothing of it again, and a document's reading is read once however often it is chosen */
-for (const [name, at, doc] of SCREENS.filter(([n]) => n !== "organization")) {
-  test(`R34 C14 ${name}: one picker read when the screen opens (fields picker, held and vouched); choosing and choosing back reads no document list again, and each reading once`, async () => {
-    const w = await twoDocuments();
-    const p = await openAs(w.world, w.me, at(w));
-    assert.equal(p.byOp("heldcaptures").length, 1, "one read of the documents at open");
-    assert.equal(p.byOp("heldcaptures")[0].query.fields, "picker");
-    assert.equal(p.byOp("heldcaptures")[0].query.state, "held_and_vouched");
-    for (const sha of [w.second.sha, w.first.sha, w.second.sha]) await select(p, doc, sha);
-    assert.equal(p.byOp("heldcaptures").length, 1, "control: a picker already opened is not read twice");
-    assert.deepEqual(p.byOp("reading").map((r) => r.query.sha256).sort(), [w.first.sha, w.second.sha].sort(), "each document's reading once");
-  });
-}
+/** C14 on the screen at `at(w)`: its document choice `doc` is read once, and each document's reading once.
+ *  @param {typeof SCREENS.person} screen */
+const readsThePickerOnce = async ({ at, doc }) => {
+  const w = await twoDocuments();
+  const p = await openAs(w.world, w.me, at(w));
+  assert.equal(p.byOp("heldcaptures").length, 1, "one read of the documents at open");
+  assert.equal(p.byOp("heldcaptures")[0].query.fields, "picker");
+  assert.equal(p.byOp("heldcaptures")[0].query.state, "held_and_vouched");
+  for (const sha of [w.second.sha, w.first.sha, w.second.sha]) await select(p, doc, sha);
+  assert.equal(p.byOp("heldcaptures").length, 1, "control: a picker already opened is not read twice");
+  assert.deepEqual(p.byOp("reading").map((r) => r.query.sha256).sort(), [w.first.sha, w.second.sha].sort(), "each document's reading once");
+};
+
+test("R34 C14 person: one picker read when the screen opens (fields picker, held and vouched); choosing and choosing back reads no document list again, and each reading once", () => readsThePickerOnce(SCREENS.person));
+test("R34 C14 money: one picker read when the screen opens (fields picker, held and vouched); choosing and choosing back reads no document list again, and each reading once", () => readsThePickerOnce(SCREENS.money));
+test("R34 C14 timeline: one picker read when the screen opens (fields picker, held and vouched); choosing and choosing back reads no document list again, and each reading once", () => readsThePickerOnce(SCREENS.timeline));

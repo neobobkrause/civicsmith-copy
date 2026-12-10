@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const here = import.meta.dirname;
+/** @param {string} p */
 const at = (p) => pathToFileURL(resolve(here, p)).href;
 const child = `
 import ${JSON.stringify(at("../../../src/store-assembly/register.mjs"))};
@@ -26,7 +27,7 @@ if (state !== "abandoned") { console.error("the run did not begin: " + JSON.stri
 test("R78 (K5200): a run abandoned in the middle leaves no timer holding the process: it ends by itself, and its lag meter still reports for a run that ends", () => {
   const r = spawnSync(process.execPath, ["--import", at("../../platform-sqlite.mjs"), "--input-type=module", "-e", child],
     { encoding: "utf8", cwd: resolve(here, "../../.."), timeout: 60_000 });
-  assert.equal(r.error, undefined, `the process ended on its own (${r.error && r.error.code}): ${r.stderr}`);
+  assert.equal(r.error, undefined, `the process ended on its own (${r.error && "code" in r.error ? r.error.code : undefined}): ${r.stderr}`);
   assert.equal(r.signal, null);
   assert.equal(r.status, 0, r.stderr);
 });

@@ -6,14 +6,19 @@ import assert from "node:assert/strict";
 import { storeWorld } from "./fixtures.mjs";
 import { fileDocument } from "./door.mjs";
 import { renderFailure } from "../capture-sources/fixtures.mjs";
+/** @import { SignInOptions, WorldSend } from './door.mjs' */
 
+/** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
 const ADDRESS = "https://events.example.gov/council";
+/** The state of the job row the record object holds for a capture's `kind` of work, or "none".
+ *  @param {{readonly send: (request: WorldSend) => Promise<Response>}} world @param {string} sha @param {string} [kind] */
 const jobState = async (world, sha, kind = "reading") => {
   const res = await world.send({ url: `http://do/jobrow?sha=${sha}&kind=${kind}`, method: "GET", body: null, headers: {} });
   const row = (await res.json()).result;
   return row && row.row ? row.row.state : "none";
 };
+/** A page titled `title` whose body is over the inline ceiling. @param {string} title */
 const bigPage = (title) => `<html><head><title>${title}</title></head><body>${"<p>A paragraph of the budget that goes on and on.</p>\n".repeat(80000)}</body></html>`;
 
 test("R19 rendered: the capture of a page as a visitor saw it: the renderer was asked and the document is the rendered one beside its shell; control: a plain capture keeps the shell and asks no renderer; a world with no renderer refuses the render", async () => {
@@ -128,7 +133,7 @@ test("R19 partedAddress: the alarm's fetch of a file over what the call reads ho
   const made = await w.recipes.partedAddress(mai, { project: projectId });
   assert.equal(made.parts.length, 2, `10 MiB in parts of 8 MiB: ${made.parts.join(", ")}`);
   assert.deepEqual(made.parts, [...made.parts].sort(), "in order");
-  assert.ok(made.parts[0].endsWith(".part000") && made.parts[1].endsWith(".part001"));
+  assert.ok(String(made.parts[0]).endsWith(".part000") && String(made.parts[1]).endsWith(".part001"));
   assert.equal(made.copy.project, projectId);
   assert.equal(made.copy.actor, "mai");
   assert.equal(made.pending.declared_bytes, 10 * 1048576, "the source declared its size and the call parked it: no document was answered");

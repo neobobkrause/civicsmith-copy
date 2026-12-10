@@ -17,7 +17,7 @@ export const DOCKET_PUBLIC = Object.freeze({
 
   render: function (cs, view) {
     if (!view.parts.subject(view, 1)) return view.parts.nothing(cs, "public"); // the way an outsider can go, never "Go to Home"
-    const caseId = String(view.subject || "").split("/")[0];
+    const caseId = String(view.subject || "").split("/")[0] || ""; // split always holds a first part; "" stays ""
     const out = [cs.title(null), '<p class="mk-sub">' + cs.w("screen.docket-public.sub") + "</p>"];
     const entries = function (v) {
       const kinds = ["edition", "correction", "withdrawal", "court-order", "response", "statement", "reaction", "outcome"];

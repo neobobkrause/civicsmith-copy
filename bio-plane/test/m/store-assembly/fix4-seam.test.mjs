@@ -17,6 +17,7 @@ import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 
 const MiB = 1024 * 1024;
 /* acquisition holds a keep under way by the whole's digest for the life of the process (its R96), so each test has a document of its own */
+/** @param {string} text */
 function document40(text) {
   const line = new TextEncoder().encode(`${text}\n`);
   const bytes = new Uint8Array(40 * MiB);
@@ -24,7 +25,7 @@ function document40(text) {
   return bytes;
 }
 /* a body streamed in 1 MiB chunks, as a source sends it */
-const streamed = (bytes) => new ReadableStream({ start(c) { for (let at = 0; at < bytes.length; at += MiB) c.enqueue(bytes.subarray(at, at + MiB)); c.close(); } });
+const streamed = (/** @type {Uint8Array} */ bytes) => new ReadableStream({ start(c) { for (let at = 0; at < bytes.length; at += MiB) c.enqueue(bytes.subarray(at, at + MiB)); c.close(); } });
 /* the first multipart upload never completes (its request is over); every later one is the store's own */
 function lostFirstUpload() {
   const b = multipartBucket();
@@ -55,17 +56,22 @@ test("R62 R4 (C5c) seam: a 40 MiB `acquire` whose keep cannot end inside the bou
   assert.equal(pressed.body.parts, 5);
   assert.ok(pressed.body.timings.stages.keep >= 0, "the keep is timed apart from the read");
   const ev = recordOf(x.ctx).evidenceStore();
+  assert.ok(ev, "the evidence store is bound");
   assert.equal(await ev.head(whole), null, "the whole is not held when the request ends");
-  assert.deepEqual(pendingOf(x.ctx).list().map((r) => [r.sha, r.kind]), [[whole, "keep"]], "the keep is registered for the alarm");
+  assert.deepEqual(pendingOf(x.ctx).list().map((/** @type {{sha: string, kind: string}} */ r) => [r.sha, r.kind]), [[whole, "keep"]], "the keep is registered for the alarm");
   /* the home, as the promotion registers it */
   x.ctx.storage.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
     VALUES ('INFO-2026-0001', 'information', 'g', 't', 'collected', '2026-01-01', '2026-01-01', 'x', 1)`);
   x.ctx.storage.sql.exec(`INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered,last_registered,authored,author,observed_at)
     VALUES (?,?,?,?,?,?,?,?,?,?)`, whole, "INFO-2026-0001", "snapshots/minutes-2026.txt", "binary", bytes.length, "2026-10-21T00:00:00Z", "2026-10-21T00:00:00Z", 0, null, null);
-  assert.equal(extractionOf(x.ctx).readingFor(whole, "class:admin").found, false, "no reading before the alarm");
+  const before = extractionOf(x.ctx).readingFor(whole, "class:admin");
+  assert.ok(before.ok);
+  assert.equal(before.found, false, "no reading before the alarm");
   await x.s.alarm();
   assert.ok(await ev.head(whole), "the alarm made the whole");
-  assert.equal(extractionOf(x.ctx).readingFor(whole, "class:admin").found, true, "and wrote the reading");
+  const after = extractionOf(x.ctx).readingFor(whole, "class:admin");
+  assert.ok(after.ok);
+  assert.equal(after.found, true, "and wrote the reading");
   assert.deepEqual(pendingOf(x.ctx).list(), [], "nothing is left pending");
   const calls = bucket.calls.length;
   await x.s.alarm();
@@ -84,6 +90,8 @@ test("R62 (C5c) seam, control: the same press against a store whose multipart up
   } finally { globalThis.fetch = real; }
   assert.equal(pressed.status, 200, JSON.stringify(pressed.body).slice(0, 300));
   assert.equal(pressed.body.keep_pending, undefined);
-  assert.ok(await recordOf(x.ctx).evidenceStore().head(whole), "the whole is held when the request ends");
+  const ev = recordOf(x.ctx).evidenceStore();
+  assert.ok(ev, "the evidence store is bound");
+  assert.ok(await ev.head(whole), "the whole is held when the request ends");
   assert.deepEqual(pendingOf(x.ctx).list(), []);
 });

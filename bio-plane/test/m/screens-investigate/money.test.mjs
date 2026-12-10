@@ -61,7 +61,7 @@ test("R4 reads the trail (moneyset) and each of its figures (moneyof's fact, by 
   const { world, me, trail, F, payment } = await moneyWorld();
   const p = await openAs(world, me, "/app/money/" + trail);
   assert.equal(p.byOp("moneyset")[0].query.id, trail);
-  assert.deepEqual(p.byOp("money").map((r) => r.query.id).sort(), Object.values(F).sort());
+  assert.deepEqual(p.byOp("money").map((r) => r.query.id).sort(), [F.adopted, F.paid, F.other].sort());
   const heads = main(p).querySelectorAll("table.cs-rows thead th").map((h) => h.textContent).filter(Boolean);
   assert.deepEqual(heads, ["figure", "from", "to-where-it-went", "when-it-moved", "stage", "period", "amount", "source", "in-this-trail"].map((c) => word("column.money." + c + ".name")));
   const held = async (id) => (await me.read("money", { query: { id } })).fact;
@@ -227,7 +227,7 @@ test("R4 the screen's own acts: Read a figure (recordfact), Start a money trail 
   assert.deepEqual(p.byOp("recordfact")[0].body, { amount: "310000.00", as_read: "Overhead allocation … 310,000", currency: "USD", sign: "+", precision: "exact", kind: "allocation",
     phase: "actual", basis: "undetermined", period: { from: "2021-07-01", to: "2022-06-30" }, from: { as_written: "Sewer Fund 3100" }, to: null,
     source: { capture_sha: lease.sha, extent: { kind: "document" } }, stage: "paid" });
-  const proposed = (await trailOf(me, trail)).proposals.filter((x) => !Object.values(F).includes(x.fact_id));
+  const proposed = (await trailOf(me, trail)).proposals.filter((x) => ![F.adopted, F.paid, F.other].includes(x.fact_id));
   assert.equal(proposed.length, 1, "the store holds the figure as a proposal to the open trail");
   assert.equal(p.byOp("moneysetpropose")[0].body.factId, proposed[0].fact_id, "C8: proposed to the open trail");
   assert.ok(rowOf(p, proposed[0].fact_id), "the new figure is a row, not yet in the trail");

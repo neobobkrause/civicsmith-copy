@@ -16,7 +16,7 @@ const S = "screen.money.";
 
 function reads(view) {
   const S = "screen.money.";
-  const id = String(view.subject || "").split("/")[0];
+  const id = String(view.subject || "").split("/")[0] ?? "";
   return /^MSR-/.test(id)
     ? { docs: { op: "heldcaptures", after: ["acquire"], query: { limit: "200", state: "held_and_vouched", fields: "picker" }, empty: (v) => !v || !Array.isArray(v.held) || !v.held.length }, questions: { op: "list", query: { type: "inquiry", limit: "500" } }, contracts: { op: "peopledirectory", query: { show: "contracts", limit: "200" } }, trail: { op: "moneyset", query: { id }, subject: true, empty: (v) => !v || v.found === false } }
     : { project: { op: "image", query: { id }, subject: true, empty: (v) => !v || typeof v !== "object" || !v["bundle.md"] },
@@ -27,22 +27,23 @@ function reads(view) {
 /** R8's project step: the trail's project (its `concerns`), its title as read. */
 function place(view) {
   const S = "screen.money.";
-  const id = String(view.subject || "").split("/")[0];
+  const id = String(view.subject || "").split("/")[0] ?? "";
   const t = view.data && view.data.trail;
   const project = /^MSR-/.test(id) ? (t && t.state === "ok" && t.value.set && t.value.set.concerns) || "" : id;
   const L = view.ui && view.ui.later && view.ui.later.project;
   const img = /^MSR-/.test(id) ? L && L.state === "ok" ? L.value : null : view.data && view.data.project && view.data.project.state === "ok" ? view.data.project.value : null;
   const text = img && img["bundle.md"];
   const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw title is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  /* a JSON text that opens with a quote is a string */
+  try { if (title.startsWith("\"")) { const quoted = JSON.parse(title); if (typeof quoted === "string") title = quoted; } } catch { /* the raw title is drawn */ }
   return { project: { id: String(project || ""), title: title || String(project || "") } };
 }
 
 function render(cs, view) {
   const S = "screen.money.";
   const P = view.parts;
-  const [id, mode] = String(view.subject || "").split("/");
+  const [id = "", mode] = String(view.subject || "").split("/");
   const ui = view.ui;
   const out = [];
   if (!/^MSR-/.test(id)) {
@@ -79,8 +80,10 @@ function render(cs, view) {
   };
   const party = (p) => (!p ? null : p.as_written || p.entity || p.fund || p.account || null);
   /* an item the source does not state: its mark, a control that opens the row's panel at that item */
+  /** @param {string} what the column, written out */
   const gap = (e, what, why) => `<button type="button" class="cs-btn" data-tone="quiet" data-shell="row" data-table="money" data-id="${cs.esc(e.key)}" aria-label="${cs.esc(cs.w(S + "gap.open", { what: cs.w(S + "col." + what) }))}">${cs.mark("gap", "undetermined", { reason: why })}</button>`;
   const gapsOf = (e, f) => {
+    /** @type {string[]} */
     const g = [];
     const tr = e.trail || {};
     if (!f || !f.from || (tr.from && tr.from.stated === false)) g.push("from");
@@ -181,6 +184,11 @@ function render(cs, view) {
   const pimg = view.ui && view.ui.later && view.ui.later.project;
   const pdoc = pimg && pimg.state === "ok" && pimg.value && typeof pimg.value["bundle.md"] === "string" ? P.front(pimg.value["bundle.md"]) : null;
   const asked = P.asked(view, "questions", pdoc ? pdoc.refs.filter((r) => /^INQ-/.test(String(r.target || "")) && r.status !== "severed").map((r) => r.target) : []);
+  /**
+   * @param {string} fid the field's id
+   * @param {string} key its word key, written out
+   * @param {string[]} list the choices, written out
+   */
   const ch = (fid, key, list) => cs.choice(fid, key, list.map((x) => [x, key + "." + x]), {});
   out.push(cs.sec(S + "form.head", (ui.readFor ? `<p class="mk-small">${cs.w(S + "readfor", { fact: ui.readFor })}</p>` : "")
     + cs.field("mf-amount", S + "f.amount", { help: S + "f.amount.help" }) + cs.field("mf-asread", S + "f.asread", { rec: true })
@@ -195,7 +203,7 @@ function render(cs, view) {
     + contractChoice + cs.field("mf-label", S + "label", {})
     + cs.field("mf-expertise", S + "f.expertise", { help: S + "f.expertise.help" })
     + cs.field("mf-address", S + "f.address", { help: S + "f.address.help" })
-    + cs.choice("mf-question", S + "f.question", asked.options, Object.assign({ help: S + "f.question.help" }, asked.value ? { value: asked.value } : {})) + cs.field("mf-hunch", S + "f.hunch", { area: true, rec: true })));
+    + cs.choice("mf-question", S + "f.question", asked.options, { help: S + "f.question.help", ...(asked.value ? { value: asked.value } : {}) }) + cs.field("mf-hunch", S + "f.hunch", { area: true, rec: true })));
   return out.join("");
 }
 
@@ -227,18 +235,24 @@ const acts = rereading([
         cs.set("periodRefusal", { zone: !held });
         return null;
       }
+      /**
+       * @param {string} x the payer or payee, as typed
+       * @returns {{entity: string} | {as_written: string} | null}
+       */
       const party = (x) => (!x ? null : /^ENT-/.test(x) ? { entity: x } : { as_written: x });
-      return { body: Object.assign({ amount, as_read, currency: String(cs.value("mf-currency") || "USD").trim(), sign: String(cs.value("mf-sign") || "+"),
+      /** @type {{fiscal: string} | {from: string | null, to: string | null}} */
+      const period = fiscal ? { fiscal } : { from: pf || null, to: pt || null };
+      return { body: { amount, as_read, currency: String(cs.value("mf-currency") || "USD").trim(), sign: String(cs.value("mf-sign") || "+"),
         precision: "exact", kind: String(cs.value("mf-kind") || "other"), phase, basis: String(cs.value("mf-basis") || "undetermined").replace("modified_accrual", "modified accrual"),
-        period: fiscal ? { fiscal } : { from: pf || null, to: pt || null }, from: party(payer), to: party(payee),
-        source: { capture_sha: src.captureSha, extent: src.extent } }, phase === "actual" && stage !== "none" ? { stage } : {}) };
+        period, from: party(payer), to: party(payee),
+        source: { capture_sha: src.captureSha, extent: src.extent }, ...(phase === "actual" && stage !== "none" ? { stage } : {}) } };
     },
     /* C8, R4: a figure read in for the open trail is proposed to it (`money`'s propose act, R13: held apart, never included until a member
        includes it), so the trail's own record holds it and the rows are drawn from the record, not from this page's memory; the
        screen sends only what the owner declares: the set, the fact and the method */
     done(view, answer, cs) {
       const r = answer && answer.result !== undefined ? answer.result : answer;
-      const setId = String(view.subject || "").split("/")[0];
+      const setId = String(view.subject || "").split("/")[0] ?? "";
       view.ui.readFor = null;
       view.ui.proposeRefusal = null;
       view.ui.periodRefusal = null;
@@ -251,10 +265,10 @@ const acts = rereading([
   { op: "createset", label: "act.createset.label.money", reasonField: "label",
     send(view, el, cs) {
       const label = String(cs.value("money-label") || cs.value("mf-label") || "").trim();
-      const id = String(view.subject || "").split("/")[0];
+      const id = String(view.subject || "").split("/")[0] ?? "";
       const t = view.data.trail;
       const project = /^MSR-/.test(id) ? (t && t.state === "ok" && t.value.set && t.value.set.concerns) || null : id;
-      return { body: Object.assign({ purpose: "trail", label }, project ? { concerns: project } : {}) };
+      return { body: { purpose: "trail", label, ...(project ? { concerns: project } : {}) } };
     },
     done(view, answer, cs) {
       const r = answer && answer.result !== undefined ? answer.result : answer;
