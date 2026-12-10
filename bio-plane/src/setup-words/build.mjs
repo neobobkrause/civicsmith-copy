@@ -526,14 +526,13 @@ export function build({ root = ROOT, wordsPath = join(root, WORDS_FROM_ROOT) } =
    and keep nothing between calls. Each throws the file system's own error when the file is absent, and an Error
    beginning "setup-words build:" when the file does not have the kind stated. Never imported by the module (R4). */
 
-/** @import { WordError } from "./index.mjs" */
 /* The codes of the errors `word` and `localize` throw (R11, R14). */
 const WORD_CODES = new Set(["UNKNOWN_WORD", "WORD_VAR_MISSING", "BAD_WORD_ID", "BAD_WORD_EN"]);
 /**
  * R11, R14: true exactly when `e` is an error `word` or `localize` (index.mjs) throws: an Error whose `code` is one of
  * `UNKNOWN_WORD`, `WORD_VAR_MISSING`, `BAD_WORD_ID` or `BAD_WORD_EN` and whose message begins with that code.
  * @param {unknown} e a caught value
- * @returns {e is WordError}
+ * @returns {e is import("./index.mjs").WordError}
  */
 export const isWordError = (e) =>
   e instanceof Error && "code" in e && typeof e.code === "string" && WORD_CODES.has(e.code) && e.message.startsWith(`${e.code}: `);
