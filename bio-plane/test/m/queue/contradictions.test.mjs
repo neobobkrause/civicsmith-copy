@@ -220,7 +220,11 @@ test("R28 (N527): a contradiction duty's published id, OBLIGATION::contradiction
   // under the per-item weight each duty is retained with that reason, beside an item that is applied
   const set = pd({ items: [{ key: "OBLIGATION::contradiction::C1" }, { key: "OBLIGATION::contradiction-unseen::C2" },
                            { key: "proc::award" }] });
-  assert.deepEqual(set.items.map((i) => i.outcome), ["retained", "retained", "applied"]);
+  /* the set's answer (record-core R50: applied, or SET_ITEMS_RETAINED with each item's outcome) */
+  const outcomes = "items" in set && Array.isArray(set.items)
+    ? set.items.map((/** @type {unknown} */ i) => (i && typeof i === "object" && "outcome" in i ? i.outcome : undefined))
+    : assert.fail(`not a set's answer: ${JSON.stringify(set).slice(0, 300)}`);
+  assert.deepEqual(outcomes, ["retained", "retained", "applied"]);
   assert.equal(w.all(`SELECT count(*) c FROM finding_dispositions`)[0].c, 0, "nothing written");
   // with no candidate it names no duty, and the finding of the same family is not an obligation: neither is bridged as one
   for (const key of ["OBLIGATION::contradiction::", "OBLIGATION::contradiction-unseen:: ", "OBLIGATION::contradiction"]) {

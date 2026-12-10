@@ -52,7 +52,7 @@ function setup({ withCounter = true } = {}) {   // withCounter: true (a scripted
   w.bundle("INF-1"); w.bundle("INF-2");
   w.task("TASK-2026-0001-a", "INF-1", { assignee: "alice" });
   if (withCounter === true) mock.method(w.record, "writeCount", () => state.writes);
-  else if (withCounter === false) w.record.writeCount = undefined;   // (a record that states no counter, whatever record-core now provides)
+  else if (withCounter === false) mock.method(w.record, "writeCount", () => NaN);   // (a record that states no counter: its writeCount answers no count, whatever record-core now provides)
   const recent = w.tasks.recentTasks.bind(w.tasks);
   mock.method(w.tasks, "recentTasks", (/** @type {{}} */ q) => { state.tasked += 1; return recent(q); });
   const count = (who = alice) => w.q.queueFeed({ ...who, count: true });
