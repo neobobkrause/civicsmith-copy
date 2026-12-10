@@ -4,7 +4,7 @@
 import "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { call, world } from "./harness.mjs";
+import { at, call, world } from "./harness.mjs";
 
 test("R101 (favicon): `GET /favicon.ico` answers 204 with no body, with no op and no credential, and reaches no store (control: an unknown op below `/api/` still answers 400 UNKNOWN_OP; a bare unknown address draws R104's page)", async () => {
   const { env } = world();
@@ -14,5 +14,5 @@ test("R101 (favicon): `GET /favicon.ico` answers 204 with no body, with no op an
   assert.equal(env.calls.length, 0, "no store is asked for the icon");
   const unknown = await call(env, { path: "/api/no-such-op" });
   assert.equal(unknown.status, 400);
-  assert.equal(unknown.json.reason, "UNKNOWN_OP");
+  assert.equal(at(unknown.json, "reason"), "UNKNOWN_OP");
 });
