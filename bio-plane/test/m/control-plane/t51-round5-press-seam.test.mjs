@@ -117,11 +117,12 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST",
-      headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 /** @param {SignIn} auth @param {string} digest @returns {Promise<unknown>} */
-const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: auth })).json(), "result");
+const readingOf = async (auth, digest) => get(await (await plane(`/api/?op=reading&sha256=${digest}`, { headers: { authorization: auth.authorization } })).json(), "result");
 /** @param {unknown} r */
 const unitsText = (r) => JSON.stringify(r && get(r, "text_units") ? get(r, "text_units") : []);
 /** @param {SignIn} auth @param {string} digest @param {string} words @param {number} ms @returns {Promise<unknown>} */
@@ -134,7 +135,7 @@ async function readingWith(auth, digest, words, ms) {
 /* the member's act: capture the address through `acquire`, then file the document the answer carries as the capture screen files it */
 /** @param {SignIn} auth @param {string} locator */
 async function acquire(auth, locator) {
-  const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ locator }) });
+  const res = await plane("/api/?op=acquire", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ locator }) });
   const t = Date.now();
   /** @type {unknown} the door's own JSON answer */
   const body = await res.json();
@@ -147,7 +148,7 @@ async function promote(auth, a, title) {
   assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 400));
 }
 /** @param {SignIn} auth @param {string} digest */
-const owedOf = async (auth, digest) => JSON.stringify(await (await plane(`/api/?op=owedwork&sha=${digest}`, { headers: auth })).json());
+const owedOf = async (auth, digest) => JSON.stringify(await (await plane(`/api/?op=owedwork&sha=${digest}`, { headers: { authorization: auth.authorization } })).json());
 
 /* the 16 MB, 1,300-page capture is made once: the cases follow one another on one document, as the member's presses do */
 const WORDS = `R125 the council adopted the budget resolution ${Date.now()}`;
@@ -187,7 +188,7 @@ test("R125 (c) ('Read it' on that 16 MB document): answered in under 2 s, never 
      never reads: its answer is `read: false` and not a second over 2 s. */
   const auth = bigAuth || await founder();
   const t = Date.now();
-  const res = await plane("/api/?op=readheld", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ sha: BIG }) });
+  const res = await plane("/api/?op=readheld", { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify({ sha: BIG }) });
   const press = await res.json();
   const ms = Date.now() - t;
   assert.equal(res.status, 200, JSON.stringify(press).slice(0, 300));

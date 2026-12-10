@@ -91,7 +91,9 @@ const mf = new Miniflare({
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => init.body === undefined
+  ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
+  : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
 /** @param {string} s */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 /** @param {string} path @param {string} t */
@@ -112,8 +114,8 @@ test("R118 (through the door, the real plane): `op=projectlist` answers each pro
   /** @type {Auth} */
   const auth = { authorization: `Bearer ${get(signed, "result", "token")}`, "content-type": "application/json" };
   /** @param {string} url @param {unknown} [body] @returns {Promise<unknown>} */
-  const asFounder = async (url, body) => (await plane(url, { method: body === undefined ? "GET" : "POST", headers: auth,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+  const asFounder = async (url, body) => (await plane(url, body === undefined ? { method: "GET", headers: auth }
+    : { method: "POST", headers: auth, body: JSON.stringify(body) })).json();
   /** @param {string} title @returns {Promise<unknown>} the project's id */
   const project = async (title) => {
     const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");

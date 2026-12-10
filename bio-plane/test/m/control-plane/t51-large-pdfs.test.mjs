@@ -93,7 +93,9 @@ const boot = () => {
 };
 after(() => mf && mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => init.body === undefined
+  ? must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
+  : must(mf, "dispatchFetch").dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
 
 test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 s with the capture kept and the reading pending, never an empty `timings`; once promoted, the alarm gives each its reading; the 140 KB IRS file is answered with its reading", { timeout: 900000 }, async () => {
   boot();
@@ -104,8 +106,9 @@ test("R120, R121 (C5a/P8): the 2.5, 8.8 and 15.9 MB PDFs are answered inside 15 
   const auth = { authorization: `Bearer ${at(signed, "result", "token")}` };
   /** @type {{now: () => number, digest: (s: string) => Promise<string>, call: (op: string, o?: {query?: {[name: string]: string}, body?: unknown}) => Promise<unknown>}} the screens' call the capture screen's promotion is handed: the clock, a digest, an op with its query and body */
   const cs = { now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
-      headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() };
+    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams({ op, ...query })}`, body === undefined
+      ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
+      : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() };
   /** @param {string} name @returns {Promise<{ms: number, status: number, body: unknown, timing: string | null}>} */
   const acquire = async (name) => {
     const t = Date.now();

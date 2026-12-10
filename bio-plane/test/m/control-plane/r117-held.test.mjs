@@ -277,17 +277,18 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
     /* the address's query as `URLSearchParams` writes `{op, ...query}`: `op` first, each value as text */
     const u = new URLSearchParams({ op });
     for (const [k, v] of Object.entries(query)) u.set(k, String(v));
-    return (await plane(`/api/?${u}`, { method: body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
-                                        ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json();
+    return (await plane(`/api/?${u}`, body === undefined
+      ? { method: "GET", headers: { authorization: auth.authorization, "content-type": "application/json" } }
+      : { method: "POST", headers: { authorization: auth.authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   } });
 
 test("R117 (through the door, the real plane): a digest filed under a home that holds no reading for it is uploaded again (`existed: true`) and `op=reading` by the digest then answers `found: true` with its units (C5); bytes held with no home and no reading, uploaded again and answered `existed: true`, carry their reading, and after the screen promotes the document `op=reading` answers `found: true` (C17) (controls: a digest that already has a reading is not read again; a new upload is read as R100 reads it)", async () => {
   const auth = await founder();
   /** @param {Buffer} bytes @param {string} statement @returns {Promise<unknown>} */
   const up = async (bytes, statement) => at(await (await plane(`/api/?op=captureupload&statement=${statement}&name=notes.txt&type=text%2Fplain`,
-    { method: "POST", headers: auth, body: bytes })).json(), "result");
+    { method: "POST", headers: { authorization: auth.authorization }, body: bytes })).json(), "result");
   /** @param {string} sha @returns {Promise<unknown>} */
-  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: auth })).json(), "result");
+  const readingOf = async (sha) => at(await (await plane(`/api/?op=reading&sha256=${sha}`, { headers: { authorization: auth.authorization } })).json(), "result");
   const cs = screenCall(auth);
   const now = Date.now();
   /* C5: a home with no reading. The first upload is read at the door; its document is promoted WITHOUT the reading, as a record that

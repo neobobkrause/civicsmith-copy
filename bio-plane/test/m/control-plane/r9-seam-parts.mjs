@@ -247,8 +247,9 @@ export function sections(kit, counting) {
     const d = await filedDoc("r9p-ann", { kind: "docx", seed: 9138, size: { units: 3 }, parts: ["footnote"] }, "page.docx");
     /** an op of the page's plane, answered by the real door @param {string} op @returns {[string, (req: PageRequest) => Promise<PlaneAnswer>]} */
     const answering = (op) => [op, async (req) => {
-      const r = await k.plane(`/api/?${new URLSearchParams({ ...req.query, op })}`, { method: req.body === undefined ? "GET" : "POST", headers: { ...d.auth, "content-type": "application/json" },
-        ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }) });
+      const r = await k.plane(`/api/?${new URLSearchParams({ ...req.query, op })}`, req.body === undefined
+        ? { method: "GET", headers: { ...d.auth, "content-type": "application/json" } }
+        : { method: "POST", headers: { ...d.auth, "content-type": "application/json" }, body: JSON.stringify(req.body) });
       return { status: r.status, json: await r.json().catch(() => null) };
     }];
     const plane = Object.fromEntries(Object.keys(OPS).map(answering));

@@ -71,7 +71,8 @@ async function toPlane(url, init = {}) {
   let body = get(init, "body");
   if (body instanceof Blob) body = new Uint8Array(await body.arrayBuffer());
   /* the page's headers and body, handed on as the page made them: interface-shell states no kind for its `init` */
-  return mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: unstated(get(init, "headers") || {}), ...(body === undefined ? {} : { body: unstated(body) }) });
+  return body === undefined ? mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: unstated(get(init, "headers") || {}) })
+    : mf.dispatchFetch(u.href, { method: String(get(init, "method") || "GET"), headers: unstated(get(init, "headers") || {}), body: unstated(body) });
 }
 /* The shell harness's answer shape (`{status, json}`, or bytes) from a real answer of the plane. */
 /** @param {MfResponse} res */

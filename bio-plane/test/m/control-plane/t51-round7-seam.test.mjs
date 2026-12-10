@@ -113,7 +113,9 @@ const OPTIONS = {
 const mf = new Miniflare(OPTIONS);
 after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => init.body === undefined
+  ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
+  : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
 
 /** @type {Auth | null} */
 let founderOnce = null;
@@ -157,8 +159,9 @@ async function person(handle, role = "member", capabilities = null) {
 }
 /** @param {Auth} auth @returns {ScreenCall} */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-  call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, { method: body === undefined ? "GET" : "POST",
-    headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+  call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, body === undefined
+    ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
+    : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() });
 /** @param {Auth} auth @param {Query} query @returns {Promise<unknown>} */
 const get = async (auth, query) => (await plane(`/api/?${new URLSearchParams(searchOf(query))}`, { headers: auth })).json();
 /** @param {Auth} auth @param {string} op @param {unknown} body @param {Query} [query] @returns {Promise<Answered>} */

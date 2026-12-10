@@ -47,7 +47,9 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 /** @param {string} url @param {KitInit} [init] */
-const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+const plane = (url, init = {}) => init.body === undefined
+  ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
+  : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
 
 let claimed = false;
 /** @returns {Promise<Auth>} */

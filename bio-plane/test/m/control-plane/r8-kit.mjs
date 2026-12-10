@@ -214,8 +214,9 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   }
   /** @param {Auth} auth @returns {ScreenCall} */
   const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
-    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, { method: body === undefined ? "GET" : "POST",
-      headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+    call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams(searchOf({ op, ...query }))}`, body === undefined
+      ? { method: "GET", headers: { ...auth, "content-type": "application/json" } }
+      : { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) })).json() });
   /** @param {Auth} auth @param {Query} query @returns {Promise<unknown>} */
   const get = async (auth, query) => (await plane(`/api/?${new URLSearchParams(searchOf(query))}`, { headers: auth })).json();
   /** @param {Auth} auth @param {string} op @param {unknown} body @param {Query} [query] @returns {Promise<Posted>} */
@@ -484,7 +485,9 @@ export function makeKit({ tag = "r8kit", counting = false, bindings = {}, outbou
   /* `workers`: other workers hosted beside the plane under the one Miniflare (a fleet member from its committed bundle, bound by name in `serviceBindings`) */
   const mf = new Miniflare(workers ? { workers: [{ name: "plane", ...OPTIONS }, ...workers] } : OPTIONS);
   /** @param {string} url @param {KitInit} [init] */
-  const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
+  const plane = (url, init = {}) => init.body === undefined
+    ? mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers })
+    : mf.dispatchFetch(new URL(url, ORIGIN).href, { method: init.method, headers: init.headers, body: init.body });
   return { mf, OPTIONS, plane, ADM, PASSWORD, founder, person, screenCall, get, post, until, later, sha, te, serve, slowBody, upstream, pdfOf, acquire, projectOf, ownerOf, questionOf,
            preparedEdition, sitAndSign, gateLine, reviseUnnamed, profileSet, signStepOf, ceremonyPreflight, newKey, signText, R, MB };
 }
