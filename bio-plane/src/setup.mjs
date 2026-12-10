@@ -57,6 +57,11 @@ import { lawStagesFindings } from "./action-grammar/index.mjs";
 import { publicReadOf, DECLARED_STAKE_SETTING } from "./public-read/index.mjs";
 /* R80 (T46; ai-runs R78): whether this is a test instance is ai-runs' one computation, asked of its own method. */
 import { AiRuns } from "./ai-runs/index.mjs";
+/** @import { CheckRow } from "./membership/checks.mjs" */
+/** @import { DoorAnswer } from "./public-read/door.mjs" */
+/** @import { TableEntry } from "./record-core/index.mjs" */
+/** @import { Profile } from "../../jurisdictions/types.mjs" */
+/** @import { StoreChannel } from "./livefire.mjs" */
 
 /* R47, R83: the words on who controls the group's Civicsmith, held once in the leaf the installer imports, re-exported for
    the screens that show them (`screens-entry`). */
@@ -89,26 +94,50 @@ export { GROUP_SLUG_RE, FLEET_BINDINGS };
  * since T46 (R81, R82) that answer asks the two members whose parts the screens show before sign-in (agent-worker for the
  * sign-in's runner, file-scanner for scanning and the safe view), each within the same bound. */
 const MEMBER_VERSION_WAIT_MS = 4000;
+/** A fleet member's Worker binding as this module calls it, the module's own channel to the member: `GET /version`.
+ * @typedef {{fetch(input: string, init: {method: string}): Promise<Response>}} MemberBinding */
+/** The Worker's environment as the fleet's reads see it: each member's binding under the name `FLEET_BINDINGS` gives it,
+ *  any of them absent or not a binding.
+ * @typedef {{readonly [binding: string]: unknown}} FleetEnv */
+/** A member's own answer to `GET /version`, as the member sent it (agent-worker's also says `runner`, its R30).
+ * @typedef {{readonly name?: unknown, readonly version?: unknown, readonly runner?: unknown}} MemberVersionAnswer */
+/** One member's state as read through its binding (the states above), with the binding's name; a field a state does not
+ *  carry is absent.
+ * @typedef {{binding: string | undefined, state: "UNBOUND", why?: undefined, name?: undefined, version?: undefined}
+ *   | {binding: string | undefined, state: "SILENT", why: string, name?: undefined, version?: undefined}
+ *   | {binding: string | undefined, state: "MISNAMED", name: string | null, version: string, why?: undefined}
+ *   | {binding: string | undefined, state: "SERVING", version: string, why?: undefined, name?: undefined}} MemberReport */
+/** R17: the runner's state, read from the member that binds it, which `via` names.
+ * @typedef {MemberReport & {via: string}} RunnerReport */
+/** One member's ask: its state, and its own answer when it served.
+ * @typedef {{report: MemberReport, body: MemberVersionAnswer | null}} MemberAsk */
+/** Each fleet member's state, by the member's name; the runner's names the member it was read through (`via`).
+ * @typedef {{[member: string]: MemberReport & {via?: string}}} FleetVersions */
+/** Whether a binding is one this module can ask: a value with a `fetch` to call.
+ * @param {unknown} b @returns {b is MemberBinding} */
+const isMemberBinding = (b) => !!b && (typeof b === "object" || typeof b === "function") && "fetch" in b && typeof b.fetch === "function";
 /* One member's own `/version`, asked through its binding within the bound: `{report, body}`, `report` its state as
    above and `body` the member's answer when it served (agent-worker's carries `runner`, R17). */
+/** @param {FleetEnv} env @param {string} member @param {string | undefined} binding @returns {Promise<MemberAsk>} */
 async function askMemberVersion(env, member, binding) {
-  const b = env[binding];
-  if (!b || typeof b.fetch !== "function") return { report: { binding, state: "UNBOUND" }, body: null };
+  const b = env[String(binding)];
+  if (!isMemberBinding(b)) return { report: { binding, state: "UNBOUND" }, body: null };
+  /** @type {NodeTimer | undefined} */
   let timer;
   try {
-    const r = await Promise.race([
-      b.fetch(`https://${member}/version`, { method: "GET" }),
-      new Promise((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${MEMBER_VERSION_WAIT_MS} ms`)),
-                                                  MEMBER_VERSION_WAIT_MS); }),
-    ]);
-    const j = await r.json().catch(() => null);
+    const asked = b.fetch(`https://${member}/version`, { method: "GET" });
+    /** @type {Promise<never>} */
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${MEMBER_VERSION_WAIT_MS} ms`)),
+                                                             MEMBER_VERSION_WAIT_MS); });
+    const r = await Promise.race([asked, late]);
+    const j = /** @type {MemberVersionAnswer | null} the member's own answer, on the module's own channel */ (await r.json().catch(() => null));
     if (!r.ok || !j || typeof j.version !== "string" || !j.version)
       return { report: { binding, state: "SILENT", why: localize("instance-setup.setup.answered_http_status_without_a", "answered HTTP {status} without a version", { status: String(r.status) }) }, body: null };
     if (j.name !== member)
       return { report: { binding, state: "MISNAMED", name: typeof j.name === "string" ? j.name : null, version: j.version }, body: null };
     return { report: { binding, state: "SERVING", version: j.version }, body: j };
   } catch (e) {
-    return { report: { binding, state: "SILENT", why: String(e && e.message || e).slice(0, 200) }, body: null };
+    return { report: { binding, state: "SILENT", why: String(e && /** @type {{message?: unknown}} the value caught */ (e).message || e).slice(0, 200) }, body: null };
   } finally { clearTimeout(timer); }
 }
 
@@ -119,6 +148,9 @@ async function askMemberVersion(env, member, binding) {
    never `SERVING`. */
 const RUNNER_MEMBER = "agent-runner";
 const RUNNER_HOST = "agent-worker";
+/* `host` is agent-worker's `MemberAsk`, left unstated: `askParts` hands it one that is null when `FLEET_BINDINGS` names no
+   agent-worker, which only a run-time change could rule out. */
+/** @param host agent-worker's ask @returns {RunnerReport} */
 function runnerReport(host) {
   const via = { binding: host.report.binding, via: RUNNER_HOST };
   if (host.report.state !== "SERVING") return { ...host.report, ...via };
@@ -128,12 +160,20 @@ function runnerReport(host) {
   return { ...via, state: "SILENT", why: localize("instance-setup.setup.runner_host_answered_its_version", "{RUNNER_HOST} answered its version without saying whether the runner is bound", { RUNNER_HOST: String(RUNNER_HOST) }) };
 }
 
+/** D-116, R17: each fleet member's build, read back through this plane's binding for it.
+ * @param {FleetEnv} env @returns {Promise<FleetVersions>} */
 export async function memberVersions(env) {
+  /** @type {FleetVersions} */
   const out = {};
+  /** @type {Map<string, Promise<MemberAsk>>} */
   const asked = new Map();
+  /** @param {string} member @param {string | undefined} binding @returns {Promise<MemberAsk>} */
   const ask = (member, binding) => {
-    if (!asked.has(member)) asked.set(member, askMemberVersion(env, member, binding));
-    return asked.get(member);
+    const held = asked.get(member);
+    if (held) return held;
+    const made = askMemberVersion(env, member, binding);
+    asked.set(member, made);
+    return made;
   };
   const hostBinding = (FLEET_BINDINGS.find(([m]) => m === RUNNER_HOST) || [])[1];
   await Promise.all(FLEET_BINDINGS.map(async ([member, binding]) => {
@@ -149,7 +189,12 @@ export async function memberVersions(env) {
    answer; `part_scanner` and `part_safe_view` are one part today (`file-scanner` both scans and renders the safe view,
    and its `/version` names no separate renderer), so both follow `FILE_SCANNER`'s answer and are always alike. Each:
    `SERVING` true, `UNBOUND` false, otherwise null. No reason beyond the part. */
+/** @typedef {"part_signin" | "part_scanner" | "part_safe_view"} PartKey */
+/** The parts, each `true`, `false` or `null` by its key: the three keys of `PART_KEYS`.
+ * @typedef {{[key: string]: boolean | null}} Parts */
+/** @type {readonly [key: PartKey, member: string][]} */
 export const PARTS = Object.freeze([["part_signin", RUNNER_MEMBER], ["part_scanner", "file-scanner"], ["part_safe_view", "file-scanner"]]);
+/** @param {MemberReport | null | undefined} report @returns {boolean | null} */
 const presentOf = (report) => (report && report.state === "SERVING" ? true : report && report.state === "UNBOUND" ? false : null);
 /* R104 (fix round 8, G118; fix round 9, G118b; K4817, K4853: 60 s, BOB's figure): the fleet's versions are asked at most once a minute
    for the whole copy. `op=bootstrap` is every screen's frame, and its two asks of the fleet (agent-worker and file-scanner, each
@@ -159,10 +204,27 @@ const presentOf = (report) => (report && report.state === "SERVING" ? true : rep
    first look; a call that finds neither asks the fleet itself, and then tells the object, once. A call that finds the ask still
    running shares it, never starts a second. The first after a cold object waits as before. A read given its `versions`
    (`members=1`, which asks the whole fleet itself) is not kept: it asks nothing here. */
+/** @type {number} */
 export const PARTS_KEPT_MS = 60_000;
+/** This isolate's look at the parts for one environment: since when (`at`), the parts once known, the ask while it runs,
+ *  how they were had, and what the ask cost.
+ * @typedef {Object} PartsEntry
+ * @property {number} at
+ * @property {Parts | null} parts
+ * @property {Promise<Parts> | null} asking
+ * @property {"shared" | "asked" | null} how
+ * @property {number} askMs */
+/** @typedef {{entry: PartsEntry, owner: boolean}} PartsClaim */
+/** The parts the object keeps, as its read answers them: the parts and their age by the object's clock.
+ * @typedef {{parts: unknown, age_ms: number}} KeptParts */
+/** @type {WeakMap<FleetEnv, PartsEntry>} */
 const keptParts = new WeakMap();
+/** @type {readonly PartKey[]} */
 const PART_KEYS = Object.freeze(PARTS.map(([key]) => key));
+/** @type {Readonly<{[key: string]: null}>} */
 const NO_PARTS = Object.freeze(Object.fromEntries(PART_KEYS.map((k) => [k, null])));
+/** @param {FleetEnv} env @param {{[member: string]: MemberReport | RunnerReport | null}} v the members already read, filled
+ *  in place @returns {Promise<Parts>} */
 const askParts = async (env, v) => {
   const need = [...new Set(PARTS.map(([, m]) => m))].filter((m) => !v[m]);
   if (need.length) {
@@ -177,14 +239,21 @@ const askParts = async (env, v) => {
   return Object.fromEntries(PARTS.map(([key, m]) => [key, presentOf(v[m])]));
 };
 /* The parts as the object keeps them: exactly the three flat keys, each `true`, `false` or `null`; anything else is no parts. */
-const flatParts = (v) => (v && typeof v === "object" && !Array.isArray(v) && PART_KEYS.every((k) => v[k] === true || v[k] === false || v[k] === null)
-  ? Object.fromEntries(PART_KEYS.map((k) => [k, v[k]])) : null);
+/** @param {unknown} v the parts as the object answered them @returns {Parts | null} */
+const flatParts = (v) => {
+  if (!(v && typeof v === "object" && !Array.isArray(v))) return null;
+  const kept = /** @type {{readonly [key: string]: unknown}} the object's own keep, read back */ (v);
+  return PART_KEYS.every((k) => kept[k] === true || kept[k] === false || kept[k] === null)
+    ? /** @type {Parts} each value checked just above */ (Object.fromEntries(PART_KEYS.map((k) => [k, kept[k]]))) : null;
+};
 /* Whether asking the fleet cost anything here: with neither member bound the ask is answered at once, `UNBOUND`, and the object is not told. */
+/** @param {FleetEnv} env @returns {boolean} */
 const fleetBound = (env) => !!env && [RUNNER_HOST, "file-scanner"].some((m) => {
-  const b = env[(FLEET_BINDINGS.find(([x]) => x === m) || [])[1]];
-  return !!b && typeof b.fetch === "function";
+  const b = env[String((FLEET_BINDINGS.find(([x]) => x === m) || [])[1])];
+  return isMemberBinding(b);
 });
 /* The first look: this isolate's entry for `env` when it is live (`owner` false), else a new entry this call owns (`owner` true). */
+/** @param {FleetEnv} env @param {() => number} now @returns {PartsClaim} */
 function claimParts(env, now) {
   const at = now();
   const held = keptParts.get(env);
@@ -195,13 +264,19 @@ function claimParts(env, now) {
 }
 /* The owner's work: the object's kept parts first (`readKept` answers `{parts, age_ms}` or null), else the fleet, told to the
    object afterwards (`writeKept`). It never rejects: a failure leaves no entry and answers every part `null`. */
+/**
+ * @param {PartsEntry} entry @param {FleetEnv} env @param {() => number} now
+ * @param {{readKept: () => Promise<KeptParts | null>, writeKept: (parts: Parts) => Promise<void>}} io
+ * @returns {void}
+ */
 function runOwner(entry, env, now, { readKept, writeKept }) {
   entry.asking = (async () => {
     try {
+      /** @type {KeptParts | null} */
       let kept = null;
       try { kept = await readKept(); } catch { kept = null; }
       const shared = kept ? flatParts(kept.parts) : null;
-      if (shared && Number.isFinite(kept.age_ms) && kept.age_ms >= 0 && kept.age_ms < PARTS_KEPT_MS) {
+      if (shared && kept && Number.isFinite(kept.age_ms) && kept.age_ms >= 0 && kept.age_ms < PARTS_KEPT_MS) {
         entry.at -= kept.age_ms; entry.how = "shared"; entry.parts = shared;
         return shared;
       }
@@ -218,6 +293,9 @@ function runOwner(entry, env, now, { readKept, writeKept }) {
 }
 /* `{parts, kept, ms}`: `kept` is true when no ask of the fleet was made or awaited by this call (the answer was already held, here or in the
    object); `ms` the time this call spent on the fleet. */
+/** @typedef {{parts: Parts, kept: boolean, ms: number}} PartsAnswer */
+/** @param {PartsClaim | null} claim @param {FleetEnv} env @param {FleetVersions | null} versions @param {() => number} now
+ *  @param {number} since @returns {Promise<PartsAnswer>} */
 async function partsResult(claim, env, versions, now, since) {
   if (!claim) return { parts: await askParts(env, versions ? { ...versions } : {}), kept: false, ms: Math.max(0, now() - since) };
   const e = claim.entry;
@@ -226,9 +304,16 @@ async function partsResult(claim, env, versions, now, since) {
   const parts = await e.asking;
   return { parts: { ...parts }, kept: false, ms: Math.max(0, now() - since) };
 }
+/** @param {FleetEnv | null | undefined} env @param {FleetVersions | null} versions @returns {boolean} */
 const claimable = (env, versions) => !versions && !!env && typeof env === "object";
 /* `partsReport(env, versions, {now, stub, doAnswer})`: the parts alone. With the object (`stub`, `doAnswer`) the keep is shared with every
    isolate as `bootstrap` shares it; without, it is this isolate's. */
+/**
+ * @param {FleetEnv} env
+ * @param {FleetVersions | null} [versions] the fleet already read (`members=1`), which asks nothing here
+ * @param {{now?: () => number, stub?: StoreChannel | null, doAnswer?: ((reply: Promise<Response>) => Promise<DoorAnswer>) | null}} [options]
+ * @returns {Promise<Parts>}
+ */
 export async function partsReport(env, versions = null, { now = () => Date.now(), stub = null, doAnswer = null } = {}) {
   const since = now();
   const claim = claimable(env, versions) ? claimParts(env, now) : null;
@@ -242,7 +327,10 @@ export async function partsReport(env, versions = null, { now = () => Date.now()
   return (await partsResult(claim, env, versions, now, since)).parts;
 }
 /* G118b (R-LOG): which isolate answered. The id is made once per isolate, at its first use; the age is its own. */
+/** @typedef {{id: string, at: number}} IsolateMark */
+/** @type {IsolateMark | null} */
 let isolateMark = null;
+/** @param {() => number} now @returns {IsolateMark} */
 const isolateOf = (now) => {
   if (!isolateMark) isolateMark = { id: Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join(""), at: now() };
   return isolateMark;
@@ -250,6 +338,7 @@ const isolateOf = (now) => {
 
 /* R80 (T46; N897 (2); ai-runs R78): whether this is a test instance, asked of `ai-runs`' own `testInstance` over this
    isolate's environment (the one computation, never a copy of its condition); a read that throws is `false`. */
+/** @param {unknown} env the Worker's environment @returns {boolean} */
 export function testInstanceOf(env) {
   try { return AiRuns.prototype.testInstance.call({ env: env || {} }) === true; } catch { return false; }
 }
@@ -260,6 +349,26 @@ export function testInstanceOf(env) {
  * (GROUP_UNDETERMINED, raised at the write) stays with the catalogue's family for `promotion`; C-64.4 (a bearer on
  * the two sets) is `control-plane`'s. C-119 is the jurisdiction profiles' (R14), a family of its own.
  * ============================================================================================================ */
+/**
+ * The codes this module refuses with, each with its row in `INSTANCE_SETUP_CHECKS`.
+ * @typedef {"GROUP_SLUG_MALFORMED" | "GROUP_ALREADY_RECORDED" | "GROUP_IDENTITY_NOT_ADMIN" | "GROUP_DISPLAY_NAME_MALFORMED"
+ *   | "GROUP_DOMAIN_MALFORMED" | "PROFILES_NOT_ADMIN" | "NOT_A_LIST" | "UNKNOWN_PROFILE" | "PROFILE_IS_TEST"
+ *   | "DISCLOSURE_NOT_THE_MEMBERS" | "SEED_CAPTURE_UNREADABLE" | "SEED_CAPTURE_NOT_LEGISTAR" | "DISCLOSURE_MALFORMED"
+ *   | "PLACE_NAME_MALFORMED" | "GROUP_DRAFT_NO_ANSWERS" | "GROUP_DRAFT_ANSWERS_MALFORMED" | "MACHINE_CANNOT_SET_LANGUAGE"
+ *   | "MACHINE_CANNOT_SET_INFO_LEVEL" | "INFO_LEVEL_UNKNOWN" | "LOGO_REFUSED" | "UPDATE_NOT_READY" | "UPDATE_SKIP_NO_REASON"
+ *   | "STAKE_MALFORMED"} InstanceSetupCode
+ */
+/**
+ * The rows of this module's refusals (DEC-49), one for each code.
+ * @typedef {Readonly<{GROUP_SLUG_MALFORMED: CheckRow, GROUP_ALREADY_RECORDED: CheckRow, GROUP_IDENTITY_NOT_ADMIN: CheckRow,
+ *   GROUP_DISPLAY_NAME_MALFORMED: CheckRow, GROUP_DOMAIN_MALFORMED: CheckRow, PROFILES_NOT_ADMIN: CheckRow,
+ *   NOT_A_LIST: CheckRow, UNKNOWN_PROFILE: CheckRow, PROFILE_IS_TEST: CheckRow, DISCLOSURE_NOT_THE_MEMBERS: CheckRow,
+ *   SEED_CAPTURE_UNREADABLE: CheckRow, SEED_CAPTURE_NOT_LEGISTAR: CheckRow, DISCLOSURE_MALFORMED: CheckRow,
+ *   PLACE_NAME_MALFORMED: CheckRow, GROUP_DRAFT_NO_ANSWERS: CheckRow, GROUP_DRAFT_ANSWERS_MALFORMED: CheckRow,
+ *   MACHINE_CANNOT_SET_LANGUAGE: CheckRow, MACHINE_CANNOT_SET_INFO_LEVEL: CheckRow, INFO_LEVEL_UNKNOWN: CheckRow,
+ *   LOGO_REFUSED: CheckRow, UPDATE_NOT_READY: CheckRow, UPDATE_SKIP_NO_REASON: CheckRow, STAKE_MALFORMED: CheckRow}>} InstanceSetupChecks
+ */
+/** @type {InstanceSetupChecks} */
 export const INSTANCE_SETUP_CHECKS = Object.freeze({
   GROUP_SLUG_MALFORMED: {
     check: 'C-64.2',
@@ -394,23 +503,34 @@ export const INSTANCE_SETUP_CHECKS = Object.freeze({
   },
 });
 
+/** A refusal in `translations`' row `LANGUAGE_MALFORMED`.
+ * @typedef {{ok: false, reason: "LANGUAGE_MALFORMED", code: "LANGUAGE_MALFORMED", check: string, translation: string, detail: string}} LanguageRefusal */
+/** A refusal in one of wizard-scripts' rows, its check and translation null when that module holds no row for the code.
+ * @typedef {{ok: false, reason: string, code: string, check: string | null, translation: string | null, detail: string}} ScriptRefusal */
+/* The answer is left unstated (and `extra` with it): stated, it turns the reads of every act's answer in this module's tests
+   into refusals until those acts state their own answers. */
+/** @param {InstanceSetupCode} code @param {string} detail @param [extra] the fields the site adds */
 const refusal = (code, detail, extra) => {
   const row = INSTANCE_SETUP_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
 };
 /* R64, R85 (T50; K3674, K3696): `LANGUAGE_MALFORMED` (C-119.12) is `translations`' row, built from its export, never a row of
    this module's own. */
+/** @param {string} detail @returns {LanguageRefusal} */
 const languageMalformed = (detail) => {
   const row = TRANSLATIONS_CHECKS.LANGUAGE_MALFORMED;
   return { ok: false, reason: "LANGUAGE_MALFORMED", code: "LANGUAGE_MALFORMED", check: row.check, translation: row.translation, detail };
 };
 /* R65: a refusal in one of wizard-scripts' rows (its R25's codes, and `ASSISTANT_DRAFT_UNAVAILABLE`), with its check and
    translation as that module holds them. */
+/** @param {string} code @param {string} detail @returns {ScriptRefusal} */
 const scriptRefusal = (code, detail) => {
   const row = WIZARD_SCRIPTS_CHECKS[code] || {};
   return { ok: false, reason: code, code, check: row.check ?? null, translation: row.translation ?? null, detail };
 };
+/** @param {string} detail @returns {ScriptRefusal} */
 const draftUnavailable = (detail) => scriptRefusal("ASSISTANT_DRAFT_UNAVAILABLE", detail);
+/** @param checked wizard-scripts' `checkDraft` answer @returns {ScriptRefusal} */
 const draftRefused = (checked) => (checked && typeof checked.code === "string"
   ? scriptRefusal(checked.code, localize("instance-setup.setup.the_draft_did_not_pass", "the draft did not pass the check that it adds no fact, so nothing is offered."))
   : draftUnavailable(localize("instance-setup.setup.the_draft_could_not_be", "the draft could not be checked, so nothing is offered.")));
@@ -418,57 +538,85 @@ const draftRefused = (checked) => (checked && typeof checked.code === "string"
    (`credentials` R56, `store-door` R10), so an account it hands in that is a project's (`level: "project"`, or naming a
    `project`) serves no draft here: `{project: true}`, and nothing is drafted. Otherwise the account handed on is the
    door's `{kind, level}` as given, never carrying a project. */
+/** The account the door resolved for a draft, as the op is handed it: `{kind, level}`, a project's naming its `project`.
+ * @typedef {{readonly level?: unknown, readonly project?: unknown, readonly [field: string]: unknown}} DoorAccount */
+/** @typedef {{account: {readonly [field: string]: unknown} | null, project?: undefined} | {project: true, account?: undefined}} DraftServed */
+/** @param {unknown} assistant the door's `{on, account}` for this request @returns {DraftServed} */
 const draftAccount = (assistant) => {
-  const a = assistant && typeof assistant === "object" ? assistant.account ?? null : null;
+  const a = assistant && typeof assistant === "object"
+    ? /** @type {{readonly account?: DoorAccount | null}} the door's own resolution, handed to the op */ (assistant).account ?? null : null;
   if (!a || typeof a !== "object") return { account: null };
   if (a.level === "project" || (a.project !== undefined && a.project !== null)) return { project: true };
   const { project: _none, ...account } = a;
   return { account };
 };
+/** @param {string} what @returns {ScriptRefusal} */
 const projectAccount = (what) => draftUnavailable(localize("instance-setup.setup.a_draft_carries_no_project", "a draft carries no project, and the account resolved for this one is a project's, so nothing was drafted and {what}.", { what: String(what) }));
 
 /* R60: the longest name a place is given, in characters. R65: the answers' bounds, and membership R109's limits on
    the focus and the purpose a draft must fit. */
+/** @type {number} */
 export const PLACE_NAME_MAX = 200;
+/** @type {number} */
 export const GROUP_DRAFT_ANSWERS_MAX = 20;
+/** @type {number} */
 export const GROUP_DRAFT_ANSWER_MAX = 1000;
+/** @type {number} */
 export const GROUP_FOCUS_MAX = 1000;
+/** @type {number} */
 export const GROUP_PURPOSE_MAX = 4000;
 /* R77: the longest declared stake, in characters. The setting it is recorded under is public-read's name for it (its
    R34, the reader), one binding, re-exported. */
+/** @type {number} */
 export const DECLARED_STAKE_MAX = 1000;
 /* R79 (DEC-162, DEC-175): the two explanation levels, and where a new member starts. */
+/** @typedef {"prompt" | "pause"} InfoLevel */
+/** @type {readonly InfoLevel[]} */
 export const INFO_LEVELS = Object.freeze(["prompt", "pause"]);
+/** @type {InfoLevel} */
 export const INFO_LEVEL_DEFAULT = "prompt";
 export { DECLARED_STAKE_SETTING };
 /* R84 (DEC-205 (2)): the logo's bound in bytes (200 KB read as 200,000, the stricter reading), and the two pictures it may
    be, each known by its magic bytes alone, never by what the sender says it is. */
+/** @type {number} */
 export const GROUP_LOGO_MAX_BYTES = 200_000;
+/** @type {readonly Readonly<{type: "image/png" | "image/jpeg", magic: readonly number[]}>[]} */
 export const GROUP_LOGO_TYPES = Object.freeze([
   Object.freeze({ type: "image/png", magic: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }),
   Object.freeze({ type: "image/jpeg", magic: Object.freeze([0xff, 0xd8, 0xff]) }),
 ]);
 /* R85 (DEC-205 (1)): the languages a group's members use, record-core's setting of that name, 1 to 20 tags. */
+/** @type {string} */
 export const GROUP_LANGUAGES_SETTING = "group_languages";
+/** @type {number} */
 export const GROUP_LANGUAGES_MAX = 20;
 
 /* R88 (T48; N1047; DEC-226 (2)): the one public address of Civicsmith's release notice (the file `bundler` R32 writes
    beside a release's assets, in the release directory the installer reads its releases from), and the daily check's bounds.
    The address names no group, member or setting, and is fetched whole by the check, never with anything added to it. */
+/** @type {string} */
 export const RELEASE_NOTICE_ADDRESS = "https://raw.githubusercontent.com/believeinoakland/bio/main/release/NOTICE.json";
+/** @type {number} */
 export const RELEASE_NOTICE_MAX_BYTES = 65536;
 /* The check sends this and an `accept` header, and nothing else: no cookie, no `Authorization`, and not the user agent
    `acquisition` composes, which names the group (R88). */
+/** @type {string} */
 export const UPDATE_CHECK_USER_AGENT = "Civicsmith-update-check/1";
+/** @type {number} */
 export const UPDATE_CHECK_EVERY_MS = 86_400_000;
 /* R90 (T48): the installer's update page; `updatestart` answers it with `?version=<version>` and nothing else. A release
    set aside by "Not now" returns after this many days, or at the start of the next local day for a security release. */
+/** @type {string} */
 export const INSTALLER_UPDATE_ADDRESS = "https://newgroup.believeinoakland.workers.dev/update";
+/** @type {number} */
 export const UPDATE_LATER_DAYS = 14;
 /* R89: the earlier releases an answer lists, at most. */
+/** @type {number} */
 export const UPDATE_EARLIER_MAX = 50;
 /* R90: a skip's reason, in characters. */
+/** @type {number} */
 export const UPDATE_SKIP_REASON_MAX = 1000;
+/** @type {readonly ("start" | "later" | "skip")[]} */
 export const UPDATE_DECISION_KINDS = Object.freeze(["start", "later", "skip"]);
 
 /* ============================================================================================================
@@ -476,6 +624,13 @@ export const UPDATE_DECISION_KINDS = Object.freeze(["start", "later", "skip"]);
  * is declared to record-core exempt from purge, in both forms (R28, R41): the instance's identity and its
  * measurements of the runtime are not derived from the corpus, in the family of `seq` and the settings.
  * ============================================================================================================ */
+/**
+ * @typedef {"instance_group" | "group_identity_history" | "group_domain_checks" | "runtime_observations" | "cpu_probe_runs"
+ *   | "cpu_probe_steps" | "assistant_switch" | "assistant_disclosures" | "place_wanted" | "place_seen" | "place_arrivals"
+ *   | "member_languages" | "member_info_levels" | "declared_stake_history" | "group_logos" | "update_check_slot"
+ *   | "release_notices" | "update_checks" | "running_releases" | "update_decisions"} InstanceSetupTable
+ */
+/** @type {readonly InstanceSetupTable[]} */
 export const INSTANCE_SETUP_TABLES = Object.freeze(["instance_group", "group_identity_history", "group_domain_checks",
   "runtime_observations", "cpu_probe_runs", "cpu_probe_steps", "assistant_switch", "assistant_disclosures",
   "place_wanted", "place_seen", "place_arrivals", "member_languages",
@@ -491,6 +646,16 @@ export const INSTANCE_SETUP_TABLES = Object.freeze(["instance_group", "group_ide
 /* Each table's classes, declared explicitly through record-core's `declareTable` (its R21; plan T33, Rules (6)). Every
    one is exempt from purge (R28, R41); none is a cache of anything; the append-only ones keep every version (R26, R53,
    R54). A member's disclosure record is theirs and the group's, never exported (it names who connected an account). */
+/** A table's own classes beside the ones every table of this module shares. @typedef {{export: "admin-only" | "never", version_chain: boolean}} TableClass */
+/**
+ * @typedef {Readonly<{instance_group: TableClass, group_identity_history: TableClass, group_domain_checks: TableClass,
+ *   runtime_observations: TableClass, cpu_probe_runs: TableClass, cpu_probe_steps: TableClass, assistant_switch: TableClass,
+ *   assistant_disclosures: TableClass, place_wanted: TableClass, place_seen: TableClass, place_arrivals: TableClass,
+ *   member_languages: TableClass, member_info_levels: TableClass, declared_stake_history: TableClass, group_logos: TableClass,
+ *   update_check_slot: TableClass, release_notices: TableClass, update_checks: TableClass, running_releases: TableClass,
+ *   update_decisions: TableClass}>} TableClasses
+ */
+/** @type {TableClasses} */
 const TABLE_CLASSES = Object.freeze({
   instance_group: { export: "admin-only", version_chain: false },
   group_identity_history: { export: "admin-only", version_chain: true },
@@ -522,7 +687,13 @@ const TABLE_CLASSES = Object.freeze({
 });
 /* R50–R52: the seeding ledgers name entities and lines of the registry (`entities`, `lines`), which a whole-store purge
    clears, so a whole-store purge clears them with it and a later seeding starts afresh; a bundle's purge touches none. */
+/** @typedef {"seed_entities" | "seed_lines" | "seed_offices" | "seed_bodies"} SeedTable */
+/** @type {readonly SeedTable[]} */
 export const INSTANCE_SETUP_SEED_TABLES = Object.freeze(["seed_entities", "seed_lines", "seed_offices", "seed_bodies"]);
+/** One table's declaration to record-core, in its `TableEntry` form, with this module's values.
+ * @typedef {Readonly<TableEntry & {name: InstanceSetupTable | SeedTable, purge: "exempt" | "clear", expunge: "none",
+ *   export: "admin-only" | "never", sight: "group", derive: "stored", version_chain: boolean}>} SetupTableDeclaration */
+/** @type {readonly SetupTableDeclaration[]} */
 export const INSTANCE_SETUP_TABLE_DECLARATIONS = Object.freeze([
   ...INSTANCE_SETUP_TABLES.map((name) => Object.freeze({
     name, purge: "exempt", expunge: "none", sight: "group", derive: "stored", ...TABLE_CLASSES[name] })),
@@ -530,6 +701,7 @@ export const INSTANCE_SETUP_TABLE_DECLARATIONS = Object.freeze([
     name, purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
     version_chain: false })),
 ]);
+/** @type {string} */
 export const INSTANCE_SETUP_SCHEMA = `
 -- D-436 (State Rules v1.5 section 3.1, the core field group): THE PRODUCING GROUP'S SLUG, ONE VALUE FOR THE WHOLE
 -- INSTANCE. Every bundle this instance writes names it as its team, in the bytes that get signed, and nothing else may
@@ -782,9 +954,14 @@ CREATE TABLE IF NOT EXISTS assistant_disclosures (
 
 
 /* One line: no control character and no line or paragraph separator. */
+/** @param {string} t @returns {boolean} */
 const oneLine = (t) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t);
 /* A language tag in its canonical form, so `pt-br` and `pt-BR` are one language; the tag as given when it has none. */
+/** @param {string} t @returns {string} */
 const canonicalTag = (t) => { try { return Intl.getCanonicalLocales(t)[0] || t; } catch { return t; } };
+/* `bytes` (here and in `base64Of`) is a logo's `Uint8Array`, left unstated: `groupLogoSet` hands it `read.raw` after a
+   truthiness test of `read.why`, which the checker does not carry to `raw`. */
+/** @param bytes the bytes @returns {Promise<string>} the SHA-256, in hex */
 async function sha256OfBytes(bytes) {
   const d = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -794,12 +971,15 @@ async function sha256OfBytes(bytes) {
    their base64; `rawType` is the type the sender declared, which must agree with the magic bytes when given. The type is
    the magic bytes' alone. */
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** A stream of a logo's bytes as the op hands it (the request's own body): read chunk by chunk, then cancelled.
+ * @typedef {{getReader(): {read(): Promise<{done: true, value?: undefined} | {done: false, value: Uint8Array | ArrayBuffer}>, cancel(): Promise<unknown>}}} LogoStream */
+/** @param {unknown} raw @returns {Promise<Uint8Array | null>} */
 async function bytesOfLogo(raw) {
   if (raw instanceof Uint8Array) return raw;
   if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
   if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-  if (raw && typeof raw.getReader === "function") {
-    const reader = raw.getReader();
+  if (raw && typeof /** @type {{getReader?: unknown}} the op's own input */ (raw).getReader === "function") {
+    const reader = /** @type {LogoStream} the op's own input, a stream as just checked */ (raw).getReader();
     const parts = [];
     let held = 0;
     try {
@@ -824,6 +1004,10 @@ async function bytesOfLogo(raw) {
   }
   return null;
 }
+/** A logo as read: its bytes, its type by its magic bytes and its size, or why it is no logo.
+ * @typedef {{raw: Uint8Array, type: "image/png" | "image/jpeg", bytes: number, why?: undefined}
+ *   | {why: string, raw?: undefined, type?: undefined, bytes?: undefined}} LogoRead */
+/** @param {unknown} raw @param {unknown} rawType @returns {Promise<LogoRead>} */
 async function readLogo(raw, rawType) {
   if (raw === undefined) return { why: word("setup.why.logo_sent_file") };
   const bytes = await bytesOfLogo(raw);
@@ -832,16 +1016,18 @@ async function readLogo(raw, rawType) {
   if (bytes.length > GROUP_LOGO_MAX_BYTES) return { why: word("setup.why.logo_over_bytes", { group_logo_max_bytes: String(GROUP_LOGO_MAX_BYTES) }) };
   const kind = GROUP_LOGO_TYPES.find((t) => bytes.length > t.magic.length && t.magic.every((b, i) => bytes[i] === b));
   if (!kind) return { why: word("setup.why.logo_neither_png") };
-  const said = typeof rawType === "string" ? rawType.split(";")[0].trim().toLowerCase() : rawType == null ? "" : null;
+  const said = typeof rawType === "string" ? String(rawType.split(";")[0]).trim().toLowerCase() : rawType == null ? "" : null;
   if (said === null || (said && said !== kind.type))
     return { why: word("setup.why.logo_picture_sent", { jpeg: String(kind.type === "image/png" ? "PNG" : "JPEG"), raw_type: String(String(rawType).slice(0, 40)) }) };
   return { raw: bytes, type: kind.type, bytes: bytes.length };
 }
+/** @param bytes the bytes @returns {string} */
 const base64Of = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
 
 /* R54 (D311): the assistant's disclosure. Its words are the design stream's (NOTICE to UX-DESIGN) and are shown by the
    surface; this module holds the version a shown disclosure is recorded against, and the meaning the words carry. A new
    version of the words is a new `version`, and a member shown only an earlier one reads `shown: false` until shown again. */
+/** @type {Readonly<{version: "D311-1", meaning: string}>} */
 export const ASSISTANT_DISCLOSURE = Object.freeze({
   version: "D311-1",
   meaning: word("setup.meaning.questions_material_read"),
@@ -849,19 +1035,24 @@ export const ASSISTANT_DISCLOSURE = Object.freeze({
 
 /* R50–R52: the machine's stamp on what it seeds (DEC-52), and the Legistar schemes the profiles declare for a body's
    `BodyId`, a person's `PersonId` and a seat's `OfficeRecordId` (jurisdictions R52; K1682's reading 2). */
+/** @type {string} */
 export const SEED_MACHINE = "class:admin";
 /* A profile's zone (jurisdictions R41: `time_zone`, its `value` an IANA name), or null when it states none. */
+/** @param {Profile | null | undefined} p @returns {string | null} */
 const zoneOf = (p) => {
   const z = p && p.time_zone;
   const v = z && typeof z === "object" ? z.value : z;
   return typeof v === "string" && v.trim() ? v.trim() : null;
 };
+/** @type {Readonly<{body: "legistar_body_id", person: "legistar_person_id", seat: "legistar_office_record_id"}>} */
 export const LEGISTAR_SCHEMES = Object.freeze({ body: "legistar_body_id", person: "legistar_person_id", seat: "legistar_office_record_id" });
 
 /* The probe run the trail held before runs were kept apart (R40): its rows, keyed on the step alone, become one run. */
+/** @type {string} */
 export const LEGACY_PROBE_RUN = "legacy";
 
 /* A metric's unit, for the metrics that predate the unit column (R34): a `_bytes` metric counts bytes. */
+/** @param {unknown} metric @returns {"bytes" | "ms"} */
 const unitOfMetric = (metric) => (/_bytes$/.test(String(metric)) ? "bytes" : "ms");
 
 /* =====================================================================
@@ -892,23 +1083,32 @@ const unitOfMetric = (metric) => (/_bytes$/.test(String(metric)) ? "bytes" : "ms
  * ===================================================================== */
 
 /* What a store recording no group SAYS, in ONE copy: the credentialed read and the public reads both answer with it. */
+/** @type {string} */
 export const NO_GROUP_RECORDED = localize("instance-setup.setup.no_producing_team_is_recorded", "no producing team is recorded for this store. A store records it once: at its first boot, from the slug its installer bound, or — on a store that already held documents when the value arrived — by one act of the root of trust (op=instancegroupseed). Until then a write that must name its producing team is given no default: a caller's own statement of its team is kept as the caller's, and a write stating none is refused.");
 
 /* REC-164 — THE DISPLAY NAME AND THE DOMAIN (R5–R11): the bounds and the file. */
+/** @type {number} */
 export const GROUP_DISPLAY_NAME_MAX = 120;
 /* A bare lowercase host name with at least one dot, labels of 1-63 letters, digits and hyphens: no scheme, path, port
    or IP literal. The last label must begin with a letter, which is what excludes a dotted-quad. */
+/** @type {RegExp} */
 export const GROUP_DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /* R8 (DEC-124; K1365 (5)): the file a group publishes, and the one it published before T31, read only when the first is
    `absent` so a group that already published it stays verified. The second answer decides. */
+/** @type {string} */
 export const GROUP_WELL_KNOWN_PATH = "/.well-known/civicsmith-group.json";
+/** @type {string} */
 export const GROUP_WELL_KNOWN_PATH_BEFORE_T31 = "/.well-known/civicos-group.json";
+/** @type {number} */
 export const GROUP_WELL_KNOWN_MAX_BYTES = 16384;
+/** @type {number} */
 export const GROUP_DOMAIN_RECHECK_MS = 86_400_000;   // chosen, not measured: once a day
 /* IC-246: the check log answered newest first, cut at a NAMED bound and the cut PUBLISHED (R11). */
+/** @type {number} */
 export const GROUP_DOMAIN_CHECKS_MAX = 20;
 
 /* The instance's own address as the control plane stamped it: an origin, lowercased, no trailing slash. */
+/** @param {unknown} origin @returns {string | null} */
 function instanceAddress(origin) {
   try {
     const u = new URL(String(origin ?? ""));
@@ -920,19 +1120,25 @@ function instanceAddress(origin) {
    address the claim was made from and the producing slug; null when either is missing. The verifier's comparison (R8) and the
    answers of `groupdomainset` and `groupidentity` (R7, R11) all read it here, so the file shown and the file accepted cannot
    drift. The path is the current file's; the file from before T31 (R8) is read with the same body. */
+/** @typedef {{path: string, body: {instance: string, group: string}}} WellKnownFile */
+/** @param {unknown} address @param {unknown} slug @returns {WellKnownFile | null} */
 function groupWellKnownFile(address, slug) {
   if (typeof address !== "string" || !address || typeof slug !== "string" || !slug) return null;
   return { path: GROUP_WELL_KNOWN_PATH, body: { instance: address, group: slug } };
 }
 /* R8, R100: why a claim has no file to look for, the verdict's own reason by key: no producing slug, else no recorded address. */
+/** @param {unknown} slug @returns {string} */
 const wellKnownWhy = (slug) => (!slug ? word("instance-setup.domain.detail.no_team_name") : word("instance-setup.domain.detail.no_address"));
 /* R100: the answers' `well_known`: the file, or null with `well_known_detail`, the reason. */
+/** @param {unknown} address @param {unknown} slug
+ *  @returns {{well_known: WellKnownFile} | {well_known: null, well_known_detail: string}} */
 function wellKnownOf(address, slug) {
   const file = groupWellKnownFile(address, slug);
   return file ? { well_known: file } : { well_known: null, well_known_detail: wellKnownWhy(slug) };
 }
 
 /* At most `max` bytes of a response body, decoded as UTF-8; the rest is never read (R8: at most 16 KiB). */
+/** @param {Response} res @param {number} max @returns {Promise<string>} */
 async function boundedText(res, max) {
   const body = res && res.body;
   if (!body || typeof body.getReader !== "function")
@@ -958,8 +1164,10 @@ async function boundedText(res, max) {
 
 /* R88: at most `max` bytes of a response body, read as bytes: `{bytes, over}`, `over` true when the body held more than
    `max` (one more byte is read to know, and the rest never is). */
+/** @param {Response} res @param {number} max @returns {Promise<{bytes: Uint8Array, over: boolean}>} */
 async function boundedBytes(res, max) {
   const body = res && res.body;
+  /** @type {Uint8Array} */
   let all;
   if (!body || typeof body.getReader !== "function") {
     all = new Uint8Array(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
@@ -986,6 +1194,7 @@ async function boundedBytes(res, max) {
 
 /* R88–R90: two versions of the form `<n>.<n>.<n>` compared part by part as numbers: -1, 0 or 1 (a part that is not a
    number counts as 0; `signatures` R47 holds the form, so a stored version is always one). */
+/** @param {unknown} a @param {unknown} b @returns {-1 | 0 | 1} */
 function cmpVersion(a, b) {
   const x = String(a).split(".").map((n) => Number(n) || 0), y = String(b).split(".").map((n) => Number(n) || 0);
   for (let i = 0; i < Math.max(x.length, y.length, 3); i += 1) {
