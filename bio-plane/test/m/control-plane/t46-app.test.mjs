@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import "./register-declared.mjs";
-import { world, call, refused } from "./harness.mjs";
+import { world, call, refused, at, str } from "./harness.mjs";
+/** @import { FakeEnv, Named } from "./harness.mjs" */
 const { appPage } = await import("../../../src/control-plane/app.mjs");
 const { interfacePage } = await import("../../../src/interface-shell/index.mjs");
 const { ASSET_FILES } = await import("../../../src/interface-assets/index.mjs");
@@ -26,19 +27,28 @@ const { interfaceScript, interfaceScriptHash, scriptPath } = await import("../..
 const SCRIPT = /<script\b[^>]*>/gi;
 const HASHED = /^'sha256-([A-Za-z0-9+/]{43}=)'$/;
 /* R75 (fix round 3, C15, P2.4): the page policy names the shell's script by its hash and this origin, in place of a nonce */
+/** @param {{headers: Headers}} r */
 const policyHashes = (r) => {
   const csp = r.headers.get("content-security-policy") || "";
-  const d = Object.fromEntries(csp.split(";").map((x) => x.trim()).filter(Boolean).map((x) => { const [n, ...v] = x.split(/\s+/); return [n, v]; }));
-  for (const k of ["default-src", "style-src", "font-src", "img-src", "connect-src"])
-    assert.ok((d[k] ?? d["default-src"]).every((s) => ["'self'", "'unsafe-inline'", "data:", "'none'", ...(k === "img-src" ? ["blob:"] : [])]
+  const d = Object.fromEntries(csp.split(";").map((x) => x.trim()).filter(Boolean).map((x) => { const [n = "", ...v] = x.split(/\s+/); return [n, v]; }));
+  for (const k of ["default-src", "style-src", "font-src", "img-src", "connect-src"]) {
+    const sources = d[k] ?? d["default-src"];
+    assert.ok(sources, `${k}: a directive`);
+    assert.ok(sources.every((s) => ["'self'", "'unsafe-inline'", "data:", "'none'", ...(k === "img-src" ? ["blob:"] : [])]
       .includes(s)), `${k}: ${d[k]}`);
+  }
   /* (T47; K3164; answer-envelope R6) `blob:` in `img-src` alone */
   for (const [k, v] of Object.entries(d)) if (k !== "img-src") assert.equal(v.includes("blob:"), false, `${k} admits blob:`);
   const src = d["script-src"] ?? [];
   assert.equal(src[0], "'self'", "this origin, for the script's own address");
   assert.equal(src.some((s) => /^'nonce-/.test(s) || s === "'unsafe-inline'" || s === "'unsafe-eval'"), false, `no nonce, no unsafe: ${src}`);
-  return src.slice(1).map((s) => s.match(HASHED)[1]);
+  return src.slice(1).map((s) => {
+    const hashed = s.match(HASHED);
+    assert.ok(hashed, `a hash: ${s}`);
+    return hashed[1];
+  });
 };
+/** @param {FakeEnv} env @param {string} path @param {Named} [headers] @param {string} [method] @returns {Promise<Response>} */
 const fetchRaw = async (env, path, headers = {}, method = "GET") => {
   const { makeFetch } = await import("../../../src/control-plane/index.mjs");
   return makeFetch({})(new Request(`https://plane.example${path}`, { method, headers }), env);
@@ -46,17 +56,19 @@ const fetchRaw = async (env, path, headers = {}, method = "GET") => {
 
 test("R75, R81 (T46, T47; N897 (1); K3137; fix round 3, C15, P2.4): `GET /app` and `GET /app/<path>` answer interface-shell's page over the nine screen modules' screens (entry, settings, intake, daily, inquiry, wizards, investigate, publish, action) with screens-wizards' guide, `text/html`, `cache-control: no-store`, under a page policy that names the shell's script by its hash in place of a nonce; the page loads one external script at the release's address, carries no inline script and no nonce, and is the same for every path below `/app` (the routing is the page's own); no store is asked and no credential read, a presented session changing nothing", async () => {
   const { env, S } = world();
-  const options = { guide: GUIDE, version: env.VERSION };
+  const options = { guide: GUIDE, version: str(env.VERSION) };
   const want = interfacePage(NINE, options);
   const hash = interfaceScriptHash(NINE, options);
   /* control: the four T46 modules alone are not the page served */
-  const four = interfacePage([...S1, ...S2, ...S3, ...S4], { version: env.VERSION });
-  for (const [path, headers] of [["/app", {}], ["/app/", {}], ["/app/home", {}], ["/app/project/PRJ-1", {}], ["/app/no-such-screen", {}],
-                                 ["/app", { authorization: `Bearer ${S.ann}` }]]) {
+  const four = interfacePage([...S1, ...S2, ...S3, ...S4], { version: str(env.VERSION) });
+  /** @type {Array<[string, Named]>} */
+  const asks = [["/app", {}], ["/app/", {}], ["/app/home", {}], ["/app/project/PRJ-1", {}], ["/app/no-such-screen", {}],
+                ["/app", { authorization: `Bearer ${S.ann}` }]];
+  for (const [path, headers] of asks) {
     env.calls.length = 0;
     const r = await call(env, { path, headers });
     assert.equal(r.status, 200, `${path}: ${r.text.slice(0, 200)}`);
-    assert.match(r.headers.get("content-type"), /^text\/html/);
+    assert.match(str(r.headers.get("content-type")), /^text\/html/);
     assert.equal(r.headers.get("cache-control"), "no-store", "the page keeps no-store");
     assert.deepEqual(policyHashes(r), [hash.slice("sha256-".length)], `${path}: the policy names the script's hash`);
     const tags = r.text.match(SCRIPT) || [];
@@ -72,7 +84,7 @@ test("R75, R81 (T46, T47; N897 (1); K3137; fix round 3, C15, P2.4): `GET /app` a
 
 test("R75 (fix round 3, C15, P2.4; interface-shell R1): the shell's script is served at the address that carries the release version, `text/javascript` with `cache-control: public, max-age=31536000, immutable`; its bytes are interface-shell's `interfaceScript` and hash to the value the page policy names; a second load is served the same bytes with the same `immutable` header (a caller that holds it is not sent it again); the page itself keeps `no-store`, and the assets and an op's answer carry no `immutable` (negative controls: another release's address is 404, a HEAD has no body, a POST is no script)", async () => {
   const { env, S } = world();
-  const options = { guide: GUIDE, version: env.VERSION };
+  const options = { guide: GUIDE, version: str(env.VERSION) };
   const source = interfaceScript(NINE, options);
   const hash = interfaceScriptHash(NINE, options);
   const at = scriptPath(env.VERSION);
@@ -83,7 +95,7 @@ test("R75 (fix round 3, C15, P2.4; interface-shell R1): the shell's script is se
     env.calls.length = 0;
     const r = await fetchRaw(env, at);
     assert.equal(r.status, 200, `load ${round}`);
-    assert.match(r.headers.get("content-type"), /^text\/javascript/);
+    assert.match(str(r.headers.get("content-type")), /^text\/javascript/);
     assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable", `load ${round}`);
     const body = await r.text();
     assert.equal(body, source, "interface-shell's script, unchanged");
@@ -93,7 +105,7 @@ test("R75 (fix round 3, C15, P2.4; interface-shell R1): the shell's script is se
   }
   /* the same under the namespace and address gates as the page (admission R1, R20) */
   refused(await call(env, { path: at, params: { store: "elsewhere" } }), 400, "NAMESPACE_UNKNOWN", "C-78.1");
-  refused(await call(env, { path: at, params: { token: env.ADMIN_TOKEN } }), 400, "CREDENTIAL_IN_ADDRESS", "C-38.10");
+  refused(await call(env, { path: at, params: { token: str(env.ADMIN_TOKEN) } }), 400, "CREDENTIAL_IN_ADDRESS", "C-38.10");
   /* controls */
   assert.equal(page.headers.get("cache-control"), "no-store");
   const asset = await fetchRaw(env, "/app/assets/civicsmith.css");
@@ -112,7 +124,9 @@ test("R75 (fix round 3, C15, P2.4; interface-shell R1): the shell's script is se
 test("R81 (T47; interface-shell R30): a public-frame screen's address — `/app/doorbell`, `/app/published/<case>` — is served the same page, no credential read and no store asked, with or without a session presented; every screen id the nine modules register is drawn by the page's script", async () => {
   const { env, S } = world();
   const page = (await call(env, { path: "/app" })).text;
-  for (const [path, headers] of [["/app/doorbell", {}], ["/app/published/CASE-2026-1", {}], ["/app/doorbell", { authorization: `Bearer ${S.ann}` }]]) {
+  /** @type {Array<[string, Named]>} */
+  const asks = [["/app/doorbell", {}], ["/app/published/CASE-2026-1", {}], ["/app/doorbell", { authorization: `Bearer ${S.ann}` }]];
+  for (const [path, headers] of asks) {
     env.calls.length = 0;
     const r = await call(env, { path, headers });
     assert.equal(r.status, 200, path);
@@ -128,21 +142,20 @@ test("R75: `/app` takes the namespace and address gates `/` takes (admission R1,
   const { env } = world();
   for (const path of ["/app", "/app/home", "/app/assets/icons.svg"]) {
     refused(await call(env, { path, params: { store: "elsewhere" } }), 400, "NAMESPACE_UNKNOWN", "C-78.1");
-    refused(await call(env, { path, params: { token: env.ADMIN_TOKEN } }), 400, "CREDENTIAL_IN_ADDRESS", "C-38.10");
+    refused(await call(env, { path, params: { token: str(env.ADMIN_TOKEN) } }), 400, "CREDENTIAL_IN_ADDRESS", "C-38.10");
     const ok = await call(env, { path, params: { store: "scratch" } });
     assert.equal(ok.status, 200, path);
   }
   const posted = await call(env, { path: "/app", method: "POST", body: {} });
   assert.notEqual(posted.headers.get("content-type")?.startsWith("text/html"), true);
-  assert.equal(posted.json.ok, false);
+  assert.equal(at(posted.json, "ok"), false);
 });
 
 test("R75: `GET /app/assets/<name>` answers every file of interface-assets' map with its content type and its bytes (a face's decoded from base64), `cache-control: no-cache` and an `etag` of the plane's version and the name, answered 304 with no body when the browser presents that etag and the version is unchanged, and the file again once the version moves; any other name is 404 with nothing of the record's (negative controls: a name not in the map, a near name, a path out of the folder)", async () => {
   const { env } = world();
   const names = Object.keys(ASSET_FILES);
   assert.ok(names.length >= 20 && names.some((n) => n.startsWith("fonts/")));
-  for (const name of names) {
-    const file = ASSET_FILES[name];
+  for (const [name, file] of Object.entries(ASSET_FILES)) {
     const r = await fetchRaw(env, `/app/assets/${name}`);
     assert.equal(r.status, 200, name);
     assert.equal(r.headers.get("content-type"), file.type, name);
@@ -150,7 +163,7 @@ test("R75: `GET /app/assets/<name>` answers every file of interface-assets' map 
     const bytes = new Uint8Array(await r.arrayBuffer());
     const want = file.encoding === "base64" ? Uint8Array.from(Buffer.from(file.body, "base64")) : new TextEncoder().encode(file.body);
     assert.deepEqual(bytes, want, name);
-    const etag = r.headers.get("etag");
+    const etag = str(r.headers.get("etag"));
     assert.equal(etag, `"${env.VERSION}:${name}"`);
     const again = await fetchRaw(env, `/app/assets/${name}`, { "if-none-match": etag });
     assert.deepEqual([again.status, (await again.arrayBuffer()).byteLength], [304, 0], name);
