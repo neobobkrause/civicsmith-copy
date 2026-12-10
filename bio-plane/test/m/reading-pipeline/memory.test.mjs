@@ -117,7 +117,7 @@ async function capFlags() {
 const memoryCase = (f) => async () => {
   const path = await fixture(f);
   const { capMB, flags } = await capFlags();
-  const m = await child(["measure", path], flags);
+  const m = await child(["measure", path, String(BOUND_MB)], flags);
   assert.equal(m.code, 0, `${f.name}: the reading did not complete in a ${capMB} MB heap (${m.signal ?? "exit " + m.code}): ${m.err.split("\n").slice(0, 3).join(" | ")}`);
   const r = /** @type {MeasureLine} the line this module's own child prints (R2: its own channel) */ (JSON.parse(m.out));
   console.log(`reading ${f.name}: ${f.pages} pages, ${Math.round(r.ms)} ms, peak heap + array buffers above the stored capture ${r.peakMB.toFixed(1)} MB, of which the bytes ${r.bytesMB.toFixed(1)} MB`);
