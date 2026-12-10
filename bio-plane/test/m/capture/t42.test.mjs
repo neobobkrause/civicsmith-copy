@@ -3,23 +3,33 @@
    every one of them exists, as after `migrate`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { storage, provenance, fresh } from "./fixture.mjs";
+import { storage, provenance, fresh, unreachedGovernor } from "./fixture.mjs";
 import { Capture, captureOf } from "../../../src/capture/index.mjs";
 import { CAPTURE_PURGED_TABLES, CAPTURE_EXEMPT_TABLES } from "../../../src/capture/schema.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 
 const MINE = [...CAPTURE_PURGED_TABLES, ...CAPTURE_EXEMPT_TABLES];
+/** @import { RecordCore, SqlHandle } from '../../../src/record-core/index.mjs' */
+/** @param {RecordCore} core */
 const capturesOf = (core) => core.declaredTables().filter((d) => d.module === "capture");
 const DECLARED = { ok: true, module: "capture", declared: true };
 const NOT_YET = { ok: true, module: "capture", declared: false };
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** @param {{readonly sql: SqlHandle}} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)].map((r) => r.name);
+/** A table's CREATE statement, as the storage holds it.
+ *  @param {{readonly sql: SqlHandle}} s @param {string} name */
+const tableSql = (s, name) => {
+  const row = [...s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, name)][0];
+  assert.ok(row !== undefined && typeof row.sql === "string");
+  return row.sql;
+};
 /* A host with record-core migrated and a capture made through captureOf, capture's own tables not yet created. */
 function host() {
   const s = storage();
   const ctx = { storage: s };
   const core = recordOf(ctx, {});
   core.migrate();
-  const c = captureOf(ctx, { record: core, governor: {}, provenance: provenance(s) });
+  const c = captureOf(ctx, { record: core, governor: unreachedGovernor(), provenance: provenance(s) });
   return { s, ctx, core, c };
 }
 
@@ -41,7 +51,7 @@ test("R87 (T43, N864): before capture's migrate none of its tables is declared a
   assert.doesNotThrow(() => c.migrate());
   assert.deepEqual(capturesOf(core).map((d) => d.name).sort(), [...MINE].sort(), "after migrate: every table");
   assert.deepEqual(c.declareTables(), DECLARED);
-  const second = new Capture(s, { record: core, governor: {}, provenance: provenance(s) });
+  const second = new Capture(s, { record: core, governor: unreachedGovernor(), provenance: provenance(s) });
   assert.deepEqual(second.declareTables(), DECLARED, "a second instance over the same record: held, the same answer");
   assert.doesNotThrow(() => second.migrate());
   assert.deepEqual(capturesOf(core).map((d) => d.name).sort(), [...MINE].sort(), "still each table once");
@@ -54,12 +64,12 @@ test("R87 (T43, N864): with one of its tables missing it declares none, answerin
   const s2 = storage();
   const core2 = recordOf({ storage: s2 }, {});
   core2.migrate();
-  const c2 = new Capture(s2, { record: core2, governor: {}, provenance: provenance(s2) });
+  const c2 = new Capture(s2, { record: core2, governor: unreachedGovernor(), provenance: provenance(s2) });
   for (const t of MINE.filter((t) => t !== "task_queue"))
-    s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, t)[0].sql);
+    s2.db.exec(tableSql(s, t));
   assert.deepEqual(c2.declareTables(), NOT_YET, "task_queue absent");
   assert.deepEqual(capturesOf(core2), []);
-  s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'task_queue'`)[0].sql);
+  s2.db.exec(tableSql(s, "task_queue"));
   assert.deepEqual(c2.declareTables(), DECLARED, "every table there: declared");
   assert.deepEqual(capturesOf(core2).map((d) => d.name).sort(), [...MINE].sort());
   assert.ok(core.declaredTables().length > 0);
@@ -70,7 +80,9 @@ test("R87 (negative controls): a table of capture's another module holds is a wi
   assert.equal(core.declarePurge("other", [], { exempt: ["task_queue"] }).ok, true, "another module first, on a table still capture's");
   assert.throws(() => c.migrate(), /TABLE_DECLARED \(task_queue\)/);
   assert.equal(capturesOf(core).length, 0, "nothing of capture's declared");
-  const bare = new Capture(storage(), { record: { evidenceStore: () => null }, governor: {}, provenance: null });
+  /** @type {*} the record stand-in, left unstated until record-core states its record as a kind a stand-in can take (`RecordCore` is a class with private members) */
+  const seamless = { evidenceStore: () => null };
+  const bare = new Capture(storage(), { record: seamless, governor: unreachedGovernor(), provenance: null });
   const none = { ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM" };
   assert.deepEqual([bare.declareTables(), bare.declareTables()], [none, none]);
 });

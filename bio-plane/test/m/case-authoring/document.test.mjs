@@ -9,6 +9,13 @@ import { PLANE_VIEWER, searchedSection, SEARCHED_LEVEL_OUTCOMES, SEARCHED_SUBJEC
 import { CASE_DOCUMENT_FORMAT } from "../../../src/publication/index.mjs";
 import { STRENGTH_AXES } from "../../../src/strength/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+import { membersOf, itemsOf } from "./read.mjs";
+/** @import { World, WorldOptions, FixtureRow } from "./fixture.mjs" */
+/** @import { Members } from "./read.mjs" */
+/** @import { SearchedArgs, SearchedComputed, SearchedLevel } from "../../../src/case-authoring/searched.mjs" */
+/** @import { CaseCitation } from "../../../src/case-authoring/document.mjs" */
+/** @import { StrengthAnswer } from "../../../src/strength/index.mjs" */
+/** @import { ManifestArgs } from "../../../src/bias/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", DOC3 = "INFO-2026-0003-c", DOC4 = "INFO-2026-0004-d";
 const DOC5 = "INFO-2026-0005-e";
@@ -16,14 +23,52 @@ const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 const EXCLUDED = [{ target: DOC2, description: "the second memo", reason: "it was withheld" },
                   { description: "the side letter", reason: "not in hand" }];
 
+/** Each item of a list this module wrote (its answer, or its document's front matter), read by its members: what
+ *  `x.map((m) => m.k)` read. @param {unknown} v @returns {Members[]} */
+const rows = (v) => itemsOf(v).map(membersOf);
+/** The first item of such a list, read by its members: what `x[0].k` read. @param {unknown} v @returns {Members} */
+const firstOf = (v) => membersOf(itemsOf(v)[0]);
+/** A value this module wrote as text, read as text: anything else throws, as a string method called on it did.
+ *  @param {unknown} v @returns {string} */
+const textual = (v) => {
+  if (typeof v !== "string") throw new TypeError(`not text: ${String(v)}`);
+  return v;
+};
+/** One axis of strength's pair, by the axis name the document writes: what `answer[axis]` read.
+ *  @param {StrengthAnswer} answer @param {unknown} axis */
+const axisOf = (answer, axis) => (!answer.ok ? undefined : axis === "capture" ? answer.capture
+  : axis === "connection" ? answer.connection : axis === "testimony" ? answer.testimony : undefined);
+
+/** @param {WorldOptions} [opts] */
 function setup(opts) {
   const w = world(opts);
   for (const m of ["alice", "bo"]) w.member(m);
   w.doc(DOC); w.doc(DOC2);
   return w;
 }
-const docOf = (w, r) => w.row(`SELECT * FROM case_documents WHERE case_id=? AND edition=?`, r.caseId, r.edition);
+/** The case document row an answer names: none throws, as reading a member of it did.
+ *  @param {World} w @param {unknown} r @returns {FixtureRow} */
+const docOf = (w, r) => {
+  const row = w.row(`SELECT * FROM case_documents WHERE case_id=? AND edition=?`, membersOf(r).caseId, membersOf(r).edition);
+  if (!row) throw new TypeError("no case document");
+  return row;
+};
+/** That document's text. @param {World} w @param {unknown} r */
+const textOf = (w, r) => textual(docOf(w, r).text);
+/** @param {string} text */
 const bodyOf = (text) => text.slice(text.indexOf("\n---\n", 4) + 5);
+/** searchedSection's computed answer, for arguments it computes: a refusal throws, as reading its levels' members did.
+ *  @param {SearchedArgs} a @returns {SearchedComputed} */
+const computed = (a) => {
+  const s = searchedSection(a);
+  if (!s.ok) throw new TypeError(s.why);
+  return s;
+};
+/** searchedSection's levels: what `searchedSection(a).levels` read, the refusal holding none. @param {SearchedArgs} a */
+const levelsOf = (a) => {
+  const s = searchedSection(a);
+  return "levels" in s ? s.levels : undefined;
+};
 
 test("R14: the document, in publication's CASE_DOCUMENT_FORMAT, which is bio-case-document/8 from T31 (DEC-124), is stored unsigned through publication and states the case, edition and project, the scope, the roster with roles and pins, each member's own edition, frozen pair (capture and connection always, testimony when not unrated) with grounds and conclusion, the completeness block, the bias acknowledgement and manifest, the bar, the attributions, the citations, the searched section, the draft link and a receipt; its body prints every authored sentence", () => {
   const w = setup();
@@ -40,7 +85,7 @@ test("R14: the document, in publication's CASE_DOCUMENT_FORMAT, which is bio-cas
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   const row = docOf(w, r);
   assert.deepEqual([row.sig_armored ?? null, row.ratified_at ?? null, row.doc_sha, row.authored_by, row.draft_id],
-    [null, null, sha(row.text), "alice", "DRAFT-2026-0001"], "stored unsigned, its hash over its bytes");
+    [null, null, sha(textual(row.text)), "alice", "DRAFT-2026-0001"], "stored unsigned, its hash over its bytes");
   const fm = w.fm(row.text);
   assert.deepEqual([fm.format, fm.case_id, fm.case_edition, fm.case_project, fm.case_scope],
     [CASE_DOCUMENT_FORMAT, r.caseId, 1, P, AUTHORED.scope]);
@@ -49,40 +94,42 @@ test("R14: the document, in publication's CASE_DOCUMENT_FORMAT, which is bio-cas
   assert.deepEqual([fm.tensions_disclosed, fm.tensions_highlighted, fm.case_tensions, fm.case_tension_sentences],
     [0, 0, [], []]);
   assert.deepEqual(fm.case_findings, [Q, Q2]);
-  assert.deepEqual(fm.case_roles.map((m) => [m.target, m.role, m.version_sha, m.edition]),
+  assert.deepEqual(rows(fm.case_roles).map((m) => [m.target, m.role, m.version_sha, m.edition]),
     [[Q, "load_bearing", w.head(Q), 1], [Q2, "supporting", w.head(Q2), 1]]);
   /* the frozen pair per member and axis: capture and connection always, testimony only where it carries something */
-  const axesOf = (m) => fm.case_strength.filter((x) => x.target === m).map((x) => x.axis);
+  /** @param {string} m */
+  const axesOf = (m) => rows(fm.case_strength).filter((x) => x.target === m).map((x) => x.axis);
   assert.deepEqual(axesOf(Q), ["capture", "connection"], "Q's testimony axis is unrated: not frozen");
   assert.deepEqual(axesOf(Q2), ["capture", "connection", "testimony"]);
-  for (const x of fm.case_strength) {
-    const a = w.strength.strengthOf(x.target)[x.axis];
-    assert.deepEqual([x.state, x.grade === "null" ? null : x.grade], [a.state, a.grade], `${x.target} ${x.axis}`);
+  for (const x of rows(fm.case_strength)) {
+    const a = axisOf(w.strength.strengthOf(textual(x.target)), x.axis);
+    assert.deepEqual([x.state, x.grade === "null" ? null : x.grade], [a?.state, a?.grade], `${String(x.target)} ${String(x.axis)}`);
   }
   assert.ok(Array.isArray(fm.case_strength_grounds), "the grounds field is always written");
-  assert.deepEqual(fm.case_conclusions.map((c) => [c.target, c.relationship]), [[Q, "no_project"], [Q2, "no_project"]]);
+  assert.deepEqual(rows(fm.case_conclusions).map((c) => [c.target, c.relationship]), [[Q, "no_project"], [Q2, "no_project"]]);
   /* the completeness block */
-  const c = fm.completeness;
+  const c = membersOf(fm.completeness);
   assert.deepEqual([c.statement, c.subject_position, c.subject_justification, c.author, c.statement_by, c.at,
                     c.draft, c.draft_named_by, c.draft_named_at, c.statement_sha, c.acknowledged],
     [AUTHORED.statement, AUTHORED.subjectPosition, AUTHORED.subjectJustification, "alice", "bo", w.clock.now,
-     "DRAFT-2026-0001", "alice", w.clock.now, r.completeness.statement_sha, 0]);
+     "DRAFT-2026-0001", "alice", w.clock.now, membersOf(r.completeness).statement_sha, 0]);
   assert.deepEqual(fm.completeness_acknowledgements, []);
-  assert.deepEqual(fm.completeness_excluded.map((x) => [x.target ?? null, x.description, x.reason]),
+  assert.deepEqual(rows(fm.completeness_excluded).map((x) => [x.target ?? null, x.description, x.reason]),
     [[DOC2, "the second memo", "it was withheld"], [null, "the side letter", "not in hand"]]);
   assert.equal(fm.bias_acknowledgement, AUTHORED.biasAcknowledgement);
-  assert.deepEqual([fm.bias_manifest.in_force, fm.bias_manifest.stated, fm.bias_manifest.pins_proposed],
+  assert.deepEqual([membersOf(fm.bias_manifest).in_force, membersOf(fm.bias_manifest).stated, membersOf(fm.bias_manifest).pins_proposed],
     [false, word("bias.manifest_force"), 0]);
-  assert.deepEqual([fm.required_strength.declared, fm.required_strength.capture, fm.required_strength.connection],
+  assert.deepEqual([membersOf(fm.required_strength).declared, membersOf(fm.required_strength).capture,
+                    membersOf(fm.required_strength).connection],
     [true, "C", null], "an undeclared axis is null");
   /* attributions: the observation Q2 reaches, its level unchosen */
-  assert.deepEqual(fm.observation_attributions.map((a) => [a.observation, a.level]), [[obs.bundle_id, null]]);
+  assert.deepEqual(rows(fm.observation_attributions).map((a) => [a.observation, a.level]), [[obs.bundle_id, null]]);
   /* the citations and the searched section are their own tests (R16, R17); here, present */
   assert.ok(Array.isArray(fm.case_citations));
-  assert.deepEqual([fm.searched.subject_source, fm.searched_levels.map((l) => l.level)],
+  assert.deepEqual([membersOf(fm.searched).subject_source, rows(fm.searched_levels).map((l) => l.level)],
     ["case_basis", ["document", "content", "meaning"]]);
   /* the body prints every authored sentence, the bar in words, the draft link and a receipt */
-  const body = bodyOf(row.text);
+  const body = bodyOf(textual(row.text));
   for (const s of [AUTHORED.scope, AUTHORED.statement, AUTHORED.subjectJustification, AUTHORED.biasAcknowledgement,
                    `- ${DOC2} — the second memo: it was withheld`, "- the side letter: not in hand",
                    word("case-authoring.body.position_putting_case", { position: AUTHORED.subjectPosition, justification: AUTHORED.subjectJustification }),
@@ -104,9 +151,11 @@ test("R14: the document, in publication's CASE_DOCUMENT_FORMAT, which is bio-cas
 });
 
 test("R14 (D54): the bias manifest is frozen from bias.biasManifest at the project's scope, read as the plane (a machine viewer, never the founder's): in force (its bundles and hash), not in force, or undetermined (null, with its sentence), each with pins_proposed and its count", () => {
+  /** @type {ManifestArgs[]} */
   const calls = [];
+  /** @type {unknown} the manifest the stand-in answers */
   let lens = null;
-  const bias = { biasManifest: (a) => { calls.push(a); return lens; } };
+  const bias = { biasManifest: (/** @type {ManifestArgs} */ a) => { calls.push(a); return lens; } };
   const w = setup({ deps: { bias } });
   w.finding(Q, [{ target: DOC }]); w.finding(Q2, [{ target: DOC2 }]);
   const P = w.project("Team", "alice", [Q, Q2]);
@@ -118,25 +167,28 @@ test("R14 (D54): the bias manifest is frozen from bias.biasManifest at the proje
                    "the manifest stamped, read as the plane, once (R40's lens reads its pages beside it)");
   /* D54 (K2442): every read of the manifest is the plane's machine credential, never the founder's viewer, which is blind
      to a hidden project it is not in (this one: the founder is neither invited nor joined) */
-  assert.ok(calls.length >= 2 && calls.every((c) => c.viewer === PLANE_VIEWER && c.viewer !== "admin"));
+  /** @type {string} the machine credential, read as the text it is, so the founder's viewer is compared with it too */
+  const plane = PLANE_VIEWER;
+  assert.ok(calls.length >= 2 && calls.every((c) => c.viewer === plane && c.viewer !== "admin"));
   assert.deepEqual(on.bias_manifest, { in_force: true, scope: "project", scope_id: P, statements_sha: "f".repeat(64),
     bundles: [{ bundle_id: "BIAS-2026-0001-lens", revision: "a".repeat(64), scope: "instance" }], lock_violations: 1,
     stated: word("case-authoring.stated.effective_bias_set", { proj: String(P) }),
     pins_proposed: [{ bundle_id: "BIAS-2026-0002-new", revision: "b".repeat(64), scope: "project", pinned_state: "proposed" }] });
-  const fm = w.fm(docOf(w, on).text);
-  assert.deepEqual([fm.bias_manifest.in_force, fm.bias_manifest.statements_sha, fm.bias_manifest.lock_violations,
-                    fm.bias_manifest.pins_proposed, fm.bias_manifest_bundles.map((b) => b.bundle_id),
-                    fm.bias_manifest_pins_proposed.map((b) => [b.bundle_id, b.pinned_state])],
+  const fm = w.fm(textOf(w, on)), bm = membersOf(fm.bias_manifest);
+  assert.deepEqual([bm.in_force, bm.statements_sha, bm.lock_violations,
+                    bm.pins_proposed, rows(fm.bias_manifest_bundles).map((b) => b.bundle_id),
+                    rows(fm.bias_manifest_pins_proposed).map((b) => [b.bundle_id, b.pinned_state])],
     [true, "f".repeat(64), 1, 1, ["BIAS-2026-0001-lens"], [["BIAS-2026-0002-new", "proposed"]]]);
-  assert.ok(bodyOf(docOf(w, on).text).includes(word("case-authoring.body.adoption_pinned_proposed",
+  assert.ok(bodyOf(textOf(w, on)).includes(word("case-authoring.body.adoption_pinned_proposed",
     { adoptions: localize("case-authoring.document.one_adoption", "one adoption") })));
   lens = { in_force: null, stated: "a pinned revision's bytes cannot be read", pins_proposed: [] };
   const und = w.publish(P, "alice", [Q2]);
-  assert.deepEqual([und.bias_manifest.in_force, und.bias_manifest.stated, und.bias_manifest.statements_sha,
-                    und.bias_manifest.bundles], [null, "a pinned revision's bytes cannot be read", null, []]);
-  const ufm = w.fm(docOf(w, und).text);
-  assert.deepEqual([ufm.bias_manifest.in_force, ufm.bias_manifest.stated], [null, "a pinned revision's bytes cannot be read"]);
-  assert.ok(bodyOf(docOf(w, und).text).includes(word("case-authoring.body.manifest_undetermined_claimed",
+  const um = membersOf(und.bias_manifest);
+  assert.deepEqual([um.in_force, um.stated, um.statements_sha,
+                    um.bundles], [null, "a pinned revision's bytes cannot be read", null, []]);
+  const ufm = w.fm(textOf(w, und));
+  assert.deepEqual([membersOf(ufm.bias_manifest).in_force, membersOf(ufm.bias_manifest).stated], [null, "a pinned revision's bytes cannot be read"]);
+  assert.ok(bodyOf(textOf(w, und)).includes(word("case-authoring.body.manifest_undetermined_claimed",
     { scope_id: P, stated: "a pinned revision's bytes cannot be read" })));
 });
 
@@ -154,14 +206,14 @@ test("R15: the answer carries the case, whether it was minted, its edition, the 
   assert.deepEqual([one.tensions, one.tensions_highlighted], [[], 0], "nothing to disclose: stated, zero included");
   const row = docOf(w, one);
   assert.deepEqual(one.caseDocument, { case_id: one.caseId, edition: 1, doc_sha: row.doc_sha,
-    bytes: Buffer.byteLength(row.text, "utf8"), read: `op=casedocument&case=${one.caseId}&edition=1` });
+    bytes: Buffer.byteLength(textual(row.text), "utf8"), read: `op=casedocument&case=${one.caseId}&edition=1` });
   assert.deepEqual([one.target, one.bundleSha, one.state, one.weight, one.author, one.at, one.project],
     [Q, w.head(Q), "concluded", "single", "alice", w.clock.now, P]);
-  const f = one.findings[0];
+  const f = firstOf(one.findings);
   assert.deepEqual([f.target, f.bundleSha, f.promoted, f.edition, f.role, f.case_id, f.case_edition, f.frozen_in],
     [Q, w.head(Q), false, 1, "load_bearing", one.caseId, 1, "case_document"]);
   assert.deepEqual(f.required, w.strength.projectBar(P));
-  assert.deepEqual(f.strength.map((a) => a.axis), ["capture", "connection"]);
+  assert.deepEqual(rows(f.strength).map((a) => a.axis), ["capture", "connection"]);
   assert.match(one.next, /op=caseratify/);
   /* a second one-finding case answers its own member at the top, never the first's */
   const two = w.publish(P, "alice", [Q2], { newCase: true, roles: { [Q2]: "load_bearing" } });
@@ -171,7 +223,7 @@ test("R15: the answer carries the case, whether it was minted, its edition, the 
   const P2 = w2.project("Team", "alice", [Q, Q2]);
   const both = w2.publish(P2, "alice", [Q, Q2]);
   for (const k of ["target", "bundleSha", "state"]) assert.equal(k in both, false, `a case of two answers no ${k}`);
-  assert.deepEqual(both.findings.map((x) => x.target), [Q, Q2], "in the order published");
+  assert.deepEqual(rows(both.findings).map((x) => x.target), [Q, Q2], "in the order published");
 });
 
 test("R16: citations — every non-severed cites edge of the project at the act, in order, each pinned (its capture), only_capture (the one held), undetermined (several held, never back-filled), no_capture or no_bytes", () => {
@@ -186,35 +238,41 @@ test("R16: citations — every non-severed cites edge of the project at the act,
     files: [{ path: "bundle.md", text: infoMd(DOC4) }], meta: { object_type: "information" } }).ok, true);
   w.doc(DOC5);
   w.finding(Q, [{ target: DOC }]);
-  const pin = w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC).capture_sha;
+  const pin = textual(w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC)?.capture_sha);
   const P = w.project("Team", "alice", [Q, { target: DOC, extent_capture: pin }, DOC2, DOC3, DOC4,
                                         { target: DOC5, status: "severed" }]);
   const r = w.publish(P, "alice", [Q]);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  const only = w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC2).capture_sha;
-  const head = (id) => ({ bundle_sha: w.record.head(id).bundleSha });   /* K4609: a document row names the head too */
+  const only = textual(w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC2)?.capture_sha);
+  /** @param {string} id */
+  const head = (id) => {   /* K4609: a document row names the head too */
+    const h = w.record.head(id);
+    if (!h) throw new TypeError(`no head of ${id}`);
+    return { bundle_sha: h.bundleSha };
+  };
+  /** @type {CaseCitation[]} */
   const want = [{ target: Q, version: "no_bytes", capture: null }, { target: DOC, version: "pinned", capture: pin, ...head(DOC) },
                 { target: DOC2, version: "only_capture", capture: only, ...head(DOC2) },
                 { target: DOC3, version: "undetermined", capture: null, ...head(DOC3) },
                 { target: DOC4, version: "no_capture", capture: null, ...head(DOC4) }];
   assert.deepEqual(r.case_citations, want);
-  const fm = w.fm(docOf(w, r).text);
-  assert.deepEqual(fm.case_citations.map((x) => [x.target, x.version, x.capture === "null" ? null : x.capture]),
+  const fm = w.fm(textOf(w, r));
+  assert.deepEqual(rows(fm.case_citations).map((x) => [x.target, x.version, x.capture === "null" ? null : x.capture]),
     want.map((x) => [x.target, x.version, x.capture]));
-  const body = bodyOf(docOf(w, r).text);
+  const body = bodyOf(textOf(w, r));
   for (const x of want) assert.ok(body.includes(`- ${x.target}: ${CASE_CITATION_WORDS[x.version]}${x.capture ? ` ${x.capture}` : ""}`));
   /* a project citing nothing says so */
   const w2 = setup(); w2.finding(Q2, [{ target: DOC }]); w2.finding(Q, [{ target: Q2 }]);   /* R86: resting on another finding names no document */
   const P2 = w2.project("Quiet", "alice", []);
   const q = w2.publish(P2, "alice", [Q]);
   assert.deepEqual(q.case_citations, []);
-  assert.ok(bodyOf(docOf(w2, q).text).includes(word("case-authoring.body.case_project_cited")));
+  assert.ok(bodyOf(textOf(w2, q)).includes(word("case-authoring.body.case_project_cited")));
 });
 
 test("R17: the searched section is computed from the observation log at authoring over the members' legs (subject source case_basis only), states what was looked for at each level with its outcome and why where undetermined, is bounded by SEARCHED_SUBJECT_MAX, and is never recomputed", () => {
   const w = setup();
   w.finding(Q, [{ target: DOC }, { target: Q2 }]);   /* a question leg names no content: an unidentified referent */
-  const capA = w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC).capture_sha;
+  const capA = textual(w.row(`SELECT capture_sha FROM register WHERE bundle_id=?`, DOC)?.capture_sha);
   /* the document was fetched at an address (provenance's receipt; observation-log records the look, its R5) */
   w.prov.recordReceipt({ address: "https://example.org/a", addressNorm: "example.org/a", captureSha: capA,
                          retrieved: "2026-09-27T00:00:00Z" });
@@ -222,17 +280,17 @@ test("R17: the searched section is computed from the observation log at authorin
   /* fetched direct, so Grade B, and not co-attested: published as self-attested only (R55 (case-disclosures R2)) */
   const r = w.publish(P, "alice", [Q], { selfAttested: [{ capture: capA, reason: "the site refuses the archive" }] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  const text = docOf(w, r).text;
-  const fm = w.fm(text);
-  assert.deepEqual([fm.searched.computed_at, fm.searched.subject_source, fm.searched.levels_reported],
+  const text = textOf(w, r);
+  const fm = w.fm(text), searched = membersOf(fm.searched);
+  assert.deepEqual([searched.computed_at, searched.subject_source, searched.levels_reported],
     [w.clock.now, "case_basis", 3]);
-  const lv = Object.fromEntries(fm.searched_levels.map((l) => [l.level, l]));
-  assert.deepEqual([lv.document.subject_kind, lv.document.outcome, lv.document.subjects, lv.document.looked, lv.document.unidentified],
+  const lv = Object.fromEntries(rows(fm.searched_levels).map((l) => [String(l.level), l]));
+  assert.deepEqual([lv.document?.subject_kind, lv.document?.outcome, lv.document?.subjects, lv.document?.looked, lv.document?.unidentified],
     ["address", "partial", 1, 1, 1], "the address was looked at; the question leg could not be named");
-  assert.deepEqual([lv.content.subject_kind, lv.content.outcome, lv.content.subjects, lv.content.undetermined],
+  assert.deepEqual([lv.content?.subject_kind, lv.content?.outcome, lv.content?.subjects, lv.content?.undetermined],
     ["capture", "undetermined", 1, 1], "no content row: the pre-log or purge cause cannot be excluded");
-  assert.equal(lv.meaning.subject_kind, "capture");
-  assert.ok(lv.content.detail.startsWith(SEARCHED_LEVEL_OUTCOMES.undetermined));
+  assert.equal(lv.meaning?.subject_kind, "capture");
+  assert.ok(textual(lv.content?.detail).startsWith(SEARCHED_LEVEL_OUTCOMES.undetermined));
   assert.ok(bodyOf(text).includes("**content level** (capture): UNDETERMINED"));
   /* never recomputed: the log moves and the document does not */
   w.prov.recordReceipt({ address: "https://example.org/b", addressNorm: "example.org/b", captureSha: capA,
@@ -245,7 +303,9 @@ test("R17: the searched section is computed from the observation log at authorin
   w2.finding(Q, [{ target: DOC }]);
   w2.finding(Q2, [{ target: DOC }]);
   const P2 = w2.project("Team", "alice", [Q, Q2]);
-  const ord0 = w2.row(`SELECT MAX(ord) AS m FROM inquiry_basis WHERE bundle_id=?`, Q).m + 1;
+  const maxOrd = w2.row(`SELECT MAX(ord) AS m FROM inquiry_basis WHERE bundle_id=?`, Q)?.m;
+  if (typeof maxOrd !== "number") throw new TypeError(`no ord: ${String(maxOrd)}`);
+  const ord0 = maxOrd + 1;
   for (let i = 0; i < SEARCHED_SUBJECT_MAX + 1; i++) {
     const cid = sha(`content ${i}`), cap = sha(`capture ${i}`);
     w2.st.sql.exec(`INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, minted_by, at, cited_as)
@@ -256,28 +316,34 @@ test("R17: the searched section is computed from the observation log at authorin
   }
   const big = w2.publish(P2, "alice", [Q2, Q], { roles: { [Q2]: "load_bearing", [Q]: "supporting" } });
   assert.equal(big.ok, true, JSON.stringify(big).slice(0, 300));
-  const blv = Object.fromEntries(w2.fm(docOf(w2, big).text).searched_levels.map((l) => [l.level, l]));
+  const blv = Object.fromEntries(rows(w2.fm(textOf(w2, big)).searched_levels).map((l) => [String(l.level), l]));
   /* 502 captures (the leg's own and the 501 above): 500 computed over, 2 folded into unidentified */
-  assert.deepEqual([blv.content.subjects, blv.content.unidentified], [SEARCHED_SUBJECT_MAX, 2]);
-  assert.notEqual(blv.content.outcome, "searched");
+  assert.deepEqual([blv.content?.subjects, blv.content?.unidentified], [SEARCHED_SUBJECT_MAX, 2]);
+  assert.notEqual(blv.content?.outcome, "searched");
   /* R14 (G47 4): 501 captures of one source carry attestation shas, so the document declares /9 through case-grammar's helper */
-  const bigFm = w2.fm(docOf(w2, big).text);
-  assert.equal((bigFm.material_attestations || []).some((a) => a.sha), true);
+  const bigFm = w2.fm(textOf(w2, big));
+  assert.equal(rows(bigFm.material_attestations || []).some((a) => a.sha), true);
   assert.equal(bigFm.format, "bio-case-document/9");
 });
 
 test("R17: searchedSection refuses to compute dishonestly — no instant, a subject source other than case_basis, no levels, a level or subject kind the vocabulary does not name — and never says never_looked where the evidence is one-sided", () => {
   const ok = { at: "2026-09-28T01:00:00Z", subjectSource: "case_basis", levels: [] };
   assert.equal(searchedSection(ok).ok, true);
-  assert.deepEqual(searchedSection(ok).levels, []);
+  assert.deepEqual(levelsOf(ok), []);
   for (const bad of [{ ...ok, at: "" }, { ...ok, at: null }, { ...ok, subjectSource: "observation_log" },
                      { ...ok, levels: null }, { ...ok, levels: [{ level: "ether", subject_kind: "capture" }] },
                      { ...ok, levels: [{ level: "content", subject_kind: "rumour" }] }]) {
     const r = searchedSection(bad);
     assert.equal(r.ok, false); assert.equal(typeof r.why, "string");
   }
-  const one = (level, kind, subjects, unidentified = 0) =>
-    searchedSection({ ...ok, levels: [{ level, subject_kind: kind, subjects, unidentified }] }).levels[0];
+  /** The one level's answer: none throws, as reading its outcome did. @param {string} level @param {string} kind
+   *  @param {{subject: string, state: string | null, cause?: string}[]} subjects @param {number} [unidentified]
+   *  @returns {SearchedLevel} */
+  const one = (level, kind, subjects, unidentified = 0) => {
+    const l = computed({ ...ok, levels: [{ level, subject_kind: kind, subjects, unidentified }] }).levels[0];
+    if (!l) throw new TypeError("no level");
+    return l;
+  };
   assert.equal(one("content", "capture", []).outcome, "no_subjects", "zero of zero is not searched");
   assert.equal(one("content", "capture", [], 2).outcome, "partial");
   assert.equal(one("content", "capture", [{ subject: "a", state: "PRESENT" }]).outcome, "searched");
@@ -304,27 +370,30 @@ test("R22: everything the document asserts arrived as an argument or was read fr
   w.finding(Q, [{ target: DOC, grade: "C", grade_axis: "capture", grade_source: "capture" }]);
   const P = w.project("Team", "alice", [Q, DOC2]);
   const r = w.publish(P, "alice", [Q], { excluded: EXCLUDED });
-  const fm = w.fm(docOf(w, r).text);
-  assert.equal(fm.case_roles[0].version_sha, w.head(Q), "the pin is the member's head");
+  const fm = w.fm(textOf(w, r));
+  assert.equal(firstOf(fm.case_roles).version_sha, w.head(Q), "the pin is the member's head");
   for (const axis of ["capture", "connection"]) {
-    const read = w.strength.strengthOf(Q)[axis];
-    const row = fm.case_strength.find((x) => x.axis === axis);
-    assert.deepEqual([row.state, row.grade === "null" ? null : row.grade, row.population], [read.state, read.grade, read.population]);
+    const read = axisOf(w.strength.strengthOf(Q), axis);
+    const row = rows(fm.case_strength).find((x) => x.axis === axis);
+    assert.deepEqual([row?.state, row?.grade === "null" ? null : row?.grade, row?.population], [read?.state, read?.grade, read?.population]);
   }
   const conc = w.ratification.caseConclusionFor(P, Q, V("alice"), "concluded");
-  assert.deepEqual([fm.case_conclusions[0].relationship, fm.case_conclusions[0].falsifier], [conc.relationship, conc.falsifier]);
-  assert.deepEqual(r.bias_manifest.stated, w.bias.biasManifest({ scope: "project", scopeId: P, viewer: PLANE_VIEWER, limit: 1 }).stated);
+  assert.deepEqual([firstOf(fm.case_conclusions).relationship, firstOf(fm.case_conclusions).falsifier],
+    [conc.relationship, "falsifier" in conc ? conc.falsifier : undefined]);
+  const stated = membersOf(r.bias_manifest).stated;
+  const manifest = w.bias.biasManifest({ scope: "project", scopeId: P, viewer: PLANE_VIEWER, limit: 1 });
+  assert.deepEqual(stated, "stated" in manifest ? manifest.stated : undefined);
   const list = w.ci.statementAcknowledgements(P, r.caseId, 1, AUTHORED.statement, "alice", { by: "alice" }, null, null);
-  assert.deepEqual([fm.completeness.statement_sha, fm.completeness.acknowledged], [list.statementSha, list.rows.length]);
+  assert.deepEqual([membersOf(fm.completeness).statement_sha, membersOf(fm.completeness).acknowledged], [list.statementSha, list.rows.length]);
   /* the same arguments and the same record give the same bytes (nothing is composed at random) */
   const text = caseDocumentText({ caseId: "CASE-2026-0001", edition: 1, project: P, scope: "s", bias: "b",
     bar: w.strength.projectBar(P), roster: [Q], roles: [{ target: Q, role: "load_bearing" }], pins: new Map([[Q, "p"]]),
     statement: "st", position: "not_sought", justification: "j", excluded: [], author: "alice", at: "t",
-    searched: searchedSection({ at: "t", subjectSource: "case_basis", levels: [] }), frozen: new Map() });
+    searched: computed({ at: "t", subjectSource: "case_basis", levels: [] }), frozen: new Map() });
   assert.equal(caseDocumentText({ caseId: "CASE-2026-0001", edition: 1, project: P, scope: "s", bias: "b",
     bar: w.strength.projectBar(P), roster: [Q], roles: [{ target: Q, role: "load_bearing" }], pins: new Map([[Q, "p"]]),
     statement: "st", position: "not_sought", justification: "j", excluded: [], author: "alice", at: "t",
-    searched: searchedSection({ at: "t", subjectSource: "case_basis", levels: [] }), frozen: new Map() }), text);
+    searched: computed({ at: "t", subjectSource: "case_basis", levels: [] }), frozen: new Map() }), text);
   assert.ok(text.includes(localize("case-authoring.document.m_no_frozen_strength_was", "- **{m}** — NO FROZEN STRENGTH WAS RECORDED FOR THIS MEMBER.", { m: Q })), "an absent fact is stated, never invented");
   assert.deepEqual(STRENGTH_AXES.includes("testimony"), true);
 });
@@ -341,20 +410,22 @@ test("R26: undetermined is stated and never filled — a statement writer, an un
   w.draft("DRAFT-2026-0002", P, { statement: AUTHORED.statement }, { statementBy: "bo" });
   const r = w.publish(P, "alice", [Q]);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.equal(r.completeness.statement_by, null);
-  assert.match(r.completeness.statement_by_stated, /^UNDETERMINED: 2 drafts .* name different authors \(alice, bo\)/);
-  const text = docOf(w, r).text, fm = w.fm(text), body = bodyOf(text);
-  assert.equal(fm.completeness.statement_by, null);
+  assert.equal(membersOf(r.completeness).statement_by, null);
+  assert.match(textual(membersOf(r.completeness).statement_by_stated), /^UNDETERMINED: 2 drafts .* name different authors \(alice, bo\)/);
+  const text = textOf(w, r), fm = w.fm(text), body = bodyOf(text);
+  assert.equal(membersOf(fm.completeness).statement_by, null);
   assert.ok(body.includes(localize("case-authoring.document.who_wrote_this_statement", "**Who wrote this statement.** {stated}",
-    { stated: r.completeness.statement_by_stated })));
-  assert.deepEqual([fm.required_strength.connection, body.includes("no bar set on the connection axis")], [null, true]);
-  assert.deepEqual([fm.bias_manifest.in_force, fm.bias_manifest.stated], [null, "a pin cannot be read"]);
-  assert.deepEqual(r.case_citations.find((x) => x.target === DOC3), { target: DOC3, version: "undetermined", capture: null, bundle_sha: w.record.head(DOC3).bundleSha });
+    { stated: membersOf(r.completeness).statement_by_stated })));
+  assert.deepEqual([membersOf(fm.required_strength).connection, body.includes("no bar set on the connection axis")], [null, true]);
+  assert.deepEqual([membersOf(fm.bias_manifest).in_force, membersOf(fm.bias_manifest).stated], [null, "a pin cannot be read"]);
+  assert.deepEqual(rows(r.case_citations).find((x) => x.target === DOC3), { target: DOC3, version: "undetermined", capture: null, bundle_sha: w.record.head(DOC3)?.bundleSha });
   /* a draft from before the stamp: undetermined, never filled from the publisher */
   const w2 = setup(); w2.finding(Q, [{ target: DOC }]);
   const P2 = w2.project("Team", "alice", [Q]);
-  w2.draft("DRAFT-2026-0001", P2, { statement: AUTHORED.statement }, { statementBy: null });
+  /** @type {object} a writer recorded as null, outside what the fixture's `draft` states (a string or none) */
+  const beforeTheStamp = { statementBy: null };
+  w2.draft("DRAFT-2026-0001", P2, { statement: AUTHORED.statement }, beforeTheStamp);
   const u = w2.publish(P2, "alice", [Q]);
-  assert.equal(u.completeness.statement_by, null);
-  assert.match(u.completeness.statement_by_stated, /records no author/);
+  assert.equal(membersOf(u.completeness).statement_by, null);
+  assert.match(textual(membersOf(u.completeness).statement_by_stated), /records no author/);
 });

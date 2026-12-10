@@ -25,6 +25,7 @@ import { kinds as lineKinds, capacities as lineCapacities, roles as lineRoles, C
 import { kinds as moneyKinds, phases as moneyPhases, stages as moneyStages, bases as moneyBases,
          precisions as moneyPrecisions } from "../money/index.mjs";
 import { CLAIM_KINDS } from "../people/index.mjs";
+/** @import { Vocabulary, VocabularyWord, ComposedVocabularies, EventsVocabularyKey } from "../affordances.mjs" */
 
 /* R59 (K3250, K3254; walk row 15; `screens-investigate` R24), R60 (N1090; DEC-236 (B204 (3))): each connection kind's design group, the
  * design's six (the Follow choices of `mock-screens.js`'s graph, its `KINDS`): `pos` "Positions and memberships", `part` "Took part",
@@ -40,6 +41,7 @@ import { CLAIM_KINDS } from "../people/index.mjs";
  *   ment   the weakest ties, a lead and never a finding: `mentioned_together`, a member's `hunch`, `in_tension_with`;
  *   same   a member's claim about whether two records are one person (`same_as`, `not_same_as`, `unsure`);
  *   step_source  (R60) a step backed by a passage (`step_source`): neither "Mentioned together" nor a position, so its own group. */
+/** @type {{[group: string]: string[]}} */
 const GROUP_KINDS = {
   pos: ["proxy_for", "member_of", "overlaps", "owes", "owed_to", "holds_power", "line:part_of", "line:post_in", "line:reports_to",
     "line:oversees", "line:appoints", "line:seat_on", "line:funds", "line:contracts_with", "line:acts_for", "line:responsible_for",
@@ -59,25 +61,33 @@ const GROUP_KINDS = {
   same: ["same_as", "not_same_as", "unsure"],
   step_source: ["step_source"],
 };
+/** @type {Readonly<{[kind: string]: string}>} each connection kind's design group (R59, R60) */
 export const CONNECTION_GROUPS = Object.freeze(Object.fromEntries(
   Object.entries(GROUP_KINDS).flatMap(([group, kinds]) => kinds.map((k) => [k, group]))));
-/** The design's six groups, in the design's order (the Follow choices; R60). */
+/** The design's six groups, in the design's order (the Follow choices; R60).
+ *  @type {readonly string[]} */
 export const CONNECTION_GROUP_NAMES = Object.freeze(["pos", "part", "money", "ment", "same", "step_source"]);
 
 /** A plain word made from a value: `stated_cause` → "stated cause", `procuringEntity` → "procuring entity",
- *  `EventMovedOnline` → "moved online". */
+ *  `EventMovedOnline` → "moved online".
+ *  @param {unknown} v @returns {string} */
 export const plainWord = (v) => String(v).replace(/^Event(?=[A-Z])/, "").replace(/_/g, " ")
   .replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
+/** @param {string} kind @returns {string | null} */
 const registered = (kind) => { const k = kindOf(kind); return k && typeof k.word === "string" && k.word ? k.word : null; };
+/** @param {string} v @returns {VocabularyWord} */
 const provisional = (v) => ({ word: plainWord(v), provisional: true });
 
 /* R62: the design's word for a value, by key (`word`), or null where the list holds no key (the design stream has not given
    one: R39's provisional word then stands). Never a sentence of this module's own. */
+/** @param {string} key @param {Readonly<{[name: string]: unknown}>} [vars] @returns {string | null} */
 const keyed = (key, vars) => (hasWord(key) ? wordByKey(key, vars) : null);
 
-/** `{values, words}` over a list of string values, each word from `wordOf(v)` or provisional. */
+/** `{values, words}` over a list of string values, each word from `wordOf(v)` or provisional.
+ *  @param {readonly string[]} values @param {(v: string) => string | null} [wordOf] @returns {Vocabulary} */
 function vocabulary(values, wordOf = () => null) {
+  /** @type {{[value: string]: VocabularyWord}} */
   const words = {};
   for (const v of values) { const w = wordOf(v); words[v] = w ? { word: w } : provisional(v); }
   return { values, words };
@@ -85,10 +95,13 @@ function vocabulary(values, wordOf = () => null) {
 
 /* The design's keyed words, by vocabulary: `label.<set>.<value>` (DEC-253), a value's spaces written `_` in its key
    (`ex officio` is `ex_officio`, `fee charged` is `fee_charged`). */
+/** @param {unknown} v @returns {string} */
 const slug = (v) => String(v).replace(/ /g, "_");
+/** @param {string} set @returns {(v: unknown) => string | null} */
 const labelWord = (set) => (v) => keyed(`label.${set}.${slug(v)}`);
 
 /* `holds` is registered per capacity (`line:holds:<capacity>`), so the kind alone has no registered word; the design keys it. */
+/** @param {string} k @returns {string | null} */
 const lineKindWord = (k) => {
   const design = labelWord("linekinds")(k);
   if (design) return design;
@@ -99,6 +112,7 @@ const lineKindWord = (k) => {
 /* A connection kind's word: the design's by key where it keys one (a line kind by `label.linekinds.*`, a post held by
    `label.connectionkinds.holds` with its capacity's word, any other by `label.connectionkinds.*`), else the owner's registered
    word (events', people's claims, the kinds the design keys no word of). */
+/** @param {string} kind @param {string} ownerWord @returns {string} */
 const connectionWord = (kind, ownerWord) => {
   const held = /^line:holds:(.+)$/.exec(kind);
   if (held) {
@@ -110,14 +124,17 @@ const connectionWord = (kind, ownerWord) => {
 };
 
 /** R39: the five vocabularies of `events`, which the Durable Object composes (the owner registers at its `start`) and a
- *  Worker isolate cannot. */
+ *  Worker isolate cannot.
+ *  @type {readonly EventsVocabularyKey[]} */
 export const EVENTS_VOCABULARY_KEYS = Object.freeze(["event_kinds", "dated_fact_kinds", "event_statuses", "participant_roles",
   "event_relation_kinds"]);
 
-/** R39: the vocabularies of the composed owners, at the moment of the call; an uncomposed owner's are left out. */
+/** R39: the vocabularies of the composed owners, at the moment of the call; an uncomposed owner's are left out.
+ *  @returns {ComposedVocabularies} */
 export function composedVocabularies() {
   const reg = owners();
   const composed = new Set(reg.map((o) => o.owner));
+  /** @type {ComposedVocabularies} */
   const out = {};
   if (composed.has("events")) {
     out.event_kinds = vocabulary(EVENT_KINDS);
@@ -131,7 +148,10 @@ export function composedVocabularies() {
     out.line_kinds = vocabulary(kinds, lineKindWord);
     out.line_capacities = vocabulary(lineCapacities(), labelWord("linecapacities"));
     /* each kind's own role list, the very array `roles(kind)` answers; a kind that takes none is not listed */
-    const values = {}, words = {};
+    /** @type {{[kind: string]: readonly string[]}} */
+    const values = {};
+    /** @type {{[kind: string]: {[role: string]: VocabularyWord}}} */
+    const words = {};
     for (const k of kinds) {
       const rs = lineRoles(k);
       if (!rs || !rs.length) continue;
@@ -151,7 +171,10 @@ export function composedVocabularies() {
   /* N695 (K1864): each kind carried once, in the others' shape: `values` the kind names in `owners()`'s order, `words`
      each kind's word (R62: by key where the design keys one), class, owner and design group (R59, R60); the registry entries themselves are not carried beside them. */
   if (reg.length) {
-    const values = [], words = {};
+    /** @type {string[]} */
+    const values = [];
+    /** @type {{[kind: string]: {word: string, class: string, owner: string, group: string | null}}} */
+    const words = {};
     for (const o of reg) for (const k of o.kinds) {
       values.push(k.kind);
       words[k.kind] = { word: connectionWord(k.kind, k.word), class: k.class, owner: o.owner, group: CONNECTION_GROUPS[k.kind] ?? null };

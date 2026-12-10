@@ -6,24 +6,40 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { world, step, V } from "./fixture.mjs";
+import { world, step, V, okOf, refusalOf } from "./fixture.mjs";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Script, Step } from "../../../src/wizard-scripts/data.mjs" */
+/** @import { World, WorldOptions } from "./fixture.mjs" */
+
+/** The value, which must be present: the carried data's stated kinds read an index or a find as possibly absent.
+ *  @template T
+ *  @param {T | null | undefined} v
+ *  @param {string} [what]
+ *  @returns {T} */
+const present = (v, what) => { if (v === null || v === undefined) assert.fail(what ?? "expected present"); return v; };
+/** A script's earlier version at `i` (0 its version 1), which must be held.
+ *  @param {Script} e
+ *  @param {number} i */
+const earlierAt = (e, i) => present(present(e.earlier, `${e.name}: earlier`).at(i), `${e.name}: earlier version at ${i}`);
 
 const F = V("frank");
+/** @param {string} f */
 const src = (f) => readFileSync(new URL(`./source/${f}`, import.meta.url), "utf8");
 const REG_FILE = JSON.parse(src("registry.json")), LIB_T48 = JSON.parse(src("library-4664e8efd4.json"));
 const LIB_T47 = JSON.parse(src("library-f90b187c7b.json")), REG_T47 = JSON.parse(src("registry-f90b187c7b.json"));
 const REG_T48 = JSON.parse(src("registry-4664e8efd4.json"));   /* PR #34's registry, as R38 re-took it; R41 re-takes it again (the file `registry.json` is the later) */
 const OWED = /^owed:([a-z][a-z0-9]*)(?:\s+(DEC-\d+|K\d+))?$/;
-const opOf = (a) => (a.status === "owed" ? OWED.exec(a.op)[1] : a.op);
+const opOf = (a) => (a.status === "owed" ? present(OWED.exec(a.op))[1] : a.op);
 /* every op the registry names, owed ones as their op: the member op table once each owed op is declared */
 const ALL_OPS = [...new Set(REG_FILE.screens.flatMap((s) => s.acts.map(opOf)))];
-const by = (n) => wz.CIVICSMITH_LIBRARY.find((e) => e.name === n);
+/** @param {string} n */
+const by = (n) => present(wz.CIVICSMITH_LIBRARY.find((e) => e.name === n), n);
 const UPDATE_OPS = ["updatestart", "updatelater", "updateskip"];
 
 /* A world over the carried registry and library (or `library`), every op declared but those `lacking`, with a front door's
    pointer when one is given. */
+/** @param {{lacking?: readonly string[], library?: ReadonlyArray<Script>, door?: {pointer?: (viewer: string) => unknown, findExisting?: () => unknown}} & WorldOptions} [arg] */
 function real({ lacking = [], library = undefined, door = undefined, ...opts } = {}) {
   const w = world({ register: false, ...opts });
   w.member("frank");
@@ -32,6 +48,7 @@ function real({ lacking = [], library = undefined, door = undefined, ...opts } =
   assert.equal(r.ok, true, JSON.stringify(r));
   return w;
 }
+/** @param {World} w @param {ReadonlyArray<unknown>} steps the request's steps, as a credential would send them */
 const check = (w, steps) => wz.wizardScriptsOps(w.wz, new URL(`https://x/?viewer=${encodeURIComponent(F)}`), { steps }).wizardcheck()
   .refusals.map((x) => [x.code, x.step]);
 const SIXTH = { door: "elsewhere", scripts: [], opens: "elsewhere" };
@@ -65,19 +82,21 @@ test("R37 (T48; N847; DEC-227 (1); K2591, K3190) startFrom's doors end with a si
 });
 
 test("R37 (T48; N847; DEC-227 (4); K3190) the elsewhere route's pointer is the registered door.pointer(viewer)'s answer when that is {places, pointers}: places a list of names ([] when the group follows none), pointers a list of objects passed through as given; controls: a string, a provider that throws, none registered, and any other answer give pointer null", () => {
-  const route = (w, viewer = F) => w.wz.startFrom({ viewer }).routes.find((r) => r.route === "elsewhere");
+  /** @param {World} w @param {string} [viewer] */
+  const route = (w, viewer = F) => present(w.wz.startFrom({ viewer }).routes.find((r) => r.route === "elsewhere"), "the elsewhere route");
   const given = [{ text: "A pointer", kind: "x", nested: { a: 1 } }, { other: true }];
   const w = real({ door: { pointer: (viewer) => ({ places: ["P", "Q"], pointers: given.map((x) => ({ ...x, for: viewer })) }) } });
   assert.deepEqual(route(w), { route: "elsewhere", pointer: { places: ["P", "Q"], pointers: given.map((x) => ({ ...x, for: F })) } }, "as given, each pointer whole");
   assert.deepEqual(route(real({ door: { pointer: () => ({ places: [], pointers: [] }) } })).pointer, { places: [], pointers: [] }, "no place followed: []");
   assert.deepEqual(route(real({ door: { pointer: () => ({ places: ["P"], pointers: [] }) } })).pointer, { places: ["P"], pointers: [] });
   /* the provider is asked as the viewer */
+  /** @type {string[]} */
   const asked = [];
   const x = real({ door: { pointer: (v) => { asked.push(v); return { places: [], pointers: [] }; } } });
   route(x, F); route(x, V("erin"));
   assert.deepEqual(asked, [F, V("erin")]);
   /* the sixth door carries no pointer: the route does */
-  assert.equal("pointer" in w.wz.startFrom({ viewer: F }).doors[5], false);
+  assert.equal("pointer" in present(w.wz.startFrom({ viewer: F }).doors[5], "the sixth door"), false);
   /* controls: anything else is null */
   for (const answer of ["a string, which the old shape accepted", "", 7, true, null, undefined, [], [{ places: [], pointers: [] }], {}, { text: "old shape" },
                         { places: "P", pointers: [] }, { places: ["P"], pointers: "x" }, { places: ["P"] }, { pointers: [] },
@@ -89,20 +108,20 @@ test("R37 (T48; N847; DEC-227 (4); K3190) the elsewhere route's pointer is the r
   assert.equal(route(real({ door: { findExisting: () => [] } })).pointer, null, "a door with no pointer");
   /* the answer is a copy: the provider's lists are not handed on */
   const own = { places: ["P"], pointers: [{ text: "x" }] };
-  const out = route(real({ door: { pointer: () => own } })).pointer;
+  const out = present(route(real({ door: { pointer: () => own } })).pointer, "the pointer");
   assert.notEqual(out.places, own.places);
   assert.deepEqual(out, own);
 });
 
 test("R38 (T48; DEC-226, DEC-227, DEC-218; K2241, K3190, K3192 D1; amends R13, R35; R41) the registry is re-taken at PR #34's merge (4664e8efd4): 67 screens and 329 acts, five owed, and again at the design commit named at T50's START (7be06eb4cb), named as the source: 71 screens and 413 acts, sixteen owed; registeredScreens() lists elsewhere with no act and updates; dash-home is gone; owed acts updatestart, updatelater and updateskip are registered as those ops once declared, updatelater on queue too; controls: not while the op table lacks them, wizardsAt(\"elsewhere\") answers []", () => {
-  assert.deepEqual(wz.SCREEN_REGISTRY_SOURCE, { commit: "b1adf4236d", path: "docs/development/ux-substrate/screens/registry.json",
-                                                sha256: createHash("sha256").update(src("registry.json"), "utf8").digest("hex") });
+  assert.deepEqual(wz.SCREEN_REGISTRY_SOURCE, { commit: "4ff6ca0ed6", path: "docs/development/ux-substrate/screens/registry.json",
+                                                sha256: createHash("sha256").update(src("registry.json")).digest("hex") });
   assert.equal(REG_T48.screens.length, 67);
   assert.equal(REG_T48.screens.reduce((n, s) => n + s.acts.length, 0), 329);
   assert.equal(REG_T48.screens.flatMap((s) => s.acts).filter((a) => a.status === "owed").length, 5, "five owed at PR #34: passwordresetlink and the update acts");
-  assert.equal(wz.SCREEN_REGISTRY.length, 91, "R50: 84 at b1adf4236d");
-  assert.equal(REG_FILE.screens.reduce((n, s) => n + s.acts.length, 0), 656, "R53: the file at b1adf4236d, 92 acts more than R49's 564 (projectjoin, scanmirror, T52's owed acts and DEC-438's five standard acts, less taskresolve on dash-action)");
-  assert.equal(REG_FILE.screens.flatMap((s) => s.acts).filter((a) => a.status === "owed").length, 121, "R52: 121 owed at b1adf4236d");
+  assert.equal(wz.SCREEN_REGISTRY.length, 91, "R50: 84 at 4ff6ca0ed6");
+  assert.equal(REG_FILE.screens.reduce((n, s) => n + s.acts.length, 0), 662, "R53: the file at 4ff6ca0ed6, 98 acts more than R49's 564 (projectjoin, scanmirror, T52's owed acts and DEC-438's five standard acts, less taskresolve on dash-action)");
+  assert.equal(REG_FILE.screens.flatMap((s) => s.acts).filter((a) => a.status === "owed").length, 121, "R52: 121 owed at 4ff6ca0ed6");
   assert.deepEqual(wz.SCREEN_REGISTRY.map((s) => s.id), REG_FILE.screens.map((f) => f.id));
   assert.equal(REG_T48.screens.length - REG_T47.screens.length, 1, "PR #34 has one screen more than PR #33's head");
   assert.deepEqual(REG_FILE.screens.map((s) => s.id).filter((id) => !REG_T48.screens.some((x) => x.id === id)).sort(), ["about-knocker", "actionnew", "aiconnect", "aimine", "aimoments", "aiproject", "aiproviders", "airesults", "aitest", "bias", "contradiction", "counsel", "docket-public", "glossary", "grouprules", "hold", "holdnotice", "leads", "more", "objective", "registers", "teamai", "theme", "watching"], "new since R38 (R41 and R44)");
@@ -114,17 +133,17 @@ test("R38 (T48; DEC-226, DEC-227, DEC-218; K2241, K3190, K3192 D1; amends R13, R
   const reg = new Map(w.wz.registeredScreens().map((s) => [s.id, s.acts]));
   assert.deepEqual(reg.get("elsewhere"), [], "elsewhere: a working frame with no act");
   assert.deepEqual(reg.get("updates"), REG_FILE.screens.find((f) => f.id === "updates").acts.map(opOf), "updates: its acts, once declared, in the file's order (R45: the design adds three declared acts after the update three)");
-  assert.deepEqual(reg.get("updates").slice(0, UPDATE_OPS.length), UPDATE_OPS, "the three update acts lead");
-  assert.ok(reg.get("queue").includes("updatelater"), "queue gains updatelater");
+  assert.deepEqual(present(reg.get("updates")).slice(0, UPDATE_OPS.length), UPDATE_OPS, "the three update acts lead");
+  assert.ok(present(reg.get("queue")).includes("updatelater"), "queue gains updatelater");
   assert.equal(REG_FILE.screens.find((s) => s.id === "elsewhere").acts.length, 0);
   assert.equal(reg.has("dash-home"), false);
   /* control: not registered while the op table lacks them (R13) */
   for (const op of UPDATE_OPS) {
     const lacking = new Map(real({ lacking: [op] }).wz.registeredScreens().map((s) => [s.id, s.acts]));
-    assert.ok(!lacking.get("updates").includes(op), `${op}: not while undeclared`);
-    assert.ok(!lacking.get("queue").includes(op), `${op}: not on queue either`);
+    assert.ok(!present(lacking.get("updates")).includes(op), `${op}: not while undeclared`);
+    assert.ok(!present(lacking.get("queue")).includes(op), `${op}: not on queue either`);
   }
-  assert.deepEqual(real({ lacking: UPDATE_OPS }).wz.registeredScreens().find((s) => s.id === "updates").acts, REG_FILE.screens.find((f) => f.id === "updates").acts.filter((a) => a.status !== "owed").map((a) => a.op), "only the update three are lacking: the declared acts the design added (R45) stay");
+  assert.deepEqual(present(real({ lacking: UPDATE_OPS }).wz.registeredScreens().find((s) => s.id === "updates")).acts, REG_FILE.screens.find((f) => f.id === "updates").acts.filter((a) => a.status !== "owed").map((a) => a.op), "only the update three are lacking: the declared acts the design added (R45) stay");
   /* the order of queue's acts is the file's, updatelater at its place */
   const q = REG_FILE.screens.find((s) => s.id === "queue").acts.map(opOf);
   assert.deepEqual(reg.get("queue"), q);
@@ -138,16 +157,16 @@ test("R38 (T48; DEC-226, DEC-227, DEC-218; K2241, K3190, K3192 D1; amends R13, R
 test("R38 (T48; DEC-226 (5), DEC-220, DEC-221; K2241, K3192 D1) the library is re-taken at PR #34's merge: Update your group's Civicsmith (since renamed Update your team's Civicsmith and re-taken, R42) is carried at version 1, required false, approved by BOB under K2241 and authored by the Civicsmith library, its step on owed:updatestart carrying updatestart and passing R12 once that op is declared (withheld until then, K1883); Set up and claim gains version 4 (step 3 with no act) and Start and send version 3 (DEC-221's spelling), each approved by BOB, the earlier updated; every other script keeps its version", () => {
   const BOB = { by: "BOB", at: "2026-10-14", ruling: "K2241" };
   assert.deepEqual(wz.CIVICSMITH_LIBRARY_ADOPTED_SOURCES.at(-5), { commit: "4664e8efd4", path: "docs/development/ux-substrate/screens/library.json",
-                                                                   sha256: createHash("sha256").update(src("library-4664e8efd4.json"), "utf8").digest("hex") });
+                                                                   sha256: createHash("sha256").update(src("library-4664e8efd4.json")).digest("hex") });
   assert.equal(wz.CIVICSMITH_LIBRARY.length, 23);
   const file = LIB_T48.scripts.find((s) => s.name === "Update your group's Civicsmith");
   const u = by(word("wizard.WIZ-7de505135a9ecd4f.name"));
   /* version 1, as R38 carried it from 4664e8efd4 and kept whole since (R42's re-take made version 2 of it) */
-  const u1 = { version: 1, ...u.earlier[0] };
+  const u1 = earlierAt(u, 0);
   assert.deepEqual([u.id, u.start, u.origin, u.scope, u.required, u.version, u.author, u.approved, u.source],
                    [file.id, "updates", "civicsmith", "group", false, 2, "civicsmith", { by: "BOB", at: "2026-10-17", ruling: "K2241" }, "2a64c5ae77"]);
   assert.deepEqual([u1.version, u1.author, u1.approved, u1.source], [1, "civicsmith", BOB, "4664e8efd4"]);
-  assert.deepEqual(u1.steps.map((t) => [t.screen, t.act]), file.versions[0].steps.map((t) => [t.screen, OWED.test(t.act ?? "") ? OWED.exec(t.act)[1] : t.act]));
+  assert.deepEqual(u1.steps.map((t) => [t.screen, t.act]), file.versions[0].steps.map((t) => [t.screen, OWED.test(t.act ?? "") ? present(OWED.exec(t.act))[1] : t.act]));
   assert.ok(file.versions[0].steps.some((t) => /^owed:updatestart/.test(t.act ?? "")), "the file marks the step owed");
   assert.deepEqual(u1.steps.map((t) => t.act), [null, "updatestart", "bootstrap"]);
   assert.deepEqual(u.steps.map((t) => t.act), [null, "updatestart", "bootstrap"], "version 2 walks the same acts");
@@ -166,32 +185,35 @@ test("R38 (T48; DEC-226 (5), DEC-220, DEC-221; K2241, K3192 D1) the library is r
   assert.deepEqual(wz.requiredFailures({ screens: wz.SCREEN_REGISTRY, ops: ALL_OPS, machineRefused: ["publish"], machineDrafts: [],
                                          irreversible: ["publish", "publishat", "publishatmove"], library: wz.CIVICSMITH_LIBRARY }), [], "the required flows pass");
   /* every write refused as R9 says */
-  assert.equal(w.wz.wizardRetire({ script: u.id, reason: "r", by: F, viewer: F }).code, "WIZARD_NOT_THE_GROUPS");
+  assert.equal(refusalOf(w.wz.wizardRetire({ script: u.id, reason: "r", by: F, viewer: F })).code, "WIZARD_NOT_THE_GROUPS");
   /* Set up and claim version 4: step 3 with no act, the self-test within install (DEC-220) */
   const setup = by(word("wizard.WIZ-c887066cc553dd41.name"));
   const f4 = LIB_T48.scripts.find((s) => s.name === word("wizard.WIZ-c887066cc553dd41.name"));
-  const v4 = { version: 4, ...setup.earlier[3] };   /* R38's version, kept whole under R42's version 5 */
+  const v4 = earlierAt(setup, 3);   /* R38's version, kept whole under R42's version 5 */
   assert.deepEqual([setup.id, setup.name, setup.start, setup.required, v4.version, v4.source, v4.approved], [f4.id, f4.name, f4.start, true, 4, "4664e8efd4", BOB]);
-  assert.deepEqual(setup.earlier.map((v) => v.version), [1, 2, 3, 4]);
-  assert.deepEqual([v4.steps[2].screen, v4.steps[2].act], ["install", null], "step 3 names no act");
-  assert.deepEqual([setup.steps[2].screen, setup.steps[2].act], ["install", null], "and so does version 5's");
-  assert.equal(setup.earlier[2].steps[2].act, "selftest", "control: version 3's step 3 named the self-test act, which install no longer lists");
+  assert.deepEqual(present(setup.earlier).map((v) => v.version), [1, 2, 3, 4]);
+  assert.deepEqual([present(v4.steps[2]).screen, present(v4.steps[2]).act], ["install", null], "step 3 names no act");
+  assert.deepEqual([present(setup.steps[2]).screen, present(setup.steps[2]).act], ["install", null], "and so does version 5's");
+  assert.equal(present(earlierAt(setup, 2).steps[2]).act, "selftest", "control: version 3's step 3 named the self-test act, which install no longer lists");
   assert.equal(REG_FILE.screens.find((s) => s.id === "install").acts.some((a) => a.op === "selftest"), false);
-  assert.deepEqual(v4.steps.filter((_, i) => i !== 2), setup.earlier[2].steps.filter((_, i) => i !== 2), "no other step changed");
+  assert.deepEqual(v4.steps.filter((_, i) => i !== 2), earlierAt(setup, 2).steps.filter((_, i) => i !== 2), "no other step changed");
   /* Start and send version 3: DEC-221's spelling */
   const send = by(word("wizard.WIZ-a8c349d7d71b6bb0.name"));
-  const s3 = { version: 3, ...send.earlier[2] };   /* R38's version, kept whole under R42's version 4 */
+  const s3 = earlierAt(send, 2);   /* R38's version, kept whole under R42's version 4 */
   assert.deepEqual([s3.version, s3.source, s3.approved, send.required], [3, "4664e8efd4", BOB, false]);
-  assert.deepEqual(send.earlier.map((v) => v.version), [1, 2, 3]);
+  assert.deepEqual(present(send.earlier).map((v) => v.version), [1, 2, 3]);
+  /** @param {ReadonlyArray<Step>} steps */
   const text = (steps) => steps.map((t) => `${t.what} ${t.why}`).join(" ");
   assert.ok(/labeled/.test(text(s3.steps)) && !/labelled/.test(text(s3.steps)), "labeled");
-  assert.ok(/labelled/.test(text(send.earlier[1].steps)), "control: version 2 said labelled, and stays as it was");
-  assert.deepEqual(s3.steps.map((t) => t.act), send.earlier[1].steps.map((t) => t.act));
+  assert.ok(/labelled/.test(text(earlierAt(send, 1).steps)), "control: version 2 said labelled, and stays as it was");
+  assert.deepEqual(s3.steps.map((t) => t.act), earlierAt(send, 1).steps.map((t) => t.act));
   /* each: the earlier versions updated, naming their successors, readable and not offered */
-  for (const [e, screen] of [[setup, "install"], [send, "plan"]]) {
+  /** @type {Array<[Script, string]>} */
+  const started = [[setup, "install"], [send, "plan"]];
+  for (const [e, screen] of started) {
     assert.deepEqual(w.wz.wizardsAt({ screen, viewer: F }).scripts.filter((s) => s.id === e.id).map((s) => s.version), [`${e.id}@${e.version}`], e.name);
     for (let n = 1; n < e.version; n++) {
-      const r = w.wz.wizardRead({ script: e.id, version: `${e.id}@${n}`, viewer: F });
+      const r = okOf(w.wz.wizardRead({ script: e.id, version: `${e.id}@${n}`, viewer: F }));
       assert.deepEqual([r.version.state, r.version.updated_by, r.offered], ["updated", `${e.id}@${n + 1}`, false], `${e.name} v${n}`);
     }
   }

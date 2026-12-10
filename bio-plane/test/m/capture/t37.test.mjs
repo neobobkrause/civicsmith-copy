@@ -7,23 +7,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket, network } from "./fixture.mjs";
 import { captureOf, SUBRESOURCE_STAGGER_SETTING } from "../../../src/capture/index.mjs";
+/** @import { CaptureOptions, CaptureContext } from "../../../src/capture/index.mjs" */
+/** @import { AcquireOpts, AnswerValue, AnswerRecord, ReputationScanner, ReputationReply } from "../../../src/acquisition/index.mjs" */
+/** @typedef {ReputationScanner & {asked: {url: string, body: unknown}[]}} FakeScanner */
+/** @typedef {{[url: string]: () => Response}} Routes */
 
 /* A Capture made through `captureOf` over a fresh fixture's storage (its tables migrated, its stand-ins handed in). */
+/** @param {CaptureOptions} [opts] */
 function world(opts = {}) {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   f.core.setSetting(SUBRESOURCE_STAGGER_SETTING, 0, "member:admin");
+  /** @type {CaptureContext} */
   const ctx = { storage: f.s };
-  const c = captureOf(ctx, { record: f.core, provenance: f.c.provenance, governor: f.c.governor, credentials: f.c.credentials, ...opts });
+  /** @type {CaptureOptions} */
+  const given = { record: f.core, provenance: f.c.provenance, governor: f.c.governor, credentials: f.c.credentials };
+  const c = captureOf(ctx, { ...given, ...opts });
   return { ...f, ctx, c };
 }
 /* A stand-in for the `FILE_SCANNER` binding: answers `POST /provider/reputation` (file-scanner R25), recording each ask. */
+/** @param {ReputationReply} [answer] @returns {FakeScanner} */
 function scanner(answer = { ok: true, listed: true, categories: ["phishing"] }) {
+  /** @type {{url: string, body: unknown}[]} */
   const asked = [];
-  return { asked, fetch: async (url, init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(answer); } };
+  return { asked, fetch: async (url, init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return { json: async () => answer }; } };
 }
+/** An answer's member that is an object, as the act answers it. @param {AnswerValue} v @returns {AnswerRecord} */
+const record = (v) => { assert.ok(typeof v === "object" && v !== null && !Array.isArray(v)); return v; };
+/** @param {string | number} n */
 const spec = (n) => ({ tool_id: `urlhaus-${n}`, kind: "url_reputation", handling: "local" });
+/** @param {string} body */
 const page = (body) => new Response(`<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`,
                                     { headers: { "content-type": "text/html; charset=utf-8" } });
+/** @type {AcquireOpts} */
 const opts = { cls: "member", member: true, sessMember: "m1", storeName: "bio" };
 
 test("R73 (T37): with no reader or binding handed in, `reputation()` answers null and `fileScanner` is null", () => {
@@ -46,8 +61,10 @@ test("R73 (T37): `reputation()` calls the reader at each call and answers what i
   assert.deepEqual(c.reputation(), spec(2), "read again at the next call, never a value kept from the first");
   mode = "promise";
   const p = c.reputation();
+  /* the same answer, kept apart from the narrowing below so that it is awaited as the unknown it is */
+  const answered = p;
   assert.ok(p instanceof Promise, "a promise is answered as the reader answers it, for acquisition to await");
-  assert.deepEqual(await p, spec(3));
+  assert.deepEqual(await answered, spec(3));
   mode = "null";
   assert.equal(c.reputation(), null);
   mode = "throw";
@@ -100,6 +117,7 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
   let calls = 0;
   const fs = scanner();
   captureOf(w.ctx, { reputation: () => spec(++calls), fileScanner: fs });
+  /** @type {Routes} */
   const routes = { "https://s.example/a": () => page("<p>a</p>"), "https://s.example/b": () => page("<p>b</p>") };
   const n = network(routes);
   try {
@@ -107,12 +125,17 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
     const b = await w.c.acquire({ locator: "https://s.example/b" }, opts);
     assert.deepEqual([a.status, b.status], [200, 200]);
     assert.equal(calls, 2, "the reader was read once at each acquisition, never once at start");
-    assert.deepEqual(fs.asked.map((x) => [x.url, x.body.address, x.body.tool]),
+    assert.deepEqual(fs.asked.map((x) => {
+                       const sent = x.body;
+                       assert.ok(typeof sent === "object" && sent !== null && "address" in sent && "tool" in sent);
+                       return [x.url, sent.address, sent.tool];
+                     }),
                      [["https://file-scanner/provider/reputation", "https://s.example/a", spec(1)],
                       ["https://file-scanner/provider/reputation", "https://s.example/b", spec(2)]],
                      "each lookup carries that acquisition's spec, through the binding handed in");
-    assert.deepEqual([a.body.reputation.tool, a.body.reputation.listed, a.body.reputation.categories], ["urlhaus-1", true, ["phishing"]]);
-    assert.deepEqual([b.body.reputation.tool, b.body.reputation.listed], ["urlhaus-2", true]);
+    const aRep = record(a.body.reputation), bRep = record(b.body.reputation);
+    assert.deepEqual([aRep.tool, aRep.listed, aRep.categories], ["urlhaus-1", true, ["phishing"]]);
+    assert.deepEqual([bRep.tool, bRep.listed], ["urlhaus-2", true]);
   } finally { n.restore(); }
   /* with no reader handed in, the acquisition records no tool, never `listed: false` */
   const v = world();
@@ -120,6 +143,7 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
   try {
     const r = await v.c.acquire({ locator: "https://s.example/a" }, opts);
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.reputation.tool, r.body.reputation.listed, r.body.reputation.unanswered], [null, null, "NO_TOOL"]);
+    const rRep = record(r.body.reputation);
+    assert.deepEqual([rRep.tool, rRep.listed, rRep.unanswered], [null, null, "NO_TOOL"]);
   } finally { m.restore(); }
 });

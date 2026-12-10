@@ -127,6 +127,181 @@ import { PUBLISH_ACT_CHECKS, CASE_DERIVATION_CHECKS } from "./checks.mjs";
 import { searchedSection } from "./searched.mjs";
 import { caseDocumentText, CEREMONY_HIGHLIGHT_SENTENCE } from "./document.mjs";
 
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext, ViewerGate } from "../membership/index.mjs" */
+/** @import { ObservationLog, Storage as LogStorage } from "../observation-log/index.mjs" */
+/** @import { ProvenanceService, Storage as ProvenanceStorage } from "../provenance/index.mjs" */
+/** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { BiasService, BiasHost, ManifestStatement } from "../bias/index.mjs" */
+/** @import { Reevaluation, ReevaluationHost, RaiseAnswer } from "../reevaluation/index.mjs" */
+/** @import { Publication, PublicationHost } from "../publication/index.mjs" */
+/** @import { ProjectRoster } from "../project-roster/index.mjs" */
+/** @import { PublishSchedule, ScheduleHost } from "../publish-schedule/index.mjs" */
+/** @import { CaseTensions, CaseTensionsHost, AttributionStatement } from "../case-tensions/index.mjs" */
+/** @import { CaseCarriage, CarriageHost } from "../case-carriage/index.mjs" */
+/** @import { Ratification, RatificationHost, RecordedConclusion, PinningRecord, ApprovalsInForce, PreflightAnswer, PreflightRefusal,
+ *    PublishAtOffer } from "../ratification/index.mjs" */
+/** @import { NetworkNotices, NoticesHost } from "../network-notices/index.mjs" */
+/** @import { CaseAccount, CaseAccountHost, Drafted } from "../case-account/index.mjs" */
+/** @import { CaseInputs, CaseInputsHost, MinutesRow, SourceUnread, CarriedOutcome } from "../case-inputs/index.mjs" */
+/** @import { SearchedComputed, SearchedLevelGiven } from "./searched.mjs" */
+/** @import { FrozenMember, CaseCitation } from "./document.mjs" */
+/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
+/** @import { Workbooks, WorkbooksHost } from "../workbooks/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { CaseDisclosures, DisclosuresHost, Cell } from "../case-disclosures/index.mjs" */
+/** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { StandardsRefusal } from "../case-checker/standards.mjs" */
+/** @import { ReadAnswer, RecomputeAnswer } from "../calculations/index.mjs" */
+/** @import { CheckRow, ActCode, DerivationCode } from "./checks.mjs" */
+/** @import { Capture, CaptureContext } from "../capture/index.mjs" */
+
+/* ---- the kinds this module takes, holds and answers ---- */
+
+/** The storage this module reads its read contracts from: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} AuthoringStorage */
+/** The host one instance is made for (K61): every module reached on the same host takes it, so it is the host each of
+ *  their factories states. @typedef {RecordContext & StoreContext & {storage: LogStorage} & {storage: ProvenanceStorage}
+ *  & InquiryHost & BasisVersionsHost & LegEarningHost & BiasHost & ReevaluationHost & PublicationHost & ScheduleHost
+ *  & RatificationHost & CaseAccountHost & CaseInputsHost & NoticesHost & DisclosuresHost & CalcHost & WorkbooksHost
+ *  & CarriageHost & CaseTensionsHost & CaptureContext & {storage: AuthoringStorage}} AuthoringHost */
+/** The clock for the instants this module writes: an ISO instant at the precision named ("second", "millisecond").
+ *  @typedef {(precision: string) => string} Clock */
+/** The modules an instance reaches, each its factory's on the same host unless given (a test passes its own); each is
+ *  only read. Absent, `storage` is the host's, `record` is `recordOf(host)`, `membership` is `membershipOf(host, {record})`
+ *  and `now` the wall clock.
+ *  @typedef {{readonly storage?: AuthoringStorage | null, readonly record?: RecordCore | null,
+ *    readonly membership?: Membership | null, readonly inquiry?: Inquiry | null,
+ *    readonly basisVersions?: BasisVersions | null, readonly strength?: Strength | null,
+ *    readonly bias?: BiasService | null, readonly observations?: ObservationLog | null,
+ *    readonly reevaluation?: Reevaluation | null, readonly publication?: Publication | null,
+ *    readonly publishSchedule?: PublishSchedule | null, readonly ratification?: Ratification | null,
+ *    readonly account?: CaseAccount | null, readonly inputs?: CaseInputs | null,
+ *    readonly networkNotices?: NetworkNotices | null, readonly disclosures?: CaseDisclosures | null,
+ *    readonly calculations?: Calculations | null, readonly workbooks?: Workbooks | null,
+ *    readonly events?: Events | null, readonly caseTensions?: CaseTensions | null,
+ *    readonly projectRoster?: ProjectRoster | null, readonly caseCarriage?: CaseCarriage | null,
+ *    readonly now?: Clock | null}} AuthoringDeps */
+/** What the constructor is made with: the deps, the storage, record-core and membership, and the host the rest are
+ *  reached on. @typedef {AuthoringDeps & {storage: AuthoringStorage, record: RecordCore, membership: Membership,
+ *  host?: AuthoringHost | null}} AuthoringParts */
+/** Who reads: the control plane's stamp, or null for none. @typedef {string | null} Viewer */
+/** R34: the pre-flight's viewer when the door stamps an agent's credential beside it (N435): the stamp and the credential.
+ *  @typedef {{stamp?: Viewer, aiCred?: unknown}} StampedViewer */
+/** R1–R18, R65: `op=publish`'s arguments as a caller hands them in (or a draft's `params` supply them, R78), each judged
+ *  here; any other field is refused `CASE_FIELD_NOT_ALLOWED` (R65).
+ *  @typedef {{readonly [field: string]: unknown, target?: unknown, targets?: unknown, caseId?: unknown, newCase?: unknown,
+ *    scope?: unknown, statement?: unknown, excluded?: unknown, subjectPosition?: unknown, subjectJustification?: unknown,
+ *    biasAcknowledgement?: unknown, project?: unknown, roles?: unknown, draft?: unknown, tensionsDisclosed?: unknown,
+ *    selfAttested?: unknown, flagsDisclosed?: unknown, calculationsDisclosed?: unknown, peopleBases?: unknown,
+ *    tieAttested?: unknown, whatChanged?: unknown, account?: unknown, accountDraft?: unknown, statementCites?: unknown,
+ *    reviewComments?: unknown, author?: unknown}} ArgsGiven */
+/** R1–R18: what `op=publish` is handed; `viewer` is the control plane's stamp. @typedef {ArgsGiven & {viewer?: Viewer | undefined}} PublishArgs */
+/** R34, R56: what the pre-flight and the gather are handed; `viewer` is the stamp, or the stamp with an agent's credential.
+ *  @typedef {ArgsGiven & {viewer?: Viewer | StampedViewer | undefined}} PreflightArgs */
+/** R56: a calculation or a recompute that could not be read, as the gather carries it. @typedef {{ok: false, reason: string, detail: string}} CalcUnread */
+/** R56: one calculation a chain reaches, the members reaching it, and what `calculations` answered of it.
+ *  @typedef {{calc: string, members: string[], read: ReadAnswer | CalcUnread | null, recomputed: RecomputeAnswer | CalcUnread | null}} CalcFact */
+/** R56: one workbook among the captures the members rest on, and what `workbooks` answered of it (an object, as it states).
+ *  @typedef {{capture: string, members: string[], read: object}} WorkbookFact */
+/** R56: what the gather hands the act. @typedef {{calculations: CalcFact[], workbooks: WorkbookFact[]}} CalcFacts */
+/** R56: a calculation's or a workbook's state at this act. @typedef {"agrees" | "differs" | "unbound" | "not_recomputed"} RecomputeState */
+/** R56: what a `calculations:` row states of what was read, as `calculations` and `workbooks` answer it.
+ *  @typedef {{recipe: unknown, inputs: {name: unknown, sha256: string | null}[], method_version: string | null,
+ *    results: unknown, result_key: unknown}} CalcRowFacts */
+/** R56: one `calculations:` row (case-grammar R18), with its state and the owner's words where a disclosure was needed.
+ *  @typedef {CalcRowFacts & {calc: string, recompute: RecomputeState, disclosed: string | null}} CalcRow */
+/** R87: the basis version a member's project stands on, by name and the SHA-256 of its composition.
+ *  @typedef {{name: string, identity: string}} BasisVersionNamed */
+/** R4: a member judged and prepared: its id, its `bundles` row, its pinned bytes' front matter, its pin (R13), the
+ *  conclusion it rests on (ratification R1), what already records that conclusion (R8), the case its unsigned preparation
+ *  names (R7) and its project's basis version (R87).
+ *  @typedef {{id: string, b: Row, fm: FrontMap, bundleSha: string | null, conclusion: RecordedConclusion,
+ *    warrant: {same: PinningRecord[], pinned: PinningRecord[]} | null, preparedIn: string | null,
+ *    basisVersion: BasisVersionNamed | null}} PreparedMember */
+/** R5: a member and the designation the publisher authored. @typedef {{target: string, role: string}} RoleRow */
+/** R55: the authored parts a person may be named in: the four statements and the scope, the exclusions and the account's
+ *  sentences, each read as handed. @typedef {Readonly<{statement: string, scope: string, justification: string, bias: string,
+ *  excluded: readonly unknown[], account: readonly unknown[]}>} Authored */
+/** R55 (`case-disclosures` R24): a part of the case that may name a person: where it is, and the entity ids it holds, the
+ *  event it lists or the money fact it cites. @typedef {{place: string, where: unknown, people?: string[], event?: unknown,
+ *  fact?: unknown}} PersonPart */
+/** R57: one item of the timeline (case-grammar R20), in its lane and order, with its source.
+ *  @typedef {{lane: "they_did" | "we_did", ord: number, when: string, label: unknown, ref: unknown, source: unknown}} TimelineItem */
+/** R57: the timeline as read: the set asked, its rows, the counts left out and withheld, the lanes cut, and why it was
+ *  not read. @typedef {{set: string[], rows: TimelineItem[], left_out: number, withheld: number, cut: string[],
+ *  unread: string | null}} TimelineRead */
+/** R14: an exclusion as the act reads it. @typedef {{target: string | null, description: string, reason: string}} ExclusionRow */
+/** D-84: the bias manifest in force, stamped by the plane and frozen (R14), as this act writes it.
+ *  @typedef {{in_force: boolean | null, scope: string, scope_id: string, statements_sha: string | null,
+ *    bundles: {bundle_id: string, revision: string, scope: string}[], lock_violations: number, stated: string,
+ *    pins_proposed: {bundle_id: string, revision: string, scope: string, pinned_state: string | null}[]}} FrozenManifest */
+/** R68: the approvals held for the document's approval digest, as `ratification.approvalsInForce` answers them, or why
+ *  not read. @typedef {{ok: true, rule: {approvers: (string | null)[] | undefined} | null,
+ *  approvals: {by: string | null, at: string | null}[], missing: (string | null)[]}
+ *  | {ok: false, reason: "APPROVALS_UNREAD", rule: null, approvals: never[], missing: never[]}} ApprovalsHeld */
+/** R34: a member's own edition as step five lists it. @typedef {{target: string, edition: unknown, crossed: boolean}} MemberEdition */
+/** R15: the re-evaluation a new member edition raises (`reevaluation.raise`), or, in the pre-flight's run, what it would.
+ *  @typedef {RaiseAnswer | {source: string, edition: number | undefined, raised_when: string}} Raised */
+/** R34: what the act read, for the pre-flight's steps; each value read as it was read, a provider's answer that states no
+ *  kind of its own (`case-disclosures`' rows and judgments, `case-account`'s judgment) carried unstated.
+ *  @typedef {{openRequestsAt?: OpenRequestsAt, account?: unknown, accountDraft?: Drafted, outcomes?: CarriedOutcome[],
+ *    approvals?: ApprovalsHeld & {digest: string}, workingOn?: string | null, excluded?: ExclusionRow[],
+ *    searched?: SearchedComputed, manifest?: FrozenManifest, bias?: string, captures?: unknown, sources?: unknown,
+ *    materials?: unknown, accepted?: unknown, flags?: unknown, tensions?: unknown, memberEditions?: MemberEdition[]}} Seen */
+/** B10 (C40): a capture the case rests on that is not co-attested, who captured it and the findings resting on it, with
+ *  the facts its row carries, each as `case-disclosures` answers it.
+ *  @typedef {{capture: unknown, by: string | null, findings: unknown[], timestamp_at: unknown, co_archive: unknown,
+ *    missing: unknown, late: boolean, timestamp_late: boolean, late_words: unknown}} NotCoAttested */
+/** R34: ratification R18 over the text the act would store: its list and "Publish at…" offer when reached, else why not.
+ *  @typedef {{reached: true, refusals: PreflightRefusal[], publish_at: PublishAtOffer | null, why?: undefined}
+ *    | {reached: false, refusals: {ok: false, reason: string, detail: string}[], why: string, publish_at?: undefined}} RatifyRead */
+/** R34: how the act is run: by the pre-flight (`preflight`, raising nothing), what it read (`seen`), and the gather's facts.
+ *  @typedef {{preflight?: boolean, seen?: Seen, calculationFacts?: CalcFacts | null}} PublishRun */
+/** R34 (`case-inputs` R8, R19): the case R7 resolved and the members at the bytes R13 pins, for the sign step.
+ *  @typedef {{case: string, members: {bundle_id: string, version_sha: string | null}[]}} OpenRequestsAt */
+/** A refusal with a catalogue row (DEC-49): `reason` and `code` the same, the row's `check` and `translation`.
+ *  @template {string} K @typedef {{ok: false, reason: K, code: K, check: string, translation: string}} RowRefusal */
+
+/** Any value's members, read by name: what each key holds, unknown until read. @typedef {{readonly [key: string]: unknown}} Members */
+/** A list whose items are unknown until read. @typedef {readonly unknown[]} List */
+/* The shapes this module reads a handed-in value into (ARCH: unknown values a module reads from its own channel, case
+   4), told apart exactly as the code always did. */
+/** `x && typeof x === "object" && !Array.isArray(x)`: an object that is not a list. @param {unknown} x @returns {x is Members} */
+const isRecord = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/** `x && typeof x === "object"`: an object. @param {unknown} x @returns {x is Members} */
+const isObject = (x) => !!x && typeof x === "object";
+/** `x && x.m`: a value whose members are read only when it is truthy. @param {unknown} x @returns {x is Members} */
+const truthy = (x) => !!x;
+/** `Array.isArray`. @param {unknown} x @returns {x is List} */
+const isList = (x) => Array.isArray(x);
+/* A value handed on or read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"); each use names the provider it waits on. */
+/** @param v */
+const unstated = (v) => v;
+/* publication R40's `case_id` columns, read back through this module's own SQL as the text they hold. */
+/** @param {readonly Row[]} rs @returns {string[]} */
+const caseIdsOf = (rs) => rs.map((r) => /** @type {string} publication R40's `case_id`, a text column */ (r.case_id));
+/** R55: the owner's words for a disclosed candidate, `byCandidate.get(candidate).words`, failing as reading `words` of a
+ *  candidate not listed does. @param {ReadonlyMap<string, {readonly words: string | null}>} byCandidate
+ *  @param {string} candidate @returns {string | null} */
+const wordsOf = (byCandidate, candidate) => {
+  const listed = byCandidate.get(candidate);
+  if (listed === undefined) throw new TypeError("Cannot read properties of undefined (reading 'words')");
+  return listed.words;
+};
+/** A list's first entry, read only once its length is known to be more than none (`list[0]` after `list.length`).
+ *  @template T @param {readonly T[]} list @returns {T} */
+function firstOf(list) {
+  for (const x of list) return x;
+  throw new RangeError("firstOf: an empty list");
+}
+/* A thrown value's `message`, where it has one, else undefined (a value this module's own code caught, ARCH case 2). */
+/** @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function") && "message" in e ? e.message : undefined);
+
 export { PUBLISH_ACT_CHECKS, CASE_DERIVATION_CHECKS } from "./checks.mjs";
 export { searchedSection, SEARCHED_LEVEL_OUTCOMES } from "./searched.mjs";
 export { caseDocumentText, fmSafe, CASE_CITATION_WORDS, CEREMONY_HIGHLIGHT_SENTENCE, CALCULATION_STATE_WORDS,
@@ -193,28 +368,45 @@ export const DRAFT_FIELDS = Object.freeze([...new Set([...AUTHORED_FIELDS, ...AC
 /** R78: the pairs of `DRAFT_FIELDS` that state one thing between them (the roster; the case's identity), so a call that
  *  sends either keeps the draft's other out, rather than a call and a draft each naming a half. */
 const DRAFT_PAIRS = Object.freeze([["targets", "target"], ["caseId", "newCase"]]);
+/** The one spelling of a handed-in value as text, trimmed (absent is ""). @param {unknown} v @returns {string} */
 const str = (v) => String(v ?? "").trim();
 /** R56: what a `calculations:` row's `disclosed` states when the publisher listed a calculation that needed disclosure
  *  and gave no words of their own (case-grammar R18: null would read as "none was needed"). */
 export const DISCLOSED_WITHOUT_WORDS = word("case-authoring.disclosed_without_words");
 /* R56 (N596; calculations R9): a `calculations:` row's inputs, each `{name, sha256}` as `read` states it in
-   `calculation.inputs` (`sha`, the lowercase hex SHA-256 of the input's canonical bytes), null where it states none. */
-const inputsHashed = (r) => (r.calculation && Array.isArray(r.calculation.inputs) ? r.calculation.inputs : [])
-  .filter((x) => x && typeof x === "object")
+   `calculation.inputs` (`sha`, the lowercase hex SHA-256 of the input's canonical bytes), null where it states none.
+   `calculations` states no kind for `calculation.inputs`, so each is read here member by member. */
+/** @param {{readonly inputs: unknown} | null | undefined} calculation `read`'s `calculation`
+ *  @returns {{name: unknown, sha256: string | null}[]} */
+const inputsHashed = (calculation) => (calculation && isList(calculation.inputs) ? calculation.inputs : [])
+  .filter(isObject)
   .map((x) => ({ name: x.name ?? null, sha256: typeof x.sha === "string" ? x.sha : null }));
+/** The object type an id names by its prefix, as record-grammar's table spells it, normalized (a `split` always has a
+ *  first part). @param {string} t @returns {string | undefined} */
+const kindOfId = (t) => normalizeType(OBJECT_TYPES[t.split("-")[0] ?? ""]);
 /** R56: how deep a member's chain is followed through inquiry legs to the calculations it reaches. */
 const CHAIN_DEPTH_MAX = 16;
 /** R55 (case-disclosures R24): an entity id in an authored sentence, record-grammar's one spelling of it. */
 const ENTITY_ID = idPattern("ENT");
+/** `ENTITY_ID.test(t)`, failing as reading `test` of a null pattern does. @param {string} t @returns {boolean} */
+const isEntityId = (t) => {
+  if (ENTITY_ID === null) throw new TypeError("Cannot read properties of null (reading 'test')");
+  return ENTITY_ID.test(t);
+};
 /* R60 (N717; case-grammar R22): the `subject_entity` a member's pinned bytes state, or null when they state none (an
    inquiry's own gate admits only an entity id there, inquiry-grammar's C-2.8). */
-const subjectStated = (fm) => (fm && typeof fm.subject_entity === "string" && ENTITY_ID.test(fm.subject_entity.trim())
-  ? fm.subject_entity.trim() : null);
+/** @param {FrontMap} fm @returns {string | null} */
+const subjectStated = (fm) => {
+  const s = fm && fm.subject_entity;
+  return fm && typeof s === "string" && isEntityId(s.trim()) ? s.trim() : null;
+};
 /* R55 (case-disclosures R27): the signer's attestation of no undeclared tie is the act's own: `tieAttested: true` from the
    publishing owner, stamped with the author and the act's instant (R25), never a body's names or times. */
+/** @param {string} who @param {unknown} tieAttested @param {string} at @returns {{signer: string, at: string}[] | null} */
 const attestedBy = (who, tieAttested, at) => (tieAttested === true ? [{ signer: who, at }] : null);
 /** R61: each of `case-checker` R21's refusals, named to the publisher in one sentence: the words are setup-words'
- *  `case-authoring.text.*` rows, read by key with the refusal's own fields as their fills (K3912; no English here). */
+ *  `case-authoring.text.*` rows, read by key with the refusal's own fields as their fills (K3912; no English here).
+ *  @param {StandardsRefusal} r @returns {string} */
 function standardsUseWords(r) {
   switch (r && r.code) {
     case "COPYRIGHTED_TEXT_CARRIED":
@@ -228,14 +420,16 @@ function standardsUseWords(r) {
   }
 }
 /* R3's set: `targets` as a list, a comma-separated string, or the one `target`. */
-const membersOf = (targets, target) => [...new Set((Array.isArray(targets) ? targets
+/** @param {unknown} targets @param {unknown} target @returns {string[]} */
+const membersOf = (targets, target) => [...new Set((isList(targets) ? targets
   : typeof targets === "string" && targets.trim() ? targets.split(",") : target ? [target] : [])
   .map((x) => str(x)).filter(Boolean))];
 /* R57: an item's `when` as events holds it (case-grammar R20): its value, which carries its precision; `undetermined`
    with its bounds; or `nowhere`. No zone is written (R30). */
+/** @param {unknown} when @param {unknown} why @returns {string} */
 function whenWords(when, why) {
-  if (when && typeof when === "object" && when.value != null) return String(when.value);
-  if (when === "undetermined" || why) return when && when.start ? `undetermined ${when.start}..${when.end}` : "undetermined";
+  if (isObject(when) && when.value != null) return String(when.value);
+  if (when === "undetermined" || why) return truthy(when) && when.start ? `undetermined ${when.start}..${when.end}` : "undetermined";
   return "nowhere";
 }
 /** R34: what the pre-flight throws to roll back its run of op=publish (record-core R32). */
@@ -243,116 +437,183 @@ const PREFLIGHT_ROLLBACK = Symbol("case-authoring pre-flight rollback");
 
 /* The one constructor of a refusal with a catalogue row (DEC-49): `reason` and `code` carry the same literal, and the
    row's `check` and `translation` join the site's own `detail` and keys. */
-function refusal(family, key, extra = {}) {
-  const row = family[key];
-  return { ok: false, reason: key, code: key, check: row.check, translation: row.translation, ...extra };
+/** @template {string} K @template {object} X @param {CheckRow} row the family's row for `key` @param {K} key @param {X} extra
+ *  @returns {RowRefusal<K> & X} */
+function refusal(row, key, extra) {
+  return { ok: /** @type {const} */ (false), reason: key, code: key, check: row.check, translation: row.translation, ...extra };
 }
 /* Each family's own helper, the code its literal first argument, so the DEC-49 guard judges the code at each site
-   against the rows that govern it (N259, N275). */
-const derivationRefusal = (key, extra) => refusal(CASE_DERIVATION_CHECKS, key, extra);
-const actRefusal = (key, extra) => refusal(PUBLISH_ACT_CHECKS, key, extra);
+   against the rows that govern it (N259, N275); each reads its family's row for the code. */
+/** @template {DerivationCode} K @template {object} X @param {K} key @param {X} extra @returns {RowRefusal<K> & X} */
+const derivationRefusal = (key, extra) => refusal(CASE_DERIVATION_CHECKS[key], key, extra);
+/** @template {ActCode} K @template {object} X @param {K} key @param {X} extra @returns {RowRefusal<K> & X} */
+const actRefusal = (key, extra) => refusal(PUBLISH_ACT_CHECKS[key], key, extra);
 
 export class CaseAuthoring {
+  /** @type {{host: AuthoringHost | null, inquiry: Inquiry | null, basisVersions: BasisVersions | null, strength: Strength | null,
+   *    bias: BiasService | null, observations: ObservationLog | null, reevaluation: Reevaluation | null,
+   *    publication: Publication | null, publishSchedule: PublishSchedule | null, ratification: Ratification | null,
+   *    account: CaseAccount | null, inputs: CaseInputs | null, networkNotices: NetworkNotices | null,
+   *    disclosures: CaseDisclosures | null, calculations: Calculations | null, workbooks: Workbooks | null,
+   *    events: Events | null, caseTensions: CaseTensions | null, projectRoster: ProjectRoster | null,
+   *    caseCarriage: CaseCarriage | null, provenance?: ProvenanceService, capture?: Capture}} */
   #deps;
 
+  /** @param {AuthoringParts} [parts] */
   constructor({ storage, record, membership, host = null, inquiry = null, basisVersions = null, strength = null,
                 bias = null, observations = null, reevaluation = null, publication = null, publishSchedule = null,
                 ratification = null, account = null, inputs = null, networkNotices = null, disclosures = null, calculations = null,
                 workbooks = null, events = null, caseTensions = null, projectRoster = null, caseCarriage = null,
-                now = null } = {}) {
+                now = null } = /** @type {AuthoringParts} none given: the storage is read below */ ({})) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {AuthoringStorage} */
     this.storage = storage;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.#deps = { host, inquiry, basisVersions, strength, bias, observations, reevaluation, publication, publishSchedule,
                    ratification, account, inputs, networkNotices, disclosures, calculations, workbooks, events, caseTensions,
                    projectRoster, caseCarriage };
+    /** @type {Clock} */
     this.now = typeof now === "function" ? now : (precision) => stampInstant(precision);
   }
 
+  /* The host the lazily reached modules are made on; a test that passes its own modules passes no host. */
+  /** @returns {AuthoringHost} */
+  #onHost() { return /** @type {AuthoringHost} its null left unstated: reached only when no module was given */ (this.#deps.host); }
+
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
-  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
-  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#deps.host); }
-  get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
-  get bias() { return this.#deps.bias ||= biasOf(this.#deps.host); }
-  get observations() { return this.#deps.observations ||= observationLogOf(this.#deps.host); }
-  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#deps.host); }
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
+  /** @returns {ProvenanceService} */
+  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#onHost()); }
+  /** @returns {Inquiry} */
+  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#onHost()); }
+  /** @returns {BasisVersions} */
+  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
+  /** @returns {Strength} */
+  get strength() { return this.#deps.strength ||= strengthOf(this.#onHost()); }
+  /** @returns {BiasService} */
+  get bias() { return this.#deps.bias ||= biasOf(this.#onHost()); }
+  /** @returns {ObservationLog} */
+  get observations() { return this.#deps.observations ||= observationLogOf(this.#onHost()); }
+  /** @returns {Reevaluation} */
+  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#onHost()); }
+  /** @returns {Publication} */
+  get publication() { return this.#deps.publication ||= publicationOf(this.#onHost()); }
   /* R58: the waiting edition's one read (publish-schedule R7), viewer-free and in-process. */
-  get publishSchedule() { return this.#deps.publishSchedule ||= publishScheduleOf(this.#deps.host); }
-  get ratification() { return this.#deps.ratification ||= ratificationOf(this.#deps.host); }
+  /** @returns {PublishSchedule} */
+  get publishSchedule() { return this.#deps.publishSchedule ||= publishScheduleOf(this.#onHost()); }
+  /** @returns {Ratification} */
+  get ratification() { return this.#deps.ratification ||= ratificationOf(this.#onHost()); }
   /* R69 (N839, K2608): `case-account`, the one instance on this host, asked in R69's order; created at this module's
      creation (`caseAuthoringOf`), so its tables exist and are declared at every boot (its R12). */
-  get account() { return this.#deps.account ||= caseAccountOf(this.#deps.host); }
+  /** @returns {CaseAccount} */
+  get account() { return this.#deps.account ||= caseAccountOf(this.#onHost()); }
   /* B10 (K4240): `capture`, the one instance on this host (`captureOf`), read for who captured what the pre-flight lists. */
-  get capture() { return this.#deps.capture ||= captureOf(this.#deps.host); }
+  /** @returns {Capture} */
+  get capture() { return this.#deps.capture ||= captureOf(this.#onHost()); }
   /* R14, R34, R38, R74 (T47; N908; K2982): `case-inputs`, the one instance on this host, which holds what other acts
      record about a case (the statement's acknowledgements and writer, the drafts of what changed, the open requests, the
      outcomes carried); created at this module's creation (`caseAuthoringOf`), so its tables exist and are declared at
      every boot (its R16). Created with this module's record, membership and clock when it is the first to ask. */
+  /** @returns {CaseInputs} */
   get inputs() {
-    return this.#deps.inputs ||= caseInputsOf(this.#deps.host, { record: this.record, membership: this.membership,
-                                                                  now: this.now });
+    return this.#deps.inputs ||= caseInputsOf(this.#onHost(), { record: this.record, membership: this.membership,
+                                                                 now: this.now });
   }
-  get networkNotices() { return this.#deps.networkNotices ||= networkNoticesOf(this.#deps.host); }
+  /** @returns {NetworkNotices} */
+  get networkNotices() { return this.#deps.networkNotices ||= networkNoticesOf(this.#onHost()); }
   /* R55 (N529, K1333): `case-disclosures`, the one instance on this host, asked in R55's order. The composition builds
      it with what it reads (N536: `plane` composes `caseDisclosuresOf(ctx, {attestation})` first, K1355). */
-  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(this.#deps.host); }
+  /** @returns {CaseDisclosures} */
+  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(this.#onHost()); }
   /* R56: the calculations a member's chain reaches, recomputed and read at publication (calculations R8–R10), and the
      workbooks among its captures (workbooks R2; K1570, K1594). */
-  get calculations() { return this.#deps.calculations ||= calculationsOf(this.#deps.host); }
-  get workbooks() { return this.#deps.workbooks ||= workbooksOf(this.#deps.host); }
+  /** @returns {Calculations} */
+  get calculations() { return this.#deps.calculations ||= calculationsOf(this.#onHost()); }
+  /** @returns {Workbooks} */
+  get workbooks() { return this.#deps.workbooks ||= workbooksOf(this.#onHost()); }
   /* R57: the timeline of the members' subjects and the events their legs cite (events R28–R30). */
+  /** @returns {Events} */
   get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
   /* R85 (fix round 6, G9): the one `case-carriage` instance on this host, read for `copyNow` only. */
-  get caseCarriage() { return this.#deps.caseCarriage ||= caseCarriageOf(this.#deps.host); }
+  /** @returns {CaseCarriage} */
+  get caseCarriage() { return this.#deps.caseCarriage ||= caseCarriageOf(this.#onHost()); }
   /* R72 (T45; N892): `projectScope` (project-roster R23), asking no viewer. */
-  get projectRoster() { return this.#deps.projectRoster ||= projectRosterOf(this.#deps.host, { record: this.record, membership: this.membership }); }
+  /** @returns {ProjectRoster} */
+  get projectRoster() { return this.#deps.projectRoster ||= projectRosterOf(this.#onHost(), { record: this.record, membership: this.membership }); }
   /* R8, R55 (T33-62): `caseRelation` and `attributionStatements` are `case-tensions`' (its R1, R5): its one instance on
      this host, whose provider `publication` registers when it is created (publication R61), so publication is reached
      first. */
+  /** @returns {CaseTensions} */
   get caseTensions() {
-    if (!this.#deps.caseTensions) { void this.publication; this.#deps.caseTensions = caseTensionsOf(this.#deps.host); }
+    if (!this.#deps.caseTensions) { void this.publication; this.#deps.caseTensions = caseTensionsOf(this.#onHost()); }
     return this.#deps.caseTensions;
   }
 
   /* R34: the sign step's `open_requests`, read once from the case and pins the rolled-back run resolved, through
      `case-inputs.openRequestsOn` (its R8); each line is its `openRequestLine` (its R10, R17), the unread sentence its
      `OPEN_REQUESTS_UNREAD_SENTENCE`; this module spells none of them (T47; N908). */
+  /* (`case-inputs` states its `members` with a pinned sha, where a member with no head pins null here, and its rows as
+     possibly null, where `openRequestLine` takes a row: both handed on unstated until case-inputs can take them.) */
+  /** @param {OpenRequestsAt | null} at @param {Viewer} viewer */
   #openRequestsStep(at, viewer) {
     if (!at) return { read: false, stated: localize("case-authoring.index.not_reached_op_publish_refuses_before", "not reached: op=publish refuses before the case and its pins are known") };
-    const r = this.inputs.openRequestsOn({ case: at.case, members: at.members, viewer });
+    const r = this.inputs.openRequestsOn({ case: at.case, members: unstated(at.members), viewer });
     if (!r.ok) return { read: false, undetermined: true, key: OPEN_REQUEST_KEYS.unread, says: OPEN_REQUESTS_UNREAD_SENTENCE };
-    return { read: true, lines: r.rows.map((row) => ({ ...row, ...openRequestLine(row) })) };
+    return { read: true, lines: r.rows.map((row) => ({ ...row, ...openRequestLine(unstated(row)) })) };
   }
 
   /* R77 (T51; DEC-340): the sign step's minutes comparisons, read once from the same case and pins through
      `case-inputs.minutesComparisonsOn` (its R19), each row with its `minutesLine`; a source unreadable, or the case not
      yet known, or the door unbound, throwing or answering anything but its rows, is `{undetermined: true}` and no rows,
      never `[]` and never a row filled in (fix round 3, K4332, K4356). It carries no sentence of its own. */
+  /** @param {OpenRequestsAt | null} at @param {Viewer} viewer */
   #minutesStep(at, viewer) {
     if (!at) return { undetermined: true };
+    /** @type {{ok: true, rows: (MinutesRow | null)[]} | SourceUnread | null} */
     let r = null;
-    try { r = this.inputs.minutesComparisonsOn({ case: at.case, members: at.members, viewer }); } catch { r = null; }
+    try { r = this.inputs.minutesComparisonsOn({ case: at.case, members: unstated(at.members), viewer }); } catch { r = null; }
     if (!r || r.ok !== true || !Array.isArray(r.rows)) return { undetermined: true };
-    return r.rows.map((row) => ({ ...row, ...minutesLine(row) }));
+    return r.rows.map((row) => ({ ...row, ...minutesLine(unstated(row)) }));
   }
 
+  /* R34: `fn` run inside a transaction that is then rolled back (record-core R32), answering what `fn` answered (nothing
+     when the transaction never ran it); a throw of `fn`'s own is thrown on. */
+  /** @template T @param {() => T} fn @returns {T | undefined} */
+  #rolledBack(fn) {
+    /** @type {T | undefined} */
+    let out;
+    try {
+      this.record.transact(() => {
+        out = fn();
+        throw PREFLIGHT_ROLLBACK;
+      });
+    } catch (e) { if (e !== PREFLIGHT_ROLLBACK) throw e; }
+    return out;
+  }
+
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
   /* The act's instant, from the clock it was given. A clock that answers no instant is carried as it answers, so the
      searched section refuses it by name (R11) rather than stamping one the clock did not give. */
+  /** @param {string} precision @returns {string} */
   #when(precision) { const w = this.now(precision); return typeof w === "string" ? w : stampInstant(precision); }
 
   /* The review provider publication holds (its R23): with none registered, every door refuses and `deadAnswer()` is
-     still C-87.1's answer, so every `draft=` is refused C-44.3 (R9) when none is registered. */
-  #review() { return this.publication.reviewProvider(); }
+     still C-87.1's answer, so every `draft=` is refused C-44.3 (R9) when none is registered. (Its doors are read
+     unstated: publication states their answers `unknown` and their viewer a string, where this module reads the draft
+     and its identity and hands a null viewer, and `caseIdentitySentence` three arguments, where this module hands two.) */
+  #review() { return unstated(this.publication.reviewProvider()); }
 
   /* The live `bundle.md` text of a held bundle, or null (blob-backed or absent): record-core R13. */
+  /** @param {string} id @returns {string | null} */
   #liveText(id) {
     const f = this.record.readFile(id, "bundle.md");
-    return f && typeof f.text === "string" ? f.text : null;
+    return f && "text" in f && typeof f.text === "string" ? f.text : null;
   }
 
   /* ==========================================================================================================
@@ -364,6 +625,7 @@ export class CaseAuthoring {
    * an id was drawn takes the id back and writes nothing (R11), and a caller's own transaction may roll the whole act
    * back (R18: the review copy's dry run).
    * ========================================================================================================== */
+  /** @param {PublishArgs} [args] @param {CalcFacts | null} [calculationFacts] the gather's facts (`calculationsAtPublication`) */
   publishCase(args = {}, calculationFacts = null) {
     return this.record.transact(() => this.#publishCase(this.#withDraft(args), { calculationFacts }));
   }
@@ -372,13 +634,14 @@ export class CaseAuthoring {
    *  when that refuses `DOCUMENT_COPY_PENDING` (case-disclosures R6), awaits `case-carriage.copyNow` for the documents the
    *  refusal names, at most `COPY_NOW_MAX_BYTES` each, and runs `publishCase` once more over the same facts. `publishCase`
    *  itself stays synchronous (R18): the copy is made here, between the two runs. A copy not made (a larger document, no
-   *  `copyNow`, one that throws or rejects) leaves the first refusal as it was, and the alarm path makes it. */
+   *  `copyNow`, one that throws or rejects) leaves the first refusal as it was, and the alarm path makes it.
+   *  @param {PublishArgs} [args] */
   async publishAct(args = {}) {
     const facts = await this.calculationsAtPublication(args);
     const first = this.publishCase(args, facts);
-    if (!first || first.ok !== false || first.code !== "DOCUMENT_COPY_PENDING") return first;
-    const shas = [...new Set((Array.isArray(first.pending) ? first.pending : [])
-      .flatMap((m) => (Array.isArray(m && m.materials) ? m.materials : []).map((x) => str(x && x.sha))).filter((x) => HEX64.test(x)))];
+    if (!first || first.ok !== false || !("code" in first) || first.code !== "DOCUMENT_COPY_PENDING") return first;
+    const shas = [...new Set(("pending" in first && Array.isArray(first.pending) ? first.pending : [])
+      .flatMap((m) => (Array.isArray(m && m.materials) ? m.materials : []).map((/** @type {{readonly sha?: unknown} | null | undefined} */ x) => str(x && x.sha))).filter((x) => HEX64.test(x)))];
     if (!shas.length) return first;
     try {
       const cc = this.caseCarriage;
@@ -394,18 +657,23 @@ export class CaseAuthoring {
      `params` hold that the call does not itself send (absent or null; a pair of `DRAFT_PAIRS` counts as one) is taken
      from it, the call's own winning. A draft not held, or of another project, leaves the call as sent: R9 refuses it. It
      writes nothing, and `args` is not changed. */
+  /** @template {PreflightArgs} A @param {A} args @returns {A} */
   #withDraft(args) {
-    const a = args && typeof args === "object" ? args : {};
+    const a = args && typeof args === "object" ? args : /** @type {A} none given: read as no field sent */ ({});
     const named = str(a.draft), proj = str(a.project);
     if (!named || !proj) return a;
     const stamp = a.viewer && typeof a.viewer === "object" ? a.viewer.stamp ?? null : a.viewer ?? null;
-    let d = null, params = null;
+    let d = null;
+    /** @type {unknown} */
+    let params = null;
     try {
       d = this.#review().draftForMember(named, stamp);
       params = d && d.project_id === proj ? JSON.parse(d.params) : null;
     } catch { params = null; }
-    if (!params || typeof params !== "object" || Array.isArray(params)) return a;
+    if (!isRecord(params)) return a;
+    /** @param {string} k */
     const sent = (k) => a[k] !== undefined && a[k] !== null;
+    /** @type {{[field: string]: unknown}} */
     const taken = {};
     for (const k of DRAFT_FIELDS) {
       const pair = DRAFT_PAIRS.find((g) => g.includes(k));
@@ -424,9 +692,11 @@ export class CaseAuthoring {
    * ========================================================================================================== */
   /** R56: `{calculations: [{calc, members, recomputed, read}], workbooks: [{capture, members, read}]}` for `publishCase`'s
    *  inputs, or both empty when R1, R2 or R4 would refuse first (the act then answers that refusal). Never throws for a
-   *  calculation or workbook it cannot read: what it could not read is carried as it answered, and judged so. */
+   *  calculation or workbook it cannot read: what it could not read is carried as it answered, and judged so.
+   *  @param {PreflightArgs} [args] @returns {Promise<CalcFacts>} */
   async calculationsAtPublication(args = {}) {
     const a = this.#withDraft(args);
+    /** @type {CalcFacts} */
     const empty = { calculations: [], workbooks: [] };
     const who = str(a.author);
     if (!who || isMachineIdentity(who)) return empty;
@@ -435,25 +705,31 @@ export class CaseAuthoring {
     if (auth.ok === false) return empty;
     const judged = this.#judgeMembers(membersOf(a.targets, a.target), auth.proj, viewer, auth.gate);
     if (judged.ok === false) return empty;
+    /** @type {CalcFact[]} */
     const calculations = [];
     for (const [calc, members] of this.#calculationsReached(judged.prepared)) {
-      let read = null, recomputed = null;
+      /** @type {ReadAnswer | CalcUnread | null} */
+      let read = null;
+      /** @type {RecomputeAnswer | CalcUnread | null} */
+      let recomputed = null;
       try { read = await this.calculations.read({ calcId: calc, viewer }); }
-      catch (e) { read = { ok: false, reason: "CALCULATION_UNREAD", detail: String(e && e.message || e).slice(0, 200) }; }
+      catch (e) { read = { ok: /** @type {const} */ (false), reason: "CALCULATION_UNREAD", detail: String(messageOf(e) || e).slice(0, 200) }; }
       /* calculations R10: one the viewer may not see is withheld whole, and is neither recomputed nor judged here. */
       if (read && read.ok !== false && read.found !== false) {
         try { recomputed = await this.calculations.recompute({ calcId: calc }); }
-        catch (e) { recomputed = { ok: false, reason: "RECOMPUTE_FAILED", detail: String(e && e.message || e).slice(0, 200) }; }
+        catch (e) { recomputed = { ok: /** @type {const} */ (false), reason: "RECOMPUTE_FAILED", detail: String(messageOf(e) || e).slice(0, 200) }; }
       }
       calculations.push({ calc, members, read, recomputed });
     }
-    const byCapture = new Map();
+    const byCapture = new Map(/** @type {[string, string[]][]} none yet */ ([]));
     for (const r of this.disclosures.restingCaptures(judged.prepared))
       byCapture.set(r.capture, [...new Set([...(byCapture.get(r.capture) || []), r.member])]);
+    /** @type {WorkbookFact[]} */
     const workbooks = [];
     for (const [capture, members] of byCapture) {
+      /* (`workbooks` states its answer only as an object: it is read as answered, unstated.) */
       let read = null;
-      try { read = await this.workbooks.readWorkbook({ captureSha: capture, project: auth.proj, viewer }); } catch { read = null; }
+      try { read = unstated(await this.workbooks.readWorkbook({ captureSha: capture, project: auth.proj, viewer })); } catch { read = null; }
       if (read && read.ok !== false && read.workbook) workbooks.push({ capture, members, read });
     }
     return { calculations, workbooks };
@@ -461,14 +737,17 @@ export class CaseAuthoring {
 
   /** R56: each calculation a member's chain reaches through its `calculation` legs (inquiry-grammar R14), followed
    *  through inquiry legs (`inquiry.basisFor`), each finding once, at most `CHAIN_DEPTH_MAX` deep: a Map from calculation
-   *  id to the members whose chain reaches it, in member order. */
+   *  id to the members whose chain reaches it, in member order.
+   *  @param {readonly PreparedMember[]} prepared @returns {Map<string, string[]>} */
   #calculationsReached(prepared) {
-    const out = new Map();
-    const kindOf = (t) => normalizeType(OBJECT_TYPES[String(t).split("-")[0]]);
+    const out = new Map(/** @type {[string, string[]][]} none yet */ ([]));
+    /** @param {string} t */
+    const kindOf = (t) => kindOfId(String(t));
     for (const p of prepared) {
       const seen = new Set([p.id]);
       let frontier = [p.id];
       for (let depth = 0; frontier.length && depth < CHAIN_DEPTH_MAX; depth++) {
+        /** @type {string[]} */
         const next = [];
         for (const id of frontier) {
           const basis = this.inquiry.basisFor(id);
@@ -492,17 +771,20 @@ export class CaseAuthoring {
    *  chain reaches a calculation is `CALCULATIONS_UNREAD` (a dry run never reads an unread calculation as agreeing);
    *  a load-bearing member's calculation or workbook that differs or is unbound and is not listed is
    *  `CALCULATION_NOT_DISCLOSED`, naming each and its members. No other state refuses (D370). `money` is the money facts
-   *  the calculations cite (case-disclosures R27). */
+   *  the calculations cite (case-disclosures R27).
+   *  @param {readonly PreparedMember[]} prepared @param {readonly RoleRow[]} memberRoles
+   *  @param {unknown} calculationsDisclosed the owner's list @param {CalcFacts | null} facts */
   #calculationsJudged(prepared, memberRoles, calculationsDisclosed, facts) {
-    const bad = (field) => ({ refusal: { ok: false, reason: "BAD_COMPLETENESS", field,
+    /** @param {string} field */
+    const bad = (field) => ({ refusal: { ok: /** @type {const} */ (false), reason: "BAD_COMPLETENESS", field,
       detail: localize("case-authoring.index.field_is_a_list_of", "{field} is a list of {calc, words?}: each names a calculation (or a workbook's capture) by its id, and its words, when given, are at most {COMPLETENESS_MAX} characters with no quote, backslash or line break",
                        { field: String(field), COMPLETENESS_MAX: String(COMPLETENESS_MAX) }) } });
-    const listed = new Map();
+    const listed = new Map(/** @type {[string, string][]} none yet */ ([]));
     if (calculationsDisclosed != null) {
-      if (!Array.isArray(calculationsDisclosed)) return bad("calculationsDisclosed");
+      if (!isList(calculationsDisclosed)) return bad("calculationsDisclosed");
       for (let i = 0; i < calculationsDisclosed.length; i++) {
         const e = calculationsDisclosed[i];
-        if (!e || typeof e !== "object" || Array.isArray(e) || !str(e.calc)) return bad(`calculationsDisclosed[${i}]`);
+        if (!isRecord(e) || !str(e.calc)) return bad(`calculationsDisclosed[${i}]`);
         if (e.words !== undefined && e.words !== null
             && (typeof e.words !== "string" || e.words.length > COMPLETENESS_MAX || /["\\\r\n]/.test(e.words)))
           return bad(`calculationsDisclosed[${i}].words`);
@@ -512,11 +794,18 @@ export class CaseAuthoring {
     }
     const reached = this.#calculationsReached(prepared);
     if (!facts && reached.size)
-      return { refusal: { ok: false, reason: "CALCULATIONS_UNREAD", calculations: [...reached.keys()],
+      return { refusal: { ok: /** @type {const} */ (false), reason: "CALCULATIONS_UNREAD", calculations: [...reached.keys()],
         detail: localize("case-authoring.index.this_act_was_asked_without", "this act was asked without the calculations its findings rest on having been recomputed and read, so whether one differs or rests on an unbound input is not known here. Publish through op=publish, which recomputes them first. Nothing was written.") } };
     const roleOf = new Map(memberRoles.map((m) => [m.target, m.role]));
+    /** @param {readonly string[]} members */
     const loadBearing = (members) => members.some((m) => roleOf.get(m) === "load_bearing");
-    const rows = [], undisclosed = [], money = [];
+    /** @type {CalcRow[]} */
+    const rows = [];
+    /** @type {{calc: string, members: string[], recompute: RecomputeState}[]} */
+    const undisclosed = [];
+    /** @type {unknown[]} */
+    const money = [];
+    /** @param {string} calc @param {string[]} members @param {RecomputeState} state @param {CalcRowFacts} row */
     const judge = (calc, members, state, row) => {
       const needs = loadBearing(members) && (state === "differs" || state === "unbound");
       if (needs && !listed.has(calc)) undisclosed.push({ calc, members, recompute: state });
@@ -528,24 +817,26 @@ export class CaseAuthoring {
       if (!r || r.ok === false || r.found === false) continue;   /* withheld whole (calculations R10): not written */
       const differs = !f.recomputed || f.recomputed.ok === false || f.recomputed.agrees !== true;
       const unbound = ((r.grade && Array.isArray(r.grade.inputs)) ? r.grade.inputs : []).some((x) => x && x.unbound === true);
-      const inputs = (Array.isArray(r.inputs) ? r.inputs : []).filter((x) => x && typeof x === "object");
-      for (const x of inputs) if (x.money !== undefined) money.push(...(Array.isArray(x.money) ? x.money : [x.money]));
+      const inputs = (isList(r.inputs) ? r.inputs : []).filter(isObject);
+      for (const x of inputs) if (x.money !== undefined) money.push(...(isList(x.money) ? x.money : [x.money]));
       judge(f.calc, f.members, differs ? "differs" : unbound ? "unbound" : "agrees", {
         recipe: r.calculation ? r.calculation.recipe ?? null : null,
         /* case-grammar R18: each input's name and SHA-256 as `read` states it (calculations R9; N596): every input's
            canonical bytes, a figure, money, another calculation, a set, a draw or the threshold as well as a table, so
            publication commits them (its R22). One created before T34 states only its tables' hashes: its others are null,
            and case-grammar writes the row's inputs undetermined rather than half-stated. */
-        inputs: inputsHashed(r),
+        inputs: inputsHashed(r.calculation),
         method_version: r.method_version ?? null,
         results: r.calculation ? r.calculation.results ?? null : null,
         result_key: r.result_key ?? null });
     }
     for (const f of (facts && facts.workbooks) || []) {
-      const r = f.read;
+      /* (`workbooks` states its answer only as an object: it is read as answered, unstated.) */
+      const r = unstated(f.read);
       const status = r.recompute ? r.recompute.status ?? null : null;
-      const differs = status === "differs" || (Array.isArray(r.bindings) ? r.bindings : []).some((b) => b && b.agrees === false);
-      const unbound = (Array.isArray(r.inputs) ? r.inputs : []).some((x) => x && x.bound === false);
+      const differs = status === "differs"
+        || (Array.isArray(r.bindings) ? r.bindings : []).some((/** @type {Members} */ b) => b && b.agrees === false);
+      const unbound = (Array.isArray(r.inputs) ? r.inputs : []).some((/** @type {Members} */ x) => x && x.bound === false);
       judge(f.capture, f.members, differs ? "differs" : unbound ? "unbound" : status === "agrees" ? "agrees" : "not_recomputed", {
         recipe: null, inputs: [], method_version: r.recompute ? [r.recompute.engine, r.recompute.engine_version]
           .filter(Boolean).join(" ") || null : null, results: null, result_key: null });
@@ -564,23 +855,28 @@ export class CaseAuthoring {
    *  lens statement (`lens`), each of R57's `they_did` items (`timeline`, its event, whose participants case-disclosures
    *  reads) and each money fact the calculations cite (`money`) — and the people it answers they name (each finding's
    *  subject it reads itself). A sentence names a person by an entity id it holds. Asked by `op=publish` and by R34's
-   *  pre-flight alike. */
+   *  pre-flight alike.
+   *  @param {readonly PreparedMember[]} prepared @param {string} proj @param {Viewer} viewer @param {Authored} authored
+   *  @param {readonly unknown[]} moneyFacts */
   #namedInCase(prepared, proj, viewer, authored, moneyFacts) {
     const timeline = this.#timelineOf(prepared, viewer);
     const lens = this.#lensStatements(proj);
+    /** @param {...unknown} texts */
     const idsIn = (...texts) => [...new Set(texts.flatMap((t) => String(t ?? "").split(/[^A-Za-z0-9-]+/))
-      .filter((t) => ENTITY_ID.test(t)))];
+      .filter((t) => isEntityId(t)))];
+    /** @type {PersonPart[]} */
     const parts = [];
+    /** @param {string} place @param {unknown} where @param {string[]} people */
     const add = (place, where, people) => { if (people.length) parts.push({ place, where, people }); };
     add("statement", "statement", idsIn(authored.statement));
     add("statement", "scope", idsIn(authored.scope));
     add("statement", "subject_justification", idsIn(authored.justification));
     add("statement", "bias_acknowledgement", idsIn(authored.bias));
-    (Array.isArray(authored.excluded) ? authored.excluded : []).forEach((r, i) =>
-      add("statement", `excluded[${i}]`, idsIn(r && r.target, r && r.description, r && r.reason)));
+    (isList(authored.excluded) ? authored.excluded : []).forEach((r, i) =>
+      add("statement", `excluded[${i}]`, idsIn(truthy(r) ? r.target : r, truthy(r) ? r.description : r, truthy(r) ? r.reason : r)));
     /* R63 (D56): each sentence of the account names a person as any authored sentence does */
-    (Array.isArray(authored.account) ? authored.account : []).forEach((r, i) =>
-      add("statement", `account[${i}]`, idsIn(r && r.text)));
+    (isList(authored.account) ? authored.account : []).forEach((r, i) =>
+      add("statement", `account[${i}]`, idsIn(truthy(r) ? r.text : r)));
     for (const p of prepared) add("claim", p.id, idsIn(p.conclusion && p.conclusion.claim ? p.conclusion.claim.text : null));
     for (const st of lens.statements) add("lens", st.id ?? st.bundle ?? null, idsIn(st.subject, st.text, st.justification));
     for (const r of timeline.rows) if (r.lane === "they_did") parts.push({ place: "timeline", where: `timeline ${r.ord}`, event: r.ref });
@@ -593,15 +889,17 @@ export class CaseAuthoring {
    *  legs cite, read through `events.timeline` (its R28–R30) as the publisher sees the record at the act: the world's
    *  lane (`they_did`) and the registered sources' lane (`we_did`) apart, each in its own order, each item with its
    *  source; an item with no source is left out and counted. No row names a person: an event's participants are read by
-   *  `case-disclosures` (its R24), and named only as its R25 passes them (R55). */
+   *  `case-disclosures` (its R24), and named only as its R25 passes them (R55).
+   *  @param {readonly PreparedMember[]} prepared @param {Viewer} viewer @returns {TimelineRead} */
   #timelineOf(prepared, viewer) {
+    /** @type {string[]} */
     const set = [];
     for (const p of prepared) {
       const subject = this.inquiry.subjectEntityOf(p.id);
       if (subject) set.push(subject);
       const basis = this.inquiry.basisFor(p.id);
       for (const leg of (basis && basis.ok !== false && Array.isArray(basis.legs) ? basis.legs : []))
-        if (normalizeType(OBJECT_TYPES[str(leg.target_id).split("-")[0]]) === "event") set.push(str(leg.target_id));
+        if (kindOfId(str(leg.target_id)) === "event") set.push(str(leg.target_id));
     }
     const ids = [...new Set(set)];
     /* `cut` names each lane events answered `truncated` (its R29, R30: cut at its limit), so the document says the list
@@ -609,19 +907,24 @@ export class CaseAuthoring {
     /* R57 (T45; N855 (6a); Actions D4, D6a, D22; v0.2 rules 15, 17): `withheld` counts the `we_did` items a source did
        not mark `public: true`, left out of the published record of actions and never written (the fail-closed guard;
        what is left out of it is the producers' to decide, never a filter here). */
+    /** @type {TimelineRead} */
     const out = { set: ids, rows: [], left_out: 0, withheld: 0, cut: [], unread: null };
     if (!ids.length) return out;
-    /* R57 (T45): the published record of actions is asked for the public (events R28, R30). */
-    const read = this.events.timeline({ set: ids, viewer, audience: "public" });
+    /* R57 (T45): the published record of actions is asked for the public (events R28, R30). (`events` states `timeline`
+       taking neither the set nor the audience and answering neither lane, and `readEvent`'s answers with no `ok` to tell
+       them apart: both are read as answered, unstated.) */
+    const E = unstated(this.events);
+    const read = E.timeline({ set: ids, viewer, audience: "public" });
     if (!read || read.ok === false) return { ...out, unread: read ? read.reason ?? "TIMELINE_UNREAD" : "TIMELINE_UNREAD" };
     if (read.world && read.world.truncated === true) out.cut.push("they_did");
     for (const src of (read.ours && read.ours.sources) || []) if (src && src.truncated === true) out.cut.push(`we_did:${src.source}`);
     let ord = 0;
     for (const it of [...((read.world && read.world.items) || []), ...((read.world && read.world.placed_nowhere) || [])]) {
-      const ev = this.events.readEvent({ eventId: it.event_id, viewer });
+      const ev = E.readEvent({ eventId: it.event_id, viewer });
       const e = ev && ev.ok !== false && ev.found ? ev.event : null;
       const atts = e && Array.isArray(e.attestations) ? e.attestations : [];
-      const att = atts.find((x) => x.attestation_id === e.governing) || atts.find((x) => x.capture_sha) || atts[0] || null;
+      const att = atts.find((/** @type {Members} */ x) => x.attestation_id === e.governing)
+        || atts.find((/** @type {Members} */ x) => x.capture_sha) || atts[0] || null;
       const source = att ? att.capture_sha || `event_attestation:${att.attestation_id}` : null;
       if (!source) { out.left_out += 1; continue; }
       out.rows.push({ lane: "they_did", ord: ++ord, when: whenWords(it.when, it.why), label: [it.kind, it.status]
@@ -642,6 +945,7 @@ export class CaseAuthoring {
 
   /* `run` is the pre-flight's (R34): `preflight` skips reevaluation's raise, whose listeners are told synchronously and
      must not hear of an edition a rolled-back run never made, and `seen` receives what the act read, for its steps. */
+  /** @param {PublishArgs} [args] @param {PublishRun} [run] */
   #publishCase({ target = null, targets = null, caseId = null, newCase = false, scope = "",
                  statement = "", excluded = null, subjectPosition = "",
                  subjectJustification = "", biasAcknowledgement = "",
@@ -649,6 +953,7 @@ export class CaseAuthoring {
                  flagsDisclosed = null, calculationsDisclosed = null, peopleBases = null, tieAttested = null,
                  whatChanged = undefined, account = null, accountDraft = null, statementCites = null,
                  reviewComments = null, viewer = null, author = null, ...unknown } = {}, run = {}) {
+    /** @type {Seen} */
     const seen = run.seen || {};
     const who = str(author);
     /* DEC-49 REGION is-machine-publish — R1 / C-32.6. The fence alone, before anything else is read. */
@@ -665,18 +970,19 @@ export class CaseAuthoring {
     /* R3 — REC-44: THE SET. `targets` is the shape; `target` is the one-finding degenerate case (DEC-44 determination
        5), normalised here so nothing below has two arities. A comma-separated string is accepted because a query
        parameter has no arrays. */
-    const set = Array.isArray(targets) ? targets
+    const set = isList(targets) ? targets
               : typeof targets === "string" && targets.trim() ? targets.split(",")
               : target ? [target] : [];
     const members = set.map((s) => str(s)).filter(Boolean);
     if (!members.length)
-      return { ok: false, reason: "PUBLISH_NO_FINDING", code: "PUBLISH_NO_FINDING",
+      return { ok: /** @type {const} */ (false), reason: "PUBLISH_NO_FINDING", code: "PUBLISH_NO_FINDING",
                detail: localize("case-authoring.index.a_published_case_is_a_container", "a published case is a CONTAINER over ONE OR MORE FINDINGS, scoped to the question that brought them together: pass targets=[<inquiry id>, ...]. One finding is legal and is the degenerate case (DEC-44); what is not legal is publishing nothing.") };
     {
+      /** @type {Set<string>} */
       const seen = new Set();
       for (const m of members) {
         if (seen.has(m))
-          return { ok: false, reason: "DUPLICATE_MEMBER", target: m,
+          return { ok: /** @type {const} */ (false), reason: "DUPLICATE_MEMBER", target: m,
                    detail: localize("case-authoring.index.m_appears_twice_in_this", "{m} appears twice in this case. A finding is in a case once — listing it twice would give the container two copies of one document and the ordinal no meaning.", { m: String(m) }) };
         seen.add(m);
       }
@@ -696,56 +1002,59 @@ export class CaseAuthoring {
         detail: localize("case-authoring.index.a_published_case_states_what", "a published case states what it does NOT cover. A case silent about its own limits is claiming to cover everything, which is the overclaim this record exists to refuse.") });
     /* END DEC-49 REGION is-publish-statement */
     if (!SUBJECT_POSITIONS.includes(pos))
-      return { ok: false, reason: "NO_SUBJECT_POSITION", allowed: SUBJECT_POSITIONS,
+      return { ok: /** @type {const} */ (false), reason: "NO_SUBJECT_POSITION", allowed: SUBJECT_POSITIONS,
                detail: localize("case-authoring.index.declare_the_teams_position_on", "declare the team's position on putting this case to its subject. The gate is that the position is DECLARED — never that contact happened, and never that the answer was favourable (DEC-13). Deciding not to give notice is a legitimate position and is declared like any other.") };
     if (!just)
-      return { ok: false, reason: "NO_SUBJECT_JUSTIFICATION",
+      return { ok: /** @type {const} */ (false), reason: "NO_SUBJECT_JUSTIFICATION",
                detail: localize("case-authoring.index.a_declared_position_with_no", "a declared position with no reasoning behind it is the checkbox this gate exists to refuse. Say why — including why the team chose not to give notice — and a reader weighs it exactly as they weigh any other declared bias.") };
-    if (!Array.isArray(excluded))
-      return { ok: false, reason: "NO_EXCLUSION_FIELD",
+    if (!isList(excluded))
+      return { ok: /** @type {const} */ (false), reason: "NO_EXCLUSION_FIELD",
                detail: localize("case-authoring.index.pass_excluded_an_empty_list", "pass excluded[]. An EMPTY list is a claim — this case left nothing material out — and is legal; an ABSENT field is silence, and silence about what a case excludes is what the completeness assertion exists to refuse.") };
     /* The later items' refusals go LAST, so an existing caller's diagnosis does not change under them. */
     if (!scp)
-      return { ok: false, reason: "NO_SCOPE",
+      return { ok: /** @type {const} */ (false), reason: "NO_SCOPE",
                detail: localize("case-authoring.index.a_published_case_states_its", "a published case states its own SCOPE — what brought these findings together and what question the case as a whole answers. It is authored by the team and never derived from the findings' titles: a scope your team's Civicsmith wrote is not a scope the team made (DEC-44). Completeness says what the case left OUT; scope says what it is ABOUT.") };
     if (!back)
-      return { ok: false, reason: "NO_BIAS_ACKNOWLEDGEMENT",
+      return { ok: /** @type {const} */ (false), reason: "NO_BIAS_ACKNOWLEDGEMENT",
                detail: localize("case-authoring.index.a_published_case_carries_the", "a published case carries the bias it was produced under, as a fact the reader weighs. Acknowledge it here, in the ceremony, fresh for this edition — a pre-flight checkbox would be the checkbox this gate exists to refuse (DEC-46). This is a DISCLOSURE and never a bar: declaring a bias does not stop a case being published, and nothing here reads WHICH bias you name (DEC-20). The only bias that disqualifies is an uncleared HUNCH, and that is refused by name before any signature exists.") };
+    /** @type {ExclusionRow[]} */
     const rows = [];
     for (let i = 0; i < excluded.length; i++) {
       const r = excluded[i];
-      if (!r || typeof r !== "object")
-        return { ok: false, reason: "BAD_EXCLUSION", ord: i, detail: localize("case-authoring.index.excluded_i_is_not_an", "excluded[{i}] is not an object", { i: String(i) }) };
+      if (!isObject(r))
+        return { ok: /** @type {const} */ (false), reason: "BAD_EXCLUSION", ord: i, detail: localize("case-authoring.index.excluded_i_is_not_an", "excluded[{i}] is not an object", { i: String(i) }) };
       const tgt = typeof r.target === "string" && r.target.trim() !== "" ? r.target.trim() : null;
       const desc = str(r.description);
       const why = str(r.reason);
       /* C-9: target OR prose, NEVER NEITHER. A row may name something not in the record (an outstanding records
          request has no id), so a required target would force the member to invent a referent. */
       if (!tgt && !desc)
-        return { ok: false, reason: "BAD_EXCLUSION", ord: i,
+        return { ok: /** @type {const} */ (false), reason: "BAD_EXCLUSION", ord: i,
                  detail: localize("case-authoring.index.excluded_i_names_neither_a", "excluded[{i}] names neither a target nor a description. Every exclusion row carries a target id OR prose, never neither — otherwise the row asserts nothing and the index cannot answer \"which published cases excluded this document\".", { i: String(i) }) };
       if (!why)
-        return { ok: false, reason: "BAD_EXCLUSION", ord: i,
+        return { ok: /** @type {const} */ (false), reason: "BAD_EXCLUSION", ord: i,
                  detail: localize("case-authoring.index.excluded_i_carries_no_reason", "excluded[{i}] carries no reason. WHAT was left out and WHY are two statements and one does not stand in for the other.", { i: String(i) }) };
       rows.push({ target: tgt, description: desc, reason: why });
     }
     /* The restricted frontmatter grammar has no escapes, so a quote, a backslash or a line break in an authored field
        would produce a document the parser cannot read back: refused by name rather than silently mangled. */
-    for (const [name, v] of [["statement", stmt], ["subject_justification", just], ["scope", scp],
-                             ["bias_acknowledgement", back],
-                             ...rows.flatMap((r, i) => [[`excluded[${i}].description`, r.description],
-                                                        [`excluded[${i}].reason`, r.reason]])]) {
+    /** @type {[string, string][]} */
+    const authoredFields = [["statement", stmt], ["subject_justification", just], ["scope", scp],
+                            ["bias_acknowledgement", back],
+                            ...rows.flatMap(/** @param {ExclusionRow} r @param {number} i @returns {[string, string][]} */
+                              (r, i) => [[`excluded[${i}].description`, r.description], [`excluded[${i}].reason`, r.reason]])];
+    for (const [name, v] of authoredFields) {
       if (v.length > COMPLETENESS_MAX || /["\\\r\n]/.test(v))
-        return { ok: false, reason: "BAD_COMPLETENESS", field: name,
+        return { ok: /** @type {const} */ (false), reason: "BAD_COMPLETENESS", field: name,
                  detail: localize("case-authoring.index.name_is_at_most_completeness", "{name} is at most {COMPLETENESS_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { name: String(name), COMPLETENESS_MAX: String(COMPLETENESS_MAX) }) };
     }
     /* R65 (D57, D63): THE AUTHORED FIELDS ARE EXACTLY THE FOUR STATEMENTS, THE SCOPE, THE BIAS ACKNOWLEDGEMENT AND THE
        ACCOUNT. A case states what its findings rest on and what it leaves out; a story, context or human-interest
        passage has no field, and a field this act does not know is refused by name rather than dropped, so nothing a
        caller sends is silently read as prose the case does not print. Asked last of R3's refusals. */
-    const notAllowed = Object.keys(unknown).filter((k) => unknown[k] !== undefined).sort();
+    const notAllowed = Object.entries(unknown).filter(([, v]) => v !== undefined).map(([k]) => k).sort();
     if (notAllowed.length)
-      return { ok: false, reason: "CASE_FIELD_NOT_ALLOWED", fields: notAllowed,
+      return { ok: /** @type {const} */ (false), reason: "CASE_FIELD_NOT_ALLOWED", fields: notAllowed,
                detail: localize("case-authoring.index.notallowed_a_case_carries_no", "{notAllowed}: a case carries no field of that name. What a publisher authors is exactly the four statements (statement, subjectJustification, excluded with its reasons, whatChanged), the scope, the bias acknowledgement and the account, each sentence of which rests on what it cites (D57, D63). A story, context or human-interest passage has no place in a case. Nothing was written.", { notAllowed: String(notAllowed.join(", ")) }) };
     /* R63, R69 (D56): the account's shape, and the statements' citations (K2533), each refused by name before anything is
        read: `case-account` R5, asked last among R3's refusals, after R65. */
@@ -770,7 +1079,7 @@ export class CaseAuthoring {
 
     /* R6: the project's bar, read once, asked of each load-bearing member (`#barJudged`); the first shortfall refuses. */
     const barJudged = this.#barJudged(proj, loadBearing);
-    if (barJudged.shortfalls.length) return barJudged.shortfalls[0];
+    if (barJudged.shortfalls.length) return firstOf(barJudged.shortfalls);
     const bar = barJudged.bar;
     /* AND NOTHING IS ASKED OF THE SUPPORTING MEMBERS (Bob, on DEC-71: "The citation doesn't have to be severed"). */
 
@@ -784,20 +1093,20 @@ export class CaseAuthoring {
       if (hunch) return { refusal: hunch };
       /* the conflicts to disclose (its R1), each member at the bytes R13 pins */
       const tensionsJ = D.tensionsJudged(prepared, viewer, tensionsDisclosed);
-      if (tensionsJ.refusals.length) return { refusal: tensionsJ.refusals[0] };
+      if (tensionsJ.refusals.length) return { refusal: firstOf(tensionsJ.refusals) };
       /* each document's grade and co-attestation, and the owner's acknowledgement of a self-attested one (its R2) */
       const resting = D.restingCaptures(prepared);
       const facts = new Map([...new Set(resting.map((r) => r.capture))].map((sha) => [sha, D.captureFacts(sha)]));
       const selfJ = D.selfAttestedJudged(resting, facts, memberRoles, selfAttested);
-      if (selfJ.refusals.length) return { refusal: selfJ.refusals[0] };
+      if (selfJ.refusals.length) return { refusal: firstOf(selfJ.refusals) };
       /* what each member's chain reaches, and whether a load-bearing one rests on material not held whole (its R6) */
       const reached = D.materialsJudged(prepared, memberRoles, viewer);
-      if (reached.refusals.length) return { refusal: reached.refusals[0] };
+      if (reached.refusals.length) return { refusal: firstOf(reached.refusals) };
       /* another group's work the chains reach, its acceptance in force (its R13), then its open flags (its R14) */
       const accepted = D.acceptedWorkJudged(reached.refs, viewer);
-      if (accepted.refusals.length) return { refusal: accepted.refusals[0] };
+      if (accepted.refusals.length) return { refusal: firstOf(accepted.refusals) };
       const flagsJ = D.flagsJudged(accepted.editions, flagsDisclosed);
-      if (flagsJ.refusals.length) return { refusal: flagsJ.refusals[0] };
+      if (flagsJ.refusals.length) return { refusal: firstOf(flagsJ.refusals) };
       /* R56: each calculation and workbook a chain reaches, as the gather recomputed and read it before the act */
       const calcJ = this.#calculationsJudged(prepared, memberRoles, calculationsDisclosed, run.calculationFacts ?? null);
       if (calcJ.refusal) return { refusal: calcJ.refusal };
@@ -806,11 +1115,11 @@ export class CaseAuthoring {
       const { timeline, lens, named } = this.#namedInCase(prepared, proj, viewer,
         { statement: stmt, scope: scp, justification: just, bias: back, excluded: rows, account: shaped.sentences }, calcJ.money);
       const peopleJ = D.peopleJudged(named, peopleBases, viewer);
-      if (peopleJ.refusals.length) return { refusal: peopleJ.refusals[0] };
+      if (peopleJ.refusals.length) return { refusal: firstOf(peopleJ.refusals) };
       /* each signer's attestation of no undeclared tie, the money's payers and payees included (its R27) */
       const tiesJ = D.tieAttestationJudged([who], named, named.money_parties || [], attestedBy(who, tieAttested, this.#when("second")),
                                            viewer);
-      if (tiesJ.refusals.length) return { refusal: tiesJ.refusals[0] };
+      if (tiesJ.refusals.length) return { refusal: firstOf(tiesJ.refusals) };
       return { tensionsJ, resting, facts, selfJ, reached, accepted, flagsJ, calcJ, timeline, lens, peopleJ, tiesJ };
     })();
     if (disclosed.refusal) return disclosed.refusal;
@@ -822,11 +1131,11 @@ export class CaseAuthoring {
     /* R7 — REC-44: THE CASE IDENTITY, DECIDED FROM THE RECORD. Name one, derive one from what the members already serve,
        or mint one; a caller never mints an identity. D-309 / DEC-72 clause 6: a finding may serve many cases, so the
        derivation is over ALL cases per member (publication R40: `published_case_members`). */
-    const belongs = new Map();
+    const belongs = new Map(/** @type {[string, string[]][]} none yet */ ([]));
     for (const id of members) {
       const rs = this.#rows(
         `SELECT DISTINCT case_id FROM published_case_members WHERE bundle_id=? ORDER BY case_id`, id);
-      if (rs.length) belongs.set(id, rs.map((r) => r.case_id));
+      if (rs.length) belongs.set(id, caseIdsOf(rs));
     }
     const distinct = [...new Set([...belongs.values()].flat())];
     /* THE CASE THIS ACT'S OWN UNSIGNED PREPARATION NAMES (R7's third route), consulted after the published record and
@@ -849,11 +1158,12 @@ export class CaseAuthoring {
         detail: localize("case-authoring.index.these_findings_already_serve_length", "these findings already serve {length} published cases ({sort}), and this act did not say which case it is publishing. A finding can serve many cases (DEC-72 clause 6), so membership no longer says which case this is: name the case to publish a further edition of it, or say so and a new case is minted. The record will not choose for you.", { length: String(distinct.length), sort: String(distinct.slice().sort().join(", ")) }) });
     /* END DEC-49 REGION case-identity-derivation */
     /* `newCase` short-circuits both derivation routes, the prepared-bytes claim included, and mints. */
+    /** @type {string | null} */
     let theCase = newCase ? null
                 : str(caseId) || distinct[0]
                 || (preparedCases.length === 1 ? preparedCases[0] : null) || null;
     if (caseId && !this.#one(`SELECT case_id FROM published_cases WHERE case_id=? LIMIT 1`, theCase))
-      return { ok: false, reason: "NO_SUCH_CASE", caseId: theCase,
+      return { ok: /** @type {const} */ (false), reason: "NO_SUCH_CASE", caseId: theCase,
                detail: localize("case-authoring.index.no_published_case_answers_to", "no published case answers to {theCase}. A case identity is minted by this act and carried in the signed bytes; it is never taken from a caller, because an identity a caller can hand us is one a caller can invent.", { theCase: String(theCase) }) };
     /* R58 (N681, N823; DEC-147 (2), (4)): AN EDITION OF THIS CASE SIGNED AND WAITING TO BE PUBLISHED (publish-schedule
        R1) is asked of publish-schedule's one read (its R7), after R7 and before R8, before anything is written or an id is
@@ -881,12 +1191,13 @@ export class CaseAuthoring {
        publication R21), which is how later approvals (R68) and a first edition's account from a draft (`case-account`
        R4) are carried. One of another case, or of another edition of this one, still does. */
     const thisEdition = theCase ? this.#highestEdition(theCase) + 1 : null;
+    /** @param {PinningRecord} e */
     const replaced = (e) => e.state === "prepared" && theCase && e.case_id === theCase && Number(e.edition) === thisEdition;
     for (const p of prepared) {
       const same = p.warrant ? p.warrant.same.filter((e) =>
         ((theCase && e.case_id === theCase) || e.state === "prepared") && !replaced(e)) : [];
       if (same.length)
-        return { ok: false, reason: "ALREADY_A_CASE_MEMBER", target: p.id, from: p.b.current_state,
+        return { ok: /** @type {const} */ (false), reason: "ALREADY_A_CASE_MEMBER", target: p.id, from: p.b.current_state,
                  project: proj, relationship: p.conclusion.relationship,
                  recorded_by: same.map((e) => ({ case_id: e.case_id, edition: e.edition, state: e.state })),
                  detail: localize("case-authoring.index.this_finding_is_already_a", "this finding is already a member of a published case at the version it stands at now, and that edition already records the conclusion this act would record (the publishing project's relationship, its reading and its claim — INVESTIGATIVE-SESSION.md §7.1 item 9), so there is nothing here a new edition would say differently. An EDITION IS A SEPARATE DOCUMENT (DEC-12): it carries its own conclusion, its own falsifier and its own freshly authored completeness, and minting one that says what an edition already says would make the edition number a count of publish calls rather than a record of what changed. Two routes lead to a new edition, and each leaves a reader able to see what moved: the project withdraws its conclusion and concludes again (op=withdrawconclusion, then op=conclude&project=), or the finding is reopened (op=reopen), worked, concluded again and published — the route DEC-12 built.") };
@@ -896,8 +1207,10 @@ export class CaseAuthoring {
        link. Three refusals, each for a link that would be false, asked before an id is minted. The draft door is the
        review provider's (publication R23); with none, every `draft=` is C-44.3. */
     const draftNamed = str(draft) || null;
+    /** @type {string | null} */
     let boundDraft = null;
-    let namedDraftRow = null;
+    /* the draft's row as the review provider answers it, handed on unstated (`#review`) */
+    let namedDraftRow = unstated(null);
     if (draftNamed) {
       const review = this.#review();
       const d = review.draftForMember(draftNamed, viewer);
@@ -930,7 +1243,7 @@ export class CaseAuthoring {
     const minted = !theCase;
     /* REC-151: a NEW case's id is OPAQUE (record-core R6), unique against every table a case id lives in (publication
        R40) and against the minter's own ledger. Drawn inside this act's transaction, so a later refusal takes it back. */
-    if (minted) {
+    if (!theCase) {
       theCase = this.record.mintOpaqueId("CASE", this.#when("second").slice(0, 4), "", (id) =>
         !!(this.#one(`SELECT 1 FROM cases WHERE case_id=?`, id)
           || this.#one(`SELECT 1 FROM published_cases WHERE case_id=? LIMIT 1`, id)
@@ -947,7 +1260,7 @@ export class CaseAuthoring {
     const ownedBy = this.#one(`SELECT project_id FROM cases WHERE case_id=?`, theCase);
     const claimedProject = ownedBy ? ownedBy.project_id : this.#preparedProject(theCase);
     if (claimedProject && claimedProject !== proj)
-      return { ok: false, reason: "CASE_BELONGS_TO_ANOTHER_PROJECT", caseId: theCase,
+      return { ok: /** @type {const} */ (false), reason: "CASE_BELONGS_TO_ANOTHER_PROJECT", caseId: theCase,
                project: proj, owner: claimedProject, ratified: !!ownedBy,
                detail: localize("case-authoring.index.case_thecase_is_claimedproject_s", "case {theCase} is {claimedProject}'s production, and a case does not change hands between editions (DEC-72). The bar a case is held to is read from its publishing project at the moment of publication, so letting edition 2 name a different project would change this case's standard of evidence with nobody authoring the change. Publish the new edition as {claimedProject_2}, or publish this material as a new case.", { theCase: String(theCase), claimedProject: String(claimedProject), claimedProject_2: String(claimedProject) }) };
 
@@ -965,7 +1278,7 @@ export class CaseAuthoring {
        before anything is written (`#whatChangedJudged`). A first edition carries none. */
     const changed = edition > 1 ? this.#whatChangedJudged(whatChanged, theCase, edition) : null;
     if (changed && changed.ok === false) return changed;
-    const memberEditions = new Map();
+    const memberEditions = new Map(/** @type {[string, number][]} none yet */ ([]));
     for (const id of members) {
       const mt = this.#one(`SELECT MAX(edition) AS m FROM published_bundles WHERE bundle_id=?`, id);
       memberEditions.set(id, (mt && mt.m != null ? Number(mt.m) : 0) + 1);
@@ -979,22 +1292,29 @@ export class CaseAuthoring {
       `SELECT edition, completeness, bias_acknowledgement FROM published_cases
        WHERE case_id=? AND edition<? AND ratified_at IS NOT NULL ORDER BY edition DESC LIMIT 1`,
       theCase, edition);
-    const priorCompleteness = priorCase && priorCase.completeness ? JSON.parse(priorCase.completeness) : null;
-    if (priorCompleteness) {
+    /* publication R40's `completeness`, a JSON text column, read back and decoded as the object it holds */
+    const priorCompleteness = priorCase && priorCase.completeness
+      ? /** @type {Members} the stored completeness */ (JSON.parse(/** @type {string} a text column */ (priorCase.completeness)))
+      : null;
+    if (priorCase && priorCompleteness) {
       const now = { ...completenessFields({ completeness: { statement: stmt, subject_justification: just },
                                             completeness_excluded: rows }),
                     bias_acknowledgement: back };
-      const was = { ...priorCompleteness, bias_acknowledgement: priorCase.bias_acknowledgement ?? null };
+      /* the prior edition's fields, each as its stored completeness holds it, and its bias acknowledgement its own column's */
+      const wasBias = priorCase.bias_acknowledgement ?? null;
+      /** @param {"statement" | "subject_justification" | "excluded" | "bias_acknowledgement"} k */
+      const was = (k) => (k === "bias_acknowledgement" ? wasBias : priorCompleteness[k]);
       const LABEL = { statement: "statement", subject_justification: word("case-authoring.label.subject_position_justification"),
                       excluded: word("case-authoring.label.exclusion_list") };
-      const carried = (k) => now[k] != null && was[k] != null && now[k] === was[k];
-      for (const k of Object.keys(LABEL))
+      /** @param {"statement" | "subject_justification" | "excluded" | "bias_acknowledgement"} k */
+      const carried = (k) => now[k] != null && was(k) != null && now[k] === was(k);
+      for (const k of /** @type {const} the keys of `LABEL`, in its order */ (["statement", "subject_justification", "excluded"]))
         if (carried(k))
-          return { ok: false, reason: "COMPLETENESS_CARRIED_FORWARD", field: k, edition,
+          return { ok: /** @type {const} */ (false), reason: "COMPLETENESS_CARRIED_FORWARD", field: k, edition,
                    check: "C-21.1", caseId: theCase, prior: priorCase.edition,
                    detail: localize("case-authoring.index.v1_is_byte_identical_to", "{v1} is byte-identical to edition {edition}'s. A completeness claim carried forward unchanged is a checkbox, and C-21.1 exists to refuse it: every edition is a separate document and states its own limits in its own words, as of its own date. If nothing about the limits changed, say THAT, as of this edition.", { v1: String(LABEL[k]), edition: String(priorCase.edition) }) };
       if (carried("bias_acknowledgement"))
-        return { ok: false, reason: "BIAS_ACKNOWLEDGEMENT_CARRIED_FORWARD", field: "bias_acknowledgement", edition,
+        return { ok: /** @type {const} */ (false), reason: "BIAS_ACKNOWLEDGEMENT_CARRIED_FORWARD", field: "bias_acknowledgement", edition,
                  check: "C-21.1", caseId: theCase, prior: priorCase.edition,
                  detail: localize("case-authoring.index.the_bias_acknowledgement_is_byte", "the bias acknowledgement is byte-identical to edition {edition}'s. An acknowledgement of the bias a case was produced under is AUTHORED at the moment of export and never carried forward (DEC-46): reprinting the last edition's sentence is evidence nobody looked. The lens itself may well be unchanged — what must be fresh is what it means for THIS edition's findings. Say that, as of this edition. Declaring a bias never blocks publication (DEC-20).", { edition: String(priorCase.edition) }) };
     }
@@ -1010,8 +1330,10 @@ export class CaseAuthoring {
     const accountJ = A.accountJudged({ sentences: shaped.sentences, statementCites: shaped.statementCites, drafted,
       statement: stmt, justification: just, excluded: rows, changed,
       /* R74 (T45; D6c, D63): each pending outcome's text, judged as a statement is (`kind: outcome`, case-account R6) */
-      outcomes: outcomes.map(({ outcome, text, cites }) => ({ outcome, text, cites })),
-      prepared, reached, lens: lensRead, caseId: theCase, viewer });
+      /* (`case-inputs` states an outcome's cites unknown and `case-disclosures` a material's ref a cell, where `case-account`
+         takes cites and a text ref: both handed on unstated until the providers agree.) */
+      outcomes: unstated(outcomes.map(({ outcome, text, cites }) => ({ outcome, text, cites }))),
+      prepared, reached: unstated(reached), lens: lensRead, caseId: theCase, viewer });
     seen.account = accountJ;
     seen.accountDraft = drafted;
     if (accountJ.refusal) return accountJ.refusal;
@@ -1026,15 +1348,16 @@ export class CaseAuthoring {
        member has AS PREPARED; everything the old promotion wrote into a member is stated once, in the case document.
        A member's own edition is the published edition of that sha when another case already carried it across (one
        document, one number), else the next on its own chain. */
-    const frozen = new Map();
+    const frozen = new Map(/** @type {[string, FrozenMember & {crossed: boolean}][]} none yet */ ([]));
     for (const p of prepared) {
       const { id: memberId, b, fm } = p;
       /* R24 / DEC-21: both axis objects, derived and frozen, per finding; never composed. MK-2: `testimony` is frozen
-         only when it carries something (graded, or undetermined). */
-      const pair = this.strength.strengthOf(memberId);
+         only when it carries something (graded, or undetermined). (`strength` states its answer as a pair or a refusal,
+         where this act reads each axis of the pair: it is read as answered, unstated.) */
+      const pair = unstated(this.strength.strengthOf(memberId));
       const frozenAxes = STRENGTH_AXES.filter((axis) =>
         axis !== "testimony" || (pair[axis] && pair[axis].state !== "unrated"));
-      const frozenGrounds = frozenAxes.flatMap((axis) => (pair[axis].grounds ?? []).map((g) => [axis, g]));
+      const frozenGrounds = frozenAxes.flatMap((axis) => (pair[axis].grounds ?? []).map((/** @type {unknown} */ g) => [axis, g]));
       const already = this.#one(`SELECT edition FROM published_bundles WHERE bundle_id=? AND bundle_sha=?`,
                                 memberId, p.bundleSha);
       const memberEdition = already ? Number(already.edition) : memberEditions.get(memberId);
@@ -1050,7 +1373,7 @@ export class CaseAuthoring {
                        weakest: pair[axis].weakest ? pair[axis].weakest.target_id : null })),
                      frozen_in: "case_document",
                      required: bar,
-                     role: (memberRoles.find((m) => m.target === memberId) || {}).role ?? null,
+                     role: memberRoles.find((m) => m.target === memberId)?.role ?? null,
                      /* REC-157 / §7.1 item 9: why an edition was minted over bytes a case already pins. */
                      ...(p.warrant ? { edition_warranted: {
                          because: "the_publishing_projects_conclusion_moved",
@@ -1061,7 +1384,7 @@ export class CaseAuthoring {
                         obligation on everything whose basis names it (reevaluation R7); bytes another case already
                         carried across are the edition a leg already rests on, so nothing moved under anybody. Raised
                         below, after the act's last refusal (R61), so no listener hears of an edition never made. */
-                     ...(!already && memberEdition > 1 ? { reevaluation: null } : {}) });
+                     ...(!already && Number(memberEdition) > 1 ? { reevaluation: /** @type {Raised | null} raised below */ (null) } : {}) });
     }
 
     /* R14 — CASE-5b / DEC-72: THE CASE DOCUMENT, AUTHORED HERE, after every member's pin is known, naming the whole
@@ -1073,12 +1396,13 @@ export class CaseAuthoring {
        ceremony rather than publishing a blank. */
     const searched = this.#searchedForCase(members, when);
     if (!searched.ok)
-      return { ok: false, reason: "CASE_SEARCHED_UNCOMPUTABLE", code: "CASE_SEARCHED_UNCOMPUTABLE", case: theCase, edition,
+      return { ok: /** @type {const} */ (false), reason: "CASE_SEARCHED_UNCOMPUTABLE", code: "CASE_SEARCHED_UNCOMPUTABLE", case: theCase, edition,
                detail: localize("case-authoring.index.the_case_documents_searched_section", "the case document's searched section could not be computed: {why}. A case document publishes what was looked for beside what it claims to cover (D-196); it does not publish the claim with the record of the looking left blank.", { why: String(searched.why) }) };
     /* R55 (N529), after R11 and only then: what may be stated of the source of each capture a chain reaches
        (`case-disclosures` R4; reading a source mints its id, sources R1, inside this act's transaction), and which of
        them are off-the-record. */
-    const documentsReached = reached.materials.filter((m) => m.kind === "document").map((m) => m.sha);
+    /* (`case-disclosures` states a material's sha a cell, where its `sourcesStated` takes text: handed on unstated.) */
+    const documentsReached = unstated(reached.materials.filter((m) => m.kind === "document").map((m) => m.sha));
     const sourceRows = D.sourcesStated([...new Set([...facts.keys(), ...documentsReached])], viewer);
     const withheld = D.withheldOf(sourceRows);
     /* MK-7 / §4.3: each observation this edition reaches (basis-versions R39), at the level its author chose, or
@@ -1088,7 +1412,10 @@ export class CaseAuthoring {
     const reach = this.basisVersions.testimonyReach(members);
     const observations = [...new Set([...reach.self, ...reach.via.map((v) => v.observation)])];
     const attributions = this.caseTensions.attributionStatements(theCase, edition, proj,
-      [...observations, ...documentsReached.filter((sha) => withheld.has(sha))]);
+      [...observations, ...documentsReached.filter((/** @type {string} a material's sha, as case-disclosures answers it */ sha) => withheld.has(sha))]);
+    /* (`case-tensions` states an attribution statement its own way, where `case-disclosures` reads its level and shown as
+       JSON: the map is handed on unstated until they agree.) */
+    /** @type {Map<string | undefined, AttributionStatement>} */
     const attributionOf = new Map((Array.isArray(attributions) ? attributions : [])
       .map((r) => [r.capture ?? r.observation, r]));
     /* R55: each reached finding's grading facts and passages (`case-disclosures` R15), the method signed under (its
@@ -1096,7 +1423,7 @@ export class CaseAuthoring {
     const findingFacts = D.findingFacts(reached.findings, viewer);
     const method = D.methodOf();
     const { captures: captureRows, materials: materialBlocks, flags: flagRows, group } = D.disclosureBlocks({
-      resting, facts, selfAttested: selfJ, reached, flags: flagsJ, withheld, attributionOf, project: proj, author: who,
+      resting, facts, selfAttested: selfJ, reached, flags: flagsJ, withheld, attributionOf: unstated(attributionOf), project: proj, author: who,
       at: when });
 
     /* REC-135: the conclusion each member rests on, from the SAME answer the NOT_CONCLUDED gate decided on. */
@@ -1107,6 +1434,7 @@ export class CaseAuthoring {
        "no manifest was in force". `limit: 1` because the stamp needs the pairs and the hash, which covers the whole set
        before any bound. */
     const lens = this.bias.biasManifest({ scope: "project", scopeId: proj, viewer: PLANE_VIEWER, limit: 1 });
+    /** @type {FrozenManifest} */
     const manifest = {
       /* REC-187: `null` is the manifest's UNDETERMINED, carried as null with its own sentence (R26). */
       in_force: lens.in_force === null ? null : lens.in_force === true,
@@ -1120,7 +1448,7 @@ export class CaseAuthoring {
         : lens.in_force === null ? String(lens.stated) : word("bias.manifest_force"),
       /* REC-219 / §3 rule 18: every adoption whose pin is a PROPOSED revision, in all three lens states, naming the
          bundle, the revision, the scope and its own state, never who adopted it (§3 rule 7). */
-      pins_proposed: (Array.isArray(lens.pins_proposed) ? lens.pins_proposed : [])
+      pins_proposed: ("pins_proposed" in lens && Array.isArray(lens.pins_proposed) ? lens.pins_proposed : [])
         .map((x) => ({ bundle_id: x.bundle_id, revision: x.revision, scope: x.scope,
                        pinned_state: x.pinned_state ?? null })),
     };
@@ -1138,6 +1466,7 @@ export class CaseAuthoring {
     const acks = this.inputs.statementAcknowledgements(proj, theCase, edition, stmt, who, writer, null, draftLink);
     /* R41 (DEC-111): the project reference, read at this act from the project's notice. */
     const workingOn = this.#workingOn(proj);
+    /** @param {string[]} approvalsBlock */
     const render = (approvalsBlock) => caseDocumentText({
       caseId: theCase, edition, project: proj, workingOn, scope: scp, bias: back, bar,
       roster: members, roles: memberRoles, pins: pinOf,
@@ -1151,7 +1480,7 @@ export class CaseAuthoring {
       basisVersions: new Map(prepared.map((p) => [p.id, p.basisVersion])),
       attributions,
       /* R55: each tension entry, the owner's words marked as the owner's, acknowledged by the `author` stamp at this act. */
-      tensions: read.entries.map((e) => ({ ...e, words: listed.byCandidate.get(e.candidate).words,
+      tensions: read.entries.map((e) => ({ ...e, words: wordsOf(listed.byCandidate, e.candidate),
                                            acknowledged_by: who, acknowledged_at: when })),
       tensionsUnread: read.unread,
       captures: captureRows, sources: sourceRows,
@@ -1200,6 +1529,7 @@ export class CaseAuthoring {
     const materialCount = materialBlocks && Array.isArray(materialBlocks.rows) ? materialBlocks.rows.length : 0;
     /* DEC-49 REGION is-case-document-too-large */
     if (Number.isFinite(docBound) && docBytes.length > docBound) {
+      /** @param {number} n */
       const mb = (n) => (n / 1048576).toFixed(1);
       return actRefusal("CASE_DOCUMENT_TOO_LARGE", { size: docBytes.length, bound: docBound,
         materials: materialCount, members: members.length,
@@ -1232,7 +1562,7 @@ export class CaseAuthoring {
           materials: materialCount, members: members.length,
           detail: localize("case-authoring.index.case_document_too_large", "This case document is {size} MB, over the {bound} MB a case document may be, and it names {materials} materials and {members} findings. The record is unchanged and nothing was prepared. Leave out some of the materials or findings and prepare the case again.",
             { size: (docBytes.length / 1048576).toFixed(1), bound: ((Number.isFinite(docBound) ? docBound : stored.bound ?? 0) / 1048576).toFixed(1), materials: String(materialCount), members: String(members.length) }) });
-      return { ok: false, reason: why, code: why,
+      return { ok: /** @type {const} */ (false), reason: why, code: why,
         detail: localize("case-authoring.index.case_document_not_stored", "The case document could not be stored. The record is unchanged and nothing was prepared.") };
     }
     /* R69 (record-grammar R52): after the document is stored, the member's acceptance of the draft her account began as,
@@ -1244,7 +1574,7 @@ export class CaseAuthoring {
                           tensions: read.entries, memberEditions: [...frozen].map(([target, z]) =>
                             ({ target, edition: z.edition, crossed: z.crossed })) });
 
-    return { ok: true, caseId: theCase, minted, edition,
+    return { ok: /** @type {const} */ (true), caseId: theCase, minted, edition,
              caseDocument: { case_id: theCase, edition, doc_sha: stored ? stored.doc_sha ?? null : null,
                              bytes: docBytes.length,
                              read: `op=casedocument&case=${theCase}&edition=${edition}` },
@@ -1252,8 +1582,8 @@ export class CaseAuthoring {
              findings: written,
              /* DEC-44 determination 5: the one-finding case answers `target`, `bundleSha` and `state` at the top as it
                 always did; a case of two answers neither, so no caller reads one member's sha as the case's. */
-             ...(written.length === 1 ? { target: written[0].target, bundleSha: written[0].bundleSha,
-                                          state: written[0].state } : {}),
+             ...(written.length === 1 ? { target: firstOf(written).target, bundleSha: firstOf(written).bundleSha,
+                                          state: firstOf(written).state } : {}),
              scope: scp,
              project: proj, required: bar,
              roles: memberRoles,
@@ -1262,7 +1592,7 @@ export class CaseAuthoring {
              bias_manifest: manifest,
              case_citations: citations,
              /* R55: what the document discloses, as it states it (R33: a highlighted one carries its seen side only). */
-             tensions: read.entries.map((e) => ({ ...e, words: listed.byCandidate.get(e.candidate).words,
+             tensions: read.entries.map((e) => ({ ...e, words: wordsOf(listed.byCandidate, e.candidate),
                                                   acknowledged_by: who, acknowledged_at: when })),
              tensions_highlighted: read.entries.filter((e) => e.unseen_other_side).length,
              tensions_legs_unread: read.unread,
@@ -1307,13 +1637,15 @@ export class CaseAuthoring {
 
   /** R68 (D60; K2528, K2533): the rule in force and the approvals held for the approval digest `docSha`, read through
    *  `ratification.approvalsInForce` (its R50): `{rule, approvals, missing}`, or `{ok: false, reason}` when they cannot be
-   *  read (the pre-flight names it; signing refuses it at ratification R49). */
+   *  read (the pre-flight names it; signing refuses it at ratification R49).
+   *  @param {string} caseId @param {number} edition @param {string | null} docSha @returns {ApprovalsHeld} */
   #approvalsHeld(caseId, edition, docSha) {
+    /** @type {ApprovalsInForce | null} */
     let a = null;
     try { a = this.ratification.approvalsInForce({ case: caseId, edition, docSha }); } catch { a = null; }
     if (!a || a.ok === false || !Array.isArray(a.approvals))
-      return { ok: false, reason: "APPROVALS_UNREAD", rule: null, approvals: [], missing: [] };
-    return { ok: true, rule: a.rule ?? null, approvals: a.approvals.map((x) => ({ by: x.by ?? null, at: x.at ?? null })),
+      return { ok: /** @type {const} */ (false), reason: "APPROVALS_UNREAD", rule: null, approvals: [], missing: [] };
+    return { ok: /** @type {const} */ (true), rule: a.rule ?? null, approvals: a.approvals.map((x) => ({ by: x.by ?? null, at: x.at ?? null })),
              missing: Array.isArray(a.missing) ? a.missing : [] };
   }
 
@@ -1321,14 +1653,16 @@ export class CaseAuthoring {
    *  `criteria`, the rows `publication.criteriaFor` (its R75) answers for the members at the bytes R13 pins (`written`),
    *  with the publisher `signer` and the act's instant `at`, each also carrying `captures`, the captures holding its
    *  passages (`content`'s read contract, its R45); `materials` and `passages`, the document's own `materials:` and
-   *  `passages:` rows (`case-grammar` R12, R17) read back from `text`. Answers `{ok, refusals?, unjudged}`. */
+   *  `passages:` rows (`case-grammar` R12, R17) read back from `text`. Answers `{ok, refusals?, unjudged}`.
+   *  @param {string} text @param {readonly {target: string, bundleSha: string | null}[]} written @param {string} signer
+   *  @param {string} at */
   #standardsUse(text, written, signer, at) {
     const read = this.publication.criteriaFor({ members: written.map((f) => ({ bundle_id: f.target, version_sha: f.bundleSha })),
                                                 signer, at });
     const rows = (read && Array.isArray(read.rows) ? read.rows : []).filter((r) => r && typeof r === "object");
     const contents = [...new Set(rows.flatMap((r) => (Array.isArray(r.passages) ? r.passages : [])
       .map((q) => (q && typeof q.content === "string" ? q.content : null)).filter(Boolean)))];
-    const captureOf = new Map();
+    const captureOf = new Map(/** @type {[Cell, string][]} none yet */ ([]));
     for (let i = 0; i < contents.length; i += SEARCHED_CHUNK) {
       const part = contents.slice(i, i + SEARCHED_CHUNK);
       for (const r of this.#rows(`SELECT content_id, capture_sha FROM content WHERE content_id IN (${part.map(() => "?").join(",")})`,
@@ -1338,7 +1672,7 @@ export class CaseAuthoring {
     const criteria = rows.map((r) => ({ ...r, captures: [...new Set((Array.isArray(r.passages) ? r.passages : [])
       .map((q) => q && captureOf.get(q.content)).filter(Boolean))] }));
     const fm = parseFrontmatter(text).data || {};
-    const materials = (materialsOf(fm) || {}).materials || [];
+    const materials = materialsOf(fm)?.materials || [];
     const passages = Object.values(passagesOf(fm) || {}).flat();
     const judged = checkStandardsUse({ text, criteria, materials, passages });
     return { ...judged, unjudged: Array.isArray(judged.unjudged) ? judged.unjudged : [] };
@@ -1349,30 +1683,32 @@ export class CaseAuthoring {
    *  named `draft` must be one of this case's drafts (`case-inputs` R6, read through its R7's `whatChangedDraftOf`), else `NO_SUCH_WHAT_CHANGED_DRAFT`. Codes without catalogue
    *  rows (R29 names none). Answers the refusal or `{ok: true, text, began_as, draft, adopted_as_drafted}`: with a draft,
    *  `machine_draft`, its id, and whether `text` is its words unchanged; without one, `member`, null, null
-   *  (`case-grammar` R8). */
+   *  (`case-grammar` R8).
+   *  @param {unknown} whatChanged the publisher's statement @param {string} caseId @param {number} edition */
   #whatChangedJudged(whatChanged, caseId, edition) {
-    const wc = whatChanged && typeof whatChanged === "object" && !Array.isArray(whatChanged) ? whatChanged : null;
+    const wc = isRecord(whatChanged) ? whatChanged : null;
     const text = wc && typeof wc.text === "string" ? wc.text : null;
-    if (text === null || !text.trim())
-      return { ok: false, reason: "NO_WHAT_CHANGED", caseId, edition,
+    if (wc === null || text === null || !text.trim())
+      return { ok: /** @type {const} */ (false), reason: "NO_WHAT_CHANGED", caseId, edition,
                detail: localize("case-authoring.index.edition_of_caseid_must_say_what_changed", "edition {edition} of {caseId} must say what changed in it since the edition before, and why (whatChanged: {text}): a reader of a later edition is owed the difference in the team's own words, not left to compare two documents (DEC-101). A first edition carries none. Nothing was written.",
                                 { edition: String(edition), caseId: String(caseId), text: "{text}" }) };
     const length = [...text].length;
     if (length > WHAT_CHANGED_MAX)
-      return { ok: false, reason: "BAD_WHAT_CHANGED", caseId, edition, length, max: WHAT_CHANGED_MAX,
+      return { ok: /** @type {const} */ (false), reason: "BAD_WHAT_CHANGED", caseId, edition, length, max: WHAT_CHANGED_MAX,
                detail: localize("case-authoring.index.what_changed_in_this_edition", "what changed in this edition is at most {WHAT_CHANGED_MAX} characters, and this statement is {length}. Say it shorter. Nothing was written.", { WHAT_CHANGED_MAX: String(WHAT_CHANGED_MAX), length: String(length) }) };
     const named = wc.draft == null ? "" : String(wc.draft).trim();
-    if (!named) return { ok: true, text, began_as: "member", draft: null, adopted_as_drafted: null };
+    if (!named) return { ok: /** @type {const} */ (true), text, began_as: "member", draft: null, adopted_as_drafted: null };
     const d = this.inputs.whatChangedDraftOf(caseId, named);
     if (!d)
-      return { ok: false, reason: "NO_SUCH_WHAT_CHANGED_DRAFT", caseId, edition, draft: named,
+      return { ok: /** @type {const} */ (false), reason: "NO_SUCH_WHAT_CHANGED_DRAFT", caseId, edition, draft: named,
                detail: localize("case-authoring.index.no_draft_of_caseid_statement", "no draft of {caseId}'s statement of what changed answers to {named} (op=whatchangeddrafts&case={caseId} lists them). Name one of them, or write the statement in your own words (whatChanged: {text}) and publish again. Nothing was written.",
                                 { caseId: String(caseId), named: String(named), text: "{text}" }) };
-    return { ok: true, text, began_as: "machine_draft", draft: d.draft_id, adopted_as_drafted: text === d.text };
+    return { ok: /** @type {const} */ (true), text, began_as: "machine_draft", draft: d.draft_id, adopted_as_drafted: text === d.text };
   }
 
   /** R2, asked by `op=publish` and by R32's read alike: the publishing project named, seen, a project, and owned by
-   *  `who`. Answers the refusal itself (`ok: false` at the top level, N370) or `{ok: true, proj, gate}`. */
+   *  `who`. Answers the refusal itself (`ok: false` at the top level, N370) or `{ok: true, proj, gate}`.
+   *  @param {unknown} project as the act names it @param {Viewer} viewer @param {string} who the author's stamp */
   #authority(project, viewer, who) {
       /* R2 — CASE-2 / DEC-72: PUBLICATION IS A PRODUCTION OF A PROJECT, wielded by an OWNER of it. These authority fences
          fire first, beside the machine fence: a project-less caller is not making a legal call, and ordering their
@@ -1380,7 +1716,7 @@ export class CaseAuthoring {
       const gate = viewerPredicate(viewer);
       const proj = str(project);
       if (!proj)
-        return { ok: false, reason: "NO_PUBLISHING_PROJECT",
+        return { ok: /** @type {const} */ (false), reason: "NO_PUBLISHING_PROJECT",
                  detail: localize("case-authoring.index.a_case_is_a_production_of_a_project", "a case is a PRODUCTION OF A PROJECT (DEC-72): pass project=<project id>. The project is what supplies the standard of evidence this case is held to, read from that project alone at this moment — so a publication naming no project is one whose bar nobody declared, and an absent publisher is not a publisher of none.") };
       /* record-core R37's read contract, through membership's one sight rule (its R43). */
       const pb = this.#one(`SELECT b.bundle_id, b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
@@ -1389,33 +1725,35 @@ export class CaseAuthoring {
       if (!pb) { const existence = this.membership.existenceAct(proj, viewer); if (existence) return existence; }
       if (!pb) return noSuchProject(proj);
       if (normalizeType(pb.object_type) !== "project")
-        return { ok: false, reason: "NOT_A_PROJECT", project: proj, object_type: pb.object_type,
+        return { ok: /** @type {const} */ (false), reason: "NOT_A_PROJECT", project: proj, object_type: pb.object_type,
                  detail: localize("case-authoring.index.proj_is_a_object_type", "{proj} is a {object_type}, and only a PROJECT has a standard of evidence to hold a case to (DEC-72). Publication is wielded at the top of a project's roster.", { proj: String(proj), object_type: String(pb.object_type) }) };
       /* Membership's own owner predicate (its R54), never restated. No administrator arm: an administrator sees every
          project and directs none of them (v2 4.9), and publishing is the most directing act there is. */
       if (!this.membership.isProjectOwner(proj, who))
-        return { ok: false, reason: "NOT_THE_PROJECT_OWNER", project: proj, author: who,
+        return { ok: /** @type {const} */ (false), reason: "NOT_THE_PROJECT_OWNER", project: proj, author: who,
                  detail: localize("case-authoring.index.publishing_is_proj_s_own", "publishing is {proj}'s own production and is wielded by an OWNER of it (DEC-72). An administrator sees every project and directs none of them, and a participant who is not an owner contributes to the work without putting the project's name on it.", { proj: String(proj) }) };
-    return { ok: true, proj, gate };
+    return { ok: /** @type {const} */ (true), proj, gate };
   }
 
   /** R4, asked by `op=publish` and by R32's read alike: each member in order, every one judged before any moves.
-   *  Answers the refusal itself (N370) or `{ok: true, prepared}`, each prepared member with its current pin (`bundleSha`, R13). */
+   *  Answers the refusal itself (N370) or `{ok: true, prepared}`, each prepared member with its current pin (`bundleSha`, R13).
+   *  @param {readonly string[]} members @param {string} proj @param {Viewer} viewer @param {ViewerGate} gate */
   #judgeMembers(members, proj, viewer, gate) {
       /* R4 — EVERY MEMBER IS JUDGED BEFORE ANY MEMBER MOVES: a case that took two of three findings and then refused
          the third would assert a case that does not exist. */
+      /** @type {PreparedMember[]} */
       const prepared = [];
       for (const id of members) {
         /* record-core R37's read contract, gated by membership's rule: absent and invisible are one answer. */
         const b = this.#one(`SELECT b.bundle_id, b.object_type, b.current_state FROM bundles b
                              WHERE b.bundle_id=? AND (${gate.sql})`, id, ...gate.args);
-        if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
+        if (!b) return { ok: /** @type {const} */ (false), reason: "NO_SUCH_BUNDLE", target: id };
         if (normalizeType(b.object_type) !== "inquiry")
-          return { ok: false, reason: "NOT_AN_INQUIRY", target: id, object_type: b.object_type,
+          return { ok: /** @type {const} */ (false), reason: "NOT_AN_INQUIRY", target: id, object_type: b.object_type,
                    detail: localize("case-authoring.index.a_finding_is_an_inquiry", "a FINDING is an inquiry that reached a conclusion; nothing else is publishable as a member of a case.") };
         const text = this.#liveText(id);
         if (text === null)
-          return { ok: false, reason: "NO_DOCUMENT", target: id,
+          return { ok: /** @type {const} */ (false), reason: "NO_DOCUMENT", target: id,
                    detail: localize("case-authoring.index.this_inquiry_has_no_readable_bundle", "this inquiry has no readable bundle.md, so its state cannot be moved") };
         const fm = parseFrontmatter(text).data || {};
         const head = this.record.head(id);
@@ -1423,9 +1761,10 @@ export class CaseAuthoring {
            asked of the PUBLISHING PROJECT'S relationship with the question (ratification R1), never of the shared
            question's own word. THE RULE'S OWN SENTENCE LEADS EVERY BRANCH (CASE-AS-PRODUCTION's supersession table
            verbatim); what the branch adds is WHICH fact was met, because "not concluded" is four different facts. */
-        const conc = this.ratification.caseConclusionFor(proj, id, viewer, b.current_state);
+        const conc = this.ratification.caseConclusionFor(proj, id, viewer,
+          /** @type {string | null} record-core R37's `current_state`, a text column */ (b.current_state));
         if (conc.state !== "concluded")
-          return { ok: false, reason: "NOT_CONCLUDED", target: id, project: proj,
+          return { ok: /** @type {const} */ (false), reason: "NOT_CONCLUDED", target: id, project: proj,
                    from: b.current_state, object_type: fm.object_type ?? b.object_type,
                    relationship: conc.relationship, why: conc.why,
                    stance: conc.stance, concluded_elsewhere: conc.concluded_elsewhere,
@@ -1452,13 +1791,14 @@ export class CaseAuthoring {
                         preparedIn: rel && rel.prepared ? rel.prepared.case_id ?? null : null,
                         basisVersion: this.#basisVersionOf(proj, id, viewer) });
       }
-    return { ok: true, prepared };
+    return { ok: /** @type {const} */ (true), prepared };
   }
 
   /** R87 (case-grammar R34): the basis version the project `proj` stands on for finding `id` at this prepare, as
    *  `{name, identity}`: the name basis-versions' `currentOf` answers, and the identity the SHA-256 of that version's
    *  composition (basis-version-grammar R5). Null when the project names no version for the finding, or the version is
-   *  not in the listing (never filled). */
+   *  not in the listing (never filled).
+   *  @param {string} proj @param {string} id @param {Viewer} viewer @returns {BasisVersionNamed | null} */
   #basisVersionOf(proj, id, viewer) {
     const current = this.basisVersions.currentOf(proj, id, viewer);
     if (!current) return null;
@@ -1471,8 +1811,10 @@ export class CaseAuthoring {
   /** R72 (T45; N892; Actions D4; v0.2 rule 15; `project-roster` R23; `publication` R78): the publishing project and the
    *  project each member finding was committed with (record-core R34's `bundleInfo`), each asked of
    *  `project-roster.projectScope`; any at `counsel_matter` is `COUNSEL_MATTER_NOT_PUBLISHED`, publication R78's one row
-   *  (read through its export, no copy held here), naming each project and the members committed with it. Else null. */
+   *  (read through its export, no copy held here), naming each project and the members committed with it. Else null.
+   *  @param {string} proj @param {readonly PreparedMember[]} prepared */
   #counselMatters(proj, prepared) {
+    /** @type {Map<string, string[]>} */
     const projects = new Map([[proj, []]]);
     for (const p of prepared) {
       const info = this.record.bundleInfo(p.id);
@@ -1482,33 +1824,35 @@ export class CaseAuthoring {
     const counsel = [...projects].filter(([id]) => this.projectRoster.projectScope(id).scope === "counsel_matter")
       .map(([id, members]) => ({ project: id, publishing: id === proj, members }));
     if (!counsel.length) return null;
-    const row = CASE_SOURCES_CHECKS.COUNSEL_MATTER_NOT_PUBLISHED || {};
+    const row = CASE_SOURCES_CHECKS.COUNSEL_MATTER_NOT_PUBLISHED;
     /* DEC-49 REGION is-counsel-matter-published */
-    return { ok: false, reason: "COUNSEL_MATTER_NOT_PUBLISHED", code: "COUNSEL_MATTER_NOT_PUBLISHED", check: row.check ?? null,
-             translation: row.translation ?? null, projects: counsel,
+    return { ok: /** @type {const} */ (false), reason: "COUNSEL_MATTER_NOT_PUBLISHED", code: "COUNSEL_MATTER_NOT_PUBLISHED", check: row?.check ?? null,
+             translation: row?.translation ?? null, projects: counsel,
              detail: localize("case-authoring.index.map_a_counsel_matter_is", "{map}: a counsel matter is never published, and this case would rest on one. Nothing was prepared.", { map: String(counsel.map((c) => (c.publishing ? localize("case-authoring.index.project_the_publishing_project", "{project} (the publishing project)", { project: String(c.project) })
                        : localize("case-authoring.index.project_holding_members", "{project} (holding {members})", { project: String(c.project), members: c.members.join(", ") }))).join("; ")) }) };
     /* END DEC-49 REGION is-counsel-matter-published */
   }
 
   /** R5, asked by `op=publish` and by R34's pre-flight alike: the authored load-bearing partition. Answers the refusal
-   *  itself or `{ok: true, memberRoles, loadBearing}`. */
+   *  itself or `{ok: true, memberRoles, loadBearing}`.
+   *  @param {readonly PreparedMember[]} prepared @param {unknown} roles the publisher's map @param {readonly string[]} members */
   #rolesOf(prepared, roles, members) {
     /* R5 — CASE-2 / DEC-72 clause 4: THE AUTHORED LOAD-BEARING PARTITION. Both halves are authored and neither is a
        default: a member designated by omission was designated by nobody. A map keyed by member id, never a list,
        because a partition that can silently reorder against the roster is not one anybody authored. */
-    const roleMap = roles && typeof roles === "object" && !Array.isArray(roles) ? roles : null;
+    const roleMap = isRecord(roles) ? roles : null;
     if (roles != null && !roleMap)
-      return { ok: false, reason: "BAD_ROLES", allowed: MEMBER_ROLES,
+      return { ok: /** @type {const} */ (false), reason: "BAD_ROLES", allowed: MEMBER_ROLES,
                detail: localize("case-authoring.index.roles_is_a_map_from_finding_id", 'roles is a map from finding id to designation — {"INQ-…": "load_bearing"} — one entry per member of this case. It is not a list: a list would be positional against the roster, and a partition that can silently reorder is not one anybody authored.') };
+    /** @type {RoleRow[]} */
     const memberRoles = [];
     for (const p of prepared) {
       const r = roleMap ? str(roleMap[p.id]) : "";
       if (!r)
-        return { ok: false, reason: "NO_MEMBER_ROLE", target: p.id, allowed: MEMBER_ROLES,
+        return { ok: /** @type {const} */ (false), reason: "NO_MEMBER_ROLE", target: p.id, allowed: MEMBER_ROLES,
                  detail: localize("case-authoring.index.id_carries_no_authored_designation", "{id} carries no authored designation. Every member of a case is declared load_bearing or supporting BY THE PUBLISHER (DEC-72): a load-bearing finding is one the case rests on and must meet the project's standard of evidence, and a supporting one travels with the case without being presented as carrying it. There is no default, because a member designated by omission was designated by nobody.", { id: String(p.id) }) };
       if (!MEMBER_ROLES.includes(r))
-        return { ok: false, reason: "BAD_MEMBER_ROLE", target: p.id, role: r, allowed: MEMBER_ROLES,
+        return { ok: /** @type {const} */ (false), reason: "BAD_MEMBER_ROLE", target: p.id, role: r, allowed: MEMBER_ROLES,
                  detail: localize("case-authoring.index.id_is_designated_r_which", "{id} is designated '{r}', which is not one of: {MEMBER_ROLES}. The two terms are the record's own and are spelled as the schema spells them.", { id: String(p.id), r: String(r), MEMBER_ROLES: String(MEMBER_ROLES.join(", ")) }) };
       memberRoles.push({ target: p.id, role: r });
     }
@@ -1516,32 +1860,35 @@ export class CaseAuthoring {
        ceremony claims coverage of a question no member answers. */
     const loadBearing = memberRoles.filter((m) => m.role === "load_bearing");
     if (!loadBearing.length)
-      return { ok: false, reason: "NO_LOAD_BEARING_MEMBER", members: members.slice(),
+      return { ok: /** @type {const} */ (false), reason: "NO_LOAD_BEARING_MEMBER", members: members.slice(),
                detail: localize("case-authoring.index.a_case_rests_on_at", "a case rests on at least one LOAD-BEARING finding (DEC-72). Every member here is supporting, so the case asserts nothing conclusively — while its completeness assertion claims coverage of a question no member answers. Designate the finding the case actually rests on, or do not publish this as a case yet.") };
-    return { ok: true, memberRoles, loadBearing };
+    return { ok: /** @type {const} */ (true), memberRoles, loadBearing };
   }
 
   /** R6: `{bar, shortfalls}`, one `BELOW_PROJECT_STRENGTH` per (load-bearing member, declared axis) that does not reach
-   *  the bar, in member and axis order: `op=publish` answers the first, R34's pre-flight lists them all. */
+   *  the bar, in member and axis order: `op=publish` answers the first, R34's pre-flight lists them all.
+   *  @param {string} proj @param {readonly RoleRow[]} loadBearing */
   #barJudged(proj, loadBearing) {
     /* R6 — CASE-2 / DEC-72 clause 2: THE BAR, READ FROM THE PUBLISHING PROJECT ALONE, AT ACT TIME, AND ONCE: the bar is
        the case's property, so members stamped with different bars would be the old model surviving in the bytes. THE
        GROUP DEFAULT IS NOT CONSULTED (it seeds new projects and gates no publication). An absent bar gates nothing and
-       is not a bar of zero. */
+       is not a bar of zero. (`strength` states its axes a list of text, its bar without them as keys, and its pair as a
+       pair or a refusal: the bar and the pair are read by axis unstated.) */
     const bar = this.strength.projectBar(proj);
     const shortfalls = [];
     if (bar.declared) {
+      /** @param {string} g */
       const rank = (g) => BASIS_GRADES.indexOf(g);
       for (const m of loadBearing) {
-        const pair = this.strength.strengthOf(m.target);
+        const pair = unstated(this.strength.strengthOf(m.target));
         for (const axis of STRENGTH_AXES) {
-          const want = bar[axis];
+          const want = unstated(bar)[axis];
           if (!BASIS_GRADES.includes(want)) continue;   /* an axis the project left unset gates nothing */
           const got = pair[axis];
           /* A DERIVED GRADE OF NULL DOES NOT MEET A DECLARED BAR: `unrated` and `undetermined` are frozen facts, not
              grades, and treating either as clearing a bar would claim a standard was met by material nobody graded. */
           if (got.grade === null || rank(got.grade) > rank(want))
-            shortfalls.push({ ok: false, reason: "BELOW_PROJECT_STRENGTH", target: m.target, axis,
+            shortfalls.push({ ok: /** @type {const} */ (false), reason: "BELOW_PROJECT_STRENGTH", target: m.target, axis,
                      project: proj, required: want, reached: got.grade, state: got.state,
                      detail: localize("case-authoring.index.target_is_load_bearing_in", "{target} is LOAD-BEARING in this case and reaches {axis} {v1}, against {proj}'s declared standard of '{want}'. A case rests on its load-bearing findings, so those are what the project's bar is asked of. A finding below the bar may still travel with this case — designate it SUPPORTING and it is published, marked as not carrying the case (DEC-72). That is the honest move and never severing the citation.", { target: String(m.target), axis: String(axis), v1: String(got.grade === null ? localize("case-authoring.index.state_no_grade", "{state} (no grade)", { state: String(got.state) }) : "'" + got.grade + "'"), proj: String(proj), want: String(want) }) });
         }
@@ -1555,7 +1902,8 @@ export class CaseAuthoring {
    * ========================================================================================================== */
   /** R32: the candidates `op=publish` would require this act to disclose (R55), read by `case-disclosures`' `tensionsRead`
    *  exactly as `publishCase` reads them (its R1). R2's refusals, then R4's per member, then C-120.3, its
-   *  `tensionsUndetermined` when this read itself throws. Writes nothing and never throws. */
+   *  `tensionsUndetermined` when this read itself throws. Writes nothing and never throws.
+   *  @param {PublishArgs} [args] */
   tensionsToDisclose(args = {}) {
     try {
       const { project = null, targets = null, target = null, viewer = null, author = null } = this.#withDraft(args);
@@ -1563,7 +1911,7 @@ export class CaseAuthoring {
       const auth = this.#authority(project, viewer, who);
       if (auth.ok === false) return auth;
       const { proj, gate } = auth;
-      const set = Array.isArray(targets) ? targets
+      const set = isList(targets) ? targets
                 : typeof targets === "string" && targets.trim() ? targets.split(",")
                 : target ? [target] : [];
       const members = [...new Set(set.map((x) => str(x)).filter(Boolean))];
@@ -1573,15 +1921,15 @@ export class CaseAuthoring {
       if (read.ok === false) return read;
       const candidates = read.entries.map((e) => (e.unseen_other_side
         ? { ...e, highlighted: true, sentence: CEREMONY_HIGHLIGHT_SENTENCE } : e));
-      return { ok: true, wrote: false, project: proj,
+      return { ok: /** @type {const} */ (true), wrote: false, project: proj,
                findings: judged.prepared.map((p) => ({ target: p.id, bundleSha: p.bundleSha })),
                candidates, count: candidates.length,
-               highlighted: candidates.filter((c) => c.highlighted).length,
+               highlighted: candidates.filter((c) => "highlighted" in c && c.highlighted).length,
                legs_unread: read.unread,
                depth_stated: TENSIONS_DEPTH_STATED,
                says: localize("case-authoring.index.publishing_discloses_each_of_these", "publishing discloses each of these, and is never blocked by a conflict (DEC-76 item 4): list each in tensionsDisclosed at op=publish, with your own words if you choose. A highlighted one rests on a side in conflict with a record you cannot see; the published case will not name that record or who holds it.") };
     } catch (e) {
-      return this.disclosures.tensionsUndetermined([{ finding: null, why: String(e && e.message || e).slice(0, 160) }]);
+      return this.disclosures.tensionsUndetermined([{ finding: null, why: String(messageOf(e) || e).slice(0, 160) }]);
     }
   }
 
@@ -1605,51 +1953,56 @@ export class CaseAuthoring {
    *
    *  `viewer` is the control plane's stamp, or `{stamp, aiCred}` when it stamps the caller's minted agent credential
    *  (N435, N407's other half): the act and every read here are asked as `stamp`, and ratification's pre-flight is
-   *  given the whole, so its machine fences (its R18) hold an agent whatever its viewer stamp. */
+   *  given the whole, so its machine fences (its R18) hold an agent whatever its viewer stamp.
+   *  @param {PreflightArgs} [args] @param {CalcFacts | null} [calculationFacts] the gather's facts */
   publishPreflight(args = {}, calculationFacts = null) {
+    /** @type {PreflightArgs} */
     const given = args && typeof args === "object" ? args : {};
-    const carried = given.viewer && typeof given.viewer === "object" ? given.viewer : null;
-    const drafted = this.#withDraft(carried ? { ...given, viewer: carried.stamp ?? null } : given);
+    /* the act and every read are asked as the stamp: the call's own viewer, or the stamp an agent's credential carries */
+    const drafted = this.#withDraft({ ...given, viewer: given.viewer && typeof given.viewer === "object"
+                                                  ? given.viewer.stamp ?? null : given.viewer });
     /* R34, R75, R76 (fix round 8, G112): the ties were attested when the edition was prepared, and the unsigned document
        holds that attestation; a reload's call sends none, so it is read from the document, in this rolled-back run only. */
     const a = { ...drafted, ...this.#fromPreparation(drafted) };
+    /** @type {Seen} */
     const seen = {};
-    let answer = null, text = null;
-    try {
-      this.record.transact(() => {
-        answer = this.#publishCase(a, { preflight: true, seen, calculationFacts });
-        if (answer && answer.ok === true) {
-          const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, answer.caseId, answer.edition);
-          text = d ? d.text : null;
-        }
-        throw PREFLIGHT_ROLLBACK;
-      });
-    } catch (e) { if (e !== PREFLIGHT_ROLLBACK) throw e; }
+    const act = this.#rolledBack(() => {
+      const answer = this.#publishCase(a, { preflight: true, seen, calculationFacts });
+      /** @type {string | null} */
+      let text = null;
+      if (answer && answer.ok === true && "caseId" in answer) {
+        const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, answer.caseId, answer.edition);
+        text = d ? /** @type {string} publication R40's `case_documents.text`, a text column */ (d.text) : null;
+      }
+      return { answer, text };
+    });
+    const answer = act ? act.answer : null, text = act ? act.text : null;
     const first = answer && answer.ok === false ? answer : null;
+    /** @type {RatifyRead} */
     const ratify = text === null
       ? { reached: false, refusals: [],
           why: localize("case-authoring.index.ratification_pre_flight_reads_the_document", "ratification's pre-flight reads the document op=publish would store, and op=publish refuses first") }
       : this.#ratifyPreflight(text, str(a.author), given.viewer ?? null);
     /* The independent reads, each over the same arguments, each stopping only where its own prerequisite refuses. */
-    const found = [];
     const who = str(a.author);
     const auth = who && !isMachineIdentity(who) ? this.#authority(a.project ?? null, a.viewer ?? null, who) : null;
-    let judged = null, partition = null, tensions = null, rests = null, accountRead = null, capturesRead = null;
-    let stoodAt = null;
     /* R34: IT WRITES NOTHING. These reads reach the two writes `case-disclosures` makes inside its caller's transaction
        (its R23: a source id's minting, and a member document's copy queued by `case-carriage.documentCopy`, its R16;
        T39, N806), so they run inside a transaction this pre-flight rolls back, as the act's own run above does. */
-    if (auth && auth.ok !== false) {
-      try {
-        this.record.transact(() => {
-          const set = Array.isArray(a.targets) ? a.targets
+    const reads = auth && auth.ok !== false ? this.#rolledBack(() => {
+          /** @type {unknown[]} */
+          const found = [];
+          /* `rests` holds `case-disclosures`' rows and judgments, `accountRead` `case-account`'s judgment and `capturesRead`
+             `case-disclosures`' capture rows, each a kind its module states no name for: carried unstated. */
+          let rests = unstated(null), accountRead = unstated(null), capturesRead = unstated(null);
+          const set = isList(a.targets) ? a.targets
                     : typeof a.targets === "string" && a.targets.trim() ? a.targets.split(",") : a.target ? [a.target] : [];
           const members = [...new Set(set.map((x) => str(x)).filter(Boolean))];
-          judged = members.length ? this.#judgeMembers(members, auth.proj, a.viewer ?? null, auth.gate) : null;
+          const judged = members.length ? this.#judgeMembers(members, auth.proj, a.viewer ?? null, auth.gate) : null;
           /* R83: the case identity the call stands at, told without the act so a refused call states it too. */
-          stoodAt = this.#caseStood(members, a.caseId, a.newCase, judged);
+          const stoodAt = this.#caseStood(members, a.caseId, a.newCase, judged && judged.ok !== false ? judged.prepared : null);
           if (judged && judged.ok !== false) {
-            partition = this.#rolesOf(judged.prepared, a.roles ?? null, members);
+            const partition = this.#rolesOf(judged.prepared, a.roles ?? null, members);
             if (partition.ok !== false) found.push(...this.#barJudged(auth.proj, partition.loadBearing).shortfalls);
             /* `case-disclosures`' judgments, as R55 asks them (R53). */
             const D = this.disclosures;
@@ -1684,9 +2037,9 @@ export class CaseAuthoring {
               if (calc.refusal) found.push(calc.refusal);
               const shapedHere = this.account.accountShaped(a.account ?? null, null, 0);
               const authored = { statement: str(a.statement), scope: str(a.scope), justification: str(a.subjectJustification),
-                                 bias: str(a.biasAcknowledgement), excluded: Array.isArray(a.excluded) ? a.excluded : [],
+                                 bias: str(a.biasAcknowledgement), excluded: isList(a.excluded) ? a.excluded : [],
                                  account: shapedHere.ok ? shapedHere.sentences : [] };
-              const { named } = this.#namedInCase(judged.prepared, auth.proj, a.viewer ?? null, authored, calc.money || []);
+              const { named } = this.#namedInCase(judged.prepared, auth.proj, a.viewer ?? null, authored, ("money" in calc && calc.money) || []);
               found.push(...D.peopleJudged(named, a.peopleBases ?? null, a.viewer ?? null).refusals);
               found.push(...D.tieAttestationJudged([who], named, named.money_parties || [],
                 attestedBy(who, a.tieAttested ?? null, this.#when("second")), a.viewer ?? null).refusals);
@@ -1696,25 +2049,29 @@ export class CaseAuthoring {
                  row, the edition not being known. */
               if (!seen.account) {
                 const sa = this.account.accountShaped(a.account ?? null, a.statementCites ?? null,
-                                                      Array.isArray(a.excluded) ? a.excluded.length : 0);
+                                                      isList(a.excluded) ? a.excluded.length : 0);
                 if (sa.ok !== false)
                   accountRead = this.account.accountJudged({ sentences: sa.sentences, statementCites: sa.statementCites,
                     statement: str(a.statement), justification: str(a.subjectJustification),
-                    excluded: (Array.isArray(a.excluded) ? a.excluded : []).filter((r) => r && typeof r === "object")
+                    excluded: (isList(a.excluded) ? a.excluded : []).filter(isObject)
                       .map((r) => ({ target: str(r.target) || null, description: str(r.description), reason: str(r.reason) })),
-                    prepared: judged.prepared, reached, lens: this.#lensStatements(auth.proj),
+                    prepared: judged.prepared, reached: unstated(reached), lens: this.#lensStatements(auth.proj),
                     caseId: this.#caseOfMembers(members, a.caseId), viewer: a.viewer ?? null });
               }
             }
-            tensions = D.tensionsJudged(judged.prepared, a.viewer ?? null, a.tensionsDisclosed ?? null);
+            const tensions = D.tensionsJudged(judged.prepared, a.viewer ?? null, a.tensionsDisclosed ?? null);
             found.push(...tensions.refusals);
           }
-          throw PREFLIGHT_ROLLBACK;
-        });
-      } catch (e) { if (e !== PREFLIGHT_ROLLBACK) throw e; }
-    }
-    /* R63: every refusal of case-disclosures R30 (`case-account` R6), every unanswered flag among them. */
-    const account = seen.account || accountRead;
+          return { found, stoodAt, rests, accountRead, capturesRead };
+        }) : undefined;
+    /** @type {unknown[]} */
+    const found = [];
+    if (reads) found.push(...reads.found);
+    const stoodAt = reads ? reads.stoodAt : null, rests = reads ? reads.rests : null;
+    const accountRead = reads ? reads.accountRead : null, capturesRead = reads ? reads.capturesRead : null;
+    /* R63: every refusal of case-disclosures R30 (`case-account` R6), every unanswered flag among them. (`case-account`
+       states no kind for its judgment's answer: it is read as answered, unstated.) */
+    const account = unstated(seen.account) || accountRead;
     if (account) found.push(...account.refusals);
     found.push(...ratify.refusals);
     /* R68 (D60; K2528, K2533): the approvals the group's rule requires at the document's approval digest, as op=publish
@@ -1723,13 +2080,15 @@ export class CaseAuthoring {
     const approvals = seen.approvals || null;
     if (approvals && !ratify.refusals.some((x) => x.reason === "APPROVAL_MISSING")) {
       if (approvals.ok === false)
-        found.push({ ok: false, reason: "APPROVAL_MISSING", code: "APPROVAL_MISSING", missing: null,
+        found.push({ ok: /** @type {const} */ (false), reason: "APPROVAL_MISSING", code: "APPROVAL_MISSING", missing: null,
                      detail: localize("case-authoring.index.the_approvals_the_teams_rule", "the approvals the team's rule requires could not be read, so whether every one is given is not known. Signing is refused until they can be. Nothing was written.") });
       else if (approvals.missing.length)
-        found.push({ ok: false, reason: "APPROVAL_MISSING", code: "APPROVAL_MISSING", missing: approvals.missing,
+        found.push({ ok: /** @type {const} */ (false), reason: "APPROVAL_MISSING", code: "APPROVAL_MISSING", missing: approvals.missing,
                      detail: localize("case-authoring.index.missing_the_team_requires_their", "{missing}: the team requires their approval of this version of the case before it is signed, and it is not given. Ask them to approve it, then prepare it again so the document carries the approvals. Nothing was written.", { missing: String(approvals.missing.join(", ")) }) });
     }
+    /** @param {unknown} x @param {unknown} y */
     const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    /** @type {unknown[]} */
     const blockers = [];
     for (const r of found) if (!(first && same(r, first)) && !blockers.some((b) => same(b, r))) blockers.push(r);
     /* R42: whether the project has a notice, asked only of a project the act's own authority fences let through. */
@@ -1741,9 +2100,10 @@ export class CaseAuthoring {
        the act's own run is rolled back, so a minted case (which the record does not hold) states neither. */
     /* A draft that asks for a new case (`newCase`) stands at no case until it is prepared, and a second ask of it is refused as
        a case member already: the document its own preparation made is found by the draft that made it (publication R40). */
-    const editions = this.draftEditions({ caseId: answer && answer.ok === true ? (answer.minted ? null : answer.caseId) : stoodAt,
+    const editions = this.draftEditions({ caseId: answer && answer.ok === true && "caseId" in answer
+                                                    ? (answer.minted ? null : answer.caseId) : stoodAt,
                                           draft: str(a.draft) || null });
-    return { ok: true, wrote: false, ready: !first && !blockers.length && ratify.reached, first, blockers, steps, editions };
+    return { ok: /** @type {const} */ (true), wrote: false, ready: !first && !blockers.length && ratify.reached, first, blockers, steps, editions };
   }
 
   /* R34, R75, R76 (fix round 8, G112; round 9, G112b; diagnosis-R8-capture.md F): what the call's own signer already stated,
@@ -1753,11 +2113,12 @@ export class CaseAuthoring {
      sends none (a call's own, or its draft's, wins). The ceremony's `publish` body carries all four and the draft holds
      none, so a reload's call is only {draft, project}. It reads and never throws, and it is never handed to `op=publish`,
      which asks them in its own act (R76; DEC-46). Nothing prepared, or prepared by another signer, answers nothing. */
+  /** @param {PublishArgs} a */
   #fromPreparation(a) {
     try {
       const need = { tie: a.tieAttested !== true, bias: !str(a.biasAcknowledgement),
                      self: a.selfAttested == null, tensions: a.tensionsDisclosed == null };
-      if (!Object.values(need).some(Boolean)) return {};
+      if (![need.tie, need.bias, need.self, need.tensions].some(Boolean)) return {};
       const who = str(a.author);
       if (!who || isMachineIdentity(who)) return {};
       /* the case identity the call stands at, from the record without the act (R83), as the pre-flight tells it */
@@ -1766,20 +2127,24 @@ export class CaseAuthoring {
       if (auth.ok === false) return {};
       const members = membersOf(a.targets, a.target);
       const judged = members.length ? this.#judgeMembers(members, auth.proj, viewer, auth.gate) : null;
-      const held = this.draftEditions({ caseId: this.#caseStood(members, a.caseId, a.newCase, judged),
+      const held = this.draftEditions({ caseId: this.#caseStood(members, a.caseId, a.newCase,
+                                                                  judged && judged.ok !== false ? judged.prepared : null),
                                         draft: str(a.draft) || null });
       if (!held.case || held.prepared === null) return {};
       const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=? AND sig_armored IS NULL`,
                           held.case, held.prepared);
       if (!d) return {};
+      /** @param {unknown} x */
       const bare = (x) => String(x ?? "").trim().replace(/^member:/, "");
-      const fm = parseFrontmatter(d.text).data || {};
+      const docText = /** @type {string} publication R40's `case_documents.text`, a text column */ (d.text);
+      /** @type {FrontMap} */
+      const fm = parseFrontmatter(docText).data || {};
       if (!memberTiesOf(fm).some((r) => r.row === "attestation" && bare(r.signer) === bare(who))) return {};
       const stored = str(fm.bias_acknowledgement);
-      const reasons = need.self ? (caseDocumentBlocks(d.text).captures || [])
-        .filter((c) => c.self_attested_only && c.acknowledgement && c.acknowledgement.reason && bare(c.acknowledgement.acknowledged_by) === bare(who))
-        .map((c) => ({ capture: c.capture, reason: c.acknowledgement.reason })) : [];
-      const disclosed = need.tensions ? (tensionsOfDocument(d.text).tensions || [])
+      const reasons = need.self ? (caseDocumentBlocks(docText).captures || [])
+        .flatMap((c) => (c.self_attested_only && c.acknowledgement && c.acknowledgement.reason && bare(c.acknowledgement.acknowledged_by) === bare(who)
+          ? [{ capture: c.capture, reason: c.acknowledgement.reason }] : [])) : [];
+      const disclosed = need.tensions ? (tensionsOfDocument(docText).tensions || [])
         .filter((t) => t.candidate && bare(t.acknowledged_by) === bare(who))
         .map((t) => ({ candidate: t.candidate, ...(t.owner_words ? { words: t.owner_words.text } : {}) })) : [];
       return { ...(need.tie ? { tieAttested: true } : {}), ...(need.bias && stored ? { biasAcknowledgement: stored } : {}),
@@ -1788,14 +2153,17 @@ export class CaseAuthoring {
   }
 
   /* R83 (R7, R9): the case identity a call stands at, told from the record without the act: the one named, else the one
-     published case the members serve, else the case their unsigned preparation names; `newCase` stands at none. */
-  #caseStood(members, caseId, newCase, judged) {
+     published case the members serve, else the case their unsigned preparation names; `newCase` stands at none.
+     `prepared` is R4's members when R4 judged them all, else null. */
+  /** @param {readonly string[]} members @param {unknown} caseId @param {unknown} newCase
+   *  @param {readonly PreparedMember[] | null} prepared @returns {string | null} */
+  #caseStood(members, caseId, newCase, prepared) {
     if (newCase) return null;
     if (str(caseId)) return str(caseId);
     const served = this.#caseOfMembers(members, null);
     if (served) return served;
-    const named = judged && judged.ok !== false ? [...new Set(judged.prepared.map((p) => p.preparedIn).filter(Boolean))] : [];
-    return named.length === 1 ? named[0] : null;
+    const named = prepared ? [...new Set(prepared.map((p) => p.preparedIn).filter(Boolean))] : [];
+    return named.length === 1 ? named[0] ?? null : null;
   }
 
   /** R83 (K4363): `draftEditions({caseId, draft})` answers `{prepared, published}` for the case identity a draft stands at,
@@ -1806,17 +2174,19 @@ export class CaseAuthoring {
    *  `draft` an id or a row), else neither is stated. (fix round 4, C48; K4467) `case` is that case id when the record holds
    *  a preparation or a published edition of it, else null, so a reloaded page reads the prepared document by it even for a
    *  draft that asks for a new case. Reads only and never throws. The address is the case page's,
-   *  `/app/published/<case>/<edition>`, as the screens link it. */
+   *  `/app/published/<case>/<edition>`, as the screens link it.
+   *  @param {{caseId?: unknown, draft?: unknown}} [ask] the case a draft's identity names, and the draft (an id or a row)
+   *  @returns {{case: string | null, prepared: number | null, published: {edition: number, address: string} | null}} */
   draftEditions({ caseId = null, draft = null } = {}) {
     try {
       let id = str(caseId);
       if (!id && draft) {
-        const row = typeof draft === "object" ? draft : null;
+        const row = isObject(draft) ? draft : null;
         id = str(row && (row.case_id ?? row.caseId));
         if (!id) {
           const made = this.#one(`SELECT case_id FROM case_documents WHERE draft_id=? ORDER BY edition DESC LIMIT 1`,
                                  str(row ? row.draft_id : draft));
-          id = made ? made.case_id : "";
+          id = made ? /** @type {string} publication R40's `case_documents.case_id`, a text column */ (made.case_id) : "";
         }
       }
       if (!id) return { case: null, prepared: null, published: null };
@@ -1832,10 +2202,12 @@ export class CaseAuthoring {
 
   /* R34: ratification R18 over the text op=publish would store, with `signer` the act's author, folded into
      `{reached, refusals, why?}`. With no pre-flight offered, that is stated, never read as none. */
+  /** @param {string} text @param {string} signer @param {Viewer | StampedViewer | null} viewer @returns {RatifyRead} */
   #ratifyPreflight(text, signer, viewer) {
     const r = this.ratification;
     if (!r || typeof r.caseRatifyPreflight !== "function")
       return { reached: false, refusals: [], why: word("case-authoring.why.ratification_offers_pre") };
+    /** @type {PreflightAnswer | null} */
     let out = null;
     try { out = r.caseRatifyPreflight({ text, signer, viewer }); } catch { out = null; }
     /* K552 (5): `{ok: true, ready, refusals}`, or `PREFLIGHT_UNDETERMINED`, which is itself the blocker. R75 (N683;
@@ -1844,27 +2216,32 @@ export class CaseAuthoring {
       return { reached: true, refusals: out.refusals.filter((x) => x && typeof x === "object"),
                publish_at: out.publish_at && typeof out.publish_at === "object" ? out.publish_at : null };
     const undetermined = out && out.ok === false ? out
-      : { ok: false, reason: "PREFLIGHT_UNDETERMINED", detail: localize("case-authoring.index.ratification_pre_flight_gave_no_answer", "ratification's pre-flight gave no answer") };
+      : { ok: /** @type {const} */ (false), reason: "PREFLIGHT_UNDETERMINED", detail: localize("case-authoring.index.ratification_pre_flight_gave_no_answer", "ratification's pre-flight gave no answer") };
     return { reached: false, refusals: [undetermined], why: undetermined.detail ?? word("case-authoring.why.ratification_pre_flight") };
   }
 
   /* B10 (K4240; screens-publish J9 (3)): each capture the case rests on that is not co-attested, with the member the record
      holds as capturing it (`capture`'s R69 actors, the first by time, the `member:` tag dropped; a machine is no member, so
-     `by` is null when none) and the findings resting on it, each once. */
+     `by` is null when none) and the findings resting on it, each once. (`case-disclosures` states no kind for its capture
+     rows, nor `capture` for its accounts: each is read as answered, unstated.) */
+  /** @param {readonly unknown[]} captures `case-disclosures` R2's rows */
   #notCoAttested(captures) {
-    const rows = new Map();
-    for (const c of captures) {
+    const rows = new Map(/** @type {[unknown, NotCoAttested][]} none yet */ ([]));
+    for (const c of unstated(captures)) {
       if (c.co_attested) continue;
-      if (!rows.has(c.capture)) {
+      let row = rows.get(c.capture);
+      if (!row) {
         const actors = this.capture.captureAccountsOf(c.capture).actors || [];
-        const first = actors.find((x) => typeof x.actor === "string" && /^member:./.test(x.actor) && !isMachineIdentity(x.actor));
+        const first = actors.find((/** @type {Members} */ x) => typeof x.actor === "string" && /^member:./.test(x.actor) && !isMachineIdentity(x.actor));
         /* C40 (K4365): the facts the capture row already carries, so the screen can say which proof exists late and which is
            missing (case-disclosures R2). */
-        rows.set(c.capture, { capture: c.capture, by: first ? first.actor.replace(/^member:/, "") : null, findings: [],
-                              timestamp_at: c.timestamp_at ?? null, co_archive: c.co_archive ?? null, missing: c.missing ?? [],
-                              late: !!c.late, timestamp_late: !!c.timestamp_late, late_words: c.late_words ?? null });
+        /* the member `find` chose: its actor is a text, as the test above required */
+        const actor = first ? first.actor : null;
+        row = { capture: c.capture, by: typeof actor === "string" ? actor.replace(/^member:/, "") : null, findings: [],
+                timestamp_at: c.timestamp_at ?? null, co_archive: c.co_archive ?? null, missing: c.missing ?? [],
+                late: !!c.late, timestamp_late: !!c.timestamp_late, late_words: c.late_words ?? null };
+        rows.set(c.capture, row);
       }
-      const row = rows.get(c.capture);
       if (!row.findings.includes(c.member)) row.findings.push(c.member);
     }
     return [...rows.values()];
@@ -1872,16 +2249,23 @@ export class CaseAuthoring {
 
   /* R34: the six steps (DEC-80 item 2; the Photos step, DEC-180 (3)), each read from the rolled-back run when it
      published, and each part it could not reach stated as not reached, never filled. Step three carries R32's read as
-     the ceremony shows it. */
-  #preflightSteps(a, answer, seen, ratify, notice = null, rests = null, account = null) {
+     the ceremony shows it. The act's answer, the disclosures' rows and judgments (`rests`) and the account's judgment hold
+     kinds `case-disclosures` and `case-account` state no name for, so each is read here as answered, unstated. */
+  /** @param {PublishArgs} a @param {unknown} answerRead the act's answer @param {Seen} seen @param {RatifyRead} ratify
+   *  @param {string | null} [notice] @param {unknown} [restsRead] @param {unknown} [accountRead] */
+  #preflightSteps(a, answerRead, seen, ratify, notice = null, restsRead = null, accountRead = null) {
+    const answer = unstated(answerRead), rests = unstated(restsRead), account = unstated(accountRead);
     const ok = !!(answer && answer.ok === true);
     const notReached = ok ? null : localize("case-authoring.index.not_reached_op_publish_refuses_first", "not reached: op=publish refuses first ({reason})", { reason: String(answer ? answer.reason : localize("case-authoring.index.no_answer", "no answer")) });
     const tensions = this.tensionsToDisclose({ project: a.project ?? null, targets: a.targets ?? null,
                                                target: a.target ?? null, viewer: a.viewer ?? null, author: a.author ?? null });
-    const capturesListed = (captures) => ({
-      self_attested: captures.filter((c) => c.self_attested_only)
-        .map((c) => ({ capture: c.capture, member: c.member, reason: c.acknowledgement.reason, sentence: SELF_ATTESTED_SENTENCE })),
-      not_co_attested: this.#notCoAttested(captures) });
+    /** @param {unknown} rows `case-disclosures` R2's capture rows */
+    const capturesListed = (rows) => {
+      const captures = unstated(rows);
+      return { self_attested: captures.filter((/** @type {Members} */ c) => c.self_attested_only)
+        .map((/** @type {Members} */ c) => ({ capture: c.capture, member: c.member, reason: unstated(c.acknowledgement).reason, sentence: SELF_ATTESTED_SENTENCE })),
+      not_co_attested: this.#notCoAttested(captures) };
+    };
     return [
       { step: 1, name: word("case-authoring.name.becomes_permanent"),
         says: localize("case-authoring.index.signing_publishes_this_case_edition", "Signing publishes this case edition, and each finding in it at the version pinned here. A published edition is never withdrawn or edited: it is corrected only by a later edition.")
@@ -1894,11 +2278,11 @@ export class CaseAuthoring {
         ...(ok ? { outcomes: (seen.outcomes || []).map(({ outcome, kind, text, cites, on, carried_by }) =>
                      ({ outcome, kind, text, cites, on, carried_by })) } : {}),
         ...(ok ? { case: answer.caseId, edition: answer.edition, document: answer.caseDocument,
-                   pinned: answer.findings.map((f) => ({ target: f.target, bundleSha: f.bundleSha })) }
+                   pinned: answer.findings.map((/** @type {Members} */ f) => ({ target: f.target, bundleSha: f.bundleSha })) }
                : { stated: notReached }) },
       { step: 2, name: word("case-authoring.name.rests"),
         ...(ok ? { roles: answer.roles, required: answer.required,
-                   pairs: answer.findings.map((f) => ({ target: f.target, role: f.role, strength: f.strength })) }
+                   pairs: answer.findings.map((/** @type {Members} */ f) => ({ target: f.target, role: f.role, strength: f.strength })) }
                : { stated: notReached }),
         /* R53: each accepted_work: row, as `case-disclosures` R13 reads it. */
         accepted_work: rests ? rests.accepted : { stated: word("case-authoring.stated.reached_members_roles") } },
@@ -1907,15 +2291,15 @@ export class CaseAuthoring {
                                                         highlighted: tensions.highlighted, says: tensions.says },
         /* R53: the flags `case-disclosures` R14 requires, read as it reads them, beside R32's tensions. */
         flags: !rests ? { stated: word("case-authoring.stated.reached_members_roles") }
-          : rests.flags.refusals.some((x) => x.reason === "FLAGS_UNDETERMINED") ? rests.flags.refusals[0]
-          : { open: rests.flags.open.map(({ flag, ref, edition, issue, at }) => ({ flag, ref, edition, issue, at })),
+          : rests.flags.refusals.some((/** @type {Members} */ x) => x.reason === "FLAGS_UNDETERMINED") ? rests.flags.refusals[0]
+          : { open: rests.flags.open.map((/** @type {Members} */ { flag, ref, edition, issue, at }) => ({ flag, ref, edition, issue, at })),
               count: rests.flags.open.length, says: FLAGS_SAY },
         ...(ok ? { excluded: seen.excluded, searched: seen.searched, bias: { acknowledgement: seen.bias,
                                                                               manifest: seen.manifest },
                    ...capturesListed(seen.captures),
                    sources: seen.sources,
                    /* R34 (DEC-112 (5)): each source the case shows as "Withheld" (`case-disclosures` R4). */
-                   withheld: seen.sources.filter((x) => x.basis === null) }
+                   withheld: unstated(seen.sources).filter((/** @type {Members} */ x) => x.basis === null) }
                : { stated: notReached,
                    /* R82 (C3; K4303): the captures are listed when known, though op=publish refused; a refusal stays in `first`. */
                    ...(rests && rests.captures ? capturesListed(rests.captures) : {}) }) },
@@ -1931,7 +2315,7 @@ export class CaseAuthoring {
       /* R67 (D56): each sentence of the account with its citations, its check result (`case-account` R6) and, for a
          system draft (`case-account` R1), its framing; the four statements' rows beside it, judged the same way. */
       { step: 6, name: "the account",
-        ...(account ? { sentences: account.rows.map((r) => ({ ord: r.ord, kind: r.kind, text: r.text, cites: r.cites,
+        ...(account ? { sentences: account.rows.map((/** @type {Members} */ r) => ({ ord: r.ord, kind: r.kind, text: r.text, cites: r.cites,
                                                             bias_statement: r.bias_statement,
                                                             result: (account.results.get(r.ord) || []).length
                                                               ? account.results.get(r.ord) : "passed",
@@ -1975,38 +2359,46 @@ export class CaseAuthoring {
    *  (its R19) exactly as it answers for `project`: the notice id of the project's open or most recent notice, or null
    *  (undefined read as null). It is written only through case-grammar's `workingOnLines`, which writes no line for
    *  null and writes any other value as handed, so a malformed one reaches ratification R38's refusal at signing and is
-   *  never corrected or dropped here (K1144). R42 reads the same answer. */
+   *  never corrected or dropped here (K1144). R42 reads the same answer.
+   *  @param {string} project @returns {string | null} */
   #workingOn(project) {
     const ref = this.networkNotices.noticeReferenceOf(project);
     return ref === undefined ? null : ref;
   }
 
   /* The project an unsigned preparation of a case names, or null (publication R40: `case_documents`). */
+  /** @param {string} caseId @returns {string | null} */
   #preparedProject(caseId) {
     const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND sig_armored IS NULL
                          ORDER BY edition DESC LIMIT 1`, caseId);
-    const named = d ? str((parseFrontmatter(d.text).data || {}).case_project) : "";
+    const named = d ? str(parseFrontmatter(/** @type {string} publication R40's `case_documents.text`, a text column */ (d.text))
+      .data?.case_project) : "";
     return named || null;
   }
 
   /* The project a case edition's document names (publication R40: `case_documents`), signed or not, or null. */
+  /** @param {string} caseId @param {unknown} edition @returns {string | null} */
   #documentProject(caseId, edition) {
     const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, Number(edition));
-    const named = d ? str((parseFrontmatter(d.text).data || {}).case_project) : "";
+    const named = d ? str(parseFrontmatter(/** @type {string} publication R40's `case_documents.text`, a text column */ (d.text))
+      .data?.case_project) : "";
     return named || null;
   }
 
   /* R63's pre-flight read: the case an act would publish when it can be told without the act, the one named, or the one
      published case the members serve; else null (a minted case has no drafts or flags yet). */
+  /** @param {readonly string[]} members @param {unknown} caseId @returns {string | null} */
   #caseOfMembers(members, caseId) {
     if (str(caseId)) return str(caseId);
+    /** @type {Set<string>} */
     const cs = new Set();
-    for (const id of members) for (const r of this.#rows(`SELECT DISTINCT case_id FROM published_case_members WHERE bundle_id=?`, id))
-      cs.add(r.case_id);
-    return cs.size === 1 ? [...cs][0] : null;
+    for (const id of members)
+      for (const c of caseIdsOf(this.#rows(`SELECT DISTINCT case_id FROM published_case_members WHERE bundle_id=?`, id))) cs.add(c);
+    return cs.size === 1 ? [...cs][0] ?? null : null;
   }
 
   /* A case's highest published edition, 0 when it has none (publication R40: `published_cases`). */
+  /** @param {string} caseId @returns {number} */
   #highestEdition(caseId) {
     const t = this.#one(`SELECT MAX(edition) AS m FROM published_cases WHERE case_id=?`, caseId);
     return t && t.m != null ? Number(t.m) : 0;
@@ -2024,21 +2416,29 @@ export class CaseAuthoring {
    *  project already cites, classified the same way; a capture the findings name alone, of a document holding several, is
    *  its pin. A case prepared from a question holds one edge, to the question, so these are the evidence's only rows.
    *  (K4609) Every document row, `undetermined` included, also carries `bundle_sha`, the document's head at this act. */
+  /** @param {string} project @param {readonly string[]} members @param {readonly {capture: string}[]} [resting]
+   *  @returns {CaseCitation[]} */
   #caseCitations(project, members, resting = []) {
     const text = this.#liveText(project);
     const refs = text !== null ? (parseFrontmatter(text).data?.references || []) : [];
     /* C67 (T51; K4303): the project cites the findings of all its drafts; this case cites its own. An edge to a finding
        (an inquiry) stays only when that finding is a member of this case; a document's edge stays as before. */
-    const isFinding = (t) => normalizeType(OBJECT_TYPES[t.split("-")[0]]) === "inquiry";
-    const edges = (Array.isArray(refs) ? refs : []).filter((r) => r && typeof r === "object" && r.rel === "cites"
+    /** @param {string} t */
+    const isFinding = (t) => kindOfId(t) === "inquiry";
+    /* each edge kept, as the target and pin this act reads of it */
+    /** @type {{target: string, extent_capture: unknown}[]} */
+    const edges = (Array.isArray(refs) ? refs : []).flatMap((r) => (isObject(r) && r.rel === "cites"
       && r.status !== "severed" && typeof r.target === "string" && r.target.trim()
-      && (!isFinding(r.target.trim()) || (members || []).includes(r.target.trim())));
-    const isDocument = (t) => normalizeType(OBJECT_TYPES[t.split("-")[0]]) === "information";
+      && (!isFinding(r.target.trim()) || (members || []).includes(r.target.trim()))
+      ? [{ target: r.target, extent_capture: r.extent_capture }] : []));
+    /** @param {string} t */
+    const isDocument = (t) => kindOfId(t) === "information";
     /* R86: the documents the findings rest on, found by the captures `case-disclosures.restingCaptures` names among the
        registered captures of the documents the members' legs cite. */
     const cited = new Set(edges.map((r) => r.target.trim()));
-    const restingDocs = new Map();
+    const restingDocs = new Map(/** @type {[string, Set<Cell>][]} none yet */ ([]));
     const caps = [...new Set((resting || []).map((x) => x.capture))];
+    /** @type {Set<Cell>} */
     const legTargets = (members || []).length ? new Set(this.#rows(
       `SELECT DISTINCT target_id AS t FROM inquiry_basis WHERE bundle_id IN (${(members || []).map(() => "?").join(",")})`,
       ...members).map((r) => r.t)) : new Set();
@@ -2046,13 +2446,15 @@ export class CaseAuthoring {
       const part = caps.slice(i, i + SELECTION_ID_CHUNK);
       for (const r of this.#rows(`SELECT bundle_id, capture_sha FROM register WHERE capture_sha IN (${part.map(() => "?").join(",")})
                                   ORDER BY bundle_id, capture_sha`, ...part)) {
-        if (!legTargets.has(r.bundle_id) || !isDocument(r.bundle_id) || cited.has(r.bundle_id)) continue;
-        if (!restingDocs.has(r.bundle_id)) restingDocs.set(r.bundle_id, new Set());
-        restingDocs.get(r.bundle_id).add(r.capture_sha);
+        const bundle = /** @type {string} provenance R48's `register.bundle_id`, a text column */ (r.bundle_id);
+        if (!legTargets.has(bundle) || !isDocument(bundle) || cited.has(bundle)) continue;
+        const shas = restingDocs.get(bundle) ?? new Set();
+        if (!restingDocs.has(bundle)) restingDocs.set(bundle, shas);
+        shas.add(r.capture_sha);
       }
     }
     const docs = [...new Set([...edges.map((r) => r.target.trim()), ...restingDocs.keys()].filter(isDocument))];
-    const held = new Map();
+    const held = new Map(/** @type {[Cell, {n: number, one: string | null, whole?: boolean}][]} none yet */ ([]));
     const half = Math.floor(SELECTION_ID_CHUNK / 2);
     for (let i = 0; i < docs.length; i += half) {
       const part = docs.slice(i, i + half), qs = part.map(() => "?").join(",");
@@ -2061,20 +2463,25 @@ export class CaseAuthoring {
            SELECT bundle_id, capture_sha, whole FROM register WHERE bundle_id IN (${qs})
            UNION ALL
            SELECT bundle_id, capture_sha, 0 AS whole FROM readings WHERE bundle_id IN (${qs}))
-         GROUP BY bundle_id`, ...part, ...part)) held.set(r.t, { n: r.n, one: r.one, whole: Number(r.whole) === 1 });
+         GROUP BY bundle_id`, ...part, ...part))
+        held.set(r.t, { n: /** @type {number} a `COUNT`, a whole number */ (r.n),
+                        one: /** @type {string | null} the least `capture_sha`, a text column */ (r.one), whole: Number(r.whole) === 1 });
     }
     /* R84: a document holding a capture in parts counts that capture once, by its whole (provenance R73): a part's row is
        a file of it. Only a bundle with a whole's row is asked again, so the batch above stays one read for the rest. */
     for (const [t, h] of held) {
       if (!h.whole) continue;
+      /** @type {Set<string>} */
       const idents = new Set(this.provenance.capturesOf(t).map((c) => c.capture_sha));
-      for (const r of this.#rows(`SELECT DISTINCT capture_sha FROM readings WHERE bundle_id=?`, t)) idents.add(r.capture_sha);
-      held.set(t, { n: idents.size, one: [...idents].sort()[0] });
+      for (const r of this.#rows(`SELECT DISTINCT capture_sha FROM readings WHERE bundle_id=?`, t))
+        idents.add(/** @type {string} extraction R58's `readings.capture_sha`, a text column */ (r.capture_sha));
+      /* with no capture held (`n` 0) the row is `no_capture` and its `one` is never read */
+      held.set(t, { n: idents.size, one: [...idents].sort()[0] ?? null });
     }
     /* The findings' documents follow as edges of their own: pinned when the findings name one capture of several. */
     const found = [...restingDocs].map(([target, shas]) => ({ target,
       extent_capture: shas.size === 1 && (held.get(target)?.n ?? 0) > 1 ? [...shas][0] : null }));
-    return [...edges, ...found].map((r) => {
+    return [...edges, ...found].map(/** @returns {CaseCitation} */ (r) => {
       const t = r.target.trim();
       const pin = typeof r.extent_capture === "string" && /^[0-9a-f]{64}$/.test(r.extent_capture.trim())
         ? r.extent_capture.trim() : null;
@@ -2085,8 +2492,8 @@ export class CaseAuthoring {
       if (pin) return { target: t, version: "pinned", capture: pin, bundle_sha };
       const h = held.get(t);
       if (!h || !h.n) return { target: t, version: "no_capture", capture: null, bundle_sha };
-      return h.n === 1 ? { target: t, version: "only_capture", capture: h.one, bundle_sha }
-                       : { target: t, version: "undetermined", capture: null, bundle_sha };
+      if (h.n === 1) return { target: t, version: "only_capture", capture: h.one, bundle_sha };
+      return { target: t, version: "undetermined", capture: null, bundle_sha };
     });
   }
 
@@ -2097,8 +2504,10 @@ export class CaseAuthoring {
    *  registries: R12's `publishedTargets` for a bundle id; R40's `published_shas` and `published_bundles.bundle_sha` for
    *  a hash). Every other citation is handed on as withheld, so case-grammar R9 counts it and never writes it. Answers
    *  `{in_force, stated, statements: [{bundle, id, kind, subject, text, justification, citations: [{citation,
-   *  printed}]}]}`; with no manifest in force, or one undetermined, no statement. */
+   *  printed}]}]}`; with no manifest in force, or one undetermined, no statement.
+   *  @param {string} project */
   #lensStatements(project) {
+    /** @param {number} offset */
     const read = (offset) => this.bias.biasManifest({ scope: "project", scopeId: project, viewer: PLANE_VIEWER,
                                                       limit: LENS_PAGE, offset });
     let page = read(0);
@@ -2111,10 +2520,12 @@ export class CaseAuthoring {
       page = read(all.length);
       all.push(...(Array.isArray(page.statements) ? page.statements : []));
     }
+    /** @param {ManifestStatement} s */
     const cited = (s) => (Array.isArray(s.citations) ? s.citations : [])
       .map((c) => (c == null ? "" : String(c).trim())).filter(Boolean);
     const asked = [...new Set(all.flatMap(cited).filter((c) => !isPublicHttpsLocator(c)))];
     const hashes = asked.filter((c) => /^[0-9a-f]{64}$/i.test(c)).map((c) => c.toLowerCase());
+    /** @type {Set<string>} */
     const published = new Set();
     /* Each hash is bound twice, so half a chunk keeps the statement under D-36's ceiling. */
     const half = Math.floor(SEARCHED_CHUNK / 2);
@@ -2130,6 +2541,7 @@ export class CaseAuthoring {
       for (const [id, e] of Object.entries((t && t.registry) || {}))
         if (e && e.editions && Object.keys(e.editions).length) published.add(id);
     }
+    /** @param {string} c */
     const isPublic = (c) => isPublicHttpsLocator(c) || published.has(/^[0-9a-f]{64}$/i.test(c) ? c.toLowerCase() : c);
     return { in_force: true, stated: null,
              statements: all.map((s) => ({ bundle: s.bundle_id, id: s.statement_id, kind: s.kind, subject: s.subject,
@@ -2146,12 +2558,15 @@ export class CaseAuthoring {
    *  A leg with no content row is a referent the case rests on that cannot be named at the content level, which is not
    *  a referent nobody looked at: counted as `unidentified`, capping its level at `partial`. The DOCUMENT level cannot
    *  say `never_looked`: every document-level subject is the address of a capture we hold, so possession IS the look
-   *  (`pre_log` always). Past `SEARCHED_SUBJECT_MAX` captures the overflow is folded into `unidentified`. */
+   *  (`pre_log` always). Past `SEARCHED_SUBJECT_MAX` captures the overflow is folded into `unidentified`.
+   *  @param {readonly string[]} members @param {string} at */
   #searchedForCase(members, at) {
     const roster = [...new Set((members || []).filter((m) => typeof m === "string" && m))];
+    /** @template T @param {readonly T[]} vals @param {(part: T[]) => void} fn */
     const chunked = (vals, fn) => { for (let i = 0; i < vals.length; i += SEARCHED_CHUNK) fn(vals.slice(i, i + SEARCHED_CHUNK)); };
 
     /* THE BASIS LEGS of the findings this case rests on; a member with no legs contributes nothing. */
+    /** @type {Set<string>} */
     const contentIds = new Set();
     let legsUnresolved = 0;
     if (roster.length) chunked(roster, (part) => {
@@ -2163,10 +2578,12 @@ export class CaseAuthoring {
     });
 
     /* THE CAPTURES THOSE LEGS NAME; a content id with no row is unresolved for the same reason a null one is. */
+    /** @type {Set<string>} */
     const captures = new Set();
     let contentUnresolved = 0;
     if (contentIds.size) chunked([...contentIds], (part) => {
       const marks = part.map(() => "?").join(",");
+      /** @type {Set<Cell>} */
       const seen = new Set();
       for (const r of this.#rows(`SELECT content_id, capture_sha FROM content WHERE content_id IN (${marks})`, ...part)) {
         seen.add(r.content_id);
@@ -2179,8 +2596,8 @@ export class CaseAuthoring {
     const capOver = Math.max(0, captures.size - capList.length);
 
     /* THE ADDRESSES (the earliest fetch answers "was this looked for") AND THE REGISTRATION TIMES §5.1's order needs. */
-    const addrOf = new Map();
-    const registeredOf = new Map();
+    const addrOf = new Map(/** @type {[Cell, string][]} none yet */ ([]));
+    const registeredOf = new Map(/** @type {[Cell, string | null][]} none yet */ ([]));
     if (capList.length) chunked(capList, (part) => {
       const marks = part.map(() => "?").join(",");
       for (const r of this.#rows(
@@ -2188,13 +2605,14 @@ export class CaseAuthoring {
            FROM captured_locators WHERE capture_sha IN (${marks}) GROUP BY capture_sha`, ...part))
         if (typeof r.address_norm === "string" && r.address_norm) addrOf.set(r.capture_sha, r.address_norm);
       for (const r of this.#rows(`SELECT capture_sha, registered FROM register WHERE capture_sha IN (${marks})`, ...part))
-        registeredOf.set(r.capture_sha, r.registered || null);
+        registeredOf.set(r.capture_sha, /** @type {string | null} provenance R48's `register.registered`, a text column */ (r.registered || null));
     });
 
     /* THE LOOKUP, BATCHED PER LEVEL: the latest row per subject, `MAX(seq) GROUP BY subject` narrowed by level and kind
        (the frontier's own shape), never a point read per subject. */
+    /** @param {string} level @param {string} kind @param {readonly unknown[]} subjects @returns {Map<Cell, string | null>} */
     const latestMap = (level, kind, subjects) => {
-      const out = new Map();
+      const out = new Map(/** @type {[Cell, string | null][]} none yet */ ([]));
       if (!subjects.length) return out;
       chunked(subjects, (part) => {
         const marks = part.map(() => "?").join(",");
@@ -2208,6 +2626,7 @@ export class CaseAuthoring {
       return out;
     };
 
+    /** @type {SearchedLevelGiven[]} */
     const levels = [];
     /* DOCUMENT — addresses. `pre_log` always, never cause (3). The unresolved legs count here too: the chain to an
        address runs through the same missing row, so omitting them would report `no_subjects` about a case resting on
@@ -2250,6 +2669,7 @@ export class CaseAuthoring {
 
   /* REC-94: which of §5.1's causes explains a missing CONTENT-level row: observation-log's rule (its R11), asked with
      this level's pre-log evidence, a reading of the capture (extraction R58's `readings`). One indexed hit. */
+  /** @param {string} captureSha @param {string | null} [registeredAt] */
   #missingContentCause(captureSha, registeredAt = null) {
     const hasReading = !!this.#one(`SELECT 1 x FROM readings WHERE capture_sha = ?`, captureSha);
     return this.observations.missingCauseAt("content", { hasArtifact: hasReading, registeredAt });
@@ -2258,6 +2678,7 @@ export class CaseAuthoring {
   /* REC-95: the same at the MEANING level for a capture subject, whose pre-log evidence is also a reading; the case's
      searched section computes only the capture kind (above), so the reference and entity probes stay with the log's
      other readers. */
+  /** @param {string} captureSha @param {string | null} [enteredAt] */
   #missingMeaningCause(captureSha, enteredAt = null) {
     const hasReading = !!this.#one(`SELECT 1 x FROM readings WHERE capture_sha = ?`, captureSha);
     return this.observations.missingCauseAt("meaning", { hasArtifact: hasReading, registeredAt: enteredAt });
@@ -2265,16 +2686,20 @@ export class CaseAuthoring {
 
 }
 
+/** @type {WeakMap<AuthoringHost, CaseAuthoring>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. This module holds no table (T47; N908; K2982:
  *  its four moved to `case-inputs`, its R11), so it declares nothing to record-core's purge. At creation it creates
  *  `case-account`'s instance (its R12) and `case-inputs`' (its R16) on the host, so those modules' tables exist and are
  *  declared at every boot before `plane` names them (the map's doubt 4); a declaration record-core refuses there is
- *  thrown by that module's factory, and no instance of this one is kept. */
+ *  thrown by that module's factory, and no instance of this one is kept.
+ *  @param {AuthoringHost} host @param {AuthoringDeps | null} [deps] read on the first call for that host only
+ *  @returns {CaseAuthoring} the same instance for every caller over one host */
 export function caseAuthoringOf(host, deps) {
   let c = instances.get(host);
   if (!c) {
+    /** @type {AuthoringDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
@@ -2289,12 +2714,15 @@ export function caseAuthoringOf(host, deps) {
 
 /* R56 (J2 (1)): an op that authors or pre-flights a case first gathers the calculations its chains reach (async), then
    runs the synchronous act with what it found. The facts are this arm's own: no body field can supply them. */
+/** @template T @param {CaseAuthoring} c @param {PreflightArgs} args @param {(a: PreflightArgs, f: CalcFacts) => T} act
+ *  @returns {Promise<T>} */
 async function gathered(c, args, act) {
   return act(args, await c.calculationsAtPublication(args));
 }
 
 /* R7, R78: `newCase` from the query or the body, its string forms spelled out so `newCase=false` means false; absent
    stays absent (undefined), so a draft's own `newCase` is not overruled by a default the call never sent. */
+/** @param {(k: string) => string | null} q @param {Members} b @returns {boolean | undefined} */
 function newCaseOf(q, b) {
   const v = q("newCase") != null ? q("newCase") : b.newCase;
   return v == null ? undefined : v === true || v === "true" || v === "1" || v === "yes";
@@ -2323,10 +2751,14 @@ export const DECLARED_OPS = Object.freeze({
 });
 
 /** The module's ops (K3), as entries of the plane's op map (`plane/store.mjs`). `viewer` and `author` are the control plane's stamps,
- *  read from the query and spread AFTER the body, so a caller's own copy is overwritten, never honoured. */
+ *  read from the query and spread AFTER the body, so a caller's own copy is overwritten, never honoured.
+ *  @param {CaseAuthoring} c @param {URL} url the op's request line @param {unknown} body the op's request body */
 export function caseAuthoringOps(c, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /* the op's own request (its body), read member by member (R2: this module's own door) */
+  /** @type {Members} */
+  const b = isObject(body) ? body : {};
   return {
     /* R1–R18. The BODY carries the authored material (an exclusion list and the roles map are what a query string
        cannot express honestly); `targets`, `caseId`, `project` and `draft` also arrive on the query as the one-line
@@ -2358,7 +2790,7 @@ export function caseAuthoringOps(c, url, body) {
       project: q("project") || b.project || null,
       draft: q("draft") || b.draft || null,
       viewer: q("aiCred") ? { stamp: q("viewer"), aiCred: (() => {
-        try { const v = JSON.parse(q("aiCred")); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+        try { const v = JSON.parse(String(q("aiCred"))); return isObject(v) ? v : {}; } catch { return {}; }
       })() } : q("viewer"),
       author: q("author") }, (a, f) => c.publishPreflight(a, f)),
   };

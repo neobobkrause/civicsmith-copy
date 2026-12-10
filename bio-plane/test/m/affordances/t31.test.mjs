@@ -9,19 +9,28 @@ import * as G from "../../../src/op-grades/index.mjs";
 import { caseImportOps } from "../../../src/case-import/index.mjs";
 import { wizardScriptsOps } from "../../../src/wizard-scripts/index.mjs";
 import * as ci from "../case-import/fixture.mjs";
+/** @import { DecoratedAct } from "../../../src/affordances.mjs" */
 
 const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, VOCABULARIES, decorate, unaccounted } = A;
 const { NON_ACTS, RUNGS, RUNG_ABSENT, JUSTIFICATION_REFUSALS, LARGER_SCREEN_ACTS, IRREVERSIBLE_WEIGHT } = G;
-const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? ["rung", RUNGS[op]]
-  : Object.hasOwn(RUNG_ABSENT, op) ? ["absent", RUNG_ABSENT[op].ground] : null;
+/** An op's grade: its rung, else its absence's ground, else null.
+ *  @param {string} op @returns {[string, string] | null} */
+const gradeOf = (op) => {
+  if (Object.hasOwn(RUNGS, op)) { const rung = RUNGS[op]; if (rung !== undefined) return ["rung", rung]; }
+  if (Object.hasOwn(RUNG_ABSENT, op)) { const absent = RUNG_ABSENT[op]; if (absent !== undefined) return ["absent", absent.ground]; }
+  return null;
+};
+/** @type {Readonly<Record<string, string>>} op-grades' aliases, each to its op, read by a name the test holds */
+const ALIAS_OF = G.OP_ALIASES;
 const published = () => [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS];
 
 /* ============================================================ R36: the phone flag */
 /* The oracle, from R36's text alone, an alias answering as its op (`op-grades` R17, R18: `LARGER_SCREEN_ACTS` names ops);
    (T37; op-grades R18 as amended, DEC-181) every op in `IRREVERSIBLE_WEIGHT` answers false too, read from that set.
    `irreversibleArm: false` is the negative control: the rule before T37, which the plane must no longer agree with. */
+/** @param {string} alias an op or an alias of one @param {{irreversibleArm?: boolean}} [arms] */
 const phoneWant = (alias, { irreversibleArm = true } = {}) => {
-  const op = Object.hasOwn(G.OP_ALIASES, alias) ? G.OP_ALIASES[alias] : alias;
+  const op = Object.hasOwn(ALIAS_OF, alias) ? ALIAS_OF[alias] ?? alias : alias;
   const g = gradeOf(op);
   if (g && g[0] === "rung" && ["terminal", "attested", "irreversible"].includes(g[1])) return false;
   if (g && g[0] === "absent" && g[1] === "credential") return false;
@@ -29,9 +38,7 @@ const phoneWant = (alias, { irreversibleArm = true } = {}) => {
   return !LARGER_SCREEN_ACTS.includes(op);
 };
 
-test("R36: every op the catalogue grades or names, decorated, carries `phone` exactly as R36 says — false at terminal, "
-   + "attested and irreversible, for a credential absence and for LARGER_SCREEN_ACTS, true otherwise — and the table is "
-   + "not uniform", () => {
+test("R36: every op the catalogue grades or names, decorated, carries `phone` exactly as R36 says — false at terminal, attested and irreversible, for a credential absence and for LARGER_SCREEN_ACTS, true otherwise — and the table is not uniform", () => {
   const ops = [...new Set([...Object.keys(RUNGS), ...Object.keys(RUNG_ABSENT), ...Object.keys(NON_ACTS),
                            ...published().map((a) => a.id)])];
   const wrong = ops.filter((op) => decorate({ id: op, label: "x" }, null).phone !== phoneWant(op));
@@ -58,9 +65,7 @@ test("R36: every op the catalogue grades or names, decorated, carries `phone` ex
   assert.equal(decorate({ id: "filingrecordsent", label: "x" }, null).phone, false);
 });
 
-test("R36: (op-grades R18, R26 as T37 amends them; DEC-181) LARGER_SCREEN_ACTS holds filingsent alone, its rung "
-   + "`reasoned`; personexpunge left it and answers false through IRREVERSIBLE_WEIGHT; no op is in both sets; the set is "
-   + "frozen and published as VOCABULARIES.larger_screen_acts by reference", () => {
+test("R36: (op-grades R18, R26 as T37 amends them; DEC-181) LARGER_SCREEN_ACTS holds filingsent alone, its rung `reasoned`; personexpunge left it and answers false through IRREVERSIBLE_WEIGHT; no op is in both sets; the set is frozen and published as VOCABULARIES.larger_screen_acts by reference", () => {
   assert.deepEqual([...LARGER_SCREEN_ACTS], ["filingsent"]);
   assert.equal(RUNGS.filingsent, "reasoned");
   assert.equal(RUNGS.personexpunge, "reasoned");
@@ -77,10 +82,10 @@ test("R36: (op-grades R18, R26 as T37 amends them; DEC-181) LARGER_SCREEN_ACTS h
   assert.equal(["reasoned"].includes(RUNGS.filingsent) && !["terminal", "attested", "irreversible"].includes(RUNGS.filingsent), true);
 });
 
-test("R36 R11 R17: every decorated act, capture act and set act op=affordances composes carries `phone`, a boolean "
-   + "equal to R36's rule, catalogue and targeted alike — one shape", () => {
+test("R36 R11 R17: every decorated act, capture act and set act op=affordances composes carries `phone`, a boolean equal to R36's rule, catalogue and targeted alike — one shape", () => {
   const gate = { needs: () => "contribute", mode: () => "session" };
   const r = A.affordancesAnswer({ kinds: null, gate });
+  if (!r.catalog || !r.capture_acts || !r.set_acts) assert.fail(`the catalogue answer: ${JSON.stringify(r).slice(0, 300)}`);
   for (const a of [...r.catalog, ...r.capture_acts, ...r.set_acts]) {
     assert.equal(typeof a.phone, "boolean", a.id);
     assert.equal(a.phone, phoneWant(a.id), a.id);
@@ -89,10 +94,14 @@ test("R36 R11 R17: every decorated act, capture act and set act op=affordances c
     case_member: false, project_owner: true, basis_legs: 1, basis_version_states: ["accepted"], basis_versions: 1,
     actor_is_machine: false, contradiction_inquiry: false };
   const t = A.affordancesAnswer({ target: "INQ-1", facts, kinds: null, gate });
-  assert.ok(t.acts.some((a) => a.id === "publish"), "publish is offered, so an irreversible act is measured");
-  for (const a of t.acts) assert.equal(a.phone, phoneWant(a.id), a.id);
-  assert.equal(t.acts.find((a) => a.id === "publish").phone, false);
-  assert.equal(t.acts.find((a) => a.id === "cite").phone, true);
+  const acts = t.acts;
+  if (acts === undefined) assert.fail(`the targeted answer: ${JSON.stringify(t).slice(0, 300)}`);
+  assert.ok(acts.some((a) => a.id === "publish"), "publish is offered, so an irreversible act is measured");
+  for (const a of acts) assert.equal(a.phone, phoneWant(a.id), a.id);
+  /** @param {string} id @returns {DecoratedAct} */
+  const actOf = (id) => { const a = acts.find((x) => x.id === id); if (a === undefined) assert.fail(`${id} is offered`); return a; };
+  assert.equal(actOf("publish").phone, false);
+  assert.equal(actOf("cite").phone, true);
 });
 
 /* ============================================================ wizard-scripts' ops (op-grades R11) */
@@ -102,8 +111,7 @@ const WIZARD_OPS = Object.keys(wizardScriptsOps({}, new URL("http://x/"), {}));
 const WIZARD_WRITES = WIZARD_OPS.filter((op) => Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
 const WIZARD_READS = WIZARD_OPS.filter((op) => !WIZARD_WRITES.includes(op));
 
-test("R1 R12 R24: wizard-scripts' ops — each write decorates with a rung or a stated absence, none is an act — and with "
-   + "the control plane's rows nothing is unaccounted; one left out is seen", () => {
+test("R1 R12 R24: wizard-scripts' ops — each write decorates with a rung or a stated absence, none is an act — and with the control plane's rows nothing is unaccounted; one left out is seen", () => {
   for (const op of WIZARD_WRITES) {
     const d = decorate({ id: op, label: "x" }, null);
     assert.equal((d.rung === null) !== (d.rung_absence === null), true, `R24: ${op}`);
@@ -125,9 +133,10 @@ test("R1 R12 R24: wizard-scripts' ops — each write decorates with a rung or a 
 });
 
 /* ============================================================ case-import's watch acts (op-grades R12) */
-test("R1 R4 R12: importwatch and importunwatch — case-import's op map holds both, neither is an act, no vocabulary is "
-   + "added — and with the control plane's rows nothing is unaccounted", () => {
-  const ops = Object.keys(caseImportOps({}, new URL("http://x/"), {}));
+test("R1 R4 R12: importwatch and importunwatch — case-import's op map holds both, neither is an act, no vocabulary is added — and with the control plane's rows nothing is unaccounted", () => {
+  /* case-import's op map is read over a stand-in instance; its kind is left unstated, as case-import states a whole CaseImport (waits on case-import) */
+  const opsOver = (standIn) => Object.keys(caseImportOps(standIn, new URL("http://x/"), {}));
+  const ops = opsOver({});
   for (const op of ["importwatch", "importunwatch"]) assert.ok(ops.includes(op), `case-import's op map holds ${op}`);
   for (const op of ["importwatch", "importunwatch"]) assert.ok(!published().some((a) => a.id === op), op);
   assert.deepEqual(Object.keys(VOCABULARIES).filter((k) => /watch|import/.test(k)), []);
@@ -140,23 +149,23 @@ test("R1 R4 R12: importwatch and importunwatch — case-import's op map holds bo
   assert.deepEqual(["importwatch", "importunwatch"].filter((op) => !unaccounted([]).stale.includes(op)), []);
 });
 
-test("R19: importwatch and importunwatch, graded `reversible`, ask no reason — each is accepted with none — and each "
-   + "takes the other back: "
-   + "an end leaves no watch in force, a further watch puts one back, and every watch and end stays in the record", async () => {
+test("R19: importwatch and importunwatch, graded `reversible`, ask no reason — each is accepted with none — and each takes the other back: an end leaves no watch in force, a further watch puts one back, and every watch and end stays in the record", async () => {
   const w = ci.seeded();
   const a = await ci.imp(w);
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
   const who = { by: ci.V("alice"), viewer: ci.V("alice") };
   const inForce = () => w.ci.watchedImports({}).watches.some((x) => x.import === a.import);
   assert.equal(inForce(), false, "an import is not watched until a member asks");
-  const on = w.ci.watchImport({ import: a.import, publisher: "https://source.example.org", ...who });
+  const on = w.ci.watchImport({ import: a.import, publisher: "https://source.example.org", by: who.by, viewer: who.viewer });
   assert.deepEqual([on.ok, on.existed], [true, false], JSON.stringify(on).slice(0, 300));
   assert.equal(inForce(), true);
-  const off = w.ci.unwatchImport({ import: a.import, ...who });
+  const off = w.ci.unwatchImport({ import: a.import, by: who.by, viewer: who.viewer });
   assert.equal(off.ok, true, JSON.stringify(off).slice(0, 300));
   assert.equal(inForce(), false, "unwatch takes the watch back");
-  assert.equal(w.ci.unwatchImport({ import: a.import, ...who }).reason, "IMPORT_NOT_WATCHED", "nothing left to end");
-  const again = w.ci.watchImport({ import: a.import, publisher: "https://source.example.org", ...who });
+  const ended = w.ci.unwatchImport({ import: a.import, by: who.by, viewer: who.viewer });
+  if (!("reason" in ended)) assert.fail(`nothing left to end: ${JSON.stringify(ended).slice(0, 300)}`);
+  assert.equal(ended.reason, "IMPORT_NOT_WATCHED", "nothing left to end");
+  const again = w.ci.watchImport({ import: a.import, publisher: "https://source.example.org", by: who.by, viewer: who.viewer });
   assert.deepEqual([again.ok, again.existed], [true, false], JSON.stringify(again).slice(0, 300));
   assert.equal(inForce(), true, "a further watch takes the end back");
   assert.equal(w.count("case_import_watches"), 2, "every watch stays in the history");
@@ -166,8 +175,7 @@ test("R19: importwatch and importunwatch, graded `reversible`, ask no reason —
 /* ============================================================ R37: the no-target answer; wizardretire's backing (R19) */
 import * as wz from "../wizard-scripts/fixture.mjs";
 
-test("R12: wizard-scripts' op map holds exactly the ops op-grades grades and names for it — each write ranked, each read named "
-   + "in NON_ACTS, and the map is neither empty of writes nor of reads", () => {
+test("R12: wizard-scripts' op map holds exactly the ops op-grades grades and names for it — each write ranked, each read named in NON_ACTS, and the map is neither empty of writes nor of reads", () => {
   assert.ok(WIZARD_WRITES.length > 0 && WIZARD_READS.length > 0);
   assert.deepEqual(WIZARD_WRITES.filter((op) => !Object.hasOwn(NON_ACTS, op)), [], "every write is named in NON_ACTS");
   assert.deepEqual(WIZARD_READS.filter((op) => !Object.hasOwn(NON_ACTS, op)), [], "every read is named in NON_ACTS");
@@ -176,20 +184,20 @@ test("R12: wizard-scripts' op map holds exactly the ops op-grades grades and nam
 
 /* A wizard world: frank's script in P approved by alice (starting on case-home), a second draft of frank's still a
    draft (case-home too), and dave's script in Q approved by dave's co-owner — beside the test Civicsmith library. */
+/** @param {{register?: boolean}} [opts] */
 const wizardWorld = (opts) => {
   const w = wz.seeded(opts);
   const a = A.affordancesOf(w.host, { record: w.record, membership: w.membership, sql: w.st.sql, wizardScripts: w.wz });
-  return { w, screens: (viewer) => A.affordancesOps(a, new URL(`http://do/affordancescreens?viewer=${encodeURIComponent(viewer ?? "")}`)).affordancescreens() };
+  return { w, screens: /** @param {string} viewer */ (viewer) => A.affordancesOps(a, new URL(`http://do/affordancescreens?viewer=${encodeURIComponent(viewer ?? "")}`)).affordancescreens() };
 };
 
-test("R37 R17: the no-target answer's screens are the registry as wizard-scripts registered it, and wizard_scripts, for "
-   + "each registered screen in registry order, wizard-scripts' own R11 answer for the viewer passed in unchanged, the "
-   + "caller's drafts left out — so what a member sees differs by viewer, and asking writes nothing", () => {
+test("R37 R17: the no-target answer's screens are the registry as wizard-scripts registered it, and wizard_scripts, for each registered screen in registry order, wizard-scripts' own R11 answer for the viewer passed in unchanged, the caller's drafts left out — so what a member sees differs by viewer, and asking writes nothing", () => {
   const { w, screens } = wizardWorld();
   const app = wz.approved(w);
   const drafted = wz.draft(w, { name: "A second script" });
   w.join(w.Q, "erin", "joined", true);
   const q = wz.approved(w, { who: "dave", by: "erin", project: w.Q, name: "Harbour" });
+  /** @param {string} viewer */
   const want = (viewer) => wz.SCREENS.flatMap(({ id }) => w.wz.wizardsAt({ screen: id, viewer }).scripts.filter((s) => s.draft !== true));
   const before = w.snapshot();
   for (const m of ["alice", "frank", "dave", "nobody"]) {
@@ -200,6 +208,7 @@ test("R37 R17: the no-target answer's screens are the registry as wizard-scripts
     assert.deepEqual(r.wizard_scripts, want(wz.V(m)), m);
     assert.deepEqual(r.wizard_scripts.filter((s) => s.draft === true), [], `${m}: no draft`);
   }
+  /** @param {string} m */
   const ids = (m) => screens(wz.V(m)).wizard_scripts.map((s) => s.id);
   assert.ok(ids("alice").includes(app.script) && !ids("alice").includes(q.script), "alice sees P's script, not Q's");
   assert.ok(ids("dave").includes(q.script) && !ids("dave").includes(app.script), "dave sees Q's, not P's");
@@ -216,17 +225,15 @@ test("R37: before wizard-scripts is registered, the screens and the offered scri
   assert.deepEqual([r.ok, r.screens, r.wizard_scripts], [true, [], []]);
 });
 
-test("R19: wizardretire, graded `reasoned`, is refused without its reason with WIZARD_REASON_REFUSED (in the family) "
-   + "and writes nothing — retiring a whole script by an owner, and withdrawing a draft by its author — and is accepted "
-   + "with one", () => {
+test("R19: wizardretire, graded `reasoned`, is refused without its reason with WIZARD_REASON_REFUSED (in the family) and writes nothing — retiring a whole script by an owner, and withdrawing a draft by its author — and is accepted with one", () => {
   const bad = [];
   for (const reason of [undefined, null, "", "   ", "x".repeat(501)]) {
     const w = wz.seeded();
     const a = wz.approved(w);
     const d = wz.draft(w, { name: "Another" });
-    for (const [label, act] of [
-      ["retire", () => w.wz.wizardRetire({ script: a.script, reason, by: wz.V("alice"), viewer: wz.V("alice") })],
-      ["withdraw", () => w.wz.wizardRetire({ script: d.script, version: d.version, reason, by: wz.V("frank"), viewer: wz.V("frank") })]]) {
+    for (const { label, act } of [
+      { label: "retire", act: () => w.wz.wizardRetire({ script: a.script, reason, by: wz.V("alice"), viewer: wz.V("alice") }) },
+      { label: "withdraw", act: () => w.wz.wizardRetire({ script: d.script, version: d.version, reason, by: wz.V("frank"), viewer: wz.V("frank") }) }]) {
       const before = JSON.stringify(w.snapshot());
       const r = act();
       if (!(r && r.ok !== true && r.reason === "WIZARD_REASON_REFUSED" && JUSTIFICATION_REFUSALS.includes(r.reason)))
@@ -246,8 +253,7 @@ test("R19: wizardretire, graded `reasoned`, is refused without its reason with W
 
 /* R44 (K1861 (1), K1869 (4)): the screens route carries wizard-scripts' own writing-help list, the real module's answer. */
 import { WRITING_HELP_NAMED } from "../../../src/wizard-scripts/index.mjs";
-test("R44 R17 R21: the screens route answers writing_help_refused as wizard-scripts R24 holds and registers it — its "
-   + "named list the very frozen array, the registered sets as registered — and before registration the empty sets", () => {
+test("R44 R17 R21: the screens route answers writing_help_refused as wizard-scripts R24 holds and registers it — its named list the very frozen array, the registered sets as registered — and before registration the empty sets", () => {
   const { w, screens } = wizardWorld();
   const r = screens(wz.V("alice")).writing_help_refused;
   assert.deepEqual(r, w.wz.writingHelpRefused());

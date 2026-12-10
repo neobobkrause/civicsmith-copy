@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6059,
+      "bytes": 6157,
       "header": null,
-      "lines": 56,
+      "lines": 57,
       "last_section": null,
       "homes": [
         {
@@ -405,6 +405,11 @@
           "subject": "The Document screen's names section and its \"Find",
           "line": 56,
           "key": "process/decisions/arch.md§the document screen s names section and its"
+        },
+        {
+          "subject": "ai-runs counts usage on the store's clock —",
+          "line": 57,
+          "key": "process/decisions/arch.md§ai runs counts usage on the store s"
         }
       ]
     },
@@ -517,6 +522,22 @@
           "subject": "agent-worker's checks of later modules",
           "line": 1,
           "key": "agent-worker's checks of later modules"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/ai-runs-counts-usage-on-the-store-s-clock.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1227,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "ai-runs counts usage on the store's clock",
+          "line": 1,
+          "key": "ai-runs counts usage on the store's clock"
         }
       ]
     },
@@ -1244,9 +1265,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2840,
+      "bytes": 2889,
       "header": null,
-      "lines": 30,
+      "lines": 31,
       "last_section": null,
       "homes": [
         {
@@ -1383,6 +1404,11 @@
           "subject": "Release's fresh-build change during the conversion purpose —",
           "line": 30,
           "key": "process/decisions/owner.md§release s fresh build change during the conversion"
+        },
+        {
+          "subject": "Model and effort — owner/model-and-effort.md",
+          "line": 31,
+          "key": "process/decisions/owner.md§model and effort owner model and effort md"
         }
       ]
     },
@@ -1595,6 +1621,22 @@
       ]
     },
     {
+      "path": "process/decisions/owner/model-and-effort.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Model and effort",
+          "line": 1,
+          "key": "Model and effort"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/notice-only-follow-up-checks.md",
       "group": "record-owner",
       "kind": "subject",
@@ -1614,9 +1656,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15504,
+      "bytes": 15709,
       "header": null,
-      "lines": 51,
+      "lines": 52,
       "last_section": null,
       "homes": [
         {
