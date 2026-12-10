@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url";
 import { interfacePage, interfaceScript, scriptPath } from "../../../src/interface-shell/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { SCREENS } from "../../../src/screens-daily/index.mjs";
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @type {readonly Screen[]} the screens as the shell's functions take them: interface-shell's own stated kind */
+const SHELL_SCREENS = SCREENS;
 import { FRAME } from "../interface-shell/harness.mjs";
 
+/** @param {string} p a path from the product's root */
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
   const homes = ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"]);
@@ -22,8 +26,9 @@ function engine() {
 const EXE = process.env.CHROMIUM || "/opt/pw-browsers/chromium";
 
 /** Draws `path` at `width` px over `plane` (the harness's answers: `{status, json}`, or a function of the request), waits for `ready`
- *  (a selector in the main area), and answers what `measure` (run in the page, given `width`) returns. */
-export async function measure({ path, width, plane, ready, measure: fn, screens = SCREENS }) {
+ *  (a selector in the main area), and answers what `measure` (run in the page, given `width`) returns; given a list of such
+ *  functions, each is run in turn and their answers' members are answered together, as one function spreading each would. */
+export async function measure({ path, width, plane, ready, measure: fn, screens = SHELL_SCREENS }) {
   const pw = engine();
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
@@ -56,14 +61,19 @@ export async function measure({ path, width, plane, ready, measure: fn, screens 
     await page.goto("https://group.example" + path);
     await page.waitForSelector(ready, { timeout: 15000 });
     await page.waitForTimeout(400);
-    return await page.evaluate(fn, width);
+    if (!Array.isArray(fn)) return await page.evaluate(fn, width);
+    let all = {};
+    for (const one of fn) all = { ...all, ...(await page.evaluate(one, width)) };
+    return all;
   } finally { await browser.close(); }
 }
 
 /** Run in the page: every control (and ticked box's label) in the main area and masthead that is under 44 px, and every element
- *  whose box passes the screen's edge, outside a scroller `.tw`. */
+ *  whose box passes the screen's edge, outside a scroller `.tw`.
+ *  @param {number} W the screen's width, in px */
 export const FIT = (W) => {
   const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+  /** @type {{mainScroll: number, over: string[], small: string[]}} */
   const out = { mainScroll: document.getElementById("cs-main").scrollWidth, over: [], small: [] };
   for (const e of document.querySelectorAll("#cs-main *, .cs-mast *, .cs-tabs *")) {
     if (!seen(e) || e.closest(".tw")) continue;

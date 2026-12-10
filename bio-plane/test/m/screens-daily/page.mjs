@@ -7,6 +7,9 @@ import { boot, ok, refused, refusedIn, settle, textNodes, MEMBER } from "../inte
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
 export { SCREENS, ok, refused, refusedIn, settle, textNodes, MEMBER, word, hasWord };
+/** @import { Screen } from "../../../src/interface-shell/index.mjs" */
+/** @type {readonly Screen[]} the screens as the shell's functions take them: interface-shell's own stated kind */
+const SHELL_SCREENS = SCREENS;
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 /** A day as the page draws it (R6 of interface-shell): by the date words, from an ISO day. */
 export const dmy = (iso) => word("date.daymonthyear", { day: String(Number(iso.slice(8, 10))), month: word("date.month." + MONTHS[Number(iso.slice(5, 7)) - 1]), year: iso.slice(0, 4) });
@@ -19,7 +22,7 @@ export const withScreens = (...ids) => [...SCREENS, ...ids.map((id) => ({ id, re
 export const screen = (id) => SCREENS.find((s) => s.id === id);
 
 /** Opens `path` (`/app/<screen>[/<subject>]`) with the plane answering `plane`. */
-export const open = (path, plane = {}, o = {}) => boot({ screens: SCREENS, plane, path, ...o });
+export const open = (path, plane = {}, o = {}) => boot({ screens: SHELL_SCREENS, plane, path, ...o });
 /** The main area (the screen's own drawing, under its path). */
 export const main = (p) => p.doc.getElementById("cs-main");
 /** The text a member reads in the main area, its spaces collapsed. */
@@ -59,7 +62,7 @@ export const last = (p, op) => p.byOp(op).at(-1);
 /* R5: a drawn text node is a word (filled), a piece of one between its placeholders, or the record's own data. */
 export function wordChecker(data = []) {
   const pats = [], pieces = new Set();
-  for (const [, en] of wordsOf(SCREENS)) {
+  for (const [, en] of wordsOf(SHELL_SCREENS)) {
     const parts = en.split(/\{\w+\}/);
     if (!parts.some((x) => x.trim())) continue; // a word all placeholders draws only its fills: the record's data
     pats.push(new RegExp("^" + parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$"));

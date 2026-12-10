@@ -7,25 +7,69 @@ import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
 import { synthPdf } from "./bigpdf.mjs";
+/** @import { ReadArgs, ReadAnswer, ReadDocument, TextUnit, PieceCursor } from '../../../src/reading-pipeline/index.mjs' */
+/** @import { Bucket } from './fixture.mjs' */
+/** @import { SynthSpec } from './bigpdf.mjs' */
 
+/**
+ * @typedef {object} G56World a synthetic PDF held in a bucket, and its capture document
+ * @property {Bucket} b
+ * @property {Uint8Array} bytes
+ * @property {ReadDocument} document
+ */
+/**
+ * @typedef {object} G56Summary what the piece size must not change, and what it may, of a document read in pieces
+ * @property {number} units
+ * @property {string} units_sha256
+ * @property {string[]} unit_digests
+ * @property {number | null | undefined} total
+ * @property {number | null | undefined} page_count
+ * @property {number | null | undefined} words_total
+ * @property {number} words_read_sum
+ * @property {number | null | undefined} first_words_read
+ * @property {number | null} cursor_n
+ * @property {PieceCursor | null} first_cursor
+ * @property {number} pieces
+ * @property {([number, number] | undefined)[]} spans
+ */
+
+/** @type {number} */
 export const PAGES = 450;
+/** @type {number} */
 export const BUDGET = 512 * 1024;
+/** @type {SynthSpec} */
 export const LIGHT = { pages: PAGES, linesPerPage: 30, targetBytes: 0 };
+/** @type {SynthSpec} */
 export const HEAVY = { pages: PAGES, linesPerPage: 30, targetBytes: 12_000_000 };
 
+/** @type {(s: string) => string} */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
+/** @type {(u: TextUnit) => string} */
 export const unitDigest = (u) => sha(JSON.stringify([u.extent, u.seq, u.text]));
-const cursorOf = (c) => (c ? JSON.parse(Buffer.from(c.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString()) : null);
+/** @type {(c: string | null | undefined) => PieceCursor | null} */
+const cursorOf = (c) => (c ? /** @type {PieceCursor} a cursor this module wrote (R2: its own channel) */ (JSON.parse(Buffer.from(c.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString())) : null);
 
+/**
+ * @param {SynthSpec} synth
+ * @returns {Promise<G56World>}
+ */
 export async function worldOf(synth) {
   const b = bucket(), bytes = synthPdf(synth), d = await hold(b, bytes);
   return { b, bytes, document: doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" }) };
 }
+/** @type {(w: G56World, extra?: ReadArgs) => Promise<ReadAnswer>} */
 export const readOf = (w, extra = {}) => read(w.document, { evidence: evidenceStore(w.b), env: {}, storeName: "bio", ...extra });
 
 /* Reads `w` to its end in pieces, as the walker asks (`unitsBudget` 512 KiB; `rangePages` only when passed). */
+/**
+ * @param {G56World} w
+ * @param {ReadArgs} [extra]
+ * @returns {Promise<ReadAnswer[]>}
+ */
 export async function inPieces(w, extra = {}) {
+  /** @type {ReadAnswer[]} */
   const pieces = [];
+  /** @type {string | null | undefined} */
   let cursor = null;
   for (let g = 0; g < 1000; g++) {
     const out = await readOf(w, { unitsBudget: BUDGET, cursor, ...extra });
@@ -38,6 +82,10 @@ export async function inPieces(w, extra = {}) {
 
 /* What the piece size must not change (the units, the totals, the cursor's `n`) and what it may (the intermediate cursors, `piece.pages`,
    the piece count). */
+/**
+ * @param {ReadAnswer[]} pieces
+ * @returns {G56Summary}
+ */
 export function summary(pieces) {
   const units = pieces.flatMap((p) => p.text_units || []);
   const first = pieces[0];

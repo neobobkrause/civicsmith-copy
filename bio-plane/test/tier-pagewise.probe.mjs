@@ -73,11 +73,25 @@ import { createHash } from "node:crypto";
 import { extractPdfStructure } from "../src/pdfstructure.mjs";
 import { perPageTierWinner, mergeTier2Text, TIER_RULE } from "../src/textchain.mjs";
 import { civicsmithUserAgent } from "../src/acquisition/index.mjs";
+/** @import { Tier2Text } from "../../pdf-worker/src/index.mjs" */
+/** @import { PdfTextReading } from "../src/pdfstructure.mjs" */
+
+/** @typedef {{id: string, bytes: Uint8Array, size: number, sha: string}} ProbeDoc one PDF measured: its name, its bytes, their size and digest */
+/** @typedef {{page: number, u1: number, u2: number, c1: number, c2: number}} PageRow one page of both decodes: each one's undetermined characters and characters */
+/**
+ * A document that could not be measured, and why. Its other members are absent.
+ * @typedef {{id: string, error: string, sha?: undefined, size?: undefined, rows?: undefined, t1?: undefined, t2?: undefined}} MeasureFailed
+ */
+/** @typedef {{id: string, error?: undefined, sha: string, size: number, rows: PageRow[], t1: PdfTextReading, t2: Tier2Text}} MeasureOk a document measured page by page */
+/** @typedef {MeasureFailed | MeasureOk} Measured */
+/** @typedef {{MatterId: number}} LegistarMatter a matter of the Legistar listing, as this probe reads it (fetched from outside: R2, its own channel) */
+/** @typedef {{MatterAttachmentId: number, MatterAttachmentHyperlink?: string | null}} LegistarAttachment an attachment of a matter, as this probe reads it */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "fixtures", "cpdf20");
 const RECORDED = join(FIXTURES, "tier2-recorded.json");
 const argv = new Set(process.argv.slice(2));
+/** @param {Uint8Array} b @returns {string} */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 /* THE FIXTURE FLOOR. A totality assertion over an empty corpus passes for free —
@@ -102,6 +116,7 @@ async function loadUnpdf() {
    deliberately rather than imported: importing the member's handler would drag
    its Workers runtime surface into a node probe, and the thing being measured is
    the TEXT SHAPE, which is I2's and is what both tiers agree on. */
+/** @param {Uint8Array} bytes */
 async function tier2Text(unpdf, bytes) {
   const pdf = await unpdf.getDocumentProxy(bytes);
   const { text } = await unpdf.extractText(pdf, { mergePages: false });
@@ -121,11 +136,14 @@ async function tier2Text(unpdf, bytes) {
            counts: { chars: document.length, undetermined: undetermined.length } };
 }
 
+/** @param {{readonly undetermined?: readonly {readonly count?: number | null}[] | null}} p @returns {number} */
 const undetChars = (p) => (p.undetermined || []).reduce((n, m) => n + (m.count || 0), 0);
 
 /* The two candidate rules, side by side, so the report is a comparison rather
    than an assertion. C1 is the design as written; C2 is what ships. */
+/** @param {number} u1 @param {number} u2 @returns {"tier1" | "tier2"} */
 const C1 = (u1, u2) => (u2 < u1 ? "tier2" : "tier1");
+/** @param {number} u1 @param {number} u2 @param {number} c1 @param {number} c2 @returns {"tier1" | "tier2"} */
 const C2 = (u1, u2, c1, c2) => (u2 < u1 && c2 > c1 ? "tier2" : "tier1");
 
 /* NAMED, NOT WALKED: a corpus defined as "whatever is in the directory" shrinks in
@@ -133,7 +151,9 @@ const C2 = (u1, u2, c1, c2) => (u2 < u1 && c2 > c1 ? "tier2" : "tier1");
    probe's own floor exists to catch. */
 const FIXTURE_MANIFEST = ["legistar-73450.pdf", "legistar-73545.pdf",
                           "legistar-73550.pdf", "legistar-73618.pdf"];
+/** @returns {ProbeDoc[]} */
 function fixtureDocs() {
+  /** @type {ProbeDoc[]} */
   const out = [];
   for (const f of FIXTURE_MANIFEST) {
     const path = join(FIXTURES, f);
@@ -144,6 +164,7 @@ function fixtureDocs() {
   return out;
 }
 
+/** @param {ProbeDoc[]} docs */
 async function measure(docs, unpdf, recorded) {
   const out = [];
   for (const d of docs) {
@@ -160,7 +181,7 @@ async function measure(docs, unpdf, recorded) {
     const rows = [];
     for (let i = 0; i < n; i++) {
       const a = p1.find((p) => p.page === i) || { page: i, text: "", undetermined: [] };
-      const b = p2.find((p) => p.page === i) || { page: i, text: "", undetermined: [] };
+      const b = p2.find(/** @param {{readonly page?: unknown}} p */ (p) => p.page === i) || { page: i, text: "", undetermined: [] };
       rows.push({ page: i, u1: undetChars(a), u2: undetChars(b),
                   c1: (a.text || "").length, c2: (b.text || "").length });
     }
@@ -169,6 +190,7 @@ async function measure(docs, unpdf, recorded) {
   return out;
 }
 
+/** @param {Measured[]} measured @param {string} label */
 function report(measured, label) {
   let pages = 0, c1t2 = 0, c2t2 = 0, degraded = 0, lost = 0, gained = 0, missed = 0;
   let t2ReportedUndetChars = 0;
@@ -197,19 +219,24 @@ function report(measured, label) {
 /* The census's agent is composed by `acquisition`'s one composer (its R24), never a written copy (N542). */
 const UA = civicsmithUserAgent("0.58.0", "biosmoke7", "acquire");
 const CACHE = "/var/tmp/cpdf20-corpus/docs";
+/** @param {number} [limit] @returns {Promise<ProbeDoc[]>} */
 async function censusDocs(limit = 60) {
   mkdirSync(CACHE, { recursive: true });
-  const wanted = [], seen = new Set();
+  /** @type {{id: string, url: string}[]} */
+  const wanted = [];
+  /** @type {Set<number>} */
+  const seen = new Set();
   try {
-    const matters = await (await fetch(
+    const matters = /** @type {LegistarMatter[]} the listing this probe fetched from outside (R2: its own channel) */ (await (await fetch(
       "https://webapi.legistar.com/v1/oakland/matters?%24top=60&%24orderby=MatterLastModifiedUtc%20desc",
-      { headers: { "user-agent": UA } })).json();
+      { headers: { "user-agent": UA } })).json());
     for (const m of matters) {
       if (wanted.length >= limit) break;
+      /** @type {LegistarAttachment[]} */
       let atts = [];
       try {
-        atts = await (await fetch(`https://webapi.legistar.com/v1/oakland/matters/${m.MatterId}/attachments`,
-          { headers: { "user-agent": UA } })).json();
+        atts = /** @type {LegistarAttachment[]} the attachments this probe fetched from outside (R2: its own channel) */ (await (await fetch(`https://webapi.legistar.com/v1/oakland/matters/${m.MatterId}/attachments`,
+          { headers: { "user-agent": UA } })).json());
       } catch { continue; }
       for (const a of atts) {
         if (wanted.length >= limit) break;
@@ -219,6 +246,7 @@ async function censusDocs(limit = 60) {
       }
     }
   } catch (e) { console.log(`  ! Legistar listing unavailable (${e.message})`); }
+  /** @type {ProbeDoc[]} */
   const docs = [];
   for (const w of wanted) {
     const path = join(CACHE, `${w.id}.pdf`);
@@ -252,7 +280,8 @@ if (docs.length < FIXTURE_FLOOR) {
   process.exit(2);
 }
 
-const recorded = existsSync(RECORDED) ? JSON.parse(readFileSync(RECORDED, "utf8")) : null;
+const recorded = existsSync(RECORDED)
+  ? /** @type {{[id: string]: Tier2Text}} the tier-2 decode this probe recorded in its own fixture (R2: its own file) */ (JSON.parse(readFileSync(RECORDED, "utf8"))) : null;
 
 if (argv.has("--census")) {
   if (!unpdf) { console.error("--census needs unpdf: run `npm ci` in pdf-worker/."); process.exit(2); }
@@ -295,6 +324,7 @@ const fig = report(measured, `── THE COMMITTED FIXTURE ──`);
 
 if (argv.has("--record")) {
   if (!unpdf) { console.error("--record needs unpdf: run `npm ci` in pdf-worker/."); process.exit(2); }
+  /** @type {{[id: string]: unknown}} the tier-2 decode of each document, as it is recorded */
   const rec = {};
   for (const m of measured) if (!m.error) rec[m.id] = { pages: m.t2.pages, undetermined: m.t2.undetermined, counts: m.t2.counts };
   writeFileSync(RECORDED, JSON.stringify(rec, null, 1));

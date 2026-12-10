@@ -13,9 +13,18 @@ import { mkdirSync, writeFileSync, statSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
 
+/**
+ * What the worker this probe writes answers a read in pieces (R2: its own channel): a refusal, or the pieces read.
+ * @typedef {{ok: boolean, refused?: string, pieces?: number, units?: number, pages?: number | null, ballast?: number}} PiecesAnswer
+ */
+/** @typedef {PiecesAnswer & {ms: number}} TimedPieces an answer, and the wall time of its request */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, file, ...ballasts] = process.argv.slice(2);
 if (!dir || !file) { console.error("usage: pdf-pieces.probe.mjs <dir> <file.pdf> [ballast_mb...]"); process.exit(2); }
+/** the scratch folder the command line names (present: checked just above) */
+const DIR = dir;
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "pdfs"), { recursive: true });
 const name = basename(file);
@@ -51,23 +60,24 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @param {number} oldSpaceMB @param {number} ballast @returns {Promise<TimedPieces | null>} */
 async function run(oldSpaceMB, ballast) {
   const port = 19000 + Math.floor(Math.random() * 900);
-  writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+  writeFileSync(join(DIR, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(dir, "pdfs"))}, writable = false))],
+  services = [(name = "main", worker = .w), (name = "disk", disk = (path = ${JSON.stringify(join(DIR, "pdfs"))}, writable = false))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
   v8Flags = ["--max-old-space-size=${oldSpaceMB}"]);
 const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker.bundle.mjs")],
   compatibilityDate = "2026-07-01", compatibilityFlags = ["nodejs_compat"], bindings = [(name = "DISK", service = "disk")]);
 `);
-  const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
+  const p = spawn(BIN + "workerd", ["serve", join(DIR, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 200)); } }
     if (!up) return null;
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${name}&ballast=${ballast}`).then((x) => x.json()).catch(() => null);
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${name}&ballast=${ballast}`).then((x) => /** @type {Promise<PiecesAnswer>} the answer of the worker this probe wrote (R2: its own channel) */ (x.json())).catch(() => null);
     return r && r.ok && r.pages ? { ...r, ms: Date.now() - t0 } : null;
   } finally { p.kill("SIGKILL"); }
 }

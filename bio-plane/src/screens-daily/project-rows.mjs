@@ -14,12 +14,18 @@
    `screen.projects`). */
 
 /**
- * @param {string} w the screen's own word prefix, written out
- * @param {boolean} glance whether each row also draws its owner, members, activity and last change
- * @param {string} [join] the label of "Join", a word key, for a project the member is invited to
- * @param {{[id: string]: string}} [states] each project's id to the member's state in it, as `participation` answers it
+ * A screen part is called in the page by a screen's `render`, with values of no stated kind (interface-shell's `ScreenFn`), so each
+ * argument of its own is stated as that and read here as what the part takes it for.
+ * @param {unknown} word the screen's own word prefix, written out (`screen.home`, `screen.projects`)
+ * @param {unknown} glance whether each row also draws its owner, members, activity and last change
+ * @param {unknown} [join] the label of "Join", a word key, for a project the member is invited to
+ * @param {unknown} [states] each project's id to the member's state in it, as `participation` answers it (`ParticipationStates`)
  */
-export function projectRows(cs, view, w, glance, join, states) {
+export function projectRows(cs, view, word, glance, join, states) {
+  // The prefix is a word key's opening, text; every caller hands it written out.
+  const w = String(word);
+  /** @param {unknown} s what was handed as the states @returns {s is {[id: string]: unknown}} whether it is a table of states */
+  const table = function (s) { return typeof s === "object" && s !== null; };
   const STAGES = ["forming", "investigating", "matured", "closed"];
   // C14 (P2.2; project-roster R42): the count is the roster row's own `question_count`, so no project is read one by one. A project the
   // viewer sees only at existence answers `null`: that is told as not known, never as zero; a count at zero is not drawn (R21).
@@ -74,7 +80,7 @@ export function projectRows(cs, view, w, glance, join, states) {
     const projects = list && Array.isArray(list.projects) ? list.projects : [];
     return cs.sheet(projects.map(function (p) {
       const id = String(p.id);
-      const joinAct = join && states && states[id] === "invited" ? cs.act("projectjoin", { label: join, data: { project: id } }) : "";
+      const joinAct = join && table(states) && states[id] === "invited" ? cs.act("projectjoin", { label: join, data: { project: id } }) : "";
       // R72 (C84; project-roster R39): a stranded project, every owner gone, is marked; the row opens the project, where the rescue is.
       const rescue = p.rescue_open === true ? '<span class="meta">' + cs.w("project.rescue.title.nodate") + "</span>" : "";
       return cs.row(cs.icon("project"), cs.ref("project", id, p.name || id, []) + rescue + (function () { const c = countOf(p); return c ? '<span class="meta">' + c + "</span>" : ""; })()

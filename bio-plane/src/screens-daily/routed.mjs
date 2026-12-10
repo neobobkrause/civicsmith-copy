@@ -39,6 +39,7 @@ export function routed() {
     const s = it.subject || {};
     const at = o.screen;
     const id = String(it.id || "");
+    /** @param {string} op the act, written out */
     const label = function (op) { return "act." + op + ".label." + at; };
     // The caller's mark of an item's own act (R79 (a): `queue.act.dothis.help`), if it draws one.
     const mark = typeof o.mark === "function" ? o.mark : function (x) { return x; };
