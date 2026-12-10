@@ -119,7 +119,7 @@ test("R3 setpassword: current and new, the new typed twice alike, sent only when
   has(a, "screen.account.password.changed");
   assert.ok(!a.html.includes("a new long password") && !a.html.includes(dev.password));
   // changed by the owner: the new password signs her in, the old one does not
-  const login = (/** @type {string} */ password) => w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: dev.handle, password, device: "own" }) } });
+  const login = (/** @type {string | null | undefined} */ password) => w.door({ url: "/api/?op=login", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: dev.handle, password, device: "own" }) } });
   assert.equal((await login("a new long password")).json.result.ok, true);
   assert.equal((await login(dev.password)).json.result.ok, false);
 });

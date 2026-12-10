@@ -149,7 +149,7 @@ export async function scannerTeam({ state = null, cutAfterMs = 20, env = {}, sig
   if (signatures !== null) mirrorTestSet(bucket, { published: new Date(world.now() - signatures).toISOString() });
   const founder = await world.signIn("founder");
   const sigs = async () => (await scannerHandle(new Request("https://file-scanner/version"), deps()).then((r) => r.json())).signatures;
-  return { w: world, founder, bucket, env0, deps, sigs, bound, tick: (/** @type {number} */ ms) => world.tick(ms), pass: (/** @type {number} */ ms) => { world.env.BIO_NOW_MS += ms; skew.ms += ms; }, settle: (ms = 60) => new Promise((r) => setTimeout(r, ms)) };
+  return { w: world, founder, bucket, env0, deps, sigs, bound, tick: (/** @type {number} */ ms) => world.tick(ms), pass: (/** @type {number} */ ms) => { world.env.BIO_NOW_MS = Number(world.env.BIO_NOW_MS) + ms; skew.ms += ms; }, settle: (ms = 60) => new Promise((r) => setTimeout(r, ms)) };
 }
 
 /** Hard tries at signing in: `n` sign-ins with a wrong password, as strangers make them (the real `login` refusing each), counted by

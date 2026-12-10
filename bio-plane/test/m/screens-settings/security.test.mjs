@@ -115,12 +115,16 @@ test("R15 securitytooltest and securitytoolremove from the tool's row panel; a r
   const a = await open("security", { world: s.w, as: s.founder });
   for (const op of ["securitytooltest", "securitytoolremove"]) assert.ok(acts(panelOf(a.tree, toolId)).some((b) => b.attrs["data-act"] === op), op);
   // the scanner is taken away (a platform binding): the owner refuses the test in its own words
-  const gone = s.w.env.FILE_SCANNER;
-  delete s.w.env.FILE_SCANNER;
+  /* store-assembly states the world's bindings read-only; this test takes one away and puts it back, so the binding is handed through an
+     unstated name, with no change at run time ("A conversion leaves unstated what a provider cannot yet take") */
+  /** @type {any} */
+  const bindings = s.w.env;
+  const gone = bindings.FILE_SCANNER;
+  delete bindings.FILE_SCANNER;
   const r = await open("security", { world: s.w, as: s.founder });
   await r.press("securitytooltest", { data: { tool: toolId } });
   assert.equal(r.refused.text, said("refusal.SCANNER_ABSENT"), "the owner's row's words");
-  s.w.env.FILE_SCANNER = gone;
+  bindings.FILE_SCANNER = gone;
   // a code the list does not hold yet is drawn in its translation
   const t = await open("security", { world: s.w, as: s.founder, table: {
     // fixtures-generic: SOME_NEW_CODE

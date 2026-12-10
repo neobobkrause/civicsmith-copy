@@ -277,7 +277,11 @@ test("R81 (R73) the set-up release is updatenotice's setup, never bootstrap's in
 
 test("R68 How your copy is doing: the check (selftest) draws what it found from its answer; a problem is drawn in its fold; the optional part is said not set up", async () => {
   const { w, founder } = await team();
-  w.env.CAPTURES = undefined;   // the optional storage is not bound (a platform binding)
+  /* store-assembly states the world's CAPTURES bound; this test unbinds it, so the binding is handed through an unstated name, with no change
+     at run time ("A conversion leaves unstated what a provider cannot yet take") */
+  /** @type {any} */
+  const bindings = w.env;
+  bindings.CAPTURES = undefined;   // the optional storage is not bound (a platform binding)
   const a = await open("updates", { world: w, as: founder });
   const sec = part(a, "screen.updates.health.head");
   assert.ok(sec, "the section");

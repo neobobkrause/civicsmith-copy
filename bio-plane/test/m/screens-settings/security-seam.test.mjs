@@ -13,7 +13,7 @@ import { translated } from "../interface-shell/world.mjs";
 import { scheduled } from "../../../../file-scanner/src/handler.mjs";
 
 const MIN = 60_000;
-const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+const iso = (/** @type {number | undefined} */ t) => new Date(Number(t)).toISOString();
 
 /* the plane: the world over the real file-scanner handler (`scannerTeam`); the administrator reads the interface in another language: only a
    sentence drawn by its key shows it */
