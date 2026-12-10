@@ -71,20 +71,66 @@ import { classOfKind, QUEUE_CONDITION_KINDS } from "../src/queuestate.mjs";
 import { word } from "../src/setup-words/index.mjs";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
+/** @param {string} f */
 const SRC = (f) => join(DIR, "..", "src", f);
+/* The Worker's entry, written out from this file's own anchor (S5): the path `SRC("plane/index.mjs")` names. */
+const ENTRY = fileURLToPath(new URL("../src/plane/index.mjs", import.meta.url));
+
+/* ------------------------------------------------------------------ reading what the ops answer
+ *
+ * The ops' answers are this module's own (R2): read member by member, as the plain reads they replace read them. */
+/** A value read by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => v !== null && typeof v === "object";
+/** `v.a.b`: a step from null or undefined throws a TypeError, as that read would; a step from a value that is no object
+ *  reads undefined. @param {unknown} v @param {...string} path @returns {unknown} */
+const get = (v, ...path) => {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = isMembers(at) ? at[k] : undefined;
+  }
+  return at;
+};
+/** `v?.a`: undefined from null or undefined, else `v.a` as `get` reads it. @param {unknown} v @param {string} member
+ *  @returns {unknown} */
+const maybe = (v, member) => (v === null || v === undefined ? undefined : get(v, member));
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list the code below calls a list's method on or reads the length of; anything else throws a TypeError, as calling
+ *  it did. @param {unknown} v @param {string} what @returns {unknown[]} */
+const list = (v, what) => {
+  if (!isList(v)) throw new TypeError(`${what} is not a list`);
+  return v;
+};
+/** `v?.find(pred)`: undefined from null or undefined, else the list's own `find`.
+ *  @param {unknown} v @param {string} what @param {(x: unknown) => boolean} pred @returns {unknown} */
+const findIn = (v, what, pred) => (v === null || v === undefined ? undefined : list(v, what).find(pred));
+/** `typeof v === "string" && v.length > n`. @param {unknown} v @param {number} n */
+const longerThan = (v, n) => typeof v === "string" && v.length > n;
+
+/** A reading as the fixtures write it. `claim` is written out as undefined where a reading states none.
+ *  @typedef {{name: string, claim: string | undefined, state?: string, description: string, grounds?: string[],
+ *    legs?: {target: string, ground: string}[]}} Version */
+/** A conclusion written into the bytes, the legacy shape. @typedef {{conclusion: string, falsifier: string}} Concluded */
+/** @typedef {{versions?: Version[], basis?: string[], concluded?: Concluded | null, extra?: string[]}} InquiryOpts */
+/** An act's parameters, sent in the address. @typedef {{[name: string]: string}} ActParams */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
+/** @param {unknown} v @returns {string | null} */
 const S = (v) => (typeof v === "string" ? v : null);
 
 const mf = new Miniflare({
-  modules: true, modulesRoot: "/", scriptPath: SRC("plane/index.mjs"),
-  script: readFileSync(SRC("plane/index.mjs"), "utf8"),
+  modules: true, modulesRoot: "/", scriptPath: ENTRY,
+  script: readFileSync(ENTRY, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   durableObjects: { STORE: { className: "Store", useSQLite: true } },
@@ -93,10 +139,12 @@ const mf = new Miniflare({
               DAEMON_TOKEN: "dmn-r124", VERSION: "0.60.0", INSTANCE_NAME: "biosmoke-r124",
               GOVERNOR_APPETITE_PER_MIN: "600000" },
 });
+/** @param {unknown} j @returns {unknown} */
 const rP = (j) => (j && typeof j === "object" && "result" in j) ? j.result : j;
 /* admission R20 (C-38.10, K2166): a credential is read only from the Authorization header or the body, never the
    address. The suite names its credential as `token=…` in each call, for readability; `send` lifts it out of the
    address into `Authorization: Bearer …` before the request is sent (as scheduler's plane.test.mjs, K2381). */
+/** @param {string} q @param {{method?: string, body?: string}} [init] */
 const send = (q, init = {}) => {
   const params = new URLSearchParams(q);
   const token = params.get("token");
@@ -104,18 +152,21 @@ const send = (q, init = {}) => {
   const headers = token === null ? {} : { authorization: `Bearer ${token}` };
   return mf.dispatchFetch(`http://x/api/?${params}`, { ...init, headers });
 };
+/** @param {string} q @returns {Promise<unknown>} */
 const GET = async (q) => rP(await (await send(q)).json());
+/** @param {string} q @param {unknown} body @returns {Promise<unknown>} */
 const POST = async (q, body) => rP(await (await send(q, { method: "POST", body: JSON.stringify(body) })).json());
 
+/** @param {string} memberId @param {string} role @param {string[]} caps @returns {Promise<unknown>} */
 const enrol = async (memberId, role, caps) => {
   const add = await POST(`op=memberadd&token=adm-r124`,
     { memberId, cover: `cover for ${memberId}`, role, capabilities: caps });
-  if (!add.ok) throw new Error(`memberadd ${memberId}: ${JSON.stringify(add)}`);
-  const en = await POST("op=enroll", { invite: add.invite, handle: memberId, password: `${memberId}-passphrase-1` });
-  if (!en.ok) throw new Error(`enroll ${memberId}: ${JSON.stringify(en)}`);
+  if (!get(add, "ok")) throw new Error(`memberadd ${memberId}: ${JSON.stringify(add)}`);
+  const en = await POST("op=enroll", { invite: get(add, "invite"), handle: memberId, password: `${memberId}-passphrase-1` });
+  if (!get(en, "ok")) throw new Error(`enroll ${memberId}: ${JSON.stringify(en)}`);
   const lg = await POST("op=login", { handle: memberId, password: `${memberId}-passphrase-1` });
-  if (!lg.token) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
-  return lg.token;
+  if (!get(lg, "token")) throw new Error(`login ${memberId}: ${JSON.stringify(lg)}`);
+  return get(lg, "token");
 };
 /* An ADMINISTRATOR, for the old `current.test.mjs`'s reason (deleted in T20): one credential drives both teams'
    acts. Nothing below concludes anything from this credential's reach. */
@@ -123,9 +174,11 @@ const RUTH = await enrol("ruth", "admin", ["contribute", "publish"]);
 
 /* ------------------------------------------------------------- FIXTURES */
 const NOW = "2026-07-01T00:00:00Z", LATER = "2026-07-02T00:00:00Z";
+/** @param {string} k @param {unknown} v @returns {string[]} */
 const scalar = (k, v) => v === null ? [`    ${k}: null`]
   : v === undefined ? [] : typeof v === "boolean" ? [`    ${k}: ${v}`]
   : [`    ${k}: "${String(v)}"`];
+/** @param {Version[]} versions */
 const versionLines = (versions) => {
   const rows = versions.map((v) => ['  - name: "' + v.name + '"',
     ...scalar("description", v.description), ...scalar("relationship", "and"),
@@ -149,6 +202,7 @@ const versionLines = (versions) => {
    concluded before §7.1 item 6 carries one — the legacy shape, which the act
    can no longer produce (it now refuses a no-project conclusion that names no
    reading). `extra` is raw frontmatter lines, for a hand-authored adoption. */
+/** @param {string} id @param {InquiryOpts} [opts] */
 const inquiryMd = (id, { versions = [], basis = [], concluded = null, extra = [] } = {}) => ["---",
   `id: ${id}`, "object_type: inquiry", "schema: inquiry@1",
   `title: "Did the sewer fund transfer follow the adopted process?"`,
@@ -173,6 +227,7 @@ const inquiryMd = (id, { versions = [], basis = [], concluded = null, extra = []
   "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "",
   `### Session ${LATER} | Formation | agent`, "Trigger: surfacing", "Changes: created.", "",
   "## Review Notes", ""].join("\n");
+/** @param {string} id */
 const infoMd = (id) => ["---",
   `id: ${id}`, "object_type: information", "schema: information@1",
   `title: "Info ${id}"`, "current_state: collected", "prior_state: null",
@@ -185,6 +240,7 @@ const infoMd = (id) => ["---",
   "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
 /* CORRECTED 2026-09-18 (REC-141, IC-158): creation bytes of a project carry no `id:` line
    (PROJECT_ID_IN_BYTES), so `id` null writes none; the plane mints the id and writes it. */
+/** @param {string | null} id @param {{title?: string, cites?: string[]}} [opts] */
 const projectMd = (id, { title, cites = [] } = {}) => ["---",
   ...(id ? [`id: ${id}`] : []), "object_type: project", "objective: \"Fixture objective.\"", `title: "${title}"`,
   "current_state: forming", `created: "${NOW}"`, `last_updated: "${LATER}"`,
@@ -195,6 +251,8 @@ const projectMd = (id, { title, cites = [] } = {}) => ["---",
   "---", "", "## Summary", "", "A project.", "", "## Session Log", ""].join("\n");
 
 let snapSeq = 0;
+/** @param {string} id @param {string} text @param {string} type @param {string | null} [state] @param {string | null} [base]
+ *  @returns {Promise<unknown>} */
 const promote = async (id, text, type, state = null, base = null) => POST(`op=promote&token=${RUTH}`, {
   bundleId: id, base,
   snapKey: `${id}-${String(++snapSeq)}-${sha(String(snapSeq)).slice(0, 6)}`,
@@ -204,29 +262,35 @@ const promote = async (id, text, type, state = null, base = null) => POST(`op=pr
   meta: { object_type: type, group: "believe-in-oakland",
           current_state: state ?? (type === "inquiry" ? "open" : type === "project" ? "forming" : "collected"),
           created: docDate(text, "created") ?? NOW, last_updated: docDate(text, "last_updated") ?? LATER } });
+/** @param {string} id @param {string} text @param {string} type @param {string | null} [state] */
 const mustPromote = async (id, text, type, state = null) => {
   const r = await promote(id, text, type, state);
-  if (!r.ok) throw new Error(`promote ${id}: ${JSON.stringify(r).slice(0, 800)}`);
+  if (!get(r, "ok")) throw new Error(`promote ${id}: ${JSON.stringify(r).slice(0, 800)}`);
   return r;
 };
 /* CORRECTED 2026-09-18 (REC-141, IC-158): a project's id is MINTED by the plane (Membership v2 §7)
    and a creation naming one is refused PROJECT_ID_SUPPLIED. The creation names no bundleId; the id
    is read from the answer. `name` (the id the suite used to choose) keeps the meta title and the
    snapshot key's `PROJ-…` prefix, which the tamper arm's key-ordering comment relies on. */
+/** @param {string} name @param {string} text @returns {Promise<string>} */
 const createProject = async (name, text) => {
   const r = await POST(`op=promote&token=${RUTH}`, {
     base: null, snapKey: `${name}-${String(++snapSeq)}-${sha(String(snapSeq)).slice(0, 6)}`,
     files: [{ path: "bundle.md", text, bytes: text.length, sha256: sha(text) }], register: [],
     meta: { object_type: "project", group: "believe-in-oakland",
             current_state: "forming", created: docDate(text, "created") ?? NOW, last_updated: docDate(text, "last_updated") ?? LATER } });
-  if (!r.ok || typeof r.bundleId !== "string") throw new Error(`create ${name}: ${JSON.stringify(r).slice(0, 800)}`);
-  return r.bundleId;
+  const ok = get(r, "ok"), bundleId = get(r, "bundleId");
+  if (!ok || typeof bundleId !== "string") throw new Error(`create ${name}: ${JSON.stringify(r).slice(0, 800)}`);
+  return bundleId;
 };
-const shaOf = async (id) => (await GET(`op=list&token=${RUTH}&limit=1000`))
-  ?.bundles?.find((b) => b.bundle_id === id)?.bundle_sha ?? null;
-const stateOf = async (id) => (await GET(`op=list&token=${RUTH}&limit=1000`))
-  ?.bundles?.find((b) => b.bundle_id === id)?.current_state ?? null;
-const textOf = async (id) => S((await GET(`op=file&token=${RUTH}&id=${id}&path=bundle.md`))?.text);
+/** @param {string} id */
+const shaOf = async (id) => maybe(findIn(maybe(await GET(`op=list&token=${RUTH}&limit=1000`), "bundles"), "bundles",
+  (b) => get(b, "bundle_id") === id), "bundle_sha") ?? null;
+/** @param {string} id */
+const stateOf = async (id) => maybe(findIn(maybe(await GET(`op=list&token=${RUTH}&limit=1000`), "bundles"), "bundles",
+  (b) => get(b, "bundle_id") === id), "current_state") ?? null;
+/** @param {string} id */
+const textOf = async (id) => S(maybe(await GET(`op=file&token=${RUTH}&id=${id}&path=bundle.md`), "text"));
 
 const LEDGER = "INFO-2026-4124-ledger", MINUTES = "INFO-2026-4124-minutes", AUDIT = "INFO-2026-4124-audit";
 for (const d of [LEDGER, MINUTES, AUDIT]) await mustPromote(d, infoMd(d), "information");
@@ -236,19 +300,29 @@ const LEG = "INQ-2026-4124-legacy-question";      /* concluded the old way, no p
 /* A and B share INQ and stand on DIFFERENT readings with DIFFERENT claims — the
    liar's defence. C never cites INQ. D cites INQ and stands on nothing. E stands
    on a reading that states no claim. */
-let A, B, C, D, E; /* minted below (REC-141) */
+/** @type {string} */ let A;
+/** @type {string} */ let B;
+/** @type {string} */ let C;
+/** @type {string} */ let D;
+/** @type {string} */ let E; /* minted below (REC-141) */
+/** @type {string} */
 const CLAIM_A = "The transfer followed the process the council adopted in 2024.";
+/** @type {string} */
 const CLAIM_B = "The transfer bypassed the council vote the adopted process requires.";
+/** @type {Version} */
 const VA = { name: "paper trail", claim: CLAIM_A,
   description: "The ledger and the minutes together show the transfer was authorised.",
   grounds: ["paper trail"],
   legs: [{ target: LEDGER, ground: "paper trail" }, { target: MINUTES, ground: "paper trail" }] };
+/** @type {Version} */
 const VB = { name: "the audit", claim: CLAIM_B,
   description: "The audit shows the transfer happened without the required vote.",
   grounds: ["the audit"], legs: [{ target: AUDIT, ground: "the audit" }] };
+/** @type {Version} */
 const VN = { name: "no claim stated", claim: undefined,
   description: "A reading composed before anybody stated what it claims.",
   grounds: ["the ledger alone"], legs: [{ target: LEDGER, ground: "the ledger alone" }] };
+/** @type {Version} */
 const VL = { name: "legacy reading", claim: "The legacy question has a claimed answer.",
   description: "A reading of the legacy question, stated after it was concluded the old way.",
   grounds: ["the ledger alone"], legs: [{ target: LEDGER, ground: "the ledger alone" }] };
@@ -272,12 +346,15 @@ await mustPromote(LEG, inquiryMd(LEG, { versions: [{ ...VL, state: "accepted" }]
 const NP = "INQ-2026-4136-no-project", NP2 = "INQ-2026-4136-no-project-refusals",
       FORGED = "INQ-2026-4136-forged-adoption";
 const CLAIM_NP = "The ledger shows the transfer was booked before the council met.";
+/** @type {Version} */
 const VNP = { name: "booked early", claim: CLAIM_NP, state: "accepted",
   description: "The ledger alone, read for the booking date.",
   grounds: ["the ledger alone"], legs: [{ target: LEDGER, ground: "the ledger alone" }] };
+/** @type {Version} */
 const VNP_NOCLAIM = { name: "unclaimed", claim: undefined, state: "accepted",
   description: "A reading nobody has stated a claim for.",
   grounds: ["the ledger alone"], legs: [{ target: LEDGER, ground: "the ledger alone" }] };
+/** @type {Version} */
 const VNP_SUGGESTED = { name: "only suggested", claim: "A claim nobody has accepted yet.",
   description: "A reading still only suggested.",
   grounds: ["the ledger alone"], legs: [{ target: LEDGER, ground: "the ledger alone" }] };
@@ -289,25 +366,32 @@ await mustPromote(FORGED, inquiryMd(FORGED, { versions: [VNP], basis: [LEDGER],
   "inquiry", "concluded");
 
 const enc = encodeURIComponent;
+/** @param {string} version @param {string} [target] */
 const accept = async (version, target = INQ) =>
   POST(`op=versionaccept&token=${RUTH}&target=${enc(target)}&version=${enc(version)}`
      + `&reason=${enc("the evidence holds")}`, {});
+/** @param {string} project @param {string} version @param {string} [target] */
 const makeCurrent = async (project, version, target = INQ) =>
   POST(`op=versioncurrent&token=${RUTH}&target=${enc(target)}&version=${enc(version)}&project=${enc(project)}`, {});
+/** @param {ActParams} params @param {unknown} [tok] */
 const conclude = async (params, tok = RUTH) =>
   POST(`op=conclude&token=${tok}&` + Object.entries(params).map(([k, v]) => `${k}=${enc(v)}`).join("&"), {});
+/** @param {string} id @param {string | null} [project] */
 const versionsOf = async (id, project) =>
   GET(`op=basisversions&token=${RUTH}&id=${enc(id)}&limit=50${project ? `&project=${enc(project)}` : ""}`);
+/** @param {string | null} project @param {string} [id] */
 const conclusionOf = async (project, id = INQ) => {
   const r = await versionsOf(id, project) || {};
-  return Object.prototype.hasOwnProperty.call(r, "conclusion") ? r.conclusion : "FIELD-ABSENT";
+  return Object.prototype.hasOwnProperty.call(r, "conclusion") ? get(r, "conclusion") : "FIELD-ABSENT";
 };
 /* REC-136: the number of conclusion-record ENTRIES for the shared question in a
    project's bytes. An entry is an `- inquiry:` row whose next line is its `act`
    — the project's CURRENT pointer block carries `- inquiry:` rows too, which is
    why REC-124's count of the bare row read ">= 2" rather than an exact figure. */
+/** @param {string} text */
 const entriesIn = (text) => (String(text).match(/  - inquiry: "INQ-2026-4124-sewer-transfers"\n    act: "/g) || []).length;
-const mustOk = (label, r) => { if (!r || r.ok !== true) throw new Error(`${label}: ${JSON.stringify(r).slice(0, 600)}`); return r; };
+/** @param {string} label @param {unknown} r */
+const mustOk = (label, r) => { if (!r || get(r, "ok") !== true) throw new Error(`${label}: ${JSON.stringify(r).slice(0, 600)}`); return r; };
 
 for (const v of [VA.name, VB.name, VN.name]) mustOk(`accept ${v}`, await accept(v));
 mustOk("A stands on VA", await makeCurrent(A, VA.name));
@@ -328,21 +412,21 @@ console.log("\n--- 1. two projects, one shared question, each concludes with ITS
   const ra = await conclude({ target: INQ, project: A, falsifier: "a council minute rescinding the 2024 process",
                               commentary: COMMENT });
   t("A concludes: accepted, the relationship is A's, and the claim ADOPTED is VA's, verbatim",
-    [ra.ok, ra.project, ra.relationship, ra.claim?.state, ra.claim?.text, ra.version],
+    [get(ra, "ok"), get(ra, "project"), get(ra, "relationship"), maybe(get(ra, "claim"), "state"), maybe(get(ra, "claim"), "text"), get(ra, "version")],
     [true, A, "project", "adopted", CLAIM_A, VA.name]);
   t("and the answer says the shared inquiry was NOT moved",
-    [ra.inquiry_moved, ra.inquiry_state], [false, "open"]);
+    [get(ra, "inquiry_moved"), get(ra, "inquiry_state")], [false, "open"]);
   const rb = await conclude({ target: INQ, project: B, falsifier: "a recorded council vote on the transfer" });
   t("B concludes: accepted, and ITS claim is VB's — a different claim from A's",
-    [rb.ok, rb.project, rb.claim?.text, rb.version], [true, B, CLAIM_B, VB.name]);
+    [get(rb, "ok"), get(rb, "project"), maybe(get(rb, "claim"), "text"), get(rb, "version")], [true, B, CLAIM_B, VB.name]);
 
   const ca = await conclusionOf(A), cb = await conclusionOf(B);
   t("A's read shows A's OWN conclusion (VA's claim), through op=basisversions&project=",
-    [ca?.project, ca?.state, ca?.version, ca?.claim, ca?.claim_state], [A, "concluded", VA.name, CLAIM_A, "adopted"]);
+    [maybe(ca, "project"), maybe(ca, "state"), maybe(ca, "version"), maybe(ca, "claim"), maybe(ca, "claim_state")], [A, "concluded", VA.name, CLAIM_A, "adopted"]);
   t("B's read shows B's OWN conclusion (VB's claim) — NOT A's, which is the arm a shared-state liar fails",
-    [cb?.project, cb?.version, cb?.claim], [B, VB.name, CLAIM_B]);
+    [maybe(cb, "project"), maybe(cb, "version"), maybe(cb, "claim")], [B, VB.name, CLAIM_B]);
   t("the two reads differ in the claim concluded",
-    ca?.claim !== cb?.claim, true);
+    maybe(ca, "claim") !== maybe(cb, "claim"), true);
   t("a project drawing on the question that concluded NOTHING reads null, never another team's (§7.1 item 4)",
     await conclusionOf(D), null);
   t("an unnamed project gets no `conclusion` field at all, CURRENT's rule — there is no default project",
@@ -352,7 +436,7 @@ console.log("\n--- 1. two projects, one shared question, each concludes with ITS
     [await shaOf(INQ) === inqShaBefore, (await textOf(INQ)) === inqTextBefore, await stateOf(INQ)],
     [true, true, "open"]);
   t("and the inquiry's own conclusion (the no-project relationship's) is still null — nobody concluded there",
-    (await versionsOf(INQ))?.no_project_conclusion, null);
+    maybe(await versionsOf(INQ), "no_project_conclusion"), null);
 
   const aText = await textOf(A) || "";
   t("the conclusion is a DATED, AUTHORED row in the PROJECT's own frontmatter — never a settings row",
@@ -367,21 +451,21 @@ console.log("\n--- 1. two projects, one shared question, each concludes with ITS
 
   /* ---- item 3: TOLD, NEVER MOVED */
   const q = await GET(`op=queue&token=${RUTH}&limit=500`);
-  const items = (q && Array.isArray(q.items) ? q.items : [])
-    .filter((i) => i && i.kind === "shared-inquiry-concluded-by-another-project");
-  const aboutA = items.find((i) => i.subject?.id === A), aboutB = items.find((i) => i.subject?.id === B);
+  const items = (q && isList(get(q, "items")) ? list(get(q, "items"), "q.items") : [])
+    .filter((i) => i && get(i, "kind") === "shared-inquiry-concluded-by-another-project");
+  const aboutA = items.find((i) => maybe(get(i, "subject"), "id") === A), aboutB = items.find((i) => maybe(get(i, "subject"), "id") === B);
   t("the kind is a FINDING in the plane's own catalogue and never a mutable CONDITION (§7's reason)",
     [classOfKind("shared-inquiry-concluded-by-another-project"),
      "shared-inquiry-concluded-by-another-project" in QUEUE_CONDITION_KINDS], ["FINDING", false]);
   t("each conclusion is TOLD to the other projects: one item per concluding project, naming its reading",
-    [!!aboutA, aboutA?.basis?.version, !!aboutB, aboutB?.basis?.version], [true, VA.name, true, VB.name]);
+    [!!aboutA, maybe(maybe(aboutA, "basis"), "version"), !!aboutB, maybe(maybe(aboutB, "basis"), "version")], [true, VA.name, true, VB.name]);
   t("A's item is NOT filed under A (declared exclusion) and IS filed under B",
-    [(aboutA?.case?.ancestors || []).some((x) => x.id === A),
-     (aboutA?.case?.ancestors || []).some((x) => x.id === B),
-     aboutA?.case?.excluded?.[0]?.id], [false, true, A]);
+    [list(maybe(maybe(aboutA, "case"), "ancestors") || [], "ancestors").some((x) => get(x, "id") === A),
+     list(maybe(maybe(aboutA, "case"), "ancestors") || [], "ancestors").some((x) => get(x, "id") === B),
+     maybe(maybe(maybe(maybe(aboutA, "case"), "excluded"), "0"), "id")], [false, true, A]);
   t("and it enumerates where the others stand — B concluded on a different reading, D has not concluded",
-    (aboutA?.basis?.elsewhere || []).filter((e) => e.project === B || e.project === D)
-      .map((e) => [e.project, e.state, e.version]).sort(),
+    list(maybe(maybe(aboutA, "basis"), "elsewhere") || [], "elsewhere").filter((e) => get(e, "project") === B || get(e, "project") === D)
+      .map((e) => [get(e, "project"), get(e, "state"), get(e, "version")]).sort(),
     /* CORRECTED 2026-09-19 (REC-141, BOB #16): minted ids are OPAQUE, so B and D no longer sort in creation order —
        both sides are sorted; the claim is WHICH projects stand where, not their order. */
     [[B, "concluded", VB.name], [D, "not_concluded", null]].sort());
@@ -393,23 +477,23 @@ console.log("\n--- 1. two projects, one shared question, each concludes with ITS
      feed stays what the rest of this suite reads. */
   const mute = await POST(`op=queuemute&token=${RUTH}`, { case: B, kinds: ["shared-inquiry-concluded-by-another-project"] });
   t("a member MAY mute it for themselves, and the mute writes nothing of the record (D-125)",
-    [mute?.ok, mute?.wrote], [true, { queue_state: 1, tasks: 0, proposal_dispositions: 0, bundles: 0 }]);
+    [maybe(mute, "ok"), maybe(mute, "wrote")], [true, { queue_state: 1, tasks: 0, proposal_dispositions: 0, bundles: 0 }]);
   await POST(`op=queuemute&token=${RUTH}`, { case: B, kinds: ["shared-inquiry-concluded-by-another-project"], unmute: true });
   t("and being told moved nothing: B's stance and conclusion are exactly as B left them",
-    [(await versionsOf(INQ, B))?.current?.version, (await conclusionOf(B))?.claim], [VB.name, CLAIM_B]);
+    [maybe(maybe(await versionsOf(INQ, B), "current"), "version"), maybe(await conclusionOf(B), "claim")], [VB.name, CLAIM_B]);
 
   /* ---- 4: COMMENTARY IS ATTRIBUTED AND NEVER EVIDENCE */
   console.log("\n--- 4. commentary is attributed, labelled, and never evidence or strength ---");
   t("commentary reads back ATTRIBUTED to its author and labelled not-evidence",
-    [ca?.commentary?.text, ca?.commentary?.by, ca?.commentary?.evidence], [COMMENT, "ruth", false]);
+    [maybe(maybe(ca, "commentary"), "text"), maybe(maybe(ca, "commentary"), "by"), maybe(maybe(ca, "commentary"), "evidence")], [COMMENT, "ruth", false]);
   const strengthAfter = await GET(`op=versionstrength&token=${RUTH}&id=${INQ}&version=${enc(VA.name)}`);
   t("the strength pair over the adopted reading is IDENTICAL before and after the commented conclusion",
-    JSON.stringify(strengthAfter) === JSON.stringify(strengthBefore) && strengthBefore?.ok !== false, true);
+    JSON.stringify(strengthAfter) === JSON.stringify(strengthBefore) && maybe(strengthBefore, "ok") !== false, true);
   t("and the commentary text appears nowhere in the strength answer or the reading's legs",
     [JSON.stringify(strengthAfter).includes("clerk"),
-     JSON.stringify((await versionsOf(INQ))?.versions || []).includes("clerk")], [false, false]);
+     JSON.stringify(maybe(await versionsOf(INQ), "versions") || []).includes("clerk")], [false, false]);
   t("B concluded with no commentary, and reads null rather than an empty string",
-    cb?.commentary, null);
+    maybe(cb, "commentary"), null);
 
   /* ---- a RE-conclude APPENDS and names the entry it follows.
      CORRECTED 2026-09-18 by REC-136 (INVESTIGATIVE-SESSION.md §7.1 item 7, BOB
@@ -421,17 +505,17 @@ console.log("\n--- 1. two projects, one shared question, each concludes with ITS
   mustOk("A moves to VB", await makeCurrent(A, VB.name));
   const ra2 = await conclude({ target: INQ, project: A, falsifier: "a recorded council vote on the transfer" });
   t("A re-concluding on a different reading adopts THAT claim and names the entry it FOLLOWS",
-    [ra2.ok, ra2.claim?.text, ra2.prior?.act, ra2.prior?.claim, ra2.prior?.version, ra2.history_length],
+    [get(ra2, "ok"), maybe(get(ra2, "claim"), "text"), maybe(get(ra2, "prior"), "act"), maybe(get(ra2, "prior"), "claim"), maybe(get(ra2, "prior"), "version"), get(ra2, "history_length")],
     [true, CLAIM_B, "concluded", CLAIM_A, VA.name, 2]);
   const ha = (await versionsOf(INQ, A)) || {};
   t("NOTHING WAS ERASED: A's history carries BOTH conclusions, in the order made, and the stance is the later",
-    [(ha.conclusion_history || []).map((e) => [e.act, e.version, e.claim]), ha.conclusion_stance,
-     ha.conclusion?.version],
+    [list(get(ha, "conclusion_history") || [], "ha.conclusion_history").map((e) => [get(e, "act"), get(e, "version"), get(e, "claim")]), get(ha, "conclusion_stance"),
+     maybe(get(ha, "conclusion"), "version")],
     [[["concluded", VA.name, CLAIM_A], ["concluded", VB.name, CLAIM_B]], "concluded", VB.name]);
   t("and A's own bytes carry both entries for INQ, the first one byte-for-byte where it was",
     [entriesIn((await textOf(A)) || ""), ((await textOf(A)) || "").includes('    claim: "' + CLAIM_A + '"')],
     [2, true]);
-  t("and B was not moved by A's second act either", (await conclusionOf(B))?.claim, CLAIM_B);
+  t("and B was not moved by A's second act either", maybe(await conclusionOf(B), "claim"), CLAIM_B);
 }
 
 /* ====================================================================== 2 */
@@ -439,6 +523,7 @@ console.log("\n--- 2. concluding with no claim is refused NO_CLAIM, and nothing 
 {
   const shas = async () => [await shaOf(INQ), await shaOf(C), await shaOf(D), await shaOf(E), await shaOf(A)];
   const before = await shas();
+  /** @type {[string, ActParams][]} */
   const cases = [
     ["a project that does not draw on the question", { target: INQ, project: C, falsifier: "x" }],
     ["a project that stands on NO reading", { target: INQ, project: D, falsifier: "x" }],
@@ -456,29 +541,31 @@ console.log("\n--- 2. concluding with no claim is refused NO_CLAIM, and nothing 
   for (const [label, p] of cases) {
     const r = await conclude(p);
     t(`${label}: refused NO_CLAIM BY NAME, with a detail naming the door (the canned translation is C-33.34's row, in src/basis-versions/checks.mjs)`,
-      [r?.ok, r?.reason, typeof r?.detail === "string" && r.detail.length > 40], [false, "NO_CLAIM", true]);
+      [maybe(r, "ok"), maybe(r, "reason"), longerThan(maybe(r, "detail"), 40)], [false, "NO_CLAIM", true]);
   }
   const free = await conclude({ target: INQ, project: B, conclusion: "The transfer was improper.", falsifier: "x" });
   t("a FREE conclusion text beside a project is refused CONCLUSION_IS_THE_CLAIM, never relabelled",
-    [free?.ok, free?.reason], [false, "CONCLUSION_IS_THE_CLAIM"]);
+    [maybe(free, "ok"), maybe(free, "reason")], [false, "CONCLUSION_IS_THE_CLAIM"]);
   t("NOTHING WAS WRITTEN: the question and every project named above are byte-identical",
     JSON.stringify(await shas()) === JSON.stringify(before), true);
   /* REC-136: the no-project doors on a question whose readings are the problem. */
   const np2Before = await shaOf(NP2);
-  for (const [label, name] of [["an ACCEPTED reading that states NO claim", VNP_NOCLAIM.name],
-                               ["a reading only SUGGESTED, never accepted", VNP_SUGGESTED.name]]) {
+  /** @type {[string, string][]} */
+  const np2Doors = [["an ACCEPTED reading that states NO claim", VNP_NOCLAIM.name],
+                    ["a reading only SUGGESTED, never accepted", VNP_SUGGESTED.name]];
+  for (const [label, name] of np2Doors) {
     const r = await conclude({ target: NP2, conclusion: "It was.", falsifier: "x", version: name });
-    t(`no project, naming ${label}: refused NO_CLAIM`, [r?.ok, r?.reason, r?.version], [false, "NO_CLAIM", name]);
+    t(`no project, naming ${label}: refused NO_CLAIM`, [maybe(r, "ok"), maybe(r, "reason"), maybe(r, "version")], [false, "NO_CLAIM", name]);
   }
   t("and NP2 was not written, nor moved from open", [await shaOf(NP2) === np2Before, await stateOf(NP2)],
     [true, "open"]);
   t("E reads no conclusion, and neither does D", [await conclusionOf(E), await conclusionOf(D)], [null, null]);
-  t("B's conclusion survived the refused free-text attempt unchanged", (await conclusionOf(B))?.claim, CLAIM_B);
+  t("B's conclusion survived the refused free-text attempt unchanged", maybe(await conclusionOf(B), "claim"), CLAIM_B);
   /* CORRECTED 2026-10-08 (T39-21): the machine was the shared member token, retired by admission R5 (C-38.11,
      MEMBER_TOKEN_RETIRED) before the fence is reached; the probe is the machine class conclude admits. */
   const mach = await conclude({ target: INQ, project: B, falsifier: "x" }, "prb-r124");
   t("a machine credential is refused by the fence it always was, with a project too",
-    [mach?.ok, mach?.reason], [false, "MACHINE_CANNOT_CONCLUDE"]);
+    [maybe(mach, "ok"), maybe(mach, "reason")], [false, "MACHINE_CANNOT_CONCLUDE"]);
 }
 
 /* ====================================================================== 3 */
@@ -492,12 +579,12 @@ console.log("\n--- 3. a legacy (no-project) conclusion reads claim-UNDETERMINED,
      came from, and this block reads it. The act's new path is §3b. */
   t("the legacy question is concluded in its own bytes (the pre-§7.1-item-6 shape)",
     await stateOf(LEG), "concluded");
-  const own = (await versionsOf(LEG))?.no_project_conclusion;
+  const own = maybe(await versionsOf(LEG), "no_project_conclusion");
   t("the read gives it as the no-project relationship's, relationship NOT established, claim UNDETERMINED",
-    [own?.relationship, own?.relationship_established, own?.conclusion, own?.claim?.state, own?.claim?.text],
+    [maybe(own, "relationship"), maybe(own, "relationship_established"), maybe(own, "conclusion"), maybe(maybe(own, "claim"), "state"), maybe(maybe(own, "claim"), "text")],
     ["no_project", false, LEGACY_TEXT, "undetermined", null]);
   t("NEVER BACK-FILLED: the claim is not the conclusion text, and the inquiry's bytes carry no claim key",
-    [own?.claim?.text === LEGACY_TEXT, /\nclaim:/.test((await textOf(LEG)) || "")], [false, false]);
+    [maybe(maybe(own, "claim"), "text") === LEGACY_TEXT, /\nclaim:/.test((await textOf(LEG)) || "")], [false, false]);
   t("a project drawing on the legacy question does NOT inherit its conclusion (stated, not inferred)",
     await conclusionOf(A, LEG), null);
   /* OVER-STRICTNESS: a project may conclude a question whose own state is
@@ -505,9 +592,9 @@ console.log("\n--- 3. a legacy (no-project) conclusion reads claim-UNDETERMINED,
   const legSha = await shaOf(LEG);
   const pa = await conclude({ target: LEG, project: A, falsifier: "a rescinding minute" });
   t("OVER-STRICTNESS: A may conclude the legacy question for itself — the other relationship does not bar it",
-    [pa?.ok, pa?.claim?.text], [true, VL.claim]);
+    [maybe(pa, "ok"), maybe(maybe(pa, "claim"), "text")], [true, VL.claim]);
   t("and the legacy conclusion in the inquiry's own bytes is untouched",
-    [await shaOf(LEG) === legSha, (await versionsOf(LEG))?.no_project_conclusion?.conclusion],
+    [await shaOf(LEG) === legSha, maybe(maybe(await versionsOf(LEG), "no_project_conclusion"), "conclusion")],
     [true, LEGACY_TEXT]);
 }
 
@@ -517,12 +604,12 @@ console.log("\n--- 3b. §7.1 item 6: a NO-PROJECT conclusion names its reading a
   const r = await conclude({ target: NP, conclusion: "It was booked before the meeting.",
                              falsifier: "a booking entry dated after the meeting", version: VNP.name });
   t("the no-project act, NAMING its reading, concludes and the inquiry's own state moves",
-    [r?.ok, r?.relationship, r?.project, await stateOf(NP)], [true, "no_project", null, "concluded"]);
+    [maybe(r, "ok"), maybe(r, "relationship"), maybe(r, "project"), await stateOf(NP)], [true, "no_project", null, "concluded"]);
   t("its answer ADOPTS the named reading's claim WORD FOR WORD — not the conclusion text",
-    [r?.claim?.state, r?.claim?.text, r?.claim?.version, r?.version], ["adopted", CLAIM_NP, VNP.name, VNP.name]);
-  const own = (await versionsOf(NP))?.no_project_conclusion;
+    [maybe(maybe(r, "claim"), "state"), maybe(maybe(r, "claim"), "text"), maybe(maybe(r, "claim"), "version"), maybe(r, "version")], ["adopted", CLAIM_NP, VNP.name, VNP.name]);
+  const own = maybe(await versionsOf(NP), "no_project_conclusion");
   t("the read gives the adoption: no-project relationship, claim ADOPTED, verbatim, naming its reading",
-    [own?.relationship, own?.claim?.state, own?.claim?.text, own?.claim?.version, own?.conclusion],
+    [maybe(own, "relationship"), maybe(maybe(own, "claim"), "state"), maybe(maybe(own, "claim"), "text"), maybe(maybe(own, "claim"), "version"), maybe(own, "conclusion")],
     ["no_project", "adopted", CLAIM_NP, VNP.name, "It was booked before the meeting."]);
   const npText = (await textOf(NP)) || "";
   t("the adoption is in the inquiry's own bytes, beside the conclusion, and its Session Log names it",
@@ -530,80 +617,81 @@ console.log("\n--- 3b. §7.1 item 6: a NO-PROJECT conclusion names its reading a
      npText.includes(`Adopted: reading '${VNP.name}', claim: ${CLAIM_NP}`)], [true, true, true]);
   t("and no project inherits it (§7.1 item 8: it counts only for the relationship that made it)",
     await conclusionOf(A, NP), null);
-  const fg = (await versionsOf(FORGED))?.no_project_conclusion;
+  const fg = maybe(await versionsOf(FORGED), "no_project_conclusion");
   t("a HAND-AUTHORED adoption its named reading does not bear out reads UNDETERMINED, with the reason",
-    [fg?.claim?.state, fg?.claim?.text, /does not state the claim recorded/.test(fg?.claim?.detail || "")],
+    [maybe(maybe(fg, "claim"), "state"), maybe(maybe(fg, "claim"), "text"), /does not state the claim recorded/.test(String(maybe(maybe(fg, "claim"), "detail") || ""))],
     ["undetermined", null, true]);
 }
 
 /* ====================================================================== 5 */
 console.log("\n--- 5. §7.1 item 7: WITHDRAWAL APPENDS — conclude, withdraw, conclude again, THREE entries ---");
 {
+  /** @param {ActParams} params @param {unknown} [tok] */
   const withdraw = async (params, tok = RUTH) =>
     POST(`op=withdrawconclusion&token=${tok}&` + Object.entries(params).map(([k, v]) => `${k}=${enc(v)}`).join("&"), {});
   const WHY = "The audit was superseded by a corrected edition.";
   const bBefore = (await versionsOf(INQ, B)) || {};
   t("B starts with ONE entry, its conclusion on VB, and stands on it",
-    [(bBefore.conclusion_history || []).length, bBefore.conclusion_stance], [1, "concluded"]);
+    [list(get(bBefore, "conclusion_history") || [], "bBefore.conclusion_history").length, get(bBefore, "conclusion_stance")], [1, "concluded"]);
   /* refusals first, each writing nothing */
   const bSha = await shaOf(B);
   const noWhy = await withdraw({ target: INQ, project: B });
-  t("a withdrawal with NO reason is refused NO_REASON", [noWhy?.ok, noWhy?.reason], [false, "NO_REASON"]);
+  t("a withdrawal with NO reason is refused NO_REASON", [maybe(noWhy, "ok"), maybe(noWhy, "reason")], [false, "NO_REASON"]);
   /* CORRECTED 2026-10-08 (T39-21): the probe, not the retired member token (C-38.11), as §2's machine arm. */
   const mach = await withdraw({ target: INQ, project: B, reason: WHY }, "prb-r124");
   t("a MACHINE may not withdraw: the conclude fence's condition, by name",
-    [mach?.ok, mach?.reason], [false, "MACHINE_CANNOT_CONCLUDE"]);
+    [maybe(mach, "ok"), maybe(mach, "reason")], [false, "MACHINE_CANNOT_CONCLUDE"]);
   const noProj = await withdraw({ target: INQ, reason: WHY });
   t("a withdrawal names its project; with none it is refused NOT_A_PROJECT, naming op=reopen's door",
-    [noProj?.ok, noProj?.reason, /op=reopen/.test(noProj?.detail || "")], [false, "NOT_A_PROJECT", true]);
+    [maybe(noProj, "ok"), maybe(noProj, "reason"), /op=reopen/.test(String(maybe(noProj, "detail") || ""))], [false, "NOT_A_PROJECT", true]);
   const never = await withdraw({ target: INQ, project: D, reason: WHY });
-  t("a project that never concluded has NOTHING_TO_WITHDRAW", [never?.ok, never?.reason, never?.stance],
+  t("a project that never concluded has NOTHING_TO_WITHDRAW", [maybe(never, "ok"), maybe(never, "reason"), maybe(never, "stance")],
     [false, "NOTHING_TO_WITHDRAW", "none"]);
   t("and none of those wrote anything to B", await shaOf(B) === bSha, true);
 
   const w = await withdraw({ target: INQ, project: B, reason: WHY });
   t("B WITHDRAWS: accepted, the shared inquiry unmoved, and it names what it withdrew",
-    [w?.ok, w?.act, w?.inquiry_moved, w?.withdraws?.version, w?.withdraws?.claim, w?.reason, w?.history_length],
+    [maybe(w, "ok"), maybe(w, "act"), maybe(w, "inquiry_moved"), maybe(maybe(w, "withdraws"), "version"), maybe(maybe(w, "withdraws"), "claim"), maybe(w, "reason"), maybe(w, "history_length")],
     [true, "withdrawn", false, VB.name, CLAIM_B, WHY, 2]);
   const again = await withdraw({ target: INQ, project: B, reason: WHY });
   t("withdrawing AGAIN is refused NOTHING_TO_WITHDRAW — it would add an entry recording nothing",
-    [again?.ok, again?.reason, again?.stance], [false, "NOTHING_TO_WITHDRAW", "withdrawn"]);
+    [maybe(again, "ok"), maybe(again, "reason"), maybe(again, "stance")], [false, "NOTHING_TO_WITHDRAW", "withdrawn"]);
   const mid = (await versionsOf(INQ, B)) || {};
   t("after the withdrawal B stands on NO conclusion — and says WITHDRAWN, not never-concluded",
-    [mid.conclusion, mid.conclusion_stance], [null, "withdrawn"]);
+    [get(mid, "conclusion"), get(mid, "conclusion_stance")], [null, "withdrawn"]);
   const q1 = await GET(`op=queue&token=${RUTH}&limit=500`);
-  const items1 = (q1 && Array.isArray(q1.items) ? q1.items : [])
-    .filter((i) => i && i.kind === "shared-inquiry-concluded-by-another-project");
+  const items1 = (q1 && isList(get(q1, "items")) ? list(get(q1, "items"), "q1.items") : [])
+    .filter((i) => i && get(i, "kind") === "shared-inquiry-concluded-by-another-project");
   t("the other projects are no longer told B concluded, and A's notice shows B as WITHDRAWN",
-    [items1.some((i) => i.subject?.id === B),
-     (items1.find((i) => i.subject?.id === A)?.basis?.elsewhere || []).find((e) => e.project === B)?.state],
+    [items1.some((i) => maybe(get(i, "subject"), "id") === B),
+     maybe(list(maybe(maybe(items1.find((i) => maybe(get(i, "subject"), "id") === A), "basis"), "elsewhere") || [], "elsewhere").find((e) => get(e, "project") === B), "state")],
     [false, "withdrawn"]);
 
   const rc = await conclude({ target: INQ, project: B, falsifier: "a recorded council vote on the transfer",
                               commentary: "Concluded again on the corrected audit." });
-  t("B CONCLUDES AGAIN: accepted, following the withdrawal", [rc?.ok, rc?.prior?.act, rc?.history_length],
+  t("B CONCLUDES AGAIN: accepted, following the withdrawal", [maybe(rc, "ok"), maybe(maybe(rc, "prior"), "act"), maybe(rc, "history_length")],
     [true, "withdrawn", 3]);
 
   /* THE ARM A LIAR FAILS. Keeping only the latest entry passes every
      "stance is right" assertion; this reads the WHOLE history. */
   const hb = (await versionsOf(INQ, B)) || {};
-  const hist = hb.conclusion_history || [];
+  const hist = list(get(hb, "conclusion_history") || [], "hb.conclusion_history");
   t("THREE ENTRIES, READABLE IN ORDER: concluded, withdrawn, concluded",
-    hist.map((e) => [e.act, e.version]),
+    hist.map((e) => [get(e, "act"), get(e, "version")]),
     [["concluded", VB.name], ["withdrawn", VB.name], ["concluded", VB.name]]);
   t("each entry is DATED and AUTHORED, and the withdrawal carries its reason and what it withdrew",
-    [hist.every((e) => e.by === "ruth" && /^20\d\d-/.test(e.at || "")), hist[1]?.reason,
-     hist[1]?.withdraws_at === hist[0]?.at, hist[0]?.claim, hist[2]?.commentary?.text],
+    [hist.every((e) => get(e, "by") === "ruth" && /^20\d\d-/.test(String(get(e, "at") || ""))), maybe(hist[1], "reason"),
+     maybe(hist[1], "withdraws_at") === maybe(hist[0], "at"), maybe(hist[0], "claim"), maybe(maybe(hist[2], "commentary"), "text")],
     [true, WHY, true, CLAIM_B, "Concluded again on the corrected audit."]);
-  t("the STANCE is the LAST entry", [hb.conclusion_stance, hb.conclusion?.at === hist[2]?.at,
-    hb.conclusion?.commentary?.text], ["concluded", true, "Concluded again on the corrected audit."]);
+  t("the STANCE is the LAST entry", [get(hb, "conclusion_stance"), maybe(get(hb, "conclusion"), "at") === maybe(hist[2], "at"),
+    maybe(maybe(get(hb, "conclusion"), "commentary"), "text")], ["concluded", true, "Concluded again on the corrected audit."]);
   const bText = (await textOf(B)) || "";
   t("B's own bytes carry all three entries for INQ, and its Session Log records the withdrawal",
     [entriesIn(bText),
      /* CORRECTED 2026-09-18 (REC-141): re-pointed from the literal id at B's minted id. */
      new RegExp(`\\| Conclusion withdrawn \\| ruth\\nTrigger: op=withdrawconclusion on INQ-2026-4124-sewer-transfers for ${B}\\n`).test(bText)],
     [3, true]);
-  t("and A was not moved by any of B's acts", (await conclusionOf(A))?.version, VB.name);
+  t("and A was not moved by any of B's acts", maybe(await conclusionOf(A), "version"), VB.name);
 
   /* STRUCTURAL, not conventional: a promote that REWRITES the history is
      NAMED by the catalog (C-5.1 now holds `conclusions` append-only, beside
@@ -619,6 +707,7 @@ console.log("\n--- 5. §7.1 item 7: WITHDRAWAL APPENDS — conclude, withdraw, c
   /* CORRECTED 2026-09-18 (REC-141): the cursor was a literal just below the chosen id; B is now
      minted, so the cursor is B with its last character stepped down one — still just below B. */
   const belowB = B.slice(0, -1) + String.fromCharCode(B.charCodeAt(B.length - 1) - 1);
+  /** @returns {Promise<unknown>} */
   const auditB = async () => (await GET(`op=audit&token=${RUTH}&after=${enc(belowB)}&limit=1`)) || {};
   const beforeAudit = await auditB();
   const cut = bText.replace(/\nconclusions:\n  - inquiry: "INQ-2026-4124-sewer-transfers"\n(    [^\n]*\n)+?(?=  - inquiry)/, "\nconclusions:\n");
@@ -633,14 +722,14 @@ console.log("\n--- 5. §7.1 item 7: WITHDRAWAL APPENDS — conclude, withdraw, c
     meta: { object_type: "project", group: "believe-in-oakland",
             current_state: "forming", created: docDate(cut, "created") ?? NOW, last_updated: docDate(cut, "last_updated") ?? LATER } });
   t("the fixture's cut really removed an entry (else the next arm proves nothing)", entriesIn(cut), 2);
-  t("the rewrite lands (promote gates on shape, not on the catalogue's history rules)", tamper?.ok, true);
+  t("the rewrite lands (promote gates on shape, not on the catalogue's history rules)", maybe(tamper, "ok"), true);
   const afterAudit = await auditB();
   t("the audit page is B's alone, before and after",
-    [beforeAudit.checked, (beforeAudit.offenders || []).map((o) => o.bundleId),
-     afterAudit.checked, (afterAudit.offenders || []).map((o) => o.bundleId)],
+    [get(beforeAudit, "checked"), list(get(beforeAudit, "offenders") || [], "beforeAudit.offenders").map((o) => get(o, "bundleId")),
+     get(afterAudit, "checked"), list(get(afterAudit, "offenders") || [], "afterAudit.offenders").map((o) => get(o, "bundleId"))],
     [1, [B], 1, [B]]);
   t("op=audit NAMES THE REWRITE: B carried NO C-5.1 finding before it and carries one after (C-5.1)",
-    [beforeAudit.tally?.["C-5.1"] ?? 0, afterAudit.tally?.["C-5.1"] ?? 0], [0, 1]);
+    [maybe(get(beforeAudit, "tally"), "C-5.1") ?? 0, maybe(get(afterAudit, "tally"), "C-5.1") ?? 0], [0, 1]);
 }
 
 /* Every Miniflare instance is disposed, so the process ends on its own result (the rule `hygiene.test.mjs` held until T20). */
