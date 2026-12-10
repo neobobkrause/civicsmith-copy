@@ -7,8 +7,20 @@ import assert from "node:assert/strict";
 import { world, NOW, iso } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { World } from "./world.mjs" */
+/** @import { FeedAnswer, QueueItem, JsonValue, JsonRecord } from "../../../src/queue-producers/index.mjs" */
+
+/** A member's viewer stamp. @param {string} m @returns {string} */
 const V = (m) => `member:${m}`;
+/** The read's items of one kind. @param {FeedAnswer} r @param {string} k @returns {QueueItem[]} */
 const kind = (r, k) => r.items.filter((i) => i.kind === k);
+/** The entry at `n` of a list (from its end when negative), failing the test when there is none.
+ *  @template T @param {readonly T[]} xs @param {number} n @returns {T} */
+const nth = (xs, n) => xs.at(n) ?? assert.fail(`no entry at ${n}`);
+/** A member read as a list, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonValue[]} */
+const list = (v, what) => (Array.isArray(v) ? v : assert.fail(`${what} is not a list`));
+/** A member read as a record, failing the test when it is not one. @param {JsonValue | undefined} v @param {string} what @returns {JsonRecord} */
+const rec = (v, what) => (v !== null && typeof v === "object" && !Array.isArray(v) && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer) ? v : assert.fail(`${what} is not a record`));
 
 /* PRJ-1 "Parkside", owned by ann and cal (discoverable); bob and dee outside, to be invited or to ask; eve to join. */
 function parkside() {
@@ -22,14 +34,16 @@ function parkside() {
   return w;
 }
 
+/** @param {World} w @param {string} who @param {string} [project] @param {string} [by] */
 const invite = (w, who, project = "PRJ-1", by = "ann") => {
   const r = w.membership.projectInvite({ projectId: project, handle: who, by, viewer: V(by) });
   assert.equal(r.ok, true, JSON.stringify(r));
   return r;
 };
+/** @param {World} w @param {string} who @param {string | null} [comment] @param {string} [project] */
 const ask = (w, who, comment = null, project = "PRJ-1") => {
   const r = w.roster.projectRequest({ projectId: project, comment, by: who, viewer: V(who) });
-  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r?.ok, true, JSON.stringify(r));
   return r;
 };
 
@@ -39,7 +53,7 @@ test("R41: an invited member has one OBLIGATION project-invitation per invitatio
   w.run(`UPDATE project_participants SET created=? WHERE project_id='PRJ-1' AND member_id='bob'`, iso(NOW - 3600000));
   const items = kind(w.read("bob", V("bob")), "project-invitation");
   assert.deepEqual(items.map((i) => i.id), ["OBLIGATION::project-invitation::PRJ-1::bob"], "one item");
-  const it = items[0];
+  const it = nth(items, 0);
   assert.deepEqual([it.class, it.kind, it.recipients], ["OBLIGATION", "project-invitation", ["bob"]]);
   assert.deepEqual(it.subject, { kind: "project", id: "PRJ-1", name: "Parkside" });
   assert.equal(it.summary, word("queue.project-invitation.summary", { who: "ann", project: "Parkside" }), "R44: the inviter is named by handle");
@@ -48,13 +62,14 @@ test("R41: an invited member has one OBLIGATION project-invitation per invitatio
   assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 3600000), ms: 3600000 }, "the invitation's instant");
   assert.deepEqual(it.case.ancestors, [], "no project home"); assert.equal(it.case.ungrouped, true);
   assert.deepEqual(it.options, [{ id: "projectjoin", label: word("act.projectjoin.label.queue"), weight: "single" }]);
-  assert.equal(it.options[0].label, "Join");
+  assert.equal(nth(it.options, 0).label, "Join");
   assert.deepEqual(it.basis.inviter, { member: "ann", handle: "ann", founder: false }, "R44: project-roster answers the inviter (its R35)");
 });
 
 test("R41: joining clears the item, as does removal; a member joined to the project, or invited to none, has no item; another member sees none; no member, none", () => {
   const w = parkside();
   invite(w, "bob"); invite(w, "dee");
+  /** @param {string} m */
   const mine = (m) => kind(w.read(m, V(m)), "project-invitation").map((i) => i.id);
   assert.deepEqual(mine("bob"), ["OBLIGATION::project-invitation::PRJ-1::bob"]);
   assert.deepEqual(mine("dee"), ["OBLIGATION::project-invitation::PRJ-1::dee"], "each invited member has her own");
@@ -81,9 +96,10 @@ test("R41: at most 50 invitations in id order, the bound published on the item; 
   const items = kind(w.read("bob", V("bob")), "project-invitation");
   assert.equal(items.length, 50, "R4's bound");
   assert.deepEqual(items.map((i) => i.subject.id), [...items.map((i) => i.subject.id)].sort(), "id order");
-  assert.equal(items[0].subject.id, "PRJ-900");
-  assert.equal(items[49].subject.id, "PRJ-949");
-  assert.deepEqual([items[0].basis.bound.limit, items[0].basis.bound.truncated], [50, true], "it says it cut");
+  assert.equal(nth(items, 0).subject.id, "PRJ-900");
+  assert.equal(nth(items, 49).subject.id, "PRJ-949");
+  const bound = rec(nth(items, 0).basis.bound, "the bound");
+  assert.deepEqual([bound.limit, bound.truncated], [50, true], "it says it cut");
   assert.equal(kind(w.read("bob", V("bob")), "project-invitation").length, 50, "a second read raises the same");
 });
 
@@ -94,9 +110,9 @@ test("R42: a request to join makes one OBLIGATION project-request for each owner
   for (const owner of ["ann", "cal"]) {
     const items = kind(w.read(owner, V(owner)), "project-request");
     assert.deepEqual(items.map((i) => i.id), ["OBLIGATION::project-request::PRJ-1::dee"], `${owner}: one item`);
-    const it = items[0];
+    const it = nth(items, 0);
     assert.deepEqual([it.class, it.kind], ["OBLIGATION", "project-request"]);
-    assert.deepEqual([...it.recipients].sort(), ["ann", "cal"], "each owner of the project, and nobody else");
+    assert.deepEqual([...list(it.recipients, "recipients")].sort(), ["ann", "cal"], "each owner of the project, and nobody else");
     assert.equal(it.summary, word("queue.project-request.summary", { who: "dee", project: "Parkside" }));
     assert.equal(it.detail, word("queue.project-request.detail"));
     assert.deepEqual(it.quote, { by: "dee", text: "I ride the 72 past the park" }, "her own words, apart from ours");
@@ -105,8 +121,9 @@ test("R42: a request to join makes one OBLIGATION project-request for each owner
     assert.deepEqual(it.age, { state: "determined", since: iso(NOW - 7200000), ms: 7200000 });
     assert.deepEqual(it.case.ancestors, [], "no project home"); assert.equal(it.case.ungrouped, true);
     assert.equal(it.options.length, 1);
-    assert.deepEqual([it.options[0].id, it.options[0].label], ["projectrequestanswer", word("act.projectrequestanswer.label.queue")]);
-    assert.deepEqual(it.options[0].answers, [{ answer: "grant", label: word("screen.home.request.grant") },
+    const option = nth(it.options, 0);
+    assert.deepEqual([option.id, option.label], ["projectrequestanswer", word("act.projectrequestanswer.label.queue")]);
+    assert.deepEqual(option.answers, [{ answer: "grant", label: word("screen.home.request.grant") },
                                              { answer: "decline", label: word("screen.home.request.decline") }]);
   }
 });
@@ -114,10 +131,11 @@ test("R42: a request to join makes one OBLIGATION project-request for each owner
 test("R42: an answer by one owner clears the item for both owners; a withdrawn request, and a declined one, are closed and make none", () => {
   const w = parkside();
   ask(w, "dee", "please"); ask(w, "bob");
+  /** @param {string} m */
   const ids = (m) => kind(w.read(m, V(m)), "project-request").map((i) => i.id).sort();
   const both = ["OBLIGATION::project-request::PRJ-1::bob", "OBLIGATION::project-request::PRJ-1::dee"];
   assert.deepEqual(ids("ann"), both); assert.deepEqual(ids("cal"), both);
-  assert.equal(kind(w.read("ann", V("ann")), "project-request").find((i) => i.subject.requester === "bob").quote, null,
+  assert.equal((kind(w.read("ann", V("ann")), "project-request").find((i) => i.subject.requester === "bob") ?? assert.fail("bob's request")).quote, null,
     "a request with no comment carries no quote");
   /* one owner answers: it leaves for every owner at once */
   assert.equal(w.roster.projectRequestAnswer({ projectId: "PRJ-1", handle: "dee", answer: "decline", by: "ann", viewer: V("ann") }).ok, true);
@@ -158,10 +176,11 @@ test("R42: at most 50 owned projects are asked, in id order, the bound published
   /* ann owns 53 projects: PRJ-1, which holds no request, is the first of the 50 asked, so 49 of the 52 carry one */
   const items = kind(w.read("ann", V("ann")), "project-request");
   assert.equal(items.length, 49, "R42's bound: the first 50 owned projects in id order");
-  assert.equal(items.at(-1).subject.id, "PRJ-848", "PRJ-849 and after are past the bound");
+  assert.equal(nth(items, -1).subject.id, "PRJ-848", "PRJ-849 and after are past the bound");
   assert.deepEqual(items.map((i) => i.subject.id), [...items.map((i) => i.subject.id)].sort(), "id order");
-  assert.deepEqual([items[0].basis.bound.projects_bound, items[0].basis.bound.projects_truncated], [50, true]);
-  assert.equal(items[0].summary, word("queue.project-request.summary", { who: "dee", project: "Owned 0" }));
+  const bound = rec(nth(items, 0).basis.bound, "the bound");
+  assert.deepEqual([bound.projects_bound, bound.projects_truncated], [50, true]);
+  assert.equal(nth(items, 0).summary, word("queue.project-request.summary", { who: "dee", project: "Owned 0" }));
 });
 
 test("R8: feedItems answers both kinds beside the others, and writes nothing", () => {
@@ -176,11 +195,13 @@ test("R8: feedItems answers both kinds beside the others, and writes nothing", (
 
 /* R54 (K5157; walk-T51-final 03 §6; membership R35): a participant's request to leave is an item for the project's owners. The
    rows are made by membership's real acts (invite, join, leave, remove) over the real project-roster. */
+/** @param {World} w @param {string} who @param {string} [project] */
 const joined = (w, who, project = "PRJ-1") => {
   invite(w, who, project);
   const r = w.membership.projectJoin({ projectId: project, by: who, viewer: V(who) });
   assert.equal(r.ok, true, JSON.stringify(r));
 };
+/** @param {World} w @param {string} who @param {string} [comment] @param {string} [project] */
 const leave = (w, who, comment = undefined, project = "PRJ-1") => {
   const r = w.membership.projectLeave({ projectId: project, by: who, comment, viewer: V(who) });
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -193,9 +214,9 @@ test("R54: a participant who asks to leave gives one OBLIGATION project-leave to
   for (const owner of ["ann", "cal"]) {
     const items = kind(w.read(owner, V(owner)), "project-leave");
     assert.deepEqual(items.map((i) => i.id), ["OBLIGATION::project-leave::PRJ-1::dee"], `${owner}: one item, for dee only`);
-    const it = items[0];
+    const it = nth(items, 0);
     assert.deepEqual([it.class, it.kind], ["OBLIGATION", "project-leave"]);
-    assert.deepEqual([...it.recipients].sort(), ["ann", "cal"], "each owner of the project, and nobody else");
+    assert.deepEqual([...list(it.recipients, "recipients")].sort(), ["ann", "cal"], "each owner of the project, and nobody else");
     assert.ok(it.summary.includes("dee") && it.summary.includes("Parkside"), "names the participant and the project");
     assert.deepEqual(it.quote, { by: "dee", text: "I am moving away" }, "her note, apart from ours");
     assert.doesNotMatch(it.summary + it.detail, /moving away/);
@@ -206,13 +227,14 @@ test("R54: a participant who asks to leave gives one OBLIGATION project-leave to
   for (const m of ["bob", "dee", "eve"]) assert.deepEqual(kind(w.read(m, V(m)), "project-leave"), [], `${m}: none`);
   /* a request with no note carries no quote */
   leave(w, "bob");
-  assert.equal(kind(w.read("ann", V("ann")), "project-leave").find((i) => i.subject.participant === "bob").quote, null);
+  assert.equal((kind(w.read("ann", V("ann")), "project-leave").find((i) => i.subject.participant === "bob") ?? assert.fail("bob's request")).quote, null);
 });
 
 test("R54: the item leaves for every owner at once when an owner removes the participant, and when she withdraws the request by joining again", () => {
   const w = parkside();
   joined(w, "bob"); joined(w, "dee");
   leave(w, "bob", "bye"); leave(w, "dee");
+  /** @param {string} m */
   const ids = (m) => kind(w.read(m, V(m)), "project-leave").map((i) => i.id).sort();
   const both = ["OBLIGATION::project-leave::PRJ-1::bob", "OBLIGATION::project-leave::PRJ-1::dee"];
   assert.deepEqual(ids("ann"), both); assert.deepEqual(ids("cal"), both);
