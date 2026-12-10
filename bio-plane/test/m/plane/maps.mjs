@@ -100,8 +100,8 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
 /** @import { FixtureRoutes, FixtureObject } from "./fixture.mjs" */
 
 /** A module's own ops map on a host for one request: the host, the address, the body and the bindings, as the plane's route
- *  map spreads it; each op's arm answers its owner's answer, read as the fixture's route map reads it.
- *  @typedef {(c: PlaneHost, u: URL, b: unknown, e: PlaneEnv) => FixtureRoutes} ModuleMap */
+ *  map spreads it. The map is held as the owner states it, an object of arms, each read by the op it serves.
+ *  @typedef {(c: PlaneHost, u: URL, b: unknown, e: PlaneEnv) => object} ModuleMap */
 /** What `servedThroughDoor` uses of a fixture's store (`fixture.mjs`' `store()`): the object, its state and bindings, and its door.
  *  @typedef {{readonly s: FixtureObject, readonly ctx: PlaneHost, readonly env: PlaneEnv,
  *  readonly fetch: (path: string, init?: {method?: string, body?: string}) => Promise<Response>}} DoorStore */
@@ -114,6 +114,12 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
    lines, duties, progressions, basis-versions, host-governor, following; each waits on its owner). */
 /** @param v */
 const unstated = (v) => v;
+/** `v.k` as the language reads it: of undefined or null it throws the `TypeError` reading a member of either threw; of any
+ *  other value it is that member, or undefined. @param {unknown} v @param {string} k @returns {unknown} */
+const member = (v, k) => {
+  if (v === undefined || v === null) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
+  return /** @type {{readonly [member: string]: unknown}} the body as the door decoded it, read by member */ (v)[k];
+};
 
 /** @type {Array<[string, ModuleMap]>} */
 export const MODULE_MAPS = [
@@ -127,7 +133,7 @@ export const MODULE_MAPS = [
   /* K2042 (acquisition R43): the group's co-archive setting, acquisition's two acts. acquisition exports no ops map of
      its own (its ops are reached through capture's and control-plane's doors), so the pair is named here as the module's
      whose methods answer them: the plane adds no behaviour, only the entry (plane R9). */
-  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b && typeof b === "object" && "on" in b ? b.on : undefined, by: u.searchParams.get("by") }),
+  ["acquisition", (c, u, b) => ({ coarchiveset: () => acquisitionOf(c).coArchiveSet({ on: b ? member(b, "on") : undefined, by: u.searchParams.get("by") }),
                                   coarchivestate: () => acquisitionOf(c).coArchiveState(),
                                   ...acquireTimingsOps(c, u) })],   /* R73 (K4231): acquisition's stage times of a running call */
   /* R75 (T51 fix round 4; K4429): the plane's own store-internal route, `pendingadd`, directly after acquisition's pair: the door's
@@ -229,7 +235,7 @@ export const MODULE_MAPS = [
 
 /** Each module's map on host `ctx` for one request, as `[module, map]`, in R5's order.
  *  @param {PlaneHost} ctx @param {URL} url @param {unknown} body @param {PlaneEnv} [env]
- *  @returns {Array<[string, FixtureRoutes]>} */
+ *  @returns {Array<[string, object]>} */
 export const ownMaps = (ctx, url, body, env = {}) => MODULE_MAPS.map(([m, f]) => [m, f(ctx, url, body, env)]);
 
 /* K3268, R58, R65 (T51): a test never hand-lists an owner's ops. These read them from the owners' own maps (`ownMaps`), so an
@@ -254,9 +260,16 @@ export const opsServedBy = (ctx, url, env, owners) =>
 const routeMapOf = (s, url) => { if (typeof s.routes !== "function") throw new TypeError("x.s.routes is not a function"); return s.routes(url, null); };
 /** The owner's map found, or the `TypeError` reading a member of none threw. @param {[string, ModuleMap] | undefined} found @returns {ModuleMap} */
 const mapOf = (found) => { if (found === undefined) throw new TypeError("Cannot read properties of undefined (reading '1')"); return found[1]; };
-/** The op's arm in a map called, as a member of the map, or the `TypeError` calling an absent one threw.
- *  @param {FixtureRoutes} map @param {string} op @returns {unknown} */
-const callArm = (map, op) => { if (typeof map[op] !== "function") throw new TypeError("fn(...)[op] is not a function"); return map[op](); };
+/** An arm of an owner's map, as the sweep calls it: a function of no arguments. @typedef {() => unknown} Arm */
+/** @param {unknown} v @returns {v is Arm} */
+const isArm = (v) => typeof v === "function";
+/** The op's arm in an owner's map called, as a member of the map, or the `TypeError` calling an absent one threw.
+ *  @param {object} map @param {string} op @returns {unknown} */
+const callArm = (map, op) => {
+  const arms = /** @type {{readonly [op: string]: unknown}} the owner's map, read by the op the route map serves */ (map);
+  if (!isArm(arms[op])) throw new TypeError("fn(...)[op] is not a function");
+  return arms[op]();
+};
 
 /** Every op `owners` serve is in the route map (once), and through control-plane's door answers what the owner's own map
  *  answers called directly, on a twin store (instants masked). Answers the ops served, and each op that did not.
