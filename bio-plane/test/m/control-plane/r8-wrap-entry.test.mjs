@@ -7,6 +7,20 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare } from "miniflare";
 import { wrapScript, readCalls, doCalls, r2Calls } from "./wrap-entry.mjs";
+/** @import { Auth, KitInit } from "./r8-kit.mjs" */
+/** @import { Response as MfResponse } from "miniflare" */
+
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
 
 const ADM = "adm-r8wrap-0123456789abcdef", PASSWORD = "the founder's long password, wrap", ORIGIN = "https://group.example";
 const mf = new Miniflare({
@@ -18,16 +32,20 @@ const mf = new Miniflare({
               INSTANCE_NAME: "r8wrap-town", GOVERNOR_APPETITE_PER_MIN: "600000" },
 });
 after(() => mf.dispose());
+/** @param {string} url @param {KitInit} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
+/** @returns {Promise<Auth>} */
 async function founder() {
   await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
   const signed = await (await plane("/api/?op=login", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ handle: "admin", password: PASSWORD, device: "own" }) })).json();
-  assert.equal(signed.ok, true);
-  return { authorization: `Bearer ${signed.result.token}` };
+  assert.equal(at(signed, "ok"), true);
+  return { authorization: `Bearer ${at(signed, "result", "token")}` };
 }
-const metricsOf = (res) => (res.headers.get("server-timing") || "").split(",").map((m) => m.trim().split(";")[0]).filter(Boolean);
+/* a split answers one part at least, so its first part is never undefined (`?? ""` is never taken) */
+/** @param {MfResponse} res @returns {string[]} */
+const metricsOf = (res) => (res.headers.get("server-timing") || "").split(",").map((m) => m.trim().split(";")[0] ?? "").filter(Boolean);
 
 test("R-ONE (fix round 8): the counting door counts the Worker's calls to the object by route, as many as `Server-Timing` names, and the object's R2 calls", { timeout: 300000 }, async () => {
   const auth = await founder();

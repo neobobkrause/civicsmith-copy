@@ -17,17 +17,46 @@ import { put, fileIt, uniq, bytesOf, readEnded } from "./r9-seam-parts.mjs";
 const PDF_BUNDLE = fileURLToPath(new URL("../../../../pdf-worker/dist/pdf-worker.bundled.mjs", import.meta.url));
 const pdfWorkerDef = () => ({ name: "pdf-worker", modules: true, modulesRoot: "/", scriptPath: PDF_BUNDLE, script: readFileSync(PDF_BUNDLE, "utf8"),
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"], r2Buckets: ["CAPTURES"], bindings: { VERSION: "test" } });
+/** @param {string} t */
 const te = (t) => new TextEncoder().encode(t);
+/** @import { Auth } from "./r8-kit.mjs" */
+
+/** A value the plane's door answered, read as a record by member (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {{readonly [k: string]: unknown}}
+ */
+const rec = (v) => /** @type {{readonly [k: string]: unknown}} the plane's own JSON answer */ (v);
+/** A list the plane's door answered (the plane's own answer, read back by its own tests).
+ * @param {unknown} v
+ * @returns {unknown[]}
+ */
+const listOf = (v) => /** @type {unknown[]} the plane's own JSON answer */ (v);
+/** A member of an answer by its path, read as `v.a.b` reads it (a member of a missing value throws as it did).
+ * @param {unknown} v
+ * @param {...string} path
+ * @returns {unknown}
+ */
+const at = (v, ...path) => path.reduce((o, k) => rec(o)[k], v);
+/**
+ * A hostile file uploaded, filed and read to its end: the member's sign-in, the capture's digest, the ended reading and the owed work's rows.
+ * @typedef {{auth: Auth, sha: unknown, reading: unknown, rows: unknown}} Through
+ */
 
 /* a PDF whose one page draws an image of `data` declared `w` x `h` in the CCITT group 4 filter */
+/** @param {number} w @param {number} h @param {number} dataBytes @returns {Uint8Array} */
 function ccittPdf(w, h, dataBytes) {
   const data = new Uint8Array(dataBytes);
   let x = 0x2545f491;
   for (let i = 0; i < data.length; i++) { x = (x * 1664525 + 1013904223) >>> 0; data[i] = x >>> 24; }
-  const parts = [], offs = [];
+  /** @type {Uint8Array[]} */
+  const parts = [];
+  /** @type {number[]} */
+  const offs = [];
   let len = 0;
+  /** @param {string | Uint8Array} b */
   const add = (b) => { const u = typeof b === "string" ? te(b) : b; parts.push(u); len += u.length; };
   add("%PDF-1.4\n");
+  /** @param {number} n @param {string} body @param {Uint8Array | null} [stream] */
   const obj = (n, body, stream = null) => { offs[n] = len; add(`${n} 0 obj\n${body}\n`); if (stream) { add("stream\n"); add(stream); add("\nendstream\n"); } add("endobj\n"); };
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
@@ -43,9 +72,11 @@ function ccittPdf(w, h, dataBytes) {
   return out;
 }
 /* a JPEG of `total` bytes whose frame header declares `w` x `h` (three components, 8 bits), the rest filler: it cannot hold what it declares */
+/** @param {number} w @param {number} h @param {number} total @returns {Uint8Array} */
 function jpeg(w, h, total) {
+  /** @param {number} n */
   const u16 = (n) => [(n >> 8) & 255, n & 255];
-  const dqt = [0xff, 0xdb, ...u16(67), 0, ...Array(64).fill(1)];
+  const dqt = [0xff, 0xdb, ...u16(67), 0, ...Array.from({ length: 64 }, () => 1)];
   const sof = [0xff, 0xc0, ...u16(17), 8, ...u16(h), ...u16(w), 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0];
   const sos = [0xff, 0xda, ...u16(12), 3, 1, 0, 2, 0, 3, 0, 0, 63, 0];
   const head = [0xff, 0xd8, ...dqt, ...sof, ...sos];
@@ -54,6 +85,7 @@ function jpeg(w, h, total) {
   return Uint8Array.from([...head, ...body, 0xff, 0xd9]);
 }
 /* a DOCX with one paragraph whose `docProps/core.xml` holds `ref` (a character reference no one can write) */
+/** @param {string} ref */
 function docxWith(ref) {
   const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   return makeZip([
@@ -65,34 +97,42 @@ function docxWith(ref) {
 }
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+/** Section 18's tests, over a kit of their own (the seam test's kit and its counting are handed and not used).
+ * @param {unknown} kit
+ * @param {unknown} counting
+ * @returns {void}
+ */
 export function sections(kit, counting) {
   void kit; void counting;
   const k = makeKit({ tag: "r9hostile", workers: [pdfWorkerDef(), ocrWorkerDef()], serviceBindings: { PDF_WORKER: "pdf-worker", OCR_WORKER: "ocr-worker" } });
   after(() => k.mf.dispose());
   const owner = () => k.ownerOf("r9h-ann").then((o) => o.auth);
   /* uploaded as a member uploads, filed, and read to its end: what the upload answered, and the reading and its job when it ended */
+  /** @param {Uint8Array} bytes @param {{name: string, type: string}} how @returns {Promise<Through>} */
   async function through(bytes, { name, type }) {
     const auth = await owner();
     const { status, up } = await put(k, auth, bytes, { name, type });
     assert.equal(status, 200, "the upload answers 200: " + JSON.stringify(up).slice(0, 300));
-    assert.equal(up.ok, true, JSON.stringify(up).slice(0, 300));
+    assert.equal(at(up, "ok"), true, JSON.stringify(up).slice(0, 300));
     await fileIt(k, auth, up, { title: name });
-    const sha = up.capture.sha256;
+    const sha = at(up, "capture", "sha256");
     const reading = await readEnded(k, auth, sha, 200000);
-    const rows = (((await k.get(await k.founder(), { op: "owedwork", sha })).result) || {});
+    const rows = (at(await k.get(await k.founder(), { op: "owedwork", sha }), "result") || {});
     return { auth, sha, reading, rows };
   }
   const alive = async () => {
     const t = uniq();
     const r = await through(Buffer.from(`The clerk filed the register after the hostile file ${t}.\n`), { name: `after-${t}.txt`, type: "text/plain" });
-    return r.reading && r.reading.completeness && r.reading.completeness.state === "whole";
+    return r.reading && at(r.reading, "completeness") && at(r.reading, "completeness", "state") === "whole";
   };
+  /** @param {Through} r */
   const refusedFinal = (r) => {
-    const c = r.reading.completeness || {};
-    const why = c.reason || c.basis || (c.failure_why) || null;
-    return { final: c.failure === "final" || c.state === "stated", failure: c.failure, state: c.state, why, shown: JSON.stringify({ completeness: c.state, failure: c.failure, why, job: r.reading.job }).slice(0, 500) };
+    const c = at(r.reading, "completeness") || {};
+    const why = at(c, "reason") || at(c, "basis") || (at(c, "failure_why")) || null;
+    return { final: at(c, "failure") === "final" || at(c, "state") === "stated", failure: at(c, "failure"), state: at(c, "state"), why, shown: JSON.stringify({ completeness: at(c, "state"), failure: at(c, "failure"), why, job: at(r.reading, "job") }).slice(0, 500) };
   };
-  const noRetryLeft = (r) => !(r.rows.owed || []).some((e) => (e.kind === "reading" || e.kind === "ocr") && e.attempts > 1);
+  /** @param {Through} r */
+  const noRetryLeft = (r) => !listOf(at(r.rows, "owed") || []).some((e) => (at(e, "kind") === "reading" || at(e, "kind") === "ocr") && Number(at(e, "attempts")) > 1);
 
   test("R9 seam §18 (G125a, SCAN D1-D4, PDF D10; R100 R130): an 8 KB CCITT stream declaring 60,000 x 60,000 in a PDF is refused stated and final through the real renderer (a 200, the reading ended, not retried), and the plane is alive after", { timeout: 900000 }, async () => {
     const r = await through(ccittPdf(60000, 60000, 8000), { name: "ccitt-bomb.pdf", type: "application/pdf" });
@@ -105,8 +145,11 @@ export function sections(kit, counting) {
 
   test("R9 seam §18 (G125a, SCAN D1-D4; R100 R130): a 330-byte JPEG declaring 60,000 x 60,000 and a PNG declaring 30,000,000 x 1 are each refused stated and final by their headers, not decoded and not retried", { timeout: 900000 }, async () => {
     const png = await bytesOf(imgGenerate({ kind: "png", seed: 9831, size: { pages: 1, lines: 2 }, declare: { width: 30000000, height: 1 } }));
+    /** @type {string[]} */
     const bad = [];
-    for (const [label, bytes, type] of [["jpeg", Buffer.from(jpeg(60000, 60000, 330)), "image/jpeg"], ["png", png, "image/png"]]) {
+    /** @type {[string, Uint8Array, string][]} */
+    const files = [["jpeg", Buffer.from(jpeg(60000, 60000, 330)), "image/jpeg"], ["png", png, "image/png"]];
+    for (const [label, bytes, type] of files) {
       const r = await through(bytes, { name: `bomb.${label}`, type });
       const v = refusedFinal(r);
       if (!v.final) bad.push(`${label}: not final: ${v.shown}`);
@@ -118,13 +161,14 @@ export function sections(kit, counting) {
   });
 
   test("R9 seam §18 (G133c, DOCS O7; R100 R130): a DOCX whose core.xml holds `&#x110000;`, `&#xD800;` or `&#99999999999;` is never a throw retried for ever: its reading ends, final with its reason or read without the property, and the plane is alive", { timeout: 900000 }, async () => {
+    /** @type {string[]} */
     const bad = [];
     for (const ref of ["&#x110000;", "&#xD800;", "&#99999999999;"]) {
       const r = await through(Buffer.from(docxWith(ref)), { name: "ref.docx", type: DOCX });
-      const c = r.reading.completeness || {};
-      const ended = c.state === "whole" || c.failure === "final";
+      const c = at(r.reading, "completeness") || {};
+      const ended = at(c, "state") === "whole" || at(c, "failure") === "final";
       if (!ended) bad.push(`${ref}: did not end: ${JSON.stringify(c).slice(0, 300)}`);
-      if (c.failure === "transient") bad.push(`${ref}: transient: ${JSON.stringify(c).slice(0, 300)}`);
+      if (at(c, "failure") === "transient") bad.push(`${ref}: transient: ${JSON.stringify(c).slice(0, 300)}`);
       if (!noRetryLeft(r)) bad.push(`${ref}: retried: ${JSON.stringify(r.rows).slice(0, 300)}`);
     }
     assert.deepEqual(bad, []);
