@@ -10,13 +10,19 @@ import { SCREENS, GUIDE, WELCOME, FIRST_QUESTION } from "../../../src/screens-wi
 import { team, authored } from "./world.mjs";
 import { said } from "./standin.mjs";
 
+/** @type {[{screen: string, act: string, what: string, why: string}, {screen: string, act: string, what: string, why: string}]} the script's two steps, as `wizardrevise` is sent them */
 const STEPS = [
   { screen: "wizards", act: "wizardapprove", what: "Make it the team's", why: "Every member then runs it" },
   { screen: "wizards", act: "wizardretire", what: "Or retire it", why: "If it is not needed" }];
-/** A Home that starts the script `id` at `version` by `cs.wizard`, as the daily screens' doors do. */
+/** @typedef {{joined?: boolean}} StartOptions what the Home's door hands `cs.wizard` after the script and version */
+/** A Home that starts the script `id` at `version` by `cs.wizard`, as the daily screens' doors do.
+ *  @param {string} id the script's id
+ *  @param {string | null} version the version's id, or null for the latest
+ *  @param {StartOptions} [o] */
 const homeFor = (id, version, o = {}) => ({ id: "home", reads: () => ({}), render: (cs) => cs.act("startfrom", { data: { s: "1" } }),
   acts: [{ op: "startfrom", send: new Function("view", "el", "cs", `cs.wizard(${JSON.stringify(id)}, ${JSON.stringify(version)}, ${JSON.stringify(o)}); return null;`) }] });
-/** The team with the script of `STEPS` written, approved and offered, and the page booted as `rosa` over the world. */
+/** The team with the script of `STEPS` written, approved and offered, and the page booted as `rosa` over the world.
+ *  @param {{path?: string, screens?: null, steps?: typeof STEPS, o?: StartOptions}} [opts] */
 async function pageWith({ path = "/app", screens = null, steps = STEPS, o = {} } = {}) {
   const t = await team();
   const script = await authored(t, { name: "Submit a draft", steps });
@@ -92,7 +98,7 @@ test("R7 in the page: Home's marks offer the welcome first, then the first quest
 test("R2 R5 R6 in the page: a screen's wizard mark starts the guide; Next, Back and Stop (data-guide, interface-shell R51) walk and end it, Stop sending nothing", async () => {
   const { p, script } = await pageWith({ path: "/app/wizards" });
   const dock = () => p.root().querySelector(".cs-dock");
-  const ctl = (what) => dock().querySelector(`[data-guide="${what}"]`);
+  const ctl = (/** @type {string} */ what) => dock().querySelector(`[data-guide="${what}"]`);
   // the mark under the path starts the script it names
   await p.click(p.root().querySelector('#cs-main [data-guide="chip"]'));
   const mark = p.root().querySelector(`#cs-main [data-guide="start"][data-script="${script.script}"]`);
