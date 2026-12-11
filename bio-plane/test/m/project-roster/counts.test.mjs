@@ -97,6 +97,7 @@ test("R42 the number of reads made does not grow with the number of projects, an
 test("R42 control: a project with no question and no shared draft answers zero and null; the other fields are unchanged", async () => {
   const w = await fixture();
   const p = row(w.r.projectList({ viewer: V("ann"), sharedDraftsOf: reader() }), "PROJ-2");
+  assert.ok(p, "PROJ-2 is listed");
   assert.equal(p.question_count, 0);
   assert.deepEqual(p.shared_drafts, { count: 0, newest: null });
   assert.deepEqual(Object.keys(p), ["id", "participation", "mine", "scope", "name", "stage", "owner", "members", "activity",

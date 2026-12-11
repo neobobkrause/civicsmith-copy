@@ -18,9 +18,10 @@ export { MEMBERSHIP_PROJECT_TABLES } from "./schema.mjs";
 import { Members, membersOps, ROOT_ADMIN, CAPABILITIES, adminMath, listenerRefusal, notAnAdmin, noSuchMember,
          MODULE_ORDER, moduleOrderFrom, viewerMember, carriedProject, baseViewer,
          MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "../member-roster/index.mjs";
-/** @import { Registered, ListenerRefused, MemberFacts, SessionRights, Refusal, NotAnAdmin, NoSuchMember, AdminMath, RemovalOpen,
+/** @import { Registered, ListenerRefused as RosterListenerRefused, MemberFacts, SessionRights, Refusal,
+ *            NotAnAdmin as RosterNotAnAdmin, NoSuchMember, AdminMath, RemovalOpen,
  *            HostingRecord, HostingAccess, Pairings, ExpertiseEntry, ExpertiseList, ExpertiseAwaiting, EndorsementOwed,
- *            HandleChecked, DoorView, GroupDescription } from "../member-roster/index.mjs" */
+ *            HandleChecked, DoorView, GroupDescription, ExpertiseHolder, MembersShape } from "../member-roster/index.mjs" */
 import { MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS, PROJECT_AUTHORITY_CHECKS, PROJECT_VISIBILITY_CHECKS,
          CASE_AUTHORITY_CHECKS } from "./checks.mjs";
 import { rowKey, SENTENCE_KEYS } from "./words.mjs";
@@ -31,9 +32,10 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
    used as they hand it. */
 
 /**
- * A value in a row this module's statements read: its own columns, and the ones it reads of `bundles`, `members` and
- * `PRAGMA table_info`, are text and integers (a `node:sqlite` store may answer an integer as a bigint), or null.
- * @typedef {string | number | bigint | null} SqlValue
+ * A value in a row this module's statements read, or one it binds: record-core's own kind, as SQLite hands it over (text,
+ * a number, a bigint, null, or bytes), so a store record-core states meets this module unchanged. Its own columns, and the
+ * ones it reads of `bundles`, `members` and `PRAGMA table_info`, hold text and integers or null.
+ * @typedef {StoreValue} SqlValue
  */
 
 /**
@@ -44,27 +46,27 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 
 /**
  * A value bound to a statement's `?` at run time, as `#rows`/`#one` spread it into the store's `exec`: a `SqlBinding`,
- * and record-core's own `StoreValue` where a subquery's `hid.args` carry it (R88, R114; the store judges each binding,
- * refusing one it cannot store). Wider than `SqlBinding` only to admit record-core's own kind unchanged.
- * @typedef {StoreValue | undefined} BindValue
+ * the bound values of a subquery's `hid.args` among them (R88, R114; the store judges each binding, refusing one it cannot
+ * store).
+ * @typedef {SqlBinding} BindValue
  */
 
 /**
- * One row the store's SQL reads, column name to value.
- * @typedef {Readonly<Record<string, SqlValue>>} SqlRow
+ * One row the store's SQL reads, column name to value: record-core's own row kind.
+ * @typedef {StoreRow} SqlRow
  */
 
 /**
  * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
  * runs one statement with its bound values and answers the rows it reads (none for a write).
- * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} SqlHandle
+ * @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<SqlRow, undefined, undefined>}} SqlHandle
  */
 
 /** @import { CheckRow } from "./checks.mjs" */
 
 /** The kind a value in a bound subquery is stated as: record-core's own, the one kind `record-core` R63's `counts`
  *  takes for `hid.args` (ARCH's decision "membership states record-core's own kinds", 2 Dec 2026). */
-/** @import { SqlValue as StoreValue, JsonValue } from "../record-core/index.mjs" */
+/** @import { SqlValue as StoreValue, Row as StoreRow, JsonValue } from "../record-core/index.mjs" */
 
 /**
  * A sight level (REC-149): `Membership.SIGHT_NONE`, `SIGHT_EXISTENCE` or `SIGHT_FULL`.
@@ -99,9 +101,9 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  */
 
 /**
- * The fields a caller adds beside a refusal's own (`extra`): whatever members the caller's object holds, never one of
- * the refusal's own.
- * @typedef {Readonly<Record<string, unknown>>} ExtraFields
+ * The fields a caller adds beside a refusal's own (`extra`), never one of the refusal's own: each a value an answer
+ * carries as JSON through the door (an id, a name, a count), or absent.
+ * @typedef {{readonly [field: string]: JsonValue | undefined}} ExtraFields
  */
 
 /**
@@ -110,24 +112,29 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  */
 
 /**
- * R78's answer (`noSuchProject`): no project the caller may name answers to `project`, the id as asked.
+ * R78's answer (`noSuchProject`): no project the caller may name answers to `project`, the id as asked, with the
+ * caller's own fields `E` beside it, as the caller handed them.
  * @template P
- * @typedef {RowRefusal & {reason: "NO_SUCH_PROJECT", code: "NO_SUCH_PROJECT", project: P | null} & ExtraFields}
+ * @template [E={}]
+ * @typedef {RowRefusal & {reason: "NO_SUCH_PROJECT", code: "NO_SUCH_PROJECT", project: P | null} & E}
  *   NoSuchProjectRefusal
  */
 
 /**
- * R87's answer (`notAParticipant`): the caller holds no participation in `project`, the id as asked.
+ * R87's answer (`notAParticipant`): the caller holds no participation in `project`, the id as asked, with the caller's
+ * own fields `E` beside it, as the caller handed them.
  * @template P
- * @typedef {RowRefusal & {reason: "NOT_A_PARTICIPANT", code: "NOT_A_PARTICIPANT", project: P | null} & ExtraFields}
+ * @template [E={}]
+ * @typedef {RowRefusal & {reason: "NOT_A_PARTICIPANT", code: "NOT_A_PARTICIPANT", project: P | null} & E}
  *   NotAParticipantRefusal
  */
 
 /**
  * R122's answer (`notTheOwner`): `by` is not an owner of `project`; with a caller's `remedy`, the `message` is the row's
- * translation and the remedy.
+ * translation and the remedy; the caller's own fields `E` beside them, as the caller handed them.
+ * @template [E={}]
  * @typedef {RowRefusal & {reason: "PROJECT_ACT_NOT_THE_OWNER", code: "PROJECT_ACT_NOT_THE_OWNER", by: string | null,
- *           project: string | null, remedy?: string, message?: string} & ExtraFields} NotTheOwnerRefusal
+ *           project: string | null, remedy?: string, message?: string} & E} NotTheOwnerRefusal
  */
 
 /**
@@ -218,7 +225,7 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 /**
  * A participant joined or leaving (R127): the member, the owner flag, and the instant the row last became `joined` (null
  * for a row joined before that was recorded).
- * @typedef {{member: SqlValue | undefined, owner: boolean, since: SqlValue}} JoinedParticipant
+ * @typedef {{member: string, owner: boolean, since: SqlValue}} JoinedParticipant
  */
 
 /**
@@ -226,6 +233,17 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  * may, whether a removal is possible at all, and why, in the member's words.
  * @typedef {{owners: number, votesNeeded: number, eligibleVoters: number, targetMayVote: boolean, possible: boolean,
  *            why: string}} OwnerMath
+ */
+
+/**
+ * What a registration in one of this module's slots is refused with (`listenerRefusal`, R81's form, re-exported by R154):
+ * `member-roster`'s kind, stated here so a user of membership's listeners names it from membership.
+ * @typedef {RosterListenerRefused} ListenerRefused
+ */
+
+/**
+ * R84's answer (`notAnAdmin`, re-exported by R154): `member-roster`'s kind, stated here so a user names it from membership.
+ * @typedef {RosterNotAnAdmin} NotAnAdmin
  */
 
 /* R154: the refusal-row tables, each the union of this module's rows and `member-roster`'s, every code one row (K231). */
@@ -377,6 +395,21 @@ export function hiddenBundles(viewer, reach = null) {
            args: [...gate.args] };
 }
 
+/* The caller's own fields a refusal carries beside its own (`extra`, R78, R87, R122): a plain object's own string-keyed
+   entries, in order, less the refusal's own keys; none for anything else, or where reading it throws. */
+/** @param {unknown} extra @param {ReadonlySet<string>} fixed @returns {[string, unknown][]} */
+function callerEntries(extra, fixed) {
+  try {
+    if (extra && typeof extra === "object" && !Array.isArray(extra))
+      return Object.entries(extra).filter(([k]) => !fixed.has(k));
+  } catch { /* none */ }
+  return [];
+}
+/** The entries, as the caller's own kind `E` they were read from: the caller's object less the refusal's own keys, each
+ *  value as the caller handed it, unread.
+ *  @template E @param {[string, unknown][]} entries @returns {E} */
+const asCallerFields = (entries) => /** @type {E} */ (Object.fromEntries(entries));
+
 /* R78 (N208, N146, K238, K275). THE ONE ANSWER TO ONE CONDITION: no project answers to `projectId`, or the caller's
    sight of it is not FULL (after R77's existence answer), answered as absent (R61, Membership Architecture v2 §7.9).
    Every act of any module answering that condition answers through here, so `NO_SUCH_PROJECT` is minted at one site
@@ -388,21 +421,18 @@ const NO_SUCH_PROJECT_DETAIL = "no project answers to that id here. A project yo
 const NO_SUCH_PROJECT_FIXED = new Set(["ok", "reason", "code", "check", "translation", "project", "detail"]);
 /**
  * @template P
+ * @template [E={}]
  * @param {P} [projectId]
- * @param {unknown} [extra]
- * @returns {NoSuchProjectRefusal<P>}
+ * @param {E | null} [extra] the caller's own fields; anything but a plain object adds none
+ * @returns {NoSuchProjectRefusal<P, E>}
  */
 export function noSuchProject(projectId, extra = null) {
-  /** @type {[string, unknown][]} */
-  let own = [];
-  try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
-      own = Object.entries(extra).filter(([k]) => !NO_SUCH_PROJECT_FIXED.has(k));
-  } catch { own = []; }
+  /** @type {E} */
+  const own = asCallerFields(callerEntries(extra, NO_SUCH_PROJECT_FIXED));
   /* DEC-49 REGION is-project-seen */
   const row = MEMBERSHIP_CHECKS.NO_SUCH_PROJECT;
   return { ok: false, reason: "NO_SUCH_PROJECT", code: "NO_SUCH_PROJECT", check: row.check,
-           translation: row.translation, project: projectId ?? null, ...Object.fromEntries(own),
+           translation: row.translation, project: projectId ?? null, ...own,
            detail: NO_SUCH_PROJECT_DETAIL };
   /* END DEC-49 REGION is-project-seen */
 }
@@ -418,22 +448,19 @@ const NOT_A_PARTICIPANT_DETAIL = "the caller holds no participation in this proj
 const NOT_A_PARTICIPANT_FIXED = new Set(["ok", "reason", "code", "check", "translation", "project", "detail"]);
 /**
  * @template P
+ * @template [E={}]
  * @param {P} projectId
  * @param {unknown} by
- * @param {unknown} [extra]
- * @returns {NotAParticipantRefusal<P>}
+ * @param {E | null} [extra] the caller's own fields; anything but a plain object adds none
+ * @returns {NotAParticipantRefusal<P, E>}
  */
 export function notAParticipant(projectId, by, extra = null) {
-  /** @type {[string, unknown][]} */
-  let own = [];
-  try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
-      own = Object.entries(extra).filter(([k]) => !NOT_A_PARTICIPANT_FIXED.has(k));
-  } catch { own = []; }
+  /** @type {E} */
+  const own = asCallerFields(callerEntries(extra, NOT_A_PARTICIPANT_FIXED));
   /* DEC-49 REGION is-not-a-participant */
   const row = MEMBERSHIP_CHECKS.NOT_A_PARTICIPANT;
   return { ok: false, reason: "NOT_A_PARTICIPANT", code: "NOT_A_PARTICIPANT", check: row.check,
-           translation: row.translation, project: projectId ?? null, ...Object.fromEntries(own),
+           translation: row.translation, project: projectId ?? null, ...own,
            detail: NOT_A_PARTICIPANT_DETAIL };
   /* END DEC-49 REGION is-not-a-participant */
 }
@@ -451,27 +478,24 @@ const NOT_THE_OWNER_DETAIL = "this is an act an owner of the project performs, a
   + "Architecture v2 §4.9, §7). Nothing was changed.";
 const NOT_THE_OWNER_FIXED = new Set(["ok", "reason", "code", "check", "translation", "by", "project", "detail", "message"]);
 /**
+ * @template [E={}]
  * @param {unknown} [by]
  * @param {unknown} [projectId]
- * @param {unknown} [extra]
- * @returns {NotTheOwnerRefusal}
+ * @param {E | null} [extra] the caller's own fields; anything but a plain object adds none
+ * @returns {NotTheOwnerRefusal<E>}
  */
 export function notTheOwner(by, projectId, extra = null) {
-  /** @type {[string, unknown][]} */
-  let own = [];
-  try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
-      own = Object.entries(extra).filter(([k]) => !NOT_THE_OWNER_FIXED.has(k));
-  } catch { own = []; }
-  const given = own.find(([k]) => k === "remedy");
+  const entries = callerEntries(extra, NOT_THE_OWNER_FIXED);
+  const given = entries.find(([k]) => k === "remedy");
   const remedy = given && typeof given[1] === "string" && given[1].trim() ? given[1].trim().slice(0, 400) : null;
-  own = own.filter(([k]) => k !== "remedy");
+  /** @type {E} */
+  const own = asCallerFields(entries.filter(([k]) => k !== "remedy"));
   /** @param {unknown} v @returns {string | null} */
   const echo = (v) => { try { return v === null || v === undefined ? null : String(v).slice(0, 200); } catch { return null; } };
   /* DEC-49 REGION is-not-the-owner */
   const row = PROJECT_AUTHORITY_CHECKS.PROJECT_ACT_NOT_THE_OWNER;
   return { ok: false, reason: "PROJECT_ACT_NOT_THE_OWNER", code: "PROJECT_ACT_NOT_THE_OWNER", check: row.check,
-           translation: row.translation, by: echo(by), project: echo(projectId), ...Object.fromEntries(own),
+           translation: row.translation, by: echo(by), project: echo(projectId), ...own,
            ...(remedy ? { remedy, message: `${row.translation} ${remedy}` } : {}),
            detail: NOT_THE_OWNER_DETAIL };
   /* END DEC-49 REGION is-not-the-owner */
@@ -508,6 +532,10 @@ function asStore(sql) {
   if (isSqlHandle(sql)) return sql;
   return { exec() { throw new TypeError("this.sql.exec is not a function"); } };
 }
+/** A participant's member id as this module's own table holds it (`project_participants.member_id`, text, never null;
+ *  schema.mjs): decoded from its own channel (R2).
+ *  @param {SqlRow} r @returns {string} */
+const memberIdOf = (r) => /** @type {string} */ (r.member_id);
 /** @param {unknown} v @returns {v is GuardRefusal} */
 const isGuardRefusal = (v) => isRecord(v) && v.ok === false && typeof v.reason === "string" && !!v.reason;
 
@@ -654,9 +682,11 @@ export class Membership {
      *  back from `count(*)` holds a number; anything else, which `count(*)` never gives, reads as absent).
      *  @param {string} table @returns {number | undefined} */
     const n = (table) => {
-      const c = (hid
+      const row = hid
         ? this.#one(`SELECT count(*) c FROM ${table} WHERE COALESCE(project_id, '') NOT IN ${hid.sql}`, ...hid.args)
-        : this.#one(`SELECT count(*) c FROM ${table}`)).c;
+        : this.#one(`SELECT count(*) c FROM ${table}`);
+      if (row === null || row === undefined) throw new TypeError(`Cannot read properties of ${row} (reading 'c')`);
+      const c = row.c;
       return typeof c === "number" ? c : undefined;
     };
     return { projectParticipants: n("project_participants") };
@@ -1069,7 +1099,7 @@ export class Membership {
    * @param {unknown} identity
    * @param {N} need
    * @param {A} act
-   * @returns {NotTheOwnerRefusal | (RowRefusal & {project: P, act: A, needs: N}) | null}
+   * @returns {NotTheOwnerRefusal<{act: A, needs: N}> | (RowRefusal & {project: P, act: A, needs: N}) | null}
    */
   projectAuthority(projectId, identity, need, act) {
     const who = this.positionalMember(null, identity);
@@ -1123,11 +1153,12 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @template A
-   * @param {{project: P, deliveredBy?: unknown, signer?: SqlBinding, act: A, subject: unknown, extra?: ExtraFields}} args
-   * @returns {NotTheOwnerRefusal | (RowRefusal & {project: P, act: A, needs: string})
-   *   | (RowRefusal & ExtraFields & {project: P, signer: SqlBinding}) | null}
+   * @template [E={}]
+   * @param {{project: P, deliveredBy?: unknown, signer?: SqlBinding, act: A, subject: unknown, extra?: E}} args
+   * @returns {NotTheOwnerRefusal<{act: A, needs: string}> | (RowRefusal & {project: P, act: A, needs: string})
+   *   | (RowRefusal & E & {project: P, signer: SqlBinding}) | null}
    */
-  caseAuthority({ project, deliveredBy = null, signer = null, act, subject, extra = {} }) {
+  caseAuthority({ project, deliveredBy = null, signer = null, act, subject, extra }) {
     if (project && deliveredBy !== "founder") {
       const denied = this.projectAuthority(project, deliveredBy, "joined", act);
       if (denied) return denied;
@@ -1135,12 +1166,14 @@ export class Membership {
     /**
      * @param {"CASE_SIGNER_NOT_AN_OWNER"} code
      * @param {string} detail
-     * @returns {RowRefusal & ExtraFields & {project: P, signer: SqlBinding}}
+     * @returns {RowRefusal & E & {project: P, signer: SqlBinding}}
      */
     const refusal = (code, detail) => {
       const row = CASE_AUTHORITY_CHECKS[code];
+      /** @type {E} the caller's fields as handed (none when absent) */
+      const own = extra ?? asCallerFields([]);
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail,
-               ...extra, project, signer: signer ?? null };
+               ...own, project, signer: signer ?? null };
     };
     /* DEC-49 REGION is-case-signer-owner */
     if (!project || !this.isProjectOwner(project, signer))
@@ -1397,12 +1430,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {{projectId?: P, setting?: unknown, reason?: unknown, by?: SqlBinding, viewer?: unknown}} [args]
-   * @returns {ExistenceRefusal<P | undefined> | NoSuchProjectRefusal<P | undefined>
-   *   | (Refused & {reason: "NOT_A_PROJECT", project: P | undefined}) | (RowRefusal & {project: P | undefined})
-   *   | SettingRefusal<P | undefined> | GuardRefusal | (RowRefusal & ExtraFields)
-   *   | {ok: true, projectId: P | undefined, setting: string, set_by: SqlBinding, reason: string | null, at: string}
-   *   | {ok: true, projectId: P | undefined, setting: string, set_by: SqlBinding, reason: string | null, at: string,
-   *      requests_lapsed: number}}
+   * @returns {VisibilityAnswer<P>}
    */
   projectVisibilitySet({ projectId, setting, reason = null, by, viewer = null } = {}) {
     const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, projectId);
@@ -1559,7 +1587,7 @@ export class Membership {
       if (typeof projectId !== "string" || !projectId) return [];
       return this.#rows(`SELECT member_id, owner, joined_at FROM project_participants
                           WHERE project_id=? AND state IN ('joined','leaving') ORDER BY member_id`, projectId)
-        .map((r) => ({ member: r.member_id, owner: r.owner === 1, since: r.joined_at ?? null }));
+        .map((r) => ({ member: memberIdOf(r), owner: r.owner === 1, since: r.joined_at ?? null }));
     } catch { return []; }
   }
 
@@ -1581,7 +1609,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {{projectId?: P, memberId?: SqlBinding}} [args]
-   * @returns {ClaimRefusal<P> | {ok: true, projectId: P | undefined, owner: SqlBinding}}
+   * @returns {ClaimAnswer<P>}
    */
   projectClaimOwner({ projectId, memberId } = {}) {
     const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, projectId);
@@ -1605,13 +1633,7 @@ export class Membership {
    * @template {SqlBinding} P
    * @template H
    * @param {{projectId?: P, handle?: H, by?: SqlBinding, viewer?: unknown}} [args]
-   * @returns {ExistenceRefusal<P | undefined> | NoSuchProjectRefusal<P | undefined>
-   *   | (Refused & {reason: "NOT_A_PROJECT" | "NOT_THE_OWNER", detail?: string})
-   *   | (Refused & {reason: "NO_SUCH_HANDLE" | "NOT_ACTIVE" | "THAT_IS_YOU" | "ALREADY_INVITED" | "ALREADY_A_PARTICIPANT",
-   *      handle: H | undefined, detail?: string})
-   *   | GuardRefusal | (RowRefusal & ExtraFields)
-   *   | {ok: true, projectId: P | undefined, handle: H | undefined, state: "invited"}
-   *   | {ok: true, projectId: P | undefined, handle: H | undefined, state: "invited", request: "granted"}}
+   * @returns {InviteAnswer<P, H>}
    */
   projectInvite({ projectId, handle, by, viewer = null } = {}) {
     const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, projectId);
@@ -1655,8 +1677,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {{projectId?: P, by?: SqlBinding, viewer?: unknown}} [args]
-   * @returns {ExistenceRefusal<P | undefined> | (Refused & {reason: "NOT_INVITED", detail: string})
-   *   | {ok: true, projectId: P | undefined, state: "joined"}}
+   * @returns {JoinAnswer<P>}
    */
   projectJoin({ projectId, by, viewer = null } = {}) {
     /* REC-149: at EXISTENCE (a discoverable project, a member outside it) the positional C-70.1; otherwise the
@@ -1678,10 +1699,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {{projectId?: P, by?: SqlBinding, comment?: unknown, viewer?: unknown}} [args]
-   * @returns {ExistenceRefusal<P | undefined> | NotAParticipantRefusal<P | undefined>
-   *   | (Refused & {reason: "NOT_JOINED", state: SqlValue | undefined})
-   *   | (Refused & {reason: "LAST_COMMITTED_OWNER", owners: (SqlValue | undefined)[], detail: string})
-   *   | {ok: true, projectId: P | undefined, state: "leaving", comment: string | null, detail: string}}
+   * @returns {LeaveAnswer<P>}
    */
   projectLeave({ projectId, by, comment = null, viewer = null } = {}) {
     /* REC-149: at EXISTENCE (a discoverable project, a member outside it) the positional C-70.1; otherwise the
@@ -1724,11 +1742,7 @@ export class Membership {
    * @template {SqlBinding} P
    * @template H
    * @param {{projectId?: P, handle?: H, by?: SqlBinding, comment?: unknown, viewer?: unknown}} [args]
-   * @returns {ExistenceRefusal<P | undefined> | (Refused & {reason: "NOT_THE_OWNER" | "OWNER", detail: string})
-   *   | (Refused & {reason: "NO_SUCH_HANDLE", handle: H | undefined})
-   *   | (RowRefusal & {reason: "TARGET_NOT_A_PARTICIPANT", code: "TARGET_NOT_A_PARTICIPANT", handle: H | undefined})
-   *   | {ok: true, projectId: P | undefined, handle: H | undefined, removed: true, comment: string | null,
-   *      by: SqlBinding, at: string}}
+   * @returns {RemoveAnswer<P, H>}
    */
   projectRemove({ projectId, handle, by, comment = null, viewer = null } = {}) {
     /* REC-149: at EXISTENCE (a discoverable project, a member outside it) the positional C-70.1; otherwise the
@@ -1838,7 +1852,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {{projectId?: P, viewer?: unknown}} [args]
-   * @returns {{ok: true, table: OwnerMath[], live: OwnerMath | null, projectId: P | null}}
+   * @returns {ArithmeticAnswer<P>}
    */
   projectOwnerArithmetic({ projectId, viewer = null } = {}) {
     /** @type {OwnerMath[]} */
@@ -1854,12 +1868,12 @@ export class Membership {
      written before that column existed orders first, by its creation, then id); [] for no owner or no such project. */
   /**
    * @param {SqlBinding} projectId
-   * @returns {(SqlValue | undefined)[]}
+   * @returns {string[]}
    */
   projectOwners(projectId) {
     return this.#rows(`SELECT member_id FROM project_participants WHERE project_id=? AND owner=1
                         ORDER BY COALESCE(owner_order, 0), created, member_id`, projectId)
-      .map((r) => r.member_id);
+      .map(memberIdOf);
   }
 
   /* The owners committed to the project: every owner who has not asked to leave (R35; `project-roster` R4 reads the same set). */
@@ -2035,7 +2049,7 @@ export class Membership {
 
   /** Every active member whose current state for `label` is declared or confirmed (`member-roster` R72) and whom R80
    *  admits to `target`, in member-id order. It addresses only: writes nothing, grants nothing, and never throws. */
-  /** @param {{target?: unknown, label?: unknown}} [args] */
+  /** @param {{target?: unknown, label?: unknown}} [args] @returns {ExpertiseHolder[] | Refusal} */
   checkAddressees({ target, label } = {}) {
     try {
       const holders = this.members.expertiseHolders(label);
@@ -2053,8 +2067,10 @@ export class Membership {
 /**
  * What `membershipOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle, or the storage itself.
  * The handle is `unknown` here and coerced by `asStore`, so a caller may hand the store as record-core states it (one
- * `ctx` serving `membershipOf` and `recordOf` both) without a cast (ARCH's decision, 2 Dec 2026).
- * @typedef {{storage: {sql: unknown}} | {sql: unknown, storage?: undefined}} StoreContext
+ * `ctx` serving `membershipOf` and `recordOf` both) without a cast (ARCH's decision, 2 Dec 2026). Each member is only
+ * read, never written, and the handle may be absent (record-core's `RecordStorage` states it optional): an instance over
+ * no handle answers as one whose store throws.
+ * @typedef {{readonly storage: {readonly sql?: unknown}} | {readonly sql?: unknown, readonly storage?: undefined}} StoreContext
  */
 /** @type {WeakMap<object, Membership>} */
 const OF = new WeakMap();
@@ -2070,13 +2086,88 @@ export function membershipOf(ctx, { record = null } = {}) {
   return m;
 }
 
+/**
+ * What `projectClaimOwner` answers (R31), for the project id `P` as asked.
+ * @template P
+ * @typedef {ClaimRefusal<P> | {ok: true, projectId: P | undefined, owner: SqlBinding}} ClaimAnswer
+ */
+/**
+ * What `projectOwnerArithmetic` answers (R38), for the project id `P` as asked.
+ * @template P
+ * @typedef {{ok: true, table: OwnerMath[], live: OwnerMath | null, projectId: P | null}} ArithmeticAnswer
+ */
+/**
+ * What `projectInvite` answers (R32, R33, R128, R157), for the project id `P` as asked and the handle `H` as asked.
+ * @template P
+ * @template H
+ * @typedef {ExistenceRefusal<P | undefined> | NoSuchProjectRefusal<P | undefined>
+ *   | (Refused & {reason: "NOT_A_PROJECT" | "NOT_THE_OWNER", detail?: string})
+ *   | (Refused & {reason: "NO_SUCH_HANDLE" | "NOT_ACTIVE" | "THAT_IS_YOU" | "ALREADY_INVITED" | "ALREADY_A_PARTICIPANT",
+ *      handle: H | undefined, detail?: string})
+ *   | GuardRefusal | (RowRefusal & ExtraFields)
+ *   | {ok: true, projectId: P | undefined, handle: H | undefined, state: "invited"}
+ *   | {ok: true, projectId: P | undefined, handle: H | undefined, state: "invited", request: "granted"}} InviteAnswer
+ */
+/**
+ * What `projectJoin` answers (R34), for the project id `P` as asked.
+ * @template P
+ * @typedef {ExistenceRefusal<P | undefined> | (Refused & {reason: "NOT_INVITED", detail: string})
+ *   | {ok: true, projectId: P | undefined, state: "joined"}} JoinAnswer
+ */
+/**
+ * What `projectLeave` answers (R35), for the project id `P` as asked.
+ * @template P
+ * @typedef {ExistenceRefusal<P | undefined> | NotAParticipantRefusal<P | undefined>
+ *   | (Refused & {reason: "NOT_JOINED", state: SqlValue | undefined})
+ *   | (Refused & {reason: "LAST_COMMITTED_OWNER", owners: (SqlValue | undefined)[], detail: string})
+ *   | {ok: true, projectId: P | undefined, state: "leaving", comment: string | null, detail: string}} LeaveAnswer
+ */
+/**
+ * What `projectRemove` answers (R36), for the project id `P` as asked and the handle `H` as asked.
+ * @template P
+ * @template H
+ * @typedef {ExistenceRefusal<P | undefined> | (Refused & {reason: "NOT_THE_OWNER" | "OWNER", detail: string})
+ *   | (Refused & {reason: "NO_SUCH_HANDLE", handle: H | undefined})
+ *   | (RowRefusal & {reason: "TARGET_NOT_A_PARTICIPANT", code: "TARGET_NOT_A_PARTICIPANT", handle: H | undefined})
+ *   | {ok: true, projectId: P | undefined, handle: H | undefined, removed: true, comment: string | null,
+ *      by: SqlBinding, at: string}} RemoveAnswer
+ */
+/**
+ * What `projectVisibilitySet` answers (R45, R117, R128), for the project id `P` as asked.
+ * @template P
+ * @typedef {ExistenceRefusal<P | undefined> | NoSuchProjectRefusal<P | undefined>
+ *   | (Refused & {reason: "NOT_A_PROJECT", project: P | undefined}) | (RowRefusal & {project: P | undefined})
+ *   | SettingRefusal<P | undefined> | GuardRefusal | (RowRefusal & ExtraFields)
+ *   | {ok: true, projectId: P | undefined, setting: string, set_by: SqlBinding, reason: string | null, at: string}
+ *   | {ok: true, projectId: P | undefined, setting: string, set_by: SqlBinding, reason: string | null, at: string,
+ *      requests_lapsed: number}} VisibilityAnswer
+ */
+/**
+ * What `membershipOps` reads of the instance it is handed: `member-roster`'s `MembersShape` for the member ops (R154),
+ * and each project act its own ops call, as `Membership` states them for the values a request's query carries. A
+ * `Membership` offers it, and so may a test's stand-in that offers the same members.
+ * @typedef {MembersShape & {
+ *   projectClaimOwner: (args?: {projectId?: SqlBinding, memberId?: SqlBinding}) => ClaimAnswer<SqlBinding>,
+ *   projectOwnerArithmetic: (args?: {projectId?: string | null, viewer?: unknown}) => ArithmeticAnswer<string | null>,
+ *   projectInvite: (args?: {projectId?: string | null, handle?: string | null, by?: SqlBinding, viewer?: unknown})
+ *     => InviteAnswer<string | null, string | null>,
+ *   projectJoin: (args?: {projectId?: string | null, by?: SqlBinding, viewer?: unknown}) => JoinAnswer<string | null>,
+ *   projectLeave: (args?: {projectId?: string | null, by?: SqlBinding, comment?: unknown, viewer?: unknown})
+ *     => LeaveAnswer<string | null>,
+ *   projectRemove: (args?: {projectId?: string | null, handle?: string | null, by?: SqlBinding, comment?: unknown,
+ *     viewer?: unknown}) => RemoveAnswer<string | null, string | null>,
+ *   projectVisibilitySet: (args?: {projectId?: string | null, setting?: unknown, reason?: unknown, by?: SqlBinding,
+ *     viewer?: unknown}) => VisibilityAnswer<string | null>,
+ *   checkAddressees: (args?: {target?: unknown, label?: unknown}) => ExpertiseHolder[] | Refusal
+ * }} MembershipShape
+ */
 /* The ops this module answers, as entries of the plane's op map (the composition root, `plane`, spreads them in): the
    member ops are `member-roster`'s `membersOps` over this module (so `memberlist` passes the projects of a member, and
    `adminremovalsopen` is answered here, R154), beside the project ops. `url` is the request URL, whose query carries the
    control plane's stamps (`by`, `viewer`, `who`, `administer`); `body` the parsed body; `env` the host's environment. Each
    stamp is read from the query AFTER the body is spread, so a caller's own copy never wins (D-136). */
 /**
- * @param {Membership} m
+ * @param {MembershipShape} m
  * @param {URL} url
  * @param {unknown} body
  * @param {unknown} env

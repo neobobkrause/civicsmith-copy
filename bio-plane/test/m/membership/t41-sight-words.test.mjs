@@ -5,7 +5,7 @@
    test drives the module at its interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, V } from "./fixture.mjs";
 import { Membership, viewerPredicate, hiddenBundles, MEMBERSHIP_CHECKS, PROJECT_VISIBILITY_CHECKS, WORD_KEYS }
   from "../../../src/membership/index.mjs";
@@ -17,8 +17,7 @@ import { WORD_KEYS as MEMBER_WORD_KEYS } from "../../../src/member-roster/index.
 const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 
 const { SIGHT_FULL: FULL, SIGHT_EXISTENCE: EXISTENCE, SIGHT_NONE: NONE } = Membership;
-const wordsJson = async () =>
-  JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+const wordsJson = async () => readWordsFile().words;
 /** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
@@ -246,7 +245,7 @@ test("R120 T41 the sight the contract tables give is R43's: an administrator is 
 
 test("R126 R123 T41 T46 R151 HANDLE_CHECK_PAUSED's translation is the words of handle.refused.paused, read by key (DEC-188 (7)), its row C-96.48; the two refusals R124 read by key are retired with it", async () => {
   const words = await wordsJson();
-  const en = /** @param {string} k */ (k) => words.find((x) => x.key === k).en;
+  const en = /** @param {string} k */ (k) => words.find((x) => x.key === k)?.en;
   assert.equal(MEMBERSHIP_CHECKS.HANDLE_CHECK_PAUSED.translation, en("handle.refused.paused"), "the key's words, placeholder left");
   assert.equal(MEMBERSHIP_CHECKS.HANDLE_CHECK_PAUSED.check, "C-96.48");
   assert.ok(HELD.includes("handle.refused.paused"));

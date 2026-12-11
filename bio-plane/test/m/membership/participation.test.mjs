@@ -84,7 +84,7 @@ test("R33 R116 an invitation tells the one registered listener inside the act, a
   assert.deepEqual([heard[0].projectId, heard[0].memberId, heard[0].by, heard[0].written],
     ["PROJ-P", "dee", "ann", { state: "invited", owner: false }]);
   assert.match(heard[0].at, /^\d{4}-\d\d-\d\dT/);
-  assert.equal(w.row(`SELECT created FROM project_participants WHERE member_id='dee'`).created, heard[0].at, "the act's time");
+  assert.equal(w.row(`SELECT created FROM project_participants WHERE member_id='dee'`)?.created, heard[0].at, "the act's time");
   /* Anything but a whole number of at least 1, or a throw: the invitation stands, the key absent. */
   await w.enrol("eve"); await w.enrol("fay"); await w.enrol("gus"); await w.enrol("hal");
   /** @type {[string, unknown][]} */
@@ -141,7 +141,7 @@ test("R35 projectLeave: records leaving with a comment, removes nobody; the last
   assert.equal(w.m.projectLeave({ projectId: "PROJ-P", by: "bob", viewer: V("bob") }).ok, true);
   const last = w.m.projectLeave({ projectId: "PROJ-P", by: "ann", viewer: V("ann") });
   assert.deepEqual([reasonOf(last), ownersOf(last)], ["LAST_COMMITTED_OWNER", ["ann", "bob"]]);
-  assert.equal(w.row(`SELECT state FROM project_participants WHERE member_id='ann'`).state, "joined");
+  assert.equal(w.row(`SELECT state FROM project_participants WHERE member_id='ann'`)?.state, "joined");
 });
 
 test("R36 projectRemove: refusals; removes whether or not they asked; every removal kept", async () => {

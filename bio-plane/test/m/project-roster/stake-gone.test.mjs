@@ -163,7 +163,9 @@ test("R33 a project whose two owners are revoked at two instants answers gone: t
   w.m.memberStatusSince = (id) => (id === "ann" ? null : real(id));
   const unrecorded = gone(w, V("second"));
   assert.equal("since" in unrecorded ? unrecorded.since : undefined, null);
-  w.m.memberStatusSince = undefined;
+  /* membership offering no `memberStatusSince` (R33 reads it only where it is a function): the test takes the method away,
+     which membership's stated kind, a method always present, cannot say. */
+  /** @type {{memberStatusSince?: unknown}} */ (w.m).memberStatusSince = undefined;
   const offeringNone = gone(w, V("second"));
   assert.equal("since" in offeringNone ? offeringNone.since : undefined, null, "membership offering none: null, no stand-in");
 });
