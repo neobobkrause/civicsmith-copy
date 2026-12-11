@@ -1792,9 +1792,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 16848,
+      "bytes": 16618,
       "header": null,
-      "lines": 55,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
