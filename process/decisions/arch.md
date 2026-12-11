@@ -60,3 +60,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - Plane's time-measuring tests, and where its conversion stands — arch/plane-s-time-measuring-tests-and-where-its-conversion-stands.md
 - The door's arms and the store's answer — arch/the-door-s-arms-and-the-store-s-answer.md
 - A converted user follows what its providers now state — arch/a-converted-user-follows-what-its-providers-now-state.md
+- Other modules read setup-words' files through its readers — arch/other-modules-read-setup-words-files-through-its-readers.md
