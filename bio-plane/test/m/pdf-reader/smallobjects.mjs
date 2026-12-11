@@ -14,6 +14,13 @@ const TOUNI = "/CIDInit /ProcSet findresource begin 1 begincodespacerange <00> <
 export const SMALL_OBJECTS_BYTES = 16 * 1024 * 1024 - 64 * 1024;
 
 /** @typedef {"annots" | "tagged"} SmallObjectsShape the two shapes of file: text annotations, or a tagged structure tree */
+/** The shape a text names, read from text such as a probe's argument; `null` for any other text.
+ * @param {string} text
+ * @returns {SmallObjectsShape | null} */
+export function smallObjectsShapeOf(text) {
+  if (text === "annots" || text === "tagged") return text;
+  return null;
+}
 /** @typedef {(i: number, n: number) => string} ObjectBody object `i` of `n` small objects, as text */
 
 /** Object `i` (the first after the catalog, page tree, page and list: number 5 and up).
