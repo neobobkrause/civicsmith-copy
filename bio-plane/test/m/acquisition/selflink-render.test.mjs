@@ -49,7 +49,7 @@ test("R19: a self-linking page's own link is handed to recordLinks with the page
   assert.deepEqual(r.body.subresources, [], "a link is not a supporting file");
   assert.deepEqual(r.net.seen.map((x) => x.url), [CAL], "the self-link is not fetched again: the page was asked for once");
   assert.equal(r.body.files["data/snapshot-manifest.json"], r.body.snapshot.manifest_sha256);
-  const manifest = JSON.parse(Buffer.from(w.bytesOf(r.body.snapshot.manifest_sha256)).toString("utf-8"));
+  const manifest = JSON.parse(Buffer.from(w.bytesOf(r.body.snapshot.manifest_sha256) ?? new Uint8Array(0)).toString("utf-8"));
   assert.deepEqual(manifest.counts.links, { anchor: 0, intra: 0, deferred: 3, refused: 0 }, "the manifest counts the self-link");
   const mSelf = manifest.links.find((l) => l.address === CAL);
   assert.ok(mSelf, "and lists it");
@@ -108,11 +108,11 @@ test("R5 R6 R21: the capture-request arm with render: true renders once as the d
   assert.equal(d.capture.grade, EARNED_CAPTURE_CEILING, "the ordinary direct-capture grade: rendering is not a lesser capture");
   assert.equal(d.capture.actor_class, "daemon", "the daemon's capture, not a member's");
   assert.deepEqual(d.origin, { kind: "named_request" }, "R21: with no drain origin, a named request");
-  assert.match(Buffer.from(w.bytesOf(WANT)).toString("utf-8"), /Rendered unattended for \/agendas\/council-2026-09/,
+  assert.match(Buffer.from(w.bytesOf(WANT) ?? new Uint8Array(0)).toString("utf-8"), /Rendered unattended for \/agendas\/council-2026-09/,
                "the bytes held under that digest are the renderer's page");
   assert.deepEqual(d.pair, { primary: "rendered", rendered: { file: d.file, sha256: WANT }, shell: { file: `${d.file}.shell.html`, sha256: SHELL_SHA } },
                    "THE PAIR: the served shell beside it under its own digest");
-  assert.equal(Buffer.from(w.bytesOf(SHELL_SHA)).toString("utf-8"), SHELL, "the shell is held as served");
+  assert.equal(Buffer.from(w.bytesOf(SHELL_SHA) ?? new Uint8Array(0)).toString("utf-8"), SHELL, "the shell is held as served");
   assert.equal(r.body.files[`${d.file}.shell.html`], SHELL_SHA);
   assert.deepEqual([w.store.state.render.spent_ms, w.store.state.render.reserved_ms, w.store.state.render.renders], [1000, 0, 1],
                    "the reservation released with the render's elapsed time");
