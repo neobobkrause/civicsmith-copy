@@ -8,7 +8,7 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { firstView, testView, day, minute, zoneOf, refusal, open, answered } from "./helpers.mjs";
 /** @import { Bound, BoundObject, ValidityRecord } from "../../../src/civil-time/values.mjs" */
 /** @import { Reason, DateTime, When } from "../../../src/civil-time/kinds.mjs" */
-/** @import { EdtfReading } from "../../../src/civil-time/edtf.mjs" */
+/** @import { EdtfReading } from "../../../src/civil-time/kinds.mjs" */
 
 const LA = zoneOf(firstView()), HFX = zoneOf(testView());
 const ZONES = [LA, HFX, "UTC", "Australia/Sydney", "America/Santiago", "Australia/Lord_Howe", "Asia/Kolkata", "Pacific/Chatham"];
