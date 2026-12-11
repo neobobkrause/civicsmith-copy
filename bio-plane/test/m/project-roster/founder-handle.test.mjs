@@ -60,7 +60,7 @@ const readP = (w, by = "bob") => w.r.projectParticipants({ projectId: "PROJ-P", 
 /**
  * @param {{r: ProjectRoster}} w
  */
-const participantsOf = (w) => { const q = readP(w); return "participants" in q ? q.participants : undefined; };
+const participantsOf = (w) => { const q = readP(w); return "reason" in q ? undefined : q.participants; };
 /**
  * @param {{r: ProjectRoster}} w
  * @param {string} id

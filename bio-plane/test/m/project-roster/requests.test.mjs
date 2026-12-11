@@ -44,15 +44,20 @@ const carries = (r, code) => {
 };
 /** @param {object} a */
 const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
+/**
+ * An ask answered with a request written: an answer, and no refusal (no `reason`).
+ * @param {ReturnType<ProjectRoster["projectRequest"]>} a
+ */
+const opened = (a) => { assert.ok(a && !("reason" in a), "a request written"); return a; };
 
 test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is not outside; one open at a time; the name shown kept", async () => {
   const w = await reqWorld();
   carries(ask(w, "cal", "PROJ-D", null, V("dee")) ?? missing(), "PROJECT_REQUEST_NEEDS_A_MEMBER");
-  assert.equal((ask(w, `${MACHINE_CLASS_PREFIX}member`, "PROJ-D", null, `${MACHINE_CLASS_PREFIX}member`) ?? missing()).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
-  assert.equal(ask(w, null, "PROJ-D", null, V("cal")).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
+  assert.equal(reasonOf(ask(w, `${MACHINE_CLASS_PREFIX}member`, "PROJ-D", null, `${MACHINE_CLASS_PREFIX}member`) ?? missing()), "PROJECT_REQUEST_NEEDS_A_MEMBER");
+  assert.equal(reasonOf(ask(w, null, "PROJ-D", null, V("cal")) ?? missing()), "PROJECT_REQUEST_NEEDS_A_MEMBER");
   w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
-  assert.equal(ask(w, "dee").reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "an inactive member");
-  assert.equal(ask(w, "admin", "NOPE", null, V("cal")).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "asked first, before sight");
+  assert.equal(reasonOf(ask(w, "dee") ?? missing()), "PROJECT_REQUEST_NEEDS_A_MEMBER", "an inactive member");
+  assert.equal(reasonOf(ask(w, "admin", "NOPE", null, V("cal")) ?? missing()), "PROJECT_REQUEST_NEEDS_A_MEMBER", "asked first, before sight");
   /* the founder's viewer in either spelling is the founder: at FULL of discoverable D (not outside), and, neither
      invited nor joined to hidden H, at its EXISTENCE (D54), where the ask is not open: membership's C-70.1 with H's
      owners, as every caller at EXISTENCE (J1's reading); an active administrator the same */
@@ -62,6 +67,7 @@ test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is n
     carries(ask(w, by, "PROJ-D", null, v) ?? missing(), "PROJECT_REQUEST_NOT_OUTSIDE");
     const h = ask(w, by, "PROJ-H", null, v);
     assert.deepEqual(h, w.m.existenceAct("PROJ-H", v), `${v} at H`);
+    assert.ok(h && "reason" in h && "project" in h && "owners" in h, `${v} at H: C-70.1's fields`);
     assert.deepEqual([h.reason, h.project, h.owners], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJ-H", ["ann"]], `${v} at H`);
     assert.deepEqual(ask(w, by, "NOPE", null, v), noSuchProject("NOPE"), v);
   }
@@ -70,22 +76,22 @@ test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is n
   assert.equal(absent("PROJ-H"), absent("PROJ-NEVER"), "a hidden project answers as an id that names nothing");
   w.bundle("INFO-1");
   assert.deepEqual(ask(w, "cal", "INFO-1"), noSuchProject("INFO-1"), "only a project is asked to join");
-  assert.equal(ask(w, "bob").reason, "PROJECT_REQUEST_NOT_OUTSIDE", "an invited participant");
-  assert.equal(ask(w, "second").reason, "PROJECT_REQUEST_NOT_OUTSIDE", "an administrator sees every project");
+  assert.equal(reasonOf(ask(w, "bob") ?? missing()), "PROJECT_REQUEST_NOT_OUTSIDE", "an invited participant");
+  assert.equal(reasonOf(ask(w, "second") ?? missing()), "PROJECT_REQUEST_NOT_OUTSIDE", "an administrator sees every project");
   assert.equal(w.rows(`SELECT * FROM project_join_requests`).length, 0, "no refusal wrote a request");
-  const r = ask(w, "cal", "PROJ-D", "I ride the 72");
+  const r = opened(ask(w, "cal", "PROJ-D", "I ride the 72"));
   assert.deepEqual([r.ok, r.projectId, r.state, r.name, r.comment], [true, "PROJ-D", "open", "Discoverable D", "I ride the 72"]);
   assert.match(r.asked, /^\d{4}-/);
   const again = ask(w, "cal");
   carries(again ?? missing(), "PROJECT_REQUEST_ALREADY_OPEN");
-  assert.equal(again.asked, r.asked);
+  assert.equal((again && "asked" in again ? again.asked : undefined), r.asked);
   assert.deepEqual(w.row(`SELECT project_name, member_id, comment, state FROM project_join_requests`),
     { project_name: "Discoverable D", member_id: "cal", comment: "I ride the 72", state: "open" });
   /* a comment is cut at 280 characters; a blank one is none */
   await w.enrol("eve");
-  assert.equal(ask(w, "eve", "PROJ-D", "x".repeat(400)).comment.length, 280);
+  assert.equal(opened(ask(w, "eve", "PROJ-D", "x".repeat(400))).comment?.length, 280);
   await w.enrol("fay");
-  assert.equal(ask(w, "fay", "PROJ-D", "   ").comment, null);
+  assert.equal(opened(ask(w, "fay", "PROJ-D", "   ")).comment, null);
 });
 
 test("R11 projectRequestWithdraw: needs a member; NONE_OPEN is the same answer whatever the id names; asks no sight", async () => {
@@ -165,7 +171,7 @@ test("R13 a request's asking fields are written once, its closing fields once; a
   assert.deepEqual(w.row(`SELECT * FROM project_join_requests`), closed, "a closed request is never rewritten");
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   const second = ask(w, "cal", "PROJ-D", "second");
-  assert.equal(second.ok, true, "the member may ask again");
+  assert.equal(second?.ok, true, "the member may ask again");
   assert.equal(w.rows(`SELECT * FROM project_join_requests`).length, 2);
   w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "ann", viewer: V("ann") });
   assert.deepEqual(w.rows(`SELECT state FROM project_join_requests ORDER BY seq`).map((x) => x.state), ["declined", "granted"]);
@@ -241,7 +247,8 @@ test("R15 at start this module registers once in membership's invitation slot; a
   ask(w, "cal", "PROJ-D", "let me in");
   ask(w, "dee", "PROJ-D");
   const inv = w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "ann", viewer: V("ann") });
-  assert.deepEqual([inv.ok, inv.state, inv.request], [true, "invited", "granted"]);
+  assert.ok(inv.ok, "the invitation is carried");
+  assert.deepEqual([inv.ok, inv.state, ("request" in inv ? inv.request : undefined)], [true, "invited", "granted"]);
   const r = w.row(`SELECT state, closed_by, closed_comment, closed_at FROM project_join_requests WHERE member_id='cal'`);
   assert.deepEqual([r.state, r.closed_by, r.closed_comment], ["granted", "ann", null]);
   assert.match(r.closed_at, /^\d{4}-\d\d-\d\dT/);
@@ -267,14 +274,16 @@ test("R16 at start this module registers once in membership's hiding slot; setti
   ask(w, "eve", "PROJ-D");
   w.r.projectRequestWithdraw({ projectId: "PROJ-D", by: "eve", viewer: V("eve") });   // closed already: untouched
   const h = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", reason: "closing up", by: "ann", viewer: V("ann") });
-  assert.deepEqual([h.ok, h.setting, h.requests_lapsed], [true, "hidden", 2]);
+  assert.ok(h.ok, "the setting is carried");
+  assert.deepEqual([h.ok, h.setting, ("requests_lapsed" in h ? h.requests_lapsed : undefined)], [true, "hidden", 2]);
   const lapsed = w.rows(`SELECT member_id, state, closed_by, closed_at FROM project_join_requests WHERE project_id='PROJ-D' ORDER BY seq`);
   assert.deepEqual(lapsed.map((x) => [x.member_id, x.state, x.closed_by]),
     [["cal", "lapsed", "ann"], ["dee", "lapsed", "ann"], ["eve", "withdrawn", "eve"]]);
   assert.equal(lapsed[0].closed_at, h.at, "at the record's date");
   assert.equal(w.row(`SELECT state FROM project_join_requests WHERE project_id='PROJ-E'`).state, "open", "only that project's");
   /* hiding again lapses none; setting discoverable notifies nobody and reopens nothing */
-  assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") }).requests_lapsed, 0);
+  const rehidden = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
+  assert.equal("requests_lapsed" in rehidden ? rehidden.requests_lapsed : undefined, 0);
   const d = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   assert.equal("requests_lapsed" in d, false);
   assert.equal(w.rows(`SELECT * FROM project_join_requests WHERE project_id='PROJ-D' AND state='open'`).length, 0);

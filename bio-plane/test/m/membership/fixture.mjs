@@ -35,7 +35,7 @@ export function world({ omit = [] } = {}) {
   /** @type {RecordServices} */
   const core = {
     bundleInfo(id) {
-      const r = db.prepare(`SELECT bundle_id, object_type, title, project FROM bundles WHERE bundle_id=?`).get(bind(id));
+      const r = db.prepare(`SELECT bundle_id, object_type, title, project FROM bundles WHERE bundle_id=?`).get(id);
       return r ? { id: r.bundle_id, type: r.object_type, title: r.title, project: r.project ?? null } : null;
     },
     declarePurge(module, tables, opts) { declared.push({ module, tables, opts }); },
