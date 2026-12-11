@@ -28,13 +28,13 @@ import { PROJECT_ROSTER_SCHEMA, PROJECT_ROSTER_TABLES } from "./schema.mjs";
 import { PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS, PROJECT_SCOPE_CHECKS } from "./checks.mjs";
 export { PROJECT_ROSTER_TABLES } from "./schema.mjs";
 export { PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS, PROJECT_SCOPE_CHECKS } from "./checks.mjs";
-/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { RecordCore, Hid } from "../record-core/index.mjs" */
 
 /**
  * A value this module hands the store to bind into a statement, as it hands it: an id, a stamp, text, a number, or none
  * (`null`; `undefined` where a caller left an id out, which reaches a statement only as an id that names nothing), and
- * a `bigint` as membership's viewer gate carries one (its `SqlValue`).
- * @typedef {string | number | bigint | null | undefined} SqlBinding
+ * any value a cell holds, as membership's viewer gate and record-core's `Hid` carry them (their `SqlValue`).
+ * @typedef {SqlCell | undefined} SqlBinding
  */
 /**
  * One cell of a row the store hands back.
@@ -310,7 +310,7 @@ export class ProjectRoster {
   static COUNT_KEYS = Object.freeze(["projectOwnerVotes"]);
 
   /**
-   * @param {{sql: string, args: SqlBinding[]} | null} [hid]
+   * @param {Hid | null} [hid]
    * @returns {{projectOwnerVotes: number}}
    */
   counts(hid = null) {
