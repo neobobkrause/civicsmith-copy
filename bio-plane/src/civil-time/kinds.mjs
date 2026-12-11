@@ -64,11 +64,16 @@
 
 /** @typedef {{ from: string, to: string }} Tolled a span of days, inclusive, on which a count is suspended (R14) */
 
+/** @typedef {null | boolean | number | string | FactList | FactRecord} FactValue a value as JSON carries it, as a caller's
+ *  reader of a calendar entry hands it */
+/** @typedef {FactValue[]} FactList */
+/** @typedef {{ [key: string]: FactValue }} FactRecord */
 /**
- * @typedef {{ status: string, why?: string, value?: ClosureDay[] | HolidayEntry, corrected?: boolean,
- *   by?: string | null, at?: string | null, says?: string }} CalendarFact what the caller's `factOf` says of a calendar
- *   entry on this instance (`action-clocks` R12's shape): its status (`confirmed`, `unconfirmed`, `corrected`, `disputed`,
- *   `absent`), and a member's correction that governs
+ * @typedef {{ status: string, why?: string | null, value?: ClosureDay[] | HolidayEntry | FactValue, corrected?: boolean,
+ *   by?: string | null, at?: string | null, says?: string | null }} CalendarFact what the caller's `factOf` says of a
+ *   calendar entry on this instance (`action-clocks` R12's shape): its status (`confirmed`, `unconfirmed`, `corrected`,
+ *   `disputed`, `absent`), why, and a member's correction that governs: its days, or the entry with its days, as JSON
+ *   carries them; a null `why` or `says` is none
  */
 /** @typedef {(entry: HolidayEntry) => CalendarFact | null | undefined} FactOf the caller's reader of a calendar entry's
  *  status */
@@ -122,5 +127,44 @@
 /** @typedef {{ unit: string, a: When, b: When, runtime: Runtime, skipped: Skipped[], notes: string[],
  *  calendar?: CalendarStated }} SpanTrace */
 /** @typedef {{ min: number, max: number, trace: SpanTrace }} SpanAnswer what `span` answers (R24) */
+
+/* ---- what the services take and answer, beside the kinds above ---- */
+
+/** @typedef {{ earliest: string | null, latest: string | null }} Bounds what `bounds` answers for a date-time it reads:
+ *  the half-open span of instants `[earliest, latest)`, null at an open or unknown EDTF end (R2) */
+/** @typedef {{ uncertain: boolean, approximate: boolean, unspecified: boolean, season: boolean }} Qualifiers EDTF's qualifiers of a date */
+/** @typedef {"known" | "open" | "unknown"} EndKind an interval end: known, open (`..`) or unknown (empty) */
+/** @typedef {Qualifiers & { interval: boolean, start: EndKind, end: EndKind }} EdtfQualifiers */
+/** @typedef {{ earliest: string | null, latest: string | null, qualifiers: EdtfQualifiers }} EdtfReading R3: a value's widest reading as days */
+/** @typedef {{ amount?: number, days?: number, count?: string, units?: string, roll?: boolean, closures?: string }} Lead
+ *  a dependency's lead: days, or a count of `units` (R18) */
+/**
+ * @typedef {{ rule?: Rule, anchor: When | Unsettled, view: View, office?: Office | null, tolled?: Tolled[] | null | undefined,
+ *   factOf?: FactOf | null, practice?: string | null }} EvaluateArgs what `evaluateRule` takes: `anchor` the date-time of
+ *   the event the rule starts from, `office` the office whose calendar governs, `tolled` the days the count is suspended,
+ *   `factOf` the caller's reader of a calendar entry's status, `practice` a practice calendar to answer beside the rule
+ */
+/**
+ * @typedef {{ basis: string, rule?: Rule, anchor?: When | Unsettled | null, view?: View | null, office?: Office | null,
+ *   tolled?: Tolled[] | null | undefined, factOf?: FactOf | null, practice?: string | null, date?: When | null,
+ *   citation?: string | null, precedes?: When | Unsettled | null, lead?: number | Lead | null, why?: string | null }} DueArgs
+ *   what `due` takes: `basis` one of rule, commitment, dependency or window, with that kind's parts (R18)
+ */
+/** @typedef {When | { candidates: readonly When[] }} DueValue a due as `evaluateRule` or `due` answers it, or a caller's own */
+/** @typedef {{ value: string, precision: string, zone: string, instant: string }} Instance one instance: a date-time in
+ *  the zone, and its instant */
+/**
+ * @typedef {{ rrule: string, dtstart: When, zone: string, from: When, to: When,
+ *   limits: { months: number, instances: number }, notes: string[], runtime: Runtime }} RecurrenceTrace
+ */
+/** @typedef {{ instances: Instance[], truncated: boolean, trace: RecurrenceTrace }} Expansion what `expandRecurrence`
+ *  answers (R20, R25) */
+/** @typedef {{ label: string, start: string, end: string }} FiscalPeriod a fiscal year: its label, first and last day */
+/** @typedef {{ due: DueValue | Unsettled | UndeterminedCode | Refusal | { due: DueValue | Unsettled }, at: string,
+ *  side: string }} OverdueArgs what `overdueOn` takes: a due (or an answer holding one), the caller's instant, and the side
+ *  (R19) */
+/** @typedef {{ rrule: string, dtstart: When, zone: string, from: When, to: When }} RecurrenceArgs what `expandRecurrence`
+ *  takes (R20) */
+/** @typedef {{ date: When, body: string, view: View }} FiscalArgs what `fiscalPeriod` takes (R21) */
 
 export {};
