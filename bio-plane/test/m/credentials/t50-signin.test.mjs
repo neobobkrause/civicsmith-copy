@@ -16,6 +16,7 @@ test("R73 a sign-in dropped on Anthropic's refusal (ai-accounts R26) revokes the
   const a = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-A", writes: ["airuntick"] });
   const b = w.c.aiRunCredentialMint({ member: "bob", run: "RUN-B", writes: ["airuntick"] });
   const c = w.c.aiRunCredentialMint({ member: "cy", run: "RUN-C", writes: ["airuntick"] });
+  assert.ok(a !== null && a.ok === true && b !== null && b.ok === true && c !== null && c.ok === true);
   const own = w.c.aiCredentialMint({ who: "ann", tokenId: "ann-own", secretSha: "d".repeat(64), principalKind: "member" });
   assert.equal(own.ok, true);
   /* control: cy holds no sign-in; her refusal drops nothing and tells no listener */

@@ -25,6 +25,7 @@ test("R27 R32 R73 a member served by their own sign-in is granted an ask (no not
   const mint = () => w.c.aiGrantMint({ member: "ann", by: "ann", session: s });
   const g = await mint();
   assert.deepEqual(Object.keys(g).sort(), ["expires", "ok", "token"]);
+  assert.ok(g.ok === true);
   const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
   assert.equal("viewer" in admitted ? admitted.viewer : undefined, "member:ann");
   await w.c.groupKeySet({ key: "sk-group", by: "admin" });
@@ -36,12 +37,13 @@ test("R27 R32 R73 a member served by their own sign-in is granted an ask (no not
   /* R32 (T41; N796): her sign-in's own standing switch governs, off by default (the group key's on does not) */
   const before = w.snapshot();
   const st = await w.c.aiGrantMintStanding({ member: "ann", question: "what is new?" });
+  assert.ok(st.ok === false && "member" in st);
   assert.deepEqual([shape(st), st.member], [refusal("STANDING_SWITCH_OFF"), "ann"]);
   assert.match(st.detail, /member's own sign-in/);
   assert.equal(w.snapshot(), before, "nothing minted or written");
   assert.equal(w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" }).ok, true, "on her sign-in");
   const sg = await w.c.aiGrantMintStanding({ member: "ann", question: "what is new?" });
-  assert.equal(sg.ok, true, "a sign-in is never refused for being one");
+  assert.ok(sg.ok === true, "a sign-in is never refused for being one");
   const held = await w.c.aiGrantHeld({ token: sg.token });
   assert.equal("member" in held ? held.member : undefined, "ann");
   /* disconnected, the group key off: no account, no grant */
@@ -51,5 +53,7 @@ test("R27 R32 R73 a member served by their own sign-in is granted an ask (no not
   w.c.groupKeySwitch({ on: false, by: "admin" });
   assert.deepEqual(shape(await mint()), refusal("NO_ACCOUNT"));
   assert.match(ACCOUNT_CHECKS.NO_ACCOUNT.translation, /Claude subscription/);
-  assert.match((await mint()).detail, /not connected through their subscription/);
+  const none = await mint();
+  assert.ok(none.ok === false);
+  assert.match(none.detail, /not connected through their subscription/);
 });

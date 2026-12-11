@@ -78,6 +78,7 @@ test("R9 refusals in order, each writing nothing: no member behind the caller (C
   assert.deepEqual(Object.keys(held).sort(), ["check", "code", "detail", "ok", "reason", "translation"]);
   assert.deepEqual([held.ok, held.reason, held.code, held.check, held.translation],
     [false, "SIGNER_KEY_HELD_BY_ANOTHER", "SIGNER_KEY_HELD_BY_ANOTHER", "C-96.15", HELD.translation]);
+  if (typeof held.detail !== "string") assert.fail("held: its detail");
   for (const name of ["ann", "cover of ann", "admin"]) assert.ok(!held.detail.includes(name), name);
   assert.match(held.detail, /Nothing was written\.$/);
   assert.equal(w.snapshot(), before, "no refusal writes");
@@ -155,6 +156,7 @@ test("R9 a key the member already holds: active, existed: true and nothing rewri
     assert.deepEqual(Object.keys(r).sort(), ["check", "code", "detail", "ok", "reason", "translation"], key);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
       [false, "SIGNER_KEY_REVOKED", "SIGNER_KEY_REVOKED", "C-96.16", REVOKED.translation], key);
+    if (typeof r.detail !== "string") assert.fail(`${key}: its detail`);
     assert.match(r.detail, /Nothing was written\.$/);
     assert.deepEqual([listed(w, key)?.status, listed(w, key)?.attests], ["revoked", false], key);
   }

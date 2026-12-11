@@ -212,6 +212,8 @@ test("R27 R32 R63 (T48) the keep-away refusal R27, R32 and R63 answer is exactly
   const set = w.c.aiKeepAwaySet({ on: true, reason: "A confidentiality order.", by: "second" });
   const before = w.snapshot();
   const k = w.c.aiKeptAway();
+  assert.ok(k !== null);
+  assert.ok("set_at" in set);
   assert.deepEqual(shape(k), row(ACCOUNT_CHECKS.AI_KEPT_AWAY, "AI_KEPT_AWAY"));
   assert.deepEqual(Object.keys(k).sort(), ["check", "code", "detail", "keep_away", "ok", "reason", "translation"]);
   assert.deepEqual(k.keep_away, { reason: "A confidentiality order.", set_by: "second", set_at: set.set_at });
