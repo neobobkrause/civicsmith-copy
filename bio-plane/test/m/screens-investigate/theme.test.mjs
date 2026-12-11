@@ -43,7 +43,7 @@ test("R31 state a: a search sends themeread with the words; declaring sends them
   fill(p, { "theme-q": "repairs" });
   await press(p, "themeread");
   await settled(p);
-  assert.equal(p.byOp("themeread").at(-1).query.q, "repairs");
+  assert.equal(p.byOp("themeread").at(-1)?.query.q, "repairs");
   fill(p, { "theme-name": "Deferred maintenance", "theme-test": "repairs put off" });
   await press(p, "themedeclare", { reason: REASON });
   await settled(p);

@@ -227,12 +227,12 @@ test("R2 explorepreset by its name; promote opens a question naming the chain", 
   fill(p, { "explore-at": "2026-09-30", "explore-preset": "pathBetween", "explore-to": b });
   await press(p, "explorepreset");
   await settled(p);
-  assert.equal(p.byOp("explorepreset").at(-1).body.preset, "pathBetween");
-  assert.equal(p.byOp("explorepreset").at(-1).body.from, a);
+  assert.equal(p.byOp("explorepreset").at(-1)?.body.preset, "pathBetween");
+  assert.equal(p.byOp("explorepreset").at(-1)?.body.from, a);
   const [chain] = main(p).querySelectorAll("div.mk-msg[data-chain]");
   assert.ok(chain, "the real walk draws the chain");
   assert.deepEqual(actsIn(chain).filter((x) => ["exploreverify", "promote"].includes(x)).sort(), ["exploreverify", "promote"]);
-  const walk = (await world.door({ url: "/api/?op=explorepreset", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p.byOp("explorepreset").at(-1).body) } }, me)).json.result;
+  const walk = (await world.door({ url: "/api/?op=explorepreset", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p.byOp("explorepreset").at(-1)?.body) } }, me)).json.result;
   const steps = walk.paths[0].hops.map((h) => `${h.from} → ${h.kind} → ${h.to}`).join("; ");
   await press(p, "promote", { within: chain, reason: "The minutes say so." });
   await settled(p);
@@ -306,7 +306,7 @@ test("R17 Attach a source to a declared step sends stepsource with the hop's rel
   const done = lead();
   drew(done, "screen.explore.evidenced", undefined, "evidenced, no longer a lead");
   notDrew(done, "screen.explore.declared");
-  const walked = (await world.door({ url: "/api/?op=explore", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p.byOp("explore").at(-1).body) } }, me)).json.result;
+  const walked = (await world.door({ url: "/api/?op=explore", init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p.byOp("explore").at(-1)?.body) } }, me)).json.result;
   const step = walked.paths.flatMap((x) => x.hops).find((h) => h.kind === "step_source");
   assert.ok(step && step.backs === sent.relation, "the world: the walk holds the attached source for that relation");
   assert.equal(done.querySelector(".cs-grade").textContent, word("mark.scale.connection.name") + step.grade.assertion, "at the capture's grade");

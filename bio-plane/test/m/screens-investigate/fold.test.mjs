@@ -3,15 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { refusedIn } from "../interface-shell/harness.mjs";
 import { SCREENS } from "../../../src/screens-investigate/index.mjs";
 import { inWorld, openAs, settled, readHeld, declareStandard } from "./world.mjs";
 import { main, button, fill, ENT, CALC, PROC, STD, word, drew, notDrew } from "./fixtures.mjs";
 
-const page = readFileSync(new URL("../../../../docs/development/ux-substrate/screens/page.src.html", import.meta.url), "utf8");
+const page = readDesignText("screens/page.src.html");
 const [, styled] = page.split("<style>");
 if (styled === undefined) throw new TypeError("the design page holds its styles in a <style> element");
-const css = styled.split("</style>")[0] + readFileSync(new URL("../../../../docs/development/ux-substrate/visual-language/civicsmith.css", import.meta.url), "utf8");
+const css = styled.split("</style>")[0] + readDesignText("visual-language/civicsmith.css");
 const DEFINED = new Set([...css.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
 /* the classes the shell's own kit draws are the shell's to define (interface-shell R56's HOOK_CLASSES and STYLE) */
 for (const f of ["browser.mjs", "index.mjs"]) for (const m of readFileSync(new URL("../../../src/interface-shell/" + f, import.meta.url), "utf8").matchAll(/class=\\?["']([^"'$\\]*)/g)) for (const c of (m[1] ?? "").split(/\s+/).filter(Boolean)) DEFINED.add(c);
@@ -204,8 +205,12 @@ test("R26 person, calculation, proceeding and standard mark their subject read s
   /** The screen `id` opened at `at` marks its reads `reads` subject: true, and lists NO_ENTITY and NO_CALC.
    *  @param {string} id @param {string[]} reads @param {string} at */
   const marksItsSubject = (id, reads, at) => {
-    const r = by[id].reads({ subject: at, ui: {}, data: {} });
-    for (const name of reads) assert.equal(r[name].subject, true, `${id}.${name}`);
+    const readsOf = by[id]?.reads;
+    assert.ok(readsOf, `${id} names its reads`);
+    const r = readsOf({ subject: at, ui: {}, data: {} });
+    assert.ok(typeof r === "object" && r !== null, `${id}: its reads are named`);
+    const named = new Map(Object.entries(r));
+    for (const name of reads) assert.equal(named.get(name)?.subject, true, `${id}.${name}`);
     assert.ok(by[id].ABSENT_CODES.includes("NO_ENTITY") && by[id].ABSENT_CODES.includes("NO_CALC"), id);
   };
   marksItsSubject("person", ["entity"], ENT);

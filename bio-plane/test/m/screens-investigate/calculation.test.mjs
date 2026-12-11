@@ -124,7 +124,7 @@ test("R5 the spot-check: the draw (the set, its size, the seed and method, that 
   const { world, me, draw, question, estimate, spotPath } = await drawnWorld();
   const p = await openAs(world, me, spotPath);
   assert.equal(p.byOp("spotcheck")[0].query.draw, draw);
-  assert.equal(p.byOp("calculation").at(-1).query.id, estimate, "the estimate's own calculation");
+  assert.equal(p.byOp("calculation").at(-1)?.query.id, estimate, "the estimate's own calculation");
   const spot = await me.read("spotcheck", { query: { draw } });
   const s = main(p).querySelectorAll("section").find((x) => x.querySelector("h2").textContent === word("screen.calculation.spot"));
   drew(s, "screen.calculation.draw.what", { n: String(spot.draw.n), size: String(spot.draw.set_size), seed: spot.draw.seed });
@@ -191,7 +191,7 @@ test("R5 the acts: calculationcreate, tabledeclare, recordcheck, calculationacce
   await press(p, "calculationdraw", { reason: "a sample to visit" });
   await settled(p);
   assert.deepEqual(drawn(p).body, { set: R.table, n: 2, seed: "2026-10-05-7f31", question: "Was it repaired?", project: R.project, reason: "a sample to visit" });
-  const draw = p.byOp("spotcheck").at(-1).query.draw;
+  const draw = p.byOp("spotcheck").at(-1)?.query.draw;
   const made = await me.read("spotcheck", { query: { draw } });
   assert.equal(made.found, true, "the new draw is read, and the store holds it");
   assert.deepEqual([made.draw.set, made.draw.n, made.draw.seed, made.draw.drawn_by], [R.table, 2, "2026-10-05-7f31", me.member], "its set, how many and the seed recorded");
@@ -275,7 +275,7 @@ test("R14 \"Record what you saw at a report\" sends testify (her own words) and 
   fill(p, { "calc-set": R.table, "calc-n": "2", "calc-seed": "2026-10-05-7f31", "calc-dq": "Was the pothole repaired?" });
   await press(p, "calculationdraw", { reason: "a sample to visit" });
   await settled(p);
-  const draw = p.byOp("spotcheck").at(-1).query.draw;
+  const draw = p.byOp("spotcheck").at(-1)?.query.draw;
   const items = (await me.read("spotcheck", { query: { draw } })).items.map((x) => x.item);
   assert.equal(items.length, 2, "two reports drawn");
   assert.equal(button(p, "testify").textContent.startsWith(word("act.testify.label.calculation")), true);
@@ -306,7 +306,7 @@ test("R5 R14 spotcheckvisit needs her testimony and a finding (control: none sen
   fill(p, { "calc-set": R.table, "calc-n": "2", "calc-seed": "2026-10-05-7f31", "calc-dq": "Was the pothole repaired?" });
   await press(p, "calculationdraw", { reason: "a sample to visit" });
   await settled(p);
-  const draw = p.byOp("spotcheck").at(-1).query.draw;
+  const draw = p.byOp("spotcheck").at(-1)?.query.draw;
   const items = (await me.read("spotcheck", { query: { draw } })).items.map((x) => x.item);
   fill(p, { "calc-item": items[0], "calc-finding-1": true });
   await press(p, "spotcheckvisit", { reason: "x" });

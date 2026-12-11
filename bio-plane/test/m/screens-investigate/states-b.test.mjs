@@ -33,7 +33,9 @@ const drawsEachState = async (id) => {
   assert.ok(drawn.size > 0, `${id}: some read is drawn in its own state`);
   const screen = SCREENS.find((s) => s.id === id);
   if (!screen) throw new TypeError(`${id} is not a screen of the module`);
+  if (!screen.reads) throw new TypeError(`${id} names no reads`);
   const subject = screen.reads({ subject: U.PATHS[id].split("/")[3], ui: {}, data: {} });
+  if (typeof subject !== "object" || subject === null) throw new TypeError(`${id}: its reads are not named`);
   for (const r of Object.values(subject)) if (r.subject === true) assert.ok(drawn.has(r.op), `${id}: its subject read ${r.op} is drawn in its own state`);
 };
 

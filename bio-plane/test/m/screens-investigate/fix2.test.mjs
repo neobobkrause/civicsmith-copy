@@ -203,11 +203,11 @@ test("R34 C59 choosing a document draws the passage picker from that document's 
   const pick = wordsOf(p, "person-fact-passage");
   assert.ok(pick, "the passage picker is drawn once a document is chosen");
   assert.deepEqual(pick.querySelectorAll('[data-shell="word"]').map((e) => e.textContent), lu.map((u) => u.text), "the document's words");
-  assert.equal(p.byOp("reading").at(-1).query.sha256, lease.sha, "its reading was read");
+  assert.equal(p.byOp("reading").at(-1)?.query.sha256, lease.sha, "its reading was read");
   /* choosing the other document redraws the picker from that document's reading */
   await choose(p, "person-fact-doc", rent.sha);
   assert.deepEqual(wordsOf(p, "person-fact-passage").querySelectorAll('[data-shell="word"]').map((e) => e.textContent), ru.map((u) => u.text));
-  assert.equal(p.byOp("reading").at(-1).query.sha256, rent.sha);
+  assert.equal(p.byOp("reading").at(-1)?.query.sha256, rent.sha);
   /* the passage chosen on screen is the extent sent */
   fill(p, { "person-fact-value": "Director of Public Works" });
   await choose(p, "person-fact-doc", lease.sha);
