@@ -8,7 +8,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -17,8 +16,16 @@ import * as F from "./fixtures.mjs";
 import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
 import { generate } from "../../sheetgen.mjs";
 
-/** @type {(file: string, args: string[], options?: {maxBuffer?: number, timeout?: number}) => Promise<{stdout: string, stderr: string}>} */
-const run = promisify(execFile);
+/**
+ * A child program run to its end (as `promisify(execFile)` answers): its output as text, or the error it ended with.
+ * @param {string} file
+ * @param {string[]} args
+ * @param {{maxBuffer?: number, timeout?: number}} [options]
+ * @returns {Promise<{stdout: string, stderr: string}>}
+ */
+const run = (file, args, options = {}) => new Promise((resolve, reject) => {
+  execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
+});
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The `i`th of `list`, which the case reads as there.
  * @template T

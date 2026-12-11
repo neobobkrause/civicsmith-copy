@@ -9,7 +9,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -20,8 +19,16 @@ import * as F from "./fixtures.mjs";
 import { capFor } from "../../../src/byte-ledger.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
 
-/** @type {(file: string, args: string[], options?: {maxBuffer?: number, timeout?: number}) => Promise<{stdout: string, stderr: string}>} */
-const run = promisify(execFile);
+/**
+ * A child program run to its end (as `promisify(execFile)` answers): its output as text, or the error it ended with.
+ * @param {string} file
+ * @param {string[]} args
+ * @param {{maxBuffer?: number, timeout?: number}} [options]
+ * @returns {Promise<{stdout: string, stderr: string}>}
+ */
+const run = (file, args, options = {}) => new Promise((resolve, reject) => {
+  execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
+});
 const HERE = dirname(fileURLToPath(import.meta.url));
 /* The platform case: the object is 128 MB and the plane's own state (idle) is beside the read; the read has `capFor(128)` (78 MB)
    of old space above that state, and the module's own margin is 85 % of it. The child measures from its start (the file's bytes in
@@ -46,7 +53,7 @@ const MARGIN = 0.85 * CAP;
 /**
  * The least memory above its start that two reads of the package held, in a child whose old space is its idle heap
  * plus `capFor(128)`: a docx made from `recipe`, or the pptx bytes `recipe` is.
- * @param {import("node:test").TestContext} t the case's context
+ * @param {{after: (fn: () => void) => void, diagnostic: (message: string) => void}} t the case's context
  * @param {DocRecipe | Uint8Array} recipe
  * @param {"docx" | "pptx"} [kind]
  * @returns {Promise<R47Read>}

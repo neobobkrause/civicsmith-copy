@@ -40,10 +40,10 @@ test("R47 shared formulas: each dependent states its own formula, the master's m
   /* the structure's formula items and the point read say the same */
   const s = await xlsxEntry.structure(book(sheet(body)));
   assert(s.ok);
-  assert.deepEqual(s.evidentiary.items.flatMap((i) => (i.kind === "formula" && i.source.cell === "C4" ? [i.formula] : [])), [`A4*2+$A$1+Other!B$5+SUM(A4:B5)+"A2"+'It''s A1'!C5+A:A+5:6`]);
+  assert.deepEqual(s.evidentiary.items.flatMap((i) => (i.kind === "formula" && i.source?.cell === "C4" ? [i.formula] : [])), [`A4*2+$A$1+Other!B$5+SUM(A4:B5)+"A2"+'It''s A1'!C5+A:A+5:6`]);
   const c = await xlsxEntry.cellsIn(book(sheet(body)), { sheet: "S", fromRow: 3, toRow: 4 });
   assert(c.ok);
-  assert.deepEqual(c.cells.filter((x) => x.formula != null).map((x) => [x.source.cell, x.formula]), [
+  assert.deepEqual(c.cells.filter((x) => x.formula != null).map((x) => [x.source?.cell, x.formula]), [
     ["C3", `A3*2+$A$1+Other!B$5+SUM(A3:B4)+"A2"+'It''s A1'!C4+A:A+4:5`],
     ["C4", `A4*2+$A$1+Other!B$5+SUM(A4:B5)+"A2"+'It''s A1'!C5+A:A+5:6`], ["D4", "A1"]]);
 });
@@ -56,10 +56,10 @@ test("R47 R48 a row or cell with no `r` is placed by its position: a row is the 
   assert(t.ok);
   const s = t.sheets[0];
   assert(s);
-  assert.deepEqual(s.cells?.map((c) => c.source.cell), ["A1", "B1", "A2", "D2", "E2", "A5", "B6", "C6"]);
+  assert.deepEqual(s.cells?.map((c) => c.source?.cell), ["A1", "B1", "A2", "D2", "E2", "A5", "B6", "C6"]);
   assert.equal(s.usedRows, 6);
   assert.equal(s.usedCols, 5);
-  assert.equal(s.range.range, "A1:E6");
+  assert.equal(s.range?.range, "A1:E6");
   assert.deepEqual(s.lineRows, [1, 2, 5, 6]);
   assert.equal(t.document, "a\tb\nx\t9\t10\nfar\nz\tw");
   const st = await xlsxEntry.structure(book(sheet(body)));
@@ -85,7 +85,7 @@ test("R48 a workbook whose rows and cells carry no `r` reads exactly as its refe
   const { scanned_bytes: _a, ...bareCounts } = bare.counts, { scanned_bytes: _b, ...refdCounts } = refd.counts;   /* the bytes scanned are the files' own */
   assert.deepEqual(bareCounts, refdCounts);
   assert.equal(bare.sheets[0]?.usedRows, 60);
-  assert.equal(bare.sheets[0]?.range.range, "A1:C60");
+  assert.equal(bare.sheets[0]?.range?.range, "A1:C60");
 });
 
 test("R47 a styled empty cell does not extend the used range: only a cell holding a value or a formula reaches", async () => {
@@ -94,7 +94,7 @@ test("R47 a styled empty cell does not extend the used range: only a cell holdin
   assert(t.ok);
   assert.equal(t.sheets[0]?.usedRows, 4);
   assert.equal(t.sheets[0]?.usedCols, 3);
-  assert.equal(t.sheets[0]?.range.range, "A1:C4");
+  assert.equal(t.sheets[0]?.range?.range, "A1:C4");
   const none = await xlsxEntry.text(book(sheet(`<row r="9"><c r="Q9" s="1"/></row>`)));
   assert(none.ok);
   assert.equal(none.sheets[0]?.usedRows, 0);

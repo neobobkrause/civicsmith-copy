@@ -47,7 +47,7 @@ test("R35 xlsx: a 25 MB workbook whose declared text is 30 MB yields its text, i
   same(s.text, f.expected, "sheet text");
   assert.equal(s.usedRows, f.rows);
   assert.equal(s.usedCols, f.usedCols);
-  assert.equal(s.range.ref, `Big!A1:G${f.rows}`);
+  assert.equal(s.range?.ref, `Big!A1:G${f.rows}`);
   assert.equal(s.cells, null, "typed cells are not listed over the bound");
   assert.equal(t.counts.formulas, f.formulas);
   assert.equal(t.piecewise?.declared, f.declared);

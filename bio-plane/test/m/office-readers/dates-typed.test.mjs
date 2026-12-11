@@ -128,7 +128,7 @@ test("R37 a point read parses the blocks that hold the rows asked for, not the s
   assert.equal(far.ok, true);
   assert(far.ok);
   assert.equal(far.cells.length, 22);
-  assert.equal(far.cells[0]?.source.cell, "A79990");
+  assert.equal(far.cells[0]?.source?.cell, "A79990");
   assert.equal(far.cells[0]?.value, "row number 79990 with some padding text");
   assert.ok(far.served.bytes <= 2 * (1 << 20) + 4096, `served ${far.served.bytes}`);
   assert.ok(far.served.bytes < xml.length / 3);
@@ -164,7 +164,7 @@ test("R37 maxCells across blocks: whole rows, next_row, and the rows of an out-o
   assert.equal(a.rows.to, 20000);
   const rest = await xlsxEntry.cellsIn(parts, { sheet: "S", fromRow: nextRow, toRow: 20002 });
   assert(rest.ok);
-  assert.deepEqual(rest.cells.map((c) => c.source.cell), ["A20001", "B20001", "A20002", "B20002"]);
+  assert.deepEqual(rest.cells.map((c) => c.source?.cell), ["A20001", "B20001", "A20002", "B20002"]);
   const last = await xlsxEntry.cellsIn(parts, { sheet: "S", fromRow: 39999 });
   assert(last.ok);
   assert.equal(last.next_row, undefined);

@@ -9,7 +9,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -21,8 +20,16 @@ import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
 /* reading-pipeline's figure (K4646); the entry takes whatever number it is given */
 const INLINE_CELLS_MAX_BYTES = 512 * 1024;
 
-/** @type {(file: string, args: string[], options?: {maxBuffer?: number, timeout?: number}) => Promise<{stdout: string, stderr: string}>} */
-const run = promisify(execFile);
+/**
+ * A child program run to its end (as `promisify(execFile)` answers): its output as text, or the error it ended with.
+ * @param {string} file
+ * @param {string[]} args
+ * @param {{maxBuffer?: number, timeout?: number}} [options]
+ * @returns {Promise<{stdout: string, stderr: string}>}
+ */
+const run = (file, args, options = {}) => new Promise((resolve, reject) => {
+  execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
+});
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SS = ["alpha", "beta & gamma", "delta", "epsilon", "zeta", "eta", "theta"];
 /**
@@ -173,7 +180,7 @@ test("R37 cellsIn: rows 4,990 to 5,000 are exactly the cells of the whole read f
   assert(wholeRead.ok);
   const wholeCells = nth(wholeRead.sheets, 0).cells;
   assert(wholeCells !== null, "the whole read lists its cells");
-  const whole = wholeCells.filter((c) => { const m = /\d+$/.exec(c.source.cell); assert(m !== null); const n = Number(m[0]); return n >= 4990 && n <= 5000; });
+  const whole = wholeCells.filter((c) => { const m = /\d+$/.exec(c.source?.cell ?? ""); assert(m !== null); const n = Number(m[0]); return n >= 4990 && n <= 5000; });
   assert.deepEqual(cells, whole);
   assert.deepEqual(cells.slice(20, 24), known("Sheet", 4995), "the hidden row's cells are there");
   /* from the held bytes of the registry's own parts() answer too */
