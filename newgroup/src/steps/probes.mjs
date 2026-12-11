@@ -36,10 +36,15 @@ async function scriptExists(token, acct, slug) {
 /** @type {string} */
 const PLAN_PROBE = "bio-plan-probe";
 /**
+ * R7: the plan the platform answered: Free; unknown, with the platform's message where it gave one; or Paid, `leftover` true
+ * when the probe could not be deleted.
+ * @typedef {{ plan: "free" } | { plan: "unknown", detail: string | undefined } | { plan: "paid", leftover: boolean }} Plan
+ */
+/**
  * R7: the plan, found by provoking the platform.
  * @param {Session} token
  * @param {string} acct
- * @returns {Promise<{ plan: "free" } | { plan: "unknown", detail: string | undefined } | { plan: "paid", leftover: boolean }>}
+ * @returns {Promise<Plan>}
  */
 async function establishPlan(token, acct) {
   const meta = { main_module: "index.mjs", compatibility_date: "2026-07-01",
