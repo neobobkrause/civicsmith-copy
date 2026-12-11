@@ -53,6 +53,33 @@ import { getDocumentProxy, extractText } from "unpdf";
 import { openPdfRange } from "../../bio-plane/src/pdfstructure.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { boundOf, statement } from "../../bio-plane/src/read-bounds.mjs";
+import fleetMember from "../fleet-member.json" with { type: "json" };
+
+/* The readers of this member's answers (R1-R12, R42), kept in `answer.mjs`, which imports nothing at run time, so a caller
+ * that must not carry pdf.js reads them there; handed on here with the rest of the member's interface. */
+export { readRefusal, readStructureAnswer, readVersionAnswer } from "./answer.mjs";
+
+/* R36: the fleet-member marker, `fleet-member.json`, as this member declares it: the entry, the surface table's name, the
+ * tests' folder and the bundle recipe. Offered here so a reader of it reads the member's own item, not its file by path. */
+/**
+ * @typedef {Object} FleetBundle R36: the bundle recipe
+ * @property {string} entry the source the bundle is built from
+ * @property {string} outfile the bundle
+ * @property {string} manifest the bundle's manifest
+ * @property {string[]} external the specifiers left out of the bundle
+ * @property {string} note
+ */
+/**
+ * @typedef {Object} FleetMember R36: the fleet-member marker
+ * @property {string} name
+ * @property {string} entry the Worker's entry
+ * @property {string} surface the name of the surface table in `entry`
+ * @property {string} testDir the tests' folder
+ * @property {FleetBundle} bundle
+ * @property {string} note
+ */
+/** @type {FleetMember} */
+export const FLEET_MEMBER = fleetMember;
 
 /* The member's surface, declared: hand it a capture, get back the I2
  * structure+text shape, and ask it which build is answering. `fleet-member.json`
@@ -344,10 +371,16 @@ const wholeNumber = (v) => typeof v === "number" && Number.isSafeInteger(v) && v
 /** @typedef {{ get: (key: string) => Promise<CaptureObject | null> }} CapturesBucket the `CAPTURES` binding, read by `.get` only (R5, R37) */
 /**
  * @typedef {Object} PdfWorkerEnv the Worker's bindings and vars (wrangler.jsonc)
- * @property {CapturesBucket | undefined} [CAPTURES] the captures bucket; one without a `get` function is not configured (R1)
+ * @property {unknown} [CAPTURES] the captures bucket, as the platform binds it: any value, which this member checks itself;
+ *   one without a `get` function is not configured (R1)
  * @property {string | undefined} [MAX_PDF_BYTES] R8's override of the envelope
  * @property {string | undefined} [VERSION] the build serving (R11)
  */
+
+/* R1: the binding the platform hands this member is read as a bucket only where it has a `get` function. */
+/** @param {unknown} v the `CAPTURES` binding
+ *  @returns {v is CapturesBucket} */
+const isBucket = (v) => (typeof v === "object" || typeof v === "function") && v !== null && "get" in v && typeof v.get === "function";
 
 /** @typedef {{ capture_sha: unknown, store: unknown, from: unknown, count: unknown }} StructureBody `POST /structure`'s body, each member as read */
 /** @param {unknown} body the parsed body; null where it did not parse
@@ -367,7 +400,7 @@ function bodyOf(body) {
  *  @returns {Promise<Response>} */
 async function handleStructure(req, env) {
   const captures = env.CAPTURES;
-  if (typeof captures?.get !== "function")
+  if (!isBucket(captures))
     return json({ ok: false, reason: "R2_NOT_CONFIGURED" }, 503);
 
   /** @type {unknown} the body as JSON, or null where it does not parse */
