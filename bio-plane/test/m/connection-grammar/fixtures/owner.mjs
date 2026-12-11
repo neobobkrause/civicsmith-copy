@@ -127,7 +127,7 @@ export function makeNeighbours(broken, mode = {}) {
       const v = validAt({ valid: c.valid }, at);
       if (v === "out" && broken !== "out") continue;
       const item = strip(c);
-      set.push(v === "in" || broken === "unmarked" ? item : { ...item, undetermined: { why: v.why } });
+      set.push(v === "in" || broken === "unmarked" ? item : { ...item, undetermined: { why: typeof v === "string" ? undefined : v.why } });
     }
     if (broken === "label") set = set.map((c) => { if (c.kind !== "sample_said") return c; const { label: _gone, ...unlabelled } = c; return unlabelled; });
     if (broken === "derived") set = set.map((c) => (c.kind === "sample_mention" ? { ...c, id: "not-the-derived-id" } : c));

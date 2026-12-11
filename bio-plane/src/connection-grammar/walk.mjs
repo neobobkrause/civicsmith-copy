@@ -9,6 +9,7 @@ import { word } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, membersListOf } from './decode.mjs';
 
 /** @import { Refusal } from './shape.mjs' */
+/** @import { When } from '../civil-time/kinds.mjs' */
 /** @import { ChainGrade, UngradedChain, Hop, Path } from './index.mjs' */
 
 /** @param {unknown} g */
@@ -89,6 +90,23 @@ function fromOf(hop) {
   return typeof b === 'string' ? { value: b, precision: v.precision, zone: v.zone } : b;
 }
 
+/**
+ * A validity's start as `civil-time` compares it: an instant string, or a `{value, precision, zone}` of strings built
+ * from the hop's own parts. Anything else is refused as `compare` refuses it, with a TypeError (R14).
+ * @param {unknown} x
+ * @returns {When}
+ * @throws {TypeError} when `x` is neither
+ */
+function whenOf(x) {
+  if (typeof x === 'string') return x;
+  const m = membersOf(x);
+  const value = m?.value, precision = m?.precision, zone = m?.zone;
+  if (typeof value !== 'string' || typeof precision !== 'string' || typeof zone !== 'string') {
+    throw new TypeError("a date-time is an object {value, precision, zone} or an instant string");
+  }
+  return { value, precision, zone };
+}
+
 /** @param {unknown} a @param {unknown} b */
 const same = (a, b) => {
   const x = membersOf(a), y = membersOf(b);
@@ -99,7 +117,7 @@ const same = (a, b) => {
 function earliestFrom(hops) {
   const froms = hops.map(fromOf);
   if (froms.some((f) => f === null)) return null;
-  return froms.find((f) => froms.every((o) => o === f || same(f, o) || compare(f, o) === 'before')) ?? null;
+  return froms.find((f) => froms.every((o) => o === f || same(f, o) || compare(whenOf(f), whenOf(o)) === 'before')) ?? null;
 }
 
 /** @param {readonly Hop[]} hops */
@@ -141,7 +159,7 @@ export function orderPaths(paths, opts = {}) {
     if (a.hops.length !== b.hops.length) return a.hops.length - b.hops.length;
     if ((a.start === null) !== (b.start === null)) return a.start === null ? 1 : -1;
     if (a.start && b.start && !same(a.start, b.start)) {
-      const c = compare(a.start, b.start);
+      const c = compare(whenOf(a.start), whenOf(b.start));
       if (c === 'before') return -1;
       if (c === 'after') return 1;
     }
