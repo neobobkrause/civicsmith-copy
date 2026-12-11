@@ -104,6 +104,7 @@ test("R149 sight is the member's own sight of the carried project and NONE for a
     const g = new Set(gate(w, viewer));
     assert.deepEqual(hidden(w, viewer), all.filter((id) => !g.has(id)), viewer);
     const h = hiddenBundles(viewer);
+    assert.ok(h, "a subquery for a viewer this test hides bundles from");
     assert.deepEqual(w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${h.sql} ORDER BY bundle_id`, ...h.args)
       .map((r) => r.bundle_id), all.filter((id) => !g.has(id)), `${viewer}: the module-level complement`);
   }
