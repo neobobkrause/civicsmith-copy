@@ -8,7 +8,7 @@ import { spanOf, refuse, undetermined, zoneRefusal } from "./values.mjs";
 import { missing } from "./calendar.mjs";
 import { word } from "../setup-words/index.mjs";
 import { reason } from "./reasons.mjs";
-/** @import { Refusal, When, View, Undetermined, UndeterminedCode, Runtime } from "./kinds.mjs" */
+/** @import { Refusal, When, View, Undetermined, UndeterminedCode, Runtime, Instance, RecurrenceTrace, Expansion, FiscalPeriod, RecurrenceArgs, FiscalArgs } from "./kinds.mjs" */
 
 /** @typedef {{ day: number, sec?: number, utc?: boolean }} Stamp an RFC 5545 date (`day`) or date-time (`sec` into the
  *  day, `utc` where written with Z) */
@@ -17,15 +17,6 @@ import { reason } from "./reasons.mjs";
  * @typedef {{ freq: string, interval: number, byday: ByDay[] | null, bymonthday: number[] | null,
  *   bysetpos: number[] | null, until: Stamp | null, exdates: Stamp[] }} Rrule a recurrence rule's parts, read
  */
-/** @typedef {{ value: string, precision: string, zone: string, instant: string }} Instance one instance: a date-time in
- *  the zone, and its instant */
-/**
- * @typedef {{ rrule: string, dtstart: When, zone: string, from: When, to: When,
- *   limits: { months: number, instances: number }, notes: string[], runtime: Runtime }} RecurrenceTrace
- */
-/** @typedef {{ instances: Instance[], truncated: boolean, trace: RecurrenceTrace }} Expansion what `expandRecurrence`
- *  answers (R20, R25) */
-/** @typedef {{ label: string, start: string, end: string }} FiscalPeriod a fiscal year: its label, first and last day */
 
 /** @type {string[]} */
 const SUBSET = ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYSETPOS", "EXDATE", "UNTIL"];
@@ -183,7 +174,7 @@ function instantOn(n, sec, zone) {
 }
 
 /** R20.
- * @param {{ rrule: string, dtstart: When, zone: string, from: When, to: When }} args
+ * @param {RecurrenceArgs} args
  * @returns {Expansion | Refusal | Undetermined}
  * @bound instances: at most 500, none later than 24 months after from; truncated is true where either limit stopped it
  * @throws {TypeError} when an argument is absent or of the wrong type */
@@ -287,7 +278,7 @@ function periodFor(y, startText, f) {
 }
 
 /** R21.
- * @param {{ date: When, body: string, view: View }} args
+ * @param {FiscalArgs} args
  * @returns {FiscalPeriod | UndeterminedCode | Undetermined<FiscalPeriod> | Refusal}
  * @throws {TypeError} when an argument is absent or of the wrong type */
 export function fiscalPeriod(args) {

@@ -15,45 +15,8 @@ import { hubBoundOf } from './bounds.mjs';
 import { word, localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
-/** @import { KindDecl, NeighboursArgs, NeighboursRead } from './registry.mjs' */
-/** @import { Failure } from './reads.mjs' */
-/**
- * An owner's fixture (R9): metadata over its own data, each id one of its connections at `node`.
- * @typedef {Object} Fixture
- * @property {string} node
- * @property {unknown} at `civil-time`'s date-time
- * @property {string[]} [kinds] the kinds asked; all the owner's when absent
- * @property {string} [in] in at the date
- * @property {string} [out] out at the date
- * @property {string} [undetermined] undetermined at the date
- * @property {{sees: unknown, blind?: unknown}} viewers one who may see the fenced item, one who may not
- * @property {string} [fenced]
- * @property {string[]} expected the complete set of ids `sees` gets
- * @property {string | null} [scope] the working inquiry
- * @property {string} [hunch] a hunch held in that inquiry
- * @property {{node: string, at?: unknown}} [hub] a node answered as a hub
- */
-/**
- * What an owner may declare its kinds cannot show (R9, N560).
- * @typedef {Object} Declares
- * @property {boolean} [undated]
- * @property {boolean} [group_wide]
- */
-/**
- * What the battery is handed: the owner, its read and kinds, its fixture, and what it declares. Each is judged: a
- * missing or malformed one is a failure, never a throw (R9).
- * @typedef {Object} ConformanceArg
- * @property {string} owner
- * @property {NeighboursRead | undefined} [neighbours]
- * @property {KindDecl[]} kinds
- * @property {Fixture | null | undefined} [fixture]
- * @property {unknown} [declares] a `Declares`
- */
-/**
- * The battery's answer (R9): `inapplicable` is stated only when a declaration made a check so (K1733).
- * @typedef {{ok: boolean, failures: Failure[]} | {ok: boolean, failures: Failure[], inapplicable: Failure[]}} Conformance
- */
-/** @typedef {import('./decode.mjs').Members} Item one item of an answer, read member by member */
+/** @import { NeighboursArgs, Failure, ConformanceArg, Conformance, Members } from './index.mjs' */
+/** @typedef {Members} Item one item of an answer, read member by member */
 
 /** The most pages the battery follows before it calls the paging unbounded. */
 const PAGE_LIMIT = 10000;

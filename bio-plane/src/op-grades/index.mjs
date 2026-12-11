@@ -47,7 +47,30 @@ import { T50_RUNGS, T50_RUNG_ABSENT, T50_NON_ACTS } from "./t50.mjs";
 import { T51_NON_ACTS, T51_RUNGS, T51_RUNG_ABSENT, T51_ACT_NON_ACTS } from "./t51.mjs";
 /* R49, R50 (T51 fix round; K4168): the owners' op declarations, taken into the tables above (`registerDeclaredOps`). */
 import { createDeclaredOps } from "./declared.mjs";
-/** @import { RungTable, AbsenceTable, RegisterDeclaredOps } from "./declared.mjs" */
+/* The kinds of the tables below and of the registration (R49, R50), stated here in the interface file; `./declared.mjs`
+   reads them from here. */
+/** @typedef {Record<string, string>} RungTable an op's name to its rung, or to its reason, or to its machine code */
+/**
+ * @typedef {Object} Absence
+ * @property {string} ground one of `RUNG_ABSENCE_GROUNDS`
+ * @property {string} is the op's one-line description
+ */
+/** @typedef {Record<string, Absence>} AbsenceTable an op's name to its ground and description */
+/**
+ * @typedef {Object} DeclaredRow
+ * @property {boolean} mutating whether the op writes
+ * @property {string} weight a rung of the ladder, a ground, or `read`
+ * @property {string} description a `setup-words` key, or the sentence itself
+ * @property {string} [refusal] the code that refuses the absent reason; only with the rung `reasoned`
+ */
+/** @typedef {Readonly<Record<string, DeclaredRow>>} DeclaredRows one module's `DECLARED_OPS`: an op's name to its row */
+/** @typedef {Readonly<Record<string, DeclaredRows>> | Array<[string, DeclaredRows]>} DeclaredOwners a module id to its rows, or a list of pairs */
+/**
+ * @typedef {Object} Registration
+ * @property {string[]} registered the ops added to the tables
+ * @property {string[]} agreed the ops that already had a hand row
+ */
+/** @typedef {(owners: DeclaredOwners) => Registration} RegisterDeclaredOps */
 import { word, localize } from "../setup-words/index.mjs";
 export { OP_ALIASES, aliased } from "./t34.mjs";
 /* R42 (T48): the design's weight for each rungless act a registered screen lists; it grades nothing. */

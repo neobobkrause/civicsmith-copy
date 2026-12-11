@@ -9,6 +9,7 @@
 import { CONFIDENCE, CONTRACT } from "../docprofile/doctypes/index.mjs";
 import { event, worstSignificance, isMeaningful } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { GenericFacts, GenericReading, GenericAssessment } from "./index.mjs" */
 /** @import { Doctype, Entity } from "./index.mjs" */
 /** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
@@ -17,25 +18,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the generic type's `detect` answers: never a match (it is the fallback, R1). It is a recogniser answer on the
  * one confidence ladder, docprofile's `TypeDetection` (R4).
  * @typedef {TypeDetection} GenericDetection
- */
-/**
- * The facts the generic type reads: none.
- * @typedef {Object} GenericFacts
- */
-/**
- * What the generic type's `parse` reads: no entities and no facts.
- * @typedef {Object} GenericReading
- * @property {Entity[]} entities
- * @property {GenericFacts} facts
- */
-/**
- * What the generic type's `assess` answers: one undescribed `substance_changed` event (a `CatalogueEvent`, R5).
- * @typedef {Object} GenericAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {null} confirmed
- * @property {string} why
  */
 
 /** @type {Doctype<GenericDetection, GenericReading, GenericAssessment>} */

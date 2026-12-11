@@ -22,6 +22,7 @@ import { readDefinitions, textDigest } from "./sections.mjs";
 import { readHeader, headerAnchored, policySeries, headerLabels, fieldOf, HEADER_FIELDS } from "./policy-header.mjs";
 import { lineIndex, counted, spend } from "./windows.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { PolicyReading, PolicyParse, PolicyDetection, PolicyAssessment } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Locate, Source } from "./index.mjs" */
 /** @import { IndexedLine } from "./windows.mjs" */
 /** @import { PolicyHeader } from "./policy-header.mjs" */
@@ -112,44 +113,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {number} timeframes
  * @property {number} timeframes_unplaced
  * @property {number} responsibilities_unread
- */
-/**
- * The policy readings of a text (R26–R31, R33).
- * @typedef {Object} PolicyReading
- * @property {PolicyHeader | null} header
- * @property {string | null} header_why
- * @property {Section[]} sections
- * @property {string | null} sections_why
- * @property {{[path: string]: string}} section_digests
- * @property {Definition[]} definitions
- * @property {PolicyApplicability[]} applicability
- * @property {PolicyResponsibility[]} responsibilities
- * @property {PolicyTableUnread[]} responsibilities_unread
- * @property {PolicyTimeframe[]} timeframes
- * @property {PolicyCounts} counts
- */
-/**
- * What `policy.parse` answers: the readings, no entities, the other types the document also satisfies, and when.
- * @typedef {PolicyReading & {entities: never[], also_satisfies: string[], at: string | null}} PolicyParse
- */
-/**
- * What `policy.detect` answers (R25): a recogniser answer on the one confidence ladder (docprofile's `TypeDetection`,
- * R4), with the reason it carries on no match (R24).
- * @typedef {TypeDetection & { why?: string }} PolicyDetection
- */
-/**
- * What `policy.assess` answers (R34, R23): the changes between two readings, or, where neither side's header nor
- * sections could be compared, nothing claimed and why.
- * @typedef {Object} PolicyAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {null} confirmed
- * @property {boolean} [header_compared]
- * @property {string | null} header_why
- * @property {boolean} [sections_compared]
- * @property {string | null} sections_why
- * @property {string} why
  */
 /**
  * A marker kind of the outline that runs in a sequence: its first value and the value after a given one.

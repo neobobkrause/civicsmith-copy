@@ -7,7 +7,7 @@
 import { makeMember } from "./member.mjs";
 import { SHEET_ENGINE } from "./engine.mjs";
 import { MEMBER_LIMITS, MEMBER_LIMITS_STATEMENT } from "./limits.mjs";
-/** @import { WorkerEnv, WorkerRequest } from './member.mjs' */
+/** @import { WorkerEnv, WorkerRequest } from './contract.mjs' */
 
 /* The member's surface: two routes, neither mutating (a member asserts nothing). `fleet-member.json` names this table. */
 export const SURFACE = {

@@ -4,14 +4,7 @@
 import { word } from '../setup-words/index.mjs';
 
 /** @import { Refusal } from './shape.mjs' */
-/**
- * What a walk that stopped at a bound answers (R15).
- * @typedef {Object} Exhausted
- * @property {true} truncated
- * @property {true} undetermined
- * @property {string} why
- * @property {number} visited
- */
+/** @import { Exhausted } from './index.mjs' */
 
 /** The hub bound of every kind not named in `hub_by_kind` (R10). */
 const HUB = 1000;

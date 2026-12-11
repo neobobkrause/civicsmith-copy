@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { readRequirementsText } from "../../../src/setup-words/build.mjs";
-/** @import { DeclaredRow, RungTable } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow, RungTable } from "../../../src/op-grades/index.mjs" */
 
 /* ---- this module's own requirements ------------------------------------------------------------------------------- */
 const REQ_LINES = readRequirementsText("op-grades").split("\n");

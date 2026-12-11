@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { Refusal, Undetermined, UndeterminedCode, RuleUndetermined, DateTime, View, Rule, HolidayEntry, ClosureDay, Due, ObservedDue, ObservedOpen } from "../../../src/civil-time/kinds.mjs" */
-/** @import { FiscalPeriod } from "../../../src/civil-time/recurrence.mjs" */
+/** @import { FiscalPeriod } from "../../../src/civil-time/kinds.mjs" */
 /** @import { HolidayYear, HolidayDay } from "../../../../jurisdictions/types.mjs" */
 
 /** @typedef {HolidayYear & { citation: string, status: string }} SourcedYear a closure list's year with its source: the
