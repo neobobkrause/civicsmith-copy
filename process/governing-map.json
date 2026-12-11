@@ -1851,7 +1851,7 @@
       "path": "process/decisions/owner/screens-action-waits-for-the-fixes-purpose.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 1598,
+      "bytes": 1603,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1867,9 +1867,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 9209,
+      "bytes": 9461,
       "header": null,
-      "lines": 34,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -1963,9 +1963,9 @@
       "path": "process/decisions/owner/the-purposes-after-converting-every-module.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 3329,
+      "bytes": 5303,
       "header": null,
-      "lines": 8,
+      "lines": 9,
       "last_section": null,
       "homes": [
         {
