@@ -22,19 +22,20 @@ import { HOST_GOVERNOR_SCHEMA } from "./schema.mjs";
 /** A value a statement binds into this module's table: its columns hold text, numbers and NULL only.
  * @typedef {string | number | null} SqlValue */
 /** The Durable Object's SQL handle (`ctx.storage.sql`), as this module calls it: `exec` runs one statement with its
- *  bindings and answers its rows, each a column name to its value.
- * @typedef {Object} GovernorSql
- * @property {(query: string, ...bindings: SqlValue[]) => Iterable<{ [column: string]: unknown }, unknown, undefined>} exec
+ *  bindings and answers its rows, each a column name to its value. Read, never written.
+ * @typedef {{ readonly exec: (query: string, ...bindings: SqlValue[]) => Iterable<{ [column: string]: unknown }, unknown, undefined> }} GovernorSql
  */
-/** A Durable Object's storage, or anything that carries its `sql`.
- * @typedef {Object} GovernorStorage
- * @property {GovernorSql} sql
+/** A Durable Object's storage, or anything that carries its `sql`; its `sql` is read, never written.
+ * @typedef {{ readonly sql: GovernorSql }} GovernorStorage
  */
-/** What `governorOf` is handed: a Durable Object's state, whose `storage` is the one the governor lives on, or, where
- *  it carries no `storage` (absent or null), the storage itself with its `sql`.
- * @typedef {Object} GovernorContext
- * @property {GovernorStorage | null} [storage]
- * @property {GovernorSql | undefined} [sql]
+/** A Durable Object's state, whose `storage` is the one the governor lives on; read, never written.
+ * @typedef {{ readonly storage: GovernorStorage }} GovernorState
+ */
+/** A storage handed itself, carrying no `storage` (absent or null): its `sql`, where it has one, is the governor's.
+ * @typedef {{ readonly storage?: null | undefined, readonly sql?: GovernorSql | undefined }} GovernorBareStorage
+ */
+/** What `governorOf` is handed: a Durable Object's state, or, where it carries no `storage`, the storage itself.
+ * @typedef {GovernorState | GovernorBareStorage} GovernorContext
  */
 /** The instance's bindings, each by its name; R3 reads `GOVERNOR_APPETITE_PER_MIN`.
  * @typedef {{ readonly [binding: string]: unknown }} GovernorEnv */
@@ -416,7 +417,7 @@ export class HostGovernor {
 /* R26 (N132, capture R58's pattern): beside each instance, which of its options a caller supplied, so a later caller's
    option is judged against the right thing: one taken by default is adopted, one a caller gave must be the same. */
 /** @typedef {"env" | "now" | "random"} SuppliedOption */
-/** @type {WeakMap<GovernorContext, { g: HostGovernor, given: Set<SuppliedOption> }>} */
+/** @type {WeakMap<GovernorStorage | GovernorBareStorage, { g: HostGovernor, given: Set<SuppliedOption> }>} */
 const OF = new WeakMap();
 
 /* Two `env`s are the same when they carry the same bindings, each the same value: the object one module was handed
@@ -443,13 +444,19 @@ const sameEnv = (a, b) => {
  *  `random` the instance took by default is adopted from the first later caller that supplies it; one that differs
  *  from what an earlier caller supplied, or a `record` other than the one held, throws, naming the option, and a
  *  refused call changes nothing. */
+/* Handed to record-core as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet
+   take"): `recordOf`'s code reads a falsy `storage`, `null` among them, as a bare storage, as this module's does, but its
+   stated `RecordStorage` takes only an absent one. */
+/** @param {GovernorContext} v @returns {*} the context, unstated */
+const unstated = (v) => v;
+
 /** @param {GovernorContext} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
 export function governorOf(ctx, { env = null, now = null, random = null, record = null } = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   const held = OF.get(storage);
   if (!held) {
     /** @type {HostGovernorOptions} */
-    const options = { sql: storage.sql, core: record ?? recordOf(ctx), env };
+    const options = { sql: storage.sql, core: record ?? recordOf(unstated(ctx)), env };
     if (now) options.now = now;
     if (random) options.random = random;
     const g = new HostGovernor(options);
@@ -626,22 +633,27 @@ export async function governedFetch(target, { userAgent = null,
    not a JSON `ok: true` answer being no answer at all. It tells a store refusal from a silence not at all, which is
    why R27 reads through the plane's `doAnswer` whenever the caller hands it, as `governorOpResponse`, the Worker's
    arm, always does. */
-/** What one store call came back as, read through the relay or without one.
- * @typedef {Object} StoreRead
- * @property {boolean} [answered]
- * @property {boolean} [refused]
- * @property {string | null} [correlation] the store's correlation id, when it named one
- * @property {StoreResult} [result]
- */
+/** The store's reply as the relay's `doAnswer` keeps it for `storeRefusal`: its status and its envelope. This module
+ *  only hands it back.
+ * @typedef {{ status: number, body: object }} RelayReply */
+/** R27: the store answered (`ok: true`); `result` is this module's own route's answer, as the store's JSON carries it.
+ * @typedef {{ readonly answered: true, readonly refused?: undefined, readonly result: unknown, readonly correlation?: undefined }} RelayAnswered */
+/** R27: the store's own refusal, with the reply `storeRefusal` relays at its status.
+ * @typedef {{ readonly answered: false, readonly refused: true, readonly result: undefined, reply: RelayReply, readonly correlation?: undefined }} RelayRefused */
+/** R27: the store did not answer; the correlation id of its internal error where it named one.
+ * @typedef {{ readonly answered: false, readonly refused?: undefined, readonly result: undefined, readonly correlation?: string }} RelaySilence */
+/** What the relay's `doAnswer` reads of one store call. @typedef {RelayAnswered | RelayRefused | RelaySilence} StoreRead */
 /** This module's own routes' answers, as the store relays them. @typedef {StateAnswer | ConfigAnswer} StoreResult */
-/** R27: the relay the control plane hands.
+/** R27: the relay the control plane hands. `doAnswer` is handed the store's reply as the store's `fetch` answers it.
+ * @template {JsonReply} Rep
  * @typedef {Object} GovernorRelay
- * @property {(reply: Promise<JsonReply>) => Promise<StoreRead | null>} doAnswer
- * @property {(read: StoreRead) => Reply} storeRefusal
+ * @property {(reply: Promise<Rep>) => Promise<StoreRead | null>} doAnswer
+ * @property {(read: RelayRefused) => Reply} storeRefusal
  */
 /** The store, or a function answering it.
+ * @template {JsonReply} Rep
  * @typedef {Object} GovernorStore
- * @property {(url: string, init?: StorePost) => Promise<JsonReply>} fetch
+ * @property {(url: string, init?: StorePost) => Promise<Rep>} fetch
  */
 /** The reply an arm answers, as the control plane makes it: this module only hands one on. @typedef {object} Reply */
 
@@ -660,7 +672,7 @@ async function answerOf(call) {
 /* R27 (N339, N349; K421, K445): the relay the control plane hands, as `capture`'s handlers take it: `doAnswer`, the one
    reader of the store's envelope (`control-plane` R23, R25), and `storeRefusal`, which relays the store's own refusal
    at its status. `null` when either is missing, so the call falls back to `answerOf`. */
-/** @param {GovernorRelay | null} relay @returns {GovernorRelay | null} */
+/** @template {JsonReply} Rep @param {GovernorRelay<Rep> | null} relay @returns {GovernorRelay<Rep> | null} */
 const relayOf = (relay) =>
   relay && typeof relay.doAnswer === "function" && typeof relay.storeRefusal === "function" ? relay : null;
 
@@ -669,14 +681,15 @@ const relayOf = (relay) =>
 /** @typedef {{ answered: true, result: StoreResult | undefined }} StoreAnswered */
 /** @typedef {{ answered: false } | { answered: false, correlation: string }} StoreSilent */
 /** @typedef {{ refused: true, response: Reply }} StoreRefused */
-/** @param {GovernorRelay | null} relay @param {() => Promise<JsonReply>} call
+/** @template {JsonReply} Rep @param {GovernorRelay<Rep> | null} relay @param {() => Promise<Rep>} call
  *  @returns {Promise<StoreAnswered | StoreSilent | StoreRefused>} */
 async function storeCall(relay, call) {
   if (!relay) return answerOf(call);
   const out = await relay.doAnswer((async () => call())());
   if (out && out.refused) return { refused: true, response: relay.storeRefusal(out) };
   if (!out || !out.answered) return out && out.correlation ? { answered: false, correlation: out.correlation } : { answered: false };
-  return { answered: true, result: out.result };
+  /* Its own route's answer (R2), as `answerOf` reads it. */
+  return { answered: true, result: /** @type {StoreResult | undefined} decodes its own route's answer */ (out.result) };
 }
 
 /** R18, R19: the two ops this module's handlers answer, the one list the Worker's dispatch asks. */
@@ -705,7 +718,8 @@ const unanswered = (r) => ("refused" in r ? { refused: true, response: r.respons
  * @typedef {{ ok: true } | ({ ok: true } & StateAnswer) | ({ ok: true } & { configured: false }) | ({ ok: true } & Configured)
  *   | BadAppetite | NeedHost} OpBody */
 /** R19: no host named. @typedef {{ ok: false, reason: "NEED_HOST", detail: string }} NeedHost */
-/** @param {string} op @param {URL} url @param {GovernorStore | (() => GovernorStore)} store @param {GovernorRelay | null} [relay]
+/** @template {JsonReply} Rep
+ *  @param {string} op @param {URL} url @param {GovernorStore<Rep> | (() => GovernorStore<Rep>)} store @param {GovernorRelay<Rep> | null} [relay]
  *  @returns {Promise<OpAnswer | OpRefused | OpSilent | null>} */
 export async function governorOp(op, url, store, relay = null) {
   if (!GOVERNOR_OPS.includes(op)) return null;
@@ -742,13 +756,15 @@ export async function governorOp(op, url, store, relay = null) {
  *  gave no answer through `storeSilent(op, correlation)` (never an empty `{ok: true}`), else `governorOp`'s body at its
  *  status. `null` for any other op. */
 /** What the control plane hands every arm (R27).
+ * @template {JsonReply} Rep
  * @typedef {Object} GovernorPlane
  * @property {(body: OpBody, status: number) => Reply} json
- * @property {(reply: Promise<JsonReply>) => Promise<StoreRead | null>} doAnswer
- * @property {(read: StoreRead) => Reply} storeRefusal
+ * @property {(reply: Promise<Rep>) => Promise<StoreRead | null>} doAnswer
+ * @property {(read: RelayRefused) => Reply} storeRefusal
  * @property {(op: string, correlation: string | undefined) => Reply} storeSilent
  */
-/** @param {string} op @param {URL} url @param {GovernorStore | (() => GovernorStore)} store @param {GovernorPlane} plane
+/** @template {JsonReply} Rep
+ *  @param {string} op @param {URL} url @param {GovernorStore<Rep> | (() => GovernorStore<Rep>)} store @param {GovernorPlane<Rep>} plane
  *  @returns {Promise<Reply | null>} */
 export async function governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent }) {
   const g = await governorOp(op, url, store, { doAnswer, storeRefusal });
