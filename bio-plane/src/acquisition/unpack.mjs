@@ -29,7 +29,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { RecordCore, EvidenceBytes, JsonValue, EvidenceStore } from '../record-core/index.mjs' */
 /** @import { Membership, StoreContext, SqlHandle, RecordServices } from '../membership/index.mjs' */
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
-/** @import { Refusal } from '../record-core/index.mjs' */
+/** @import { Refusal, SqlHandle as RecordSqlHandle } from '../record-core/index.mjs' */
 /** @import { Storage as ProvenanceStorage, Evidence as ProvenanceEvidence } from '../provenance/index.mjs' */
 /** @import { ProfileViewOf, CaptureProfile, AnswerRecord, AdminCheck, AcquisitionDeps } from './index.mjs' */
 /** @import { StoredPart, RangeAsk, HeldObject, PartsMade, UnpackEvidence, ThroughStore, PartsSource, StoredFile, EntryRow, HeaderRow, StoredRow, AcquisitionHost, CaptureHome, NamedParts, CaptureGrade, ArchiveReceipt, UnpackProvenance, OwedUnpack, UnpackStore, UnpackInternal, RowExtra, Rowed, RowRefusal, AcquisitionTable, AcquisitionParts, OpenFacts, Settlement, NotArchiveDecision, ArchiveMembership, CoArchiveState, Done, TransactRefusal, StoredCoArchive, UnpackArgs, UnpackMode, HeldParts, ArchiveDocument, UnpackOut, UnpackContext, UnpackAnswer, ProvenanceFile, ListedEntry, HeldBefore, EntryReading, EntryFacts, ScreenEntry, ArchiveListArgs, ArchiveListAnswer } from './index.mjs' */
@@ -73,7 +73,7 @@ export function readThrough(ev) {
     async get(key, options) {
       /* R88 (record-core): a ranged look is the store's, never cached as the whole */
       const hit = kept.find((k) => k.key === key);
-      if (options && options.range && !hit) return ev.get(key, options);
+      if (options && options.range && !hit) return ev.get(key, { range: options.range });
       if (options && options.range) { const r = options.range, b = hit.buf.slice(r.offset, r.offset + r.length); return { key, size: hit.buf.byteLength, arrayBuffer: async () => b }; }
       if (hit) return { key, size: hit.buf.byteLength, arrayBuffer: async () => hit.buf };
       const o = await ev.get(key);
@@ -284,7 +284,7 @@ const byRecord = new WeakMap();    // record-core instance → Acquisition, so a
 
 
 export class Acquisition {
-  /** @type {SqlHandle} */ #sql;
+  /** @type {RecordSqlHandle} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {UnpackProvenance | null} */ #provenance;
   /** @type {AdminCheck | null} */ #membership;
@@ -573,8 +573,10 @@ export function acquisitionOf(host, deps = {}) {
     } else {
       const made = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
       membership = made;
-      /* provenance's own instance is made over a host's context, the form every caller hands (capture, file-safety, store-assembly) */
-      provenance = provenanceOf(/** @type {{storage: ProvenanceStorage}} a host's context */ (host), { record, membership: made });
+      /* provenance's own instance is made over a host's context, the form every caller hands (capture, file-safety, store-assembly);
+         a bare storage holds no context, which provenanceOf reads (`host.storage`), so it is refused here as provenance refused it */
+      if (!host.storage) throw new TypeError("acquisition: with no provenance named, the host must be a context holding its storage");
+      provenance = provenanceOf(host, { record, membership: made });
     }
     a = new Acquisition({ storage, record, provenance, membership });
     a.migrate();
