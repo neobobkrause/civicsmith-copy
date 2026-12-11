@@ -52,7 +52,7 @@ export { REGISTER_ENTRY_CHECKS, VERSION_CHAIN_CHECKS, PROVENANCE_ACT_CHECKS, TES
 
 /** @import { RecordCore, Hid, Row, SqlValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
-/** @import { StepContext, PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { StepContext, PromoteAnswer, Refusal, StepRefusal } from "../promotion/index.mjs" */
 /** @import { Json, JsonObject, Finding, Resolve, GradeVia, ArchiveOrigin, AuthorityDecision } from "./register-checks.mjs" */
 
 /* ---- the module's own kinds ---- */
@@ -221,6 +221,12 @@ const noFacts = () => new Map(/** @type {[string, Facts][]} */ ([]));
  * @bound limit: clamped to 1..1000, 200 when absent or not a number
  */
 /** R28: `testify`'s answer. @typedef {{ok: true, bundle_id: string, bundle_sha: unknown, capture_sha: string, file: string, bytes: number, words_bytes: number, content_id: unknown, authored: true, origin: "member", actor_class: "member", author: string, observed_at: string, recorded_at: string, axes: TestimonyAxes, says: string}} Testified */
+/**
+ * R28: `testify`'s refusal when the observation's bundle cannot be composed for release (R81's `NO_DOCUMENT_DIGEST`,
+ * `NO_CHAIN`, `NO_SNAPSHOT`, `NO_FRONT_MATTER`): the reason, the same code, and the detail, as `releasableBundle` names them.
+ * @typedef {{ok: false, reason: string, code: string, detail: string}} TestifyFileRefusal
+ */
+/** R28: `testify`'s answer: the observation recorded, or a refusal: its own (C-53), the bundle's composition, or the promotion's as it came. @typedef {Testified | (RowRefusal & {[member: string]: unknown}) | TestifyFileRefusal | Refusal | StepRefusal} TestifyAnswer */
 /** R28: the three axes an observation states. @typedef {{capture: {grade: null, determined: false, undetermined_because: string, why: string}, connection: {grade: null, determined: false, why: string}, testimony: {grade: string, determined: true, why: string}}} TestimonyAxes */
 /**
  * The modules provenance uses, and its clock and order, handed in by its factory or a test.
@@ -2400,7 +2406,8 @@ export class Provenance {
   }
 
   /** op=testify — A MEMBER RECORDS A FIRSTHAND OBSERVATION. */
-  /** @param {{words?: unknown, observedAt?: unknown, title?: unknown, author?: unknown, claimedAuthor?: unknown}} [args] */
+  /** @param {{words?: unknown, observedAt?: unknown, title?: unknown, author?: unknown, claimedAuthor?: unknown}} [args]
+   *  @returns {TestifyAnswer} */
   testify({ words = null, observedAt = null, title = null, author = null, claimedAuthor = null } = {}) {
     const refusal = rowRefusal(TESTIMONY_CHECKS);
     const who = typeof author === "string" ? author.trim() : "";
@@ -2539,7 +2546,11 @@ export class Provenance {
          refuse it `ENTRY_REQUIREMENTS`; the words' file is the snapshot. */
       const filed = releasableBundle({ md, doc, locator,
         snapshots: [{ path: file, text: fileText, bytes: fileBytes.length, sha256: sha }] });
-      if (!filed.ok) return filed;
+      if (!filed.ok) {
+        /** @type {TestifyFileRefusal} */
+        const unfiled = { ok: false, reason: filed.reason, code: filed.code, detail: filed.detail };
+        return unfiled;
+      }
       /** @type {TestimonyPayload} */
       const payload = { captureSha: sha, author: who, observedAt: obs, recordedAt: recorded, words: text };
       /* The words' later work (the passage index, the content row over them and the extraction look) is not this
