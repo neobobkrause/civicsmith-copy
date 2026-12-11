@@ -3,14 +3,10 @@
  * EDTF. A band's ends are day numbers; an open (`..`) or unknown (empty) interval end is null, never a date. */
 import { dayNumber, monthLength, dayText } from "./days.mjs";
 
-/** @import { Refusal } from "./kinds.mjs" */
-/** @typedef {{ uncertain: boolean, approximate: boolean, unspecified: boolean, season: boolean }} Qualifiers EDTF's qualifiers of a date */
+/** @import { Refusal, Qualifiers, EndKind, EdtfQualifiers, EdtfReading } from "./kinds.mjs" */
 /** @typedef {{ lo: number, hi: number, q: Qualifiers }} DateBand one date as inclusive day numbers */
-/** @typedef {"known" | "open" | "unknown"} EndKind an interval end: known, open (`..`) or unknown (empty) */
 /** @typedef {{ lo: number | null, hi: number | null, start: EndKind, end: EndKind, qualifiers: Qualifiers & { interval: boolean } }} Band
  *  a value as day numbers, null at an open or unknown end */
-/** @typedef {Qualifiers & { interval: boolean, start: EndKind, end: EndKind }} EdtfQualifiers */
-/** @typedef {{ earliest: string | null, latest: string | null, qualifiers: EdtfQualifiers }} EdtfReading R3: a value's widest reading as days */
 
 /** @type {(refused: string, why: string) => Refusal} */
 const refused = (refused, why) => ({ refused, why });

@@ -5,7 +5,7 @@
 import { civil, dayText, weekdayOf, parseDay } from "./days.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { reason } from "./reasons.mjs";
-/** @import { Reason, ReasonVars, UndeterminedCode, View, Conflict, HolidayEntry, Office, ClosureDay, CalendarFact, FactOf, CalendarRead, CalendarStated } from "./kinds.mjs" */
+/** @import { Reason, ReasonVars, UndeterminedCode, View, Conflict, HolidayEntry, Office, ClosureDay, CalendarFact, FactOf, CalendarRead, CalendarStated, FactValue } from "./kinds.mjs" */
 
 /** @typedef {{ closed: true, why: string } | { closed: false }} Closed whether a day is closed, and why */
 /** @typedef {{ days: Map<number, string> }} YearDays a year's closed days, each with its name */
@@ -69,7 +69,7 @@ function namesOffice(entry, office) {
  * the governing value is a correction (`corrected: true`), whatever the status reads now, as well as while the status
  * reads `corrected`. The value is the entry's days, or the entry itself with its days.
  * @param {CalendarFact | null} fact
- * @returns {ClosureDay[] | null} */
+ * @returns {readonly (ClosureDay | FactValue)[] | null} */
 function governingCorrection(fact) {
   const f = fact;
   if (!f || (f.status !== "corrected" && f.corrected !== true)) return null;
@@ -162,8 +162,10 @@ export function calendar({ view, list = null, office = null, factOf = null }) {
       }
       const dayList = governs || h.days;
       for (const d of dayList || []) {
-        const n = d && parseDay(d.date);
-        if (n !== null && n !== undefined) days.set(n, d.name || "a closure day");
+        /* a day as the correction's JSON or the entry carries it: a value that is not an object names no date */
+        const day = d && typeof d === "object" && !Array.isArray(d) ? d : null;
+        const n = day && parseDay(day.date);
+        if (n !== null && n !== undefined) days.set(n, String(day && day.name || "a closure day"));
       }
     }
     return { days };
