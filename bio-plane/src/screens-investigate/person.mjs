@@ -333,7 +333,7 @@ function render(cs, view) {
   return out.join("");
 }
 
-const acts = rereading([
+const actList = [
   { op: "explore", label: "act.explore.label.person",
     send(view, el, cs) {
       if (el && el.dataset && el.dataset.node) {
@@ -504,7 +504,8 @@ const acts = rereading([
       const field = a.field === "basis" ? "person-naming-basis" : "person-rel-why";
       cs.fill(field, String(a.text || ""));
     } },
-], ["entity", "naming", "people"]);
+];
+const acts = rereading(actList, ["entity", "naming", "people"]);
 
 const PERSON_KEYS = [
   "screen.person.g.cited", "screen.person.g.declared", "screen.person.g.hunch", "screen.person.g.nosource", "screen.person.connections",
@@ -563,4 +564,8 @@ const words = ["screen.person.name", "screen.person.purpose", ...NEW_KEYS,
   ...GRAPH_SHARED, ...FORM_SHARED, ...WHY_KEYS,
   "state.empty", "state.loading", "state.failed", ...PERSON_KEYS];
 
-export const PERSON_SCREEN = Object.freeze({ id: "person", ABSENT_CODES: Object.freeze(["NO_ENTITY", "NO_CALC"]), reads, render, acts, words, parts: PARTS });
+/** @import { Screen } from "../interface-shell/index.mjs" */
+/** The person screen (interface-shell R21): its functions are serialised into the page and called there by the shell.
+ * @type {Screen} */
+const screen = { id: "person", ABSENT_CODES: Object.freeze(["NO_ENTITY", "NO_CALC"]), reads, render, acts, words, parts: PARTS };
+export const PERSON_SCREEN = Object.freeze(screen);

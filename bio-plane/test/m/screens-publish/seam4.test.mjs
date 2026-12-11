@@ -104,8 +104,16 @@ function chain() {
   w.doc(DOC);
   for (const q of [Q, OWN]) w.finding(q, [{ target: DOC }], { state: "open", lines: readingLines("first", [DOC], q === OWN ? OWN_WORDS : CLAIM) });
   const P = w.project("Team", "alice", [Q, OWN], { extra: [...currentLines(Q), ...currentLines(OWN).slice(1)] });
-  const r = reviewOf(w.host, { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
-    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms });
+  /* Unstated: review's stated host and services cannot yet take the real ones case-authoring's world hands: duties' host (through
+     ReviewHost) reads rows without the Uint8Array node:sqlite hands back (case-authoring's FixtureCell), and review's AuthoringServices,
+     InputsServices and AccountServices are narrower than case-authoring's CaseAuthoring (publishCase's refusals), case-inputs'
+     CaseInputs (StatementAckRow) and case-account's CaseAccount (registerReviewComments); waits on those providers stating their code. */
+  /** @type {any} */
+  const host = w.host;
+  /** @type {any} */
+  const services = { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
+    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms };
+  const r = reviewOf(host, services);
   const conclude = (o) => w.basisVersions.conclude({ author: "alice", viewer: V("alice"), identity: V("alice"), ...o });
   assert.equal(conclude({ target: Q, project: P, falsifier: "A court order holding an exemption applies to every record." }).ok, true);
   assert.equal(conclude({ target: OWN, conclusion: OWN_WORDS, falsifier: "A clerk's log dating the answer later.", version: "first" }).ok, true);
@@ -156,8 +164,16 @@ function prep() {
   const P = w.project("Team", "alice", [Q], { extra: currentLines(Q) });
   assert.equal(w.basisVersions.conclude({ author: "alice", viewer: V("alice"), identity: V("alice"), target: Q, project: P, falsifier: "A court order." }).ok, true);
   w.draft("DRAFT-N", P, { ...AUTHORED, targets: [Q], roles: { [Q]: "load_bearing" }, newCase: true });
-  const r = reviewOf(w.host, { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
-    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms });
+  /* Unstated: review's stated host and services cannot yet take the real ones case-authoring's world hands: duties' host (through
+     ReviewHost) reads rows without the Uint8Array node:sqlite hands back (case-authoring's FixtureCell), and review's AuthoringServices,
+     InputsServices and AccountServices are narrower than case-authoring's CaseAuthoring (publishCase's refusals), case-inputs'
+     CaseInputs (StatementAckRow) and case-account's CaseAccount (registerReviewComments); waits on those providers stating their code. */
+  /** @type {any} */
+  const host = w.host;
+  /** @type {any} */
+  const services = { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
+    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms };
+  const r = reviewOf(host, services);
   const me = { viewer: V("alice"), author: "alice" };
   const plane = {
     image: ok({ "bundle.md": w.text(P) }),
@@ -191,6 +207,7 @@ test("R80 R71 C48 N6 once edition 1 is signed, the ceremony and the case editor 
   const { w, P, plane } = prep();
   const done = w.ca.publishCase({ ...AUTHORED, project: P, draft: "DRAFT-N", viewer: V("alice"), author: "alice", tieAttested: true });
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 200));
+  if (!("caseId" in done)) throw new Error("publish answered no case");
   w.ratify(done);
   const href = "/app/published/" + encodeURIComponent(done.caseId + "/1");
   for (const path of [CER2(P), `/app/case-editor/${P}/DRAFT-N`, `/app/review-copy/${P}/DRAFT-N`]) {
@@ -204,14 +221,20 @@ test("R80 R71 C48 N6 once edition 1 is signed, the ceremony and the case editor 
 /* ---------- E4 (fix round 5; R13, R70, R77, C48): a reloaded ceremony signs what the edition pins ---------- */
 import { keptKey, answerSign } from "./fixtures.mjs";
 const planeFor = (base, asked) => ({ ...base, caseratify: (req) => { asked.push(req); return ok({ caseId: req.body.caseId, edition: req.body.edition, sitting: [] }); } });
-const rosterOfDocument = (w, caseId, edition) => w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, edition).text).case_roles;
+const rosterOfDocument = (w, caseId, edition) => {
+  const doc = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, edition);
+  assert.ok(doc, "the edition's document is stored");
+  return w.fm(doc.text).case_roles;
+};
 
 test("R13 R70 R77 C48 E4 a ceremony reloaded after 'Edition 1 is prepared' counts the edition and its finding, and signs the finding with the edition (the walker's 'signs all 1: the edition and its 0 findings')", async () => {
   const { w, P, plane } = prep();
   const first = await open(CER2(P), { plane });
   tick(first, "ce-tie", "yes");
   await press(first, "publish", { reason: "because" });
-  const caseId = w.row(`SELECT case_id FROM case_documents`).case_id;
+  const made = w.row(`SELECT case_id FROM case_documents`);
+  assert.ok(made, "the page's act stored a case document");
+  const caseId = made.case_id;
   const pinned = rosterOfDocument(w, caseId, 1);
   assert.equal(pinned.length, 1, "the real prepared document pins the finding");
   const asked = [];
@@ -290,14 +313,19 @@ test("R13 G29 (seam) the real cite, conclude and prepare: the ceremony signs a l
   const first = await open(CER2(P), { plane });
   tick(first, "ce-tie", "yes");
   await press(first, "publish", { reason: "because" });
-  const caseId = w.row(`SELECT case_id FROM case_documents`).case_id;
-  const rows = w.fm(w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, 1).text).case_citations;
+  const made = w.row(`SELECT case_id FROM case_documents`);
+  assert.ok(made, "the page's act stored a case document");
+  const caseId = made.case_id;
+  const doc = w.row(`SELECT text FROM case_documents WHERE case_id=? AND edition=?`, caseId, 1);
+  assert.ok(doc, "the edition's document is stored");
+  const rows = w.fm(doc.text).case_citations;
+  assert.ok(Array.isArray(rows), "the document lists its citations");
   const headOf = w.record.head(DOC);
   if (headOf === null) throw new Error("record-core holds no head for " + DOC);
   const head = headOf.bundleSha;
   assert.match(head, /^[0-9a-f]{64}$/);
-  const row = rows.find((r) => r.target === DOC);
-  assert.ok(row, "the cited document is a row");
+  const row = rows.find((r) => r !== null && typeof r === "object" && !Array.isArray(r) && r.target === DOC);
+  assert.ok(row !== null && typeof row === "object" && !Array.isArray(row), "the cited document is a row");
   assert.equal(row.bundle_sha, head, "the row carries the document's head (case-authoring, K4609)");
   const asked = [];
   const again = await open(CER2(P), { boot: { idb: await keptKey() }, plane: planeFor(plane, asked) });

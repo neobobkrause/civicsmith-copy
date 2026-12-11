@@ -274,4 +274,8 @@ const words = ["screen.explore.name", "screen.explore.purpose",
   "mark.gap.undetermined.name", "mark.gap.undetermined.means", "mark.gap.unrated.name", "mark.gap.unrated.means",
   "state.empty", "state.loading", "state.failed", ...EXPLORE_KEYS];
 
-export const EXPLORE_SCREEN = Object.freeze({ id: "explore", reads, render, acts, words, parts: PARTS });
+/** @import { Screen } from "../interface-shell/index.mjs" */
+/** The explore screen (interface-shell R21): its functions are serialised into the page and called there by the shell.
+ * @type {Screen} */
+const screen = { id: "explore", reads, render, acts, words, parts: PARTS };
+export const EXPLORE_SCREEN = Object.freeze(screen);
