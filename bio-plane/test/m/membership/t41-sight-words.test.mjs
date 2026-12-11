@@ -5,7 +5,7 @@
    test drives the module at its interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { world, V } from "./fixture.mjs";
 import { Membership, viewerPredicate, hiddenBundles, MEMBERSHIP_CHECKS, PROJECT_VISIBILITY_CHECKS, WORD_KEYS }
   from "../../../src/membership/index.mjs";
@@ -17,7 +17,8 @@ import { WORD_KEYS as MEMBER_WORD_KEYS } from "../../../src/member-roster/index.
 const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 
 const { SIGHT_FULL: FULL, SIGHT_EXISTENCE: EXISTENCE, SIGHT_NONE: NONE } = Membership;
-const wordsJson = async () => readWordsFile().words;
+const wordsJson = async () =>
+  JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
 /** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));

@@ -2,7 +2,7 @@
    reads is a word of `setup-words`, and what it draws for a key is that word filled (`word(key, vars)`). This file holds
    keys only, never a sentence. */
 import test from "node:test";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as shellModule from "../../../src/interface-shell/index.mjs";
 import { wordsOf } from "../../../src/interface-shell/index.mjs";
@@ -15,7 +15,7 @@ import { inWorld, bootAs, obligations } from "./world.mjs";
 
 /* the keys the module reads: the design's list for it (`words-reads.json`, DEC-258: this module's own declaration of what it
    reads), and the families it builds a key from */
-const KEYS = readWordsReads().modules["interface-shell"].reads;
+const KEYS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["interface-shell"].reads;
 const RAIL = ["home", "queue", "find", "add", "projects", "people", "settings"];
 const WEIGHTS = ["reversible", "reasoned", "terminal", "signed", "irreversible"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];

@@ -1,7 +1,7 @@
 /* case-account's words, read by key from the design stream's list (`docs/development/ux-substrate/screens/words.json`;
    DEC-194, R16): `WORD(key)` is the key's `en` exactly, and a key the list lacks throws, so the test fails; `HAS(key)`
    says whether the list holds it. */
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 
 /** One word of the list: its key and its `en`, and the fields this test does not read. @typedef {{readonly key: string, readonly en: string, readonly [field: string]: unknown}} Word */
 /** The list as this test reads it: its words, and the fields it does not read. @typedef {{readonly words: readonly Word[], readonly [field: string]: unknown}} WordsList */
@@ -19,7 +19,7 @@ function wordsList(v) {
 }
 
 /** @type {WordsList} */
-export const LIST = wordsList(readWordsFile());
+export const LIST = wordsList(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")));
 /** @type {Map<string, string>} */
 const BY_KEY = new Map(LIST.words.map((w) => [w.key, w.en]));
 

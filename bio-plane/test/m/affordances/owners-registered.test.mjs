@@ -7,11 +7,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { REGISTERED } from "./register-owners.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const { modules } = readModuleList();
+const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
 
 /** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
 const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };

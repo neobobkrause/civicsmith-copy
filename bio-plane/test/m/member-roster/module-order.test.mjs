@@ -8,7 +8,6 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { world } from "./fixture.mjs";
 import { MODULE_ORDER, moduleOrderFrom } from "../../../src/member-roster/index.mjs";
-import { readModuleList } from "../../../src/setup-words/build.mjs";
 
 /** @typedef {{id: string, layer: number, paths: string[]} & Object<string, unknown>} ModuleEntry one module as the file lists it */
 /** @typedef {{modules: ModuleEntry[]} & Object<string, unknown>} ModulesFile the parsed file */
@@ -29,7 +28,8 @@ const parseModules = (text) => {
   return file;
 };
 /** @returns {Promise<ModuleEntry[]>} */
-const modulesJson = async () => readModuleList().modules;
+const modulesJson = async () =>
+  parseModules(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
 
 /* A module's place: the module before it, itself, the module after it (undefined past either end). */
 /** @param {readonly (string | undefined)[]} list @param {string} id @returns {(string | undefined)[]} */
@@ -113,8 +113,7 @@ test("R61 R27 the modules tolerated as not yet built are exactly those the file 
 });
 
 test("R61 moduleOrderFrom answers the frozen ids of a parsed copy of the file, in its order: a module moved and one added take their new places and nothing else changes; MODULE_ORDER is its answer for the file itself", async () => {
-  /** @type {ModulesFile} */
-  const file = readModuleList();
+  const file = parseModules(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
   assert.deepEqual([...moduleOrderFrom(file)], [...MODULE_ORDER]);
   assert.ok(Object.isFrozen(moduleOrderFrom(file)));
   const ids = file.modules.map((m) => m.id);

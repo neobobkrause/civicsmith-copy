@@ -4,14 +4,14 @@
    change of the list's English reaches an answer with no edit here. Each test names its ids. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import WORDS_READS from "../../../../docs/development/ux-substrate/screens/words-reads.json" with { type: "json" };
 import { hasWord, word as WORD, localize } from "../../../src/setup-words/index.mjs";
 import { WORD_KEYS, say, keysRead } from "../../../src/retrieval/words.mjs";
 import { MEANING_READ_CHECKS, SELECTION_CHECKS, CAPTURE_TEXT_SKIPPED_SAYS } from "../../../src/retrieval/index.mjs";
 import { world, V } from "./fixture.mjs";
 
-/* The design stream's declaration, read through setup-words' reader. */
-const READS = readWordsReads().modules.retrieval.reads;
+/* The design stream's declaration, imported as JSON. */
+const READS = WORDS_READS.modules.retrieval.reads;
 
 test("R10, R16, R19, R20 (plan rule 6): the module's keys are the owner's declared list for retrieval, every one held by the word list; a key outside it is refused, a placeholder with no value is refused", () => {
   assert.deepEqual([...WORD_KEYS].sort(), [...READS].sort());

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, makePng, decodePng, sha, V } from "./fixture.mjs";
 import { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, WITHDRAW_REASON_MAX, obscuredKey } from "../../../src/case-carriage/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { migrateCaseCarriage } from "../../../src/case-carriage/schema.mjs";
 import * as SOURCES from "../../../src/sources/checks.mjs";
 import * as RECORD_CORE from "../../../src/record-core/checks.mjs";
@@ -156,8 +156,8 @@ test("R14 each refusal, in order, writes nothing and carries its C-141 row: MACH
 });
 
 test("R14 (T40; DEC-187 (3)) the four refusals' translations are words.json's photo.withdraw.refused.machine, .nomark, .already, .noreason (C-141.7–.10), read by key, replacing BOB's drafts; each answer carries its placeholders' fills: {photo} the photo named, {member} and {date} who withdrew it and when", async () => {
-  /* setup-words' list, through its reader (S5) */
-  const words = readWordsFile().words;
+  /* setup-words' list, read by path (S5, R2: waits on setup-words' reader of a word's protection) */
+  const words = /** @type {{words: {key?: unknown, en?: unknown, protected?: unknown}[]}} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"))).words;
   /** @param {string} k */
   const en = (k) => { const x = words.find((w) => w.key === k); assert.ok(x, `words.json holds ${k}`); return x; };
   for (const [code, key] of Object.entries(WITHDRAW_KEYS)) {

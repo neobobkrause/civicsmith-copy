@@ -5,9 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { wizardRegistration, screenFailures } from "../../../src/store-assembly/wizards.mjs";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { assembleStore, storage } from "./fixture.mjs";
 import { answersOf } from "../../../src/answers/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
@@ -41,13 +40,14 @@ test("R17: the suite fails when a required script fails, and only a required one
 
 /** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
+const registryFile = new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url);
 const OLD_IDS = ["queue", "record", "finder", "subjects", "progressions", "themes", "projects", "review", "members", "add", "bundle",
                  "inquiry", "project", "action", "published", "review-copy", "published-case", "basis-versions", "accept-ceremony",
                  "inquiry-stance", "ai-session"];
 
 test("R23 (T51; K3807): the one registry is wizard-scripts' `SCREEN_REGISTRY`, every screen `{id, name, purpose, acts, owed}`, its count read from the design's file, and the release suite's `screenFailures` is empty for it", () => {
   /** @type {unknown} the design's file, a list of screens or an object holding one under `screens` */
-  const file = JSON.parse(readDesignText("screens/registry.json"));
+  const file = JSON.parse(readFileSync(fileURLToPath(registryFile), "utf8"));
   const listed = isList(file) ? file : file && typeof file === "object" && "screens" in file && isList(file.screens) ? file.screens : undefined;
   assert.ok(listed, "the design's file holds a list of screens");
   assert.ok(SCREEN_REGISTRY.length >= 71 && SCREEN_REGISTRY.length <= listed.length, `${SCREEN_REGISTRY.length} screens of the file's ${listed.length}`);

@@ -4,13 +4,14 @@
    the key, so a change of the list's English reaches an answer with no edit here. Each test names its ids. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/extraction/words.mjs";
 import { REEXTRACT_CHECKS, EXTRACTION_CHECKS, TRANSCRIBE_WORDS, noSha } from "../../../src/extraction/index.mjs";
 import { WORD } from "./words.mjs";
 
-const READS = readWordsReads().modules.extraction.reads;
+const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+  .modules.extraction.reads;
 
 test("R47 R71 R75 (plan rule 6): the module's keys are the owner's declared list for extraction, every one held by the word list", () => {
   assert.deepEqual([...WORD_KEYS].sort(), [...READS].sort());

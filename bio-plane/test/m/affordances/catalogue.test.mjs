@@ -9,7 +9,8 @@
 import "./register-owners.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readDecisionsText } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as A from "../../../src/affordances.mjs";
 import * as G from "../../../src/op-grades/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -241,7 +242,7 @@ test("R5: inquirydivide carries DIVIDE_PROMPT, inquiryground GROUND_PROMPT, atte
    case-authoring's case document prints beside a self-attested capture (its R36). */
 import * as caseAuthoring from "../../../src/case-authoring/index.mjs";
 import * as sources from "../../../src/sources/index.mjs";
-const DECISIONS = () => readDecisionsText();
+const DECISIONS = () => readFileSync(fileURLToPath(new URL("../../../../docs/development/DECISIONS.md", import.meta.url)), "utf8");
 test("R28: SELF_ATTESTED_PROMPT is DEC-81 item 3's reader sentence, verbatim, and case-authoring's own string (R36)", () => {
   const dec = DECISIONS();
   const at = dec.indexOf("### DEC-81");
@@ -270,7 +271,7 @@ test("R29: CONSENT_PROMPT states that consent to publish is permanent for what i
 });
 
 test("R5: ATTEST_FENCE is DEC-39's wording verbatim, its two letters composed from the capture ceiling and the grade above it", () => {
-  const dec = readDecisionsText();
+  const dec = readFileSync(fileURLToPath(new URL("../../../../docs/development/DECISIONS.md", import.meta.url)), "utf8");
   const at = dec.indexOf("> **What co-attestation answers:**");
   assert.ok(at > 0, "DEC-39's wording is in DECISIONS.md");
   const lines = dec.slice(at).split("\n").map((l) => l.trimStart());

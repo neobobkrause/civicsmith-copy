@@ -3,10 +3,10 @@
    plan's read names its closing instant `closed.at` (R50; N966). Each has its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { seeded, opened, option, choose, V, ms, OFFICE, FIRST, present } from "./fixture.mjs";
 import { ACTION_PLAN_CHECKS, PLAN_WORDS } from "../../../src/action-plans/index.mjs";
 import { isObj, isList } from "../../../src/action-plans/values.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { Seeded } from "./fixture.mjs" */
 /** @import { Answer, PlanRead, OptionStarted, StartPreview, OptionStartArgs, Refusal, RelayedRefusal } from "../../../src/action-plans/index.mjs" */
 
@@ -25,7 +25,7 @@ const refused = (r) => (r.ok === false ? r : assert.fail(`not refused: ${JSON.st
 /** A preview the test expects answered, narrowed to the preview; it fails, naming the answer, where it was not.
  *  @param {Answer<OptionStarted | StartPreview> | null} r @returns {StartPreview} */
 const previewed = (r) => (r && r.ok === true && "preview" in r ? r : assert.fail(`no preview: ${JSON.stringify(r)}`));
-/* words.json, setup-words' file, through its reader (S5): its list of words. */
+/* words.json, setup-words' file, read by path (S5: it waits on setup-words' accessor): its list of words. */
 /** @param {unknown} file @returns {readonly unknown[]} */
 const wordsOf = (file) => {
   const words = isObj(file) ? file.words : undefined;
@@ -34,7 +34,7 @@ const wordsOf = (file) => {
 /** A word of words.json as an entry, its key to its English; none where it has no key. @param {unknown} w @returns {[string, unknown][]} */
 const entryOf = (w) => (isObj(w) && typeof w.key === "string" ? [[w.key, w.en]] : []);
 const WORDS = Object.fromEntries(
-  wordsOf(readWordsFile())
+  wordsOf(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))
     .flatMap(entryOf));
 /** The plan as bob reads it at `nowMs`, which the test expects read. @param {Seeded} w @param {number} [nowMs] */
 const read = (w, nowMs) => landed(w.ap.planRead({ id: w.PL, viewer: V("bob"), nowMs }));

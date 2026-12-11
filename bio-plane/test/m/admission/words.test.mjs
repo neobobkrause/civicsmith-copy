@@ -4,14 +4,15 @@
    module answers equals `word(key, vars)`, and holds no sentence's text. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { A, C, world, gate, refused, member, hex64 } from "./harness.mjs";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
-/* the design lane's list, through setup-words' reader (S5); its shape is setup-words', so it is read here unstated,
-   with no hand check of another module's data */
-const READS = readWordsReads().modules.admission.reads;
+/* the design lane's list, read by path until setup-words offers an accessor for it (S5); its shape is setup-words',
+   so it is read here unstated, with no hand check of another module's data */
+const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+  .modules.admission.reads;
 const SESSION_KEY = "refusal.DOOR_RATE_LIMITED.session";
 const ROW_CODES = Object.values(C).flatMap((rows) => Object.keys(rows));
 

@@ -6,7 +6,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { M, O, world, call, opCalls, refused, FORGED, at } from "./harness.mjs";
-import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 /** @import { CallReply, JsonObject, Named, Sendable, StoreCall } from "./harness.mjs" */
 /** @import { DoorReply } from "./record.mjs" */
 const D = await import("../../../src/store-door/dispatch.mjs");
@@ -17,6 +16,7 @@ const { instanceSetupOf } = await import("../../../src/setup.mjs");
 const { aiUseOf } = await import("../../../src/ai-use/index.mjs");
 const { wizardScriptsOf } = await import("../../../src/wizard-scripts/index.mjs");
 const CHECKS = await import("../../../src/answer-envelope/checks.mjs");
+const { word, hasWord, WORD_ROWS } = await import("../../../src/setup-words/index.mjs");
 
 const { OPS } = O;
 /* A stand-in handed where a provider states a kind the test cannot meet (the record store's door map is handed its

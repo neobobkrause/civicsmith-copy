@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import { T48_FAMILIES } from "../../../src/op-declarations/t48.mjs";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { M, O, world, call, opCalls, refused, FORGED, at, obj, listOf, str } from "./harness.mjs";
 /** @import { CallOptions, CallReply, HookContext, Json, Sendable, SendList, SendObject, StoreCall } from "./harness.mjs" */
@@ -307,7 +307,7 @@ test("R98 (controls): a `viewer` the caller sends in the query or the body is de
 
 /* ================================================================ R99 */
 
-const READS = readWordsReads()
+const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
   .modules["control-plane"].reads;
 
 test("R99 (T49; K3366; DEC-257, DEC-258; `setup-words` R11–R13): every key this module reads — the `reads` list for it in `words-reads.json` — is a word the list holds, and the module reads each one it draws", async () => {

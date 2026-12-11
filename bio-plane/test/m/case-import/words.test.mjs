@@ -11,7 +11,6 @@ import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/case-import/word
 import { CASE_IMPORT_CHECKS, STATEMENT, SOURCE_BAR, SOURCE_LENS, OWN_LENS, NO_OWN_BAR, LENS_LIMIT, LENS_UNDETERMINED,
          LENS_NOT_REWEIGHED, NOT_ACCEPTED_WHY, SOURCE_CALCULATION, GROUP_FIELDS_LABEL, GROUP_FIELDS_NONE, NO_MOVE_SEEN } from "../../../src/case-import/index.mjs";
 import { seeded, imp, caseFile, V, bytes, F1, F2, F3 } from "./fixture.mjs";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
 /** @import { ImportAnswer, Imported } from "../../../src/case-import/index.mjs" */
 
 /** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
@@ -31,7 +30,7 @@ const readsOf = (doc) => {
   return m.reads;
 };
 
-const READS = readsOf(readWordsReads());
+const READS = readsOf(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")));
 
 test("R14 R4 R19 R21 (plan rule 6): the module's keys are the owner's declared list for case-import, every one held by the word list", () => {
   /* the owner's list, which names R25's `caseimport.stake.unreadable` among its reads (K3727, DEC-323) */

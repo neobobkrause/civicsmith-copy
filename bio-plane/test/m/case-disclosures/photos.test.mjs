@@ -10,6 +10,7 @@
    R10) is the fixture's stand-in at its ruled interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { world, V, sha } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS, carriesBodyLines, PHOTO_NOT_COVERABLE_WORDS, PHOTO_UNCHECKED_WORDS, PHOTO_WORDS, PHOTO_STATES,
          photoRead } from "../../../src/case-disclosures/index.mjs";
@@ -17,7 +18,6 @@ import { OBSCURED_LABEL, PUBLISHED_LABEL, COPY_CLEANED_LABEL } from "../../../sr
 import { COVER_REFUSALS } from "../../../src/image-cover/index.mjs";
 import { CASE_DOCUMENT_FORMAT, materialBlockLines, materialsOf } from "../../../src/case-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
 /** @import { CaseDisclosures, Prepared, MemberRole, MaterialsRefusal } from "../../../src/case-disclosures/index.mjs" */
 /** @import { DisclosureCode } from "../../../src/case-disclosures/checks.mjs" */
@@ -39,7 +39,7 @@ const AT = "2026-09-28T01:00:00Z";
    module's declaration, never hand-listed) */
 const AREA_REFUSALS = ["AREA_MALFORMED", "AREA_OUTSIDE"];
 const FORMAT_REFUSALS = Object.keys(COVER_REFUSALS).filter((code) => !AREA_REFUSALS.includes(code));
-const WORDS = readWordsFile();
+const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
 /** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** words.json's entry for `key`, its words and whether they are protected, read member by member; the test holds it is there.

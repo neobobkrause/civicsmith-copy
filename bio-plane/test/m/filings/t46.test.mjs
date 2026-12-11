@@ -5,6 +5,7 @@
    the module's words compared with it by key. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { world, V, F, WHY, actionsWith } from "./fixture.mjs";
 import * as filingsModule from "../../../src/filings/index.mjs";
 import { FILINGS_CHECKS, keyed } from "../../../src/filings/index.mjs";
@@ -13,12 +14,11 @@ import { ACTION_HOLDS_CHECKS } from "../../../src/action-holds/checks.mjs";
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { PROFILE } from "./fixture.mjs";
-import { readWordsFile, readWordsReads } from "../../../src/setup-words/build.mjs";
 
-const WORDS = new Map(readWordsFile()
+const WORDS = new Map(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"))
   .words.map((w) => [w.key, w.en]));
 /* the keys this module reads that the design holds (words-reads.json: the module's own declaration), refusals aside */
-const READS = readWordsReads().modules.filings.reads;
+const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.filings.reads;
 /** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
  *  @param {unknown} v @param {string} [why] @returns {asserts v} */
 function ensure(v, why) { assert.ok(v, why); }

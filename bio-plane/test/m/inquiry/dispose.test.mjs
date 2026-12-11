@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, present, listIn, entries } from "./fixture.mjs";
 import { DISPOSITIONS, PROJECTS_DRAWING_MAX, INQUIRY_MACHINE, INQUIRY_DISPOSE_CHECKS, QUESTION_WORDS } from "../../../src/inquiry/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { notADisposition, DISPOSITIONS as PROGRESSION_DISPOSITIONS, PROGRESSION_CHECKS } from "../../../src/progressions/index.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 /** @import { Inquiry, ActRefusal, RegisterAnswer, DisposeArgs } from "../../../src/inquiry/index.mjs" */
@@ -133,7 +133,7 @@ test("R22 the whole set moves or none of it does: a refusal after the first memb
   assert.equal(present(w.fm(Q1), "current_state").current_state, "open");
 });
 
-const WORDS = readWordsFile();
+const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
 /** @param {string} key */
 const wordOf = (key) => (Array.isArray(WORDS) ? WORDS : WORDS.words ?? Object.values(WORDS)).find((x) => x && x.key === key)?.en;
 /** @param {World} w @param {string} P @param {string} by */

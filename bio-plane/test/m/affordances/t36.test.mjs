@@ -16,7 +16,6 @@ import * as G from "../../../src/op-grades/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { T51_DESIGN_OPS, T51_OWED_OPS, T51_LIST_ONLY_OPS as LIST_ONLY_OPS, T51_STANDIN_OPS, T51_STANDIN_HELP, T51_STANDARD_OPS } from "../../../src/affordances/act-help.mjs";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
 
 /** @import { Facts, StoreAnswer, UnreadList } from "../../../src/affordances.mjs" */
 
@@ -43,7 +42,7 @@ const readsOf = (list) => {
 /** A list as the language tells one, its members not yet read. @param {unknown} v @returns {v is UnreadList} */
 const isList = (v) => Array.isArray(v);
 /** @type {unknown} */
-const READS_FILE = readWordsReads();
+const READS_FILE = JSON.parse(readFileSync(new URL("words-reads.json", SCREENS), "utf8"));
 const READS = readsOf(READS_FILE);
 
 /* R65 (T50): the five acts whose ops were owed in T49 are held under their ops, read from the `owed_` words the list holds; no held key starts `owed_` */

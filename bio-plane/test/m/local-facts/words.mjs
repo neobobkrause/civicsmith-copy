@@ -1,9 +1,9 @@
 /* local-facts' words, read by key from the design stream's list (`docs/development/ux-substrate/screens/words.json`;
    DEC-194, R16): `WORD(key)` is the key's `en` exactly, and a key the list lacks throws, so the test fails; `HAS(key)`
    says whether the list holds it. */
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 
-const LIST = readWordsFile();
+const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
 const BY_KEY = new Map(LIST.words.map((w) => [w.key, w.en]));
 
 export const HAS = (key) => BY_KEY.has(key);

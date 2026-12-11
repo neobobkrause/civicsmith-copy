@@ -3,7 +3,7 @@
    fails the test. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { world, V, sha } from "./fixture.mjs";
 import { LOCAL_FACTS_CHECKS, LOCAL_FACTS_WORDS, localFactsOps } from "../../../src/local-facts/index.mjs";
 import { WORD, HAS } from "./words.mjs";
@@ -78,7 +78,7 @@ test("R16 every C-126 row takes its translation from words.json's refusal.<CODE>
   assert.deepEqual(Object.keys(LOCAL_FACTS_WORDS), CODES.map((c) => `refusal.${c}`));
   assert.ok(Object.isFrozen(LOCAL_FACTS_WORDS));
   /* and the module's own declaration of the keys it reads (words-reads.json, DEC-260) names the same sixteen */
-  const READS = readWordsReads().modules["local-facts"].reads;
+  const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["local-facts"].reads;
   assert.deepEqual(READS.filter((k) => k.startsWith("refusal.")).sort(), CODES.map((c) => `refusal.${c}`).sort());
   for (const code of CODES) {
     assert.equal(LOCAL_FACTS_WORDS[`refusal.${code}`], WORD(`refusal.${code}`), code);

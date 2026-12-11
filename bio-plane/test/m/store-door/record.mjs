@@ -8,7 +8,7 @@
    (`{module: {check, project}}`) registered beside it, and routes provenance's ops (`op=testify`) with
    provenance-routes' beside them. `go(path, method, body, headers)` asks the door. */
 import { DatabaseSync } from "node:sqlite";
-import { readModuleList } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import "./harness.mjs";
 import { dispatch, controlPlaneRoutes } from "../../../src/store-door/dispatch.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
@@ -143,7 +143,7 @@ function cursor(rows) {
    module's step at the rank `legacy-store`'s step had, after every module of layers 1-10 and before the first module of
    layer 11 in `build/modules.json` (N548), whatever this module's own place in that order. */
 export const STEP = "store-door";
-const LAYERS = readModuleList();
+const LAYERS = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
 export const MODULES = LAYERS.modules || LAYERS;
 export const FIRST_LATER = MODULES.find((m) => m.layer > 10 && m.id !== STEP).id;
 export const STEP_ORDER = Object.freeze((() => {

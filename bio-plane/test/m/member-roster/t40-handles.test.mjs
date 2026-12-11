@@ -6,10 +6,10 @@
    module at its interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { world, V } from "./fixture.mjs";
 import { Members, MEMBER_EXEMPT_TABLES } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 /** @import { World } from "./fixture.mjs" */
@@ -26,7 +26,7 @@ const isWordsFile = (v) => typeof v === "object" && v !== null && "words" in v &
 /** @returns {Promise<WordEntry[]>} */
 const wordsJson = async () => {
   /** @type {unknown} */
-  const file = readWordsFile();
+  const file = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
   if (!isWordsFile(file)) return assert.fail("the words file lists its words, each with a key and its English");
   return file.words;
 };

@@ -6,12 +6,13 @@
    this test. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readModuleList } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { seeded, MEMBER } from "./fixture.mjs";
 import { MODULE_ORDER } from "../../../src/membership/index.mjs";
 /** @import { ThreadedEvent } from '../../../src/progressions/index.mjs' */
 
-const modulesJson = async () => readModuleList().modules;
+const modulesJson = async () =>
+  JSON.parse(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
 
 test("R41: the layer 5–8 listeners of the re-pinned order, and scheduler, are told in MODULE_ORDER; each answer unchanged", async () => {
   const file = await modulesJson();

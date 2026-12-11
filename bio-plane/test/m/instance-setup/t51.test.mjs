@@ -12,7 +12,6 @@ import { word, localize, hasWord } from "../../../src/setup-words/index.mjs";
 import { HOSTING_CONTROL, FORGOT_HELP, HOSTING_RECOVERY_DEPLOYER, HOSTING_RECOVERY_DEPLOYER_KEY } from "../../../src/setup-fleet.mjs";
 import { NS_RELEASE_NOTICE, releaseNoticeStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { InstanceSetup, BootstrapEnv } from "../../../src/setup.mjs" */
 /** @import { TestProviders, TestStorage } from "./fixture.mjs" */
@@ -186,7 +185,7 @@ const R96_KEYS = [
 test("R96 each of the thirty instance-setup.* keys the parts name is a row of the word list, and the module's source names no key the design's reads list for it lacks (control: the same reading finds an unlisted key)", () => {
   assert.equal(R96_KEYS.length, 30);
   for (const k of R96_KEYS) assert.equal(hasWord(k), true, k);
-  const reads = readWordsReads().modules["instance-setup"].reads;
+  const reads = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["instance-setup"].reads;
   /** @param {string} text */
   const named = (text) => [...text.matchAll(/\bword\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
   const mine = ["setup.mjs", "setup-fleet.mjs", "livefire.mjs"].flatMap((f) => named(readFileSync(new URL(`../../../src/${f}`, import.meta.url), "utf8")));

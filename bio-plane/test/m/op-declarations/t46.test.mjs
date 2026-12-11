@@ -7,7 +7,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readDesignText } from "../../../src/setup-words/build.mjs";
 import * as O from "../../../src/op-declarations/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
 import { explained } from "./help.mjs";
@@ -128,12 +127,13 @@ const SENT = "member:sentinel-46";
 /** @param {OpsMap} mapFn @param {string} op @param {Where} [where] @returns {Promise<boolean>} */
 const reaches = async (mapFn, op, where) => JSON.stringify(await drive(mapFn, op, where)).includes(SENT);
 
+const ROOT = new URL("../../../../", import.meta.url);
 /** @type {unknown} the registry as PR #28 merged it, kept in the tests' fixtures */
 const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
 assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
 const registry = registryRead;
 /** @type {unknown} the design's library */
-const libraryRead = JSON.parse(readDesignText("screens/library.json"));
+const libraryRead = JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8"));
 assert.ok(isLibrary(libraryRead), "the library's scripts, versions and steps");
 const library = libraryRead;
 const regActs = registry.screens.flatMap((s) => s.acts);

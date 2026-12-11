@@ -3,7 +3,7 @@
    Every test drives `entities` at its interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { FORUM_KINDS, FORUM_ENTITY_KINDS, ENTITY_KINDS, ALIASES_LIMIT_DEFAULT, ALIASES_LIMIT_MAX, LABELS_IDS_MAX, WORD_KEYS,
          IDSPACE_CHECKS, ENTITY_CHECKS, entitiesOps, noSuchEntity, noEntity, notAProceeding } from "../../../src/entities/index.mjs";
@@ -421,7 +421,7 @@ const listOf = (v) => (Array.isArray(v) ? v : null);
 /** The `reads` list words-reads.json holds for entities, as it is written there. @returns {Promise<unknown[]>} */
 const reads = async () => {
   /** @type {unknown} */
-  const doc = readWordsReads();
+  const doc = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"));
   const modules = typeof doc === "object" && doc !== null && "modules" in doc ? doc.modules : null;
   const entities = typeof modules === "object" && modules !== null && "entities" in modules ? modules.entities : null;
   const list = listOf(typeof entities === "object" && entities !== null && "reads" in entities ? entities.reads : null);

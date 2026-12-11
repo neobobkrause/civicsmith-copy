@@ -3,10 +3,10 @@
    `formerly`) and the doors' settings and history for administrators (R54). Each id is tested here explicitly, with a
    negative control (K874: older tests name some of these ids already). Every test drives the module at its interface. */
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { notAnAdmin, MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
@@ -16,7 +16,8 @@ import { MACHINE_CLASS_PREFIX, sha256HexSync } from "../../../src/record-grammar
 /** @typedef {{ok: true, websiteKey: DoorView, joinLink: DoorView}} Doors joinDoors' answer to an administrator */
 
 /* T49 (N1075, K3269): the sentence is `words.json`'s `refusal.HANDLE_FIXED`, read by key. */
-const WORDS = readWordsFile();
+/** @typedef {{key: string, en: string}} WordRow one row of words.json */
+const WORDS = /** @type {{words: WordRow[]}} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")));
 const FIXED = WORDS.words.find((x) => x.key === "refusal.HANDLE_FIXED")?.en;
 
 /* The founder, `second` (an administrator), ann and bob active, cal invited. */

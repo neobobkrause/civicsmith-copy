@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
+import { readFileSync } from "node:fs";
 import { world, plane, newKey, signCase, cleanCase, fmText, CASE_BODY, V, NOW, sha } from "./fixture.mjs";
 import { caseRatifyOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines, rowOf } from "../../../src/ratification/index.mjs";
@@ -15,7 +16,6 @@ import { rowOf as publicationRowOf } from "../../../src/publication/checks.mjs";
 import { materialsLines } from "../../../src/case-grammar/index.mjs";
 import { publishScheduleOf } from "../../../src/publish-schedule/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { CaseDocumentFacts, CaseCommit, MemberStop } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FixtureRow, PlaneReply } from "./fixture.mjs" */
@@ -35,9 +35,10 @@ const present = (v) => { assert.ok(v !== undefined && v !== null, "the value rea
 /** A commit's answer the test requires to be refused: its refusal, or the test fails here.
  *  @param {CaseCommit} c */
 const commitRefused = (c) => { const r = present(c); if (r.ok) return assert.fail(`expected a refusal: ${JSON.stringify(r)}`); return r; };
+/** The design stream's words file, as this test reads it. @typedef {{words: {key: string, en: string}[]}} WordsFile */
 
 /* DEC-187 (4): the words C-122.6 answers after signing, read by key from the design stream's `words.json` */
-const WORDS = readWordsFile();
+const WORDS = /** @type {WordsFile} the design stream's words, read by key */ (JSON.parse(String(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url)))));
 const SIGNED_WORDS = (WORDS.words.find((x) => x.key === "photo.refused.changed.signed") ?? assert.fail("words.json holds the key")).en;
 
 const Q1 = "INQ-2026-0001-first", CASE = "CASE-2026-0001", PHOTO = "INFO-2026-0020-photo";

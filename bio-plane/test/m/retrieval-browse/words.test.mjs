@@ -5,7 +5,7 @@
    here. Each test names its ids. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { hasWord, word as WORD } from "../../../src/setup-words/index.mjs";
 import { WORD_KEYS, say, keysRead } from "../../../src/retrieval-browse/words.mjs";
 import { RECORDED_NONE_REGISTERED, FIND_MATCHERS, matchDates, extentOfSource } from "../../../src/retrieval-browse/index.mjs";
@@ -15,7 +15,9 @@ import { namingInRefused } from "../entities/fixtures.mjs";
 /** @import { FindAnswer, FindFound } from '../../../src/retrieval-browse/find.mjs' */
 /** @import { KindAnswer, MatcherSet } from '../../../src/retrieval-browse/findin.mjs' */
 
-const READS = readWordsReads().modules["retrieval-browse"].reads;
+const READS = (/** @type {{modules: {"retrieval-browse": {reads: string[]}}}} the test's reading of words-reads.json */
+  (JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))))
+  .modules["retrieval-browse"].reads;
 /** @param {number} n */
 const para = (n) => ({ kind: "doc-para", para: n });
 /** The value, or a throw where there is none. @template T @param {T | undefined} v @returns {T} */

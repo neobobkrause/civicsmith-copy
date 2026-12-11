@@ -4,7 +4,7 @@
    module's interface: the rows as exported, and each refusal as the acts answer it, beside its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { seeded, file, prepare, post, filed, refused, V, CASE, OUTCOME } from "./fixture.mjs";
 import { DOCKET_CHECKS, DOCKET_WORDS } from "../../../src/docket/index.mjs";
 /** @import { DocketPublic, FileAnswer, MarksAnswer, Posted, PrepareAnswer, PressureAnswer } from "../../../src/docket/index.mjs" */
@@ -23,7 +23,8 @@ function wordRows(doc) {
 }
 
 const A = V("alice");
-const WORDS = wordRows(readWordsFile());
+const WORDS = wordRows(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8")));
 /** words.json's English for a key. @param {string} key @returns {unknown} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);

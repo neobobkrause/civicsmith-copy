@@ -8,6 +8,7 @@
    fixture's stand-in at its ruled interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { world, V, sha } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS, DOCUMENT_WORDS, DOCUMENT_STATES, documentRead } from "../../../src/case-disclosures/index.mjs";
 import { COPY_CLEANED_LABEL, OBSCURED_LABEL } from "../../../src/case-carriage/index.mjs";
@@ -16,7 +17,6 @@ import { CASE_DOCUMENT_FORMAT, materialBlockLines, materialsOf } from "../../../
 import { word } from "../../../src/setup-words/index.mjs";
 import { copyReadStates } from "../case-carriage/fixtures.mjs";
 import { encryptedRefusal } from "../doc-clean/fixtures.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
 /** @import { CaseDisclosures, Prepared, MemberRole, MaterialsRefusal } from "../../../src/case-disclosures/index.mjs" */
 /** @import { DisclosureCode } from "../../../src/case-disclosures/checks.mjs" */
@@ -33,7 +33,7 @@ const AT = "2026-09-28T01:00:00Z";
 /* doc-clean's refusals by name (its R3), as case-carriage R16 relays them in `refused.code`: every code its own table
    declares (K3268: assembled from the module's declaration, never hand-listed) */
 const CLEAN_REFUSALS = Object.keys(DOC_CLEAN_REFUSALS);
-const WORDS = readWordsFile();
+const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
 /** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** words.json's entry for `key`, its words and whether they are protected, read member by member; the test holds it is there.

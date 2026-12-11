@@ -11,10 +11,10 @@ import * as DISCLOSURES from "../../../src/case-disclosures/index.mjs";
 import { caseDocumentBlocks, unnamedSourceStatement, sourceStatement } from "../../../src/publication/index.mjs";
 import { ARCHIVE_VIA, ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
+import { readFileSync } from "node:fs";
 import { localize, word as listed } from "../../../src/setup-words/index.mjs";
 import { preflightRefusal } from "../ratification/fixtures.mjs";
 import { membersOf, itemsOf } from "./read.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
 /** @import { World, WorldOptions, PublishAnswer } from "./fixture.mjs" */
 /** @import { DisclosureCode } from "../../../src/case-disclosures/checks.mjs" */
@@ -22,7 +22,7 @@ import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { BasisEvent } from "../../../src/reevaluation/index.mjs" */
 
 /* words.json's words, read by key (K2220). */
-const WORDS = readWordsFile();
+const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
 /** @param {string} key */
 const word = (key) => membersOf(itemsOf(membersOf(WORDS).words).find((x) => membersOf(x).key === key)).en;
 

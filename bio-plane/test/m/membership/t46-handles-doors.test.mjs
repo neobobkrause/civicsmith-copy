@@ -3,7 +3,7 @@
    `formerly`) and the doors' settings and history for administrators (R130). Each id is tested here explicitly, with a
    negative control (K874: older tests name some of these ids already). Every test drives the module at its interface. */
 import { test } from "node:test";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { world, V, realWorld } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
@@ -17,7 +17,8 @@ const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WH
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
 /* T49 (N1075, K3269): the sentence is `words.json`'s `refusal.HANDLE_FIXED`, read by key. */
-const FIXED = readWordsFile().words.find((x) => x.key === "refusal.HANDLE_FIXED").en;
+const FIXED = (await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")
+  .then((t) => JSON.parse(t).words)).find((x) => x.key === "refusal.HANDLE_FIXED").en;
 
 /* The founder, `second` (an administrator), ann and bob active, cal invited. */
 async function group() {

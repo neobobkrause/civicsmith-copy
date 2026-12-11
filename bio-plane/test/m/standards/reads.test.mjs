@@ -2,7 +2,7 @@
    order (R29) and the tables' declarations (R14, R16) — T33-31. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readModuleList } from "../../../src/setup-words/build.mjs";
+import { readFileSync } from "node:fs";
 import { seeded, world, V, MACHINE, REASON } from "./fixture.mjs";
 import { STANDARDS_TABLES, CONNECTION_KINDS, CONNECTION_OWNER, IN_FORCE_METHOD, connectionOwnerOf, standardsOps }
   from "../../../src/standards/index.mjs";
@@ -253,7 +253,7 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
 });
 
 test("R29 the move to layer 5 changes no answer: with a promotion step, a projection and a committed listener registered for every module of layers 5–8, a standard's promotion answers the same with the same checks, and the steps run in membership's MODULE_ORDER, standards' own check in its place among them", async () => {
-  const modules = readModuleList().modules;
+  const modules = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
   const layer58 = modules.filter(/** @param {{readonly layer: number, readonly id: string}} m */ (m) => m.layer >= 5 && m.layer <= 8 && m.id !== "standards").map(/** @param {{readonly id: string}} m */ (m) => m.id);
   assert.ok(layer58.length > 40);
   /** @template T @param {{readonly passage: (name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => {readonly contentId: unknown}, readonly declare: (fields?: Fields) => T}} w @returns {T} */

@@ -7,7 +7,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readDesignText } from "../../../src/setup-words/build.mjs";
 import * as O from "../../../src/op-declarations/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
 import { explained } from "./help.mjs";
@@ -114,6 +113,7 @@ const drive = async (mapFn, op, { query = {}, body = {} } = {}) => {
 };
 const SENT = "member:sentinel-34";
 
+const ROOT = new URL("../../../../", import.meta.url);
 /** @type {unknown} the registry at PR #33's head, kept in the tests' fixtures */
 const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
 assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
@@ -469,7 +469,7 @@ test("R27 (T35; N701, K1869 (3); T37, its T35 and T36 sentences retired): DEC-14
   const UNSERVED_OWED = ["subscriptionsignin", "translationadopt", "translationconfirm", "translationdraft"];
   for (const op of [...SERVED, ...UNSERVED_OWED]) assert.ok(Object.hasOwn(OPS, op) && both(op), op);
   for (const op of [...SERVED, ...UNSERVED_OWED]) assert.ok(!Object.hasOwn(OP_ALIASES, op) && !Object.values(OP_ALIASES).includes(op), op);
-  const lib = JSON.stringify(JSON.parse(readDesignText("screens/library.json")));
+  const lib = JSON.stringify(JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8")));
   const owed = [...new Set([...lib.matchAll(/owed:([a-z]+)/g)].map((m) => m[1]))];
   /* the library file as PR #14 left it also marks two acts owed by later rulings, each declared under its own name:
      `aikeepaway` (DEC-172; R33) and `obscuremark` (DEC-180; R38); as PR #19 left it (T41; DEC-188), two more, R41's

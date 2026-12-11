@@ -5,7 +5,7 @@
    of this module drives is named in ELSEWHERE with that file, and the union must be the whole list. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { fresh, bucket, receipt, register, H } from "./fixture.mjs";
 import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
 import { WITHHELD_QUESTION } from "../../../src/capture/index.mjs";
@@ -20,7 +20,8 @@ const present = (v) => { assert.ok(v !== undefined); return v; };
 const heldOf = (r) => { assert.ok(r.ok); return r.held; };
 /** @param {string} key */
 const raw = (key) => present(WORD_ROWS.find((r) => r[0] === key))[1];
-const reads = async () => readWordsReads().modules.capture;
+const reads = async () => JSON.parse(await readFile(
+  new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.capture;
 /** @type {Set<string>} */
 const asserted = new Set();
 /** @param {unknown} actual @param {string} key @param {Readonly<Record<string, unknown>>} [vars] */

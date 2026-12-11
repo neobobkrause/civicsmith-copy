@@ -4,12 +4,12 @@
    `word(key, vars)`; the keys are the `reads` list for it in `words-reads.json`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { world } from "./fixture.mjs";
 import { Members, WORD_KEYS, notAnAdmin, noSuchMember, listenerRefusal } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS, CUSTODIAL_CHECKS, MEMBER_ID_CHECKS } = MEMBER_ROSTER_ROWS;
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { rowKey, rowWord, keyed, SENTENCE_KEYS } from "../../../src/member-roster/words.mjs";
 /** @import { NotAnAdmin, NoSuchMember, Refusal, ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
@@ -27,7 +27,8 @@ const raw = (key) => {
 /* DEC-345 split the list: the keys are this module's own `reads` entry (R70: "the reads list for it"); the note that says
    which existing words govern stays on `membership`'s entry, where the split left it. */
 const reads = async () => {
-  const modules = readWordsReads().modules;
+  const modules = JSON.parse(await readFile(
+    new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules;
   return { reads: modules["member-roster"].reads, note: modules.membership.note };
 };
 

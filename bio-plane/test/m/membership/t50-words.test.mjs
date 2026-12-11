@@ -4,7 +4,7 @@
    `word(key, vars)`; the keys are the `reads` list for it in `words-reads.json`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWordsReads } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 import { world, V } from "./fixture.mjs";
 import * as membership from "../../../src/membership/index.mjs";
 import { Membership, WORD_KEYS, MEMBERSHIP_CHECKS, CUSTODIAL_CHECKS, MEMBER_ID_CHECKS, PROJECT_AUTHORITY_CHECKS,
@@ -29,7 +29,8 @@ const rawText = (key, method) => {
   if (typeof en !== "string") throw new TypeError(`Cannot read properties of ${en} (reading '${method}')`);
   return en;
 };
-const reads = async () => readWordsReads().modules.membership;
+const reads = async () => JSON.parse(await readFile(
+  new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.membership;
 
 test("R151 every key the module reads is held by setup-words (hasWord), each once; none is empty", () => {
   assert.ok(Object.isFrozen(WORD_KEYS));

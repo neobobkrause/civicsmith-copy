@@ -3,11 +3,11 @@
    findings name first (R9). R3's re-pointing to `case-inputs` and R8 are in `open.test.mjs`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { world, M, MACHINE, INQ, INQ2, INQ3, INFO, RFC, leg } from "./fixture.mjs";
 import { ACTION_REPLY_CHECKS } from "../../../src/action-replies/index.mjs";
 /** @import { Claim, Laid, Proposed, ReplyRefusal } from '../../../src/action-replies/index.mjs' */
 import { word } from "../../../src/setup-words/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
 /** The `en` of words.json's first word whose key is `key`, read member by member from the parsed file.
  *  @param {unknown} doc @param {string} key @returns {string | undefined} */
@@ -20,7 +20,8 @@ function sentenceOf(doc, key) {
   return x && typeof x === "object" && "en" in x && typeof x.en === "string" ? x.en : undefined;
 }
 const KEY = "refusal.BEARING_REFUSED";
-const SENTENCE = sentenceOf(readWordsFile(), KEY);
+const SENTENCE = sentenceOf(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8")), KEY);
 
 /* A request for comment putting two inquiries and resting on a document, sent, then answered. */
 function answered() {

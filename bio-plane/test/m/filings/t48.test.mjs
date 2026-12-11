@@ -7,7 +7,6 @@ import { world, V, MACHINE, DOC } from "./fixture.mjs";
 import * as filingsModule from "../../../src/filings/index.mjs";
 import { FILINGS_CHECKS } from "../../../src/filings/index.mjs";
 import { RFC_QUOTING_SENTENCE, rfcQuotingRefusal } from "../../../src/filing-templates/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
 /** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
  *  @param {unknown} v @param {string} [why] @returns {asserts v} */
@@ -66,7 +65,7 @@ test("R57 R40 controls: a text for another kind of action is never asked the sen
 
 test("R51 (N1053) NOT_A_PARTNER's translation is words.json's refusal.NOT_A_PARTNER in DEC-221's spelling, read by key and answered with it", async () => {
   const x = world();
-  const words = readWordsFile()
+  const words = JSON.parse((await import("node:fs")).readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"))
     .words.find((w) => w.key === "refusal.NOT_A_PARTNER").en;
   assert.match(words, /organization/);
   assert.deepEqual([FILINGS_CHECKS.NOT_A_PARTNER.check, FILINGS_CHECKS.NOT_A_PARTNER.translation], ["C-115.48", words]);

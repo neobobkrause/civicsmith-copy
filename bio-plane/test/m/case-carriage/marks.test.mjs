@@ -8,15 +8,16 @@ import { world, makePng, decodePng, sha, V, NOW } from "./fixture.mjs";
 import { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LABEL, MARK_AREAS_MAX, STAFF_REASON_MAX, CASE_CARRIAGE_MARK_TABLES, caseCarriageOps,
          obscuredKey } from "../../../src/case-carriage/index.mjs";
 import { COVER_MAX_BYTES } from "../../../src/image-cover/index.mjs";
-import { readWordsFile } from "../../../src/setup-words/build.mjs";
+import { readFile } from "node:fs/promises";
 /** @import { MarkArgs, PhotoMarksArgs } from "../../../src/case-carriage/index.mjs" */
 /** @import { DecodedPng } from "./fixture.mjs" */
 /** @import { Row } from "../provenance/fixture.mjs" */
 /** A test world. @typedef {ReturnType<typeof world>} World */
 
 /* The design stream's words file (DEC-179), read whole: what this module reads by key (R11, R14). */
-/* setup-words' list, through its reader (S5) */
-const WORDS = async () => readWordsFile().words;
+/* setup-words' list, read by path (S5, R2: waits on setup-words' reader of a word's protection) */
+const WORDS = async () =>
+  /** @type {{words: {key?: unknown, en?: unknown, protected?: unknown}[]}} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"))).words;
 /* C-141's rows, each read by its code */
 const CHECKS = new Map(Object.entries(CASE_CARRIAGE_CHECKS));
 const ADA = V("ada");   // an active administrator, as the founder neither invited nor joined to the hidden project (D54)
