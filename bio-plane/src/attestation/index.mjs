@@ -174,8 +174,10 @@ export { ATTESTATION_SCHEMA, ATTESTATION_TABLES, ATTESTATION_EXEMPT, migrateAtte
  *   | {ok: false, reason: "BAD_SHA", detail: string}} AttestationsAnswer
  */
 /**
- * R7: what this module asks of `provenance`: the capture's home (its R4), or null when none.
- * @typedef {{homeOf: (captureSha: string) => {readonly bundleId: string} | null}} ProvenanceSeam
+ * R7: what this module asks of `provenance`: the capture's home (its R4), or null when none. A seam without `homeOf`
+ * (a register a caller hands in that does not answer homes) is taken; `attestationsOf` then answers that the home's
+ * register cannot be read.
+ * @typedef {{homeOf?: (captureSha: string) => {readonly bundleId: string} | null}} ProvenanceSeam
  */
 /** R4, R5, R10: the storage this module's tables are in. @typedef {RecordStorage & {sql: SqlHandle}} AttestationStorage */
 /**
@@ -535,12 +537,15 @@ export class Attestation {
      each naming its bundle and path, and why the answer is undetermined, when it is. Reads only; never throws. */
   /** @param {string} s @returns {RecordedFor} */
   #recordedFor(s) {
-    const home = this.#provenance.homeOf(s);
+    const PATH = "data/provenance.json";
+    const seam = this.#provenance;
+    if (typeof seam.homeOf !== "function")
+      return { registered: false, entries: [], attestations: [], why: word("attestation.home_cannot_read", { path: String(PATH) }) };
+    const home = seam.homeOf(s);
     /** @param {string} why @returns {RecordedFor} */
     const none = (why) => ({ registered: !!home, entries: [], attestations: [], why });
     if (!home)
       return none(word("attestation.register_row_names"));
-    const PATH = "data/provenance.json";
     const f = this.#record.readFile(home.bundleId, PATH);
     if (!f) return none(word("attestation.home_carries", { bundle_id: String(home.bundleId), path: String(PATH) }));
     if (!("text" in f) || typeof f.text !== "string") return none(word("attestation.home_held_blob", { path: String(PATH) }));
@@ -725,7 +730,12 @@ export function attestationOf(host, deps) {
     /** @type {AttestationDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
-    const provenance = d.provenance || provenanceOf(host, { record });
+    /** @type {*} the host handed to provenance, left unstated: `provenanceOf` takes a host with a storage whose `sql` is its
+        `Sql`, where this module takes record-core's host (a bare storage among it, which a caller hands only with its own
+        provenance) and record-core's `SqlHandle` (whose rows end `void`, where provenance states `undefined`); it waits on
+        provenance's `Sql` taking record-core's `SqlHandle` */
+    const provenanceHost = host;
+    const provenance = d.provenance || provenanceOf(provenanceHost, { record });
     /* The host is a Durable Object's state (`{storage}`) or that storage itself, as record-core takes it; this module's
        own tables (R10) live in its SqlStorage, which the reader has no description of, read here as this module's channel. */
     const storage = d.storage || /** @type {AttestationStorage} */ (host.storage ? host.storage : host);

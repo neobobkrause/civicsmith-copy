@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world, sha, evidence, provDoc, infoMd, granted, net, resp, pkcs8, attestRead, signRead, attestationsRead } from "./fixture.mjs";
-import { attest, attestStatus, instanceStatement, ATTEST_CHECKS } from "../../../src/attestation/index.mjs";
+import { attest, attestStatus, instanceStatement, attestationOf, ATTEST_CHECKS } from "../../../src/attestation/index.mjs";
 import { TSA_ENDPOINTS, ARCHIVE_SAVE_BASE, ARCHIVE_SERVICE } from "../../../src/tsa.mjs";
 import { PROVENANCE_ACT_CHECKS } from "../../../src/provenance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -248,4 +248,17 @@ test("R7: attestationsOf reads every attestation the capture's register entry re
     w.att.attestationsOf(a.sha);
     assert.deepEqual(w.snapshot(), before);
   } finally { globalThis.fetch = real; }
+});
+
+test("R7: a provenance seam that answers no homes leaves attestationsOf undetermined, the home's register unread, and never throws", async () => {
+  const w = world();
+  const a = w.cap("a");
+  assert.equal(w.promoteInfo("INFO-2026-0001-x", { captures: [a], docs: [provDoc(a)] }).ok, true);
+  /* A register a caller hands in without `homeOf` (as capture's callers' stand-ins are), over the same storage and record. */
+  const seamless = attestationOf({ storage: w.st }, { record: w.record, provenance: {} });
+  const r = attestationsRead(seamless.attestationsOf(a.sha));
+  assert.deepEqual([r.ok, r.registered, r.attestations], [true, false, []]);
+  assert.equal(r.undetermined, word("attestation.home_cannot_read", { path: "data/provenance.json" }));
+  /* The digest is still checked first. */
+  assert.equal(attestationsRead(seamless.attestationsOf("nope")).reason, "BAD_SHA");
 });
