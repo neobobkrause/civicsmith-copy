@@ -44,7 +44,7 @@ import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { checkAnchor, checkConfidence } from "../../bio-plane/src/textchain.mjs";
 import { BASIS_GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 import { discoverMembers, verifyStatic } from "../../bio-plane/scripts/fleet-bundle.mjs";
-/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, EngineRead, EngineRegion } from '../src/member.mjs' */
+/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, EngineRead, EngineRegion, PageRenderer, PictureRenderer } from '../src/member.mjs' */
 /** @import { WireReading, WirePage, FrameMeta, Legibility } from '../src/contract.mjs' */
 /** @import { PngRefusal } from '../src/pngsamples.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
@@ -312,10 +312,6 @@ function stubEngine({ regions = [], check = null, frame = null, boxCount, words,
  * `length` of the one and `size` of the other.
  * @typedef {Uint8Array | ArrayBuffer | PageSource} RenderInput
  */
-/** The page renderer as `makeMember` states it (pdf-pixels' `renderPageToPixels`).
- *  @typedef {typeof renderPageToPixels} PageRenderer */
-/** The picture renderer as `makeMember` states it (pdf-pixels' `renderPictureToPixels`).
- *  @typedef {typeof realRenderPicture} PictureRenderer */
 /** One call a stand-in renderer recorded: the page, the options and the capture's length.
  *  @typedef {{ page: number, opts: RenderOpts | undefined, bytes: number | undefined }} RenderCall */
 /** A stand-in page renderer and a stand-in picture renderer, each with the calls it recorded.
@@ -338,11 +334,14 @@ function stubRender(answer) {
   r.calls = /** @type {RenderCall[]} */ ([]);
   return r;
 }
+/** Any answer a stand-in renderer may give: pdf-pixels' own kinds, or a value outside them that the member must judge
+ *  itself (R7.2, R28).
+ *  @typedef {Readonly<{ ok: boolean, [member: string]: unknown }> | null} AnyRenderAnswer */
 /** A stand-in page renderer (pdf-pixels' `renderPageToPixels`), answering `answer` (a function of the call, or a value).
- *  @param {PageRendered | Refusal | StubAnswerOf<PageRendered | Refusal>} answer @returns {PageStub} */
+ *  @param {AnyRenderAnswer | StubAnswerOf<AnyRenderAnswer>} answer @returns {PageStub} */
 const stubPage = (answer) => stubRender(typeof answer === "function" ? answer : () => answer);
 /** A stand-in picture renderer (pdf-pixels' `renderPictureToPixels`), answering `answer` (a function of the call, or a value).
- *  @param {PictureRendered | Refusal | StubAnswerOf<PictureRendered | Refusal>} answer @returns {PictureStub} */
+ *  @param {AnyRenderAnswer | StubAnswerOf<AnyRenderAnswer>} answer @returns {PictureStub} */
 const stubPicture = (answer) => stubRender(typeof answer === "function" ? answer : () => answer);
 /** pdf-pixels' refusal for `reason` as its renderers state one: the reason, its own text, and the evidence.
  *  @param {RefusalReason} reason @param {Readonly<Record<string, unknown>>} [detail] @returns {Refusal} */
@@ -1491,7 +1490,7 @@ console.log("\n--- A19 · R28: a top-level guard — whatever throws inside a ca
   const cases = [
     ["the page renderer throws", { render: throwing(new RangeError("page renderer blew")) }, DOC, "render", "RangeError"],
     ["the picture renderer throws", { renderPicture: throwing(new TypeError("picture renderer blew")), doc: JPG }, JPG, "render", "TypeError"],
-    ["the renderer answers bytes the PNG reader cannot take at all", { render: stubPage(pngPage(12345n, 4, 3)) }, DOC, "png", "TypeError"],
+    ["the renderer answers bytes the PNG reader cannot take at all", { render: stubPage({ ...pngPage(new Uint8Array(0), 4, 3), bytes: 12345n }) }, DOC, "png", "TypeError"],
     ["the engine's check throws", { engine: (() => { const e = stubEngine(); e.check = () => { throw new Error("check blew"); }; return e; })() }, DOC, "engine_check", "Error"],
   ];
   for (const [label, opts, doc, stage, name] of cases) {
