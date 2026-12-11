@@ -7,11 +7,13 @@ import { boot, ok, refusedIn } from "../interface-shell/harness.mjs";
 import { open, storeWorld, SCREENS, main, actsIn, button, fill, press, rawKeys, inquiryMd, INQUIRY_REFS, LEGS, says, section, word, P, Q } from "./fixtures.mjs";
 import { importedNamed, citeimportedRefusalAnswer } from "../case-import/fixtures.mjs";
 import { V, F1, F2 } from "../case-import/fixture.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const at = "/app/question/" + Q;
 /* another team's case, imported by the real `case-import` (its published `importedNamed`) and its first finding accepted by the module's own act:
  * the page is shown the answers of `importedcases` and `importedcase` as that module gives them. `NOT_ACCEPTED` is the same import with nothing accepted. */
 const TITLES = { [F1]: "Rent was paid late in nine of twelve months", [F2]: "The deposit was never returned" };
+/** @param {boolean} accepting */
 async function importedAccepting(accepting) {
   const x = await importedNamed({ titles: TITLES });
   if (accepting) {
@@ -24,7 +26,10 @@ const HELD = await importedAccepting(true);
 const NOT_ACCEPTED = await importedAccepting(false);
 const IMP = HELD.import;
 const EDITION = HELD.list.imports[0].latest_edition;
-const REF1 = HELD.one.edition.findings.find((x) => x.finding === F1).ref;
+assert.ok(HELD.one.ok === true, "case-import's answer is the imported case");
+const FINDING1 = HELD.one.edition.findings.find((x) => x.finding === F1);
+assert.ok(FINDING1 && FINDING1.ref, "the accepted finding is in the edition, with its ref");
+const REF1 = FINDING1.ref;
 const IMPORTS = ok(HELD.list);
 const IMPORTED = ok(HELD.one);
 const withImports = (o = {}) => ({ plane: { importedcases: IMPORTS, importedcase: IMPORTED, ...(o.plane || {}) }, ...(o.images ? { images: o.images } : {}) });
@@ -36,14 +41,17 @@ const worldOf = async ({ accept = true } = {}) => {
   const doc = (await world.recipes.hold(ann, "Policy memo", "The Director shall repair each reported pothole within seven days.", project)).bundle;
   const imp = await world.recipes.imported(ann, { accept, title: TITLES[F1] });
   const question = async (title = "Seven days") => (await world.recipes.question(ann, project, { title, text: "Is the city repairing reported potholes within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
-  const pageOf = async (id, o = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+  const pageOf = async (/** @type {string} */ id, o = {}) => {
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
   return { world, ann, project, doc, imp, question, pageOf };
 };
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 const choose = (p, id, value) => { p.doc.getElementById(id).querySelectorAll("input").find((i) => i.getAttribute("value") === value).checked = true; };
 const KEY = "act.owed_citeimported.label.question";
 const rested = { images: { [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS, { legs: [...LEGS, { target: REF1, role: "supports" }] }) } } };
@@ -87,6 +95,7 @@ test("R110 citeimported sends the question, the import, the finding, the edition
 test("R110 IMPORTED_NOT_ACCEPTED, carried inside BASIS_REFUSED as case-import's real citation gives it, is drawn by its words; control: another finding of the refusal draws its own detail", async () => {
   /* the real refusal of citing a finding of an import whose edition the team has not accepted (R16) */
   const real = (await citeimportedRefusalAnswer()).answer;
+  assert.ok("findings" in real && Array.isArray(real.findings), "citation's refusal, carrying its findings");
   assert.equal(real.reason, "BASIS_REFUSED");
   assert.equal(real.findings[0].code, "IMPORTED_NOT_ACCEPTED");
   const go = async (answer) => {

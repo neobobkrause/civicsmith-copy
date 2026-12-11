@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld, doorOf, bootOf, WORLD_UNREACHED, WORLD_TOKENS, WORLD_GROUP } from "./fixtures.mjs";
 import { worldAnswers, unreachedOf } from "./door.mjs";
-/** @import { Presenter, PageRequest, PageQuery, WorldAnswer, WorldSend } from "./door.mjs" */
+/** @import { Presenter, PageRequest, PageQuery, WorldAnswer } from "./door.mjs" */
+/** @import { WorldRequest as StoreSend } from "../store-assembly/world.mjs" */
 import { innerRequest } from "../../../src/store-request/index.mjs";
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { createSha256 } from "../../../src/record-grammar/index.mjs";
@@ -88,12 +89,12 @@ test("R17: the door's families: unknown op, admission, a store route per stamp k
   /* the four ops the door shapes itself are reached through this module's functions (R26–R28), never refused as unreached */
   for (const op of ["textcheck", "readtranslate", "airundispatch", "agentpack"]) assert.notEqual((await door(post(op, { text: "t", subject: "s", run: "r" }), f)).status, 501, op);
   /* control: a stamp in the address reaches the store without it */
-  /** @type {WorldSend[]} */
+  /** @type {StoreSend[]} the store requests the world was sent, as store-assembly's `send` takes them */
   const sent = [];
   const send = w.send;
-  w.send = (/** @type {WorldSend} */ r) => { sent.push(r); return send(r); };
+  w.send = (/** @type {StoreSend} */ r) => { sent.push(r); return send(r); };
   await door(get("search", { q: "x", viewer: "admin", identity: "member:ruth", author: "ruth" }), await w.signIn("ruth"));
-  const q = new URL(sent.at(-1).url).searchParams;
+  const q = new URL(sent.at(-1)?.url ?? "").searchParams;
   assert.equal(q.get("viewer"), "member:ruth"); assert.equal(q.has("identity"), false); assert.equal(q.has("author"), false);
   w.send = send;
 });
@@ -103,10 +104,10 @@ test("R15: the world's door makes every store request by innerRequest and by no 
   const f = await w.signIn("admin"), m = await w.signIn("mia", { capabilities: ["contribute", "create_projects"] });
   const minted = await w.door(post("aicredentialmint", { tokenId: "bot1", principalKind: "organisation", writes: [] }), f);
   const ai = { token: minted.json.result.token };
-  /** @type {WorldSend[]} */
+  /** @type {StoreSend[]} the store requests the world was sent, as store-assembly's `send` takes them */
   const sent = [];
   const send = w.send;
-  w.send = (/** @type {WorldSend} */ r) => { sent.push(r); return send(r); };
+  w.send = (/** @type {StoreSend} */ r) => { sent.push(r); return send(r); };
   const door = doorOf(w);
   let compared = 0;
   /** Each case: the op, its query and its body (none for a GET). @type {[string, {[key: string]: string}, {[key: string]: unknown} | null][]} */
@@ -198,12 +199,13 @@ test("R17: the binding classes the world's env holds are admitted as the Worker 
 test("storeWorld (fixture), R17: the world binds the published plane as plane's Worker does, so R70's case-file sweep builds an edition's case file in a world", async () => {
   const { memoryBucket } = await import("../store-assembly/world.mjs");
   const { seedEdition, completeEdition, stateOf, NOW } = await import("../store-assembly/g54-seed.mjs");
-  const w = await storeWorld({ now: Date.parse(NOW), env: { PUBLISHED: memoryBucket(), INSTANCE_NAME: "town" } });
+  const published = memoryBucket();   /* the published bucket the world binds, which the seed's completing act writes the finding's bytes to */
+  const w = await storeWorld({ now: Date.parse(NOW), env: { PUBLISHED: published, INSTANCE_NAME: "town" } });
   const s = await seedEdition(w.ctx, "CASE-2026-4780");
-  await completeEdition(w.ctx, w.env, s);
-  assert.equal(stateOf(w.ctx, s).manifest_sha ?? null, null, "complete, no case file");
+  await completeEdition(w.ctx, { PUBLISHED: published }, s);
+  assert.equal(stateOf(w.ctx, s)?.manifest_sha ?? null, null, "complete, no case file");
   const swept = (await w.tick(10 * 60_000)).casefilesweep;
-  assert.equal(swept.finished, 1);
-  assert.match(stateOf(w.ctx, s).manifest_sha, /^[0-9a-f]{64}$/);
+  assert.equal(swept && typeof swept === "object" && "finished" in swept ? swept.finished : undefined, 1);
+  assert.match(String(stateOf(w.ctx, s)?.manifest_sha), /^[0-9a-f]{64}$/);
   assert.equal((await w.door(get("publishedbytes", { sha256: "a".repeat(64) }))).json.reason, "NO_PUBLISHED_PART");
 });

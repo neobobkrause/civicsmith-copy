@@ -25,6 +25,7 @@ const openRule = (body) => {
 
 /* the run as the plane holds it; `status` moves when the run is closed or ends; `runs` what `airuns` answers */
 function stub({ untested = UNTESTED, dispatch = null, open: opened = null, runs = [] } = {}) {
+  /** @type {{status: string, ticks: number, entries: Array<{says: string}>, condition?: string | {kind: string, detail: string, bound: string, at: string}}} */
   const held = { status: "running", ticks: 1, entries: [] };
   return {
     held,
@@ -45,6 +46,7 @@ function stub({ untested = UNTESTED, dispatch = null, open: opened = null, runs 
     },
   };
 }
+/** @param {string} subject */
 async function dock(subject, s, extra = {}) {
   const screen = /^PROJ-/.test(subject) ? "project" : /^INFO-/.test(subject) ? "document" : "question";
   const p = await open(`/app/${screen}/${subject}`, { boot: { plane: { ...plane(), ...s.ops, ...extra } } });
@@ -195,6 +197,7 @@ test("R4 R13 Stop the run closes it under her session; a new run may then be sta
 
 test("R6 R13 the door's refusals drawn by their words, beside the act", async () => {
   const keep = { reason: "court order", set_by: "rosa", set_at: "2026-10-02T09:00:00Z" };
+  /** @type {Array<[string, string]>} */
   const cases = [["MEMBER_RUN_MODE_NOT_ADMITTED", "refusal.MEMBER_RUN_MODE_NOT_ADMITTED"], ["AI_RUN_NOT_PRINCIPAL", "refusal.AI_RUN_NOT_PRINCIPAL"],
     ["ACCOUNT_MEMBER_NOT_ACTIVE", "refusal.ACCOUNT_MEMBER_NOT_ACTIVE"], ["AI_RUN_CREDENTIAL_MALFORMED", "refusal.AI_RUN_CREDENTIAL_MALFORMED"]];
   for (const [code, key] of cases) {
@@ -231,13 +234,15 @@ test("R13 a refusal of the door with no word and no translation is drawn as refu
 });
 
 test("R4 refusals of the open by their words: mode not deployed, kept away, no account, use switched off, limit reached", async () => {
+  /** @type {Array<[string, string]>} */
   const cases = [["AI_RUN_MODE_NOT_DEPLOYED", "ai.refused.notdeployed"], ["AI_NO_ACCOUNT", "ai.refused.noaccount"], ["AI_LIMIT_REACHED", "ai.refused.limit"]];
   for (const [code, key] of cases) {
     const answer = await airunOpenRefusal(code);
+    assert.ok(answer && answer.code !== undefined, code + ": the open is refused, naming its code");
     const p = await dock(Q, stub({ open: ok(answer) }));
     await workOn(p);
-    /* the words' fields are the answer's own (`whose`, `period`, `use`, `when` of the limit), blank where it states none */
-    assert.ok(says(panel(p), key, { whose: answer.whose ?? "", period: answer.period ?? "", use: answer.use ?? "", when: answer.when ?? "" }), code);
+    /* the words' fields are the answer's own (`whose`, `period`, `use`, `when` of the limit), blank where it states none (ai-accounts' refusal states no `period` or `when`) */
+    assert.ok(says(panel(p), key, { whose: answer.whose ?? "", period: ("period" in answer ? answer.period : undefined) ?? "", use: answer.use ?? "", when: ("when" in answer ? answer.when : undefined) ?? "" }), code);
     assert.ok(dockActs(p).includes("airunopen"), "the panel stays, the act stays");
   }
 });

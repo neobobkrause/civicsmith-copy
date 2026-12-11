@@ -10,7 +10,12 @@ import { interfacePage, interfaceScript, scriptPath } from "../../../src/interfa
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
 import { FRAME, SESSION, STORE_KEY } from "../interface-shell/harness.mjs";
 import { SCREENS, plane } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
+/**
+ * @param {string} p a path from the checkout's root
+ * @returns {string}
+ */
 const root = (p) => fileURLToPath(new URL("../../../../" + p, import.meta.url));
 function engine() {
   const homes = ["site/node_modules/", "bio-plane/src/journey-check/node_modules/", "bio-plane/node_modules/"].map(root).concat(["/opt/node-tools/node_modules/"]);
@@ -30,11 +35,11 @@ export async function onPhone({ path, o = {}, width = 390, controls = [], before
   assert.ok(pw && pw.chromium, "playwright-core is needed beside the product (`npm ci` in site/), with Chromium: this test cannot measure without them");
   assert.ok(existsSync(EXE), "Chromium is needed at CHROMIUM or /opt/pw-browsers/chromium");
   const answers = { ...FRAME, ...plane(o) };
-  const html = interfacePage(SCREENS), script = interfaceScript(SCREENS);
+  const html = interfacePage(SHELL_SCREENS), script = interfaceScript(SHELL_SCREENS);
   const browser = await pw.chromium.launch({ executablePath: EXE });
   try {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
-    await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [STORE_KEY, JSON.stringify(SESSION)]);
+    await ctx.addInitScript(/** @param {[string, string]} kv */ ([k, v]) => localStorage.setItem(k, v), [STORE_KEY, JSON.stringify(SESSION)]);
     const page = await ctx.newPage();
     await page.route("**/*", async (r) => {
       const u = new URL(r.request().url());
@@ -61,8 +66,9 @@ export async function onPhone({ path, o = {}, width = 390, controls = [], before
     await page.waitForSelector("#cs-main section, #cs-main h1", { timeout: 15000 });
     await page.waitForTimeout(600);
     if (before) { await before(page); await page.waitForTimeout(300); }
-    return await page.evaluate(([W, texts]) => {
+    return await page.evaluate(/** @param {[number, string[]]} wt */ ([W, texts]) => {
       const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+      /** @type {{ mainScroll: number, over: string[], small: string[], boxes: Record<string, { left: number, right: number, width: number, height: number }[]> }} */
       const out = { mainScroll: document.getElementById("cs-main").scrollWidth, over: [], small: [], boxes: {} };
       for (const e of document.querySelectorAll("#cs-main *")) {
         if (!seen(e) || e.closest(".tw")) continue;

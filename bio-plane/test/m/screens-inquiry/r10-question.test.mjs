@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, SCREENS, main, press, says, fill, section } from "./fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const GRADES = ["B", "B", "C"];
@@ -20,14 +21,11 @@ const stateB = async (n = 3) => {
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const legs = docs.map((target, i) => ({ target, role: "supports", grade: GRADES[i], grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs, draw: true })).id;
-  const { door, session } = world.boot(ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
-  p.question = id;
-  p.project = project;
-  p.ann = ann;
-  return p;
+  return { ...p, question: id, project, ann };
 };
+/** @param {string} id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };
 const save = async (p) => { await press(p, "inquiryground", { reason: "my reading" }); return p.byOp("inquiryground").at(-1).body; };
 
@@ -91,7 +89,7 @@ test("R23 control: a question never answered draws the questions, none preselect
 
 /* R50 (cause 30b): concluding on her own reading asks the affirmation only for parts that are alternatives, one tick for each; the ticked parts go as \`affirmed\`;
    necessary passages, which form no part, ask none. Over the real plane. */
-const conclude = async (p, { own = "Crews close reported potholes within a week.", ticks = [] } = {}) => {
+const conclude = async (p, /** @type {{ own?: string, ticks?: string[] }} */ { own = "Crews close reported potholes within a week.", ticks = [] } = {}) => {
   fill(p, { "question-conclude-own": own, "question-conclude-falsifier": "work orders showing repairs after seven days", "question-conclude-reason": "the sources agree" });
   for (const id of ticks) tick(p, id);
   await press(p, "conclude");
@@ -147,8 +145,7 @@ test("R17b R2 a leg citing a footnote is placed by the footnote's own reference;
   const audit = await world.recipes.pdf(ann, "The audit", { pages: 3, project });
   const doc = async (leg) => {
     const id = (await world.recipes.question(ann, project, { title: "Where is it", text: "Is it so?", legs: [leg], draw: true })).id;
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
     await p.settle();
     return p;
   };

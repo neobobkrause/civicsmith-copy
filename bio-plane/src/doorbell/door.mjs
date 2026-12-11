@@ -8,6 +8,7 @@
 import { relayUnanswered } from "../capture/ops.mjs";
 import { DOORBELL_CHECKS, KNOCK_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+import { boundOf } from "../read-bounds.mjs";
 
 /**
  * R2, R6, R7: the limits the instance runs, with the published sentences built from them.
@@ -91,7 +92,7 @@ import { word, localize } from "../setup-words/index.mjs";
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_IP = 5;                     // knocks per source per window (DEC-108 (3))
 const GLOBAL = 10;                    // knocks per instance per window (DEC-108 (3)); bounds hostile writes to the evidence store
-const MAX_BYTES = 8 * 1024 * 1024;    // with an evidence store: enough for a captured PDF
+const MAX_BYTES = boundOf("doorbell", "knock_bytes");   // R7: quoted from READ_BOUNDS; with an evidence store: enough for a captured PDF
 /** @type {KnockLimits} */
 export const KNOCK = {
   windowMs: WINDOW_MS,
@@ -231,7 +232,11 @@ export async function knockOp(req, env, store, { json, requiredArgument, storeSi
                            now: Date.now() }) })));
   /* REC-52: a store that did not answer is silence, never a rate refusal: 429 would tell a stranger they knocked
      too often when nobody counted. R24: the store's own refusal is relayed at its status, never as that silence. */
-  const unanswered = relayUnanswered(out, "knock", { json, storeSilent, storeRefusal });
+  /** @type {*} what is handed to capture's `relayUnanswered`, left unstated: capture states `Answered.result` without the null a
+      store envelope may carry (which `relayUnanswered` never reads), and its `JsonFn`, `StoreSilentFn` and `StoreRefusalFn` where this
+      module states the control plane's parts as it reads them (ARCH: a conversion leaves unstated what a provider cannot yet take) */
+  const relayed = { out, helpers: { json, storeSilent, storeRefusal } };
+  const unanswered = relayUnanswered(relayed.out, "knock", relayed.helpers);
   if (unanswered) return unanswered;
   /** @type {KnockReply} */
   const rec = out.result || {};

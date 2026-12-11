@@ -13,30 +13,52 @@ const OWN = { capabilities: ["contribute", "create_projects"] };
 const text = (el) => String(el && el.textContent || "");
 /** a picker word where the list holds it, else the held row that stands in for it */
 /* B68 (K5197): every pick word is drawn by key; until rows.mjs holds it the key itself is what is drawn */
-const wordOr = (key, vars) => (hasWord(key) ? word(key, vars) : key);
+/**
+ * @param {string} key a word key
+ * @param {import("../../../src/setup-words/index.mjs").WordVars} [vars]
+ * @param {string} [_heldKey] the held row's key that once stood in for it; no longer read
+ * @param {import("../../../src/setup-words/index.mjs").WordVars} [_heldVars] that held row's values; no longer read
+ * @returns {string}
+ */
+const wordOr = (key, vars, _heldKey, _heldVars) => (hasWord(key) ? word(key, vars) : key);
 
+/** @param {string} path */
 async function pageOn(world, as, path) {
-  const { door, session } = world.boot(as);
+  const b = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path });
+  const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
+/** @param {string} kind */
 const picker = (p, kind) => main(p).querySelector(`[data-picker="${kind}"]`);
-/** the picker's document radios (not its page controls), each `{value, text, checked}` */
+/** the picker's document radios (not its page controls), each `{value, text, checked}`
+ * @param {string} kind
+ */
 const radios = (p, kind) => picker(p, kind).querySelectorAll("input").filter((i) => i.getAttribute("type") === "radio" && !i.closest("[data-pick-pages]"))
   .map((i) => ({ el: i, value: i.getAttribute("value"), text: text(i.parentNode), checked: !!i.checked }));
+/**
+ * @param {string} kind
+ * @param {string} value
+ */
 async function pick(p, kind, value) {
   const r = radios(p, kind).find((x) => x.value === value);
   assert.ok(r, `${value} is offered in the ${kind} picker`);
   r.el.checked = true; p.fire(r.el, "change"); await p.settle();
 }
+/**
+ * @param {string} kind
+ * @param {string} key a word key
+ */
 async function turn(p, kind, key) {
   const pages = picker(p, kind).querySelector("[data-pick-pages]");
   const box = pages.querySelectorAll("label").find((l) => l.textContent.includes(word(key))).querySelector("input");
   box.checked = true; p.fire(box, "change"); await p.settle();
 }
+/**
+ * @param {string} kind
+ * @param {string} value
+ */
 async function find(p, kind, value) {
   const el = p.doc.getElementById("document-pick-find-" + kind);
   el.value = value; p.fire(el, "input");
@@ -91,10 +113,10 @@ test("R137 an archive is one row naming its files' count, each of its files inde
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const mine = await world.recipes.project(ann, "Pothole repairs");
-  const enc = (s) => new TextEncoder().encode(s);
+  const enc = (/** @type {string} */ s) => new TextEncoder().encode(s);
   const files = [1, 2].map((i) => ({ name: `m${i}.txt`, data: enc(`member number ${i} has some words in it, enough to be read as text`) }));
-  const m1 = await world.recipes.hold(ann, "m1.txt", files[0].data, mine);
-  const m2 = await world.recipes.hold(ann, "m2.txt", files[1].data, mine);
+  const m1 = await world.recipes.hold(ann, "m1.txt", files[0]?.data, mine);
+  const m2 = await world.recipes.hold(ann, "m2.txt", files[1]?.data, mine);
   const zip = await world.recipes.hold(ann, "minutes.zip", makeZip(files), mine, { type: "application/zip" });
   await ann.act("unpack", { body: { archiveSha: zip.sha } });
   const here = await world.recipes.page(ann, "Policy memo", { paragraphs: ["The Director shall repair each reported pothole within seven days."], project: mine });
@@ -216,7 +238,7 @@ test("R137 in the contradict fold, once a document is chosen, its passages are o
   assert.equal(text(p.doc.querySelector('label[for="document-flag-there"]')), wordOr("screen.document.pick.passage", {}, "screen.document.contradict.other"));
   const offered = there.querySelectorAll("option").map((o) => o.textContent).filter(Boolean);
   assert.equal(offered.length, units.length, "each of its passages");
-  assert.ok(offered.some((t) => t.includes(PARAS[0].slice(0, 40))), "its own passages: " + JSON.stringify(offered));
+  assert.ok(offered.some((t) => t.includes((PARAS[0] ?? "").slice(0, 40))), "its own passages: " + JSON.stringify(offered));
   fill(p, { "document-flag-here": "0", "document-flag-there": "1", "document-flag-why": "One says November, the other December." });
   await press(p, "contradictionflag");
   assert.deepEqual(p.byOp("contradictionflag")[0].body, { here: { capture: here.sha, extent: mineUnits[0].extent }, other: { capture: other.sha, extent: units[1].extent }, reason: "One says November, the other December." });

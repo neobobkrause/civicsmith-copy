@@ -59,7 +59,9 @@ function setup({ evidence = true, env = {} } = {}) {
   const b = evidence ? bucket() : null;
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env } });
   const st = stubOf(f.c);
-  return { ...f, b, st, prov: f.cap.provenance,
+  const prov = f.prov;
+  assert.ok(prov);
+  return { ...f, b, st, prov,
            send: async (payload, o) => { const r = await knockOp(knockReq(payload, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
 }
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
@@ -75,6 +77,7 @@ const SECRET = "correct horse battery staple, twenty+";
 
 test("R14 R10 R21 (C-118.3): a knocker secret under 20 characters, or not a string, is KNOCKER_SECRET_WEAK after oversize content and before the rate; nothing is received, stored or counted", async () => {
   const { send, st, rows, b, c } = setup();
+  assert.ok(b);
   const row = DOORBELL_CHECKS.KNOCKER_SECRET_WEAK;
   assert.equal(KNOCKER_SECRET_MIN, 20);
   for (const weak of ["x".repeat(19), "", 12345, { s: "x".repeat(30) }, ["a"]]) {
@@ -197,6 +200,7 @@ test("R15 R16: knocksOf answers the knocks sharing a pseudonym, oldest first, wi
 
 test("R13 capture R69 R16 R3: a pull holds the bytes under their own digest, writes one doorbell receipt at knock:<id>, marks the knock pulled with the capture, by and instant, and answers the document with the knocker as its unnamed source and never the contact", async () => {
   const { c, cap, rows, b, prov } = setup();
+  assert.ok(b);
   const k = accepted(await c.knock({ content: "leaked memo", note: "the budget office has this", contact: "tipster@example.org",
                             knockerSecret: SECRET, sourceAddress: "5.5.5.5" }));
   const tables = () => rows(`SELECT (SELECT count(*) FROM bundles) b, (SELECT count(*) FROM register) r, (SELECT count(*) FROM files) f`)[0];
@@ -206,7 +210,9 @@ test("R13 capture R69 R16 R3: a pull holds the bytes under their own digest, wri
   const d = sha("leaked memo");
   assert.deepEqual(r.capture, { sha256: d, bytes: 11 });
   assert.ok(b.held.has(`bio/captures/${d}`), "held under its own digest in the evidence store");
-  assert.equal(sha(b.held.get(`bio/captures/${d}`)), d);
+  const heldBytes = b.held.get(`bio/captures/${d}`);
+  assert.ok(heldBytes);
+  assert.equal(sha(heldBytes), d);
   assert.deepEqual(prov.receipts, [{ address: `knock:${k.knockId}`, addressNorm: `knock:${k.knockId}`, captureSha: d,
                                      retrieved: "2026-09-30T10:00:00Z", via: DOORBELL_VIA, retrievalLocator: null }]);
   assert.equal(DOORBELL_VIA, "doorbell", "provenance's export, the route its R51 grades");
@@ -275,6 +281,7 @@ test("R13 (acquisition R16, R33, DEC-124; N541): a pull names the instance by ac
 
 test("R13 R21 (C-118.2, C-118.4, capture R63): refusals in order, NO_SUCH_KNOCK, KNOCK_DISCARDED, then the bytes gone; a refused pull writes nothing, and a discarded knock moved back to new is pulled", async () => {
   const { c, rows, b } = setup();
+  assert.ok(b);
   const k = accepted(await c.knock({ content: "memo", sourceAddress: "1.1.1.1" }));
   const snap = () => everything(rows);
   let before = snap();
@@ -306,7 +313,7 @@ test("R13 R21 (C-118.2, C-118.4, capture R63): refusals in order, NO_SUCH_KNOCK,
   const f = setup();
   const k3 = accepted(await f.c.knock({ content: "receipt fails", sourceAddress: "2.2.2.2" }));
   /* the doorbell's provenance is capture's (doorbellOf, R25): the fixture's stand-in, reached through its own handle */
-  f.cap.provenance.recordReceipt = () => { throw new Error("down"); };
+  f.prov.recordReceipt = () => { throw new Error("down"); };
   const before3 = everything(f.rows).filter(([t]) => t !== "capture_actors");
   const r3 = refusedAs(await f.c.pullKnock({ knockId: k3.knockId, by: "m1" }), "RECEIPT_NOT_WRITTEN");
   assert.deepEqual([r3.ok, r3.reason], [false, "RECEIPT_NOT_WRITTEN"]);

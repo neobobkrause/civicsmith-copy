@@ -8,7 +8,7 @@
    (K874). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, realWorld } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { AI_ACCOUNT_CHECKS, AI_WORDS, USE_KINDS, USE_SWITCHES, AI_ACCOUNTS_HISTORY_TABLE }
@@ -27,9 +27,7 @@ const DEFAULTS = { ask: true, draft: true, run: true, standing: false, explore: 
 const KEY = "sk-ant-api03-T41-SENTINEL-77c0";
 /** @param {string} kind @param {string} member @param {string} [project] */
 const act = (kind, member, project) => ({ kind, member, ...(project !== undefined ? { project } : {}) });
-const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: string}[]}} */ (JSON.parse(readFileSync(
-  new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))).words
-  .map((w) => [w.key, w.en]));
+const WORDS = Object.fromEntries(readWordsFile().words.map((w) => [w.key, w.en]));
 
 /* ann owns P (hidden) with bob joined; cy owns S alone, connected through her subscription; dee owns D (discoverable)
    alone; eve is in nothing; second an administrator; the founder claimed. */

@@ -13,7 +13,8 @@ import { open, main, actsIn, fill, press, says, section, word, P, SCREENS, store
 const at = "/app/project/" + P;
 /* a day as `cs.date` draws it, read through the same words (DEC-333), never copied */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {string} iso @returns {string} */
+const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 const KINDS = ["plan", "timeline", "money", "calculation", "proceeding", "standard", "request", "matter", "action", "case-editor", "review-copy", "ceremony"];
 
 test("R52 (1) This project's work lists every screen that works within a project, each with its card, a kind with none still listed; a screen the shell cannot reach is no link", async () => {
@@ -44,9 +45,9 @@ async function stormwater() {
   const project = await world.recipes.project(ann, "Stormwater");
   return { world, ann, project };
 }
+/** @param {string} path */
 async function pageAs(world, me, path) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 }

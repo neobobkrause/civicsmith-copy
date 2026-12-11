@@ -11,13 +11,16 @@ import { open, main, press, word, D, SHA, DOCUMENT_MD, section, storeWorld } fro
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
+/** @param {{capture?: Record<string, unknown>, top?: Record<string, unknown>}} extra what the capture and the provenance document hold beside the sha */
 const doc = (extra) => ({ [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: SHA, ...(extra.capture || {}) }, ...(extra.top || {}) }] }) } });
+/** @param {string} key @param {Record<string, string>} [vars] */
 const said = (key, vars) => (hasWord(key) ? word(key, vars) : null);
 /* the keys owed to the design, read through names so a test never types a sentence */
 const NOT_GRADED = "screen.document.gradenote.head.ungraded";
 const PICTURES = "screen.document.supporting.pictures", PICTURE_ONE = "screen.document.supporting.pictures.one";
 /* the statement the capture's gaps hold is the held row's own words (capture-sources R49's `RENDER_COPY_STATEMENT`, made by `localize` from this row) */
 const COPY = "capture-sources.render.copy_first_load_not_scrolled";
+/** @param {number} n a size in bytes */
 const mb = (n) => word("size.mb", { n: (n / 1048576).toFixed(1) });
 
 test("R35a R96 a copy no read grades: pressing 'Read the grade note' draws a heading that says it is not graded, never 'Why undetermined, because ?'", async () => {
@@ -25,13 +28,13 @@ test("R35a R96 a copy no read grades: pressing 'Read the grade note' draws a hea
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute"] });
   const { sha, bundle } = await world.recipes.hold(ann, "Minutes", "The council met on Monday.");
-  const { door, session } = world.boot(ann);
+  const booted = world.boot(ann);
   const held = await ann.read("capturegrade", { query: { capture: sha } });
   assert.equal(held.grade.grade, null, "the real answer: no grade");
-  const p = await open("/app/document/" + bundle, { images: { [bundle]: await ann.read("image", { query: { id: bundle } }) }, boot: { door, session }, plane: { capturegrade: undefined } });
+  const p = await open("/app/document/" + bundle, { images: { [bundle]: await ann.read("image", { query: { id: bundle } }) }, boot: booted, plane: { capturegrade: undefined } });
   await press(p, "gradenote", { reason: "to see why" });
-  assert.equal(p.byOp("gradenote").at(-1).query.capture, sha);
-  const because = word("state.undetermined", { reason: "@@" }).split("@@")[0].trim();
+  assert.equal(p.byOp("gradenote").at(-1)?.query.capture, sha);
+  const because = (word("state.undetermined", { reason: "@@" }).split("@@")[0] ?? "").trim();
   const heads = main(p).querySelectorAll("section").map((s) => text(s.querySelector("h2")));
   const head = heads.find((h) => h === (said(NOT_GRADED) || word("mark.gap.unrated.means")));
   assert.ok(head, `the heading says the copy is not graded: ${JSON.stringify(heads)}`);

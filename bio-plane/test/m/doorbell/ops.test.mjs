@@ -30,7 +30,7 @@ test("R1 R3 R13 R15 R18 R19: the module's routes are the nine the doorbell's ops
                                                                         knockerSecret: "a knocker secret of twenty-plus" });
   assert.equal(k.ok, true);
   const fp = await c.sourceFingerprint("198.51.100.1");
-  assert.ok(rows(`SELECT bucket FROM knock_rate`).some((x) => x.bucket.includes(fp)), "counted under the stamped source");
+  assert.ok(rows(`SELECT bucket FROM knock_rate`).some((x) => String(x.bucket).includes(fp)), "counted under the stamped source");
   assert.deepEqual(rows(`SELECT country, sum(count) n FROM security_counts GROUP BY country`).map((x) => x.country), [], "an accepted knock is not counted");
   assert.deepEqual(route(c, "inboxget", `id=${k.knockId}`), c.inboxGet(k.knockId));
   assert.deepEqual(route(c, "inboxlist", "status=new"), c.inboxList("new"));
@@ -70,7 +70,8 @@ test("R13 (over-strictness): a pull changes nothing of a plain capture's, byte f
   const plain = "a page fetched directly", P = sha(plain);
   b.held.set(`bio/captures/${P}`, new TextEncoder().encode(plain));
   f.cap.recordCaptureActor({ captureSha: P, actor: "m9", at: "2026-01-01T00:00:00Z" });
-  f.cap.provenance.recordReceipt({ address: "https://a.example/p", addressNorm: "https://a.example/p", captureSha: P, retrieved: "2026-01-01T00:00:00Z", via: "direct" });
+  assert.ok(f.prov);
+  f.prov.recordReceipt({ address: "https://a.example/p", addressNorm: "https://a.example/p", captureSha: P, retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   const plainRows = () => JSON.stringify([f.rows(`SELECT * FROM capture_actors WHERE capture_sha = ?`, P), f.rows(`SELECT * FROM captured_locators WHERE capture_sha = ?`, P),
                                           [...b.held.get(`bio/captures/${P}`)]]);
   const before = plainRows();

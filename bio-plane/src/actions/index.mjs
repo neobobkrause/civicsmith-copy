@@ -83,7 +83,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Registered, RegistrationRefused } from "../retrieval/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Conformance } from "../conformance/index.mjs" */
-/** @import { Consequences } from "../consequences/index.mjs" */
+/** @import { Consequences, Viewer as SuccessViewer } from "../consequences/index.mjs" */
 /** @import { Asked } from "../project-roster/index.mjs" */
 /** @import { LocalFacts, ViewAnswer } from "../local-facts/index.mjs" */
 /** @import { Entities, ReadEntityAnswer } from "../entities/index.mjs" */
@@ -1863,8 +1863,9 @@ export class Actions {
       if (cf.some((x) => x.severity === "error")) return refuse("CORRESPONDENCE_REFUSED", undefined, { findings: findingsOf(cf) });
       for (const leg of (Actions.#isList(nextFm.action_basis) ? nextFm.action_basis : [])) {
         if (!Actions.#isRead(leg) || typeof leg.target !== "string") continue;
+        /* `actor` is handed on unstated: it waits on promotion stating the step package's `actorViewer` and `viewer` as its code hands them. */
         if (!this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=?`, leg.target)
-            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, actor)))
+            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, unstated(actor))))
           return refuse("ACTION_BASIS_REFUSED", undefined, { target: leg.target, findings: [{ check: "C-2.10",
             detail: `action_basis target '${leg.target}' does not resolve in this store: an action that names why it `
                   + "exists names something that exists, or it points a reader at nothing while claiming a reason" }] });
@@ -1902,7 +1903,7 @@ export class Actions {
   /* R8 (e), R93 (T45): the live success record `id` names, as the viewer reads it (`consequences.successRecordRead`, its
      R20), or null when it names none the viewer may see, none is live, or no success record can be read here. Its answer
      nests the record under `success`, where `live` and `superseded_by` stand (a superseded record reads ok with live false). */
-  /** @param {unknown} id the id a leg names @param {unknown} viewer the viewer the act reads as
+  /** @param {unknown} id the id a leg names @param {SuccessViewer} viewer the viewer the act reads as, as consequences takes one
    *  @returns {object | null} the live success record as consequences answers it, or none */
   #successRecord(id, viewer) {
     const cons = this.consequences;
@@ -3591,6 +3592,16 @@ export class Actions {
   /* R25 (T45): what T45 adds to the read: the gate's ground and its disclosures (R74–R76, R8 (d)), the addressing
      (R9's press holder and venue delivery point, R77–R79), receipt, reply owed and responses (R80–R83, R85, R86, R94),
      the scope and promises (R87, R88), and recognition's basis (R93). Each derived on read, never written. */
+  /** R9 (T45): the venue's delivery point as the read answers it: the venue fact's value and citation (null when it
+   *  states none) and the sentence saying it is where the action is delivered, never the addressee.
+   *  @typedef {{ value: string, citation: string | null, says: string }} DeliveryPoint */
+  /** R93: what a recognition rests on, as the read answers it: `compliant`, `success`, or `promise_only` with its
+   *  sentence's key and words (R99).
+   *  @typedef {{ basis: "compliant" } | { basis: "success" }
+   *            | { basis: "promise_only", key: ActionsWordKey, says: string }} RecognitionBasis */
+  /** The two members the read answers only where they apply: `delivery_point` beside an office addressee whose kind's
+   *  venue states one (R9), `recognition_basis` for a kind the view marks `shape: recognition` (R93); absent otherwise.
+   *  @typedef {{ delivery_point?: DeliveryPoint, recognition_basis?: RecognitionBasis }} T45Stated */
   #t45Read(id, fm, viewer, ledger) {
     const dets = this.#legDeterminations(fm, viewer);
     const live = dets.filter(({ d }) => d.live !== false && !d.superseded_by);
@@ -3601,12 +3612,14 @@ export class Actions {
       ORDER BY seq`, id, field).map((r) => { let v = null; try { v = JSON.parse(r.value); } catch { v = null; }
         return { seq: r.seq, value: v, ...(r.reason !== null ? { reason: r.reason } : {}), by: r.by, at: r.at }; });
     const owed = fm.reply_owed === false ? false : true;
-    const out = {
+    const block = {
       /* R8 (d): the live noncompliant determinations a breach action rests on, beside any override. */
       breach_rests_on: live.filter(({ d }) => !d.void && Actions.#noncompliant(d)).map(({ id: x }) => x),
       disclosures: this.#disclosures(fm, live, id),
-      basis_void: dets.filter(({ d }) => d.void).map(({ id: x, d }) => ({ determination: x,
-        causes: Array.isArray(d.void.causes) ? d.void.causes : [] })),
+      /* The filter keeps the void ones; `v` is that `void` read once, so the reader sees it held (conformance states it
+         as one that may be missing). */
+      basis_void: dets.filter(({ d }) => d.void).map(({ id: x, d }) => { const v = d.void; return { determination: x,
+        causes: v && Array.isArray(v.causes) ? v.causes : [] }; }),
       press_holder: cp && cp.kind === "press" && typeof cp.holder === "string" && cp.holder.trim() ? { name: cp.holder.trim() } : null,
       copied: Array.isArray(fm.copied) ? fm.copied : [],
       partners: Array.isArray(fm.partners) ? fm.partners : [],
@@ -3633,6 +3646,8 @@ export class Actions {
       scope: this.records.scopeOf(id),
       promises: this.records.promisesOf(id),
     };
+    /** @type {typeof block & T45Stated} the block, and the two members stated on it below where they apply */
+    const out = block;
     /* R9 (T45): the venue's delivery point beside an office addressee, where the profile's venue for the kind states one. */
     const facts = kindEntry && kindEntry.venue && Array.isArray(kindEntry.venue.facts) ? kindEntry.venue.facts : [];
     const dp = facts.find((f) => f && f.fact === "delivery_point");
@@ -3933,8 +3948,8 @@ export class Actions {
                          && fm.follows_action.action === follows)) continue;
         /* R76 (T45): the actions resting on a determination conformance answers void, derived on this read. */
         const voids = basis_void === true || basis_void === "true"
-          ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) =>
-              ({ determination: x, causes: Array.isArray(d.void.causes) ? d.void.causes : [] })) : null;
+          ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) => { const v = d.void;
+              return { determination: x, causes: v && Array.isArray(v.causes) ? v.causes : [] }; }) : null;
         if (voids && !voids.length) continue;
         if (out.length === max) { truncated = true; break; }
         /* A map, or null: a list or a scalar states no member, as a read of one by name never found any. */

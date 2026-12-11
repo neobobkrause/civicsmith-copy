@@ -7,7 +7,7 @@
    setter that stores nothing, as ai-accounts' own fixture does. Members, projects and accounts are made through those
    modules' own acts, so each test drives ai-use at its interface. */
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { aiAccountsOf } from "../../../src/ai-accounts/index.mjs";
@@ -53,8 +53,7 @@ export function sqlOver(db) {
 
 export const SEAL = "test-seal-secret-0123456789";
 /** R13: `words.json`'s sentences, by key, read from the file itself. */
-export const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: string}[]}} */ (JSON.parse(readFileSync(new URL(
-  "../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))).words.map((w) => [w.key, w.en]));
+export const WORDS = Object.fromEntries(readWordsFile().words.map((w) => [w.key, w.en]));
 
 /**
  * One call's figures, as agent-model answers them.

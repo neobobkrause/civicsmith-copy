@@ -9,7 +9,7 @@
    parser is the vendored acorn (vendor/). */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "./vendor/acorn.mjs";
@@ -519,6 +519,280 @@ export function build({ root = ROOT, wordsPath = join(root, WORDS_FROM_ROOT) } =
   const { rows, unreviewed } = combine(rowsOf(bytes), extract(root));
   const sha = versionOf(bytes);
   return { rows, sha, text: render(rows, sha), review: unreviewedText(unreviewed) };
+}
+
+/* The readers of this module's files that other modules' tests and scripts read (S5): each reads the file as it stands
+   in this tree, from this module's own anchor, decodes it to its stated kind and hands it back. They change no file
+   and keep nothing between calls. Each throws the file system's own error when the file is absent, and an Error
+   beginning "setup-words build:" when the file does not have the kind stated. Never imported by the module (R4). */
+
+/* The codes of the errors `word` and `localize` throw (R11, R14). */
+const WORD_CODES = new Set(["UNKNOWN_WORD", "WORD_VAR_MISSING", "BAD_WORD_ID", "BAD_WORD_EN"]);
+/**
+ * R11, R14: true exactly when `e` is an error `word` or `localize` (index.mjs) throws: an Error whose `code` is one of
+ * `UNKNOWN_WORD`, `WORD_VAR_MISSING`, `BAD_WORD_ID` or `BAD_WORD_EN` and whose message begins with that code.
+ * @param {unknown} e a caught value
+ * @returns {e is import("./index.mjs").WordError}
+ */
+export const isWordError = (e) =>
+  e instanceof Error && "code" in e && typeof e.code === "string" && WORD_CODES.has(e.code) && e.message.startsWith(`${e.code}: `);
+
+/**
+ * A JSON object of one of this module's files, read by its own fields.
+ * @typedef {Readonly<Record<string, unknown>>} JsonObject
+ */
+/**
+ * @param {unknown} v
+ * @returns {v is JsonObject}
+ */
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/**
+ * @param {unknown} v
+ * @param {string} what
+ * @returns {string[]}
+ */
+const stringsOf = (v, what) => {
+  const list = listOf(v);
+  if (!list) throw fail(`${what} is not a list`);
+  return list.map((s, i) => { if (typeof s !== "string") throw fail(`${what}[${i}] is not a text`); return s; });
+};
+/**
+ * @param {unknown} v
+ * @param {string} what
+ * @returns {Record<string, number>}
+ */
+const countsOf = (v, what) => {
+  if (!isRecord(v)) throw fail(`${what} is not an object`);
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const [k, n] of Object.entries(v)) { if (typeof n !== "number") throw fail(`${what}.${k} is not a number`); out[k] = n; }
+  return out;
+};
+
+/**
+ * @param {unknown} v
+ * @param {string} what
+ * @returns {Record<string, number | "*">}
+ */
+const readCountsOf = (v, what) => {
+  if (!isRecord(v)) throw fail(`${what} is not an object`);
+  /** @type {Record<string, number | "*">} */
+  const out = {};
+  for (const [k, n] of Object.entries(v)) { if (typeof n !== "number" && n !== "*") throw fail(`${what}.${k} is neither a number nor "*"`); out[k] = n; }
+  return out;
+};
+
+/**
+ * One word of `words.json` as the file holds it (R1): its key, its English, its protected mark, and, where the file
+ * gives them, the source it was settled by and its note.
+ * @typedef {Object} WordsFileWord
+ * @property {string} key
+ * @property {string} en
+ * @property {boolean} protected
+ * @property {string} [source]
+ * @property {string} [note]
+ */
+/**
+ * `docs/development/ux-substrate/screens/words.json` as it stands in the tree: its words in the file's order, and the
+ * counts it states (`total`, `protected`, and one count for each key's first segment).
+ * @typedef {Object} WordsFile
+ * @property {WordsFileWord[]} words
+ * @property {Record<string, number>} counts
+ */
+/**
+ * The design's word list, `words.json`, as it stands in this tree (R1, R10): every word in the file's order, with each
+ * field the file gives it, and the file's stated counts.
+ * @returns {WordsFile}
+ * @throws {Error} when the file is absent or a word lacks its key, English or protected mark
+ */
+export function readWordsFile() {
+  /** @type {unknown} */
+  const file = JSON.parse(readFileSync(WORDS_PATH, "utf8"));
+  if (!isRecord(file)) throw fail("words.json is not an object");
+  const list = listOf(file.words);
+  if (!list) throw fail("words.json holds no words list");
+  const words = list.map((w, i) => {
+    if (!isRecord(w) || typeof w.key !== "string" || typeof w.en !== "string" || typeof w.protected !== "boolean")
+      throw fail(`words.json: word ${i} lacks its key, en or protected mark`);
+    /** @type {WordsFileWord} */
+    const word = { key: w.key, en: w.en, protected: w.protected };
+    if (typeof w.source === "string") word.source = w.source;
+    if (typeof w.note === "string") word.note = w.note;
+    return word;
+  });
+  return { words, counts: countsOf(file.counts, "words.json counts") };
+}
+
+/**
+ * A string a module leaves unkeyed, with where it is and why (DEC-258).
+ * @typedef {Object} UnkeyedString
+ * @property {string} file
+ * @property {number} line
+ * @property {string} text
+ * @property {string} why
+ */
+/**
+ * One module's entry in `words-reads.json` (DEC-258): the keys of `words.json` it reads, its counts, the strings it
+ * leaves unkeyed, and, where the file gives them, the keys it no longer reads, the files beside its folder that it
+ * reads from, and the file's note and batch for it.
+ * @typedef {Object} WordsReadsModule
+ * @property {string[]} reads
+ * @property {Record<string, number | "*">} counts each count, or "*" where the module reads every key (setup-words' own)
+ * @property {UnkeyedString[]} unkeyed
+ * @property {string[]} [retired]
+ * @property {string[]} [files]
+ * @property {string} [note]
+ * @property {string} [batch]
+ */
+/**
+ * `docs/development/ux-substrate/screens/words-reads.json` as it stands in the tree: each module's entry, by module name.
+ * @typedef {Object} WordsReadsFile
+ * @property {Record<string, WordsReadsModule>} modules
+ */
+/**
+ * The design's record of which words each module reads, `words-reads.json`, as it stands in this tree (DEC-258).
+ * @returns {WordsReadsFile}
+ * @throws {Error} when the file is absent or an entry lacks its reads, counts or unkeyed list
+ */
+export function readWordsReads() {
+  /** @type {unknown} */
+  const file = JSON.parse(readFileSync(join(ROOT, "docs/development/ux-substrate/screens/words-reads.json"), "utf8"));
+  if (!isRecord(file) || !isRecord(file.modules)) throw fail("words-reads.json holds no modules");
+  /** @type {Record<string, WordsReadsModule>} */
+  const modules = {};
+  for (const [name, m] of Object.entries(file.modules)) {
+    const at = `words-reads.json modules.${name}`;
+    if (!isRecord(m)) throw fail(`${at} is not an object`);
+    const unkeyedList = listOf(m.unkeyed);
+    if (!unkeyedList) throw fail(`${at}.unkeyed is not a list`);
+    const unkeyed = unkeyedList.map((u, i) => {
+      if (!isRecord(u) || typeof u.file !== "string" || typeof u.line !== "number" || typeof u.text !== "string" || typeof u.why !== "string")
+        throw fail(`${at}.unkeyed[${i}] lacks its file, line, text or why`);
+      return { file: u.file, line: u.line, text: u.text, why: u.why };
+    });
+    /** @type {WordsReadsModule} */
+    const entry = { reads: stringsOf(m.reads, `${at}.reads`), counts: readCountsOf(m.counts, `${at}.counts`), unkeyed };
+    if (m.retired !== undefined) entry.retired = stringsOf(m.retired, `${at}.retired`);
+    if (m.files !== undefined) entry.files = stringsOf(m.files, `${at}.files`);
+    if (typeof m.note === "string") entry.note = m.note;
+    if (typeof m.batch === "string") entry.batch = m.batch;
+    modules[name] = entry;
+  }
+  return { modules };
+}
+
+/**
+ * One module of the earlier process's module list, `build/modules.json`: its id, its layer, the paths of its code and
+ * of its tests, and the modules it names as used.
+ * @typedef {Object} ModuleListEntry
+ * @property {string} id
+ * @property {number} layer
+ * @property {string[]} paths
+ * @property {string[]} tests
+ * @property {string[]} uses
+ */
+/**
+ * `build/modules.json` as it stands in the tree: its status line, the paths it names as not product, and its modules in
+ * the file's order.
+ * @typedef {Object} ModuleList
+ * @property {string} status
+ * @property {string[]} not_product
+ * @property {ModuleListEntry[]} modules
+ */
+/**
+ * The earlier process's module list, `build/modules.json`, as it stands in this tree (the list the generator reads to
+ * place each `localize` call, R15).
+ * @returns {ModuleList}
+ * @throws {Error} when the file is absent or a module lacks one of its fields
+ */
+export function readModuleList() {
+  /** @type {unknown} */
+  const file = JSON.parse(readFileSync(join(ROOT, "build/modules.json"), "utf8"));
+  if (!isRecord(file) || typeof file.status !== "string") throw fail("build/modules.json holds no status");
+  const list = listOf(file.modules);
+  if (!list) throw fail("build/modules.json holds no modules list");
+  const modules = list.map((m, i) => {
+    if (!isRecord(m) || typeof m.id !== "string" || typeof m.layer !== "number") throw fail(`build/modules.json: module ${i} lacks its id or layer`);
+    const at = `build/modules.json ${m.id}`;
+    return { id: m.id, layer: m.layer, paths: stringsOf(m.paths, `${at}.paths`), tests: stringsOf(m.tests, `${at}.tests`), uses: stringsOf(m.uses, `${at}.uses`) };
+  });
+  return { status: file.status, not_product: stringsOf(file.not_product, "build/modules.json not_product"), modules };
+}
+
+/**
+ * The owner's product rulings, `docs/development/DECISIONS.md`, as it stands in this tree: its whole text.
+ * @returns {string}
+ * @throws {Error} when the file is absent
+ */
+export const readDecisionsText = () => readFileSync(join(ROOT, "docs/development/DECISIONS.md"), "utf8");
+
+/* A module's name in the earlier process's requirements folder: lower-case letters, digits and hyphens. */
+const MODULE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/**
+ * The earlier process's requirements file of one module, `build/requirements/<module>.md`, as it stands in this tree:
+ * its whole text.
+ * @param {string} module the module's name
+ * @bound module: lower-case letters, digits and single hyphens, neither first nor last
+ * @returns {string}
+ * @throws {Error} when the name is outside its bound, or the file is absent
+ */
+export function readRequirementsText(module) {
+  if (!MODULE_NAME.test(module)) throw fail(`${JSON.stringify(module)} is not a module's name`);
+  return readFileSync(join(ROOT, "build/requirements", `${module}.md`), "utf8");
+}
+
+/* The design files' folder: the Screens document, its registry and word files, and the visual language. */
+const DESIGN_FROM_ROOT = "docs/development/ux-substrate";
+/**
+ * A path inside the design folder, from its parts: each part a name, never empty, `.` or `..`, and holding no `/` or `\`.
+ * @param {string} path
+ * @returns {string}
+ */
+const designPath = (path) => {
+  const parts = path.split("/");
+  for (const p of parts) if (p === "" || p === "." || p === ".." || p.includes("\\")) throw fail(`${JSON.stringify(path)} is not a path inside the design folder`);
+  return join(ROOT, DESIGN_FROM_ROOT, ...parts);
+};
+/**
+ * A file of the design folder, `docs/development/ux-substrate/<path>`, as it stands in this tree: its text, read as UTF-8.
+ * @param {string} path the file's path inside the folder, its parts joined by `/` (`screens/registry.json`,
+ *   `visual-language/civicsmith.css`)
+ * @bound path: relative, its parts joined by "/", no part empty, "." or ".."
+ * @returns {string}
+ * @throws {Error} when the path is outside its bound, or the file is absent
+ */
+export const readDesignText = (path) => readFileSync(designPath(path), "utf8");
+/**
+ * A file of the design folder, `docs/development/ux-substrate/<path>`, as it stands in this tree: its bytes.
+ * @param {string} path as readDesignText's
+ * @bound path: relative, its parts joined by "/", no part empty, "." or ".."
+ * @returns {Uint8Array}
+ * @throws {Error} when the path is outside its bound, or the file is absent
+ */
+export const readDesignBytes = (path) => Uint8Array.from(readFileSync(designPath(path)));
+/**
+ * The names of the entries of a folder of the design folder, `docs/development/ux-substrate/<path>`, as it stands in
+ * this tree, in name order.
+ * @param {string} path as readDesignText's (`visual-language/fonts`)
+ * @bound path: relative, its parts joined by "/", no part empty, "." or ".."
+ * @returns {string[]}
+ * @throws {Error} when the path is outside its bound, or the folder is absent
+ */
+export const listDesignFolder = (path) => readdirSync(designPath(path)).sort();
+
+/**
+ * A JavaScript text parsed by the vendored acorn (`ecmaVersion` latest, as a module), its syntax tree's root: a
+ * `Program` node, each node read by its own fields (ESTree), with `start` and `end` offsets, and `loc` lines when asked.
+ * @param {string} source a JavaScript text
+ * @param {{ locations?: boolean }} [options] `locations` true adds each node's `loc`; absent is false
+ * @returns {AstNode}
+ * @throws {SyntaxError} when the text is not a JavaScript module
+ */
+export function parseModule(source, { locations = false } = {}) {
+  /** @type {unknown} */
+  const ast = parse(source, { ecmaVersion: "latest", sourceType: "module", locations });
+  if (!isNode(ast)) throw fail("the parser gave no syntax tree");
+  return ast;
 }
 
 /**

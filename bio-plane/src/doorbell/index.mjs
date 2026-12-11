@@ -25,7 +25,7 @@ import { DOORBELL_CHECKS, KNOCK_CHECKS } from "./checks.mjs";
 import { DOORBELL_SCHEMA, DOORBELL_ADDITIVE_COLUMNS, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
-/** @import { EvidenceStore } from '../record-core/index.mjs' */
+/** @import { EvidenceStore, Row } from '../record-core/index.mjs' */
 /** @import { CheckRow } from './checks.mjs' */
 /** @import { SecretWeak } from './door.mjs' */
 
@@ -35,11 +35,12 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * @typedef {string | number | bigint | null | Uint8Array | ArrayBuffer} SqlValue
  */
 /**
- * The storage's SQL handle (`ctx.storage.sql`): `exec` runs one statement with its bindings and answers its rows, each
- * column as stored, read by this module only where it decodes its own tables.
+ * The storage's SQL handle (`ctx.storage.sql`), as record-core states it (the handle capture's `captureOf` takes): `exec` runs
+ * one statement with its bindings and answers its rows, each column as stored, read by this module only where it decodes its
+ * own tables.
  * - `exec`: SQLite judges each binding
  * @typedef {{
- *   readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Record<string, unknown>, unknown, unknown>
+ *   readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>
  * }} DoorbellSql
  */
 /**
@@ -53,8 +54,9 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * }} DoorbellStorage
  */
 /**
- * A Durable Object's state, whose storage this module reads, or that storage itself (K61).
- * @typedef {{readonly storage: DoorbellStorage} | DoorbellStorage} DoorbellContext
+ * A Durable Object's state, whose storage this module reads (K61): the host capture's `captureOf` takes. The code still
+ * reads a bare storage as the storage itself, which no caller hands (ARCH: "A user states the host its providers accept").
+ * @typedef {{readonly storage: DoorbellStorage}} DoorbellContext
  */
 /**
  * R25: the instance's evidence bucket (`CAPTURES`), as this module asks it for a knock's bytes under `bio/inbox/<digest>`.
@@ -528,11 +530,18 @@ const instances = new WeakMap();
  *  @param {DoorbellContext} ctx @param {DoorbellDeps} [deps] @returns {Doorbell}
  *  @throws {Error} when record-core refuses the purge declaration (R25) */
 export function doorbellOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  /** @type {*} a bare storage is still read as the storage itself, which no caller hands: left unstated (ARCH: "A user states the
+      host its providers accept") */
+  const given = ctx;
+  /** @type {DoorbellStorage} */
+  const storage = given && given.storage ? given.storage : given;
   let d = instances.get(storage);
   if (d) return d;
-  /** @type {DoorbellCapture} */
-  const capture = deps.capture ?? captureOf(ctx);
+  /* capture states its `env`'s bucket as R113's parted upload or an open object, not the `get` and `put` this module asks (R25) */
+  /** @type {*} left unstated until capture states the bucket (ARCH: a conversion leaves unstated what a provider cannot yet take;
+      waits on capture) */
+  const made = deps.capture == null ? captureOf(ctx) : null;
+  const capture = deps.capture ?? made;
   d = new Doorbell(storage, { capture, record: deps.record ?? capture.core ?? null,
                               provenance: deps.provenance ?? capture.provenance ?? null, credentials: deps.credentials ?? null });
   d.migrate();

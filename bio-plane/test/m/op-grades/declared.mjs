@@ -6,10 +6,11 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+import { readRequirementsText } from "../../../src/setup-words/build.mjs";
 /** @import { DeclaredRow, RungTable } from "../../../src/op-grades/declared.mjs" */
 
 /* ---- this module's own requirements ------------------------------------------------------------------------------- */
-const REQ_LINES = readFileSync(new URL("../../../../build/requirements/op-grades.md", import.meta.url), "utf8").split("\n");
+const REQ_LINES = readRequirementsText("op-grades").split("\n");
 
 /**
  * Requirement R<n> as written: its line and its sub-bullets, to the next requirement or heading.

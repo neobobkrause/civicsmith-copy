@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { COMMON } from "../../../src/screens-inquiry/common.mjs";
 import { dashProjectScreen } from "../../../src/screens-inquiry/dashproject.mjs";
 import { boot, ok, refused } from "../interface-shell/harness.mjs";
@@ -13,13 +14,20 @@ import { storeWorld } from "./fixtures.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { reviewcopy } from "../review/fixtures.mjs";
 import { instant, hex } from "../store-request/door.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
+/* this module's screens, handed to interface-shell's `boot` as they are: its `Screen` states `parts` as functions of unknown arguments only, where a screen's
+   parts hold its own constants and functions of stated arguments, so the hand-on is left unstated until the two agree (ARCH, "A conversion leaves unstated
+   what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 
 const GATE = "https://records.example.org/east-gate";
 const OBJECTIVE = "Is the city repairing reported potholes as its own policy requires?";
 const SCREEN = dashProjectScreen(COMMON);
 
-/** A project started as Home's "Start a project" starts it, with the document's own references (the people and events it cites), by the real `promote`. */
+/** A project started as Home's "Start a project" starts it, with the document's own references (the people and events it cites), by the real `promote`. 
+ *  @param {string} title */
 async function startProject(world, as, title, { refs = true, hidden = false, cites = ["ENT-17", "EVT-4"] } = {}) {
   const now = instant(world);
   const text = ["---", "object_type: project", `title: ${JSON.stringify(title)}`, `objective: ${JSON.stringify(OBJECTIVE)}`, "current_state: forming", `created: "${now}"`, `last_updated: "${now}"`,
@@ -32,7 +40,8 @@ async function startProject(world, as, title, { refs = true, hidden = false, cit
 }
 
 /** A page of a public address held in the project by `as`, as the capture screen holds it: the member's own `acquire` of the address (the world's network answers
- *  it, scripted), then the document promoted at `collected` with that address as its place. (The world has no recipe for it: `recipes.hold` holds an upload.) */
+ *  it, scripted), then the document promoted at `collected` with that address as its place. (The world has no recipe for it: `recipes.hold` holds an upload.) 
+ *  @param {string} name @param {string} address @param {string} text @param {string} projectId */
 async function holdAt(world, as, name, address, text, projectId) {
   world.script(address, async () => new Response(text, { status: 200, headers: { "content-type": "text/html" } }));
   const doc = (await as.act("acquire", { body: { locator: address, project: projectId } })).document;
@@ -59,7 +68,9 @@ async function holdAt(world, as, name, address, text, projectId) {
  *  `questions: false` holds no document and asks nothing; `refs: false` cites no person or event. `newer` adds a newer capture of a page cited in a question of the project (the
  *  recipe's: the queue's finding, which `dev`, who made it, and the project's members read, and the notice); `drafts: "new"` a draft of a new case over a finding in it (`recipes.draftOnly`),
  *  `drafts: "unnamed"` a draft that names no case (`casedraft` without `newCase`); `timeline` the world's timeline (`recipes.timeline`, made in a project of its own: its events
- *  are the ones the dashboard's project cites); `events: [[kind, when, precision?], ..]` events of the members' own testimony (`eventcreate`), which the project cites. */
+ *  are the ones the dashboard's project cites); `events: [[kind, when, precision?], ..]` events of the members' own testimony (`eventcreate`), which the project cites.
+ *  @param {{held?: string[], bar?: boolean, graded?: boolean, questions?: boolean, refs?: boolean, newer?: boolean, drafts?: string | null, timeline?: boolean,
+ *    events?: ReadonlyArray<ReadonlyArray<string | undefined>> | null}} [options] */
 async function state({ held = ["gate", "gate"], bar = true, graded = true, questions = true, refs = true, newer = false, drafts = null, timeline = false, events = null } = {}) {
   const world = await storeWorld();
   const dev = await world.signIn("dev", { capabilities: ["contribute", "create_projects", "publish"] });
@@ -72,12 +83,13 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
   const own = events ? [] : null;
   for (const [kind, value, precision] of events || []) own.push((await dev.act("eventcreate", { body: { kind, attestations: [{ testimony: "so it was", value: precision ? { value, precision } : value }] } })).event_id);
   const project = await startProject(world, dev, "Pothole repairs", { refs, ...(tl ? { cites: [...tl.events, office] } : own ? { cites: own } : {}) });
-  for (const [who, h] of [[mai, "mai"], [rosa, "rosa"]]) {
+  for (const { who, h } of [{ who: mai, h: "mai" }, { who: rosa, h: "rosa" }]) {
     await dev.act("projectinvite", { query: { projectId: project, handle: h }, body: {} });
     await who.act("projectjoin", { query: { projectId: project }, body: {} });
   }
   await dev.act("projectinvite", { query: { projectId: project, handle: "ana" }, body: {} });
   let doc = null;
+  /** @type {string[]} */
   const qs = [];
   if (questions) {
     doc = await world.recipes.hold(dev, "The 2024 lease amendment", "The lease was amended in 2024.", project);
@@ -93,32 +105,34 @@ async function state({ held = ["gate", "gate"], bar = true, graded = true, quest
     await dev.act("actioncorrespond", { query: { target: action, direction: "sent", at: "2026-09-19", medium: "email", party: "Town Clerk", account: "asked" }, body: {} });
   }
   if (bar) await dev.act("projectbarset", { body: { project, capture: "B", expected: { capture: null, connection: null }, reason: "the council meets on it" } });
+  /** @type {string[]} */
   const mine = [];
   for (const [i, kind] of held.entries())
     mine.push(kind === "gate" ? (await holdAt(world, mai, "Gate photo " + (i + 1), GATE, `<html><head><title>Gate ${i + 1}</title></head><body><p>The east gate, photo ${i + 1}.</p></body></html>`, project)).bundle
       : (await world.recipes.hold(mai, "Upload " + (i + 1), "The photo's bytes, " + (i + 1) + ".", project)).bundle);
-  const later = newer ? await world.recipes.newerCapture(dev, { project }) : null;
-  if (later) later.title = (await dev.read("heldcaptures", { query: { project } })).held.find((h) => h.bundle_id === later.document).title;
-  let draft = null;
-  if (drafts === "new") draft = await world.recipes.draftOnly(dev, { project });
+  /* the newer capture as the recipe answers it, with the title the project's held captures state for its document */
+  const seen = newer ? await world.recipes.newerCapture(dev, { project }) : null;
+  const later = seen ? { ...seen, title: (await dev.read("heldcaptures", { query: { project } })).held.find((h) => h.bundle_id === seen.document).title } : null;
+  let made = null;
+  if (drafts === "new") made = (await world.recipes.draftOnly(dev, { project })).draft;
   if (drafts === "unnamed") {
     const found = await world.recipes.finding(dev, project);
-    draft = { draft: (await dev.act("casedraft", { body: { project, targets: [found.id] } })).draftId };
+    made = (await dev.act("casedraft", { body: { project, targets: [found.id] } })).draftId;
   }
-  /* the edition the draft states, as the project's drafts say it */
-  if (draft) draft.edition = (await dev.read("casedrafts", { query: { project } })).drafts.find((d) => d.draft_id === draft.draft).case.edition;
+  /* the draft, with the edition it states, as the project's drafts say it */
+  const draft = made ? { draft: made, edition: (await dev.read("casedrafts", { query: { project } })).drafts.find((d) => d.draft_id === made).case.edition } : null;
   return { world, project, dev, mai, rosa, ana, ben, doc, qs, mine, tl, office, later, draft };
 }
 /** The page of the project, booted as `as` (mai unless given) over the world; `o` scripts an op of another module the world cannot make the state of. */
 const open = async (t, o = {}, { as = t.mai, project = t.project, ...boots } = {}) => {
-  const { door, session } = t.world.boot(as);
-  const p = await boot({ screens: [SCREEN], door, session, plane: o, path: "/app/dash-project/" + project, ...boots });
+  const p = await boot({ screens: [SCREEN], ...t.world.boot(as), plane: o, path: "/app/dash-project/" + project, ...boots });
   await p.settle();
   return p;
 };
 
 /* review's real review copy (its findings are what the page prepares from); the drafts themselves are the world's (`casedrafts`) */
 const COPY = reviewcopy();
+assert.ok("findings" in COPY, "review's answer is the one draft's review copy");
 const draftsOf = () => ({
   reviewcopy: ok(COPY),
   publishpreflight: ok({ ok: true, ready: true, first: null, blockers: [], steps: [{ pinned: COPY.findings.map((f) => ({ target: f.target })) }] }),
@@ -130,10 +144,13 @@ const timelineOf = async (t, p) => { const { op, ...query } = p.byOp("timeline")
 const ourItems = (tl) => tl.ours.sources.flatMap((x) => x.items.filter((i) => !i.placed_nowhere));
 
 const main = (p) => p.doc.getElementById("cs-main");
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] as `word` takes them */
 const said = (el, key, vars) => String(el && el.textContent || "").includes(word(key, vars || {}));
+/** @param {string} key */
 const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.querySelector("h2").textContent === word(key, {}));
 const heads = (p) => main(p).querySelectorAll("section h2").map((h) => h.textContent);
 const acts = (el) => el.querySelectorAll("button[data-act]").map((b) => b.getAttribute("data-act"));
+/** @param {Record<string, string>} v each field's id and its value */
 const fill = (p, v) => { for (const [id, x] of Object.entries(v)) { const el = p.doc.getElementById(id); assert.ok(el, id); el.value = x; } };
 
 test("R79 the screen is registered by this module: `dash-project`, its subject read marked, drawn at /app/dash-project/<project>", async () => {
@@ -160,7 +177,7 @@ test("R79 R39 R40 the head: the project's title, then its objective, owner by ha
   /* R39: a record with no title draws undetermined; R40: the unnamed founder owner by key, never `admin` (a world whose founder was claimed with no handle, her project's record stating no title) */
   const bare = await unnamedFounderWorld();
   const untitled = await bare.recipes.titlelessProject(bare.unnamed, "Pothole repairs");
-  const q = await boot({ screens: [SCREEN], ...bare.boot(bare.unnamed), path: "/app/dash-project/" + untitled });
+  const q = await boot({ screens: unstated([SCREEN]), ...bare.boot(bare.unnamed), path: "/app/dash-project/" + untitled });
   await q.settle();
   assert.ok(said(main(q).querySelector("h1"), "state.undetermined", { reason: "" }));
   assert.ok(said(main(q).querySelector("p.mk-sub"), "screen.projects.owner", { handle: word("member.founder.unnamed") }));
@@ -174,16 +191,16 @@ test("R79 Next for you here: the vouch, the newer version and the ceremony, in t
   const steps = s.querySelectorAll("ol.mk-next > li");
   assert.equal(steps.length, 3);
   assert.ok(said(steps[0], "screen.dash-project.next.vouch", { count: "2", place: GATE }));
-  assert.ok(said(steps[1], "screen.dash-project.next.newer", { document: t.later.title }));
-  assert.ok(said(steps[2], "screen.dash-project.next.prepare", { edition: String(t.draft.edition), count: String(COPY.findings.length) }));
+  assert.ok(said(steps[1], "screen.dash-project.next.newer", { document: t.later?.title }));
+  assert.ok(said(steps[2], "screen.dash-project.next.prepare", { edition: String(t.draft?.edition), count: String(COPY.findings.length) }));
   assert.equal(steps[0].getAttribute("aria-current"), "step");
   assert.equal(steps[1].getAttribute("aria-current"), null);
   assert.deepEqual(acts(steps[0]), ["release"]);
   assert.deepEqual(acts(steps[1]), ["adoptversion", "keepversion"]);
-  assert.ok(said(steps[2], "screen.dash-project.next.prepare.label", { n: String(t.draft.edition) }), "the ceremony, a reference opening `ceremony`, labelled by its own key");
+  assert.ok(said(steps[2], "screen.dash-project.next.prepare.label", { n: String(t.draft?.edition) }), "the ceremony, a reference opening `ceremony`, labelled by its own key");
   assert.ok(String(steps[2].querySelector(".cs-card").getAttribute("data-tip")).includes(word("shell.card.ceremony").replace(/<[^>]*>/g, "").slice(0, 20)), "its card is shell.card.ceremony");
   assert.equal(p.byOp("heldcaptures").filter((r) => r.query.member === "mai").length, 1, "her own held captures only");
-  assert.equal(p.byOp("publishpreflight")[0].body.draft, t.draft.draft);
+  assert.equal(p.byOp("publishpreflight")[0].body.draft, t.draft?.draft);
   assert.deepEqual(p.byOp("publishpreflight")[0].body.targets, COPY.findings.map((f) => f.target));
   /* the section stands under the head, above the glance */
   const h = heads(p);
@@ -208,7 +225,7 @@ test("R79 Next for you here: no step a read does not support; with none, no sect
   assert.equal(section(notReady, "screen.dash-project.next.heading"), undefined, "findings that do not meet the bar prepare nothing");
   /* a draft that names no case states no edition */
   const u = await state({ drafts: "unnamed" });
-  assert.equal(u.draft.edition, null, "the draft states no edition");
+  assert.equal(u.draft?.edition, null, "the draft states no edition");
   const noEdition = await open(u, {}, { as: u.rosa });
   assert.equal(section(noEdition, "screen.dash-project.next.heading"), undefined, "no edition stated, no step composed");
   assert.equal(noEdition.byOp("publishpreflight").length, 0);
@@ -236,7 +253,7 @@ test("R79 the newer-version step: keeping sends the notice; adopting sends the n
   const k = await state({ newer: true, held: [] });
   const kept = await open(k);
   await kept.click(section(kept, "screen.dash-project.next.heading").querySelector('button[data-act="keepversion"]'));
-  assert.deepEqual(kept.byOp("keepversion")[0].body, { notice: k.later.notice.notice });
+  assert.deepEqual(kept.byOp("keepversion")[0].body, { notice: k.later?.notice.notice });
   const t = await state({ newer: true, held: [] });
   const p = await open(t);
   const step = () => section(p, "screen.dash-project.next.heading");
@@ -247,7 +264,7 @@ test("R79 the newer-version step: keeping sends the notice; adopting sends the n
   fill(p, { "dp-why-0-why": "It is the signed copy" });
   await p.click(step().querySelector('button[data-act="adoptversion"]'));
   await p.settle();
-  assert.deepEqual(p.byOp("adoptversion").at(-1).body, { notice: t.later.notice.notice, why: "It is the signed copy" });
+  assert.deepEqual(p.byOp("adoptversion").at(-1)?.body, { notice: t.later?.notice.notice, why: "It is the signed copy" });
 });
 
 test("R79 This project at a glance: Questions with how many meet the bar, Events and Members, each figure the reads' own; no Documents reading", async () => {
@@ -256,6 +273,7 @@ test("R79 This project at a glance: Questions with how many meet the bar, Events
   const tl = await timelineOf(t, p);
   const s = section(p, "screen.dash-project.glance.heading");
   const tiles = s.querySelectorAll(".mk-tile");
+  /** @param {string} key */
   const by = (key) => tiles.find((t) => t.textContent.includes(word(key)));
   const q = by("screen.dash-project.tile.questions");
   assert.equal(q.querySelector("b.v").textContent, "3", "the three questions the project holds");
@@ -298,7 +316,7 @@ test("R79 The story so far: what they did above the line, what the team did belo
   for (const code of ["day", "minute", "second", "edtf"]) assert.ok(!said(s, "screen.dash-project.story.undetermined", { events: unordered, precision: word("screen.dash-project.precision." + code) }), "no one precision is named: " + code);
   const link = s.querySelector("a[href='/app/timeline/" + t.project + "']");
   assert.ok(link && said(link, "shell.glance.timeline"), "Open the timeline");
-  assert.equal(p.byOp("timeline")[0].query.set, [...t.tl.events, t.office].join(","), "the project's set is the people and events its document cites");
+  assert.equal(p.byOp("timeline")[0].query.set, [...(t.tl ? t.tl.events : []), t.office].join(","), "the project's set is the people and events its document cites");
   const docs = (await t.mai.read("heldcaptures", { query: { project: t.project, limit: "200", fields: "picker" } })).held.map((r) => r.capture.sha256);
   assert.equal(docs.length, 1 + t.mine.length, "the lease and the photos she captured");
   assert.deepEqual(p.byOp("timeline")[0].query.captures.split(",").sort(), [...docs].sort(), "the capture digests of the project's documents");
@@ -373,8 +391,7 @@ test("R79 R21 bare, not found: only 'Nothing is here' (interface-shell R61); R60
 test("R79 R20 the module's real SCREENS compose under the shell with `dash-project` among them, each class defined; a request writes nothing", async () => {
   const { SCREENS } = await import("../../../src/screens-inquiry/index.mjs");
   const t = await state();
-  const { door, session } = t.world.boot(t.mai);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/dash-project/" + t.project });
+  const p = await boot({ screens: SHELL_SCREENS, ...t.world.boot(t.mai), path: "/app/dash-project/" + t.project });
   await p.settle();
   assert.ok(main(p).querySelector("h1") && section(p, "screen.dash-project.glance.heading"));
   const writes = p.requests.filter((r) => r.method !== "GET" && !["whoami"].includes(r.op) && /^(release|select|adoptversion|keepversion)$/.test(r.op || ""));
@@ -383,7 +400,7 @@ test("R79 R20 the module's real SCREENS compose under the shell with `dash-proje
 
 test("R79 journey-check no longer excepts it: the registry screen `dash-project` is a screen of this module with the registry's three acts", async () => {
   const { SCREENS } = await import("../../../src/screens-inquiry/index.mjs");
-  const reg = JSON.parse((await import("node:fs")).readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+  const reg = JSON.parse(readDesignText("screens/registry.json"));
   const row = reg.screens.find((s) => s.id === "dash-project");
   assert.deepEqual(row.acts.map((a) => a.op).sort(), SCREENS.find((s) => s.id === "dash-project").acts.map((a) => a.op).sort());
 });

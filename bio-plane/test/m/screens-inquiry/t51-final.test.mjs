@@ -10,10 +10,11 @@ import { ok } from "../interface-shell/harness.mjs";
 
 const PASSWORD = "a founder password that is long enough";
 
-/** The page `path` as `me`, over the world's door and the session her sign-in made. */
+/** The page `path` as `me`, over the world's door and the session her sign-in made.
+ * @param {string} path
+ */
 async function pageAs(world, me, path) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 }
@@ -33,7 +34,7 @@ test("R40 R29 the founder who chose no handle holds her owner's acts on the proj
 });
 
 /** A world with an owner `ann` of a project `Stormwater` she started, and `others` signed in and invited to it (joined unless `joined: false`). */
-async function teamWorld({ others = [], joined = true, capabilities = null } = {}) {
+async function teamWorld(/** @type {{ others?: string[], joined?: boolean, capabilities?: string[] | null }} */ { others = [], joined = true, capabilities = null } = {}) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: capabilities || ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Stormwater");
@@ -46,9 +47,10 @@ async function teamWorld({ others = [], joined = true, capabilities = null } = {
   }
   return { world, ann, project, people };
 }
+/** @param {Record<string, string>} values each field's value, by its id */
 const fillIn = (p, values) => { for (const [id, v] of Object.entries(values)) { const el = p.doc.getElementById(id); assert.ok(el, `no field ${id}`); el.value = v; } };
 /** Press the act `op` on the page, a reasoned act's reason field answered with `reason`. */
-const pressAct = (p, op, reason = "after the walk") => press(p, op, { reason });
+const pressAct = (p, /** @type {string} */ op, reason = "after the walk") => press(p, op, { reason });
 
 test("R53 a malformed stake is refused in the PROJECT's words, not the team's", async () => {
   const { world, ann, project } = await teamWorld();

@@ -5,12 +5,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok } from "../interface-shell/harness.mjs";
 import { open, storeWorld, main, press, inquiryMd, INQUIRY_REFS, LEGS, BASIS, says, word, day, lead, section, SCREENS, P, Q, D, SHA, POLICY, waitsSetAside, ASIDE_TITLE, HUNCHES, HUNCH } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 const at = "/app/question/" + Q;
 
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** A project of `ann`'s with a held page for each of `docs` (`{title, paragraphs?}`) and a question of hers resting on them (`legs[i]` overrides leg i's keys), drawn into the project, by real acts.
- *  Answers `{world, ann, project, targets, id, page(opts)}`; `page` boots the question's page over the world's door. */
+ *  Answers `{world, ann, project, targets, id, page(opts)}`; `page` boots the question's page over the world's door.
+ * @typedef {{ extent_kind?: string, extent_para?: number, grade?: string, grade_axis?: string, grade_source?: string }} LegKeys the keys a test sets on a leg
+ * @param {{ title: string, paragraphs?: string[], plain?: string, read?: boolean }[]} docs
+ * @param {LegKeys[]} [legs]
+ */
 const worldOf = async (docs, legs = []) => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
@@ -20,8 +25,7 @@ const worldOf = async (docs, legs = []) => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?",
     legs: targets.map((target, i) => ({ target, role: "supports", ...(legs[i] || {}) })), draw: true })).id;
   const page = async (o = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -33,7 +37,11 @@ const severLeg = async (w, target, reason = "the wrong year's orders") => {
   await w.ann.act("sever", { query: { project: w.id, handle: sel.handle, reason }, body: {} });
 };
 /** the partition held, by the act the page's "Save the answers" makes */
-const ground = (w, grounds, reason = "my reading") => w.ann.act("inquiryground", { body: { target: w.id, grounds, reason } });
+const ground = (w, /** @type {{ ground: string, legs: number[] }[]} */ grounds, reason = "my reading") => w.ann.act("inquiryground", { body: { target: w.id, grounds, reason } });
+/**
+ * @param {string} grade
+ * @returns {LegKeys}
+ */
 const CAPTURE = (grade) => ({ grade, grade_axis: "capture", grade_source: "capture" });
 
 /* ------------------------------------------------------------------------------------------------------------------ C36 */
@@ -41,11 +49,20 @@ const CAPTURE = (grade) => ({ grade, grade_axis: "capture", grade_source: "captu
 const D2 = "INFO-2026-0005";
 const SHA2 = "7c1d" + "0".repeat(56) + "e002";
 const SITE = "A web page from www.oaklandca.gov";
+/**
+ * @param {string} id
+ * @param {string} sha
+ */
 const webImage = (id, sha) => ({ "bundle.md": ["---", `id: ${id}`, "object_type: information", `title: "${SITE}"`, `project: ${P}`, "source:", "  locator: https://www.oaklandca.gov/x", "---", ""].join("\n"),
   "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: sha } }] }) });
+/** @param {{ target: string, ext?: string[] }[]} legs */
 const legsMd = (legs) => ["---", `id: ${Q}`, "object_type: inquiry", 'title: "Seven days"', "created: 2026-10-03T10:00:00Z", `project: ${P}`, "references:",
   ...legs.flatMap((l) => [`  - target: ${l.target}`, "    rel: cites", "    status: confirmed"]), "basis:",
   ...legs.flatMap((l) => [`  - target: ${l.target}`, "    role: supports", "    grade: B", ...(l.ext || [])]), "---", "", "## Question", "", "Is the city repairing reported potholes within seven days?", "", "## Session Log", ""].join("\n");
+/**
+ * @param {number} n
+ * @param {string} text
+ */
 const para = (n, text) => ({ seq: n + 1, extent: { kind: "doc-para", para: n }, reference: "p" + n, truncated: false, text });
 const readingOf = (r) => ok({ ok: true, found: true, capture_sha: r.query.sha256, reading: { content_type: "text/html", found: true },
   text_units: r.query.sha256 === SHA2 ? [para(0, "Intro."), para(2, "Potholes reported through 311 are repaired within seven days.")] : [], unread_pages: [] });
@@ -98,12 +115,14 @@ test("R2 C44 a question whose record names no opener draws `screen.project.opene
 /* ------------------------------------------------------------------------------------------------------------------ C38 */
 
 const SEVERED = "Severed 2026-10-07T09:00:00Z: the wrong year's orders";
+/** @param {string} status2 */
 const refsWith = (status2) => [[D, "cites", "confirmed", null], [D2, "cites", status2, status2 === "severed" ? JSON.stringify(SEVERED) : null]];
+/** @param {{ g1?: boolean, g2?: boolean }} [o] */
 const twoLegs = (o = {}) => [{ target: D, role: "supports", grade: "B", ...(o.g1 ? { ground: "part 1" } : {}) }, { target: D2, role: "supports", grade: "B", ...(o.g2 ? { ground: "part 1" } : {}) }];
 const GROUNDS = [{ ground: "part 1", asserted_by: "member:dev", at: "2026-10-05T09:00:00Z" }];
 
 test("R2 R23 C38 state b: a severed citation is not asked about and not sent in the partition; saving sends the live passage alone; control: the same leg live is both asked about and sent", async () => {
-  const run = async (severed) => {
+  const run = async (/** @type {boolean} */ severed) => {
     const w = await worldOf([{ title: POLICY }, { title: "Work orders" }]);
     if (severed) await severLeg(w, w.targets[1]);
     const p = await w.page();
@@ -124,7 +143,7 @@ test("R2 R23 C38 state b: a severed citation is not asked about and not sent in 
 
 test("R2 R116 C38 the strength sentence names the legs it leaves out by title, never a removed citation: a severed leg is not named; control: the same leg live is named", async () => {
   /* the owner's strength lists no removed citation among the legs it leaves out (it counts it nowhere), so the screen has none to hide; the live leg is named as before */
-  const draw = async (severed) => {
+  const draw = async (/** @type {boolean} */ severed) => {
     const w = await worldOf([{ title: POLICY }, { title: "Work orders" }]);
     await ground(w, [{ ground: "part 1", legs: [0, 1] }]);
     if (severed) await severLeg(w, w.targets[1]);
@@ -141,7 +160,7 @@ test("R2 R116 C38 the strength sentence names the legs it leaves out by title, n
 
 test("R2 R24 C38 'What your answer rests on' and the weakest part leave out a removed citation; control: the same leg live is read back", async () => {
   const WORDS = "Within seven calendar days of the report.";
-  const draw = async (severed) => {
+  const draw = async (/** @type {boolean} */ severed) => {
     /* the weakest part of the answer is the work orders, the one leg graded (capture C) while both are cited; the policy is cited at its paragraph (a leg that points into a read page carries no grade the world accepts) */
     const w = await worldOf([{ title: POLICY, paragraphs: [WORDS] }, { title: "Work orders", plain: "The work orders of 2026." }], [{ extent_kind: "doc-para", extent_para: 1 }, CAPTURE("C")]);
     await ground(w, [{ ground: "part 1", legs: [0, 1] }]);
@@ -173,17 +192,23 @@ test("R2 C38 the page reads the strength and the partition again after a sever",
 /* ------------------------------------------------------------------------------------------------------------------ C94 */
 
 const ROSTER = ok({ ok: true, members: [{ member_id: "admin", handle: "sparky", founder: true }, { member_id: "u-7", handle: "rosa" }, { member_id: "u-9", handle: null }] });
+/** @param {string} author */
 const hist = (author) => JSON.stringify({ target: Q, base: null, created: "2026-10-03T10:00:00Z", author });
+/** @param {string} by */
 const CONCLUDED_BY = (by) => (r) => ok(BASIS(r.query.project ? { conclusion: { claim: { text: "Yes." }, by, at: "2026-10-13T09:00:00Z" }, conclusion_stance: "concluded" } : {}));
+/** @param {string} setter */
 const waitsBy = (setter) => ok(waitsSetAside({ setter: "member:" + setter }).answer);
 /* hypotheses' real list, the live hunch held by each author in turn (fixtures-own: synthetic the author, an input that exercises the handle lookup) */
+/** @param {string} held_by */
 const hunchBy = (held_by) => ok({ ...HUNCHES, hypotheses: [{ ...HUNCH, held_by: "member:" + held_by }] });
 
 test("R2 R40 R46 C94 the members the question names from the record are drawn by handle, never by id: the founder's id `admin`, another member's id; an unknown id by the plain word; control: with the roster silent, the fallback words", async () => {
-  const draw = async (author, roster) => open(at, { images: { [Q]: { "bundle.md": inquiryMd(), "_history/promotion_a.json": hist("member:" + author) } },
+  const draw = async (/** @type {string} */ author, roster) => open(at, { images: { [Q]: { "bundle.md": inquiryMd(), "_history/promotion_a.json": hist("member:" + author) } },
     plane: { memberlist: roster, basisversions: CONCLUDED_BY("member:" + author), questionwaits: waitsBy(author), hypotheses: hunchBy(author) } });
   const surfaces = (p) => ({ head: main(p).querySelector(".mk-sub"), concluded: section(p, "question.concluded.heading"), waits: section(p, "screen.question.waits.head"), hunches: section(p, "screen.question.hunches.head") });
-  for (const [author, handle] of [["admin", "sparky"], ["u-7", "rosa"]]) {
+  /** @type {[string, string][]} */
+  const named = [["admin", "sparky"], ["u-7", "rosa"]];
+  for (const [author, handle] of named) {
     const p = await draw(author, ROSTER);
     await p.settle();
     const s = surfaces(p);

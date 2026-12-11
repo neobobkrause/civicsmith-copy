@@ -1,7 +1,7 @@
 /* screens-entry R8–R11, R21 and the screen contract (interface-shell R5, R21, R22), over every screen in its states. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { readDesignText, readWordsReads } from "../../../src/setup-words/build.mjs";
 import { open, all, texts, WORDS, SCREENS, SCREEN_WORDS, word, hasWord, sentence, unescape, squash, used, scenes, team, act, worldOf } from "./kit.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 /** @import { Opened, OpenOptions, FieldValue } from "./kit.mjs" */
@@ -24,7 +24,7 @@ const listOf = (v) => {
 
 /** A registry screen as registry.json lists it: its id, its frame, and its acts by op, each as the file holds it. @typedef {{id: unknown, frame: unknown, acts: {op: unknown}[]}} RegScreen */
 /** @type {unknown} */
-const REGISTRY = JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+const REGISTRY = JSON.parse(readDesignText("screens/registry.json"));
 /** @type {RegScreen[]} */
 const REG = listOf(member(REGISTRY, "screens") || REGISTRY).map((r) => ({ id: member(r, "id"), frame: member(r, "frame"), acts: listOf(member(r, "acts")).map((x) => ({ op: member(x, "op") })) }));
 
@@ -188,7 +188,7 @@ test("R9 the contract: six screens, each a registry screen in its frame; every a
 });
 
 /* R21: the keys this module reads, by key; R24 below: which list they are checked against */
-const READS = member(member(JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")), "modules"), "screens-entry");
+const READS = member(member(readWordsReads(), "modules"), "screens-entry");
 const NAMED = ["signin.handle.help", "forgot.handle.help", "screen.setup.handle", "screen.setup.handle.help", "refusal.NO_HANDLE", "refusal.BAD_HANDLE",
   "refusal.HANDLE_TAKEN", "refusal.HANDLE_FIXED", "refusal.ALREADY_CLAIMED", "founder.handle.title", "founder.handle.says", "founder.handle.choose",
   "founder.handle.later", "founder.handle.later.help", "founder.handle.done", "setup.member.heading", "setup.member.sub", "setup.member.home",

@@ -21,6 +21,10 @@ async function team() {
 }
 /** Two flows the group holds, defined by the real act; answers their keys. */
 async function holdFlows(dev) {
+  /**
+   * @param {string} key
+   * @param {string} label
+   */
   const stage = (key, label) => ({ key, label, cardinality: "1", required: "always" });
   await dev.act("progressiondefine", { body: { progressionKey: "PRG-rent", label: "Lease rent flow", basis: "the team's reading of the lease", stages: [stage("authorized", "Council signed off")] } });
   await dev.act("progressiondefine", { body: { progressionKey: "PRG-permits", label: "Permit flow", basis: "the team's reading of the permit office", stages: [stage("filed", "Filed")] } });
@@ -28,8 +32,7 @@ async function holdFlows(dev) {
 }
 /** The objective page of `project` as `me`, over the world's door; `plane` overrides an op the world cannot answer as the test needs. */
 async function openAs(world, me, project, plane = {}) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, plane, path: "/app/objective/" + project });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), plane, path: "/app/objective/" + project });
   await p.settle();
   return p;
 }

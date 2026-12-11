@@ -6,7 +6,7 @@
    needs (a name, a key, an office, a second administrator, a scanner that holds no signatures) is made by the founder's real acts. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { open, served, has, lacks, said, date, all, texts, textOf, actOps, links, word, sentence, unescape, squash, SCREENS, worldOf, act, viaDoor, scannerBinding, SEAL, enrol } from "./kit.mjs";
 /** @import { Opened, HtmlElement, SentRequest, Answered, Fault, RefusedShown, FieldValue } from "./kit.mjs" */
 
@@ -336,7 +336,7 @@ test("R6 after the claim every part is the registry's act for it, each drawn onc
   const o = await opened();
   // the parts are the registry's acts for setup (its own declaration, N1073), but the claim (before a session), the
   // codes (shown once, R20), the founder's handle (R18), and the acts a choice opens instead of another
-  const REG = JSON.parse(fs.readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+  const REG = JSON.parse(readDesignText("screens/registry.json"));
   const parts = (REG.screens || REG).find((r) => r.id === "setup").acts.map((x) => String(x.op).replace(/^owed:/, "").split(/\s/)[0])
     .filter((op) => !["claim", "recoverycodesissue", "founderhandleset"].includes(op));
   assert.ok(parts.length >= 10);

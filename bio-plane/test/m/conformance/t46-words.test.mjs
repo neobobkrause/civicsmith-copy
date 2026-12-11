@@ -7,16 +7,15 @@
    act landing without the refusing condition; over the real modules. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { scene, V, MACHINE } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, CONFORMANCE_WORDS, determinationVoided } from "../../../src/conformance/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { Over } from "./fixture.mjs" */
 /** @import { CureLinkInput } from "../../../src/conformance/index.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+const WORDS = readWordsFile().words;
 /** words.json's English sentence for `key`, which it must hold. @param {string} key */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);

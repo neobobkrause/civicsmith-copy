@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { M } from "./load.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { DoorRow, DoorTable, DoorTableRow } from "../../../src/answer-envelope/index.mjs" */
 
 /** A value read off the wire or out of a table, its members read by name, each checked where it is read.
@@ -390,7 +391,7 @@ test("R14 (T47; DEC-198 (3), N992, N981; K3030): DISPATCH_CHECKS holds no row fo
   assert.ok(isFields(row));
   assert.equal(row.check, /** @copyof ai-accounts:AI_ACCOUNT_CHECKS.DISCLOSURE_DUE.check */ ("C-29.40"));
   assert.equal(Object.values(CR).some(/** @param {unknown} v */ (v) => isFamily("X_CHECKS", v) && v.DISCLOSURE_DUE === row), true);
-  const wordsFile = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+  const wordsFile = readWordsFile();
   assert.ok(isFields(wordsFile) && isList(wordsFile.words), "words.json holds its words");
   const WORDS = wordsFile.words;
   const found = WORDS.find((w) => isFields(w) && w.key === "refusal.DISCLOSURE_DUE");

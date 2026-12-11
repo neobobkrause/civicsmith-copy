@@ -8,6 +8,7 @@ import { world, V } from "../citation/fixture.mjs";
 import { ok } from "../interface-shell/harness.mjs";
 import { main, fill, press, says, word, plane, SCREENS, Q, D, P } from "./fixtures.mjs";
 import { boot } from "../interface-shell/harness.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
@@ -16,7 +17,8 @@ const ANN = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("a
 /* the question the page shows rests on the document at its page 3 (extent_page 2, the record's page + 1; R78) */
 const QUESTION_WITH_LEG = { images: { [Q]: { "bundle.md": ["---", `id: ${Q}`, "object_type: inquiry", 'title: "Seven days"', `project: ${P}`, "references:", `  - target: ${D}`, "    rel: cites", "    status: confirmed",
   "basis:", `  - target: ${D}`, "    role: supports", "    grade: B", "    extent_page: 2", "---", "", "## Question", "", "Is it?", ""].join("\n") } } };
-async function openWith(path, o = {}) { const p = await boot({ screens: SCREENS, plane: plane(o), path }); await p.settle(); return p; }
+/** @param {string} path */
+async function openWith(path, o = {}) { const p = await boot({ screens: SHELL_SCREENS, plane: plane(o), path }); await p.settle(); return p; }
 
 /** the plane's two answers to the same cite: the first writes, the second finds it already written */
 async function twoCites() {
@@ -32,6 +34,7 @@ async function twoCites() {
 
 test("G128i C30: the real second cite of the same document answers ok, cited nothing, alreadyCited it; the page says the question already cited it, at which passage, and links the question", async () => {
   const { first, second } = await twoCites();
+  if (!("cited" in first) || !("cited" in second)) assert.fail("both cites are answered by what was cited, not refused");
   assert.deepEqual([first.ok, first.cited, first.alreadyCited], [true, [D], []], "the first cite cited");
   assert.deepEqual([second.ok, second.cited, second.alreadyCited], [true, [], [D]], "the second found it already cited");
   const p = await openWith(at, { ...QUESTION_WITH_LEG, plane: { cite: ok({ ...second, inquiry: Q }) } });

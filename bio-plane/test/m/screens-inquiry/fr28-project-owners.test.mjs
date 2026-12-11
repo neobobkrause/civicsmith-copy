@@ -8,10 +8,10 @@ import { ok, MEMBER, boot } from "../interface-shell/harness.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { open, main, actsIn, fill, press, says, section, plane, word, SCREENS, P, storeWorld } from "./fixtures.mjs";
 
-/** The page `path` as `me`, over the real world's door and the session her sign-in made (op-tables §5.3). */
+/** The page `path` as `me`, over the real world's door and the session her sign-in made (op-tables §5.3).
+ *  @param {string} path */
 async function pageAs(world, me, path) {
-  const { door, session } = world.boot(me);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(me), path });
   await p.settle();
   return p;
 }
@@ -20,29 +20,39 @@ async function ownersWorld() {
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects"] });
   const project = await world.recipes.project(ann, "Stormwater");
-  const people = {};
-  for (const h of ["ben", "cat"]) {
-    people[h] = await world.signIn(h, { capabilities: ["contribute"] });
+  /** @param {string} h */
+  const joined = async (h) => {
+    const m = await world.signIn(h, { capabilities: ["contribute"] });
     await ann.act("projectinvite", { query: { projectId: project, handle: h } });
-    await people[h].act("projectjoin", { query: { projectId: project } });
-  }
-  return { world, ann, project, ...people };
+    await m.act("projectjoin", { query: { projectId: project } });
+    return m;
+  };
+  const ben = await joined("ben");
+  const cat = await joined("cat");
+  return { world, ann, project, ben, cat };
 }
 
 const at = "/app/project/" + P;
 const PROJECT = SCREENS.find((s) => s.id === "project");
+/** @param {string} handle */
 const owner = (handle) => ({ handle, state: "joined", owner: 1 });
 /* mai is the harness's member */
 const TWO = ok({ ok: true, projectId: P, participants: [owner("dev"), owner("mai")] });
 const THREE = ok({ ok: true, projectId: P, participants: [owner("dev"), owner("mai"), owner("rosa")] });
+/** @param {number} n the owners */
 const MATH = (n) => (n === 2 ? { owners: 2, votesNeeded: 2, eligibleVoters: 2, targetMayVote: true, possible: true }
   : { owners: n, votesNeeded: Math.floor(n / 2) + 1, eligibleVoters: n - 1, targetMayVote: false, possible: true });
+/** @param {number} n the owners */
 const arith = (n) => ok({ ok: true, table: [2, 3].map(MATH), live: MATH(n), projectId: P });
 const votes = (...changes) => ok({ ok: true, projectId: P, changes });
+/** @param {string} target @param {string[]} agreed @param {string[]} awaiting */
 const waiting = (target, agreed, awaiting) => ({ change: "remove", target, proposed_by: target, proposed_at: "2026-10-09T09:00:00Z", agreed, awaiting });
+/** @param {Record<string, unknown>} extra */
 const short = (extra) => ({ status: 200, json: { ok: true, result: { ok: false, reason: "VOTES_SHORT", code: "VOTES_SHORT", projectId: P, handle: "mai", ...extra } } });
+/** @param {string} handle */
 const rowOf = (p, handle) => section(p, "screen.project.members.head").querySelectorAll(".cs-row").find((r) => r.textContent.includes(handle) && !r.closest("[data-state-e]"));
 /* the page as another member opens it: her own whoami over the fixture's plane with `over` */
+/** @param {string} handle */
 const as = (handle, over) => ({ boot: { plane: { ...plane({ plane: over }), whoami: ok({ ...MEMBER, member: handle, handle }) } } });
 
 test("R122 after she stands down, her own row says the vote is open and who is awaited, at once; her stand-down act is no longer offered there", async () => {
@@ -107,7 +117,7 @@ test("R122 control: a row with no pending removal draws neither the opened sente
 test("R122 every key of the stand-down's notice is held and listed (K874)", () => {
   for (const k of ["project.owners.standdown.opened", "project.owners.agree.remove"]) {
     assert.ok(hasWord(k), k);
-    assert.ok(PROJECT.words.includes(k), k + " is listed by the screen");
+    assert.ok(PROJECT?.words.includes(k), k + " is listed by the screen");
   }
 });
 

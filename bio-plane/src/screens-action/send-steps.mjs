@@ -72,7 +72,7 @@ export function readFiling(cs, view, filing) {
 
 /** R27: the kit's read-only sentence for a member who may read and not act, the screen's own name its noun (`shell.readonly`,
  *  `interface-shell` R94); "" for a member who may act. */
-/** @param {string} noun the screen's name, a word key (`screen.<name>.name`) */
+/** @param {unknown} noun the screen's name, a word key (`screen.<name>.name`) */
 export function readOnly(cs, noun) {
   return typeof cs.readonly === "function" ? cs.readonly(String(noun).replace(/^screen\.(.+)\.name$/, "shell.readonly.noun.$1")) : "";
 }

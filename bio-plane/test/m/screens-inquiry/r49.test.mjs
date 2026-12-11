@@ -9,7 +9,9 @@ import { open, main, press, says, P, Q, Q2, D, SHA } from "./fixtures.mjs";
 
 const at = "/app/document/" + D;
 const OTHER = "INQ-2026-0099-other";
-/* the held row (capture R77): this copy, with what it was captured for (`captured_for.questions`, the ones she may see) */
+/** the held row (capture R77): this copy, with what it was captured for (`captured_for.questions`, the ones she may see)
+ * @param {{ question: string, title: string, asker: string }[]} questions
+ */
 const heldFor = (questions) => ok({ ok: true, held: [{ bundle_id: D, capture: { sha256: SHA, grade: { grade: "B", route: "fetched", determined: true } },
   captured_for: { questions, withheld: null } }] });
 /* the questions she may cite into, another project's first: the default a first-choice select would preselect */

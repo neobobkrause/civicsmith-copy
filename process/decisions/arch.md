@@ -57,3 +57,7 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - ai-runs counts usage on the store's clock — arch/ai-runs-counts-usage-on-the-store-s-clock.md
 - reading-pipeline's memory test samples what is held — arch/reading-pipeline-s-memory-test-samples-what-is-held.md
 - journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md
+- Plane's time-measuring tests, and where its conversion stands — arch/plane-s-time-measuring-tests-and-where-its-conversion-stands.md
+- The door's arms and the store's answer — arch/the-door-s-arms-and-the-store-s-answer.md
+- A converted user follows what its providers now state — arch/a-converted-user-follows-what-its-providers-now-state.md
+- Other modules read setup-words' files through its readers — arch/other-modules-read-setup-words-files-through-its-readers.md

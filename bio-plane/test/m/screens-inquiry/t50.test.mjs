@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE, main, actsIn, press, fill, says, section, word, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /** A project with `n` held documents and a question in it resting on them, drawn into the project: all by real acts over the world.
  *  Answers `{world, ann, project, docs, id, page(opts)}`; `page` boots the question's page over the world (`plane` overrides only the ops it names). */
@@ -18,8 +19,7 @@ const stateWorld = async ({ n = 1, world = null } = {}) => {
   const made = docs.map((target) => ({ target, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: made, draw: true })).id;
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -136,7 +136,7 @@ test("R57 a run ends in the ending's own words, never its code; the cost to the 
   }
   /* the cost: the model's calls counted under the run's id by the run's own ticks (`airuntick` with its usage), a run closed after; the account is the team's, so its owner (the administrator) reads the cost of her run, and a member who is not an owner reads none of hers */
   /* each in a world of its own: the page draws her newest run, and two runs of one second are not told apart */
-  const closed = async (member, usage) => {
+  const closed = async (/** @type {string} */ member, usage) => {
     const world = await storeWorld({ ai: true });
     const admin = await aiTeam(world);
     const w = await stateWorld({ world });
@@ -197,8 +197,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   await ann.act("themeplace", { body: { theme: made.theme_id, target: held.bundle, note: "ref" } });
   const at = "/app/document/" + held.bundle;
   const pageOf = async (who) => {
-    const { door, session } = world.boot(who);
-    const page = await boot({ screens: SCREENS, door, session, path: at });
+    const page = await boot({ screens: SHELL_SCREENS, ...world.boot(who), path: at });
     await page.settle();
     return page;
   };
@@ -212,8 +211,7 @@ test("R55 R56 the document: a held copy is vouched for and replaced by the vouch
   /* control: a document the viewer did not capture draws no held banner */
   const theirs = await world.recipes.hold(ann, "Her own memo", "Held by Ann alone.");
   const rosa = await world.signIn("rosa", { capabilities: ["contribute", "create_projects"] });
-  const { door, session } = world.boot(rosa);
-  const o = await boot({ screens: SCREENS, door, session, path: "/app/document/" + theirs.bundle });
+  const o = await boot({ screens: SHELL_SCREENS, ...world.boot(rosa), path: "/app/document/" + theirs.bundle });
   await o.settle();
   assert.ok(main(o).textContent.includes("Her own memo"), "the document itself is drawn");
   assert.equal(main(o).querySelector("[data-held]"), null);

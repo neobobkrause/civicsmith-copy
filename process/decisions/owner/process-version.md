@@ -1,5 +1,5 @@
 ### Subject: Process version
-Rule now: ARCH moves civicsmith to the latest Process4 version twice more: when round 3 of tranche t4 is over (the owner's instruction of 10 Dec 2026, about 18:22 UTC), and again when the conversion rounds are done, that is when the purpose "convert every module" is complete (his instruction of 10 Dec 2026, about 20:03 UTC, which also sets the slot number to 0 then; see "Slots"). That both moves stand is his decision of 10 Dec 2026, about 20:33 UTC ("option a" of the coordinator's question "one move or two"). All three were typed in the coordinator's session and passed to ARCH exactly as typed. Neither move changes the running or stopped state, or his stop at the end of the purpose "convert every module" (see "Halting development"). ARCH carries out each move (design part 6, section 7).
+Rule now: ARCH moves civicsmith now to the latest Process4 version (the owner's instruction of 11 Dec 2026, about 17:09 UTC, typed in the coordinator's session and passed to ARCH and ROOT exactly as typed; PROCESS named 581b6a2 as latest at 17:00 UTC). The two moves his 10 Dec words set (at round 3's end, and when "convert every module" was complete) are made: pull requests 2254 and 2271.
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -51,5 +51,6 @@ Rule now: ARCH moves civicsmith to the latest Process4 version twice more: when 
 - 10 Dec 2026: "Instruction: when round 3 is over, move civicsmith to the latest Process4 version" (typed in coordinator #53's session about 18:22 UTC, while round 3 runs; passed to ARCH #76 exactly as typed)
 - 10 Dec 2026: "Instruction: when the conversion rounds are done update CivicSmith to the latest process4 version and set the slot number to 0." (typed in coordinator #53's session about 20:03 UTC, while round 3 runs; passed to ARCH #76 exactly as typed)
 - 10 Dec 2026: "Decision : option a" (typed in coordinator #53's session about 20:33 UTC, with the space before the colon as shown; his answer to the coordinator's question "one move or two", whose option A read: "Two moves: at round 3's end, and again when the conversions are done."; passed to ARCH #77 exactly as typed)
-Shown to the owner: 10 Dec 2026.
+- 11 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (typed in coordinator #56's session about 17:09 UTC; passed to ARCH #78 and ROOT #30 exactly as typed)
+Shown to the owner: not yet.
 
