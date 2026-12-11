@@ -1,5 +1,6 @@
 /* R17, R19, R20, R22, R23: every verified member installed beside the plane, then the plane bound to them. */
 import { apiOf, special, approve } from "./api.mjs";
+import { messageOf, fleetWhyOf, whyOf } from "./errors.mjs";
 import { listScripts, listNamespaces } from "./account.mjs";
 import { PLAN_PROBE } from "./probes.mjs";
 import { BINDING_OF } from "./bindings.mjs";
@@ -14,7 +15,7 @@ import { word } from "../../../bio-plane/src/setup-words/index.mjs";
  * @property {unknown} [script] the script that exports its class
  * @property {string} class
  */
-/** @import { Emit, Release, FleetCtx, FleetResult, ContainerClass, ClassBind, OwnBucket, ClassesMigration, VpcBinding, BucketBinding, ObjectBinding, MemberExtra, Conditions, BindOpts, BindResult } from "./kinds.mjs" */
+/** @import { Emit, Release, Loaded, MemberBytes, FleetCtx, FleetResult, ContainerClass, ClassBind, OwnBucket, ClassesMigration, VpcBinding, BucketBinding, ObjectBinding, MemberExtra, Conditions, BindOpts, BindResult } from "./kinds.mjs" */
 
 /* Install (or refresh — the PUT is the same act) every member `loadFleet` verified. DEGRADES PER MEMBER, never fails the
    install: a team's plane must not be lost over a member it can add at the next update, and what was left out is SAID
@@ -41,19 +42,18 @@ function classMigration(heldTag, heldClasses, classes) {
  * @param {Session} token the run's session
  * @param {string} acct the account's id
  * @param {string} slug the copy's slug
- * @param release the release (`Release`; unstated here: its `man` is read as present, which `loaded` holding members
- *   guarantees, since `loadFleet` skips a release without one, and the checker cannot follow that)
- * @param loaded what `loadFleet` answered (`Loaded`; unstated here: its members are read once `skip` is absent, a narrowing
- *   the checker cannot follow without a run-time change)
+ * @param {Release} release the release; one without a manifest installs no member (`loadFleet` skips it too)
+ * @param {Loaded} loaded what `loadFleet` answered
  * @param {FleetCtx} [ctx] absent is none of its members
  * @returns {Promise<FleetResult | undefined>} undefined when the fleet was skipped
  * @throws {Error} only an `approveAgain` or a `lasting` error (R17)
  */
 async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) {
   await emit.step("fleet", word("installer.step.helpers"));
-  if (loaded.skip) { emit.ok("fleet", loaded.skip); return; }
-  const names = ctx.names;
+  if (loaded.skip !== undefined) { emit.ok("fleet", loaded.skip); return; }
   const man = release.man;
+  if (!man) { emit.ok("fleet", word("installer.fleet.skip.unreachable")); return; }
+  const names = ctx.names;
   /** @type {string[]} */
   const done = [], left = [], notes = [], imageLags = [], completed = [], containers = [];
   /** @type {Map<string, ObjectBinding[]>} the cross-script bindings each member is uploaded with, by member */
@@ -68,16 +68,18 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
        scope, not Workers Paid, a part missing or unreadable) is LEFT OUT, named here with why and what the copy lacks; it is
        not a failed upload and the verdict does not wait on it (`out`). A member whose upload was attempted and failed is. */
     const isContainer = containerPartsOf(m).length > 0;
-    if (L.error) { left.push({ member: m.member, why: L.error, ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer ? { out: /** @type {const} */ (true) } : {}) }); continue; }
+    if (L.error !== undefined) { left.push({ member: m.member, why: L.error, ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer ? { out: /** @type {const} */ (true) } : {}) }); continue; }
     let uploaded = false, attempted = false;
     try {
-      const { box, limits, own, classes } = L;
+      const { box, limits, own } = L;
+      /* A member with `Container` parts has its classes (`loadFleet` reads them or leaves it out); none for any other. */
+      const classes = L.classes ?? [];
       /* R18: this member's bytes, fetched again at its first upload and let go with the member. */
-      /* Its kind (`MemberBytes`) is unstated: `fetchHeld` sets it before any upload reads it, which the checker cannot follow. */
+      /** @type {MemberBytes | null} set by `fetchHeld` before any upload reads it */
       let held = null;
       const fetchHeld = async () => {
         try { held = await L.bytes(); }
-        catch (e) { if (special(e)) throw e; throw new Error(e && e.fleetWhy ? e.fleetWhy : word("installer.fleet.why.refetch")); }
+        catch (e) { if (special(e)) throw e; throw new Error(fleetWhyOf(e) ?? word("installer.fleet.why.refetch")); }
       };
       /* Said once the member is installed (a member left out is named with its own reason). */
       const lacking = !L.workerPart && WORKER_PART_LACKS.includes(m.member) ? word("installer.fleet.note.scanner", { member: m.member }) : null;
@@ -87,8 +89,11 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       const vpcBindings = vpcServiceOk(ctx.vpc) && m.member === VPC_MEMBER ? [{ type: "vpc_service", name: VPC_BINDING, service_id: /** @type {string} */ (ctx.vpc) }] : [];
       const heldTag = scripts.get(names.member(m.member))?.migration_tag ?? null;
       /** @param {MemberExtra} extra */
-      const send = (extra) => uploadMember(token, acct, slug, m, String(man.version), held.bundle, held.partBytes,
-        { ...extra, names, fleet: loaded.fleet, heldTag, objects: own.durable_objects });
+      const send = (extra) => {
+        if (!held) throw new Error(word("installer.fleet.why.refetch"));
+        return uploadMember(token, acct, slug, m, String(man.version), held.bundle, held.partBytes,
+          { ...extra, names, fleet: loaded.fleet, heldTag, objects: own.durable_objects });
+      };
       /* R45: a VPC binding refused (the permission may not reach the service, or the id names none) leaves out that
          binding alone, named; the member is uploaded again without it. */
       /** @param {MemberExtra} extra */
@@ -103,13 +108,13 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
           if (special(e)) throw e;
           await send({ ...extra, bindings });
           vpcTaken = true;
-          notes.push(word("installer.fleet.note.vpc.refused", { member: m.member, said: e.message }));
+          notes.push(word("installer.fleet.note.vpc.refused", { member: m.member, said: messageOf(e) }));
         }
       };
       const schedule = async () => {
         if (!own.crons.length) return;
         try { await setSchedules(token, acct, names.member(m.member), own.crons); }
-        catch (e) { if (special(e)) throw e; notes.push(word("installer.fleet.note.schedule", { member: m.member, schedule: own.crons.join("; "), said: e.message })); }
+        catch (e) { if (special(e)) throw e; notes.push(word("installer.fleet.note.schedule", { member: m.member, schedule: own.crons.join("; "), said: messageOf(e) })); }
       };
       if (scripts.has(names.member(m.member))) completed.push(m.member);
       if (!box.length) {
@@ -157,7 +162,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       if (lacking) notes.push(lacking);
     } catch (e) {
       if (special(e)) throw e;
-      left.push({ member: m.member, why: String(e && e.fleetWhy ? e.fleetWhy : e && e.message || e), ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer && !attempted ? { out: /** @type {const} */ (true) } : {}) });
+      left.push({ member: m.member, why: whyOf(e), ...(lacksFor(m) ? { lacks: lacksFor(m) } : {}), ...(isContainer && !attempted ? { out: /** @type {const} */ (true) } : {}) });
     }
   }
   /* R45: a VPC service named that no member installed here takes is said, never dropped in silence. */
@@ -216,7 +221,7 @@ async function bindMembers(emit, token, acct, slug, release, already, fleet, opt
   } catch (e) {
     emit.no("bind", [added.length ? word("installer.connect.refused", { names: added.join(", ") }) : "",
       hosts ? word("installer.connect.address.refused") : "",
-      word("installer.cfsaid", { said: e.message })].filter(Boolean).join(" "));
+      word("installer.cfsaid", { said: messageOf(e) })].filter(Boolean).join(" "));
     return { bound: already, unbound: added, hosts: false };
   }
 }

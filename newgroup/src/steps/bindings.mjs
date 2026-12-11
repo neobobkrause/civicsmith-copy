@@ -4,7 +4,7 @@ import { scriptExists } from "./probes.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
 /** @import { Names } from "./account.mjs" */
-/** @import { Session } from "./api.mjs" */
+/** @import { Session, JsonValue, JsonObject } from "./api.mjs" */
 /** @import { Release, ServiceBinding, BrowserBinding, TextBinding } from "./kinds.mjs" */
 /**
  * @typedef {Object} RequestPlace the request's place, as workerd's `cf` states it (only these two are read)
@@ -23,6 +23,18 @@ import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
  * @property {unknown} [text]
  */
 /** @typedef {{ name: string, text: string }} HeldText a binding of the place found held: its name and its text */
+/* The bindings a plane script holds (`heldBindings`): each name to its type, as Cloudflare states it; `list` the bindings with a
+   name, as stated, in their order. */
+/** @extends {Map<string, JsonValue | undefined>} */
+class HeldBindings extends Map {
+  /** @param {JsonObject[]} list the bindings with a name, as stated */
+  constructor(list) {
+    super();
+    /** @type {JsonObject[]} */
+    this.list = list;
+    for (const b of list) if (typeof b.name === "string") this.set(b.name, b.type);
+  }
+}
 
 /* REC-26 / D-102 again: the instance name IS the worker name, so a Worker's
    binding to ITSELF names the same `slug` the group already chose. This is what
@@ -161,16 +173,17 @@ const sealBinding = (v) => typeof v === "string" && v ? [{ type: "secret_text", 
  * @param {Session} token the run's session
  * @param {string} acct the account's id
  * @param {string} slug the plane's script name
+ * @returns {Promise<HeldBindings | null>} null when the settings cannot be read or state no bindings
  * @throws {Error} installer-account's `ApproveAgain` or `Lasting`, passed untouched
  */
 async function heldBindings(token, acct, slug) {
   try {
-    const s = /** @type {CfSettings | null | undefined} */ (await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`));
-    if (!s || !Array.isArray(s.bindings)) return null;
-    const list = s.bindings.filter((b) => b && typeof b.name === "string");
-    const map = new Map(list.map((b) => [b.name, b.type]));
-    map.list = list;
-    return map;
+    const s = await cf(token, `/accounts/${acct}/workers/scripts/${slug}/settings`);
+    if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.bindings)) return null;
+    /** @type {JsonObject[]} */
+    const list = [];
+    for (const b of s.bindings) if (b && typeof b === "object" && !Array.isArray(b) && typeof b.name === "string") list.push(b);
+    return new HeldBindings(list);
   } catch (e) { if (special(e)) throw e; return null; }
 }
 
