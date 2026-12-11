@@ -167,5 +167,5 @@ test("R12 R57 the audit reports a member held under the reserved id, never renam
   assert.ok(hasWord("membership.says.member_enrolled_under"), "the key is held by setup-words");
   assert.equal(held.says, word("membership.says.member_enrolled_under", { id: "admin", role: "member", status: "active" }),
     "the finding's words are the key's, read from the word table");
-  assert.equal(w.row(`SELECT member_id FROM members WHERE member_id='admin'`).member_id, "admin", "never renamed");
+  assert.equal(w.row(`SELECT member_id FROM members WHERE member_id='admin'`)?.member_id, "admin", "never renamed");
 });

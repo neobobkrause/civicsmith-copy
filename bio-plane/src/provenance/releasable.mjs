@@ -103,8 +103,9 @@ export function releasableBundle({ md, doc, locator, snapshots, indent = 2 } = {
         localize("provenance.releasable.no_snapshot", "this bundle holds no file under snapshots/, so it cannot be released."));
     const capBytes = get(cap, "bytes");
     const bytes = typeof capBytes === "number" && Number.isSafeInteger(capBytes) ? capBytes : null;
+    /* canonicalJson answers undefined only for a top-level value JSON cannot hold; this object always has its text. */
     /** @type {string} */
-    const dataset = canonicalJson({ documents: [{ bytes, locator: String(locator ?? d.locator ?? ""), sha256 }] });
+    const dataset = canonicalJson({ documents: [{ bytes, locator: String(locator ?? d.locator ?? ""), sha256 }] }) ?? "";
     const contentHash = `sha256:${digestOf(dataset)}`;
     const stamped = withContentHash(md, contentHash);
     if (stamped === null)
