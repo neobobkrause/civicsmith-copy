@@ -211,7 +211,9 @@ test("R1 personexpunge: the consequence statement (op-grades R21) filled with th
   const gone = await fact(me, chen, lease.sha);
   const p = await openAs(world, me, "/app/person/" + chen);
   const d = main(p).querySelector('[data-consequence="personexpunge"]');
-  const day = dayOf(new Date(world.now()).toISOString().slice(0, 10));
+  const now = world.now();
+  assert.ok(typeof now === "number", "the world's clock reads");
+  const day = dayOf(new Date(now).toISOString().slice(0, 10));
   assert.equal(d.querySelector(".ends").textContent, word("screen.person.expunge.statement", { date: day, member: me.handle }), "the statement, filled with the day and the member");
   const b = button(p, "personexpunge");
   assert.ok(b.textContent.includes(word("weight.irreversible.name")));
