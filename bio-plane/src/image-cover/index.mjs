@@ -17,7 +17,10 @@ import { coverPng } from "./png.mjs";
 import { stripImage } from "./strip.mjs";
 import { localize, word } from "../setup-words/index.mjs";
 
-/** @import { RefusalCode } from "./geometry.mjs" */
+/**
+ * Every refusal code of `coverAreas` and `stripMetadata` (R3, R8, R10).
+ * @typedef {"NOT_A_COVERABLE_FORMAT" | "UNSUPPORTED_JPEG_PROCESS" | "PNG_INTERLACED" | "AREA_MALFORMED" | "AREA_OUTSIDE" | "PHOTO_TOO_LARGE" | "TRUNCATED_IMAGE_DATA" | "IMAGE_DATA_CORRUPT" | "IMAGE_TOO_LARGE" | "NOT_A_STRIPPABLE_FORMAT" | "ANIMATED_IMAGE"} RefusalCode
+ */
 /**
  * What `coverAreas` answers for a photo it covered (R1, R2).
  * @typedef {Object} Covered
