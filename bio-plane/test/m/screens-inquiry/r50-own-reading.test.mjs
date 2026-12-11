@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { boot, counted } from "../interface-shell/harness.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { storeWorld, press, fill, says, section, word, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 process.env.TZ = "UTC";
 const OWN = { capabilities: ["contribute", "create_projects"] };
@@ -18,10 +19,11 @@ async function stateWorld() {
   const leg = { target: doc, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" };
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [leg], draw: true })).id;
   const bare = (await world.recipes.question(ann, project, { title: "Resting on nothing", text: "Is anything held?", legs: [], draw: true })).id;
-  const { door, session } = world.boot(ann);
-  const page = async (qid, o = {}) => { const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
-  return { world, ann, project, id, bare, door, page };
+  const b = world.boot(ann);
+  const page = async (/** @type {string} */ qid, o = {}) => { const p = await boot({ screens: SHELL_SCREENS, ...b, path: "/app/question/" + qid, ...o }); await p.settle(); return p; };
+  return { world, ann, project, id, bare, door: b.door, page };
 }
+/** @param {string} own the member's own reading */
 const fillAll = (p, own) => fill(p, { "question-conclude-own": own, "question-conclude-falsifier": "records showing repair took longer", "question-conclude-reason": "the passage says so" });
 
 test("R50 a conclusion on her own reading says who concluded it and who wrote it: the member is named in both, and the reading is not marked machine work", async () => {
@@ -34,7 +36,7 @@ test("R50 a conclusion on her own reading says who concluded it and who wrote it
   const sec = section(g, "question.concluded.heading");
   assert.ok(sec, "the conclusion is drawn");
   const who = w.ann.member;
-  const lead = word("question.concluded.by", { who: "@@", date: "##" }).split("@@")[0].trim();
+  const lead = (word("question.concluded.by", { who: "@@", date: "##" }).split("@@")[0] ?? "").trim();
   assert.ok(sec.textContent.includes(lead) && sec.textContent.includes(who), "Concluded by the member: " + sec.textContent.slice(0, 200));
   assert.ok(says(sec, "question.reading.by.member", { member: who }), "Written by the member");
   assert.equal(sec.querySelector('[data-origin="machine"]'), null);

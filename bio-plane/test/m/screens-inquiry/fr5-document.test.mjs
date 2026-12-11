@@ -6,19 +6,21 @@ import assert from "node:assert/strict";
 import { ok, boot } from "../interface-shell/harness.mjs";
 import { readHeldAnswer } from "../extraction/fixtures.mjs";
 import { open, storeWorld, main, says, word, SCREENS, P, Q, Q2, D, SHA, DOCUMENT_MD, inquiryMd } from "./fixtures.mjs";
+/** @import { Leg } from "./fixtures.mjs" */
 
 process.env.TZ = "UTC";
 const at = "/app/document/" + D;
 const text = (el) => String(el && el.textContent || "");
 const WEB_WORDS = "Potholes reported through 311 are repaired within seven days.";
+/** @param {number} seq @param {Record<string, string | number | null>} extent @param {string} t the unit's text */
 const unit = (seq, extent, t) => ({ seq, extent, reference: "u" + seq, truncated: false, text: t });
 const TWO = { [D]: { "bundle.md": DOCUMENT_MD, "data/provenance.json": JSON.stringify({ documents: [{ capture: { sha256: SHA } }] }) } };
 const backs = ok({ ok: true, target: D, backlinks: [{ from: Q, from_type: "inquiry", from_title: "Seven days?", rel: "cites" }] });
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }
@@ -36,6 +38,7 @@ const rowsOf = (p) => main(p).querySelectorAll("[data-leg-row]");
 
 test("R3 R69 C36-aside the 'Your citations' row of a web page names the paragraph the question rests on and the words it cites, and no row ends on a separator with nothing after it; control: a paged document names its page and its words", async () => {
   const web = [{ target: D, role: "supports", grade: "B", extent_kind: "doc-para", extent_para: 2 }];
+  /** @param {Leg[]} legs */
   const md = (legs) => inquiryMd(P, undefined, { legs });
   const p = await open(at, { images: { [Q]: { "bundle.md": md(web) }, ...TWO }, plane: { backlinks: () => backs,
     reading: ok({ ok: true, found: true, capture_sha: SHA, reading: { content_type: "text/html", found: true }, text_units: [unit(0, { kind: "doc-para", para: 2, run: null }, WEB_WORDS)], unread_pages: [] }) } });
@@ -106,6 +109,7 @@ test("R129 N5 a copy stored with no reading says so and offers Read it now; pres
   assert.equal((sent[0].body || {}).sha, w.sha, "the digest, in the body");
   const real = await w.ann.read("reading", { query: { sha256: w.sha } });
   assert.equal(real.found, true, "the world read it");
+  /** @param {string} k */
   const figure = (k) => (real[k] !== undefined ? real[k] : real.reading[k]);
   assert.ok(says(main(p), "screen.document.text.read", { read: String(figure("words_read")), total: String(figure("words_total")) }), "the reading is drawn: Read N of M words, as the world counted them");
   assert.ok(!actsIn(main(p)).includes("readheld") && !says(main(p), "screen.document.text.unread"), "and the offer goes");

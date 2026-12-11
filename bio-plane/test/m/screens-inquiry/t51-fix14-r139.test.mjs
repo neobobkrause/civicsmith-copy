@@ -10,6 +10,7 @@ import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction
 
 const OWN = { capabilities: ["contribute", "create_projects"] };
 const PARAGRAPHS = ["The Director shall repair each reported pothole within seven calendar days of the report.", "Repairs are recorded as closed when the crew reports the work complete."];
+/** @param {string[]} paragraphs */
 const pageHtml = (paragraphs) => `<html><head><title>Council minutes</title></head><body>\n<h1>Council minutes</h1>\n${paragraphs.map((t) => `<p>${t}</p>`).join("\n")}\n</body></html>`;
 const SERVED = [...SCREENS.filter((x) => x.id !== "contradiction"), CONTRADICTION_SCREEN];
 
@@ -23,14 +24,14 @@ async function member() {
 }
 /** the page as `as` reads it over the world's door; the answers it has been given are kept by op */
 async function pageOn(world, as, path, screens = SCREENS, alter = null) {
-  const { door, session } = world.boot(as);
+  const booted = world.boot(as);
   const kept = [];
-  const p = await boot({ screens, door: async (req) => { const a = await door(req); const b = alter ? alter(req.op, a) : a; kept.push([req.op, b]); return b; }, session, path });
+  const p = await boot({ screens, ...booted, door: async (req) => { const a = await booted.door(req); const b = alter ? alter(req.op, a) : a; kept.push([req.op, b]); return b; }, path });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
-/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls) */
+/** the other document chosen in the picker of the flag fold (one radio, not one of the page's controls)
+ *  @param {string} value the document's id */
 async function pickDoc(p, value) {
   const picker = main(p).querySelector('[data-picker="flag"]');
   const r = picker && picker.querySelectorAll("input").find((i) => i.getAttribute("type") === "radio" && i.getAttribute("value") === value && !i.closest("[data-pick-pages]"));
@@ -82,6 +83,7 @@ test("R139 C-M12 the flags raised on the document are listed from contradictionc
   assert.ok(row.textContent.includes("Council minutes") && row.textContent.includes(OTHER), "each passage named by its document");
   assert.ok(says(row, "screen.contradiction.flagged.by", { member: "ann", date: day(held.flagged_by.at) }), "who flagged it, and when, beneath");
 });
+/** @param {string} key @param {Readonly<Record<string, unknown>>} [vars] as `word` takes them */
 const says = (el, key, vars) => String(el && el.textContent || "").includes(word(key, vars || {}));
 
 /** `ann` types page 1 of a PDF whose second page has no text (a real transcription); `ben`, a member of the project, is signed in */
@@ -108,7 +110,7 @@ test("R139 C-M2 a typed page a second member confirmed draws screen.document.att
   assert.ok(done && done.ok !== false, "the world recorded ben's confirmation");
   const counted = (await t.ann.read("transcriptions", { query: { bundleId: t.pdf.bundle } })).transcriptions[0].attestations.find((a) => a.counts);
   assert.ok(counted && counted.at, "a confirmation that counts, dated");
-  for (const [who, name] of [[t.ann, "ben"], [t.ben, "ben"]]) {
+  for (const { who, name } of [{ who: t.ann, name: "ben" }, { who: t.ben, name: "ben" }]) {
     const p = await pageOn(t.world, who, t.at);
     assert.ok(says(typedBox(p), "screen.document.attest.checked", { name, date: day(counted.at) }), `${who.handle || who.member} reads who checked it, and when`);
   }
@@ -162,16 +164,19 @@ test("R139 C-M13 control: a reader id the design holds no row for draws no label
 });
 
 /* ---- Question ---- */
-/** `ann`'s project and a question of it resting on `n` documents she holds, the passages (cited, with no grade and no partition) */
+/** `ann`'s project and a question of it resting on `n` documents she holds, the passages (cited, with no grade and no partition)
+ *  @param {number} n */
 async function asked(n, { role = "supports" } = {}) {
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute", "create_projects", "publish"] });
   const project = await world.recipes.project(ann, "Stormwater");
+  /** @type {string[]} */
   const docs = [];
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: docs.map((target) => ({ target, role })), draw: true })).id;
   return { world, ann, project, docs, id, at: "/app/question/" + id };
 }
+/** @param {string} id the box's id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };
 
 test("R139 C-M5 a 'Yes, because of' that names a passage answered 'No' is set aside and the page says so (screen.question.yes.setaside, {n} the passage's number); control: a 'Yes' naming a 'Yes' sets nothing aside", async () => {

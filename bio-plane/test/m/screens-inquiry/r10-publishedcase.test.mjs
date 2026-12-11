@@ -6,9 +6,9 @@ import { boot } from "../interface-shell/harness.mjs";
 import { storeWorld, section, word, SCREENS } from "./fixtures.mjs";
 
 const CAPS = { capabilities: ["contribute", "create_projects", "publish"] };
+/** @param {string} path */
 const pageOf = async (world, as, path) => {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path });
   await p.settle();
   return p;
 };

@@ -6,12 +6,18 @@ import assert from "node:assert/strict";
 import { ok, boot } from "../interface-shell/harness.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
 import { open, main, word, day, inquiryMd, INQUIRY_REFS, SCREENS, P, Q } from "./fixtures.mjs";
+/* this module's screens, handed to interface-shell's `boot` as they are: its `Screen` states `parts` as functions of unknown arguments only, where a screen's
+   parts hold its own constants and functions of stated arguments, so the hand-on is left unstated until the two agree (ARCH, "A conversion leaves unstated
+   what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const at = "/app/question/" + Q;
 /* the opener: the first promotion's author is the founder's credential */
 const hist = JSON.stringify({ target: Q, base: null, created: "2026-10-03T10:00:00Z", author: "admin" });
 const images = { [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS), "_history/promotion_a.json": hist } };
 /* the members the project screen reads: the founder's row carries her handle (or none), and a member */
+/** @param {string} handle */
 const parts = (handle) => ok({ ok: true, projectId: P, participants: [{ founder: true, handle, state: "joined", owner: 1 },
   { handle: "mai", state: "joined", owner: 0 }] });
 
@@ -27,8 +33,7 @@ test("R46 the founder's credential as the opener is drawn by her handle the memb
   await world.unnamed.act("projectinvite", { query: { projectId: project, handle: "mai" }, body: {} });
   await mai.act("projectjoin", { query: { projectId: project }, body: {} });
   const opened = (await world.recipes.question(world.unnamed, project, { title: "Seven days", text: "Is it so?", draw: true })).id;
-  const { door, session } = world.boot(mai);
-  const none = await boot({ screens: SCREENS, door, session, path: "/app/question/" + opened });
+  const none = await boot({ screens: unstated(SCREENS), ...world.boot(mai), path: "/app/question/" + opened });
   await none.settle();
   const text = main(none).querySelector(".mk-sub").textContent;
   assert.ok(text.includes(word("member.founder.unnamed").trim()), "the unnamed founder when none is named: " + text);

@@ -45,8 +45,8 @@ function place(view) {
   const text = d && d.state === "ok" && d.value && d.value["bundle.md"];
   const id = String(view.subject || "");
   const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw value is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  try { if (title.startsWith("\"")) title = String(JSON.parse(title)); } catch { /* the raw value is drawn */ }
   /* R39: never the record's id as a title; a project read without one is undetermined (the shell's step) */
   return { project: { id, title: title || "" } };
 }
@@ -65,11 +65,17 @@ function render(cs, view) {
   const titleOf = () => {
     const text = d.project && d.project.state === "ok" && d.project.value ? d.project.value["bundle.md"] : null;
     const m = typeof text === "string" ? /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "") : null;
-    let t = m ? m[1].trim() : "";
-    try { if (t.startsWith("\"")) t = JSON.parse(t); } catch { /* raw */ }
+    let t = m ? (m[1] ?? "").trim() : "";
+    try { if (t.startsWith("\"")) t = String(JSON.parse(t)); } catch { /* raw */ }
     return t || (listed && (listed.name || listed.title)) || "";
   };
-  const plain = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e]));
+  /** @type {Record<string, string>} */
+  const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
+  const plain = (k, f) => String(W(k, f)).replace(/&(amp|lt|gt|quot|#39);/g, /** @param {string} m @param {string} e */ (m, e) => entities[e] ?? "");
   /* R40: the viewer's row is found by member (the founder's row is marked `founder: true`), else by handle */
   const me = view.me && view.me.handle;
   const isMe = (x) => !!x && ((view.me && view.me.member === "admin" && x.founder === true) || (!!x.handle && x.handle === me));
@@ -133,6 +139,7 @@ function render(cs, view) {
   /* what the project's account pays for, its limits, its use summed and its changes: screens-settings R9's panel */
   if (isOwner && view.parts && view.parts.aiPanel) {
     const tok = String(ui.paSeq || 0);
+    /** @param {string} op the op it reads, written out */
     const owned = (op) => {
       const r = view.parts.later(cs, ui, "pa:" + op, op, { owner }, tok);
       return r.state === "ok" && (!r.value || typeof r.value !== "object") ? { state: "empty", value: null, refusal: null } : r;
@@ -184,7 +191,11 @@ const acts = [
   { op: "ailimitset", label: "act.ailimitset.label.projectai", rereads: [],
     send(view, el, cs) { return view.parts.aiPanelSend("ailimitset", "project:" + String(view.subject || ""), el, cs); },
     done(view, answer, cs) { cs.set("paSeq", ((view.ui && view.ui.paSeq) || 0) + 1); },
-    refusals: { AI_LIMIT_INVALID: (r, cs) => cs.w("ai.refused.limitinvalid", { field: String(cs.w("ai.limitfield." + (["owner", "scope", "unit", "period", "amount", "inclusive", "use", "count"].indexOf(r && r.field) >= 0 ? r.field : "amount"))).replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[e])) }),
+    refusals: { AI_LIMIT_INVALID: (r, cs) => {
+      /** @type {Record<string, string>} */
+      const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+      return cs.w("ai.refused.limitinvalid", { field: String(cs.w("ai.limitfield." + (["owner", "scope", "unit", "period", "amount", "inclusive", "use", "count"].indexOf(r && r.field) >= 0 ? r.field : "amount"))).replace(/&(amp|lt|gt|quot|#39);/g, /** @param {string} m @param {string} e */ (m, e) => entities[e] ?? "") });
+    },
                 LIMIT_UNIT_UNAVAILABLE: "ai.refused.unitunavailable" } },
   /* on only with a reason of 1 to 2,000 characters in the owner's own words, its field the act's reason (interface-shell
      R11's `reasonField`; credentials R57, R51's reason rule); off with the reason for turning it off */

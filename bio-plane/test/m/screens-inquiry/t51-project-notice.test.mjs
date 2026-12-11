@@ -16,11 +16,12 @@ import { open, storeWorld, main, actsIn, fill, says, word, rawKeys, SCREENS, P }
 
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {string} iso @returns {string} */
+const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 const DIGEST = "ab12" + "0".repeat(56) + "ef90";
 const NID = "NOTICE-2026-0001-x1y2z3";
 const WORDING = "Checking whether the city repairs reported potholes within its own seven-day rule";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = (w) => new Date(w.world.now()).toISOString().slice(0, 10);
 /* the real world: ann made the project and owns it. The team's Civicsmith holds a signing key of its own (the operator's binding, `RECEIPT_SIGNING_KEY`), without which a notice is never prepared. */
 const OWN = { capabilities: ["contribute", "create_projects"] };
 const INSTANCE_KEY = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
@@ -28,17 +29,15 @@ async function ownerWorld({ bound = true } = {}) {
   const world = await storeWorld(bound ? { env: { RECEIPT_SIGNING_KEY: INSTANCE_KEY } } : {});
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
-  return { world, ann, project, at: "/app/project/" + project, since: new Date(world.now()).toISOString().slice(0, 10) };
+  return { world, ann, project, at: "/app/project/" + project, since: new Date(Number(world.now())).toISOString().slice(0, 10) };
 }
 /** The project's page as `as` reads it over the world's door (`plane` scripts only the ops it names; `idb` is the device's kept keys); `answers(op)` are the door's own answers, in order. */
 async function pageOn(w, as, o = {}) {
-  const { door, session } = w.world.boot(as);
+  const booted = w.world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path: w.at, ...o });
+  const p = await boot({ screens: SCREENS, ...booted, door: async (req) => { const a = await booted.door(req); kept.push([req.op, a]); return a; }, path: w.at, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  p.w = w;
-  return p;
+  return { ...p, answers: (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)), w };
 }
 const openOwner = async (o = {}, w = null) => { w = w || await ownerWorld(); return pageOn(w, w.ann, o); };
 /** A notice opened by real acts: the owner prepares it (`noticeprepare`), signs the statement with her registered key and posts it (`noticepost`). Answers `{notice, revision, digest, statement, posted}`. */
@@ -54,15 +53,17 @@ const section = (p, key) => main(p).querySelectorAll("section").find((s) => s.qu
 const TELL = "screen.project.notice.heading";
 const fold = (p) => main(p).querySelector('[data-fold="noticerefusal"]');
 /* a prepared revision, as network-notices R2 answers it: exactly R3's fields, the statement over its digest */
+/** @param {{revision: number}} rev the revision as written @param {Record<string, string>} [extra] */
 const prepared = (rev, extra = {}) => ({ ok: true, revision: JSON.stringify(rev), digest: DIGEST, statement: `bio-working-on ${NID} ${rev.revision || 1} ${DIGEST}\n`,
   warning: "x", caution: null, expires: "2999-01-01T00:00:00Z", ...extra });
 const REV1 = { format: "civicsmith-working-on/1", group: "river-town", notice: NID, revision: 1, previous: null, wording: WORDING, body: "Using the city's own repair log",
-  since: "2026-10-03", posted: "2026-10-17", collaborate: true, doorbell: "doorbell", status: "open" };
+  since: "2026-10-01", posted: "2026-10-17", collaborate: true, doorbell: "doorbell", status: "open" };
 const NOTICE = (over = {}) => ({ notice: NID, status: "open", opened_at: "2026-10-17T09:00:00Z",
-  revisions: [{ revision: 1, digest: DIGEST, json: { wording: WORDING, body: "Using the city's own repair log", since: "2026-10-03", posted: "2026-10-17", collaborate: true, status: "open" }, published_at: "2026-10-17T09:00:00Z" }],
+  revisions: [{ revision: 1, digest: DIGEST, json: { wording: WORDING, body: "Using the city's own repair log", since: "2026-10-01", posted: "2026-10-17", collaborate: true, status: "open" }, published_at: "2026-10-17T09:00:00Z" }],
   attestations: [{ kind: "monthly", as_of: "2026-10-17", json: { activity: { level: "Very active", as_of: "2026-10-17" }, cases: [{ case: "CASE-1", edition: 1 }] } }],
   level: { level: "Very active", as_of: "2026-10-17" }, next_monthly: "2026-11-01", lapse_date: null, missed_monthlies: [], ...over });
 const notices = (...list) => ok({ ok: true, project: P, notices: list, sealed_weeks: [], methodVersion: "civicsmith-working-on-activity/1" });
+/** @param {{revision: number}} rev @param {Record<string, string>} [extra] */
 const prepare = (rev, extra) => ({ noticeprepare: ok(prepared(rev, extra)) });
 
 /** A signing key kept on this device (interface-shell R40's form), and its public line. */
@@ -89,7 +90,7 @@ async function pressSigned(p, yes = true, sent = "noticepost") {
   return lines;
 }
 const tick = async (p) => { const c = p.doc.getElementById("project-notice-ack"); c.checked = true; p.fire(c, "change"); await p.settle(); };
-const FORM = { "project-notice-wording": WORDING, "project-notice-body": "Using the city's own repair log", "project-notice-matter": "Pothole repair policy", "project-notice-since": "2026-10-03" };
+const FORM = { "project-notice-wording": WORDING, "project-notice-body": "Using the city's own repair log", "project-notice-matter": "Pothole repair policy", "project-notice-since": "2026-10-01" };
 async function previewed(extra = {}, boot = {}) {
   const p = await openOwner({ plane: { ...prepare(REV1), ...extra }, ...boot });
   await pressMode(p, "noticeprepare", "open");
@@ -151,12 +152,12 @@ test("R76 controls: a member who is not an owner is drawn no section and sends n
 test("R76 Preview sends noticeprepare with the fields and writes nothing; the answer is drawn as the outward ceremony: the exact wording, the date and openness, the warning in the design's words, the statement; the sign button is absent until the box is ticked", async () => {
   const p = await previewed();
   const q = p.byOp("noticeprepare")[0];
-  assert.deepEqual(q.body, { project: p.w.project, wording: WORDING, body: "Using the city's own repair log", matter: "Pothole repair policy", since: "2026-10-03", collaborate: true });
+  assert.deepEqual(q.body, { project: p.w.project, wording: WORDING, body: "Using the city's own repair log", matter: "Pothole repair policy", since: "2026-10-01", collaborate: true });
   assert.equal(p.byOp("noticepost").length, 0, "nothing is published by a preview");
   const c = section(p, "screen.project.notice.once.you.preview.it");
   assert.ok(c, "the ceremony");
   assert.equal(c.querySelector('[data-notice="wording"]').textContent, WORDING, "the exact wording");
-  assert.ok(says(c, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-03") }) && says(c, "network-notices.others_working_welcome"), "the date and openness");
+  assert.ok(says(c, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-01") }) && says(c, "network-notices.others_working_welcome"), "the date and openness");
   assert.ok(c.querySelector(".cs-tag-outward") && says(c, "screen.connect.outward"), "the outward tag");
   assert.ok(says(c, "screen.project.notice.anyone.can.read.this.including") && says(c, "screen.project.notice.stopping.the.notice.later.ends"), "the warning, in the design's words");
   assert.ok(says(c, "screen.project.notice.i.understand.that.this.is"));
@@ -226,6 +227,7 @@ test("R76 a declined signing sends nothing; the text typed is kept", async () =>
 test("R76 a wording of 281 characters, a wording that is empty, a missing date and a future date are refused in place by their words, nothing sent, the text kept", async () => {
   const p = await openOwner({ plane: { ...prepare(REV1) } });
   await pressMode(p, "noticeprepare", "open");
+  /** @param {Record<string, string>} values @param {string} code */
   const attempt = async (values, code) => {
     fill(p, { ...FORM, ...values });
     await pressMode(p, "noticeprepare", "preview");
@@ -236,10 +238,10 @@ test("R76 a wording of 281 characters, a wording that is empty, a missing date a
   await attempt({ "project-notice-wording": "x".repeat(281) }, "NOTICE_WORDING_MALFORMED");
   await attempt({ "project-notice-wording": "" }, "NOTICE_WORDING_MALFORMED");
   await attempt({ "project-notice-since": "" }, "NOTICE_SINCE_MALFORMED");
-  const tomorrow = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(p.w.world.now() + 2 * 86400000).toISOString().slice(0, 10);
   await attempt({ "project-notice-since": tomorrow }, "NOTICE_SINCE_IN_FUTURE");
   /* controls: 280 characters is sent; today is a date the form takes */
-  fill(p, { ...FORM, "project-notice-wording": "x".repeat(280), "project-notice-since": today() });
+  fill(p, { ...FORM, "project-notice-wording": "x".repeat(280), "project-notice-since": today(p.w) });
   await pressMode(p, "noticeprepare", "preview");
   assert.equal(p.byOp("noticeprepare").length, 1);
   assert.equal(p.byOp("noticeprepare")[0].body.wording.length, 280);
@@ -247,6 +249,7 @@ test("R76 a wording of 281 characters, a wording that is empty, a missing date a
 });
 
 test("R76 the plane's refusals of the preview are drawn in plain words in the one fold \"When a notice can't be prepared\", each by its key; NOTICE_SINCE_BEFORE_PROJECT names the date", async () => {
+  /** @type {Array<[string, string[], Record<string, string>]>} */
   const cases = [
     ["NOTICE_ALREADY_OPEN", ["screen.project.notice.this.project.already.has.an", "screen.project.notice.change.that.one.or.stop"], {}],
     ["NOTICE_SINCE_BEFORE_PROJECT", [], { project_created: "2026-10-03" }],
@@ -258,13 +261,13 @@ test("R76 the plane's refusals of the preview are drawn in plain words in the on
   ];
   /* the world's own refusal where an act of the world makes the state; the two it cannot make are network-notices' published answers, played back where the page sends the preview:
      NOTICE_NO_GROUP_SLUG (a project in a team that recorded no name: an older installation refuses every project, GROUP_UNDETERMINED, so none can be made there) and
-     NOTICE_WORDING_MALFORMED past the page's own check (a wording the page lets through that the owner refuses) */
+     NOTICE_WORDING_MALFORMED past the page's own check (a wording the page lets through that the owner refuses); and NOTICE_SINCE_IN_FUTURE, which the page,
+     on the world's clock, refuses in place before sending (the R76 bounds test presses it), so the owner's answer is played back */
   const refusedBy = {
     NOTICE_ALREADY_OPEN: async () => { const w = await ownerWorld(); const p = await openOwner({}, w); await openNotice(w); return { p, since: w.since }; },
     NOTICE_SINCE_BEFORE_PROJECT: async () => { const w = await ownerWorld(); return { p: await openOwner({}, w), since: "2026-09-15", w }; },
     NOTICE_NO_INSTANCE_KEY: async () => { const w = await ownerWorld({ bound: false }); return { p: await openOwner({}, w), since: w.since }; },
     NOTICE_PROJECT_CLOSED: async () => { const w = await ownerWorld(); const p = await openOwner({}, w); await w.ann.act("projectclose", { body: { project: w.project, reason: "resolved" } }); return { p, since: w.since }; },
-    NOTICE_SINCE_IN_FUTURE: async () => { const w = await ownerWorld(); return { p: await openOwner({}, w), since: "2026-10-10" }; },
   };
   for (const [code, keys, fields] of cases) {
     let p, since = "2026-10-03", created = "2026-10-03";
@@ -330,7 +333,7 @@ test("R77 an open notice is drawn to an owner as published: its wording, when, s
   assert.ok(pub, "state g");
   assert.equal(pub.querySelector('[data-notice="wording"]').textContent, WORDING);
   assert.ok(says(pub, "state.item.published.name") && pub.textContent.includes(day("2026-10-17")), "published");
-  assert.ok(says(pub, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-03") }) && says(pub, "network-notices.others_working_welcome"));
+  assert.ok(says(pub, "screen.project.notice.working.on.it.since.3", { date: day("2026-10-01") }) && says(pub, "network-notices.others_working_welcome"));
   assert.equal(pub.querySelector('[data-notice="level"]').textContent, word("network-notices.level.very_active"), "the level of the five, in its words");
   assert.ok(says(pub, "network-notices.status.open"), "the notice's state, by its key");
   assert.ok(says(s, "screen.project.notice.thenotice"), "the notice's heading");
@@ -352,6 +355,7 @@ test("R77 an open notice is drawn to an owner as published: its wording, when, s
 });
 
 test("R77 the level words: the five levels by their keys where the list holds them, none composed where it does not; a lapse running, a missed monthly and a case count of none each draw only what the answer holds", async () => {
+  /** @param {string} level */
   const levelOf = async (level) => section(await openOwner({ plane: { notices: notices(NOTICE({ level: { level, as_of: "2026-10-17" } })) } }), TELL).querySelector('[data-notice="level"]');
   assert.equal((await levelOf("Very active")).textContent, word("network-notices.level.very_active"));
   assert.equal((await levelOf("Some work")).textContent, word("network-notices.level.some_work"));
@@ -483,6 +487,6 @@ test("R77 controls: a project with no notice draws only the entry; a read that f
 
 test("R76 R77 every key the section draws is a word of the list, and the screen holds each", () => {
   const project = SCREENS.find((s) => s.id === "project");
-  assert.ok(project.words.every((k) => hasWord(k)));
-  for (const op of ["noticeprepare", "noticepost"]) assert.ok(project.acts.some((a) => a.op === op) && project.words.includes(`act.${op}.label.project`), op);
+  assert.ok(project?.words.every((k) => hasWord(k)));
+  for (const op of ["noticeprepare", "noticepost"]) assert.ok(project?.acts.some((a) => a.op === op) && project.words.includes(`act.${op}.label.project`), op);
 });

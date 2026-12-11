@@ -48,8 +48,8 @@ function place(view) {
   const d = view.data && view.data.project;
   const text = d && d.state === "ok" && d.value && typeof d.value["bundle.md"] === "string" ? d.value["bundle.md"] : "";
   const m = /^title:\s*(.*)$/m.exec(text.split(/\n---\s*\n/)[0] || "");
-  let title = m ? m[1].trim() : "";
-  try { if (title.startsWith("\"")) title = JSON.parse(title); } catch { /* the raw value is drawn */ }
+  let title = m ? (m[1] ?? "").trim() : "";
+  try { if (title.startsWith("\"")) title = String(JSON.parse(title)); } catch { /* the raw value is drawn */ }
   return { project: { id, title: title || (p && p.state === "ok" && p.value && p.value.project_title ? String(p.value.project_title) : "") } };
 }
 
@@ -57,19 +57,48 @@ function render(cs, view) {
   const id = String(view.subject || "");
   if (!id) return "";
   const ui = view.ui, d = view.data || {}, P = view.parts;
+  /** @param {string} s the last part of a `screen.objective.*` key, written out */
   const K = (s) => "screen.objective." + s;
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const W = (k, f) => cs.w(k, f);
+  /**
+   * @param {string} k a word key
+   * @param [f] its fills
+   */
   const T = (k, f) => P.plain(cs, k, f);
+  /** @param {string} k a word key */
   const held = (k) => cs.w(k) !== cs.esc(k);
   const tok = String(ui.seq || 0);
+  /**
+   * @param {string} key the read's own key on the page, made here
+   * @param {string} op the op it reads, written out
+   * @param {Record<string, string>} query its request
+   */
   const ask = (key, op, query) => P.later(cs, ui, key, op, query, tok);
   const val = (r) => (r && r.state === "ok" && r.value && typeof r.value === "object" ? r.value : null);
+  /** @param {string} s a text drawn as data */
   const data = (s) => `<span class="mk-data">${cs.esc(s)}</span>`;
+  /** @param {string} s a text drawn as her own words, quoted */
   const quote = (s) => `<span class="rec">“${cs.esc(s)}”</span>`;
+  /** @param {string} k the last part of a `screen.objective.*` key, written out */
   const note = (k) => `<p class="mk-small muted">${W(K(k))}</p>`;
+  /** @param {...string} ks the last parts of `screen.objective.*` keys, written out */
   const gap = (...ks) => `<div class="cs-gap" data-gap="refused">${cs.icon("refused")}<span>${ks.map((k) => W(K(k))).join(" ")}</span></div>`;
+  /**
+   * @param {string} summary the fold's word key
+   * @param {string} inner the fold's markup, made here
+   * @param {boolean} [open] whether it is drawn open
+   */
   const fold = (summary, inner, open) => `<details class="mk-details"${open ? " open" : ""}><summary>${W(summary)}</summary>${inner}</details>`;
   const day = (iso) => (iso ? cs.date(String(iso), { year: true }) : "");
+  /**
+   * @param {string} fid the field's id, written out
+   * @param {string} field the op's field it fills, written out
+   * @param {string} forop the op it is for, written out
+   */
   const help = (fid, field, forop) => (view.reachable ? `<div class="mk-acts">${cs.act("writinghelp", { data: { field, id: fid, forop } })}</div>` : "");
   const failed = (r) => (r && r.state === "failed" ? cs.state(r, () => "") : r && r.state === "loading" ? cs.state({ state: "loading" }, () => "") : "");
   const out = [cs.title(), ""];
@@ -87,7 +116,10 @@ function render(cs, view) {
   const gone = val(d.retired) && Array.isArray(val(d.retired).aspirations) ? val(d.retired).aspirations : [];
 
   /* the flows and parties this screen can name: the measure's own, and those the proposals and shortfalls name */
-  const flows = new Map(), parties = new Map();
+  /** @type {Map<string, string | null>} */
+  const flows = new Map();
+  /** @type {Map<string, string | null>} */
+  const parties = new Map();
   if (cond && cond.progression) flows.set(cond.progression, null);
   if (cond && cond.entity) parties.set(cond.entity, null);
   for (const p of proposals) {
@@ -107,7 +139,8 @@ function render(cs, view) {
   const flowKey = ui.obflow && flows.has(ui.obflow) ? ui.obflow : cond && cond.progression ? cond.progression : [...flows.keys()][0] || "";
   const prog = flowKey ? ask("prog:" + flowKey, "progression", { key: flowKey }) : null;
   const progV = val(prog) && val(prog).found !== false ? val(prog) : null;
-  const stages = progV && Array.isArray(progV.stages) ? progV.stages.map((s) => ({ key: String(s.stage_key || s.key || ""), label: String(s.label || s.stage_key || s.key || "") })).filter((s) => s.key) : [];
+  /** @type {{key: string, label: string}[]} */
+  const stages = progV && Array.isArray(progV.stages) ? progV.stages.map((s) => ({ key: String(s.stage_key || s.key || ""), label: String(s.label || s.stage_key || s.key || "") })).filter(/** @param {{key: string, label: string}} s */ (s) => s.key) : [];
   const stageName = (k) => (stages.find((s) => s.key === k) || { label: String(k) }).label;
   if (cond && cond.progression === flowKey && progV && progV.label) flows.set(flowKey, progV.label);
   const ent = cond && cond.entity ? val(ask("ent:" + cond.entity, "entity", { id: cond.entity })) : null;
@@ -128,6 +161,7 @@ function render(cs, view) {
   else means = failed(d.progress);
 
   /* the form that sets it */
+  /** @param {Map<string, string | null>} m a flow's or a party's key to its name, as this screen gathered them */
   const opts = (m) => [...m.entries()].map(([v, t]) => ({ value: v, text: t || v }));
   const stageBoxes = stages.length ? cs.checks("ob-stages", K("each-one-must-have-reached"),
     stages.map((s) => ({ value: s.key, text: s.label, on: !!(cond && cond.progression === flowKey && cond.required && (cond.required.stages || []).includes(s.key)) }))) : "";
@@ -205,6 +239,7 @@ function render(cs, view) {
   const pursuits = new Map(shown.concat(departures.map((x) => ({ id: x.aspiration }))).filter((a) => a && a.id).slice(0, 40).map((a) => [a.id, val(ask("pur:" + a.id, "pursuit", { id: a.id }))]));
   const scopeWords = (a) => (a.scope === "group" ? W(K("held-by-the-whole-team")) : a.scope === "project" && held(K("held-by-this-project")) ? W(K("held-by-this-project"))
     : a.scope === "member" && held(K("held-by-me")) ? W(K("held-by-me")) : "");
+  /** @param {boolean} departed whether this project departed from it */
   const aRow = (a, departed) => cs.row(cs.icon(a.scope === "group" ? "group" : "subject"), `<b class="mk-data">${cs.esc(a.statement || "")}</b><span class="meta">${[scopeWords(a), a.author ? P.who(cs, a.author, founder) : ""].filter(Boolean).join(" · ")}</span>`,
     departed && held(K("this-project-departed")) ? W(K("this-project-departed")) : "");
   const departedIds = new Set(departures.map((x) => x.aspiration));
@@ -279,15 +314,15 @@ const acts = [
       const project = String(view.subject || "");
       const reason = String(cs.value("ob-why") || "").trim();
       if (el.dataset.mode === "stop") return { body: { project, condition: null, reason } };
+      /** @param {string} id the field's id, written out */
       const text = (id) => String(cs.value(id) || "").trim();
       const share = text("ob-share"), progression = text("ob-flow"), entity = text("ob-ent");
       if (!progression || !entity || !/^\d{1,3}$/.test(share) || Number(share) < 1 || Number(share) > 100) return { refuse: "screen.objective.the-measure-names-a-flow-a-party-or-a-stage-the" };
       const stages = cs.value("ob-stages");
       const grade = text("ob-grade"), relation = text("ob-rel"), min = text("ob-min");
       const m = /^(\$)?\s*(\d[\d,]*(?:\.\d+)?)$/.exec(min);
-      const condition = { progression, entity, required: { ...(grade ? { grade } : {}), stages: Array.isArray(stages) ? stages : [] }, satisfied: { share: Number(share) } };
-      if (relation) condition.relation = relation;
-      if (min) condition.filter = { amount: { min: m ? m[2].replace(/,/g, "") : min, ...(m && m[1] ? { currency: "USD" } : {}) } };
+      const condition = { progression, entity, required: { ...(grade ? { grade } : {}), stages: Array.isArray(stages) ? stages : [] }, satisfied: { share: Number(share) },
+        ...(relation ? { relation } : {}), ...(min ? { filter: { amount: { min: m ? (m[2] ?? "").replace(/,/g, "") : min, ...(m && m[1] ? { currency: "USD" } : {}) } } } : {}) };
       return { body: { project, condition, reason } };
     } },
   { op: "triage", label: "act.triage.label.objective", rereads: ["proposals", "progress", "gaps"],
@@ -306,6 +341,7 @@ const acts = [
       if (!statement) return { refuse: "screen.objective.say-what-it-holds-to-and-name-only-parties-and-f" };
       const scope = String(cs.value("ob-asp-scope") || "project");
       const owner = scope === "project" ? String(view.subject || "") : scope === "member" ? String((view.me && view.me.member) || "") : "";
+      /** @param {string} id the field's id, written out */
       const list = (id) => String(cs.value(id) || "").split(/[\s,;]+/).filter(Boolean);
       const entities = list("ob-asp-ent"), progressions = list("ob-asp-prog");
       return { body: { scope, ...(owner ? { owner } : {}), statement, ...(entities.length ? { entities } : {}), ...(progressions.length ? { progressions } : {}) } };
@@ -380,7 +416,10 @@ const words = Object.freeze([
   "mark.gap.undetermined.name", "mark.gap.undetermined.means", "refusal.INTENT_NO_SUCH_PROGRESSION", "screen.project.name", "member.founder.unnamed",
 ]);
 
-/** A project's objective (interface-shell R21), with the module's shared readers as its parts. */
+/**
+ * A project's objective (interface-shell R21), with the module's shared readers as its parts.
+ * @param {typeof import("./common.mjs").COMMON} parts the module's shared readers (common.mjs)
+ */
 export function objectiveScreen(parts) {
   return Object.freeze({ id: "objective", reads, place, render, acts, words, parts });
 }

@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 10 (the owner's instruction of 10 Dec 2026, about 03:15 UTC), and becomes 0 when the conversion rounds are done, that is when the purpose "convert every module" is complete (his instruction of 10 Dec 2026, about 20:03 UTC, typed in the coordinator's session; passed to ARCH #76 exactly as typed). The coordinator writes the slot-number note of 0 when ARCH reports the purpose complete, and reads it back; until then the note stays at 10. His stop at the end of "convert every module" still stands.
+Rule now: the slot number is 10 (the owner's instruction of 10 Dec 2026, about 03:15 UTC) until "convert every module" is complete and civicsmith has moved to the latest Process4 version; then it is set to 1, for setup-words' job and the bulk change that switches the modules reading setup-words' files by path to its readers, and stays at 1 until that bulk change has merged; then it is set to 10 and the fixes purpose starts (his decision of 11 Dec 2026, about 16:02 UTC; see "The purposes after converting every module"). The coordinator writes each slot-number note with his words when ARCH tells it the step before is done, and reads it back. This replaces his decision of 10 Dec 2026, about 23:35 UTC, to set slots to 0 before the fixes round.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -29,5 +29,7 @@ Rule now: the slot number is 10 (the owner's instruction of 10 Dec 2026, about 0
 - 9 Dec 2026: "Instruction: set the slots number to 8, then ask ARCH to refresh you." (typed in coordinator #49's session about 22:30 UTC; the slot-number note set to 8, confirmed by read-back; passed to ARCH #71 exactly as typed)
 - 10 Dec 2026: "Instruction: set slots to 10" (typed in coordinator #50's session about 03:15 UTC; the slot-number note was set to 10, confirmed by read-back, superseding the 9 Dec 22:30Z slots-8 note; passed to ARCH #72 exactly as typed)
 - 10 Dec 2026: "Instruction: when the conversion rounds are done update CivicSmith to the latest process4 version and set the slot number to 0." (typed in coordinator #53's session about 20:03 UTC, while round 3 runs; the slot-number note is to be set to 0 when the purpose "convert every module" is complete, not before; passed to ARCH #76 exactly as typed; see also "Process version")
-Shown to the owner: 10 Dec 2026.
+- 10 Dec 2026: "Decision: set slots to 0 before starting the fixes round" (typed in coordinator #54's session about 23:35 UTC, while round 5 runs)
+- 11 Dec 2026: his decision of about 16:02 UTC (steps 4 to 7 set the slots), typed in coordinator #55's session; its exact words are kept in full under "The purposes after converting every module".
+Shown to the owner: 11 Dec 2026.
 

@@ -18,6 +18,11 @@ const REGISTRY = JSON.parse(readFileSync(new URL("../../../../docs/development/u
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), INQ = "INQ-2026-0020-which-date", OTHER = "PROJ-2026-0042";
 const A_DOC = "INFO-2026-0011", B_DOC = "INFO-2026-0012";
+/**
+ * @param {string} id
+ * @param {string} title
+ * @returns {string}
+ */
 const docMd = (id, title) => DOCUMENT_MD.replace("INFO-2026-0004", id).replace(/title: ".*"/, `title: "${title}"`);
 const SIDE_A = { kind: "extent", content_id: "CNT-A", capture_sha: SHA, ref: "pdf-page:2", extent_kind: "pdf-page", text: "The rent adjustment takes effect on November 1, 2026.",
   source: { bundle: A_DOC, ref: "pdf-page:2" }, date: "2024-03-04", doctype: "amendment" };
@@ -39,10 +44,16 @@ const IMAGES = { [A_DOC]: { "bundle.md": docMd(A_DOC, "Lease amendment, March 20
 const view = (c, o = {}) => ({ images: IMAGES, plane: { contradictioncandidates: answer(c), contradictionfacts: ok(FACTS), contradictionnotices: notices(null), ...(o.plane || {}) } });
 /* the other screens are served beside it, so a reference to a document or a question is a link (the kit draws a link only to a registered screen) */
 const SERVED = [...SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+/** @param {string} path */
 export const open = async (path, o = {}) => { const p = await boot({ screens: SERVED, path, plane: plane(o), ...(o.boot || {}) }); await p.settle(); return p; };
 const acts = (el) => [...new Set(el.querySelectorAll("button[data-act]").map((b) => b.getAttribute("data-act")))].sort();
 const stateOf = (p) => main(p).querySelector("[data-cd]").getAttribute("data-cd");
+/**
+ * @param {string} op
+ * @param {string} [choice]
+ */
 const act = (p, op, choice) => main(p).querySelector(`button[data-act="${op}"]${choice ? `[data-choice="${choice}"]` : ""}`);
+/** @param {string} id */
 const tick = (p, id, i = 0) => { p.doc.getElementById(`${id}-${i}`).checked = true; };
 
 /* ---- the registry, the module's registration and its words ---- */
@@ -282,8 +293,7 @@ test("R105 R36 conclude, one is wrong, two rules conflict, and nothing could cha
   const world = await storeWorld();
   const ann = await world.signIn("ann", { capabilities: ["contribute"] });
   assert.deepEqual((await ann.read("basisversions", { query: { id: INQ } })).versions, [], "the store holds no accepted reading of it");
-  const { door, session } = world.boot(ann);
-  const r = await open("/app/contradiction/" + CAND, { ...TAKEN(), plane: { ...TAKEN().plane, basisversions: undefined }, boot: { door, session } });
+  const r = await open("/app/contradiction/" + CAND, { ...TAKEN(), plane: { ...TAKEN().plane, basisversions: undefined }, boot: world.boot(ann) });
   fill(r, { "cd-concl": "C.", "cd-fals": "F." });
   assert.equal(r.doc.getElementById("cd-version"), null);
   await r.click(act(r, "contradictionresolve"));
@@ -316,9 +326,9 @@ test("R105 R51 ask to resolve: the candidate, her project and her words are sent
 });
 
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting only the ops it names */
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SERVED, door, session, path, ...o });
+  const p = await boot({ screens: SERVED, ...world.boot(as), path, ...o });
   await p.settle();
   return p;
 }
@@ -334,6 +344,7 @@ const revealed = async () => {
 
 test("R105 R53 respond: her words and only what she ticks to share (her cover, her email as typed) are sent; nothing ticked sends no disclosure", async () => {
   const w = await revealed();
+  /** @param {{ text: string, disclose?: { cover: boolean, email: string } }} extra */
   const body = (extra) => ({ candidate: w.c.candidate, project: w.c.projects[0], ...extra });
   const p = await w.page();
   fill(p, { "cd-resp": "Our notice came from the letter of September 12.", "cd-email": "dev@example.org" });
@@ -353,7 +364,9 @@ test("R105 R53 respond: her words and only what she ticks to share (her cover, h
 
 /* ---- a refusal of each act is drawn by the design's words, and the same act without that refusal is not (controls) ---- */
 
+/** @typedef {"contradictionclarify" | "contradictiontakeup" | "contradictiondismiss" | "contradictionresolve" | "contradictionoptin" | "contradictionrespond"} SixAct the six acts a refusal is drawn beside */
 test("R105 every refusal the plane makes of the six acts is drawn beside the act by the design's words; an answer with no refusal draws none", async () => {
+  /** @type {[SixAct, string, string[]][]} */
   const cases = [
     ["contradictionclarify", "CANDIDATE_CLOSED", [S + "someone.already.closed.this.and.it", S + "open.it.from.the.list.to"]],
     ["contradictionclarify", "CLARIFY_NO_EXPLANATION", [S + "you.named.a.respect.but.gave", S + "say.how.they.differ.or.accept"]],

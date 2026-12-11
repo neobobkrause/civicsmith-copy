@@ -22,7 +22,7 @@ const WEB_WORDS = "Potholes reported through 311 are repaired within seven days.
 const OTHER_WORDS = "Repairs are recorded as closed when the crew reports the work complete.";
 const OWN = { capabilities: ["contribute", "create_projects"] };
 /** A project of `ann`'s with three held web pages (the first and the third both named TITLE, told apart by their words) and a held PDF (its text decoded when `fonts` is given) and a question of hers resting on them with `legs(docs)` (none: no leg), by real acts. */
-const worldOf = async (legs, { fonts = null } = {}) => {
+const worldOf = async (legs, /** @type {{ fonts?: string[] | null }} */ { fonts = null } = {}) => {
   const world = await storeWorld();
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
@@ -34,11 +34,11 @@ const worldOf = async (legs, { fonts = null } = {}) => {
   return { world, ann, project, docs, id };
 };
 const pageOf = async (w, o = {}) => {
-  const { door, session } = w.world.boot(w.ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + w.id, ...o });
+  const p = await boot({ screens: SCREENS, ...w.world.boot(w.ann), path: "/app/question/" + w.id, ...o });
   await p.settle();
   return p;
 };
+/** @param {number} [n] the paragraph the leg names, if any */
 const legOf = (target, n) => ({ target, role: "supports", ...(n === undefined ? {} : { extent_kind: "doc-para", extent_para: n }) });
 
 test("R23 R24 R34 C36 each leg draws the words it cites, told apart by them: three legs on three documents (two of one name) in the units' real shape (null run) draw their own words; control: the same units without the null fields draw the same words", async () => {
@@ -100,7 +100,7 @@ const phoneWorld = async ({ legs = true, busy = false, waits = false } = {}) => 
   const project = await world.recipes.project(mai, "Pothole repairs");
   const docs = [];
   for (let i = 0; i < 3; i++) docs.push((await world.recipes.page(mai, LONG, { paragraphs: [LONG_WORDS + ` Part ${i + 1}.`], project })).bundle);
-  const cite = (target, role) => ({ target, role, extent_kind: "doc-para", extent_para: 1 });
+  const cite = (target, /** @type {string} */ role) => ({ target, role, extent_kind: "doc-para", extent_para: 1 });
   const aside = waits ? await world.recipes.setAside(mai, { project }) : null;
   const id = aside ? aside.question : (await world.recipes.question(mai, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?", draw: true,
     legs: legs ? [cite(docs[0], "supports"), cite(docs[1], "supports"), cite(docs[2], "cuts_against")] : [] })).id;
@@ -119,6 +119,7 @@ const phoneWorld = async ({ legs = true, busy = false, waits = false } = {}) => 
   return { path: "/app/question/" + id, o: fromWorld(world, mai) };
 };
 const openAll = async (page) => { await page.evaluate(() => document.querySelectorAll("#cs-main details").forEach((d) => { d.open = true; })); };
+/** @param {{ width: number, height: number }} b a control's box, as `onPhone` measures it */
 const squeezed = (b) => b.width < 100 || b.height > 90;
 const SEVER = word("act.sever.label.question"), NARROW = word("act.narrow.label.question"), CITE = word("act.cite.label.question"), RESTORE = word("act.heldrestore.label.question"), FIND = word("act.search.label.question");
 const mine = (r) => r.small.filter((s) => !s.startsWith("a.cs-ref") && !/^a\. /.test(s));
@@ -149,6 +150,11 @@ test("R5 C81 the question's own rows at 390 px: with no passage cited the three 
 test("R5 C81 control: at 1280 px no control runs past the screen, and the controls the change did not touch sit where they did (text left, act right)", async () => {
   const r = await onPhone({ width: 1280, controls: [SEVER, CITE], before: openAll, ...(await phoneWorld({ busy: true })) });
   assert.deepEqual(r.over, [], "nothing past the screen at 1280");
+  /**
+   * @param {{ left: number, right: number }} b a control's box, as `onPhone` measures it
+   * @param {number} left
+   * @param {number} right
+   */
   const near = (b, left, right) => Math.abs(b.left - left) <= 2 && Math.abs(b.right - right) <= 2;
   assert.ok(r.boxes[SEVER].length === 3 && r.boxes[SEVER].every((b) => near(b, 602, 913)), "'Remove a citation' stays where it was drawn before the change (measured on the unchanged screen): " + JSON.stringify(r.boxes[SEVER]));
   assert.ok(r.boxes[CITE].every((b) => near(b, 208, 335)), "'Cite a passage' stays at the text's left edge");
@@ -176,9 +182,8 @@ test("R2 R113 every act of the question screen declares the reads it changes: a 
 });
 
 /** A page of the question `qid`, served by the world for `as`, over the plane's own answers but for the ones a test overrides. */
-const worldPage = async (world, as, qid, plane = {}) => {
-  const { door, session } = world.boot(as);
-  const page = await boot({ screens: SCREENS, door, session, path: "/app/question/" + qid, plane });
+const worldPage = async (world, as, /** @type {string} */ qid, plane = {}) => {
+  const page = await boot({ screens: SCREENS, ...world.boot(as), path: "/app/question/" + qid, plane });
   await page.settle();
   return page;
 };
