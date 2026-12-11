@@ -5,6 +5,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { ACCEPTANCE_FORMS, ACCEPT_MUST_REAUTHOR, acceptanceRecord, isMachineIdentity, NON_MEMBER_AUTHORS, ACTOR_CLASSES,
   SHARED_ACT_CHECKS }
   from "../../../src/record-grammar/index.mjs";
+/** @import { Acceptance } from "../../../src/record-grammar/index.mjs" */
 
 const OK = { proposal: "STP-2026-a1b2c3d4e5f6g7h8", form: "edited", by: "alice", at: "2026-10-09T18:00:00Z", kind: "step" };
 
@@ -36,6 +37,7 @@ test("R52 ACCEPT_MUST_REAUTHOR is the one spelling of the code an act's owner re
 test("R52 acceptanceRecord: the one shape {proposal, form, by, at, kind}, frozen, for every form and any kind; extra keys dropped", () => {
   for (const form of ACCEPTANCE_FORMS)
     for (const kind of ["step", "hypothesis", "passage", "connection", "question", "find", "account"]) {
+      /** @type {Readonly<Acceptance>} the kind the module's entry states for the record */
       const r = acceptanceRecord({ ...OK, form, kind, extra: 1, viewer: "x" });
       assert.deepEqual(r, { ...OK, form, kind });
       assert.deepEqual(Object.keys(r), ["proposal", "form", "by", "at", "kind"]);
