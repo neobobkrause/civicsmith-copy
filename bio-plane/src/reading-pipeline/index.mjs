@@ -4538,7 +4538,12 @@ export async function bytesOf(evidence, doc, { kind = null, textual = false } = 
   /* the store is asked only when the document states no size */
   const held = wholeSha && total === null ? await sizeHeld(evidence, wholeSha) : null;
   if (held !== null && held > WHOLE_READ_MAX) return tooBig(held);
-  if (!parts) { const b = await whole(doc.capture.sha256); return b ? { bytes: b, whole: true } : { bytes: b }; }
+  if (!parts) {
+    const capture = doc.capture;
+    if (!capture) throw new TypeError("the document states no capture");   /* the TypeError reading `doc.capture.sha256` threw: the caller marks it transient */
+    const b = await whole(capture.sha256);
+    return b ? { bytes: b, whole: true } : { bytes: b };
+  }
   /* R2 (T51 fix round 2, C5): the whole object held under the document's fingerprint is read first; parts are
      assembled, and bounded, only when none is held. */
   const got = wholeSha ? await whole(wholeSha).catch(() => null) : null;
@@ -4809,7 +4814,9 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   /** @type {TextCounts | null} */
   let heldCounts = null;
   let joinedDropped = false;
-  let pieceInfo = null, pieceWords = null, rangeScope = null, pieceBase = null;
+  let pieceInfo = null, pieceWords = null, pieceBase = null;
+  /** @type {{from: number, count: number, total: number, to?: number} | null} the pages a PDF read by range reads (G26) */
+  let rangeScope = null;
   let ranged_replaced = 0;   /* R51, R49: the replacement characters the windows of a page read by range decoded */
   let textParas = null;   /* R63: the paragraphs the text numbers (`para` takes 0..n-1); null where this answer does not hold the whole text */
 
@@ -4851,7 +4858,12 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       pieceInfo = { ...p.fields, piece: { ...p.piece, units_total: tot.units } };
       pieceWords = { words_total: tot.words, words_read: p.piece.words };
       }
-    } else ({ textUnits, textUnitsOverBound, textUnitsSkipped, paragraphCount: textParas } = textUnitsOfText(text, { html: fmt === "html", budget: unitsBudget }));
+    } else {
+      const t = textUnitsOfText(text, { html: fmt === "html", budget: unitsBudget });
+      ({ textUnits, textUnitsOverBound, textUnitsSkipped } = t);
+      /* a text with no paragraph count has no units (`textUnitsOfText`'s first answer), so no extent reads it */
+      textParas = t.paragraphCount ?? null;
+    }
     /* R34: the title, read from the markup R32's units drop; null for any text that is not HTML. A reader that throws
        gives a failed reading, which carries none. */
     const title = fmt === "html" ? titleOfHtml(text) : null;
@@ -4946,7 +4958,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     if (ranged && ranged.list) ranged = null;
     try {
       let st = null;
-      if (ranged) {
+      if (ranged && pieceAsk) {   /* `pieceAsk` is never null here: a range cursor is read only in pieces */
         const ask = { from: ranged.from, count: pieceAsk.rangePages, maxBytes: PDF_RANGE_BYTES };
         let open = held;
         if (!open) {
@@ -4961,7 +4973,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
           ranged = null;
         } else if (open) openedPdf = open;
       }
-      if (ranged) {
+      if (ranged && pieceAsk) {   /* `pieceAsk` is never null here, as above */
         bytes = null;
         if (st && st.ok && ranged.n !== null && st.pages !== ranged.n) return refuse(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
         if (!(st && st.ok)) refusal = refusalOf(st);
@@ -5040,8 +5052,9 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       /* R46 (G129a): the range moved as far as the pages it carries, not as far as it asked; one that carries none ends stated: a
          file needing a user password `PASSWORD_REQUIRED` (pdf-worker's marker), an encrypted one tier 2 could not open `ENCRYPTED` */
       if (rangeScope) {
+        const { from: scopeFrom, total: scopeTotal } = rangeScope;
         const carried = new Set((i2text && "pages" in i2text && Array.isArray(i2text.pages) ? i2text.pages : []).map((x) => x && x.page)
-          .filter((pg) => Number.isInteger(pg) && pg >= rangeScope.from && pg < rangeScope.total));
+          .filter((pg) => Number.isInteger(pg) && pg >= scopeFrom && pg < scopeTotal));
         let last = -1;
         for (const pg of carried) if (pg > last) last = pg;
         rangeScope.count = Math.max(rangeScope.count, carried.size ? last + 1 - rangeScope.from : 0);
@@ -5069,9 +5082,10 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       if (transcription && i2text) {
         const t4 = await tier4Extend(transcription, { sha, storeName, i2text, wiredTier,
           chain: chain || layerChainFor(i2text, { tier: wiredTier, container: fmt }) });
-        if (t4.filled.length) {
+        const t4engine = t4.engine;
+        if (t4.filled.length && t4engine) {   /* a filled page always has its engine (`tier4Extend`) */
           i2text = t4.i2text; chain = t4.chain; wiredTier = t4.wiredTier;
-          aiRead = { pages: t4.filled, engine: t4.engine.engine, version: t4.engine.version, label: AI_READING_LABEL };
+          aiRead = { pages: t4.filled, engine: t4engine.engine, version: t4engine.version, label: AI_READING_LABEL };
         }
         if (t4.aiNote) ocrNote = ocrNote ? `${ocrNote}; ${t4.aiNote}` : t4.aiNote;
       }
@@ -5164,7 +5178,11 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
               .filter(Boolean).join(" — "), { failure: memberDown || ocrLeft ? FAILURE_TRANSIENT : FAILURE_FINAL }) };
       /* R35: a reading with text units counts its words. */
       if (textUnits && !rangeScope && piecesOn) await breathe(objLen);
-      if (textUnits) Object.assign(reading, rangeScope || rangedCsv ? { words_total: null, words_read: pieceInfo.piece.words } : textWordsFor(i2text, textUnits, pieceBase ? { all: pieceBase } : undefined));
+      if (textUnits) {
+        const byRange = !!(rangeScope || rangedCsv);
+        if (byRange && !pieceInfo) throw new TypeError("a reading by range has no piece");   /* the TypeError reading `pieceInfo.piece` threw */
+        Object.assign(reading, byRange && pieceInfo ? { words_total: null, words_read: pieceInfo.piece.words } : textWordsFor(i2text, textUnits, pieceBase ? { all: pieceBase } : undefined));
+      }
       /* R37 (D4): a reading that read nothing says whether it can be read again: a member that was down is a cause outside
          the document, anything else is the document's own. */
       if (!wired || !wired.determined) reading.failure = memberDown || ocrLeft ? FAILURE_TRANSIENT : FAILURE_FINAL;   /* R55: pages owed are read later */
@@ -5182,7 +5200,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       /* R29: the pages the AI read, labeled as its reading. */
       if (aiRead) reading.ai_transcription = aiRead;
       /* R12: never zero. */
-      reading.page_count = Number.isInteger(pageCount) && pageCount > 0 ? pageCount : null;
+      reading.page_count = typeof pageCount === "number" && Number.isInteger(pageCount) && pageCount > 0 ? pageCount : null;
       /* N100 (R12): the boxes under the count's rule: present where it is, null where no box was read. */
       reading.page_boxes = pageBoxes;
       /* R62: what the structure read repaired reaches the reading; a sound file lists none (the key is absent) */
@@ -5261,12 +5279,8 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * @typedef {{readonly ok: true, readonly cells?: unknown, readonly rows?: unknown, readonly next_row?: unknown, readonly [member: string]: unknown}
  *   | {readonly ok: false, readonly reason: string, readonly failure?: unknown, readonly why?: unknown, readonly [member: string]: unknown}} CellsAnswer
  */
-/* `evidence` is left unstated (decision "A conversion leaves unstated what a provider cannot yet take"): the code answers
-   `bytes_not_held` for a null store only by catching the TypeError `bytesOf` meets at `evidence.get` (R44), so stating
-   `ReadStore | null` would be refused until a run-time change guards it; stating `ReadStore` alone would refuse the test of
-   that answer. A store `read` is handed (`ReadStore`) is what callers pass. */
 /**
- * @param evidence the store, left unstated (above)
+ * @param {ReadStore | null | undefined} evidence the store `read` is handed (`record-core.evidenceStore`'s), or none: none answers `bytes_not_held`, transient (R44)
  * @param {ReadDocument | null | undefined} doc
  * @param {CellsAsk} [ask]
  * @returns {Promise<CellsAnswer>}
@@ -5276,6 +5290,7 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
     const entry = typeof format === "string" && format ? getFormat(format) : null;
     if (!entry || typeof entry.cellsIn !== "function")
       return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
+    if (!evidence) return { ok: false, reason: BYTES_NOT_HELD, failure: FAILURE_TRANSIENT };
     /** @type {HeldBytes} */
     let got;
     try {
