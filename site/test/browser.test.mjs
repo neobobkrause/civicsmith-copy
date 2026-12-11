@@ -1,4 +1,4 @@
-/* R9 in a browser: each page beside the design's drawing of its state at SITE_COMMIT, at 1280 and 390 px, screenshots
+/* R9 in a browser: each page beside the design's drawing of its state as it stands in this tree, at 1280 and 390 px, screenshots
  * in pairs (journey-check R6's method), written to $SITE_PAIRS or a fresh temporary directory, whose path the test
  * prints for BOB. Each served page is checked: no wider than the viewport, every class it draws defined by a stylesheet
  * it loads, every face and icon loaded from the site itself. Needs `npm ci` in site/ (playwright-core) and Chromium
@@ -6,12 +6,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import worker from "../src/index.mjs";
-import { SITE_COMMIT, STATES, designMain } from "../build.mjs";
+import { STATES, designMain } from "../build.mjs";
+import { readDesignText } from "../../bio-plane/src/setup-words/build.mjs";
 /** @import { SiteEnv } from "../src/index.mjs" */
 
 /**
@@ -30,7 +30,6 @@ const ENV = {
   LISTED_GROUPS: [{ name: "Group A", place: "Place A", focus: "Focus A", cases: 1, editions: 2, latest: "Date A", address: "https://a.example/" },
     { name: "Group B", place: "Place B", focus: "Focus B", cases: 1, address: "https://b.example/" }],
 };
-const git = (/** @type {string} */ path) => execFileSync("git", ["show", `${SITE_COMMIT}:docs/development/ux-substrate/${path}`], { encoding: "utf8", maxBuffer: 1 << 26 });
 
 /* The design's drawing of a state: the design page's own stylesheet with the visual language, the icons, and SCR.site's
    main in the setup frame, its mock control removed. */
@@ -39,13 +38,13 @@ const git = (/** @type {string} */ path) => execFileSync("git", ["show", `${SITE
  * @returns {string}
  */
 function design(st) {
-  const src = git("screens/page.src.html");
+  const src = readDesignText("screens/page.src.html");
   const style = src.slice(src.indexOf("<style>"), src.indexOf("</style>") + 8)
-    .replace("{{FACES}}", git("visual-language/faces.css").replaceAll('url("fonts/', 'url("/app/assets/fonts/'))
-    .replace("{{CSS}}", git("visual-language/civicsmith.css"));
+    .replace("{{FACES}}", readDesignText("visual-language/faces.css").replaceAll('url("fonts/', 'url("/app/assets/fonts/'))
+    .replace("{{CSS}}", readDesignText("visual-language/civicsmith.css"));
   const main = designMain().replace(/<div class="mk-mockctl">[\s\S]*?<\/select><\/div>/, "");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${style}</head>`
-    + `<body class="cs">${git("visual-language/icons.svg")}<div class="cs-frame mk-page mk-plain" data-frame="setup"><main class="mk-plainmain" data-st="${st}">${main}</main></div></body></html>`;
+    + `<body class="cs">${readDesignText("visual-language/icons.svg")}<div class="cs-frame mk-page mk-plain" data-frame="setup"><main class="mk-plainmain" data-st="${st}">${main}</main></div></body></html>`;
 }
 
 test("R9: each page beside the design's drawing at 1280 and 390 px; control: no page is wider than the viewport", async (t) => {

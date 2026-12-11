@@ -1,13 +1,13 @@
 /* site's tests at its interface: the Worker's fetch(request, env), the generator's output and the served files
  * (build/requirements/site.md R1–R16). No test holds a sentence's English: each reads it through setup-words' `word`
- * or from the design at SITE_COMMIT. The browser pairs (R9 at 1280 and 390 px) are in browser.test.mjs. */
+ * or from the design as it stands in this tree (setup-words' readDesignText); none reads the repository's history. The browser pairs (R9 at 1280 and 390 px) are in browser.test.mjs. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { word, hasWord } from "../../bio-plane/src/setup-words/index.mjs";
-import { ASSET_FILES } from "../../bio-plane/src/interface-assets/index.mjs";
+import { ASSET_FILES, ASSETS_COMMIT } from "../../bio-plane/src/interface-assets/index.mjs";
 import worker, { CSP, FAVICON, config } from "../src/index.mjs";
 import { SITE_COMMIT as SERVED_COMMIT } from "../src/pages.mjs";
 import { KEYS, STATES, SITE_COMMIT, designMain, parse, find, generate, render, placesReady, joinPlaces, esc } from "../build.mjs";
@@ -80,7 +80,7 @@ const startOf = (g) => { const p = g.pages.start; assert.ok(p !== undefined); re
 const mainOf = (t) => first(find(parse(t.slice(t.indexOf("<main"), t.lastIndexOf("</main>") + 7)), (e) => e.tag === "main"));
 
 /* The design's drawing of each state: its blocks (headings, paragraphs, list items, buttons) in order, each with its text. */
-const DESIGN = parse(designMain(SITE_COMMIT));
+const DESIGN = parse(designMain());
 /**
  * @param {string} s
  * @returns {HtmlElement}
@@ -612,9 +612,8 @@ test("R15 control: no listing rule text is written in the site's code", () => {
   assert.ok(Object.keys(KEYS).includes("site.groups.rule") && Object.keys(KEYS).includes("site.groups.rule.text"));
 });
 
-test("R16: SITE_COMMIT names one design commit this repository holds, whose SCR.site draws the four states", () => {
-  assert.match(SITE_COMMIT, /^[0-9a-f]{10,40}$/);
-  for (const s of Object.keys(STATES)) assert.ok(find(DESIGN, (e) => cls(e).includes(`st-${s}`)).length === 1, s);
+test("R16: SITE_COMMIT is interface-assets' ASSETS_COMMIT", () => {
+  assert.equal(SITE_COMMIT, ASSETS_COMMIT);
 });
 
 test("R16: the design has four states, and the pages equal them", async () => {
