@@ -447,6 +447,7 @@ const sameEnv = (a, b) => {
 /* Handed to record-core as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet
    take"): `recordOf`'s code reads a falsy `storage`, `null` among them, as a bare storage, as this module's does, but its
    stated `RecordStorage` takes only an absent one. */
+/** @param {GovernorContext} v @returns {*} the context, unstated */
 const unstated = (v) => v;
 
 /** @param {GovernorContext} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
