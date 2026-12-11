@@ -47,7 +47,7 @@ test("R4: `scanBatch` sends the due files, oldest due first, at most `limit` and
   const big = world();
   for (let i = 0; i < SCAN_BATCH_MAX + 3; i++) await big.capture(pdf(false, `big${i}`));
   const b = await big.fs.scanBatch({ limit: 10_000 });
-  assert.equal(big.calls("/scan")[0].body.targets.length, SCAN_BATCH_MAX);
+  assert.equal(big.calls("/scan")[0]?.body?.targets?.length, SCAN_BATCH_MAX);
   assert.equal(b.remaining, 3);
 });
 

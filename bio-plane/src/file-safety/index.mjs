@@ -950,7 +950,7 @@ export class FileSafety {
   async #serveOriginal(sha, stated) {
     const ev = this.#evidence();
     if (!ev) return json(refusal("FILE_NOT_HELD", localize("file-safety.index.your_teams_civicsmith_holds_no", "Your team's Civicsmith holds no evidence store, so no bytes can be served."), { captureSha: sha }), 404);
-    const env = { CAPTURES: { get: (k) => ev.get(k), head: (k) => ev.head(k), put: () => null } };
+    const env = { CAPTURES: { get: (k) => ev.get(k), head: (k) => ev.head(k), put: async () => null } };
     const res = await captureObjectOp(new Request(`http://x/?sha256=${sha}`), new URL(`http://x/?sha256=${sha}`), env,
       { json, storageAbsent: (op, d) => json({ ok: false, reason: "STORAGE_ABSENT", detail: d }, 503),
         requiredArgument: (op, a, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", error }), key: (s) => s,
@@ -2347,7 +2347,7 @@ export function fileSafetyOps(fs, url, body, env) {
    its fields are what the arm reads from `url` and `body` (the stamps `viewer` and `by` are the control plane's). `capture` is the
    address's name for the digest and `captureSha` the body's (the arm reads either). */
 export const DECLARED_OPS = Object.freeze({
-  deepercheck: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "observational", description: localize("file-safety.declared.deepercheck", "file-directed: keyed by a capture's digest; asks the group's outside tools about this file; records no one"),
+  deepercheck: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "observational", description: localize("file-safety.declared.deepercheck", "file-directed: keyed by a capture's digest; asks the team's outside tools about this file; records no one"),
     fields: { accepts: ["capture","captureSha"], requires: [["capture","captureSha"]] } },
   openoriginal: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "observational", description: localize("file-safety.declared.openoriginal", "file-directed: keyed by a capture's digest, reached from the safe view's one click; answers the original's bytes to a member who may see it, a high-risk file only after a fresh clean deeper check (`override`); records no one"),
     fields: { accepts: ["capture","captureSha","override"], requires: [["capture","captureSha"]] } },
@@ -2357,12 +2357,12 @@ export const DECLARED_OPS = Object.freeze({
     fields: { accepts: ["capture","captureSha","reason"], requires: [["capture","captureSha"],"reason"] } },
   safeview: { classes: ["admin","member","probe"], mutating: false, weight: "read", description: localize("file-safety.declared.safeview", "read: a file's safe view, a derived copy so labeled, with what opening the original would answer; writes nothing"),
     fields: { accepts: ["capture","captureSha","sheet","fromRow"], requires: [["capture","captureSha"]] } },
-  scanmirror: { classes: ["admin","member"], machineClasses: [], mutating: true, stamps: ["viewer"], needs: null, weight: "substrate", description: localize("file-safety.declared.scanmirror", "setting: the group's file scanner, an administrator's act; asks it to check for new signatures now and answers at once; moves no bundle"),
+  scanmirror: { classes: ["admin","member"], machineClasses: [], mutating: true, stamps: ["viewer"], needs: null, weight: "substrate", description: localize("file-safety.declared.scanmirror", "setting: the team's file scanner, an administrator's act; asks it to check for new signatures now and answers at once; moves no bundle"),
     fields: { accepts: ["at"], requires: [] } },
-  securitytooladd: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "credential", description: localize("file-safety.declared.securitytooladd", "setting: the group's security tools, an administrator's act; moves no bundle"),
+  securitytooladd: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "credential", description: localize("file-safety.declared.securitytooladd", "setting: the team's security tools, an administrator's act; moves no bundle"),
     fields: { accepts: ["providerId","template","config","credentials","handlingDigest","confirmRetention","use","monthlyLimit"], requires: ["providerId","handlingDigest"] } },
-  securitytoolremove: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "credential", description: localize("file-safety.declared.securitytoolremove", "setting: the group's security tools, an administrator's act; moves no bundle"),
+  securitytoolremove: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "credential", description: localize("file-safety.declared.securitytoolremove", "setting: the team's security tools, an administrator's act; moves no bundle"),
     fields: { accepts: ["toolId","tool"], requires: [["toolId","tool"]] } },
-  securitytooltest: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "substrate", description: localize("file-safety.declared.securitytooltest", "setting: the group's security tools, an administrator's act; moves no bundle"),
+  securitytooltest: { classes: ["admin","member"], machineClasses: [], mutating: true, weight: "substrate", description: localize("file-safety.declared.securitytooltest", "setting: the team's security tools, an administrator's act; moves no bundle"),
     fields: { accepts: ["toolId","tool"], requires: [["toolId","tool"]] } },
 });

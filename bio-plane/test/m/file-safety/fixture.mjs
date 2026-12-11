@@ -73,16 +73,148 @@ const verdict = (capture_sha, tool, engine, fields) => ({ capture_sha, tool, eng
      gate                 → {scan, render, "provider/scan", "provider/cdr", ...}: a promise per path, awaited before that path answers (a test opens it;
                             R55: a call that takes as long as the test likes)
    Every request is recorded as `{path, body}`. */
+/**
+ * A scripted verdict: what a script's engine answers for one file (R3, R14, R54).
+ * @typedef {Object} ScriptedVerdict
+ * @property {string} result `clean`, `found`, `suspicious`, `unknown`, `not_scanned`, `encrypted`, ...
+ * @property {string[]} [findings]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {string} [engine_version]
+ * @property {string} [scanned_at]
+ */
+/**
+ * One engine's verdict of a provider scan (`/provider/scan`).
+ * @typedef {Object} ScriptedEngineVerdict
+ * @property {string} engine
+ * @property {string} result
+ * @property {string[]} [findings]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {string} [engine_version]
+ * @property {string} [scanned_at]
+ */
+/**
+ * A scripted refusal of a provider call or a render.
+ * @typedef {Object} ScriptedRefusal
+ * @property {string} [code]
+ * @property {string} [class]
+ * @property {string} [detail]
+ * @property {number} [status] the answer's status (default 422 for a render)
+ */
+/**
+ * A scripted render: the view's bytes with its page counts.
+ * @typedef {Object} ScriptedRender
+ * @property {Uint8Array} bytes
+ * @property {number} [pages]
+ * @property {number} [sourcePages]
+ * @property {boolean} [truncated]
+ */
+/**
+ * A scripted safe copy (`/provider/cdr`).
+ * @typedef {Object} ScriptedCopy
+ * @property {Uint8Array} bytes
+ * @property {string[]} removed
+ */
+/**
+ * The signature state `/version` answers (file-scanner R6, R34): set by a script, written by `stage` and `end`.
+ * @typedef {Object} ScriptedSignatures
+ * @property {{[set: string]: number} | null} [versions]
+ * @property {string | null} [published]
+ * @property {string | null} [mirrored_at]
+ * @property {string | null} [last_attempt]
+ * @property {string | null} [last_error]
+ * @property {string} [stage]
+ * @property {string} [stage_at]
+ */
+/**
+ * A file named in a request: its whole digest, its parts or null, and `derived` for a safe copy (R2's area).
+ * @typedef {Object} ScannerTarget
+ * @property {string} capture_sha
+ * @property {string[] | null} [parts]
+ * @property {string} [area]
+ */
+/**
+ * A tool's spec as this module sends it (R23: no member, file name or address), credentials among its fields.
+ * @typedef {Object} ScannerToolSpec
+ * @property {string} provider_id
+ * @property {string} [tool_id]
+ * @property {string} [host]
+ * @property {string} [region]
+ * @property {{[field: string]: string}} [config]
+ * @property {{[field: string]: string}} [credentials]
+ */
+/**
+ * A request body as this module sends it to the scanner (R23), each part present where its path takes it.
+ * @typedef {Object} ScannerRequestBody
+ * @property {string} [store]
+ * @property {ScannerTarget[]} [targets] `/scan`
+ * @property {ScannerTarget} [target] `/render`, `/provider/scan`, `/provider/sandbox`, `/provider/cdr`
+ * @property {string} [route] `/render`
+ * @property {ScannerToolSpec} [tool] every `/provider/...` path
+ * @property {string} [vendor_ref] `/provider/sandbox/result`
+ * @property {string} [submitted_at] `/provider/sandbox/result`
+ * @property {{period: {from: string, to: string}, counts: {[kind: string]: number | null}}} [record] `/provider/forward` (R35)
+ */
+/**
+ * What the scripted scanner answers, each part optional (the comment above says each default).
+ * @typedef {Object} ScannerScript
+ * @property {(sha: string) => ScriptedVerdict | "hang" | "fail"} [clamav]
+ * @property {{[providerId: string]: (sha: string) => ScriptedEngineVerdict[] | ScriptedRefusal}} [provider]
+ * @property {{[providerId: string]: (sha: string) => ScriptedVerdict | ScriptedRefusal}} [sandbox]
+ * @property {{[providerId: string]: string}} [sandboxEngine]
+ * @property {number} [polls]
+ * @property {(sha: string) => ScriptedCopy | ScriptedRefusal} [cdr]
+ * @property {(sha: string) => ScriptedVerdict} [copyScan]
+ * @property {{[providerId: string]: () => object}} [refresh]
+ * @property {{[providerId: string]: {passed: boolean, detail?: string}}} [test]
+ * @property {(params: URLSearchParams) => Response} [mirror]
+ * @property {boolean} [runTrace]
+ * @property {object} [bounds]
+ * @property {string | (() => string)} [rendererVersion]
+ * @property {ScriptedSignatures} [signatures]
+ * @property {object[]} [lists] the reputation lists `/version` answers
+ * @property {(sha: string, route: string) => Uint8Array | ScriptedRender | ScriptedRefusal} [render]
+ * @property {{[path: string]: Promise<unknown> | undefined}} [gate]
+ * @property {Set<string>} [throwOn] the paths (without their slash) whose request throws, as an unreachable binding does
+ * @property {(body: ScannerRequestBody) => object} [forward]
+ */
+/**
+ * One request the scripted scanner was sent.
+ * @typedef {Object} ScannerCall
+ * @property {string} path
+ * @property {string} search
+ * @property {ScannerRequestBody | null} body the request's JSON body, null for a GET
+ * @property {string} method
+ */
+/**
+ * The scripted scanner: the `FILE_SCANNER` binding as `file-scanner` answers (its Provides state), every request recorded.
+ * @typedef {Object} ScannerDouble
+ * @property {ScannerCall[]} calls every request, in order
+ * @property {(name: string) => void} stage the run reaches a later stage (file-scanner's own write, scripted)
+ * @property {(error?: string | null) => void} end the run ends, `error` its `last_error` (null on success)
+ * @property {(req: Request) => Promise<Response>} fetch
+ */
+/**
+ * @param {ScannerScript} [script]
+ * @param {{now?: () => number}} [opts] the clock the answers are stamped by
+ * @returns {ScannerDouble}
+ */
 export function scanner(script = {}, { now = () => T0 } = {}) {
   const calls = [];
   const s = { clamav: () => ({ result: "clean" }), provider: {}, sandbox: {}, test: {}, polls: 1, ...script };
   const polled = new Map();
   const derived = new Set();   /* the copies made, which R2 holds in the derived area only */
+  /* the scripted signature state `stage` and `end` write into: a script that scripts none has none to write */
+  const sigs = () => { if (!s.signatures) throw new TypeError("no signature state is scripted"); return s.signatures; };
+  /** @type {ScannerDouble} */
   const binding = {
     calls,
     /* the run reaches a later stage, or ends (`error` its `last_error`, null on success): file-scanner's own writes, scripted */
-    stage(name) { Object.assign(s.signatures, { stage: name, stage_at: new Date(now()).toISOString() }); },
-    end(error = null) { delete s.signatures.stage; delete s.signatures.stage_at; Object.assign(s.signatures, { last_error: error }); },
+    /** @param {string} name */
+    stage(name) { Object.assign(sigs(), { stage: name, stage_at: new Date(now()).toISOString() }); },
+    /** @param {string | null} [error] */
+    end(error = null) { const g = sigs(); delete g.stage; delete g.stage_at; Object.assign(g, { last_error: error }); },
     async fetch(req) {
       const u = new URL(req.url);
       const body = req.method === "POST" ? await req.json() : null;
@@ -112,12 +244,14 @@ export function scanner(script = {}, { now = () => T0 } = {}) {
         return reply({ ok: true, verdicts: out });
       }
       if (u.pathname === "/render") {
-        let r = s.render ? s.render(body.target.capture_sha, body.route) : enc(`%PDF-1.4 safe view of ${body.target.capture_sha}`);
-        if (r && r.bytes) { const pages = r.pages ?? 2, source = r.sourcePages ?? 3; r = { ...r, headers: { "x-pages": String(pages), "x-source-pages": String(source),
-          "x-truncated": String(r.truncated ?? pages < source) } }; }
-        else if (r instanceof Uint8Array) r = { bytes: r, headers: { "x-pages": "2", "x-source-pages": "3", "x-truncated": "true" } };
-        if (!r.bytes) return reply({ ok: false, ...r }, r.status ?? 422);
-        return new Response(r.bytes, { status: 200, headers: { "content-type": "application/pdf", "x-derived-sha256": sha(r.bytes), ...r.headers } });
+        const r = s.render ? s.render(body.target.capture_sha, body.route) : enc(`%PDF-1.4 safe view of ${body.target.capture_sha}`);
+        /** @type {{bytes: Uint8Array, headers: {[name: string]: string}}} */
+        let view;
+        if (r instanceof Uint8Array) view = { bytes: r, headers: { "x-pages": "2", "x-source-pages": "3", "x-truncated": "true" } };
+        else if ("bytes" in r && r.bytes) { const pages = r.pages ?? 2, source = r.sourcePages ?? 3; view = { bytes: r.bytes, headers: { "x-pages": String(pages),
+          "x-source-pages": String(source), "x-truncated": String(r.truncated ?? pages < source) } }; }
+        else return reply({ ok: false, ...r }, ("status" in r ? r.status : undefined) ?? 422);
+        return new Response(view.bytes, { status: 200, headers: { "content-type": "application/pdf", "x-derived-sha256": sha(view.bytes), ...view.headers } });
       }
       if (u.pathname === "/provider/scan") {
         const id = body.tool.provider_id, sha0 = body.target.capture_sha;
@@ -128,7 +262,7 @@ export function scanner(script = {}, { now = () => T0 } = {}) {
       if (u.pathname === "/provider/sandbox") {
         const id = body.tool.provider_id;
         const r = s.sandbox[id] ? s.sandbox[id](body.target.capture_sha) : { result: "clean" };
-        if (r.code) return reply({ ok: false, code: r.code }, 502);
+        if ("code" in r && r.code) return reply({ ok: false, code: r.code }, 502);
         return reply({ ok: true, state: "submitted", vendor_ref: `ref-${body.target.capture_sha.slice(0, 8)}`, poll_after_ms: 60_000 });
       }
       if (u.pathname === "/provider/sandbox/result") {
@@ -143,7 +277,8 @@ export function scanner(script = {}, { now = () => T0 } = {}) {
       }
       if (u.pathname === "/provider/cdr") {
         const r = s.cdr ? s.cdr(body.target.capture_sha) : { bytes: enc(`rebuilt ${body.target.capture_sha}`), removed: ["macros"] };
-        if (r.code) return reply({ ok: false, code: r.code }, 422);
+        if ("code" in r && r.code) return reply({ ok: false, code: r.code }, 422);
+        if (!("bytes" in r)) throw new TypeError("a scripted safe copy holds its bytes");
         derived.add(sha(r.bytes));
         return new Response(r.bytes, { status: 200, headers: { "content-type": "application/pdf", "x-derived-sha256": sha(r.bytes),
           "x-of": body.target.capture_sha, "x-output-type": "application/pdf", "x-removed": JSON.stringify(r.removed), "x-tool": body.tool.provider_id } });
@@ -157,7 +292,7 @@ export function scanner(script = {}, { now = () => T0 } = {}) {
         const t = s.test[body.tool.provider_id] ?? { passed: true, detail: EICAR_FOUND };
         return reply({ ok: true, ...t });
       }
-      if (u.pathname === "/provider/forward") return reply(s.forward ? s.forward(body) : { ok: true, sent_at: new Date(at).toISOString() });
+      if (u.pathname === "/provider/forward") return reply(s.forward ? s.forward(/** @type {ScannerRequestBody} the body this module sent, read back from its own request */ (body)) : { ok: true, sent_at: new Date(at).toISOString() });
       return reply({ ok: false, code: "UNKNOWN" }, 404);
     },
   };
