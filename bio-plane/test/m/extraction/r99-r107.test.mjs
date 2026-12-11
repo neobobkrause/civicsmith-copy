@@ -290,11 +290,16 @@ test("R24 (G128f): a listener is handed the capture's whole old set of units, ne
 test("G128c (R57's extraction half; red.mjs N3, PDF A1, I6): the 33-page agenda read in page ranges by the ledger stores the whole read's title, page boxes, image placements, glyphs and words", { timeout: 120_000 }, async () => {
   const bytes = new Uint8Array(readFileSync(new URL("../../fixtures/legistar-agenda-1425405.pdf", import.meta.url)));
   /** @type {typeof readDocument} */
-  const reader = (dd, o) => readDocument(dd, o.cursor !== undefined ? { ...o, rangePages: 10 } : o);
+  const reader = (dd, o) => {
+    /* reading-pipeline states the options optional; this module always hands them */
+    assert.ok(o, "the reader is handed its options");
+    return readDocument(dd, o.cursor !== undefined ? { ...o, rangePages: 10 } : o);
+  };
   const { w, d, document } = await home(bytes, { ct: "application/pdf", format: "pdf", reader });
   await readAll(w, d);
   const stored = /** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
   const whole = (await readDocument(document, { evidence: w.core.evidenceStore(), env: {}, unitsBudget: Infinity })).reading;
+  assert.ok(whole && whole.container_extent, "the whole read answers a reading with its container extent");
   for (const k of ["title", "page_count", "page_boxes", "text_glyphs", "words_total"]) assert.deepEqual(stored[k], whole[k], k);
   assert.deepEqual(stored.container_extent.images, whole.container_extent.images, "image placements");
 });

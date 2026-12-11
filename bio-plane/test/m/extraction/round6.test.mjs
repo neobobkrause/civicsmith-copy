@@ -252,7 +252,7 @@ async function pieces({ pieceUnits = [3, 3, 3], perUnit = 40, order = null } = {
     const i = c ? Number(c) : 0;
     asked.push({ cursor: c, budget: opts.budget });
     if (order) await order(i, w);
-    const units = Array.from({ length: pieceUnits[i] }, (_, k) => ({ extent: { kind: "doc-para", para: starts[i] + k, run: null }, seq: starts[i] + k,
+    const units = Array.from({ length: pieceUnits[i] }, (_, k) => ({ kind: "body", extent: { kind: "doc-para", para: starts[i] + k, run: null }, seq: starts[i] + k,
       text: `unit ${starts[i] + k} ${"x".repeat(perUnit - 10)}${i === pieceUnits.length - 1 && k === pieceUnits[i] - 1 ? " ENDMARKER" : ""}` }));
     const more = i < pieceUnits.length - 1;
     const fields = { more, cursor: more ? String(i + 1) : null, read_through: (starts[i] + pieceUnits[i]) * perUnit, total };

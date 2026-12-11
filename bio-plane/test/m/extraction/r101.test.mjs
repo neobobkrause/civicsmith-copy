@@ -162,7 +162,7 @@ const windowed = (asked) => async (doc, o = {}) => {
   const next = i + 1 < WINDOWS ? `c${i + 1}` : null;
   const base = { more: next !== null, cursor: next, next, read_through: (i + 1) * 30, total: WINDOWS * 30, piece: { units: 0, words: 0 } };
   if (o.skipKilled === true) return { ...base, counters: { written: 0, skipped: 1, owed: 0, failed: 0 }, stated: { cursor: o.cursor, why: "UNIT_KILLED_READER" } };
-  const units = [0, 1, 2].map((k) => ({ extent: { kind: "doc-para", para: i * 3 + k }, text: `window ${i} paragraph ${k} WIN${i}X`, seq: i * 3 + k }));
+  const units = [0, 1, 2].map((k) => ({ kind: "body", extent: { kind: "doc-para", para: i * 3 + k }, text: `window ${i} paragraph ${k} WIN${i}X`, seq: i * 3 + k }));
   return { ...base, text_units: units, piece: { units: 3, words: 12 }, counters: { written: 3, skipped: 0, owed: 0, failed: 0 },
            ...(o.cursor === null ? { reading: { content_type: "generic", found: false, entities: [], facts: {}, text_source: null, basis: "b", at: "t" } } : {}) };
 };

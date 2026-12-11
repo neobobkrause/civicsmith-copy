@@ -15,6 +15,7 @@ import { read as readDocument } from "../../../src/reading-pipeline/index.mjs";
 import { chainKindFor, mergedChain } from "../../../src/textchain.mjs";
 /** @import { FreshStore, FixtureEnv, HomeRow } from "./fixture.mjs" */
 /** @import { JobRegistrarStub } from "../../job-registrar-stub.mjs" */
+/** @import { Chain, Refusal } from "../../../src/textchain.mjs" */
 /** A store holding the scan, its digest `d` set on it. @typedef {FreshStore & {d: string}} ScanStore */
 /** A step of a stored chain (this module's own channel), page-scoped by `extent` when it names pages. @typedef {{extent?: {pages: number[]} | null, [member: string]: unknown}} StoredStep */
 /** A stored reading (this module's own channel), the member these tests read. @typedef {{text_source: StoredStep[]}} StoredReading */
@@ -36,18 +37,24 @@ function restricted(chain, pages, all) {
 }
 
 /**
- * @param {{rangePages: number | null, kinds?: string[], pieceChainOf?: ((pages: number[]) => unknown) | null}} options
+ * @param {{rangePages: number | null, kinds?: string[], pieceChainOf?: ((pages: number[]) => Chain | Refusal | null) | null}} options
  * @returns {Promise<ScanStore>}
  */
 async function scanStore({ rangePages, kinds = ["scan"], pieceChainOf = null }) {
   /** @type {typeof readDocument} */
   const reader = async (d, o) => {
+    /* reading-pipeline states the options optional; this module always hands them */
+    assert.ok(o, "the reader is handed its options");
     const out = await readDocument(d, rangePages && o.cursor !== undefined ? { ...o, rangePages } : o);
     /* the stand-in of reading-pipeline's half (K4911): a later range's answer carries the chain of its own pages */
     if (pieceChainOf && typeof o.cursor === "string" && out && out.piece && Array.isArray(out.piece.pages)) {
       const [from, to] = out.piece.pages;
       const pc = pieceChainOf(Array.from({ length: to - from }, (_, i) => from + i));
-      if (pc) out.reading = { ...(out.reading || {}), piece_chain: pc };
+      if (pc) {
+        /* textchain's mergedChain answers a chain or a refusal; the whole read's chain restricted to read pages is a chain */
+        assert.ok(Array.isArray(pc), "the restricted chain is a chain");
+        out.reading = { ...(out.reading || {}), piece_chain: pc };
+      }
     }
     return out;
   };
