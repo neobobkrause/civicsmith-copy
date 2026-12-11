@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 6 (the owner's instruction of 11 Dec 2026, about 17:43 UTC), replacing the part of his decision of 11 Dec 2026, about 16:02 UTC, that kept slots at 1 until the bulk change switching the modules that read setup-words' files by path had merged, and then set them to 10.
+Rule now: the slot number is 10 (the owner's instruction of 11 Dec 2026, about 21:13 UTC), replacing his instruction of 11 Dec 2026, about 17:43 UTC, that set it to 6.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -32,4 +32,5 @@ Rule now: the slot number is 6 (the owner's instruction of 11 Dec 2026, about 17
 - 10 Dec 2026: "Decision: set slots to 0 before starting the fixes round" (typed in coordinator #54's session about 23:35 UTC, while round 5 runs)
 - 11 Dec 2026: his decision of about 16:02 UTC (steps 4 to 7 set the slots), typed in coordinator #55's session; its exact words are kept in full under "The purposes after converting every module".
 - 11 Dec 2026: "Instruction: set slots to 6" (typed in coordinator #57's session about 17:43 UTC, after the coordinator asked once whether his "Instructions: set slots to 6" of a few minutes earlier should be recorded; the slot-number note was set to 6, confirmed by read-back, superseding the 16:10Z slots-1 note; passed to ARCH #78 exactly as typed)
+- 11 Dec 2026: "Instruction: set slots to 10" (typed in coordinator #57's session about 21:13 UTC, while round 6 of tranche t4 runs in the purpose "fix what conversion set aside"; the slot-number note was set to 10, confirmed by read-back, superseding the 17:43Z slots-6 note; passed to ARCH #78 exactly as typed)
 Shown to the owner: not yet.
