@@ -3,7 +3,7 @@
  * directory and inflates with node:zlib; reads the XML with regular expressions, enough for the fixtures here.
  */
 import { inflateRawSync } from "node:zlib";
-/** @import { AnswerCell } from '../src/member.mjs' */
+/** @import { AnswerCell } from '../src/contract.mjs' */
 
 /**
  * @typedef {{ type: "text", value: string | undefined } | { type: "boolean", value: boolean }

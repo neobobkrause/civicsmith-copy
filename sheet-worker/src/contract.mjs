@@ -56,6 +56,160 @@ export const NAMESPACES = Object.freeze(["bio", "scratch"]);
 /** The plane ops this member calls: none. It is called by the plane and reads only `CAPTURES.get`. */
 export const PLANE_OPS = Object.freeze({});
 
+/* ---- the kinds the member and its engine take and answer --------------------------------------------------- *
+ * Stated here, in the module's interface file, so a user's tests name them through it; `member.mjs` and
+ * `enginecore.mjs` import them. Kinds only: nothing here runs. */
+
+/**
+ * @typedef {Object} InspectRefused what the engine's container reader answers for bytes that are not a workbook
+ * @property {boolean} zip whether the bytes opened as a zip container
+ * @property {false} workbook
+ * @property {string} why
+ */
+/**
+ * @typedef {Object} InspectRead what the engine's container reader saw of a workbook (R3 checks 2-4), unzipped by it
+ * @property {true} zip
+ * @property {true} workbook
+ * @property {string} main_part
+ * @property {number} unzipped_bytes counted as the parts decompressed; a floor when over_unzipped
+ * @property {boolean} over_unzipped
+ * @property {number} max_unzipped_bytes
+ * @property {number | null} cells null when reading stopped over the unzipped bound
+ * @property {boolean | null} over_cells null when reading stopped over the unzipped bound
+ * @property {number} max_cells
+ * @property {number} worksheets
+ * @property {{ parts: number, formulas: number, defined_names: number }} external
+ * @property {boolean} macros
+ */
+/** @typedef {InspectRefused | InspectRead} Inspected */
+/**
+ * @typedef {Object} EngineCell one formula cell as the engine evaluated it (R4-R6)
+ * @property {string} sheet
+ * @property {string} cell
+ * @property {string} formula
+ * @property {"number" | "text" | "boolean" | "error"} type
+ * @property {number | string | boolean | null} value
+ * @property {string} [error] the engine's error code, on an error
+ * @property {string} [cause] R5's cause, on an error
+ * @property {string} [function] the function the cause names
+ * @property {string} [via] the cell the cause was followed to
+ * @property {string} [message] the engine's own message
+ * @property {boolean} volatile
+ */
+/**
+ * @typedef {Object} Evaluated what the engine answers for an evaluated workbook
+ * @property {string[]} sheets
+ * @property {{ formula_cells: number, errors: number, volatile: number }} counts
+ * @property {number} spill_cells
+ * @property {EngineCell[]} cells
+ */
+/** @typedef {{ maxUnzippedBytes: number, maxCells: number }} InspectBounds */
+/**
+ * @typedef {Object} Engine the engine as `member.mjs` takes it
+ * @property {string} name
+ * @property {string} version
+ * @property {{ bytes: number, sha256: string }} wasm
+ * @property {() => string | null} check
+ * @property {() => string | null} open
+ * @property {(bytes: Uint8Array, bounds: InspectBounds) => Inspected} inspect
+ * @property {(bytes: Uint8Array) => void} load
+ * @property {() => Evaluated} evaluate
+ * @property {() => number | null} memoryBytes
+ * @property {() => void} close
+ */
+
+/**
+ * @typedef {Object} CapturedObject what `CAPTURES.get` hands back for a key that holds bytes
+ * @property {() => Promise<ArrayBufferLike>} arrayBuffer
+ */
+/**
+ * @typedef {Object} CaptureBucket the member's one binding, of which it calls only `get` (R10)
+ * @property {(key: string) => Promise<CapturedObject | null>} get
+ */
+/**
+ * @typedef {Object} WorkerEnv the instance's settings and bindings the member reads
+ * @property {CaptureBucket} [CAPTURES]
+ * @property {string} [SHEET_RECOMPUTE]
+ * @property {string} [VERSION]
+ */
+/**
+ * @typedef {Object} WorkerRequest the request as the member reads it
+ * @property {string} method
+ * @property {string} url
+ * @property {() => Promise<unknown>} json
+ */
+/** @typedef {{ maxUnzippedBytes: number, maxCells: number, timeBudgetMs: number }} Bounds */
+/** @typedef {"ENGINE_ABSENT" | "NOT_A_WORKBOOK" | "OVER_BOUND" | "EXTERNAL_LINKS" | "ENGINE_FAILED" | "TIME_LIMIT"} WorkbookRefusal */
+/**
+ * @typedef {Object} RefusalExtra what a refusal adds beside its reason
+ * @property {"unzipped_bytes" | "cells"} [measure]
+ * @property {number | null} [measured]
+ * @property {"at_least" | "exact"} [measured_is]
+ * @property {number} [bound]
+ * @property {number} [links]
+ * @property {{ parts: number, formulas: number, defined_names: number }} [external]
+ * @property {"load" | "evaluate"} [stage]
+ * @property {string} [engine_error]
+ * @property {number} [elapsed_ms]
+ * @property {number} [budget_ms]
+ */
+/**
+ * @typedef {Object} RefusalHead
+ * @property {false} ok
+ * @property {WorkbookRefusal} reason
+ * @property {string} not_recomputed
+ * @property {string} why
+ * @property {string} detail
+ */
+/** @typedef {RefusalHead & RefusalExtra} Refusal R3's refusal of one workbook */
+/**
+ * @typedef {Object} AnswerCell one formula cell of a recomputed workbook (R4, R5, R6)
+ * @property {{ kind: "sheet-cell", ref: string, sheet: string, cell: string }} source
+ * @property {string} formula
+ * @property {number | string | boolean | null} value
+ * @property {"number" | "text" | "boolean" | "error"} type
+ * @property {string | undefined} [error]
+ * @property {string | undefined} [cause]
+ * @property {string} [function]
+ * @property {string} [via]
+ * @property {string} [engine_message]
+ * @property {string} [not_recomputed]
+ * @property {boolean} [volatile]
+ */
+/**
+ * @typedef {Object} Work what the recompute's work counted (`runtime-limits`' meter report), and the instance's memory
+ * @property {number} work_calls
+ * @property {number} work_bytes
+ * @property {{ [label: string]: { calls: number, bytes: number } }} segments
+ * @property {null} measured_ms
+ * @property {string} note
+ * @property {number | null} wasm_memory_bytes
+ */
+/**
+ * @typedef {Object} Recomputed R4's answer for a recomputed workbook
+ * @property {true} ok
+ * @property {string} engine
+ * @property {string} engine_version
+ * @property {string} wasm_sha256
+ * @property {boolean} macros_present
+ * @property {{ formula_cells: number, errors: number, volatile: number }} counts
+ * @property {string[]} notes
+ * @property {AnswerCell[]} cells
+ * @property {Work} work
+ */
+/**
+ * @typedef {Object} Member
+ * @property {(req: WorkerRequest, env: WorkerEnv | undefined) => Promise<Response>} fetch
+ * @property {(bytes: Uint8Array) => Promise<Refusal | Recomputed>} recompute
+ */
+
+/**
+ * @typedef {Object} MemberOptions what `makeMember` may be handed beside the engine, so a suite can reach each refusal;
+ * the worker hands none and the defaults hold
+ * @property {Bounds} [bounds]
+ * @property {() => number} [now]
+ * @property {() => Promise<unknown>} [turn]
+ */
 /* ---- answers --------------------------------------------------------------------------------------------------- */
 
 /** The words that mark what this member did not recompute. @type {string} */

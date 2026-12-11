@@ -16,8 +16,8 @@ import {
   MEMBER_DIR, MODULE, ON, SHA, WASM_FILE, bucket, call, fixture, makeEngine, makeMember, post, realEngine,
   recomputeVia, spied,
 } from "./helpers.mjs";
-/** @import { Engine } from '../src/enginecore.mjs' */
-/** @import { Bounds, CaptureBucket, Member, Recomputed, WorkerEnv } from '../src/member.mjs' */
+/** @import { Engine } from '../src/contract.mjs' */
+/** @import { Bounds, CaptureBucket, Member, Recomputed, WorkerEnv } from '../src/contract.mjs' */
 /** @import { Answer } from './helpers.mjs' */
 /** @import { Cell, DefinedName, ZipFiles } from './xlsx.mjs' */
 /** @import { EngineFacts } from '../scripts/build-engine.mjs' */
