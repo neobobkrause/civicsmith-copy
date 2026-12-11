@@ -8,6 +8,7 @@
   ],
   "public": [
     "pdf-worker/src/index.mjs",
+    "pdf-worker/src/answer.mjs",
     "pdf-worker/test/fixtures.mjs",
     "pdf-worker/test/subject.mjs"
   ],
