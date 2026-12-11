@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { hex } from "./make-pdf.mjs";
-/** @import { PdfWorker, PdfWorkerEnv, Tier2Text } from "../src/index.mjs" */
+/** @import { CapturesBucket, PdfWorker, PdfWorkerEnv, Tier2Text } from "../src/index.mjs" */
 
 const MIXED = fileURLToPath(new URL("../../bio-plane/test/fixtures/cpdf20/legistar-73545.pdf", import.meta.url));
 
@@ -29,8 +29,10 @@ export async function tier2Answer() {
   const worker = built.default;
   const bytes = new Uint8Array(readFileSync(MIXED));
   const sha = hex(bytes);
+  /** @type {CapturesBucket} the one capture, at its key */
+  const captures = { get: async (key) => (key === `bio/captures/${sha}` ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer } : null) };
   /** @type {PdfWorkerEnv} */
-  const env = { CAPTURES: { get: async (key) => (key === `bio/captures/${sha}` ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer } : null) }, MAX_PDF_BYTES: undefined, VERSION: undefined };
+  const env = { CAPTURES: captures, MAX_PDF_BYTES: undefined, VERSION: undefined };
   const res = await worker.fetch(new Request("http://pdf-worker/structure", { method: "POST", body: JSON.stringify({ capture_sha: sha, store: "bio" }) }), env);
   const answer = /** @type {Tier2Answer} the member's answer, read back from its own JSON */ (await res.json());
   return answer;
