@@ -117,12 +117,12 @@ test("R30 a vote that does not count (a former owner's, a rescue, a carried deci
 test("R30 control: a viewer at existence only, an outsider, no viewer, a machine-less junk viewer and an id naming nothing get the absent answer; a FULL viewer who is not an owner reads it", async () => {
   const w = await threeOwners();
   assert.equal(add(w, "dee", "ann").reason, "CONSENSUS_REQUIRED");
-  const absent = noSuchProject("PROJ-P");
+  const absentAnswer = noSuchProject("PROJ-P");
   for (const viewer of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([V("zed"), V("nobody"), "junk", "", null, undefined, 7])))
-    assert.deepEqual(votes(w, viewer), absent, String(viewer));
+    assert.deepEqual(votes(w, viewer), absentAnswer, String(viewer));
   /* an administrator at EXISTENCE of the hidden project (D54) is answered as absent, not C-70.1 */
   assert.equal(w.m.sight("PROJ-P", V("second")), Membership.SIGHT_EXISTENCE);
-  assert.deepEqual(votes(w, V("second")), absent, "existence only");
+  assert.deepEqual(votes(w, V("second")), absentAnswer, "existence only");
   assert.deepEqual(votes(w, V("zed"), "NOPE"), noSuchProject("NOPE"), "an id naming nothing");
   /* byte for byte: what an id naming nothing answers differs only in the id */
   assert.deepEqual(JSON.parse(JSON.stringify(votes(w, V("zed"))).replace("PROJ-P", "NOPE")), noSuchProject("NOPE"));

@@ -56,7 +56,9 @@ test("R28 members: each listed project's participants as R1 lists them to a view
   /* exactly R1's roster, in R1's order, for every viewer the project is listed to */
   const viewers = [V("ann"), V("bob"), V("cal"), V("dee"), V("eve"), V("zed"), V("second"), "admin", V(ROOT_ADMIN), M,
     `${MACHINE_CLASS_PREFIX}ai`, "junk"];
-  const r1 = (/** @type {string} */ id) => { const a = w.r.projectParticipants({ projectId: id, by: w.m.projectOwners(id)[0] });
+  const r1 = (/** @type {string} */ id) => { const by = w.m.projectOwners(id)[0];
+    assert.ok(typeof by === "string", `${id} has an owner`);
+    const a = w.r.projectParticipants({ projectId: id, by });
     return ("participants" in a ? a.participants : undefined).map((x) => x.handle); };
   const check = () => {
     for (const v of viewers)

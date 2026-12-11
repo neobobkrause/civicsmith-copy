@@ -58,76 +58,76 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async
 };
 
 test("R35 ai-accounts declares subscriptiondisconnect: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "subscriptiondisconnect", declaration: DECLARED_OPS["subscriptiondisconnect"], call: mk("subscriptiondisconnect", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "subscriptiondisconnect", declaration: DECLARED_OPS["subscriptiondisconnect"] ?? null, call: mk("subscriptiondisconnect", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({}), same: sameCode });
 });
 
 test("R35 ai-accounts declares groupkeynoticeseen: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "groupkeynoticeseen", declaration: DECLARED_OPS["groupkeynoticeseen"], call: mk("groupkeynoticeseen", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "groupkeynoticeseen", declaration: DECLARED_OPS["groupkeynoticeseen"] ?? null, call: mk("groupkeynoticeseen", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({}), same: sameCode });
 });
 
 test("R35 ai-accounts declares groupkeyremove: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "groupkeyremove", declaration: DECLARED_OPS["groupkeyremove"], call: mk("groupkeyremove", {"by":"admin","viewer":"admin"}),
+  await declaredOpHolds({ op: "groupkeyremove", declaration: DECLARED_OPS["groupkeyremove"] ?? null, call: mk("groupkeyremove", {"by":"admin","viewer":"admin"}),
     refusedNaming: named({}), same: sameCode });
 });
 
 test("R35 ai-accounts declares groupkeyswitch: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "groupkeyswitch", declaration: DECLARED_OPS["groupkeyswitch"], call: mk("groupkeyswitch", {"by":"admin","viewer":"admin"}),
+  await declaredOpHolds({ op: "groupkeyswitch", declaration: DECLARED_OPS["groupkeyswitch"] ?? null, call: mk("groupkeyswitch", {"by":"admin","viewer":"admin"}),
     refusedNaming: named({}), same: sameCode });
 });
 
 test("R35 ai-accounts declares groupkeyset: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "groupkeyset", declaration: DECLARED_OPS["groupkeyset"], call: mk("groupkeyset", {"by":"admin","viewer":"admin"}),
+  await declaredOpHolds({ op: "groupkeyset", declaration: DECLARED_OPS["groupkeyset"] ?? null, call: mk("groupkeyset", {"by":"admin","viewer":"admin"}),
     refusedNaming: named({"key":["NO_SECRET"]}, true), same: sameCode });
 });
 
 test("R35 ai-accounts declares accountreferenceset: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "accountreferenceset", declaration: DECLARED_OPS["accountreferenceset"], call: mk("accountreferenceset", {"by":"ann","viewer":"member:ann"}, null, (url, fields, env, op) => (asMember(url, fields, env, op))),
+  await declaredOpHolds({ op: "accountreferenceset", declaration: DECLARED_OPS["accountreferenceset"] ?? null, call: mk("accountreferenceset", {"by":"ann","viewer":"member:ann"}, null, (url, fields, env, op) => (asMember(url, fields, env, op))),
     refusedNaming: named({"kind":["UNKNOWN_ACCOUNT_KIND"],"secret":["NO_SECRET"]}, true), values: { kind: ACCOUNT_KINDS[0] }, same: sameCode });
 });
 
 test("R35 ai-accounts declares accountreferenceremove: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "accountreferenceremove", declaration: DECLARED_OPS["accountreferenceremove"], call: mk("accountreferenceremove", {"by":"ann","viewer":"member:ann"}, null, (url, fields, env, op) => (asMember(url, fields, env, op))),
+  await declaredOpHolds({ op: "accountreferenceremove", declaration: DECLARED_OPS["accountreferenceremove"] ?? null, call: mk("accountreferenceremove", {"by":"ann","viewer":"member:ann"}, null, (url, fields, env, op) => (asMember(url, fields, env, op))),
     refusedNaming: named({}), same: sameCode });
 });
 
 test("R36 ai-accounts declares projectkeyset: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectkeyset", declaration: DECLARED_OPS["projectkeyset"], call: mk("projectkeyset", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectkeyset", declaration: DECLARED_OPS["projectkeyset"] ?? null, call: mk("projectkeyset", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"],"key":["NO_SECRET"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares projectsigninset: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectsigninset", declaration: DECLARED_OPS["projectsigninset"], call: mk("projectsigninset", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectsigninset", declaration: DECLARED_OPS["projectsigninset"] ?? null, call: mk("projectsigninset", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares projectaccountremove: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectaccountremove", declaration: DECLARED_OPS["projectaccountremove"], call: mk("projectaccountremove", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectaccountremove", declaration: DECLARED_OPS["projectaccountremove"] ?? null, call: mk("projectaccountremove", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares projectaccountswitch: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectaccountswitch", declaration: DECLARED_OPS["projectaccountswitch"], call: mk("projectaccountswitch", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectaccountswitch", declaration: DECLARED_OPS["projectaccountswitch"] ?? null, call: mk("projectaccountswitch", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares projectaikeepaway: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectaikeepaway", declaration: DECLARED_OPS["projectaikeepaway"], call: mk("projectaikeepaway", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectaikeepaway", declaration: DECLARED_OPS["projectaikeepaway"] ?? null, call: mk("projectaikeepaway", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares projectkeynoticeseen: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectkeynoticeseen", declaration: DECLARED_OPS["projectkeynoticeseen"], call: mk("projectkeynoticeseen", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "projectkeynoticeseen", declaration: DECLARED_OPS["projectkeynoticeseen"] ?? null, call: mk("projectkeynoticeseen", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({"project":["NO_SUCH_PROJECT"]}, true), values: {"project":"PROJ"}, same: sameCode });
 });
 
 test("R36 ai-accounts declares aikeepaway: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "aikeepaway", declaration: DECLARED_OPS["aikeepaway"], call: mk("aikeepaway", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "aikeepaway", declaration: DECLARED_OPS["aikeepaway"] ?? null, call: mk("aikeepaway", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({}, true), same: sameCode });
 });
 
 test("R37 ai-accounts declares accountusesset: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "accountusesset", declaration: DECLARED_OPS["accountusesset"], call: mk("accountusesset", {"by":"ann","viewer":"member:ann"}),
+  await declaredOpHolds({ op: "accountusesset", declaration: DECLARED_OPS["accountusesset"] ?? null, call: mk("accountusesset", {"by":"ann","viewer":"member:ann"}),
     refusedNaming: named({}), values: { owner: "member:ann", switch: "ask", on: true }, same: sameCode });
 });
