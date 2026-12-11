@@ -2004,8 +2004,9 @@ const instances = new WeakMap(/** @type {[object, Content][]} */ ([]));
 
 /** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
 /** The Durable Object's state as this module reads it and hands it to the factories of the modules it uses: its
- *  storage, whose SQL holds the tables, in the one shape every one of them reads (provenance's the narrowest).
- *  @typedef {{storage: ProvenanceStorage}} ContentHost */
+ *  storage, whose SQL holds the tables, in the one shape every one of them reads (provenance's the narrowest). Its
+ *  storage and SQL are only read here, never written (people #4).
+ *  @typedef {{readonly storage: ProvenanceStorage}} ContentHost */
 /** The one content instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on the first
  *  call only. At creation it declares its tables explicitly (R54, R39; record-core R21). */
 /** @param {ContentHost} host @param {ContentDepsInput} [deps] @returns {Content} */
@@ -2016,7 +2017,12 @@ export function contentOf(host, deps) {
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const provenance = d.provenance || provenanceOf(host);
-    const extraction = d.extraction || extractionOf(host);
+    /** @type {*} the host handed on to extraction, left unstated: extraction states its storage's SQL as membership's
+     *  handle (an iterable ending `undefined`) and provenance as its own (ending `void`), so no one stated host is taken
+     *  by both without narrowing what `contentOf` accepts, which is ARCH's to decide (ARCH: "A conversion leaves
+     *  unstated what a provider cannot yet take"; "A converted user follows what its providers now state") */
+    const extractionHost = host;
+    const extraction = d.extraction || extractionOf(extractionHost);
     const made = new Content({ ...d, storage: d.storage || host.storage, record, membership, provenance, extraction });
     c = made;
     instances.set(host, made);
