@@ -428,7 +428,7 @@ function kindPrefix(view, value) {
 
 /**
  * One value recognised in one space, or null (R3). Never throws.
- * @param {ViewArg} v
+ * @param {ViewArg | null | undefined} v the view; a missing one holds no fact, so nothing is recognised
  * @param {unknown} space a space's name; any other value is an unknown space
  * @param {unknown} value a string or a number; any other value is no value
  * @returns {Recognised | null}
