@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6718,
+      "bytes": 6847,
       "header": null,
-      "lines": 62,
+      "lines": 63,
       "last_section": null,
       "homes": [
         {
@@ -435,6 +435,11 @@
           "subject": "A converted user follows what its providers now",
           "line": 62,
           "key": "process/decisions/arch.md§a converted user follows what its providers now"
+        },
+        {
+          "subject": "Other modules read setup-words' files through its readers",
+          "line": 63,
+          "key": "process/decisions/arch.md§other modules read setup words files through its"
         }
       ]
     },
@@ -819,6 +824,22 @@
           "subject": "Module splits for size",
           "line": 1,
           "key": "Module splits for size"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/other-modules-read-setup-words-files-through-its-readers.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2485,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Other modules read setup-words' files through its readers",
+          "line": 1,
+          "key": "Other modules read setup-words' files through its readers"
         }
       ]
     },
