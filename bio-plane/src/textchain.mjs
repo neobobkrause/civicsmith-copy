@@ -410,6 +410,20 @@ export const STEP_KINDS = {
 export const MACHINE_READ_KINDS = Object.freeze(
   Object.keys(STEP_KINDS).filter((k) => isStepName(k) && STEP_KINDS[k].machine === true));
 
+/** THE STEP NAMES (R1-R3), in `STEP_KINDS`' order: every key `checkChain` and `appendStep` accept, as a list a
+ *  caller iterates without converting `STEP_KINDS` to a type of open keys. Derived from the declaration, so a kind
+ *  added there joins it without an edit here.
+ *  @type {readonly string[]} */
+export const STEP_NAMES = Object.freeze(Object.keys(STEP_KINDS).filter((k) => isStepName(k)));
+
+/** One step kind's declaration (R1-R3) by its name, or `null` for a name that is not a key of `STEP_KINDS`
+ *  (an inherited member such as `constructor` among them). Never throws.
+ *  @param {unknown} name
+ *  @returns {StepKind | null} */
+export function stepKindOf(name) {
+  return typeof name === "string" && isStepName(name) ? STEP_KINDS[name] : null;
+}
+
 /** The BASES a per-region confidence number may have, and this enum IS the
  *  pseudo-confidence fence. `engine` means a classic decoder computed it from
  *  its own character-level decode (tesseract's per-word confidence). `none`
@@ -535,6 +549,26 @@ export function stepCovers(step, page) {
   if (ext === "all") return true;
   if (ext === "unreadable") return false;
   return typeof page === "number" && Number.isInteger(page) && ext.includes(page);
+}
+
+/** @typedef {{kind: "pages", pages: number[], part?: number}} PagesExtent a scoped derivation step's extent (R22): its 0-based pages, and the part `mergedChain` stamps where two parts share a page */
+
+/** A scoped step's extent as this module reads it (R22, R100): `{kind: "pages", pages, part?}`, a new object, its
+ *  pages as the step lists them; `null` for a step that is not an object, for an unscoped step (no `extent`: the
+ *  whole document) and for an extent this module cannot read (R30). Never throws.
+ *  @param {unknown} step
+ *  @returns {PagesExtent | null} */
+export function stepPagesExtent(step) {
+  const s = membersOf(step);
+  if (!s) return null;
+  const ext = extentOf(s);
+  if (ext === "all" || ext === "unreadable") return null;
+  const e = readsOf(s.extent);
+  const part = e ? e.part : undefined;
+  /** @type {PagesExtent} builds a PagesExtent */
+  const out = { kind: "pages", pages: [...ext] };
+  if (typeof part === "number") out.part = part;
+  return out;
 }
 
 /** Build a document's chain from the chains of its PARTS.
@@ -841,6 +875,15 @@ export function checkChain(chain) {
   }
   /* END DEC-49 REGION is-text-chain-shape */
   return null;
+}
+
+/** A well-formed chain read as one (R4): `chain` itself, the same array, exactly when `checkChain(chain)` answers
+ *  `null`, else `null`; a caller reads a chain it holds as a `Chain` through this reader, with no cast. Never throws.
+ *  @param {unknown} chain
+ *  @returns {Chain | null} */
+export function chainOf(chain) {
+  const c = checkedChain(chain);
+  return Array.isArray(c) ? c : null;
 }
 
 /* R106 — A CHAIN THIS MODULE RETURNED IS KNOWN WELL-FORMED, and what is known of it is remembered, so that
@@ -1644,6 +1687,8 @@ export const READING_POSITION_UNPRODUCED = "dom";
 /** @typedef {{kind: "sheet-cell", ref: string, sheet: string, cell: string}} SheetCellPosition */
 /** @typedef {{kind: "slide-shape", ref: string, slide: number, shape: number}} SlideShapePosition */
 /** @typedef {PdfPagePosition | PdfPageSpacedPosition | DocParaPosition | SheetCellPosition | SlideShapePosition} ReadingPosition a reading position in IC-1's canonical shape (`readingSource`) */
+/** @typedef {{kind: "pdf-page", ref: string, page: number, rect?: number[] | null, space?: string}} PdfPageGivenPosition a page as a caller may hand it: a rect, in a space or not, or none */
+/** @typedef {PdfPageGivenPosition | DocParaPosition | SheetCellPosition | SlideShapePosition} ReadingPositionGiven a reading position as a caller may hand it to `readingSourceJson`, `readingOccurrenceKey` or `readingPositionInExtent`: a `pdf-page` with no rect among them (R62) */
 
 /** @param {unknown} s @returns {boolean} */
 const isNonEmptyString = (s) => typeof s === "string" && s.trim().length > 0;
@@ -1908,6 +1953,26 @@ export const CONTENT_EXTENT_KINDS = {
   image:         { landed: true,  human: word("textchain.text.image_document") },
 };
 
+/** @typedef {{readonly [kind: string]: ContentExtentKind}} FurtherContentExtentKinds kinds a caller puts beside `CONTENT_EXTENT_KINDS` for one question, a test's unlanded kind among them */
+
+/** One content-extent kind's entry (R92) by its name, or `null` for a name that is not one of them (an inherited
+ *  member such as `constructor` among them; `dom` and `doc-part` too, R92). `further`, when given, is read only for
+ *  a name that is not one of the eight, by its own keys: the seam a caller's test uses to ask about a kind not yet
+ *  landed without writing into `CONTENT_EXTENT_KINDS`, which never changes. Never throws.
+ *  @param {unknown} kind
+ *  @param {FurtherContentExtentKinds} [further]
+ *  @returns {ContentExtentKind | null} */
+export function contentExtentKindOf(kind, further) {
+  if (typeof kind !== "string") return null;
+  if (isContentExtentName(kind)) return CONTENT_EXTENT_KINDS[kind];
+  if (further && typeof further === "object" && Object.prototype.hasOwnProperty.call(further, kind)) {
+    const row = further[kind];
+    return row && typeof row === "object" && typeof row.landed === "boolean" && typeof row.human === "string"
+      ? row : null;
+  }
+  return null;
+}
+
 /** A CELL IN A1 NOTATION (R93), as the container emits it and as a member may paste it. `$` markers and
  *  either case are admitted and normalised away by `canonicalExtent`: `B14`, `$B$14` and `b14` are one cell.
  *  Three letters and seven digits is a SHAPE bound, not one spreadsheet's ceiling.
@@ -2016,29 +2081,68 @@ const runOf = (e) => (typeof e.run === "number" && Number.isInteger(e.run) ? { r
 export function canonicalExtent(extent) {
   /** @type {Members} */
   const e = membersOf(extent) || {};
-  if (e.kind === "document") return canonicalJson({ kind: "document" });
+  const arm = canonicalArmOf(e);
+  return arm ? canonicalJson(arm) : canonicalJson({ kind: e.kind ?? null, fields: e.fields ?? null });
+}
+
+/** The fixed fields of an extent of one of `canonicalExtent`'s arms (R97), or null for any other kind.
+ *  @param {Members} e
+ *  @returns {CanonicalExtent | null} */
+function canonicalArmOf(e) {
+  if (e.kind === "document") return { kind: "document" };
   if (e.kind === "pdf-page")
-    return canonicalJson({ kind: "pdf-page", page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect), ...runOf(e) });
+    return { kind: "pdf-page", page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect), ...runOf(e) };
   if (e.kind === "sheet-cell")
-    return canonicalJson({ kind: "sheet-cell", sheet: trimmedOrNull(e.sheet), cell: canonicalCell(e.cell) });
+    return { kind: "sheet-cell", sheet: trimmedOrNull(e.sheet), cell: canonicalCell(e.cell) };
   if (e.kind === "slide-shape")
-    return canonicalJson({ kind: "slide-shape", slide: intOrNull(e.slide), shape: intOrNull(e.shape), ...runOf(e) });
+    return { kind: "slide-shape", slide: intOrNull(e.slide), shape: intOrNull(e.shape), ...runOf(e) };
   if (e.kind === "doc-para")
-    return canonicalJson({ kind: "doc-para", para: intOrNull(e.para), run: intOrNull(e.run) });
+    return { kind: "doc-para", para: intOrNull(e.para), run: intOrNull(e.run) };
   if (e.kind === "sheet-range")
-    return canonicalJson({ kind: "sheet-range", sheet: trimmedOrNull(e.sheet),
-      range: typeof e.range === "string" ? canonicalRange(e.range) : null, ...runOf(e) });
+    return { kind: "sheet-range", sheet: trimmedOrNull(e.sheet),
+      range: typeof e.range === "string" ? canonicalRange(e.range) : null, ...runOf(e) };
   if (e.kind === "doc-table")
-    return canonicalJson({ kind: "doc-table", table: intOrNull(e.table), cell: canonicalCell(e.cell) });
+    return { kind: "doc-table", table: intOrNull(e.table), cell: canonicalCell(e.cell) };
   if (e.kind === "image")
-    return canonicalJson({ kind: "image", cited_as: contentCitedAs(e),
+    return { kind: "image", cited_as: contentCitedAs(e),
       part: typeof e.part === "string" ? e.part.trim().toLowerCase() : null,
-      page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect) });
+      page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect) };
   /* A non-body part of a document (a footnote, a header, a comment; `reading-pipeline` R47): the package part and the
      element reference are its address, so every part has its own. */
   if (e.kind === "doc-part")
-    return canonicalJson({ kind: "doc-part", part: trimmedOrNull(e.part), ref: trimmedOrNull(e.ref) });
-  return canonicalJson({ kind: e.kind ?? null, fields: e.fields ?? null });
+    return { kind: "doc-part", part: trimmedOrNull(e.part), ref: trimmedOrNull(e.ref) };
+  return null;
+}
+
+/** @typedef {ContentExtentName | "doc-part"} ContentExtentArm a kind `canonicalExtent` reads by its own arm (R97): the eight of `CONTENT_EXTENT_KINDS` and `doc-part`, which is not one of them */
+/** @typedef {{kind: "document"}} DocumentExtent */
+/** @typedef {{kind: "pdf-page", page: number | null, rect: number[] | null, run?: number}} PdfPageExtent */
+/** @typedef {{kind: "sheet-cell", sheet: string | null, cell: string | null}} SheetCellExtent */
+/** @typedef {{kind: "slide-shape", slide: number | null, shape: number | null, run?: number}} SlideShapeExtent */
+/** @typedef {{kind: "doc-para", para: number | null, run: number | null}} DocParaExtent */
+/** @typedef {{kind: "sheet-range", sheet: string | null, range: string | null, run?: number}} SheetRangeExtent */
+/** @typedef {{kind: "doc-table", table: number | null, cell: string | null}} DocTableExtent */
+/** @typedef {{kind: "image", cited_as: {}, part: string | null, page: number | null, rect: number[] | null}} ImageExtent */
+/** @typedef {{kind: "doc-part", part: string | null, ref: string | null}} DocPartExtent */
+/** @typedef {DocumentExtent | PdfPageExtent | SheetCellExtent | SlideShapeExtent | DocParaExtent | SheetRangeExtent | DocTableExtent | ImageExtent | DocPartExtent} CanonicalExtent an extent in R97's canonical form, by arm */
+
+/** @param {string} k @returns {k is ContentExtentArm} */
+const isContentExtentArm = (k) => k === "doc-part" || isContentExtentName(k);
+
+/** An extent's JSON read back (R97): the JSON text of an extent of one of `canonicalExtent`'s arms (`ContentExtentArm`),
+ *  as a stored row holds it, answers that extent in R97's canonical form, field by field, so a caller reads its
+ *  `page` or `sheet` with no shape of its own. Text that is not JSON, JSON that is not an object, and a kind that
+ *  is not one of those arms answer `null`. Never throws.
+ *  @param {unknown} json
+ *  @returns {CanonicalExtent | null} */
+export function readExtentJson(json) {
+  if (typeof json !== "string") return null;
+  /** @type {unknown} */
+  let parsed;
+  try { parsed = JSON.parse(json); } catch { return null; }
+  const e = Array.isArray(parsed) ? null : membersOf(parsed);
+  if (!e || typeof e.kind !== "string" || !isContentExtentArm(e.kind)) return null;
+  return canonicalArmOf(e);
 }
 
 /** The human form IC-1 requires, DERIVED when the member authored none (R98) — composed FROM the extent, so
