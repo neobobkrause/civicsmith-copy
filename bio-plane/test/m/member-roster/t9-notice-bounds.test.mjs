@@ -7,7 +7,7 @@ import { world } from "./fixture.mjs";
 import { Members, listenerRefusal, MODULE_ORDER } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
-import { readFile } from "node:fs/promises";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
 /** @import { ListenerRefused } from "../../../src/member-roster/index.mjs" */
@@ -137,7 +137,7 @@ test("R47 memberPairings (R15) is bounded and says so: the first limit by handle
 
 test("R25 listeners are told in the modules' total order (build/modules.json's layer order), an unknown module last", async () => {
   /** @type {unknown} */
-  const file = JSON.parse(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
+  const file = readModuleList();
   if (typeof file !== "object" || file === null || !("modules" in file) || !isList(file.modules))
     return assert.fail("build/modules.json lists its modules");
   const byLayer = [...file.modules].map((/** @type {unknown} */ m, i) => {

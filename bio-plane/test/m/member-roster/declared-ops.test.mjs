@@ -26,7 +26,7 @@ const named = (codes) => (answer, field) => !!answer && typeof answer === "objec
  * @property {Object<string, (w: Scene, v: unknown) => unknown>} [real]
  * @property {(w: Scene) => Object<string, unknown>} [body]
  */
-/** @typedef {(given: Object<string, unknown>) => Promise<unknown>} Call */
+/** @typedef {(given: Object<string, unknown>) => Promise<Answer | null | undefined>} Call */
 
 /* the call as the door runs it over a fresh store: `scene(w)` makes it, `stamps(w)` the address, `real` turns a sample into
    what the store holds (an invitation, a link), `body` adds what the plane puts in the body for this op */

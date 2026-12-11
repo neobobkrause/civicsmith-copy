@@ -8,28 +8,13 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { world } from "./fixture.mjs";
 import { MODULE_ORDER, moduleOrderFrom } from "../../../src/member-roster/index.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 
 /** @typedef {{id: string, layer: number, paths: string[]} & Object<string, unknown>} ModuleEntry one module as the file lists it */
 /** @typedef {{modules: ModuleEntry[]} & Object<string, unknown>} ModulesFile the parsed file */
 
-/** @param {unknown} v @returns {v is unknown[]} */
-const isList = (v) => Array.isArray(v);
-/** @param {unknown} v @returns {v is ModuleEntry} */
-const isEntry = (v) => typeof v === "object" && v !== null && "id" in v && typeof v.id === "string" && "layer" in v && typeof v.layer === "number"
-  && "paths" in v && isList(v.paths) && v.paths.every((/** @type {unknown} */ p) => typeof p === "string");
-/** @param {unknown} v @returns {v is ModulesFile} */
-const isModulesFile = (v) => typeof v === "object" && v !== null && "modules" in v && isList(v.modules) && v.modules.every(isEntry);
-
-/** @param {string} text the file's text @returns {ModulesFile} */
-const parseModules = (text) => {
-  /** @type {unknown} */
-  const file = JSON.parse(text);
-  if (!isModulesFile(file)) return assert.fail("build/modules.json lists its modules, each with an id, a layer and paths");
-  return file;
-};
 /** @returns {Promise<ModuleEntry[]>} */
-const modulesJson = async () =>
-  parseModules(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
+const modulesJson = async () => readModuleList().modules;
 
 /* A module's place: the module before it, itself, the module after it (undefined past either end). */
 /** @param {readonly (string | undefined)[]} list @param {string} id @returns {(string | undefined)[]} */
@@ -113,7 +98,8 @@ test("R61 R27 the modules tolerated as not yet built are exactly those the file 
 });
 
 test("R61 moduleOrderFrom answers the frozen ids of a parsed copy of the file, in its order: a module moved and one added take their new places and nothing else changes; MODULE_ORDER is its answer for the file itself", async () => {
-  const file = parseModules(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
+  /** @type {ModulesFile} */
+  const file = readModuleList();
   assert.deepEqual([...moduleOrderFrom(file)], [...MODULE_ORDER]);
   assert.ok(Object.isFrozen(moduleOrderFrom(file)));
   const ids = file.modules.map((m) => m.id);
@@ -139,15 +125,14 @@ test("R61 moduleOrderFrom answers the frozen ids of a parsed copy of the file, i
 });
 
 test("R61 order.mjs is generated from build/modules.json, never hand-written: its text is exactly the generator's for the file, and a changed file makes it stale", async () => {
-  const { render, idsOf, firstDifference, MODULES_PATH, ORDER_PATH } = await import("../../../src/member-roster/order-build.mjs");
-  const bytes = await readFile(MODULES_PATH);
-  const have = await readFile(ORDER_PATH, "utf8");
-  assert.equal(have, render(bytes), "order.mjs is not stale");
-  assert.equal(firstDifference(have, render(bytes)), null);
-  const file = parseModules(bytes.toString("utf8"));
-  const changed = Buffer.from(JSON.stringify({ ...file, modules: [...file.modules, { id: "zz-new", layer: 11, paths: [] }] }));
+  const { render, idsOf, firstDifference } = await import("../../../src/member-roster/order-build.mjs");
+  const file = readModuleList();
+  const have = await readFile(new URL("../../../src/member-roster/order.mjs", import.meta.url), "utf8");
+  assert.equal(have, render(file), "order.mjs is not stale");
+  assert.equal(firstDifference(have, render(file)), null);
+  const changed = { ...file, modules: [...file.modules, { id: "zz-new", layer: 11, paths: [], tests: [], uses: [] }] };
   assert.match(String(firstDifference(have, render(changed))), /^line \d+/, "a module added to the file stales it");
-  const moved = Buffer.from(JSON.stringify({ ...file, modules: [file.modules.at(-1), ...file.modules.slice(0, -1)] }));
+  const moved = { ...file, modules: [file.modules.at(-1), ...file.modules.slice(0, -1)] };
   assert.notEqual(render(moved), have, "a module moved stales it");
   assert.throws(() => idsOf({ modules: [{ id: "a" }, { id: "a" }] }), /not distinct/);
   assert.throws(() => idsOf({ modules: [{}] }), /without an id/);

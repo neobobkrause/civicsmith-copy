@@ -1,17 +1,15 @@
-/* member-roster's generator for R61: `build/modules.json` as it stands in the product tree becomes
-   `bio-plane/src/member-roster/order.mjs`, the ids in the file's order. Run from the repository root:
+/* member-roster's generator for R61: `build/modules.json` as it stands in the product tree, read through `setup-words`'
+   reader of it, becomes `bio-plane/src/member-roster/order.mjs`, the ids in the file's order. Run from the repository root:
      node bio-plane/src/member-roster/order-build.mjs            write order.mjs
      node bio-plane/src/member-roster/order-build.mjs --check    exit 1, naming the first difference, when order.mjs is stale
-   `--modules <file>` and `--out <file>` name other paths (the tests' fixtures). Never imported by the module, so never
-   bundled (a plane bundled for the Worker cannot read the file at run time, R61). */
+   Never imported by the module, so never bundled (a plane bundled for the Worker cannot read the file at run time, R61). */
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { localize } from "../setup-words/index.mjs";
+import { readModuleList } from "../setup-words/build.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-export const MODULES_PATH = join(ROOT, "build/modules.json");
-export const ORDER_PATH = join(ROOT, "bio-plane/src/member-roster/order.mjs");
+/* The generated list, beside this file in the module's own folder. */
+export const ORDER_PATH = fileURLToPath(new URL("./order.mjs", import.meta.url));
 
 /**
  * Whether `v` is a list (`Array.isArray`), whose entries are read one by one, each as unknown.
@@ -47,14 +45,14 @@ export function idsOf(file) {
   });
 }
 
-/* The text of order.mjs for the file's bytes. */
+/* The text of order.mjs for a parsed copy of the file. */
 /**
- * @param {Buffer} bytes the file's bytes, UTF-8
+ * @param {unknown} file the parsed file, as `idsOf` reads it (`readModuleList()` for the file in the tree)
  * @returns {string}
- * @throws {Error} as `idsOf`, and when the bytes are not JSON
+ * @throws {Error} as `idsOf`
  */
-export function render(bytes) {
-  const ids = idsOf(JSON.parse(bytes.toString("utf8")));
+export function render(file) {
+  const ids = idsOf(file);
   const body = ids.map((id) => `  ${JSON.stringify(id)},`).join("\n");
   return `/* GENERATED: do not edit by hand. member-roster R61 (N1115, N1171; K657, K3268): the ids of build/modules.json (${ids.length}
    modules) in the order the file holds them. Written by \`node bio-plane/src/member-roster/order-build.mjs\` from the
@@ -85,16 +83,8 @@ export function firstDifference(have, want) {
  * @returns {number}
  */
 function main(argv) {
-  /**
-   * The argument after `name`, or `dflt` when `name` is not given.
-   * @param {string} name
-   * @param {string} dflt
-   * @returns {string | undefined} undefined when `name` is the last argument
-   */
-  const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
-  const bytes = readFileSync(opt("--modules", MODULES_PATH));
-  const out = opt("--out", ORDER_PATH);
-  const want = render(bytes);
+  const out = ORDER_PATH;
+  const want = render(readModuleList());
   if (argv.includes("--check")) {
     /** @type {string | null} */
     let have = null;
