@@ -61,12 +61,13 @@ import { ID_TABLE, idPattern, canonicalJson } from "./record-grammar/index.mjs";
  * @property {string} namespace
  */
 /**
- * `verifySshsig`'s "no", naming which kind of no (R3).
- * @typedef {{ ok: false, reason: "MALFORMED", detail: string }
- *   | { ok: false, reason: "NAMESPACE", expected: string, got: string }
- *   | { ok: false, reason: "UNKNOWN_KEY", keyB64: string }
- *   | { ok: false, reason: "BAD_SIGNATURE", keyB64: string }
- *   | { ok: false, reason: "CRYPTO_UNAVAILABLE", detail: string }} SshsigNo
+ * `verifySshsig`'s "no", naming which kind of no (R3). Every branch names
+ * `expected`, `got` and `keyB64`: present where R3 gives them, else absent.
+ * @typedef {{ ok: false, reason: "MALFORMED", detail: string, expected?: string, got?: string, keyB64?: string }
+ *   | { ok: false, reason: "NAMESPACE", expected: string, got: string, keyB64?: string }
+ *   | { ok: false, reason: "UNKNOWN_KEY", keyB64: string, expected?: string, got?: string }
+ *   | { ok: false, reason: "BAD_SIGNATURE", keyB64: string, expected?: string, got?: string }
+ *   | { ok: false, reason: "CRYPTO_UNAVAILABLE", detail: string, expected?: string, got?: string, keyB64?: string }} SshsigNo
  */
 /**
  * What `verifySshsig` answers (R2, R3); it never throws (R4).
@@ -328,9 +329,8 @@ async function verify(armored, message, expectNamespace, allowedKeys) {
     return { ok: false, reason: "CRYPTO_UNAVAILABLE", detail: errorText(e) };
   }
   const good = await crypto.subtle.verify({ name: "Ed25519" }, key, p.sigRaw, signed);
-  return good
-    ? { ok: true, keyB64: p.pubB64, namespace: p.namespace }
-    : { ok: false, reason: "BAD_SIGNATURE", keyB64: p.pubB64 };
+  if (!good) return { ok: false, reason: "BAD_SIGNATURE", keyB64: p.pubB64 };
+  return { ok: true, keyB64: p.pubB64, namespace: p.namespace };
 }
 
 /* The canonical statements this system signs. Centralised so the plane, the

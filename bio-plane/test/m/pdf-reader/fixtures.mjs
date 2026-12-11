@@ -6,6 +6,10 @@ import { indexed } from "./indexed.mjs";
 
 /** @import { PdfStructure } from "../../../src/pdfstructure.mjs" */
 
+/* The 16 MiB file of small objects (R37, R41, R42), offered here for other modules' tests and probes. */
+export { smallObjectsPdf, smallObjectsShapeOf, SMALL_OBJECTS_BYTES, TEXT_LINE } from "./smallobjects.mjs";
+/** @typedef {import("./smallobjects.mjs").SmallObjectsShape} SmallObjectsShape the two shapes of the file of small objects: text annotations, or a tagged structure tree */
+
 /** The answer to bytes that are not a PDF: `extractPdfStructure` of the text "not a pdf" (R1, NOT_A_PDF).
  * @returns {Promise<PdfStructure>} */
 export async function notAPdf() {

@@ -183,7 +183,7 @@ export async function loopbackOrigin(routes = {}) {
   const open = new Set();
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
-    requests.push({ method: req.method, path, headers: { ...req.headers } });
+    requests.push({ method: String(req.method), path, headers: { ...req.headers } });
     const r = routes[path];
     if (!r) { res.writeHead(404, { "content-type": "text/plain" }); res.end("404"); return; }
     if (r.delayMs) await new Promise((w) => setTimeout(w, r.delayMs).unref());
