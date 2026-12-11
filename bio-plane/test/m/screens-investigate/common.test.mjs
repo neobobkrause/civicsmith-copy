@@ -124,7 +124,7 @@ test("R10 each screen draws exactly its registry acts, labelled by its words, ea
     for (const a of s.acts) {
       assert.ok(Object.hasOwn(OPS, a.op), `${a.op} in OPS`);
       assert.equal(a.label, LABELS.get(s.id + ":" + a.op) ? LABELS.get(s.id + ":" + a.op) : a.op === "stepsource" ? "act.stepsource.label.explore" : `act.${a.op}.label.${s.id}`);
-      assert.ok(ADOPTED.includes(a.label) || s.words.some((w) => (typeof w === "string" ? w : w[0]) === a.label), `${a.label} listed`);
+      assert.ok(ADOPTED.includes(a.label) || (s.words ?? []).some((w) => (typeof w === "string" ? w : w[0]) === a.label), `${a.label} listed`);
     }
   }
 });
@@ -139,8 +139,10 @@ test("R30 the module holds no member-facing English: no SCREEN_WORDS, every scre
   const mod = await import("../../../src/screens-investigate/index.mjs");
   assert.equal(mod.SCREEN_WORDS, undefined, "the module exports no rows of English");
   for (const s of SCREENS) {
-    assert.equal(new Set(s.words).size, s.words.length, `${s.id}: keys listed once`);
-    for (const w of s.words) {
+    const words = s.words;
+    assert.ok(words, `${s.id}: lists its keys`);
+    assert.equal(new Set(words).size, words.length, `${s.id}: keys listed once`);
+    for (const w of words) {
       assert.equal(typeof w, "string", `${s.id}: ${JSON.stringify(w)} is a key, not a row`);
       assert.ok(hasWord(w), `${s.id}: ${w} is a word`);
     }
