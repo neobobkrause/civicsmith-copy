@@ -40,8 +40,16 @@ function chain() {
   const P = w.project("Team", "alice", [Q]);
   w.draft("DRAFT-C47", P, { ...AUTHORED, targets: [Q], roles: { [Q]: "load_bearing" }, newCase: true, selfAttested: [{ capture: a, reason: "I saved it myself." }] });
   const me = { viewer: V("alice"), author: "alice" };
-  const r = reviewOf(w.host, { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
-    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms });
+  /* Unstated: review's stated host and services cannot yet take the real ones case-authoring's world hands: duties' host (through
+     ReviewHost) reads rows without the Uint8Array node:sqlite hands back (case-authoring's FixtureCell), and review's AuthoringServices,
+     InputsServices and AccountServices are narrower than case-authoring's CaseAuthoring (publishCase's refusals), case-inputs'
+     CaseInputs (StatementAckRow) and case-account's CaseAccount (registerReviewComments); waits on those providers stating their code. */
+  /** @type {any} */
+  const host = w.host;
+  /** @type {any} */
+  const services = { record: w.record, membership: w.membership, strength: w.strength, basisVersions: w.basisVersions, publication: w.publication,
+    caseAuthoring: w.ca, caseInputs: w.ci, caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms };
+  const r = reviewOf(host, services);
   const plane = {
     image: ok({ "bundle.md": w.text(P) }),
     publishpreflight: (req) => ok(w.ca.publishPreflight({ ...req.body, ...me })),
@@ -81,7 +89,9 @@ test("R80 R76 C47 (case-disclosures R7 + case-grammar R12 + public-read R41 + sc
   const cer = await open(`/app/ceremony/${P}/DRAFT-C47`, { plane });
   tick(cer, "ce-tie", "yes");
   await press(cer, "publish", { reason: "because" });
-  const { case_id: caseId } = w.row(`SELECT case_id FROM case_documents ORDER BY rowid DESC LIMIT 1`);
+  const made = w.row(`SELECT case_id FROM case_documents ORDER BY rowid DESC LIMIT 1`);
+  assert.ok(made, "the page's act stored a case document");
+  const { case_id: caseId } = made;
   assert.ok(caseId, "the page's act prepared a case edition through the real act");
 
   const { fm, doc, answer } = await reader(w, caseId);

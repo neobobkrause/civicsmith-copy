@@ -2,7 +2,8 @@
  * (interface-shell R21, K3002: each part self-contained, serialised by the shell beside the screen's functions). Each
  * takes what it needs as parameters, never another part, so its text alone is its whole meaning. */
 
-export const PARTS = Object.freeze({
+/** @import { ScreenFn } from "../interface-shell/index.mjs" */
+const parts = Object.freeze({
   /** A refusal drawn in words beside what it answers (interface-shell R13): its translation, else the code. */
   said(cs, f) {
     const words = f && f.translation ? cs.esc(f.translation) : cs.w("state.failed", { reason: f && f.code ? f.code : { html: cs.w("shell.noanswer") } });
@@ -469,3 +470,7 @@ export const PARTS = Object.freeze({
     return (Array.isArray(rows) ? rows : []).map(map).filter((o) => o && o.value);
   },
 });
+
+/** The shared readers, a screen's `parts` (interface-shell R21): each is serialised into the page and called there by the screens' own
+ *  functions with the browser's values, so each is stated as the shell states a screen's function (`ScreenFn`). */
+export const PARTS = /** @type {Readonly<{[name: string]: ScreenFn}>} */ (parts);

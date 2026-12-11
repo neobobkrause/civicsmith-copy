@@ -245,4 +245,8 @@ const words = ["screen.people.name", "screen.people.purpose", "act.search.label.
   "act.explore.label.people", "act.explore.does", "act.entitycreate.does",
   "state.empty", "state.loading", "state.failed", ...PEOPLE_KEYS];
 
-export const PEOPLE_SCREEN = Object.freeze({ id: "people", reads, render, acts, words, parts: PARTS });
+/** @import { Screen } from "../interface-shell/index.mjs" */
+/** The people screen (interface-shell R21): its functions are serialised into the page and called there by the shell.
+ * @type {Screen} */
+const screen = { id: "people", reads, render, acts, words, parts: PARTS };
+export const PEOPLE_SCREEN = Object.freeze(screen);

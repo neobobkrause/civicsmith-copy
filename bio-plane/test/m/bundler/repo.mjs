@@ -309,8 +309,10 @@ export async function makeRepo({ members = { "alpha-worker": {}, "beta-worker": 
   /* runtime-limits' hint list, which `deploy.mjs --store-location` reads (R41) */
   if (existsSync(join(PLANE, "src/store-place.mjs"))) put(root, "bio-plane/src/store-place.mjs", readFileSync(join(PLANE, "src/store-place.mjs")));
   put(root, "bio-plane/scripts/sign-sshsig.mjs", readFileSync(join(PLANE, "scripts/sign-sshsig.mjs")));
-  /* fleet-bundle.mjs reads the calls of a member's inputs with the parser setup-words vendors (R38). */
-  put(root, "bio-plane/src/setup-words/vendor/acorn.mjs", readFileSync(join(PLANE, "src/setup-words/vendor/acorn.mjs")));
+  /* fleet-bundle.mjs reads the calls of a member's inputs with the parser setup-words vendors (R38). The fixture's
+     file re-exports setup-words' own interface file, resolved as an import is, never its bytes read by path (S5). */
+  put(root, "bio-plane/src/setup-words/vendor/acorn.mjs",
+    `export * from ${JSON.stringify(import.meta.resolve("../../../src/setup-words/vendor/acorn.mjs"))};\n`);
   mkdirSync(join(root, "bio-plane/node_modules/.bin"), { recursive: true });
   symlinkSync(join(PLANE, "node_modules/esbuild"), join(root, "bio-plane/node_modules/esbuild"), "dir");
   put(root, "bio-plane/node_modules/.bin/wrangler", WRANGLER);
