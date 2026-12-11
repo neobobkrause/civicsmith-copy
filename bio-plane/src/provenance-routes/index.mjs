@@ -228,12 +228,13 @@ export { ROUTE_MARK_CHECKS } from "./checks.mjs";
  * @typedef {{promote: (pkg: unknown) => PromoteAnswer}} RoutesPromotion
  */
 /**
- * The host's storage, as this module reads it: its SQLite handle.
- * @typedef {{sql: SqlHandle}} RoutesStorage
+ * The host's storage, as this module reads it: its SQLite handle, and the transaction it hands on to record-core
+ * (`recordOf`) where the host has one. Only read here, never written, so each member is `readonly`.
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T}} RoutesStorage
  */
 /**
- * The host (the Durable Object's `ctx`), whose storage holds this module's table.
- * @typedef {{storage: RoutesStorage}} RoutesHost
+ * The host (the Durable Object's `ctx`), whose storage holds this module's table; `storage` is only read here.
+ * @typedef {{readonly storage: RoutesStorage}} RoutesHost
  */
 /**
  * What the instance is made with, read on the first call only (see the header).
