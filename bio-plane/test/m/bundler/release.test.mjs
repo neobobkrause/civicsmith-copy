@@ -825,52 +825,71 @@ test("R20: --dry-run deploys nothing; otherwise wrangler deploys from the member
 /** @param {string} root @param {string[]} [args] */
 const bundles = (root, args = []) => run(root, ".", ["bio-plane/scripts/bundles.mjs", ...args]);
 
-test("R21: --check surveys every guarded bundle by R6, names each finding, writes nothing, and exits 1 when any is stale, 0 when none", async () => {
+test("R21, R46: --check builds every guarded bundle twice in memory from the checkout, writes nothing, and exits 0 when each builds alike, whatever the sources now say", async () => {
   const root = await makeRepo();
   try {
     const fresh = bundles(root, ["--check"]);
     assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
     assert.match(fresh.stdout, /3 guarded bundle\(s\) — alpha-worker, beta-worker, bio-plane/);
+    for (const name of ["alpha-worker", "beta-worker", "bio-plane"])
+      assert.match(fresh.stdout, new RegExp(`bundles: ${name} — builds dist/${name}\\.bundled\\.mjs \\d+ B, sha256 [0-9a-f]{64}; a second build gives the same bytes`));
+    assert.match(fresh.stdout, /--check, nothing written: 3 of 3 bundle\(s\) build alike twice from this checkout$/m);
+    /* A source changed since the last build is no finding: nothing is compared with what dist/ held before (R46). */
     writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export const word = "changed";\n');
     writeFileSync(join(root, "bio-plane/src/tag.mjs"), 'export const tag = "changed";\n');
     const before = snapshot(root);
-    const stale = bundles(root, ["--check"]);
-    assert.equal(stale.status, 1);
-    for (const m of discoverMembers(root).concat(planeMember(root)))
-      for (const f of verifyStatic(m).findings) assert.ok(stale.stdout.includes(f), `names: ${f}`);
-    assert.match(stale.stdout, /2 of 3 bundle\(s\) are STALE — alpha-worker, bio-plane/);
+    const moved = bundles(root, ["--check"]);
+    assert.equal(moved.status, 0, moved.stdout + moved.stderr);
     assert.deepEqual(snapshot(root), before, "--check writes nothing");
     const lib = await import(pathToFileURL(join(root, "bio-plane/scripts/bundles.mjs")).href);
-    assert.equal(await lib.run({ repoRoot: root, check: true, log: () => {} }), 1, "run({check}) is the same survey");
+    assert.equal(await lib.run({ repoRoot: root, check: true, log: () => {} }), 0, "run({check}) is the same check");
   } finally { rm(root); }
 });
 
-test("R21: it rebuilds each stale member by its own npm run build, reports rebuilt only when bytes changed and which, surveys again, and exits 0 only when all is fresh", async () => {
+test("R21, R46: --check names each bundle that does not build here, exits 1 and writes nothing", async () => {
+  const root = await makeRepo();
+  try {
+    writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export { word } from "./missing.mjs";\n');
+    const before = snapshot(root);
+    const bad = bundles(root, ["--check"]);
+    assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+    assert.match(bad.stdout, /! alpha-worker: a fresh build of src\/index\.mjs failed here: /);
+    assert.match(bad.stdout, /--check, nothing written: 2 of 3 bundle\(s\) build alike twice from this checkout, 1 do not \(alpha-worker\)/);
+    assert.deepEqual(snapshot(root), before, "--check writes nothing");
+    const lib = await import(pathToFileURL(join(root, "bio-plane/scripts/bundles.mjs")).href);
+    assert.equal(await lib.run({ repoRoot: root, check: true, log: () => {} }), 1, "run({check}) is the same check");
+  } finally { rm(root); }
+});
+
+test("R21, R46: it builds every guarded bundle afresh by its own npm run build into its dist/, reports each with its bytes and SHA-256, and exits 0 when every one built", async () => {
   const root = await makeRepo();
   try {
     writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export const word = "changed";\n');
-    writeFileSync(join(root, "beta-worker/src/word.mjs"), 'export const word = "beta-worker";\nexport const unused = 1;\n');
     const r = bundles(root);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /rebuilding alpha-worker \(npm run build in alpha-worker\/\)/);
-    assert.match(r.stdout, /alpha-worker — REBUILT dist\/alpha-worker\.bundled\.mjs \d+ B — artifact sha256 [0-9a-f]{64} \(was [0-9a-f]{64}\), manifest moved/);
-    assert.match(r.stdout, /beta-worker — REBUILT dist\/beta-worker\.bundled\.mjs \d+ B — artifact BYTE-IDENTICAL, manifest moved/,
-      "an unused export is tree-shaken: only the manifest moved, and it says so");
-    assert.match(r.stdout, /2 rebuilt \(alpha-worker, beta-worker\), 0 already byte-identical, 1 already fresh, 0 STILL STALE/);
-    for (const m of discoverMembers(root).concat(planeMember(root))) assert.deepEqual(verifyStatic(m).findings, [], m.name);
+    for (const m of discoverMembers(root).concat(planeMember(root))) {
+      const out = bundleOf(m).outfile;
+      const bytes = readFileSync(join(m.abs, out));
+      assert.match(r.stdout, new RegExp(`building ${m.name} \\(npm run build in ${m.dir}/\\)`));
+      assert.ok(r.stdout.includes(`${m.name} — BUILT ${out} ${bytes.length} B — artifact sha256 ${hex(bytes)}`), `${m.name}: its bytes and SHA-256`);
+      assert.deepEqual(verifyStatic(m).findings, [], m.name);
+    }
+    assert.ok(readFileSync(join(root, "alpha-worker/dist/alpha-worker.bundled.mjs"), "utf8").includes("changed"), "the bundle is the checkout's");
+    assert.match(r.stdout, /3 built afresh \(alpha-worker, beta-worker, bio-plane\), 0 with findings$/m);
+  } finally { rm(root); }
+});
 
-    /* A build that exits 0 having changed nothing, and one that fails: named, and the exit is 1. */
-    writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export const word = "again";\n');
+test("R21: a build that exits non-zero, and one that exits 0 without writing its bundle or manifest, are each named as not built, and the exit is 1", async () => {
+  const root = await makeRepo();
+  try {
     const pa = join(root, "alpha-worker/package.json");
-    writeJson(pa, { ...readJson(pa), scripts: { build: "node -e 0" } });
-    writeFileSync(join(root, "bio-plane/src/tag.mjs"), 'export const tag = "moved";\n');
+    writeJson(pa, { ...readJson(pa), scripts: { build: "exit 0" } });
     const pp = join(root, "bio-plane/package.json");
     writeJson(pp, { ...readJson(pp), scripts: { build: "exit 3" } });
     const bad = bundles(root);
-    assert.equal(bad.status, 1);
-    assert.match(bad.stdout, /alpha-worker — rebuilt, NOTHING MOVED/);
-    assert.match(bad.stdout, /! STILL alpha-worker: STALE BUNDLE/);
-    assert.match(bad.stdout, /0 rebuilt, 1 already byte-identical, 1 already fresh, 2 STILL STALE \(alpha-worker, bio-plane\), 1 could not be rebuilt \(bio-plane: its build exited 3\)/);
+    assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+    assert.match(bad.stdout, /1 built afresh \(beta-worker\), 0 with findings, 2 could not be built \(alpha-worker: its build exited 0 and did not write dist\/alpha-worker\.bundled\.mjs or dist\/alpha-worker\.bundle\.json; bio-plane: its build exited 3\)/);
+    assert.doesNotMatch(bad.stdout, /alpha-worker — BUILT/);
   } finally { rm(root); }
 });
 
@@ -967,42 +986,59 @@ test("R22: a fresh fleet assembles; the payload is signatures' fleetStatement ov
   } finally { rm(root); }
 });
 
-test("R22: refuses NO_ARTIFACT, NO_MANIFEST, GUARD_CANNOT_RUN, STALE_OR_UNINSTALLABLE and MANIFEST_DISAGREES, writing nothing", async () => {
+test("R22, R46: refuses BUILD_FAILED, naming the member, when a fresh build from the checkout fails, writing nothing", async () => {
   const root = await makeRepo({ members: { "alpha-worker": {}, "beta-worker": { assets: { "assets/model.bin": "MODEL-1" } }, "gamma-worker": { vendored: true } } });
-  /** @type {ReadonlyArray<[string, (r: string) => void]>} */
+  /** @type {ReadonlyArray<[string, RegExp, (r: string) => void]>} */
   const cases = [
-    ["NO_ARTIFACT", (r) => rmSync(join(r, "alpha-worker/dist/alpha-worker.bundled.mjs"))],
-    ["NO_MANIFEST", (r) => rmSync(join(r, "alpha-worker/dist/alpha-worker.bundle.json"))],
-    ["GUARD_CANNOT_RUN", (r) => rmSync(join(r, "gamma-worker/node_modules"), { recursive: true })],
-    ["GUARD_CANNOT_RUN", (r) => writeFileSync(join(r, "alpha-worker/src/word.mjs"), 'export { word } from "./missing.mjs";\n')],
-    ["STALE_OR_UNINSTALLABLE", (r) => writeFileSync(join(r, "alpha-worker/src/word.mjs"), 'export const word = "drifted";\n')],
-    ["MANIFEST_DISAGREES", (r) => { const p = join(r, "alpha-worker/dist/alpha-worker.bundle.json"); writeJson(p, { ...readJson(p), sha256: "0".repeat(64) }); }],
+    ["an input not installed", /gamma-worker: a fresh build of src\/index\.mjs into dist\/gamma-worker\.bundled\.mjs failed/,
+      (r) => rmSync(join(r, "gamma-worker/node_modules"), { recursive: true })],
+    ["a source that does not resolve", /alpha-worker: a fresh build of src\/index\.mjs into dist\/alpha-worker\.bundled\.mjs failed/,
+      (r) => writeFileSync(join(r, "alpha-worker/src/word.mjs"), 'export { word } from "./missing.mjs";\n')],
   ];
   try {
     const pristine = snapshot(root);
-    for (const [code, arrange] of cases) {
+    for (const [what, names, arrange] of cases) {
       const save = new Map(Object.keys(pristine).map((k) => [k, readFileSync(join(root, k))]));
       arrange(root);
       const before = snapshot(root);
       const r = assemble(root, ["--dry-run"]);
-      refused(r, code);
-      assert.deepEqual(snapshot(root), before, `${code}: nothing written`);
+      refused(r, "BUILD_FAILED");
+      assert.match(r.stderr, names, what);
+      assert.deepEqual(snapshot(root), before, `${what}: nothing written`);
       for (const [k, b] of save) writeFileSync(join(root, k), b);
-      if (code === "GUARD_CANNOT_RUN" && !existsSync(join(root, "gamma-worker/node_modules"))) addMember(root, "gamma-worker", { vendored: true });
+      if (!existsSync(join(root, "gamma-worker/node_modules"))) addMember(root, "gamma-worker", { vendored: true });
     }
     assert.equal(assemble(root, ["--dry-run"]).status, 0, "restored, it assembles");
   } finally { rm(root); }
 });
 
-test("R22: refuses a declared part missing, unhashed, untyped or disagreeing, an unstated compatibility date, version skew, a disagreeing --version and a version already released with another plane", async () => {
+test("R22, R46: no committed bundle is read: with dist/ emptied, tampered or behind the sources, the release is built afresh and carries the checkout's bytes", async () => {
+  const root = await makeRepo();
+  try {
+    rmSync(join(root, "alpha-worker/dist/alpha-worker.bundled.mjs"));
+    rmSync(join(root, "beta-worker/dist/beta-worker.bundle.json"));
+    const pp = join(root, "bio-plane/dist/bio-plane.bundle.json");
+    writeJson(pp, { ...readJson(pp), sha256: "0".repeat(64) });
+    writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export const word = "drifted";\n');
+    const out = join(mkdtempSync(join(tmpdir(), "bundler-emit-")), "payload.txt");
+    const r = assemble(root, ["--dry-run", "--emit-payload", out]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    for (const name of ["bio-plane", "alpha-worker", "beta-worker"])
+      assert.match(r.stdout, new RegExp(`guard: ${name} built afresh into dist/${name}\\.bundled\\.mjs — \\d+ B, sha256 [0-9a-f]{16}…; a second build from this checkout gives the same bytes`));
+    const alpha = readFileSync(join(root, "alpha-worker/dist/alpha-worker.bundled.mjs"));
+    assert.ok(alpha.toString("utf8").includes("drifted"), "the bundle built is the checkout's");
+    assert.equal(readFileSync(out, "utf8"), expectedPayload(root).payload, "the payload is over the fresh builds");
+    rmSync(out);
+  } finally { rm(root); }
+});
+
+test("R22: refuses a declared part missing or untyped, an unstated compatibility date, version skew, a disagreeing --version and a version already released with another plane", async () => {
   const root = await makeRepo();
   /** @param {string} p */
   const beta = (p) => join(root, "beta-worker", p);
   /** @type {ReadonlyArray<[string, () => void, string[]?]>} */
   const cases = [
     ["MEMBER_PART_MISSING", () => rmSync(beta("assets/model.bin"))],
-    ["MEMBER_PART_UNHASHED", () => { const m = readJson(beta("dist/beta-worker.bundle.json")); delete m.assets; writeJson(beta("dist/beta-worker.bundle.json"), m); }],
-    ["MEMBER_PART_DISAGREES", () => writeFileSync(beta("assets/model.bin"), "MODEL-2")],
     ["MEMBER_PART_UNTYPED", () => { const c = /** @type {JsonObject} */ (parseJsonc(readFileSync(beta("wrangler.jsonc"), "utf8"))); delete c.rules; writeJson(beta("wrangler.jsonc"), c); }],
     ["MEMBER_COMPAT_UNSTATED", () => { const c = /** @type {JsonObject} */ (parseJsonc(readFileSync(beta("wrangler.jsonc"), "utf8"))); delete c.compatibility_date; writeJson(beta("wrangler.jsonc"), c); }],
     ["VERSION_SKEW", () => writeJson(beta("package.json"), { ...readJson(beta("package.json")), version: "1.2.4" })],
@@ -1022,6 +1058,13 @@ test("R22: refuses a declared part missing, unhashed, untyped or disagreeing, an
     const { plane } = expectedPayload(root);
     writeJson(join(root, "release/RELEASE.json"), { version: VERSION, sha256: plane.sha256 });
     assert.equal(assemble(root, ["--dry-run"]).status, 0, "the same version with the same plane is not a second release");
+    /* R46: a declared part changed since the last build is hashed afresh with the build, never held to an old manifest. */
+    writeFileSync(beta("assets/model.bin"), "MODEL-2");
+    const out = join(mkdtempSync(join(tmpdir(), "bundler-emit-")), "payload.txt");
+    const moved = assemble(root, ["--dry-run", "--emit-payload", out]);
+    assert.equal(moved.status, 0, moved.stdout + moved.stderr);
+    assert.ok(readFileSync(out, "utf8").includes(`assets/model.bin:Data:${hex("MODEL-2")}:7`), "the part's new bytes are what is signed");
+    rmSync(out);
   } finally { rm(root); }
 });
 
@@ -1105,7 +1148,7 @@ test("R23: without --sign the fleet signature comes from --fleet-sig and the pla
 
 /* --------------------------------------------------------- R24, R25, R26 */
 
-test("R24: bundles.mjs surveys a container member with no Worker bundle as listed, not guarded, never stale; one with a bundle is surveyed like any member", async () => {
+test("R24: bundles.mjs lists a container member with no Worker bundle as not bundle-guarded and builds none for it; one with a bundle is built like any member", async () => {
   const root = await makeRepo({ build: false });
   try {
     addContainerMember(root, "runner", { bundle: false });
@@ -1116,12 +1159,15 @@ test("R24: bundles.mjs surveys a container member with no Worker bundle as liste
     assert.match(r.stdout, /4 guarded bundle\(s\) — alpha-worker, beta-worker, bio-plane, hosted/);
     assert.match(r.stdout, /1 container member\(s\) listed, not bundle-guarded \(no Worker bundle\) — runner/);
     assert.doesNotMatch(r.stdout, /runner: declares no/);
+    assert.match(r.stdout, /4 of 4 bundle\(s\) build alike twice from this checkout$/m);
     const full = bundles(root);
-    assert.equal(full.status, 0, "and a rebuild run has nothing to rebuild and nothing it could not");
-    writeFileSync(join(root, "hosted/src/word.mjs"), 'export const word = "moved";\n');
-    const stale = bundles(root, ["--check"]);
-    assert.equal(stale.status, 1);
-    assert.match(stale.stdout, /1 of 4 bundle\(s\) are STALE — hosted/);
+    assert.equal(full.status, 0, full.stdout + full.stderr);
+    assert.match(full.stdout, /4 built afresh \(alpha-worker, beta-worker, bio-plane, hosted\), 0 with findings$/m);
+    assert.doesNotMatch(full.stdout, /building runner/);
+    writeFileSync(join(root, "hosted/src/word.mjs"), 'export { word } from "./missing.mjs";\n');
+    const bad = bundles(root, ["--check"]);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /3 of 4 bundle\(s\) build alike twice from this checkout, 1 do not \(hosted\)/);
   } finally { rm(root); }
 });
 

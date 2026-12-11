@@ -81,7 +81,7 @@ export const SCREEN_KEYS = Object.freeze({
     "shell.signer.loadfile", "shell.signer.load", "member.founder.unnamed", "shell.card.member",
     "refusal.NOT_THE_PROJECT_OWNER", "refusal.PROJECT_ACT_NOT_THE_OWNER",
     "screen.case-editor.details.name.area", "screen.case-editor.details.name.contact", "screen.case-editor.details.name.related", "screen.case-editor.details.name.relationships", "screen.case-editor.details.stated", "screen.ceremony.conf.self.tick", "case-inputs.details.not_stated",
-    "state.loading", "state.empty", "state.failed", "refusal.uncatalogued", "screen.ceremony.name", "screen.ceremony.purpose",
+    "state.loading", "state.empty", "state.failed", "refusal.uncatalogued", "shell.noanswer", "screen.ceremony.name", "screen.ceremony.purpose",
     "act.publishpreflight.label.ceremony", "act.publishpreflight.does", "act.publishtensions.label.ceremony",
     "act.publishtensions.does", "act.caseratify.label.ceremony", "act.caseratify.does", "act.publish.label.ceremony",
     "act.publish.does", "act.publishat.label.ceremony", "act.publishat.does", "act.obscuremark.label.ceremony",
@@ -179,7 +179,7 @@ export const SCREEN_KEYS = Object.freeze({
   ]),
   imported: Object.freeze([
     "refusal.IMPORT_ACCEPT_NO_REASON", "refusal.IMPORT_NOTHING_ACCEPTED",
-    "act.writinghelp.label.imported", "act.writinghelp.does", "screen.start-send.draft.machine", "refusal.IMPORTED_NOT_ACCEPTED",
+    "act.writinghelp.label.imported", "act.writinghelp.does", "screen.start-send.draft.machine", "refusal.IMPORTED_NOT_ACCEPTED", "refusal.BASIS_REFUSED",
     "screen.published.finding", "state.loading", "state.empty", "state.failed", "refusal.uncatalogued", "screen.imported.name", "screen.imported.purpose",
     "act.caseimport.label.imported", "act.caseimport.does", "act.importaccept.label.imported",
     "act.importaccept.does", "act.importflag.label.imported", "act.importflag.does", "act.importwatch.label.imported",
