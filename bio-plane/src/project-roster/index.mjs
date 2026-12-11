@@ -114,6 +114,16 @@ export { PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS, PROJECT_SCOPE_CHECK
  * @typedef {(asked: {projectIds: string[], viewer: Asked}) => unknown} SharedDraftsReader
  */
 /**
+ * A project's scope as `projectScope` answers it (R23): the latest record's scope, its instant and who set it; `none`,
+ * `null`, `null` with no record.
+ * @typedef {{scope: string, since: string | null, by: string | null}} ProjectScopeAnswer
+ */
+/**
+ * What a caller that reads only a project's scope (R23) is handed: a `ProjectRoster` is one, and so is a caller's
+ * stand-in that answers `projectScope` as R23 does.
+ * @typedef {{readonly projectScope: (projectId: Asked) => ProjectScopeAnswer}} ProjectScopeReader
+ */
+/**
  * One counted vote on an owner change (R7): the voter and her reason.
  * @typedef {{voter: string, reason: string | null}} OwnerVote
  */
@@ -784,7 +794,7 @@ export class ProjectRoster {
    *  project. It asks no viewer (it states only the scope, as membership's `visibilityOf` states only the setting; its
    *  callers gate by sight), writes nothing and never throws.
    *  @param {Asked} projectId
-   *  @returns {{scope: string, since: string | null, by: string | null}} */
+   *  @returns {ProjectScopeAnswer} */
   projectScope(projectId) {
     try {
       if (typeof projectId !== "string" || !projectId) return { scope: "none", since: null, by: null };
@@ -1783,15 +1793,19 @@ export class ProjectRoster {
 /* K61: the one ProjectRoster of a Durable Object's storage, made on first use over its `sql`, reaching record-core by
    `recordOf(ctx)` and membership by `membershipOf(ctx)` on the same `ctx`, and started once (R15, R16). `record` and
    `membership` (a test's own) and `clock` (the host's, R28) are read on the first call only. */
-/** @type {WeakMap<{sql: SqlHandle}, ProjectRoster>} */
+/** @type {WeakMap<{readonly sql: SqlHandle}, ProjectRoster>} */
 const OF = new WeakMap();
 /**
- * @param {{storage: {sql: SqlHandle}} | {sql: SqlHandle}} ctx a Durable Object's state, or its storage
+ * A Durable Object's state, or its storage, as this module reads it: `storage` and `sql` are only read, never written.
+ * @typedef {{readonly storage: {readonly sql: SqlHandle}} | {readonly sql: SqlHandle}} RosterHost
+ */
+/**
+ * @param {RosterHost} ctx a Durable Object's state, or its storage
  * @param {{record?: RecordCore | null, membership?: Membership | null, clock?: (() => number) | null}} [parts]
  * @returns {ProjectRoster}
  */
 export function projectRosterOf(ctx, { record = null, membership = null, clock = null } = {}) {
-  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : /** @type {{sql: SqlHandle}} */ (ctx);
+  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : /** @type {{readonly sql: SqlHandle}} */ (ctx);
   let r = OF.get(storage);
   if (!r) {
     r = new ProjectRoster({ sql: storage.sql, core: record ?? recordOf(ctx),
