@@ -202,8 +202,8 @@ test("R3 createevent from a passage; addparticipant; relate \"Link events\" and 
   await press(p, "createevent", { reason: REASON });
   assert.deepEqual(p.byOp("createevent")[0].body, { kind: "vote", attestations: [{ captureSha: s.d1.sha, extent: DOC }], reason: REASON }, "C54: attested by the passage chosen, tied to no person the page guessed");
   assert.ok(p.byOp("timeline").length > reads, "the timeline is read again");
-  assert.equal(p.byOp("timeline").at(-1).query.set, s.org, "by the set the project's document names, and by its captures (events R53), not by a list the page kept");
-  assert.equal(p.byOp("timeline").at(-1).query.captures, shas.join(","));
+  assert.equal(p.byOp("timeline").at(-1)?.query.set, s.org, "by the set the project's document names, and by its captures (events R53), not by a list the page kept");
+  assert.equal(p.byOp("timeline").at(-1)?.query.captures, shas.join(","));
   const made = (await eventsOf()).filter((i) => !before.includes(i.event_id));
   assert.equal(made.length, 1, "the event is held");
   assert.equal(made[0].kind, "vote");
@@ -559,7 +559,7 @@ test("R49 the project's timeline always offers Define a progression, even where 
   assert.deepEqual(p.byOp("progressiondefine")[0].body, { progressionKey: "a_permit", label: "A permit", basis: "the code", citation: "Code 1",
     stages: [{ key: "filed", label: "Filed", after: null, within: null, required: "sometimes", cardinality: "0..n" }] });
   assert.equal(decodeURIComponent(p.location.pathname), "/app/timeline/" + s.project + "/progression/a_permit");
-  assert.equal(p.byOp("progression").at(-1).query.key, "a_permit", "the new flow is opened (state c)");
+  assert.equal(p.byOp("progression").at(-1)?.query.key, "a_permit", "the new flow is opened (state c)");
   assert.equal((await s.me.read("progression", { query: { key: "a_permit" } })).found, true, "and the record holds it");
 });
 
