@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BUNDLE_ID_RE, ANN_ID_RE, FILENAME_RE, ISO_TS_RE, OBJECT_TYPES, LEGACY_TYPE_ALIASES, normalizeType, ID_TABLE,
-  idPattern, isHypothesisId, isStepId, isGuideId, isSuccessRecordId, STATES, HEADINGS } from "../../../src/record-grammar/index.mjs";
+  idPattern, heldIdPattern, isHypothesisId, isStepId, isGuideId, isSuccessRecordId, STATES, HEADINGS } from "../../../src/record-grammar/index.mjs";
 /** @import { IdForm, IdRow } from "../../../src/record-grammar/ids.mjs" */
 
 const PREFIXES = ["INFO", "PROB", "FOCUS", "INQ", "PROJ", "ACTN", "BIAS", "STD", "CONF", "CONS", "ESC", "ASP", "GOAL", "PLN"];
@@ -264,6 +264,22 @@ test("R47 idPattern: the anchored RegExp of exactly that prefix's id core in its
   const odd = [undefined, null, 0, 1, NaN, true, {}, [], ["HYP"], "", "hyp", "HYP ", " HYP", "HYP-", "X", "constructor", "__proto__",
     "toString", "hasOwnProperty", Symbol("HYP"), 10n, () => "HYP", { toString() { throw new Error("x"); } }, new String("HYP")];
   for (const v of odd) assert.equal(idPattern(v), null, String(typeof v));
+});
+
+test("R47 heldIdPattern: for every prefix ID_TABLE holds, idPattern's own RegExp answered alone, new on every call; a RangeError naming any other prefix", () => {
+  for (const { prefix } of ID_TABLE) {
+    const re = heldIdPattern(prefix);
+    const same = idPattern(prefix);
+    assert.ok(same instanceof RegExp, prefix);
+    assert.ok(re instanceof RegExp, prefix);
+    assert.equal(re.source, same.source, prefix);
+    assert.equal(re.flags, same.flags, prefix);
+    assert.notEqual(heldIdPattern(prefix), re, prefix);
+  }
+  assert.ok(heldIdPattern("ENT").test("ENT-2026-10000"));
+  assert.ok(!heldIdPattern("ENT").test("ENT-2026-999"));
+  for (const bad of ["", "ent", "NOPE", "ENT-", "toString", "__proto__"])
+    assert.throws(() => heldIdPattern(bad), (e) => e instanceof RangeError && e.message.includes(`no row for ${bad}`), bad);
 });
 
 test("R48 isHypothesisId: true exactly for a string matching idPattern('HYP'); never throws", () => {
