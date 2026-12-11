@@ -62,3 +62,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A converted user follows what its providers now state — arch/a-converted-user-follows-what-its-providers-now-state.md
 - Other modules read setup-words' files through its readers — arch/other-modules-read-setup-words-files-through-its-readers.md
 - Screen parts accept any function — arch/screen-parts-accept-any-function.md
+- control-plane R105 (G60): a spoiled history written by the test — arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md
