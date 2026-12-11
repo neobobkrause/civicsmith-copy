@@ -209,7 +209,7 @@ test("R7 xlsx links: cell hyperlinks join sheet rels, cross-sheet locations and 
   assert.deepEqual(L.find((l) => locationOf(l.target)), { partition: "anchor", wrapper: "#Other!A1", target: { location: "Other!A1", fragment: "#Other!A1" }, source: sheetCellRef("Data", "B2") });
   assert.deepEqual(L.find((l) => whyOf(l.target) === "hyperlink_rel_unresolved"), { partition: "undetermined", wrapper: null, target: { why: "hyperlink_rel_unresolved", relId: "rMissing" }, source: sheetCellRef("Data", "C3") });
   assert.deepEqual(L.find((l) => whyOf(l.target) === "hyperlink_without_target"), { partition: "undetermined", wrapper: null, target: { why: "hyperlink_without_target" }, source: sheetCellRef("Data", "D4") });
-  assert.equal(found(L.find((l) => whyOf(l.target) === "hyperlink_rel_not_external")).source.cell, "E5");
+  assert.equal(found(L.find((l) => whyOf(l.target) === "hyperlink_rel_not_external")).source?.cell, "E5");
   // an external rel no hyperlink uses: carried once, no cell to name
   assert.deepEqual(L.filter((l) => urlOf(l.target) === "mailto:x@example.org"), [{ partition: "refused", wrapper: linkWrapper.refused(), target: { url: "mailto:x@example.org" }, source: null }]);
   // an outbound rel of another part (a drawing's hyperlink): carried, source null
