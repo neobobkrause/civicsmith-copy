@@ -43,9 +43,9 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  * @typedef {string | number | null} SqlValue
  */
 /**
- * The store's SQL handle (`ctx.storage.sql`): one statement run with its bindings, its rows answered.
- * @typedef {Object} SqlStore
- * @property {(query: string, ...bindings: SqlValue[]) => Iterable<unknown, unknown, undefined>} exec
+ * The store's SQL handle (`ctx.storage.sql`): one statement run with its bindings, its rows answered. This module only
+ * reads its `exec`, and only reads `storage` and `sql` below, so each is stated `readonly`.
+ * @typedef {{readonly exec: (query: string, ...bindings: SqlValue[]) => Iterable<unknown, unknown, undefined>}} SqlStore
  */
 /**
  * What this module asks of record-core (its R32 `transact`, R21 `declareTable`, R34 `bundleInfo`); each answer is
@@ -75,7 +75,7 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  */
 /**
  * What a Durable Object hands `aiAccountsOf`: its state, whose `storage` holds `sql`, or that storage itself.
- * @typedef {{storage: {sql: SqlStore}} | {sql: SqlStore}} StoreContext
+ * @typedef {{readonly storage: {readonly sql: SqlStore}} | {readonly sql: SqlStore}} StoreContext
  */
 /**
  * A value as JSON holds it, read back from this module's own columns.
@@ -105,26 +105,26 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  * @property {string} check
  * @property {string} translation
  * @property {string} detail
- * @property {unknown} [member]
+ * @property {string | null | undefined} [member]
  * @property {string | null} [switch]
  * @property {Array<string | boolean>} [values]
  * @property {string} [whose]
- * @property {unknown} [use]
- * @property {unknown} [project]
+ * @property {string | null} [use]
+ * @property {string | null} [project]
  * @property {string} [project_name]
  * @property {Disclosure} [disclosure]
  * @property {KeepAwayFacts} [keep_away]
- * @property {unknown} [module] (membership's R81) the module that holds the registration
+ * @property {string | null} [module] (membership's R81) the module that holds the registration
  */
 /**
  * What a refusal names beside its row (`Refusal`'s optional members).
  * @typedef {Object} RefusalExtra
- * @property {unknown} [member]
+ * @property {string | null | undefined} [member]
  * @property {string | null} [switch]
  * @property {Array<string | boolean>} [values]
  * @property {string} [whose]
- * @property {unknown} [use]
- * @property {unknown} [project]
+ * @property {string | null} [use]
+ * @property {string | null} [project]
  * @property {string} [project_name]
  * @property {Disclosure} [disclosure]
  * @property {KeepAwayFacts} [keep_away]
@@ -661,6 +661,13 @@ export class AiAccounts {
     return { ok: false, reason: code, code, check: r.check, translation: r.translation, detail, ...extra };
   }
 
+  /* What a refusal names of a value its caller handed (a member, a use, a project): the text the caller gave, as every
+     in-plane caller hands one; any other value as its text, as the refusal's sentence already writes it; none as null. */
+  /** @param {unknown} value @returns {string | null} */
+  static #asked(value) {
+    return value === null || value === undefined ? null : typeof value === "string" ? value : String(value);
+  }
+
   /* R1: who may act on `member`'s reference, asked first by every act on it, by the grant's mint (`credentials` R27) and by the
      notice's acknowledgement (R8). Answers null when `by` is that member's own act and the member is active. A
      `member` naming no member of the roster ('organisation', a project, a machine class) is refused as any principal
@@ -699,7 +706,7 @@ export class AiAccounts {
       ? localize("ai-accounts.index.this_member_holds_no_claude", "this member holds no Claude account reference of their own. Nothing was used or written.")
       : scope === "member" ? localize("ai-accounts.index.this_member_holds_no_claude_key", "this member holds no Claude account of their own: no key and no connected sign-in. Nothing was written.")
       : scope === "project" ? localize("ai-accounts.index.this_project_holds_no_claude", "this project holds no Claude account. Nothing was written.")
-      : localize("ai-accounts.index.no_claude_account_serves_this", "no Claude account serves this member: they hold no reference of their own, they are not connected through their subscription, and the team's key is not held or not on, so there is no assistant for them. Nothing was used."), { member });
+      : localize("ai-accounts.index.no_claude_account_serves_this", "no Claude account serves this member: they hold no reference of their own, they are not connected through their subscription, and the team's key is not held or not on, so there is no assistant for them. Nothing was used."), { member: AiAccounts.#asked(member) });
     /* END DEC-49 REGION is-account-held */
   }
 
@@ -803,8 +810,9 @@ export class AiAccounts {
     /* DEC-49 REGION is-use-switched-on */
     const name = whose === "project" ? "this project's" : whose === "group" ? "your team's" : "your own";
     const detail = localize("ai-accounts.index.the_account_used_for_this", "the account used for this act is {name} Claude account, and its switch for {use} is off; the act does not move to another account. Nothing was used.", { name: String(name), use: String(use) });
-    if (project !== null) return AiAccounts.#row(AI_ACCOUNT_CHECKS, "AI_USE_SWITCHED_OFF", detail, { whose, use, project });
-    return AiAccounts.#row(AI_ACCOUNT_CHECKS, "AI_USE_SWITCHED_OFF", detail, { whose, use });
+    if (project !== null)
+      return AiAccounts.#row(AI_ACCOUNT_CHECKS, "AI_USE_SWITCHED_OFF", detail, { whose, use: AiAccounts.#asked(use), project: AiAccounts.#asked(project) });
+    return AiAccounts.#row(AI_ACCOUNT_CHECKS, "AI_USE_SWITCHED_OFF", detail, { whose, use: AiAccounts.#asked(use) });
     /* END DEC-49 REGION is-use-switched-on */
   }
 
@@ -869,7 +877,7 @@ export class AiAccounts {
        is refused naming it (T51; K4206), its machine refusal unchanged */
     const bar = this.#accountBar(null, by);   /* never null: R1 refuses every principal for no member */
     if (owner === null && bar?.code === "NOT_YOUR_ACCOUNT")
-      return { refusal: AiAccounts.#notYours(localize("ai-accounts.index.the_request_names_no_owner", "the request names no owner: the account is group, project:<id> or member:<id>. Nothing was written.")) };
+      return { refusal: AiAccounts.#notYours(localize("ai-accounts.index.the_request_names_no_owner", "the request names no owner: the account is the team's, a project's or a member's. Nothing was written.")) };
     return { refusal: bar };
   }
 
@@ -1413,7 +1421,7 @@ export class AiAccounts {
   }
 
   /* R19: SIGNIN_NOT_HELD, minted here alone: a sign-in account chosen whose token is not held. */
-  /** @param {unknown} member @returns {Refusal} */
+  /** @param {string | null | undefined} member @returns {Refusal} */
   static #signinNotHeld(member) {
     /* DEC-49 REGION is-signin-held */
     return AiAccounts.#row(AI_ACCOUNT_CHECKS, "SIGNIN_NOT_HELD", localize("ai-accounts.index.the_claude_sign_in_that", "the Claude sign-in that serves this act is not held: it was never connected since sign-ins are held, or Anthropic no longer accepts it. Its member signs in again. Nothing was used."), { member });
@@ -1911,7 +1919,7 @@ export class AiAccounts {
     return AiAccounts.#row(AI_ACCOUNT_CHECKS, "PROJECT_AI_KEPT_AWAY", lim.on === true
       ? localize("ai-accounts.index.this_project_keeps_its_material", "this project keeps its material away from the assistant for this use, so no account was read or used. Nothing was sent.")
       : localize("ai-accounts.index.whether_this_project_keeps_its", "whether this project keeps its material away from the assistant could not be read, so no account was read or used. Nothing was sent."),
-      { project: String(project), use: use ?? null, keep_away: { reason: lim.reason, set_by: lim.set_by, set_at: lim.set_at } });
+      { project: String(project), use: typeof use === "string" ? use : null, keep_away: { reason: lim.reason, set_by: lim.set_by, set_at: lim.set_at } });
     /* END DEC-49 REGION is-project-kept-away */
   }
 
@@ -2196,7 +2204,7 @@ export class AiAccounts {
     /* DEC-49 REGION is-project-key-notice-seen */
     if (this.#one(`SELECT member_id FROM project_key_notices WHERE member_id=? AND project_id=?`, id, String(project))) return null;
     return AiAccounts.#row(AI_ACCOUNT_CHECKS, "PROJECT_KEY_NOTICE_DUE", localize("ai-accounts.index.this_member_has_not_yet_2", "this member has not yet read the notice that their questions go to Anthropic under this project's API account. Nothing was sent."),
-      { member: id, project, project_name: this.#projectName(project), disclosure: this.#disclosure(project) });
+      { member: id, project: AiAccounts.#asked(project), project_name: this.#projectName(project), disclosure: this.#disclosure(project) });
     /* END DEC-49 REGION is-project-key-notice-seen */
   }
 

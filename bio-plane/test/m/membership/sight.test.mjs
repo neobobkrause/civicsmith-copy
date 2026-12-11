@@ -135,7 +135,7 @@ test("R45 R117 hiding tells the one registered listener after the record and the
   let answer = 2;
   assert.deepEqual(w.m.onProjectHidden("project-roster", /** @param {RosterNotice} n */ (n) => {
     heard.push({ ...n, setting: w.m.visibilityOf(n.projectId),
-                 recorded: w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, n.projectId).at });
+                 recorded: w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, n.projectId)?.at });
     if (answer === "throw") throw new Error("listener fails");
     return answer;
   }), { ok: true, module: "project-roster" });

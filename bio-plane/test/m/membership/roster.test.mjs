@@ -17,7 +17,7 @@ test("R12 memberAdd: NOT_AN_ADMIN for a non-administrator member, a machine cred
   assert.equal((await w.m.memberAdd({ memberId: "bad id", cover: "c", by: "ann" })).reason, "NOT_AN_ADMIN");
   const machine = await w.m.memberAdd({ memberId: "mach", cover: "c", by: "class:admin" });
   assert.equal(machine.ok, true);
-  assert.equal(w.row(`SELECT invited_by FROM members WHERE member_id='mach'`).invited_by, "class:admin");
+  assert.equal(w.row(`SELECT invited_by FROM members WHERE member_id='mach'`)?.invited_by, "class:admin");
   for (const id of ["a", "-ab", "Ab", "a_b", "a".repeat(42), "", null])
     assert.equal((await w.m.memberAdd({ memberId: id, cover: "c", by: "admin" })).reason, "BAD_MEMBER_ID", String(id));
   assert.equal((await w.m.memberAdd({ memberId: "a".repeat(41), cover: "c", by: "admin" })).ok, true);
@@ -48,7 +48,7 @@ test("R13 an ordinary member (or an admin below two) is invited once: invited_by
   await w.claim();
   const s = await w.m.memberAdd({ memberId: "second", cover: "c", role: "admin", by: "admin" });
   assert.deepEqual([s.ok, s.role], [true, "admin"]);
-  assert.equal(w.row(`SELECT status FROM members WHERE member_id='second'`).status, "invited");
+  assert.equal(w.row(`SELECT status FROM members WHERE member_id='second'`)?.status, "invited");
   await w.m.enroll({ invite: s.invite, handle: "second", password: "second-passphrase-x" });
   const a = await w.m.memberAdd({ memberId: "ann", cover: "c", by: "second" });
   assert.deepEqual([a.ok, a.role, a.capabilities, a.invited_by], [true, "member", ["contribute"], "second"]);
@@ -56,6 +56,7 @@ test("R13 an ordinary member (or an admin below two) is invited once: invited_by
   const b = await w.m.memberAdd({ memberId: "bob", cover: "c", capabilities: ["publish", "fly"], by: "second" });
   assert.deepEqual(b.capabilities, ["publish"]);
   const row = w.row(`SELECT * FROM members WHERE member_id='ann'`);
+  assert.ok(row, "the member's row is held");
   assert.deepEqual([row.status, row.invited_by, row.status_by], ["invited", "second", "second"]);
   /* the line above has read `row`'s fields, so it is a row here; `a.invite` is a string, `assert.match` held it to one */
   assert.notEqual(row?.invite_hash, a.invite);
@@ -101,6 +102,7 @@ test("R16 enroll: refusals in order; success activates, stamps the member, spend
     capabilities: ["create_projects"] });
   assert.deepEqual(ok, { ok: true, memberId: "ann", handle: "ann-h" });
   const row = w.row(`SELECT * FROM members WHERE member_id='ann'`);
+  assert.ok(row, "the member's row is held");
   assert.deepEqual([row.status, row.status_by, row.handle, row.cover, row.role, row.invite_hash, row.capabilities],
     ["active", "ann", "ann-h", "c", "member", null, JSON.stringify(["publish"])]);
   assert.equal((await w.m.enroll({ invite: a.invite, handle: "again", password: "x".repeat(12) })).reason, "NO_SUCH_INVITATION");

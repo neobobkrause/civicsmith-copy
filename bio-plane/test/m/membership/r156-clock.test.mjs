@@ -18,28 +18,28 @@ test("R156 every instant a project act records reads BIO_NOW_MS: claim, invite, 
   const env = pinnedEnv(PINNED);
   const claimed = membershipOps(w.m, url(), { projectId: "PROJ-A", memberId: "ann" }, env).projectclaimowner();
   assert.equal(claimed.ok, true, "the owner is claimed");
-  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "ann").joined_at,
+  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "ann")?.joined_at,
     PINNED_ISO, "the claim's joined instant reads BIO_NOW_MS");
 
   const visible = membershipOps(w.m, url("projectId=PROJ-A&setting=discoverable&reason=pinned&by=ann&viewer=member:ann"), {}, env)
     .projectvisibilityset();
   assert.equal(visible.ok, true, "the visibility is set");
-  assert.equal(w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, "PROJ-A").at,
+  assert.equal(w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, "PROJ-A")?.at,
     PINNED_ISO, "the visibility record's instant reads BIO_NOW_MS");
 
   const invited = membershipOps(w.m, url("projectId=PROJ-A&handle=cal&by=ann&viewer=member:ann"), {}, env).projectinvite();
   assert.equal(invited.ok, true, "cal is invited");
-  assert.equal(w.row(`SELECT created FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal").created,
+  assert.equal(w.row(`SELECT created FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal")?.created,
     PINNED_ISO, "the invitation's instant reads BIO_NOW_MS");
 
   const joined = membershipOps(w.m, url("projectId=PROJ-A&by=cal&viewer=member:cal"), {}, env).projectjoin();
   assert.equal(joined.ok, true, "cal joins");
-  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal").joined_at,
+  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal")?.joined_at,
     PINNED_ISO, "the join's instant reads BIO_NOW_MS");
 
   const left = membershipOps(w.m, url("projectId=PROJ-A&by=cal&comment=pinned&viewer=member:cal"), {}, env).projectleave();
   assert.equal(left.ok, true, "cal asks to leave");
-  assert.equal(w.row(`SELECT updated FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal").updated,
+  assert.equal(w.row(`SELECT updated FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-A", "cal")?.updated,
     PINNED_ISO, "the request to leave is stamped on BIO_NOW_MS");
 
   membershipOps(w.m, url("projectId=PROJ-A&handle=dee&by=ann&viewer=member:ann"), {}, env).projectinvite();
@@ -47,7 +47,7 @@ test("R156 every instant a project act records reads BIO_NOW_MS: claim, invite, 
   const removed = membershipOps(w.m, url("projectId=PROJ-A&handle=dee&by=ann&comment=pinned&viewer=member:ann"), {}, env)
     .projectremove();
   assert.equal(removed.ok, true, "dee is removed");
-  assert.equal(w.row(`SELECT at FROM project_removals WHERE project_id=? AND member_id=?`, "PROJ-A", "dee").at,
+  assert.equal(w.row(`SELECT at FROM project_removals WHERE project_id=? AND member_id=?`, "PROJ-A", "dee")?.at,
     PINNED_ISO, "the removal's instant reads BIO_NOW_MS");
 });
 
@@ -57,7 +57,7 @@ test("R156 with no pinned clock, a project act's instant is the wall clock", asy
   const before = Date.now();
   const claimed = membershipOps(w.m, url(), { projectId: "PROJ-W", memberId: "ann" }, {}).projectclaimowner();
   assert.equal(claimed.ok, true);
-  const stored = Date.parse(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-W", "ann").joined_at);
+  const stored = Date.parse(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-W", "ann")?.joined_at);
   assert.ok(stored >= before - 1000 && stored <= Date.now() + 1000, "with neither a handed clock nor BIO_NOW_MS, the wall clock");
 });
 
@@ -69,7 +69,7 @@ test("R156 a handed clock answers before the environment's BIO_NOW_MS", async ()
   m.migrate();
   const answer = membershipOps(m, url(), { projectId: "PROJ-H", memberId: "ann" }, pinnedEnv(PINNED)).projectclaimowner();
   assert.equal(answer.ok, true);
-  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-H", "ann").joined_at,
+  assert.equal(w.row(`SELECT joined_at FROM project_participants WHERE project_id=? AND member_id=?`, "PROJ-H", "ann")?.joined_at,
     new Date(HANDED).toISOString(), "the handed `now` is read first, before BIO_NOW_MS");
 });
 
