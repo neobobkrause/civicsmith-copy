@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hasWord, word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { collectDeclaredOps, declaredSentence } from "./declared.mjs";
-/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow } from "../../../src/op-grades/index.mjs" */
 
 /** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */

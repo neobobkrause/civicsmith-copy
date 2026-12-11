@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, MEMBER_SCREEN_ACTS, memberMayDo, phoneOf } from "../../../src/op-grades/index.mjs";
 import { collectDeclaredOps } from "./declared.mjs";
-/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow } from "../../../src/op-grades/index.mjs" */
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
 /** @param v */
