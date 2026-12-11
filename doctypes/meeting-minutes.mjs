@@ -69,6 +69,7 @@ import { CONFIDENCE, CONTRACT, entity, readAgain, diffEntities, flatten, FURNITU
 import { scanFlatMany, flatFirst, countLines, lineTable, counted } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { MinutesVote, MinutesAttendance, MinutesFacts, MinutesReading, MinutesConfirmed, MinutesAssessment } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
 /** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
@@ -77,61 +78,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the minutes' `detect` answers: whether the text is a set of minutes, how sure, and the signals seen (absent on
  * no match).
  * @typedef {TypeDetection} MinutesDetection
- */
-/**
- * A recorded vote: each tally label the clerk wrote (lower-cased: `aye`, `noes`, `excused`, `no vote`, ...) with the
- * count that follows it.
- * @typedef {{[tally: string]: number}} MinutesVote
- */
-/**
- * The attendance roster: each roster label (lower-cased: `present`, `excused`, ...) with the names on the line above it.
- * @typedef {{[label: string]: string}} MinutesAttendance
- */
-/**
- * The facts of one matter in a set of minutes (keyed by its file number): its subject, who it is from, its item
- * number, the recorded outcome and result (`carried` or `failed`), who moved and seconded it, and the vote; each null
- * when not read.
- * @typedef {Object} MinutesFacts
- * @property {string | null} subject
- * @property {string | null} from
- * @property {string | null} item
- * @property {string | null} outcome
- * @property {string | null} result
- * @property {string | null} moved_by
- * @property {string | null} seconded_by
- * @property {MinutesVote | null} vote
- */
-/**
- * What the minutes' `parse` reads: one entity per matter, the meeting's own facts (each null when not read, with why
- * for the body and the references), the attendance roster, what else the text satisfies, and the capture's time.
- * @typedef {Object} MinutesReading
- * @property {Entity[]} entities
- * @property {string | null} body
- * @property {string | null} body_why
- * @property {string | null} date
- * @property {string | null} convened
- * @property {string | null} adjourned
- * @property {string | null} status
- * @property {string | null} references_why
- * @property {MinutesAttendance | null} attendance
- * @property {string[]} also_satisfies
- * @property {string | null} at
- */
-/**
- * What was verified unchanged in a set of minutes: the matters listed and how many are intact.
- * @typedef {Object} MinutesConfirmed
- * @property {number} entries
- * @property {number} intact
- */
-/**
- * What the minutes' `assess` of two readings answers (null `meaningful` and `significance` when a reading found no
- * matters).
- * @typedef {Object} MinutesAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {MinutesConfirmed | null} confirmed
- * @property {string} why
  */
 
 /* The masthead, line-anchored. `Meeting Minutes`, `Minutes`, either followed by a
