@@ -16,8 +16,8 @@ import { WASM, MODEL } from "./memberworker.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate as generateImage } from "../../bio-plane/test/imggen.mjs";
 import { generate as generatePdf } from "../../bio-plane/test/pdfgen.mjs";
-/** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
-/** @import { CaptureSource } from '../src/contract.mjs' */
+/** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
+/** @import { CaptureSource, WireRegion } from '../src/contract.mjs' */
 
 /** @param {Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");

@@ -44,7 +44,8 @@ import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { checkAnchor, checkConfidence } from "../../bio-plane/src/textchain.mjs";
 import { BASIS_GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 import { discoverMembers, verifyStatic } from "../../bio-plane/scripts/fleet-bundle.mjs";
-/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, WireReading, WirePage, FrameMeta, Legibility, EngineRead, EngineRegion } from '../src/member.mjs' */
+/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, EngineRead, EngineRegion } from '../src/member.mjs' */
+/** @import { WireReading, WirePage, FrameMeta, Legibility } from '../src/contract.mjs' */
 /** @import { PngRefusal } from '../src/pngsamples.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
 /** @import { FrameRead, FrameOptions, FrameRegion, FrameWord, FrameOrientation } from '../src/frame.mjs' */

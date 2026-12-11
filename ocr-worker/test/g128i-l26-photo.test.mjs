@@ -17,8 +17,8 @@ import { WASM, MODEL } from "./memberworker.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate } from "../../bio-plane/test/imggen.mjs";
 import TRUTH from "./fixtures/page-words.json" with { type: "json" };
-/** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
-/** @import { CaptureSource } from '../src/contract.mjs' */
+/** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
+/** @import { CaptureSource, WireRegion } from '../src/contract.mjs' */
 /** A page's degradation as imggen takes it (its `degrade` recipe), as this suite writes it.
  *  @typedef {{ tilt?: number, turn?: number, shade?: number, contrast?: boolean, noise?: number, invert?: boolean }} Degrade */
 

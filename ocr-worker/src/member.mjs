@@ -48,6 +48,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { CaptureSource } from './contract.mjs' */
 /** @import { FrameOptions, FrameWord, FrameOrientation } from './frame.mjs' */
 /** @import { PngRefusal } from './pngsamples.mjs' */
+/** @import { Rect, RegionConfidence, Legibility, FrameMeta, WireRegion, BadPages, WireReading } from './contract.mjs' */
 
 /**
  * The engine `makeMember` is made over (`tessengine.mjs`'s `TESSERACT`, or a stand-in).
@@ -83,26 +84,14 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {number | null} [confidenceFloor] the instance's confidence floor, when it sets one (R8)
  * @property {Stage} [at] where the step in progress is written
  */
-/** @typedef {[number, number, number, number]} Rect */
 /** Is what an engine handed back as a region's rectangle four finite numbers (R9, R10)?
  *  @param {unknown} v @returns {v is Rect} */
 const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number" && Number.isFinite(n));
-/**
- * A region's confidence: the engine's own number, or the STATED string `none`.
- * @typedef {{ value: number, basis: "engine" } | "none"} RegionConfidence
- */
 /**
  * @typedef {Object} JudgedRegion
  * @property {string} text
  * @property {Rect} rect
  * @property {RegionConfidence} confidence
- */
-/**
- * R25 · How much of its text the engine rated as read.
- * @typedef {Object} Legibility
- * @property {number} words
- * @property {number} confident_words
- * @property {number} share
  */
 /**
  * What one reading of a frame holds (`judge`).
@@ -115,45 +104,8 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @property {Legibility | null} legibility
  * @property {number} rating
  */
-/**
- * What the renderer said of the frame the engine read. The members the renderer gives (`route` to `turned_deg`) are
- * pdf-pixels' answer, handed on as it gives them: their kind is the renderer's to state.
- * @typedef {Object} FrameMeta
- * @property {number} width
- * @property {number} height
- * @property {number} frame_bytes
- * @property {unknown} route
- * @property {unknown} upright
- * @property {unknown} rotate_deg
- * @property {unknown} dpi
- * @property {unknown} pixels_sha256
- * @property {unknown} turned_deg
- */
-/**
- * The frame image a region's source names (members as `FrameMeta`'s).
- * @typedef {Object} RegionImage
- * @property {number} width
- * @property {number} height
- * @property {unknown} route
- * @property {unknown} upright
- * @property {unknown} rotate_deg
- * @property {unknown} pixels_sha256
- */
-/**
- * @typedef {Object} RegionSource
- * @property {"pdf-page"} kind
- * @property {string} ref
- * @property {number} page
- * @property {Rect} rect
- * @property {"image-px"} space
- * @property {RegionImage} image
- */
-/**
- * @typedef {Object} WireRegion
- * @property {string} text
- * @property {RegionSource} source
- * @property {RegionConfidence} confidence
- */
+/* The refusals below are as the call holds them, the renderer's and the PNG reader's answers as those give them; the
+   kinds a caller reads off the wire, with `readTranscribeAnswer`, are `contract.mjs`'s of the same names. */
 /**
  * A page this member did not read, and why: a STATED refusal. Each member past `detail` is present only on the refusals
  * that state it.
@@ -211,13 +163,6 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @typedef {{ refusal: Refusal } | { refusal?: undefined, meta: FrameMeta, out: EngineRead }} FrameOf
  */
 /**
- * A request that names no page this member can take (R4).
- * @typedef {Object} BadPages
- * @property {false} ok
- * @property {string} reason
- * @property {string} detail
- */
-/**
  * The wire answer for a page not read: the page's refusal, and the pages deferred (R6).
  * @typedef {Object} WireRefusal
  * @property {false} ok
@@ -229,28 +174,6 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @property {number[]} deferred
  * @property {string[]} notes
  * @property {Refusal} refusal
- */
-/**
- * @typedef {Object} WirePage
- * @property {number} page
- * @property {WireRegion[]} regions
- */
-/**
- * The wire answer for a page read.
- * @typedef {Object} WireReading
- * @property {true} ok
- * @property {string} engine
- * @property {string} version
- * @property {string} model
- * @property {string} cap
- * @property {string} measured_by
- * @property {number | null} confidence_floor
- * @property {WirePage[]} pages
- * @property {string} grain
- * @property {number[]} deferred
- * @property {FrameMeta} image
- * @property {Legibility} [legibility]
- * @property {string[]} notes
  */
 /** @typedef {BadPages | WireRefusal | WireReading} WireAnswer */
 /**
