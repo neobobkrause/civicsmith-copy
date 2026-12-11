@@ -23,12 +23,12 @@ import { holdsRegister } from "../provenance/fixtures.mjs";
 /** A row node:sqlite answers, column by column. @typedef {{[column: string]: SqlCell}} SqlRow */
 /**
  * The node:sqlite stand-in for Durable Object storage (capture's `CaptureStorage`), holding record-core's schema and
- * provenance R48's two contract tables. Its `sql` is record-core's `SqlHandle`: one statement run, its rows answered as
- * node:sqlite reads them (an array); `undefined` is bound as null, and node:sqlite judges each other binding itself. It
- * states no `databaseSize`.
+ * provenance R48's two contract tables. Its `sql` runs one statement and answers its rows as node:sqlite reads them, an array
+ * (so it serves as record-core's `SqlHandle` and as provenance's `Sql` alike); `undefined` is bound as null, and node:sqlite
+ * judges each other binding itself. It states no `databaseSize`.
  * @typedef {Object} FixtureStorage
  * @property {DatabaseSync} db the database itself
- * @property {SqlHandle} sql
+ * @property {{exec: (query: string, ...bindings: unknown[]) => SqlRow[]}} sql
  * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
  * @property {undefined} [storage] never present: a storage is not a Durable Object's state
  */
@@ -199,7 +199,8 @@ export function unreachedGovernor() {
  * @property {(r: unknown) => Promise<{ok: true, signed: true}>} signReceipt
  * @property {(q: {readonly captureSha?: unknown}) => FixtureReceiptsOfCapture} receiptsOfCapture
  * @property {(a: HoldsAsk) => Holds} registerHolds
- * @property {undefined} [homeOf] not on the stand-in as made: capture never asks a capture's home (it only hands it on)
+ * @property {((captureSha: unknown) => {readonly bundleId: string} | null) | undefined} [homeOf] not on the stand-in as made: capture never asks
+ *   a capture's home (it only hands it on); a test that needs one lays provenance's own on it
  * @property {undefined} [captureGrade] not on the stand-in as made: it grades nothing (capture then reads no grade); a test
  *   that lays one on states the object it lays it on
  * @property {undefined} [captureGrades] not on the stand-in as made
@@ -295,8 +296,7 @@ export function fresh({ env = {}, evidence = null, gov = null, prov = undefined 
   const credentials = credentialsOf(ctx, { record: core });
   credentials.migrate();
   /** @type {CaptureInstanceEnv} */
-  const settings = { ...env };
-  if (evidence) settings.CAPTURES = evidence;
+  const settings = evidence ? { ...env, CAPTURES: evidence } : { ...env };
   const given = gov ?? governor();
   const held = prov === undefined ? provenance(s) : prov;
   const c = new Capture(s, { record: core, env: settings, governor: given, provenance: held, credentials });
@@ -320,7 +320,7 @@ export function register(s, captureSha, bundleId, { type = "information", projec
 }
 
 /* A scripted network: `routes` maps a URL (or a function of it) to a Response or a thrower; every fetch is recorded. */
-/** What a fetch is handed beside its address (the host's `fetch` options). @typedef {{method?: string, headers?: Headers | Record<string, string>, body?: NodeBodyInit, signal?: AbortSignal}} FetchInit */
+/** What a fetch is handed beside its address (the host's `fetch` options). @typedef {{method?: string, headers?: Headers | Record<string, string> | readonly (readonly [string, string])[], body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} FetchInit */
 /** A route's own answer: called with the URL and the request's init. @typedef {(url: string, init: FetchInit) => Response | Promise<Response>} Responder */
 /** What a route answers: a Response (answered as a clone), an error (thrown), a responder, or none (404). @typedef {Response | Error | Responder | null | undefined} Route */
 /** The routes, by URL or as a function of it. @typedef {{readonly [url: string]: Route} | ((url: string, init: FetchInit) => Route)} Routes */
