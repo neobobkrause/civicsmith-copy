@@ -41,6 +41,7 @@ import { CONFIDENCE, CONTRACT, entity, readAgain, diffEntities, FURNITURE_RECURS
 import { eachLine, countLines, lineTable, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { AgendaFacts, AgendaReading, AgendaConfirmed, AgendaAssessment } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
 /** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
@@ -49,39 +50,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the agenda's `detect` answers: whether the text is a meeting agenda, how sure, and the signals that fired — a
  * recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
  * @typedef {TypeDetection} AgendaDetection
- */
-/**
- * The facts of one item of legislation on an agenda (the entity keyed by its file number), each a fact of its `Entity`.
- * @typedef {Object} AgendaFacts
- * @property {string | null} subject the item's `Subject:` block
- * @property {string | null} from the item's `From:` block
- * @property {string | null} item the item number on the line before the file number
- */
-/**
- * What the agenda's `parse` reads: one entity per item of legislation (its facts an `AgendaFacts`), and the meeting's own facts.
- * @typedef {Object} AgendaReading
- * @property {Entity[]} entities
- * @property {string | null} body the body that meets, as the agenda's head names it
- * @property {string | null} body_why why `body` is null, when it is
- * @property {string | null} date the meeting's date, `YYYY-MM-DD`
- * @property {string | null} references_why why no item was read, when no profile gives the file numbers' shape
- * @property {string[]} also_satisfies
- * @property {string | null} at
- */
-/**
- * What was verified unchanged between two readings of an agenda (R16).
- * @typedef {Object} AgendaConfirmed
- * @property {number} entries
- * @property {number} intact
- */
-/**
- * What the agenda's `assess` answers.
- * @typedef {Object} AgendaAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {AgendaConfirmed | null} confirmed
- * @property {string} why
  */
 
 /* The legislative record's file number, alone on its line. Its SHAPE is the
