@@ -310,12 +310,29 @@ test("R63 R12 R32: a text reading states container_extent.paragraphs equal to th
   /* a line-split text (R33) counts its lines */
   const lines = new Uint8Array(Buffer.from("one line\ntwo lines\nthree lines\nfour lines"));
   assert.equal(extentOf(await readAs(w, lines, "txt", "text/plain; charset=utf-8", { fromText: true })).paragraphs, 4);
-  /* in pieces the count is the whole text's, stated by the first piece. The world's `read` takes only `storeName` and `env` (fixture.mjs),
-     so this read was always whole: the `{cursor: null, unitsBudget: 2000, maxUnits: 5}` it was handed never reached `read` */
+  /* in pieces the count is the whole text's, stated by the first piece, and equals the paragraph units all the pieces carry (R40) */
   const many = new Uint8Array(Buffer.from(Array.from({ length: 40 }, (_, i) => `Paragraph number ${i + 1} of the minutes.`).join("\n\n")));
   assert.ok(w.evidence);
   const d2 = await hold(w.evidence, many);
-  const first = await w.read(doc({ digest: d2, bytes: many.length, ct: "text/plain; charset=utf-8", format: "txt", headers: [["content-type", "text/plain; charset=utf-8"]], fromText: true }));
-  assert.ok(first.reading && first.reading.container_extent);
+  const manyDoc = doc({ digest: d2, bytes: many.length, ct: "text/plain; charset=utf-8", format: "txt", headers: [["content-type", "text/plain; charset=utf-8"]], fromText: true });
+  const whole = await w.read(manyDoc);
+  assert.ok(whole.reading && whole.reading.container_extent && whole.text_units);
+  assert.deepEqual([whole.reading.container_extent.paragraphs, whole.text_units.length], [40, 40]);
+  const first = await w.read(manyDoc, { cursor: null, unitsBudget: 2000, maxUnits: 5 });
+  assert.ok(first.reading && first.reading.container_extent && first.text_units);
   assert.equal(first.reading.container_extent.paragraphs, 40);
+  assert.deepEqual([first.text_units.length, first.more], [5, true], "the first piece holds the five units it was bounded to, more to come");
+  /** @type {number[]} */
+  const paras = first.text_units.map((u) => u.extent.para);
+  let at = first, pieces = 1;
+  while (at.more) {
+    assert.ok(typeof at.cursor === "string" && pieces < 40, "a piece with more to read hands on a cursor");
+    at = await w.read(manyDoc, { cursor: at.cursor, unitsBudget: 2000, maxUnits: 5 });
+    assert.ok(at.text_units);
+    for (const u of at.text_units) paras.push(u.extent.para);
+    pieces++;
+  }
+  assert.equal(at.cursor, null);
+  assert.deepEqual(paras, Array.from({ length: 40 }, (_, i) => i), "every paragraph once, in order, across the pieces");
+  assert.equal(paras.length, first.reading.container_extent.paragraphs);
 });
