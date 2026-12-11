@@ -435,7 +435,7 @@ async function armBlank(py) {
   const rBlank = await renderPageToPixels(mk(white), 0);
   const rInk = await renderPageToPixels(mk(ink), 0);
   if (!rBlank.ok || !rInk.ok) {
-    console.log(`  *** ARM FAILED: the fixtures did not render (${rBlank.reason || ""} ${rInk.reason || ""}) ***`);
+    console.log(`  *** ARM FAILED: the fixtures did not render (${rBlank.ok ? "" : rBlank.reason} ${rInk.ok ? "" : rInk.reason}) ***`);
     return false;
   }
   const same = Buffer.compare(Buffer.from(rBlank.bytes), Buffer.from(rInk.bytes)) === 0;
@@ -526,6 +526,7 @@ async function armWorkerd(docs) {
         `   (${wall} ms WALL in the harness — NOT a Worker CPU figure; a Worker cannot time itself, D-56)`);
       if (j.ok) {
         const local = await renderPageToPixels(d.bytes, d.page);
+        if (!local.ok) throw new Error(`node refused what workerd rendered: ${local.reason}`);
         const lsha = createHash("sha256").update(local.bytes).digest("hex");
         console.log(`      node produced ${local.bytes.length}B sha256 ${lsha.slice(0, 16)} — FILE ` +
           (lsha === j.sha256 ? "IDENTICAL across runtimes" : "DIFFERS ACROSS RUNTIMES (the container, not the picture)"));
