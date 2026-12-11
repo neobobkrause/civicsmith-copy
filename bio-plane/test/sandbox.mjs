@@ -76,6 +76,8 @@ import "./stdio.mjs";
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /* Read the host's temp directory BEFORE redirecting, so a suite spawned by a
    process that has already redirected (a test, or a runner that imports this
@@ -165,4 +167,25 @@ process.on("exit", sweepSandbox);
 const SIGNALS = [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]];
 for (const [sig, code] of SIGNALS) {
   process.on(sig, () => { sweepSandbox(); process.exit(code); });
+}
+
+/**
+ * The options of a program `runWithPlatformSqlite` starts.
+ * @typedef {Object} PlatformChildOptions
+ * @property {readonly string[]} [flags] node's own flags, written before the program (`--expose-gc`, `--max-old-space-size=<n>`)
+ * @property {{readonly [name: string]: string}} [env] settings added to this process's environment for the child
+ * @property {number} [maxBuffer] the most output read, in bytes; absent is 16 MiB
+ */
+/**
+ * Runs a test's own program in a child node with test-support's platform SQLite loaded first (R18: `node --import`
+ * of `platform-sqlite.mjs`), as the test command loads it, and answers what the child wrote on standard output. The
+ * child inherits this process's environment, the sandbox's temporary folder among it (R1). A child that exits other
+ * than 0 throws the error `execFileSync` throws.
+ * @param {string} program the absolute path of the test's own program
+ * @param {PlatformChildOptions} [options]
+ * @returns {string}
+ */
+export function runWithPlatformSqlite(program, { flags = [], env = {}, maxBuffer = 1 << 24 } = {}) {
+  const preload = fileURLToPath(new URL("./platform-sqlite.mjs", import.meta.url));
+  return execFileSync(process.execPath, ["--import", preload, ...flags, program], { encoding: "utf8", maxBuffer, env: { ...process.env, ...env } });
 }

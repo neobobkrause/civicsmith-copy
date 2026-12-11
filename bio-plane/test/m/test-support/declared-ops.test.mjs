@@ -182,6 +182,18 @@ test("R15 an op with no required fields has only (a) and (c) to hold", async () 
   await holds({ declaration: d, call: () => ({ ok: true }) });
 });
 
+test("R15 a frozen declaration, its lists read-only, is held as the same declaration unfrozen is, and a breach still names the field; the op's own answer reaches refusedNaming and same as it answered", async () => {
+  const frozen = Object.freeze({ fields: Object.freeze({ accepts: Object.freeze(["a", "b"]), requires: Object.freeze(["a", Object.freeze(["b", "c"])]) }) });
+  await holds({ declaration: frozen, call: honest({ accepts: ["a", "b"], requires: ["a", ["b", "c"]] }) });
+  await assert.rejects(holds({ declaration: frozen, call: honest({ accepts: ["a", "b"], requires: ["a"] }) }), /fixture.*b \| c/);
+  /** @type {unknown[]} every answer handed on */
+  const handed = [];
+  const answer = { seen: "mine" };
+  await holds({ declaration: Object.freeze({ fields: Object.freeze({ accepts: Object.freeze(["q"]), requires: Object.freeze([]) }) }), call: () => answer,
+    refusedNaming: (a) => { handed.push(a); return false; }, same: (x, y) => { handed.push(x, y); return true; } });
+  assert.ok(handed.length > 0 && handed.every((a) => a === answer));
+});
+
 /* ---------------------------------------------------------------- R16 */
 
 let treeN = 0;

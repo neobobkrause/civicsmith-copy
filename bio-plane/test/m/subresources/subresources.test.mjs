@@ -8,7 +8,7 @@ import {
   captureSubresources, normalizeAddress, normalizeCitation, originOf, linkWrapper, LINK_TYPES,
   SUBRESOURCE_CAP, SUBRESOURCE_MAX, SUBRESOURCE_BUDGET,
 } from "../../../src/subresources.mjs";
-/** @import { CaptureResult, FetchAnswer, SubRecord, LinkRecord, SiteKnown, ResumeState } from "../../../src/subresources.mjs" */
+/** @import { CaptureResult, FetchAnswer, SubRecord, LinkRecord, SiteKnown, ResumeState, ResumeArg } from "../../../src/subresources.mjs" */
 /** @import { Meter } from "../../../src/cpu.mjs" */
 
 const BASE = "https://example.org/docs/page.html";
@@ -44,7 +44,7 @@ const SKIPPED = ["OUTSIDE_THE_DOCUMENT", "THIRD_PARTY", "COLLAPSED_SRCSET_FAMILY
  * @property {number} [reuseFreshWindowMs]
  * @property {number} [reuseMinDocuments]
  * @property {((sha: string) => string | null | undefined | Promise<string | null | undefined>) | null} [readBack]
- * @property {ResumeState | null} [resume]
+ * @property {ResumeArg | null} [resume]
  * @property {Meter} [meter]
  */
 /** A lookup that knows `known` at the addresses ending `tail`, and nothing elsewhere.
@@ -350,6 +350,22 @@ test("R12: a resumed capture keeps what was recorded, restores the queue and rep
   const again = await run(html, { site, resume: t.out.resumeState });
   assert.equal(again.one("/n1.png").ok, true, "the reference the runtime refused is retried, not lost");
   assert.equal(again.out.subresources.filter((r) => r.reason === "PLATFORM_LIMIT" || r.reason === "DEFERRED").length, 0);
+});
+
+test("R12: a mark its caller parked the session with in the queue is passed over, and the walk's own items are restored", async () => {
+  const html = "<main>" + Array.from({ length: 4 }, (_, i) => `<img src="/n${i}.png">`).join("") + "</main>";
+  const first = await run(html, { platformCeiling: 8 });
+  const state = must(first.out.resumeState);
+  assert.equal(state.queue?.length, 2);
+  for (const mark of [{ fetch: /** @type {const} */ (true) }, { render: /** @type {const} */ (true) }]) {
+    /** @type {ResumeArg} */
+    const parked = { ...state, queue: [mark, ...(state.queue ?? [])] };
+    const second = await run(html, { resume: parked });
+    assert.deepEqual(second.calls.map((u) => u.replace(ORIGIN, "")), ["/n2.png", "/n3.png"]);
+    assert.equal(second.out.subresources.length, 4);
+    assert.ok(second.out.subresources.every((r) => r.ok));
+    assert.equal(second.out.resumeState, null);
+  }
 });
 
 test("R13: resumeState is non-null exactly when something is outstanding", async () => {

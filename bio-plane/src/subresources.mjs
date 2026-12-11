@@ -191,6 +191,24 @@ import { localize } from "./setup-words/index.mjs";
  * @property {{[ref: string]: string | null}} [refToUrl]
  */
 /**
+ * A mark a caller parks a capture session with in its queue, beside the walk's own items: an owed fetch or a render.
+ * It is not a reference; a resumed walk passes it over.
+ * @typedef {{readonly fetch: true} | {readonly render: true}} ParkedMark
+ */
+/**
+ * What `captureSubresources` takes as `resume` (R12): an earlier tick's `ResumeState`, whose queue may also hold
+ * the marks its caller parked the session with.
+ * @typedef {Object} ResumeArg
+ * @property {string} [when0]
+ * @property {number} [discovered]
+ * @property {number} [spent]
+ * @property {ReadonlyArray<QueueItem | ParkedMark>} [queue]
+ * @property {SubRecord[]} [records]
+ * @property {LinkRecord[]} [links]
+ * @property {SiteObservation[]} [siteObservations]
+ * @property {{[ref: string]: string | null}} [refToUrl]
+ */
+/**
  * What `captureSubresources` takes.
  * @typedef {Object} CaptureArgs
  * @property {string} html the primary's text
@@ -212,7 +230,7 @@ import { localize } from "./setup-words/index.mjs";
  * @property {number} [reuseFreshWindowMs] absent is 24 hours
  * @property {number} [reuseMinDocuments] absent is 2
  * @property {((sha: string) => string | null | undefined | Promise<string | null | undefined>) | null} [readBack]
- * @property {ResumeState | null} [resume]
+ * @property {ResumeArg | null} [resume]
  * @property {Meter} [meter] absent is a new `makeMeter()`
  */
 /** @import { MeterReport } from "./cpu.mjs" */
@@ -1669,8 +1687,12 @@ export async function captureSubresources({
     for (const o of resume.siteObservations || []) siteObservations.push(o);
     discovered = resume.discovered || records.length;
     spent = resume.spent || 0;
-    const queued = (resume.queue || []).map((q) => ({
-      ...q, cssOwner: q.cssOwnerIdx == null ? undefined : records[q.cssOwnerIdx] }));
+    /* A mark the caller parked its session with ({fetch: true} or {render: true}) names no reference, so it is
+       passed over: only the walk's own items are restored. */
+    /** @type {QueueItem[]} */
+    const queued = [];
+    for (const q of resume.queue || [])
+      if ("ref" in q) queued.push({ ...q, cssOwner: q.cssOwnerIdx == null ? undefined : records[q.cssOwnerIdx] });
     queue = makeQueue(queued);
     /* A resumed item was DEFERRED last tick and is being tried again, so its
        earlier row goes: leaving it would double-count and would leave a
