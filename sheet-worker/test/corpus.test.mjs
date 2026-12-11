@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { agrees, cachedFormulaValues } from "./cached.mjs";
 import { fixture, makeMember, realEngine, recomputeVia } from "./helpers.mjs";
 import { NOT_RECOMPUTED } from "../src/contract.mjs";
-/** @import { AnswerCell } from '../src/member.mjs' */
+/** @import { AnswerCell } from '../src/contract.mjs' */
 /** @import { CachedValue } from './cached.mjs' */
 /** @import { Answer } from './helpers.mjs' */
 
