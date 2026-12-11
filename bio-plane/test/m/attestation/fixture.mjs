@@ -151,7 +151,7 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
   promotion.registerFact("producingGroup", "instance-setup", () => facts.group);
   promotion.registerFact("citedBy", "connections", () => []);
   promotion.registerFact("caseMember", "publication", () => false);
-  const prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now, instanceName });
+  const prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now });
   prov.migrate();
   const att = attestationOf(host, { record, provenance: prov, now: () => clock.now, signingKey, instanceName });
   return {
