@@ -25,13 +25,14 @@ const EXPORT_LINE = /^export const DECLARED_OPS\b/m;
  * @typedef {{readonly classes: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating: boolean,
  *   readonly stamps?: readonly string[], readonly needs?: string | null, readonly fields?: DeclaredFields}} DeclaredRow
  */
-/** @typedef {{readonly [op: string]: DeclaredRow}} DeclaredOps one module's `DECLARED_OPS` */
-/** @typedef {[string, DeclaredOps]} DeclaredPair an owner's module id and its `DECLARED_OPS` */
+/** @typedef {{readonly [op: string]: OpDeclaration}} DeclaredOps one module's `DECLARED_OPS`, as `declaredOpsOf` answers it */
+/** @typedef {{readonly [op: string]: DeclaredRow}} DeclaredRows one owner's `DECLARED_OPS`, as a registration is handed it */
+/** @typedef {[string, DeclaredRows]} DeclaredPair an owner's module id and its `DECLARED_OPS` */
 /** @typedef {(pairs: DeclaredPair[]) => unknown} Registration a registration function; it may answer a promise */
 /** @typedef {string | number | boolean | null | OpList | OpRecord} OpValue a value as JSON carries it through the door */
 /** @typedef {OpValue[]} OpList */
 /** @typedef {{[key: string]: OpValue}} OpRecord */
-/** @typedef {{[field: string]: OpValue}} OpFields the fields one call sends, as JSON carries them through the door */
+/** @typedef {{[field: string]: unknown}} OpFields the fields one call sends */
 /** @typedef {{[field: string]: OpValue}} OpResponseRead a `Response` an op answered, read as `{status, ...body}` */
 /**
  * A `Response` as normalize reads it.
@@ -98,18 +99,15 @@ const isList = (x) => Array.isArray(x);
 
 /**
  * What `declaredOpHolds` takes. `A` is what `call` answers; each answer is handed to `refusedNaming` and `same` as it
- * was answered, save a `Response`, which is handed read as `{status, ...body}` (`OpResponseRead`). `V` is what `values`
- * gives a field; `call` is handed each field as given there, or its sample text.
+ * was answered, save a `Response`, which is handed read as `{status, ...body}` (`OpResponseRead`).
  * @template A
- * @template V
  * @typedef {Object} OpHoldsArgs
  * @property {string} op the op's name
  * @property {OpDeclaration | null} [declaration] one `DECLARED_OPS[op]`
- * @property {(fields: {[field: string]: V | string}) => A | Promise<A>} call runs the op as the door runs it; it may
- *   answer a promise
+ * @property {(fields: OpFields) => A | Promise<A>} call runs the op as the door runs it; it may answer a promise
  * @property {(answer: A | OpResponseRead, field: string) => unknown} [refusedNaming] true (or a promise of true) when
  *   the answer is a refusal naming the field; absent is a `code` or `detail` that has it as a whole word
- * @property {{readonly [field: string]: V}} [values] the value to send for a field; absent is `sample-<field>`
+ * @property {OpFields} [values] the value to send for a field; absent is `sample-<field>`
  * @property {readonly string[]} [outside] the fields probed as outside the declaration; absent is `undeclared_field_<op>`
  * @property {(x: A | OpResponseRead, y: A | OpResponseRead) => unknown} [same] whether two answers are the same; absent
  *   compares their JSON
@@ -117,8 +115,7 @@ const isList = (x) => Array.isArray(x);
 /** Holds `declaration` (one `DECLARED_OPS[op]`) true against the op that `call(fields)` runs as the door runs it.
  *  Rejects with an Error naming the op and the field at the first breach.
  * @template A
- * @template V
- * @param {OpHoldsArgs<A, V>} args
+ * @param {OpHoldsArgs<A>} args
  * @returns {Promise<void>}
  */
 export async function declaredOpHolds({ op, declaration, call, refusedNaming = defaultRefusedNaming, values = {}, outside, same }) {
@@ -127,12 +124,11 @@ export async function declaredOpHolds({ op, declaration, call, refusedNaming = d
   if (accepts === undefined || requires === undefined || !isList(accepts) || !isList(requires)) {
     throw new Error(`declared op "${op}": the declaration has no fields.accepts and fields.requires arrays`);
   }
-  /* a field `values` holds is given as it holds it (`in`, as it has always read them): a `V`, which the index's `| undefined` does not take from it */
-  const sample = (/** @type {string} */ field) => (field in values ? /** @type {V} */ (values[field]) : `sample-${field}`);
-  const run = async (/** @type {{[field: string]: V | string}} */ fields) => normalize(await call(fields));
+  const sample = (/** @type {string} */ field) => (field in values ? values[field] : `sample-${field}`);
+  const run = async (/** @type {OpFields} */ fields) => normalize(await call(fields));
   /**
    * @param {string[]} fields
-   * @returns {[string, V | string][]}
+   * @returns {[string, unknown][]}
    */
   const names = (fields) => fields.map((f) => [f, sample(f)]);
   const refuses = async (/** @type {A | OpResponseRead} */ answer, /** @type {string} */ field) => (await refusedNaming(answer, field)) === true;
@@ -222,7 +218,7 @@ async function pairsOf(root) {
  * @returns {Promise<DeclaredOpsFound>}
  */
 export async function declaredOpsOf(root) {
-  /** @type {{[op: string]: DeclaredRow}} */
+  /** @type {{[op: string]: OpDeclaration}} */
   const ops = {};
   /** @type {{[op: string]: string}} */
   const owners = {};
