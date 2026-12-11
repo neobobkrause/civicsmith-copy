@@ -9,6 +9,7 @@ import { relayUnanswered } from "../capture/ops.mjs";
 import { DOORBELL_CHECKS, KNOCK_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { boundOf } from "../read-bounds.mjs";
+/** @import { JsonFn, StoreSilentFn, StoreRefusalFn } from '../capture/ops.mjs' */
 
 /**
  * R2, R6, R7: the limits the instance runs, with the published sentences built from them.
@@ -32,15 +33,16 @@ import { boundOf } from "../read-bounds.mjs";
 /** R14: C-118.3. @typedef {RowRefusal & {reason: "KNOCKER_SECRET_WEAK", minChars: number}} SecretWeak */
 /**
  * The storage's environment, the part the door reads: whether an evidence bucket is bound.
- * @typedef {{readonly CAPTURES?: {readonly put?: unknown} | null}} DoorEnv
+ * @typedef {{readonly CAPTURES?: {readonly put?: unknown} | null | undefined}} DoorEnv
  */
 /**
  * The Durable Object stub the door asks.
  * @typedef {{readonly fetch: (request: Request) => Promise<Response>}} StoreStub
  */
 /**
- * What the control plane's envelope reader (`doAnswer`, N247) answers: the store's answer under `result`.
- * @typedef {{readonly result?: KnockReply | null}} StoreAnswer
+ * What the control plane's envelope reader (`doAnswer`, N247) answers: the store's answer under `result`, any value a
+ * store's JSON reply parses to, or none; the door reads it as a knock's reply only where it is an object (R11).
+ * @typedef {{readonly result?: unknown}} StoreAnswer
  */
 /**
  * The store's answer to a knock (`Doorbell#knock`), as the door reads it.
@@ -56,7 +58,9 @@ import { boundOf } from "../read-bounds.mjs";
  * }} KnockReply
  */
 /**
- * The control plane's parts the door is handed (R24, N247), and `country`, its stamp (R20).
+ * The control plane's parts the door is handed (R24, N247), and `country`, its stamp (R20). `json`, `storeSilent` and
+ * `storeRefusal` are the kinds `capture`'s `relayUnanswered` takes, to which the door hands them (ARCH: the door's hook
+ * kinds have one home, capture's).
  * - `json`: the response envelope
  * - `requiredArgument`: the C-61 refusal's fields
  * - `storeSilent`: the store-silence refusal, handed to `capture`'s `relayUnanswered`, which calls it when the store does not answer
@@ -64,10 +68,10 @@ import { boundOf } from "../read-bounds.mjs";
  * - `doAnswer`: the one reader of a Durable Object's envelope
  * - `country`: Cloudflare's two-letter label for the request, or null
  * @typedef {{
- *   readonly json: (body: object, status: number) => Response,
+ *   readonly json: JsonFn,
  *   readonly requiredArgument: (op: string, argument: string, shape: string, detail: string) => object,
- *   readonly storeSilent?: unknown,
- *   readonly storeRefusal?: unknown,
+ *   readonly storeSilent: StoreSilentFn,
+ *   readonly storeRefusal?: StoreRefusalFn | undefined,
  *   readonly doAnswer: (answer: Promise<Response>) => Promise<StoreAnswer>,
  *   readonly country?: unknown
  * }} KnockHooks
@@ -232,14 +236,14 @@ export async function knockOp(req, env, store, { json, requiredArgument, storeSi
                            now: Date.now() }) })));
   /* REC-52: a store that did not answer is silence, never a rate refusal: 429 would tell a stranger they knocked
      too often when nobody counted. R24: the store's own refusal is relayed at its status, never as that silence. */
-  /** @type {*} what is handed to capture's `relayUnanswered`, left unstated: capture states `Answered.result` without the null a
-      store envelope may carry (which `relayUnanswered` never reads), and its `JsonFn`, `StoreSilentFn` and `StoreRefusalFn` where this
-      module states the control plane's parts as it reads them (ARCH: a conversion leaves unstated what a provider cannot yet take) */
-  const relayed = { out, helpers: { json, storeSilent, storeRefusal } };
-  const unanswered = relayUnanswered(relayed.out, "knock", relayed.helpers);
+  /** @type {*} the store's answer handed to capture's `relayUnanswered`, left unstated: capture states `Answered.result` as an
+      object, without the other values a store's JSON reply may parse to (which `relayUnanswered` never reads) (ARCH: a conversion
+      leaves unstated what a provider cannot yet take) */
+  const relayed = out;
+  const unanswered = relayUnanswered(relayed, "knock", { json, storeSilent, storeRefusal });
   if (unanswered) return unanswered;
   /** @type {KnockReply} */
-  const rec = out.result || {};
+  const rec = isKnockReply(out.result) ? out.result : {};
   if (!rec.ok) {
     if (rec.reason === "RATE_IP" || rec.reason === "RATE_GLOBAL")
       return json({ ok: false, ...rec, stated: rec.reason === "RATE_IP" ? KNOCK.statedPerIp : KNOCK.statedGlobal }, 429);
@@ -251,6 +255,11 @@ export async function knockOp(req, env, store, { json, requiredArgument, storeSi
                 pseudonym: typeof rec.pseudonym === "string" ? rec.pseudonym : null,
                 ...(typeof rec.secret === "string" ? { secret: rec.secret } : {}) }, 200);
 }
+
+/* R11: the store's answer to a knock (`Doorbell#knock`, this module's own store side) read as its reply where it is an
+   object; anything else is no reply, read as a failure. */
+/** @param {unknown} result @returns {result is KnockReply} */
+function isKnockReply(result) { return typeof result === "object" && result !== null; }
 
 /* The knock's body read from its JSON (the door's own request): an object's fields as sent; anything else is no body. */
 /** @param {unknown} parsed @returns {KnockBody | null} */

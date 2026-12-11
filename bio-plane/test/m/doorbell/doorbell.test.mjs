@@ -95,6 +95,17 @@ test("R11 (N247): the store's answer is opened only through the control plane's 
   assert.equal(inboxRows(rows), 1);
 });
 
+test("R11: a store that answers with no knock's reply (any JSON value but an object: a text, a number, true, or none) is answered as a failure, never as an accepted knock", async () => {
+  const { env } = setup();
+  const fixed = (result) => ({ fetch: async () => json({ ok: true, result }) });
+  for (const result of ["KNOCK-2026-11-01-00000000", 7, true, null]) {
+    const r = await knockOp(knock({ contentText: "x" }), env, fixed(result), helpers);
+    const body = await r.json();
+    assert.deepEqual([r.status, body.ok, body.knockId], [502, false, undefined], `a store answering ${JSON.stringify(result)}`);
+    assert.deepEqual(Object.keys(body), ["ok"], "nothing of the bare value is carried as the refusal's fields");
+  }
+});
+
 test("R10 R19: knock is a POST; the refusals are tried in order and a refused knock writes no row, stores no bytes, counts in no window, and is counted in the tally alone", async () => {
   const { send, rows, b, st } = setup();
   assert.ok(b);
