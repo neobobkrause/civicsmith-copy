@@ -12,24 +12,33 @@ export { chainGrade, chainLabel, orderPaths } from './walk.mjs';
 export { ownerConformance } from './conformance.mjs';
 
 /**
- * The kinds the module's items take and hand back, named here so that owners and walkers state them from the entry.
- * @typedef {import('./registry.mjs').KindDecl} KindDecl
- * @typedef {import('./registry.mjs').NeighboursArgs} NeighboursArgs
- * @typedef {import('./registry.mjs').NeighboursRead} NeighboursRead
- * @typedef {import('./registry.mjs').OwnerRegistration} OwnerRegistration
- * @typedef {import('./registry.mjs').NeighboursCall} NeighboursCall
- * @typedef {import('./registry.mjs').NeighboursAnswer} NeighboursAnswer
- * @typedef {import('./registry.mjs').Nonconforming} Nonconforming
- * @typedef {import('./registry.mjs').Checked} Checked
- * @typedef {import('./registry.mjs').Registry} Registry
- * @typedef {import('./reads.mjs').Failure} Failure
- * @typedef {import('./conformance.mjs').Fixture} Fixture
- * @typedef {import('./conformance.mjs').Declares} Declares
- * @typedef {import('./conformance.mjs').ConformanceArg} ConformanceArg
- * @typedef {import('./conformance.mjs').Conformance} Conformance
- * @typedef {import('./bounds.mjs').Exhausted} Exhausted
- * @typedef {import('./walk.mjs').ChainGrade} ChainGrade
- * @typedef {import('./walk.mjs').UngradedChain} UngradedChain
+ * The kinds the module's items take and hand back, declared in `shape.mjs` and named here so that owners and walkers
+ * state them from the entry.
+ * @typedef {import('./shape.mjs').Connection} Connection
+ * @typedef {import('./shape.mjs').Grade} Grade
+ * @typedef {import('./shape.mjs').Derived} Derived
+ * @typedef {import('./shape.mjs').KindEntry} KindEntry
+ * @typedef {import('./shape.mjs').Refusal} Refusal
+ * @typedef {import('./shape.mjs').Members} Members
+ * @typedef {import('./shape.mjs').KindDecl} KindDecl
+ * @typedef {import('./shape.mjs').NeighboursArgs} NeighboursArgs
+ * @typedef {import('./shape.mjs').NeighboursRead} NeighboursRead
+ * @typedef {import('./shape.mjs').OwnerRegistration} OwnerRegistration
+ * @typedef {import('./shape.mjs').NeighboursCall} NeighboursCall
+ * @typedef {import('./shape.mjs').NeighboursAnswer} NeighboursAnswer
+ * @typedef {import('./shape.mjs').Nonconforming} Nonconforming
+ * @typedef {import('./shape.mjs').Checked} Checked
+ * @typedef {import('./shape.mjs').Registry} Registry
+ * @typedef {import('./shape.mjs').Failure} Failure
+ * @typedef {import('./shape.mjs').Fixture} Fixture
+ * @typedef {import('./shape.mjs').Declares} Declares
+ * @typedef {import('./shape.mjs').ConformanceArg} ConformanceArg
+ * @typedef {import('./shape.mjs').Conformance} Conformance
+ * @typedef {import('./shape.mjs').Exhausted} Exhausted
+ * @typedef {import('./shape.mjs').ChainGrade} ChainGrade
+ * @typedef {import('./shape.mjs').UngradedChain} UngradedChain
+ * @typedef {import('./shape.mjs').Hop} Hop
+ * @typedef {import('./shape.mjs').Path} Path
  */
 
 /** The default registry, which the plane wires and every owner registers into at load (R5). */

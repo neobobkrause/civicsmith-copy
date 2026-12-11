@@ -9,7 +9,7 @@ import { KINDS, NODE, HUB, AT, INQUIRY, makeNeighbours, fixture, valid, tie } fr
 import { okOf, refusalOf, refusedOf } from "./fixtures/answers.mjs";
 
 /** @import { Connection, Refusal } from "../../../src/connection-grammar/shape.mjs" */
-/** @import { Conformance, NeighboursAnswer, NeighboursArgs, Nonconforming, Registry } from "../../../src/connection-grammar/index.mjs" */
+/** @import { Conformance, NeighboursAnswer, NeighboursArgs, NeighboursCall, Nonconforming, Registry } from "../../../src/connection-grammar/index.mjs" */
 /** @typedef {NeighboursAnswer | Refusal | Nonconforming} Read what a read through the registry answers */
 
 /** The items of a read, or undefined for a refusal. @param {Read | null} a */
@@ -78,13 +78,15 @@ test("R6 R19 items are the owner's own connections in the shape, at the node, ev
   const h = read(r, { node: HUB });
   assert.deepEqual(itemsOf(h), []);
   assert.ok((hubOf(h)?.set_size ?? 0) > BOUNDS.hub && hubOf(h)?.why);
-  // The owner receives exactly the caller's arguments, viewer and scope included.
+  // The owner receives exactly the caller's arguments, viewer, scope and host included.
   /** @type {NeighboursArgs[]} */
   const seen = [];
   const r2 = createRegistry();
   r2.registerOwner({ owner: "spy", kinds: [{ kind: "spy_k", word: "w", class: "evidentiary" }], neighbours: /** @param {NeighboursArgs} a */ (a) => { seen.push(a); return { items: [] }; } });
-  const args = { node: NODE, kinds: ["spy_k"], at: AT, page: 3, viewer: { member: "m-1" }, scope: null };
-  r2.neighbours({ owner: "spy", ...args });
+  /** @type {NeighboursCall} */
+  const call = { owner: "spy", node: NODE, kinds: ["spy_k"], at: AT, page: 3, viewer: { member: "m-1" }, scope: null, host: { name: "a host" } };
+  r2.neighbours(call);
+  const { owner: _owner, ...args } = call;
   assert.deepEqual(seen, [args]);
   assert.equal(seen[0]?.viewer, args.viewer, "unchanged, the same value");
 });

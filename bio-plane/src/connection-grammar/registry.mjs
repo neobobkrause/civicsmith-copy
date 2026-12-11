@@ -8,78 +8,7 @@ import { answerFailures, isRefusal } from './reads.mjs';
 import { localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf, readOf } from './decode.mjs';
 
-/** @import { Connection, KindEntry, Refusal } from './shape.mjs' */
-/** @import { Failure } from './reads.mjs' */
-/**
- * A kind an owner registers: its name, the members' word for it and its class (R2).
- * @typedef {Object} KindDecl
- * @property {string} kind
- * @property {string} word
- * @property {string} class one of `CLASSES`
- */
-/**
- * What an owner's read is handed (R6–R8): the node, the kinds asked, the date, the page, the member reading and the
- * working inquiry the walk runs in, or null. `at` is `civil-time`'s date-time; `page` is the owner's own `next`.
- * @typedef {Object} NeighboursArgs
- * @property {string} node
- * @property {string[] | undefined} [kinds]
- * @property {unknown} at
- * @property {unknown} [page]
- * @property {unknown} [viewer] the member reading; the battery also asks with none (R7)
- * @property {unknown} scope
- */
-/**
- * An owner's read. Its answer is judged at the interface, never trusted: a registry refuses one that breaks the
- * contract whole (R19), and the battery reports it (R9).
- * @typedef {(args: NeighboursArgs) => unknown} NeighboursRead
- */
-/**
- * What an owner registers (R2).
- * @typedef {Object} OwnerRegistration
- * @property {string} owner
- * @property {KindDecl[]} kinds
- * @property {NeighboursRead} neighbours
- */
-/**
- * A read through the registry: the owner to ask, and what that owner's read is handed, unchanged (R19).
- * @typedef {Object} NeighboursCall
- * @property {string} owner
- * @property {string} node
- * @property {string[] | undefined} [kinds]
- * @property {unknown} at
- * @property {unknown} [page]
- * @property {unknown} [viewer] the member reading; a read with none is refused (R7)
- * @property {unknown} scope
- */
-/**
- * An answer that keeps the neighbours contract (R6, R20): its items, or a hub named by its set size with none.
- * @typedef {Object} NeighboursAnswer
- * @property {Connection[]} items
- * @property {unknown} [next] the owner's own page, handed back to it as `page`
- * @property {unknown} [truncated]
- * @property {{set_size: number, why: string}} [hub]
- * @property {{what: string, why: string}[]} [unread]
- */
-/**
- * An owner's answer refused whole, naming the failed checks (R19).
- * @typedef {Object} Nonconforming
- * @property {'OWNER_NONCONFORMING'} refused
- * @property {string} why
- * @property {Failure[]} failures
- */
-/**
- * One connection checked against the shape and the registry (R1).
- * @typedef {{ok: true} | {ok: false, errors: {field: string, why: string}[]}} Checked
- */
-/**
- * A registry of owners (R2–R5, R19).
- * @typedef {Object} Registry
- * @property {(arg: unknown) => ({ok: true, owner: string} | Refusal)} registerOwner
- * @property {() => {owner: string, kinds: KindDecl[]}[]} owners
- * @property {(kind: unknown) => (KindEntry | null)} kindOf
- * @property {(c: unknown) => Checked} checkConnection
- * @property {(arg: NeighboursCall) => (NeighboursAnswer | Refusal | Nonconforming)} neighbours
- */
+/** @import { KindEntry, Refusal, KindDecl, NeighboursRead, NeighboursCall, NeighboursAnswer, Nonconforming, Checked, Registry } from './shape.mjs' */
 
 /** Words no kind may carry: none offers a measure of how connected a node is, or suspicion (R3, R17; K1486). */
 export const FORBIDDEN_WORDS = Object.freeze(['knows', 'network', 'conflict', 'suspicious', 'most connected', 'centrality', 'score']);

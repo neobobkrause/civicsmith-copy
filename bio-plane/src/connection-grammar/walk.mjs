@@ -8,22 +8,7 @@ import { DECLARED_LABEL, HUNCH_LABEL, LOWEST_GRADE } from './shape.mjs';
 import { word } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, membersListOf } from './decode.mjs';
 
-/** @import { Refusal } from './shape.mjs' */
-/**
- * The grade of a chain (R12): the weakest assertion and end letters over its hops.
- * @typedef {Object} ChainGrade
- * @property {string | undefined} assertion
- * @property {string | undefined} end
- */
-/**
- * A chain with a hunch hop, which carries no grade (R1, R12).
- * @typedef {Object} UngradedChain
- * @property {null} assertion
- * @property {null} end
- * @property {string} why
- */
-/** @typedef {import('./decode.mjs').Members} Hop one connection of a path, read member by member */
-/** @typedef {readonly Hop[] | Hop} Path a path as `orderPaths` takes it: a list of connections, or `{hops, quantities}` */
+/** @import { Refusal, ChainGrade, UngradedChain, Hop, Path } from './shape.mjs' */
 
 /** @param {unknown} g */
 const rank = (g) => (typeof g === 'string' ? BASIS_GRADES.indexOf(g) : -1);
