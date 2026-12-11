@@ -571,7 +571,8 @@
 /**
  * A period the law sets, held as data (R26, R75, R87 (c), R97). `days` is the form before T33; the view gives it beside
  * `units` and `amount` for a day period. In a view, a field the active profiles disagree on is withheld (R29, R55), so
- * there even `starts` and `status` may be absent.
+ * there even `starts` and `status` may be absent. A deadline never carries `level` (R26 names no such field, and `validate`
+ * refuses one): the law level a deadline is tied to is the `level` of the `records_laws` entry its `citation` names.
  * @typedef {Object} Deadline
  * @property {string} rule
  * @property {string} applies_to
@@ -596,6 +597,7 @@
  * @property {string} citation
  * @property {string} [status]
  * @property {string} [label]
+ * @property {undefined} [level]
  * @property {string} basis
  * @property {string} [profile]
  * @property {Giver[]} [bases]
@@ -1095,11 +1097,25 @@
 
 /**
  * What `combine` answers (R12–R16): when `ok` is true, `view` and `conflicts`; when it is false, `errors`.
- * @typedef {Object} Combination
- * @property {boolean} ok
- * @property {View} [view]
- * @property {Conflict[]} [conflicts]
+ * @typedef {Combined | NotCombined} Combination
+ */
+
+/**
+ * `combine`'s answer when every profile in the list combines (R13–R16): the view and what it withholds.
+ * @typedef {Object} Combined
+ * @property {true} ok
+ * @property {View} view
+ * @property {Conflict[]} conflicts
+ * @property {undefined} [errors]
+ */
+
+/**
+ * `combine`'s answer when the list or a profile in it is refused (R12): every refusal found.
+ * @typedef {Object} NotCombined
+ * @property {false} ok
  * @property {CombineError[]} [errors]
+ * @property {undefined} [view]
+ * @property {undefined} [conflicts]
  */
 
 export {};

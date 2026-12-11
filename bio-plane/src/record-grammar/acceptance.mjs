@@ -31,15 +31,8 @@ const blank = (v) => typeof v !== 'string' || v.trim() === '';
 /** @param {unknown} x @returns {x is Members} */
 const isObject = (x) => !!x && typeof x === 'object';
 
-/**
- * The one accepting act's record.
- * @typedef {Object} Acceptance
- * @property {string} proposal what was proposed
- * @property {string} form one of `ACCEPTANCE_FORMS`
- * @property {string} by the member who accepted
- * @property {string} at the instant, `ISO_TS_RE`'s form
- * @property {string} kind the kind of proposal
- */
+/* The record's kind, `Acceptance`, is stated in the module's entry (`index.mjs`), where its users read it. */
+/** @import { Acceptance } from './index.mjs' */
 
 /** R52: the one shape every accepting act records, `{proposal, form, by, at, kind}`, frozen, with no other key. Throws a
  *  `TypeError` naming the field for a blank or non-string `proposal` or `kind`, a `form` outside `ACCEPTANCE_FORMS`, a
