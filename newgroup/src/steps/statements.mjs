@@ -65,15 +65,16 @@ function statedLimits(source, tag) {
   const bodies = statementBodies(source, tag);
   if (bodies.size === 0) return { ok: false, why: "none" };
   if (bodies.size > 1) return { ok: false, why: "unreadable", detail: `statements=${bodies.size}` };
-  const [body] = bodies;
+  const [body = ""] = bodies;
   /** @type {{ [key: string]: number }} */
   const limits = {};
   let last = "";
   for (const part of body.slice(1).split(" ")) {
     const kv = /^([a-z][a-z0-9_]*)=([1-9][0-9]{0,8})$/.exec(part);
-    if (!kv || kv[1] <= last) return { ok: false, why: "unreadable",
+    const [, key, value] = kv || [];
+    if (key === undefined || value === undefined || key <= last) return { ok: false, why: "unreadable",
       detail: `form="${tag}${body}"` };
-    limits[(last = kv[1])] = Number(kv[2]);
+    limits[(last = key)] = Number(value);
   }
   return { ok: true, limits: Object.freeze(limits) };
 }
@@ -95,7 +96,7 @@ const CRON = /^(?:[0-9*,/?LW#A-Za-z-]+ ){4}[0-9*,/?LW#A-Za-z-]+$/;
 function statedCrons(bodies) {
   if (bodies.size === 0) return { ok: false, why: "none" };
   if (bodies.size > 1) return { ok: false, why: "unreadable", detail: `statements=${bodies.size}` };
-  const [body] = bodies, cron = body.slice(1);
+  const [body = ""] = bodies, cron = body.slice(1);
   if (!CRON.test(cron)) return { ok: false, why: "unreadable", detail: `form="${CRONS_TAG}${body}"` };
   return { ok: true, crons: Object.freeze([cron]) };
 }
