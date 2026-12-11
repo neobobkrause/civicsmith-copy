@@ -59,7 +59,7 @@ export { REGISTER_ENTRY_CHECKS, VERSION_CHAIN_CHECKS, PROVENANCE_ACT_CHECKS, TES
 
 /* A row of this module's own tables (or record-core's, read on its read contract) is record-core's `Row`, column by
    column, each value record-core's `SqlValue` as SQLite hands it over (a blob among them). */
-/** The storage's SQL, as this module asks it: each statement's rows, record-core's `Row`. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>}} Sql */
+/** The storage's SQL, as this module asks it: each statement's rows, record-core's `Row`. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, void, undefined>}} Sql */
 /** A Durable Object's storage, as this module reads it: its SQL, only read here. @typedef {{readonly sql: Sql}} Storage */
 /** The host `provenanceOf` takes: a Durable Object's state, whose `storage` it reads, only read here. @typedef {{readonly storage: Storage}} ProvenanceHost */
 /** An object read member by member. @typedef {{readonly [member: string]: unknown}} Members */
