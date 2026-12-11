@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7066,
+      "bytes": 7192,
       "header": null,
-      "lines": 65,
+      "lines": 66,
       "last_section": null,
       "homes": [
         {
@@ -450,6 +450,11 @@
           "subject": "control-plane R105 (G60): a spoiled history written by",
           "line": 65,
           "key": "process/decisions/arch.md§control plane r105 g60 a spoiled history written"
+        },
+        {
+          "subject": "site's pages are checked against the design in",
+          "line": 66,
+          "key": "process/decisions/arch.md§site s pages are checked against the design"
         }
       ]
     },
@@ -978,6 +983,22 @@
           "subject": "Screen parts accept any function",
           "line": 1,
           "key": "Screen parts accept any function"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/site-s-pages-are-checked-against-the-design-in-the-tree.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1108,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "site's pages are checked against the design in the tree",
+          "line": 1,
+          "key": "site's pages are checked against the design in the tree"
         }
       ]
     },
