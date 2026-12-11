@@ -1370,9 +1370,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 3099,
+      "bytes": 3196,
       "header": null,
-      "lines": 33,
+      "lines": 34,
       "last_section": null,
       "homes": [
         {
@@ -1524,6 +1524,11 @@
           "subject": "screens-action waits for the fixes purpose — owner/screens-action-waits-for-the-fixes-purpose.md",
           "line": 33,
           "key": "process/decisions/owner.md§screens action waits for the fixes purpose owner"
+        },
+        {
+          "subject": "The build texts for tonight's five fixes —",
+          "line": 34,
+          "key": "process/decisions/owner.md§the build texts for tonight s five fixes"
         }
       ]
     },
@@ -1892,6 +1897,22 @@
           "subject": "Stopping for an account switch",
           "line": 1,
           "key": "Stopping for an account switch"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-build-texts-for-tonight-s-five-fixes.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 574,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The build texts for tonight's five fixes",
+          "line": 1,
+          "key": "The build texts for tonight's five fixes"
         }
       ]
     },
