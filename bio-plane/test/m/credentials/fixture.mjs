@@ -15,7 +15,7 @@ import { coreOver } from "../record-core/fixtures.mjs";
 
 /**
  * A value a test binds to a statement: the module's own, or a boolean (stored 1 or 0) or none (stored null).
- * @typedef {SqlValue | boolean | undefined} TestBinding
+ * @typedef {SqlValue | bigint | boolean | undefined} TestBinding
  */
 /**
  * The storage's SQL handle over a test's own database: `exec` runs one statement with its bindings and answers its rows,
@@ -45,7 +45,7 @@ import { coreOver } from "../record-core/fixtures.mjs";
  * @property {(q: string, ...a: TestBinding[]) => TestRow | null} row the first row the statement answers, or null
  */
 
-/** @param {TestBinding} v @returns {SqlValue} */
+/** @param {TestBinding} v @returns {SqlValue | bigint} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 /**

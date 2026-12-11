@@ -35,7 +35,8 @@ test("R42 R12 aiCredentialMint takes an optional expiresInDays, a whole number f
     const r = w.c.aiCredentialMint({ secretSha: base.secretSha, principalKind: base.principalKind, who: base.who, at: base.at, tokenId: "t", expiresInDays });
     assert.deepEqual(shape(r), { ok: false, reason: "AI_CREDENTIAL_BAD_EXPIRY", code: "AI_CREDENTIAL_BAD_EXPIRY", check: "C-29.28",
       translation: AI_CREDENTIAL_CHECKS.AI_CREDENTIAL_BAD_EXPIRY.translation }, String(expiresInDays));
-    assert.match("detail" in r ? r.detail : undefined, /Nothing was written\.$/);
+    if (!("detail" in r)) assert.fail(String(expiresInDays));
+    assert.match(r.detail, /Nothing was written\.$/);
   }
   assert.equal(w.snapshot(), before, "nothing written");
   for (const [tokenId, expiresInDays, want] of /** @type {const} */ ([["d", undefined, "2026-12-30T12:00:00Z"], ["n", null, "2026-12-30T12:00:00Z"],
@@ -124,10 +125,15 @@ test("R30 T35's tables are declared through declareTable, each never exported an
   const w = world();
   /** @param {string} t */
   const cls = (t) => w.core.declared.get(t)?.classes;
-  for (const t of ["signin_window", "security_counts", "security_pending", "security_key", "recovery_codes", "recoveries"])
-    assert.deepEqual([cls(t).module ?? "credentials", cls(t).purge, cls(t).export, cls(t).sight, cls(t).expunge],
+  for (const t of ["signin_window", "security_counts", "security_pending", "security_key", "recovery_codes", "recoveries"]) {
+    const c = cls(t);
+    if (c === undefined) assert.fail(`${t} declared`);
+    assert.deepEqual([c.module ?? "credentials", c.purge, c.export, c.sight, c.expunge],
       ["credentials", "exempt", "never", "group", "none"], t);
-  assert.equal(w.core.declared.get("subscription_connections").module, "ai-accounts");
+  }
+  const connections = w.core.declared.get("subscription_connections");
+  assert.ok(connections !== undefined);
+  assert.equal(connections.module, "ai-accounts");
   assert.ok(CREDENTIALS_TABLES.every((t) => t.export !== "yes" || t.name === "signers"));
 });
 
@@ -175,7 +181,8 @@ test("R1 R4 R39 R45 R46 R47 R43 the T35 routes: `source` and `country`, `by` and
   const paused = await w.ops("source=stamped", { handle: "ann", password: PASSWORD("ann"), source: "elsewhere" }).login();
   assert.equal("reason" in paused ? paused.reason : undefined,
     "SIGN_IN_PAUSED");
-  assert.equal((await w.ops("source=stamped", { password: "x".repeat(12), source: "elsewhere" }).claim()).reason, "SIGN_IN_PAUSED");
+  const pausedClaim = await w.ops("source=stamped", { password: "x".repeat(12), source: "elsewhere" }).claim();
+  assert.equal("reason" in pausedClaim ? pausedClaim.reason : undefined, "SIGN_IN_PAUSED");
   const pausedRecovery = await w.ops("source=stamped", { handle: "second", code: "x", password: "x".repeat(12) }).recover();
   assert.equal("reason" in pausedRecovery ? pausedRecovery.reason : undefined, "SIGN_IN_PAUSED");
   assert.equal(w.row(`SELECT COUNT(*) AS n FROM security_pending WHERE country='NL'`)?.n, 10, "the query's country");
@@ -232,10 +239,13 @@ test("R48 the 17 sweep rows (DEC-149): each member-facing string says \"your gro
   const bare = await world({ sealSecret: null }).group("ann");
   const unsealed = await bare.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk", by: "ann" });
   /* (T50; plan rule 6) ai-accounts' rows are read by key, never quoted: the row's translation is the word itself */
+  assert.ok(unsealed.ok === false);
   assert.equal(unsealed.translation, word("refusal.ACCOUNT_SEAL_UNAVAILABLE"));
   has(unsealed.detail, localize("ai-accounts.index.your_teams_civicsmith_has_no", "your team's Civicsmith has no seal secret set, so a key cannot be kept sealed or read. Nothing was stored or read."));
   /* index :822 */
-  has((await w.c.accountReferenceSet({ member: "ann", kind: "oauth", secret: "sk", by: "ann" })).detail,
+  const oauth = await w.c.accountReferenceSet({ member: "ann", kind: "oauth", secret: "sk", by: "ann" });
+  assert.ok(oauth.ok === false);
+  has(oauth.detail,
     "the kind your team's Civicsmith holds is apikey; a Claude subscription is connected through Claude Code's own sign-in");
   /* index :231, :237 (R4's SIGN_IN_REFUSED detail), re-worded to need no name and address no one (K2089; D-57) */
   const refused = await w.c.login({ handle: "nobody", password: "wrong-passphrase", source: "s" });
@@ -250,12 +260,18 @@ test("R48 the 17 sweep rows (DEC-149): each member-facing string says \"your gro
   await w.c.keyedServiceSet({ service: "courtlistener", key: "cl", by: "admin" });
   w.c.keyedServiceSwitch({ service: "courtlistener", on: true, by: "admin" });
   const other = credentialsOf({ storage: { sql: w.sql } }, { record: w.core, membership: w.m, sealSecret: `${SEAL}-changed` });
-  has((await other.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).detail,
+  const annServed = await other.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.ok(annServed.ok === false);
+  has(annServed.detail,
     localize("ai-accounts.index.the_reference_does_not_open", "the reference does not open under the seal secret of your team's Civicsmith, which has changed; the member connects their account again. Nothing was used."));
   w.c.groupKeyNoticeSeen({ member: "second", by: "second" });
-  has((await other.accountFor({ member: "second", act: { kind: "ask", member: "second" } })).detail,
+  const secondServed = await other.accountFor({ member: "second", act: { kind: "ask", member: "second" } });
+  assert.ok(secondServed.ok === false);
+  has(secondServed.detail,
     localize("ai-accounts.index.the_teams_key_does_not", "the team's key does not open under the seal secret of your team's Civicsmith, which has changed; an administrator sets it again. Nothing was used."));
-  has((await other.keyedServiceFor({ service: "courtlistener" })).detail,
+  const keyedServed = await other.keyedServiceFor({ service: "courtlistener" });
+  assert.ok(keyedServed !== null && keyedServed.ok === false);
+  has(keyedServed.detail,
     localize("ai-accounts.index.the_key_does_not_open", "the key does not open under the seal secret of your team's Civicsmith, which has changed; an administrator sets it again. Nothing was used."));
 });
 
