@@ -604,7 +604,8 @@ test("R24: host_governor is declared to record-core exempt from purge, and a pur
   assert.equal(heldBack(w.g.governorAdmit({ host: "w.example" })).reason, "cooling_off");
   const held = w.row("w.example");
   // it is this module's own: a second declaration of the table by anyone is refused
-  assert.equal(w.rc.declarePurge("someone-else", ["host_governor"]).reason, "TABLE_DECLARED");
+  const second = w.rc.declarePurge("someone-else", ["host_governor"]);
+  assert.equal("reason" in second ? second.reason : undefined, "TABLE_DECLARED");
   // migrate is idempotent and declares once
   w.g.migrate();
   assert.deepEqual(w.row("w.example"), held);

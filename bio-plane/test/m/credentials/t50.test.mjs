@@ -18,7 +18,7 @@ async function projectWorld() {
   w.project("A", "second");
   w.project("B", "ann", "discoverable");
   w.project("H", "ann");
-  for (const [id, project, title] of [["recA", "A", "a record of A"], ["recB", "B", "a record of B"], ["recNone", null, "a record of none"]])
+  for (const [id, project, title] of /** @type {const} */ ([["recA", "A", "a record of A"], ["recB", "B", "a record of B"], ["recNone", null, "a record of none"]]))
     w.core.addBundle(id, "finding", title, project);
   for (const id of ["second", "ann", "bob"])
     assert.equal((await w.c.accountReferenceSet({ member: id, kind: "apikey", secret: `sk-${id}`, by: id })).ok, true);
@@ -61,6 +61,7 @@ test("R79 an ask's grant minted with a project makes the viewer membership R149 
   /* control: a standing question's grant carries no project */
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
   const st = await w.c.aiGrantMintStanding({ member: "ann", question: "q" });
+  assert.ok(st.ok === true);
   const standing = await w.c.aiGrantHeld({ token: st.token });
   assert.equal("viewer" in standing ? standing.viewer : undefined, "member:ann");
 });
@@ -69,6 +70,7 @@ test("R79 an ask's grant for a project the member has not joined is refused PROJ
   const { w, session } = await projectWorld();
   const before = w.snapshot();
   const notJoined = await w.c.aiGrantMint({ member: "second", by: "second", session: session.get("second"), project: "B" });
+  assert.ok(notJoined.ok === false);
   assert.deepEqual([notJoined.ok, notJoined.code], [false, "PROJECT_ACT_NOT_A_PARTICIPANT"]);
   assert.deepEqual(await w.c.aiGrantMint({ member: "bob", by: "bob", session: session.get("bob"), project: "H" }), noSuchProject("H"));
   assert.deepEqual(await w.c.aiGrantMint({ member: "bob", by: "bob", session: session.get("bob"), project: "NOPE" }), noSuchProject("NOPE"));
@@ -79,7 +81,7 @@ test("R79 an ask's grant for a project the member has not joined is refused PROJ
 test("R79 a run credential minted with a project is looked up with the viewer membership R149 gives, its project and its run and writes beside it; control: with no project the principal is the plain member viewer", async () => {
   const { w } = await projectWorld();
   const a = w.c.aiRunCredentialMint({ member: "second", run: "RUN-A", writes: ["airuntick"], project: "A" });
-  assert.equal(a.ok, true);
+  assert.ok(a !== null && a.ok === true);
   assert.deepEqual(Object.keys(a).sort(), ["expiresAt", "ok", "run", "token", "tokenId", "writes"], "the answer is R63's");
   const c = look(w, a.token);
   if (c === null) assert.fail("found");
@@ -91,12 +93,14 @@ test("R79 a run credential minted with a project is looked up with the viewer me
   assert.ok(!("project" in listed), "R15's list is as it was");
   /* control: no project */
   const p = w.c.aiRunCredentialMint({ member: "second", run: "RUN-P", writes: ["airuntick"] });
+  assert.ok(p !== null && p.ok === true);
   const pc = look(w, p.token);
   if (pc === null) assert.fail("found");
   assert.deepEqual([pc.principal, pc.project], ["member:second", null]);
   assert.deepEqual(seen(w, pc.principal), [true, true, true]);
   /* the project never changes after minting: the next segment of the run is a new credential with its own */
   const next = w.c.aiRunCredentialMint({ member: "second", run: "RUN-A", writes: ["airuntick"] });
+  assert.ok(next !== null && next.ok === true);
   assert.equal(look(w, next.token)?.principal, "member:second");
   assert.equal(look(w, a.token)?.project, "A", "the earlier one keeps its project (and is revoked, R63)");
 });
@@ -107,23 +111,37 @@ test("R79 a run credential's project is refused, in R63's order: the member firs
   const before = w.snapshot();
   /** @param {string} member @param {unknown} project @param {string} [run] @param {string[]} [writes] */
   const mint = (member, project, run = "RUN-1", writes = ["airuntick"]) => w.c.aiRunCredentialMint({ member, run, writes, project });
-  assert.equal(mint("bob", "A").code, "ACCOUNT_MEMBER_NOT_ACTIVE", "the member first");
+  const first = mint("bob", "A");
+  assert.ok(first !== null && first.ok === false, "the member first");
+  assert.equal(first.code, "ACCOUNT_MEMBER_NOT_ACTIVE", "the member first");
   for (const project of ["", "  ", 7, {}, ["A"], false]) {
     const r = mint("second", project);
+    assert.ok(r !== null && r.ok === false && "what" in r, JSON.stringify(project));
     assert.deepEqual([r.ok, r.code, r.what], [false, "AI_RUN_CREDENTIAL_MALFORMED", "project"], JSON.stringify(project));
   }
-  assert.equal(mint("second", 7, "").what, "run", "run before project");
-  assert.equal(mint("second", 7, "RUN-1", ["promote"]).what, "writes", "writes before project");
+  const noRun = mint("second", 7, "");
+  assert.ok(noRun !== null && "what" in noRun, "run before project");
+  assert.equal(noRun.what, "run", "run before project");
+  const badWrites = mint("second", 7, "RUN-1", ["promote"]);
+  assert.ok(badWrites !== null && "what" in badWrites, "writes before project");
+  assert.equal(badWrites.what, "writes", "writes before project");
   const b = mint("second", "B");
+  assert.ok(b !== null && b.ok === false, "seen and not joined");
   assert.deepEqual([b.ok, b.code], [false, "PROJECT_ACT_NOT_A_PARTICIPANT"], "seen and not joined");
   assert.deepEqual(mint("ann", "NOPE"), noSuchProject("NOPE"), "unknown, as absent");
-  assert.deepEqual(w.c.aiRunCredentialMint({ member: "ann", run: "RUN-1", writes: ["airuntick"], project: "H" }).ok, true, "control: ann owns H");
+  const owned = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-1", writes: ["airuntick"], project: "H" });
+  assert.ok(owned !== null, "control: ann owns H");
+  assert.deepEqual(owned.ok, true, "control: ann owns H");
   const h = w.c.aiRunCredentialMint({ member: "second", run: "RUN-2", writes: ["airuntick"], project: "H" });
-  assert.equal(h.ok, false, "a hidden project the administrator does not take part in");
+  assert.ok(h !== null && h.ok === false, "a hidden project the administrator does not take part in");
   /* the keep-away comes after the project */
   assert.equal(w.c.aiKeepAwaySet({ on: true, uses: ["standing"], reason: "a review", by: "second" }).ok, true);
-  assert.equal(mint("second", "B").code, "PROJECT_ACT_NOT_A_PARTICIPANT", "the project before the keep-away");
-  assert.equal(mint("second", "A").code, "AI_KEPT_AWAY", "control: a joined project reaches the keep-away");
+  const unjoined = mint("second", "B");
+  assert.ok(unjoined !== null && unjoined.ok === false, "the project before the keep-away");
+  assert.equal(unjoined.code, "PROJECT_ACT_NOT_A_PARTICIPANT", "the project before the keep-away");
+  const kept = mint("second", "A");
+  assert.ok(kept !== null && kept.ok === false, "control: a joined project reaches the keep-away");
+  assert.equal(kept.code, "AI_KEPT_AWAY", "control: a joined project reaches the keep-away");
   assert.equal(w.rows(`SELECT run FROM ai_credentials WHERE run IS NOT NULL AND run <> 'RUN-1'`).length, 0, "nothing else minted");
   assert.notEqual(w.snapshot(), before);   /* ann's RUN-1 above is the only credential written */
 });

@@ -42,26 +42,32 @@ test("R27 aiGrantMint takes `project`, asking R56 for {kind: ask, member, projec
   const s = tokenOf(await w.c.login({ handle: "bob", password: PASSWORD("bob") }));
   /** @param {string} [project] */
   const mint = (project) => w.c.aiGrantMint({ member: "bob", by: "bob", session: s, project: project ?? null });   /* none: the mint's own default */
-  assert.equal((await mint()).reason, "NO_ACCOUNT");
+  const none = await mint();
+  assert.ok(none.ok === false);
+  assert.equal(none.reason, "NO_ACCOUNT");
   await w.c.projectKeySet({ project: "P", key: KEY, by: "ann" });
   w.c.projectAccountSwitch({ project: "P", on: true, by: "ann" });
   const before = w.snapshot();
   assert.deepEqual(shape(await mint("P")), refusal("PROJECT_KEY_NOTICE_DUE"));
   assert.deepEqual(await mint("S"), noSuchProject("S"));
-  assert.equal((await mint()).reason, "NO_ACCOUNT", "without the project, nothing serves bob");
+  const noneStill = await mint();
+  assert.ok(noneStill.ok === false, "without the project, nothing serves bob");
+  assert.equal(noneStill.reason, "NO_ACCOUNT", "without the project, nothing serves bob");
   w.c.accountUsesSet({ owner: "project:P", switch: "ask", on: false, by: "ann" });
   w.c.projectKeyNoticeSeen({ member: "bob", project: "P", by: "bob" });
   assert.deepEqual(shape(await mint("P")), refusal("AI_USE_SWITCHED_OFF"));
   w.c.accountUsesSet({ owner: "project:P", switch: "ask", on: true, by: "ann" });
   const g = await mint("P");
-  assert.equal(g.ok, true);
+  assert.ok(g.ok === true);
   const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
   assert.equal("viewer" in admitted ? admitted.viewer : undefined, projectViewer("member:bob", "P"),
     "(T50; R79) a grant minted in a project makes that project's viewer");
   assert.notEqual(before, w.snapshot());
   /* the route carries the project */
   assert.equal((await w.ops(`member=bob&by=bob&session=${s}`, { project: "P" }).aigrantmint()).ok, true);
-  assert.equal((await w.ops(`member=bob&by=bob&session=${s}&project=S`).aigrantmint()).reason, "NO_SUCH_PROJECT");
+  const noSuch = await w.ops(`member=bob&by=bob&session=${s}&project=S`).aigrantmint();
+  assert.ok(noSuch.ok === false);
+  assert.equal(noSuch.reason, "NO_SUCH_PROJECT");
 });
 
 /* ===== R57: material limits ===== */

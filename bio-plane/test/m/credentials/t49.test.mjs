@@ -33,6 +33,7 @@ const refusedAs = { ok: false, reason: "SIGN_IN_REFUSED", detail: Credentials.LO
 test("R74 a first claim with a free handle sets the password and the handle, answers the handle, and login with that handle succeeds", async () => {
   const w = world();
   const c = await w.c.claim({ password: FOUNDER_PASSWORD, handle: "mara", tokenFp: "fp-1" });
+  assert.ok(c.ok === true);
   assert.deepEqual([c.ok, c.role, c.handle], [true, "admin", "mara"]);
   assert.equal(w.m.founderHandle(), "mara", "recorded through membership's R144");
   assert.equal(w.m.sessionRights("admin").handle, "mara");
@@ -48,6 +49,7 @@ test("R74 controls: `admin` is HANDLE_TAKEN and a malformed handle BAD_HANDLE, e
                 ["Bad Handle!", "BAD_HANDLE"], ["ADMIN", "BAD_HANDLE"]];
   for (const [i, [handle, reason]] of arms.entries()) {
     const r = await w.c.claim({ password: FOUNDER_PASSWORD, handle, tokenFp: "fp-1", source: `s${i}` });
+    assert.ok(r.ok === false);
     assert.deepEqual([r.ok, r.reason], [false, reason], String(handle));
     assert.equal(unCounted(w), before, `${handle}: nothing written but its count`);
     assert.equal(w.m.founderHandle(), null);
@@ -62,6 +64,7 @@ test("R74 a claim with no handle (absent, null or empty; K3337) sets the passwor
   for (const handle of [undefined, null, ""]) {
     const w = world();
     const c = await w.c.claim({ password: FOUNDER_PASSWORD, handle, tokenFp: "fp-1" });
+    assert.ok(c.ok === true);
     assert.deepEqual([c.ok, c.role, c.handle], [true, "admin", null], String(handle));
     assert.equal(w.m.founderHandle(), null);
     assert.equal((await w.c.login({ handle: "admin", password: FOUNDER_PASSWORD })).ok, true);
@@ -79,6 +82,7 @@ test("R74 control: a member's handle is taken too (membership R16), refused HAND
   assert.equal((await w.enrol("ann")).ok, true);
   const before = unCounted(w);
   const taken = await w.c.claim({ password: "another-passphrase", handle: "ann", tokenFp: "fp-new", source: "s-ann" });
+  assert.ok(taken.ok === false);
   assert.deepEqual([taken.ok, taken.reason], [false, "HANDLE_TAKEN"]);
   assert.equal(unCounted(w), before);
   assert.equal(w.m.founderHandle(), null);
@@ -87,12 +91,19 @@ test("R74 control: a member's handle is taken too (membership R16), refused HAND
 
 test("R74 the handle is read after R1's own refusals: a short password or a claimed store answers its own refusal whatever handle is given", async () => {
   const w = world();
-  assert.equal((await w.c.claim({ password: "short", handle: "admin", tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
-  assert.equal((await w.c.claim({ password: "short", tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
+  const short1 = await w.c.claim({ password: "short", handle: "admin", tokenFp: "fp-1" });
+  assert.ok(short1.ok === false);
+  assert.equal(short1.reason, "PASSWORD_TOO_SHORT");
+  const short2 = await w.c.claim({ password: "short", tokenFp: "fp-1" });
+  assert.ok(short2.ok === false);
+  assert.equal(short2.reason, "PASSWORD_TOO_SHORT");
   assert.equal((await w.c.claim({ password: FOUNDER_PASSWORD, handle: "mara", tokenFp: "fp-1" })).ok, true);
   const again = await w.c.claim({ password: FOUNDER_PASSWORD, handle: "admin", tokenFp: "fp-1" });
+  assert.ok(again.ok === false);
   assert.equal(again.reason, "ALREADY_CLAIMED", "answered before the handle is read");
-  assert.equal((await w.c.claim({ password: FOUNDER_PASSWORD, tokenFp: "fp-1" })).reason, "ALREADY_CLAIMED");
+  const againNone = await w.c.claim({ password: FOUNDER_PASSWORD, tokenFp: "fp-1" });
+  assert.ok(againNone.ok === false);
+  assert.equal(againNone.reason, "ALREADY_CLAIMED");
   assert.equal(w.m.founderHandle(), "mara");
 });
 
@@ -101,16 +112,19 @@ test("R74 a re-armed claim with a handle held accepts none or the same handle an
   assert.equal((await w.c.claim({ password: FOUNDER_PASSWORD, handle: "mara", tokenFp: "fp-1" })).ok, true);
   const before = unCounted(w);
   const fixed = await w.c.claim({ password: "another-passphrase", handle: "nora", tokenFp: "fp-2", source: "s1" });
+  assert.ok(fixed.ok === false);
   assert.deepEqual([fixed.ok, fixed.reason], [false, "HANDLE_FIXED"]);
   assert.equal(unCounted(w), before, "neither the password nor the handle nor the fingerprint changed");
   assert.equal(w.m.founderHandle(), "mara");
   assert.equal((await w.c.login({ handle: "mara", password: FOUNDER_PASSWORD })).ok, true, "the old password still stands");
   assert.equal(signins(w), 1, "a refused claim counts");
   const none = await w.c.claim({ password: "another-passphrase", tokenFp: "fp-2", source: "s2" });
+  assert.ok(none.ok === true);
   assert.deepEqual([none.ok, none.handle], [true, "mara"], "none named: the handle is kept and answered");
   assert.equal((await w.c.login({ handle: "mara", password: "another-passphrase" })).ok, true);
   assert.equal((await w.c.login({ handle: "mara", password: FOUNDER_PASSWORD })).ok, false, "the re-armed claim replaced the password");
   const same = await w.c.claim({ password: "third-passphrase-x", handle: "mara", tokenFp: "fp-3", source: "s3" });
+  assert.ok(same.ok === true);
   assert.deepEqual([same.ok, same.handle], [true, "mara"], "the same handle is accepted");
   /* with the founder's handle never recorded (a store claimed before T49, re-armed) one is required and recorded */
   const old = world();
@@ -118,14 +132,17 @@ test("R74 a re-armed claim with a handle held accepts none or the same handle an
   old.sql.exec(`INSERT INTO bootstrap (id, consumed_at, token_fp) VALUES (1, ?, ?)`, "2026-01-01T00:00:00.000Z", "fp-old");
   assert.deepEqual(old.c.bootstrapState("fp-new"), { claimed: false, rearmed: true, consumedAt: null });
   const chosen = await old.c.claim({ password: "another-passphrase", handle: "olga", tokenFp: "fp-new", source: "o2" });
+  assert.ok(chosen.ok === true);
   assert.deepEqual([chosen.ok, chosen.handle], [true, "olga"]);
 });
 
 test("R74 the route: claim takes the handle from the body and the fingerprint from the query only", async () => {
   const w = world();
   const no = await world().ops("fp=fp-1", { password: FOUNDER_PASSWORD, tokenFp: "fp-forged" }).claim();
+  assert.ok(no.ok === true);
   assert.deepEqual([no.ok, no.handle], [true, null], "no handle: not refused (K3337)");
   const ok = await w.ops("fp=fp-1", { password: FOUNDER_PASSWORD, handle: "mara", tokenFp: "fp-forged", role: "member:x" }).claim();
+  assert.ok(ok.ok === true);
   assert.deepEqual([ok.ok, ok.role, ok.handle], [true, "admin", "mara"], "a body's `role` is never read");
   assert.equal(w.c.bootstrapState("fp-1").claimed, true);
   assert.equal(w.c.bootstrapState("fp-forged").rearmed, true);
@@ -269,13 +286,16 @@ test("R76 controls: a grant for a member minted under the founder's session is r
                 { member: "admin", by: "admin", session: "no-such-token" }, { member: "admin", by: "admin", session: null }];
   for (const args of asks) {
     const r = await w.c.aiGrantMint(args);
+    assert.ok(r.ok === false);
     assert.equal(r.reason, "NOT_YOUR_ACCOUNT", JSON.stringify(args));
   }
   assert.equal(unCounted(w), before, "nothing minted");
   assert.equal((await w.c.aiGrantMint({ member: "ann", by: "ann", session: a })).ok, true, "control: a member under her own");
   /* the founder is judged as a member is: with her reference removed and no group key, no account serves her */
   assert.equal(w.c.accountReferenceRemove({ member: "admin", by: "admin" }).ok, true);
-  assert.equal((await w.c.aiGrantMint({ member: "admin", by: "admin", session: f })).reason, "NO_ACCOUNT");
+  const noAccount = await w.c.aiGrantMint({ member: "admin", by: "admin", session: f });
+  assert.ok(noAccount.ok === false);
+  assert.equal(noAccount.reason, "NO_ACCOUNT");
   /* a machine credential and an unclaimed store are refused as before */
   assert.equal((await w.c.aiGrantMint({ member: "admin", by: "class:ai", session: f })).ok, false);
 });
@@ -289,6 +309,7 @@ test("R77 a store spent with a null fingerprint answers bootstrapState(fp) {clai
   for (const fp of ["fp-1", "fp-2", "", null, undefined, "x".repeat(64)])
     assert.deepEqual(w.c.bootstrapState(fp), { claimed: true, rearmed: false, consumedAt: "2026-01-01T00:00:00.000Z" }, String(fp));
   const r = await w.c.claim({ password: "another-passphrase", handle: "olga", tokenFp: "fp-rotated" });
+  assert.ok(r.ok === false);
   assert.deepEqual([r.ok, r.reason], [false, "ALREADY_CLAIMED"]);
   assert.equal(w.m.founderHandle(), null, "nothing was recorded");
   assert.equal((await w.c.login({ handle: "admin", password: FOUNDER_PASSWORD })).ok, true, "the founder's password stands");
@@ -303,7 +324,9 @@ test("R77 controls: a store spent with fingerprint A re-arms for B and stays cla
   assert.deepEqual(w.c.bootstrapState("A"), { claimed: true, rearmed: false, consumedAt: w.c.bootstrapState("A").consumedAt });
   assert.deepEqual(w.c.bootstrapState("B"), { claimed: false, rearmed: true, consumedAt: null });
   assert.deepEqual(w.c.bootstrapState(null).rearmed, false, "none presented: not re-armed");
-  assert.equal((await w.c.claim({ password: "another-passphrase", handle: "mara", tokenFp: "A", source: "s1" })).reason, "ALREADY_CLAIMED");
+  const onA = await w.c.claim({ password: "another-passphrase", handle: "mara", tokenFp: "A", source: "s1" });
+  assert.ok(onA.ok === false);
+  assert.equal(onA.reason, "ALREADY_CLAIMED");
   assert.equal((await w.c.claim({ password: "another-passphrase", handle: "mara", tokenFp: "B", source: "s2" })).ok, true, "B re-arms");
   /* no fingerprint (K3337): the claim is not refused; it records none, and so reads claimed for any fingerprint */
   for (const tokenFp of [undefined, null, ""]) {
@@ -311,7 +334,9 @@ test("R77 controls: a store spent with fingerprint A re-arms for B and stays cla
     const r = await u.c.claim({ password: FOUNDER_PASSWORD, handle: "mara", tokenFp });
     assert.equal(r.ok, true, String(tokenFp));
     for (const fp of ["A", "B", null]) assert.deepEqual([u.c.bootstrapState(fp).claimed, u.c.bootstrapState(fp).rearmed], [true, false]);
-    assert.equal((await u.c.claim({ password: "another-passphrase", handle: "mara", tokenFp: "B" })).reason, "ALREADY_CLAIMED");
+    const onB = await u.c.claim({ password: "another-passphrase", handle: "mara", tokenFp: "B" });
+    assert.ok(onB.ok === false);
+    assert.equal(onB.reason, "ALREADY_CLAIMED");
   }
 });
 
@@ -319,6 +344,7 @@ test("R76 the founder's Ask reads her own project: the grant's viewer `member:ad
   const { w, f } = await withAccount();
   w.project("p-hers", "admin", "hidden");
   const g = await w.c.aiGrantMint({ member: "admin", by: "admin", session: f });
+  assert.ok("token" in g);
   const held = await w.c.aiGrantHeld({ token: g.token });
   const viewer = "viewer" in held ? held.viewer : undefined;
   assert.equal(viewer, "member:admin");
@@ -335,7 +361,8 @@ test("R78 the founder's run is minted a credential: member-scoped to her, bound 
   for (const [i, member] of ["admin", "member:admin"].entries()) {
     const run = `RUN-F${i}`;
     const r = w.c.aiRunCredentialMint({ member, run, writes: ["airuntick", "airunclose"] });
-    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(r !== null && r.ok === true, JSON.stringify(r));
+    assert.ok("run" in r);
     assert.deepEqual([r.run, r.writes], [run, ["airuntick", "airunclose"]]);
     assert.match(r.token, /^aik-[0-9a-f]{64}$/);
     const row = w.row(`SELECT principal_kind, principal, minted_by, run, task_scope, secret_sha FROM ai_credentials WHERE token_id=?`, r.tokenId);
@@ -351,6 +378,8 @@ test("R78 the founder's run is minted a credential: member-scoped to her, bound 
   /* the next segment revokes the earlier one of the same run, as R63 states */
   const a = w.c.aiRunCredentialMint({ member: "admin", run: "RUN-N", writes: ["airuntick"] });
   const b = w.c.aiRunCredentialMint({ member: "admin", run: "RUN-N", writes: ["airuntick"] });
+  assert.ok(a !== null && "token" in a);
+  assert.ok(b !== null && "token" in b);
   assert.equal(w.c.aiCredentialLook({ secretSha: sha(a.token) }).credential?.revoked, true);
   assert.equal(w.c.aiCredentialLook({ secretSha: sha(b.token) }).credential?.revoked, false);
 });
@@ -362,17 +391,25 @@ test("R78 controls: an inactive enrolled member is still refused ACCOUNT_MEMBER_
   const before = unCounted(w);
   for (const member of ["bob", "member:bob", "nobody", null, "", "class:ai", "token:ai", "admin:x", "Admin"]) {
     const r = w.c.aiRunCredentialMint({ member, run: "RUN-1", writes: ["airuntick"] });
+    assert.ok(r !== null && r.ok === false);
     assert.deepEqual([r.ok, r.code, r.check], [false, "ACCOUNT_MEMBER_NOT_ACTIVE", "C-29.15"], String(member));
   }
   assert.equal(unCounted(w), before, "nothing minted");
   /* her other refusals stand: malformed, then the keep-away */
-  for (const [run, writes] of [["", ["airuntick"]], [null, ["airuntick"]], ["RUN-1", []], ["RUN-1", ["promote"]]])
-    assert.equal(w.c.aiRunCredentialMint({ member: "admin", run, writes }).code, "AI_RUN_CREDENTIAL_MALFORMED");
+  for (const [run, writes] of [["", ["airuntick"]], [null, ["airuntick"]], ["RUN-1", []], ["RUN-1", ["promote"]]]) {
+    const malformed = w.c.aiRunCredentialMint({ member: "admin", run, writes });
+    assert.ok(malformed !== null && malformed.ok === false);
+    assert.equal(malformed.code, "AI_RUN_CREDENTIAL_MALFORMED");
+  }
   assert.equal(w.c.aiKeepAwaySet({ on: true, uses: ["standing"], reason: "a review", by: "admin" }).ok
     || w.c.aiKeepAwaySet({ on: true, uses: ["standing"], reason: "a review", by: "ann" }).ok, true);
-  assert.equal(w.c.aiRunCredentialMint({ member: "admin", run: "RUN-1", writes: ["airuntick"] }).code, "AI_KEPT_AWAY");
+  const keptAway = w.c.aiRunCredentialMint({ member: "admin", run: "RUN-1", writes: ["airuntick"] });
+  assert.ok(keptAway !== null && keptAway.ok === false);
+  assert.equal(keptAway.code, "AI_KEPT_AWAY");
   assert.equal(w.rows(`SELECT * FROM ai_credentials`).length, 0, "no refusal minted");
   /* control: a member's own run is minted as before */
   assert.equal(w.c.aiKeepAwaySet({ on: false, by: "admin" }).ok || w.c.aiKeepAwaySet({ on: false, by: "ann" }).ok, true);
-  assert.equal(w.c.aiRunCredentialMint({ member: "ann", run: "RUN-A", writes: ["airuntick"] }).ok, true);
+  const annRun = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-A", writes: ["airuntick"] });
+  assert.ok(annRun !== null);
+  assert.equal(annRun.ok, true);
 });
