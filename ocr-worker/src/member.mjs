@@ -270,13 +270,16 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
 
     /* THE FRAME BOUND, checked before anything is allocated — and only once the container has passed, so a page
        too large is refused by its true reason. The rendered frame is judged at its true size (R7.4). */
-    const frame = frameBytesOf(rendered.width, rendered.height);
+    /* a dimension the renderer does not state counts as nothing, as the arithmetic always read it: no frame is refused
+       on it */
+    const width = rendered.width ?? 0, height = rendered.height ?? 0;
+    const frame = frameBytesOf(width, height);
     if (frame > MAX_FRAME_BYTES)
-      return { refusal: frameRefusal(page, rendered.width, rendered.height, frame) };
+      return { refusal: frameRefusal(page, width, height, frame) };
 
     /* R24: a picture the preparation found no text lines in (a blank wall, noise) is not handed to the engine, which
        would read marks out of it: it is answered by the no-text path, nothing boxed. */
-    if (rendered.prepared && rendered.prepared.text_found === false)
+    if ("prepared" in rendered && rendered.prepared && rendered.prepared.text_found === false)
       return { refusal: { ok: false, reason: "NOTHING_TRANSCRIBED", detail: REFUSALS.NOTHING_TRANSCRIBED, page,
                boxes: 0, blank: 0, unanchored: 0,
                why: localize("ocr-worker.member.the_picture_has_no_lines_of_text", "no line of text was found in this picture, so it was not given to the engine to read; there is nothing here this record could anchor.") } };
@@ -294,8 +297,8 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
     samples.packed = new Uint8Array(0);   /* released: nothing reads the raster after this */
     const meta = {
       width: samples.width, height: samples.height, frame_bytes: frame, route: rendered.route,
-      upright: rendered.upright, rotate_deg: rendered.rotate_deg ?? null,
-      dpi: rendered.page_geometry ? rendered.page_geometry.dpi : null,
+      upright: rendered.upright, rotate_deg: "rotate_deg" in rendered ? rendered.rotate_deg ?? null : null,
+      dpi: "page_geometry" in rendered && rendered.page_geometry ? rendered.page_geometry.dpi : null,
       pixels_sha256: rendered.pixels_sha256 || null,
       turned_deg: rendered.turned_deg ?? 0,   /* what the renderer says it did (pdf-pixels R48), never what it was asked */
     };

@@ -50,7 +50,7 @@ if (!member) throw new Error("ocr-worker declares no fleet-member.json — it ca
 const bundle = member.bundle;
 if (!bundle) throw new Error("ocr-worker/fleet-member.json declares no `bundle` block");
 
-const { built, manifest } = await writeMember(member);
+const { built, manifest } = await writeMember({ ...member, bundle });
 console.log(`ocr-worker: built ${bundle.outfile}`
   + ` — ${built.bytes.length} B, sha256 ${built.sha256}`);
 console.log(`ocr-worker: wrote ${bundle.manifest}`

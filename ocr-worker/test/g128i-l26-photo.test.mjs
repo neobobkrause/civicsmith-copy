@@ -18,7 +18,9 @@ import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate } from "../../bio-plane/test/imggen.mjs";
 import TRUTH from "./fixtures/page-words.json" with { type: "json" };
 /** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
-/** @import { CaptureSource, WireRegion } from '../src/contract.mjs' */
+/** @import { WireRegion } from '../src/contract.mjs' */
+/** @import { PageSource } from '../../pdf-worker/src/pagepixels.mjs' */
+/** @import { PictureOptions } from '../../pdf-worker/src/picturepixels.mjs' */
 /** A page's degradation as imggen takes it (its `degrade` recipe), as this suite writes it.
  *  @typedef {{ tilt?: number, turn?: number, shade?: number, contrast?: boolean, noise?: number, invert?: boolean }} Degrade */
 
@@ -34,7 +36,7 @@ const modelBytes = readFileSync(MODEL);
 const engine = { name: "tesseract-wasm", version: "0.11.0", model: "tessdata_fast/eng", check: () => null,
   transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: /** @param {object} info @param {(instance: object, module: object) => void} receive */ (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
 /** @param {typeof renderPictureToPixels} render */
-const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page */ async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
+const viaBytes = (render) => /** @param {Uint8Array | ArrayBuffer | PageSource} input @param {number} page @param {PictureOptions} [opts] */ async (input, page, opts) => render(input instanceof Uint8Array || input instanceof ArrayBuffer ? input : await input.readRange(0, input.size), page, opts);
 const member = makeMember(engine, { renderPicture: viaBytes(renderPictureToPixels) });
 
 /** @param {Uint8Array} bytes */

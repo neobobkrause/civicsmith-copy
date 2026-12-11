@@ -75,7 +75,10 @@ export async function memberRefusal(reason) {
       return await ask(makeMember(engineOf(async () => ({ ok: false, error: "the engine ran out of memory", name: "RangeError" }))), SCAN);
     case "PIXELS_UNREADABLE": /* a renderer that answers a container the member cannot read */
       return await ask(makeMember(engineOf(async () => SEEN()),
-        { render: async () => ({ ok: true, route: "decoded-dct", mediaType: "image/jpeg", bytes: new Uint8Array(4), width: 1, height: 1 }) }), SCAN);
+        { render: async () => ({ ok: true, page: 0, route: "decoded-dct", mediaType: "image/jpeg", bytes: new Uint8Array(4), width: 1, height: 1,
+                                 upright: true, rotate_deg: 0, turned_deg: 0,
+                                 source: { filters: ["DCTDecode"], colorSpace: "DeviceRGB", bitsPerComponent: 8, imageMask: false },
+                                 page_geometry: { mediaBoxPt: null, rotate: 0, dpi: null }, page_marks: { hasTextOps: false, hasVectorOps: false } }) }), SCAN);
     case "UNEXPECTED_FAILURE":
       return await ask(makeMember(engineOf(async () => SEEN()), { render: async () => { throw new Error("the renderer threw"); } }), SCAN);
     default:
