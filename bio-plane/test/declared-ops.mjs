@@ -10,15 +10,29 @@ const SOURCE = /\.(mjs|js)$/;
 const EXPORT_LINE = /^export const DECLARED_OPS\b/m;
 
 /**
- * One op's declaration, as this file reads it: the fields it accepts, and those it requires (an entry that is a list
- * is a choice: any one of them).
- * @typedef {Object} OpDeclaration
- * @property {{accepts?: string[], requires?: (string | string[])[]}} [fields]
+ * One op's declaration, as `declaredOpHolds` reads it: the fields it accepts, and those it requires (an entry that is a
+ * list is a choice: any one of them). Only read: frozen and read-only lists are taken as they are.
+ * @typedef {{readonly fields?: {readonly accepts?: readonly string[], readonly requires?: readonly (string | readonly string[])[]}}} OpDeclaration
  */
-/** @typedef {{[op: string]: OpDeclaration}} DeclaredOps one module's `DECLARED_OPS` */
+/**
+ * The body fields an owner's row declares (R16, R17): those it accepts, and those it requires (a list is a choice).
+ * @typedef {{readonly accepts: readonly string[], readonly requires: readonly (string | readonly string[])[]}} DeclaredFields
+ */
+/**
+ * One owner's row for one op, as the owners write it in `DECLARED_OPS` and op-declarations' `registerDeclaredOps` takes
+ * it: its classes (`null` marks a public op), whether it writes, and what it may further name. Handed on as imported,
+ * never read here but for its fields.
+ * @typedef {{readonly classes: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating: boolean,
+ *   readonly stamps?: readonly string[], readonly needs?: string | null, readonly fields?: DeclaredFields}} DeclaredRow
+ */
+/** @typedef {{readonly [op: string]: DeclaredRow}} DeclaredOps one module's `DECLARED_OPS` */
 /** @typedef {[string, DeclaredOps]} DeclaredPair an owner's module id and its `DECLARED_OPS` */
 /** @typedef {(pairs: DeclaredPair[]) => unknown} Registration a registration function; it may answer a promise */
-/** @typedef {{[field: string]: unknown}} OpFields the fields one call sends */
+/** @typedef {string | number | boolean | null | OpList | OpRecord} OpValue a value as JSON carries it through the door */
+/** @typedef {OpValue[]} OpList */
+/** @typedef {{[key: string]: OpValue}} OpRecord */
+/** @typedef {{[field: string]: OpValue}} OpFields the fields one call sends, as JSON carries them through the door */
+/** @typedef {{[field: string]: OpValue}} OpResponseRead a `Response` an op answered, read as `{status, ...body}` */
 /**
  * A `Response` as normalize reads it.
  * @typedef {Object} ResponseLike
@@ -42,17 +56,18 @@ function isResponse(answer) {
 
 /**
  * A `Response` read as `{status, ...body}`; any other answer as it is.
- * @param {unknown} answer
- * @returns {Promise<unknown>}
+ * @template A
+ * @param {A} answer
+ * @returns {Promise<A | OpResponseRead>}
  */
 async function normalize(answer) {
   if (!isResponse(answer)) return answer;
   const text = await answer.clone().text();
-  /** @type {unknown} */
+  /** @type {OpValue} the body as JSON writes it; a body that is not JSON is its text */
   let body;
-  try { body = JSON.parse(text); } catch { body = { body: text }; }
+  try { body = /** @type {OpValue} */ (JSON.parse(text)); } catch { body = { body: text }; }
   const read = body;
-  return { status: answer.status, ...(read && typeof read === "object" ? read : { body: read }) };
+  return { status: answer.status, ...(read && typeof read === "object" ? Object.fromEntries(Object.entries(read)) : { body: read }) };
 }
 
 const escapeRegExp = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -72,42 +87,56 @@ function defaultRefusedNaming(answer, field) {
 }
 
 /**
- * @param {string | string[]} entry
+ * A `requires` entry as the list of its choices: a name is a list of one.
+ * @param {string | readonly string[]} entry
  * @returns {string[]}
  */
-const asList = (entry) => (Array.isArray(entry) ? entry : [entry]);
+const asList = (entry) => [entry].flat();
+
+/** Whether a value is a list (`Array.isArray`), answered as a plain truth so that it narrows no kind. @param {unknown} x @returns {boolean} */
+const isList = (x) => Array.isArray(x);
 
 /**
+ * What `declaredOpHolds` takes. `A` is what `call` answers; each answer is handed to `refusedNaming` and `same` as it
+ * was answered, save a `Response`, which is handed read as `{status, ...body}` (`OpResponseRead`). `V` is what `values`
+ * gives a field; `call` is handed each field as given there, or its sample text.
+ * @template A
+ * @template V
  * @typedef {Object} OpHoldsArgs
  * @property {string} op the op's name
  * @property {OpDeclaration | null} [declaration] one `DECLARED_OPS[op]`
- * @property {(fields: OpFields) => unknown} call runs the op as the door runs it; it may answer a promise
- * @property {(answer: unknown, field: string) => unknown} [refusedNaming] true (or a promise of true) when the answer
- *   is a refusal naming the field; absent is a `code` or `detail` that has it as a whole word
- * @property {OpFields} [values] the value to send for a field; absent is `sample-<field>`
- * @property {string[]} [outside] the fields probed as outside the declaration; absent is `undeclared_field_<op>`
- * @property {(x: unknown, y: unknown) => unknown} [same] whether two answers are the same; absent compares their JSON
+ * @property {(fields: {[field: string]: V | string}) => A | Promise<A>} call runs the op as the door runs it; it may
+ *   answer a promise
+ * @property {(answer: A | OpResponseRead, field: string) => unknown} [refusedNaming] true (or a promise of true) when
+ *   the answer is a refusal naming the field; absent is a `code` or `detail` that has it as a whole word
+ * @property {{readonly [field: string]: V}} [values] the value to send for a field; absent is `sample-<field>`
+ * @property {readonly string[]} [outside] the fields probed as outside the declaration; absent is `undeclared_field_<op>`
+ * @property {(x: A | OpResponseRead, y: A | OpResponseRead) => unknown} [same] whether two answers are the same; absent
+ *   compares their JSON
  */
 /** Holds `declaration` (one `DECLARED_OPS[op]`) true against the op that `call(fields)` runs as the door runs it.
  *  Rejects with an Error naming the op and the field at the first breach.
- * @param {OpHoldsArgs} args
+ * @template A
+ * @template V
+ * @param {OpHoldsArgs<A, V>} args
  * @returns {Promise<void>}
  */
 export async function declaredOpHolds({ op, declaration, call, refusedNaming = defaultRefusedNaming, values = {}, outside, same }) {
   const accepts = declaration?.fields?.accepts;
   const requires = declaration?.fields?.requires;
-  if (!Array.isArray(accepts) || !Array.isArray(requires)) {
+  if (accepts === undefined || requires === undefined || !isList(accepts) || !isList(requires)) {
     throw new Error(`declared op "${op}": the declaration has no fields.accepts and fields.requires arrays`);
   }
-  const sample = (/** @type {string} */ field) => (field in values ? values[field] : `sample-${field}`);
-  const run = async (/** @type {OpFields} */ fields) => normalize(await call(fields));
+  /* a field `values` holds is given as it holds it (`in`, as it has always read them): a `V`, which the index's `| undefined` does not take from it */
+  const sample = (/** @type {string} */ field) => (field in values ? /** @type {V} */ (values[field]) : `sample-${field}`);
+  const run = async (/** @type {{[field: string]: V | string}} */ fields) => normalize(await call(fields));
   /**
    * @param {string[]} fields
-   * @returns {[string, unknown][]}
+   * @returns {[string, V | string][]}
    */
   const names = (fields) => fields.map((f) => [f, sample(f)]);
-  const refuses = async (/** @type {unknown} */ answer, /** @type {string} */ field) => (await refusedNaming(answer, field)) === true;
-  const equal = same ?? ((/** @type {unknown} */ x, /** @type {unknown} */ y) => JSON.stringify(x) === JSON.stringify(y));
+  const refuses = async (/** @type {A | OpResponseRead} */ answer, /** @type {string} */ field) => (await refusedNaming(answer, field)) === true;
+  const equal = same ?? ((/** @type {A | OpResponseRead} */ x, /** @type {A | OpResponseRead} */ y) => JSON.stringify(x) === JSON.stringify(y));
 
   const base = Object.fromEntries(names(requires.map((r) => String(asList(r)[0]))));
   const declared = [...new Set([...accepts, ...requires.flatMap(asList)])];
@@ -193,7 +222,7 @@ async function pairsOf(root) {
  * @returns {Promise<DeclaredOpsFound>}
  */
 export async function declaredOpsOf(root) {
-  /** @type {DeclaredOps} */
+  /** @type {{[op: string]: DeclaredRow}} */
   const ops = {};
   /** @type {{[op: string]: string}} */
   const owners = {};

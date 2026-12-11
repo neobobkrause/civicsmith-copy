@@ -1,7 +1,7 @@
 /* test-support R18: the preload that gives node:sqlite the platform's single-value limit
  * (bio-plane/test/platform-sqlite.mjs). Each check runs in a child, `node --import <preload> --test <fixture>`,
  * so the claim "node --test hands --import to each test file's process" is itself asserted. */
-import { SANDBOX } from "../../sandbox.mjs";
+import { SANDBOX, runWithPlatformSqlite } from "../../sandbox.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -149,4 +149,21 @@ test("R18 without the preload the same fixture is not refused (the gap the prelo
   const r = runFixture("without", HEAD + `
 test("without", () => { assert.equal(fresh().prepare("select ? v").get("x".repeat(2_252_800)).v.length, 2_252_800); });`, { argv: [] });
   assert.equal(r.status, 0, r.out);
+});
+
+test("R18 runWithPlatformSqlite starts a test's own program with the preload loaded first, its flags before the program and its settings added: a value over the limit is refused there, one at it is kept; a failing program throws", () => {
+  const program = join(FIXTURE_DIR, "starter-child.mjs");
+  writeFileSync(program, [
+    'import { DatabaseSync } from "node:sqlite";',
+    'const db = new DatabaseSync(":memory:"); db.exec("CREATE TABLE t (v TEXT)");',
+    'const ins = db.prepare("INSERT INTO t VALUES (?)");',
+    'let over = "kept"; try { ins.run("x".repeat(2_098_177)); } catch (e) { over = String(e instanceof Error ? e.message : e); }',
+    'ins.run("x".repeat(2_098_176));',
+    'console.log(JSON.stringify({ over, gc: typeof globalThis.gc, setting: process.env.STARTER_SETTING ?? null }));',
+  ].join("\n"));
+  const out = runWithPlatformSqlite(program, { flags: ["--expose-gc"], env: { STARTER_SETTING: "on" } });
+  assert.deepEqual(JSON.parse(String(out.trim().split("\n").at(-1))), { over: "string or blob too big", gc: "function", setting: "on" });
+  const failing = join(FIXTURE_DIR, "starter-fails.mjs");
+  writeFileSync(failing, "process.exit(3);\n");
+  assert.throws(() => runWithPlatformSqlite(failing), (/** @type {unknown} */ e) => e instanceof Error && "status" in e && e.status === 3);
 });
