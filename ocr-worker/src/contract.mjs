@@ -61,6 +61,164 @@ import { boundOf } from "../../bio-plane/src/read-bounds.mjs";
  * @property {number} height
  */
 
+/* ===================================================================== *
+ * THE ANSWER OF POST /transcribe, AS IT ARRIVES (R4-R10, R23-R29), and
+ * `readTranscribeAnswer`, the one reader of it. A caller reads this
+ * member's JSON through the reader, never by its own guesses at a shape.
+ * ===================================================================== */
+/** A value JSON carries: what a renderer's or a reader's own detail is on the wire, handed on as it was given.
+ *  @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
+/** @typedef {JsonValue[]} JsonList */
+/** @typedef {{ [key: string]: JsonValue }} JsonRecord */
+/** R9 · A region's rectangle: left, top, right, bottom, in pixels of the frame read.
+ *  @typedef {[number, number, number, number]} Rect */
+/** R9, R17 · A region's confidence: the engine's own number, or the STATED string `none`.
+ *  @typedef {{ value: number, basis: "engine" } | "none"} RegionConfidence */
+/**
+ * R25 · How much of its text the engine rated as read.
+ * @typedef {Object} Legibility
+ * @property {number} words
+ * @property {number} confident_words
+ * @property {number} share
+ * @bound share: 0 to 1
+ */
+/**
+ * R8, R26 · What the renderer said of the frame the engine read.
+ * @typedef {Object} FrameMeta
+ * @property {number} width
+ * @property {number} height
+ * @property {number} frame_bytes
+ * @property {string} route
+ * @property {boolean} upright
+ * @property {number | null} rotate_deg the page's own turn; null for a picture
+ * @property {{ x: number, y: number } | null} dpi null for a picture
+ * @property {string | null} pixels_sha256
+ * @property {number} turned_deg what the renderer says it turned (R26)
+ */
+/**
+ * R9 · The frame image a region's source names (members as `FrameMeta`'s).
+ * @typedef {Object} RegionImage
+ * @property {number} width
+ * @property {number} height
+ * @property {string} route
+ * @property {boolean} upright
+ * @property {number | null} rotate_deg
+ * @property {string | null} pixels_sha256
+ */
+/**
+ * R9 · Where a region was read.
+ * @typedef {Object} RegionSource
+ * @property {"pdf-page"} kind
+ * @property {string} ref
+ * @property {number} page
+ * @property {Rect} rect
+ * @property {"image-px"} space
+ * @property {RegionImage} image
+ */
+/**
+ * R9 · One line read.
+ * @typedef {Object} WireRegion
+ * @property {string} text
+ * @property {RegionSource} source
+ * @property {RegionConfidence} confidence
+ */
+/**
+ * @typedef {Object} WirePage
+ * @property {number} page
+ * @property {WireRegion[]} regions
+ */
+/**
+ * R8 · The answer for a page read.
+ * @typedef {Object} WireReading
+ * @property {true} ok
+ * @property {string} engine
+ * @property {string} version
+ * @property {string} model
+ * @property {string} cap
+ * @property {string} measured_by
+ * @property {number | null} confidence_floor
+ * @property {WirePage[]} pages
+ * @property {string} grain
+ * @property {number[]} deferred
+ * @property {FrameMeta} image
+ * @property {Legibility} [legibility]
+ * @property {string[]} notes
+ * @bound confidence_floor: 0 to 1
+ * @bound pages: exactly one
+ */
+/**
+ * R7 step 2 · The renderer's refusal: its reason, the sentence for it, and its whole answer as it gave it.
+ * @typedef {Object} RenderRefusal
+ * @property {string} reason
+ * @property {string | null} why
+ * @property {JsonRecord} detail
+ */
+/**
+ * R7, R23, R25, R28 · A page this member did not read, and why: a STATED refusal. Each member past `detail` is present
+ * only on the refusals that state it.
+ * @typedef {Object} Refusal
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {number | null} [page]
+ * @property {string} [why]
+ * @property {string[]} [notes]
+ * @property {string} [stage] R28
+ * @property {string} [error_name] R28
+ * @property {string} [error] R28
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [frame_bytes]
+ * @property {number} [bound_bytes]
+ * @property {number} [boxes]
+ * @property {number} [blank]
+ * @property {number} [unanchored]
+ * @property {number} [page_count]
+ * @property {Legibility} [legibility]
+ * @property {string} [engine_error]
+ * @property {string} [engine_error_name]
+ * @property {JsonRecord} [png] the PNG reader's refusal, as it gave it
+ * @property {string} [route]
+ * @property {string} [mediaType]
+ * @property {RenderRefusal | null} [render]
+ */
+/**
+ * R7 · The answer for a page not read: the page's refusal, and the pages deferred (R6).
+ * @typedef {Object} WireRefusal
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {number | null} page
+ * @property {string} [stage]
+ * @property {string} [error_name]
+ * @property {number[]} deferred
+ * @property {string[]} notes
+ * @property {Refusal} refusal
+ */
+/**
+ * R4 · A request that names no page this member can take.
+ * @typedef {Object} BadPages
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ */
+/**
+ * R1-R5, R29 · A request refused whole, before any page: what it names beside its reason.
+ * @typedef {Object} RequestRefusal
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {string} [asked] R3
+ * @property {string[]} [namespaces] R3
+ * @property {string} [capture_sha] R5
+ * @property {string} [store] R5
+ * @property {string} [value] R29
+ */
+/**
+ * The answer of POST /transcribe, as `readTranscribeAnswer` reads it.
+ * @typedef {WireReading | WireRefusal | RequestRefusal} TranscribeAnswer
+ */
+
 export const CAP = "C";
 
 /** Where that letter's measurement lives. A free string a HUMAN follows — the
@@ -273,4 +431,223 @@ async function pictureDims({ readRange }) {
  *  @returns {CaptureSource} */
 export function sourceOfBytes(bytes) {
   return { size: bytes.length, readRange: async (offset, length) => bytes.subarray(offset, offset + length) };
+}
+
+/* ===================================================================== *
+ * THE READER OF THE ANSWER. A caller hands it what it parsed from this
+ * member's POST /transcribe answer; it hands back the answer as one of the
+ * three kinds above, every member checked, or `null` when the value is not
+ * an answer this member gives. It adds nothing and drops nothing a kind
+ * states: a member a kind does not state is not read.
+ * ===================================================================== */
+
+/** A JSON object, its members still to be judged one by one.
+ *  @typedef {{ readonly [key: string]: unknown }} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @template T @param {unknown} v @param {(x: unknown) => T | undefined} one @returns {T[] | undefined} */
+function listOf(v, one) {
+  if (!isList(v)) return undefined;
+  /** @type {T[]} */
+  const out = [];
+  for (const x of v) {
+    const got = one(x);
+    if (got === undefined) return undefined;
+    out.push(got);
+  }
+  return out;
+}
+/** @param {unknown} v @returns {string | undefined} */
+const textOf = (v) => (typeof v === "string" ? v : undefined);
+/** A finite number. @param {unknown} v @returns {number | undefined} */
+const numOf = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** A whole number. @param {unknown} v @returns {number | undefined} */
+const wholeOf = (v) => (typeof v === "number" && Number.isInteger(v) ? v : undefined);
+/** @param {unknown} v @returns {number | null | undefined} */
+const numOrNull = (v) => (v === null ? null : numOf(v));
+/** @param {unknown} v @returns {string | null | undefined} */
+const textOrNull = (v) => (v === null ? null : textOf(v));
+
+/** @param {unknown} v @returns {JsonValue | undefined} */
+function jsonOf(v) {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (isList(v)) return listOf(v, jsonOf);
+  return jsonRecordOf(v);
+}
+/** @param {unknown} v @returns {JsonRecord | undefined} */
+function jsonRecordOf(v) {
+  if (!isFields(v)) return undefined;
+  /** @type {JsonRecord} */
+  const out = {};
+  for (const [k, x] of Object.entries(v)) {
+    const got = jsonOf(x);
+    if (got === undefined) return undefined;
+    out[k] = got;
+  }
+  return out;
+}
+
+/** @param {unknown} v @returns {Legibility | undefined} */
+function legibilityOf(v) {
+  if (!isFields(v)) return undefined;
+  const words = wholeOf(v.words), confident_words = wholeOf(v.confident_words), share = numOf(v.share);
+  return words === undefined || confident_words === undefined || share === undefined ? undefined : { words, confident_words, share };
+}
+/** @param {unknown} v @returns {Rect | undefined} */
+function rectOf(v) {
+  if (!isList(v) || v.length !== 4) return undefined;
+  const a = numOf(v[0]), b = numOf(v[1]), c = numOf(v[2]), d = numOf(v[3]);
+  return a === undefined || b === undefined || c === undefined || d === undefined ? undefined : [a, b, c, d];
+}
+/** @param {unknown} v @returns {boolean | undefined} */
+const flagOf = (v) => (typeof v === "boolean" ? v : undefined);
+/** @param {unknown} v @returns {RegionImage | undefined} */
+function regionImageOf(v) {
+  if (!isFields(v)) return undefined;
+  const width = numOf(v.width), height = numOf(v.height), route = textOf(v.route), upright = flagOf(v.upright);
+  const rotate_deg = numOrNull(v.rotate_deg), pixels_sha256 = textOrNull(v.pixels_sha256);
+  if (width === undefined || height === undefined || route === undefined || upright === undefined || rotate_deg === undefined
+      || pixels_sha256 === undefined) return undefined;
+  return { width, height, route, upright, rotate_deg, pixels_sha256 };
+}
+/** @param {unknown} v @returns {{ x: number, y: number } | null | undefined} */
+function dpiOf(v) {
+  if (v === null) return null;
+  if (!isFields(v)) return undefined;
+  const x = numOf(v.x), y = numOf(v.y);
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
+/** @param {unknown} v @returns {FrameMeta | undefined} */
+function frameMetaOf(v) {
+  const image = regionImageOf(v);
+  if (!image || !isFields(v)) return undefined;
+  const frame_bytes = numOf(v.frame_bytes), turned_deg = numOf(v.turned_deg), dpi = dpiOf(v.dpi);
+  if (frame_bytes === undefined || turned_deg === undefined || dpi === undefined) return undefined;
+  return { width: image.width, height: image.height, frame_bytes, route: image.route, upright: image.upright,
+           rotate_deg: image.rotate_deg, dpi, pixels_sha256: image.pixels_sha256, turned_deg };
+}
+/** @param {unknown} v @returns {RegionConfidence | undefined} */
+function confidenceOf(v) {
+  if (v === "none") return "none";
+  if (!isFields(v) || v.basis !== "engine") return undefined;
+  const value = numOf(v.value);
+  return value === undefined ? undefined : { value, basis: "engine" };
+}
+/** @param {unknown} v @returns {WireRegion | undefined} */
+function regionOf(v) {
+  if (!isFields(v)) return undefined;
+  const text = textOf(v.text), s = v.source, confidence = confidenceOf(v.confidence);
+  if (text === undefined || !confidence || !isFields(s) || s.kind !== "pdf-page" || s.space !== "image-px") return undefined;
+  const ref = textOf(s.ref), page = wholeOf(s.page), rect = rectOf(s.rect), image = regionImageOf(s.image);
+  if (ref === undefined || page === undefined || !rect || !image) return undefined;
+  return { text, source: { kind: "pdf-page", ref, page, rect, space: "image-px", image }, confidence };
+}
+/** @param {unknown} v @returns {WirePage | undefined} */
+function pageOf(v) {
+  if (!isFields(v)) return undefined;
+  const page = wholeOf(v.page), regions = listOf(v.regions, regionOf);
+  return page === undefined || !regions ? undefined : { page, regions };
+}
+
+/** The members of a refusal that are text, and those that are numbers.
+ *  @type {ReadonlyArray<"why" | "stage" | "error_name" | "error" | "engine_error" | "engine_error_name" | "route" | "mediaType">} */
+const REFUSAL_TEXTS = ["why", "stage", "error_name", "error", "engine_error", "engine_error_name", "route", "mediaType"];
+/** @type {ReadonlyArray<"width" | "height" | "frame_bytes" | "bound_bytes" | "boxes" | "blank" | "unanchored" | "page_count">} */
+const REFUSAL_NUMBERS = ["width", "height", "frame_bytes", "bound_bytes", "boxes", "blank", "unanchored", "page_count"];
+/** The members of a request's refusal that are text (R3, R5, R29).
+ *  @type {ReadonlyArray<"asked" | "capture_sha" | "store" | "value">} */
+const REQUEST_TEXTS = ["asked", "capture_sha", "store", "value"];
+
+/** A refusal's reason and its sentence, both text, or `undefined`.
+ *  @param {Fields} v @returns {{ reason: string, detail: string } | undefined} */
+function reasonOf(v) {
+  if (v.ok !== false) return undefined;
+  const reason = textOf(v.reason), detail = textOf(v.detail);
+  return reason === undefined || detail === undefined ? undefined : { reason, detail };
+}
+/** @param {unknown} v @returns {RenderRefusal | null | undefined} */
+function renderOf(v) {
+  if (v === null) return null;
+  if (!isFields(v)) return undefined;
+  const reason = textOf(v.reason), why = textOrNull(v.why), detail = jsonRecordOf(v.detail);
+  return reason === undefined || why === undefined || !detail ? undefined : { reason, why, detail };
+}
+
+/** A page's refusal: its reason, and each member it states beside it that is of its stated kind.
+ *  @param {unknown} v @returns {Refusal | undefined} */
+function refusalOf(v) {
+  if (!isFields(v)) return undefined;
+  const head = reasonOf(v);
+  if (!head) return undefined;
+  /** @type {Refusal} */
+  const out = { ok: false, reason: head.reason, detail: head.detail };
+  const page = numOrNull(v.page);
+  if (page !== undefined) out.page = page;
+  for (const k of REFUSAL_TEXTS) {
+    const x = textOf(v[k]);
+    if (x !== undefined) out[k] = x;
+  }
+  for (const k of REFUSAL_NUMBERS) {
+    const x = numOf(v[k]);
+    if (x !== undefined) out[k] = x;
+  }
+  const notes = listOf(v.notes, textOf);
+  if (notes) out.notes = notes;
+  const legibility = legibilityOf(v.legibility);
+  if (legibility) out.legibility = legibility;
+  const png = jsonRecordOf(v.png);
+  if (png) out.png = png;
+  const render = renderOf(v.render);
+  if (render !== undefined) out.render = render;
+  return out;
+}
+
+/** @param {Fields} v @returns {WireReading | null} */
+function readingOf(v) {
+  const engine = textOf(v.engine), version = textOf(v.version), model = textOf(v.model), cap = textOf(v.cap);
+  const measured_by = textOf(v.measured_by), grain = textOf(v.grain), confidence_floor = numOrNull(v.confidence_floor);
+  const pages = listOf(v.pages, pageOf), deferred = listOf(v.deferred, wholeOf), notes = listOf(v.notes, textOf);
+  const image = frameMetaOf(v.image);
+  if (engine === undefined || version === undefined || model === undefined || cap === undefined || measured_by === undefined
+      || grain === undefined || confidence_floor === undefined || !pages || !deferred || !notes || !image) return null;
+  /** @type {WireReading} */
+  const out = { ok: true, engine, version, model, cap, measured_by, confidence_floor, pages, grain, deferred, image, notes };
+  if (v.legibility !== undefined) {
+    const legibility = legibilityOf(v.legibility);
+    if (!legibility) return null;
+    out.legibility = legibility;
+  }
+  return out;
+}
+
+/** R1-R10, R23-R29 · This member's answer to POST /transcribe, read from what the caller parsed of it: a reading, a page's
+ *  refusal or a request's, every member it states checked; `null` for anything this member does not answer.
+ *  @param {unknown} value what the caller's JSON parse of the answer gave
+ *  @returns {TranscribeAnswer | null} */
+export function readTranscribeAnswer(value) {
+  if (!isFields(value)) return null;
+  if (value.ok === true) return readingOf(value);
+  const head = reasonOf(value);
+  if (!head) return null;
+  if (value.refusal === undefined) {
+    /** @type {RequestRefusal} */
+    const out = { ok: false, reason: head.reason, detail: head.detail };
+    for (const k of REQUEST_TEXTS) {
+      const x = textOf(value[k]);
+      if (x !== undefined) out[k] = x;
+    }
+    const namespaces = listOf(value.namespaces, textOf);
+    if (namespaces) out.namespaces = namespaces;
+    return out;
+  }
+  const refusal = refusalOf(value.refusal);
+  const page = numOrNull(value.page), deferred = listOf(value.deferred, wholeOf), notes = listOf(value.notes, textOf);
+  if (!refusal || page === undefined || !deferred || !notes) return null;
+  /** @type {WireRefusal} */
+  const out = { ok: false, reason: head.reason, detail: head.detail, page, deferred, notes, refusal };
+  const stage = textOf(value.stage), error_name = textOf(value.error_name);
+  if (stage !== undefined) out.stage = stage;
+  if (error_name !== undefined) out.error_name = error_name;
+  return out;
 }

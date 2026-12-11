@@ -38,15 +38,18 @@ import { PNG_REFUSALS, pngToSamples, samplesToRgba } from "../src/pngsamples.mjs
 import { createOCREngine as srcCreate } from "../src/tesslib.mjs";
 import { readFrame } from "../src/frame.mjs";
 import { generate } from "../../bio-plane/test/imggen.mjs";
-import { renderPageToPixels } from "../../pdf-worker/src/pagepixels.mjs";
+import { renderPageToPixels, REFUSALS as PIXEL_REFUSALS } from "../../pdf-worker/src/pagepixels.mjs";
 import { renderPictureToPixels as realRenderPicture } from "../../pdf-worker/src/picturepixels.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { checkAnchor, checkConfidence } from "../../bio-plane/src/textchain.mjs";
 import { BASIS_GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 import { discoverMembers, verifyStatic } from "../../bio-plane/scripts/fleet-bundle.mjs";
-/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, WireReading, WirePage, FrameMeta, Legibility, EngineRead, EngineRegion } from '../src/member.mjs' */
+/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, EngineRead, EngineRegion, PageRenderer, PictureRenderer } from '../src/member.mjs' */
+/** @import { WireReading, WirePage, FrameMeta, Legibility } from '../src/contract.mjs' */
 /** @import { PngRefusal } from '../src/pngsamples.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
+/** @import { PageRendered, PageSource, Refusal, RefusalReason } from '../../pdf-worker/src/pagepixels.mjs' */
+/** @import { PictureRendered, PictureOptions } from '../../pdf-worker/src/picturepixels.mjs' */
 /** @import { FrameRead, FrameOptions, FrameRegion, FrameWord, FrameOrientation } from '../src/frame.mjs' */
 /** @import { OcrWorkerDef, OcrModule } from './memberworker.mjs' */
 /** A page's degradation as imggen takes it (its `degrade` recipe), as this suite writes it.
@@ -237,10 +240,11 @@ const turnRgba = ({ rgba, width: w, height: h }, deg) => {
 /** pdf-pixels R47 (job 14, unmerged when this was written) as a minimal local implementation: a renderer that takes a source
  *  `{size, readRange}` in place of bytes, over a renderer that takes the bytes. It reads the whole object, so it proves the
  *  member's logic over the real renderer, not R47; the seam test (A24) is the real renderers asked a source.
- *  @template T
- *  @param {(bytes: Uint8Array, page: number, opts?: RenderOpts) => Promise<T>} render */
-const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page @param {RenderOpts} [opts] */
-  async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
+ *  @template T @template O
+ *  @param {(bytes: Uint8Array, page: number, opts?: O) => Promise<T>} render
+ *  @returns {(input: RenderInput, page: number, opts?: O) => Promise<T>} */
+const viaBytes = (render) => async (input, page, opts) =>
+  render(input instanceof Uint8Array ? input : input instanceof ArrayBuffer ? new Uint8Array(input) : await input.readRange(0, input.size), page, opts);
 
 /** THE REAL ENGINE, as the committed source drives it: `frame.mjs`'s reading over `tesslib.mjs` and the committed core and
  *  model, compiled here as the platform compiles them at upload. `reads` counts the frames it was given. */
@@ -304,45 +308,62 @@ function stubEngine({ regions = [], check = null, frame = null, boxCount, words,
 }
 // fixtures-own: harness a spy on the renderer seam of this member's own makeMember; the answers it serves are pdf-pixels' published fixture (RENDERED, pixelRefusal)
 /**
- * What the member hands a renderer: the capture's bytes or a source of them. A stand-in reads `length` of the one and
- * `size` of the other.
- * @typedef {(Uint8Array | CaptureSource) & Readonly<{ length?: number, size?: number }>} RenderInput
+ * What a renderer is handed, as pdf-pixels states it: the capture's bytes or a source of them (R47). A stand-in reads
+ * `length` of the one and `size` of the other.
+ * @typedef {Uint8Array | ArrayBuffer | PageSource} RenderInput
  */
-/** The page renderer as `makeMember` states it (pdf-pixels' `renderPageToPixels`).
- *  @typedef {typeof renderPageToPixels} PageRenderer */
-/** The picture renderer as `makeMember` states it (pdf-pixels' `renderPictureToPixels`).
- *  @typedef {typeof realRenderPicture} PictureRenderer */
 /** One call a stand-in renderer recorded: the page, the options and the capture's length.
  *  @typedef {{ page: number, opts: RenderOpts | undefined, bytes: number | undefined }} RenderCall */
 /** A stand-in page renderer and a stand-in picture renderer, each with the calls it recorded.
  *  @typedef {PageRenderer & { calls: RenderCall[] }} PageStub
  *  @typedef {PictureRenderer & { calls: RenderCall[] }} PictureStub */
-/**
- * A stand-in renderer's own answer, where the test writes one out (a refusal, or nothing).
- * @typedef {{ ok: boolean, reason?: string, why?: unknown, pageCount?: number, imageCount?: number, bound_name?: string }} StubAnswer
- */
 /** A stand-in renderer's answer as a function of the call.
  *  @template A
  *  @typedef {(page: number, opts: RenderOpts | undefined, bytes: RenderInput) => A | Promise<A>} StubAnswerOf */
 /** A stand-in renderer answering `A`, with every call it recorded.
  *  @template A
  *  @typedef {((bytes: RenderInput, page: number, opts?: RenderOpts) => Promise<A>) & { calls: RenderCall[] }} StubRender */
-/** A stand-in renderer answering `answer` (a function of the page, or a value), recording every call.
- *  @template {StubAnswer | null} A
- *  @param {A | StubAnswerOf<A>} answer @returns {StubRender<A>} */
+/** A stand-in renderer answering `answer` (a function of the call), recording every call.
+ *  @template A
+ *  @param {StubAnswerOf<A>} answer @returns {StubRender<A>} */
 function stubRender(answer) {
   /** @param {RenderInput} bytes @param {number} page @param {RenderOpts} [opts] */
-  const r = async (bytes, page, opts) => { r.calls.push({ page, opts, bytes: bytes.length ?? bytes.size });
-    return typeof answer === "function" ? answer(page, opts, bytes) : answer; };
+  const r = async (bytes, page, opts) => {
+    r.calls.push({ page, opts, bytes: bytes instanceof Uint8Array ? bytes.length : bytes instanceof ArrayBuffer ? undefined : bytes.size });
+    return answer(page, opts, bytes); };
   r.calls = /** @type {RenderCall[]} */ ([]);
   return r;
 }
+/** Any answer a stand-in renderer may give: pdf-pixels' own kinds, or a value outside them that the member must judge
+ *  itself (R7.2, R28).
+ *  @typedef {Readonly<{ ok: boolean, [member: string]: unknown }> | null} AnyRenderAnswer */
+/** A stand-in page renderer (pdf-pixels' `renderPageToPixels`), answering `answer` (a function of the call, or a value).
+ *  @param {AnyRenderAnswer | StubAnswerOf<AnyRenderAnswer>} answer @returns {PageStub} */
+const stubPage = (answer) => stubRender(typeof answer === "function" ? answer : () => answer);
+/** A stand-in picture renderer (pdf-pixels' `renderPictureToPixels`), answering `answer` (a function of the call, or a value).
+ *  @param {AnyRenderAnswer | StubAnswerOf<AnyRenderAnswer>} answer @returns {PictureStub} */
+const stubPicture = (answer) => stubRender(typeof answer === "function" ? answer : () => answer);
+/** pdf-pixels' refusal for `reason` as its renderers state one: the reason, its own text, and the evidence.
+ *  @param {RefusalReason} reason @param {Readonly<Record<string, unknown>>} [detail] @returns {Refusal} */
+const pixelRefused = (reason, detail = {}) => ({ ok: false, reason, why: PIXEL_REFUSALS[reason], ...detail });
 /* pdf-pixels' real answer for a rendered page (its published fixture), the frame and the digest being the case's own */
-const RENDERED = await renderedPage("pdf");
-/** @param {Uint8Array | bigint} bytes the frame's bytes as the stand-in answers them (R28 answers a bigint)
- *  @param {number} width @param {number} height @param {object} [extra] */
+const RENDERED_ANSWER = await renderedPage("pdf");
+if (!RENDERED_ANSWER.ok || !("page_geometry" in RENDERED_ANSWER)) throw new TypeError("pdf-pixels' published rendered page is not a rendered PDF page");
+const RENDERED = RENDERED_ANSWER;
+/** What a case states of a stand-in page answer beyond the fixture's (`prepared` as a picture's answer carries it).
+ *  @typedef {Partial<PageRendered> & { prepared?: PictureRendered["prepared"] }} PageExtra */
+/** @param {Uint8Array} bytes the frame's bytes as the stand-in answers them
+ *  @param {number} width @param {number} height @param {PageExtra} [extra] @returns {PageRendered} */
 const pngPage = (bytes, width, height, extra = {}) => ({
   ...RENDERED, bytes, width, height, pixels_sha256: "f".repeat(64), ...extra });
+/** What a case states of a stand-in picture answer beyond the fixture's (the page's own members as the fixture's page carries them).
+ *  @typedef {Partial<PictureRendered> & { rotate_deg?: number, page_geometry?: undefined }} PictureExtra */
+/** The fixture's rendered page answered as the picture renderer answers (R23): its route, page 0, a PNG, upright, with the
+ *  members a picture's answer states (its orientation as read, not reduced, the source picture's own size).
+ *  @param {Uint8Array} bytes @param {number} width @param {number} height @param {PictureExtra} [extra] @returns {PictureRendered} */
+const pngPicture = (bytes, width, height, extra = {}) => ({
+  ...RENDERED, page: 0, route: "decoded-picture", mediaType: "image/png", upright: true, orientation: 1, reduced_by: 1,
+  source: { format: "png", width, height, comps: 1 }, bytes, width, height, pixels_sha256: "f".repeat(64), ...extra });
 
 /** One entry of a recording bucket's log: `["get", key, range]` for a read, `["touch", name]` for a property touched.
  *  @typedef {[kind: string, name: string, range?: Readonly<{ offset: number, length: number }> | null]} BucketLogEntry */
@@ -431,8 +452,7 @@ async function post(member, env, body, path = "/transcribe") {
     body: typeof body === "string" ? body : JSON.stringify(body) }), env);
   /** @type {number} */
   const status = r.status;
-  /** @type {WireView} */
-  const answer = await r.json();
+  const answer = /** @type {WireView} the member's own answer */ (await r.json());
   const out = { status, body: answer };
   WIRE.push(out.body);
   return out;
@@ -450,8 +470,8 @@ async function post(member, env, body, path = "/transcribe") {
  */
 function world({ engine: givenEngine, render: givenRender, renderPicture: givenPicture, doc = DOC, env = {} } = {}) {
   const engine = givenEngine === undefined ? stubEngine({ regions: [{ text: "a line", rect: [0, 0, 2, 1], confidence: 0.9 }] }) : givenEngine;
-  const render = givenRender === undefined ? stubRender(pngPage(GREY4x3, 4, 3)) : givenRender;
-  const renderPicture = givenPicture === undefined ? stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" })) : givenPicture;
+  const render = givenRender === undefined ? stubPage(pngPage(GREY4x3, 4, 3)) : givenRender;
+  const renderPicture = givenPicture === undefined ? stubPicture(pngPicture(GREY4x3, 4, 3)) : givenPicture;
   const sha = hex(doc);
   const bucket = recordingBucket(new Map([[`scratch/captures/${sha}`, doc], [`bio/captures/${sha}`, doc]]));
   const member = makeMember(engine, { render, renderPicture });
@@ -557,7 +577,7 @@ console.log("\n--- A3 · R4, R6: pages — a non-empty array; ONE page per call,
   t("R6 nothing deferred -> `deferred` is empty and no deferral note is written",
     [one.body.deferred, one.body.notes.some((n) => /ONE PAGE PER INVOCATION/.test(n))], [[], false]);
 
-  const wr = world({ render: stubRender({ ok: false, reason: "NO_SUCH_PAGE", pageCount: 1 }) });
+  const wr = world({ render: stubPage(pixelRefused("NO_SUCH_PAGE", { pageCount: 1 })) });
   const refused = await wr.ask(good({ pages: [7, 3] }));
   t("R6 a refused page still names what it deferred, with the note",
     [refused.body.ok, refused.body.page, refused.body.deferred, refused.body.notes.some((n) => /ONE PAGE PER INVOCATION/.test(n))],
@@ -574,8 +594,7 @@ console.log("\n--- A4 · R5: the binding, the key, and a capture genuinely absen
                 ["CAPTURES.get not a function", { CAPTURES: { get: "yes" } }], ["no env at all", undefined]];
   for (const [label, env] of ENVS) {
     const r = await w.member.fetch(req, env);
-    /** @type {WireView} */
-    const body = await r.json(); WIRE.push(body);
+    const body = /** @type {WireView} the member's own answer */ (await r.json()); WIRE.push(body);
     t(`R5 ${label} -> 503 R2_NOT_CONFIGURED`, [r.status, body.ok, body.reason], [503, false, "R2_NOT_CONFIGURED"]);
   }
   t("R5 and the body was never read", bodyRead, false);
@@ -598,27 +617,34 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
 {
   /* 1 · ENGINE_ABSENT, before any bytes are touched: the renderer is never called. */
   const w1 = world({ engine: stubEngine({ check: "the wasm core did not arrive" }),
-                     render: stubRender({ ok: false, reason: "NOT_A_PDF" }) });
+                     render: stubPage(pixelRefused("NOT_A_PDF")) });
   const r1 = await w1.ask(good());
   t("R7.1 ENGINE_ABSENT is answered 200 ok:false, with the engine's reason",
     [r1.status, r1.body.ok, r1.body.reason, r1.body.refusal.why], [200, false, "ENGINE_ABSENT", "the wasm core did not arrive"]);
   t("R7.1 checked before any bytes are touched: the page was never rendered", w1.render.calls.length, 0);
 
   /* 2 · PAGE_NOT_RENDERABLE forwards the renderer's own reason, whatever it is. */
-  for (const reason of ["PAGE_HAS_TEXT_LAYER", "MULTIPLE_IMAGES_ON_PAGE", "UNSUPPORTED_FILTER", "A_REASON_NOBODY_DECLARED"]) {
-    const w = world({ render: stubRender({ ok: false, reason, imageCount: 3 }) });
+  /** @type {[string, PageStub][]} */
+  const RENDER_REFUSED = [
+    ["PAGE_HAS_TEXT_LAYER", stubPage(pixelRefused("PAGE_HAS_TEXT_LAYER", { imageCount: 3 }))],
+    ["MULTIPLE_IMAGES_ON_PAGE", stubPage(pixelRefused("MULTIPLE_IMAGES_ON_PAGE", { imageCount: 3 }))],
+    ["UNSUPPORTED_FILTER", stubPage(pixelRefused("UNSUPPORTED_FILTER", { imageCount: 3 }))],
+    ["A_REASON_NOBODY_DECLARED", stubPage({ ok: false, reason: "A_REASON_NOBODY_DECLARED", imageCount: 3 })],
+  ];
+  for (const [reason, render] of RENDER_REFUSED) {
+    const w = world({ render });
     const r = await w.ask(good());
     t(`R7.2 the renderer's ${reason} -> 200 PAGE_NOT_RENDERABLE carrying that reason verbatim`,
       [r.status, r.body.ok, r.body.reason, r.body.refusal.render.reason, r.body.refusal.render.detail.imageCount],
       [200, false, "PAGE_NOT_RENDERABLE", reason, 3]);
     t(`R7.2 R30 the member asked the renderer to decode DCT and to render a page that shows text (${reason})`, must(w.render.calls[0]).opts, { decodeDct: true, allowTextPage: true });
   }
-  const wNull = world({ render: stubRender(null) });
+  const wNull = world({ render: stubPage(null) });
   const rNull = await wNull.ask(good());
   t("R7.2 a renderer answering nothing is PAGE_NOT_RENDERABLE too", [rNull.body.reason, rNull.body.refusal.render], ["PAGE_NOT_RENDERABLE", null]);
 
   /* 3 · a container that is not PNG — even at a size over the bound: the container is judged first. */
-  const w3 = world({ render: stubRender(pngPage(new Uint8Array([0xff, 0xd8, 0xff]), 5000, 5000,
+  const w3 = world({ render: stubPage(pngPage(new Uint8Array([0xff, 0xd8, 0xff]), 5000, 5000,
                                                  { mediaType: "image/jpeg", route: "passthrough-dct" })) });
   const r3 = await w3.ask(good());
   t("R7.3 a container other than image/png -> 200 PIXELS_UNREADABLE, even when its frame is over the bound",
@@ -629,7 +655,7 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
      bound exactly; one more row is over it. The bytes are NOT a PNG, so an over-bound page that reached the reader
      would say PIXELS_UNREADABLE instead. */
   t("R7.4 the bound is the largest frame CPDF-15 measured completing", MAX_FRAME_BYTES, 61_300_000);
-  const w4 = world({ render: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) });
+  const w4 = world({ render: stubPage(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) });
   const r4 = await w4.ask(good());
   t("R7.4 a frame one row over the bound -> 200 FRAME_OVER_MEASURED_BOUND, before its (unreadable) PNG is read",
     [r4.status, r4.body.ok, r4.body.reason], [200, false, "FRAME_OVER_MEASURED_BOUND"]);
@@ -638,7 +664,7 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
     [5000, 3066, 5000 * 3066 * 4, 61_300_000]);
   t("R7.4 and states a workload size, never a share of 128 MB",
     [/NOT a share of any ceiling/.test(r4.body.refusal.why), /128/.test(r4.body.refusal.why)], [true, false]);
-  const w4b = world({ render: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3065)) });
+  const w4b = world({ render: stubPage(pngPage(new Uint8Array([1, 2, 3]), 5000, 3065)) });
   const r4b = await w4b.ask(good());
   t("R7.4 a frame EXACTLY at the bound is not refused by it (it reaches the PNG reader, step 5)",
     r4b.body.reason, "PIXELS_UNREADABLE");
@@ -658,7 +684,7 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
     ["a raster shorter than its header", png({ width: 4, height: 3, rows: [[0, 0, 0, 0]] }), "PNG_SHORT_RASTER"],
   ];
   for (const [label, bytes, why] of bad) {
-    const w = world({ render: stubRender(pngPage(bytes, 4, 3)) });
+    const w = world({ render: stubPage(pngPage(bytes, 4, 3)) });
     const r = await w.ask(good());
     t(`R7.5 a PNG that is ${label} -> 200 PIXELS_UNREADABLE (${why}), and the engine never ran`,
       [r.status, r.body.ok, r.body.reason, r.body.refusal.png?.reason, w.engine.calls.length],
@@ -719,7 +745,7 @@ console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regio
   ];
   /* the engine rates every word it read at 0.9: the page is legible (R25), so what is under test is the regions */
   const w = world({ engine: stubEngine({ regions, words: Array.from({ length: 20 }, () => ({ confidence: 0.9 })) }),
-                    render: stubRender((page) => pngPage(GREY4x3, 4, 3, { rotate_deg: 90, page })) });
+                    render: stubPage((page) => pngPage(GREY4x3, 4, 3, { rotate_deg: 90, page })) });
   const { status, body } = await w.ask(good({ pages: [6, 8] }));
   t("R8 a successful answer is 200 ok:true", [status, body.ok], [200, true]);
   t("R8 it carries exactly the named fields",
@@ -770,11 +796,11 @@ console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regio
   const clean = world();
   const c = await clean.ask(good());
   t("R8 notes is empty when there is nothing to say", c.body.notes, []);
-  const rgb = world({ render: stubRender(pngPage(RGB2x2, 2, 2)) });
+  const rgb = world({ render: stubPage(pngPage(RGB2x2, 2, 2)) });
   await rgb.ask(good());
   t("R8 an RGB page reaches the engine as its own RGBA", must(rgb.engine.calls[0]).rgba.slice(0, 16),
     [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
-  const bil = world({ render: stubRender(pngPage(BILEVEL9x2, 9, 2)) });
+  const bil = world({ render: stubPage(pngPage(BILEVEL9x2, 9, 2)) });
   await bil.ask(good());
   t("R8 a bilevel page reaches the engine as white (1) and black (0), padding bits unread",
     must(bil.engine.calls[0]).rgba.filter((_, i) => i % 4 === 0).slice(0, 18), [255, 0, 255, 255, 0, 0, 0, 0, 255,
@@ -805,8 +831,7 @@ console.log("\n--- A8 · R11, R12, R13, R14: /version and every other route ---"
     const r = await member.fetch(new Request(`http://ocr-worker${path}`, { method }), env);
     /** @type {number} */
     const status = r.status;
-    /** @type {WireView} */
-    const body = await r.json(); WIRE.push(body); return { status, body };
+    const body = /** @type {WireView} the member's own answer */ (await r.json()); WIRE.push(body); return { status, body };
   };
   const loaded = makeMember(stubEngine());
   const v = await get(loaded, { VERSION: "build-7" }, "/version");
@@ -856,7 +881,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]);
   const eng = () => stubEngine({ regions: [{ text: "a printed line", rect: [1, 1, 3, 2], confidence: 0.7 }] });
-  const picRender = () => stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture", upright: true, rotate_deg: 0, page_geometry: undefined }));
+  const picRender = () => stubPicture(pngPicture(GREY4x3, 4, 3, { upright: true, rotate_deg: 0, page_geometry: undefined }));
   /** @type {[string, Uint8Array][]} */
   const PICTURES = [["JPEG", JPG], ["PNG", PNG]];
   for (const [label, doc] of PICTURES) {
@@ -887,7 +912,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   }
 
   /* the renderer's refusal is forwarded as R7 step 2 does */
-  const refusing = world({ doc: JPG, renderPicture: stubRender({ ok: false, reason: /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), why: undefined, bound_name: "PICTURE_FRAME_MAX" }) });
+  const refusing = world({ doc: JPG, renderPicture: stubPicture(pixelRefused(/** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), { bound_name: "PICTURE_FRAME_MAX" })) });
   const rr = await refusing.ask({ capture_sha: refusing.sha, store: "scratch", pages: [0] });
   t("R23 R7.2 a picture the renderer refuses -> 200 PAGE_NOT_RENDERABLE carrying its reason verbatim",
     [rr.status, rr.body.ok, rr.body.reason, rr.body.refusal.render.reason, rr.body.refusal.render.detail.bound_name],
@@ -898,7 +923,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   const ne = await noEngine.ask({ capture_sha: noEngine.sha, store: "scratch", pages: [3] });
   t("R23 R7.1 the engine is checked first: ENGINE_ABSENT even for a page a picture does not have",
     [ne.body.reason, noEngine.renderPicture.calls.length], ["ENGINE_ABSENT", 0]);
-  const big = world({ doc: JPG, renderPicture: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066, { route: "decoded-picture" })) });
+  const big = world({ doc: JPG, renderPicture: stubPicture(pngPicture(new Uint8Array([1, 2, 3]), 5000, 3066)) });
   const bb = await big.ask({ capture_sha: big.sha, store: "scratch", pages: [0] });
   t("R23 R7.4 a picture frame over the measured bound is refused by its true reason, before its PNG is read",
     [bb.body.reason, bb.body.refusal.frame_bytes], ["FRAME_OVER_MEASURED_BOUND", 5000 * 3066 * 4]);
@@ -908,7 +933,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   const pr = await pdfW.ask(good());
   t("R23 control: a PDF page is rendered by the page renderer, asked to decode DCT, and the picture renderer is never asked",
     [pr.body.ok, pdfW.render.calls.length, must(pdfW.render.calls[0]).opts, pdfW.renderPicture.calls.length], [true, 1, { decodeDct: true, allowTextPage: true }, 0]);
-  const neither = world({ doc: NOT_PDF, render: stubRender({ ok: false, reason: "NOT_A_PDF" }) });
+  const neither = world({ doc: NOT_PDF, render: stubPage(pixelRefused("NOT_A_PDF")) });
   const nr = await neither.ask({ capture_sha: neither.sha, store: "scratch", pages: [0] });
   t("R23 control: bytes that are neither a picture nor a PDF are refused as today, by the page renderer",
     [nr.body.reason, nr.body.refusal.render.reason, neither.render.calls.length, neither.renderPicture.calls.length],
@@ -916,7 +941,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   /** @type {[string, Uint8Array][]} */
   const NOT_PICTURES = [["a lone 0xff 0xd8", new Uint8Array([0xff, 0xd8])], ["a PNG signature cut short", PNG.subarray(0, 7)]];
   for (const [label, doc] of NOT_PICTURES) {
-    const w = world({ doc, render: stubRender({ ok: false, reason: "NOT_A_PDF" }) });
+    const w = world({ doc, render: stubPage(pixelRefused("NOT_A_PDF")) });
     const q = await w.ask({ capture_sha: w.sha, store: "scratch", pages: [1] });
     t(`R23 control: ${label} is not a picture: the page renderer refuses it as today`,
       [q.body.reason, w.render.calls.length, w.renderPicture.calls.length], ["PAGE_NOT_RENDERABLE", 1, 0]);
@@ -933,7 +958,7 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
     return { w, r: await w.ask({ capture_sha: w.sha, store: "scratch", pages: [0] }) };
   };
   /** @param {boolean} text_found */
-  const found = (text_found) => stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture", prepared: { text_found, tilt_deg: 0, scale: 1, line_px: 40 } }));
+  const found = (text_found) => stubPicture(pngPicture(GREY4x3, 4, 3, { prepared: { text_found, tilt_deg: 0, scale: 1, line_px: 40 } }));
 
   /* no text: not handed to the engine as text */
   const none = await asked(found(false));
@@ -946,16 +971,16 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
   const some = await asked(found(true));
   t("R24 control: the same picture with text_found true is read by the engine",
     [some.r.body.ok, some.w.engine.calls.length], [true, 1]);
-  const bare = await asked(stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" })));
+  const bare = await asked(stubPicture(pngPicture(GREY4x3, 4, 3)));
   t("R24 control: an answer with no prepared field (the old answer) is read by the engine",
     [bare.r.body.ok, bare.w.engine.calls.length], [true, 1]);
 
   /* the bound is judged on the prepared frame the renderer answers */
-  const grown = await asked(stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066, { route: "decoded-picture", prepared: { text_found: true, tilt_deg: 0, scale: 2.5, line_px: 40 } })));
+  const grown = await asked(stubPicture(pngPicture(new Uint8Array([1, 2, 3]), 5000, 3066, { prepared: { text_found: true, tilt_deg: 0, scale: 2.5, line_px: 40 } })));
   t("R24 R7.4 a prepared frame over the measured bound is refused by its true reason, on the prepared size",
     [grown.r.body.reason, grown.r.body.refusal.width, grown.r.body.refusal.height, grown.r.body.refusal.frame_bytes, grown.w.engine.calls.length],
     ["FRAME_OVER_MEASURED_BOUND", 5000, 3066, 5000 * 3066 * 4, 0]);
-  const grownBlank = await asked(stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066, { route: "decoded-picture", prepared: { text_found: false, tilt_deg: 0, scale: 1, line_px: 0 } })));
+  const grownBlank = await asked(stubPicture(pngPicture(new Uint8Array([1, 2, 3]), 5000, 3066, { prepared: { text_found: false, tilt_deg: 0, scale: 1, line_px: 0 } })));
   t("R24 R7 the bound is checked before the no-text answer: a too-large frame is refused by its size",
     grownBlank.r.body.reason, "FRAME_OVER_MEASURED_BOUND");
 
@@ -978,9 +1003,9 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
     for (const w of want) { const n = left.get(w) ?? 0; if (n > 0) { hit++; left.set(w, n - 1); } }
     return want.length ? hit / want.length : 0;
   };
-  /** @param {Uint8Array} bytes @param {number} page @param {RenderOpts} [opts] */
+  /** @param {Uint8Array} bytes @param {number} page @param {PictureOptions} [opts] */
   const unprepared = (bytes, page, opts) => realRenderPicture(bytes, page, { ...opts, prepare: false });
-  /** @param {Uint8Array} doc @param {PictureRenderer} renderPicture */
+  /** @param {Uint8Array} doc @param {(bytes: Uint8Array, page: number, opts?: PictureOptions) => Promise<PictureRendered | Refusal>} renderPicture */
   const realWorld = (doc, renderPicture) => {
     const sha = hex(doc);
     const bucket = recordingBucket(new Map([[`scratch/captures/${sha}`, doc]]));
@@ -1042,7 +1067,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
   const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   /** @param {string} text @param {number | null} confidence @returns {FrameRegion} */
   const line = (text, confidence) => ({ text, rect: [1, 1, 3, 2], confidence });
-  const picRender = () => stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture", prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 20 } }));
+  const picRender = () => stubPicture(pngPicture(GREY4x3, 4, 3, { prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 20 } }));
   /** @param {EngineRegion[]} regions @param {{ doc?: Uint8Array, renderPicture?: PictureStub, words?: FrameWord[] }} [options] */
   const ask = async (regions, { doc = JPG, renderPicture = picRender(), words } = {}) => {
     const w = world({ doc, renderPicture, engine: stubEngine({ regions, words }) });
@@ -1111,7 +1136,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
   const pe = await pdfEdge.ask(good());
   t("R25 a share of exactly 0.2 is not refused for a PDF page either: answered, with its note", [pe.body.ok, pe.body.legibility.share, pe.body.notes.length], [true, 0.2, 1]);
   /* the old answer without text_found: a picture is still judged by what the engine read */
-  const bare = await ask([line("one two", 0.9)], { renderPicture: stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" })) });
+  const bare = await ask([line("one two", 0.9)], { renderPicture: stubPicture(pngPicture(GREY4x3, 4, 3)) });
   t("R25 control: an answer with no prepared field is judged by the same figures", [bare.r.body.ok, bare.r.body.legibility.share], [true, 1]);
 }
 
@@ -1162,16 +1187,20 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
     return e;
   };
   /* a renderer that turns a page when asked (pdf-pixels R48): the sideways frame as it lies, the upright one turned */
-  /** @param {string} route */
-  const turner = (route) => stubRender((page, opts) => { const turn = must(opts).turn; return (turn
-    ? pngPage(UPRIGHT, 3, 4, { route, pixels_sha256: UP_SHA, turned_deg: turn, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })
-    : pngPage(GREY4x3, 4, 3, { route, pixels_sha256: SIDE_SHA, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })); });
-  /** @param {TurnScript & { kind: string, render?: PageStub & PictureStub }} script */
+  const pageTurner = () => stubPage((page, opts) => { const turn = must(opts).turn; return (turn
+    ? pngPage(UPRIGHT, 3, 4, { route: "stub-route", pixels_sha256: UP_SHA, turned_deg: turn, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })
+    : pngPage(GREY4x3, 4, 3, { route: "stub-route", pixels_sha256: SIDE_SHA, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })); });
+  const pictureTurner = () => stubPicture((page, opts) => { const turn = must(opts).turn; return (turn
+    ? pngPicture(UPRIGHT, 3, 4, { pixels_sha256: UP_SHA, turned_deg: turn, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })
+    : pngPicture(GREY4x3, 4, 3, { pixels_sha256: SIDE_SHA, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })); });
+  /** @param {TurnScript & { kind: string, render?: PageStub }} script */
   const run = async ({ kind, claim, side, up, render }) => {
     const picture = kind === "picture";
-    const rend = render || turner(picture ? "decoded-picture" : "stub-route");
+    const pageRend = picture ? undefined : render || pageTurner();
+    const pictureRend = picture ? pictureTurner() : undefined;
+    const rend = pageRend ?? must(pictureRend);
     const w = world({ engine: turnEngine({ claim, side, up }), doc: picture ? JPG : DOC,
-                      render: picture ? undefined : rend, renderPicture: picture ? rend : undefined });
+                      render: pageRend, renderPicture: pictureRend });
     const r = await w.ask({ capture_sha: w.sha, store: "scratch", pages: [0] });
     return { w, r, rend, turns: rend.calls.map((c) => must(c.opts).turn ?? 0) };
   };
@@ -1235,7 +1264,9 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
     [unread.r.body.reason, unread.r.body.notes.length], ["PAGE_NOT_LEGIBLE", 2]);
 
   /* a turn the renderer refuses leaves the page read as it lies, and says so */
-  const refusing = stubRender((page, opts) => (must(opts).turn ? pixelRefusal("PIXELS_UNDETERMINED") : pngPage(GREY4x3, 4, 3, { pixels_sha256: SIDE_SHA })));
+  const undetermined = await pixelRefusal("PIXELS_UNDETERMINED");
+  if (undetermined.ok) throw new TypeError("pdf-pixels' published PIXELS_UNDETERMINED is not a refusal");
+  const refusing = stubPage((page, opts) => (must(opts).turn ? undetermined : pngPage(GREY4x3, 4, 3, { pixels_sha256: SIDE_SHA })));
   const rf = await run({ kind: "pdf", claim: { rotation: 90 }, side: partial, up: clear, render: refusing });
   t("R26 a turn the renderer refuses leaves the page read as it lies, with the statement that its orientation could not be determined",
     [rf.r.body.ok, rf.turns, rf.r.body.image.turned_deg, rf.r.body.notes.length], [true, [0, 270], 0, 2]);
@@ -1244,6 +1275,7 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
 console.log("\n--- A14 · R26: the real engine's orientation, asked before its text is read, through the member's own code ---");
 /* the scanned page of the fixtures, its top 1100 rows: a 300-dpi page, which is where the engine's orientation is exact */
 const scanFirst = await renderPageToPixels(SCAN, 0, { decodeDct: true });
+if (!scanFirst.ok) throw new TypeError(`the fixture page was refused by the renderer: ${scanFirst.reason}`);
 const scanSamples = await pngToSamples(scanFirst.bytes);
 if (!scanSamples.ok) throw new TypeError(`the fixture page's PNG was refused: ${scanSamples.reason}`);
 const scanFull = samplesToRgba(scanSamples);
@@ -1279,8 +1311,10 @@ console.log("\n--- A15 · R26 R25 R30: the member over the real engine, with the
      member's logic against the real engine; the arm after it is the real renderers' seam. */
   /** @param {Uint8Array} rgba @param {number} w @param {number} h */
   const encodeGrey = (rgba, w, h) => png({ width: w, height: h, rows: Array.from({ length: h }, (_, y) => Uint8Array.from({ length: w }, (_, x) => rgba[(y * w + x) * 4] ?? 0)) });
-  /** @param {typeof renderPageToPixels | typeof realRenderPicture} real */
-  const withTurn = (real) => /** @param {Uint8Array | CaptureSource} bytes @param {number} page @param {RenderOpts} [opts] */ async (bytes, page, opts) => {
+  /** @template {PageRendered | PictureRendered} S @template {{ turn?: number }} O
+   *  @param {(bytes: RenderInput, page: number, opts?: O) => Promise<S | Refusal>} real
+   *  @returns {(bytes: RenderInput, page: number, opts?: O) => Promise<S | Refusal>} */
+  const withTurn = (real) => async (bytes, page, opts) => {
     const a = await real(bytes, page, opts);
     const turn = must(opts).turn;
     if (!a.ok || !turn || a.turned_deg === turn) return a;   /* a renderer that turns (pdf-pixels R48 merged) is not turned twice */
@@ -1403,8 +1437,8 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
 {
   const SIZE = 8 * 1024 * 1024;
   const big = new Uint8Array(SIZE); big.set([0x25, 0x50, 0x44, 0x46, 0x2d], 0);
-  const reading = () => stubRender(async (pg, opts, src) => {
-    if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function");
+  const reading = () => stubPage(async (pg, opts, src) => {
+    if (!("readRange" in src)) throw new TypeError("src.readRange is not a function");
     await src.readRange(src.size - 1024, 1024);          /* the cross-reference data */
     await src.readRange(2048 + pg * 4096, 4096);         /* the page's own objects */
     await src.readRange(1 << 20, 64 * 1024);             /* its image stream */
@@ -1436,13 +1470,13 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
 
   /* a picture: its header is judged from a bounded start of the file and the renderer reads the rest through the source */
   const JPG = new Uint8Array(2 * 1024 * 1024); JPG.set([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x07, 0xd0, 0x0b, 0xb8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-  const pw = world({ doc: JPG, renderPicture: stubRender(async (/** @type {number} */ pg, /** @type {RenderOpts | undefined} */ opts, /** @type {RenderInput} */ src) => { if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function"); await src.readRange(0, 4096); return pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }); }) });
+  const pw = world({ doc: JPG, renderPicture: stubPicture(async (/** @type {number} */ pg, /** @type {RenderOpts | undefined} */ opts, /** @type {RenderInput} */ src) => { if (!("readRange" in src)) throw new TypeError("src.readRange is not a function"); await src.readRange(0, 4096); return pngPicture(GREY4x3, 4, 3); }) });
   const pr = await pw.ask({ capture_sha: pw.sha, store: "scratch", pages: [0] });
   t("R27 a picture capture is read as a range too: its header start and what the renderer asks, never the whole object",
     [pr.body.ok, pw.bucket.log.filter(([k]) => k === "get").every(([, , range]) => range && range.length <= 65536)], [true, true]);
 
   /* an object with nothing in it is a capture R2 will not take a range of: it is read plainly and refused by the renderer */
-  const empty = world({ doc: new Uint8Array(0), render: stubRender({ ok: false, reason: "NOT_A_PDF" }) });
+  const empty = world({ doc: new Uint8Array(0), render: stubPage(pixelRefused("NOT_A_PDF")) });
   const er = await empty.ask({ capture_sha: empty.sha, store: "scratch", pages: [0] });
   t("R27 a capture of no bytes is answered 200 with the renderer's own refusal, not an error", [er.status, er.body.reason, er.body.refusal.render.reason], [200, "PAGE_NOT_RENDERABLE", "NOT_A_PDF"]);
 }
@@ -1456,7 +1490,7 @@ console.log("\n--- A19 · R28: a top-level guard — whatever throws inside a ca
   const cases = [
     ["the page renderer throws", { render: throwing(new RangeError("page renderer blew")) }, DOC, "render", "RangeError"],
     ["the picture renderer throws", { renderPicture: throwing(new TypeError("picture renderer blew")), doc: JPG }, JPG, "render", "TypeError"],
-    ["the renderer answers bytes the PNG reader cannot take at all", { render: stubRender(pngPage(12345n, 4, 3)) }, DOC, "png", "TypeError"],
+    ["the renderer answers bytes the PNG reader cannot take at all", { render: stubPage({ ...pngPage(new Uint8Array(0), 4, 3), bytes: 12345n }) }, DOC, "png", "TypeError"],
     ["the engine's check throws", { engine: (() => { const e = stubEngine(); e.check = () => { throw new Error("check blew"); }; return e; })() }, DOC, "engine_check", "Error"],
   ];
   for (const [label, opts, doc, stage, name] of cases) {
@@ -1480,7 +1514,7 @@ console.log("\n--- A19 · R28: a top-level guard — whatever throws inside a ca
   /* the PNG reader's corrupt-stream case is a refusal of its own, no throw and no unhandled rejection */
   const rawBad = (() => { const head = Buffer.alloc(13); head.writeUInt32BE(4, 0); head.writeUInt32BE(3, 4); head[8] = 8; head[9] = 0;
     return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", head), chunk("IDAT", Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])), chunk("IEND", Buffer.alloc(0))])); })();
-  const cw = world({ render: stubRender(pngPage(rawBad, 4, 3)) });
+  const cw = world({ render: stubPage(pngPage(rawBad, 4, 3)) });
   const cr = await cw.ask(good());
   t("R28 R7.5 a PNG whose image data does not inflate is PIXELS_UNREADABLE (PNG_CORRUPT_DATA), a stated finding", [cr.status, cr.body.reason, cr.body.refusal.png.reason], [200, "PIXELS_UNREADABLE", "PNG_CORRUPT_DATA"]);
 }
@@ -1493,19 +1527,16 @@ console.log("\n--- A20 · R29: an OCR_PSM that is no page-segmentation mode is r
     const w = world({ env: { OCR_PSM: value } });
     bodyRead = /** @type {boolean} */ (false);
     const r = await w.member.fetch(req(), w.env);
-    /** @type {WireView} */
-    const b = await r.json(); WIRE.push(b);
+    const b = /** @type {WireView} the member's own answer */ (await r.json()); WIRE.push(b);
     t(`R29 OCR_PSM ${JSON.stringify(value).slice(0, 24)} -> 503 BAD_PSM naming the value, the body never read`,
       [r.status, b.ok, b.reason, typeof b.value, b.value.length <= 80, bodyRead, w.engine.calls.length], [503, false, "BAD_PSM", "string", true, false, 0]);
   }
   const long = world({ env: { OCR_PSM: "y".repeat(200) } });
-  /** @type {WireView} */
-  const lr = await (await long.member.fetch(req(), long.env)).json();
+  const lr = /** @type {WireView} the member's own answer */ (await (await long.member.fetch(req(), long.env)).json());
   t("R29 the value is named and truncated to 80 characters", lr.value, "y".repeat(80));
   t("R29 BAD_PSM is a declared refusal", typeof REFUSALS.BAD_PSM, "string");
   const noBucket = await world({ env: { OCR_PSM: "abc" } }).member.fetch(req(), { OCR_PSM: "abc" });
-  /** @type {WireView} */
-  const noBucketBody = await noBucket.json();
+  const noBucketBody = /** @type {WireView} the member's own answer */ (await noBucket.json());
   t("R29 R5 with no CAPTURES binding R5 is answered first (503 R2_NOT_CONFIGURED)", noBucketBody.reason, "R2_NOT_CONFIGURED");
   for (const value of ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", 6, 13, 0]) {
     const w = world({ env: { OCR_PSM: value } });
@@ -1539,7 +1570,7 @@ console.log("\n--- A21 · R30: a page routed here is read though it shows text -
     { num: 6, body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>" },
   ]);
   const without = await renderPageToPixels(FOLIO, 0, { decodeDct: true });
-  t("R30 the page renderer, asked as it was before, refuses the folio page for its text layer (the cause)", [without.ok, without.reason], [false, "PAGE_HAS_TEXT_LAYER"]);
+  t("R30 the page renderer, asked as it was before, refuses the folio page for its text layer (the cause)", [without.ok, "reason" in without ? without.reason : undefined], [false, "PAGE_HAS_TEXT_LAYER"]);
   const sha = hex(FOLIO);
   /** @type {FrameRegion} */
   const line = { text: "RESOLUTION No. 1", rect: [10, 10, 200, 40], confidence: 0.9 };
@@ -1579,7 +1610,7 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
     for (const [label, wd, ht, refused] of FRAMES) {
       const doc = make(wd, ht);
       for (const via of ["R2", "bytes"]) {
-        const rp = stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }));
+        const rp = stubPicture(pngPicture(GREY4x3, 4, 3));
         const m = makeMember(stubEngine({ regions: [{ text: "a line", rect: [0, 0, 2, 1], confidence: 0.9 }] }), { renderPicture: rp });
         /** @type {WireAnswer | WireView} */
         let out;
@@ -1596,7 +1627,7 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
     }
   }
   /* the reduced frame is what the renderer makes: a 6000-wide picture is halved and fits */
-  const rp = stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }));
+  const rp = stubPicture(pngPicture(GREY4x3, 4, 3));
   const big = makeMember(stubEngine({ regions: [{ text: "a line", rect: [0, 0, 2, 1], confidence: 0.9 }] }), { renderPicture: rp });
   const wide = await big.transcribeRequest(pngOf(6000, 4000), [0], {});
   t("R7.4 G125g a picture longer than the edge is judged as the renderer reduces it (6000 x 4000 becomes 3000 x 2000): it reaches the renderer",
@@ -1609,7 +1640,7 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
   const p1 = await big.transcribeRequest(pngOf(edge, edge), [1], {});
   t("R23 R7.4 a page a picture does not have is named NO_SUCH_PAGE before its frame is judged", answerReason(p1), "NO_SUCH_PAGE");
   t("R7.4 the frame over the bound is the PDF page's, too, once rendered, as before (a 5000 x 3066 page)",
-    answerReason(await makeMember(stubEngine(), { render: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) }).transcribeRequest(DOC, [0], {})), "FRAME_OVER_MEASURED_BOUND");
+    answerReason(await makeMember(stubEngine(), { render: stubPage(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) }).transcribeRequest(DOC, [0], {})), "FRAME_OVER_MEASURED_BOUND");
   t("R7.4 declaredPictureFrame answers null for bytes that are no picture", await declaredPictureFrame(sourceOfBytes(new Uint8Array([1, 2, 3, 4]))), null);
 }
 
@@ -1738,7 +1769,7 @@ console.log("\n--- B1 · R11, R12, R13, R19: the built bundle boots, and the eng
   /* The core's exact bytes cannot be read back from a compiled module; they are pinned before deploy by the
      bundle manifest, which hashes both upload parts (bundler R4, R6). Q1 in the job record. */
   const member = discoverMembers().find((m) => m.name === "ocr-worker");
-  const vs = verifyStatic(member);
+  const vs = verifyStatic(must(member));
   t("R19 the built manifest's input and asset hashes match the tree (a swapped engine is caught as stale)",
     vs.findings, []);
   t("R19 the manifest pins both upload parts at the measured sizes",
@@ -1838,9 +1869,11 @@ console.log("\n--- B4 · R7: the real renderer's refusals pass through verbatim;
        reason is that of the one that answered, and either way it is forwarded verbatim */
     const direct = await renderPageToPixels(doc, page, { decodeDct: true });
     const direct2 = await renderPageToPixels(doc, page, { decodeDct: true, allowTextPage: true });
+    /** @type {unknown[]} the renderer's reasons, read where it refused */
+    const reasons = ["reason" in direct ? direct.reason : undefined, "reason" in direct2 ? direct2.reason : undefined];
     const r = await ask(name, [page]);
-    t(`R7.2 ${name} p${page}: 200 PAGE_NOT_RENDERABLE carrying the renderer's own reason (${direct.reason}, or ${direct2.reason} for a page that shows text)`,
-      [r.status, r.body.ok, r.body.reason, [direct.reason, direct2.reason].includes(r.body.refusal.render.reason)], [200, false, "PAGE_NOT_RENDERABLE", true]);
+    t(`R7.2 ${name} p${page}: 200 PAGE_NOT_RENDERABLE carrying the renderer's own reason (${reasons[0]}, or ${reasons[1]} for a page that shows text)`,
+      [r.status, r.body.ok, r.body.reason, reasons.includes(r.body.refusal.render.reason)], [200, false, "PAGE_NOT_RENDERABLE", true]);
   }
   const huge = await ask("huge");
   t("R7.4 a 5000 x 5000 page is refused FRAME_OVER_MEASURED_BOUND, 200, naming its frame",
@@ -1863,6 +1896,7 @@ console.log("\n--- B8 · R23: a photograph of a printed sentence, transcribed in
   const PHOTOS = [["photojpg", PHOTO_JPG, "jpeg"], ["photopng", PHOTO_PNG, "png"]];
   for (const [name, bytes, format] of PHOTOS) {
     const direct = await renderPictureToPixels(bytes, 0, { maxEdge: PICTURE_MAX_EDGE, grey: true, prepare: true });
+    if (!direct.ok) throw new TypeError(`the real picture renderer refused the ${format} photograph: ${direct.reason}`);
     const { status, body } = await ask(name);
     t(`R23 ${format}: 200 ok:true, with the fields R8 names and R25's legibility`, [status, body.ok, keys(body)],
       [200, true, ["cap", "confidence_floor", "deferred", "engine", "grain", "image", "legibility", "measured_by", "model", "notes", "ok", "pages", "version"]]);

@@ -16,8 +16,10 @@ import { WASM, MODEL } from "./memberworker.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate as generateImage } from "../../bio-plane/test/imggen.mjs";
 import { generate as generatePdf } from "../../bio-plane/test/pdfgen.mjs";
-/** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
-/** @import { CaptureSource } from '../src/contract.mjs' */
+/** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
+/** @import { WireRegion } from '../src/contract.mjs' */
+/** @import { PageSource } from '../../pdf-worker/src/pagepixels.mjs' */
+/** @import { PictureOptions } from '../../pdf-worker/src/picturepixels.mjs' */
 
 /** @param {Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
@@ -27,7 +29,7 @@ const modelBytes = readFileSync(MODEL);
 const engine = { name: "tesseract-wasm", version: "0.11.0", model: "tessdata_fast/eng", check: () => null,
   transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: /** @param {object} info @param {(instance: object, module: object) => void} receive */ (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
 /** @param {typeof renderPictureToPixels} render */
-const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page */ async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
+const viaBytes = (render) => /** @param {Uint8Array | ArrayBuffer | PageSource} input @param {number} page @param {PictureOptions} [opts] */ async (input, page, opts) => render(input instanceof Uint8Array || input instanceof ArrayBuffer ? input : await input.readRange(0, input.size), page, opts);
 const member = makeMember(engine, { renderPicture: viaBytes(renderPictureToPixels) });
 
 /** @param {Uint8Array} bytes @param {number} [page] */
@@ -70,7 +72,13 @@ test("R26 sparse scan (two pages of 3 lines, rotated 90 inside the PDF): each pa
     /* the legibility the member states is the engine's own rating, which is low on these code-like lines (0.33 to 0.5 though every word is read), so what is judged here is the reading itself: each line's word */
     assert.ok(a.body.legibility && a.body.legibility.share >= LEGIBLE_REFUSE_BELOW, `page ${page}: share ${a.body.legibility && a.body.legibility.share}`);
     const text = a.body.pages[0].regions.map((/** @type {WireRegion} */ r) => r.text).join("\n").toLowerCase();
-    const found = g.truth.page(page + 1).ocr.filter((line) => text.includes(line.split(" ")[1].toLowerCase()));
+    const truth = g.truth.page(page + 1);
+    assert.ok(truth, `no truth for page ${page + 1}`);
+    const found = truth.ocr.filter((line) => {
+      const word = line.split(" ")[1];
+      assert.ok(word !== undefined, `a truth line with no second word: ${line}`);
+      return text.includes(word.toLowerCase());
+    });
     assert.ok(found.length >= 2, `page ${page}: ${found.length} of 3 lines' words read in ${JSON.stringify(text)}`);
   }
 });

@@ -34,6 +34,11 @@ function needsTier2(text) {
   return !(marks.length && marks.every((m) => m && SCAN.includes(m.reason)));
 }
 /**
+ * What this script keeps of a document's reading at any tier: its text, its pages' texts, and the producer where the
+ * tier states one.
+ * @typedef {{ document?: unknown, pages?: ReadonlyArray<{ readonly page?: unknown, readonly text?: unknown }>, producer?: unknown }} Reading
+ */
+/**
  * A page Tier 2 reports no text layer on, in pdf-reader's `undetermined` shape.
  * @typedef {{ page: number, reason: string, font: null, codes: string, count: number }} Tier2Mark
  */
@@ -105,10 +110,12 @@ for (const p of pick) {
   const res = await fetch(p.url);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = await extractPdfStructure(bytes);
+  if (!t1.ok) throw new Error(`${p.id}: the PDF reader refused it (${t1.reason})`);
+  /** @type {Reading} */
   let text = t1.text, tier = 1, why = null;
   if (needsTier2(text)) {
     const m = mergeTier2Text(text, await tier2Text(bytes.slice()));
-    if (m.ok) { text = { ...m.text, producer: text.producer }; tier = 2; } else why = m.why || "tier 2 refused";
+    if (m.ok) { text = Object.assign({}, m.text, { producer: text.producer }); tier = 2; } else why = m.why || "tier 2 refused";
   }
   if (!String(text.document || "").trim()) {
     text = await tier3Text(bytes);

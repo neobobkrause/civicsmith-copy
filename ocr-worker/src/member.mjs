@@ -48,6 +48,9 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { CaptureSource } from './contract.mjs' */
 /** @import { FrameOptions, FrameWord, FrameOrientation } from './frame.mjs' */
 /** @import { PngRefusal } from './pngsamples.mjs' */
+/** @import { RenderOptions } from '../../pdf-worker/src/pagepixels.mjs' */
+/** @import { PictureOptions } from '../../pdf-worker/src/picturepixels.mjs' */
+/** @import { Rect, RegionConfidence, Legibility, FrameMeta, WireRegion, BadPages, WireReading } from './contract.mjs' */
 
 /**
  * The engine `makeMember` is made over (`tessengine.mjs`'s `TESSERACT`, or a stand-in).
@@ -83,26 +86,14 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {number | null} [confidenceFloor] the instance's confidence floor, when it sets one (R8)
  * @property {Stage} [at] where the step in progress is written
  */
-/** @typedef {[number, number, number, number]} Rect */
 /** Is what an engine handed back as a region's rectangle four finite numbers (R9, R10)?
  *  @param {unknown} v @returns {v is Rect} */
 const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number" && Number.isFinite(n));
-/**
- * A region's confidence: the engine's own number, or the STATED string `none`.
- * @typedef {{ value: number, basis: "engine" } | "none"} RegionConfidence
- */
 /**
  * @typedef {Object} JudgedRegion
  * @property {string} text
  * @property {Rect} rect
  * @property {RegionConfidence} confidence
- */
-/**
- * R25 · How much of its text the engine rated as read.
- * @typedef {Object} Legibility
- * @property {number} words
- * @property {number} confident_words
- * @property {number} share
  */
 /**
  * What one reading of a frame holds (`judge`).
@@ -115,45 +106,8 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @property {Legibility | null} legibility
  * @property {number} rating
  */
-/**
- * What the renderer said of the frame the engine read. The members the renderer gives (`route` to `turned_deg`) are
- * pdf-pixels' answer, handed on as it gives them: their kind is the renderer's to state.
- * @typedef {Object} FrameMeta
- * @property {number} width
- * @property {number} height
- * @property {number} frame_bytes
- * @property {unknown} route
- * @property {unknown} upright
- * @property {unknown} rotate_deg
- * @property {unknown} dpi
- * @property {unknown} pixels_sha256
- * @property {unknown} turned_deg
- */
-/**
- * The frame image a region's source names (members as `FrameMeta`'s).
- * @typedef {Object} RegionImage
- * @property {number} width
- * @property {number} height
- * @property {unknown} route
- * @property {unknown} upright
- * @property {unknown} rotate_deg
- * @property {unknown} pixels_sha256
- */
-/**
- * @typedef {Object} RegionSource
- * @property {"pdf-page"} kind
- * @property {string} ref
- * @property {number} page
- * @property {Rect} rect
- * @property {"image-px"} space
- * @property {RegionImage} image
- */
-/**
- * @typedef {Object} WireRegion
- * @property {string} text
- * @property {RegionSource} source
- * @property {RegionConfidence} confidence
- */
+/* The refusals below are as the call holds them, the renderer's and the PNG reader's answers as those give them; the
+   kinds a caller reads off the wire, with `readTranscribeAnswer`, are `contract.mjs`'s of the same names. */
 /**
  * A page this member did not read, and why: a STATED refusal. Each member past `detail` is present only on the refusals
  * that state it.
@@ -211,13 +165,6 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @typedef {{ refusal: Refusal } | { refusal?: undefined, meta: FrameMeta, out: EngineRead }} FrameOf
  */
 /**
- * A request that names no page this member can take (R4).
- * @typedef {Object} BadPages
- * @property {false} ok
- * @property {string} reason
- * @property {string} detail
- */
-/**
  * The wire answer for a page not read: the page's refusal, and the pages deferred (R6).
  * @typedef {Object} WireRefusal
  * @property {false} ok
@@ -229,28 +176,6 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * @property {number[]} deferred
  * @property {string[]} notes
  * @property {Refusal} refusal
- */
-/**
- * @typedef {Object} WirePage
- * @property {number} page
- * @property {WireRegion[]} regions
- */
-/**
- * The wire answer for a page read.
- * @typedef {Object} WireReading
- * @property {true} ok
- * @property {string} engine
- * @property {string} version
- * @property {string} model
- * @property {string} cap
- * @property {string} measured_by
- * @property {number | null} confidence_floor
- * @property {WirePage[]} pages
- * @property {string} grain
- * @property {number[]} deferred
- * @property {FrameMeta} image
- * @property {Legibility} [legibility]
- * @property {string[]} notes
  */
 /** @typedef {BadPages | WireRefusal | WireReading} WireAnswer */
 /**
@@ -269,6 +194,26 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  * The instance's bindings and settings this member reads.
  * @typedef {Readonly<{ CAPTURES?: CaptureBucket | Readonly<{ get?: unknown }>, VERSION?: string, OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown }>} MemberEnv
  */
+/**
+ * The page renderer as the member calls it (pdf-pixels' `renderPageToPixels`, or a stand-in). Its answer is read here as
+ * any value and checked member by member (`readFrameOf`): the member answers a refusal or a failure for whatever comes
+ * back (R7.2, R28).
+ * @typedef {(input: Uint8Array | CaptureSource, page: number, opts: RenderOptions) => Promise<unknown>} PageRenderer
+ */
+/**
+ * The picture renderer as the member calls it (pdf-pixels' `renderPictureToPixels`, or a stand-in), read as the page
+ * renderer's is.
+ * @typedef {(input: Uint8Array | CaptureSource, page: number, opts: PictureOptions) => Promise<unknown>} PictureRenderer
+ */
+/** pdf-pixels' sentence for each of its refusal reasons, by reason (R7.2). */
+const RENDER_WHY = new Map(Object.entries(RENDER_REFUSALS));
+/** A renderer's answer or a member of it, its own members still to be judged one by one.
+ *  @typedef {{ readonly [key: string]: unknown }} Answered */
+/** @param {unknown} v @returns {v is Answered} */
+const isAnswered = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {number | null} a number the renderer states, or null */
+const statedNumber = (v) => (typeof v === "number" ? v : null);
+
 /** Is the instance's `CAPTURES` binding one with a `.get` to call (R5)? Anything else is no binding.
  *  @param {CaptureBucket | Readonly<{ get?: unknown }> | undefined} v @returns {v is CaptureBucket} */
 const isCaptureBucket = (v) => typeof v?.get === "function";
@@ -312,7 +257,7 @@ export function floorFrom(env) {
  * Returns `{ fetch, transcribeRequest, transcribeOnePage }`.
  *
  * @param {MemberEngine} engine
- * @param {{ render?: typeof renderPageToPixels, renderPicture?: typeof renderPictureToPixels }} [renderers]
+ * @param {{ render?: PageRenderer, renderPicture?: PictureRenderer }} [renderers]
  */
 export function makeMember(engine, { render = renderPageToPixels, renderPicture = renderPictureToPixels } = {}) {
 
@@ -333,10 +278,13 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
               : await renderPicture(input, page, { maxEdge: PICTURE_MAX_EDGE, grey: true, prepare: true }))
       : (turn ? await render(input, page, { decodeDct: true, allowTextPage: true, turn })
               : await render(input, page, { decodeDct: true, allowTextPage: true }));
-    if (!rendered || !rendered.ok)
+    /* R7.2: the renderer's answer is judged here whatever it is; anything but a success is its refusal, forwarded */
+    if (!rendered || !isAnswered(rendered) || !rendered.ok) {
+      const reason = isAnswered(rendered) ? rendered.reason : undefined;
       return { refusal: { ok: false, reason: "PAGE_NOT_RENDERABLE", detail: REFUSALS.PAGE_NOT_RENDERABLE,
-               page, render: rendered ? { reason: rendered.reason, why: RENDER_REFUSALS[rendered.reason] || null,
+               page, render: rendered ? { reason, why: (typeof reason === "string" ? RENDER_WHY.get(reason) : undefined) || null,
                                           detail: rendered } : null } };
+    }
 
     /* A CONTAINER THIS MEMBER CANNOT READ IS NAMED, NOT ATTEMPTED. Since D-320 no route the renderer takes for this
        member answers anything but a PNG; the guard stays for any future route that does. */
@@ -347,19 +295,26 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
 
     /* THE FRAME BOUND, checked before anything is allocated — and only once the container has passed, so a page
        too large is refused by its true reason. The rendered frame is judged at its true size (R7.4). */
-    const frame = frameBytesOf(rendered.width, rendered.height);
+    /* a dimension the renderer does not state counts as nothing, as the arithmetic always read it: no frame is refused
+       on it */
+    const width = statedNumber(rendered.width) ?? 0, height = statedNumber(rendered.height) ?? 0;
+    const frame = frameBytesOf(width, height);
     if (frame > MAX_FRAME_BYTES)
-      return { refusal: frameRefusal(page, rendered.width, rendered.height, frame) };
+      return { refusal: frameRefusal(page, width, height, frame) };
 
     /* R24: a picture the preparation found no text lines in (a blank wall, noise) is not handed to the engine, which
        would read marks out of it: it is answered by the no-text path, nothing boxed. */
-    if (rendered.prepared && rendered.prepared.text_found === false)
+    const prepared = rendered.prepared;
+    if (isAnswered(prepared) && prepared.text_found === false)
       return { refusal: { ok: false, reason: "NOTHING_TRANSCRIBED", detail: REFUSALS.NOTHING_TRANSCRIBED, page,
                boxes: 0, blank: 0, unanchored: 0,
                why: localize("ocr-worker.member.the_picture_has_no_lines_of_text", "no line of text was found in this picture, so it was not given to the engine to read; there is nothing here this record could anchor.") } };
 
     at.stage = "png";
-    const samples = await pngToSamples(rendered.bytes);
+    const bytes = rendered.bytes;
+    /* R28: bytes that are not bytes fail here, at the PNG step, as the reader would on them */
+    if (!(bytes instanceof Uint8Array)) throw new TypeError("the renderer answered no bytes for its PNG");
+    const samples = await pngToSamples(bytes);
     if (!samples.ok)
       return { refusal: { ok: false, reason: "PIXELS_UNREADABLE", detail: REFUSALS.PIXELS_UNREADABLE, page,
                route: rendered.route, png: samples } };
@@ -369,12 +324,15 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
     /* THE SAMPLES ARE RELEASED BEFORE THE ENGINE RUNS (D-320): a decoded RGB page's samples are 25.2 MB beside a
        33.7 MB frame, in the isolate where a 75.7 MB frame was KILLED. Only their dimensions are read below. */
     samples.packed = new Uint8Array(0);   /* released: nothing reads the raster after this */
+    const geometry = rendered.page_geometry, dpi = isAnswered(geometry) ? geometry.dpi : null;
+    const dpiX = isAnswered(dpi) ? statedNumber(dpi.x) : null, dpiY = isAnswered(dpi) ? statedNumber(dpi.y) : null;
+    /** @type {FrameMeta} */
     const meta = {
-      width: samples.width, height: samples.height, frame_bytes: frame, route: rendered.route,
-      upright: rendered.upright, rotate_deg: rendered.rotate_deg ?? null,
-      dpi: rendered.page_geometry ? rendered.page_geometry.dpi : null,
-      pixels_sha256: rendered.pixels_sha256 || null,
-      turned_deg: rendered.turned_deg ?? 0,   /* what the renderer says it did (pdf-pixels R48), never what it was asked */
+      width: samples.width, height: samples.height, frame_bytes: frame, route: String(rendered.route),
+      upright: Boolean(rendered.upright), rotate_deg: statedNumber(rendered.rotate_deg),
+      dpi: dpiX != null && dpiY != null ? { x: dpiX, y: dpiY } : null,
+      pixels_sha256: typeof rendered.pixels_sha256 === "string" && rendered.pixels_sha256 ? rendered.pixels_sha256 : null,
+      turned_deg: statedNumber(rendered.turned_deg) ?? 0,   /* what the renderer says it did (pdf-pixels R48), never what it was asked */
     };
     at.stage = "engine";
     /** @type {EngineRead | EngineFailure} */

@@ -20,10 +20,12 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeMember } from "../src/member.mjs";
+import { readTranscribeAnswer } from "../src/contract.mjs";
 import { ocrWorkerDef } from "./memberworker.mjs";
 import { generate } from "../../bio-plane/test/imggen.mjs";
 /** @import { Miniflare } from 'miniflare' */
-/** @import { MemberEngine, EngineFailure, WireRefusal, CaptureBucket, MemberRequest, MemberEnv } from '../src/member.mjs' */
+/** @import { MemberEngine, EngineFailure, CaptureBucket, MemberRequest, MemberEnv } from '../src/member.mjs' */
+/** @import { WireRefusal } from '../src/contract.mjs' */
 /** @import { FrameRead, FrameOptions } from '../src/frame.mjs' */
 /** @import { OcrWorkerDef } from './memberworker.mjs' */
 
@@ -36,8 +38,8 @@ const hex = (b) => createHash("sha256").update(b).digest("hex");
  * @typedef {Readonly<{ fetch: (req: MemberRequest, env?: MemberEnv) => Promise<MemberResponse> }>} AskedMember
  */
 /**
- * The member's answer as `ask` reads it: the member's own wire answer, a refusal for every request these fixtures make.
- * @typedef {Readonly<{ json: () => Promise<WireRefusal> }>} MemberResponse
+ * The member's answer as `ask` takes it: its JSON, read by the member's own reader (`readTranscribeAnswer`).
+ * @typedef {Readonly<{ json: () => Promise<unknown> }>} MemberResponse
  */
 
 /** One request to a member, as the door asks it: `bytes` stored under their digest in an in-memory `CAPTURES`.
@@ -52,7 +54,10 @@ async function ask(member, bytes, page = 0) {
   } };
   const res = await member.fetch(new Request("http://ocr-worker/transcribe", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ capture_sha: sha, store: "scratch", pages: [page] }) }), { CAPTURES: bucket, VERSION: "fixture" });
-  return await res.json();
+  const read = readTranscribeAnswer(await res.json());
+  /* every request these fixtures make is answered by a page's refusal */
+  if (!read || read.ok || !("refusal" in read)) throw new Error(`the member did not refuse the page: ${JSON.stringify(read).slice(0, 300)}`);
+  return read;
 }
 
 /** @param {(rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => Promise<FrameRead | EngineFailure>} transcribeFrame @returns {MemberEngine} */
@@ -70,7 +75,10 @@ export async function memberRefusal(reason) {
       return await ask(makeMember(engineOf(async () => ({ ok: false, error: "the engine ran out of memory", name: "RangeError" }))), SCAN);
     case "PIXELS_UNREADABLE": /* a renderer that answers a container the member cannot read */
       return await ask(makeMember(engineOf(async () => SEEN()),
-        { render: async () => ({ ok: true, route: "decoded-dct", mediaType: "image/jpeg", bytes: new Uint8Array(4), width: 1, height: 1 }) }), SCAN);
+        { render: async () => ({ ok: true, page: 0, route: "decoded-dct", mediaType: "image/jpeg", bytes: new Uint8Array(4), width: 1, height: 1,
+                                 upright: true, rotate_deg: 0, turned_deg: 0,
+                                 source: { filters: ["DCTDecode"], colorSpace: "DeviceRGB", bitsPerComponent: 8, imageMask: false },
+                                 page_geometry: { mediaBoxPt: null, rotate: 0, dpi: null }, page_marks: { hasTextOps: false, hasVectorOps: false } }) }), SCAN);
     case "UNEXPECTED_FAILURE":
       return await ask(makeMember(engineOf(async () => SEEN()), { render: async () => { throw new Error("the renderer threw"); } }), SCAN);
     default:
