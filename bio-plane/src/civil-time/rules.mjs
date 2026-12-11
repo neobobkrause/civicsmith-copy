@@ -8,7 +8,7 @@ import { spanOf, refuse, zoneRefusal } from "./values.mjs";
 import { calendar, calendarStated, missing } from "./calendar.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { reason } from "./reasons.mjs";
-/** @import { Reason, Refusal, DateTime, When, Unsettled, UndeterminedCode, View, Rule, Extension, Office, Hours, Venue, Tolled, FactOf, Skipped, Roll, Due, RuleTrace, RuleDue, RuleUndetermined, ObservedDue, ObservedOpen, BasisOf, StatedDue, StatedTrace, SpanAnswer, SpanTrace } from "./kinds.mjs" */
+/** @import { Reason, Refusal, DateTime, When, Unsettled, UndeterminedCode, View, Rule, Extension, Office, Hours, Venue, Tolled, FactOf, Skipped, Roll, Due, RuleTrace, RuleDue, RuleUndetermined, ObservedDue, ObservedOpen, BasisOf, StatedDue, StatedTrace, SpanAnswer, SpanTrace, EvaluateArgs, DueArgs, DueValue, OverdueArgs } from "./kinds.mjs" */
 /** @import { Calendar, Closed } from "./calendar.mjs" */
 /** @import { Span, DateTimeIn } from "./values.mjs" */
 
@@ -18,21 +18,6 @@ import { reason } from "./reasons.mjs";
 /** @typedef {{ unrolled: number, day: number }} DayResult a due day before and after its roll */
 /** @typedef {{ due: Due, trace: WorkTrace }} HoursDue */
 /** @typedef {{ due: Due, trace: WorkTrace, results: DayResult[], cal: Calendar }} DaysDue */
-/** @typedef {{ amount?: number, days?: number, count?: string, units?: string, roll?: boolean, closures?: string }} Lead
- *  a dependency's lead: days, or a count of `units` (R18) */
-/**
- * @typedef {{ rule?: Rule, anchor: When | Unsettled, view: View, office?: Office | null, tolled?: Tolled[] | null | undefined,
- *   factOf?: FactOf | null, practice?: string | null }} EvaluateArgs what `evaluateRule` takes: `anchor` the date-time of
- *   the event the rule starts from, `office` the office whose calendar governs, `tolled` the days the count is suspended,
- *   `factOf` the caller's reader of a calendar entry's status, `practice` a practice calendar to answer beside the rule
- */
-/**
- * @typedef {{ basis: string, rule?: Rule, anchor?: When | Unsettled | null, view?: View | null, office?: Office | null,
- *   tolled?: Tolled[] | null | undefined, factOf?: FactOf | null, practice?: string | null, date?: When | null,
- *   citation?: string | null, precedes?: When | Unsettled | null, lead?: number | Lead | null, why?: string | null }} DueArgs
- *   what `due` takes: `basis` one of rule, commitment, dependency or window, with that kind's parts (R18)
- */
-/** @typedef {When | { candidates: readonly When[] }} DueValue a due as `evaluateRule` or `due` answers it, or a caller's own */
 /** @typedef {{ over: boolean, day: string, zone: string } | { over: boolean, instant: string }} Past */
 
 /** @type {string[]} */
@@ -636,7 +621,7 @@ export function due(args) {
 const valueOf = (x) => (x && typeof x === "object" ? x.value : undefined);
 
 /** R19.
- * @param {{ due: DueValue | Unsettled | UndeterminedCode | Refusal | { due: DueValue | Unsettled }, at: string, side: string }} args
+ * @param {OverdueArgs} args
  * @returns {"overdue" | "not_overdue" | UndeterminedCode | Refusal}
  * @throws {TypeError} when `due` is absent, or `at` or `side` is not a string */
 export function overdueOn(args) {
