@@ -14,7 +14,7 @@ import { join } from "node:path";
 import * as sshsig from "../../../src/sshsig.mjs";
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
-/** @import { ReleaseNoticeVerdict, ReleaseNoticeNo, ReleaseNotice, SshsigVerdict } from "../../../src/sshsig.mjs" */
+/** @import { ReleaseNoticeVerdict, ReleaseNoticeNo, ReleaseNotice } from "../../../src/sshsig.mjs" */
 
 /**
  * A throwaway Ed25519 key of this file's own signer.
@@ -177,7 +177,7 @@ const judge = async (notice, armored, running, ...allowedKeys) => {
 
 /**
  * A verdict's reason, or undefined for a "yes".
- * @param {SshsigVerdict | ReleaseNoticeVerdict} r
+ * @param {{ readonly ok: true } | { readonly ok: false, readonly reason: string }} r
  * @returns {string | undefined}
  */
 const reasonOf = (r) => (r.ok ? undefined : r.reason);
