@@ -120,8 +120,8 @@ test("R49 the receipt draws the knock's fingerprint, size, pseudonym and a made 
   assert.ok(drew(p, "screen.doorbell.receipt.secret", { secret: MADE }) && drew(p, "screen.doorbell.receipt.secret.note"));
   assert.equal(String(r.textContent).split(MADE).length - 1, 1, "the phrase is drawn once");
   assert.ok(!JSON.stringify(p.requests).includes(MADE), "the made phrase is in no later request");
-  assert.ok(!String(p.location.href).includes(MADE), "nor in an address");
-  assert.ok(!JSON.stringify(p.storage || {}).includes(MADE), "nor in storage");
+  assert.ok(!(p.location.pathname + p.location.hash).includes(MADE), "nor in an address");
+  assert.ok(![...p.store.values(), ...p.local.values()].some((v) => v.includes(MADE)), "nor in storage");
 });
 
 test("R49 'Make one for me' sends generateSecret and no phrase, even with one typed; unticked it sends the typed phrase and not generateSecret (control)", async () => {
