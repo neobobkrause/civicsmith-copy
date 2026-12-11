@@ -15,7 +15,7 @@ import { hubBoundOf } from './bounds.mjs';
 import { word, localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
-/** @import { NeighboursArgs, Failure, ConformanceArg, Conformance, Members } from './shape.mjs' */
+/** @import { NeighboursArgs, Failure, ConformanceArg, Conformance, Members } from './index.mjs' */
 /** @typedef {Members} Item one item of an answer, read member by member */
 
 /** The most pages the battery follows before it calls the paging unbounded. */

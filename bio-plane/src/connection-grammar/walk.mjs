@@ -8,7 +8,8 @@ import { DECLARED_LABEL, HUNCH_LABEL, LOWEST_GRADE } from './shape.mjs';
 import { word } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, membersListOf } from './decode.mjs';
 
-/** @import { Refusal, ChainGrade, UngradedChain, Hop, Path } from './shape.mjs' */
+/** @import { Refusal } from './shape.mjs' */
+/** @import { ChainGrade, UngradedChain, Hop, Path } from './index.mjs' */
 
 /** @param {unknown} g */
 const rank = (g) => (typeof g === 'string' ? BASIS_GRADES.indexOf(g) : -1);

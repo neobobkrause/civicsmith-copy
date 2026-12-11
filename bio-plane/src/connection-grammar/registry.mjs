@@ -8,7 +8,8 @@ import { answerFailures, isRefusal } from './reads.mjs';
 import { localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf, readOf } from './decode.mjs';
 
-/** @import { KindEntry, Refusal, KindDecl, NeighboursRead, NeighboursCall, NeighboursAnswer, Nonconforming, Checked, Registry } from './shape.mjs' */
+/** @import { KindEntry, Refusal } from './shape.mjs' */
+/** @import { KindDecl, NeighboursRead, NeighboursCall, NeighboursAnswer, Nonconforming, Checked, Registry } from './index.mjs' */
 
 /** Words no kind may carry: none offers a measure of how connected a node is, or suspicion (R3, R17; K1486). */
 export const FORBIDDEN_WORDS = Object.freeze(['knows', 'network', 'conflict', 'suspicious', 'most connected', 'centrality', 'score']);

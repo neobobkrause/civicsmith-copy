@@ -8,7 +8,8 @@ import { connectionErrors } from './shape.mjs';
 import { word, localize, hasWord } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
-/** @import { KindEntry, Failure } from './shape.mjs' */
+/** @import { KindEntry } from './shape.mjs' */
+/** @import { Failure } from './index.mjs' */
 /**
  * What an answer is judged against: whose it is, the owner's kinds, what was asked, and the registry's reader of kinds.
  * @typedef {Object} AnswerContext

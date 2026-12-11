@@ -3,7 +3,8 @@
    measures how connected a node is (R17): each limits work, never ranks. */
 import { word } from '../setup-words/index.mjs';
 
-/** @import { Refusal, Exhausted } from './shape.mjs' */
+/** @import { Refusal } from './shape.mjs' */
+/** @import { Exhausted } from './index.mjs' */
 
 /** The hub bound of every kind not named in `hub_by_kind` (R10). */
 const HUB = 1000;

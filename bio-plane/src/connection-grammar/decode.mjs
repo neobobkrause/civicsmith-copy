@@ -3,7 +3,7 @@
    R12–R15, R19). The judges take any value and never throw on one (R1, R18), so each reads a member only through
    these, and a value of no stated kind is given a shape here alone. */
 
-/** @import { Members, NeighboursRead } from './shape.mjs' */
+/** @import { Members, NeighboursRead } from './index.mjs' */
 
 /**
  * The members of a plain object, or null for anything else (null, a list, a string, a function).
