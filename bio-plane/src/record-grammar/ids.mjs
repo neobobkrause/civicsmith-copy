@@ -133,13 +133,19 @@ export function idPattern(prefix) {
   return r ? new RegExp(`^${coreOf(r)}$`) : null;
 }
 
-/* The pattern of a prefix this module's own table holds, read at load: a missing row is this module's own error. */
-/** @param {string} prefix @returns {RegExp} */
-const patternOf = (prefix) => {
+/** R47: `idPattern(prefix)` for a prefix `ID_TABLE` holds, answered alone: the same anchored `RegExp`, new on every
+ *  call. A caller that names a held prefix reads it without a `null` to rule out; a prefix the table does not hold is
+ *  the caller's error.
+ *  @param {string} prefix
+ *  @returns {RegExp}
+ *  @throws {RangeError} naming the prefix, when `ID_TABLE` holds no row for it */
+export function heldIdPattern(prefix) {
   const re = idPattern(prefix);
-  if (re === null) throw new Error(`record-grammar: ID_TABLE holds no row for ${prefix}`);
+  if (re === null) throw new RangeError(`record-grammar: ID_TABLE holds no row for ${String(prefix)}`);
   return re;
-};
+}
+/* The patterns of prefixes this module's own table holds, read at load: a missing row is this module's own error. */
+const patternOf = heldIdPattern;
 
 const HYP_RE = patternOf('HYP');
 /** R48: is `v` a hypothesis id? The one test every store-side refusal of a hypothesis reads (K1467, K1487).
