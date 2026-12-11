@@ -11,94 +11,8 @@
 import { makeMeter } from "../../bio-plane/src/cpu.mjs";
 import { MAX_CELLS, MAX_UNZIPPED_BYTES, NAMESPACES, NOT_RECOMPUTED, REFUSALS, TIME_BUDGET_MS, enabledIn } from "./contract.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
-/** @import { Engine, Evaluated, Inspected, InspectRead } from './enginecore.mjs' */
-
-/**
- * @typedef {Object} CapturedObject what `CAPTURES.get` hands back for a key that holds bytes
- * @property {() => Promise<ArrayBufferLike>} arrayBuffer
- */
-/**
- * @typedef {Object} CaptureBucket the member's one binding, of which it calls only `get` (R10)
- * @property {(key: string) => Promise<CapturedObject | null>} get
- */
-/**
- * @typedef {Object} WorkerEnv the instance's settings and bindings the member reads
- * @property {CaptureBucket} [CAPTURES]
- * @property {string} [SHEET_RECOMPUTE]
- * @property {string} [VERSION]
- */
-/**
- * @typedef {Object} WorkerRequest the request as the member reads it
- * @property {string} method
- * @property {string} url
- * @property {() => Promise<unknown>} json
- */
+/** @import { AnswerCell, Engine, Evaluated, Inspected, InspectRead, Member, MemberOptions, Recomputed, Refusal, RefusalExtra, WorkbookRefusal, Work, WorkerEnv, WorkerRequest } from './contract.mjs' */
 /** @typedef {{ capture_sha?: unknown, store?: unknown }} RecomputeBody the request's body, any shape */
-/** @typedef {{ maxUnzippedBytes: number, maxCells: number, timeBudgetMs: number }} Bounds */
-/** @typedef {"ENGINE_ABSENT" | "NOT_A_WORKBOOK" | "OVER_BOUND" | "EXTERNAL_LINKS" | "ENGINE_FAILED" | "TIME_LIMIT"} WorkbookRefusal */
-/**
- * @typedef {Object} RefusalExtra what a refusal adds beside its reason
- * @property {"unzipped_bytes" | "cells"} [measure]
- * @property {number | null} [measured]
- * @property {"at_least" | "exact"} [measured_is]
- * @property {number} [bound]
- * @property {number} [links]
- * @property {{ parts: number, formulas: number, defined_names: number }} [external]
- * @property {"load" | "evaluate"} [stage]
- * @property {string} [engine_error]
- * @property {number} [elapsed_ms]
- * @property {number} [budget_ms]
- */
-/**
- * @typedef {Object} RefusalHead
- * @property {false} ok
- * @property {WorkbookRefusal} reason
- * @property {string} not_recomputed
- * @property {string} why
- * @property {string} detail
- */
-/** @typedef {RefusalHead & RefusalExtra} Refusal R3's refusal of one workbook */
-/**
- * @typedef {Object} AnswerCell one formula cell of a recomputed workbook (R4, R5, R6)
- * @property {{ kind: "sheet-cell", ref: string, sheet: string, cell: string }} source
- * @property {string} formula
- * @property {number | string | boolean | null} value
- * @property {"number" | "text" | "boolean" | "error"} type
- * @property {string | undefined} [error]
- * @property {string | undefined} [cause]
- * @property {string} [function]
- * @property {string} [via]
- * @property {string} [engine_message]
- * @property {string} [not_recomputed]
- * @property {boolean} [volatile]
- */
-/**
- * @typedef {Object} Work what the recompute's work counted (`runtime-limits`' meter report), and the instance's memory
- * @property {number} work_calls
- * @property {number} work_bytes
- * @property {{ [label: string]: { calls: number, bytes: number } }} segments
- * @property {null} measured_ms
- * @property {string} note
- * @property {number | null} wasm_memory_bytes
- */
-/**
- * @typedef {Object} Recomputed R4's answer for a recomputed workbook
- * @property {true} ok
- * @property {string} engine
- * @property {string} engine_version
- * @property {string} wasm_sha256
- * @property {boolean} macros_present
- * @property {{ formula_cells: number, errors: number, volatile: number }} counts
- * @property {string[]} notes
- * @property {AnswerCell[]} cells
- * @property {Work} work
- */
-/**
- * @typedef {Object} Member
- * @property {(req: WorkerRequest, env: WorkerEnv | undefined) => Promise<Response>} fetch
- * @property {(bytes: Uint8Array) => Promise<Refusal | Recomputed>} recompute
- */
-
 /** The request's own body, read as JSON, as this member's surface takes it (R1): an object of any members, else null.
  *  @param {unknown} raw the parsed body, or null where it did not parse @returns {RecomputeBody | null} */
 export function readRecomputeBody(raw) {
@@ -130,7 +44,7 @@ const engineMessage = (e) => {
  * The member over an engine (`enginecore.mjs`'s `makeEngine`, or a stand-in of the same shape).
  * `bounds` and `now`/`turn` exist so the suite can reach each refusal; the worker uses the defaults.
  * @param {Engine} engine
- * @param {{ bounds?: Bounds, now?: () => number, turn?: () => Promise<unknown> }} [options]
+ * @param {MemberOptions} [options]
  * @returns {Member}
  */
 export function makeMember(engine, {
