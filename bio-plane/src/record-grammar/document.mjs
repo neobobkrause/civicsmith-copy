@@ -50,6 +50,11 @@ const isObject = (x) => x !== null && typeof x === 'object';
 /** @param {unknown} x @returns {x is List} */
 const isList = (x) => Array.isArray(x);
 
+/* The legacy focus/problem heading set: one array, under both spellings below, so the two cannot drift. Each table
+   names its alias inside its own literal, so every key is part of the exported table itself. */
+/** @type {string[]} */
+const FOCUS_HEADINGS = ['## Statement', '## Why It Matters', '## Open Questions', '## Session Log', '## Review Notes'];
+
 /** Literal heading constants per type (spec Section 4).
  *
  * The inquiry collapse CHANGED this vocabulary, unlike the problem→focus
@@ -65,7 +70,7 @@ const isList = (x) => Array.isArray(x);
 export const HEADINGS = {
   information: ['## Summary', '## Provenance Notes', '## Session Log', '## Review Notes'],
   inquiry: ['## Question', word('conformance.rests'), '## Conclusion', word('conformance.falsify'), '## Session Log', '## Review Notes'],
-  focus: ['## Statement', '## Why It Matters', '## Open Questions', '## Session Log', '## Review Notes'],
+  focus: FOCUS_HEADINGS,
   project: ['## Thesis Summary', '## Open Questions', '## Ruled Out', '## Session Log', '## Review Notes'],
   action: ['## Plan', '## Status', '## Correspondence', '## Session Log', '## Review Notes'],
   /* PL-12 / D-84 — THE BIAS BUNDLE'S HEADING SET, and the third heading is the
@@ -92,10 +97,10 @@ export const HEADINGS = {
      REQUIRED IN EVERY STATE rather than only in `adopted`, and C-26.7 refuses
      it EMPTY on an adopted bundle, because a heading nobody filled is the
      checkbox C-21.1 exists to refuse arriving one layer down. */
-  bias: ['## Statements', '## Adoption', '## What This Does Not Enforce', '## Session Log', '## Review Notes']
+  bias: ['## Statements', '## Adoption', '## What This Does Not Enforce', '## Session Log', '## Review Notes'],
+  /* One legacy vocabulary, two spellings: same object, so no drift. */
+  problem: FOCUS_HEADINGS
 };
-/* One legacy vocabulary, two spellings: same object, so no drift. */
-HEADINGS.problem = HEADINGS.focus;
 
 /* REC-14: headings that are CANONICAL for a type but required only in a
  * particular STATE. `## What This Excludes` is the completeness assertion's
@@ -122,11 +127,14 @@ HEADINGS.problem = HEADINGS.focus;
  * relation the bytes themselves carry. Keying it on the state word would have
  * silently stopped requiring the heading the moment the word left the machine,
  * which is a gate that disappears rather than a gate that was lifted. */
+/** @type {HeadingWhen[]} the legacy focus/problem entry: none, one array under both spellings */
+const FOCUS_HEADINGS_WHEN = [];
 /** @type {HeadingsWhen} */
 export const HEADINGS_WHEN = {
-  inquiry: [{ heading: '## What This Excludes', whenCaseMember: true }]
+  inquiry: [{ heading: '## What This Excludes', whenCaseMember: true }],
+  focus: FOCUS_HEADINGS_WHEN,
+  problem: FOCUS_HEADINGS_WHEN
 };
-HEADINGS_WHEN.problem = HEADINGS_WHEN.focus = [];
 
 /* CORRECTED BY MK-2 (IC-142), never exempted, AND IT IS THE MOST DANGEROUS LINE
    IN THAT ITEM — found by its own control arm, not by reading. This read
@@ -172,6 +180,19 @@ export const isCaseMemberBytes = (fm) => {
  *  @param {unknown} t
  *  @returns {V | undefined} */
 export const vocabFor = (table, t) => table[String(t)] !== undefined ? table[String(t)] : table[String(normalizeType(t))];
+
+/* The LEGACY focus machine, kept whole (elevated included): one object, under both spellings in `STATES` below, so the
+   tables cannot drift apart. */
+/** @type {StateMachine} */
+const FOCUS_MACHINE = {
+  legal: ['surfaced', 'elevated', 'deferred', 'dismissed'],
+  edges: {
+    surfaced: ['elevated', 'deferred', 'dismissed'],
+    deferred: ['surfaced', 'elevated', 'dismissed'],
+    dismissed: ['surfaced', 'elevated', 'deferred'],
+    elevated: []
+  }
+};
 
 /** Legal states and transition edges per type (spec Section 4; edge set is catalog-versioned).
  *  @type {StateMachines} */
@@ -338,15 +359,7 @@ export const STATES = {
      legacy focus/problem document validates against the vocabulary it was
      authored under — see the HEADINGS note. Nothing produces these states
      anymore; op=dispose runs on the inquiry machine above. */
-  focus: {
-    legal: ['surfaced', 'elevated', 'deferred', 'dismissed'],
-    edges: {
-      surfaced: ['elevated', 'deferred', 'dismissed'],
-      deferred: ['surfaced', 'elevated', 'dismissed'],
-      dismissed: ['surfaced', 'elevated', 'deferred'],
-      elevated: []
-    }
-  },
+  focus: FOCUS_MACHINE,
   /* K904 (form (b); N456, T21): A PROJECT'S STAGE IS COMPUTED, NOT WRITTEN. `project-stage` derives it at the read,
      so the machine writes only whether the project is open or closed: `forming` (legal[0]) and `closed`, each to the
      other. `investigating` and `matured` were the hand-written ladder; bytes that carry them stay valid (`legacy`),
@@ -477,11 +490,11 @@ export const STATES = {
   success_record: {
     legal: ['recorded'],
     edges: { recorded: [] }
-  }
+  },
+  /* One machine, two spellings: the legacy alias points at the SAME object, so
+     the tables cannot drift apart. */
+  problem: FOCUS_MACHINE
 };
-/* One machine, two spellings: the legacy alias points at the SAME object, so
-   the tables cannot drift apart. */
-STATES.problem = STATES.focus;
 
 /* Exported for REC-22: the public read path renders `## Conclusion`,
    `## What Would Falsify This` and `## What This Excludes` out of the published

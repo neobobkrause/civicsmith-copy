@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6847,
+      "bytes": 7297,
       "header": null,
-      "lines": 63,
+      "lines": 67,
       "last_section": null,
       "homes": [
         {
@@ -440,6 +440,26 @@
           "subject": "Other modules read setup-words' files through its readers",
           "line": 63,
           "key": "process/decisions/arch.md§other modules read setup words files through its"
+        },
+        {
+          "subject": "Screen parts accept any function — arch/screen-parts-accept-any-function.md",
+          "line": 64,
+          "key": "process/decisions/arch.md§screen parts accept any function arch screen parts"
+        },
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by",
+          "line": 65,
+          "key": "process/decisions/arch.md§control plane r105 g60 a spoiled history written"
+        },
+        {
+          "subject": "site's pages are checked against the design in",
+          "line": 66,
+          "key": "process/decisions/arch.md§site s pages are checked against the design"
+        },
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 67,
+          "key": "process/decisions/arch.md§a module s tests read only its own"
         }
       ]
     },
@@ -508,10 +528,26 @@
       ]
     },
     {
+      "path": "process/decisions/arch/a-module-s-tests-read-only-its-own-folder-s-files.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 772,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 1,
+          "key": "A module's tests read only its own files"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2522,
+      "bytes": 3082,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -632,6 +668,22 @@
           "subject": "Committed built files",
           "line": 1,
           "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 953,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by the test",
+          "line": 1,
+          "key": "control-plane R105 (G60): a spoiled history written by the test"
         }
       ]
     },
@@ -936,6 +988,38 @@
           "subject": "Requirements: place and form",
           "line": 1,
           "key": "Requirements: place and form"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/screen-parts-accept-any-function.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1160,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Screen parts accept any function",
+          "line": 1,
+          "key": "Screen parts accept any function"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/site-s-pages-are-checked-against-the-design-in-the-tree.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1108,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "site's pages are checked against the design in the tree",
+          "line": 1,
+          "key": "site's pages are checked against the design in the tree"
         }
       ]
     },
@@ -1893,9 +1977,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 9355,
+      "bytes": 9540,
       "header": null,
-      "lines": 35,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {

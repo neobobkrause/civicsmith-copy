@@ -2,8 +2,8 @@
 /* record-grammar: the record's shared grammar, below every module that reads or writes a document (layer 1, first in
    the order). Pure: no store, no network, no clock (R24). This is the module's one entry; each part is in its own
    file. */
-export { BUNDLE_ID_RE, ANN_ID_RE, FILENAME_RE, ISO_TS_RE, ID_TABLE, idPattern, isHypothesisId, isStepId,
-  isGuideId, isSuccessRecordId } from './ids.mjs';
+export { BUNDLE_ID_RE, ANN_ID_RE, FILENAME_RE, ISO_TS_RE, ID_TABLE, idPattern, heldIdPattern, isHypothesisId,
+  isStepId, isGuideId, isSuccessRecordId } from './ids.mjs';
 export { OBJECT_TYPES, LEGACY_TYPE_ALIASES, normalizeType } from './types.mjs';
 export { CORE_FIELDS, FORBIDDEN_ALIASES, parseFrontmatter } from './frontmatter.mjs';
 export { canonicalJson } from './json.mjs';
@@ -19,4 +19,14 @@ export { LAW_PROPOSAL_STATES, lawProposalState, PROPOSAL_STATES, proposalLabel, 
   CONTENT_MINT_STATES, contentMintState } from './labels.mjs';
 export { SHARED_ACT_CHECKS } from './acts.mjs';
 export { ACCEPTANCE_FORMS, ACCEPT_MUST_REAUTHOR, acceptanceRecord } from './acceptance.mjs';
+
+/**
+ * R52: the one accepting act's record, as `acceptanceRecord` hands it back (frozen).
+ * @typedef {Object} Acceptance
+ * @property {string} proposal what was proposed
+ * @property {string} form one of `ACCEPTANCE_FORMS`
+ * @property {string} by the member who accepted
+ * @property {string} at the instant, `ISO_TS_RE`'s form
+ * @property {string} kind the kind of proposal
+ */
 export { EXTENSION_ARMS, checkBundle, idDisagrees } from './bundle.mjs';

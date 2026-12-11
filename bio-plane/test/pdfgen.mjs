@@ -72,7 +72,7 @@ import { hash32, VOCAB, LATIN_VOCAB, ASCII_VOCAB } from "./seeded.mjs";
  * @property {string} [structure] absent is "classic"
  * @property {number} [revisions]
  * @property {number} [truncate] a fraction between 0 and 1
- * @property {PdfEncryption} [encryption]
+ * @property {PdfEncryption | undefined} [encryption] absent or undefined is no encryption
  * @property {PdfHeavy} [heavy]
  * @property {PdfHuge} [huge]
  * @property {PdfRotate} [rotate]
