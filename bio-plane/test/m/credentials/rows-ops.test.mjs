@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { world, PASSWORD, FOUNDER_PASSWORD, FOUNDER_HANDLE } from "./fixture.mjs";
 import { aiAccountsOps } from "../../../src/ai-accounts/index.mjs";
 import { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, credentialsOps } from "../../../src/credentials/index.mjs";
-/** @import { Credentials } from '../../../src/credentials/index.mjs' */
+/** @import { Credentials, MovedServices } from '../../../src/credentials/index.mjs' */
 
-/** @param {{c: Credentials}} w */
+/** @param {{c: Credentials & MovedServices}} w */
 const credentialsOpsNoVersion = (w) => credentialsOps(w.c, new URL("http://x/"), null, {});
 /** @param {string} fn @param {string} region */
 const W = (fn, region) => `src/credentials/index.mjs ${fn} > ${region}`;
@@ -161,26 +161,44 @@ test("R27 R28 R29 R31 R32 R65 R66 R69 R77 the C-29 and keyed-service rows this m
 test("R22 R23 R25 R27 R29 the T33-20 routes: `by`, `viewer`, `member` and `session` from the query over the body; the secret from the body only; never answered back", async () => {
   const w = await world().group("ann");
   const sub = await w.ops("by=ann", { member: "ann", kind: "subscription", secret: "sk-route-sub", by: "admin" }).accountreferenceset();
+  assert.ok(sub.ok === false, "T38: the subscription token retired");
   assert.equal(sub.reason, "UNKNOWN_ACCOUNT_KIND", "T38: the subscription token retired");
-  assert.equal(w.ops("member=ann&viewer=member:ann").accountreference().held, false);
+  const annBefore = w.ops("member=ann&viewer=member:ann").accountreference();
+  assert.ok(annBefore.ok === true);
+  assert.equal(annBefore.held, false);
   const set = await w.ops("by=ann", { member: "ann", kind: "apikey", secret: "sk-route", by: "admin" }).accountreferenceset();
   assert.equal(set.ok, true);
   assert.equal((await w.ops("by=second", { member: "ann", kind: "apikey", secret: "x", by: "ann" }).accountreferenceset()).ok, true,
     "the stamp wins over the body's `by` and `member` (ai-accounts R38): the caller sets its own reference");
-  assert.equal(w.ops("member=second&viewer=member:second").accountreference().held, true, "R38: second's own reference, not ann's");
-  assert.equal(w.ops("member=ann&viewer=member:ann").accountreference().held, true);
-  assert.equal(w.ops("member=ann&viewer=member:second").accountreference().reason, "NOT_YOUR_ACCOUNT");
-  assert.equal(w.ops("by=ann", { owner: "member:ann", switch: "standing", on: true }).accountusesset().on, true, "T41: accountswitchset retired");
+  const secondOwn = w.ops("member=second&viewer=member:second").accountreference();
+  assert.ok(secondOwn.ok === true, "R38: second's own reference, not ann's");
+  assert.equal(secondOwn.held, true, "R38: second's own reference, not ann's");
+  const annAfter = w.ops("member=ann&viewer=member:ann").accountreference();
+  assert.ok(annAfter.ok === true);
+  assert.equal(annAfter.held, true);
+  const notYours = w.ops("member=ann&viewer=member:second").accountreference();
+  assert.ok(notYours.ok === false);
+  assert.equal(notYours.reason, "NOT_YOUR_ACCOUNT");
+  const usesSet = w.ops("by=ann", { owner: "member:ann", switch: "standing", on: true }).accountusesset();
+  assert.ok(usesSet.ok === true, "T41: accountswitchset retired");
+  assert.equal(usesSet.on, true, "T41: accountswitchset retired");
   const signedIn = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
   const tok = "token" in signedIn ? signedIn.token : undefined;
   const g = await w.ops(`member=ann&by=ann&session=${tok}`).aigrantmint();
+  assert.ok(g.ok === true);
   const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
   assert.equal("member" in admitted ? admitted.member : undefined, "ann");
-  assert.equal((await w.ops("by=ann", { service: "courtlistener", key: "k" }).keyedserviceset()).reason, "NOT_AN_ADMIN");
-  assert.equal((await w.ops("by=admin", { service: "courtlistener", key: "k" }).keyedserviceset()).ok, true);
+  const notAdmin = await w.ops("by=ann", { service: "courtlistener", key: "k" }).keyedserviceset();
+  assert.ok(notAdmin !== null && notAdmin.ok === false);
+  assert.equal(notAdmin.reason, "NOT_AN_ADMIN");
+  const keySet = await w.ops("by=admin", { service: "courtlistener", key: "k" }).keyedserviceset();
+  assert.ok(keySet !== null);
+  assert.equal(keySet.ok, true);
   const switched = w.ops("by=admin", { service: "courtlistener", on: true }).keyedserviceswitch();
   assert.equal(switched === null ? undefined : "on" in switched ? switched.on : undefined, true);
   assert.deepEqual(w.ops().keyedservices(), w.c.keyedServices());
-  assert.equal(w.ops("by=ann", { member: "ann" }).accountreferenceremove().removed, true);
+  const removed = w.ops("by=ann", { member: "ann" }).accountreferenceremove();
+  assert.ok(removed.ok === true);
+  assert.equal(removed.removed, true);
   assert.ok(!JSON.stringify([sub, set, g]).includes("sk-route"));
 });

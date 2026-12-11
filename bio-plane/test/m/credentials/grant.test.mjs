@@ -51,6 +51,7 @@ test("R27 aiGrantMint: refusals as R22 and NO_ACCOUNT, each minting nothing; min
   const g = await w.c.aiGrantMint({ member: "ann", by: "member:ann", session: w.session.ann });
   const t1 = Date.now();
   assert.deepEqual(Object.keys(g).sort(), ["expires", "ok", "token"]);
+  assert.ok(g.ok === true);
   assert.match(g.token, /^[0-9a-f]{64}$/);
   assert.ok(g.expires >= t0 + AI_GRANT_TTL_SECONDS * 1000 && g.expires <= t1 + AI_GRANT_TTL_SECONDS * 1000);
   /* the token answered once: only its digest is kept */
@@ -69,13 +70,18 @@ test("R27 aiGrantMint: refusals as R22 and NO_ACCOUNT, each minting nothing; min
   /* a grant never outlives the session it was minted under */
   w.sql.exec(`UPDATE sessions SET expires=? WHERE token_sha=?`, Date.now() + 5000, sha(w.session.ann));
   const short = await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann });
+  assert.ok(short.ok === true);
   assert.ok(short.expires <= Date.now() + 5000);
 });
 
 test("R27 a grant ends at its time, with its session, and with the member's revocation (R16)", async () => {
   const w = await grantWorld();
   /** @param {"ann" | "bob" | "dee"} id */
-  const mint = async (id) => (await w.c.aiGrantMint({ member: id, by: id, session: w.session[id] })).token;
+  const mint = async (id) => {
+    const minted = await w.c.aiGrantMint({ member: id, by: id, session: w.session[id] });
+    assert.ok(minted.ok === true);
+    return minted.token;
+  };
   const [a, b, d] = [await mint("ann"), await mint("bob"), await mint("dee")];
   for (const t of [a, b, d]) assert.equal((await w.c.aiGrantAdmit({ token: t, op: "search" })).ok, true);
   w.sql.exec(`UPDATE ai_grants SET expires=? WHERE member_id='ann'`, Date.now() - 1);
@@ -106,7 +112,9 @@ test("R28 AI_GRANT_OPS names each op as the plane routes it: `rule` held, the si
 
 test("R28 AI_GRANT_OPS is frozen and sorted; a request under a grant is admitted only for an op on it and only as a read; anything else GRANT_OP_REFUSED naming the op", async () => {
   const w = await grantWorld();
-  const g = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann })).token;
+  const minted = await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann });
+  assert.ok(minted.ok === true);
+  const g = minted.token;
   assert.ok(Object.isFrozen(AI_GRANT_OPS));
   assert.deepEqual([...AI_GRANT_OPS], [...AI_GRANT_OPS].sort());
   assert.equal(new Set(AI_GRANT_OPS).size, AI_GRANT_OPS.length);
@@ -143,7 +151,7 @@ test("R27 R35 R36 a member with no reference of their own is granted under the g
   assert.equal((await mint("ann")).ok, true);
   assert.deepEqual(w.c.groupKeyNoticeSeen({ member: "bob", by: "bob" }), { ok: true, seen: true, already: false });
   const g = await mint("bob");
-  assert.equal(g.ok, true);
+  assert.ok(g.ok === true);
   const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
   assert.equal("viewer" in admitted ? admitted.viewer : undefined, "member:bob");
   /* the refusals R22 names still come first */
@@ -155,12 +163,18 @@ test("R27 R35 R36 a member with no reference of their own is granted under the g
 test("R31 aiGrantHeld answers {ok, member, viewer, expires} exactly when R28 would admit a listed read under the token, asking about no op; else GRANT_NOT_HELD (C-29.24); it writes nothing and never throws", async () => {
   const w = await grantWorld();
   /** @param {"ann" | "bob" | "dee"} id */
-  const mint = async (id) => (await w.c.aiGrantMint({ member: id, by: id, session: w.session[id] })).token;
+  const mint = async (id) => {
+    const minted = await w.c.aiGrantMint({ member: id, by: id, session: w.session[id] });
+    assert.ok(minted.ok === true);
+    return minted.token;
+  };
   const [a, b, d] = [await mint("ann"), await mint("bob"), await mint("dee")];
   await w.c.groupKeySet({ key: "sk-g", by: "admin" });
   w.c.accountUsesSet({ owner: "group", switch: "standing", on: true, by: "admin" });
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
-  const st = (await w.c.aiGrantMintStanding({ member: "ann", question: "what changed?" })).token;
+  const stMinted = await w.c.aiGrantMintStanding({ member: "ann", question: "what changed?" });
+  assert.ok(stMinted.ok === true);
+  const st = stMinted.token;
   /** @param {unknown} token @param {string} label */
   const agree = async (token, label) => {
     const held = await w.c.aiGrantHeld({ token });
@@ -171,7 +185,7 @@ test("R31 aiGrantHeld answers {ok, member, viewer, expires} exactly when R28 wou
     return held;
   };
   const before = w.snapshot();
-  for (const [t, who] of [[a, "ann"], [b, "bob"], [d, "dee"], [st, "ann"]]) {
+  for (const [t, who] of /** @type {const} */ ([[a, "ann"], [b, "bob"], [d, "dee"], [st, "ann"]])) {
     const h = await agree(t, who);
     assert.deepEqual(Object.keys(h).sort(), ["expires", "member", "ok", "viewer"]);
     assert.deepEqual([h.ok, "member" in h ? h.member : undefined, "viewer" in h ? h.viewer : undefined], [true, who, `member:${who}`]);
@@ -216,7 +230,7 @@ test("R32 aiGrantMintStanding: refusals in order (not active, NO_ACCOUNT, STANDI
   assert.deepEqual(shape(await standing("bob")), refusal("STANDING_SWITCH_OFF"), "the group key's standing switch is off");
   w.c.accountUsesSet({ owner: "group", switch: "standing", on: true, by: "second" });
   const gb = await standing("bob");
-  assert.equal(gb.ok, true, "R32 names no notice refusal: the model call itself goes through accountFor (R35, R36)");
+  assert.ok(gb.ok === true, "R32 names no notice refusal: the model call itself goes through accountFor (R35, R36)");
   /* ann's own switch governs her, whatever the group key's says */
   w.c.accountUsesSet({ owner: "group", switch: "standing", on: false, by: "admin" });
   const snap = w.snapshot();
@@ -224,6 +238,7 @@ test("R32 aiGrantMintStanding: refusals in order (not active, NO_ACCOUNT, STANDI
   const g = await standing("ann");
   const t1 = Date.now();
   assert.deepEqual(Object.keys(g).sort(), ["expires", "ok", "token"]);
+  assert.ok(g.ok === true);
   assert.match(g.token, /^[0-9a-f]{64}$/);
   assert.ok(g.expires >= t0 + AI_GRANT_TTL_SECONDS * 1000 && g.expires <= t1 + AI_GRANT_TTL_SECONDS * 1000);
   /* only its digest kept, in its own grant row: no run row, no observation row, no read log */
@@ -245,7 +260,9 @@ test("R32 aiGrantMintStanding: refusals in order (not active, NO_ACCOUNT, STANDI
     assert.equal("reason" in r ? r.reason : undefined, "GRANT_OP_REFUSED", op);
   }
   /* it ends at once when its member removes their reference (R22); an ask's grant of theirs is not a standing one */
-  const ask = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann })).token;
+  const askMinted = await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann });
+  assert.ok(askMinted.ok === true);
+  const ask = askMinted.token;
   w.c.accountReferenceRemove({ member: "ann", by: "ann" });
   assert.deepEqual(shape(await w.c.aiGrantAdmit({ token: g.token, op: "search" })), refusal("GRANT_NOT_HELD"));
   assert.equal((await w.c.aiGrantAdmit({ token: ask, op: "search" })).ok, true);
@@ -256,11 +273,16 @@ test("R32 aiGrantMintStanding: refusals in order (not active, NO_ACCOUNT, STANDI
   /* an expired one ends at its time */
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann-2", by: "ann" });
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
-  const late = (await standing("ann")).token;
+  const lateMinted = await standing("ann");
+  assert.ok(lateMinted.ok === true);
+  const late = lateMinted.token;
   w.sql.exec(`UPDATE ai_grants SET expires=? WHERE kind='standing'`, Date.now() - 1);
   assert.deepEqual(shape(await w.c.aiGrantAdmit({ token: late, op: "search" })), refusal("GRANT_NOT_HELD"));
   /* R27 unchanged: no `by` but the member's own act mints an ask's grant, and it is not routed */
-  for (const by of [null, "class:ai", "class:daemon", "second"])
-    assert.ok(["MACHINE_CANNOT_HOLD_ACCOUNT", "NOT_YOUR_ACCOUNT"].includes((await w.c.aiGrantMint({ member: "ann", by, session: w.session.ann })).reason), String(by));
+  for (const by of [null, "class:ai", "class:daemon", "second"]) {
+    const r = await w.c.aiGrantMint({ member: "ann", by, session: w.session.ann });
+    assert.ok(r.ok === false, String(by));
+    assert.ok(["MACHINE_CANNOT_HOLD_ACCOUNT", "NOT_YOUR_ACCOUNT"].includes(r.reason), String(by));
+  }
   assert.ok(!Object.keys(w.ops()).some((op) => /standing/i.test(op)), "R32 is reached from answers only, never routed");
 });

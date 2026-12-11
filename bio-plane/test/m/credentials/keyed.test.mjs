@@ -70,5 +70,7 @@ test("R29 off by default and off while no key is held; keyedServiceFor answers t
   /* a new key replaces the old; the switch stays as it was */
   w.c.keyedServiceSwitch({ service: "courtlistener", on: true, by: "admin" });
   await w.c.keyedServiceSet({ service: "courtlistener", key: "cl-2", by: "admin" });
-  assert.deepEqual((await w.c.keyedServiceFor({ service: "courtlistener" })).key, "cl-2");
+  const now = await w.c.keyedServiceFor({ service: "courtlistener" });
+  assert.ok(now !== null && now.ok === true);
+  assert.deepEqual(now.key, "cl-2");
 });

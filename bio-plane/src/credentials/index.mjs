@@ -44,8 +44,9 @@ import { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, ACCO
 import { word, localize } from "../setup-words/index.mjs";
 export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYED_SERVICE_CHECKS, SIGN_IN_CHECKS }
   from "./checks.mjs";
-/** @import { RecordCore } from '../record-core/index.mjs' */
-/** @import { AiAccounts } from '../ai-accounts/index.mjs' */
+/** @import { AiAccounts, Refusal as AccountRefusal, RecordCoreSeam } from '../ai-accounts/index.mjs' */
+/** @import { RowRefusal as ProjectRefusal, RecordServices } from '../membership/index.mjs' */
+/** @import { Refusal as HandleRefusal, NotAnAdmin } from '../member-roster/index.mjs' */
 
 /**
  * A value this module binds to one of its statements.
@@ -54,17 +55,15 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
 /**
  * The storage's SQL handle (`ctx.storage.sql`), the part of it this module uses: `exec` runs one statement with its
  * bindings and answers its rows, each column as stored, read by this module only where it decodes its own tables.
- * @typedef {Object} SqlStorage
- * @property {(query: string, ...bindings: (SqlValue | undefined)[]) => Iterable<Record<string, unknown>, unknown, unknown>} exec
+ * @typedef {{readonly exec: (query: string, ...bindings: (SqlValue | undefined)[]) => Iterable<Record<string, unknown>, unknown, unknown>}} SqlStorage
  */
 /**
  * The storage a Durable Object hands its modules (`ctx.storage`), the part this module reads.
- * @typedef {Object} Storage
- * @property {SqlStorage} sql
+ * @typedef {{readonly sql: SqlStorage}} Storage
  */
 /**
  * A Durable Object's context as `credentialsOf` reads it: its storage under `storage`, or the storage itself.
- * @typedef {{storage: Storage} | (Storage & {storage?: undefined})} StoreContext
+ * @typedef {{readonly storage: Storage} | (Storage & {readonly storage?: undefined})} StoreContext
  */
 /**
  * The store's environment, as `credentialsOps` hands it in: the instance clock's pin (K5132) and the build.
@@ -73,11 +72,16 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
  * @property {string | null} [VERSION] the store's own build
  */
 /**
+ * The record-core this module, membership and ai-accounts are handed on one storage: what each asks of it (record-core's
+ * own `RecordCore` meets it; a test may hand a stand-in with these).
+ * @typedef {RecordCoreSeam & RecordServices} CredentialsRecord
+ */
+/**
  * What the constructor takes: the storage's SQL handle, record-core's, membership's and ai-accounts' instances on the
  * same storage, and the instance clock (a function of milliseconds), or none.
  * @typedef {Object} CredentialsParts
  * @property {SqlStorage} sql
- * @property {RecordCore} core
+ * @property {CredentialsRecord} core
  * @property {Membership} membership
  * @property {AiAccounts} accounts
  * @property {(() => number) | null} [now]
@@ -85,8 +89,8 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
 /**
  * What `credentialsOf` takes besides the context: a test's own record-core and membership, the seal secret, the clock.
  * @typedef {Object} CredentialsOptions
- * @property {object | null} [record] a test's own record-core; none, `recordOf(ctx)`'s
- * @property {object | null} [membership] a test's own membership; none, `membershipOf(ctx)`'s
+ * @property {CredentialsRecord | null} [record] a test's own record-core; none, `recordOf(ctx)`'s
+ * @property {Membership | null} [membership] a test's own membership; none, `membershipOf(ctx)`'s
  * @property {string | null} [sealSecret]
  * @property {(() => number) | null} [now]
  */
@@ -101,10 +105,8 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
  */
 
 /* This module's own answers, as its services hand them back. A refusal's `translation` and `detail` (and the pause's
-   `stated`) are setup-words' words, which that module hands back with no stated kind: those members are `any` until
-   setup-words states them. A part another module answers as it gives it (ai-accounts' bar, keep-away, seal and
-   cascade, membership's handle and project refusals) is that module's, unstated there, and so `any` in a union until
-   its provider states it. */
+   `stated`) are setup-words' words. A part another module answers as it gives it (ai-accounts' bar, keep-away, seal and
+   cascade, membership's project refusals, member-roster's handle refusals and NOT_AN_ADMIN) is that module's kind. */
 /**
  * A refusal from one of this module's own rows (`checks.mjs`): its code twice, the row's check, the member's
  * translation (setup-words') and what happened (setup-words').
@@ -114,16 +116,16 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
  * @property {C} reason
  * @property {C} code
  * @property {string} check
- * @property {any} translation
- * @property {any} detail
+ * @property {string} translation
+ * @property {string} detail
  */
 /**
  * R38's pause: SIGN_IN_PAUSED, its row, and the bound as the pause states it (setup-words').
- * @typedef {RowRefusal<"SIGN_IN_PAUSED"> & {stated: any}} SignInPaused
+ * @typedef {RowRefusal<"SIGN_IN_PAUSED"> & {stated: string}} SignInPaused
  */
 /**
  * R4's one refusal of a sign-in, the same words for every arm (setup-words').
- * @typedef {{ok: false, reason: "SIGN_IN_REFUSED", detail: any}} SignInRefused
+ * @typedef {{ok: false, reason: "SIGN_IN_REFUSED", detail: string}} SignInRefused
  */
 /**
  * R4: a session issued, its token answered once.
@@ -425,6 +427,62 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
  * @property {string | null} issuedAt
  */
 /**
+ * R5's answer for a live session: its role and expiry, membership's rights for it read at the call (none while locked,
+ * R71), its device, whether it is locked (R65), and the end of the password's re-ask window while open (R66).
+ * @typedef {Object} SessionAnswer
+ * @property {string} role
+ * @property {number} expires
+ * @property {string[]} capabilities
+ * @property {boolean} administer
+ * @property {string | null} member
+ * @property {string | null} handle
+ * @property {boolean} rootOfTrust
+ * @property {"own" | "shared"} device
+ * @property {boolean} locked
+ * @property {number | null} reauthUntil
+ */
+/**
+ * R8: one signing key as the roster answers it.
+ * @typedef {Object} SignerListed
+ * @property {string} key_b64
+ * @property {string} member_id
+ * @property {string | null} comment
+ * @property {string} status
+ * @property {string} added
+ * @property {string} status_by the actor, or "not recorded"
+ * @property {string | null} status_at
+ * @property {"self" | "admin"} origin
+ * @property {string} registered_by the registrant, or "not recorded"
+ * @property {string | null} known_by
+ * @property {string | null} known_at
+ * @property {string | null} member_status
+ * @property {boolean} attests
+ * @property {string | null} attests_why
+ */
+/**
+ * R8's roster of every key.
+ * @typedef {Object} SignerList
+ * @property {SignerListed[]} signers
+ */
+/**
+ * R15's look-up of a presented credential: not found, or its projection with the viewer the gate stamps, the writes
+ * it declared and the project it was minted in (R79).
+ * @typedef {{found: false, credential: null}
+ *   | {found: true, credential: AiCredentialPublic & {principal: string, writes: string[], project: string | null}}} CredentialLooked
+ */
+/**
+ * R28, R31: a live grant, its member, the viewer it makes and its end.
+ * @typedef {Object} GrantHeld
+ * @property {true} ok
+ * @property {string} member
+ * @property {string} viewer
+ * @property {number} expires
+ */
+/**
+ * R29: a keyed service's key held as a set of named fields, each a non-blank string.
+ * @typedef {{[name: string]: string}} KeyFields
+ */
+/**
  * R29's state of one keyed service; never its key.
  * @typedef {Object} KeyedState
  * @property {string} service
@@ -436,6 +494,7 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
 /* R72 (T48, transitional; K3101): `ACCOUNT_CHECKS` as its readers knew it, a frozen view of `ai-accounts`' rows
    (`AI_ACCOUNT_CHECKS`) with this module's own C-29 rows (`checks.mjs`' `ACCOUNT_CHECKS`), answered from here only and
    never from `checks.mjs`, until its readers re-point. Each row is the holding module's own object. */
+/** @type {Readonly<typeof AI_ACCOUNT_CHECKS & typeof ACCOUNT_CHECKS>} */
 const ACCOUNT_CHECKS_VIEW = Object.freeze({ ...AI_ACCOUNT_CHECKS, ...ACCOUNT_CHECKS });
 export { ACCOUNT_CHECKS_VIEW as ACCOUNT_CHECKS };
 
@@ -554,7 +613,7 @@ export class Credentials {
   constructor({ sql, core, membership, accounts, now = null }) {
     /** @type {SqlStorage} */
     this.sql = sql;
-    /** @type {RecordCore} */
+    /** @type {CredentialsRecord} */
     this.core = core;
     /** @type {Membership} */
     this.membership = membership;
@@ -668,6 +727,7 @@ export class Credentials {
     const cols = (t) => [...this.sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
     this.#tx(() => this.#sessionsAsDigests(cols));
     for (const [table, column, decl] of CREDENTIALS_ADDITIVE_COLUMNS) {
+      if (table === undefined || column === undefined || decl === undefined) continue;   /* each entry holds all three */
       const have = cols(table);
       if (have.length && !have.includes(column)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
     }
@@ -830,9 +890,9 @@ export class Credentials {
   /**
    * Refusals: SIGN_IN_PAUSED, PASSWORD_TOO_SHORT, ALREADY_CLAIMED, and membership's handle refusals as it gives them.
    * @param {{password?: unknown, handle?: unknown, tokenFp?: unknown, source?: unknown, country?: unknown}} [asked]
-   * @returns {Promise<{ok: true, role: string, consumedAt: string, handle: any} | SignInPaused
+   * @returns {Promise<{ok: true, role: string, consumedAt: string, handle: string | null} | SignInPaused
    *   | {ok: false, reason: "PASSWORD_TOO_SHORT", minimum: number} | {ok: false, reason: "ALREADY_CLAIMED", consumedAt: string | null}
-   *   | any>} the success's `handle`, and the last arm, membership's handle refusals, are membership's (`founderHandleSet`)
+   *   | HandleRefusal>} the last arm is membership's handle refusals (`founderHandleSet`), as it gives them
    */
   async claim({ password, handle = null, tokenFp = null, source = null, country = null } = {}) {
     const gate = await this.#gate({ role: ROOT, source, country, password });
@@ -848,7 +908,7 @@ export class Credentials {
     const st = this.bootstrapState(tokenFp);
     if (st.claimed) return refuse({ ok: false, reason: "ALREADY_CLAIMED", consumedAt: st.consumedAt });
     const hashed = await Credentials.#hashFor(password);
-    const done = this.#tx(() => {
+    const done = this.#tx(/** @returns {{ok: true, role: string, consumedAt: string, handle: string | null} | HandleRefusal} */ () => {
       const chosen = this.#founderHandleChosen(handle);
       if (chosen.ok !== true) return chosen;   /* nothing written yet: the handle is judged before the password */
       this.#storePassword(ROOT, hashed);
@@ -874,7 +934,7 @@ export class Credentials {
      answer of membership's `founderHandleSet({handle, by: "admin"})`: the handle recorded, or its refusal (BAD_HANDLE,
      HANDLE_TAKEN with none held; HANDLE_FIXED with a different one held) as it gives it. With none held and none
      given, no handle is held (K3337). */
-  /** @param {unknown} handle */
+  /** @param {unknown} handle @returns {{ok: true, handle: string | null} | HandleRefusal} */
   #founderHandleChosen(handle) {
     const held = this.#founderHandle();
     if (held !== null && (handle === null || handle === undefined || handle === "" || handle === held))
@@ -1096,6 +1156,7 @@ export class Credentials {
   /**
    * @param {unknown} token
    * @param {{background?: boolean}} [how]
+   * @returns {SessionAnswer | null}
    */
   session(token, { background = false } = {}) {
     if (typeof token !== "string" || token === "") return null;
@@ -1402,7 +1463,7 @@ export class Credentials {
   #custodialBar(by, act) {
     if (by === null || by === undefined || by === "") return null;
     if (String(by).startsWith(MACHINE_CLASS_PREFIX)) return null;
-    if (this.membership.activeAdmins().includes(by)) return null;
+    if (typeof by === "string" && this.membership.activeAdmins().includes(by)) return null;
     return notAnAdmin(by, act);
   }
 
@@ -1641,12 +1702,14 @@ export class Credentials {
    * would accept a signature from this key now, from the one predicate. A key whose member is gone is REPORTED, not
    * dropped, and `attests_why` names a stored fact in every branch; its last branch, `undetermined`, is unreachable
    * while the predicate is what it is, and kept so a derived reason never quietly guesses. */
+  /** @returns {SignerList} */
   signerList() {
-    const facts = new Map(/** @type {Array<[string, unknown]>} */ ([]));
-    /** @param {string} id */
+    /** @type {Map<string, string | null>} */
+    const facts = new Map();
+    /** @param {string} id @returns {string | null} */
     const statusOf = (id) => {
       if (!facts.has(id)) facts.set(id, this.#memberFacts(id)?.status ?? null);
-      return facts.get(id);
+      return facts.get(id) ?? null;
     };
     return { signers: /** @type {{key_b64: string, member_id: string, comment: string | null, status: string, added: string,
         status_by: string | null, origin: string | null, registered_by: string | null, status_at: string | null,
@@ -1876,7 +1939,7 @@ export class Credentials {
   /* R15: resolve a PRESENTED credential to its record row, by the SHA of the value and never the value. A REVOKED ROW
      IS RETURNED rather than hidden, the fail-closed direction here: the gate must tell a withdrawn credential from an
      unknown string. R42: so is an EXPIRED one, `expired: true`, for the gate to refuse as it refuses a revoked one. */
-  /** @param {{secretSha?: unknown}} [asked] */
+  /** @param {{secretSha?: unknown}} [asked] @returns {CredentialLooked} */
   aiCredentialLook({ secretSha = null } = {}) {
     const sha = String(secretSha ?? "").trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha)) return { found: false, credential: null };
@@ -1954,8 +2017,8 @@ export class Credentials {
    * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, AI_RUN_CREDENTIAL_MALFORMED, the project's refusals
    * (`#runProjectBar`), ai-accounts' keep-away.
    * @param {{member?: unknown, run?: unknown, writes?: ListOrNot, project?: unknown}} [asked]
-   * @returns {RunCredentialMinted | RowRefusal<"AI_RUN_CREDENTIAL_MALFORMED"> | null | any} the last arm is ai-accounts'
-   *   (ACCOUNT_MEMBER_NOT_ACTIVE, the keep-away) and membership's (the project's refusals), as each gives it
+   * @returns {RunCredentialMinted | RowRefusal<"AI_RUN_CREDENTIAL_MALFORMED"> | AccountRefusal | ProjectRefusal | null}
+   *   ai-accounts' (ACCOUNT_MEMBER_NOT_ACTIVE, the keep-away) and membership's (the project's refusals) as each gives them
    */
   aiRunCredentialMint({ member = null, run = null, writes = null, project = null } = {}) {
     const id = Credentials.#memberOf(member);
@@ -1972,7 +2035,7 @@ export class Credentials {
        before the keep-away; none present leaves the credential as it was */
     const named = project !== null && project !== undefined;
     if (named) {
-      const unfit = this.#runProjectBar(project, id);
+      const unfit = typeof project === "string" ? this.#runProjectBar(project, id) : null;   /* the fault above admits a string */
       if (unfit) return unfit;
     }
     /* `ai-accounts` R7 (K231): the one keep-away read, asked with no use or project (`aiKeptAway()`), as R27 is refused */
@@ -2020,7 +2083,7 @@ export class Credentials {
      an ask (the same two reads of membership, R44 and R54): a project they cannot see is answered as absent
      (`noSuchProject`, or the existence act membership R85 gives an administrator at a hidden project), one they see and
      have not joined PROJECT_ACT_NOT_A_PARTICIPANT. Null when the run may be minted. Any read that fails is absent. */
-  /** @param {unknown} project @param {string} id */
+  /** @param {string} project @param {string} id @returns {ProjectRefusal | null} */
   #runProjectBar(project, id) {
     const viewer = `member:${id}`;
     try {
@@ -2093,11 +2156,10 @@ export class Credentials {
   /**
    * A refusal from its own row (`checks.mjs`), its code, what happened and anything it names.
    * @template {string} C
-   * @template T, D
    * @template {object} [E={}]
-   * @param {{check: string, translation: T}} r
+   * @param {{check: string, translation: string}} r
    * @param {C} code
-   * @param {D} detail
+   * @param {string} detail
    * @param {E} [extra]
    * @returns {RowRefusal<C>} with `extra`'s members beside, which this answer's kind does not state
    */
@@ -2159,8 +2221,8 @@ export class Credentials {
    * Refusals: ai-accounts' act bar, keep-away and NOT_YOUR_ACCOUNT, SESSION_LOCKED, the cascade's refusals (its R11),
    * membership's NO_SUCH_PROJECT.
    * @param {{member?: string | null, by?: string | null, session?: unknown, project?: string | null}} [asked]
-   * @returns {Promise<GrantMinted | RowRefusal<"SESSION_LOCKED"> | any>} the last arm is ai-accounts' (the act bar, the
-   *   keep-away, NOT_YOUR_ACCOUNT, the cascade's refusals) and membership's (NO_SUCH_PROJECT), as each gives it
+   * @returns {Promise<GrantMinted | RowRefusal<"SESSION_LOCKED"> | AccountRefusal | ProjectRefusal>} ai-accounts' (the act
+   *   bar, the keep-away, NOT_YOUR_ACCOUNT, the cascade's refusals) and membership's (NO_SUCH_PROJECT) as each gives them
    */
   async aiGrantMint({ member = null, by = null, session = null, project = null } = {}) {
     const bar = this.accounts.accountActBar({ member, by });
@@ -2174,7 +2236,7 @@ export class Credentials {
     if (s.state === "locked") return Credentials.sessionLockedRefusal();   /* R65 */
     const sessionSha = s.token_sha;
     const served = this.accounts.accountServing({ member: id, use: "ask", project: project === undefined ? null : project });
-    if (served.refusal) return served.refusal;
+    if ("refusal" in served) return served.refusal;
     /* R79 (T50; N1186): the project, which the cascade above has just found the member sees and has joined, is kept on the
        grant's row and fences the viewer it makes (`#liveGrant`); with none the grant is as it was */
     const named = typeof project === "string" && project !== "" ? project : null;
@@ -2191,15 +2253,14 @@ export class Credentials {
   /**
    * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, keep-away and NO_ACCOUNT, STANDING_SWITCH_OFF, NO_QUESTION.
    * @param {{member?: unknown, question?: unknown}} [asked]
-   * @returns {Promise<GrantMinted | RowRefusal<"STANDING_SWITCH_OFF" | "NO_QUESTION"> | any>} the last arm is
+   * @returns {Promise<GrantMinted | RowRefusal<"STANDING_SWITCH_OFF" | "NO_QUESTION"> | AccountRefusal>} the last arm is
    *   ai-accounts' (ACCOUNT_MEMBER_NOT_ACTIVE, the keep-away, NO_ACCOUNT), as it gives it
    */
   async aiGrantMintStanding({ member = null, question = null } = {}) {
     const id = Credentials.#memberOf(member);
     /**
-     * @template D
      * @param {"STANDING_SWITCH_OFF" | "NO_QUESTION"} code
-     * @param {D} detail
+     * @param {string} detail
      */
     const refuse = (code, detail) => Credentials.#row(ACCOUNT_CHECKS[code], code, detail, { member: id });
     if (id === null || isMachineIdentity(member) || this.#memberFacts(id)?.status !== "active")
@@ -2257,13 +2318,14 @@ export class Credentials {
     return viewer === null ? null : { ...g, viewer };
   }
 
+  /** @returns {RowRefusal<"GRANT_NOT_HELD">} */
   static #grantNotHeld() {
     /* DEC-49 REGION is-grant-held */
     return Credentials.#row(ACCOUNT_CHECKS.GRANT_NOT_HELD, "GRANT_NOT_HELD", localize("credentials.index.no_live_grant_answers", "no live grant answers to this token: it expired, its session ended, or it never existed. Nothing was read."));
     /* END DEC-49 REGION is-grant-held */
   }
 
-  /** @param {LiveGrant} g */
+  /** @param {LiveGrant} g @returns {GrantHeld} */
   static #held(g) { return { ok: true, member: g.member_id, viewer: g.viewer, expires: g.expires }; }
 
   /* R28: a request under a grant is admitted only for an op on `AI_GRANT_OPS`, only as a read, while the grant lives.
@@ -2271,6 +2333,8 @@ export class Credentials {
   /**
    * Refusals: GRANT_NOT_HELD, GRANT_OP_REFUSED.
    * @param {{token?: unknown, op?: unknown, write?: unknown}} [asked]
+   * @returns {Promise<GrantHeld | RowRefusal<"GRANT_NOT_HELD"> | RowRefusal<"GRANT_OP_REFUSED">>} the op refusal names
+   *   the op asked, as `op`, beside its row
    */
   async aiGrantAdmit({ token = null, op = null, write = false } = {}) {
     const g = await this.#liveGrant(token);
@@ -2288,6 +2352,7 @@ export class Credentials {
   /**
    * Refusal: GRANT_NOT_HELD.
    * @param {{token?: unknown}} [asked]
+   * @returns {Promise<GrantHeld | RowRefusal<"GRANT_NOT_HELD">>}
    */
   async aiGrantHeld({ token = null } = {}) {
     try {
@@ -2581,7 +2646,7 @@ export class Credentials {
       /* DEC-49 REGION is-security-counts-read */
       const row = SIGN_IN_CHECKS.SECURITY_COUNTS_UNREADABLE;
       return { ok: false, reason: "SECURITY_COUNTS_UNREADABLE", code: "SECURITY_COUNTS_UNREADABLE", check: row.check,
-               translation: row.translation, failure: String(e?.message ?? e).slice(0, 200),
+               translation: row.translation, failure: String(e instanceof Error ? e.message : e).slice(0, 200),
                detail: localize("credentials.index.the_security_counts_could", "the security counts could not be read, so no figure is given: they are absent, never zero. Nothing was read.") };
       /* END DEC-49 REGION is-security-counts-read */
     }
@@ -2854,12 +2919,29 @@ export class Credentials {
     return { empty: word("credentials.key_given") };
   }
 
+  /* R29: a set of fields as `#keyForm` sealed it, read back from this module's own row (R2): a JSON object whose every
+     value is a string, else null. */
+  /** @param {string} text @returns {KeyFields | null} */
+  static #fieldsOf(text) {
+    /** @type {unknown} */
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { return null; }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    /** @type {KeyFields} */
+    const fields = {};
+    for (const [name, value] of Object.entries(parsed)) {
+      if (typeof value !== "string") return null;
+      fields[name] = value;
+    }
+    return fields;
+  }
+
   /**
    * Refusals: membership's NOT_AN_ADMIN, UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_NO_KEY, ai-accounts' seal refusal.
    * @param {{service?: unknown, key?: unknown, by?: unknown}} [asked]
    * @returns {Promise<{ok: true, service: string, held: false, removed: boolean} | {ok: true, service: string, held: true, set_at: string}
-   *   | RowRefusal<"UNKNOWN_KEYED_SERVICE"> | RowRefusal<"KEYED_SERVICE_NO_KEY"> | null | any>} the last arm is membership's
-   *   (NOT_AN_ADMIN) and ai-accounts' (the seal's refusal), as each gives it
+   *   | RowRefusal<"UNKNOWN_KEYED_SERVICE"> | RowRefusal<"KEYED_SERVICE_NO_KEY"> | NotAnAdmin | AccountRefusal | null>}
+   *   NOT_AN_ADMIN is membership's (member-roster's kind), the seal's refusal ai-accounts', as each gives it
    */
   async keyedServiceSet({ service = null, key = null, by = null } = {}) {
     const bar = this.#adminBar(by, localize("credentials.index.setting_the_teams_key", "setting the team's key for an outside service"));
@@ -2925,9 +3007,9 @@ export class Credentials {
   /**
    * Refusals: UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_OFF, ai-accounts' ACCOUNT_SEAL_UNAVAILABLE.
    * @param {{service?: unknown}} [asked]
-   * @returns {Promise<{ok: true, service: string, key: any} | RowRefusal<"UNKNOWN_KEYED_SERVICE"> | RowRefusal<"KEYED_SERVICE_OFF">
-   *   | null | any>} the key is ai-accounts' opened text, or the fields it parses to; the last arm is ai-accounts'
-   *   (ACCOUNT_SEAL_UNAVAILABLE), as it gives it
+   * @returns {Promise<{ok: true, service: string, key: string | KeyFields} | RowRefusal<"UNKNOWN_KEYED_SERVICE">
+   *   | RowRefusal<"KEYED_SERVICE_OFF"> | AccountRefusal | null>} the key is ai-accounts' opened text, or the fields it
+   *   parses to; ai-accounts' refusal (ACCOUNT_SEAL_UNAVAILABLE) as it gives it
    */
   async keyedServiceFor({ service = null } = {}) {
     const unknown = this.#keyedService(service);
@@ -2945,9 +3027,13 @@ export class Credentials {
     const owner = `group:${service}`;
     const opened = await this.accounts.unsealText({ owner, kind: form, sealed: r.sealed, iv: r.iv });
     if (!opened || opened.ok !== true) return opened;
+    /** @type {string | KeyFields | null} */
     let key = opened.text;
-    if (form === "fields") { try { key = JSON.parse(opened.text); } catch { key = null; } }
-    if (key === null) return this.accounts.unsealText({ owner, kind: form });
+    if (form === "fields") key = Credentials.#fieldsOf(opened.text);
+    if (key === null) {   /* asked with nothing to open, ai-accounts R24 answers its refusal */
+      const refused = await this.accounts.unsealText({ owner, kind: form });
+      return refused.ok === true ? null : refused;
+    }
     return { ok: true, service, key };
   }
 }
@@ -3000,7 +3086,7 @@ for (const name of MOVED_TO_AI_ACCOUNTS)
    `body` is the parsed body; `env` the store's environment. */
 /**
  * The ops' arms, each answering its op when called.
- * @param {Credentials} c
+ * @param {Credentials & MovedServices} c
  * @param {URL} url the store request's address, carrying the control plane's stamps in its query
  * @param {unknown} body the parsed body
  * @param {StoreEnv | null} [env]

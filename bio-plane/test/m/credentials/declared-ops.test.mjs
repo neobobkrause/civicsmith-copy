@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, credentialsOps, Credentials } from "../../../src/credentials/index.mjs";
 import { world, PASSWORD } from "./fixture.mjs";
+/** @import { MovedServices } from "../../../src/credentials/index.mjs" */
 
 
 /* the fields a call sends, as the declaration helper builds them: each field's name and its sample value */
@@ -46,7 +47,7 @@ const signedIn = async () => {
 };
 
 /* the ops map as the door builds it for one call: the stamps in the address, every field the caller sent as the body */
-/** @param {Credentials} c @param {string} op @param {{[stamp: string]: string}} stamps @param {unknown} fields */
+/** @param {Credentials & MovedServices} c the kind credentialsOf answers @param {string} op @param {{[stamp: string]: string}} stamps @param {unknown} fields */
 const door = (c, op, stamps, fields) =>
   credentialsOps(c, new URL("http://x/?" + new URLSearchParams([["op", op], ...Object.entries(stamps)])), fields, { VERSION: "test-build" });
 

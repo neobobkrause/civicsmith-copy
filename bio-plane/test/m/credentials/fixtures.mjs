@@ -13,7 +13,14 @@ const ISO = (ms) => new Date(ms).toISOString();
    `memberVersions` are passed through as the door would put them, `memberVersions` omitted when not given (a door asked
    without `members=1`). A claimed store is the real result of `claim`, never a flag set by hand. */
 /**
- * @param {{storeVersion?: string | null, version?: string | null, memberVersions?: {[worker: string]: {state: string, version: string}},
+ * Each fleet member's report as the door answers it: its state, its binding's name, and only the fields that state
+ * carries (a silent or unbound member has no version; a silent one says why; a misnamed one names itself; the runner's
+ * says which member it was read through).
+ * @typedef {{[worker: string]: {state: string, binding?: string | undefined, version?: string | undefined,
+ *   why?: string | undefined, name?: string | null | undefined, via?: string | undefined}}} MemberVersions
+ */
+/**
+ * @param {{storeVersion?: string | null, version?: string | null, memberVersions?: MemberVersions,
  *   claimed?: boolean, fp?: string}} [asked]
  */
 export async function bootstrapVersions({ storeVersion = "test-build", version = storeVersion, memberVersions, claimed = true, fp = "fp-1" } = {}) {

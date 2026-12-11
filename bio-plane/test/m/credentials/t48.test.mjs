@@ -133,7 +133,9 @@ test("R72 credentialsOf makes ai-accounts on the same storage with the seal secr
   assert.equal(w.c.accounts.membership, w.m, "over the same membership");
   assert.equal((await w.c.accounts.sealText({ owner: "group:x", kind: "key", text: "t" })).ok, true, "the seal secret was passed");
   const bare = world({ sealSecret: null });
-  assert.equal((await bare.c.accounts.sealText({ owner: "group:x", kind: "key", text: "t" })).code, "ACCOUNT_SEAL_UNAVAILABLE");
+  const bareSeal = await bare.c.accounts.sealText({ owner: "group:x", kind: "key", text: "t" });
+  assert.ok(bareSeal.ok === false);
+  assert.equal(bareSeal.code, "ACCOUNT_SEAL_UNAVAILABLE");
   /* ai-accounts' tables exist and are declared after credentials' migrate; its migrate ran first */
   /** @type {string[]} */
   const order = [];
@@ -160,12 +162,16 @@ test("R73 a sign-in cleared by her disconnection revokes the member's live run c
   await w.signin("ann");
   const a = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-A", writes: ["airuntick"] });
   const b = w.c.aiRunCredentialMint({ member: "bob", run: "RUN-B", writes: ["airuntick"] });
+  assert.ok(a !== null && "token" in a);
+  assert.ok(b !== null && "token" in b);
   const own = w.c.aiCredentialMint({ who: "ann", tokenId: "ann-own", secretSha: "c".repeat(64), principalKind: "member" });
   assert.equal(own.ok, true);
   /** @param {string} t */
   const look = (t) => w.c.aiCredentialLook({ secretSha: sha(t) }).credential;
   assert.equal(look(a.token)?.revoked, false);
-  assert.equal(w.c.subscriptionDisconnect({ member: "ann", by: "ann" }).disconnected, true);
+  const disconnected = w.c.subscriptionDisconnect({ member: "ann", by: "ann" });
+  assert.ok("disconnected" in disconnected);
+  assert.equal(disconnected.disconnected, true);
   assert.deepEqual([look(a.token)?.revoked, look(a.token)?.revokedBy], [true, "ann"], "revoked in the act, by its actor");
   assert.equal(look(b.token)?.revoked, false, "control: bob's");
   assert.equal(w.c.aiCredentialLook({ secretSha: "c".repeat(64) }).credential?.revoked, false, "control: her R12 credential");
@@ -182,10 +188,14 @@ test("R73 a reference removed ends her standing grants, and a sign-in cleared wh
   const s = "token" in signedIn ? signedIn.token : undefined;
   const ask = await w.c.aiGrantMint({ member: "ann", by: "ann", session: s });
   const g1 = await w.c.aiGrantMintStanding({ member: "ann", question: "q" });
+  assert.ok("token" in ask);
+  assert.ok("token" in g1);
   assert.equal(await held(g1.token), true);
   /* control: her sign-in cleared while the reference is held leaves the standing grant */
   await w.signin("ann");
-  assert.equal(w.c.subscriptionDisconnect({ member: "ann", by: "ann" }).disconnected, true);
+  const disconnected = w.c.subscriptionDisconnect({ member: "ann", by: "ann" });
+  assert.ok("disconnected" in disconnected);
+  assert.equal(disconnected.disconnected, true);
   assert.equal(await held(g1.token), true, "reference_held: the grant stands");
   w.c.accountReferenceRemove({ member: "ann", by: "ann" });
   assert.equal(await held(g1.token), false, "the reference removed ends it");
@@ -194,6 +204,7 @@ test("R73 a reference removed ends her standing grants, and a sign-in cleared wh
   await w.signin("bob");
   w.c.accountUsesSet({ owner: "member:bob", switch: "standing", on: true, by: "bob" });
   const g2 = await w.c.aiGrantMintStanding({ member: "bob", question: "q" });
+  assert.ok("token" in g2);
   assert.equal(await held(g2.token), true);
   w.c.subscriptionDisconnect({ member: "bob", by: "bob" });
   assert.equal(await held(g2.token), false, "her sign-in served it: ended");
@@ -205,6 +216,8 @@ test("R73 the notice is told inside ai-accounts' act, credentials' listener firs
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
   const g = await w.c.aiGrantMintStanding({ member: "ann", question: "q" });
   const run = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-X", writes: ["airuntick"] });
+  assert.ok("token" in g);
+  assert.ok(run !== null && "token" in run);
   /* a second module's listener, registered after credentials', that throws */
   /** @type {Array<{member?: unknown, account?: unknown, reference_held?: unknown}>} */
   const notices = [];
