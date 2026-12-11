@@ -16,7 +16,7 @@ const book = (xml, extra = {}) => F.xlsx({ sheets: [{ name: "S", xml }], ...extr
 const formulas = (t) => {
   const cells = t.sheets[0]?.cells;
   assert(cells);
-  return cells.filter((c) => c.formula != null).map((c) => [c.source.cell, c.formula]);
+  return cells.filter((c) => c.formula != null).map((c) => [c.source?.cell, c.formula]);
 };
 
 test("R47 shared formulas: each dependent states its own formula, the master's moved by the distance: relative references move, absolute ones stay, quoted text is left, off the grid is #REF!", async () => {

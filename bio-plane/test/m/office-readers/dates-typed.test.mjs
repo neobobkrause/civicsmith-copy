@@ -23,7 +23,7 @@ const sheet = (cells) => `<worksheet ${S}><sheetData><row r="1">${cells}</row></
  * @property {boolean} [date1904]
  */
 /** @param {TypedCell} c @returns {[string, TypedCell]} */
-const byCell = (c) => [c.source.cell, c];
+const byCell = (c) => { assert(c.source, "a typed cell names its address"); return [c.source.cell, c]; };
 /** @param {BookOptions} o */
 const book = ({ cells, formats, xfs, date1904 = false }) => F.xlsx({
   workbook: `<?xml version="1.0"?><workbook ${S}>${date1904 ? '<workbookPr date1904="1"/>' : ""}<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
