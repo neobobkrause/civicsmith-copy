@@ -42,6 +42,7 @@ test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its 
   /* refusals in order: the member first, whatever else is wrong */
   for (const member of ["bob", "nobody", null, "", "class:ai", "token:ai", "member:bob"]) {
     const r = w.c.aiRunCredentialMint({ member, run: "", writes: ["promote"] });
+    assert.ok(r !== null && r.ok === false, String(member));
     assert.deepEqual([r.ok, r.code, r.check], [false, "ACCOUNT_MEMBER_NOT_ACTIVE", ACCOUNT_CHECKS.ACCOUNT_MEMBER_NOT_ACTIVE.check], String(member));
   }
   for (const [run, writes, what] of [["", ["airuntick"], "run"], ["  ", ["airuntick"], "run"], [null, ["airuntick"], "run"],
@@ -49,6 +50,7 @@ test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its 
                                       ["RUN-1", "airuntick", "writes"], ["RUN-1", ["promote"], "writes"],
                                       ["RUN-1", ["airuntick", "airunopen"], "writes"], ["RUN-1", ["airuntick", 5], "writes"]]) {
     const r = w.c.aiRunCredentialMint({ member: "ann", run, writes });
+    assert.ok(r !== null && r.ok === false && "what" in r, `${run} ${JSON.stringify(writes)}`);
     assert.deepEqual([r.ok, r.code, r.check, r.translation, r.what], [false, "AI_RUN_CREDENTIAL_MALFORMED", "C-29.41",
       AI_CREDENTIAL_CHECKS.AI_RUN_CREDENTIAL_MALFORMED.translation, what], `${run} ${JSON.stringify(writes)}`);
   }
@@ -56,6 +58,7 @@ test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its 
   assert.equal(w.c.aiKeepAwaySet({ on: true, uses: ["standing"], reason: "a review", by: "second" }).ok, true);
   const mid = w.snapshot();
   const away = w.c.aiRunCredentialMint({ member: "ann", run: "RUN-1", writes: ["airuntick"] });
+  assert.ok(away !== null && away.ok === false);
   assert.deepEqual([away.ok, away.code], [false, "AI_KEPT_AWAY"]);
   assert.equal(w.snapshot(), mid, "kept away: nothing minted");
   assert.equal(w.c.aiKeepAwaySet({ on: false, by: "second" }).ok, true);
@@ -65,6 +68,7 @@ test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its 
   const t0 = Date.parse("2026-10-12T10:00:00Z");
   const ok = await at(t0, () => w.c.aiRunCredentialMint({ member: "member:ann", run: "RUN-1",
     writes: ["airunclose", "suggest", "airuntick", "suggest"] }));
+  assert.ok(ok !== null && ok.ok === true);
   assert.deepEqual(Object.keys(ok).sort(), ["expiresAt", "ok", "run", "token", "tokenId", "writes"]);
   const expiresAt = new Date(t0 + AI_RUN_CREDENTIAL_TTL_SECONDS * 1000).toISOString().replace(/\.\d+Z$/, "Z");
   assert.deepEqual([ok.ok, ok.run, ok.writes, ok.expiresAt], [true, "RUN-1", ["airuntick", "suggest", "airunclose"], expiresAt]);
@@ -102,7 +106,11 @@ test("R63 revocation: the next segment's mint revokes every earlier credential o
     return !c.revoked;
   };
   /** @param {string} member @param {string} run */
-  const mint = (member, run) => w.c.aiRunCredentialMint({ member, run, writes: ["airuntick"] });
+  const mint = (member, run) => {
+    const m = w.c.aiRunCredentialMint({ member, run, writes: ["airuntick"] });
+    if (m === null || m.ok !== true) assert.fail(`${member} ${run} minted`);
+    return m;
+  };
   const own = w.c.aiCredentialMint({ who: "ann", tokenId: "ann-own", secretSha: "a".repeat(64), principalKind: "member" });
   assert.equal(own.ok, true);
   const a1 = mint("ann", "RUN-A"), b1 = mint("ann", "RUN-B");

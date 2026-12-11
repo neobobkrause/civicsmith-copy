@@ -37,22 +37,32 @@ test("R32 R55 a member served by their sign-in is asked their sign-in's standing
   const w = await projectWorld();
   const before = w.snapshot();
   const off = await w.c.aiGrantMintStanding({ member: "cy", question: "what is new?" });
+  assert.ok(off.ok === false && "member" in off);
   assert.deepEqual([shape(off), off.member], [refusal("STANDING_SWITCH_OFF"), "cy"]);
   assert.equal(w.snapshot(), before, "nothing minted");
-  assert.equal(w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "ann" }).reason, "NOT_YOUR_ACCOUNT");
-  assert.equal(w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "admin" }).reason, "NOT_YOUR_ACCOUNT");
-  assert.equal((await w.c.aiGrantMintStanding({ member: "cy", question: "q" })).reason, "STANDING_SWITCH_OFF", "still off");
+  const byAnn = w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "ann" });
+  assert.ok(byAnn.ok === false);
+  assert.equal(byAnn.reason, "NOT_YOUR_ACCOUNT");
+  const byAdmin = w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "admin" });
+  assert.ok(byAdmin.ok === false);
+  assert.equal(byAdmin.reason, "NOT_YOUR_ACCOUNT");
+  const stillOff = await w.c.aiGrantMintStanding({ member: "cy", question: "q" });
+  assert.ok(stillOff.ok === false, "still off");
+  assert.equal(stillOff.reason, "STANDING_SWITCH_OFF", "still off");
   assert.equal(w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "cy" }).ok, true);
   const g = await w.c.aiGrantMintStanding({ member: "cy", question: "what is new?" });
-  assert.equal(g.ok, true);
+  assert.ok(g.ok === true);
   const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
   assert.deepEqual(["viewer" in admitted ? admitted.viewer : undefined], ["member:cy"]);
   /* negative control: switched off again, refused again */
   w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: false, by: "cy" });
-  assert.equal((await w.c.aiGrantMintStanding({ member: "cy", question: "q" })).reason, "STANDING_SWITCH_OFF");
+  const offAgain = await w.c.aiGrantMintStanding({ member: "cy", question: "q" });
+  assert.ok(offAgain.ok === false);
+  assert.equal(offAgain.reason, "STANDING_SWITCH_OFF");
   /* a grant her sign-in served ends when she disconnects it */
   w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "cy" });
   const g2 = await w.c.aiGrantMintStanding({ member: "cy", question: "q" });
+  assert.ok(g2.ok === true);
   w.c.subscriptionDisconnect({ member: "cy", by: "cy" });
   const ended = await w.c.aiGrantHeld({ token: g2.token });
   assert.equal("reason" in ended ? ended.reason : undefined, "GRANT_NOT_HELD");
