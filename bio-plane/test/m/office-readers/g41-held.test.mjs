@@ -28,7 +28,10 @@ const INLINE_CELLS_MAX_BYTES = 512 * 1024;
  * @returns {Promise<{stdout: string, stderr: string}>}
  */
 const run = (file, args, options = {}) => new Promise((resolve, reject) => {
-  execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
+  /* execFile's own defaults where a figure is not given: a 1 MiB buffer and no time limit */
+  const maxBuffer = options.maxBuffer ?? 1024 * 1024;
+  const timeout = options.timeout ?? 0;
+  execFile(file, args, { encoding: "utf8", maxBuffer, timeout }, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
 });
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SS = ["alpha", "beta & gamma", "delta", "epsilon", "zeta", "eta", "theta"];
