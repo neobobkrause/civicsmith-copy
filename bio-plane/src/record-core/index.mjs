@@ -95,12 +95,14 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /**
  * R2, R38: the instance's evidence bucket, as this module asks it.
  * @typedef {Object} EvidenceBucket
- * @property {(key: string) => Promise<unknown>} head answers the object's metadata, or null when it is not held
+ * @property {(key: string) => Promise<EvidenceHead | null>} head answers the object's metadata, or null when it is not held
  * @property {(key: string, options?: {range: {offset: number, length: number}}) => Promise<EvidenceObject | null>} get
  * @property {(key: string, bytes: EvidenceBytes, options: {sha256: string}) => Promise<unknown>} put
  * @property {(key: string) => Promise<MultipartUpload>} [createMultipartUpload] R2's multipart upload, where the bucket has it
  */
-/** R87: an object the bucket holds, read whole. @typedef {{arrayBuffer: () => Promise<ArrayBuffer>}} EvidenceObject */
+/** R87, R88: an object the bucket holds, as `get` answers it: its bytes (`arrayBuffer()`; the range asked, when one was), and, where the bucket gives them (R2 does), the object's `size`, its HTTP metadata and its bytes as text. @typedef {{arrayBuffer: () => Promise<ArrayBuffer>, readonly size?: number, readonly httpMetadata?: EvidenceHttpMetadata, text?: () => Promise<string>}} EvidenceObject */
+/** R38: an object's metadata, as the bucket's `head` answers it and the store hands it back unread: its size in bytes (R2 always gives it; a bucket that cannot tell an object's size answers undefined), and its HTTP metadata where it has any. @typedef {{readonly size: number | undefined, readonly httpMetadata?: EvidenceHttpMetadata}} EvidenceHead */
+/** R38: the HTTP metadata an evidence object carries. @typedef {{readonly contentType?: string}} EvidenceHttpMetadata */
 /** R38: bytes handed to the bucket. @typedef {ArrayBuffer | Uint8Array | string | ReadableStream<Uint8Array>} EvidenceBytes */
 /**
  * R87: one multipart upload of the bucket's.
@@ -111,10 +113,10 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  */
 /** R87: what the bucket answers for an uploaded part, handed back to it whole at `complete`. @typedef {{partNumber: number, etag: string}} UploadedPart */
 /**
- * R39: what the first `recordOf` call reads.
- * @typedef {Object} RecordOptions
- * @property {EvidenceBucket | null} [evidence] the instance's evidence bucket (R2), or null; one without a `get` function is none
- * @property {string | (() => string)} [evidencePrefix] what every evidence key begins with, or a function answering it
+ * R39: what the first `recordOf` call reads, each member only read: `evidence` the instance's evidence bucket (R2), or
+ * null (one without a `get` function is none); `evidencePrefix` what every evidence key begins with, or a function
+ * answering it.
+ * @typedef {{readonly evidence?: EvidenceBucket | null, readonly evidencePrefix?: string | (() => string)}} RecordOptions
  */
 /**
  * R13: a live file stored inline.
@@ -168,10 +170,26 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @property {string | null} base
  * @property {string | null} author
  * @property {string} created
- * @property {unknown[]} files what the entry's file list holds, as it was written (`commit` writes `ManifestFile`s)
+ * @property {JsonValue[]} files what the entry's file list holds, as it was written and read back as JSON (`commit` writes `ManifestFile`s; an older entry may hold bare path names)
  * @property {string | null} writer
  * @property {string | null} operation
  * @property {number} seq
+ */
+/**
+ * R15, R16: one entry of a bundle's manifest document (`_history/manifest.json`), as `manifestOf` and `readImage` give it:
+ * its snap key, `seq` its rank in write order, the names of the files it recorded (`undefined` for one written without a
+ * name), the paths archived under its key, and `writer` and `operation` only when a writer was recorded.
+ * @typedef {{key: string, seq: number, kind: string, base: string | null, author: string | null, created: string, files: Array<JsonValue | undefined>, snapshotted: string[], writer?: string, operation?: string | null}} HistoryEntry
+ */
+/**
+ * The record's `bundles` table (R33, R34, R41), a row as `bundlesRowOf` reads it: each column the statement selected, at the
+ * type the table holds it (a nullable column may be null); a column not selected is absent.
+ * @typedef {{bundle_id?: string, object_type?: string, group_id?: string, title?: string | null, current_state?: string, prior_state?: string | null, created?: string, last_updated?: string, criticality?: string | null, bundle_sha?: string, row_version?: number, project?: string | null}} BundlesRow
+ */
+/**
+ * The record's `manifest` table (R33, R42), a row as `manifestRowOf` reads it: each column the statement selected, at the
+ * type the table holds it; a column not selected is absent.
+ * @typedef {{bundle_id?: string, snap_key?: string, kind?: string, base?: string | null, author?: string | null, created?: string, writer?: string | null, operation?: string | null, files_json?: string}} ManifestRow
  */
 /**
  * R53: a manifest entry as `manifestByAuthor` lists it.
@@ -395,12 +413,13 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /**
  * R38, R87, R88: the instance's evidence store, keyed by digest.
  * @typedef {Object} EvidenceStore
- * @property {(digest: unknown) => Promise<unknown>} head
- * @property {(digest: unknown, options?: {range?: unknown} | null) => Promise<EvidenceObject | null>} get
+ * @property {(digest: unknown) => Promise<EvidenceHead | null>} head the object's metadata, as the bucket answers it; null when it is not held
+ * @property {(digest: unknown, options?: {readonly range?: EvidenceRange} | null) => Promise<EvidenceObject | null>} get
  * @property {(digest: unknown, bytes: EvidenceBytes) => Promise<unknown>} put
  * @property {(digest: unknown, partDigests: unknown) => Promise<{ok: true, size: number} | {ok: true, already: true} | Refusal>} [putFromParts]
  * @bound range: offset a whole number from 0, length a whole number from 1
  */
+/** R88: the bytes a ranged `get` asks for. @typedef {{readonly offset: number, readonly length: number}} EvidenceRange */
 /** R50: an item's scalar fields, strings cut at 400 characters. @typedef {{[field: string]: string | number | boolean | null}} Asked */
 /**
  * R49–R52: one item's outcome in a set, beside the item's own answer's fields, which pass unread.
@@ -427,7 +446,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @property {string} description
  * @property {{accepts: string[], requires: string[]}} fields
  */
-/** R72: the request's URL, whose query the arms read. @typedef {{searchParams: {get(name: string): string | null, has(name: string): boolean}}} OpsUrl */
+/** R72: the request's URL, whose query the arms read. @typedef {{readonly searchParams: {get(name: string): string | null, has(name: string): boolean}}} OpsUrl */
 /** R73: membership's sight, `sight(viewer)` answering `{sql, args}`, the bundles that viewer sees. @typedef {(viewer: string | null) => Hid | null | undefined} Sight */
 /** R72: purge's answer through the route. @typedef {{ok: true, scope: string, before: Figures, after: Figures, removed: {[figure: string]: number}}} PurgeAnswer */
 /** R73: the audit's answer through the route: the page's figures without its ids, each finding's answer, and `total`. @typedef {AuditStated & AuditCounts & {total: number}} RouteAudit */
@@ -472,6 +491,51 @@ const textOf = (v) => (typeof v === "string" ? v : String(v));
 const textOrNull = (v) => (v === null || v === undefined ? null : textOf(v));
 /** @param {SqlValue | undefined} v an INTEGER column's value @returns {number} */
 const numberOf = (v) => (typeof v === "number" ? v : Number(v));
+
+/* The readers of this module's rows for a caller's own statement over `bundles` and `manifest` (the read contract): each
+   column the row holds is read at the type its table declares, as this module reads it, so no caller restates the
+   table's kinds. */
+/** The `bundles` read contract: a row a statement over `bundles` answered, each column it selected read at its table's
+ *  type (`textOf`, `textOrNull`, `numberOf`); a column it did not select is absent. Writes nothing; never throws.
+ *  @param {Row | null | undefined} row a row of `bundles`, any subset of its columns, under their own names
+ *  @returns {BundlesRow | null} null for no row */
+export function bundlesRowOf(row) {
+  if (!row) return null;
+  /** @type {BundlesRow} */
+  const out = {};
+  if ("bundle_id" in row) out.bundle_id = textOf(row.bundle_id);
+  if ("object_type" in row) out.object_type = textOf(row.object_type);
+  if ("group_id" in row) out.group_id = textOf(row.group_id);
+  if ("title" in row) out.title = textOrNull(row.title);
+  if ("current_state" in row) out.current_state = textOf(row.current_state);
+  if ("prior_state" in row) out.prior_state = textOrNull(row.prior_state);
+  if ("created" in row) out.created = textOf(row.created);
+  if ("last_updated" in row) out.last_updated = textOf(row.last_updated);
+  if ("criticality" in row) out.criticality = textOrNull(row.criticality);
+  if ("bundle_sha" in row) out.bundle_sha = textOf(row.bundle_sha);
+  if ("row_version" in row) out.row_version = numberOf(row.row_version);
+  if ("project" in row) out.project = textOrNull(row.project);
+  return out;
+}
+/** The `manifest` read contract: a row a statement over `manifest` answered, each column it selected read at its table's
+ *  type; a column it did not select is absent. Writes nothing; never throws.
+ *  @param {Row | null | undefined} row a row of `manifest`, any subset of its columns, under their own names
+ *  @returns {ManifestRow | null} null for no row */
+export function manifestRowOf(row) {
+  if (!row) return null;
+  /** @type {ManifestRow} */
+  const out = {};
+  if ("bundle_id" in row) out.bundle_id = textOf(row.bundle_id);
+  if ("snap_key" in row) out.snap_key = textOf(row.snap_key);
+  if ("kind" in row) out.kind = textOf(row.kind);
+  if ("base" in row) out.base = textOrNull(row.base);
+  if ("author" in row) out.author = textOrNull(row.author);
+  if ("created" in row) out.created = textOf(row.created);
+  if ("writer" in row) out.writer = textOrNull(row.writer);
+  if ("operation" in row) out.operation = textOrNull(row.operation);
+  if ("files_json" in row) out.files_json = textOf(row.files_json);
+  return out;
+}
 
 /* ---- the instant (R47, R48): module-level functions ---- */
 
@@ -567,6 +631,15 @@ const sha256Of = (o) => ("sha256" in o ? o.sha256 : undefined);
 /* A value's elements when it is a list (`Array.isArray`), the list itself; null for anything else. */
 /** @param {unknown} v @returns {unknown[] | null} */
 function listOf(v) { return Array.isArray(v) ? v : null; }
+/* A JSON text this module wrote into its own table, read back (R2: its own channel, decoded where it is read); null when
+   it does not parse. */
+/** @param {SqlValue | undefined} v @returns {JsonValue} */
+function parsedJson(v) {
+  try { return /** @type {JsonValue} decoded from this module's own column */ (JSON.parse(textOf(v))); } catch { return null; }
+}
+/* A recorded file's `name` member, as a plain member read gives it: a list has none. */
+/** @param {JsonList | JsonRecord | {name: string, sha256: null}} o @returns {JsonValue | undefined} */
+const jsonNameOf = (o) => (Array.isArray(o) ? undefined : o.name);
 /* A value's own property `k`, as its descriptor says: whether it is enumerable, whether it holds a value (not a getter),
    and that value; undefined when it has none. */
 /** @param {object} v @param {string | symbol} k @returns {{enumerable: boolean, data: boolean, value: unknown} | undefined} */
@@ -790,6 +863,15 @@ export function perItem(act, body, stamped, one, { itemKeys = null, sharedKeys =
   /* END DEC-49 REGION is-per-item-retained */
 }
 
+/** R50, R52: whether an answer is a set act's (`perItem`'s): its `weight` is "per-item". The one reader of that, so a caller
+ *  whose act answers either its single form or the set form tells them apart, and reads `items`, without restating the
+ *  set's kinds. Never throws.
+ *  @param {unknown} answer an act's answer
+ *  @returns {answer is PerItemApplied | PerItemRefusal} */
+export function isPerItemAnswer(answer) {
+  return !!answer && typeof answer === "object" && "weight" in answer && answer.weight === "per-item";
+}
+
 /** R83 (T46; N904): what the strict `getSetting` answers for a setting whose value last set cannot be read, told from
  *  `null` (never set). One frozen object, compared by identity; no stored value parses to it.
  *  @type {Readonly<{unreadable: true}>} */
@@ -867,6 +949,16 @@ function sqlHandleOf(sql) {
   if (held) return held;
   NOT_SQL.set(sql, failing);
   return failing;
+}
+/** R39: a storage's SQL, as this module reads it: the storage's own handle when it holds one with an `exec` to call;
+ *  for a storage that holds none, a handle every statement of which fails as reading one from nothing does; for any other
+ *  value, one whose every statement fails as calling that value's `exec` does. The one reader of a storage's `sql`, so a
+ *  module that keeps tables in the same storage reads it as this module does, with no cast. Writes nothing; never throws.
+ *  @param {RecordContext | RecordStorage} ctx a Durable Object state (`{storage}`) or a `RecordStorage` itself
+ *  @returns {SqlHandle} */
+export function storageSqlOf(ctx) {
+  const storage = ctx.storage ? ctx.storage : ctx;
+  return sqlHandleOf(storage.sql);
 }
 /** @type {WeakMap<SqlHandle, number>} */
 const BASELINES = new WeakMap(/** @type {Array<[SqlHandle, number]>} */ ([]));
@@ -1497,8 +1589,8 @@ export class RecordCore {
     for (const r of this.#sql.exec(`SELECT path, content, blob_sha, sha256, bytes FROM files WHERE bundle_id=?`, bundleId))
       if (r.content !== null) img[textOf(r.path)] = textOf(r.content);
       else img[textOf(r.path)] = { blobSha: textOrNull(r.blob_sha), sha256: textOf(r.sha256), bytes: numberOf(r.bytes) };
-    /** @type {Map<string, Array<{name: string, sha256: string}>>} */
-    const snapFiles = new Map(/** @type {Array<[string, Array<{name: string, sha256: string}>]>} */ ([]));
+    /** @type {Map<string, string[]>} */
+    const snapFiles = new Map(/** @type {Array<[string, string[]]>} */ ([]));
     for (const r of this.#sql.exec(`SELECT snap_key, path, content, blob_sha, sha256 FROM history WHERE bundle_id=?`, bundleId)) {
       const snapKey = textOf(r.snap_key);
       const at = RecordCore.snapPath(textOf(r.path), snapKey);
@@ -1506,42 +1598,69 @@ export class RecordCore {
       else img[at] = { blobSha: textOrNull(r.blob_sha), sha256: textOf(r.sha256) };
       const list = snapFiles.get(snapKey) ?? [];
       if (!snapFiles.has(snapKey)) snapFiles.set(snapKey, list);
-      list.push({ name: textOf(r.path), sha256: textOf(r.sha256) });
+      list.push(textOf(r.path));
     }
-    /** @type {Array<{key: string, seq: number, kind: string, base: string | null, author: string | null, created: string, files: unknown[], snapshotted: string[], writer?: string, operation?: string | null}>} */
-    const entries = [];
-    let seq = 0;
-    for (const r of this.#sql.exec(
-      `SELECT snap_key, kind, base, author, created, files_json, writer, operation FROM manifest
-        WHERE bundle_id=? ORDER BY rowid`, bundleId)) {
-      /** @type {unknown} */
-      let written;
-      try { written = JSON.parse(textOf(r.files_json)); } catch { written = []; }
-      /** @type {unknown[]} */
-      const list = [];
-      list.push(...listOf(written) ?? []);
-      const writtenPairs = list.map((f) => typeof f === "string" ? { name: f, sha256: null } : f);
-      const files = writtenPairs.map((f) => {
-        if (f === null) throw new TypeError("Cannot read properties of null (reading 'name')");   /* as a plain read of it throws */
-        return typeof f === "object" ? nameOf(f) : undefined;
-      });
-      const snapKey = textOf(r.snap_key), writer = textOrNull(r.writer);
-      const snapshotted = (snapFiles.get(snapKey) || []).map((f) => f.name);
-      /** @type {{writer?: string, operation?: string | null}} */
-      let wrote = {};
-      if (writer) wrote = { writer, operation: textOrNull(r.operation) };
-      entries.push({ key: snapKey, seq: ++seq, kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author),
-                     created: textOf(r.created), files, snapshotted, ...wrote });
-      img[`_history/promotion_${snapKey}.json`] = JSON.stringify({
-        target: bundleId, base: textOrNull(r.base), files: writtenPairs,
-        created: textOf(r.created), author: textOrNull(r.author), skill_version: "bio-plane", ...wrote,
-      }, null, 2);
-    }
+    const entries = this.#manifestEntries(bundleId, snapFiles, (snapKey, record) => { img[`_history/promotion_${snapKey}.json`] = record; });
     if (entries.length) {
       entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
       img["_history/manifest.json"] = JSON.stringify({ entries }, null, 2);
     }
     return Object.keys(img).length ? img : null;
+  }
+
+  /** R15, R16: the bundle's manifest entries, as `readImage`'s `_history/manifest.json` lists them: sorted by key (C-12.1),
+   *  each carrying `seq`, its rank in write order, and `snapshotted`, the paths archived under its key. The one reader of
+   *  that document, so a caller reads the entries without the image or the document's text. Empty when the bundle has
+   *  none recorded. Never throws for a held store.
+   *  @param {string} bundleId
+   *  @returns {HistoryEntry[]} sorted by key; a fresh list each call */
+  manifestOf(bundleId) {
+    /** @type {Map<string, string[]>} */
+    const snapFiles = new Map(/** @type {Array<[string, string[]]>} */ ([]));
+    for (const r of this.#sql.exec(`SELECT snap_key, path FROM history WHERE bundle_id=?`, bundleId)) {
+      const snapKey = textOf(r.snap_key);
+      const list = snapFiles.get(snapKey) ?? [];
+      if (!snapFiles.has(snapKey)) snapFiles.set(snapKey, list);
+      list.push(textOf(r.path));
+    }
+    const entries = this.#manifestEntries(bundleId, snapFiles, null);
+    entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return entries;
+  }
+
+  /* R15, R16: the bundle's manifest entries in write order, `seq` counting from 1, each with the paths archived under its
+     key (`snapFiles`); `onRecord(snapKey, text)` is handed each entry's verbatim promotion record (C-20.1). */
+  /** @param {string} bundleId @param {ReadonlyMap<string, ReadonlyArray<string>>} snapFiles
+   *  @param {((snapKey: string, record: string) => void) | null} onRecord @returns {HistoryEntry[]} */
+  #manifestEntries(bundleId, snapFiles, onRecord) {
+    /** @type {HistoryEntry[]} */
+    const entries = [];
+    let seq = 0;
+    for (const r of this.#sql.exec(
+      `SELECT snap_key, kind, base, author, created, files_json, writer, operation FROM manifest
+        WHERE bundle_id=? ORDER BY rowid`, bundleId)) {
+      const written = parsedJson(r.files_json);
+      /** @type {JsonValue[]} */
+      const list = [];
+      list.push(...(Array.isArray(written) ? written : []));
+      const writtenPairs = list.map((f) => typeof f === "string" ? { name: f, sha256: null } : f);
+      const files = writtenPairs.map((f) => {
+        if (f === null) throw new TypeError("Cannot read properties of null (reading 'name')");   /* as a plain read of it throws */
+        return typeof f === "object" ? jsonNameOf(f) : undefined;
+      });
+      const snapKey = textOf(r.snap_key), writer = textOrNull(r.writer);
+      const snapshotted = [...(snapFiles.get(snapKey) || [])];
+      /** @type {{writer?: string, operation?: string | null}} */
+      let wrote = {};
+      if (writer) wrote = { writer, operation: textOrNull(r.operation) };
+      entries.push({ key: snapKey, seq: ++seq, kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author),
+                     created: textOf(r.created), files, snapshotted, ...wrote });
+      if (onRecord) onRecord(snapKey, JSON.stringify({
+        target: bundleId, base: textOrNull(r.base), files: writtenPairs,
+        created: textOf(r.created), author: textOrNull(r.author), skill_version: "bio-plane", ...wrote,
+      }, null, 2));
+    }
+    return entries;
   }
 
   /** R34
@@ -1571,12 +1690,10 @@ export class RecordCore {
                                 (SELECT COUNT(*) FROM manifest x WHERE x.bundle_id = m.bundle_id AND x.rowid <= m.rowid) AS seq
                            FROM manifest m WHERE bundle_id=? AND snap_key=?`, bundleId, snapKey);
     if (!r) return null;
-    /** @type {unknown} */
-    let files;
-    try { files = JSON.parse(textOf(r.files_json)); } catch { files = []; }
-    /** @type {unknown[]} */
+    const files = parsedJson(r.files_json);
+    /** @type {JsonValue[]} */
     const list = [];
-    list.push(...listOf(files) ?? []);
+    list.push(...(Array.isArray(files) ? files : []));
     return { kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author), created: textOf(r.created),
              files: list, writer: textOrNull(r.writer), operation: textOrNull(r.operation),
              seq: Number(r.seq) };
@@ -3034,7 +3151,7 @@ const DIGEST = /^[0-9a-f]{64}$/;
 /** R88: the range a `get` asks of the bucket, `{offset, length}` copied as whole numbers (offset from 0, length at least 1),
  *  or null when the options name none (the whole object is read, as R38 states). A range that is named but is not such a pair
  *  would otherwise read the whole object, which R88 never does, so it is the caller's defect: a TypeError, the bucket unasked. */
-/** @param {{range?: unknown} | null | undefined} options @returns {{offset: number, length: number} | null} */
+/** @param {{readonly range?: EvidenceRange} | null | undefined} options @returns {{offset: number, length: number} | null} */
 function rangeOf(options) {
   if (options === undefined || options === null || options.range === undefined) return null;
   const r = options.range;
