@@ -11,7 +11,6 @@ import vm from "node:vm";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { word } from "../bio-plane/src/setup-words/index.mjs";
-import { ASSETS_COMMIT } from "../bio-plane/src/interface-assets/index.mjs";
 
 /**
  * An element of the small HTML tree `parse` builds: its tag, its attributes as written (entities decoded), its
@@ -47,8 +46,8 @@ import { ASSETS_COMMIT } from "../bio-plane/src/interface-assets/index.mjs";
  * @typedef {{ key: string, en: string, re: RegExp }} Pattern
  */
 
-/** @type {string} the one design commit the pages are generated from, interface-assets' ASSETS_COMMIT (R16) */
-export const SITE_COMMIT = ASSETS_COMMIT;
+/** @type {string} the one design commit the pages are generated from, a commit this repository holds (R9, R16) */
+export const SITE_COMMIT = "e5feed33be";
 const ROOT = new URL("../", import.meta.url);
 const SCREENS = "docs/development/ux-substrate/screens/";
 const OUT = new URL("src/pages.mjs", import.meta.url);
@@ -67,7 +66,7 @@ export const KEYS = Object.freeze({
   "screen.site.member.head": [], "screen.site.member.where": [],
   "screen.site.questions.head": [], "screen.site.questions.write": ["address"], "screen.site.questions.unset": [],
   "screen.site.start.lede": [], "screen.site.fit.head": [], "screen.site.fit.what": [],
-  "screen.site.need.head": [], "screen.site.need.cloudflare": [], "screen.site.need.time": [], "screen.site.need.nothing": [],
+  "screen.site.need.head": [], "screen.site.need.cloudflare": [], "screen.site.need.time": [], "screen.site.need.nothing": [], "screen.site.start.noaccount": [],
   "screen.site.hold.head": [], "screen.site.hold.what": [],
   "screen.site.steps.head": [], "screen.site.steps.name": ["places"], "screen.site.steps.name.noplace": [], "screen.site.steps.permission": [], "screen.site.steps.install": [],
   "screen.site.steps.claim": [], "screen.site.steps.setup": [], "screen.site.steps.invite": [],
