@@ -1,0 +1,4 @@
+### Subject: control-plane R105 (G60): a spoiled history written by the test
+Decision: R105's G60 case stands as worded: caseratify refuses with 409 and the C-12.2 history finding when a document's history is incoherent. Its test makes that state by writing the stored document directly in its own fixture (removing a promotion record or a snapshot copy, or adding an unlisted history file), no longer by a member's promote with a malformed snapshot key. This changes how the test reaches the state, not what it proves, so it declares no change of meaning.
+Why: record-grammar's R65 (`listedKeyOf`) now reads a history file's key from the manifest whatever its form, so a member's promote always leaves a coherent history and the old spoil no longer fires C-12.2 (found by control-plane #6, pull request 2281). The refusal still guards stored data that a member cannot produce through the door, so the requirement keeps its place.
+Decided: 11 Dec 2026.
