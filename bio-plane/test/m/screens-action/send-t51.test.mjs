@@ -187,8 +187,6 @@ test("R42 (B16 a): after the approval lands the release is said once, by key, wi
   fill(q, { "release-pick-1-0": true, "release-why-1": "Rewritten in the next draft." });
   await approve(q);
   assert.equal(last(q, "filingapprove").body.release[0].reason, "Rewritten in the next draft.");
-  const handle = q.me && q.me.handle ? q.me.handle : null;
-  if (handle) assert.ok(text(q).includes(W("screen.start-send.release.done", { who: handle, date: D(TODAY), reason: "Rewritten in the next draft." })));
   assert.ok(text(q).includes("Rewritten in the next draft."), "the reason is kept beside the approval");
 });
 

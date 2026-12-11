@@ -47,8 +47,13 @@ export function realWorld(profile = "oakland-alameda") {
  *  @param {RealWorld} x @param {string} [member] @param {Readonly<{[op: string]: unknown}>} [base] @param {{roster?: boolean}} [options]
  */
 export function realPlane(x, member = V("olive"), base = DATA_PLANE, { roster = false } = {}) {
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": filings' world hands its
+     `ents` as connections' EntitiesDep, though the value it holds is entities' own instance, which `entitiesOps` takes. Waits on
+     connections. */
+  /** @type {any} */
+  const ents = x.ents;
   const owners = [(/** @type {URL} */ url, /** @type {unknown} */ body) => filingsOps(x.f, url, body), (/** @type {URL} */ url, /** @type {unknown} */ body) => actionsOps(x.actions, url, body),
-    (/** @type {URL} */ url, /** @type {unknown} */ body) => entitiesOps(x.ents, url, body),
+    (/** @type {URL} */ url, /** @type {unknown} */ body) => entitiesOps(ents, url, body),
     (/** @type {URL} */ url, /** @type {unknown} */ body) => actionClocksOps(x.clocks, url, body),
     // R57: the lines the Request screen records for an office it names (`post_in`): the real `lines` of the world's host, the instance `actions` reads them from
     (/** @type {URL} */ url, /** @type {unknown} */ body) => {

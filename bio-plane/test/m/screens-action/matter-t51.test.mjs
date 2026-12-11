@@ -419,9 +419,11 @@ test("R51: the government's response is read at the response evaluation stage, f
   assert.equal(p.byOp("action").length, 0, "nothing is read before the form is opened");
   await choose(p, "mt-mode", "escalationevaluate");
   assert.equal(p.byOp("action")[0]?.query.id, e.action, "the attached action's replies");
-  assert.deepEqual(main(p).querySelectorAll("#mt-e-resp option").map((/** @type {Element} */ o) => o.value), ["none", `${e.reply.action}|${e.reply.ord}`]);
-  await press(p, "escalationevaluate", { values: { "mt-e-resp": `${e.reply.action}|${e.reply.ord}`, "mt-e-read": "partial", "mt-e-why": "it answers one of three requests" } });
-  assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "partial", reason: "it answers one of three requests", response: { action: e.reply.action, ord: e.reply.ord } });
+  const reply = e.reply;
+  assert.ok(reply, "the attached action holds a reply received");
+  assert.deepEqual(main(p).querySelectorAll("#mt-e-resp option").map((/** @type {Element} */ o) => o.value), ["none", `${reply.action}|${reply.ord}`]);
+  await press(p, "escalationevaluate", { values: { "mt-e-resp": `${reply.action}|${reply.ord}`, "mt-e-read": "partial", "mt-e-why": "it answers one of three requests" } });
+  assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "partial", reason: "it answers one of three requests", response: { action: reply.action, ord: reply.ord } });
   await press(p, "escalationevaluate", { values: { "mt-e-resp": "none", "mt-e-read": "none", "mt-e-why": "nothing by the deadline" } });
   assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "none", reason: "nothing by the deadline" });
   // control: not at the stage, no such form
