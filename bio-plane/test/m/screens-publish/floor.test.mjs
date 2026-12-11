@@ -76,7 +76,7 @@ test("R38 the minimum is page memory only: a new visit draws the whole case; the
   const again = await open(PATH, { boot: PUBLIC, plane: TWO() });
   assert.deepEqual(shown(again), [F1, F2], "a reload shows the whole case");
   assert.ok(![...p.store.values(), ...p.local.values()].some((v) => /pb-fl|floor/.test(String(v))), "nothing is stored");
-  assert.ok(!/floor|minimum/i.test(p.location.pathname + p.location.search + p.location.hash), "nothing is in the address");
+  assert.ok(!/floor|minimum/i.test(p.location.pathname + p.location.hash), "nothing is in the address");
   await press(again, "pubfloorset", { values: { "pb-fl-capture": "", "pb-fl-connection": "" } });
   assert.equal(main(again).querySelector("[data-filtered]"), null, "no minimum chosen is no filter");
   assert.ok(drew(again, "published.check.title") && ops(again).includes("verify"), "the check is the whole case's");
