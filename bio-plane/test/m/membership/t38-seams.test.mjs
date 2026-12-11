@@ -40,10 +40,10 @@ test("R118 participationWrite ownerOn and ownerOff: an existing participant's fl
   assert.equal(w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: "cal", at: "t1" }), true);
   assert.equal(w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: "bob", at: "t2" }), true);
   assert.deepEqual(w.m.projectOwners("PROJ-P"), ["ann", "cal", "bob"], "each next in R65's order");
-  assert.deepEqual([row(w, "cal").owner_order, row(w, "cal").updated, row(w, "bob").owner_order], [2, "t1", 3]);
+  assert.deepEqual([row(w, "cal")?.owner_order, row(w, "cal")?.updated, row(w, "bob")?.owner_order], [2, "t1", 3]);
   assert.equal(w.m.participationWrite("ownerOff", { projectId: "PROJ-P", memberId: "cal", at: "t3" }), true);
   assert.deepEqual(w.m.participation("PROJ-P", "cal"), { state: "joined", owner: false });
-  assert.deepEqual([row(w, "cal").owner_order, row(w, "cal").updated], [null, "t3"]);
+  assert.deepEqual([row(w, "cal")?.owner_order, row(w, "cal")?.updated], [null, "t3"]);
   assert.deepEqual(w.m.projectOwners("PROJ-P"), ["ann", "bob"]);
   const before = all(w);
   assert.equal(w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: "dee" }), false);

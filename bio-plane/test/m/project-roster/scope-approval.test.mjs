@@ -310,9 +310,9 @@ test("R20 the scope rows: each code minted carries its row, frozen, numbered C-1
   ];
   const seen = new Set(/** @type {unknown[]} */ ([]));
   for (const [i, a] of answers.entries()) {
-    seen.add(a.reason);
+    seen.add("reason" in a ? a.reason : undefined);
     for (const k of ["translation", "detail", "message", "remedy"])
-      if (typeof a[k] === "string") assert.doesNotMatch(a[k], FORBIDDEN, `${i} ${a.reason ?? "ok"} ${k}`);
+      if (typeof a[k] === "string") assert.doesNotMatch(a[k], FORBIDDEN, `${i} ${("reason" in a ? a.reason : undefined) ?? "ok"} ${k}`);
   }
   for (const code of Object.keys(PROJECT_SCOPE_CHECKS)) assert.ok(seen.has(code), `${code} reached`);
 });

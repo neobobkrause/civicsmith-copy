@@ -73,5 +73,5 @@ test("R157 control: a new member is invited as R32 states; order NO_SUCH_HANDLE,
   w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
   assert.equal(why(inv(w, "dee")), "NOT_ACTIVE");
   assert.equal(inv(w, "bob").ok, true);
-  assert.equal(w.row(`SELECT state, invited_by FROM project_participants WHERE member_id='bob'`).state, "invited");
+  assert.equal(w.row(`SELECT state, invited_by FROM project_participants WHERE member_id='bob'`)?.state, "invited");
 });
