@@ -11,11 +11,11 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { coreOver } from "../record-core/fixtures.mjs";
 /** @import { SqlValue, Credentials, MovedServices } from '../../../src/credentials/index.mjs' */
 /** @import { Membership } from '../../../src/membership/index.mjs' */
-/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { RecordCore, SqlValue as StoreValue } from '../../../src/record-core/index.mjs' */
 
 /**
  * A value a test binds to a statement: the module's own, or a boolean (stored 1 or 0) or none (stored null).
- * @typedef {SqlValue | boolean | undefined} TestBinding
+ * @typedef {SqlValue | StoreValue | boolean | undefined} TestBinding
  */
 /**
  * The storage's SQL handle over a test's own database: `exec` runs one statement with its bindings and answers its rows,
@@ -45,8 +45,8 @@ import { coreOver } from "../record-core/fixtures.mjs";
  * @property {(q: string, ...a: TestBinding[]) => TestRow | null} row the first row the statement answers, or null
  */
 
-/** @param {TestBinding} v @returns {SqlValue} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {TestBinding} v @returns {SqlValue | bigint | Uint8Array} an ArrayBuffer is bound as its bytes */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v instanceof ArrayBuffer ? new Uint8Array(v) : v);
 
 /**
  * @param {DatabaseSync} db the test's own database

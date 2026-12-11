@@ -10,22 +10,31 @@ import { Membership } from "../../../src/membership/index.mjs";
 test("R1 claim sets the founder's password once; too short refused; a replaced bootstrap credential re-arms", async () => {
   const w = world();
   assert.deepEqual(await w.c.claim({ password: "short", handle: FOUNDER_HANDLE, tokenFp: "fp-1" }), { ok: false, reason: "PASSWORD_TOO_SHORT", minimum: 12 });
-  assert.equal((await w.c.claim({ password: "x".repeat(11), handle: FOUNDER_HANDLE, tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
-  assert.equal((await w.c.claim({ tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
+  const eleven = await w.c.claim({ password: "x".repeat(11), handle: FOUNDER_HANDLE, tokenFp: "fp-1" });
+  assert.ok(eleven.ok === false);
+  assert.equal(eleven.reason, "PASSWORD_TOO_SHORT");
+  const none = await w.c.claim({ tokenFp: "fp-1" });
+  assert.ok(none.ok === false);
+  assert.equal(none.reason, "PASSWORD_TOO_SHORT");
   assert.equal(w.row(`SELECT COUNT(*) AS n FROM credentials`)?.n, 0);
   const ok = await w.c.claim({ password: "x".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-1" });
+  assert.ok(ok.ok === true);
   assert.deepEqual([ok.ok, ok.role], [true, "admin"]);
   assert.match(ok.consumedAt, /^\d{4}-\d\d-\d\dT/);
   const again = await w.c.claim({ password: "y".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-1" });
   assert.deepEqual(again, { ok: false, reason: "ALREADY_CLAIMED", consumedAt: ok.consumedAt });
-  assert.equal((await w.c.claim({ password: "y".repeat(12), handle: FOUNDER_HANDLE })).reason, "ALREADY_CLAIMED", "no fingerprint never re-arms (R77)");
+  const unfingered = await w.c.claim({ password: "y".repeat(12), handle: FOUNDER_HANDLE });
+  assert.ok(unfingered.ok === false, "no fingerprint never re-arms (R77)");
+  assert.equal(unfingered.reason, "ALREADY_CLAIMED", "no fingerprint never re-arms (R77)");
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "x".repeat(12) })).ok, true);
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "y".repeat(12) })).ok, false);
   const rearmed = await w.c.claim({ password: "z".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-2" });
   assert.equal(rearmed.ok, true);
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "z".repeat(12) })).ok, true);
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "x".repeat(12) })).ok, false, "the re-armed claim replaced it");
-  assert.equal((await w.c.claim({ password: "w".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-2" })).reason, "ALREADY_CLAIMED");
+  const spent = await w.c.claim({ password: "w".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-2" });
+  assert.ok(spent.ok === false);
+  assert.equal(spent.reason, "ALREADY_CLAIMED");
 });
 
 test("R2 bootstrapState: claimed, re-armed by a different fingerprint, the claim instant, nobody named", async () => {
@@ -33,6 +42,7 @@ test("R2 bootstrapState: claimed, re-armed by a different fingerprint, the claim
   assert.deepEqual(w.c.bootstrapState("fp-1"), { claimed: false, rearmed: false, consumedAt: null });
   assert.deepEqual(w.c.bootstrapState(), { claimed: false, rearmed: false, consumedAt: null });
   const c = await w.c.claim({ password: "x".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-1" });
+  assert.ok(c.ok === true);
   assert.deepEqual(w.c.bootstrapState("fp-1"), { claimed: true, rearmed: false, consumedAt: c.consumedAt });
   assert.deepEqual(w.c.bootstrapState(null), { claimed: true, rearmed: false, consumedAt: c.consumedAt });
   assert.deepEqual(w.c.bootstrapState("fp-2"), { claimed: false, rearmed: true, consumedAt: null });
