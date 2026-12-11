@@ -209,13 +209,8 @@ test("R15: deriveLimits returns subrequests and cpu_ms, refusing a missing or no
       /^REFUSED \[UNKNOWN_LIMIT_KEY\]: wrangler\.jsonc's limits declares memory,/);
 
     const want = { subrequests: 500 };
-    for (const s of [null, undefined, "x", {}, { limits: {} }, { limits: { subrequests: null } }]) {
-      /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): waits on bundler
-         stating limitsReadBack's read-back parameter as what its code takes, any answer read back ("x" among them). */
-      /** @type {any} */
-      const readBack = s;
-      assert.equal(limitsReadBack(readBack, want).verdict, "UNDETERMINED", JSON.stringify(s));
-    }
+    for (const s of [null, undefined, "x", {}, { limits: {} }, { limits: { subrequests: null } }])
+      assert.equal(limitsReadBack(s, want).verdict, "UNDETERMINED", JSON.stringify(s));
     assert.match(limitsReadBack(null, want).why, /could not be read/);
     assert.match(limitsReadBack({}, want).why, /state no limits\.subrequests/);
     const mis = limitsReadBack({ limits: { subrequests: 50 } }, want);
