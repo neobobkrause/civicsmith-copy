@@ -47,7 +47,7 @@ test("R85 record-core declares allocid as a substrate write that admin, member a
 });
 
 test("R85 record-core declares allocid: its requires alone raise no refusal naming a declared field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "allocid", declaration: DECLARED_OPS["allocid"], same: sameAnswer, outside: undefined,
+  await declaredOpHolds({ op: "allocid", declaration: DECLARED_OPS["allocid"], same: sameAnswer,
     /** @param {OpFields} fields */
     call: (fields) => { const { rc } = fresh(); return allocid(rc, fields); } });
 });

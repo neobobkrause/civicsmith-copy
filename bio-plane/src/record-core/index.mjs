@@ -62,9 +62,10 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @typedef {{ok: false, reason: string, code: string} | Refusal} GateRefusal
  */
 /**
- * R62: no free opaque id could be drawn.
- * @typedef {{ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: string, translation: string, prefix: string, detail: string, readonly [field: string]: unknown}} MintExhausted
+ * R62: no free opaque id could be drawn. Its fields are these; a caller's `extra` (`mintExhausted`) adds its own beside them.
+ * @typedef {{ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: string, translation: string, prefix: string, detail: string}} MintExhausted
  */
+/** R1, R76: an id `allocId` handed out. It carries no `ok` and a `MintExhausted` does, so `"ok" in` tells the two apart. @typedef {{id: string}} AllocatedId */
 /** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => void}} Thenable */
 /**
  * Anything other than the function a door asks for, which the door refuses (R59, R63, R65, R67, R68, R69, R78).
@@ -281,7 +282,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /** R64, R65: one of the instance's figures, as its source answers it and `stats` passes it on whole: a count, null when it could not be read, or a yes or no a source states (`textIndexOk`). @typedef {number | boolean | null} Figure */
 /** R64, R65: the instance's figures by name, as the source answers them. @typedef {{[figure: string]: Figure}} Figures */
 /** R65: the one source of the instance's figures. @typedef {(args: {viewer: string | null | undefined, proof: boolean}) => Figures | Thenable | null | undefined} FiguresSource */
-/** R18, R20: a finding the check catalogue, a grammar or an audit check raised on a bundle. @typedef {{check: string, severity: string, message: string, code?: string, translation?: string}} AuditFinding */
+/** R18, R20: a finding the check catalogue, a grammar or an audit check raised on a bundle. @typedef {{readonly check: string, readonly severity: string, readonly message: string, readonly code?: string, readonly translation?: string, readonly repairable?: boolean, readonly repairs?: ReadonlyArray<string>}} AuditFinding */
 /** R18: one offending bundle, with at most five of its errors. @typedef {{bundleId: string, errors: Array<{check: string, detail: string}>}} Offender */
 /** A value as JSON carries it, through the door. @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
 /** @typedef {JsonValue[]} JsonList */
@@ -313,30 +314,22 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /** R68: the page a finding reads. @typedef {{bundles: AuditPageBundle[], after: string, last: string}} AuditPage */
 /** R59: what an audit check reads of a bundle: `checkBundle`'s input, with `bundleId` and the bundle's `readImage` as `raw`. @typedef {{bundleId: string, folderName: string, raw: BundleImage, files: Map<string, string>, elidedPaths: Set<string>, sha256: (v: string | Uint8Array) => Promise<string>, sha512: (b: Uint8Array) => Promise<Uint8Array>, resolveTarget: (t: unknown) => boolean}} AuditImage */
 /** R45, R69: the options a bundle's checks are given. @typedef {{readonly [option: string]: unknown}} AuditContext */
-/** R59: an audit check, `check(image, context)`, answering its findings (a list, or a promise of one). @typedef {(image: AuditImage, context: AuditContext) => AuditFinding[] | Promise<AuditFinding[] | null | undefined> | null | undefined} AuditCheck */
+/** R59: an audit check, `check(image, context)`, answering its findings (a list, or a promise of one). @typedef {(image: AuditImage, context: AuditContext) => ReadonlyArray<AuditFinding> | Promise<ReadonlyArray<AuditFinding> | null | undefined> | null | undefined} AuditCheck */
 /** R68: a page finding, `finding(page)`. @typedef {(page: AuditPage) => FindingValue | Promise<FindingValue>} AuditFindingFn */
 /** R69: a bundle's options, `context(bundleId)`. @typedef {(bundleId: string) => unknown} AuditContextFn */
-/** R67: a grammar's arm, as record-grammar's `checkBundle` calls it, handing it the `BundleContext` it builds. @typedef {(ctx: BundleContext, findings: unknown, ...more: unknown[]) => unknown} GrammarArm */
+/** R67: a grammar's arm, as record-grammar's `checkBundle` calls it, handing it the `BundleContext` it builds and the bundle's findings, to which it adds its own; in a slot several registrations claim, also its claim (`grammars()`). @typedef {(ctx: BundleContext, findings: Finding[], claim?: GrammarClaim) => unknown} GrammarArm */
+/** R67: a claimant's place in a slot several registrations claim: the slot's `EXTENSION_ARMS` name, and `rest()`, which runs the slot's later claimants there, once. @typedef {{readonly slot: string, readonly rest: () => Promise<void>}} GrammarClaim */
 /** R67: a grammar as `checkBundle` takes it. @typedef {{readonly module: string, readonly ids: ReadonlyArray<string>, readonly arm: GrammarArm}} BundleGrammar */
-/** R67: what a grammar registration names. @typedef {{ids?: unknown, arm?: GrammarArm | NotAFunction}} GrammarArgs */
+/** R67: what a grammar registration names. @typedef {{readonly ids?: unknown, readonly arm?: GrammarArm | NotAFunction}} GrammarArgs */
 /** R77: a rebuilt row, column to value, bound as the rebuild gave it. @typedef {{[column: string]: unknown}} RebuiltRow */
 /** R77: a rebuild, `rebuild(scope)`, answering the rows. @typedef {(scope: {[column: string]: string | number} | null) => unknown} Rebuild */
 /**
- * R21, R46, R77: one table's declaration.
- * @typedef {Object} TableEntry
- * @property {unknown} name
- * @property {unknown} [purge] "clear" or "exempt"
- * @property {unknown} [expunge] "tombstone" or "none"
- * @property {unknown} [export] "yes", "admin-only" or "never"
- * @property {unknown} [sight] "group", "bundle", "source" or "owner"
- * @property {unknown} [derive] "stored" or "derived-rebuildable"
- * @property {unknown} [version_chain]
- * @property {unknown} [keys] columns keying a row to a bundle
- * @property {unknown} [whole] the whole-store purge's WHERE clause
- * @property {unknown} [clears] columns a bundle's purge sets to NULL
- * @property {unknown} [key] a derived-rebuildable table's row key columns
- * @property {unknown} [from] the stored tables it is rebuilt from
- * @property {Rebuild | NotAFunction} [rebuild]
+ * R21, R46, R77: one table's declaration. Every member is only read, so each is `readonly`: a caller's own entry, frozen
+ * or not, is taken as it is. `purge` "clear" or "exempt"; `expunge` "tombstone" or "none"; `export` "yes", "admin-only"
+ * or "never"; `sight` "group", "bundle", "source" or "owner"; `derive` "stored" or "derived-rebuildable"; `keys` the
+ * columns keying a row to a bundle; `whole` the whole-store purge's WHERE clause; `clears` the columns a bundle's purge
+ * sets to NULL; `key` a derived-rebuildable table's row key columns; `from` the stored tables it is rebuilt from.
+ * @typedef {{readonly name: unknown, readonly purge?: unknown, readonly expunge?: unknown, readonly export?: unknown, readonly sight?: unknown, readonly derive?: unknown, readonly version_chain?: unknown, readonly keys?: unknown, readonly whole?: unknown, readonly clears?: unknown, readonly key?: unknown, readonly from?: unknown, readonly rebuild?: Rebuild | NotAFunction}} TableEntry
  * @bound names: plain identifiers; every class present, from its listed values; a derived-rebuildable table names rebuild and key
  */
 /** R21: a declared table's classes. @typedef {{readonly purge: string, readonly expunge: string, readonly export: string, readonly sight: string, readonly derive: string, readonly version_chain: boolean}} TableClasses */
@@ -441,7 +434,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /**
  * R72, R73: this module's route arms, each a function of no arguments.
  * @typedef {Object} RecordCoreOps
- * @property {() => {id: string} | MintExhausted | Refusal} allocid
+ * @property {() => AllocatedId | MintExhausted | Refusal} allocid
  * @property {() => LeaseAnswer} lease
  * @property {() => SnapKeyCensus} snapkeycensus
  * @property {() => DigestCensus} digestcensus
@@ -1178,7 +1171,7 @@ export class RecordCore {
    *  inside a caller's transaction as on its own, because it joins the caller's.
    *  @param {string} prefix
    *  @param {string | number} year
-   *  @returns {{id: string} | MintExhausted} the id; `MINT_EXHAUSTED` only for an opaque prefix after 64 hits in a row
+   *  @returns {AllocatedId | MintExhausted} the id; `MINT_EXHAUSTED` only for an opaque prefix after 64 hits in a row
    *  @bound id: `<prefix>-<year>-N`, N at least four digits, or `<prefix>-<year>-<16 of [a-z0-9]>` for an opaque prefix */
   allocId(prefix, year) {
     return this.transact(() => (OPAQUE_PREFIXES.has(prefix) ? this.#opaqueId(prefix, year) : this.#nextSeq(prefix, year)));
@@ -1189,7 +1182,7 @@ export class RecordCore {
    *  the opaque-id ledger and recorded there before it is returned, in the transaction `allocId` joins, so a rolled-back
    *  act takes its id back (R7) and no purge forgets it (R8): a hit draws again, so a collision is a retry and never a
    *  duplicate. After 64 hits in a row, R62's one answer for the prefix. The counter is not read or stepped. */
-  /** @param {string} prefix @param {string | number} year @returns {{id: string} | MintExhausted} */
+  /** @param {string} prefix @param {string | number} year @returns {AllocatedId | MintExhausted} */
   #opaqueId(prefix, year) {
     const byte = new Uint8Array(1);
     const char = () => { for (;;) { crypto.getRandomValues(byte); const b = byte[0] ?? 252; if (b < 252) return TAIL_ALPHABET.charAt(b % 36); } };
@@ -1204,7 +1197,7 @@ export class RecordCore {
     return mintExhausted(prefix);
   }
 
-  /** @param {string} prefix @param {string | number} year @returns {{id: string}} */
+  /** @param {string} prefix @param {string | number} year @returns {AllocatedId} */
   #nextSeq(prefix, year) {
     const scope = `${prefix}-${year}`;
     const cur = this.#one(`SELECT next FROM seq WHERE scope=?`, scope);
@@ -1219,7 +1212,7 @@ export class RecordCore {
    *  refusal echoes only what the caller sent.
    *  @param {string | null} [prefix] absent (undefined or null) is `ALLOCID_PREFIX_REQUIRED`
    *  @param {string | number | null} [year] absent (undefined or null) is `ALLOCID_YEAR_REQUIRED`
-   *  @returns {{id: string} | MintExhausted | Refusal} the id as `allocId` answers it, or a refusal allocating nothing
+   *  @returns {AllocatedId | MintExhausted | Refusal} the id as `allocId` answers it, or a refusal allocating nothing
    *  @bound a gated scope (PROJ, CASE, DRAFT, RVG, TASK) is `ALLOCID_PREFIX_GATED` */
   allocIdOp(prefix, year) {
     /* R86 (T51; B2, K4259): an id is for a named prefix and year; a call that names neither allocates nothing. Absent
@@ -2175,9 +2168,10 @@ export class RecordCore {
       || (g.slots.length === 1 && !this.#grammars.some((x) => x !== g && x.slots.includes(g.slots[0] ?? "")));
     for (const g of this.#grammars) {
       if (passThrough(g)) {
+        /** @type {GrammarArm} */
+        const wrapped = (ctx, findings, ...more) => (wrap === null ? g.arm(ctx, findings, ...more) : wrap(g, () => g.arm(ctx, findings, ...more)));
         /** @type {BundleGrammar} */
-        const entry = wrap === null ? g : { module: g.module, ids: g.ids,
-          arm: /** @param {BundleContext} ctx @param {unknown} findings @param {...unknown} more */ (ctx, findings, ...more) => wrap(g, () => g.arm(ctx, findings, ...more)) };
+        const entry = wrap === null ? g : { module: g.module, ids: g.ids, arm: wrapped };
         Object.freeze(entry);
         out.push(entry);
         continue;
@@ -2191,7 +2185,7 @@ export class RecordCore {
         if (!arm) throw new TypeError("Cannot read properties of undefined (reading 'ids')");   /* never: a slot is one of its names */
         const ids = arm.ids;
         /** @type {BundleGrammar} */
-        const entry = { module: g.module, ids, arm: /** @param {BundleContext} ctx @param {unknown} findings */ async (ctx, findings) => {
+        const entry = { module: g.module, ids, arm: /** @param {BundleContext} ctx @param {Finding[]} findings */ async (ctx, findings) => {
           let next = 0;
           const rest = async () => {
             while (next < claimants.length) {
@@ -2292,7 +2286,7 @@ export class RecordCore {
       findings.push(...failed);
       /* R59: every registered check over the same image, in registration order. */
       for (const { module, check } of this.#auditChecks) {
-        /** @type {AuditFinding[] | null | undefined} */
+        /** @type {ReadonlyArray<AuditFinding> | null | undefined} */
         let more;
         try { more = await check({ bundleId: id, folderName: id, raw: img, files, elidedPaths: elided, sha256, sha512,
                                    resolveTarget }, extra); }
@@ -2364,7 +2358,7 @@ export class RecordCore {
    *  R77 (N593): a derived-rebuildable table may also name `from`, the stored tables its rows are rebuilt from, kept as
    *  given and answered by `declaredTables()`.
    *  @param {string} module the declaring module's name
-   *  @param {string | TableEntry | Array<string | TableEntry>} [entries] one entry per table
+   *  @param {string | TableEntry | ReadonlyArray<string | TableEntry>} [entries] one entry per table
    *  @returns {{ok: true} | Refusal} `TABLE_NAME_INVALID`, `TABLE_CLASS_MISSING`, `TABLE_CLASS_UNKNOWN` or `TABLE_DECLARED`, declaring nothing */
   declareTable(module, entries = []) {
     return this.#declare(module, Array.isArray(entries) ? entries : [entries], false);
@@ -2378,7 +2372,7 @@ export class RecordCore {
    *  only the whole-store form clears it), cleared by the whole-store form only where `whole` holds, and, for `clears`
    *  (K775), a pointer column a bundle's purge sets to NULL where it names the bundle, on rows that stay.
    *  @param {string} module the declaring module's name
-   *  @param {Array<string | TableEntry>} [tables] the tables purge clears: a name, or `{name, keys?, whole?, clears?}` (R46)
+   *  @param {ReadonlyArray<string | TableEntry>} [tables] the tables purge clears: a name, or `{name, keys?, whole?, clears?}` (R46)
    *  @param {{exempt?: readonly string[]}} [options] `exempt`: the tables purge never clears, only iterated here
    *  @returns {{ok: true} | Refusal} as `declareTable` */
   declarePurge(module, tables = [], { exempt = [] } = {}) {
