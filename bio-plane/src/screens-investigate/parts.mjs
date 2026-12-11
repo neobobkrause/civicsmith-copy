@@ -2,13 +2,8 @@
  * (interface-shell R21, K3002: each part self-contained, serialised by the shell beside the screen's functions). Each
  * takes what it needs as parameters, never another part, so its text alone is its whole meaning. */
 
-/**
- * The options a screen hands the `graph` part, their names written out (`words` holds word keys).
- * @typedef {{names?: {[id: string]: unknown}, groupOf?: (kind: string) => unknown, trail?: unknown[], act?: string | null,
- *   idonly?: {[id: string]: number}, words: {cited: string, declared: string, hunch: string, nosource: string, attached: string}}} GraphOptions
- */
-
-export const PARTS = Object.freeze({
+/** @import { ScreenFn } from "../interface-shell/index.mjs" */
+const parts = Object.freeze({
   /** A refusal drawn in words beside what it answers (interface-shell R13): its translation, else the code. */
   said(cs, f) {
     const words = f && f.translation ? cs.esc(f.translation) : cs.w("state.failed", { reason: f && f.code ? f.code : { html: cs.w("shell.noanswer") } });
@@ -17,19 +12,17 @@ export const PARTS = Object.freeze({
   /** A read made as the screen draws, once per key: its outcome, in R10's four states, kept in the screen's memory
    *  (`view.ui.later`) and drawn on arrival. A refusal (the plane's `ok: false` or explore's `refused`) is `failed`. */
   /**
-   * @param {unknown} key the read's key in the screen's memory, written out
-   * @param {unknown} op the op, written out
-   * @param {unknown} [o] the request, its members written out
+   * @param {string} key the read's key in the screen's memory, written out
+   * @param {string} op the op, written out
+   * @param {{[member: string]: unknown}} [o] the request, its members written out
    */
   later(cs, view, key, op, o) {
     const L = view.ui.later || (view.ui.later = {});
-    // The key is text: every caller writes it out.
-    const k = String(key);
     const q = JSON.stringify(o || {});
-    if (!L[k] || L[k].q !== q) {
-      L[k] = { q, state: "loading", value: null, refusal: null };
+    if (!L[key] || L[key].q !== q) {
+      L[key] = { q, state: "loading", value: null, refusal: null };
       /** @param {{state: string, value: unknown, refusal: {code: string, words: string} | null}} x the outcome, in R10's states */
-      const settle = (x) => { L[k] = { q, state: x.state, value: x.value, refusal: x.refusal }; cs.set("later", L); };
+      const settle = (x) => { L[key] = { q, state: x.state, value: x.value, refusal: x.refusal }; cs.set("later", L); };
       cs.call(op, o || {}).then((a) => {
         const r = a && typeof a === "object" && a.result !== undefined ? a.result : a;
         const bad = !a || a.ok === false || (r && typeof r === "object" && (r.ok === false || typeof r.refused === "string"));
@@ -41,7 +34,7 @@ export const PARTS = Object.freeze({
         } else settle({ state: "ok", value: r, refusal: null });
       }, () => settle({ state: "failed", value: null, refusal: { code: "", words: cs.w("shell.noanswer") } }));
     }
-    return L[k];
+    return L[key];
   },
   /** R55: whom a reply is owed by, from whatever keys a counterparty holds: an addressee's own role and body or name, a described
    *  audience's description; one not yet determined names nobody ("": no sentence is drawn). */
@@ -54,8 +47,8 @@ export const PARTS = Object.freeze({
   },
   /** A word as plain text for a record or a request body, not for the page: `cs.w` escapes it as HTML, this undoes that. */
   /**
-   * @param {unknown} key a word key
-   * @param {unknown} [fills] the word's fills, their names written out
+   * @param {string} key a word key
+   * @param {{[name: string]: unknown}} [fills] the word's fills, their names written out
    */
   plain(cs, key, fills) {
     return cs.w(key, fills).replace(/&(amp|lt|gt|quot|#39);/g, (/** @type {string} */ m, /** @type {string} */ e) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : e === "quot" ? "\"" : "'"));
@@ -63,8 +56,8 @@ export const PARTS = Object.freeze({
   /** B14 (K4259): a section that is itself the read of a registry act the design draws as a section, not a button (`instance`,
    *  `progression`): the section carries the act in `data-act`, as the design's `sec(…, {act})` does. Answers HTML. */
   /**
-   * @param {unknown} html the section, as the kit draws it
-   * @param {unknown} op the act's op, written out
+   * @param {string} html the section, as the kit draws it
+   * @param {string} op the act's op, written out
    * @returns {string} the section's HTML
    */
   actSec(html, op) {
@@ -92,7 +85,7 @@ export const PARTS = Object.freeze({
    *  screen's own read (`view.data.docs`); while it says `truncated` with a `next`, the following page is read by that cursor (1000 rows,
    *  `extra` being the screen's own filter, e.g. `{project}`), twice at most, each kept in `view.ui.later` and drawn on arrival. Answers
    *  `{ rows, more }`: every row read so far, and whether documents remain unread (the bound kept, or a page that did not answer). */
-  /** @param {unknown} [extra] the screen's own filter, its members written out */
+  /** @param {{[member: string]: unknown}} [extra] the screen's own filter, its members written out */
   docsAll(cs, view, extra) {
     const d = view.data && view.data.docs;
     const first = d && d.state === "ok" && d.value && Array.isArray(d.value.held) ? d.value : null;
@@ -130,7 +123,7 @@ export const PARTS = Object.freeze({
    *  are two or more documents) narrows the choice by title on the page, reading nothing more. With none, the choice's empty state is
    *  drawn and nothing is sent. The passage on the document is the whole document until the page lets a member select its words. The
    *  digests shown are kept in `view.ui["docshown:" + id]` for the passage picker of the same choice. */
-  /** @param {unknown} id the choice's id, written out */
+  /** @param {string} id the choice's id, written out */
   docChoice(cs, view, id, o) {
     const d = view.data && view.data.docs;
     o = o || {};
@@ -179,8 +172,8 @@ export const PARTS = Object.freeze({
   /** R23, R34, C59: a choice with nothing to choose from (none held), drawn under its own label in a slot of its own, so the empty state is never taken for
    *  the sentence of the control before it. Answers HTML. */
   /**
-   * @param {unknown} id the choice's id, written out
-   * @param {unknown} labelKey the choice's label, a word key
+   * @param {string} id the choice's id, written out
+   * @param {string} labelKey the choice's label, a word key
    */
   emptyChoice(cs, id, labelKey) {
     return `<div class="cs-field" data-empty="${cs.esc(id)}"><p class="mk-small"><b>${cs.w(labelKey)}</b></p><p class="cs-state" data-state="empty">${cs.w("state.empty")}</p></div>`;
@@ -188,8 +181,8 @@ export const PARTS = Object.freeze({
   /** R34, C59: the passage the member chose: the chosen document's digest and, when she selected words in `wordsId`'s picker, the extent of
    *  the first unit selected (a unit's extent is `content`'s own), else the whole document; null with no document chosen. */
   /**
-   * @param {unknown} id the document choice's id, written out
-   * @param {unknown} [wordsId] the words picker's id, written out
+   * @param {string} id the document choice's id, written out
+   * @param {string} [wordsId] the words picker's id, written out
    */
   chosen(cs, id, wordsId) {
     const s = String(cs.value(id) || "").trim().toLowerCase();
@@ -208,8 +201,8 @@ export const PARTS = Object.freeze({
    *  why the words are not there (`retrieval.notread.not_extracted`, the design's own sentence for a capture nothing has read), never
    *  "Nothing here" and never "Could not read this". `later` is `PARTS.later`. With no document held, nothing (the document choice says so). */
   /**
-   * @param {unknown} docId the document choice's id, written out
-   * @param {unknown} wordsId the words picker's id, written out
+   * @param {string} docId the document choice's id, written out
+   * @param {string} wordsId the words picker's id, written out
    */
   passagePick(cs, view, docId, wordsId, later) {
     const rows = this.docsAll(cs, view).rows;
@@ -236,7 +229,7 @@ export const PARTS = Object.freeze({
   },
   /** A record id drawn as a reference to its screen (interface-shell R16): a person or organisation the record follows
    *  opens `person`, a document, capture, question or project its own; anything else carries its card only. */
-  /** @param {unknown} [kind] the reference's kind, written out */
+  /** @param {string} [kind] the reference's kind, written out */
   refOf(cs, id, label, facts, kind) {
     const s = String(id || "");
     const k = kind || (/^ENT-/.test(s) ? "person" : /^[0-9a-f]{64}$/.test(s) ? "capture" : /^(INFO|INF)-/.test(s) ? "document"
@@ -293,17 +286,13 @@ export const PARTS = Object.freeze({
    *  citation. `o`: `{names, groupOf(kind), trail, act}`; `act` names the op a node's control sends (or null: a plain link
    *  to Explore). No score, rank or "most connected" is drawn (K1486). */
   /**
-   * A part is called in the page with values of no stated kind (interface-shell's `ScreenFn`), so `given` is stated as that and read
-   * here as the graph's options (`GraphOptions`), which every screen of the module hands written out.
-   * @param {unknown} given the graph's options, their names written out (`words` holds word keys)
+   * @param {{names?: {[id: string]: unknown}, groupOf?: (kind: string) => unknown, trail?: unknown[], act?: string | null,
+   *   idonly?: {[id: string]: number}, words: {cited: string, declared: string, hunch: string, nosource: string, attached: string}}} o
+   *   the graph's options, their names written out (`words` holds word keys)
    */
-  graph(cs, g, given) {
+  graph(cs, g, o) {
     /* a read that answered nothing is a read that failed, never an empty graph (R18) */
     if (!g || !Array.isArray(g.nodes)) return `<p class="cs-state" data-state="failed" role="alert">${cs.w("state.failed", { reason: { html: cs.w("shell.noanswer") } })}</p>`;
-    /** @param {unknown} x what was handed as the options @returns {x is GraphOptions} whether it is the graph's options */
-    const isOptions = function (x) { return typeof x === "object" && x !== null; };
-    if (!isOptions(given)) throw new TypeError("the graph's options are an object, written out by the screen");
-    const o = given;
     const W = 860, H = 660, CX = 430, CY = 322, R1 = 160, R2 = 300;
     const names = (o && o.names) || {};
     const nodes = Array.isArray(g.nodes) ? g.nodes : [];
@@ -460,9 +449,9 @@ export const PARTS = Object.freeze({
   /** R34, C95: the questions a choice offers, from the read `view.data[name]` (`list` of inquiries): the questions the project cites first, then the
    *  rest in the owner's order; `value` is the first cited one that the read holds (the question the page was opened for: a list never starts on
    *  an arbitrary question), none when the project cites none (then `value` is undefined and no option is drawn chosen). `{options, value}`. */
-  /** @param {unknown} name the read's name, written out */
+  /** @param {string} name the read's name, written out */
   asked(view, name, cited) {
-    const d = view.data && view.data[String(name)];
+    const d = view.data && view.data[name];
     const rows = d && d.state === "ok" && d.value && Array.isArray(d.value.bundles) ? d.value.bundles : [];
     const mine = (Array.isArray(cited) ? cited : []).filter((x) => typeof x === "string" && x);
     /** @type {{value: unknown, text: unknown}[]} */
@@ -474,10 +463,14 @@ export const PARTS = Object.freeze({
 
   /** R23: the options of a choice among record data, from a read the screen made (`view.data[name]`): the rows `pick(v)`
    *  lists, each `{value, text}` by `map(row)`; none while the read has not answered (the choice is then empty). */
-  /** @param {unknown} name the read's name, written out */
+  /** @param {string} name the read's name, written out */
   options(view, name, pick, map) {
-    const d = view.data && view.data[String(name)];
+    const d = view.data && view.data[name];
     const rows = d && d.state === "ok" && d.value ? pick(d.value) : [];
     return (Array.isArray(rows) ? rows : []).map(map).filter((o) => o && o.value);
   },
 });
+
+/** The shared readers, a screen's `parts` (interface-shell R21): each is serialised into the page and called there by the screens' own
+ *  functions with the browser's values, so each is stated as the shell states a screen's function (`ScreenFn`). */
+export const PARTS = /** @type {Readonly<{[name: string]: ScreenFn}>} */ (parts);
