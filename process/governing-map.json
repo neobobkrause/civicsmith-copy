@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6927,
+      "bytes": 7066,
       "header": null,
-      "lines": 64,
+      "lines": 65,
       "last_section": null,
       "homes": [
         {
@@ -445,6 +445,11 @@
           "subject": "Screen parts accept any function — arch/screen-parts-accept-any-function.md",
           "line": 64,
           "key": "process/decisions/arch.md§screen parts accept any function arch screen parts"
+        },
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by",
+          "line": 65,
+          "key": "process/decisions/arch.md§control plane r105 g60 a spoiled history written"
         }
       ]
     },
@@ -637,6 +642,22 @@
           "subject": "Committed built files",
           "line": 1,
           "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 953,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by the test",
+          "line": 1,
+          "key": "control-plane R105 (G60): a spoiled history written by the test"
         }
       ]
     },
