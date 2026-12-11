@@ -23,18 +23,6 @@ import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
  * @property {unknown} [text]
  */
 /** @typedef {{ name: string, text: string }} HeldText a binding of the place found held: its name and its text */
-/* The bindings a plane script holds (`heldBindings`): each name to its type, as Cloudflare states it; `list` the bindings with a
-   name, as stated, in their order. */
-/** @extends {Map<string, JsonValue | undefined>} */
-class HeldBindings extends Map {
-  /** @param {JsonObject[]} list the bindings with a name, as stated */
-  constructor(list) {
-    super();
-    /** @type {JsonObject[]} */
-    this.list = list;
-    for (const b of list) if (typeof b.name === "string") this.set(b.name, b.type);
-  }
-}
 
 /* REC-26 / D-102 again: the instance name IS the worker name, so a Worker's
    binding to ITSELF names the same `slug` the group already chose. This is what
@@ -173,7 +161,8 @@ const sealBinding = (v) => typeof v === "string" && v ? [{ type: "secret_text", 
  * @param {Session} token the run's session
  * @param {string} acct the account's id
  * @param {string} slug the plane's script name
- * @returns {Promise<HeldBindings | null>} null when the settings cannot be read or state no bindings
+ * @returns {Promise<(Map<string, unknown> & { list: JsonObject[] }) | null>} each name to its type, as Cloudflare states it,
+ *   with `list` the bindings with a name, as stated, in their order; null when the settings cannot be read or state none
  * @throws {Error} installer-account's `ApproveAgain` or `Lasting`, passed untouched
  */
 async function heldBindings(token, acct, slug) {
@@ -182,8 +171,11 @@ async function heldBindings(token, acct, slug) {
     if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.bindings)) return null;
     /** @type {JsonObject[]} */
     const list = [];
-    for (const b of s.bindings) if (b && typeof b === "object" && !Array.isArray(b) && typeof b.name === "string") list.push(b);
-    return new HeldBindings(list);
+    /** @type {Map<string, unknown>} */
+    const map = new Map();
+    for (const b of s.bindings)
+      if (b && typeof b === "object" && !Array.isArray(b) && typeof b.name === "string") { list.push(b); map.set(b.name, b.type); }
+    return Object.assign(map, { list });
   } catch (e) { if (special(e)) throw e; return null; }
 }
 
