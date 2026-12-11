@@ -15,6 +15,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { Dec, Figure, Mode, Refusal, Undetermined, Relation } from "./decimal.mjs" */
 /** @import { Data, Members, Field, FieldType, Held, StreamedTable, TableAnswer, RowSource } from "./tables.mjs" */
+/** @import { When, Reason } from "../civil-time/kinds.mjs" */
 
 /** @typedef {"select" | "count" | "sum" | "difference" | "ratio" | "share" | "group" | "span" | "compare" | "round" | "join" | "sort"} Op */
 /** @typedef {"eq" | "ne" | "lt" | "le" | "gt" | "ge" | "in" | "between"} Test */
@@ -328,9 +329,9 @@ export function checkRecipe(recipe) {
   return errors.length ? { ok: false, errors } : { ok: true };
 }
 
-/** Whether a value is a recipe `checkRecipe` accepts.
+/** R6: whether a value is a recipe `checkRecipe` accepts: it finds no fault in it.
  *  @param {unknown} recipe @returns {recipe is Recipe} */
-const isRecipe = (recipe) => checkRecipe(recipe).ok;
+export const isRecipe = (recipe) => checkRecipe(recipe).ok;
 
 // ---- reading cells ----
 
@@ -438,6 +439,21 @@ function readLiteral(field, lit) {
 const sameDateTime = (a, b) => isObject(a) && isObject(b) && a.value === b.value && a.precision === b.precision
   && a.zone === b.zone;
 
+/* A date cell's reading as civil-time takes one (R7, R9): its instant text, or a date-time whose value, precision and
+   zone are strings; `null` for any other, which civil-time does not read as a date-time. */
+/** @param {Value} v @returns {When | null} */
+function whenOf(v) {
+  if (typeof v === "string") return v;
+  if (!isObject(v) || !("zone" in v)) return null;
+  const { value, precision, zone } = v;
+  return typeof value === "string" && typeof precision === "string" && typeof zone === "string" ? { value, precision, zone } : null;
+}
+
+/* civil-time's why, as the sentence a person reads (R20): a reason (a row of the word list and its fills) in its words,
+   a detail string as it is, and `fallback`'s words where it gives none. */
+/** @param {Reason | string | null | undefined} why @param {string} fallback @returns {string} */
+const civilWhy = (why, fallback) => (typeof why === "string" ? why || word(fallback) : why ? word(why.key, why.vars) : word(fallback));
+
 /** -1, 0, 1, or `{undetermined, why}` (or a refusal) for two read values of one field type.
  *  @param {FieldType} type @param {Value} a @param {Value} b @returns {number | Undetermined | Refusal} */
 function order(type, a, b) {
@@ -448,11 +464,13 @@ function order(type, a, b) {
   }
   if (type === "date" || type === "datetime") {
     if (sameDateTime(a, b)) return 0;
+    const wa = whenOf(a); const wb = whenOf(b);
+    if (wa === null || wb === null) return undetermined(word("calc-grammar.civil_time_answered"));
     let r;
-    try { r = compareTimes(a, b); } catch (e) { return undetermined(word("calc-grammar.civil_time_compare", { message: messageOf(e) })); }
+    try { r = compareTimes(wa, wb); } catch (e) { return undetermined(word("calc-grammar.civil_time_compare", { message: messageOf(e) })); }
     if (r === "before") return -1;
     if (r === "after") return 1;
-    return undetermined(r && r.why ? r.why : word("calc-grammar.civil_time_answered"));
+    return undetermined(civilWhy(r.why, "calc-grammar.civil_time_answered"));
   }
   return a === b ? 0 : NaN; // a string or a boolean is equal or not, never ordered (R7 refuses an order test on one)
 }
@@ -827,9 +845,12 @@ function span(st, env, opts) {
     const view = opts.view; const office = opts.office;
     if (view) options.view = view;
     if (office) options.office = office;
+    const wa = whenOf(a.v); const wb = whenOf(b.v);
+    if (wa === null || wb === null) return { why: word("calc-grammar.why.civil_time_gave") };
     let r;
-    try { r = spanTimes(a.v, b.v, options); } catch (e) { r = undetermined(word("calc-grammar.civil_time_count", { message: messageOf(e) })); }
-    if (!r || !Number.isSafeInteger(r.min) || !Number.isSafeInteger(r.max)) return { why: (r && r.why) || word("calc-grammar.why.civil_time_gave") };
+    try { r = spanTimes(wa, wb, options); } catch (e) { r = undetermined(word("calc-grammar.civil_time_count", { message: messageOf(e) })); }
+    if (!("min" in r)) return { why: civilWhy(r.why, "calc-grammar.why.civil_time_gave") };
+    if (!Number.isSafeInteger(r.min) || !Number.isSafeInteger(r.max)) return { why: word("calc-grammar.why.civil_time_gave") };
     /** @type {Figure} */
     let cell;
     if (r.min === r.max) cell = { value: String(Math.abs(r.min)), sign: r.min < 0 ? "-" : "+", precision: "exact", unit: st.unit };

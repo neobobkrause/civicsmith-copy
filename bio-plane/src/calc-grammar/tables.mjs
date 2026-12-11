@@ -54,9 +54,10 @@ import { isObject } from "./decimal.mjs";
  * @property {() => RowSource} rows
  */
 /**
- * A table result as `evaluate` answers it: row objects, or streamed.
+ * A table result as `evaluate` answers it: row objects, or streamed. Its fields are the table's own, read and not
+ * written.
  * @typedef {Object} TableAnswer
- * @property {Field[]} fields
+ * @property {readonly Field[]} fields
  * @property {({ [key: string]: Data } | Data[])[] | (() => Generator<{ [key: string]: Data } | Data[], void, undefined>)} rows
  */
 /**
