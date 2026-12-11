@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7192,
+      "bytes": 7297,
       "header": null,
-      "lines": 66,
+      "lines": 67,
       "last_section": null,
       "homes": [
         {
@@ -455,6 +455,11 @@
           "subject": "site's pages are checked against the design in",
           "line": 66,
           "key": "process/decisions/arch.md§site s pages are checked against the design"
+        },
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 67,
+          "key": "process/decisions/arch.md§a module s tests read only its own"
         }
       ]
     },
@@ -519,6 +524,22 @@
           "subject": "A module's test that walks every other module's families",
           "line": 1,
           "key": "A module's test that walks every other module's families"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-module-s-tests-read-only-its-own-folder-s-files.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 772,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 1,
+          "key": "A module's tests read only its own files"
         }
       ]
     },
@@ -1956,9 +1977,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 9355,
+      "bytes": 9540,
       "header": null,
-      "lines": 35,
+      "lines": 36,
       "last_section": null,
       "homes": [
         {
