@@ -7,6 +7,8 @@ import { fresh, bucket, sha, register } from "./fixture.mjs";
 // fixtures-contract: plane job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 
+/** A value handed past a provider's stated kind on purpose, as it is: its kind left unstated. @param v */
+const unstated = (v) => v;
 const BY = "member:bob";
 const AT = "2026-10-24T10:00:00Z";
 const setup = () => {
@@ -90,7 +92,8 @@ test("R28 (G126): a registrar that refuses, or throws, rolls the pull back and i
   for (const bad of [() => ({ ok: false, reason: "JOB_TABLE_FULL" }), () => { throw new Error("down"); }, () => undefined]) {
     const w = setup(); registrar(w);
     const k = await knockOf(w, "refused by the registrar");
-    w.cap.registerJob = bad;
+    /* a registrar that answers nothing or throws is handed on purpose, past the kind capture states */
+    w.cap.registerJob = unstated(bad);
     const before = everything(w.rows).filter(([t]) => t !== "inbox");
     const inboxBefore = inboxRow(w, k.knockId);
     const r = await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });

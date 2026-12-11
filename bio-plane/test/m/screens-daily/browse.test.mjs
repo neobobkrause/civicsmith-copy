@@ -4,6 +4,7 @@ import "../../sandbox.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { storeWorld } from "../store-request/fixtures.mjs";
+import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
 import { open as openRaw, refused, text, ops, button, press as pressRaw, beside, last, main, word, hasWord, settle, withScreens, dmy } from "./page.mjs";
 
 const R = "looking";
@@ -36,7 +37,7 @@ async function desk({ looked = true, bare = false, plan = false, docs = 0 } = {}
   ids.question = (await w.recipes.question(rosa, project, { title: QUESTION, text: QUESTION, draw: true })).id;
   await w.tick(60000);
   ids.doc = (await w.recipes.hold(rosa, DOC, "Work orders for the potholes.", project)).bundle;
-  for (let i = 1; i <= docs; i++) { await w.tick(60000); ids["extra" + i] = (await w.recipes.hold(rosa, "Budget memo " + i, "The public works budget.", project)).bundle; }
+  for (let i = 1; i <= docs; i++) { await w.tick(60000); await w.recipes.hold(rosa, "Budget memo " + i, "The public works budget.", project); }   // no test reads their ids
   await rosa.act("watchitem", { body: { item: ids.doc } });
   await rosa.act("secondlook", { body: { item: ids.question, note: "check the dates" } });
   return { w, rosa, project, ids, since: looked ? (await rosa.read("lookedat")).since : null };
@@ -198,13 +199,16 @@ test("R46: a search result is a reference of its own kind with its title and a p
   const every = main(p).querySelectorAll(".cs-row");
   const rows = every.filter((r) => r.querySelector("input.mk-pick")), refOf = (r) => r.querySelector("a.cs-ref").getAttribute("href");   // the hits; the other rows are the passages' and the coverage
   const hits = (await rosa.read("search", { query: { q: "repair", limit: "50", snippet: "160" } })).hits;
-  const hrefOf = { inquiry: "/app/question/", project: "/app/project/", information: "/app/document/" };
-  assert.deepEqual(rows.map(refOf).sort(), [...new Set(hits.map((h) => hrefOf[h.object_type] + h.bundle_id))].sort(), "each hit a reference of its own kind");
+  /** @param {unknown} kind */
+  const hrefOf = (kind) => (kind === "inquiry" ? "/app/question/" : kind === "project" ? "/app/project/" : kind === "information" ? "/app/document/" : undefined);
+  assert.deepEqual(rows.map(refOf).sort(), [...new Set(hits.map((h) => hrefOf(h.object_type) + h.bundle_id))].sort(), "each hit a reference of its own kind");
   assert.ok(rows.length >= 3 && rows.some((r) => refOf(r) === "/app/question/" + q.id));
   for (const h of hits.filter((x) => x.snippet)) {
-    const row = rows.find((r) => refOf(r) === hrefOf[h.object_type] + h.bundle_id);
-    assert.deepEqual(row.querySelectorAll("em").map((e) => e.textContent), [...h.snippet.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]), "the match brackets are emphasis");
-    assert.ok(text(p, row).includes(h.snippet.replace(/[\[\]]/g, "")), "the plain excerpt");
+    const row = rows.find((r) => refOf(r) === hrefOf(h.object_type) + h.bundle_id);
+    // the plane marks each match between query-language's MARK_OPEN and MARK_CLOSE
+    const marked = h.snippet.split(MARK_OPEN).slice(1).map((x) => x.split(MARK_CLOSE)[0]).filter((x) => x !== undefined && x !== "");
+    assert.deepEqual(row.querySelectorAll("em").map((e) => e.textContent), marked, "the match marks are emphasis");
+    assert.ok(text(p, row).includes(h.snippet.split(MARK_OPEN).join("").split(MARK_CLOSE).join("")), "the plain excerpt");
   }
   assert.ok(!text(p).includes("[repair") && !text(p).includes("[420]"));
   const docRow = every.find((r) => text(p, r).includes("work orders were closed"));
@@ -212,7 +216,7 @@ test("R46: a search result is a reference of its own kind with its title and a p
   assert.ok(docRow.querySelectorAll("em").some((e) => /repair/i.test(e.textContent)), "a passage's matched words");
   const bare = hits.find((h) => !h.snippet);
   if (bare) {
-    const row = rows.find((r) => refOf(r) === hrefOf[bare.object_type] + bare.bundle_id);
+    const row = rows.find((r) => refOf(r) === hrefOf(bare.object_type) + bare.bundle_id);
     assert.ok(!row.querySelector("em"), "control: a hit with no snippet has no emphasis");
   }
   assert.doesNotMatch(text(p), /object_type|bundle_id|snippet|current_state|\b[0-9a-f]{12}\b/, "no field name, record id or digest");
@@ -313,7 +317,7 @@ test("R55 (C23): the table has a box on each row, so the rows can be held and wa
   assert.ok(main(p).querySelector('.cs-hold button[data-act="watchitem"]'), "Watch is offered in the table");
   await press(p, "select", { nth: stripIndex(p, "select"), values: pick([d.ids.doc]) });
   assert.deepEqual(last(p, "select").body.ids, [d.ids.doc], "the picked row is held");
-  const held = await d.rosa.read("selection", { query: { handle: p.byOp("selection").at(-1).query.handle } });
+  const held = await d.rosa.read("selection", { query: { handle: p.byOp("selection").at(-1)?.query.handle } });
   assert.deepEqual(held.members, [d.ids.doc], "the store holds it");
 });
 

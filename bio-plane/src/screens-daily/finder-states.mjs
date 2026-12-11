@@ -161,9 +161,19 @@ export function finderStates() {
     // Fields: "In titles, notes and details".
     const hs = hits(view);
     const ftotal = f && f.state === "ok" ? (typeof f.value.total === "number" ? f.value.total : hs.length) : 0;
+    // R46, R83: the plane marks each match of a snippet between query-language's two marks, control characters no word a member reads
+    // can be; a "[" or "]" of the record's own text is plain text. Copied here: the page is served function by function.
+    /** @copyof query-language:MARK_OPEN */
+    const MARK_OPEN = "\u0001";
+    /** @copyof query-language:MARK_CLOSE */
+    const MARK_CLOSE = "\u0002";
+    const marked = "[^" + MARK_OPEN + MARK_CLOSE + "]*";
+    const cut = new RegExp("(" + MARK_OPEN + marked + MARK_CLOSE + ")");
+    const match = new RegExp("^" + MARK_OPEN + "(" + marked + ")" + MARK_CLOSE + "$");
+    /** @param {unknown} text a hit's snippet, as the plane answers it */
     const excerpt = function (text) {
-      return String(text).split(/(\[[^\]]*\])/).map(function (part) {
-        const m = /^\[([^\]]*)\]$/.exec(part);
+      return String(text).split(cut).map(function (part) {
+        const m = match.exec(part);
         return m ? "<em>" + cs.esc(m[1]) + "</em>" : cs.esc(part);
       }).join("");
     };

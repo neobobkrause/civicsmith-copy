@@ -136,7 +136,9 @@ test("R22: pdf parts and text are null; structure(bytes) is extractPdfStructure(
   assert.deepEqual(await structure(doc), r);
   assert.equal(r.ok, true);
   assert.ok("links" in r && Array.isArray(r.links));
-  assert.equal(r.links[0]?.target.url, "https://example.gov/a.pdf");
+  const target = r.links[0]?.target;
+  assert.ok(target && "url" in target);
+  assert.equal(target.url, "https://example.gov/a.pdf");
   // and it is what the registry's detect→structure path reaches
   assert.deepEqual(await slotOf(entry(now(detectFormat(doc, null)).format), "structure")(doc), await extractPdfStructure(doc));
 });

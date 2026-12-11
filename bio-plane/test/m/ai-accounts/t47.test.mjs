@@ -4,12 +4,12 @@
    credential (credentials R63) stays credentials'. Every refusal has a control (K874). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS } from "../../../src/ai-accounts/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const WORDS = readWordsFile();
 /** @param {string} key @returns {string | undefined} */
 const word = (key) => {
   /** @type {string[]} */

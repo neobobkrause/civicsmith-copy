@@ -13,13 +13,18 @@ import { open, main, actsIn, fill, press, says, word, rawKeys, SCREENS, P } from
 const at = "/app/project/" + P;
 /* a day as `cs.date` draws it, read through the same words (DEC-333), never copied */
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[m - 1]), year: String(y) }); };
+/** @param {string} iso @returns {string} */
+const day = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return word("date.daymonthyear", { day: String(d), month: word("date.month." + MONTHS[Number(m) - 1]), year: String(y) }); };
 /* membership R38's answer: the table for 1 to 9 owners and the live row (a plane fixture of that shape) */
+/** @param {number} n the owners */
 const MATH = (n) => (n <= 1 ? { owners: n, votesNeeded: 0, eligibleVoters: 0, targetMayVote: false, possible: false }
   : n === 2 ? { owners: 2, votesNeeded: 2, eligibleVoters: 2, targetMayVote: true, possible: true }
   : { owners: n, votesNeeded: Math.floor(n / 2) + 1, eligibleVoters: n - 1, targetMayVote: false, possible: Math.floor(n / 2) + 1 <= n - 1 });
+/** @param {number} n the owners */
 const arith = (n) => ok({ ok: true, table: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(MATH), live: MATH(n), projectId: P });
+/** @param {...{handle: string, state: string, owner: number}} rows */
 const roster = (...rows) => ok({ ok: true, projectId: P, participants: rows });
+/** @param {string} handle */
 const owner = (handle, extra = {}) => ({ handle, state: "joined", owner: 1, ...extra });
 /* mai is the harness's member */
 const TWO = roster(owner("dev"), owner("mai"));
@@ -33,6 +38,7 @@ const opened = async (plane, who = "mai") => {
   await press(p, "projectownerremove", { within: row });
   return p;
 };
+/** @param {Record<string, unknown>} extra */
 const shortAnswer = (extra) => ({ status: 200, json: { ok: true, result: { ok: false, reason: "VOTES_SHORT", code: "VOTES_SHORT", projectId: P, handle: "mai", ...extra } } });
 
 test("R75 two owners, one standing down: pressing Stand down opens the vote in place and sends nothing; it draws what it takes (the live row of the table marked), who has voted, the five checks and the reason field", async () => {
@@ -174,5 +180,5 @@ test("R70 as it binds project: no state chip is drawn where the drawing draws no
     assert.ok(!main(p).querySelectorAll("*").some((el) => el.children.length === 0 && el.textContent.trim() === word("state.item." + kind + ".name")), `no ${kind} chip`);
   assert.equal(main(p).querySelectorAll(".cs-chip, [data-chip]").length, 0);
   const project = SCREENS.find((s) => s.id === "project");
-  assert.ok(project.words.every((k) => hasWord(k)), "every key the screen holds is a word of the list");
+  assert.ok(project?.words.every((k) => hasWord(k)), "every key the screen holds is a word of the list");
 });

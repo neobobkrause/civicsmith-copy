@@ -9,80 +9,12 @@ import { memoryBucket } from "../store-assembly/world.mjs";
 import { hold, project, resultOf, refusedAct, instant, hex, doorOf, signIn } from "./door.mjs";
 /** @import { World, Member, Presenter, SignInOptions } from './door.mjs' */
 /** @import { PdfRecipe } from '../../pdfgen.mjs' */
-/** @import { Renderer } from './recipes-capture.mjs' */
+/** @import { RecipeWorld, RecipeSlots, Signer, Leg, PageOptions, PdfOptions, QuestionOptions, QuestionsOptions, CitedOptions, RerunOptions, CallUsage, LargeSheet,
+ *            PdfHeld, Contradiction, SetAside, Finding, Conflict, Published, Imported, Assisted, GrantAdmitted, PartedFile, DraftOnly, Registered } from './fixtures.mjs' */
+/** @import { HeldFile } from './door.mjs' */
 
-/* ---- the kinds the recipes take (R19), for this module's recipes and every later module's test ---- */
-/**
- * R19: the bindings of a world's environment the recipes read or bind (`store-assembly`'s environment, which states no kind of it, with
- * `storeWorld`'s tokens and options): the test instance and the account's seal secret `storeWorld({ ai: true })` binds, the capture
- * credentials key a test binds, the daemon's credential (`WORLD_TOKENS`), the published bucket `published` binds, and the agent worker
- * `connectedSignIn` binds (the platform's binding, a double that answers the sign-in door's request).
- * @typedef {Object} RecipeEnv
- * @property {string} [CIVICSMITH_TEST_INSTANCE]
- * @property {string} [ACCOUNT_SEAL_SECRET]
- * @property {string} [CAPTURE_CREDENTIALS_KEY]
- * @property {string} [DAEMON_TOKEN]
- * @property {object} [PUBLISHED] store-assembly's `memoryBucket`
- * @property {{fetch: (url: string, init: {body: string}) => Promise<Response>}} [AGENT_WORKER]
- */
-/**
- * R19: what the recipes take of `store-assembly`'s world (its R92–R94, which states no kind of it) beside this module's `World`: its network's
- * answer for the requests `match` names (a URL prefix or a predicate of the request), its clock moved on by `tick(ms)` (answering the
- * scheduler's firing, left unstated: the answer is the scheduler's), its claim with a password and no handle (answering the founder it
- * made), and the bindings of its environment the recipes read and bind.
- * @typedef {Object} WorldActs
- * @property {(match: string | ((req: Request) => boolean), answer: (req: Request) => Promise<Response>) => object} script
- * @property tick
- * @property {(args: {password: string, handle?: null}) => Promise<object>} claim
- * @property {RecipeEnv} env
- */
-/** R19: the world a recipe works over: this module's `World` with the acts of store-assembly's world the recipes take. @typedef {World & WorldActs} RecipeWorld */
+/* The kinds the recipes take and answer (R19) are stated in `fixtures.mjs`, one of this module's interface files, for this module's recipes and every later module's test. */
 /** R19: a count a recipe keeps on its world, so the names it makes in one world stay apart. @typedef {"__runs" | "__contradictions" | "__setasides" | "__conflicts" | "__findings" | "__reruns" | "__draftonlys"} CounterName */
-/**
- * R19: a signing key of a member's own (`signer`): its public half as `ssh-keygen` writes it in base64, and a signature (armored SSHSIG) over
- * a message (text, or the bytes of a statement) in a namespace (absent: `NS_RATIFY`), the private half never leaving it.
- * @typedef {Object} Signer
- * @property {string} keyB64
- * @property {(message: string | Uint8Array, namespace?: string) => string} sign
- */
-/**
- * The slots the recipes keep on a world they work over, beside door.mjs's `WorldSlots`: the counts (`CounterName`), whether the team's
- * Claude account is set (`aiAccount`), each member's signing key (`signer`), the count of `newerCapture`'s projects, and those `storeWorld`
- * sets: whether it delivers owed work (`deliver: true`), whether it verifies release notices against `WORLD_RELEASE_KEYS`, and its renderer.
- * @typedef {Object} RecipeSlots
- * @property {number} [__runs]
- * @property {number} [__contradictions]
- * @property {number} [__setasides]
- * @property {number} [__conflicts]
- * @property {number} [__findings]
- * @property {number} [__reruns]
- * @property {number} [__draftonlys]
- * @property {number} [__newer]
- * @property {boolean} [__aiAccount]
- * @property {Map<string, Signer>} [__signers]
- * @property {boolean} [__delivery]
- * @property {boolean} [__releaseKeys]
- * @property {Renderer | null} [renderer]
- */
-/** R19: a value a leg's extent or grade key holds, written into the leg as given (a list as `[a, b]`). @typedef {string | number | readonly (string | number)[]} LegValue */
-/**
- * R19: a leg of a question as `question` writes it: the target it rests on, its role (absent: `supports`), and the extent and grade keys the
- * leg grammar reads.
- * @typedef {Object} Leg
- * @property {string} target
- * @property {string} [role]
- * @property {LegValue} [grade]
- * @property {LegValue} [grade_axis]
- * @property {LegValue} [grade_source]
- * @property {LegValue} [ground]
- * @property {LegValue} [note]
- * @property {LegValue} [extent_kind]
- * @property {LegValue} [extent_page]
- * @property {LegValue} [extent_para]
- * @property {LegValue} [extent_part]
- * @property {LegValue} [extent_ref]
- * @property {LegValue} [extent_rect]
- */
 /** R19: a key of a leg `question` writes beside its target and role. @typedef {"grade" | "grade_axis" | "grade_source" | "ground" | "note" | "extent_kind" | "extent_page" | "extent_para" | "extent_part" | "extent_ref" | "extent_rect"} LegKey */
 
 /** @param {string} s @returns {string} */
@@ -96,35 +28,18 @@ const counter = (world, key) => {
 /** @param {string} s @returns {string} */
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
-/**
- * What `page` holds: its paragraphs and footnotes, and the project it is filed under (absent: none).
- * @typedef {Object} PageOptions
- * @property {readonly string[]} [paragraphs]
- * @property {readonly string[]} [footnotes]
- * @property {string} [project]
- */
 /** A web page held and read: its paragraphs and footnotes are text units of the reading, so a leg can address a paragraph (`doc-para`) or a
  *  footnote (`doc-part`). Answers `{sha, bundle, read}` as `hold` does (unstated, as `hold`'s answer is: its parts are the owner's).
- *  @param {World} world @param {Member} as @param {string} name @param {PageOptions} [options] */
+ *  @param {World} world @param {Member} as @param {string} name @param {PageOptions} [options] @returns {Promise<HeldFile>} */
 export async function page(world, as, name, { paragraphs = ["The council met on Tuesday and voted on the budget.", "The vote was five to two."], footnotes = [], project: filed = "" } = {}) {
   const html = `<html><head><title>${esc(name)}</title></head><body>\n<h1>${esc(name)}</h1>\n${paragraphs.map((p) => `<p>${esc(p)}</p>`).join("\n")}\n`
     + (footnotes.length ? `<ol>${footnotes.map((f, i) => `<li id="fn${i + 1}">${esc(f)}</li>`).join("")}</ol>\n` : "") + "</body></html>";
   return hold(world, as, name, html, filed, { type: "text/html", read: true });
 }
 
-/**
- * What `pdf` holds: its pages, the text lines on each, the generator's seed (absent: a slug of the name), the project it is filed under, and
- * its fonts (pdfgen's names; absent or null: the generator's own).
- * @typedef {Object} PdfOptions
- * @property {number} [pages]
- * @property {number} [lines]
- * @property {string | number} [seed]
- * @property {string} [project]
- * @property {readonly string[] | null} [fonts]
- */
 /** A PDF held and read: `pages` pages of `lines` text lines (pdfgen's seeded generator), so a leg can address a page (`pdf-page`). Answers `{sha, bundle, read, pages}`
  *  (unstated, as `hold`'s answer is).
- *  @param {World} world @param {Member} as @param {string} name @param {PdfOptions} [options] */
+ *  @param {World} world @param {Member} as @param {string} name @param {PdfOptions} [options] @returns {Promise<PdfHeld>} */
 export async function pdf(world, as, name, { pages = 3, lines = 4, seed = slug(name), project: filed = "", fonts = null } = {}) {
   /** @type {PdfRecipe} the generator's recipe, its fonts when they are given */
   const recipe = { kind: "pdf", seed, size: { pages, lines }, kinds: ["text"] };
@@ -136,21 +51,10 @@ export async function pdf(world, as, name, { pages = 3, lines = 4, seed = slug(n
 /** @type {readonly LegKey[]} */
 const LEG_KEYS = ["grade", "grade_axis", "grade_source", "ground", "note", "extent_kind", "extent_page", "extent_para", "extent_part", "extent_ref", "extent_rect"];
 
-/**
- * What `question` promotes: its title, its question's text, its legs, its id (absent or null: one minted), whether it is drawn into the
- * project, and the entity it is about (absent or null: none).
- * @typedef {Object} QuestionOptions
- * @property {string} [title]
- * @property {string} [text]
- * @property {readonly Leg[]} [legs]
- * @property {string | null} [id]
- * @property {boolean} [draw]
- * @property {string | null} [subject]
- */
 /** A question promoted into `projectId`, as the question wizard promotes it (`promote` of an inquiry with no base): the whole inquiry document the record's grammar asks (its core
  *  fields, the six headings in order, a recheck trigger), its id the minted one and a slug of the title. `legs` are `{target, role?, ...}` with the extent and grade keys the leg
  *  grammar reads; `draw: true` draws it into the project too (`drawquestion`). Answers the promotion's answer with `id` (unstated: the promotion's answer is the owner's).
- *  @param {World} world @param {Member} as @param {string} projectId @param {QuestionOptions} [options] */
+ *  @param {World} world @param {Member} as @param {string | null} projectId the project it is filed under and drawn into (none: a question in no project) @param {QuestionOptions} [options] */
 export async function question(world, as, projectId, { title = "A question", text = "Is it so?", legs = [], id = null, draw = false, subject = null } = {}) {
   const now = instant(world);
   const qid = id ?? (await as.read("allocid", { query: { prefix: "INQ", year: now.slice(0, 4) } })).id + (slug(title) !== "x" ? "-" + slug(title).slice(0, 40).replace(/-+$/, "") : "");
@@ -173,7 +77,6 @@ export async function question(world, as, projectId, { title = "A question", tex
   return { ...made, id: qid };
 }
 
-/** What `questions` draws: each question's legs, by its index (absent or null: none). @typedef {{legsOf?: ((i: number) => readonly Leg[]) | null}} QuestionsOptions */
 /** `n` questions drawn into `projectId` (a promotion and a `drawquestion` each); answers their ids in order (unstated: each is `question`'s).
  *  @param {World} world @param {Member} as @param {string} projectId @param {number} n @param {QuestionsOptions} [options] */
 export async function questions(world, as, projectId, n, { legsOf = null } = {}) {
@@ -211,7 +114,7 @@ export async function openRun(world, as, projectId) {
  *  two projects, a document held in each; one question resting on both, one supporting and one cutting against it; the pair the pairing forms
  *  (key K1, `contradictionpairs`); and the run's proposal over it (`contradictionpropose`) with `label`. Answers
  *  `{candidate, inquiry, run, projects: [a, b], documents: [a, b], proposal}` (unstated: its parts are the acts' answers); `contradictioncandidates` reads it by the inquiry or a document.
- *  @param {RecipeWorld} world @param {Member} as @param {{label?: string, reason?: string}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{label?: string, reason?: string}} [options] @returns {Promise<Contradiction>} */
 export async function contradiction(world, as, { label = "record", reason = "one document says the fee rose, the other that it fell" } = {}) {
   if (!world.env.CIVICSMITH_TEST_INSTANCE)
     throw new Error("storeWorld: recipes.contradiction needs a run, and a run opens only on a test instance: make the world with storeWorld({ ai: true })");
@@ -231,7 +134,7 @@ export async function contradiction(world, as, { label = "record", reason = "one
  *  for the question (`capturerequest`), drained by the daemon (`capturerequestdrain` with the daemon credential; the address answered by the world's
  *  network, scripted); the request `captured` and its document promoted at `collected`; and the member's `heldsetaside`. Answers
  *  `{project, question, request, sha, document, aside}` (unstated: its parts are the acts' answers); `heldrestore` is the act that undoes it.
- *  @param {RecipeWorld} world @param {Member} as @param {{project?: string | null, reason?: string, text?: string}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{project?: string | null, reason?: string, text?: string}} [options] @returns {Promise<SetAside>} */
 export async function setAside(world, as, { project: filed = null, reason = "it is the wrong year", text = "<html><head><title>Council minutes</title></head><body><p>The council met.</p></body></html>" } = {}) {
   const n = counter(world, "__setasides");
   const projectId = filed ?? await project(world, as, `Set aside ${n}`);
@@ -286,7 +189,7 @@ export async function signer(world, as) {
  *  (one supporting leg), the member's own reading concluded (`conclude`), her signing key (`signer`) and the two minutes the scheduler needs to make the document's publication
  *  copy (`world.tick`: the clock moves on). `as` holds `publish` for the check to be asked. Answers `{id, document, project, concluded, publish}`; `publish` is the `{query, body}` of
  *  `publishpreflight` and `publishcheck` over it, each authored field stated, so `as.act("publishcheck", finding.publish)` is held (unstated: `concluded` is the act's answer).
- *  @param {RecipeWorld} world @param {Member} as @param {string} projectId @param {{title?: string, text?: string, reading?: string, falsifier?: string}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {string} projectId @param {{title?: string, text?: string, reading?: string, falsifier?: string}} [options] @returns {Promise<Finding>} */
 export async function finding(world, as, projectId, { title = "Seven days", text = "Is the city repairing reported potholes within seven days?",
                                                       reading = "Reported potholes are repaired within seven days.", falsifier = "The work orders show otherwise." } = {}) {
   const doc = await page(world, as, `${title} source ${counter(world, "__findings")}`, { paragraphs: [reading], project: projectId });
@@ -310,7 +213,7 @@ export async function finding(world, as, projectId, { title = "Seven days", text
  *  or `responded` (the first project's member has responded, `contradictionrespond`, sharing her cover). Answers
  *  `{candidate, inquiries: [a, b], run, projects: [a, b], members: [a, b], principal, document, proposal, optIns, response}`: `members` and `principal` are signed-in members (`act`, `read`);
  *  `optIns` and `response` the answers of the acts done (unstated: the acts' answers are their owners'). `hidden: false` makes the projects discoverable (named to each other from the start, R50).
- *  @param {RecipeWorld} world @param {Member} as @param {{label?: string, through?: string, hidden?: boolean, reason?: string}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{label?: string, through?: string, hidden?: boolean, reason?: string}} [options] @returns {Promise<Conflict>} */
 export async function conflict(world, as, { label = "record", through = "notice", hidden = true, reason = "the two projects read the same document in opposite ways" } = {}) {
   if (!world.env.CIVICSMITH_TEST_INSTANCE)
     throw new Error("storeWorld: recipes.conflict needs a run, and a run opens only on a test instance: make the world with storeWorld({ ai: true })");
@@ -362,7 +265,7 @@ export async function conflict(world, as, { label = "record", through = "notice"
  *  document crosses to the published store and the case file is assembled (the recipe binds the published store, `PUBLISHED`, as an installation that publishes has it); each part of the case file is then fetched as anyone
  *  fetches it (`publishedbytes`). Answers `{case, edition, finding, published, ratified, manifest, parts}` (unstated: its parts are the acts' answers): `parts` are the case file's bytes,
  *  ready for another team's `caseimport`.
- *  @param {RecipeWorld} world @param {Member} as @param {{id: string, publish: {query: {project: string}, body: object}}} finding */
+ *  @param {RecipeWorld} world @param {Member} as @param {{id: string, publish: {query: {project: string}, body: object}}} finding @returns {Promise<Published>} */
 export async function published(world, as, finding) {
   world.env.PUBLISHED ??= memoryBucket();   /* an installation that publishes binds both buckets; the default world binds the captures alone */
   const key = await signer(world, as);
@@ -391,7 +294,7 @@ export async function published(world, as, finding) {
  *  asks that it recreated from its case file). Answers `{import, edition, case, group, finding, ref, imported, accepted, source}`: `ref` is the finding as a leg names it
  *  (`imported:<import>/<finding>`), `source` the source team's `{world, member, project, finding, published}` (unstated: its parts are the acts' answers).
  *  @param {RecipeWorld} world @param {Member} as @param {{accept?: boolean, title?: string, reading?: string} | undefined} options
- *  @param {() => Promise<RecipeWorld>} makeWorld */
+ *  @param {() => Promise<RecipeWorld>} makeWorld @returns {Promise<Imported>} */
 export async function imported(world, as, { accept = true, title = "Seven days", reading = "Reported potholes are repaired within seven days." } = {}, makeWorld) {
   const source = await makeWorld();
   const publisher = await signIn(source, "publisher", { capabilities: ["contribute", "create_projects", "publish"] });
@@ -406,15 +309,6 @@ export async function imported(world, as, { accept = true, title = "Seven days",
   return out;
 }
 
-/**
- * What `cited` cites: the import `imported` answered (absent or null: one made here, accepted; unstated, as `imported`'s answer is), the
- * question's title and text, and the leg's role.
- * @typedef {Object} CitedOptions
- * @property [from]
- * @property {string} [title]
- * @property {string} [text]
- * @property {string} [role]
- */
 /** R19 (K5178; J42 (c)): a question of `projectId` resting on another team's accepted finding, by the real act (`citeimported`). With no `from`, the import is made here (`imported`, accepted).
  *  Answers `{...import, question, cited}`: `cited` the act's answer (unstated, as `imported`'s answer is).
  *  @param {RecipeWorld} world @param {Member} as @param {string} projectId @param {CitedOptions | undefined} options @param {() => Promise<RecipeWorld>} makeWorld */
@@ -425,14 +319,6 @@ export async function cited(world, as, projectId, { from = null, title = "Restin
   return { ...imp, question: q.id, cited: done };
 }
 
-/**
- * How far `rerun` goes: the import `imported` answered (absent or null: one made here, accepted; unstated, as `imported`'s answer is), the
- * stage it stops at (`started` or `paired`), and the title of the project's own finding.
- * @typedef {Object} RerunOptions
- * @property [from]
- * @property {string} [through]
- * @property {string} [title]
- */
 /** R19 (K5178; J42 (c)): a project re-running another team's work, by the real acts: the import (`imported`, accepted) unless `from`, a project of `as` (`project`), the project declared a
  *  re-run of the edition (`rerunstart`) and, with `through: "paired"` (default), a finding of its own (`finding`) paired with the source's (`rerunpair`). `through: "started"` stops
  *  at the declaration. Answers `{...import, project, rerun, own, pairing}`: `own` the finding, `rerun` and `pairing` the acts' answers (`pairing` null when not paired; unstated, as
@@ -452,7 +338,7 @@ export async function rerun(world, as, { from = null, through = "paired", title 
 /** R19 (K5178; J42 (d)): the team's Claude account set up by an administrator's real acts (`reauth`, `groupkeyset`, `groupkeyswitch`, `groupkeynoticeseen`), so the assistant is
  *  reachable (`assistantstate` on and `groupkeystate` on), and each of `readers` (members) has read its notice. Needs `storeWorld({ ai: true })`. Answers `{assistant, key}`: the
  *  two reads a page boots with (unstated: the reads' answers are their owners').
- *  @param {RecipeWorld} world @param {Member} as @param {{readers?: readonly Member[]}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{readers?: readonly Member[]}} [options] @returns {Promise<Assisted>} */
 export async function assistant(world, as, { readers = [] } = {}) {
   if (!world.env.ACCOUNT_SEAL_SECRET)
     throw new Error("storeWorld: recipes.assistant needs the team's account sealed: make the world with storeWorld({ ai: true })");
@@ -471,15 +357,6 @@ export async function writingHelp(world, as, { op = "contradictionclarify", fiel
   return resultOf(answer);
 }
 
-/**
- * What model calls cost, as agent-worker reports it to `askusage` (ai-use R1): tokens in, out, read from and written to the cache, and the cost in dollars.
- * @typedef {Object} CallUsage
- * @property {number} input_tokens
- * @property {number} output_tokens
- * @property {number} cache_read_input_tokens
- * @property {number} cache_creation_input_tokens
- * @property {number} total_cost_usd
- */
 /** What one model call costs, as agent-worker reports it to `askusage` (ai-use R1). @type {Readonly<CallUsage>} */
 const CALL_USAGE = Object.freeze({ input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: 0.8 });
 
@@ -487,7 +364,7 @@ const CALL_USAGE = Object.freeze({ input_tokens: 1000, output_tokens: 200, cache
  *  Claude account set up by `recipes.assistant`) mints the ask's grant (`aigrantmint`, under the member's own live session), and the model, holding only that grant, posts the usage of
  *  `calls` calls to `askusage` through the door, which admits it as the Worker's door does (control-plane R53). Answers `{grant, counted}`: the grant's token and the owner's answer
  *  to the count (unstated: the answers are their owners'). A refusal of the grant's mint or of the count throws, naming the op.
- *  @param {World} world @param {Member} as @param {{calls?: number, mode?: string, usage?: Readonly<CallUsage>}} [options] */
+ *  @param {World} world @param {Member} as @param {{calls?: number, mode?: string, usage?: Readonly<CallUsage>}} [options] @returns {Promise<GrantAdmitted>} */
 export async function grantAdmit(world, as, { calls = 1, mode = "ask", usage = CALL_USAGE } = {}) {
   const grant = await as.act("aigrantmint");
   const counted = resultOf(await doorOf(world)({ url: "/api/?op=askusage", init: { method: "POST", headers: { "content-type": "application/json" },
@@ -500,7 +377,7 @@ export async function grantAdmit(world, as, { calls = 1, mode = "ask", usage = C
  *  (`captureupload` of `bytes` bytes, then the `promote` that files it, as the capture screen files it). The bytes are the recipe's, a seeded filler distinct per `name`; the
  *  store cuts them into parts itself. Answers `{sha, bundle, parts, bytes}` (`parts`: the document's `[{file, sha256, bytes}]` in order). `bytes` defaults to 33 MiB, past the
  *  32 MiB of one part (unstated, as `hold`'s answer is).
- *  @param {World} world @param {Member} as @param {string} name @param {{bytes?: number, project?: string, type?: string}} [options] */
+ *  @param {World} world @param {Member} as @param {string} name @param {{bytes?: number, project?: string, type?: string}} [options] @returns {Promise<PartedFile>} */
 export async function parted(world, as, name, { bytes = 33 * 1048576, project: filed = "", type = "application/pdf" } = {}) {
   const content = new Uint8Array(bytes);
   const seed = createHash("sha256").update(String(name)).digest();
@@ -510,14 +387,6 @@ export async function parted(world, as, name, { bytes = 33 * 1048576, project: f
   return { ...held, bytes };
 }
 
-/**
- * What `largeSheet` answers: the sheet's address, its rows and its bytes, and the owner's answer when it was acquired (unstated: the answer is the owner's).
- * @typedef {Object} LargeSheet
- * @property {string} address
- * @property {number} rows
- * @property {number} bytes
- * @property [answer]
- */
 /** R19 (STORE-REQUEST #6, B15 (3); J57 (5)): a sheet at an address whose reading is over what a promotion takes inline, by the real read: the source serves a one-column CSV of
  *  `rows` numbers (the network, scripted), and the store's own `acquire` reads it into a document whose provenance file passes 1 MiB. The recipe acts for nobody: a page that presses
  *  "Capture" at `address` meets the same answer (the world's `script` is the only double). With `as` and `acquire: true` it also acquires it, answering the owner's answer. Answers
@@ -553,7 +422,7 @@ export async function projects(world, as, n, { prefix = "Project" } = {}) {
 /** R19 (STORE-REQUEST #6, B16 (2); SCREENS-DAILY #24 J31): a draft shared for review on a case no edition of which is published, by the real acts: a project and a finding in it, a
  *  draft of a new case (`casedraft` with `newCase`) and a reader's link to it (`reviewgrant`, `days` from the world's clock; `comment` makes the reader's own `reviewcomment` under the
  *  link's secret). Answers `{project, finding, draft, grant, secret, until, comment}` (unstated: its parts are the acts' answers). `publishedlist` answers no case of it.
- *  @param {RecipeWorld} world @param {Member} as @param {{project?: string | null, days?: number, comment?: string | null}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{project?: string | null, days?: number, comment?: string | null}} [options] @returns {Promise<DraftOnly>} */
 export async function draftOnly(world, as, { project: filed = null, days = 60, comment = null } = {}) {
   const n = counter(world, "__draftonlys");
   const projectId = filed ?? await project(world, as, `Draft only ${n}`);
@@ -572,7 +441,7 @@ export async function draftOnly(world, as, { project: filed = null, days = 60, c
  *  serves a page (the network double), and the world's clock is moved on (`tick`) so the following consumer reads it as it does. Afterwards `follows` carries the read's `last_read` and
  *  `last_outcome` (`captured`). The member's session locks after the idle that `tick` is, so she is signed in again; answers `{follow, address, as, read}` (`as` the fresh session;
  *  unstated: `follow` and `read` are the owners' answers).
- *  @param {RecipeWorld} world @param {Member} as @param {{address?: string, html?: string | null, proceeding?: string | null, tick?: number, status?: number}} [options] */
+ *  @param {RecipeWorld} world @param {Member} as @param {{address?: string, html?: string | null, proceeding?: string | null, tick?: number, status?: number}} [options] @returns {Promise<Registered>} */
 export async function register(world, as, { address = "https://court.example/register/RG26-114502", html = null, proceeding = null, tick = 1000, status = 200 } = {}) {
   world.script(address, async () => new Response(html ?? `<html><head><title>Register</title></head><body><p>Entry 1: an order was filed.</p></body></html>`, { status, headers: { "content-type": "text/html" } }));
   const made = await as.act("followregister", { body: { address, ...(proceeding ? { proceeding } : {}) } });

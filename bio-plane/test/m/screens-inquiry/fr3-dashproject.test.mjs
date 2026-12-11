@@ -8,10 +8,17 @@ import { dashProjectScreen } from "../../../src/screens-inquiry/dashproject.mjs"
 import { boot, refused } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE } from "./fixtures.mjs";
 import { unnamedFounderWorld } from "../store-request/fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
+/* this module's screens, handed to interface-shell's `boot` as they are: its `Screen` states `parts` as functions of unknown arguments only, where a screen's
+   parts hold its own constants and functions of stated arguments, so the hand-on is left unstated until the two agree (ARCH, "A conversion leaves unstated
+   what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 
 const SCREEN = dashProjectScreen(COMMON);
 const SCREENS = [SCREEN];
 const main = (p) => p.doc.getElementById("cs-main");
+/** @param {string} key @param {Record<string, string>} [vars] */
 const said = (el, key, vars) => String(el && el.textContent || "").includes(word(key, vars || {}));
 
 /** A project of ann's with a document held in it and a question drawn on it, by real acts; the page is booted as `as` (ann unless given) over the world. With `newer`, the
@@ -30,8 +37,7 @@ async function state({ newer = false } = {}) {
     question = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: [{ target: doc, role: "supports" }], draw: true })).id;
   }
   const open = async (as, plane) => {
-    const { door, session } = world.boot(as);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
     await p.settle();
     return p;
   };
@@ -64,14 +70,13 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   const bob = await world.signIn("bob", { capabilities: ["contribute"] });
   /* the founder's project, with ann and rosa joined and rosa an owner beside her: the founder's member id is `admin`, her handle is not */
   const project = await world.recipes.project(founder, "Pothole repairs");
-  for (const [who, h] of [[ann, "ann"], [rosa, "rosa"]]) {
+  for (const { who, h } of [{ who: ann, h: "ann" }, { who: rosa, h: "rosa" }]) {
     await founder.act("projectinvite", { query: { projectId: project, handle: h }, body: {} });
     await who.act("projectjoin", { query: { projectId: project }, body: {} });
   }
   await founder.act("projectowneradd", { query: { projectId: project, handle: "rosa" }, body: {} });
   const open = async (as, plane) => {
-    const { door, session } = world.boot(as);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(as), path: "/app/dash-project/" + project, ...(plane ? { plane } : {}) });
     await p.settle();
     return p;
   };
@@ -83,6 +88,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   /* the project she is not in (discoverable, so the real directory lists it): its owners, as the existence answer names them by member id. The real answer
      names owners of a hidden project to an administrator alone, and a hidden project is never listed to her, so the page could not draw them; the one read
      `projectstage` is scripted with the owners as ids (the founder's `admin` among them) */
+  /** @param {string[]} owners the owners as member ids */
   const seen = (owners) => ({ projectstage: refused("PROJECT_SEEN_NOT_A_PARTICIPANT", "", 403, { name: "Pothole repairs", owners }) });
   const known = await open(bob, seen(["admin", "rosa"]));
   assert.ok(said(main(known), "screen.project.notjoined.owners", { owners: WORLD_FOUNDER_HANDLE + ", rosa" }), "the owners by handle");
@@ -91,7 +97,7 @@ test("R79 R40 C94 the dashboard names members by handle, never by id: an owner o
   const bare = await unnamedFounderWorld();
   const walker = await bare.signIn("bob", { capabilities: ["contribute"] });
   const q = await bare.recipes.project(bare.unnamed, "Pothole repairs");
-  const b = await boot({ screens: SCREENS, ...bare.boot(walker), path: "/app/dash-project/" + q, plane: seen(["admin", "ghost"]) });
+  const b = await boot({ screens: unstated(SCREENS), ...bare.boot(walker), path: "/app/dash-project/" + q, plane: seen(["admin", "ghost"]) });
   await b.settle();
   assert.ok(said(main(b), "screen.project.notjoined.owners", { owners: word("member.founder.unnamed") + ", " + word("shell.card.member") }), "control: no handle known, the fallback words");
 });

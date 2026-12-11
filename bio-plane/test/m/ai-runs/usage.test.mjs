@@ -492,6 +492,53 @@ test("R72, R18: a provider's refusal for a spent limit (429 enforced_spend_limit
   assert.equal("provider_limit" in d2, false);
 });
 
+test("R10, R12, R13, R52, R83: in a world whose clock is pinned (the store's BIO_NOW_MS), a run opened, ticked and closed with no instant handed is dated on that clock: its created and expires, the day its use is counted to, which ai-use reads in the same month, its lease as the reaper judges it, and its stopped instant; an instant handed still answers first; a clock that cannot be read, and none, leave the wall clock", async () => {
+  const PIN = "2026-10-01T00:00:00Z", pinned = Date.parse(PIN);
+  /** @param {number} ms the pinned instant plus so many milliseconds, as the record spells an instant */
+  const plus = (ms) => new Date(pinned + ms).toISOString().replace(".000Z", "Z");
+  const env = { BIO_NOW_MS: String(pinned) };
+  const w = world({ env });
+  await w.group("ann", "bob", "dan", { noAccount: ["dan"] });
+  w.bundle(INQ);
+  const use = aiUseOf(w.ctx, { env });
+  /* the open: created at the pinned instant, the lease counted from it (R10) */
+  const o = await w.runs.open(OPEN({ at: null, leaseMs: 60_000 }));
+  assert.ok(o.started, JSON.stringify(o));
+  assert.deepEqual([o.created, o.expires], [PIN, plus(60_000)]);
+  /* the tick: its use counted to the pinned day (R52), which ai-use, on the same clock, reads in this month (its R4, R17) */
+  const t = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, leaseMs: 60_000, usage: [call("check", {}, 2)] });
+  assert.ok("counted" in t, JSON.stringify(t));
+  assert.deepEqual([t.ticked, t.counted], [true, 1]);
+  assert.deepEqual(w.row(`SELECT day, calls FROM ai_usage`), { day: "2026-10-01", calls: 2 });
+  const month = use.aiUsage({ owner: "member:ann", viewer: ANN });
+  if (month.ok !== true) throw new Error(`the month's use was not answered: ${JSON.stringify(month)}`);
+  assert.deepEqual([month.month, month.uses.map((u) => [u.use, u.calls])], ["2026-10", [["run", 2]]]);
+  assert.deepEqual(w.row(`SELECT updated, expires FROM ai_runs WHERE run = 'R1'`), { updated: PIN, expires: plus(60_000) });
+  /* the lease on that clock (R83, R15): not lapsed a second before it ends, reaped a second after */
+  assert.deepEqual(w.runs.reap(pinned + 59_000).reaped, []);
+  /* control: an instant handed answers first, under the pinned clock too */
+  const later = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, leaseMs: 60_000, at: plus(30_000) });
+  assert.equal(later.ticked, true);
+  assert.equal(held(w.row(`SELECT expires FROM ai_runs WHERE run = 'R1'`)).expires, plus(90_000));
+  /* the close: the stopped instant is the pinned one (R13, R14) */
+  const c = await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG });
+  assert.equal(c.terminated, true, JSON.stringify(c));
+  assert.equal(held(w.row(`SELECT stopped_at FROM ai_runs WHERE run = 'R1'`)).stopped_at, PIN);
+  /* a second run, left alone, lapses on the pinned clock and is reaped `lease` */
+  await w.runs.open(OPEN({ run: "R2", at: null, leaseMs: 60_000 }));
+  assert.deepEqual(w.runs.reap(pinned + 61_000).reaped.map((r) => [r.run, r.bound]), [["R2", "lease"]]);
+  /* controls: a clock that is no instant (empty, a word, a negative figure), and none, read the wall clock, never the pin */
+  for (const raw of ["", "soon", "-5", null, undefined]) {
+    const plain = world({ env: raw === undefined ? {} : { BIO_NOW_MS: raw } });
+    await plain.group("ann");
+    plain.bundle(INQ);
+    aiUseOf(plain.ctx);
+    const opened = await plain.runs.open(OPEN({ at: null }));
+    assert.ok(opened.started, JSON.stringify(opened));
+    assert.ok(Date.parse(opened.created) > pinned, `${JSON.stringify(raw)}: ${opened.created}`);
+  }
+});
+
 test("R53: the module's tables are declared explicitly through record-core's declareTable, ai_runs, ai_run_bounds and inquiry_run_surfacings with a run's sight, as R38 purges them; the counter and the limits are no longer this module's (ai-use R7), and a bundle's purge leaves them", async () => {
   const w = await useWorld();
   const decl = Object.fromEntries(w.record.declaredTables().filter((t) => t.module === "ai-runs").map((t) => [t.name, t]));

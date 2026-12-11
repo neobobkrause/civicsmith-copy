@@ -5,7 +5,7 @@
    its control, the same act landing without the refusing condition; over the real modules. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { READING_GUIDES_CHECKS, READING_GUIDES_WORDS, PROCEDURE_GUIDE_LABEL, GUIDE_PROPOSAL_STATES, GUIDE_KINDS, checkGuide,
          readingGuidesOps } from "../../../src/reading-guides/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
@@ -32,8 +32,7 @@ const refusalOf = (r) => {
   return r;
 };
 
-const FILE = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8"));
+const FILE = readWordsFile();
 /** words.json's words, each of no known kind until read. */
 const WORDS = isFields(FILE) && isList(FILE.words) ? FILE.words : assert.fail("words.json holds a list of words");
 /** @param {string} key @returns {Fields} */

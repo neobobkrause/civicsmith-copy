@@ -53,24 +53,33 @@ import { mintTrace, memberRefOf } from "../../../src/signin-door/index.mjs";
 import { evidenceStorageAbsent } from "../../../src/acquisition/index.mjs";
 import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
 /** @import { RunsHost, DispatchMemberAnswer } from '../../../src/ai-runs/index.mjs' */
+/** @import { CaptureContext } from '../../../src/capture/index.mjs' */
 /** @import { PublicReadHost, GroupFields } from '../../../src/public-read/index.mjs' */
 /** @import { InnerRequestArgs } from '../../../src/store-request/index.mjs' */
+/** @import { StoreAnswer, JsonObject } from '../../../src/answer-envelope/index.mjs' */
 /** @import { AcquireAnswer, StoreStub as ExtractionStub } from '../../../src/extraction/ops.mjs' */
 
-/* Handed on as they are, their kinds left unstated where a provider's stated domain cannot yet take them (ARCH, "A conversion
-   leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5): answer-envelope's unstated `doAnswer` and
-   `storeSilent` at the door arms of public-read, queue, provenance, connections, host-governor, extraction, ratification and
-   publication; bias's `withBiasChecks` where ratification states `WithBiasChecks`; and `caseReader`'s answer where publication
-   states its reader's. Admission's own (ARCH #72's family, after admission's conversion): its `AiCredential` states no `grant`, the
-   member an ask's grant carries (control-plane R53); its `PresentedSession` states no `handle` or `rootOfTrust`, which `whoami`
-   answers, and the caller's `rights` and `aiCred` are stated possibly none where the caller's class makes them present (a session's
-   rights, an `ai` caller's credential); its `readerOf` answer, as `caseReader` carries it, states `viewer` and `cls` on its
-   answered branch alone, and the door reads them after its own silence check; `admit` states a `GatedSpec` (`classes` a list)
-   where the door hands an `OpSpec` after its own `classes === null` turn; and its presented credential's `token`, stated possibly
-   none, handed as `draftCheckOp`'s session token, which only a session caller (one that presented its token) reaches. The
-   corrections are placed against those providers; each place stays listed until they state them. */
+/* Handed on as they are, their kinds left unstated where a provider's stated kind cannot yet take what is truly handed (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5, ARCH #77 to store-request #6). answer-envelope states `doAnswer`
+   (answering its `StoreAnswer`, whose `result` is any JSON value), `storeRefusal` (taking `{reply}`) and `storeSilent`; the door-arm kinds of the modules
+   before it each state a copy of their own that refuses one or more of the three, and that hand-on is unstated at: admission (`readerOf`,
+   `aiCredentialPresented`, `admit`: `doAnswer`); public-read (`storeRefusal`); affordances, queue, connections, host-governor and extraction (`doAnswer`,
+   `storeRefusal`); instance-setup and monitoring (`storeRefusal`); attestation and doorbell (`doAnswer`); capture (all three, and `readAcquired`, whose
+   answer extraction states otherwise); publication (all three, and its reader's answer, `caseReader`'s). Beside them: bias's `withBiasChecks` where
+   ratification states `WithBiasChecks`; signin-door's `AskStore`, which does not take answer-envelope's `StoreAnswer` (its `reply.body`), and its
+   `member`, stated a text where the door's actor is admission's possibly-none viewer; store-assembly's `read`, which answers `unknown` where its own
+   `draftOnObject` states the read's answer; and instance-setup's `bootstrapOp`, stated a fingerprint where the door hands none for no token bound.
+   Admission's own (ARCH #72's family, after admission's conversion): its `AiCredential` states no `grant`, the member an ask's grant carries
+   (control-plane R53); its `PresentedSession` states no `handle` or `rootOfTrust`, which `whoami` answers, and the caller's `rights` and `aiCred` are
+   stated possibly none where the caller's class makes them present (a session's rights, an `ai` caller's credential), as its `cls` and `viaSession` are
+   where `bearerFence` and `aiCredentialMint` state them present; its `readerOf` answer, as `caseReader` carries it, states `viewer` and `cls` on its
+   answered branch alone, and the door reads them after its own silence check; `admit` states a `GatedSpec` (`classes` a list) where the door hands an
+   `OpSpec` after its own `classes === null` turn, and a refusal's body as its own refusals where the door carries the store's `GRANT_OP_REFUSED` answer;
+   and its presented credential's `token`, stated possibly none, handed as `draftCheckOp`'s session token, which only a session caller (one that presented
+   its token) reaches. One read of this module's own waits on the purpose that takes flaws: `bootOf`'s `now`, stated a number, is the world's clock as
+   read (none where a test removed the pin). The corrections are placed against those providers; each place stays listed until they state them. */
 const unstated = (v) => v;
-const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), biasChecksHanded = unstated(withBiasChecks);
+const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), refusalHanded = unstated(storeRefusal), biasChecksHanded = unstated(withBiasChecks);
 
 /* ---- the kinds of the world's door, its sign-ins and recipes (R16–R20), for this module's tests and every later one ---- */
 /**
@@ -102,10 +111,11 @@ const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), b
  */
 /**
  * R17: a page's request as the shell's harness hands it: its address (`url`, read against `WORLD_ORIGIN`; else `/api/?op=<op>&<query>`), headers,
- * body and method, each also in `init`, which wins for the body and loses for the headers and the method.
+ * body and method, each also in `init`, which wins for the body and loses for the headers and the method. The harness states `op` as a name or none
+ * (`interface-shell`'s `PageRequest`), beside the address it always gives.
  * @typedef {Object} PageRequest
  * @property {string} [url]
- * @property {string} [op]
+ * @property {string | null} [op]
  * @property {PageQuery} [query]
  * @property {PageHeaders} [headers]
  * @property {unknown} [body]
@@ -113,7 +123,7 @@ const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), b
  * @property {string} [method]
  */
 /** R17: what the world's door is asked: a page's request, or a `Request`. @typedef {PageRequest | Request} WorldRequest */
-/** R17: who the door's request is made as: one who presents a session token (a signed-in member, R16), or none. @typedef {{readonly token?: string | null}} Presenter */
+/** R17: who the door's request is made as: one who presents a token (a signed-in member's session token, R16; a binding's value as the world's environment holds it), or none. @typedef {{readonly token?: unknown}} Presenter */
 /** R17: the world's door: a request, made as `as` (none for a public op), answered as the page receives it. @typedef {(req: WorldRequest, as?: Presenter | null) => Promise<WorldAnswer>} WorldDoor */
 /** R16: the session record the shell keeps (`interface-shell` R32): token, expiry (ms), device (`own` or `shared`) and handle. @typedef {{t: string, e: number, d: string, w: string}} SessionRecord */
 /** R16: what an act or a read sends: its search parameters and (an act's) JSON body. @typedef {{query?: PageQuery, body?: unknown}} ActArgs */
@@ -130,12 +140,13 @@ const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), b
  * @property act
  * @property read
  */
-/** R16: how a member is made: an administrator, with capabilities, on her own device or a shared one. @typedef {{admin?: boolean, capabilities?: string[] | null, device?: string}} SignInOptions */
+/** R16: how a member is made: an administrator, with capabilities, on her own device or a shared one. @typedef {{admin?: boolean, capabilities?: readonly string[] | null, device?: string}} SignInOptions */
+/** A read's parameters by name, as `store-assembly`'s `read` takes them. @typedef {{readonly [param: string]: string | number | boolean | null | undefined}} WorldReadParams */
 /**
- * The store of the world, as this module's door asks it (`store-assembly` R90–R92, which states no kind of it): its own dispatch of a request,
- * its namespace, a read by op name, and its route map.
+ * The store of the world, as this module's door asks it (`store-assembly` R90–R92): its own dispatch of a request,
+ * its namespace, a read by op name (its parameters as `store-assembly`'s `read` takes them, or none), and its route map.
  * @typedef {{readonly dispatch: (req: Request) => Promise<Response>, readonly namespace: () => string,
- *   readonly read: (op: string, params: unknown) => unknown, readonly routes: (url: URL, body: null, grant?: null) => object}} WorldStore
+ *   readonly read: (op: string, params?: WorldReadParams | null) => unknown, readonly routes: (url: URL, body: null, grant?: null) => object}} WorldStore
  */
 /** What a `fetch` of the record object is handed beside its address: its method, headers and body. @typedef {{method?: string, headers?: Headers | Record<string, string> | readonly (readonly [string, string])[], body?: NodeBodyInit, signal?: AbortSignal, redirect?: string}} FetchInit */
 /**
@@ -151,12 +162,13 @@ const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), b
 /** The page's request, read once: its address, method, headers, body (bytes and text) and a maker of the `Request` again. @typedef {{url: URL, method: string, headers: Headers, bytes: Uint8Array | undefined, text: string | undefined, make: () => Request}} Page */
 /** The store request the world is sent (`store-assembly` R92; `innerRequest`'s answer, R1). @typedef {{url: string, body: unknown, headers: PageHeaders, method: string}} WorldSend */
 /**
- * R16–R20: what this module's door, sign-ins and recipes take of a world (`store-assembly`'s R90–R94, which states no kind of it): its store,
- * its record object's context, its environment (its bindings, a host value handed on to the modules that read them), its clock, its `send`,
- * the claim's password and founder.
- * @typedef {{readonly store: WorldStore, readonly ctx: RunsHost & PublicReadHost, readonly env: object, readonly now: () => number,
- *   readonly send: (request: WorldSend) => Promise<Response>, readonly claimed: boolean, readonly password: string | null,
- *   readonly founder: {readonly handle?: string | null} | null}} World
+ * R16–R20: what this module's door, sign-ins and recipes take of a world, as `store-assembly`'s world hands it (its R90–R94): its store,
+ * its record object's context (the state ai-runs', public-read's and capture's instances are made over), its environment (its bindings, a host value handed on to the modules that read them), its clock (the pinned
+ * instant; none where a test removed the pin), its `send`, the claim's password (none while unclaimed, or claimed with none) and the founder
+ * (the claim's answer, its `handle` read as the store answered it).
+ * @typedef {{readonly store: WorldStore, readonly ctx: RunsHost & PublicReadHost & CaptureContext, readonly env: object, readonly now: () => number | undefined,
+ *   readonly send: (request: WorldSend) => Promise<Response>, readonly claimed: boolean, readonly password: string | null | undefined,
+ *   readonly founder: {readonly [field: string]: unknown} | null}} World
  */
 /**
  * The slots this module keeps on a world it works over: the route names, each enrolled member's password, the administrators enrolled,
@@ -197,7 +209,7 @@ const storageAbsent = (op, error) => { const { status, body } = evidenceStorageA
  *  @param {URL} url @param env the Worker's environment, a host value handed on @param {string} storeName
  *  @param presentedAi admission's presented agent credential @param credential admission's presented credential (both unstated: admission states no kind of them) */
 const caseReader = async (url, env, storeName, presentedAi, credential) => {
-  const r = await readerOf(url, env, storeName, presentedAi, doAnswer, credential, { background: url.searchParams.get("background") === "1" });
+  const r = await readerOf(url, env, storeName, presentedAi, answerHanded, credential, { background: url.searchParams.get("background") === "1" });
   return r.silent ? { silent: r.silent.op, correlation: r.silent.correlation } : r;
 };
 /** @param {string | ArrayLike<number> | ArrayBufferLike | null | undefined} v @returns {Promise<string | null>} */
@@ -209,7 +221,7 @@ let published = false;
 function bindPublished(world) {
   if (published) return;
   published = true;
-  bindPublishedPlane({ json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
+  bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal: refusalHanded, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
                        PUBLISHED_STORE: world.store.namespace() });
 }
 
@@ -220,7 +232,7 @@ function stubOf(world) {
     /** @param {string | URL | Request} input @param {FetchInit} [init] @returns {Promise<Response>} */
     fetch: (input, init) => world.store.dispatch(input instanceof Request && init === undefined ? input : new Request(input, init)),
     ask: (args) => askOnObject(world.ctx, world.env, args || {}),
-    draft: (args) => draftOnObject(world.ctx, world.env, args || {}, { read: /** @param {string} op @param {unknown} params */ (op, params) => world.store.read(op, params) }),
+    draft: (args) => draftOnObject(world.ctx, world.env, args || {}, { read: unstated(/** @param {string} op @param {WorldReadParams} params */ (op, params) => world.store.read(op, params)) }),
     dispatchMemberRun: (args) => {
       const a = args && typeof args === "object" ? args : {}, asked = {};
       for (const k of ["run", "by", "viewer", "at"]) if (a[k] !== undefined) asked[k] = a[k];
@@ -288,13 +300,13 @@ function inlineVerdictOf(document) {
 /** @param {World} world @param {readonly FollowEntry[]} entries @param {string} [storeName] @returns {Promise<Followed>} */
 export async function followReading(world, entries, storeName = "bio") {
   const stub = stubOf(world);
-  /** @param {string} route @param {FetchInit} [init] */
+  /** @param {string} route @param {FetchInit} [init] @returns {Promise<StoreAnswer | {answered: false}>} */
   const ask = async (route, init) => { try { return await doAnswer(stub.fetch(new Request(`http://do/${route}`, init))); } catch { return { answered: false }; } };
   /* whether the store kept the row (`pendingadd` answers `{ok: true}`); a refusal or a silence is a row not kept */
   /** @param {string} sha @param {string} kind */
   const register = async (sha, kind) => {
     const a = await ask(`pendingadd?kind=${kind}&sha=${sha}&store=${encodeURIComponent(storeName)}`, { method: "POST" });
-    return a.answered && a.result && a.result.ok === true;
+    return a.answered && a.result && typeof a.result === "object" && !Array.isArray(a.result) && a.result.ok === true;
   };
   let pending = false, inline = 0;
   /** @type {string[]} */
@@ -302,7 +314,7 @@ export async function followReading(world, entries, storeName = "bio") {
   /** @param {string} sha */
   const readHeld = async (sha) => {
     const a = await ask(`readheldfor?sha=${sha}&store=${encodeURIComponent(storeName)}`);
-    return a.answered && a.result && typeof a.result === "object" && a.result.ok === true ? a.result : null;
+    return a.answered && a.result && typeof a.result === "object" && !Array.isArray(a.result) && a.result.ok === true ? a.result : null;
   };
   for (const e of entries) {
     if (e.ocrOnly) continue;
@@ -353,7 +365,7 @@ async function readPage(req, as) {
   } else {
     /** @type {PageInit} */
     const init = req.init || {};
-    url = new URL(req.url ?? `/api/?${new URLSearchParams({ op: req.op, ...(req.query || {}) })}`, WORLD_ORIGIN);
+    url = new URL(req.url ?? `/api/?${new URLSearchParams({ op: String(req.op), ...(req.query || {}) })}`, WORLD_ORIGIN);
     headers = new Headers({ ...(init.headers || {}), ...(req.headers || {}) });
     raw = await bytesOf(init.body !== undefined ? init.body : req.body);
     method = (req.method || init.method || (raw === undefined ? "GET" : "POST")).toUpperCase();
@@ -427,13 +439,13 @@ async function answer(world, stub, env, page) {
   if (Object.hasOwn(WORLD_UNREACHED, op)) return noArm(op);
   const req = page.make();
   const credential = presentedCredential({ req, url, body: reqBody });
-  const presentedAi = await aiCredentialPresented(url, env, doAnswer, { credential, op });
+  const presentedAi = await aiCredentialPresented(url, env, answerHanded, { credential, op });
   if (presentedAi.silent) return storeSilent(presentedAi.silent.op, presentedAi.silent.correlation);
 
   if (spec.classes === null) return publicAnswer({ world, stub, env, page, op, req, reqBody, credential, presentedAi });
 
   /* (2) admission R5–R11 in their order */
-  let admitted = await admit({ url, env, op, spec: unstated(spec), method, presented: presentedAi, doAnswer, credential, body: reqBody,
+  let admitted = await admit({ url, env, op, spec: unstated(spec), method, presented: presentedAi, doAnswer: answerHanded, credential, body: reqBody,
                                background: url.searchParams.get("background") === "1" });
   if (admitted.silent) return storeSilent(admitted.silent.op, admitted.silent.correlation);
   /* control-plane R53: an ask's grant has a session's shape and is no session, so admission answers NOT_AUTHENTICATED; the door then asks credentials
@@ -444,10 +456,11 @@ async function answer(world, stub, env, page) {
     const out = await doAnswer(stub.fetch(new Request("http://do/aigrantadmit", { method: "POST",
       body: JSON.stringify({ token: credential.token, op: own ? "calculation" : op, write: own ? false : spec.mutating }) })));
     if (!out.answered) return storeSilent("aigrantadmit", out.correlation);
-    const g = out.result || {};
+    /** @type {JsonObject} the grant's answer, read as an object (the store's `aigrantadmit` answers one; anything else reads as none of its members) */
+    const g = out.result && typeof out.result === "object" && !Array.isArray(out.result) ? out.result : {};
     if (g.ok === true) admitted = { caller: { cls: "ai", viaSession: false, member: null, viewer: null, identity: null, rights: null, caps: null,
       aiCred: unstated({ tokenId: "grant", principal: g.viewer, grant: credential.token }), storeName: url.searchParams.get("store") === SCRATCH ? SCRATCH : "bio" } };
-    else if (own && g.reason === "GRANT_OP_REFUSED") admitted = { refusal: { status: 403, body: g } };
+    else if (own && g.reason === "GRANT_OP_REFUSED") admitted = { refusal: { status: 403, body: unstated(g) } };
   }
   if (admitted.refusal) return json(admitted.refusal.body, admitted.refusal.status);
   const caller = { ...admitted.caller, token: credential.token };
@@ -470,12 +483,12 @@ async function answer(world, stub, env, page) {
         + "by the operation table and by namespace confinement instead",
     }, store: storeName, tokenClass: cls }, 200);
   }
-  const fenced = bearerFence(op, caller);
+  const fenced = bearerFence(op, unstated(caller));
   if (fenced) return json(fenced.body, fenced.status);
   if (op === "purge") {
     const confirm = url.searchParams.get("confirm");
     if (confirm !== storeName)
-      return json({ ok: false, ...requiredArgument("purge", "confirm", "<store name>", "purge requires confirm=<store>"),
+      return json({ ...requiredArgument("purge", "confirm", "<store name>", "purge requires confirm=<store>"),
                     expected: storeName, got: confirm, tokenClass: cls, store: storeName }, 400);
   }
   const extra = { store: storeName, tokenClass: cls };
@@ -493,16 +506,18 @@ async function answer(world, stub, env, page) {
   /* (5) the sign-in door's three, signin-door's functions over the store */
   /** @param {string} p @param {FetchInit} [init] */
   const stored = (p, init) => doAnswer(stub.fetch(new Request(`http://do/${p}`, init)));
+  const storedHanded = unstated(stored), actorHanded = unstated(actor);
   if (op === "subscriptionsignin") {
-    const signed = await subscriptionSignin({ env, member: actor, asked: reqBody, store: stored });
+    const signed = await subscriptionSignin({ env, member: actorHanded, asked: reqBody, store: storedHanded });
     return json(signed.body, signed.status);
   }
-  if (op === "signintrace") { const traced = await signintrace({ env, store: stored }); return json(traced.body, traced.status); }
+  if (op === "signintrace") { const traced = await signintrace({ env, store: storedHanded }); return json(traced.body, traced.status); }
   if (op === "subscriptiondisconnect") {
-    const out = await subscriptionDisconnect({ env, member: actor, store: stored });
-    if (out.refused) return storeRefusal(out, extra);
-    if (!out.answered) return storeSilent(op, out.correlation);
-    return json({ ...out.reply.body, ...extra }, out.reply.status);
+    const out = await subscriptionDisconnect({ env, member: actorHanded, store: storedHanded });
+    const reply = out.reply;   /* the store's reply, which an answer and a refusal each carry (answer-envelope's `doAnswer`) */
+    if (out.refused && reply) return storeRefusal({ reply }, extra);
+    if (!out.answered || !reply) return storeSilent(op, out.correlation);
+    return json({ ...reply.body, ...extra }, reply.status);
   }
   /* (5) the module arms `plane/door.mjs` composes, with the stamps its `gatedOp` hands */
   const armed = await gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessCaps,
@@ -518,9 +533,9 @@ async function answer(world, stub, env, page) {
     const trace = viaSession ? mintTrace() : undefined;
     const memberRef = viaSession ? await memberRefOf(env, actor) ?? undefined : undefined;
     if (op === "airundispatch")
-      return airunDispatchOp({ stub, reqBody, who: actor, at: new Date(world.now()).toISOString(), trace, memberRef, storeName, cls });
+      return airunDispatchOp({ stub, reqBody, who: actor, at: new Date(Number(world.now())).toISOString(), trace, memberRef, storeName, cls });
     return draftCheckOp({ op, stub, viaSession, sessMember, session: unstated(credential.token), reqBody, trace, memberRef, by: actor, viewer: sessViewer,
-      store: stored, storeName, cls });
+      store: storedHanded, storeName, cls });
   }
 
   /* control-plane's own steps around the forward that the world re-makes: a credential's mint and a grant's secret */
@@ -537,7 +552,7 @@ async function answer(world, stub, env, page) {
   if (op === "aicredentialmint") {
     let asked = {};
     try { asked = page.text ? JSON.parse(page.text) : {}; } catch { asked = {}; }
-    const mint = await aiCredentialMint(asked, cls);
+    const mint = await aiCredentialMint(asked, unstated(cls));
     if (mint.refusal) return json(mint.refusal.body, mint.refusal.status);
     secret = mint.secret;
     args.mint = { writes: mint.writes, confinedTo: mint.confinedTo, secretSha: mint.secretSha };
@@ -592,27 +607,29 @@ async function gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessVi
   if (op === "ask") return askOp({ req, url, env, viaSession, sessMember, grantMember });
   if (ACTION_DRAFT_OPS.includes(op)) return actionDraftOp({ req, url, env, op, viaSession, sessMember, sessViewer });
   if (op === "affordances")
-    return affordancesOp(url, store(), { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
-  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded, gate: ACT_GATE,
+    return affordancesOp(url, store(), { json, doAnswer: answerHanded, storeSilent, storeRefusal: refusalHanded, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
+  if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent, gate: ACT_GATE,
     storeName, cls, viewer, member: viaSession ? sessMember : "" });
-  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent: silentHanded, storeRefusal, captureKey, storeName, cls });
+  if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls });
   if (INSTANCE_SETUP_OPS.includes(op)) return instanceSetupOp(op, url, env, storeName, { cls, scratch: SCRATCH, json, doAnswer,
-    storeSilent, storeRefusal, viewer });
-  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal, storeSilent: silentHanded, viewer, identity });
-  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent: silentHanded });
+    storeSilent, storeRefusal: refusalHanded, viewer });
+  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent, viewer, identity });
+  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent });
   {
-    const c = await captureOp(op, req, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent, requiredArgument,
+    /* what the real hook hands capture's arm, `timings` and `trace` among them (control-plane's, which capture's stated handlers do not name) */
+    const handlers = { json, storeSilent: silentHanded, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent, requiredArgument,
       cls, member: viaSession, sessMember, storeName, key: /** @param {string} s */ (s) => captureKey(storeName, s), viewer, timings: op === "acquire" ? {} : null, trace: null,
-      readAcquired: /** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storeName }) });
+      readAcquired: unstated(/** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storeName })) };
+    const c = await captureOp(op, req, url, env, store, handlers);
     if (c) return c;
   }
-  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
+  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName });
-  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent: silentHanded, storeRefusal, doAnswer, storageAbsent,
+  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent,
     requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName, trace: null, memberRef: null });
-  if (op === "attest") return attestOp(req, env, store(), { json, doAnswer, storageAbsent, captureKey, storeName, cls });
-  if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
-  return ratificationOp(op, req, stub, { env, json, doAnswer: answerHanded, storeSilent: silentHanded, storeRefusal, storeName, cls, aiCred, viaSession,
+  if (op === "attest") return attestOp(req, env, store(), { json, doAnswer: answerHanded, storageAbsent, captureKey, storeName, cls });
+  if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal: refusalHanded, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
+  return ratificationOp(op, req, stub, { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
     sessViewer, sessRights: {}, withBiasChecks: biasChecksHanded, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
 }
 
@@ -652,12 +669,12 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (PUBLIC_DOOR_READS.includes(op)) {
     const clean = new URL(url);
     for (const k of ["grant", "session", ...(OP_STAMPS[op] || [])]) clean.searchParams.delete(k);
-    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded });
+    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent, storeRefusal: refusalHanded, doAnswer });
   }
-  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent: silentHanded, storeRefusal, doAnswer: answerHanded }); if (pr) return pr; }
-  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent: silentHanded, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
+  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal: refusalHanded, doAnswer }); if (pr) return pr; }
+  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent: silentHanded, storeRefusal: refusalHanded, doAnswer: answerHanded, sha256Hex, NS_RATIFY, caseRatifyStatement,
       readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, credential)), body: () => req.clone().json() }); if (pd) return pd; }
-  { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer, country }); if (knocked) return knocked; }
+  { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer: answerHanded, country }); if (knocked) return knocked; }
   if (op === "bootstrap") {
     let caller = null;
     try {
@@ -668,7 +685,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
         if (reader.cls === "admin" || viewer) caller = { ...(reader.cls === "admin" ? { cls: "admin" } : {}), ...(viewer ? { viewer } : {}) };
       }
     } catch { caller = null; }
-    return bootstrapOp(url, env, await fingerprint(env.ADMIN_TOKEN), { stub, json, storeSilent, storeRefusal, doAnswer, caller });
+    return bootstrapOp(url, env, unstated(await fingerprint(env.ADMIN_TOKEN)), { stub, json, storeSilent, storeRefusal: refusalHanded, doAnswer, caller });
   }
   /* any other public store route: innerRequest with no caller, a presented secret's digest its one stamp (R23) */
   const bySecret = credential.secret !== null;
@@ -677,7 +694,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   let caller = null;
   if (!bySecret && TEMPLATE_DOORS.includes(op)) {
     const admitted = await admit({ url, env, op, spec: { ...OPS[op], classes: ["admin", "member"], machineClasses: [] }, method: page.method,
-                                   presented: presentedAi, doAnswer, credential, background: url.searchParams.get("background") === "1" });
+                                   presented: presentedAi, doAnswer: answerHanded, credential, background: url.searchParams.get("background") === "1" });
     if (admitted.silent) return storeSilent(admitted.silent.op, admitted.silent.correlation);
     if (admitted.refusal || !admitted.caller.viaSession) return templateAnswer(world, op, innerRequest({ op, url, method: "POST", body: "{}", caller: null,
                                                                                                     bySecret: true, secretSha: await sha256Hex("") }));
@@ -718,9 +735,11 @@ async function templateAnswer(world, op, made) {
   if (out.refused) return storeRefusal(out);
   if (!out.answered) return storeSilent(op, out.correlation);
   const r = out.result;
-  if (r?.reason === "NO_TEMPLATE_GRANT") return json({ ok: false, ...r }, 404);
-  if (!r?.ok) return json({ ok: false, ...r }, r?.reason === "NO_SUCH_TEMPLATE" ? 404 : 400);
-  return json({ ok: true, ...r }, 200);
+  /* the owner's answer read as an object for its `reason` and `ok` (anything else has neither); the answer itself is spread as it came */
+  const o = r && typeof r === "object" && !Array.isArray(r) ? r : undefined;
+  if (o?.reason === "NO_TEMPLATE_GRANT") return json(Object.assign({ ok: false }, r), 404);
+  if (!o?.ok) return json(Object.assign({ ok: false }, r), o?.reason === "NO_SUCH_TEMPLATE" ? 404 : 400);
+  return json(Object.assign({ ok: true }, r), 200);
 }
 
 /** R20: whether the world's door answers `op` through an arm or function of its own (class (b)); a store route is class (a). */
@@ -737,9 +756,9 @@ export function worldAnswers(op) {
 
 /* ---- R16: real sign-ins ---- */
 
-/** R16: the `result` of a door's JSON answer, else its JSON (unstated, as the door's `json` is). @param a the door's answer (`WorldAnswer`), read for its `json` */
+/** R16: the `result` of a door's JSON answer, else its JSON (unstated, as the door's `json` is). @param {WorldAnswer | null | undefined} a the door's answer, read for its `json` */
 export const resultOf = (a) => (a && a.json && a.json.result !== undefined ? a.json.result : a && a.json);
-/** R16: the error a refused act throws, naming the op and the refusal, carrying the door's answer as `answer`. @param {string} op @param a the door's answer (`WorldAnswer`) */
+/** R16: the error a refused act throws, naming the op and the refusal, carrying the door's answer as `answer`. @param {string} op @param {WorldAnswer | null | undefined} a the door's answer */
 export const refusedAct = (op, a) => Object.assign(new Error(`storeWorld: ${op} was refused: ${JSON.stringify(a && (a.json ?? a.type)).slice(0, 400)}`), { answer: a });
 /** @param {string} handle @returns {string} */
 const passwordOf = (handle) => `${handle}-world-passphrase`;
@@ -764,7 +783,7 @@ export async function signIn(world, handle, { admin = false, capabilities = null
     if (a.status >= 400 || !a.json || a.json.ok === false || (r && r.ok === false)) throw refusedAct(op, a);
     return r;
   };
-  /** @param {string} h @param {string | null | undefined} password */
+  /** @param {unknown} h the handle, sent as it is held (the founder's as the claim answered it) @param {string | null | undefined} password */
   const login = async (h, password) => {
     const r = await call("login", null, { body: { handle: h, password, device } });
     return { token: r.token, expires: r.expires };
@@ -817,7 +836,7 @@ export async function signIn(world, handle, { admin = false, capabilities = null
 /** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null, now: number}} */
 export function bootOf(world, as) {
   const door = doorOf(world);
-  return { door: (req) => door(req, as), session: as ? as.session : null, now: world.now() };
+  return { door: (req) => door(req, as), session: as ? as.session : null, now: unstated(world.now()) };
 }
 
 /** R18 (K5178; SCREENS-INQUIRY #29 J42 (f)): `routeOf(world, as)` → a Playwright route handler for the page's `/api/` requests, answering each from the world's door as `as`
@@ -838,10 +857,19 @@ export function routeOf(world, as) {
 
 /* ---- R19: recipes of real acts ---- */
 
+/**
+ * R19: a file the member holds, as `hold` and `fileDocument` answer it: its capture digest and the bundle it is filed as (each the owner's answer, unstated), its parts
+ * where it is held in parts (the owner's answer), and the answer of `readheld` where the reading was asked.
+ * @typedef {Object} HeldFile
+ * @property sha
+ * @property bundle
+ * @property [parts]
+ * @property [read]
+ */
 /** R19: the hex SHA-256 of a text's UTF-8 bytes, or of bytes. @param {string | Uint8Array} s @returns {string} */
 export const hex = (s) => createSha256().update(typeof s === "string" ? new TextEncoder().encode(s) : s).hex();
 /** R19: the world's instant, to the second, as an ISO text. @param {World} world @returns {string} */
-export const instant = (world) => new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+export const instant = (world) => new Date(Number(world.now())).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** R19: a file the member holds: `captureupload` of the content, `allocid` for an `INFO` id, and `promote` of an information bundle
  *  at `collected`, filed under `project` when given, as the capture screen promotes it. `content` is text or bytes; `type` (default
@@ -849,7 +877,7 @@ export const instant = (world) => new Date(world.now()).toISOString().replace(/\
  *  reading holds the text units its format has (a web page's paragraphs and footnotes, a PDF's pages). Answers `{sha, bundle, read?}`
  *  (`read` the answer of `readheld` when it was asked). */
 /** @param {World} world @param {Member} as @param {string} name @param {string | Uint8Array} content @param {string} [project]
- *  @param {{type?: string, read?: boolean}} [options] */
+ *  @param {{type?: string, read?: boolean}} [options] @returns {Promise<HeldFile>} */
 export async function hold(world, as, name, content, project = "", { type = "text/plain", read = false } = {}) {
   const door = doorOf(world);
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -865,7 +893,7 @@ export async function hold(world, as, name, content, project = "", { type = "tex
 
 /** R19: a captured document `doc` (the owner's answer to an upload or an acquire) filed as an information bundle at `collected` by `as`'s real `promote`, under `project` when given. Answers `{sha, bundle, parts?}`; with `answered` (an object) the promotion's own answer is set on it as `promoted`. */
 /** @param {World} world @param {Member} as @param {string} name @param doc the captured document, the owner's answer (unstated: capture states no kind of it)
- *  @param {string} [project] @param {{promoted?: unknown} | null} [answered] */
+ *  @param {string} [project] @param {{promoted?: unknown} | null} [answered] @returns {Promise<HeldFile>} */
 export async function fileDocument(world, as, name, doc, project = "", answered = null) {
   const now = instant(world);
   const minted = await as.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } });
@@ -943,21 +971,21 @@ export async function queue(world, { obligations = 0, findings = 0, conditions =
 
 /** R1's callers, as the door has them: `admission.admit`'s answer for `op` over the world's store, for a request presenting
  *  `token` (a session's, a binding's or an agent credential's), with the presented token as `token`; throws on a refusal. */
-/** @param {World} world @param {string | null | undefined} token @param {string} [op] */
+/** @param {World} world @param {unknown} token the token presented, as a presenter holds it (none: no credential) @param {string} [op] */
 export async function admittedAs(world, token, op = "search") {
   const stub = stubOf(world), env = envOf(world, stub);
   const url = new URL(`${WORLD_ORIGIN}/api/?op=${op}`);
   const req = new Request(url, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   const credential = presentedCredential({ req, url, body: null });
-  const presented = await aiCredentialPresented(url, env, doAnswer, { credential, op });
-  const a = await admit({ url, env, op, spec: unstated(OPS[op]), method: "GET", presented, doAnswer, credential, body: null });
+  const presented = await aiCredentialPresented(url, env, answerHanded, { credential, op });
+  const a = await admit({ url, env, op, spec: unstated(OPS[op]), method: "GET", presented, doAnswer: answerHanded, credential, body: null });
   if (!a.caller) throw new Error(`storeWorld: ${op} did not admit the caller: ${JSON.stringify(a.refusal || a.silent).slice(0, 300)}`);
   return { ...a.caller, token: credential.token };
 }
 
 /** R20: of the declared names given, those the world's door reaches in neither class (a key of the assembled route map, after
  *  alias resolution and R2's renames, or an arm or function of the door's own) and that `WORLD_UNREACHED` does not name. */
-/** @param {World} world @param names the declared op names, as the test lists them @returns {string[]} */
+/** @param {World} world @param {readonly string[]} names the declared op names, as the test lists them @returns {string[]} */
 export function unreachedOf(world, names) {
   const routes = routesOf(world);
   return names.filter((declared) => {

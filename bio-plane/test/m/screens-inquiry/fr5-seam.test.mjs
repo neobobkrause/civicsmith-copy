@@ -27,6 +27,7 @@ const mf = new Miniflare({
 });
 after(() => mf.dispose());
 const ORIGIN = "https://group.example";
+/** @param {string} url */
 const door = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
 async function founder() {
@@ -37,7 +38,8 @@ async function founder() {
   assert.equal(signed.ok, true, JSON.stringify(signed).slice(0, 300));
   return { authorization: `Bearer ${signed.result.token}` };
 }
-/** The screens' own calling kit over the real door (what `CAPTURE_SCREEN`'s promotion calls). */
+/** The screens' own calling kit over the real door (what `CAPTURE_SCREEN`'s promotion calls).
+ *  @param {{authorization: string}} auth the founder's bearer header */
 const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
   call: async (op, { query = {}, body } = {}) => {
     const u = new URLSearchParams({ op, ...query });
@@ -46,12 +48,14 @@ const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => crea
   } });
 /** The page over a real door answers in real time: settle until `done()` holds or the time is up. The time is a guard against a hang, not a claim of speed:
     the real op=readheld takes about 0.1 s, but a loaded machine stretches every wait of this path (the plane's own start alone is 21 s quiet, 40-125 s starved),
-    so a wall of 30 s measured the machine (R9 diagnosis, test 6). */
+    so a wall of 30 s measured the machine (R9 diagnosis, test 6).
+    @param {() => boolean} done */
 const until = async (p, done, ms = 300000) => {
   const end = Date.now() + ms;
   for (;;) { await p.settle(20); if (done()) return true; if (Date.now() > end) return false; await new Promise((r) => setTimeout(r, 100)); }
 };
-/** Every op the page asks, forwarded to the real door as the founder: `{status, json}` as the harness answers. */
+/** Every op the page asks, forwarded to the real door as the founder: `{status, json}` as the harness answers.
+ *  @param {{authorization: string}} auth */
 const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [op, async (req) => { try {
   const u = new URLSearchParams({ ...req.query, op });
   const r = await door(`/api/?${u}`, { method: req.body === undefined ? "GET" : "POST", headers: { ...auth, "content-type": "application/json" },
@@ -59,7 +63,8 @@ const rawForwarded = (auth) => Object.fromEntries(Object.keys(OPS).map((op) => [
   const j = await r.json().catch(() => null);
   return { status: r.status, json: j };
   } catch (e) { process.stderr.write("FWDERR " + op + " " + String(e && e.stack).slice(0, 400) + "\n"); throw e; } }]));
-/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242) */
+/** every forwarding function is counted, so `settle()` waits on a late forwarded read (interface-shell K5242)
+ *  @param {{authorization: string}} auth */
 const forwarded = (auth) => Object.fromEntries(Object.entries(rawForwarded(auth)).map(([op, f]) => [op, counted(f)]));
 
 test("R129 N5 (the real plane): interface-shell lists readheld among the acts of document: CAUSE-SHELL-4's line, red by name until it merges", () => {
@@ -123,6 +128,7 @@ test("R129 R3 (the real plane, citation R21; inquiry-grammar R68 as amended) a s
   const question = decodeURIComponent(hereAt(home).split("/")[3]);
   assert.ok(question, "the question is made: " + hereAt(home));
   /* three documents filed under the project with their readings (a question rests on a document by one leg, so the second passage is another document's) */
+  /** @param {string} name @param {string} words */
   const fileOne = async (name, words) => {
     const up = (await (await door(`/api/?op=captureupload&statement=seam&name=${name}&type=text%2Fplain`, { method: "POST", headers: auth, body: Buffer.from(`${words} ${Date.now()}${Math.random()}\n`) })).json()).result;
     const filed = await CAPTURE_SCREEN.parts.promoteDocument(cs, { doc: up.document, title: name, locator: up.document.locator, project: projectId });
@@ -132,6 +138,7 @@ test("R129 R3 (the real plane, citation R21; inquiry-grammar R68 as amended) a s
   const docs = [await fileOne("policy.txt", "The Director shall repair each pothole within seven days."), await fileOne("audit.txt", "The audit counts the closed reports."), await fileOne("crew.txt", "The crew reports the work complete.")];
   const repairsOf = (pg) => pg.doc.getElementById("cs-main").querySelectorAll('button[data-act="cite"][data-repair]');
   const citeOf = (pg) => pg.doc.getElementById("cs-main").querySelector('button[data-act="cite"]:not([data-repair])');
+  /** @param {string} bundle */
   const openDoc = async (bundle) => {
     const pg = await boot({ screens: both, plane: forwarded(auth), path: "/app/document/" + bundle });
     await until(pg, () => !!citeOf(pg));

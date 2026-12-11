@@ -2,18 +2,17 @@
    the tables built on first read, driven at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { M } from "./load.mjs";
 import * as AI from "../../../src/ai-accounts/checks.mjs";
 import * as CR from "../../../src/credentials/checks.mjs";
 import * as FT from "../../../src/filing-templates/checks.mjs";
 import * as FI from "../../../src/filings/checks.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 /** @import { CatalogueRow } from "../../../src/answer-envelope/families.mjs" */
 
 /** A row of a file's family as its owner writes it, as these tests read it. @typedef {Readonly<{check: string, translation: string}>} Row */
 /** A file's family: its rows by code. @typedef {Readonly<Record<string, Row>>} Family */
-/** build/modules.json as these tests read it: the modules' ids, in order. @typedef {{modules: {id: string}[]}} ModulesFile */
 
 /** A namespace's entry `[name, value]` that is a family (`…_CHECKS`, an object of rows).
  *  @param {[string, unknown]} e @returns {e is [string, Family]} */
@@ -22,7 +21,7 @@ const isFamily = (e) => /_CHECKS$/.test(e[0]) && !!e[1] && typeof e[1] === "obje
 const families = (ns) => Object.entries(/** @type {Readonly<Record<string, unknown>>} */ (ns)).filter(isFamily);
 /** @returns {string[]} */
 const paths = () => M.CHECK_FAMILY_FILES.map(([p]) => p);
-const MODULES = /** @type {ModulesFile} */ (JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"))).modules.map((m) => m.id);
+const MODULES = readModuleList().modules.map((m) => m.id);
 
 test("R17 (T48; N996, K3101; amends R7, R14): CHECK_FAMILY_FILES reads src/ai-accounts/checks.mjs directly before src/credentials/checks.mjs (after project-roster's), its place in build/modules.json, each moved row decorating with its own code, check and translation, read from ai-accounts' family (negative control: credentials' file, read first, would hold none of them)", () => {
   const p = paths();

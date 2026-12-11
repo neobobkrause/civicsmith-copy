@@ -343,7 +343,7 @@ test("R18 (queue R19, R20): \"Mute a kind\" sends the case form {case, kinds}: t
   w.script(address, async () => new Response("<html><head><title>Minutes</title></head><body><p>The council met.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } }));
   const asked = await w.recipes.question(rosa, p1, { title: "Asked", text: "What did the council decide?" });
   await rosa.act("capturerequest", { body: { address, target: asked.id } });
-  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: w.env.DAEMON_TOKEN });
+  await w.door({ url: "/api/?op=capturerequestdrain", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, { token: String(w.env.DAEMON_TOKEN) });
   await w.tick(120_000);
   const real = await itemsOf(rosa);
   const finding = real.find((i) => i.kind === "shared-inquiry-concluded-by-another-project"), quiet = real.find((i) => i.kind === "capture-completed-unattended");

@@ -8,6 +8,7 @@ import { main, fill, press, says, storeWorld, SCREENS } from "./fixtures.mjs";
 
 const OWN = { capabilities: ["contribute", "create_projects"] };
 const PARAGRAPHS = ["The Director shall repair each reported pothole within seven calendar days of the report.", "Repairs are recorded as closed when the crew reports the work complete."];
+/** @param {string[]} paragraphs */
 const pageHtml = (paragraphs) => `<html><head><title>Council minutes</title></head><body>\n<h1>Council minutes</h1>\n${paragraphs.map((t) => `<p>${t}</p>`).join("\n")}\n</body></html>`;
 
 /** `ann` with a project, a question in it, and a web-page copy held by her (read, so its two paragraphs are its passages) */
@@ -20,21 +21,23 @@ async function member() {
   const units = (await ann.read("reading", { query: { sha256: doc.sha } })).text_units;
   return { world, ann, project, seven, document: doc.bundle, sha: doc.sha, units, at: "/app/document/" + doc.bundle };
 }
-/** the page as `as` reads it over the world's door (the kit's own redraws and acts run as a member's would) */
+/** the page as `as` reads it over the world's door (the kit's own redraws and acts run as a member's would)
+ *  @param {string} path */
 async function pageOn(world, as, path) {
-  const { door, session } = world.boot(as);
-  const p = await boot({ screens: SCREENS, door, session, path });
+  const p = await boot({ screens: SCREENS, ...world.boot(as), path });
   await p.settle();
   return p;
 }
-/** a choice changed as a member does it: the value set and the change fired (the kit redraws it) */
+/** a choice changed as a member does it: the value set and the change fired (the kit redraws it)
+ *  @param {string} id the field's id @param {string} value */
 async function choose(p, id, value) {
   const el = p.doc.getElementById(id);
   el.value = value;
   p.fire(el, "change");
   await p.settle();
 }
-/** the other document chosen in the R137 picker (one radio of the fold `kind`) */
+/** the other document chosen in the R137 picker (one radio of the fold `kind`)
+ *  @param {string} kind @param {string} value the document's id */
 async function pickDoc(p, kind, value) {
   const picker = main(p).querySelector(`[data-picker="${kind}"]`);
   const r = picker && picker.querySelectorAll("input").find((i) => i.getAttribute("type") === "radio" && i.getAttribute("value") === value && !i.closest("[data-pick-pages]"));

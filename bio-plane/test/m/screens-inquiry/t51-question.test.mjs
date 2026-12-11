@@ -9,6 +9,7 @@ import { boot, ok, refusedIn, counted } from "../interface-shell/harness.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { emptyFeed } from "../queue/fixtures.mjs";
 import { open, storeWorld, WORLD_FOUNDER_HANDLE, main, actsIn, press, fill, plane, inquiryMd, INQUIRY_REFS, DOCUMENT_MD, provenanceOf, SHA, POLICY, LEGS, says, section, lead, word, day, SCREENS, P, Q, D } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* K4245 (test-support R17): every owner's declarations registered once, before the first read, by the one registrar */
 
@@ -30,6 +31,10 @@ const REACH = Object.fromEntries(["assistantstate", "accountreference", "groupke
   return ASSISTANT.world.door({ ...req, headers, init: { ...req.init, headers } }, ASSISTANT.member);
 })]));
 const reach = (o = {}) => ({ ...o, boot: { plane: { ...plane(o), ...REACH, ...(o.reach || {}) } } });
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 const choose = async (p, id, value) => { const el = p.doc.getElementById(id); el.value = value; p.fire(el, "change"); await p.settle(); };
 const aside = (rows, extra = {}) => (r) => ok(r.query.aside ? { ok: true, aside: rows, count: rows.length, next: null, truncated: false, ...extra } : { items: [] });
 const row = (o = {}) => ({ scope: "project", finding: Q, project: P, key: P + "::" + Q, state: "deferred", reason: "waiting for the 2026 log", decided_by: "mai", at: "2026-10-18T09:00:00Z", definition_version: null, title: null, ...o });
@@ -45,8 +50,7 @@ const worldOf = async ({ n = 2, filed = true } = {}) => {
   const question = async (title = "Seven days", o = {}) => (await world.recipes.question(ann, filed ? project : null, { title, text: "Is the city repairing reported potholes within seven days?", legs: targets.map((target) => ({ target, role: "supports" })), draw: filed, ...o })).id;
   const id = await question();
   const page = async (o = {}, who = ann, path = "/app/question/" + id) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(who), path, ...o });
     await p.settle();
     return p;
   };
@@ -116,7 +120,7 @@ test("R71 what this touches: the reading the project stands on, its plan, a ques
   assert.ok(says(t, "screen.question.touches.heading"), "headed What this touches, by its key");
   assert.ok(says(t, "screen.question.tip078") && says(t, "screen.question.tip079"), "the note that the list is of what she can see");
   assert.ok(!t.textContent.includes("Elsewhere") && !t.textContent.includes("PROJ-2026-0042"), "no other project is named");
-  assert.equal(p.byOp("plans").find((r) => r.query.subject).query.subject, Q);
+  assert.equal(p.byOp("plans").find((r) => r.query.subject)?.query.subject, Q);
   /* control: nothing touched, nothing listed */
   const w = await worldOf();
   const n = await w.page();
@@ -196,8 +200,17 @@ test("R71 controls: a member who is not in the project is drawn no fold and no s
 
 /* ---------------------------------------------------------------------------------------------------------------------- R72 */
 
+/**
+ * @param {string} c the capture grade
+ * @param {string} k the connection grade
+ */
 const PAIR = (c, k) => ({ capture: { axis: "capture", grade: c }, connection: { axis: "connection", grade: k } });
+/** @param {string} g a grade */
 const weaker = (g) => String.fromCharCode(g.charCodeAt(0) + 1);
+/**
+ * @param {string} iso
+ * @param {number} days
+ */
 const later = (iso, days) => new Date(Date.parse(iso) + days * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
 /** A project of `ann`'s with a question resting on a held passage (capture graded B) and a directory (connection graded B by resolution), drawn into it, by real acts: its strength is graded on both
  *  axes. Answers `{world, ann, project, id, memo, today, retrieved, page(plane)}`: `today` is the owner's `inquirystrength`, `retrieved` the date the held passages were captured (the world's clock),
@@ -211,10 +224,9 @@ const gradedWorld = async () => {
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Is the city repairing reported potholes within seven days?", subject: directory.subject, draw: true,
     legs: [{ target: memo, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" }, { target: directory.document, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" }] })).id;
   const today = await ann.read("inquirystrength", { query: { id, project } });
-  const retrieved = /^\s+retrieved: (\S+)/m.exec((await ann.read("image", { query: { id: memo } }))["bundle.md"])[1];
+  const retrieved = /^\s+retrieved: (\S+)/m.exec((await ann.read("image", { query: { id: memo } }))["bundle.md"])[1] ?? "";
   const page = async (plane = {}) => {
-    const { door, session } = world.boot(ann);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, plane });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id, plane });
     await p.settle();
     return p;
   };
@@ -230,8 +242,10 @@ const casesOf = (w) => {
     { case_id: "CASE-D", edition: 1, project: w.project, published_at: "2025-06-01T09:00:00Z", withdrawn: null, pinned: true, strength: null, withheld: { orders: ["ORD-1"] } },
     { case_id: "CASE-E", edition: 1, project: w.project, published_at: "2025-07-01T09:00:00Z", withdrawn: null, pinned: null, strength: null, strength_detail: "none" }];
 };
-const FROZEN = (id, cases) => ok({ ok: true, id, cases, detail: "" });
+const FROZEN = (/** @type {string} */ id, cases) => ok({ ok: true, id, cases, detail: "" });
+/** @param {string} project */
 const publishedcase = (project) => (r) => ok({ caseId: r.query.id, edition: Number(r.query.edition), project, ...(r.query.id === "CASE-A" ? { scope: "Street safety" } : {}) });
+/** @param {string} id */
 const entry = (p, id) => main(p).querySelector(`[data-case-edition="${id}"]`);
 
 test("R72 what each published case froze for the question: one entry for each case edition, its own pair beside today's; the pinned-version check; a withheld edition with no pair; never combined", async () => {
@@ -280,7 +294,7 @@ test("R72 what each published case froze for the question: one entry for each ca
   assert.ok(says(e, "screen.question.frozen.unpinned") && !says(a, "screen.question.frozen.unpinned") && !says(c, "screen.question.frozen.unpinned"), "pinned: null says nothing was pinned");
   assert.ok(!says(e, "screen.question.say052") && !says(e, "screen.question.say056") && says(e, "public-read.frozen.strength_detail.none") && e.querySelectorAll(".cs-grade").length === 0);
   /* its place: after Readings and the themes and what relies on this, before Concluding */
-  const t = main(p).textContent, at1 = (k) => t.indexOf(word(k));
+  const t = main(p).textContent, at1 = (/** @type {string} */ k) => t.indexOf(word(k));
   assert.ok(at1("question.readings.title") < at1("question.around") && at1("question.around") < at1("screen.question.say045") && at1("screen.question.say045") < at1("screen.question.concluding.head"));
 });
 
@@ -297,8 +311,13 @@ test("R72 controls: a question in no case draws no section; a question never pub
 /* ---------------------------------------------------------------------------------------------------------------------- R73 */
 
 const STD = "INFO-2026-0101", CNT = "INFO-2026-0102", AUD = "INFO-2026-0103";
+/**
+ * @param {string} id
+ * @param {string} t
+ */
 const titled = (id, t) => ({ "bundle.md": `---\nid: ${id}\ntitle: "${t}"\n---\n` });
 const DOCS = { [STD]: titled(STD, "The seven-day standard"), [CNT]: titled(CNT, "The count"), [AUD]: titled(AUD, "The audit") };
+/** @param {...string} ts the targets, in order */
 const L = (...ts) => ts.map((target, i) => ({ ord: i + 1, target_id: target, role: "supports", grade: "B" }));
 const VERSIONS = [
   { name: "Two counts", state: "accepted", author: "member:ana", moved: { by: "ana", at: "2026-10-07T09:00:00Z" }, derived_from: null, run: null, kind: null, claim: { text: "Either count is enough." }, legs: L(CNT, AUD) },
@@ -306,7 +325,7 @@ const VERSIONS = [
   { name: "The audit alone", state: "suggested", author: "class:ai/t1", run: "RUN-77", kind: "machine", derived_from: "Two counts", at: "2026-10-08T09:00:00Z", legs: L(AUD) },
   { name: "The count alone", state: "considering", author: "member:mai", hidden: true, derived_from: "Two counts", legs: L(CNT) }];
 const bv = (versions) => (r) => ok({ ok: true, inquiry: Q, versions, ...(r.query.project ? { current: { project: P, version: "Seven-day standard" } } : {}) });
-const dim = (same, a, b) => ({ same, a, b });
+const dim = (/** @type {boolean} */ same, a, b) => ({ same, a, b });
 const COMPARED = (a, b) => ok({ ok: true, a, b, differs: 4, of: 5, legs: { taken_up: [{ ord: 1, target: STD }], let_go: [], kept: [{ ord: 2, target: CNT }, { ord: 3, target: AUD }] },
   dimensions: {
     claim: dim(false, { text: "Either count is enough." }, { text: "The standard is needed." }),
@@ -328,7 +347,7 @@ test("R73 compare two readings: choosing one sends versioncompare (a: the readin
   const g = fold73(p);
   assert.ok(says(g.querySelector('[data-compare="sentence"]'), "screen.question.say026", { against: "Two counts", shown: "Seven-day standard", n: "4", total: "5" }));
   /* the reasons taken up, let go and kept, each a reference to its target; an empty one is not drawn */
-  const refsOf = (k) => g.querySelectorAll(`[data-legs="${k}"] a.cs-ref`).map((a) => a.textContent);
+  const refsOf = (/** @type {string} */ k) => g.querySelectorAll(`[data-legs="${k}"] a.cs-ref`).map((a) => a.textContent);
   assert.deepEqual(refsOf("taken_up"), ["The seven-day standard"]);
   assert.deepEqual(refsOf("kept"), ["The count", "The audit"]);
   assert.ok(says(g.querySelector('[data-legs="taken_up"]'), "screen.question.compare.takenup") && says(g.querySelector('[data-legs="let_go"]'), "screen.question.compare.letgo") && says(g.querySelector('[data-legs="kept"]'), "screen.question.compare.kept"));
@@ -360,7 +379,7 @@ test("R73 where each reading came from: a tree by derived_from and origin, the r
   const t = f.querySelectorAll("[data-tree]");
   assert.deepEqual(t.map((x) => [x.getAttribute("data-tree"), x.getAttribute("data-depth")]),
     [["Two counts", "0"], ["Seven-day standard", "1"], ["The audit alone", "1"], ["The count alone", "1"], ["Orphan", "0"]]);
-  const at2 = (n) => f.querySelector(`[data-tree="${n}"]`);
+  const at2 = (/** @type {string} */ n) => f.querySelector(`[data-tree="${n}"]`);
   assert.ok(says(at2("Two counts"), "screen.question.say037", { member: "ana" }), "the first reading");
   assert.ok(says(at2("Seven-day standard"), "screen.question.say038", { member: "dev" }) && says(at2("Seven-day standard"), "screen.question.say039"), "built from it; the one read");
   assert.ok(says(at2("The audit alone"), "screen.question.say040") && at2("The audit alone").querySelector('.cs-origin[data-origin="machine"]'), "taken by the assistant, marked machine work");
@@ -408,7 +427,7 @@ test("R74 on a reading the assistant composed that is not yet accepted: the bias
   for (const [bias, kind, yes, no] of cases) {
     const p = await open(at, withVersions({ plane: { airun: BIAS(bias) } }));
     const f = biasFold(p);
-    assert.equal(p.byOp("airun").find((r) => r.query.run === "RUN-77").query.run, "RUN-77", "read for the version's own run");
+    assert.equal(p.byOp("airun").find((r) => r.query.run === "RUN-77")?.query.run, "RUN-77", "read for the version's own run");
     assert.ok(says(f.querySelector("summary"), "screen.question.say009") && says(f, "screen.question.say010") && says(f, "screen.question.say011"));
     assert.ok(says(f, "screen.question.say012", { member: "mai", date: day("2026-10-08") }) && f.querySelector('.cs-origin[data-origin="machine"]'));
     assert.ok(says(f, "screen.question.say014") && says(f, "screen.question.say015"), "not a comparison with a bias of her own");
@@ -429,8 +448,7 @@ test("R74 an accept, a weigh and a reject sent from the fold carry the version; 
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
   const machine = await world.recipes.machineReading(admin, ann, project);
-  const { door, session } = world.boot(ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + machine.question });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + machine.question });
   await p.settle();
   await press(p, "versionconsider", { within: biasFold(p, machine.version), reason: "weigh it" });
   await press(p, "versionaccept", { within: biasFold(p, machine.version) });
@@ -480,14 +498,14 @@ test("R70 the question page draws no state chip or term the drawing does not dra
 /* ---------------------------------------------------------------------------------------------------------------------- R78 */
 
 test("R78 a page the record states counts from zero and is drawn from one: an extent of page 0 draws Page 1 in the cited passage's place and in the read-back; a leg whose extent states no page draws none", async () => {
-  const page = (n) => String(n + 1);
+  const page = (/** @type {number} */ n) => String(n + 1);
   const legs = [{ target: D, role: "supports", grade: "B", ground: "part 1", extent_page: 0 }, { target: "INFO-2026-0005", role: "supports", grade: "B", ground: "part 2", extent_page: 2 },
     { target: "INFO-2026-0007", role: "supports", grade: "B", ground: "part 2" }];
   const refs = legs.map((l) => [l.target, "cites", "confirmed", null]);
   const md = inquiryMd(P, refs, { legs, grounds: [{ ground: "part 1", asserted_by: "member:dev", at: "2026-10-05T09:00:00Z" }] });
   const p = await open(at, { images: { [Q]: { "bundle.md": md } } });
   const sup = section(p, "screen.question.supports.head");
-  const rowOf = (t) => sup.querySelectorAll(".cs-row").find((r) => r.querySelector(`a.cs-ref[href="/app/document/${t}"]`));
+  const rowOf = (/** @type {string} */ t) => sup.querySelectorAll(".cs-row").find((r) => r.querySelector(`a.cs-ref[href="/app/document/${t}"]`));
   assert.ok(says(rowOf(D), "screen.document.passage.where", { page: page(0) }), "page 0 is Page 1");
   assert.ok(says(rowOf("INFO-2026-0005"), "screen.document.passage.where", { page: page(2) }));
   assert.ok(!rowOf("INFO-2026-0007").querySelector("a.cs-ref").parentElement.textContent.includes(lead("screen.document.passage.where")), "an extent that states no page draws no page");
@@ -498,7 +516,7 @@ test("R78 a page the record states counts from zero and is drawn from one: an ex
 });
 
 /** the case B edition, published `days` after the date the held passages were captured (negative: before it), the question's page drawing it beside today's pair */
-const dated = async (days) => {
+const dated = async (/** @type {number} */ days) => {
   const w = await gradedWorld();
   const c = { ...casesOf(w)[1], published_at: later(w.retrieved, days) };
   return { w, c, e: entry(await w.page({ publishedfrozen: FROZEN(w.id, [c]), publishedcase: publishedcase(w.project) }), "CASE-B:1") };

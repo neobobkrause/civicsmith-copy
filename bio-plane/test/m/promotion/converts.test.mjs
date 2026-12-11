@@ -36,7 +36,7 @@ test("R39 (d526): promotion's own refusals are asked before any registered fence
   for (const [text, meta] of sent) {
     const fm = parseFrontmatter(text).data;
     if (!fm) assert.fail("the document has front matter");
-    const id = fm.id;
+    const id = typeof fm.id === "string" ? fm.id : undefined;
     const r = p.promote(create(id, text, { meta }));
     assert.deepEqual([r.reason, r.check], ["ENVELOPE_TYPE_DISAGREES", PROMOTED_TYPE_CHECKS.ENVELOPE_TYPE_DISAGREES.check]);
   }

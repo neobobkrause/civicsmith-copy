@@ -7,6 +7,10 @@ import { storeWorld } from "./fixtures.mjs";
 import { fileDocument } from "./door.mjs";
 import { renderFailure } from "../capture-sources/fixtures.mjs";
 /** @import { SignInOptions, WorldSend } from './door.mjs' */
+/** @import { Renderer } from './fixtures.mjs' */
+
+/** The renderer double a world made with `renderer: true` holds. @param {{readonly renderer?: Renderer | null}} w @returns {Renderer} */
+const rendererOf = (w) => { if (!w.renderer) throw new Error("this world was made with no renderer"); return w.renderer; };
 
 /** @type {SignInOptions} */
 const caps = { capabilities: ["contribute", "create_projects"] };
@@ -28,13 +32,13 @@ test("R19 rendered: the capture of a page as a visitor saw it: the renderer was 
   assert.equal(made.document.capture.method, "rendered");
   assert.equal(made.document.pair.primary, "rendered");
   assert.ok(made.document.pair.shell.sha256 && made.document.pair.shell.sha256 !== made.document.pair.rendered.sha256, "the shell is kept beside the rendered page");
-  assert.deepEqual(w.renderer.calls.map((c) => c.url), [ADDRESS], "the renderer was asked for the address once");
+  assert.deepEqual(rendererOf(w).calls.map((c) => c.url), [ADDRESS], "the renderer was asked for the address once");
   assert.equal(made.document.title, "City Council meeting", "the document is the rendered page's, not the shell's");
   /* control: the same kind of address captured plain */
   w.script("https://events.example.gov/plain", async () => new Response("<html><head><title>Plain page</title></head><body><p>As the site sent it.</p></body></html>", { status: 200, headers: { "content-type": "text/html" } }));
   const plain = await mai.act("acquire", { body: { locator: "https://events.example.gov/plain" } });
   assert.notEqual(plain.document.capture.method, "rendered");
-  assert.equal(w.renderer.calls.length, 1, "a plain capture asks no renderer");
+  assert.equal(rendererOf(w).calls.length, 1, "a plain capture asks no renderer");
   /* control: no renderer bound */
   const bare = await storeWorld();
   const bo = await bare.signIn("bo", caps);
@@ -60,7 +64,7 @@ test("R19 renderPending: a render still being made is left pending with its sess
   const f = await storeWorld({ renderer: true });
   const fay = await f.signIn("fay", caps);
   const stuck = await f.recipes.renderPending(fay);
-  f.renderer.fail(await renderFailure({ class: "no_session" }));
+  rendererOf(f).fail(await renderFailure({ class: "no_session" }));
   await stuck.release();
   await assert.rejects(() => fay.act("acquire", { body: { continue: stuck.session } }), /RENDER_FAILED/);
   assert.deepEqual((await fay.read("heldat", { query: { address: ADDRESS } })).copy, null, "nothing was filed");

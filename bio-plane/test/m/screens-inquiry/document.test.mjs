@@ -33,13 +33,13 @@ const WATCHED_MD = DOCUMENT_MD.replace("\nsource:", "\nmonitoring:\n  enabled: t
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): a page as `as` reads it over the world's door, `plane` scripting
    only the ops it names; `answers(op)` are the door's own answers to that op, in order */
 const OWN = { capabilities: ["contribute", "create_projects"] };
+/** @param {string} path */
 async function pageOn(world, as, path, o = {}) {
-  const { door, session } = world.boot(as);
+  const b = world.boot(as);
   const kept = [];
-  const p = await boot({ screens: SCREENS, door: async (req) => { const a = await door(req); kept.push([req.op, a]); return a; }, session, path, ...o });
+  const p = await boot({ screens: SCREENS, ...b, door: async (req) => { const a = await b.door(req); kept.push([req.op, a]); return a; }, path, ...o });
   await p.settle();
-  p.answers = (op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json));
-  return p;
+  return { ...p, answers: (/** @type {string} */ op) => kept.filter(([k]) => k === op).map(([, a]) => (a.json && a.json.result !== undefined ? a.json.result : a.json)) };
 }
 /** A copy captured from a public address for a question and brought back from aside (`recipes.setAside`, `heldrestore`): the world's network serves the address, so the copy
  *  can be watched (`monitorset`) and checked (`monitor`); `watched` has her set it watching weekly. */
@@ -118,8 +118,8 @@ test("R32 control: a capture graded B draws B; one no read grades draws no grade
   const p = await pageOn(w.world, w.ann, w.at);
   assert.equal(p.byOp("capturegrade")[0].query.capture, w.sha);
   assert.equal(p.answers("capturegrade")[0].grade.grade, null, "the real read grades a file brought in by a member as none");
-  assert.equal(main(p).querySelector(".mk-facts .cs-grade"), null);
-  assert.equal(main(p).querySelector(".mk-facts .cs-gap"), null);
+  assert.ok(!main(p).querySelector(".mk-facts .cs-grade"));
+  assert.ok(!main(p).querySelector(".mk-facts .cs-gap"));
 });
 
 test("R32 R39 the title is the document's, never the address's last segment or its id", async () => {
@@ -138,7 +138,7 @@ test("R32 a testimony offers Find in as a link and its words, and neither Watch 
   assert.ok(says(link, "act.findin.label.document"));
   assert.ok(m.querySelectorAll("blockquote").length > 0, "its words");
   assert.ok(!actsIn(m).includes("monitorset") && !actsIn(m).includes("monitor"));
-  assert.equal(m.querySelector('a[data-outward="1"]'), null, "its source is not an address");
+  assert.ok(!m.querySelector('a[data-outward="1"]'), "its source is not an address");
 });
 
 test("R32 \"Its versions\" draws its refusal by its words", async () => {
@@ -176,7 +176,7 @@ test("R32 R67 R68 the links this page carries, held ones a reference; the names 
   const l = section(p, "document.links.title");
   assert.ok(says(l, "screen.document.links.group.outside", { n: "1" }) && says(l, "screen.document.links.group.held", { n: "1" }));
   assert.ok(l.querySelector('a.cs-ref[href="/app/document/INFO-2026-0011"]'));
-  assert.equal(l.querySelector('a[href="https://example.org/311"]'), null, "R67: an outside address is not a bare anchor");
+  assert.ok(!l.querySelector('a[href="https://example.org/311"]'), "R67: an outside address is not a bare anchor");
   const n = section(p, "document.names.title");
   assert.ok(says(n, "document.names.row", { n: "4", page: String(one(1)), chosen: word("document.names.chosen.record") }));
   fill(p, { "document-mention-ENT-17": "1" });
@@ -186,8 +186,8 @@ test("R32 R67 R68 the links this page carries, held ones a reference; the names 
   assert.equal(p.location.pathname, "/app/explore/" + D);
   /* control: no links and no names, no section */
   const none = await open(at);
-  assert.equal(section(none, "document.links.title"), undefined);
-  assert.equal(section(none, "document.names.title"), undefined);
+  assert.ok(!section(none, "document.links.title"));
+  assert.ok(!section(none, "document.names.title"));
 });
 
 test("R3 pagetranscribe only while the assistant is reachable (DEC-190); transcribe wherever pages are unread", async () => {
@@ -196,7 +196,7 @@ test("R3 pagetranscribe only while the assistant is reachable (DEC-190); transcr
   assert.ok(actsIn(main(p)).includes("transcribe"));
   const none = await open(at, { boot: { plane: { ...plane({ plane: { reading: ok(READING({ unread_pages: [] })) } }), ...REACH } } });
   assert.ok(!actsIn(main(none)).includes("transcribe") && !actsIn(main(none)).includes("pagetranscribe"));
-  assert.equal(section(none, "screen.document.unread.head"), undefined);
+  assert.ok(!section(none, "screen.document.unread.head"));
 });
 
 test("R3 an unchanged version chain marks nothing changed; the grade note answers \"Why B?\"", async () => {
@@ -204,9 +204,9 @@ test("R3 an unchanged version chain marks nothing changed; the grade note answer
   const p = await pageOn(w.world, w.ann, w.at);
   assert.equal(p.answers("versionchain")[0].versions.length, 1, "the record holds one version of the address");
   assert.ok(!main(p).querySelector("[data-changed]"));
-  assert.equal(section(p, "screen.document.versions.head"), undefined, "R20: a chain of one version draws no versions section");
+  assert.ok(!section(p, "screen.document.versions.head"), "R20: a chain of one version draws no versions section");
   await press(p, "gradenote", { reason: "to see why" });
-  assert.equal(p.byOp("gradenote").at(-1).query.capture, w.sha);
+  assert.equal(p.byOp("gradenote").at(-1)?.query.capture, w.sha);
   const note = (await w.ann.read("gradenote", { query: { capture: w.sha } })).note;
   assert.ok(section(p, "screen.document.gradenote.head", { letter: "B" }).textContent.includes(note), "the owner's own note, drawn whole");
 });
@@ -272,7 +272,7 @@ test("R3 release and retire act on a selection of this document, made first, and
   await p.click(dlg.querySelector('[data-shell="confirm"]'));
   await p.settle();
   assert.deepEqual([p.byOp("retire")[0].query.handle, p.byOp("retire")[0].query.reason], [p.answers("select").at(-1).handle, "superseded"]);
-  assert.ok(p.root().textContent.includes(word("screen.document.retire.refused.cited", { questions: "" }).split("  ")[0].slice(0, 20)), "R123: the refusal is drawn beside the act in its own sentence, by key");
+  assert.ok(p.root().textContent.includes((word("screen.document.retire.refused.cited", { questions: "" }).split("  ")[0] ?? "").slice(0, 20)), "R123: the refusal is drawn beside the act in its own sentence, by key");
 });
 
 test("R3 controls: a release, a transcription and a claim with nothing written are refused by their words; no question to cite in, no cite", async () => {
@@ -306,7 +306,7 @@ test("R15 R92 R118 Watch for changes sends monitorset with its frequency and Che
 
 test("R8 the question a passage is cited in, and an unread page, are choices among record data", async () => {
   const p = await open(at, { plane: { list: ok({ bundles: [{ bundle_id: Q, title: "screen.document.copy" }] }) } });
-  const opts = (id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
+  const opts = (/** @type {string} */ id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent]);
   assert.deepEqual(opts("document-cite-question"), [["", word("screen.document.cite.choose")], [Q, word("screen.document.cite.option", { question: "screen.document.copy", project: "Pothole repairs" })]],
     "R49 R118: none preselected, the choose option first; a title is drawn as data, never read as a key, with its project");
   assert.deepEqual(opts("document-unread-page"), [7, 8, 9].map((r) => [String(one(r)), String(one(r))]), "R78: the picker draws each unread page from one");

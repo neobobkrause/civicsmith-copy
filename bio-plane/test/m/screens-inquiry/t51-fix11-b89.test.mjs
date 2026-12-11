@@ -8,8 +8,10 @@ import { boot, ok } from "../interface-shell/harness.mjs";
 import { CONTRADICTION_SCREEN } from "../../../src/screens-inquiry/contradiction.mjs";
 import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { open, plane, main, press, actsIn, storeWorld, word, P, SHA, D, DOCUMENT_MD } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* ---- C-M2 ---- */
+/** @param {{ attestor: string, at: string, counts: boolean }[]} attestations */
 const TYPED = (attestations) => ok({ ok: true, transcriptions: [{ content_id: "c".repeat(64), transcriber: "rosa", at: "2026-10-05T09:00:00Z",
   extent: { kind: "pdf-page", page: 7 }, attestations }] });
 const docAt = "/app/document/" + D;
@@ -38,12 +40,11 @@ const stateB = async (n = 2) => {
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const legs = docs.map((target, i) => ({ target, role: "supports", grade: GRADES[i], grade_axis: "capture", grade_source: "capture" }));
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs, draw: true })).id;
-  const { door, session } = world.boot(ann);
-  const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id });
+  const p = await boot({ screens: SHELL_SCREENS, ...world.boot(ann), path: "/app/question/" + id });
   await p.settle();
-  p.question = id;
-  return p;
+  return { ...p, question: id };
 };
+/** @param {string} id */
 const tick = (p, id) => { p.doc.getElementById(id).checked = true; };
 const save = async (p) => { await press(p, "inquiryground", { reason: "my reading" }); return p.byOp("inquiryground").at(-1).body; };
 
@@ -62,6 +63,11 @@ test("R23 C-M5 a passage answered 'Yes, because of' another that is answered 'No
 /* ---- C-M13 ---- */
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), A_DOC = "INFO-2026-0011", B_DOC = "INFO-2026-0012";
+/**
+ * @param {string} id
+ * @param {string} title
+ * @returns {string}
+ */
 const docMd = (id, title) => DOCUMENT_MD.replace("INFO-2026-0004", id).replace(/title: ".*"/, `title: "${title}"`);
 const SIDE_A = { kind: "extent", content_id: "CNT-A", capture_sha: SHA, ref: "pdf-page:2", extent_kind: "pdf-page", text: "The rent adjustment takes effect on November 1, 2026.",
   source: { bundle: A_DOC, ref: "pdf-page:2" }, date: "2024-03-04", doctype: "amendment" };
@@ -72,7 +78,7 @@ const cand = (o = {}) => ({ candidate: CAND, key: "K4", why: "Two documents abou
   default_question: "Which date does the rent adjustment take effect?", ...o });
 const answer = (c) => ok({ ok: true, wrote: false, on: { candidate: CAND }, candidates: [c], empty: null });
 const IMAGES = { [A_DOC]: { "bundle.md": docMd(A_DOC, "Lease amendment, March 2024") }, [B_DOC]: { "bundle.md": docMd(B_DOC, "Rent notice, September 2026") } };
-const SERVED = [...SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
+const SERVED = [...SHELL_SCREENS.filter((s) => s.id !== "contradiction"), CONTRADICTION_SCREEN];
 const openLead = async (c) => {
   const p = await boot({ screens: SERVED, path: "/app/contradiction/" + CAND, plane: plane({ images: IMAGES, plane: {
     contradictioncandidates: answer(c), contradictionnotices: ok({ ok: true, notices: [] }) } }) });

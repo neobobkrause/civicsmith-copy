@@ -94,6 +94,7 @@ test("R30 (N631): a monitoring tick that carries data/dataset.json unchanged add
   const t = tick(p, r.bundleSha, { path: "data/dataset.json", text: DATASET });
   assert.equal(t.ok, true, JSON.stringify(t));
   const image = record.readImage(ID);
+  assert.ok(image, "the record holds the bundle's image");
   assert.equal(image["_history/data/dataset_k2.json"], DATASET, "the tick's pre-image snapshot holds the carried file");
   const g = await gate(image);
   assert.deepEqual(c201(g), []);
@@ -113,6 +114,7 @@ test("R30 (N631): a carried file held as a blob is compared by its stated digest
   const { r, data } = created(p, true);
   assert.equal(tick(p, r.bundleSha, data).ok, true);
   const image = record.readImage(ID);
+  assert.ok(image, "the record holds the bundle's image");
   assert.equal(typeof image["_history/data/dataset_k2.json"], "object", "the copy is a blob reference");
   assert.deepEqual(c201(await gate(image)), []);
 });
@@ -122,11 +124,14 @@ test("R30 (N631), R37: a copy the image does not hold is undetermined, said as a
   const { r } = created(p, false);
   assert.equal(tick(p, r.bundleSha, { path: "data/dataset.json", text: DATASET }).ok, true);
   const image = record.readImage(ID);
+  assert.ok(image, "the record holds the bundle's image");
   delete image["_history/data/dataset_k2.json"];
   const g = await gate(image);
   assert.deepEqual(c201(g), [], "no error-severity C-20.1 finding");
   const { recordChecks } = await import("../../../src/promotion/index.mjs");
-  const files = new Map(Object.entries(image).filter(([, v]) => typeof v === "string"));
+  /** @type {Map<string, string>} the image's inline files */
+  const files = new Map();
+  for (const [path, v] of Object.entries(image)) if (typeof v === "string") files.set(path, v);
   const warned = (await recordChecks({ folderName: ID, files, raw: image, sha256: async (v) => sha(v) }))
     .filter((f) => f.check === "C-20.1");
   assert.deepEqual(warned.map((f) => f.severity), ["warn"]);

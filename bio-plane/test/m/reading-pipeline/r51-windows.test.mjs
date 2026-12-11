@@ -7,9 +7,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { visibleTextOfHtml, visibleTextOfHtmlStream } from "../../../src/reading-pipeline/html.mjs";
 
+/**
+ * @param {string} s
+ * @param {number} w
+ * @returns {AsyncGenerator<string, void, undefined>}
+ */
 async function* windows(s, w) { for (let at = 0; at < s.length; at += w) yield s.slice(at, at + w); }
+/** @type {(s: string, w: number) => Promise<string>} */
 const streamed = (s, w) => visibleTextOfHtmlStream(windows(s, w));
 
+/** @type {{[name: string]: string}} */
 const SHAPES = {
   plain: "<!doctype html><html><head><title>T</title></head><body><main><p>First paragraph, with words.</p><p>Second &amp; third &#233; paragraph.</p></main></body></html>",
   nav: "<html><body><nav><a href='/a'>Home</a><nav><a>Nested</a></nav></nav><div role=\"navigation\"><a>Menu</a></div><article><p>The article text is here.</p></article><footer>Contact</footer></body></html>",
@@ -58,9 +65,11 @@ test("R51: the visible text of a page that arrives in windows of any size is the
 test("R51: every cut of a page into two windows, at every position, reads as the whole (the straddled token is the carry)", async () => {
   for (const name of ["plain", "nav", "comment", "commentEdge", "declaration", "scripts", "scriptEndWhitespace", "unclosedTag", "unclosedQuote", "strayLt", "entities", "head", "headUnclosed",
                       "headCandidateFails", "headWordBoundary", "headAtEnd", "headCommentOpen", "cdataEdge", "unclosedScript", "textEndsLt"]) {
-    const page = SHAPES[name], whole = visibleTextOfHtml(page);
+    const page = SHAPES[name];
+    assert.ok(page !== undefined);
+    const whole = visibleTextOfHtml(page);
     for (let cut = 0; cut <= page.length; cut++) {
-      async function* two() { yield page.slice(0, cut); yield page.slice(cut); }
+      const two = async function* () { yield page.slice(0, cut); yield page.slice(cut); };
       assert.equal(await visibleTextOfHtmlStream(two()), whole, `${name}, cut at ${cut}`);
     }
   }
@@ -71,6 +80,7 @@ test("R51: pseudo-random pages of markup read in windows as they read whole: 400
     "<script>", "</script>", "<style>", "</style>", "<head>", "</head>", "<title>", "</title>", "<nav>", "</nav>", "<main>", "</main>", "<table>", "<tr>", "<td>", "</td>", "</tr>", "</table>",
     "<ul>", "<li>", "</li>", "</ul>", "&amp;", "&#233;", "{1}", "<", ">", "\"", "'", "<br/>", "<img src=x>", " ", "\n\n", "<header>", "</header>", "<footer>", "</footer>", "<div role=\"dialog\">", "<span id=share>"];
   let seed = 12345;
+  /** @param {number} n */
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
   for (let t = 0; t < 400; t++) {
     let page = "";

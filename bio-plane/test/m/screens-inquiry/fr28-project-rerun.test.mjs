@@ -20,7 +20,9 @@ const WITHDRAWN = (await rerunPairAnswer({ withdraw: true })).answer;
 const NOT_OWN = (await rerunPairAnswer({ own: "INQ-2026-9999-none" })).answer;
 const IMPORT = "a".repeat(64);
 const F1 = "INQ-2026-0004-port-paid-less", F2 = "INQ-2026-0005-council-not-told";
+/** @param {string} f a source finding's id */
 const ref = (f) => importedFindingRef(IMPORT, f);
+/** @param {string} c the capture grade @param {string} k the connection grade */
 const PAIR = (c, k) => ({ capture: { state: "graded", grade: c }, connection: { state: "graded", grade: k } });
 const TITLE_Q = "Is the city repairing reported potholes within seven days?", TITLE_Q2 = "Does closed mean repaired?";
 /* case-import R31's answer: per declared rerun, per source finding in the edition's order, with the lens difference once */
@@ -33,6 +35,7 @@ const RERUN = (over = {}, run = {}) => ({ ok: true, project: P, limit: "A re-che
       only_own: [{ kind: "inference", subject: "the City Administrator", text: "A late reply is not read as a refusal." }], shared: 2 },
     pairing_history: [], ...run }], ...over });
 const compare = (p) => main(p).querySelector('[data-rerun="compare"]');
+/** @param {string} finding */
 const rowOf = (p, finding) => compare(p).querySelector(`[data-source-finding="${finding}"]`);
 const tab = async (p) => { await press(p, "rerunread"); return compare(p); };
 

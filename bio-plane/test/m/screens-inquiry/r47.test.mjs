@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot, ok } from "../interface-shell/harness.mjs";
 import { storeWorld, WORLD_FOUNDER_HANDLE, main, actsIn, button, says, section, word, BASIS, SCREENS } from "./fixtures.mjs";
+import { SHELL_SCREENS } from "./shell.mjs";
 
 /* the real world (store-assembly's store with the real door; the state is made by real acts, K5054): the team's Claude account is set up by its administrator's acts, a project and a
    question of ann's (with `n` documents it rests on) are made by hers, and the page is read over the world's door, `plane` scripting only the ops it names */
@@ -13,13 +14,13 @@ const stateWorld = async ({ n = 0 } = {}) => {
   const admin = await world.signIn(WORLD_FOUNDER_HANDLE);
   const ann = await world.signIn("ann", OWN);
   const project = await world.recipes.project(ann, "Pothole repairs");
+  /** @type {string[]} */
   const docs = [];
   for (let i = 0; i < n; i++) docs.push((await world.recipes.hold(ann, "Passage " + (i + 1), "The Director shall repair each reported pothole, part " + (i + 1) + ".", project)).bundle);
   const id = (await world.recipes.question(ann, project, { title: "Seven days", text: "Do crews repair each pothole within seven days?", legs: docs.map((target) => ({ target, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" })), draw: true })).id;
   await world.recipes.assistant(admin, { readers: [ann] });
   const page = async (o = {}, who = ann) => {
-    const { door, session } = world.boot(who);
-    const p = await boot({ screens: SCREENS, door, session, path: "/app/question/" + id, ...o });
+    const p = await boot({ screens: SHELL_SCREENS, ...world.boot(who), path: "/app/question/" + id, ...o });
     await p.settle();
     return p;
   };
@@ -29,9 +30,10 @@ const stateWorld = async ({ n = 0 } = {}) => {
 let runs = 0;
 const openRun = async (w, { who = w.ann, run = "RUN-" + String(++runs).padStart(4, "0") + "d".repeat(12) } = {}) => {
   await who.act("airunopen", { body: { run, contextType: "inquiry", contextId: w.id, skillVersion: "investigative-session@1", principalClaude: `member:${who.member}`, mode: "check" } });
-  return { run, tick: () => who.act("airuntick", { body: { run } }), end: (bound) => who.act("airunclose", { body: { run, bound } }) };
+  return { run, tick: () => who.act("airuntick", { body: { run } }), end: (/** @type {string} */ bound) => who.act("airunclose", { body: { run, bound } }) };
 };
-/** a member besides ann, joined to her project, who can then open a run of her own over the question */
+/** a member besides ann, joined to her project, who can then open a run of her own over the question
+ *  @param {string} handle */
 const joined = async (w, handle) => {
   const other = await w.world.signIn(handle, OWN);
   await w.ann.act("projectinvite", { query: { projectId: w.project, handle }, body: {} });
@@ -118,8 +120,8 @@ const panel = (p) => p.root().querySelector(".cs-dock");
 test("R48 two ended runs draw the later's ending, not \"No run yet\"; the ask is offered", async () => {
   const w = await stateWorld({ n: 1 });
   await (await openRun(w)).end("cancelled");
-  /* a run is stamped to the second by the wall clock, which the world does not move: the later run waits a second */
-  await new Promise((r) => setTimeout(r, 1100));
+  /* a run is stamped to the second on the store's clock (ai-runs: env.BIO_NOW_MS), so the world's clock is moved a second for the later run */
+  await w.world.tick(1100);
   await (await openRun(w)).end("wallclock");
   const p = await dock(w);
   assert.ok(says(panel(p), "screen.assistant.run.ended", { why: word("ai.run.ending.wallclock") }));

@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6157,
+      "bytes": 6847,
       "header": null,
-      "lines": 57,
+      "lines": 63,
       "last_section": null,
       "homes": [
         {
@@ -410,6 +410,36 @@
           "subject": "ai-runs counts usage on the store's clock —",
           "line": 57,
           "key": "process/decisions/arch.md§ai runs counts usage on the store s"
+        },
+        {
+          "subject": "reading-pipeline's memory test samples what is held —",
+          "line": 58,
+          "key": "process/decisions/arch.md§reading pipeline s memory test samples what is"
+        },
+        {
+          "subject": "journey-check's conversion corrections — arch/journey-check-s-conversion-corrections.md",
+          "line": 59,
+          "key": "process/decisions/arch.md§journey check s conversion corrections arch journey check"
+        },
+        {
+          "subject": "Plane's time-measuring tests, and where its conversion stands",
+          "line": 60,
+          "key": "process/decisions/arch.md§plane s time measuring tests and where its"
+        },
+        {
+          "subject": "The door's arms and the store's answer —",
+          "line": 61,
+          "key": "process/decisions/arch.md§the door s arms and the store s"
+        },
+        {
+          "subject": "A converted user follows what its providers now",
+          "line": 62,
+          "key": "process/decisions/arch.md§a converted user follows what its providers now"
+        },
+        {
+          "subject": "Other modules read setup-words' files through its readers",
+          "line": 63,
+          "key": "process/decisions/arch.md§other modules read setup words files through its"
         }
       ]
     },
@@ -426,6 +456,22 @@
           "subject": "A conversion leaves unstated what a provider cannot yet take",
           "line": 1,
           "key": "A conversion leaves unstated what a provider cannot yet take"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-converted-user-follows-what-its-providers-now-state.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2051,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A converted user follows what its providers now state",
+          "line": 1,
+          "key": "A converted user follows what its providers now state"
         }
       ]
     },
@@ -465,7 +511,7 @@
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1367,
+      "bytes": 2522,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -702,6 +748,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/journey-check-s-conversion-corrections.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1552,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "journey-check's conversion corrections",
+          "line": 1,
+          "key": "journey-check's conversion corrections"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/language-facilities-the-tool-leaves-unclassified.md",
       "group": "record-arch",
       "kind": "subject",
@@ -766,6 +828,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/other-modules-read-setup-words-files-through-its-readers.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2485,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Other modules read setup-words' files through its readers",
+          "line": 1,
+          "key": "Other modules read setup-words' files through its readers"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/plane-s-tests-go-to-the-modules-they-prove.md",
       "group": "record-arch",
       "kind": "subject",
@@ -778,6 +856,22 @@
           "subject": "Plane's tests go to the modules they prove",
           "line": 1,
           "key": "Plane's tests go to the modules they prove"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/plane-s-time-measuring-tests-and-where-its-conversion-stands.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 4260,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Plane's time-measuring tests, and where its conversion stands",
+          "line": 1,
+          "key": "Plane's time-measuring tests, and where its conversion stands"
         }
       ]
     },
@@ -810,6 +904,22 @@
           "subject": "Reaches upward by path, and the test runners",
           "line": 1,
           "key": "Reaches upward by path, and the test runners"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/reading-pipeline-s-memory-test-samples-what-is-held.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1259,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "reading-pipeline's memory test samples what is held",
+          "line": 1,
+          "key": "reading-pipeline's memory test samples what is held"
         }
       ]
     },
@@ -986,6 +1096,22 @@
           "subject": "The Document screen's names section and its \"Find the people\" act",
           "line": 1,
           "key": "The Document screen's names section and its \"Find the people\" act"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-door-s-arms-and-the-store-s-answer.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2007,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The door's arms and the store's answer",
+          "line": 1,
+          "key": "The door's arms and the store's answer"
         }
       ]
     },
@@ -1265,9 +1391,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2889,
+      "bytes": 3196,
       "header": null,
-      "lines": 31,
+      "lines": 34,
       "last_section": null,
       "homes": [
         {
@@ -1409,6 +1535,21 @@
           "subject": "Model and effort — owner/model-and-effort.md",
           "line": 31,
           "key": "process/decisions/owner.md§model and effort owner model and effort md"
+        },
+        {
+          "subject": "Plane and journey-check wait for the test move",
+          "line": 32,
+          "key": "process/decisions/owner.md§plane and journey check wait for the test"
+        },
+        {
+          "subject": "screens-action waits for the fixes purpose — owner/screens-action-waits-for-the-fixes-purpose.md",
+          "line": 33,
+          "key": "process/decisions/owner.md§screens action waits for the fixes purpose owner"
+        },
+        {
+          "subject": "The build texts for tonight's five fixes —",
+          "line": 34,
+          "key": "process/decisions/owner.md§the build texts for tonight s five fixes"
         }
       ]
     },
@@ -1624,9 +1765,9 @@
       "path": "process/decisions/owner/model-and-effort.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 1007,
+      "bytes": 1211,
       "header": null,
-      "lines": 4,
+      "lines": 5,
       "last_section": null,
       "homes": [
         {
@@ -1653,12 +1794,28 @@
       ]
     },
     {
+      "path": "process/decisions/owner/plane-and-journey-check-wait-for-the-test-move.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 2495,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Plane and journey-check wait for the test move",
+          "line": 1,
+          "key": "Plane and journey-check wait for the test move"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 15709,
+      "bytes": 16618,
       "header": null,
-      "lines": 52,
+      "lines": 56,
       "last_section": null,
       "homes": [
         {
@@ -1717,12 +1874,28 @@
       ]
     },
     {
+      "path": "process/decisions/owner/screens-action-waits-for-the-fixes-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1603,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "screens-action waits for the fixes purpose",
+          "line": 1,
+          "key": "screens-action waits for the fixes purpose"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 8228,
+      "bytes": 9355,
       "header": null,
-      "lines": 32,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -1745,6 +1918,22 @@
           "subject": "Stopping for an account switch",
           "line": 1,
           "key": "Stopping for an account switch"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-build-texts-for-tonight-s-five-fixes.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 574,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The build texts for tonight's five fixes",
+          "line": 1,
+          "key": "The build texts for tonight's five fixes"
         }
       ]
     },
@@ -1816,9 +2005,9 @@
       "path": "process/decisions/owner/the-purposes-after-converting-every-module.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 2153,
+      "bytes": 5303,
       "header": null,
-      "lines": 6,
+      "lines": 9,
       "last_section": null,
       "homes": [
         {

@@ -16,6 +16,16 @@ import { Miniflare } from "miniflare";
 import { csvText } from "./g48-cases.mjs";
 import { synthPdf } from "./bigpdf.mjs";
 import { plainText, minutesText } from "./r7-texts.mjs";
+/**
+ * @typedef {object} TickReply what `r7-contention-entry.mjs`'s `/tick` answers (R2: this module's own test entry's JSON answer)
+ * @property {number} served the bytes the store handed out for the tick
+ * @property {boolean | null} more
+ * @property {string | null} cursor
+ * @property {string | null} failure
+ * @property {{code: string, why: string} | null} refused
+ */
+/** @typedef {{ok: boolean, bytes: number}} PutReply what `r7-contention-entry.mjs`'s `/put` answers (R2: this module's own test entry's JSON answer) */
+/** @typedef {{waits: number[], controlMax: number, slow: number}} Measured the waits while the ticks ran, the control's longest, and the machine's slowness */
 
 const ENTRY = fileURLToPath(new URL("./r7-contention-entry.mjs", import.meta.url));
 const mf = new Miniflare({
@@ -31,30 +41,52 @@ const BAR_MS = 500, BURST = 12;
    stretch of work takes longer by the factor the control shows, and on a quiet one `slow` is 1 and the bar is 500 ms as before. Both are printed. */
 const SPIN_QUIET_MS = 430;
 const spin = async () => { const t = performance.now(); await (await mf.dispatchFetch("http://x/spin")).json(); return performance.now() - t; };
-const spins = async (n) => { const a = []; for (let i = 0; i < n; i++) a.push(await spin()); return Math.max(...a); };
+/** @type {(n: number) => Promise<number>} */
+const spins = async (n) => {
+  /** @type {number[]} */
+  const a = [];
+  for (let i = 0; i < n; i++) a.push(await spin()); return Math.max(...a);
+};
+/** @type {(m: Measured) => number} */
 const barOf = (m) => BAR_MS * m.slow;
-const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
+/** @type {(a: number[], q: number) => number} */
+const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); const v = s[Math.min(s.length - 1, Math.floor(q * s.length))]; assert.ok(v !== undefined); return v; };
 const cheap = async () => { const t = performance.now(); const r = await mf.dispatchFetch("http://x/cheap"); await r.json(); return performance.now() - t; };
 
+/**
+ * @param {string} label
+ * @param {string} kind
+ * @param {Uint8Array} bytes
+ * @returns {Promise<Measured>}
+ */
 async function measure(label, kind, bytes) {
   const sha = createHash("sha256").update(bytes).digest("hex");
   const put = await mf.dispatchFetch(`http://x/put?sha=${sha}`, { method: "POST", body: bytes });
-  assert.equal((await put.json()).ok, true);
+  assert.equal(/** @type {PutReply} the entry's own JSON answer (R2: this module's own channel) */ (await put.json()).ok, true);
   await cheap();
   await spin();
   const spinBefore = await spins(3);
+  /** @type {number[]} */
   const idle = []; for (let i = 0; i < 4; i++) idle.push(...await Promise.all(Array.from({ length: BURST }, cheap)));
   /* the control: the wait of the same twelve cheap reads while the bucket stand-in alone reads the whole object (no read of this module's) */
+  /** @type {number[]} */
   const ctl = [];
   { let d = false; const g = (async () => { for (let i = 0; i < 3; i++) await (await mf.dispatchFetch(`http://x/rawget?sha=${sha}`)).json(); d = true; })();
-    while (!d) { ctl.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((r) => setTimeout(r, 5)); } await g; }
+    while (!d) { ctl.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((/** @type {(value: void) => void} */ r) => setTimeout(r, 5)); } await g; }
   console.log(`# G82 L control ${label}: while the bucket stand-in alone reads the whole object three times: cheap read p95 ${pct(ctl, .95).toFixed(0)} max ${Math.max(...ctl).toFixed(0)} ms`);
-  const waits = [], ticks = [], store = [];
-  let cursor = "", done = false;
+  /** @type {number[]} */
+  const waits = [];
+  /** @type {number[]} */
+  const ticks = [];
+  /** @type {number[]} */
+  const store = [];
+  /** @type {string | null} */
+  let cursor = "";
+  let done = false;
   const reader = (async () => {
     for (let n = 0; n < 2000 && !done; n++) {
       const t = performance.now();
-      const r = await (await mf.dispatchFetch(`http://x/tick?sha=${sha}&bytes=${bytes.length}&kind=${kind}&cursor=${encodeURIComponent(cursor)}`)).json();
+      const r = /** @type {TickReply} the entry's own JSON answer (R2: this module's own channel) */ (await (await mf.dispatchFetch(`http://x/tick?sha=${sha}&bytes=${bytes.length}&kind=${kind}&cursor=${encodeURIComponent(String(cursor))}`)).json());
       ticks.push(performance.now() - t); store.push(r.served);
       assert.equal(r.failure, null, JSON.stringify(r));
       assert.equal(r.refused, null, JSON.stringify(r));
@@ -63,11 +95,12 @@ async function measure(label, kind, bytes) {
     }
     done = true;
   })();
-  while (!done) { waits.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((r) => setTimeout(r, 10)); }
+  while (!done) { waits.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((/** @type {(value: void) => void} */ r) => setTimeout(r, 10)); }
   await reader;
   const slow = Math.max(1, Math.max(spinBefore, await spins(3)) / SPIN_QUIET_MS);
   console.log(`# G82 L ${label} machine: the control spin (a fixed stretch, ${SPIN_QUIET_MS} ms quiet) took at most ${(slow * SPIN_QUIET_MS).toFixed(0)} ms: slow x${slow.toFixed(2)}, the bar ${(BAR_MS * slow).toFixed(0)} ms`);
-  console.log(`# G82 L ${label} (${(bytes.length / 1048576).toFixed(1)} MiB, ${ticks.length} ticks): cheap read idle p95 ${pct(idle, .95).toFixed(0)} ms; while the ticks run p50 ${pct(waits, .5).toFixed(0)} p95 ${pct(waits, .95).toFixed(0)} max ${Math.max(...waits).toFixed(0)} ms (n=${waits.length}); ticks: first ${ticks[0].toFixed(0)} ms (store ${(store[0] / 1048576).toFixed(1)} MiB), the rest at most ${Math.max(...ticks.slice(1)).toFixed(0)} ms (store at most ${(Math.max(...store.slice(1)) / 1048576).toFixed(1)} MiB)`);
+  assert.ok(ticks[0] !== undefined);
+  console.log(`# G82 L ${label} (${(bytes.length / 1048576).toFixed(1)} MiB, ${ticks.length} ticks): cheap read idle p95 ${pct(idle, .95).toFixed(0)} ms; while the ticks run p50 ${pct(waits, .5).toFixed(0)} p95 ${pct(waits, .95).toFixed(0)} max ${Math.max(...waits).toFixed(0)} ms (n=${waits.length}); ticks: first ${ticks[0].toFixed(0)} ms (store ${(Number(store[0]) / 1048576).toFixed(1)} MiB), the rest at most ${Math.max(...ticks.slice(1)).toFixed(0)} ms (store at most ${(Math.max(...store.slice(1)) / 1048576).toFixed(1)} MiB)`);
   return { waits, controlMax: Math.max(...ctl), slow };
 }
 
@@ -82,6 +115,7 @@ test("G82 L: the 17 MiB CSV (csv-reader's stated bound)", { timeout: 600_000 }, 
 /* G88 (fix round 7; R42): the longest wait, not only the p95, is asserted for a 12 MB text: the longest wait less the control's (the bucket stand-in's own
    copy of the object, printed above as the control) under the bar. Missed before because the test asserted the p95 and printed the longest: one
    second-long stretch among hundreds of samples barely moves the p95. */
+/** @type {(label: string, m: Measured) => void} */
 const assertLongest = (label, { waits, controlMax, slow }) => {
   const max = Math.max(...waits);
   console.log(`# G88 L ${label}: longest cheap-read wait ${max.toFixed(0)} ms, control (rawget) max ${controlMax.toFixed(0)} ms, difference ${(max - controlMax).toFixed(0)} ms (bar ${(BAR_MS * slow).toFixed(0)})`);

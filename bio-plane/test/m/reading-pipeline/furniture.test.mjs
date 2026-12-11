@@ -6,13 +6,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fresh, hold, doc } from "./fixture.mjs";
+/** @import { ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
 
+/**
+ * @param {string} body
+ * @param {string} [locator]
+ * @returns {Promise<ReadAnswer>}
+ */
 const readAs = async (body, locator = "https://a.example/x") => {
-  const w = fresh(), d = await hold(w.evidence, body);
+  const w = fresh();
+  assert.ok(w.evidence);
+  const d = await hold(w.evidence, body);
   return w.read(doc({ digest: d, bytes: Buffer.byteLength(body), ct: "text/html", format: "html", fromText: true, locator }));
 };
+/** @type {(markup: string) => Promise<string[]>} */
 const words = async (markup) => ((await readAs(markup)).text_units || []).map((u) => u.text);
+/** @type {(name: string) => string} */
 const saved = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+/** @type {(inner: string) => string} */
 const around = (inner) => `<!DOCTYPE html><html><head><title>Site</title></head><body><main><h1>Notice 2026-118</h1>
 <p>The council adopted the shelter repair standard on 3 March 2025.</p>${inner}<p>Repairs follow within 30 days.</p></main></body></html>`;
 const NOTICE = ["Notice 2026-118", "The council adopted the shelter repair standard on 3 March 2025.", "Repairs follow within 30 days."];
@@ -106,36 +117,52 @@ test("R32 (T51 fix round 3, C19; K4356) (control): a page with none of this furn
 test("R32 (T51 fix round 3, C19; K4356) (control): the reader still gets the whole decoded text, so the counts and the provenance are those of the whole page, furniture included", async () => {
   const page = around('<div class="usa-banner"><p>Official websites use .gov</p></div>');
   const out = await readAs(page);
+  assert.ok(out.reading);
   assert.equal(out.reading.text_chars, page.length);
-  assert.ok(out.reading.words_total >= out.reading.words_read, "the counts speak of the units drawn");
+  assert.ok(Number(out.reading.words_total) >= Number(out.reading.words_read), "the counts speak of the units drawn");
+  assert.ok(out.text_units);
   assert.deepEqual(out.text_units.map((u) => u.text), NOTICE);
 });
 
-const FIXTURES = [
-  ["nps.gov", "nps-gov-yose-index.htm", ["Official websites use .gov", "Secure .gov websites use HTTPS", "Exiting nps.gov", "Cancel"],
-    ["What is there to do in Yosemite? A lot!", "Camping is extremely popular in Yosemite", "Wilderness permits are required for all overnight hikes"]],
-  ["justice.gov", "justice-gov-home.html", ["Official websites use .gov", "Secure .gov websites use HTTPS"],
-    ["Our Mission", "Our Values", "By the Numbers"]],
-  ["acgov.org", "acgov-org-home.html", ["Translate", "Cancel", "Close", "Skip to"],
-    ["Digital Counties Award Winner", "Vision 2036", "ACGOV Cares"]],
-];
-for (const [site, file, furniture, content] of FIXTURES)
-  test(`R32 (T51 fix round 3, C19; K4194, K4356): the saved ${site} page yields units without the walker's furniture (${furniture.join(", ")}) and still yields its content; the same page read twice gives the same units`, async () => {
-    const page = saved(file);
-    for (const f of furniture) assert.ok(page.includes(f), `the saved page holds ${f}`);
-    const out = await readAs(page), a = out.text_units.map((u) => u.text);
-    for (const f of furniture) assert.ok(!a.some((t) => t.includes(f)), `no unit holds ${f}`);
-    for (const c of content) assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
-    assert.deepEqual(a, (await readAs(page)).text_units.map((u) => u.text));
-    assert.deepEqual(out.text_units.map((u) => u.seq), a.map((_, i) => i), "seq and para count the passages kept, from 0");
-    assert.deepEqual(out.text_units.map((u) => u.extent.para), a.map((_, i) => i));
-  });
+/* The case for each saved page: its file, the walker's furniture it holds, and content it still yields. */
+/**
+ * @param {string} file
+ * @param {string[]} furniture
+ * @param {string[]} content
+ * @returns {() => Promise<void>}
+ */
+const savedPageCase = (file, furniture, content) => async () => {
+  const page = saved(file);
+  for (const f of furniture) assert.ok(page.includes(f), `the saved page holds ${f}`);
+  const out = await readAs(page);
+  assert.ok(out.text_units);
+  const a = out.text_units.map((u) => u.text);
+  for (const f of furniture) assert.ok(!a.some((t) => t.includes(f)), `no unit holds ${f}`);
+  for (const c of content) assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
+  const again = await readAs(page);
+  assert.ok(again.text_units);
+  assert.deepEqual(a, again.text_units.map((u) => u.text));
+  assert.deepEqual(out.text_units.map((u) => u.seq), a.map((_, i) => i), "seq and para count the passages kept, from 0");
+  assert.deepEqual(out.text_units.map((u) => u.extent.para), a.map((_, i) => i));
+};
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved nps.gov page yields units without the walker's furniture (Official websites use .gov, Secure .gov websites use HTTPS, Exiting nps.gov, Cancel) and still yields its content; the same page read twice gives the same units",
+  savedPageCase("nps-gov-yose-index.htm", ["Official websites use .gov", "Secure .gov websites use HTTPS", "Exiting nps.gov", "Cancel"],
+    ["What is there to do in Yosemite? A lot!", "Camping is extremely popular in Yosemite", "Wilderness permits are required for all overnight hikes"]));
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved justice.gov page yields units without the walker's furniture (Official websites use .gov, Secure .gov websites use HTTPS) and still yields its content; the same page read twice gives the same units",
+  savedPageCase("justice-gov-home.html", ["Official websites use .gov", "Secure .gov websites use HTTPS"],
+    ["Our Mission", "Our Values", "By the Numbers"]));
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved acgov.org page yields units without the walker's furniture (Translate, Cancel, Close, Skip to) and still yields its content; the same page read twice gives the same units",
+  savedPageCase("acgov-org-home.html", ["Translate", "Cancel", "Close", "Skip to"],
+    ["Digital Counties Award Winner", "Vision 2036", "ACGOV Cares"]));
 
 test("R32 (T51 fix round 3, C19; K4194, K4303): a passage already cited keeps resolving to the same words: a page with none of the new furniture reads unit for unit as it did, and the furniture's removal leaves the page's other units in their order", async () => {
   const old = [["Notice 2026-118", 0], ["The council adopted the shelter repair standard on 3 March 2025.", 1], ["Repairs follow within 30 days.", 2]];
-  const plain = (await readAs(around(""))).text_units.map((u) => [u.text, u.extent.para]);
+  const plainRead = await readAs(around(""));
+  assert.ok(plainRead.text_units);
+  const plain = plainRead.text_units.map((u) => [u.text, u.extent.para]);
   assert.deepEqual(plain, old);
   const furnished = (await readAs(around('<div class="cookie-banner"><p>Cookies.</p></div><dialog><p>Dialog.</p></dialog>'))).text_units;
+  assert.ok(furnished);
   assert.deepEqual(furnished.map((u) => u.text), old.map(([t]) => t), "the units are those of the page read without the furniture");
   assert.deepEqual(furnished, (await readAs(around(""))).text_units);
 });
@@ -143,27 +170,45 @@ test("R32 (T51 fix round 3, C19; K4194, K4303): a passage already cited keeps re
 test("R34 C25 (T51 fix round 3; the walker's page): a captured page whose address names a file (index.htm) reads its own <title>, else its first heading, never the file name; a page with neither carries none; the passages and extents are identical with and without the title", async () => {
   const at = "https://www.nps.gov/yose/index.htm";
   const titled = await readAs(saved("nps-gov-yose-index.htm"), at);
+  assert.ok(titled.reading);
   assert.equal(titled.reading.title, "Yosemite National Park (U.S. National Park Service)");
   const body = "<p>Housing words one.</p><p>Housing words two.</p>";
   const withTitle = await readAs(`<html><head><title>Notice 2026-118</title></head><body>${body}</body></html>`, "https://a.example/docs/index.htm");
   const withHeading = await readAs(`<html><body><h1>Notice 2026-118</h1>${body}</body></html>`, "https://a.example/docs/index.html");
   const neither = await readAs(`<html><body>${body}</body></html>`, "https://a.example/docs/index.htm");
+  assert.ok(withTitle.reading);
   assert.equal(withTitle.reading.title, "Notice 2026-118");
+  assert.ok(withHeading.reading);
   assert.equal(withHeading.reading.title, "Notice 2026-118");
+  assert.ok(neither.reading);
   assert.equal(neither.reading.title, null);
   assert.ok(Object.prototype.hasOwnProperty.call(neither.reading, "title"), "the key is present and null");
-  const strip = (u) => u.text_units.filter((x) => x.text !== "Notice 2026-118").map((x) => x.text);
+  /** @param {ReadAnswer} u @returns {string[]} */
+  const strip = (u) => {
+    assert.ok(u.text_units);
+    return u.text_units.filter((x) => x.text !== "Notice 2026-118").map((x) => x.text);
+  };
   assert.deepEqual(strip(withTitle), strip(neither));
+  assert.ok(neither.text_units);
   assert.deepEqual(neither.text_units.map((u) => u.text), strip(neither));
+  assert.ok(withTitle.text_units);
+  assert.ok(neither.text_units);
   assert.deepEqual(withTitle.text_units.map((u) => u.extent), neither.text_units.map((u) => u.extent));
 });
 
 test("R34 (K4363): a PDF reads the Title its structure reader states beside its text (the /Info Title), cleaned as a title; one with none, a blank one or a non-string reads null", async () => {
   const { withEntry, i2 } = await import("./fixture.mjs");
   const w = fresh();
+  /** @param {unknown} metadata */
   const run = (metadata) => withEntry({ format: "pdf", structure: async () => ({ ok: true, pages: 1, notes: [], text: i2([{ page: 0, text: "alpha words" }]),
       ...(metadata === undefined ? {} : { metadata }) }) },
-    async () => { const d = await hold(w.evidence, `%PDF-1.7 ${Math.random()}`); return (await w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))).reading; });
+    async () => {
+      assert.ok(w.evidence);
+      const d = await hold(w.evidence, `%PDF-1.7 ${Math.random()}`);
+      const reading = (await w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))).reading;
+      assert.ok(reading);
+      return reading;
+    });
   assert.equal((await run({ title: "  Notice\n 2026-118 ", source: "/Info" })).title, "Notice 2026-118");
   assert.equal((await run({ source: "/Info" })).title, null);
   assert.equal((await run({ title: "   " })).title, null);
@@ -176,10 +221,13 @@ test("R34 (K4363): a PDF reads the Title its structure reader states beside its 
 
 /* R32 (fix round 4, C19; K4429; RC-R11): furniture by name, over the walker's page (nps.gov's Grand Canyon, saved as served). */
 const grca = () => saved("nps-gov-grca-index.htm");
+/** @type {(inner: string) => string} */
 const withMain = (inner) => `<html><body><main><h1>Notice 2026-118</h1><p>The council adopted the shelter repair standard on 3 March 2025.</p>${inner}</main></body></html>`;
 
 test("R32 (fix round 4, C19; K4429): the saved nps.gov Grand Canyon page yields no unit for 'Explore Grand Canyon', 'Park footer', 'Contact Info', 'Mailing Address:' or 'Search', its body passages are unchanged, and two readings are identical", async () => {
-  const page = grca(), out = await readAs(page), a = out.text_units.map((u) => u.text);
+  const page = grca(), out = await readAs(page);
+  assert.ok(out.text_units);
+  const a = out.text_units.map((u) => u.text);
   for (const f of ["Explore Grand Canyon", "Park footer", "Contact Info", "Mailing Address:", "Search"]) {
     assert.ok(page.includes(f), `the saved page holds ${f}`);
     assert.ok(!a.includes(f), `no unit is ${f}`);
@@ -187,7 +235,9 @@ test("R32 (fix round 4, C19; K4429): the saved nps.gov Grand Canyon page yields 
   assert.ok(!a.some((t) => t.includes("Explore subjects")), "the subject gallery goes");
   for (const c of ["What pass should you pick?", "Know before you go!", "A special use permit is required for certain filming"])
     assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
-  assert.deepEqual(a, (await readAs(page)).text_units.map((u) => u.text));
+  const again = await readAs(page);
+  assert.ok(again.text_units);
+  assert.deepEqual(a, again.text_units.map((u) => u.text));
   assert.deepEqual(out.text_units.map((u) => u.extent.para), a.map((_, i) => i));
 });
 

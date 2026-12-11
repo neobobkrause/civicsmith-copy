@@ -12,11 +12,16 @@ process.env.TZ = "UTC";
 const docAt = "/app/document/" + D;
 const questionAt = "/app/question/" + Q;
 const text = (el) => String(el && el.textContent || "");
+/** @param {string} path */
 async function openWith(path, o = {}) {
   const p = await boot({ screens: SCREENS, plane: plane(o), path, ...(o.boot || {}) });
   await p.settle();
   return p;
 }
+/**
+ * @param {string} id
+ * @param {string} value
+ */
 async function choose(p, id, value) {
   const el = p.doc.getElementById(id);
   el.value = value;
@@ -25,10 +30,19 @@ async function choose(p, id, value) {
 }
 
 /* a reading of three pages, two pdf pages of text on each, as `op=reading` answers it past its byte bound: the first page holds `next`, the last none */
+/**
+ * @param {number} page
+ * @param {string} words
+ */
 const unit = (page, words) => ({ seq: page + 1, extent: { kind: "pdf-page", page }, reference: "u" + page, truncated: false, text: words });
+/** @param {number} page */
 const WORDS = (page) => `Words of page ${page + 1} of the long volume.`;
 const CITED_WORDS = "The cited passage sits on the sixth page of the volume.";
 const FLAG_WORDS = "The flagged passage sits on the fifth page of the volume.";
+/**
+ * @param {string} sha
+ * @param {(p: number) => string} [text] the words of each page
+ */
 const pages = (sha, text = (p) => (p === 5 ? CITED_WORDS : p === 4 ? FLAG_WORDS : WORDS(p))) => {
   const all = [0, 1, 2, 3, 4, 5].map((n) => unit(n, text(n)));
   return [all.slice(0, 2), all.slice(2, 4), all.slice(4, 6)].map((units, i, a) => ({ ok: true, found: true, capture_sha: sha, bundle_id: D, content_type: "application/pdf", reader_found: true,
@@ -43,9 +57,12 @@ const readingOf = (byCapture) => (r) => {
 };
 /* no reading shown, so a leg's words are the passage's own, read from the cited document's reading (the reading shown would state them itself) */
 const noReadings = ok({ ok: true, inquiry: Q, versions: [] });
+/** @param {string} sha */
 const readsOf = (p, sha) => p.byOp("reading").filter((r) => r.query.sha256 === sha);
 /* the question rests on the document at page index 5 (drawn "Page 6") */
+/** @param {number} page */
 const legAt = (page) => [{ target: D, role: "supports", grade: "B", extent_kind: "pdf-page", extent_page: page }];
+/** @param {number} page */
 const withLeg = (page) => ({ images: { [Q]: { "bundle.md": inquiryMd(P, INQUIRY_REFS, { legs: legAt(page) }) } } });
 
 test("R3 R96 G38 the words a question's leg cites on the third page of a long reading are drawn on the document page (its 'Your citations, leg by leg' row); control: a cited unit on the first page makes one read, and a unit the reading does not hold ends at the last page", async () => {
@@ -79,7 +96,10 @@ test("R2 R34 R96 G38 the words a leg cites on the third page of a long reading a
 
 /* a contradiction flag: a passage of this reading beside a passage of another document, each chosen among the passages the readings hold */
 const OTHER = "INFO-2026-0011", OTHER_SHA = "5".repeat(64);
-/** choose the other document in the R137 picker (one radio of the fold `kind`, not one of its page controls) */
+/** choose the other document in the R137 picker (one radio of the fold `kind`, not one of its page controls)
+ * @param {string} kind
+ * @param {string} value
+ */
 async function pickDoc(p, kind, value) {
   const picker = main(p).querySelector(`[data-picker="${kind}"]`);
   const r = picker && picker.querySelectorAll("input").find((i) => i.getAttribute("type") === "radio" && i.getAttribute("value") === value && !i.closest("[data-pick-pages]"));
@@ -106,6 +126,7 @@ const FLAG_PLANE = (extra = {}) => {
     image: (r) => (r.query.id === OTHER ? ok({ "bundle.md": ["---", `id: ${OTHER}`, "object_type: information", "title: \"Rent notice, October 2026\"", "---", "", ""].join("\n"), "data/provenance.json": provenanceOf(OTHER_SHA) }) : base.image(r)),
     heldcaptures: pickHeld(base, [OTHER_ROW]), reading: readingOf({ [SHA]: own, [OTHER_SHA]: other }), contradictionflag: ok(FLAG_ANSWER), ...extra };
 };
+/** @param {string} id */
 const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => ({ value: o.getAttribute("value"), text: o.textContent }));
 
 test("R127 G38 a contradiction flag can be set on a passage of the third page of either reading: both pickers list every page's passages, and the act sends the extent the chosen one states", async () => {
@@ -137,6 +158,7 @@ test("R127 G38 a contradiction flag can be set on a passage of the third page of
 });
 
 const NOTICE = (newer = NEWER) => (r) => ok({ ok: true, notices: r.query.holder === Q ? [{ notice: "REN-1", id: "REN-1", holder: Q, target: D, state: "open", capture_sha: SHA, newer_capture: newer, affects: "unaffected" }] : [] });
+/** @param {string[]} shas */
 const CHAIN = (shas) => ok({ ok: true, at_index: 0, versions: shas.map((s, i) => ({ capture_sha: s, first_retrieved: `2026-10-0${i + 2}T09:00:00Z` })) });
 const legRow = (p) => main(p).querySelector(`[data-leg-row="${Q}"]`);
 

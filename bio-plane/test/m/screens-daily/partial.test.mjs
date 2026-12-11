@@ -57,13 +57,13 @@ test("R100, R56 (G16, S3): a search past its pages says it shows part and contin
   assert.ok(!routeButton(p, "fields"), "the fields route, whole at 120, draws no more act");
   await p.click(routeButton(p, "passages"));
   await settle();
-  assert.equal(p.byOp("meaningrows").at(-1).query.offset, "200", "the passages route continues at the rows it holds");
+  assert.equal(p.byOp("meaningrows").at(-1)?.query.offset, "200", "the passages route continues at the rows it holds");
   assert.ok(!routeButton(p, "passages"), "300 of 300 loaded: no more act");
   assert.ok(text(p).includes(word("screen.finder.route.passages.holds.other", { n: "300", m: "250" })), "now the documents are counted: 250 of them");
   await p.click(routeButton(p, "subjects"));
   await settle();
   assert.equal(p.byOp("subjectsnamed").length, 2, "the subjects route asked its next page");
-  assert.ok(p.byOp("subjectsnamed").at(-1).query.after, "by the cursor the first page gave");
+  assert.ok(p.byOp("subjectsnamed").at(-1)?.query.after, "by the cursor the first page gave");
   assert.ok(!routeButton(p, "subjects"));
   assert.equal(main(p).querySelectorAll('a[href^="/app/person/ENT-"]').length, 60, "all sixty subjects");
 });

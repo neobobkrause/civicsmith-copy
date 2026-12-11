@@ -3,16 +3,14 @@
    held (setup-words R12, R13). Every arm drives the module at its interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { world, OPEN, INQ, PROJ, ORG, agentWorker } from "./world.mjs";
 import { stepsWorld } from "../steps/fixtures.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 /** @import { WorldOptions } from "./world.mjs" */
 /** @import { OpenArgs, TickArgs, OpenAnswer, TickAnswer, CloseAnswer } from "../../../src/ai-runs/index.mjs" */
-/** words-reads.json as this test reads it: ai-runs' entry and the keys it lists. @typedef {{modules: {"ai-runs": {reads: string[]}}}} WordsReads */
 
-const READS = /** @type {WordsReads} the list's own shape, decoded where it is read */ (JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
-  .modules["ai-runs"].reads;
+const READS = readWordsReads().modules["ai-runs"].reads;
 const GONE = word("ai-runs.note.run_either_existed");
 
 test("R54 (words): every key the module reads is held by setup-words and says team, never group", () => {
