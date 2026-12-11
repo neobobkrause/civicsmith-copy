@@ -914,7 +914,7 @@ export async function deliverOwedRender({ ctx, env, storeName = "bio", answer, s
     if (!project) {
       try {
         const held = await captureOf(ctx).heldAt({ sha256: ld.primarySha, viewer });
-        project = held && held.held === true && held.copy && typeof held.copy.project === "string" ? held.copy.project : "";
+        project = held && held.ok === true && held.held === true && held.copy && typeof held.copy.project === "string" ? held.copy.project : "";
       } catch { project = ""; }
     }
     /* R124 (fix round 9, P25; K4855; screens-intake R49): AN OWED FETCH WHOSE `acquire` ANSWERED `existed: true` follows the inline path. The record is asked (`heldat` by
@@ -924,7 +924,7 @@ export async function deliverOwedRender({ ctx, env, storeName = "bio", answer, s
       let linked = null;
       try {
         const held = await captureOf(ctx).heldAt({ sha256: sha, viewer });
-        linked = held && held.held === true && held.copy && typeof held.copy.document === "string" && held.copy.document ? held.copy : null;
+        linked = held && held.ok === true && held.held === true && held.copy && typeof held.copy.document === "string" && held.copy.document ? { ...held.copy, document: held.copy.document } : null;
       } catch { linked = null; }
       if (linked) {
         const filedAt = new Date().toISOString();

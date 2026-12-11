@@ -88,6 +88,7 @@ test("R72 (the upload's declared length): an upload declaring 104,857,601 bytes 
   let pulled = 0;
   const tiny = new ReadableStream({ pull(c) { pulled++; c.enqueue(new TextEncoder().encode("tiny")); c.close(); } }, { highWaterMark: 0 });
   const r = await arm(w, "captureupload", { by: MEMBER, statement: STATEMENT, name: "big.bin", declared: String(OVER) }, tiny);
+  assert.ok(r.ok === false && "size" in r, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.ok, r.reason, r.status, r.size, r.bound], [false, "TOO_LARGE", 413, OVER, 104857600]);
   assert.equal(pulled, 0, "no byte was read");
   assert.deepEqual([captures(w), w.b.held.size, w.j.list().length], [0, 0, 0], "nothing written");
@@ -124,17 +125,19 @@ test("R72 (parted upload): begin, part, part, complete lands ONE capture under t
   const file = varied(PARTED_PART_BYTES + 1000, 5), whole = sha(file);
   const q = { by: MEMBER };
   const b = await arm(w, "captureuploadbegin", q, { sha256: whole, bytes: file.length, statement: STATEMENT, name: "big.bin", by: FORGED });
+  assert.ok("parts" in b && "upload" in b, JSON.stringify(b).slice(0, 300));
   assert.deepEqual([b.ok, b.parts, b.part_bytes, b.next, b.held], [true, 2, PARTED_PART_BYTES, 0, false], JSON.stringify(b).slice(0, 300));
   const ps = [file.subarray(0, PARTED_PART_BYTES), file.subarray(PARTED_PART_BYTES)];
   /** @type {unknown[][]} */
   const seen = [];
   for (const [i, part] of ps.entries()) {
     const r = await arm(w, "captureuploadpart", { ...q, upload: b.upload, index: String(i), sha256: sha(part), declared: String(part.length) }, part);
-    seen.push([r.ok, r.existed, r.next]);
+    seen.push(r.ok === true && "existed" in r && "next" in r ? [r.ok, r.existed, r.next] : [r.ok]);
   }
   assert.deepEqual(seen, [[true, false, 1], [true, false, 2]]);
   const done = await arm(w, "captureuploadcomplete", q, { upload: b.upload, parts: ps.map(sha), by: FORGED });
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
+  assert.ok("capture" in done, JSON.stringify(done).slice(0, 300));
   assert.equal(done.capture.sha256, whole);
   assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [whole], "one capture");
   assert.deepEqual(w.j.list().map((r) => [r.kind, r.sha]), [["reading", whole]], "one job row");
@@ -145,9 +148,11 @@ test("R72 (parted upload, abort): abort removes the session and the R2 upload, a
   const w = await setup();
   const file = varied(PARTED_PART_BYTES + 10, 7);
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { sha256: sha(file), bytes: file.length, statement: STATEMENT });
+  assert.ok("upload" in b, JSON.stringify(b).slice(0, 300));
   const first = file.subarray(0, PARTED_PART_BYTES);
   await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: sha(first) }, first);
   const a = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: b.upload });
+  assert.ok("aborted" in a, JSON.stringify(a).slice(0, 300));
   assert.deepEqual([a.ok, a.aborted], [true, true]);
   assert.deepEqual([w.b.mp.aborted.length, w.b.held.size, captures(w)], [1, 0, 0]);
   const again = await arm(w, "captureuploadabort", { by: MEMBER }, { upload: b.upload });
@@ -162,12 +167,15 @@ test("R72 (parted upload, who): a caller's `by` in the body names nobody; anothe
   const begin = { sha256: sha(file), bytes: file.length, statement: STATEMENT };
   for (const by of ["class:ai", "class:probe", undefined]) {
     const r = await arm(w, "captureuploadbegin", { by }, { ...begin, by: MEMBER });
+    assert.ok(r.ok === false, String(by));
     assert.deepEqual([r.ok, r.reason, r.status], [false, "MEMBER_SESSION_REQUIRED", 403], String(by));
   }
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { ...begin, by: "member:bea" });
   assert.equal(b.ok, true);
+  assert.ok("upload" in b, JSON.stringify(b).slice(0, 300));
   const first = file.subarray(0, PARTED_PART_BYTES);
   const other = await arm(w, "captureuploadpart", { by: "member:bea", upload: b.upload, index: "0", sha256: sha(first) }, first);
+  assert.ok(other.ok === false, JSON.stringify(other).slice(0, 300));
   assert.deepEqual([other.ok, other.reason, other.status], [false, "UPLOAD_UNKNOWN", 404]);
   const abortOther = await arm(w, "captureuploadabort", { by: "member:bea" }, { upload: b.upload });
   assert.equal(w.b.mp.aborted.length, 0, "bea's abort left ann's upload standing");
@@ -180,9 +188,11 @@ test("R72 (parted upload, part bound): a part whose declared length is over the 
   const w = await setup();
   const file = varied(PARTED_PART_BYTES + 10, 11);
   const b = await arm(w, "captureuploadbegin", { by: MEMBER }, { sha256: sha(file), bytes: file.length, statement: STATEMENT });
+  assert.ok("upload" in b, JSON.stringify(b).slice(0, 300));
   let pulled = 0;
   const body = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(4)); c.close(); } }, { highWaterMark: 0 });
   const r = await arm(w, "captureuploadpart", { by: MEMBER, upload: b.upload, index: "0", sha256: "a".repeat(64), declared: String(PARTED_PART_BYTES + 1) }, body);
+  assert.ok(r.ok === false && "size" in r, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.ok, r.reason], [false, "PART_SIZE"]);
   assert.ok([400, 413].includes(r.status));
   assert.equal(r.size, PARTED_PART_BYTES + 1);
@@ -233,6 +243,7 @@ test("R72 (parted upload, the door): an `ai` credential's call reaches the store
     assert.match(str(reached.params.by), /^class:ai/, op);
     assert.equal(JSON.stringify(reached).includes("forged-by-caller"), false, `${op}: the forged by never reaches the store`);
     const fenced = await arm(cap, op, { by: reached.params.by }, { sha256: "a".repeat(64), bytes: 5, statement: "s", upload: "U1", parts: [] });
+    assert.ok(fenced.ok === false, op);
     assert.deepEqual([fenced.ok, fenced.reason], [false, "MEMBER_SESSION_REQUIRED"], op);
   }
   const m = await call(w.env, { op: "captureuploadbegin", token: w.S.ann, method: "POST", params: { by: FORGED }, body: { by: FORGED } });
@@ -263,6 +274,7 @@ test("R72 (parted upload, the founder; capture R113 as amended, fix round 10): t
   const b = await arm(cap, "captureuploadbegin", { by }, { sha256: whole, bytes: file.length, statement: STATEMENT, name: "big.bin" });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
   const ps = [file.subarray(0, PARTED_PART_BYTES), file.subarray(PARTED_PART_BYTES)];
+  assert.ok("upload" in b, JSON.stringify(b).slice(0, 300));
   for (const [i, part] of ps.entries()) {
     const r = await arm(cap, "captureuploadpart", { by, upload: b.upload, index: String(i), sha256: sha(part), declared: String(part.length) }, part);
     assert.equal(r.ok, true, `part ${i}: ${JSON.stringify(r).slice(0, 200)}`);
@@ -271,10 +283,13 @@ test("R72 (parted upload, the founder; capture R113 as amended, fix round 10): t
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   assert.deepEqual(cap.c.captureAccountsOf(whole).actors.map((a) => a.actor), ["admin"], "the receipt names the founder");
   const second = await arm(cap, "captureuploadbegin", { by }, { sha256: sha(varied(PARTED_PART_BYTES + 5, 14)), bytes: PARTED_PART_BYTES + 5, statement: STATEMENT });
+  assert.ok("upload" in second, JSON.stringify(second).slice(0, 300));
   const gone = await arm(cap, "captureuploadabort", { by }, { upload: second.upload });
+  assert.ok("aborted" in gone, JSON.stringify(gone).slice(0, 300));
   assert.deepEqual([gone.ok, gone.aborted], [true, true], "the founder's own upload aborts");
   for (const machine of ["class:probe", "class:ai/agent-ann"]) {
     const r = await arm(cap, "captureuploadbegin", { by: machine }, { sha256: whole, bytes: file.length, statement: STATEMENT });
+    assert.ok(r.ok === false, machine);
     assert.deepEqual([r.ok, r.reason], [false, "MEMBER_SESSION_REQUIRED"], machine);
   }
 });

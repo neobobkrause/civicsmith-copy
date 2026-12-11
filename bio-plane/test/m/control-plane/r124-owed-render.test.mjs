@@ -184,7 +184,7 @@ test("R124 (G2; CAPTURE #48): a finished fetch is recorded through capture's `re
   /** @type {{readonly [member: string]: unknown}[]} */
   const seen = [];
   /** @param a what the delivery hands capture's `recordFetchDone` (left unstated: above) */
-  captureOf(r.ctx).recordFetchDone = async (a) => { seen.push(a); return { ok: true }; };
+  captureOf(r.ctx).recordFetchDone = (a) => { if (a) seen.push(a); return { recorded: true }; };
   const doc = fetched(r, 100);
   const out = await deliverOwedRender({ ctx: r.ctx, env: r.env, storeName: "bio", answer: { ok: true, document: doc }, session: r.session });
   assert.equal(out.ok, true, JSON.stringify(out));
@@ -195,13 +195,13 @@ test("R124 (G2; CAPTURE #48): a finished fetch is recorded through capture's `re
                    [r.session, "member:ann", "INQ-2026-0002", out.bundleId]);
   assert.match(String(done.at), /^\d{4}-\d\d-\d\dT/);
   const bad = await owingFetch();
-  captureOf(bad.ctx).recordFetchDone = async () => { throw new Error("boom"); };
+  captureOf(bad.ctx).recordFetchDone = () => { throw new Error("boom"); };
   assert.equal((await deliverOwedRender({ ctx: bad.ctx, env: bad.env, storeName: "bio", answer: { ok: true, document: fetched(bad, 100) }, session: bad.session })).ok, true);
   const render = await owing();
   /** @type {unknown[]} */
   const spy = [];
   /** @param a what the delivery hands capture's `recordFetchDone` (left unstated: above) */
-  captureOf(render.ctx).recordFetchDone = async (a) => { spy.push(a); };
+  captureOf(render.ctx).recordFetchDone = (a) => { spy.push(a); return { recorded: true }; };
   await deliverOwedRender({ ctx: render.ctx, env: render.env, storeName: "bio", answer: { ok: true, document: rendered(render) }, session: render.session });
   assert.equal(spy.length, 0, "a render is not a fetch");
 });

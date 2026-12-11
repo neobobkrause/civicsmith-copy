@@ -9,7 +9,7 @@
    `provenanceroute`, `provenanceroutes`; N512). attestation and provenance-routes are built directly after provenance,
    as the composition root builds them (provenance, attestation, provenance-routes). */
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import "./harness.mjs";
 import { dispatch, controlPlaneRoutes } from "../../../src/store-door/dispatch.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
@@ -146,13 +146,21 @@ function cursor(rows) {
 /* R42: the order promotion ranks its steps by, as the composition root gives it: the modules' total order with this
    module's step at the rank `legacy-store`'s step had, after every module of layers 1-10 and before the first module of
    layer 11 in `build/modules.json` (`wizard-scripts` since N544; N548). */
-const LAYERS = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
-export const FIRST_LATER = (LAYERS.modules || LAYERS).find((m) => m.layer > 10 && m.id !== "control-plane").id;
+const LAYERS = readModuleList();
+const firstLater = (LAYERS.modules || LAYERS).find((m) => m.layer > 10 && m.id !== "control-plane");
+if (!firstLater) throw new Error("the module list holds no module after layer 10");
+export const FIRST_LATER = firstLater.id;
 export const STEP_ORDER = Object.freeze((() => {
   const o = MODULE_ORDER.filter((m) => m !== "control-plane");
   const at = o.indexOf(FIRST_LATER);
   return [...o.slice(0, at), "control-plane", ...o.slice(at)];
 })());
+
+/* capture's instance, handed to doorbell and observation-log, meets neither one's stated kind of it (doorbell's `DoorbellCapture`: the
+   evidence bucket `CAPTURES`; observation-log's `CaptureDep`: `on`'s listener), and the door's body meets capture's map's stated `OpsFields`
+   only once read (store-assembly hands it on unstated too): left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take") */
+/** @param v */
+const unstated = (v) => v;
 
 /** A record and its door. `go(path, method, body)` asks the door; `ctx` and `db` are the object's.
  *  @param {RecordOptions} [options] */
@@ -232,9 +240,9 @@ export async function record({ step = false, probes = {}, sealSecret = null } = 
   const capture = captureOf(ctx, { env });
   /* T42 (N826): the doorbell, built on capture's instance for the storage as the composition root builds it; its routes
      (the knock, the inbox, the doorbell's own pull) answer for the doorbell's, not capture's copy */
-  doorbellOf(ctx, { capture });
+  doorbellOf(ctx, { capture: unstated(capture) });
   captureRequestsOf(ctx, { env, storeName: () => "bio", now: () => Date.now(), runs: aiRunsOf(ctx, runsEnv), aiRuns: aiRunsOf(ctx, runsEnv) });
-  observationLogOf(ctx).listenToCapture(capture);
+  observationLogOf(ctx).listenToCapture(unstated(capture));
   /* the migration pass, in the composition root's order, for every owner this module uses (host-governor's tables are
      made by capture's own governor) */
   record.migrate();
@@ -244,7 +252,7 @@ export async function record({ step = false, probes = {}, sealSecret = null } = 
                    intentOf(ctx), retrievalOf(ctx)]) m.migrate();
   /* instance-setup started, as the composition root starts it: it provides the producing group a promotion reads */
   await instanceSetupOf(ctx, env).start();
-  const store = { routes: (/** @type {URL} */ url, /** @type {unknown} */ body) => ({ ...captureOps(captureOf(ctx), url, body, env),
+  const store = { routes: (/** @type {URL} */ url, /** @type {unknown} */ body) => ({ ...captureOps(captureOf(ctx), url, unstated(body), env),
                                             ...doorbellOps(doorbellOf(ctx), url, body),
                                             ...(step ? provenanceOps(provenanceOf(ctx), url, body, { observer: OBSERVATION_LOG_MODULE }) : {}),
                                             ...(step ? provenanceRouteOps(provenanceRoutesOf(ctx), url, body) : {}),
