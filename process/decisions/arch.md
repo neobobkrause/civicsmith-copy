@@ -64,3 +64,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - Screen parts accept any function — arch/screen-parts-accept-any-function.md
 - control-plane R105 (G60): a spoiled history written by the test — arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md
 - site's pages are checked against the design in the tree — arch/site-s-pages-are-checked-against-the-design-in-the-tree.md
+- A module's tests read only its own files — arch/a-module-s-tests-read-only-its-own-folder-s-files.md
