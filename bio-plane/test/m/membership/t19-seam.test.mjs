@@ -27,7 +27,7 @@ test("R92 sessionRights(role): the founder holds every capability, administer an
 test("R92 an active administrator holds every capability and administer whatever their row stores; never rootOfTrust", async () => {
   const w = await world().group();
   /* `second` was invited with the default set; the stored set is not consulted for an administrator. */
-  assert.deepEqual(JSON.parse(w.row(`SELECT capabilities FROM members WHERE member_id='second'`).capabilities), ["contribute"]);
+  assert.deepEqual(JSON.parse(w.row(`SELECT capabilities FROM members WHERE member_id='second'`)?.capabilities), ["contribute"]);
   const r = w.m.sessionRights("member:second");
   assert.deepEqual([...r.capabilities].sort(), ALL);
   assert.equal(r.administer, true);
