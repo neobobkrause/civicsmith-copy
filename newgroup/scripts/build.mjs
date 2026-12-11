@@ -4,7 +4,7 @@
  * R72 (K3366): `setup-words`' list is 2.08 MB and the bundle carries only the rows the installer's own keys name. The
  * one difference from a plain esbuild bundle is a plugin that, when `setup-words/rows.mjs` is loaded, answers it with
  * exactly the rows whose key is in `src/words.mjs`'s KEYS (and the keys of the words-reads list for `setup-fleet.mjs`,
- * the plane leaf the installer imports).
+ * the plane leaf the installer imports, read through setup-words' own reader `readWordsReads`, never by path: S5).
  *
  * T51 fix round 6, G39 (R82): the bundle is pure ASCII, as every fleet bundle is (bundler R2), because V8 holds a script's whole
  * source two bytes a character once one character is above U+00FF. The build adds bundler's own recipe, `asciiOptions()` (comments
@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { asciiOptions, asciiOutput } from "../../bio-plane/scripts/fleet-bundle.mjs";
+import { readWordsReads } from "../../bio-plane/src/setup-words/build.mjs";
 /** @import { Plugin } from "esbuild" */
 /** @import { AsciiOptions } from "../../bio-plane/scripts/fleet-bundle.mjs" */
 
@@ -25,7 +26,6 @@ import { asciiOptions, asciiOutput } from "../../bio-plane/scripts/fleet-bundle.
  */
 
 const NG = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const READS = path.join(NG, "../docs/development/ux-substrate/screens/words-reads.json");
 
 /* Every module the bundle holds, by its file: one esbuild pass with the rows and the generated release stubbed out. */
 /** @returns {Promise<string[]>} */
@@ -48,7 +48,7 @@ async function bundledInputs() {
 /** @returns {Promise<string[]>} */
 export async function bundledKeys() {
   const { KEYS } = await import("../src/words.mjs");
-  const fleet = JSON.parse(readFileSync(READS, "utf8")).modules["setup-fleet.mjs"]?.reads ?? [];
+  const fleet = readWordsReads().modules["setup-fleet.mjs"]?.reads ?? [];
   /** @type {string[]} */
   const named = [];
   for (const f of await bundledInputs()) if (/\.mjs$/.test(f)) for (const m of readFileSync(f, "utf8").matchAll(/\bword\(\s*(["'])([A-Za-z0-9_.-]+)\1/g)) named.push(/** @type {string} the regex's second group, always present in a match */ (m[2]));

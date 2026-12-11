@@ -416,7 +416,11 @@ test("R68 an update that left a container's old image running is not done: the d
       /* instance-setup's silent case, narrowed to the members it answers for. */
       const { memberVersions } = (await fleetReports()).silent;
       assert.ok(memberVersions, "the silent case answers its members");
-      return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "agent-worker": memberVersions["ocr-worker"] } }));
+      /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): waits on
+         credentials stating bootstrapVersions' memberVersions as the door answers them, a silent member's report without a version. */
+      /** @type {any} */
+      const silent = memberVersions["ocr-worker"];
+      return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "agent-worker": silent } }));
     } } });
   assert.equal(silentPart.page.status("verify"), "no");
   assert.match(silentPart.page.done.replace(/&#39;/g, "'"), like("installer.lag.member.silent", { name: "agent-worker" }));
