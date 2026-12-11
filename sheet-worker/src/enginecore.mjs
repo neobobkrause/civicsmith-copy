@@ -9,63 +9,7 @@ import { initSync, resetEngine, inspect as wasmInspect, Book, engine_commit } fr
 import { ENGINE_NAME, ENGINE_VERSION, ENGINE_SECTION, ENGINE_EXPORTS, WASM_BYTES, WASM_SHA256 } from "./contract.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
-/**
- * @typedef {Object} InspectRefused what the engine's container reader answers for bytes that are not a workbook
- * @property {boolean} zip whether the bytes opened as a zip container
- * @property {false} workbook
- * @property {string} why
- */
-/**
- * @typedef {Object} InspectRead what the engine's container reader saw of a workbook (R3 checks 2-4), unzipped by it
- * @property {true} zip
- * @property {true} workbook
- * @property {string} main_part
- * @property {number} unzipped_bytes counted as the parts decompressed; a floor when over_unzipped
- * @property {boolean} over_unzipped
- * @property {number} max_unzipped_bytes
- * @property {number | null} cells null when reading stopped over the unzipped bound
- * @property {boolean | null} over_cells null when reading stopped over the unzipped bound
- * @property {number} max_cells
- * @property {number} worksheets
- * @property {{ parts: number, formulas: number, defined_names: number }} external
- * @property {boolean} macros
- */
-/** @typedef {InspectRefused | InspectRead} Inspected */
-/**
- * @typedef {Object} EngineCell one formula cell as the engine evaluated it (R4-R6)
- * @property {string} sheet
- * @property {string} cell
- * @property {string} formula
- * @property {"number" | "text" | "boolean" | "error"} type
- * @property {number | string | boolean | null} value
- * @property {string} [error] the engine's error code, on an error
- * @property {string} [cause] R5's cause, on an error
- * @property {string} [function] the function the cause names
- * @property {string} [via] the cell the cause was followed to
- * @property {string} [message] the engine's own message
- * @property {boolean} volatile
- */
-/**
- * @typedef {Object} Evaluated what the engine answers for an evaluated workbook
- * @property {string[]} sheets
- * @property {{ formula_cells: number, errors: number, volatile: number }} counts
- * @property {number} spill_cells
- * @property {EngineCell[]} cells
- */
-/** @typedef {{ maxUnzippedBytes: number, maxCells: number }} InspectBounds */
-/**
- * @typedef {Object} Engine the engine as `member.mjs` takes it
- * @property {string} name
- * @property {string} version
- * @property {{ bytes: number, sha256: string }} wasm
- * @property {() => string | null} check
- * @property {() => string | null} open
- * @property {(bytes: Uint8Array, bounds: InspectBounds) => Inspected} inspect
- * @property {(bytes: Uint8Array) => void} load
- * @property {() => Evaluated} evaluate
- * @property {() => number | null} memoryBytes
- * @property {() => void} close
- */
+/** @import { Engine, Evaluated, Inspected } from './contract.mjs' */
 /** @typedef {{ engine: string, commit: string, code_bytes: number }} SectionFacts the `bio-engine` section the build wrote */
 
 /** The section's JSON, written by this member's own build; undefined where it does not parse.

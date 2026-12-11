@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { makeEngine } from "../src/enginecore.mjs";
 import { makeMember } from "../src/member.mjs";
-/** @import { Engine } from '../src/enginecore.mjs' */
-/** @import { AnswerCell, CaptureBucket, Member, WorkerEnv, WorkerRequest, Work } from '../src/member.mjs' */
+/** @import { Engine } from '../src/contract.mjs' */
+/** @import { AnswerCell, CaptureBucket, Member, WorkerEnv, WorkerRequest, Work } from '../src/contract.mjs' */
 
 /**
  * @typedef {Object} Answer the member's JSON answer as a suite reads it: every member any of its routes may carry
