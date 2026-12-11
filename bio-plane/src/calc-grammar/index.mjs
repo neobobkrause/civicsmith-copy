@@ -9,15 +9,8 @@ export { draw, drawSliced, interval, DRAW_METHOD, DRAW_SLICE, INTERVAL_METHOD } 
 
 /* The kinds the services above take and hand back, named here so a caller reads each from this interface file. */
 
-/* Figures and exact decimals (R1–R5, R10, R20, R21). */
-/** @typedef {import("./decimal.mjs").Figure} Figure */
-/** @typedef {import("./decimal.mjs").Refusal} Refusal */
-/** @typedef {import("./decimal.mjs").Undetermined} Undetermined */
-/** @typedef {import("./decimal.mjs").Precision} Precision */
-/** @typedef {import("./decimal.mjs").Sign} Sign */
-/** @typedef {import("./decimal.mjs").Mode} Mode */
-/** @typedef {import("./decimal.mjs").Relation} Relation */
-/** @typedef {import("./decimal.mjs").Rounding} Rounding */
+/* Figures and exact decimals (R1–R5, R10, R20, R21): their kinds (Figure, Refusal, Undetermined, Precision, Sign, Mode,
+   Relation, Rounding) are read from `decimal.mjs`, an interface file of its own. */
 
 /* Tables and the data a caller hands in (R7, R22). */
 /** @typedef {import("./tables.mjs").Data} Data */
