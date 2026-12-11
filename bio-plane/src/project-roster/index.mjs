@@ -32,8 +32,9 @@ export { PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS, PROJECT_SCOPE_CHECK
 
 /**
  * A value this module hands the store to bind into a statement, as it hands it: an id, a stamp, text, a number, or none
- * (`null`; `undefined` where a caller left an id out, which reaches a statement only as an id that names nothing).
- * @typedef {string | number | null | undefined} SqlBinding
+ * (`null`; `undefined` where a caller left an id out, which reaches a statement only as an id that names nothing), and
+ * a `bigint` as membership's viewer gate carries one (its `SqlValue`).
+ * @typedef {string | number | bigint | null | undefined} SqlBinding
  */
 /**
  * One cell of a row the store hands back.
@@ -124,6 +125,34 @@ export { PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS, PROJECT_SCOPE_CHECK
  * @typedef {{readonly projectScope: (projectId: Asked) => ProjectScopeAnswer}} ProjectScopeReader
  */
 /**
+ * What `projectList` reads (R26, R36, R42): the stamped viewer, the page's cap (lowered, never raised) and cursor as the
+ * caller sends them, and the reader of each project's shared drafts the door hands in.
+ * @typedef {{viewer?: Asked, limit?: unknown, after?: unknown, sharedDraftsOf?: SharedDraftsReader | null | undefined}} ProjectListArgs
+ */
+/**
+ * One row of `projectList` (R26 to R28, R34, R38, R39, R42). A row seen only at an administrator's EXISTENCE (R39)
+ * answers its id, name and `rescue_open: true`, every other fact null, `[]` or eight zeros; `rescue_open` is on an
+ * administrator's rows alone.
+ * @typedef {Object} ProjectListRow
+ * @property {string} id
+ * @property {string | null} participation
+ * @property {{in: boolean, owner: boolean}} mine
+ * @property {string | null} scope
+ * @property {string | null} name
+ * @property {string | null} stage
+ * @property {Person | null} owner
+ * @property {Person[]} members
+ * @property {number[]} activity
+ * @property {string | null} lastChange
+ * @property {boolean} [rescue_open]
+ * @property {number | null} question_count
+ * @property {{count: number, newest: string | null} | null} shared_drafts
+ */
+/**
+ * `projectList`'s answer (R26, R36): one page of rows in id order, with its cap and the cursor of the next page.
+ * @typedef {{ok: true, projects: ProjectListRow[], count: number, limit: number, truncated: boolean, next: string | null}} ProjectListAnswer
+ */
+/**
  * One counted vote on an owner change (R7): the voter and her reason.
  * @typedef {{voter: string, reason: string | null}} OwnerVote
  */
@@ -204,7 +233,9 @@ export class ProjectRoster {
    * @returns {{type: string, title: string | null} | null}
    */
   #bundle(bundleId) {
-    const info = this.core && typeof this.core.bundleInfo === "function" ? this.core.bundleInfo(bundleId) : null;
+    const info = this.core && typeof this.core.bundleInfo === "function" ? this.core.bundleInfo(
+      /* record-core states `bundleInfo`'s id `string`; its code binds the value as given, as this hands it on (for ARCH). */
+      /** @type {string} */ (bundleId)) : null;
     return info ? { type: info.type, title: typeof info.title === "string" ? info.title : null } : null;
   }
 
@@ -433,6 +464,12 @@ export class ProjectRoster {
    */
   #nm(id) { return id === ROOT_ADMIN ? this.#founderHandle() : id; }
 
+  /** A project's owners as membership answers them (its R65), each a member id: membership states each `SqlValue |
+     undefined`, and a member id is always text (its R120's `member_id`), so only text is kept.
+     @param {Asked} projectId
+     @returns {string[]} */
+  #owners(projectId) { return this.m.projectOwners(projectId).filter((x) => typeof x === "string"); }
+
   /** R29: `{member, handle}` as a reader sees a member; the founder carries `founder: true` and her held handle, `null`
      while she holds none, never her id.
      @param {string} member
@@ -502,7 +539,7 @@ export class ProjectRoster {
     /* END DEC-49 REGION is-owner-target-joined */
     if (p.owner) return { ok: false, reason: "ALREADY_AN_OWNER", handle };
 
-    const owners = this.m.projectOwners(projectId);
+    const owners = this.#owners(projectId);
     const now = this.#iso();
     this.sql.exec(
       `INSERT OR REPLACE INTO project_owner_votes (project_id,kind,target,voter,reason,created)
@@ -523,7 +560,7 @@ export class ProjectRoster {
     this.#recordOwnerDecision(projectId, "add", target.member_id, deciders, [], now);
     this.sql.exec(`DELETE FROM project_owner_votes WHERE project_id=? AND kind='add' AND target=?`,
       projectId, target.member_id);
-    return { ok: true, projectId, handle, owner: true, owners: this.m.projectOwners(projectId).sort().map((x) => this.#nm(x)),
+    return { ok: true, projectId, handle, owner: true, owners: this.#owners(projectId).sort().map((x) => this.#nm(x)),
              deciders: deciders.map((x) => this.#nm(x)) };
   }
 
@@ -571,7 +608,7 @@ export class ProjectRoster {
     this.m.participationWrite("rescue", { projectId, memberId: target.member_id, by, comment: why, at: now });   /* R118 */
     this.#recordOwnerDecision(projectId, "rescue", target.member_id, [by], [why], now);
     return { ok: true, projectId, handle, by: this.#nm(by), reason: why, owner: true,
-             owners: this.m.projectOwners(projectId).sort().map((x) => this.#nm(x)), addedNotReplaced: true,
+             owners: this.#owners(projectId).sort().map((x) => this.#nm(x)), addedNotReplaced: true,
              detail: localize("project-roster.index.the_inactive_owners_keep_their", "the inactive owners keep their rows. If one is reactivated they are an owner again alongside this one, and removing them is then the ordinary 7.10 process.") };
   }
 
@@ -592,7 +629,7 @@ export class ProjectRoster {
     if (!why) return { ok: false, reason: "NO_REASON", detail: localize("project-roster.index.owner_remove_needs_a_reason", "ownership changes are recorded with a reason") };
 
     /* DEC-49 REGION is-owner-floor — REC-64/C-33.28. */
-    const owners = this.m.projectOwners(projectId);
+    const owners = this.#owners(projectId);
     const math = Membership.ownerMath(owners.length);
     if (!math.possible)
       return { ok: false, reason: "LAST_OWNER", ...math,
@@ -634,7 +671,7 @@ export class ProjectRoster {
     this.sql.exec(`DELETE FROM project_owner_votes WHERE project_id=? AND kind='remove' AND target=?`,
       projectId, target.member_id);
     return { ok: true, projectId, handle, owner: false, stillAParticipant: true,
-             owners: this.m.projectOwners(projectId).sort().map((x) => this.#nm(x)),
+             owners: this.#owners(projectId).sort().map((x) => this.#nm(x)),
              deciders: votes.sort().map((x) => this.#nm(x)), reasons };
   }
 
@@ -652,7 +689,7 @@ export class ProjectRoster {
       if (!b || !this.m.inSight(projectId, viewer)) return noSuchProject(projectId);
       if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
       const nameOf = (/** @type {string} */ id) => this.#handleOf(id);
-      const owners = this.m.projectOwners(projectId);
+      const owners = this.#owners(projectId);
       const math = Membership.ownerMath(owners.length);
       /** @typedef {{change: string, target: string | null, proposed_by: string | null, proposed_at: string,
                      agreed: (string | null)[], awaiting: (string | null)[]}} Proposal */
@@ -1029,7 +1066,7 @@ export class ProjectRoster {
       if (!this.m.inSight(projectId, viewer) && !this.#rescueAtExistence(projectId, viewer)) return noSuchProject(projectId);
       if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
       const gone = this.m.rescueRefusal(projectId, asker) === null;
-      return { ok: true, projectId, gone, since: gone ? this.#inactiveSince(this.m.projectOwners(projectId)) : null };
+      return { ok: true, projectId, gone, since: gone ? this.#inactiveSince(this.#owners(projectId)) : null };
     } catch { return noSuchProject(projectId); }
   }
 
@@ -1158,7 +1195,8 @@ export class ProjectRoster {
    *
    *  R28 (T47; N1025; DEC-214 (3)): each project's `members`, eight weeks' `activity` and `lastChange`, by the viewer's
    *  sight (`#projectFacts`). */
-  /** @param {{viewer?: Asked, limit?: unknown, after?: unknown, sharedDraftsOf?: SharedDraftsReader | null} | null} [asked] */
+  /** @param {ProjectListArgs | null} [asked]
+   *  @returns {ProjectListAnswer} */
   projectList(asked = {}) {
     const { viewer = null, limit = null, after = null, sharedDraftsOf = null } = asked && typeof asked === "object" ? asked : {};
     const gate = viewerPredicate(viewer);
@@ -1885,7 +1923,30 @@ export const DECLARED_OPS = Object.freeze({
  * @property {typeof ProjectRoster.prototype.projectApprovalSet} projectapprovalset
  */
 /**
- * @param {ProjectRoster} r
+ * What `projectRosterOps` calls: a `ProjectRoster`, or any service that answers its ops' acts and reads as it does (a
+ * test's stand-in).
+ * @typedef {Object} RosterService
+ * @property {typeof ProjectRoster.prototype.projectOwnerAdd} projectOwnerAdd
+ * @property {typeof ProjectRoster.prototype.projectOwnerRemove} projectOwnerRemove
+ * @property {typeof ProjectRoster.prototype.projectOwnerRescue} projectOwnerRescue
+ * @property {typeof ProjectRoster.prototype.projectVisibility} projectVisibility
+ * @property {typeof ProjectRoster.prototype.projectOwnerVotes} projectOwnerVotes
+ * @property {typeof ProjectRoster.prototype.projectStakeSet} projectStakeSet
+ * @property {typeof ProjectRoster.prototype.projectStakeHistory} projectStakeHistory
+ * @property {typeof ProjectRoster.prototype.projectOwnersGone} projectOwnersGone
+ * @property {typeof ProjectRoster.prototype.projectDirectory} projectDirectory
+ * @property {typeof ProjectRoster.prototype.projectList} projectList
+ * @property {typeof ProjectRoster.prototype.projectInvitations} projectInvitations
+ * @property {typeof ProjectRoster.prototype.projectParticipants} projectParticipants
+ * @property {typeof ProjectRoster.prototype.projectRequest} projectRequest
+ * @property {typeof ProjectRoster.prototype.projectRequestWithdraw} projectRequestWithdraw
+ * @property {typeof ProjectRoster.prototype.projectRequestAnswer} projectRequestAnswer
+ * @property {typeof ProjectRoster.prototype.projectRequests} projectRequests
+ * @property {typeof ProjectRoster.prototype.projectScopeSet} projectScopeSet
+ * @property {typeof ProjectRoster.prototype.projectApprovalSet} projectApprovalSet
+ */
+/**
+ * @param {RosterService} r
  * @param {URL} url the request's URL; its query carries every parameter and the control plane's stamps
  * @param {unknown} body
  * @param {{sharedDraftsOf?: SharedDraftsReader | null} | null | undefined} env the host's; only `sharedDraftsOf` is read
