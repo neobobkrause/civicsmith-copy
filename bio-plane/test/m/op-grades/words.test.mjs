@@ -4,36 +4,20 @@
    `reads` list for it in `words-reads.json` (DEC-258). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import * as G from "../../../src/op-grades/index.mjs";
 import { CONSEQUENCE_STATEMENTS, IRREVERSIBLE_CORRECTION_KEY, IRREVERSIBLE_WEIGHT, RUNGS } from "../../../src/op-grades/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 
 /**
  * @param {unknown} v
  * @returns {v is Readonly<Record<string, unknown>>}
  */
 const isRecord = (v) => typeof v === "object" && v !== null;
-/**
- * @param {unknown} v
- * @returns {v is readonly unknown[]}
- */
-const isList = (v) => Array.isArray(v);
-/**
- * @param {unknown} v
- * @returns {v is readonly string[]}
- */
-const isStrings = (v) => isList(v) && v.every((s) => typeof s === "string");
 
-/** @type {unknown} */
-const READS_FILE = JSON.parse(readFileSync(fileURLToPath(
-  new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url)), "utf8"));
-const READS_MODULES = isRecord(READS_FILE) ? READS_FILE.modules : undefined;
-const READS_OWN = isRecord(READS_MODULES) ? READS_MODULES["op-grades"] : undefined;
-const READS_LIST = isRecord(READS_OWN) ? READS_OWN.reads : undefined;
-if (!isStrings(READS_LIST)) throw new Error("words-reads.json: no reads list of keys for op-grades");
-const READS = READS_LIST;
+const READS_OWN = readWordsReads().modules["op-grades"];
+if (!READS_OWN) throw new Error("words-reads.json: no reads list of keys for op-grades");
+const READS = READS_OWN.reads;
 const KEYS = [...Object.values(CONSEQUENCE_STATEMENTS).map((e) => e.key), IRREVERSIBLE_CORRECTION_KEY];
 /* every string the module's maps hold: a consequence entry holds its key, a rung or a non-act its sentence (K3268: the
    test reads the list, never a written count, so the list may grow as its owners draw more words) */

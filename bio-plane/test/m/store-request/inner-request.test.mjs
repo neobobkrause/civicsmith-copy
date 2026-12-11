@@ -11,7 +11,7 @@ import { innerRequest, QUERY_STAMPS, BODY_STAMPS, BODY_ONLY, BODY_DROPPED, SESSI
 import * as OD from "../../../src/op-declarations/index.mjs";
 import { callerViewer } from "../../../src/admission/index.mjs";
 import { createSha256 } from "../../../src/record-grammar/index.mjs";
-import { readFileSync } from "node:fs";
+import { readRequirementsText } from "../../../src/setup-words/build.mjs";
 /** @import { InnerRequest, InnerRequestArgs, RequestCaller, RequestBody, BundleFile, MintPlan, PromotionReplay } from '../../../src/store-request/index.mjs' */
 
 /** The expressions R4 to R13 name, each computed from the caller (M, T, I, A, AI, P, N, V and the actor).
@@ -423,7 +423,7 @@ test("R23: a grant's digest crosses in the body; the secret-presenting ops both 
 
 /* R24's lists, read from the requirement itself (`build/requirements/store-request.md`), so no test hand-lists another module's ops */
 const R24_LINE = (() => {
-  const t = readFileSync(new URL("../../../../build/requirements/store-request.md", import.meta.url), "utf8");
+  const t = readRequirementsText("store-request");
   const at = t.indexOf("- **R24**");
   return t.slice(at, t.indexOf("\n", at));
 })();

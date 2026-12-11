@@ -7,7 +7,7 @@
    Driven at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { deflateSync } from "node:zlib";
 import { planeWorld as world, infoMd, sha, V, NOW } from "./fixture.mjs";
 import { rowOf, CASE_SOURCES_CHECKS, PUBLICATION_WORDS } from "../../../src/publication/checks.mjs";
@@ -18,12 +18,11 @@ const isObj = (v) => typeof v === "object" && v !== null;
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 
-const WORDS = new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url);
 /** A row of words.json, as these tests read it. @typedef {{protected: unknown, note: unknown, en: string}} Word */
 /** @param {string} key @returns {Word} */
 const word = (key) => {
   /** @type {unknown} */
-  const list = JSON.parse(readFileSync(WORDS, "utf8"));
+  const list = readWordsFile();
   const words = isList(list) ? list : isObj(list) && "words" in list && isList(list.words) ? list.words : [];
   const hits = words.filter((w) => isObj(w) && "key" in w && w.key === key);
   assert.equal(hits.length, 1, `${key} is one word in words.json`);

@@ -7,7 +7,7 @@
    `publish-schedule` (its R2; T41, K2438). Driven at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { planeWorld as world, infoMd } from "./fixture.mjs";
 import { rowOf, CASE_SOURCES_CHECKS, PUBLICATION_WORDS } from "../../../src/publication/checks.mjs";
 import { caseCarriageOf } from "../../../src/case-carriage/index.mjs";
@@ -39,10 +39,9 @@ function base() {
   return { w, proj, roster, cc, sign: () => w.signCase(CASE, 1, { project: proj, roster }) };
 }
 
-const WORDS = new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url);
 
 test("R33 (T41) C-122.7 DOCUMENT_COPY_CHANGED_SINCE is held once in this module's C-122 family, its translation words.json's document.refused.changed, read by key, verbatim and protected (DEC-188 (7)), raised at the commit's document-copy site", () => {
-  const list = JSON.parse(readFileSync(WORDS, "utf8"));
+  const list = readWordsFile();
   const words = isList(list) ? list : (typeof list === "object" && list !== null && "words" in list && list.words) || [];
   assert.ok(isList(words));
   const hits = words.filter((x) => typeof x === "object" && x !== null && "key" in x && x.key === "document.refused.changed");

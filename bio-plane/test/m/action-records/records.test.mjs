@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { world, V, M, MACHINE, A, B, HIDDEN, INFO, ledger } from "./fixture.mjs";
 import * as records from "../../../src/action-records/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { ActionRecords, ReceiptArgs, Given } from "../../../src/action-records/index.mjs" */
 
 /** The world's action-records, which `world()` makes: checked to be one. @param {{r: unknown}} w @returns {ActionRecords} */
@@ -162,7 +163,7 @@ test("R6 actionPromise: refusals in order; a promise recorded and ended by a lat
 });
 
 test("R14 the scope sentence is actions.scope.published_stays, answered with that key and words.json's words read by key; this module's refusal rows are action-grammar's, each moved row's region and function held in src/action-records/index.mjs", async () => {
-  const words = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+  const words = readWordsFile();
   const listed = words && typeof words === "object" && "words" in words && isList(words.words) ? words.words : [];
   const held = listed.find((x) => x && typeof x === "object" && "key" in x && x.key === "actions.scope.published_stays");
   assert.ok(held && typeof held === "object" && "en" in held && typeof held.en === "string", "words.json holds the key");

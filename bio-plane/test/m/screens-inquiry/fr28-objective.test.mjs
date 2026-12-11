@@ -5,7 +5,7 @@
  * design word the table does not yet hold is in `PENDING_WORDS` (reported to BOB as a GAP) and is compared as the key it is drawn as. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { PENDING_WORDS } from "../../../src/screens-inquiry/objective.mjs";
@@ -13,7 +13,7 @@ import { boot, ok, refusedIn } from "../interface-shell/harness.mjs";
 import { rawKeys, fill, storeWorld } from "./fixtures.mjs";
 import { writingHelpDraftHeld, writingHelpUnreachable } from "../wizard-scripts/fixtures.mjs";
 
-const REGISTRY = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+const REGISTRY = JSON.parse(readDesignText("screens/registry.json"));
 /* the world (store-assembly's store with the real door, K5054): `dev` owns the project "Pothole repairs" she started and `mai` is joined to it; the team holds two flows
    (progressions) and three parties (entities), one aspiration of the team and one of the project (a departure from the team's, a dead end on the project's) and
    every one is made by the real act that makes it. `bare` is the same project and members with no flow, party or aspiration held. */

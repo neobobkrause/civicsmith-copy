@@ -8,10 +8,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
+import { listDesignFolder } from "../../../src/setup-words/build.mjs";
 import * as assets from "../../../src/interface-assets/index.mjs";
 import { ASSET_FILES, ASSETS_COMMIT } from "../../../src/interface-assets/index.mjs";
 import { indexSource, shellCss } from "../../../src/interface-assets/generate.mjs";
@@ -75,7 +76,7 @@ const entry = (c, n) => {
    type; the faces, icons.svg and the licences as the checkout's bytes; faces.css rewritten, which civicsmith.css ends with. */
 /** @returns {{ want: Map<string, { type: string, bytes?: Buffer, base64?: boolean }>, faces: string[], faceCss: string }} */
 function expected() {
-  const faces = readdirSync(join(VL, "fonts")).filter((f) => f.endsWith(".woff2")).sort().map((f) => `fonts/${f}`);
+  const faces = listDesignFolder("visual-language/fonts").filter((f) => f.endsWith(".woff2")).sort().map((f) => `fonts/${f}`);
   const faceCss = inCheckout("faces.css").toString("utf8").split('url("fonts/').join('url("/app/assets/fonts/');
   /** @type {Map<string, { type: string, bytes?: Buffer, base64?: boolean }>} */
   const want = new Map([
