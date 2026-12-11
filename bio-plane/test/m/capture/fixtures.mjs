@@ -6,7 +6,7 @@ import { Capture, captureAccountStatement } from "../../../src/capture/index.mjs
 import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { ARCHIVE_SAVE_BASE, TSA_ENDPOINTS } from "../../../src/tsa.mjs";
 /** @import { FixtureBucket, FreshWorld, Route } from './fixture.mjs' */
-/** @import { CaptureInstanceEnv, PartedBucket, PartedUpload, ReaderFn } from '../../../src/capture/index.mjs' */
+/** @import { CaptureInstanceEnv, PartedBucket, PartedUpload, ReaderFn, UploadDocument } from '../../../src/capture/index.mjs' */
 /** @import { AcquireAnswer, AcquireBodyIn, AcquireOpts } from '../../../src/acquisition/index.mjs' */
 
 export { sha };
@@ -196,11 +196,13 @@ export const UPLOAD_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfF
  *  `name` with no declared type, so the bytes decide what the file is. Answers the document: `file` (`snapshots/upload-<sha>`), `locator`, `retrieved`,
  *  `capture` (method uploaded, graded received, no `content_type`), `profile` (acquisition's profile of the bytes, its `format` and `source_content_type` the
  *  bytes' own, none declared), `source`, `origin`, `origin_statement` and `name_stated`. Defaults: `UPLOAD_PNG` named `street.png`.
- *  @param {{bytes?: Uint8Array, name?: string, statement?: string, by?: string, at?: string}} [options] answers capture's own `UploadDocument` */
+ *  @param {{bytes?: Uint8Array, name?: string, statement?: string, by?: string, at?: string}} [options] @returns {Promise<UploadDocument>} capture's own
+ *  `UploadDocument`; bytes the fresh record already held (no document) throw, as a refusal does */
 export async function uploadProvenance({ bytes = UPLOAD_PNG, name = "street.png", statement = "a photo the clerk took at the counter", by = "m1", at = "2026-10-09T12:00:00Z" } = {}) {
   const w = fresh({ evidence: bucket(), env: ENV });
   const r = await w.c.uploadCapture({ bytes, statement, name, by, at });
   if (r.ok !== true) throw new Error(`uploadProvenance: the upload was refused ${r.reason}`);
+  if (!r.document) throw new Error("uploadProvenance: the upload answered no document");
   return r.document;
 }
 

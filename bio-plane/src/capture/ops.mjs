@@ -17,16 +17,21 @@ import { createSha256 } from "../record-grammar/index.mjs";
    is a later module in the order, never imported, the design part 2 §8): capture states the shape it requires of each
    as its own type (S4), so a later module's type is never named here. The handler decodes what its own Durable Object's
    envelope answers (`doAnswer`) and what its own evidence store holds, each capture's own channel (R2). */
-/** A refused or silent store answer, as `doAnswer` reads a Durable Object's envelope (control-plane R23, R25).
+/** A refused or silent store answer, as `doAnswer` reads a Durable Object's envelope (control-plane R23, R25): `reply` is missing
+ *  where the store gave none, `correlation` where its internal error named none, and `result` is the envelope's result as it
+ *  parsed (any JSON value, or none), which this module reads as its own Durable Object's answer (R2).
  *  @typedef {Object} Answered
- *  @property {boolean} [answered]
- *  @property {boolean} [refused]
- *  @property {{body: unknown, status: number}} [reply]
- *  @property {string|null} [correlation]
- *  @property {({status?: number, body?: unknown} & {[k: string]: unknown})} [result] */
+ *  @property {boolean | undefined} [answered]
+ *  @property {boolean | undefined} [refused]
+ *  @property {{readonly body: object, readonly status: number} | undefined} [reply]
+ *  @property {string | undefined} [correlation]
+ *  @property {unknown} [result] */
+/** The store's own refusal as this module hands it on to be relayed: an `Answered` with its reply. @typedef {Answered & {readonly reply: {readonly body: object, readonly status: number}}} RefusedAnswer */
+/** What this module reads of its own Durable Object's `result` (R2): the envelope's `status` and `body`, beside its other fields.
+ *  @typedef {{readonly status?: number, readonly body?: unknown, readonly [k: string]: unknown}} StoreResult */
 /** @typedef {(body: unknown, status?: number) => Response} JsonFn */
-/** @typedef {(op: string, correlation?: string|null) => Response} StoreSilentFn */
-/** @typedef {(out: Answered) => Response} StoreRefusalFn */
+/** @typedef {(op: string, correlation?: string | undefined) => Response} StoreSilentFn */
+/** @typedef {(out: RefusedAnswer) => Response} StoreRefusalFn */
 /** @typedef {(p: Promise<Response>) => Promise<Answered>} DoAnswerFn */
 /** @typedef {(op: string, detail: string) => Response} StorageAbsentFn */
 /** @typedef {(op: string, name: string, form: string, detail: string) => {[k: string]: unknown}} RequiredArgumentFn */
@@ -51,7 +56,8 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @property {unknown} [retrieved]
  *  @property {unknown} [profile] */
 /** @typedef {{ok?: unknown, document?: AcquiredDoc, render?: {state?: unknown}}} AcquireAnswer */
-/** What `readAcquired` (extraction's reading of a filed capture) answers: a refusal to relay, the read body, or a throw. @typedef {{response?: Response, body?: {[k: string]: unknown}, failed?: unknown} | null | undefined} ReadResult */
+/** What `readAcquired` (extraction's reading of a filed capture) answers: a refusal to relay (none where it gave none), the read body,
+ *  or a throw. @typedef {{readonly response?: Response | null | undefined, readonly body?: {readonly [k: string]: unknown} | undefined, readonly failed?: unknown} | null | undefined} ReadResult */
 /** What `captureOp` is handed: the control plane's envelope helpers, its stamps, and the store accessor it scopes.
  *  @typedef {Object} Handlers
  *  @property {JsonFn} json
@@ -67,6 +73,7 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @property {string | undefined} [sessMember]
  *  @property {string | null | undefined} [viewer]
  *  @property {unknown} [trace] read only when it is a printable string (`acquireOp`)
+ *  @property {unknown} [timings] the door's stage timings (control-plane R115), handed with the hook; this dispatch does not read them
  *  @property {Ledger | null | undefined} [ledger]
  *  @property {Bounds | null | undefined} [bounds]
  *  @property {(answer: AcquireAnswer, store: Stub) => Promise<ReadResult>} readAcquired */
@@ -81,8 +88,9 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @param {Answered} out @param {string} op
  *  @param {{json: JsonFn, storeSilent: StoreSilentFn, storeRefusal?: StoreRefusalFn | undefined}} helpers @returns {Response | null} */
 export function relayUnanswered(out, op, { json, storeSilent, storeRefusal }) {
-  if (out.refused && out.reply)
-    return typeof storeRefusal === "function" ? storeRefusal(out) : json(out.reply.body, out.reply.status);
+  const reply = out.reply;
+  if (out.refused && reply)
+    return typeof storeRefusal === "function" ? storeRefusal({ ...out, reply }) : json(reply.body, reply.status);
   if (!out.answered) return storeSilent(op, out.correlation);
   return null;
 }
@@ -110,7 +118,9 @@ export async function linksOp(url, store, { json, storeSilent, storeRefusal, doA
           + "or host=<host> for how that host's navigation changed between captures" }, 400);
   const unanswered = relayUnanswered(r, "links", { json, storeSilent, storeRefusal });
   if (unanswered) return unanswered;
-  return json({ ok: true, ...r.result });
+  /** @type {StoreResult | null | undefined} R2: this module's own Durable Object's answer, read as its fields */
+  const result = /** @type {StoreResult | null | undefined} */ (r.result);
+  return json({ ok: true, ...result });
 }
 
 /* R63 (N285, K275): the fields `evidenceAbsent` fixes, which a caller's `extra` adds beside and never replaces. */
@@ -272,7 +282,8 @@ export async function archiveLookupOp(req, url, store, { json, storeSilent, stor
                                                                    body: JSON.stringify({ address }) }));
   const unanswered = relayUnanswered(r, "archivelookup", { json, storeSilent, storeRefusal });
   if (unanswered) return unanswered;
-  const res = r.result;
+  /* R2: this module's own Durable Object's answer, read as its fields */
+  const res = /** @type {StoreResult | null | undefined} */ (r.result);
   return json(res?.body, res?.status);
 }
 
@@ -317,7 +328,8 @@ export async function acquireOp(req, env, store, { json, storeSilent, storeRefus
   const r = await doAnswer(store.fetch(`http://x/acquire?${q}`, { method: "POST", headers, body: JSON.stringify(body || {}) }));
   const unanswered = relayUnanswered(r, "acquire", { json, storeSilent, storeRefusal });
   if (unanswered) return { response: unanswered };
-  const res = r.result;
+  /* R2: this module's own Durable Object's answer, read as its fields */
+  const res = /** @type {StoreResult | null | undefined} */ (r.result);
   const status = typeof res?.status === "number" ? res.status : 200;
   const raw = res?.body;
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { response: json(raw, status) };
