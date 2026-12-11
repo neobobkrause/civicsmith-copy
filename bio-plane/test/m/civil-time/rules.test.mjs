@@ -7,8 +7,8 @@ import { evaluateRule, due, overdueOn, span } from "../../../src/civil-time/inde
 import { firstView, testView, ruleOf, day, minute, zoneOf, need, single, candidates, practiceDue, refusal, open, coded, answered } from "./helpers.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { reasonText } from "../../../src/civil-time/index.mjs";
-/** @import { EvaluateArgs } from "../../../src/civil-time/rules.mjs" */
-/** @import { Extension, View, Rule, When, Unsettled, Refusal, RuleDue, RuleUndetermined, BasisOf, StatedDue, Due, DateTime, Office, Tolled, FactOf, CalendarFact, ClosureDay, HolidayEntry, Conflict, UndeterminedCode, Reason, SpanAnswer, ExtensionTrace, ExtensionUndetermined } from "../../../src/civil-time/kinds.mjs" */
+/** @import { EvaluateArgs } from "../../../src/civil-time/kinds.mjs" */
+/** @import { Extension, View, Rule, When, Unsettled, Refusal, RuleDue, RuleUndetermined, BasisOf, StatedDue, Due, DateTime, Office, Tolled, FactOf, CalendarFact, FactValue, HolidayEntry, Conflict, UndeterminedCode, Reason, SpanAnswer, ExtensionTrace, ExtensionUndetermined } from "../../../src/civil-time/kinds.mjs" */
 
 /** @typedef {RuleDue | RuleUndetermined | Refusal} RuleAnswer */
 /** @typedef {{ office?: Office, tolled?: Tolled[], factOf?: FactOf, practice?: string }} Beside what a call names beside the rule */
@@ -77,7 +77,7 @@ function hostVersion(name) {
   const v = name === "tz" ? tz : icu;
   return typeof v === "string" && v ? v : "unknown";
 }
-/** @typedef {{ why?: string, value?: ClosureDay[] | HolidayEntry, corrected?: boolean, by?: string | null, at?: string | null,
+/** @typedef {{ why?: string, value?: FactValue | HolidayEntry, corrected?: boolean, by?: string | null, at?: string | null,
  *  says?: string }} Said what a calendar reader says of an entry beside its status */
 /** A calendar reader that gives every entry `status`, with what else it says (`action-clocks` R12's shape).
  * @type {(status: string, extra?: Said) => FactOf} */
@@ -320,7 +320,7 @@ test("R16 R25 DEC-149: a disputed or unreadable entry, and a correction counted 
   assert.deepEqual(absNo.why, { key: "civil-time.calendar.list_cannot_read_why", vars: { list: "judicial", year: "2026", offices: "", why: word("case-disclosures.why.read_failed") } });
   const bare = ev(v, "records_response", day("2026-10-01", LA), { factOf: st("absent") });
   assert.deepEqual(coded(bare).why, { key: "civil-time.calendar.list_cannot_read", vars: { list: "judicial", year: "2026", offices: "" } });
-  /** @type {ClosureDay[]} */
+  /** @type {FactValue} a correction's days, as JSON carries them */
   const fixed = [{ date: "2026-10-12", name: "corrected in" }];
   const gov = ev(v, "records_response", day("2026-09-30", LA), { factOf: st("confirmed", { corrected: true, value: fixed, says: "corrected locally by a member, 2026-10-02" }) });
   assert.ok(calendarNotes(gov).includes(word("civil-time.counted_correction_governs", { status: "confirmed", says: " (corrected locally by a member, 2026-10-02)", year: "2026" })), JSON.stringify(calendarNotes(gov)));
@@ -356,7 +356,7 @@ test("R16 undetermined with why: an uncovered year, a withheld fact, a disputed 
   assert.match(stated(cor).notes.join(" "), /corrected in your team's Civicsmith by a member/);
   /* N603 (local-facts R2, R3): a correction governs until a later act and a later confirm confirms it, so it is counted
      on whenever the answer says the governing value is a correction, whatever the status reads now; never otherwise */
-  /** @type {ClosureDay[]} */
+  /** @type {FactValue} a correction's days, as JSON carries them */
   const fixed = [{ date: "2026-10-12", name: "corrected in" }];
   for (const status of ["confirmed", "unconfirmed"]) {
     const r = ev(v, "records_response", day("2026-09-30", LA), { factOf: st(status, { corrected: true, value: fixed, says: "corrected locally by a member, 2026-10-02" }) });
