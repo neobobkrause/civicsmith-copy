@@ -4,14 +4,13 @@
    (3) R61's and R78's "every act" is proven by a census over `membershipOps`' project acts, never a sample. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, V } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { Membership, MEMBERSHIP_CHECKS, noSuchProject, notAParticipant }
   from "../../../src/membership/index.mjs";
 
-const wordsJson = async () =>
-  JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+const wordsJson = async () => readWordsFile().words;
 
 /* ---------------------------------------------------------------- R142 (1) ------------------------------------------ */
 

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { store, storage, assembleStore, STEP_ORDER, stepOrderFrom } from "./fixture.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
@@ -129,7 +129,7 @@ function orderLaws(mods, stepOrder) {
 /** @returns {FileModule[]} */
 const modulesFile = () => {
   /** @type {unknown} the file: its modules, or an object holding them under `modules` */
-  const file = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
+  const file = readModuleList();
   const listed = at(file, "modules") || file;
   assert.ok(isList(listed), "the file lists its modules");
   return listed.filter((m) => at(m, "id") !== STEP).map((m) => { assert.ok(isFileModule(m), JSON.stringify(m)); return m; });

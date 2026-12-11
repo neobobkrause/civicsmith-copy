@@ -4,17 +4,14 @@
    (T49 audit item 5). Every arm drives the module at its interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile, readWordsReads } from "../../../src/setup-words/build.mjs";
 import { world } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS, AI_WORDS, AiAccounts } from "../../../src/ai-accounts/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 /** @import { Refusal } from "../../../src/ai-accounts/index.mjs" */
 
-const SCREENS = new URL("../../../../docs/development/ux-substrate/screens/", import.meta.url);
-const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: string}[]}} the test's reading of words.json */
-  (JSON.parse(readFileSync(new URL("words.json", SCREENS), "utf8")))).words.map((w) => [w.key, w.en]));
-const READS = (/** @type {{modules: {"ai-accounts": {reads: string[]}}}} the test's reading of words-reads.json */
-  (JSON.parse(readFileSync(new URL("words-reads.json", SCREENS), "utf8")))).modules["ai-accounts"].reads;
+const WORDS = Object.fromEntries(readWordsFile().words.map((w) => [w.key, w.en]));
+const READS = readWordsReads().modules["ai-accounts"].reads;
 
 /* the key each row's translation is, by its code: the six rows of T41 keep their `ai.refused.*` key, every other row its
    `refusal.<CODE>` */

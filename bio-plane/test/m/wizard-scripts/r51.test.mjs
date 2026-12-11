@@ -6,12 +6,13 @@ import { seeded, V, present } from "./fixture.mjs";
 import { noSuchWizard } from "./fixtures.mjs";
 import { ADMIN_ACTS, ADMIN_SCREENS, SCREEN_REGISTRY, CIVICSMITH_LIBRARY } from "../../../src/wizard-scripts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readRequirementsText } from "../../../src/setup-words/build.mjs";
 /** @import { StartAnswer } from "../../../src/wizard-scripts/index.mjs" */
 /** @import { RegistryFile } from "../../../src/wizard-scripts/data.mjs" */
 
 /* R51's list is read from the requirement it is written in (the contract, K3268): the backquoted names after "the administrator's
    acts on the team:" and before "(45 names)" on R51's line. A test never hand-lists another module's operations. */
-const REQUIREMENTS = readFileSync(new URL("../../../../build/requirements/wizard-scripts.md", import.meta.url), "utf8");
+const REQUIREMENTS = readRequirementsText("wizard-scripts");
 const R51_LINE = REQUIREMENTS.split("\n").find((l) => l.startsWith("- **R51**"));
 const R51_TEXT = present(R51_LINE, "R51 is in the requirement");
 const R51_LIST = R51_TEXT.slice(R51_TEXT.indexOf("on the team:"), R51_TEXT.indexOf("(45 names)"));

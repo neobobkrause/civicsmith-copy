@@ -3,12 +3,12 @@
    and a run segment's credential minted in the plane (R63). Every refusal has a control (K874). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, sha } from "./fixture.mjs";
 import { ACCOUNT_CHECKS, AI_CREDENTIAL_CHECKS, AI_RUN_WRITES, AI_RUN_CREDENTIAL_TTL_SECONDS } from "../../../src/credentials/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const WORDS = readWordsFile();
 /** @param {string} key */
 const word = (key) => {
   /** @type {string[]} */

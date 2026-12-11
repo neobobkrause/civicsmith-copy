@@ -5,15 +5,14 @@
    is case-authoring's (its R34), whose tests drive it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, V } from "./fixture.mjs";
 import { OPEN_REQUEST_KEYS, openRequestLine, OPEN_REQUESTS_UNREAD_SENTENCE, OPEN_REQUEST_NOQUOTE_KEY } from "../../../src/case-inputs/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** @import { KeyedLine, OpenRequestLine, OpenRequestRow, OpenRequestsProvider, SourceAsk, SourceQuery, SourceRefused, SourceUnread } from "../../../src/case-inputs/index.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+const WORDS = readWordsFile().words;
 /** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);

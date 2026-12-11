@@ -3,16 +3,16 @@
    (R37), each driven at the module's interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { seeded, opened, toStage, V, ms } from "./fixture.mjs";
 import { ESCALATION_CHECKS, ESCALATION_WORDS, escalationOps } from "../../../src/escalation/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { EscalationWordKey } from "../../../src/escalation/checks.mjs" */
 
 /** A value read member by member: words.json's text as parsed, an entry of its list. @param {unknown} v @returns {v is {[key: string]: unknown}} */
 const isObj = (v) => !!v && typeof v === "object";
 /** A list read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
-const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const LIST = readWordsFile();
 /** words.json's `en` for the key. @param {string} key @returns {unknown} */
 const WORD = (key) => {
   const words = isObj(LIST) && isList(LIST.words) ? LIST.words : assert.fail("words.json holds a list of words");

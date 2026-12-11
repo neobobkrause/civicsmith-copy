@@ -3,8 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, k4World, sha, MACHINE, MEMBER, OUTSIDER } from "./fixture.mjs";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readRequirementsText } from "../../../src/setup-words/build.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { Contradiction, CONTRADICTION_CANDIDATE_CHECKS, CONTRADICTION_PAIR_CHECKS, CONTRADICTION_LABELS,
          CONTRADICTION_TABLES } from "../../../src/contradiction/index.mjs";
@@ -274,7 +273,7 @@ test("R20, R61: C-60.1–C-60.3 and C-93.1–C-93.42 are this module's invariant
     ["CANDIDATE_PAIR_NOT_FORMED", "C-93.7"]]);
   assert.deepEqual(codes.map(([, c]) => c), Array.from({ length: 42 }, (_, i) => `C-93.${i + 1}`));
   /* The N345 rows and their translations are exactly the requirement's table (R20; N345). */
-  const req = readFileSync(fileURLToPath(new URL("../../../../build/requirements/contradiction.md", import.meta.url)), "utf8");
+  const req = readRequirementsText("contradiction");
   /** A row of the table: each of its three groups always matches where the row does. @param {RegExpMatchArray} m @returns {[string, string, string]} */
   const cells = (m) => [m[1] ?? "", m[2] ?? "", m[3] ?? ""];
   const table = [...req.matchAll(/^\| (C-(?:60|93)\.\d+) \| `([A-Z_]+)` \| "(.+)" \|$/gm)].map(cells);

@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative, resolve } from "node:path";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SRC = join(ROOT, "bio-plane/src/store-request");
-const MODULES = JSON.parse(readFileSync(join(ROOT, "build/modules.json"), "utf8")).modules;
+const MODULES = readModuleList().modules;
 const order = MODULES.map((m) => m.id);
 /** @param {string} file */
 const ownerOf = (file) => {

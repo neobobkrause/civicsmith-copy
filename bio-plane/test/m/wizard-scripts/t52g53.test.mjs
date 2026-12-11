@@ -13,12 +13,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as wz from "../../../src/wizard-scripts/index.mjs";
 import { GENERATED, SOURCES } from "../../../src/wizard-scripts/build-data.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SOURCE_DIR = join(HERE, "source");
 const GEN_DIR = fileURLToPath(new URL("../../../src/wizard-scripts/", import.meta.url));
 const BUILD = fileURLToPath(new URL("../../../src/wizard-scripts/build-data.mjs", import.meta.url));
-const DESIGN_REGISTRY = fileURLToPath(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url));
 /** @param {string} f */
 const read = (f) => readFileSync(join(SOURCE_DIR, f), "utf8");
 /** @param {string} f */
@@ -34,8 +34,8 @@ const count = (status) => acts.filter((a) => a.status === status).length;
 const carried = (id) => { const s = wz.SCREEN_REGISTRY.find((x) => x.id === id); assert.ok(s, `${id}: in SCREEN_REGISTRY`); return s; };
 
 test("R50 (T51 fix round 6; G53; K4691; amends R49) the vendored registry.json is the design's registry.json on the tranche, byte for byte, so a design-files merge that moves the registry fails here until the generated registry is re-taken (the gap: the screens' contract tests read the design file, the shell reads the generated copy)", () => {
-  assert.equal(read("registry.json"), readFileSync(DESIGN_REGISTRY, "utf8"));
-  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readFileSync(DESIGN_REGISTRY, "utf8")).digest("hex"), "and the generated registry names that file's sha256");
+  assert.equal(read("registry.json"), readDesignText("screens/registry.json"));
+  assert.equal(wz.SCREEN_REGISTRY_SOURCE.sha256, createHash("sha256").update(readDesignText("screens/registry.json")).digest("hex"), "and the generated registry names that file's sha256");
 });
 
 test("R50 (T51 fix round 6; G53; DEC-419; amends R49) the registry re-taken at f72b2f8a4c (84 screens and 609 acts, kept whole beside the carried file) and carried on at the pin R53 names: projectjoin is a registered act on start-send, request and action; the new screen registers has no page and registers its declared acts; every act the earlier file at 43379a1a44 registered is still registered; build-data.mjs --check passes", () => {

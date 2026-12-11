@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { spawnSync } from "node:child_process";
 import * as O from "../../../src/op-declarations/index.mjs";
 import { REGISTERED } from "./register-owners.mjs";
@@ -162,7 +163,7 @@ const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a
 assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
 const registry = registryRead;
 /** @type {unknown} the design's library */
-const libraryRead = JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8"));
+const libraryRead = JSON.parse(readDesignText("screens/library.json"));
 assert.ok(isLibrary(libraryRead), "the library's scripts, versions and steps");
 const library = libraryRead;
 /** @type {Act[]} */

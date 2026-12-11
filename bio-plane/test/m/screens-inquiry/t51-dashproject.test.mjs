@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { COMMON } from "../../../src/screens-inquiry/common.mjs";
 import { dashProjectScreen } from "../../../src/screens-inquiry/dashproject.mjs";
 import { boot, ok, refused } from "../interface-shell/harness.mjs";
@@ -399,7 +400,7 @@ test("R79 R20 the module's real SCREENS compose under the shell with `dash-proje
 
 test("R79 journey-check no longer excepts it: the registry screen `dash-project` is a screen of this module with the registry's three acts", async () => {
   const { SCREENS } = await import("../../../src/screens-inquiry/index.mjs");
-  const reg = JSON.parse((await import("node:fs")).readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+  const reg = JSON.parse(readDesignText("screens/registry.json"));
   const row = reg.screens.find((s) => s.id === "dash-project");
   assert.deepEqual(row.acts.map((a) => a.op).sort(), SCREENS.find((s) => s.id === "dash-project").acts.map((a) => a.op).sort());
 });

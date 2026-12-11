@@ -6,15 +6,14 @@
    module at its interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, V } from "./fixture.mjs";
 import { notTheOwner, notAnAdmin, Membership, MEMBERSHIP_CHECKS, PROJECT_AUTHORITY_CHECKS }
   from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 /** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
-const wordsJson = async () =>
-  JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+const wordsJson = async () => readWordsFile().words;
 
 /* Every table's rows, so an answer that must write nothing is held to it. */
 /** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown[]} [skip] */

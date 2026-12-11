@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { SCREENS, GUIDE, SCREEN_WORDS } from "../../../src/screens-wizards/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { readFileSync } from "node:fs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 
 const listed = new Set([...SCREENS, GUIDE].flatMap((p) => p.words));
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["screens-wizards"].reads;
+const READS = readWordsReads().modules["screens-wizards"].reads;
 /* the keys R15–R17 and R14 name beyond the design merge's list */
 const NAMED = ["screen.wizards.own.fold", "screen.wizards.own.says", "wizard.subject.project", "wizard.subject.question", "wizard.subject.document",
   "wizard.subject.none.project", "wizard.subject.none.summary", "refusal.uncatalogued"];

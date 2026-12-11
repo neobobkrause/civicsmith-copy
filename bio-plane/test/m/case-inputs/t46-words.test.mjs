@@ -6,11 +6,11 @@
    beside its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world } from "./fixture.mjs";
 import { CARRIED_OUTCOME_CHECKS, STATEMENT_ACK_CHECKS, CASE_INPUTS_WORDS, fillWords } from "../../../src/case-inputs/index.mjs";
 import * as CHECKS from "../../../src/case-inputs/checks.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { CaseInputsRefusal, NoSuchCase, Withdrawal, CarryArgs } from "../../../src/case-inputs/index.mjs" */
 /** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
 
@@ -20,8 +20,7 @@ import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.
  *  @typedef {{ok: true, outcome: string} | {ok: true, outcome: string, withdrawn: Withdrawal} | CaseInputsRefusal | NoSuchCase | MintExhausted} CarryAnswer */
 /** R9: an outcome carried. @typedef {{ok: true, outcome: string}} Carried */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+const WORDS = readWordsFile().words;
 const en = (/** @type {string} */ key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);

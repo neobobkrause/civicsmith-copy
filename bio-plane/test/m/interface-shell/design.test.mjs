@@ -6,7 +6,7 @@ import { frameAnswers } from "./frame-answers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { interfacePage, interfaceScript, checkScreens, classLiterals, stylesheetClasses, HOOK_CLASSES, PATHS, RE_POINTS, SETTINGS_SCREENS } from "../../../src/interface-shell/index.mjs";
 import { ADMIN_SCREENS } from "../../../src/wizard-scripts/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
@@ -27,7 +27,7 @@ const btn = (p, op) => p.root().querySelector(`button[data-act="${op}"]`);
 /* a screen's function as its own source text, so a value it names travels with it into the page (R21's contract) */
 /** @param {string} body @returns {ScreenFn} */
 const fn = (body) => /** @type {ScreenFn} */ (new Function("cs", "view", body));
-const DESIGN_WORDS = new Map(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words.map((r) => [r.key, r.en]));
+const DESIGN_WORDS = new Map(readWordsFile().words.map((r) => [r.key, r.en]));
 
 test("R52 no style the shell carries gives cursor: help to any element, nor a pointer to an element that only explains itself; control: the rail's grip keeps col-resize and cs.areas crosshair", () => {
   const style = styleOf(interfacePage(ALL));

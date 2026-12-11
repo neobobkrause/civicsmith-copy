@@ -1,8 +1,8 @@
 /* run-rules' words, read by key from the design stream's list (`docs/development/ux-substrate/screens/words.json`;
    DEC-194, N913, R31): `WORD(key)` is the key's `en` exactly, and a key the list lacks throws, so the test fails. */
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
-const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const LIST = readWordsFile();
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** @type {[string, string][]} */

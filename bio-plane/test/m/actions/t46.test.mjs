@@ -5,9 +5,9 @@
    Each refusal beside its control; the jurisdiction view is the test profile's (America/Halifax, UTC-3 in September). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, V, MACHINE, actionMd, CP } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { ClockItem } from "../../../src/actions/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -18,8 +18,7 @@ const M = V("alice");
 const isObj = (v) => !!v && typeof v === "object";
 /** A list read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
-const held = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8"));
+const held = readWordsFile();
 const WORDS = isObj(held) && isList(held.words) ? held.words : assert.fail("words.json holds a list of words");
 /** @param {string} key @returns {unknown} words.json's `en` for the key */
 const en = (key) => {

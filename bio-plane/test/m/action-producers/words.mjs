@@ -1,8 +1,8 @@
 /* action-producers' words, read by key from the design stream's list (`docs/development/ux-substrate/screens/words.json`;
    DEC-194, R23): `WORD(key)` is the key's `en` exactly, and a key the list lacks throws, so the test fails. */
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
-const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const LIST = readWordsFile();
 const BY_KEY = new Map(LIST.words.map((w) => [w.key, w.en]));
 
 /** @param {string} key @returns {string} */

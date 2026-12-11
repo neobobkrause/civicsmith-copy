@@ -4,11 +4,11 @@
    `open.test.mjs`, beside R3. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, M, BOB, MACHINE, INQ, INQ3, INFO, RFC, REQ, PROJ, PROJ2, PLAN, PLAN2, leg } from "./fixture.mjs";
 import { ACTION_REPLY_CHECKS, bearingProposalLabel } from "../../../src/action-replies/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { LinkArgs, Laid, Proposed, Linked, Bearings, BearingEntry, Arisen, ArisenItem, NoProject, ReplyRefusal }
  *  from "../../../src/action-replies/index.mjs" */
 
@@ -24,8 +24,7 @@ const wordRows = (json) => {
   assert.ok(isList(words), "words.json holds its words");
   return words.map((x) => { assert.ok(isWordRow(x), JSON.stringify(x)); return x; });
 };
-const WORDS = wordRows(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")));
+const WORDS = wordRows(readWordsFile());
 /** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);

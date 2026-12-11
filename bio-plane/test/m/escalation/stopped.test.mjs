@@ -5,17 +5,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, opened, toStage, V, MACHINE, ms, OFFICE } from "./fixture.mjs";
-import { readFileSync } from "node:fs";
 import { ESCALATION_CHECKS, ESCALATION_WORDS } from "../../../src/escalation/index.mjs";
 import { STATES } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { StateArgs } from "../../../src/escalation/index.mjs" */
 /** @import { EscalationCode, EscalationWordKey } from "../../../src/escalation/checks.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { OpenableWorld } from "./fixture.mjs" */
 
 /** words.json as its bytes parse, read below entry by entry. @type {unknown} */
-const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const LIST = readWordsFile();
 /** A list of words.json, read entry by entry. @typedef {readonly unknown[]} Entries */
 /** @param {unknown} v @returns {v is Entries} */
 const isEntries = (v) => Array.isArray(v);

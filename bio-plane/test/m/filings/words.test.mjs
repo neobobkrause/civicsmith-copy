@@ -6,12 +6,12 @@
    nothing outside it but the keys the design lane has yet to list (WORDS_OWED), each held by setup-words. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, V, F, WHY, MACHINE, actionsWith } from "./fixture.mjs";
 import { wordsRead, WORDS_OWED, CHRONOLOGY_MAX, PRESSURE_MAX } from "../../../src/filings/index.mjs";
 import { word, hasWord, localize } from "../../../src/setup-words/index.mjs";
 import { timelineRefusal } from "../events/fixtures.mjs";
 import { pressureMarks } from "../docket/fixtures.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 /** @import { Filings } from "../../../src/filings/index.mjs" */
 
 /** Asserts `v` holds, as `assert.ok` does, so the checker reads what follows as holding it.
@@ -19,7 +19,7 @@ import { pressureMarks } from "../docket/fixtures.mjs";
 function ensure(v, why) { assert.ok(v, why); }
 
 const COUNSEL = { name: "A. Counsel", organisation: "Test Chambers" };
-const READS = async () => JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.filings.reads;
+const READS = async () => readWordsReads().modules.filings.reads;
 const BLANKS = "{{act}} | {{act_date}} | {{standards}} | {{findings}}";
 /** @param {Filings} f @param {string} action @param {{text?: string}} [over] */
 const prep = (f, action, over = {}) => f.filingPrepare({ action, text: BLANKS, preparer: V("bo"), viewer: V("bo"), language: "en", ...over });

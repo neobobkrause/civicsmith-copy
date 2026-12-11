@@ -2,17 +2,15 @@
    its fills, read by the screen through `word`; the module's keys are the design stream's declared list for it. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { boot } from "./fixture.mjs";
 import { world as aiAccountsWorld } from "../ai-accounts/fixture.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { interfaceWords, TRANSLATION_TEXT_MAX } from "../../../src/translations/index.mjs";
 import { keysRead } from "../../../src/translations/words.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 /** @import { InterfaceWord, NotDraftedWhy } from "../../../src/translations/index.mjs" */
 
-const READS = /** @type {{modules: {translations: {reads: string[]}}}} the design stream's declaration, as written */ (
-  JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
-  .modules.translations.reads;
+const READS = readWordsReads().modules.translations.reads;
 
 test("R17 a draft hand-back answers not_drafted as {key, why} with why a word key and its fills, in order: left out, two lines, a differing placeholder, and a word both missing and named by the hand-back; word(why.key, why.vars) is a non-empty string for each and no why is a string; control: a draft passing every check is drafted", async () => {
   const c = aiAccountsWorld();

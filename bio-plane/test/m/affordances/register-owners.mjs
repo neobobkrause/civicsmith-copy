@@ -8,10 +8,11 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { registerDeclaredOps } from "../../../src/op-grades/index.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
+const { modules } = readModuleList();
 
 /** @param {string} path @returns {string[]} */
 const filesOf = (path) => {

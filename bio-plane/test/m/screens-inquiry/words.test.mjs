@@ -3,14 +3,14 @@
  * sample of its keys equals `word(key, vars)`. No test here holds a sentence's English. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { SCREEN_WORDS } from "../../../src/screens-inquiry/index.mjs";
 import { boot } from "../interface-shell/harness.mjs";
 import { open, main, section, says, word, day, storeWorld, SCREENS, P, Q, D } from "./fixtures.mjs";
 import { SHELL_SCREENS } from "./shell.mjs";
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+const READS = readWordsReads()
   .modules["screens-inquiry"];
 
 test("R44 every key the module's screens read is a words.json word, asserted with hasWord; it holds no row of its own", () => {

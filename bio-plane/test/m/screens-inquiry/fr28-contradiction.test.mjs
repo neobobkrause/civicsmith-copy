@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { OPS, registerDeclaredOps as registerOps } from "../../../src/op-declarations/index.mjs";
 import { boot, ok, refusedIn } from "../interface-shell/harness.mjs";
@@ -14,7 +15,7 @@ import { SCREENS } from "../../../src/screens-inquiry/index.mjs";
 import { plane, main, press, fill, says, word, day, P, SHA, DOCUMENT_MD, storeWorld, WORLD_FOUNDER_HANDLE } from "./fixtures.mjs";
 
 /* K4245 (test-support R17): every owner's declarations registered once, before the first read, by the one registrar */
-const REGISTRY = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8"));
+const REGISTRY = JSON.parse(readDesignText("screens/registry.json"));
 const S = "screen.contradiction.";
 const CAND = "c0".repeat(32), INQ = "INQ-2026-0020-which-date", OTHER = "PROJ-2026-0042";
 const A_DOC = "INFO-2026-0011", B_DOC = "INFO-2026-0012";

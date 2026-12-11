@@ -4,9 +4,7 @@
    in scope), and every word a screen names is a word of `setup-words`' list (R39). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { readDesignText, readWordsReads } from "../../../src/setup-words/build.mjs";
 import { OPS, OP_ALIASES } from "../../../src/op-declarations/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { SCREENS, SCREEN_WORDS, KEYS } from "../../../src/screens-settings/index.mjs";
@@ -14,10 +12,8 @@ import { open, said, day, storeWorld } from "./kit.mjs";
 import { interfacePage, interfaceScript, interfaceScriptHash, checkScreens, RE_POINTS } from "../../../src/interface-shell/index.mjs";
 import { teamNamed } from "./seed-common.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const PATH = "docs/development/ux-substrate/screens/registry.json";
 // the registry as merged into tranche/T47 at L11's START (PR #33's head; wizard-scripts R35)
-const registry = () => JSON.parse(readFileSync(join(ROOT, PATH), "utf8"));
+const registry = () => JSON.parse(readDesignText("screens/registry.json"));
 const IDS = ["settings", "members", "teamai", "account", "connect", "notes", "group", "group-identity", "places", "recovery", "security", "translations", "updates", "glossary", "grouprules", "bias"];
 
 test("the screens are the registry's, each listing exactly its registry acts, an owed act by the op it owes (interface-shell R38)", () => {
@@ -70,7 +66,7 @@ test("the shell serves the screens: interfacePage passes its R21 check, and the 
 
 /* R39 (T49; K3366, K3368; DEC-257, DEC-258; setup-words R11–R13): this module holds no member-facing English, only keys; each is a word of
    setup-words' list; what it draws equals `word(key, vars)`. */
-const READS = () => JSON.parse(readFileSync(join(ROOT, "docs/development/ux-substrate/screens/words-reads.json"), "utf8")).modules["screens-settings"];
+const READS = () => readWordsReads().modules["screens-settings"];
 
 test("R39 words by key: the module holds no row, every key it reads is a word of the list (hasWord), the design's reads list is met and its retired row is gone", () => {
   assert.ok(Object.isFrozen(SCREEN_WORDS) && SCREEN_WORDS.length === 0, "no row of English is held");
