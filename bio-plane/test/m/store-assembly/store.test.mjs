@@ -77,7 +77,9 @@ test("R2: record-core is handed the evidence bucket and the prefix of the object
     const bucket = { put: async (/** @type {string} */ k) => { keys.push(k); }, get: async (/** @type {string} */ k) => { keys.push(k); return null; },
                      head: async (/** @type {string} */ k) => { keys.push(k); return null; } };
     const st = storage();
-    st.ctx.id = { equals: (other) => name !== null && other === name, toString: () => String(name) };
+    /* the object's id, as the stand-in binding names it: its `idFromName` answers the name itself, so `equals` is asked a name */
+    const id = { equals: (/** @type {unknown} */ other) => name !== null && other === name, toString: () => String(name) };
+    st.ctx.id = id;
     assembleStore(st.ctx, unstated({ STORE: { idFromName: (/** @type {string} */ n) => n }, CAPTURES: bucket }));
     for (const p of st.blocked) await p;
     const ev = recordOf(st.ctx).evidenceStore();

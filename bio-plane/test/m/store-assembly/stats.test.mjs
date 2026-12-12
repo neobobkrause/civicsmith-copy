@@ -96,12 +96,18 @@ test("R100: op=stats answers every figure of the wire's set, through the caller'
 /* A-01 (walk T51 alpha): the FTS5 integrity check re-reads the whole text index; `op=stats` ran it on every call (5.7 s live,
    and the single-threaded object made every other op wait). It runs only when the caller names `deep=1` and the control
    plane's `capacity` stamp is `1` (the administrator class). */
+/* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
 /** @param {FixtureStore} x */
 const checks = (x) => {
   /** @type {string[]} */
   const seen = [];
   const sql = x.ctx.storage.sql, exec = sql.exec.bind(sql);
-  sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { if (/integrity-check/.test(String(q))) seen.push(q); return exec(q, ...a); };
+  /* the store's one handle, which every module already holds, is deliberately given a recording `exec` that hands each
+     statement on: one function cannot be stated as every module's own `exec` at once (each states its rows' iterable its
+     own way), so it is laid on unstated */
+  sql.exec = unstated((/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { if (/integrity-check/.test(String(q))) seen.push(q); return exec(q, ...a); });
   return seen;
 };
 

@@ -86,10 +86,12 @@ const setup = async () => {
   const j = pendingOf(x.ctx);
   w.c.registerJob = j.registerJob; w.c.armJobs = j.armJobs;
   const real = w.core.transact.bind(w.core);
-  w.core.transact = (fn) => {
+  /* the test's own `transact`, over the store's transaction: a refusal answered inside it rolls the store's rows back and is
+     handed back in place of the answer, which record-core's `transact` (the function's own answer, always) does not state: unstated */
+  w.core.transact = unstated((/** @type {() => unknown} */ fn) => {
     try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && at(out, "ok") === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
     catch (e) { const refused = e instanceof Error ? at(e, "refused") : undefined; if (refused) return refused; throw e; }
-  };
+  });
   /* the owner map's getters, capture's alone: no whole `OwnerGetters`, so handed unstated */
   return { ...w, b, j, of: unstated({ capture: () => w.c }) };
 };

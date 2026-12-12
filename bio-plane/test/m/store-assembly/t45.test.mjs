@@ -436,7 +436,9 @@ test("R34 (K2888; action-producers R13): action-producers is built at start over
   assert.deepEqual(r.facts.failed, [], JSON.stringify(r.facts.failed));
   assert.ok(asked.length > 0, "the plane's action-holds instance was read");
   /* control: a later caller's own deps change nothing; the one instance per storage is the plane's */
-  assert.equal(actionProducersOf(x.ctx, { actionHolds: unstated({ holdsDue: () => { throw new Error("not the plane's"); } }) }), p);
+  /* action-producers' factory is called unstated here: handed the store's host with a second argument, its
+     `ActionProducersHost` is a kind the checker cannot represent (a union too complex), as monitoring's `MonitoringHost` is */
+  assert.equal(unstated(actionProducersOf)(x.ctx, { actionHolds: unstated({ holdsDue: () => { throw new Error("not the plane's"); } }) }), p);
 });
 
 import { localFactsOf } from "../../../src/local-facts/index.mjs";

@@ -95,7 +95,9 @@ test("R2 (N506; monitoring R66, link-sweep R1): construction builds link-sweep a
   const s = linkSweepOf(x.ctx);
   assert.deepEqual(at(s.registration, "ok"), true, JSON.stringify(s.registration));
   /* negative control: monitoring holds the one share; a second registration is refused */
-  assert.notEqual(monitoringOf(x.ctx).registerSweep("zz-probe", { grammar: () => [], fence: () => null,
+  /* monitoring's factory is called unstated: its `MonitoringHost` is a kind the checker cannot represent (a union too
+     complex), by ARCH's standing decision */
+  assert.notEqual(unstated(monitoringOf)(x.ctx).registerSweep("zz-probe", { grammar: () => [], fence: () => null,
                                                                  dueForSlate: () => [] }).ok, true);
   const rc = recordOf(x.ctx);
   const names = [...x.ctx.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name);
