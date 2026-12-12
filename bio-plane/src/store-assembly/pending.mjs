@@ -60,16 +60,18 @@
    owner answers one of: `{ok: true, read: true}` or `{ok: true, done: true}` (ended, when nothing is owed), `{ok: true, more: true,
    detail}` or `{ok: true, owed: true}` (a stage ended, the rest follows), `{final: true, why}` (ended, stated), anything else (tried
    again). */
-import { recordOf } from "../record-core/index.mjs";
+import { recordOf, storageSqlOf } from "../record-core/index.mjs";
 import { extractionOf } from "../extraction/index.mjs";
-import { acquisitionOf, owedRun } from "../acquisition/index.mjs";
-import * as acquisitionModule from "../acquisition/index.mjs";   /* `owedFetch` is read from the namespace: an instance's own, else the module's */
+import { owedRun } from "../acquisition/index.mjs";
+import * as acquisitionModule from "../acquisition/index.mjs";   /* `owedFetch` is read from the namespace: the module's export, where it has one */
 import { captureOf } from "../capture/index.mjs";
 import { schedulerOf } from "../scheduler/index.mjs";
 import { ROOT_ADMIN, baseViewer, viewerMember } from "../member-roster/index.mjs";
-/** @import { SqlHandle, SqlRow } from "../membership/index.mjs" */
-/** @import { ExtractionEnv } from "../extraction/index.mjs" */
-/** @import { SchedulerEnv } from "../scheduler/index.mjs" */
+/** @import { SqlHandle, Row as SqlRow, RecordContext } from "../record-core/index.mjs" */
+/** @import { ExtractionEnv, ExtractionContext } from "../extraction/index.mjs" */
+/** @import { DeliveryAnswer } from "../acquisition/index.mjs" */
+/** @import { CaptureContext } from "../capture/index.mjs" */
+/** @import { SchedulerEnv, SchedulerHost } from "../scheduler/index.mjs" */
 
 /* =====================================================================
  * THE KINDS THIS MODULE ACCEPTS AND HANDS BACK.
@@ -300,7 +302,7 @@ const transientIn = (r) => !!r && (r.transient === true || r.failure === "transi
    between stretches, so no clock is read and a stretch that never yields is counted whole); `most` is the largest stretch seen. */
 /**
  * R105: a statement's cursor, with the platform's counts of the rows it touched where it keeps them.
- * @typedef {Iterable<SqlRow, undefined, undefined> & {readonly rowsRead?: unknown, readonly rowsWritten?: unknown}} Cursor
+ * @typedef {Iterable<SqlRow, void, undefined> & {readonly rowsRead?: unknown, readonly rowsWritten?: unknown}} Cursor
  */
 /**
  * R105: the instruments of one run: the lag meter's last beat and longest stretch, its timer, the run's cursors, the statements of
@@ -446,6 +448,11 @@ const sumRows = (cursors) => {
  * @typedef {{readonly ctx: unknown, readonly env: PendingEnv | null, readonly storeName: string, readonly answer?: unknown, readonly session?: unknown}} DeliveryArgs
  */
 /**
+ * The Durable Object's state the ledger is made on (K61), as each provider it opens on that state accepts it (ARCH's decision "A user
+ * states the host its providers accept"): the scheduler's, whose alarm the ledger arms, record-core's, extraction's and capture's.
+ * @typedef {SchedulerHost & RecordContext & ExtractionContext & CaptureContext} PendingHost
+ */
+/**
  * What the ledger is made with, read on the first call for a host only: the object's bindings, the object's namespace, the
  * instance clock (a test's own), the clock durations are measured on (K5132), control-plane's `deliverOwedRender`, and the
  * owners by kind.
@@ -454,7 +461,7 @@ const sumRows = (cursors) => {
  * @property {() => string} [store] answers the object's namespace
  * @property {() => number} [now] the instance clock, epoch milliseconds
  * @property {() => number} [clock] the clock a run's durations are measured on, the wall by default
- * @property {(args: DeliveryArgs) => unknown} [deliver] promotes a finished capture's document beside its shell
+ * @property {(args: DeliveryArgs) => DeliveryAnswer | null | undefined | Promise<DeliveryAnswer | null | undefined>} [deliver] promotes a finished capture's document beside its shell, answering as acquisition's `AcquireOpts.deliver` states
  * @property {JobWorkers} [workers]
  */
 /**
@@ -481,15 +488,11 @@ const sumRows = (cursors) => {
  *  (control-plane's `deliverOwedRender`, handed by the composition), `clock` (the clock durations are measured on, the wall by default; K5132)
  *  and `workers` (kind -> async `(entry, {at}) -> answer`, replacing or
  *  supplying the owner of that kind; a test's, or the composition's for the kinds this module runs no owner of). */
-/* `ctx`, the Durable Object's state, is left unstated (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): the
-   host its providers accept is the scheduler's `SchedulerHost` with extraction's, record-core's and membership's, which this module's own
-   test's stand-in storage (record-core's test storage, whose rows hold `Uint8Array`, and which has no alarm) cannot be. */
-/** @param {PendingDeps} [deps] @returns {PendingHolder} */
+/** @param {PendingHost} ctx @param {PendingDeps} [deps] @returns {PendingHolder} */
 export function pendingOf(ctx, deps = {}) {
   const had = HOLDERS.get(ctx);
   if (had) return had;
-  /** @type {SqlHandle} */
-  const sql = ctx.storage.sql;
+  const sql = storageSqlOf(ctx);
   const env = deps.env ?? null;
   const store = typeof deps.store === "function" ? deps.store : () => "bio";
   const now = typeof deps.now === "function" ? deps.now : () => Date.now();
@@ -922,8 +925,7 @@ export function pendingOf(ctx, deps = {}) {
       } finally { running.delete(keyOf(reading)); }
     },
     subresources: async (row, at) => {
-      const acq = acquisitionOf(ctx);
-      const run = acq && typeof acq.owedRun === "function" ? acq.owedRun.bind(acq) : owedRun;   /* acquisition's export; an instance's own is a test's */
+      const run = owedRun;   /* acquisition's export: its `Acquisition` holds none of its own */
       /* a rendered document is promoted beside its shell by the door's own function (control-plane, B29), handed in by the composition; without it a pending render stays the member's "Finish it" */
       const given = deps.deliver;
       const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
@@ -935,8 +937,7 @@ export function pendingOf(ctx, deps = {}) {
     /* fix round 6, G2 (R81): a large capture's fetch, by acquisition's `owedFetch(cap, {kind: "fetch", session}, {storeName, env, deliver})`, its
        finished document handed to the same `deliver` (control-plane's, which promotes it and owes its reading). The session's row is heavy. */
     fetch: async (row, at) => {
-      const acq = acquisitionOf(ctx);
-      const run = acq && typeof acq.owedFetch === "function" ? acq.owedFetch.bind(acq) : acquisitionModule.owedFetch;
+      const run = acquisitionModule.owedFetch;   /* acquisition's export: its `Acquisition` holds none of its own */
       if (typeof run !== "function") return attempt(row, at, "NO_OWNER");
       const given = deps.deliver;
       const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
