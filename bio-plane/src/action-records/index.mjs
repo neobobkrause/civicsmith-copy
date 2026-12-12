@@ -47,7 +47,7 @@ import { ACTION_RECORDS_TABLES, migrateActionRecords } from "./schema.mjs";
 
 export { ACTION_RECORDS_SCHEMA, ACTION_RECORDS_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, RecordContext, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, SqlHandle, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, StoreContext, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
 /** @import { Progressions, ProgressionsHost, ProgressionRead } from "../progressions/index.mjs" */
 /** @import { ProgressionRefusal, GenericRefusal } from "../progressions/checks.mjs" */
@@ -260,7 +260,7 @@ export { ACTION_RECORDS_SCHEMA, ACTION_RECORDS_TABLES } from "./schema.mjs";
  * @typedef {{ok: true, inquiry: string, action: string, project: string} | Bare | Worded<{action: Given}>
  *           | Worded<{action: string, max: number}> | NoSuchAction | NotTheOwnerRefusal
  *           | (RowRefusal & {project: string, act: string, needs: string}) | PromotionRefusal | StepRefusal
- *           | {ok: false, reason: "PROMOTION_FAILED"}} InquiryOpened
+ *           | MintExhausted | {ok: false, reason: "PROMOTION_FAILED"}} InquiryOpened
  */
 /**
  * R15's ops: one arm per act, each answering as its act does.
@@ -1194,7 +1194,10 @@ export class ActionRecords {
     /** @type {string | null} */
     let id = null;
     const out = this.record.transact(() => {
-      id = `${this.record.allocId("INQ", at.slice(0, 4)).id}-question`;
+      const minted = this.record.allocId("INQ", at.slice(0, 4));
+      /* record-core's own refusal when it can mint no id, answered as given; nothing is written. */
+      if ("ok" in minted) return minted;
+      id = `${minted.id}-question`;
       const title = deriveInquiryTitle(asked) ?? asked.slice(0, 120);
       const md = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: ${quoted(title)}`,
         "current_state: open", "prior_state: null", `created: ${quoted(at)}`, `last_updated: ${quoted(at)}`, `project: ${project}`,
