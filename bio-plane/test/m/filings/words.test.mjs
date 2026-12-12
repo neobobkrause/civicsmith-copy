@@ -204,7 +204,7 @@ test("R52 the chronology's gaps are told by key: no set to read, no timeline mod
                word("filings.timeline_read_chronology", { dated: " (BAD_DATE)" }));
   const t = x.events;
   const cut = x.filingsWith({ events: new Proxy(t, { get: (o, k) => (k === "timeline"
-    ? (a) => { const r = o.timeline(a); return r && r.world ? { ...r, world: { ...r.world, truncated: true }, ours: { sources: [{ source: "s1", error: "boom" }, { source: "s2", items: [], truncated: true }] } } : r; }
+    ? (a) => { const r = o.timeline(a); return r && r.ok && r.world ? { ...r, world: { ...r.world, truncated: true }, ours: { sources: [{ source: "s1", error: "boom" }, { source: "s2", items: [], truncated: true }] } } : r; }
     : typeof o[k] === "function" ? o[k].bind(o) : o[k]) }) });
   const c = chron(cut, real);
   assert.equal(c.lanes.world.says, word("filings.says.events_lane_lists", { chronology_max: CHRONOLOGY_MAX }));

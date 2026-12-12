@@ -2556,7 +2556,13 @@ export class Filings {
   /** R11: what `counselPacketRead` is handed. @typedef {{ id?: unknown, version?: unknown, viewer?: unknown }} CounselPacketReadArgs */
   /** R11, R22: what `counselPacketExport` is handed. @typedef {{ id?: unknown, version?: unknown, author?: unknown, viewer?: unknown }} CounselPacketExportArgs */
   /** R13: what `filingsFor` is handed. @typedef {{ action?: unknown, viewer?: unknown }} FilingsForArgs */
-  /** R13: what `approvedUnsent` is handed. @typedef {{ viewer?: unknown }} ApprovedUnsentArgs */
+  /** R53: what `approvedUnsent` is handed: the reader's identity as the door stamped it, read as `membership` reads a
+   *  viewer (absent or null sees nothing a project withholds). @typedef {{ viewer?: unknown }} ApprovedUnsentArgs */
+  /** R53: one filing approved and not recorded sent; `project` the action's, else the one its draft drew on, else null.
+   *  @typedef {{ filing: string, action: string, project: string | null, approved_by: string, approved_at: string }} ApprovedUnsentItem */
+  /** R53: `approvedUnsent`'s answer: the items, oldest approval first, `truncated` where more are held than listed, and
+   *  the sentence that says what the list is. It refuses nothing.
+   *  @typedef {{ ok: true, items: ApprovedUnsentItem[], truncated: boolean, says: string }} ApprovedUnsentAnswer */
   /** R13 (T45): what `theoryPropose` is handed. @typedef {{ packet?: unknown, action?: unknown, theory?: unknown, remedy?: unknown,
    *    standards?: unknown, why?: unknown, proposer?: unknown, viewer?: unknown }} TheoryProposeArgs */
   /** R32: what `templateSave` is handed. @typedef {{ filing?: unknown, template?: unknown, project?: unknown, name?: unknown,
@@ -2867,7 +2873,7 @@ export class Filings {
     const read = (who, o) => this.#call(() => t.timeline({ set: ids, limit: CHRONOLOGY_MAX, viewer: who, ...o }));
     const dated = read(viewer, { from, to });
     if (!dated || dated.ok === false || !dated.world)
-      return { ...empty(word("filings.timeline_read_chronology", { dated: dated && dated.reason ? ` (${dated.reason})` : "" })),
+      return { ...empty(word("filings.timeline_read_chronology", { dated: dated && dated.ok === false && dated.reason ? ` (${dated.reason})` : "" })),
                unread: true };
     const lane = (r) => [...(r.world.items || []), ...(r.world.placed_nowhere || [])];
     const seen = new Set(lane(dated).map((i) => i.event_id));
@@ -2879,14 +2885,18 @@ export class Filings {
                     truncated: !!dated.world.truncated,
                     ...(hidden ? { out_of_view: true } : {}) };
     if (world.truncated) world.says = word("filings.says.events_lane_lists", { chronology_max: CHRONOLOGY_MAX });
-    const ours = { label: LANE_WORDS.ours, sources: (dated.ours && Array.isArray(dated.ours.sources) ? dated.ours.sources : []).map((s) => (s.error
-      ? { source: s.source, error: s.error, says: word("filings.says.source_read_acts") }
-      : { source: s.source, items: (s.items || []).map((x) => ({ ...x, source: `${s.source}:${x.ref}` })), truncated: !!s.truncated,
-          ...(s.truncated ? { says: word("filings.says.acts_source_lists", { chronology_max: CHRONOLOGY_MAX }) } : {}) })) };
+    const ours = { label: LANE_WORDS.ours, sources: (dated.ours && Array.isArray(dated.ours.sources) ? dated.ours.sources : []).map((s) => {
+      /* events' lane is a source's items, or the error it threw (its `SourceLane`) */
+      if ("error" in s && s.error) return { source: s.source, error: s.error, says: word("filings.says.source_read_acts") };
+      const items = "items" in s ? s.items || [] : [];
+      const truncated = "truncated" in s && !!s.truncated;
+      return { source: s.source, items: items.map((x) => ({ ...x, source: `${s.source}:${x.ref}` })), truncated,
+               ...(truncated ? { says: word("filings.says.acts_source_lists", { chronology_max: CHRONOLOGY_MAX }) } : {}) };
+    }) };
     /* R9's exhibits: the captures attesting each event listed, as the reader may see them */
     const events = [...world.items, ...world.placed_nowhere].map((i) => {
       const r = typeof t.readEvent === "function" ? this.#call(() => t.readEvent({ eventId: i.event_id, viewer })) : null;
-      const atts = r && r.ok !== false && r.event && Array.isArray(r.event.attestations) ? r.event.attestations : [];
+      const atts = r && r.ok !== false && "event" in r && r.event && Array.isArray(r.event.attestations) ? r.event.attestations : [];
       return { event_id: i.event_id, captures: [...new Set(atts.map((x) => str(x.capture_sha)).filter(Boolean))] };
     });
     return { ...base, lanes: { world, ours }, events,
@@ -3115,7 +3125,7 @@ export class Filings {
     }
     for (const f of basis.findings || []) {
       const e = this.#call(() => this.publication.publishedEditionsOf({ finding: f.id, project: basis.project || null }));
-      const later = e && e.ok ? e.items.filter((i) => i.case === f.case && Number(i.edition) > Number(f.edition)) : [];
+      const later = e && e.ok && e.items ? e.items.filter((i) => i.case === f.case && Number(i.edition) > Number(f.edition)) : [];
       if (later.length) causes.push({ cause: "finding_later_edition", finding: f.id, case: f.case, edition: f.edition,
                                       later: Math.max(...later.map((i) => Number(i.edition))) });
     }
@@ -3539,8 +3549,9 @@ export class Filings {
    *  approval first: `{filing, action, project, approved_by, approved_at}`, `project` the action's (else the one its
    *  draft drew on, else null); at most `FILINGS_FOR_MAX`, `truncated` saying more are held. The read `action-producers`
    *  R25's "request left unsent" item draws on. Writes nothing. */
-  /** @param {ApprovedUnsentArgs} [args] */
+  /** @param {ApprovedUnsentArgs} [args] @returns {ApprovedUnsentAnswer} */
   approvedUnsent({ viewer = null } = {}) {
+    /** @type {ApprovedUnsentItem[]} */
     const items = [];
     let truncated = false;
     for (let offset = 0; !truncated; offset += FILINGS_FOR_MAX) {

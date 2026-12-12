@@ -54,16 +54,19 @@ test("R33 the chronology is events' timeline over the act's event, the counterpa
   /* the world's lane: events' own answer for that set and those dates, in its order, each item naming its source */
   const ids = ch.set.map((i) => i.id);
   const dated = x.events.timeline({ set: ids, from: "2026-03-02", to: "2026-09-28", limit: CHRONOLOGY_MAX, viewer: V("olive") });
+  if (!dated.ok || !dated.world) throw new Error(`events' timeline answered no world lane: ${JSON.stringify(dated).slice(0, 300)}`);
+  const lane = dated.world;
   const w = ch.lanes.world;
-  assert.deepEqual(w, { label: LANE_WORDS.world, items: dated.world.items.map((i) => ({ ...i, source: i.event_id })),
-                        placed_nowhere: dated.world.placed_nowhere.map((i) => ({ ...i, placed_nowhere: true, source: i.event_id })),
+  assert.deepEqual(w, { label: LANE_WORDS.world, items: lane.items.map((i) => ({ ...i, source: i.event_id })),
+                        placed_nowhere: lane.placed_nowhere.map((i) => ({ ...i, placed_nowhere: true, source: i.event_id })),
                         truncated: false });
   assert.deepEqual(w.items.map((i) => i.event_id), [ACT, e1, e2, e3], "events' order");
   assert.deepEqual(w.placed_nowhere.map((i) => i.event_id), [nowhere], "placed nowhere, listed apart");
-  const band = w.items.find((i) => i.event_id === e2);
-  assert.deepEqual([band.order.undetermined, band.order.with], [true, [e3]], "a day and a time within it: their order is undetermined");
-  assert.ok(band.order.band.start && band.order.band.end, "shown with its bounds");
-  assert.equal(w.items.find((i) => i.event_id === e1).order.undetermined, false);
+  const band = w.items.find((i) => i.event_id === e2)?.order;
+  if (!band || !band.undetermined) throw new Error(`a day and a time within it: their order is undetermined, not ${JSON.stringify(band)}`);
+  assert.deepEqual(band.with, [e3], "undetermined against the time within the day");
+  assert.ok(band.band.start && band.band.end, "shown with its bounds");
+  assert.equal(w.items.find((i) => i.event_id === e1)?.order?.undetermined, false);
   for (const left of [before, after, elsewhere]) assert.equal(JSON.stringify(ch).includes(left), false, `${left} is outside the set or the dates`);
   /* the "what we did" lane: each source apart, in events' order, each item naming its source; a broken one beside */
   const ours = Object.fromEntries(ch.lanes.ours.sources.map((s) => [s.source, s]));
@@ -127,6 +130,7 @@ test("R33 a truncated lane says so; a set the record cannot name, a timeline no 
   const real = x.events;
   const cut = { timeline: (q) => {
     const r = real.timeline(q);
+    if (!r.ok || !r.world) return r;
     return { ...r, world: { ...r.world, truncated: true }, ...(r.ours ? { ours: { ...r.ours, sources: r.ours.sources.map((s) => ({ ...s, truncated: true })) } } : {}) };
   }, readEvent: (q) => real.readEvent(q) };
   const t = packOk(x.filingsWith({ events: cut }), A).sections.chronology.lanes;
@@ -181,7 +185,7 @@ test("R33 the chronology is one dated timeline read per reader (N602): every rea
   assert.ok(reads.length > 0 && reads.every((q) => q.from === "2026-03-02" && q.to === "2026-09-28"), JSON.stringify(reads));
   assert.deepEqual(reads.map((q) => q.viewer), [V("olive"), "class:admin"], "one read as the reader, one as the plane (R27)");
   /* negative control: a timeline that drops the placed-nowhere items from a dated read (as before N602) leaves none */
-  const dropping = { timeline: (q) => { const r = real.timeline(q); return q.from ? { ...r, world: { ...r.world, placed_nowhere: [] } } : r; },
+  const dropping = { timeline: (q) => { const r = real.timeline(q); return q.from && r.ok && r.world ? { ...r, world: { ...r.world, placed_nowhere: [] } } : r; },
                      readEvent: (q) => real.readEvent(q) };
   assert.deepEqual(packOk(x.filingsWith({ events: dropping }), A).sections.chronology.lanes.world.placed_nowhere, []);
 });
