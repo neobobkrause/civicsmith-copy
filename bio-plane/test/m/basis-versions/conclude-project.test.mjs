@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, V } from "./fixture.mjs";
 /** @import { World, BlockRow } from "./fixture.mjs" */
 /** @import { BasisVersionsAnswer, BasisVersionsRefusal, RelayedRefusal } from "../../../src/basis-versions/index.mjs" */
-/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/index.mjs" */
 
 const LEDGER = "INFO-2026-4124-ledger", MINUTES = "INFO-2026-4124-minutes", AUDIT = "INFO-2026-4124-audit";
 const Q = "INQ-2026-4124-sewer-transfers";
