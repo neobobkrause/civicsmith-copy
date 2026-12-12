@@ -75,8 +75,8 @@ export { MONEY_CHECKS_CHECKS } from "./checks.mjs";
  *    readonly period_from?: SqlValue, readonly period_to?: SqlValue, readonly from_entity?: SqlValue,
  *    readonly to_entity?: SqlValue, readonly source_capture_sha?: SqlValue }} MoneyFact */
 /** A money fact as money's read hands it (money R8, R14): a `MoneyFact` with the ids it concerns, whether it is
- *  withdrawn, and its source. @typedef {MoneyFact & { readonly concerns?: SqlValue[] | null, readonly withdrawn?: unknown,
- *    readonly source?: { readonly capture_sha?: SqlValue } | null }} MoneyFactRead */
+ *  withdrawn, and its source (a capture, a table row, or another fact, as money states it). @typedef {MoneyFact & { readonly concerns?: SqlValue[] | null, readonly withdrawn?: unknown,
+ *    readonly source?: { readonly capture_sha?: SqlValue, readonly fact?: unknown } | null }} MoneyFactRead */
 /** A refusal money answers (unconverted provider), as this module reads it. @typedef {{ readonly ok: false, readonly reason: string }} ForeignRefusal */
 /** A refusal another module answered (money's), or a sum's refusal by calc-grammar (its code and why), or this
  *  module's `UNANSWERED` where money answered nothing, handed on as it came.
@@ -88,16 +88,19 @@ export { MONEY_CHECKS_CHECKS } from "./checks.mjs";
 
 /** The money services this module reads (unconverted provider).
  *  @typedef {{ readFact(args: { factId: SqlValue | undefined, viewer: unknown }): ({ readonly ok?: unknown, readonly found?: unknown, readonly fact?: unknown } | null | undefined),
- *    summable(args: { factIds: (SqlValue | undefined)[] }): (ForeignRefusal | { readonly ok?: true } | null | undefined),
+ *    summable(args: { factIds: (SqlValue | undefined)[] }): (ForeignRefusal | SumAllowed | null | undefined),
  *    committedAgainstPaid(args: { contract: string, viewer: unknown }): (ForeignRefusal | CommittedRead | null | undefined),
  *    moneyOf(args: { entity: string, viewer: unknown, limit: number } | { entity: string, viewer: unknown, limit: number, phases: string[] }): ({ readonly ok?: unknown, readonly facts?: MoneyFactRead[] } | null | undefined) }} MoneyServices */
-/** money's committed-against-paid read (money R14), as this module reads it.
- *  @typedef {{ readonly ok?: true, readonly committed?: CommittedSide | null, readonly paid?: { readonly facts?: MoneyFactRead[] } | null }} CommittedRead */
-/** The committed side of money R14's read. @typedef {{ readonly undetermined?: unknown, readonly why?: string,
- *    readonly awards?: SqlValue[], readonly facts?: MoneyFactRead[] }} CommittedSide */
+/** money's answer that a set of facts may be summed (money R10), as money states it: its `ok` a boolean, never a reason.
+ *  @typedef {{ readonly ok?: boolean, readonly reason?: undefined }} SumAllowed */
+/** money's committed-against-paid read (money R14), as this module reads it: its `ok` a boolean, as money states it,
+ *  never a reason.
+ *  @typedef {{ readonly ok?: boolean, readonly reason?: undefined, readonly committed?: CommittedSide | null, readonly paid?: { readonly facts?: MoneyFactRead[] } | null }} CommittedRead */
+/** The committed side of money R14's read. @typedef {{ readonly undetermined?: unknown, readonly why?: string | null,
+ *    readonly awards?: readonly unknown[], readonly facts?: MoneyFactRead[] }} CommittedSide */
 /** The entities services this module reads (unconverted provider).
  *  @typedef {{ has(entityId: string): boolean,
- *    readEntity(args: { entityId: unknown }): ({ readonly found?: unknown, readonly entity?: { readonly kind?: unknown } | null } | null | undefined) }} EntitiesServices */
+ *    readEntity(args: { entityId: unknown }): ({ readonly ok?: unknown, readonly found?: unknown, readonly entity?: { readonly kind?: unknown } | null } | null | undefined) }} EntitiesServices */
 /** progressions' answer to `readInstance` (unconverted provider), as this module reads it.
  *  @typedef {{ readonly ok: false, readonly reason: string } | { readonly ok?: true, readonly found?: unknown, readonly defined?: unknown }} InstanceRead */
 /** The progressions services this module reads (unconverted provider).
@@ -478,10 +481,11 @@ export class MoneyChecks {
   #sum(facts) {
     if (!facts.length) return { figure: { value: "0", sign: "+", precision: "exact" }, empty: true };
     const ids = facts.map((f) => f.fact_id);
-    /** @type {ForeignRefusal | { readonly ok?: true } | null | undefined} */
+    /** @type {ForeignRefusal | SumAllowed | null | undefined} */
     let s;
     try { s = this.money.summable({ factIds: ids }); } catch (e) { return { undetermined: true, why: localize("money-checks.index.money_could_not_answer_message", "money could not answer: {message}", { message: String(/** @type {{ message?: unknown }} */ (e).message) }) }; }
-    if (!s || s.ok === false) return { refused: s || { reason: "UNANSWERED" } };
+    /* money's refusals each carry their reason (its Refusal and NoSuchFact); an answer with none is no refusal of money's. */
+    if (!s || s.ok === false) return { refused: s && s.reason !== undefined ? s : { reason: "UNANSWERED" } };
     /** @type {FactFigure | Figure | null} */
     let acc = null;
     for (const f of facts) {
@@ -562,7 +566,8 @@ export class MoneyChecks {
   /** @param {string} contract @param {unknown} viewer @returns {Committed} */
   #committed(contract, viewer) {
     const r = this.money.committedAgainstPaid({ contract, viewer });
-    if (!r || r.ok === false) return { refused: r || { reason: "UNANSWERED" } };
+    /* money's refusals each carry their reason (its HandedRefusal); an answer with none is no refusal of money's. */
+    if (!r || r.ok === false) return { refused: r && r.reason !== undefined ? r : { reason: "UNANSWERED" } };
     /** @type {CommittedSide} */
     const c = r.committed || {};
     const paid = Array.isArray(r.paid?.facts) ? r.paid.facts : [];
