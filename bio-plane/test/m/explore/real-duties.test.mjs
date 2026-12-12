@@ -7,7 +7,7 @@ import { exploreOf } from "../../../src/explore/index.mjs";
 import { world, E, BOB, ZONE } from "../duties/fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { membersOf } from "../../../src/explore/answer.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 
 /** The answer itself, failing the test when it is a refusal. @template {object} T @param {T | Refusal} r @returns {T} */
 const answered = (r) => { if ("refused" in r) return assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
@@ -18,7 +18,7 @@ const first = (list) => found(list[0]);
 
 test("R10 chain reads duties' real power kind and walks an office's power through the real duties owner", () => {
   const w = world();
-  /** @type {unknown} */
+  /** @type {string} */
   const charter = w.standard({ cite: "Test Code § 502", portion: "s502" });
   const p = membersOf(w.declare({ modality: "power", obligee: null, performance: { act: "approve contracts under the limit" },
     source: { kind: "standard", standard: charter, portion: "s502" }, time: { basis: "window" } }));
