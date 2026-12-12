@@ -246,7 +246,10 @@ const bucketCount = (r) => [Number(r.bucket), Number(r.count)];
  * @returns {DoorWindow}
  * @throws {Error} when record-core refuses the tables' declaration for any reason but their being declared already */
 export function admissionOf(ctx, deps = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  /** @type {DoorbellContext | (DoorbellStorage & {readonly storage?: undefined})} a bare storage is still read as the
+      storage itself, which no caller hands (ARCH: "A user states the host its providers accept") */
+  const given = ctx;
+  const storage = given && given.storage ? given.storage : given;
   let a = instances.get(storage);
   if (!a) {
     const record = deps.record || recordOf(ctx);

@@ -1,8 +1,8 @@
-Length: 161 lines. Last section: "Uses".
+Length: 162 lines. Last section: "Uses".
 
 # store-services: requirements
 
-Next number: 101
+Next number: 102
 
 ## Public
 
@@ -64,6 +64,7 @@ The record store's own services, split from `store-assembly` (P6): the ask, draf
 - **R87** [met] (was `control-plane` R72, in part) The upload arms of R86's map. `captureupload` calls `capture.uploadCapture({bytes, statement, name, by, type?, declared?, ledger})`: `bytes` the request's body, unread (a stream); `statement` and `name` from the address; `by` the door's; `type` only when the request names one; `declared` the request's length as the door states it in the address, handed as a number only when it is a whole number; no `within` (`capture` R86's `within` is a function an in-process caller hands, never a request's field, so one in the address reaches nothing); `ledger` a byte ledger of its own for each request (`runtime-limits`' `byteLedger()`, one for each request and never shared). `captureuploadbegin`, `captureuploadpart`, `captureuploadcomplete` and `captureuploadabort` call `capture`'s `beginPartedUpload`, `putUploadPart`, `completePartedUpload` and `abortPartedUpload` by name: begin and complete take their fields from the body (`sha256`, `bytes`, `statement`, `name`, `type`; `upload`, `parts`), abort takes `upload` from the body or the address, and the part takes its raw body as `bytes`, with `upload`, `index` (a whole number, else none), `sha256` from the address and `declared` and `ledger` as for an upload; `by` is the door's on all four, so `capture`'s member-session fence refuses any stamp that is not a member's (`MEMBER_SESSION_REQUIRED`, 403). Test: a garbled or absent length is no declaration; two requests get two ledgers.
 - **R88** [met] (was `control-plane` R117, R118) Two arms that exist once their getter is handed. `readheldfor` (store-internal, no spec, so no caller reaches it) asks `extraction.readHeld({sha, storeName})` for a capture held whole: `sha` and `store` the door's, from the capture's answer and the namespace it landed in (`store` defaulting to `bio`); it exists once `of.extraction` is handed. `projectlist` is `project-roster.projectList({viewer, limit, after, sharedDraftsOf})`, `sharedDraftsOf` the reader `review.sharedDraftsByProject(asked)`, with the request's fields unchanged; it replaces the roster's own arm (whose `env.sharedDraftsOf` the door never holds), and exists once `of.projectRoster` is handed. Test: through the real store `readheldfor` reaches extraction's one instance and `projectlist` answers `shared_drafts` from review; controls: a project with none answers `{count: 0, newest: null}`; neither getter is asked for another op.
 - **R89** [met] (was `control-plane` R71, in part) R6 spreads `ownerOps` after every owner's own map and before `store-door`'s `controlPlaneRoutes`: an op in both this map and an owner's own (`projectlist`) is answered by this one, and the others add routes no owner's map holds. Test: the route map holds each key once, `projectlist` among them, answered with `shared_drafts`.
+- **R101** [not yet met] (store-assembly R95, for the files this module owns) **Words by key in the ask and draft paths.** `ask.mjs` holds no member-facing English: every refusal or detail sentence it answers is read through `setup-words` `word(key, vars)`, and the file holds only the keys. Test (`bio-plane/test/m/store-assembly/ask-words.test.mjs`): each key `ask.mjs` reads is asserted with `setup-words` `hasWord`; no test holds a sentence's English.
 
 ## Private
 

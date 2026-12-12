@@ -162,7 +162,7 @@ test("R49: the op arm passes the query's sort to queueFeed, and op=queue's door 
   const store = { fetch: (/** @type {string} */ u) => { asked.push(new URL(u)); return new URL(u).pathname.slice(1); } };
   /* the store's answer to op=queue: a real feed with no item (fixtures.mjs), and nothing for any other route */
   const none = emptyFeed();
-  /** @type {DoorStamps<Answered>} */
+  /** @type {DoorStamps<Answered, string>} */
   const helpers = { json: (body, status) => ({ body, status }), storeRefusal: (o) => ({ refusal: o }), storeSilent: (op) => ({ silent: op }),
     doAnswer: async (route) => ({ answered: true, result: route === "queue" ? none : null }),
     gate: { needs: () => null, mode: () => "session" }, storeName: "bio", cls: "admin", member: "alice", viewer: "member:alice" };
@@ -171,7 +171,7 @@ test("R49: the op arm passes the query's sort to queueFeed, and op=queue's door 
   await queueFeedOp(new URL("http://plane/?op=queue"), store, helpers);
   assert.equal(asked[1]?.searchParams.has("sort"), false, "absent stays absent");
   // a refusal from the store reaches the caller with status 400 (R17)
-  /** @type {DoorStamps<Answered>} */
+  /** @type {DoorStamps<Answered, string>} */
   const refusing = { ...helpers, doAnswer: async (route) => ({ answered: true,
     result: route === "queue" ? queueRefusal("QUEUE_SORT_UNKNOWN", QUEUE_ACT_CHECKS.QUEUE_SORT_UNKNOWN) : null }) };
   const out = await queueFeedOp(new URL("http://plane/?op=queue&sort=newest"), store, refusing);

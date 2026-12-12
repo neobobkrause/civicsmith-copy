@@ -315,10 +315,10 @@ test("R1: registered at start with the scheduler (as `task-drain`, under tasks) 
   assert.deepEqual(await present(listeners[0], "2")[2]({}), { armedAt: 7 }); assert.equal(armed, 1);
   // with the real scheduler, the consumer takes its place in the registry
   const h = host();
-  const s = schedulerOf(h.host, {});
+  const s = schedulerOf(unstated(h.host), {});   /* the test's host, handed on unstated: scheduler's host is every owner's together */
   tasksOf(h.host, { record: h.record, membership: h.membership, scheduler: s, capture: { on: () => ({ ok: true }), taskEventCount: () => 0 } });
   assert.ok(s.consumers().includes("task-drain"));
-  assert.equal(s.registry(null).find((c) => c.name === "task-drain").module, "tasks");
+  assert.equal(s.registry(null).find((c) => c.name === "task-drain")?.module, "tasks");
 });
 
 test("R1 (T35; K1951, K1974): the drain and every count ask capture only for kind authority-undetermined, so an archive-unpack event is never taken, routed, folded, refused or counted", async () => {

@@ -135,7 +135,11 @@ test("R30: callerViewer and readerOf answer an ai caller the viewer its credenti
     /* a row whose principal came without its project is not read wider than the project it names */
     [plainRow]: cred({ tokenId: "agent-plain", principal: "member:ann", project: "PROJ-A" }) } });
   /** @param {string} token @param {{carry?: boolean}} [opts] */
-  const viewerOf = async (token, opts) => A.callerViewer((await gate(env, { op: "index", token, method: "GET" })).caller, opts);
+  const viewerOf = async (token, opts) => {
+    const { caller } = await gate(env, { op: "index", token, method: "GET" });
+    assert.ok(caller, "the caller is admitted to index");
+    return A.callerViewer(caller, opts);
+  };
   /** @param {string} token */
   const readerOf = async (token) => (await A.readerOf(new URL("https://plane.example/api"), env, "bio", undefined,
     doAnswer, presenting(token))).viewer;
