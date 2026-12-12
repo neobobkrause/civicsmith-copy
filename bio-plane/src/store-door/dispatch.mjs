@@ -37,12 +37,13 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { AiUseStorage } from "../ai-use/index.mjs" */
 /** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
 /** @import { SqlBinding, ExistenceRefusal } from "../membership/index.mjs" */
+/** @import { WizardStorage } from "../wizard-scripts/index.mjs" */
 
 /**
  * The Durable Object's state the owners' instances are made over: its `storage`, as each owner this door reaches states
  * the storage it reads (credentials, ai-accounts, doorbell, extraction, record-core, sources, ai-use and answers,
- * provenance, membership), and the state's own `blockConcurrencyWhile` and `waitUntil` where it has them (extraction's).
- * @typedef {{storage: CredentialsStorage & {sql: SqlStore} & DoorbellStorage & ExtractionStorage & RecordStorage & SourcesStorage & AiUseStorage & ProvenanceStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void}} StoreHost
+ * provenance, membership, wizard-scripts), and the state's own `blockConcurrencyWhile` and `waitUntil` where it has them (extraction's).
+ * @typedef {{storage: CredentialsStorage & {sql: SqlStore} & DoorbellStorage & ExtractionStorage & RecordStorage & SourcesStorage & AiUseStorage & ProvenanceStorage & WizardStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void}} StoreHost
  */
 /** A value JSON text reads as. @typedef {null | boolean | number | string | JsonList | JsonRecord} Json */
 /** A JSON list. @typedef {readonly Json[]} JsonList */

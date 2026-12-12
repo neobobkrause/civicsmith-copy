@@ -77,8 +77,9 @@ test("R5: the rank: after every module of layers 1-10 (monitoring's included), b
   assert.ok(firstLater && STEP_ORDER.includes(firstLater.id), "a layer-11 module follows the step");
   assert.equal(firstLater.id, FIRST_LATER);
   assert.equal(STEP_ORDER[at + 1], firstLater.id);
-  assert.equal(STEP_ORDER[at - 1], [...mods].reverse().find((m) => m.layer <= 10 && STEP_ORDER.includes(m.id)).id,
-               "the module directly before the step is the last of layers 1-10");
+  const lastEarlier = [...mods].reverse().find((m) => m.layer <= 10 && STEP_ORDER.includes(m.id));
+  assert.ok(lastEarlier, "a module of layers 1-10 ranks before the step");
+  assert.equal(STEP_ORDER[at - 1], lastEarlier.id, "the module directly before the step is the last of layers 1-10");
 });
 
 test("R5: the step is a {check, project} pair of functions and registers nothing itself", async () => {
@@ -181,8 +182,8 @@ test("R5: the testimony slot's check refusal refuses the promotion, and its proj
    *  nothing of it but the bundle and the package */
   const offPath = { bundleId: created.bundleId, pkg: {}, state: {}, base: null, meta: {}, snapKey: "k1", author: "member:alice",
                     writer: null, operation: null, replay: false, register: [], files: [], head: null, creation: true,
-                    promotedType: "project", promotedTitle: null, promotedState: null, promotedPriorState: null,
-                    promotedClosedReason: null, promotedCreated: null, promotedLastUpdated: null, documentType: null,
+                    promotedType: "project", promotedTitle: undefined, promotedState: undefined, promotedPriorState: null,
+                    promotedClosedReason: null, promotedCreated: undefined, promotedLastUpdated: undefined, documentType: null,
                     envelopeType: null, docFm: null, bundleMd: { path: "bundle.md" } };
   assert.equal(promotionStep(y.ctx).project(offPath), null, "a promotion off the testimony path: no testimony key, nothing thrown");
 });

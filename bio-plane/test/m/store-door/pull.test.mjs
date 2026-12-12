@@ -540,11 +540,14 @@ test("R18 control: a reading already held for the digest (extraction's), or one 
   /* a document that carries its reading: the doorbell's own pull, its accepted document handed on with a reading */
   const c = await r.knock("carries its reading");
   class Carrying extends Doorbell {
-    /** @param {PullAsked} [a] @returns {Promise<PullAnswer>} */
+    /** @template W @param {PullAsked<W>} [a] @returns {Promise<PullAnswer<W>>} */
     async pullKnock(a) {
       const out = await doorbellOf(r.ctx).pullKnock(a);
       const document = out.ok && "document" in out && out.document ? { ...out.document, reading: { found: true } } : null;
       if (!document) return out;
+      /* a document handed on with its reading (R18), which the doorbell states its own documents never carry
+         (`PulledDocument.reading`), so the answer is handed back unstated */
+      /** @type {any} */
       const carried = { ...out, document };
       return carried;
     }
