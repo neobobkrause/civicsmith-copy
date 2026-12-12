@@ -5,14 +5,14 @@
  * R21 check); the module's own words are well formed; after an act the screen reads again what it changed. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { interfacePage, RE_POINTS } from "../../../src/interface-shell/index.mjs";
 import { WORD_ROWS, word, hasWord } from "../../../src/setup-words/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { createHash } from "node:crypto";
 import { refusedIn, silent, pending, ok } from "../interface-shell/harness.mjs";
 import { inWorld, openAs, refused, settled, rewrite, readHeld, declareStandard } from "./world.mjs";
-import { main, rawKeys, press, fill, SCREENS } from "./fixtures.mjs";
+import { main, rawKeys, press, fill, SCREENS, ownSources } from "./fixtures.mjs";
 import { theWorld, TIES, changing } from "./universe.mjs";
 
 const REGISTRY = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
@@ -147,11 +147,9 @@ test("R30 the module holds no member-facing English: no SCREEN_WORDS, every scre
       assert.ok(hasWord(w), `${s.id}: ${w} is a word`);
     }
   }
-  /* each key the source names, found by its shape, is a word (the keys a screen reads without listing them too) */
-  const dir = new URL("../../../src/screens-investigate/", import.meta.url);
+  /* each key this module's own source names, found by its shape, is a word (the keys a screen reads without listing them too) */
   const SHAPE = /["`]((?:screen|act|connection|mark|state|file|proceeding|column|shell)\.[a-z0-9_.-]*[a-z0-9_])["`]/g;
-  for (const f of readdirSync(dir)) {
-    const text = readFileSync(new URL(f, dir), "utf8");
+  for (const { file: f, text } of ownSources()) {
     for (const m of text.matchAll(SHAPE)) assert.ok(hasWord(m[1]) || ADOPTED.includes(m[1]), `${f}: ${m[1]} is no word`);
   }
   const U = await theWorld();
