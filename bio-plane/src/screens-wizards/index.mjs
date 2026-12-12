@@ -8,6 +8,7 @@
 
    `words` lists, per part, the `WORD_ROWS` keys it draws (R13: it holds no English of its own, `SCREEN_WORDS` is empty).
    A Civicsmith script's words are `WORD_ROWS`' `wizard.<id>.*` (R2), carried whole. */
+/** @import { Guide, Screen, ScreenAct } from "../interface-shell/index.mjs" */
 import { WORD_ROWS } from "../setup-words/index.mjs";
 import { library, LIBRARY_STATES } from "./library.mjs";
 import { guide, PARTS, GUIDE_OPS, WELCOME, FIRST_QUESTION, WELCOME_AT } from "./guide.mjs";
@@ -37,11 +38,16 @@ const WORDS = {
  * @returns {readonly string[]}
  */
 const wordsOf = (id) => Object.freeze([...new Set(WORDS[id])]);
-/* `acts` stays unstated: each act is interface-shell R21's screen-contract act, whose kind the shell does not yet state */
+/**
+ * Each act is interface-shell R21's screen-contract act, as the shell states it (`ScreenAct`): the shell calls its `send` with
+ * the view, the control pressed, the kit and the act's extra, and its `done` with the view, the answer and the kit.
+ * @param {readonly ScreenAct[]} acts
+ * @returns {readonly ScreenAct[]}
+ */
 const freezeActs = (acts) => Object.freeze(acts.map((a) => Object.freeze({ ...a })));
 
-/** The library screen (R1, R8), per interface-shell R21. */
-export const SCREENS = Object.freeze([Object.freeze({ ...library, acts: freezeActs(library.acts), words: wordsOf("wizards") })]);
+/** The library screen (R1, R8), per interface-shell R21: each is a `Screen` as the shell states it. */
+export const SCREENS = /** @satisfies {readonly Screen[]} */ (Object.freeze([Object.freeze({ ...library, acts: freezeActs(library.acts), words: wordsOf("wizards") })]));
 
-/** The runner (R2–R7, R9): the guide the shell docks (interface-shell R31), its shared steps as `parts`. */
-export const GUIDE = Object.freeze({ ...guide, ops: GUIDE_OPS, acts: freezeActs(guide.acts), words: wordsOf("guide"), parts: Object.freeze({ ...PARTS }) });
+/** The runner (R2–R7, R9): the guide the shell docks (interface-shell R31), a `Guide` as the shell states it, its shared steps as `parts`. */
+export const GUIDE = /** @satisfies {Guide} */ (Object.freeze({ ...guide, ops: GUIDE_OPS, acts: freezeActs(guide.acts), words: wordsOf("guide"), parts: Object.freeze({ ...PARTS }) }));

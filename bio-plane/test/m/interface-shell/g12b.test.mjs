@@ -176,7 +176,9 @@ test("R124 (G12b) a different member in the same tab sees none of the first memb
   const { page: a } = await first();
   assert.ok(a.store.get(KEY));
   const mine = JSON.parse(a.store.get(KEY));
-  for (const [who, rec, member] of [["rosa", { t: "tok-2", e: 0, d: "own", w: "rosa" }, ADMIN], ["mai", { t: "tok-3", e: 0, d: "own", w: "mai" }, MEMBER]]) {
+  /** @type {[string, {t: string, e: number, d: string, w: string}, typeof ADMIN][]} each other member: her name, her session's record, and who the plane says she is */
+  const others = [["rosa", { t: "tok-2", e: 0, d: "own", w: "rosa" }, ADMIN], ["mai", { t: "tok-3", e: 0, d: "own", w: "mai" }, MEMBER]];
+  for (const [who, rec, member] of others) {
     const b = await boot({ screens: [held], guide: GUIDE, path: "/app/held", tabStore: a.store, session: rec,
       plane: plane({ whoami: ok(member), assistantstate: pending, accountreference: pending, subscriptionsignin: pending, groupkeystate: pending, groupidentity: pending, infolevel: pending, heldcaptures: pending }) });
     assert.equal(dockButton(b), false, who + ": no assistant button from the first member's answers");
