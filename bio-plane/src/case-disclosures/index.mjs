@@ -116,17 +116,17 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { BiasApplication } from "../inquiry-grammar/grammar.mjs" */
 /** @import { ChainIo, ChainRef, ChainFinding, Material, HeldFacts, PhotoRead, DocumentRead, ObscuredRead, RefusedRead, RowMaterial, MaterialKind, PhotoState } from "./materials.mjs" */
 /** @import { PhotoMark } from "../case-carriage/index.mjs" */
-/** @import { CaptureFacts, CaptureGradeFacts, CaptureRow, SourceRow, MethodVersions, TensionEntry, TensionSide, UnreadLegs } from "./document.mjs" */
-/** @import { AcceptanceRead, EditionRead, FoundRead, FlagsRead, EditionRef, FlagListed, FlagsFailed, AcceptedWorkRow, BadCompleteness } from "./accepted.mjs" */
+/** @import { CaptureFacts, CaptureGradeFacts, CaptureRow as DocumentCaptureRow, SourceRow, MethodVersions, TensionEntry as DocumentTensionEntry, TensionSide, UnreadLegs, MaterialBlocks, FlagRow } from "./document.mjs" */
+/** @import { AcceptanceRead, EditionRead, FoundRead, FlagsRead, EditionRef, FlagListed, FlagsFailed, AcceptedWorkRow, BadCompleteness, OpenFlag } from "./accepted.mjs" */
 /** @import { BasisListed, BasisRef, PersonBasis, PersonPlace } from "./people.mjs" */
 
 /* ---- the kinds this module reads, holds and answers ---- */
 
 /** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
-/** The storage this module reads its read contracts from: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} DisclosuresStorage */
-/** The host one instance is made for (K61): what the modules reached on the same host take.
- *  @typedef {InquiryHost & ContradictionHost & CarriageHost & RetrievalHost & RecordContext} DisclosuresHost */
-/** What this module asks of `record-core` (R6, R13): a live file. @typedef {{readFile(bundleId: string, path: string): InlineFile | BlobFile | null}} RecordServices */
+/** The storage this module reads its read contracts from: its SQL, as record-core states it. @typedef {Readonly<{sql: SqlHandle}>} DisclosuresStorage */
+/** The host one instance is made for (K61): what the modules reached on the same host take, read only.
+ *  @typedef {Readonly<InquiryHost & ContradictionHost & CarriageHost & RetrievalHost & RecordContext>} DisclosuresHost */
+/** What this module asks of `record-core` (R6, R13): a live file. @typedef {Readonly<{readFile(bundleId: string, path: string): InlineFile | BlobFile | null}>} RecordServices */
 /** R16: one leg of a member's live basis, as `inquiry.basisFor` answers it. @typedef {{ord: number, target_id: string, grade_source: string | null}} BasisLegRead */
 /** R16: `inquiry.basisFor`'s answer, as this module reads it. @typedef {{ok: boolean, reason?: string, legs?: readonly BasisLegRead[]}} BasisRead */
 /** What this module asks of `inquiry` (R16, R24, R31).
@@ -288,6 +288,20 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {Readonly<{ref: Cell | null, sha: string, taken_by: JsonValue | undefined, dated: string | null,
  *    relied_on_by: {target: string, role: string | null}[], state: PhotoState | null, marks: readonly PhotoMark[] | null,
  *    copy: string | null, refused: RefusedRead | null, words: string | null, unread: boolean}>} PhotoEntry */
+/** R29: `photosOf`' answer: each photo of the Photos step, and how many have no standing mark.
+ *  @typedef {{photos: PhotoEntry[], unchecked: number}} PhotosAnswer */
+/** R2, R3, R10: one (member, capture) row of the case document (`disclosureBlocks`' `captures`), as `document.mjs` writes it.
+ *  @typedef {DocumentCaptureRow} CaptureRow */
+/** R1: one entry of the conflicts a case must disclose (`tensionsRead`, `tensionsJudged`), as `document.mjs` writes it.
+ *  @typedef {DocumentTensionEntry} TensionEntry */
+/** R1: `tensionsJudged`' answer: its refusals, the entries to disclose, the legs unread and the owner's list by candidate.
+ *  @typedef {{refusals: TensionsRefusal[], entries: TensionEntry[], unread: UnreadLegs[], byCandidate: Map<string, Disclosed>}} TensionsJudged */
+/** R16: a member's basis leg that rests on a hunch. @typedef {{target: string, ord: number, leg_target: string}} HunchLeg */
+/** R16: a member whose basis could not be read, and why. @typedef {{target: string, why: string}} HunchUndetermined */
+/** R16: what `hunchDebt` refuses (C-120.7). @typedef {RefusalHead<"UNCLEARED_HUNCH"> & {hunches: HunchLeg[],
+ *  undetermined?: HunchUndetermined[], detail: string}} HunchRefusal */
+/** R3, R7, R10, R14: `disclosureBlocks`' answer: the capture rows, the material blocks, the open flags disclosed and the
+ *  producing group. @typedef {{captures: CaptureRow[], materials: MaterialBlocks, flags: FlagRow[], group: JsonValue}} DisclosureBlocks */
 /** R15: one relied-on passage (`findingFacts`). @typedef {{finding: string, ord: number, content_id: Cell, capture_sha: Cell,
  *  extent: JsonValue, chain: JsonValue, quoted: string | null}} Passage */
 /** R13: a leg on another group's finding with no acceptance in force.
@@ -297,6 +311,8 @@ import { word, localize } from "../setup-words/index.mjs";
  *  | (RefusalHead<"FLAGS_UNDETERMINED"> & {undetermined: FlagsFailed[], detail: string})
  *  | (RefusalHead<"FLAG_NOT_DISCLOSED"> & {undisclosed: {flag: string, ref: string | null, edition: number, issue: JsonValue}[], detail: string})
  *  | (RefusalHead<"FLAG_DISCLOSURE_NOT_STANDING"> & {not_standing: {flag: string, ord: number}[], detail: string})} FlagsRefusal */
+/** R14: `flagsJudged`' answer: its refusals, every open flag and the owner's list by flag.
+ *  @typedef {{refusals: FlagsRefusal[], open: OpenFlag[], byFlag: Map<string, FlagListed>}} FlagsJudged */
 /** R25: a listed basis that does not stand, and why. @typedef {{person: string, ord: number, basis: PersonBasis, ref: BasisRef, why: string}} BasisNotStanding */
 /** R25: what `peopleJudged` refuses. @typedef {BadCompleteness
  *  | (RefusalHead<"PERSON_BASIS_UNRECORDED"> & {unrecorded: {person: string, places: PlaceNamed[]}[], detail: string})
@@ -322,12 +338,13 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R14: an open flag as `disclosureBlocks` writes it. @typedef {{ref: string | null, edition: number, flag: string, issue: JsonValue, at: JsonValue}} FlagOpen */
 /** R31: an application whose statement is not in force, as `inquiry` spells it, with its finding.
  *  @typedef {BiasNotInForce & {ok: false, reason: "BIAS_APPLICATION_NOT_IN_FORCE", finding: string}} BiasRefusal */
-/** R3, R7, R10, R14: what `disclosureBlocks` is handed: the earlier judgments as the caller holds them.
- *  @typedef {{resting?: readonly Resting[], facts?: Map<string, CaptureFacts>,
- *    selfAttested?: Map<string, SelfAttestedListed> | {byCapture?: Map<string, SelfAttestedListed>} | null,
- *    reached?: {materials?: readonly RowMaterial[]} | null,
- *    flags?: {open?: readonly FlagOpen[], byFlag?: Map<string, {words?: string | null}>} | null, withheld?: ReadonlySet<Cell>,
- *    attributionOf?: ReadonlyMap<Cell, AttributionRead>, project?: JsonValue, author?: string | null, at?: string | null}} BlocksArgs */
+/** R3, R7, R10, R14: what `disclosureBlocks` is handed: the earlier judgments as the caller holds them, each read only but
+ *  `facts`, which it extends with every document R6 reached.
+ *  @typedef {Readonly<{resting?: readonly Resting[], facts?: Map<string, CaptureFacts>,
+ *    selfAttested?: ReadonlyMap<string, SelfAttestedListed> | Readonly<{byCapture?: ReadonlyMap<string, SelfAttestedListed>}> | null,
+ *    reached?: Readonly<{materials?: readonly RowMaterial[]}> | null,
+ *    flags?: Readonly<{open?: readonly FlagOpen[], byFlag?: ReadonlyMap<string, Readonly<{words?: string | null}>>}> | null, withheld?: ReadonlySet<Cell>,
+ *    attributionOf?: ReadonlyMap<Cell, AttributionRead>, project?: JsonValue, author?: string | null, at?: string | null}>} BlocksArgs */
 
 /* A value handed on as read, its kind left unstated where the kind it is handed to cannot yet carry the provider's
    stated kind (ARCH, "A conversion leaves unstated what a provider cannot yet take"); each use names what it waits on. */
@@ -345,9 +362,9 @@ const isEntry = (v) => !!v && typeof v === "object";
  *  @param {unknown} v @param {string} k @returns {unknown} */
 const memberOf = (v, k) => (v !== null && (typeof v === "object" || typeof v === "function")
   ? (/** @type {{readonly [k: string]: unknown}} an object's members, read by name */ (v))[k] : undefined);
-/** R3: the acknowledgements by capture, as `selfAttestedJudged` answers them. @param {unknown} v @returns {v is Map<string, SelfAttestedListed>} */
+/** R3: the acknowledgements by capture, as `selfAttestedJudged` answers them. @param {unknown} v @returns {v is ReadonlyMap<string, SelfAttestedListed>} */
 const isCaptureMap = (v) => v instanceof Map;
-/** R14: the owner's words by flag, as `flagsJudged` answers them. @param {unknown} v @returns {v is Map<string, {words?: string | null}>} */
+/** R14: the owner's words by flag, as `flagsJudged` answers them. @param {unknown} v @returns {v is ReadonlyMap<string, Readonly<{words?: string | null}>>} */
 const isFlagMap = (v) => v instanceof Map;
 /** One of `PERSON_PLACES`. @param {unknown} v @returns {v is PersonPlace} */
 const isPlace = (v) => (/** @type {readonly unknown[]} compared by identity */ (PERSON_PLACES)).includes(v);
@@ -525,11 +542,11 @@ export class CaseDisclosures {
    *  live basis still carries a leg whose grade source is `hunch` carries the debt. Asked of EVERY member, load-bearing
    *  or supporting, before the case identity is derived, so a refusal draws no id and writes nothing (K240); `case-authoring`
    *  R34's pre-flight answers it before the first screen. Answers C-120.7 or null.
-   *  @param {readonly Prepared[]} prepared */
+   *  @param {readonly Prepared[]} prepared @returns {HunchRefusal | null} */
   hunchDebt(prepared) {
-    /** @type {{target: string, ord: number, leg_target: string}[]} */
+    /** @type {HunchLeg[]} */
     const hunches = [];
-    /** @type {{target: string, why: string}[]} */
+    /** @type {HunchUndetermined[]} */
     const undetermined = [];
     for (const p of prepared) {
       /* R23, R18: a basis that cannot be read is not a basis without a hunch. It fails closed, stated beside the
@@ -560,7 +577,8 @@ export class CaseDisclosures {
    *  it (R17). Answers
    *  `{refusals, entries, unread, byCandidate}`: the list's own malformation or C-120.3 alone, else C-120.1 and C-120.2
    *  in that order, each once; `op=publish` answers the first, `case-authoring` R34's pre-flight lists them all.
-   *  @param {readonly Prepared[]} prepared @param {Viewer} viewer @param {unknown} tensionsDisclosed the owner's list */
+   *  @param {readonly Prepared[]} prepared @param {Viewer} viewer @param {unknown} tensionsDisclosed the owner's list
+   *  @returns {TensionsJudged} */
   tensionsJudged(prepared, viewer, tensionsDisclosed) {
     const listed = this.#disclosuresListed(tensionsDisclosed);
     if (listed.ok === false) return { refusals: [listed], entries: [], unread: [], byCandidate: new Map(/** @type {[string, Disclosed][]} none */ ([])) };
@@ -696,7 +714,7 @@ export class CaseDisclosures {
    *  co-attested and not listed is C-120.4, naming each; a listed one with an empty reason C-120.5; a listed one that
    *  is co-attested, or not in the case, C-120.6. Answers `{refusals, byCapture}`; `op=publish` answers the first,
    *  `case-authoring` R34's pre-flight lists them all. Nothing here refuses a case because a document is not co-attested.
-   *  @param {readonly Resting[]} resting @param {Map<string, CaptureGradeFacts>} facts
+   *  @param {readonly Resting[]} resting @param {ReadonlyMap<string, CaptureGradeFacts>} facts
    *  @param {readonly MemberRole[]} memberRoles @param {unknown} list the owner's list */
   selfAttestedJudged(resting, facts, memberRoles, list) {
     /** @type {Map<string, SelfAttestedListed>} */
@@ -927,7 +945,7 @@ export class CaseDisclosures {
    *  not refuse is no photo it can show. `unchecked` counts the photos with no standing mark, each of which blocks
    *  signing (R6's `PHOTO_UNCHECKED`) and never travels. Writes nothing; never throws.
    *  @param {readonly (PhotoMaterial | null)[] | null | undefined} materials
-   *  @param {readonly (MemberRole | null)[] | null | undefined} memberRoles @param {Viewer} viewer */
+   *  @param {readonly (MemberRole | null)[] | null | undefined} memberRoles @param {Viewer} viewer @returns {PhotosAnswer} */
   photosOf(materials, memberRoles, viewer) {
     const roleOf = new Map((isList(memberRoles) ? memberRoles : [])
       .filter((r) => r && typeof r === "object")
@@ -1099,7 +1117,7 @@ export class CaseDisclosures {
    *  R9), judged against `flagsDisclosed` (`flagsJudged`): a failed or incomplete read C-120.12 alone; else an open flag
    *  not listed C-120.11, naming each, and a listed one not open C-120.13. Never refused because a flag is open. Answers
    *  `{refusals, open, byFlag}`.
-   *  @param {readonly EditionAsked[]} editions @param {unknown} flagsDisclosed the owner's list */
+   *  @param {readonly EditionAsked[]} editions @param {unknown} flagsDisclosed the owner's list @returns {FlagsJudged} */
   flagsJudged(editions, flagsDisclosed) {
     const listed = flagsListed(flagsDisclosed);
     if (listed.ok === false) return { refusals: [listed], open: [], byFlag: new Map(/** @type {[string, FlagListed][]} none */ ([])) };
@@ -1317,7 +1335,7 @@ export class CaseDisclosures {
    *  act only and are never written into the document. `rows` are the `people:` block's rows (R28), one per named person
    *  whose basis stands: the places named, the basis kind and its citation, the owner's words; never a judgment of the
    *  person, never a person fact.
-   *  @param {{named?: readonly PersonNamed[] | null} | null | undefined} named @param {unknown} peopleBases the owner's list
+   *  @param {Readonly<{named?: readonly Readonly<PersonNamed>[] | null}> | null | undefined} named @param {unknown} peopleBases the owner's list
    *  @param {Viewer} [viewer] */
   peopleJudged(named, peopleBases, viewer) {
     const listed = basesListed(peopleBases);
@@ -1854,12 +1872,12 @@ export class CaseDisclosures {
    *    stamp at `at` (R14); the flagging member is not named;
    *  - `group`: the producing group's slug (promotion's fact `producingGroup`), or null.
    *  Reads nothing it was not handed but the facts of a reached document, its origin and its register row.
-   *  @param {BlocksArgs} args */
+   *  @param {BlocksArgs} args @returns {DisclosureBlocks} */
   disclosureBlocks({ resting = [], facts = new Map(/** @type {[string, CaptureFacts][]} none */ ([])), selfAttested = null, reached = null, flags = null,
                      withheld = new Set(/** @type {Cell[]} none */ ([])), attributionOf = new Map(/** @type {[Cell, AttributionRead][]} none */ ([])),
                                           project = null, author = null, at = null } = {}) {
     const who = author, when = at;
-    /** @type {Map<string, SelfAttestedListed>} */
+    /** @type {ReadonlyMap<string, SelfAttestedListed>} */
     const byCapture = isCaptureMap(selfAttested) ? selfAttested
       : selfAttested && isCaptureMap(selfAttested.byCapture) ? selfAttested.byCapture : new Map(/** @type {[string, SelfAttestedListed][]} none */ ([]));
     /* a document's sha is a capture's, as R6's materials hold it (a register row's capture_sha) */
