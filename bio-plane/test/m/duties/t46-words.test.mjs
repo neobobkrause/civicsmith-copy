@@ -5,15 +5,14 @@
    beside its control, the same act landing without the refusing condition; over the real modules. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, E, BOB, MACHINE } from "./fixture.mjs";
 import { DUTIES_CHECKS, DUTIES_WORDS } from "../../../src/duties/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 /** @import { FieldsIn, FieldsOut, AdoptAnswer, ProposeAnswer, Proposed, ExtentRefusal, ProposalRead, GivenRecord } from "../../../src/duties/index.mjs" */
 /** @import { CheckRow } from "../../../src/duties/checks.mjs" */
 
-const WORDS = /** @type {{ words: { key: string, en: string }[] }} the words file, decoded */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8"))).words;
+const WORDS = readWordsFile().words;
 /** What an answer says at `ok`, where it says it. @param {object} r @returns {unknown} */
 const okOf = (r) => ("ok" in r ? r.ok : undefined);
 /** The row a refusal's code has, where it has one. @param {string} code @returns {CheckRow | undefined} */
