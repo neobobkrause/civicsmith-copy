@@ -11,6 +11,7 @@ import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 import { ownerOps } from "../../../src/store-assembly/owner-ops.mjs";
 import { PARTED_PART_BYTES } from "../../../src/capture/index.mjs";
 /** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
+/** @import { FixtureProvenance } from "../capture/fixture.mjs" */
 
 const MiB = 1024 * 1024;
 const OVER = 104857601;
@@ -26,6 +27,12 @@ const at = (v, ...path) => {
   let cur = v;
   for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
   return cur;
+};
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
 };
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
@@ -45,14 +52,16 @@ const url = (op, query) => {
   return u;
 };
 
-/* R2's multipart upload, as much of it as the arms reach */
+/* R2's multipart upload, as much of it as the arms reach: this test's own bucket, capture's stand-in's members (what it
+   holds is the stand-in's own map) with the multipart members and the note of each upload made, completed and aborted */
 function r2() {
   /** @type {Array<[string, Upload]>} none at first */
   const none = [];
   const b = bucket(), ups = new Map(none); let seq = 0;
   /** @type {Array<[number, Uint8Array]>} */
   const noPart = [];
-  b.mp = { created: [], completed: [], aborted: [] };
+  /** @type {{created: string[], completed: string[], aborted: string[]}} the uploads' ids, as each was made, completed and aborted */
+  const mp = { created: [], completed: [], aborted: [] };
   /** @param {string} id */
   const handle = (id) => { const u = ups.get(id);
     if (u === undefined) throw new TypeError(`no upload ${id}`);
@@ -62,11 +71,11 @@ function r2() {
       /** @param {number} n @param {Uint8Array | ArrayBuffer} v */
       async uploadPart(n, v) { u.parts.set(n, new Uint8Array(v)); return { partNumber: n, etag: `e-${id}-${n}` }; },
       /** @param {ReadonlyArray<{readonly partNumber: number}>} list */
-      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => part(p.partNumber))))); u.state = "done"; b.mp.completed.push(id); },
-      async abort() { u.state = "aborted"; b.mp.aborted.push(id); } }; };
-  b.createMultipartUpload = async (/** @type {string} */ key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(noPart), state: "open" }); b.mp.created.push(id); return handle(id); };
-  b.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => handle(id);
-  return b;
+      async complete(list) { b.held.set(u.key, new Uint8Array(Buffer.concat(list.map((p) => part(p.partNumber))))); u.state = "done"; mp.completed.push(id); },
+      async abort() { u.state = "aborted"; mp.aborted.push(id); } }; };
+  return { ...b, mp,
+    createMultipartUpload: async (/** @type {string} */ key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(noPart), state: "open" }); mp.created.push(id); return handle(id); },
+    resumeMultipartUpload: (/** @type {string} */ key, /** @type {string} */ id) => handle(id) };
 }
 /* the job registrar is this module's own: the assembled store's real one (`pendingOf(ctx).registerJob`), on the store's own storage */
 const setup = async () => {
@@ -77,10 +86,12 @@ const setup = async () => {
   const j = pendingOf(x.ctx);
   w.c.registerJob = j.registerJob; w.c.armJobs = j.armJobs;
   const real = w.core.transact.bind(w.core);
-  w.core.transact = (fn) => {
+  /* the test's own `transact`, over the store's transaction: a refusal answered inside it rolls the store's rows back and is
+     handed back in place of the answer, which record-core's `transact` (the function's own answer, always) does not state: unstated */
+  w.core.transact = unstated((/** @type {() => unknown} */ fn) => {
     try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && at(out, "ok") === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); }
     catch (e) { const refused = e instanceof Error ? at(e, "refused") : undefined; if (refused) return refused; throw e; }
-  };
+  });
   /* the owner map's getters, capture's alone: no whole `OwnerGetters`, so handed unstated */
   return { ...w, b, j, of: unstated({ capture: () => w.c }) };
 };
@@ -91,8 +102,11 @@ const arm = (w, op, query, body) => {
   assert.ok(f, `the owner map holds ${op}`);
   return f();
 };
-/** @param {{readonly c: {readonly provenance: {readonly receipts: readonly unknown[]}}}} w */
-const captures = (w) => w.c.provenance.receipts.length;
+/** The receipts capture recorded with its register, the fixture's stand-in (`prov`, the one the capture was given).
+ *  @param {{readonly prov: FixtureProvenance | null}} w */
+const receiptsOf = (w) => must(w.prov, "the capture's register stand-in").receipts;
+/** @param {{readonly prov: FixtureProvenance | null}} w */
+const captures = (w) => receiptsOf(w).length;
 
 test("R87 (the upload's declared length): an upload declaring 104,857,601 bytes in the address is refused 413 with {size, bound} before a byte is read, and nothing is written (controls: a declared length equal to the real size lands, none declared lands as before, a garbled one is not a declaration)", async () => {
   const w = await setup();
@@ -148,7 +162,7 @@ test("R87 (parted upload): begin, part, part, complete lands ONE capture under t
   const done = await arm(w, "captureuploadcomplete", q, { upload: at(b, "upload"), parts: ps.map(sha), by: FORGED });
   assert.equal(at(done, "ok"), true, JSON.stringify(done).slice(0, 300));
   assert.equal(at(done, "capture", "sha256"), whole);
-  assert.deepEqual(w.c.provenance.receipts.map((/** @type {unknown} */ r) => at(r, "captureSha")), [whole], "one capture");
+  assert.deepEqual(receiptsOf(w).map((r) => r.captureSha), [whole], "one capture");
   assert.deepEqual(w.j.list().map((/** @type {unknown} */ r) => [at(r, "kind"), at(r, "sha")]), [["reading", whole]], "one job row");
   assert.deepEqual(w.c.captureAccountsOf(whole).actors.map((a) => at(a, "actor")), ["member:ann"], "by the door's stamp, never the body's");
 });

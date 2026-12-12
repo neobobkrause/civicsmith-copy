@@ -67,8 +67,8 @@ async function held(x, locator, text, id) {
   finally { globalThis.fetch = real; }
   assert.equal(a.status, 200, JSON.stringify(a.body).slice(0, 300));
   /** @type {string} the capture's sha256, as the acquire answered it */
-  const sha = a.body.document.capture.sha256;
-  const file = `${a.body.document.file}.html`;
+  const sha = must(a.body.document, "the acquired document").capture.sha256;
+  const file = `${must(a.body.document, "the acquired document").file}.html`;
   const filed = promotionOf(x.ctx).promote({ bundleId: id, base: null, snapKey: `k-${id}`, author: "member:ann",
     files: [{ path: "bundle.md", text: infoMd(id, ["group: test-group"]) }, { path: file, text: body },
             { path: "data/provenance.json", text: JSON.stringify({ documents: [{ ...a.body.document, file }] }) }],

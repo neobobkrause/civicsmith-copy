@@ -75,6 +75,10 @@ async function pendingStore({ db, bucket = multipartBucket(), answer = null } = 
   extractionOf(x.ctx).readHeld = async (a) => { asked.push(a); return typeof answer === "function" ? answer(a) : (answer ?? await readDone()); };
   return Object.assign(x, { bucket, asked });
 }
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** capture's `keepLater` (acquisition R96), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const keepLaterOf = (ctx) => must(captureOf(ctx).keepLater, "capture's keepLater");
 /* R74: the rows still held as work (owed, or ended for a stated reason); a finished row stays in the job table for its readers */
 /** @param {FixtureStore} x */
 const rows = (x) => [...x.ctx.storage.sql.exec(`SELECT * FROM keeps_pending WHERE state <> 'finished' ORDER BY registered_at, sha`)];
@@ -83,7 +87,7 @@ test("R62 R4 (C5c): a keep left pending is finished by the object's alarm within
   const x = await pendingStore();
   const { digest, parts } = threeParts(x.bucket);
   assert.equal(await must(recordOf(x.ctx).evidenceStore(), "the evidence store").head(digest), null, "the whole is not held before the alarm");
-  const filed = await captureOf(x.ctx).keepLater({ sha: digest, parts });
+  const filed = await keepLaterOf(x.ctx)({ sha: digest, parts });
   assert.deepEqual(filed, { ok: true });
   assert.deepEqual(rows(x).map((r) => [r.sha, r.kind, r.attempts]), [[digest, "keep", 0]], "the keep is registered in the object's storage");
   const at = await x.ctx.storage.getAlarm();
@@ -104,7 +108,7 @@ test("R62 (C5c): the pending entry survives a restart of the object: a second co
   const bucket = multipartBucket();
   const first = await pendingStore({ bucket });
   const { digest, parts } = threeParts(bucket);
-  await captureOf(first.ctx).keepLater({ sha: digest, parts });
+  await keepLaterOf(first.ctx)({ sha: digest, parts });
   const second = await pendingStore({ db: first.db, bucket });
   const at = await second.ctx.storage.getAlarm();
   assert.ok(at !== null, "the restarted object re-derives its alarm from the stored entry");
@@ -118,8 +122,8 @@ test("R62 R64 (C5c): a failure leaves the entry for the next alarm, backed off e
   const x = await pendingStore();
   const { digest, parts } = threeParts(x.bucket);
   const missing = [parts[0], sha("a part nobody stored"), parts[2]];
-  await captureOf(x.ctx).keepLater({ sha: digest, parts: missing });
-  await captureOf(x.ctx).keepLater({ sha: digest, parts: missing });
+  await keepLaterOf(x.ctx)({ sha: digest, parts: missing });
+  await keepLaterOf(x.ctx)({ sha: digest, parts: missing });
   assert.equal(rows(x).length, 1, "one entry for one digest");
   let now = Date.now() + 1000, last = 0;
   for (let n = 1; n <= 14; n++) {
@@ -167,14 +171,14 @@ test("R62 R64 (C5c): after a keep, a digest with no home yet owes nothing (G79: 
   for (const [why, left] of cases) {
     const x = await pendingStore({ answer: { ok: true, read: false, why } });
     const { digest, parts } = threeParts(x.bucket, [6 * MiB, 6 * MiB, 3 * MiB]);
-    await captureOf(x.ctx).keepLater({ sha: digest, parts });
+    await keepLaterOf(x.ctx)({ sha: digest, parts });
     await x.s.alarm();
     assert.ok(await must(recordOf(x.ctx).evidenceStore(), "the evidence store").head(digest), "the whole is held");
     assert.deepEqual(rows(x).map((r) => r.kind), left ? ["reading"] : [], why);
   }
   const t = await pendingStore({ answer: () => { throw new Error("boom"); } });
   const { digest, parts } = threeParts(t.bucket, [6 * MiB, 6 * MiB, 3 * MiB]);
-  await captureOf(t.ctx).keepLater({ sha: digest, parts });
+  await keepLaterOf(t.ctx)({ sha: digest, parts });
   await t.s.alarm();
   assert.deepEqual(rows(t).map((r) => [r.kind, r.attempts]), [["reading", 1]], "a throwing read is an attempt, never a lost entry");
 });

@@ -60,6 +60,19 @@ const numberAt = (row, column) => {
   return n;
 };
 
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** capture's `keepLater` (acquisition R96), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const keepLaterOf = (ctx) => must(captureOf(ctx).keepLater, "capture's keepLater");
+/** capture's `owedLater` (acquisition R100), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const owedLaterOf = (ctx) => must(captureOf(ctx).owedLater, "capture's owedLater");
+
 const MiB = 1024 * 1024;
 /** @param {string | Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -116,7 +129,7 @@ test("R64 (F1): a 40 MB capture in three parts, kept by the alarm at 15 s and pr
   const whole = new Uint8Array(bytes.reduce((a, c) => a + c.length, 0)); let at = 0; for (const p of bytes) { whole.set(p, at); at += p.length; }
   const digest = sha(whole);
   const t0 = Date.now();
-  await captureOf(x.ctx).keepLater({ sha: digest, parts });
+  await keepLaterOf(x.ctx)({ sha: digest, parts });
   await x.s.onAlarm(t0 + 15_000);
   assert.ok(await recordOf(x.ctx).evidenceStore()?.head(digest), "the whole is held after the alarm at 15 s");
   assert.deepEqual(rows(x), [], "the keep ends owing nothing while there is no home");
@@ -187,14 +200,14 @@ test("R64 (F9, F5, F11): an `ocr` entry is continued by `readHeld({sha, kind: \"
   assert.deepEqual(x.state.asked.map((a) => answerAt(a, "kind")), ["ocr", "ocr", "ocr"], "continued while pages were owed (READING_HELD with owed is no end)");
   assert.deepEqual(rows(x), [], "no owed, so it ended");
   const u = sha("an archive stopped by its budget"), session = "session-" + "x".repeat(20);
-  assert.equal(answerAt(await captureOf(x.ctx).owedLater({ kind: "unpack", sha: u }), "ok"), true);
-  assert.equal(answerAt(await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("page") }), "ok"), false, "a subresources entry needs its session");
+  assert.equal(answerAt(await owedLaterOf(x.ctx)({ kind: "unpack", sha: u }), "ok"), true);
+  assert.equal(answerAt(await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("page") }), "ok"), false, "a subresources entry needs its session");
   await x.s.onAlarm(now += 1000);
   assert.deepEqual(rows(x).map((r) => [r.kind, r.last_why]), [["unpack", "NOT_CONFIGURED"]], "an unpack with no daemon door stays, named");
-  assert.equal(answerAt(await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("page"), session }), "ok"), true);
+  assert.equal(answerAt(await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("page"), session }), "ok"), true);
   await x.s.onAlarm(now += 1000);
   assert.deepEqual(rows(x).map((r) => r.kind), ["unpack"], "acquisition's real owedRun ends the entry of a session that is gone (nothing left to do)");
-  await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("page"), session });
+  await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("page"), session });
   /** @type {Array<[boolean, unknown]>} */
   const ran = []; let outstanding = true;
   acquisitionOf(x.ctx).owedRun = async (/** @type {unknown} */ cap, /** @type {unknown} */ e, /** @type {unknown} */ o) => { ran.push([cap === captureOf(x.ctx), e]); return owedRunAnswer({ kind: outstanding ? "outstanding" : "done" }); };
@@ -213,7 +226,7 @@ test("R64 (F9, F5, F11): an `ocr` entry is continued by `readHeld({sha, kind: \"
   await x.s.onAlarm(now += PENDING_RETRY_MAX_MS);
   assert.deepEqual(rows(x), [], "complete ends it");
   /* a final answer from acquisition ends a subresources entry with its reason */
-  await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("p2"), session: "s2" });
+  await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("p2"), session: "s2" });
   acquisitionOf(x.ctx).owedRun = async () => owedRunAnswer({ kind: "final", reason: "RENDER_FAILED" });
   await x.s.onAlarm(now += PENDING_RETRY_MAX_MS);
   assert.deepEqual(rows(x).map((r) => [r.sha, r.final_why]), [["s2", "RENDER_FAILED"]]);
@@ -255,7 +268,7 @@ test("R64 B29 (seam, control-plane): the alarm runs a pending render with the `d
   /** @type {{opts: AcquireOpts | null | undefined}} the options the alarm handed acquisition's run */
   const handed = { opts: null };
   acquisitionOf(x.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts | undefined} */ o) => { handed.opts = o; return owedRunAnswer({ kind: "outstanding" }); };
-  await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("shell"), session: "s-render" });
+  await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("shell"), session: "s-render" });
   await x.s.onAlarm(Date.now() + 1000);
   const deliver = handed.opts?.deliver;
   assert.equal(typeof deliver, "function", "the assembly hands `deliver`");

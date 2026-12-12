@@ -15,12 +15,13 @@ import { inquiryOf, Inquiry } from "../inquiry/index.mjs";
 import { basisVersionsOf, BasisVersions } from "../basis-versions/index.mjs";
 import { observationLogOf, ObservationLog } from "../observation-log/index.mjs";
 
-/** @import { RecordContext, Hid, RecordCoreOps, Figures } from "../record-core/index.mjs" */
+/** @import { RecordContext, Hid, RecordCoreOps, Figures, Row } from "../record-core/index.mjs" */
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
 /** @import { RunProductionsHost } from "../run-productions/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
-/** The storage's SQL as this module reads it: its one count of the log's rows (`count(*) c`), read from its own query.
- *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<{readonly c: number}>}} CountSql */
+/** The storage's SQL as this module reads it: its one count of the log's rows (`count(*) c`), a row as record-core
+ *  states one (so a host that states its SQL as its providers do is taken).
+ *  @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Row>}} CountSql */
 /** The Durable Object's state the stats sight reads its owners' instances over: each owner's stated host, for every
  *  owner that states one as one kind, and the storage's SQL it counts the log's rows with.
  *  @typedef {{readonly storage: {readonly sql: CountSql}} & RecordContext & InquiryHost & RunProductionsHost & BasisVersionsHost} StatsHost */
@@ -29,6 +30,9 @@ import { observationLogOf, ObservationLog } from "../observation-log/index.mjs";
 
 /** @param v */
 const unstated = (v) => v;
+/** The count a row of this module's own query (`count(*) c`) holds, read where the query's answer is decoded: SQLite
+ *  answers a count as a number. @param {Row} row @returns {number} */
+const countOf = (row) => /** @type {number} */ (row.c);
 
 /* The name the stats source is registered under: this module's (it was `plane` while plane held the composition). */
 /** @type {string} */
@@ -110,8 +114,8 @@ function figures(ctx, { proof, viewer }) {
        `observations` (observation-log's figure) keeps the whole log, and the wire carries no `observations` key.
        D-486 / BOB #32: it also subtracts a hidden project's RUN rows, the caller's sight, which moves with the viewer;
        the two predicates are deliberately not folded. Purge's proof does not carry it (record-core R65). */
-    ...(proof ? {} : { observationsNonLead: [...ctx.storage.sql.exec(
-      `SELECT count(*) c FROM observation_log WHERE authority_kind <> 'lead'${runTail.sql}`, ...runTail.args)][0].c }),
+    ...(proof ? {} : { observationsNonLead: countOf([...ctx.storage.sql.exec(
+      `SELECT count(*) c FROM observation_log WHERE authority_kind <> 'lead'${runTail.sql}`, ...runTail.args)][0]) }),
     /* N342 (K445): every module's registered figures (record-core R63), after the plane's own. */
     ...recordOf(ctx).counts(hid),
   };
