@@ -146,7 +146,7 @@ test("R8 (T45; K2888): handed no action-producers, feedItems builds the real one
     status: "pending", past: true, project: "PRJ-1", created_by: "alice" }], limit: 500, truncated: false, cursor: null });
   const p = new QueueProducers({ host: w.host, storage: w.host.storage,
     deps: { ...providers({ ...ours, ...moved }), record: w.record, membership: w.membership, credentials: w.credentials } });
-  /** @type {string[][]} */
+  /** @type {(string | null)[][]} */
   const asked = [];
   const r = p.feedItems({ member: "alice", viewer: "member:alice", now: NOW,
     homesOf: (s) => { asked.push(["homes", ...s]); return { state: "determined", ungrouped: false, reasons: [], depth_bound: 6, ancestors: [], of: [...s] }; },

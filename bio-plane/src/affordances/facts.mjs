@@ -67,6 +67,7 @@ import { composedVocabularies, EVENTS_VOCABULARY_KEYS } from "./words.mjs";
 /** @import { BasisVersions } from "../basis-versions/index.mjs" */
 /** @import { Ratification } from "../ratification/index.mjs" */
 /** @import { Contradiction } from "../contradiction/index.mjs" */
+/** @import { WizardScripts, AtScript } from "../wizard-scripts/index.mjs" */
 /** @import { Actions } from "../actions/index.mjs" */
 /** @import { ActionHolds } from "../action-holds/index.mjs" */
 /** @import { Escalation } from "../escalation/index.mjs" */
@@ -123,6 +124,7 @@ class AffordanceFacts {
     this.ratification = of("ratification", ratificationOf);
     /** @type {() => Contradiction} */
     this.contradiction = of("contradiction", contradictionOf);
+    /** @type {() => WizardScripts} */
     this.wizardScripts = of("wizardScripts", wizardScriptsOf);
     /** @type {() => Actions} */
     this.actions = of("actions", actionsOf);
@@ -607,6 +609,7 @@ class AffordanceFacts {
   screens({ viewer = null } = {}) {
     const w = this.wizardScripts();
     const screens = w.registeredScreens();
+    /** @type {AtScript[]} */
     const wizard_scripts = [];
     for (const { id } of screens) {
       const at = w.wizardsAt({ screen: id, viewer });

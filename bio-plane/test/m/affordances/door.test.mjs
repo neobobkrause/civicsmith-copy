@@ -75,7 +75,7 @@ test("R17 R13: with a target, R13's refusal is answered as given, stated not ok"
 
 /* ---- the door's arm, with a store stand-in ---- */
 const SCREENS = { answered: true, result: { ok: true, screens: [{ id: "case-home", acts: ["casenote"] }],
-  wizard_scripts: [{ id: "WIZ-1", version: "WIZ-1@1", name: "Note", steps: [], approver: "member:alice", finished: 2 }] } };
+  wizard_scripts: [{ id: "WIZ-1", version: "WIZ-1@1", name: "Note", steps: [], approver: { id: "member:alice", name: "Alice" }, finished: 2, required: false }] } };
 /* R67, R68: what the active profiles add, as the store's `affordancevocab` answers it (record data: a kind's own label) */
 /** @type {ProfileVocabularies} */
 const PROFILE = { ok: true, proceeding_kinds: [{ kind: "zoning_appeal", label: "Zoning appeal", forum_kind: "court" },

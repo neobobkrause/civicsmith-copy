@@ -309,6 +309,15 @@ test("R10: one OBLIGATION watch-keep-or-stop per due link, to its recipients alo
   /* it leaves when the link is answered (the read no longer answers it) */
   due = questions.slice(1);
   assert.deepEqual(ids(w.read("alice"), "watch-keep-or-stop"), ["OBLIGATION::watch-keep-or-stop::8"]);
+  /* bounds: the item names the watch's kind, id and end date in words, or none: never another value */
+  due = [{ ...questions[0], link: 10, watch: { kind: "follow", id: 5, ends: 20261231 } }, { ...questions[0], link: 11, watch: null },
+         { ...questions[0], link: 12, watch: { kind: "address", id: "https://x.example/b" } }];
+  const seen = byId(w.read("alice"));
+  const s10 = seen["OBLIGATION::watch-keep-or-stop::10"], s11 = seen["OBLIGATION::watch-keep-or-stop::11"], s12 = seen["OBLIGATION::watch-keep-or-stop::12"];
+  assert.deepEqual([s10.subject.watch, s10.basis.watch], [{ kind: "follow", id: null, ends: null }, { kind: "follow", id: null, ends: null }]);
+  assert.deepEqual([s11.subject.watch, s11.basis.watch], [{ kind: null, id: null, ends: null }, { kind: null, id: null, ends: null }]);
+  assert.deepEqual(s12.subject.watch, { kind: "address", id: "https://x.example/b", ends: null });
+  assert.deepEqual(s12.basis.watch, s12.subject.watch);
 });
 
 test("R12: plan-review-due, one per review day a member-set rhythm reaches, and plan-look-again, one per paused plan whose day has come; due and age in the instance profile's zone; a recorded review removes it (control: no rhythm, no item)", () => {

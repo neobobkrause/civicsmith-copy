@@ -8,9 +8,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REGISTERED } from "./register-owners.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
+const { modules } = readModuleList();
 
 /** A value the test reads on, asserted present. @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
 const there = (x, what) => { assert.ok(x !== null && x !== undefined, what); return x; };
@@ -26,7 +27,7 @@ const sourcesOf = (path) => {
 test("R12: every module that exports a DECLARED_OPS is registered, each with every op it declares and the row as the owner wrote it, so no declared op of any owner goes unseen (K5159)", async () => {
   /** Each owner's declarations as its source exports them, `{owner: {op: row}}`. @type {{[owner: string]: {[op: string]: unknown}}} */
   const owners = {};
-  for (const mod of modules) for (const path of mod.paths ?? []) for (const file of sourcesOf(path)) {
+  for (const mod of modules) for (const path of mod.paths) for (const file of sourcesOf(path)) {
     if (!/^export const DECLARED_OPS\b/m.test(readFileSync(file, "utf8"))) continue;
     owners[mod.id] = { ...owners[mod.id], ...(await import(pathToFileURL(file).href)).DECLARED_OPS };
   }
