@@ -3,8 +3,53 @@
    inquiry takes its answer from here and never builds one by hand. Each export returns the real answers together with the
    ids the real code was given. */
 import { world, inquiryMd, V, MACHINE, present } from "./fixture.mjs";
-/** @import { DivideArgs, GroundArgs } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ActRefusal, Disposed, DisposeArgs, DatedWaits, MigratedSurfacing, Partition, ReadRefusal, QuestionWaits,
+ *    Divided, DivideArgs, Grounded, GroundArgs } from "../../../src/inquiry/index.mjs" */
+/** @import { BasisAnswer } from "../../../src/leg-earning/index.mjs" */
+/** @import { CapturedForQuery } from "../../../src/capture/index.mjs" */
 /** @import { FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { World, Promoted } from "./fixture.mjs" */
+/** A promotion's answer that refused, as promotion gave it: `ok` false and every member it carries.
+ *  @typedef {Promoted & {ok: false}} PromotionRefused */
+/** `basisForUnread`'s answers: the real inquiry, its basis read for no question (`noId`) and for an id it does not hold
+ *  (`unheld`, that id `unheldId`).
+ *  @typedef {{inquiry: Inquiry, noId: BasisAnswer, unheld: BasisAnswer, unheldId: string}} BasisForUnreadFixture */
+/** `basisRefusals`' answers: the two worlds, the questions named, and the four refusals of a promotion of a bad basis.
+ *  @typedef {{world: World, machineWorld: World, question: string, cycleQuestion: string, basisRefused: PromotionRefused,
+ *             selfBasis: PromotionRefused, basisCycle: PromotionRefused, machinePassageUnchecked: PromotionRefused}} BasisRefusalsFixture */
+/** `disposeAct`'s answers: the world, the real inquiry, the selection's ids and handle, the state, reason and author
+ *  disposed with, the three answers of the act, and the act itself to ask again.
+ *  @typedef {{world: World, inquiry: Inquiry, ids: string[], handle: string, to: string, reason: string, author: string,
+ *             done: Disposed | ActRefusal, unknownSelection: Disposed | ActRefusal, notYours: Disposed | ActRefusal,
+ *             dispose: (args?: DisposeArgs) => Disposed | ActRefusal}} DisposeActFixture */
+/** `datedWaitOf`'s answers: the real inquiry, the question, the viewer, the day and the instant, and the three reads.
+ *  @typedef {{inquiry: Inquiry, question: string, viewer: string, date: string, asOf: string, answer: DatedWaits,
+ *             before: DatedWaits, none: DatedWaits}} DatedWaitFixture */
+/** `migratedSurfacing`'s answers: the real inquiry, the two questions and the surfacing read of each.
+ *  @typedef {{inquiry: Inquiry, migrated: string, plain: string, migratedAnswer: MigratedSurfacing | null,
+ *             plainAnswer: MigratedSurfacing | null}} MigratedSurfacingFixture */
+/** `readRefusals`' answers: the real inquiry, the ids read, the viewer kept out, and the four partition reads.
+ *  @typedef {{inquiry: Inquiry, question: string, visibleQuestion: string, document: string, absentId: string, outsider: string,
+ *             notAnInquiry: Partition | ReadRefusal, absent: Partition | ReadRefusal, hiddenFromViewer: Partition | ReadRefusal,
+ *             visible: Partition | ReadRefusal}} ReadRefusalsFixture */
+/** `questionWaitsSetAside`'s answers: the real inquiry, the question and the document, the two members, the two reasons,
+ *  and the three reads.
+ *  @typedef {{inquiry: Inquiry, question: string, document: string, asker: string, setter: string, reason: string,
+ *             restoreReason: string, answer: QuestionWaits, hiddenFrom: QuestionWaits, restored: QuestionWaits}} QuestionWaitsSetAsideFixture */
+/** `divideAnswers`' answers: the world, the question divided, its two children's ids, the record a child's id collides
+ *  with, the document, and the act's answers.
+ *  @typedef {{world: World, parent: string, children: [string, string], existing: string, document: string,
+ *             childExists: Divided | ActRefusal, noHome: Divided | ActRefusal, noReason: Divided | ActRefusal,
+ *             notAnInquiry: Divided | ActRefusal, absent: Divided | ActRefusal, machine: Divided | ActRefusal,
+ *             divided: Divided | ActRefusal}} DivideAnswersFixture */
+/** `groundAnswers`' answers: the world, the question and the document, the act's answers, and the question's bytes after
+ *  the authored act and after the refusals.
+ *  @typedef {{world: World, question: string, document: string, noPartition: Grounded | ActRefusal,
+ *             notAnInquiry: Grounded | ActRefusal, absent: Grounded | ActRefusal, cutsAgainst: Grounded | ActRefusal,
+ *             authored: Grounded | ActRefusal, noReason: Grounded | ActRefusal, restructured: Grounded | ActRefusal,
+ *             heldAfterAuthored: string | null, heldAfterRefusals: string | null}} GroundAnswersFixture */
+/** `questionWaitsNone`'s answers: the real inquiry, the question and its read.
+ *  @typedef {{inquiry: Inquiry, question: string, answer: QuestionWaits}} QuestionWaitsNoneFixture */
 
 const A = "INFO-2026-9001-a", B = "INFO-2026-9002-b";
 const Q = "INQ-2026-9001-q", R = "INQ-2026-9002-r", S = "INQ-2026-9003-s", MIGRATED = "INQ-2026-9004-m";
@@ -15,9 +60,17 @@ const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
+/** A fixture's own act that must be refused; an acceptance stops the fixture here, naming it. The refusal is answered
+ *  member for member as promotion gave it.
+ *  @param {Promoted} r @param {string} what @returns {PromotionRefused} */
+const refused = (r, what) => {
+  if (r.ok !== false) throw new Error(`fixture ${what} accepted: ${JSON.stringify(r).slice(0, 300)}`);
+  return { ...r, ok: false };
+};
 
 /** R16 (leg-earning R4): `basisFor` asked for no question at all, which it cannot read (`NO_ID`), and for one the record
- *  does not hold, which it reads as a question resting on nothing. */
+ *  does not hold, which it reads as a question resting on nothing.
+ *  @returns {BasisForUnreadFixture} */
 export function basisForUnread() {
   const w = world();
   return { inquiry: w.k, noId: w.k.basisFor(""), unheld: w.k.basisFor("INQ-2026-9099-x"), unheldId: "INQ-2026-9099-x" };
@@ -27,29 +80,31 @@ export function basisForUnread() {
  *  `basisRefused` (a leg whose role is no role, with its `findings`), `selfBasis` (a leg resting on the
  *  question itself), `basisCycle` (a leg closing a cycle, with the whole `path`) and `machinePassageUnchecked` (the read
  *  that says whether a member may cite a machine's passage fails). `question` is the id the first, second and fourth name,
- *  `cycleQuestion` the one the third does. Nothing is written by any of them. */
+ *  `cycleQuestion` the one the third does. Nothing is written by any of them.
+ *  @returns {BasisRefusalsFixture} */
 export function basisRefusals() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
-  const basisRefused = w.promote(Q, inquiryMd(Q, { legs: [{ target: A, role: "maybe" }] }), null, { author: V("alice") });
-  const selfBasis = w.promote(Q, inquiryMd(Q, { legs: [{ target: Q }] }), null, { author: V("alice") });
+  const basisRefused = refused(w.promote(Q, inquiryMd(Q, { legs: [{ target: A, role: "maybe" }] }), null, { author: V("alice") }), "basisRefused");
+  const selfBasis = refused(w.promote(Q, inquiryMd(Q, { legs: [{ target: Q }] }), null, { author: V("alice") }), "selfBasis");
   must(w.promote(R, inquiryMd(R, { legs: [{ target: A }] }), null, { author: V("alice") }), "question R");
   must(w.promote(S, inquiryMd(S, { legs: [{ target: R }] }), null, { author: V("alice") }), "question S");
-  const basisCycle = w.promote(R, inquiryMd(R, { legs: [{ target: A }, { target: S }] }), undefined, { author: V("alice") });
+  const basisCycle = refused(w.promote(R, inquiryMd(R, { legs: [{ target: A }, { target: S }] }), undefined, { author: V("alice") }), "basisCycle");
   const m = world(); m.member("alice"); m.doc(A);
   m.k.onMachinePassage("run-productions", () => { throw new Error("the read is down"); });
-  const machinePassageUnchecked = m.promote(Q, inquiryMd(Q, { legs: [{ target: A }] }), null, { author: V("alice") });
+  const machinePassageUnchecked = refused(m.promote(Q, inquiryMd(Q, { legs: [{ target: A }] }), null, { author: V("alice") }), "machinePassageUnchecked");
   return { world: w, machineWorld: m, question: Q, cycleQuestion: R, basisRefused, selfBasis, basisCycle, machinePassageUnchecked };
 }
 
 /** R20–R22 (`dispose`): the real act over a real selection and the real promotion. `done` is the answer of deferring two
  *  questions at once; `unknownSelection` and `notYours` the answers for a handle nothing holds and for a selection another
  *  owner made; `dispose(args)` makes the same act again over `handle` with the viewer, owner and author given.
- *  @param {{to?: string, reason?: string, author?: string}} [options] the state disposed to, its reason and its author */
+ *  @param {{to?: string, reason?: string, author?: string}} [options] the state disposed to, its reason and its author
+ *  @returns {DisposeActFixture} */
 export function disposeAct({ to = "deferred", reason = "later", author = V("alice") } = {}) {
   const w = world(); w.member("alice");
   w.inquiry(Q); w.inquiry(R);
   w.select("pair", [Q, R]);
-  /** @param {{handle?: string, to?: string, reason?: string, viewer?: string, owner?: string, author?: string}} [args] */
+  /** @param {DisposeArgs} [args] the members that replace the act's own @returns {Disposed | ActRefusal} */
   const act = (args = {}) => w.k.dispose({ handle: "pair", to, reason, viewer: "admin", owner: "o", author, ...args });
   const notYours = act({ owner: "someone-else" });
   const unknownSelection = act({ handle: "sel-none" });
@@ -63,7 +118,8 @@ export function disposeAct({ to = "deferred", reason = "later", author = V("alic
  *  Los Angeles time: `due`), and at one second before it (`before`, `waiting`). `viewer` is a member stamp (`member:<id>`),
  *  `date` a day (`YYYY-MM-DD`). `answer` is the real answer as `datedWaits` gives it: its zone, its waits, each with its
  *  text, description, date, state and `set_by`. `admin` reads none of it.
- *  @param {{viewer?: string, date?: string, asOf?: string}} [options] the member stamp, the day and the instant read at */
+ *  @param {{viewer?: string, date?: string, asOf?: string}} [options] the member stamp, the day and the instant read at
+ *  @returns {DatedWaitFixture} */
 export function datedWaitOf({ viewer = V("alice"), date = "2026-10-10", asOf = `${date}T07:00:00Z` } = {}) {
   const w = world({ view: () => ({ time_zone: { value: "America/Los_Angeles" } }) });
   const member = viewer.slice("member:".length);
@@ -78,7 +134,8 @@ export function datedWaitOf({ viewer = V("alice"), date = "2026-10-10", asOf = `
 }
 
 /** R49 (`migratedSurfacing`): the surfacing a migration replay recorded for `migrated`, and null for `plain`, a question
- *  made on this plane. */
+ *  made on this plane.
+ *  @returns {MigratedSurfacingFixture} */
 export function migratedSurfacing() {
   const w = world();
   must(w.promote(MIGRATED, inquiryMd(MIGRATED), null, { migrationReplay: { capture: "c".repeat(64), promotion: "P-1" } }), "migrated question");
@@ -89,7 +146,8 @@ export function migratedSurfacing() {
 
 /** R33, R65: the real refusals of a read of a question (`partitionOf`, `op=inquirypartition`): `NOT_AN_INQUIRY` for a
  *  bundle that is no question, and `NO_SUCH_BUNDLE`, one answer, for an id the record does not hold and for a question the
- *  viewer may not see (`hidden`, read by `outsider`, who is not in the project that holds it). */
+ *  viewer may not see (`hidden`, read by `outsider`, who is not in the project that holds it).
+ *  @returns {ReadRefusalsFixture} */
 export function readRefusals() {
   const w = world(); w.member("alice"); w.member("bob");
   w.doc(A); w.inquiry(Q); w.inquiry(R);
@@ -109,15 +167,18 @@ export function readRefusals() {
  *  the restore), and as a viewer who may not see the document reads it (`hiddenFrom`: neither). `asker` and `setter` are
  *  member stamps (`member:<id>`). Made by the real capture module's set-aside and restore.
  *  @param {{asker?: string, setter?: string, reason?: string, restoreReason?: string}} [options] the two member stamps and the
- *  set-aside's and the restore's reasons */
+ *  set-aside's and the restore's reasons
+ *  @returns {QuestionWaitsSetAsideFixture} */
 export function questionWaitsSetAside({ asker = V("alice"), setter = V("bob"), reason = "Not needed yet.",
                                         restoreReason = "The question needs it after all." } = {}) {
   const w = world({ capture: true });
   const askerId = asker.slice("member:".length), setterId = setter.slice("member:".length);
   w.member(askerId); w.member(setterId);
   w.inquiry(Q); w.doc(A);
-  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", /** @param {{document: string}} ask */ ({ document }) => ({ questions: document === A
-    ? [{ question: Q, asker, title: "Is the question answered?", visible: true, waiting: true }] : [] }));
+  present(w.held, "registerReader").registerReader("captured-for", "capture-requests",
+    /** @param {string | CapturedForQuery} ask capture's ask: always the document's, never a bare id, here */
+    (ask) => ({ questions: typeof ask !== "string" && ask.document === A
+      ? [{ question: Q, asker, title: "Is the question answered?", visible: true, waiting: true }] : [] }));
   /** @param {string} [viewer] */
   const read = (viewer = asker) => w.k.questionWaits({ question: Q, viewer, asOf: "2026-10-10T12:00:00Z" });
   must(present(w.held, "setAside").setAside({ ids: [A], reason, author: setter, viewer: setter }), "set-aside");
@@ -135,7 +196,8 @@ export function questionWaitsSetAside({ asker = V("alice"), setter = V("bob"), r
  *  real act over this world: `childExists` (a child's id names a record already: `CHILD_EXISTS`), `noHome` (both children
  *  take leg 0, so leg 1 is no child's: `NO_APPORTIONMENT`, its `orphans` naming it), `noReason` (`NO_REASON`), `notAnInquiry`
  *  (a document: `NOT_AN_INQUIRY`), `absent` (`NO_SUCH_BUNDLE`) and `machine` (a machine's author: `MACHINE_CANNOT_DIVIDE`,
- *  with its row). A refusal writes nothing, so each is asked before the division that lands. */
+ *  with its row). A refusal writes nothing, so each is asked before the division that lands.
+ *  @returns {DivideAnswersFixture} */
 export function divideAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(P, { legs: [{ target: A }, { target: B }] });
@@ -164,7 +226,8 @@ export function divideAnswers() {
  *  screens build by hand: `noPartition` (`NO_PARTITION`), `notAnInquiry` (`NOT_AN_INQUIRY`), `absent` (`NO_SUCH_BUNDLE`),
  *  `cutsAgainst` (a partition naming the cutting leg: `BASIS_REFUSED`, its finding naming the leg) and `noReason` (a
  *  restructure without its reason: `NO_REASON`). `heldAfterAuthored` and `heldAfterRefusals` are the question's bytes
- *  after the authored act and after every refusal: a refusal writes nothing, so they are equal. */
+ *  after the authored act and after every refusal: a refusal writes nothing, so they are equal.
+ *  @returns {GroundAnswersFixture} */
 export function groundAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(G, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
@@ -192,7 +255,8 @@ export function groundAnswers() {
 
 /** R55, R58 (`op=questionwaits`): the real `questionWaits` answer for a question nobody has made a wait on, read by its
  *  asker: no dated wait, no set-aside, nothing in its history. The world holds `capture`, which the set-asides are read
- *  from: without it the answer says the set-asides could not be read, which is not what the screen is shown. */
+ *  from: without it the answer says the set-asides could not be read, which is not what the screen is shown.
+ *  @returns {QuestionWaitsNoneFixture} */
 export function questionWaitsNone() {
   const w = world({ capture: true }); w.member("alice");
   w.inquiry(Q);
