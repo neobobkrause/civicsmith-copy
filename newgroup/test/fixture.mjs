@@ -102,7 +102,7 @@ import { readFileSync } from "node:fs";
  * @property {string} binding
  * @property {string} state
  * @property {string | undefined} [name]
- * @property {string | null} [version]
+ * @property {string | undefined} [version] absent where the member states none, as the door answers it (instance-setup's `MemberReport`)
  */
 /**
  * One release the repository serves (`release`).
@@ -675,8 +675,8 @@ export async function run({ slug, mode = "install", ai, cookie: givenCookie, sta
       const b = pb.find((x) => x.type === "service" && x.name === binding);
       if (!b) return [member, { binding, state: "UNBOUND" }];
       if (!acct.has(b.service)) return [member, { binding, state: "SILENT" }];
-      if (b.service !== member && b.service !== `${member}-${slug}`) return [member, { binding, state: "MISNAMED", name: b.service, version: verOf(acct.get(b.service)) }];
-      return [member, { binding, state: "SERVING", version: copy.memberVersion ?? verOf(acct.get(b.service)) }];
+      if (b.service !== member && b.service !== `${member}-${slug}`) return [member, { binding, state: "MISNAMED", name: b.service, version: verOf(acct.get(b.service)) ?? undefined }];
+      return [member, { binding, state: "SERVING", version: copy.memberVersion ?? verOf(acct.get(b.service)) ?? undefined }];
     }));
   };
   /** @param {string} u @param {FetchInit} init @returns {Promise<Response>} */
