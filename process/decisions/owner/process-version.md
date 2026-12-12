@@ -1,5 +1,5 @@
 ### Subject: Process version
-Rule now: once PROCESS tells the coordinator that the Process4 update that centrally manages GitHub allocations is deployed, ARCH moves civicsmith to the latest Process4 version (the owner's instruction of 11 Dec 2026, about 22:45 UTC, typed in the coordinator's session and passed to ARCH and ROOT exactly as typed). Until then civicsmith stays on Process4 581b6a2, the version his instruction of 11 Dec 2026, about 17:09 UTC, moved it to (pull request 2274).
+Rule now: ARCH moves civicsmith to the latest Process4 version now, while development stays stopped for the account switch (the owner's instruction of 12 Dec 2026, about 14:03 UTC, typed in the coordinator's session and passed to ARCH exactly as typed). The move does not lift his stop of 12 Dec 2026, 05:14 UTC. Before the move civicsmith is on Process4 3cec953.
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -53,4 +53,5 @@ Rule now: once PROCESS tells the coordinator that the Process4 update that centr
 - 10 Dec 2026: "Decision : option a" (typed in coordinator #53's session about 20:33 UTC, with the space before the colon as shown; his answer to the coordinator's question "one move or two", whose option A read: "Two moves: at round 3's end, and again when the conversions are done."; passed to ARCH #77 exactly as typed)
 - 11 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (typed in coordinator #56's session about 17:09 UTC; passed to ARCH #78 and ROOT #30 exactly as typed)
 - 11 Dec 2026: "Instruction: Once PROCESS tells you that the process4 update that centrally manages github allocations is deployed, move civicsmith to the latest Process4 version." (typed in coordinator #57's session about 22:45 UTC, while round 6 of tranche t4 runs; passed to ARCH #80 and ROOT #30 exactly as typed, and to PROCESS #86 so it reports the deployment)
+- 12 Dec 2026: "Instruction: update civicsmith development to the latest process4 version." (typed in coordinator #59's session about 14:03 UTC, the first after the restart under the new Claude account, while development is stopped for the account switch; he had typed the same words in ROOT #31's session at about 13:56 UTC; passed to ARCH #86 exactly as typed)
 Shown to the owner: not yet.
