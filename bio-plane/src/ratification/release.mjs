@@ -54,7 +54,9 @@ const unstated = (v) => v;
  *  snapKey: string, author: string, files: ({path: string, text: string, bytes: number, sha256: string} | CarriedFile)[],
  *  meta: {object_type: "information", title: FrontValue | undefined, current_state: string, prior_state: Cell,
  *  created: FrontValue | undefined, last_updated: string, criticality: FrontValue | null}}} MovePackage */
-/** What this module asks of `promotion` (R24, R30). @typedef {{promote(pkg: MovePackage): PromoteAnswer}} PromoteServices */
+/** @import { PromoteServices as AskedOfPromotion } from "./index.mjs" */
+/** What this module asks of `promotion` (R24, R30): its kind is stated in the interface file (`./index.mjs`), named here too.
+ *  @typedef {AskedOfPromotion} PromoteServices */
 /** R22's contested arm: what `contradiction`'s `candidatesFor` answers, as this module reads it.
  *  @typedef {{ok?: boolean, undetermined?: unknown, truncated?: unknown, candidates?: readonly unknown[] | null} | null | undefined} CandidatesRead */
 /** What this module asks of `contradiction` (R22's contested arm).

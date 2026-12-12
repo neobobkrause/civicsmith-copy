@@ -21,6 +21,8 @@ import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
 const unstated = (v) => v;
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 
 /** The case document facts a test steers, with the attribution and signers it sets beside them.
  *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
@@ -84,7 +86,7 @@ async function caseWorld() {
   const conc = w.r.caseConclusionFor(P, Q, V("alice"), "open");
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q, pin: w.sha(Q) }] }),
                       { raw: ["case_conclusions:", ...caseConclusionRowLines(Q, conc)], body: CASE_BODY });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                   attribution: { reached: [], legacy: [], stated: [], current: [] },

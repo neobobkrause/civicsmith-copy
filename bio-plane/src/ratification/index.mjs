@@ -91,9 +91,9 @@ export { CHECKED_PARTS, keyFingerprint } from "./schedule.mjs";
 export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } from "./casefile.mjs";
 
 /** @import { RecordCore, SqlHandle, Row, SqlValue, BundleImage, AuditImage, AuditFinding } from "../record-core/index.mjs" */
-/** @import { Membership, ExistenceRefusal, NotTheOwnerRefusal, RowRefusal as MembershipRefusal, ExtraFields,
+/** @import { Membership, ExistenceRefusal, NotTheOwnerRefusal, RowRefusal as MembershipRefusal,
  *    SqlBinding } from "../membership/index.mjs" */
-/** @import { Refusal as PromotionRefusal, Registered, StepCheck, StepContext } from "../promotion/index.mjs" */
+/** @import { Refusal as PromotionRefusal, Registered, StepCheck, StepContext, PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { CaseCatalogue, CaseGateArgs, GateArgs, GateVerdict, CaptureProbe, GateFinding, CaseFinding,
  *    RegisterRow as GateRegisterRow } from "../gate.mjs" */
 /** @import { RegisteredRow, Holds, CheckedVerdict, HeldPart } from "../provenance/index.mjs" */
@@ -111,11 +111,11 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** @import { ScheduleReads, CheckedAnswer, HoldRead, StopEntry, StopRefusal, ScheduleUncheckableRefusal, SourceKey,
  *    AcceptedWorkStanding, ListAnswer, TieRead, MoneyFactRead, Changed } from "./schedule.mjs" */
 /** @import { CodeRow } from "./checks.mjs" */
-/** @import { PromoteServices, SelectionServices, CandidateServices, ReleaseArgs, ReleaseAnswer } from "./release.mjs" */
+/** @import { SelectionServices, CandidateServices, ReleaseArgs, ReleaseAnswer, MovePackage } from "./release.mjs" */
 /** @import { CitationServices, RetireArgs, RetireAnswer } from "./retire.mjs" */
 /** @import { GateFacts, FactsRow, FactsRegister, PublishArgs, PublishAnswer, CaseState, RatifyEnv, DoStub, Assemble,
  *    RecordFailure, ReuseRead, AskInit, ImageSha, FindingCopy, ReuseReport, Unanswered, CaseContainer } from "./finding.mjs" */
-/** @import { SweepPublication, SweepOutcome, EditionOutcome, WorkerReach } from "./casefile.mjs" */
+/** @import { SweepOutcome, EditionOutcome, WorkerReach, OwedEdition, SweepAttempt } from "./casefile.mjs" */
 /** @import { MaterialItem } from "./ops.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
@@ -124,6 +124,12 @@ const unstated = (v) => v;
 /* ---- the kinds this module reads, holds and answers ---- */
 
 /** The storage this module reads its read contracts in: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} RatificationStorage */
+/** What this module asks of `promotion` for the bulk release and retirement (R24, R30; `./release.mjs`, `./retire.mjs`).
+ *  @typedef {{promote(pkg: MovePackage): PromoteAnswer}} PromoteServices */
+/** R57: what this module asks of `publication` (the ledger, `./casefile.mjs`): the owed editions (a list, or `{editions}`),
+ *  the recording of an attempt, and the earliest next try (a number of ms, or a date's text), or null.
+ *  @typedef {{caseFilesOwed(args: {now: number, limit: number}): OwedEdition[] | {editions: OwedEdition[]},
+ *    recordCaseFileAttempt(args: SweepAttempt): unknown, caseFileNextAt(): number | string | null}} SweepPublication */
 /** The host one instance is made for (K61): its storage, and what the modules reached on the same host take.
  *  @typedef {CaseTensionsHost & InquiryHost & RetrievalHost & {storage: RatificationStorage}} RatificationHost */
 
@@ -165,12 +171,16 @@ const unstated = (v) => v;
 /** A waiting edition as `publish-schedule` holds it (its R1) and hands it to R42.
  *  @typedef {{case?: unknown, case_id?: unknown, edition?: unknown, doc_sha?: string | null, docSha?: string | null,
  *    signature?: unknown, sig_armored?: unknown, delivered_by?: string | null, deliveredBy?: string | null,
- *    signer?: unknown, signer_key?: string | null, at?: string | null, publish_at?: string | null,
+ *    signer?: unknown, signer_key?: string | null, at?: ScheduleAt | string | null, publish_at?: string | null,
  *    checked?: HeldChecked | null}} WaitingEntry */
 /** R41, R52: what a waiting edition holds of signing's reads: the parts, and the sitting's members.
  *  @typedef {{[part: string]: string | HeldSittingMember[] | undefined, members?: HeldSittingMember[]}} HeldChecked */
 /** R52: one member of a sitting, held with the waiting edition. @typedef {{id?: unknown, sha?: unknown, signature?: unknown}} HeldSittingMember */
-/** A page of `publish-schedule`'s waiting editions (its R4). @typedef {{editions?: WaitingEntry[] | null, cursor?: string | null}} WaitingPage */
+/** `publish-schedule`'s set time, as its R1 and R4 answer it: the date and time as set, with the zone they were read in.
+ *  @typedef {{date: string, time: string, zone: string}} ScheduleAt */
+/** A page of `publish-schedule`'s waiting editions (its R4), or its refusal, which carries no editions and no cursor.
+ *  @typedef {{ok?: boolean, editions?: WaitingEntry[] | null, cursor?: string | null, reason?: string,
+ *    detail?: string}} WaitingPage */
 /** `publish-schedule` R1's arguments. @typedef {{case: string, edition: number, docSha: string, signature: string,
  *  signer: string | null, deliveredBy: string | null, at: {date: unknown, time: unknown}, by: string | null,
  *  checked: HeldChecked | null}} ScheduleArgs */
@@ -316,9 +326,17 @@ const unstated = (v) => v;
  *    reason: "PUBLISH_AT_NO_ZONE", source: string | null, why: string | null}} PublishAtOffer */
 /** R18's answer. @typedef {{ok: true, ready: boolean, refusals: PreflightRefusal[], publish_at: PublishAtOffer}
  *  | {ok: false, reason: "PREFLIGHT_UNDETERMINED", detail: string}} PreflightAnswer */
-/** `membership`'s `caseAuthority` refusal, as this module relays it.
- *  @typedef {NotTheOwnerRefusal | (MembershipRefusal & {project: SqlBinding, act: string, needs: string})
- *    | (MembershipRefusal & ExtraFields & {project: SqlBinding, signer: SqlBinding})} CaseAuthorityRefusal */
+/** `membership`'s `caseAuthority` refusal of the project's authority (its R122 and `projectAuthority`), as this module
+ *  relays it. @typedef {NotTheOwnerRefusal | (MembershipRefusal & {project: SqlBinding, act: string, needs: string})}
+ *  ProjectAuthorityRefusal */
+/** `membership`'s `caseAuthority` refusal of a finding's signer (R5), carrying the finding's bundle this module hands
+ *  it as `extra`. @typedef {MembershipRefusal & {bundleId: string} & {project: SqlBinding, signer: SqlBinding}}
+ *  FindingAuthorityRefusal */
+/** `membership`'s `caseAuthority` refusal, as this module relays it: the signer's arm carries the case and edition
+ *  (R3, R18) or the finding's bundle (R5) this module hands it as `extra`.
+ *  @typedef {ProjectAuthorityRefusal
+ *    | (MembershipRefusal & {caseId: string | null, edition: number | null} & {project: SqlBinding, signer: SqlBinding})
+ *    | FindingAuthorityRefusal} CaseAuthorityRefusal */
 
 /** R49: one document's approval digest, R50's reading there, and APPROVAL_MISSING or null.
  *  @typedef {{sha: string | null, read: ApprovalsAnswer | null, refusal: ApprovalMissingRefusal | null}} ApprovalCheck */
@@ -340,7 +358,7 @@ const unstated = (v) => v;
  *    draft?: {draft_id: string, named_by: FrontValue, named_at: FrontValue},
  *    acknowledgements_truncated: boolean | null}} CaseCompleteness */
 /** R3 (DEC-147): an edition that waits, answered with `publish-schedule`'s PUBLISH_AT_ALREADY_SET.
- *  @typedef {{ok: false, reason: "PUBLISH_AT_ALREADY_SET", caseId: string, edition: number, at: string | null,
+ *  @typedef {{ok: false, reason: "PUBLISH_AT_ALREADY_SET", caseId: string, edition: number, at: ScheduleAt | string | null,
  *    publish_at: string | null, waiting: WaitingEntry, detail: string}} WaitingRefusal */
 /** R3: the checks before the commit, passed: what `#commitPlan` commits, read from the stored document's bytes only.
  *  @typedef {{plan: true, reason?: never, id: string, ed: number, doc: Row, fm: FrontMap, roster: string[], rows: RosterRole[],
@@ -385,7 +403,8 @@ const unstated = (v) => v;
 /** R5: a finding outside every ratified case (C-58.2, C-58.3). @typedef {{ok: false, reason: string, code: string,
  *  check: string, translation: string, detail: string, bundleId: string}} ScopeRefusal */
 /** R5's answer; null only where `caseAuthority`, asked again of a project it refused, answered otherwise.
- *  @typedef {MalformedRefusal | CaseAuthorityRefusal | ScopeRefusal | PublishAnswer | null} PublishResult */
+ *  @typedef {MalformedRefusal | ProjectAuthorityRefusal | FindingAuthorityRefusal | ScopeRefusal | PublishAnswer | null}
+ *  PublishResult */
 /** R52: one member's commit after the case. @typedef {{bundleId: string | undefined, pub: PublishAnswer}} MemberCommitDone */
 /** R52: the sitting's commits, or the first refusal naming its member. @typedef {{ok: true, commits: MemberCommitDone[],
  *  reason?: never} | {ok: false, member: string | null, reason?: string, code?: string,
@@ -536,7 +555,8 @@ export class Ratification {
   /** @returns {BasisServices} */
   get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
   /** @returns {PublicationServices} */
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
+  /* unstated: waits on publication stating its answers (caseDocumentFacts, stampsOf; ok inferred as boolean) */
+  get publication() { return this.#deps.publication ||= unstated(publicationOf(this.#onHost())); }
   /* case-tensions, one per host: publication is reached first, since its factory creates case-tensions and registers
      the provider case-tensions reads its tables through (publication R61). */
   /** @returns {TensionServices} */
@@ -547,26 +567,27 @@ export class Ratification {
   /** @returns {RetrievalServices} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#onHost()); }
   /** @returns {CitationServices} */
-  get connections() { return this.#deps.connections ||= connectionsOf(this.#deps.host); }
+  get connections() { return this.#deps.connections ||= connectionsOf(this.#onHost()); }
   /** @returns {CandidateServices} */
   get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#onHost()); }
   /** @returns {StrengthServices} */
   get strength() { return this.#deps.strength ||= strengthOf(this.#onHost()); }
   /** @returns {ReevaluationServices} */
-  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#deps.host); }
+  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#onHost()); }
   /** @returns {NoticeServices} */
   get networkNotices() {
-    return this.#deps.networkNotices ||= networkNoticesOf(this.#deps.host, { record: this.record, membership: this.membership });
+    return this.#deps.networkNotices ||= networkNoticesOf(this.#onHost(), { record: this.record, membership: this.membership });
   }
   /** @returns {PeopleServices} */
-  get people() { return this.#deps.people ||= peopleOf(this.#deps.host, { record: this.record, membership: this.membership }); }
+  get people() { return this.#deps.people ||= peopleOf(this.#onHost(), { record: this.record, membership: this.membership }); }
   /** @returns {MoneyServices} */
   get money() { return this.#deps.money ||= moneyOf(this.#onHost()); }
   /* publish-schedule (N823), one per host: created here, by its first user, after publication (its Suggestions). */
   /** @returns {ScheduleServices} */
   get publishSchedule() {
-    return this.#deps.publishSchedule ||= publishScheduleOf(this.#deps.host,
-      { record: this.record, membership: this.membership, publication: this.publication });
+    /* unstated: publication as handed on waits on ARCH (narrowing PublicationServices to publish-schedule's PublicationDoors) */
+    return this.#deps.publishSchedule ||= publishScheduleOf(this.#onHost(),
+      { record: this.record, membership: this.membership, publication: unstated(this.publication) });
   }
   /** @returns {CredentialServices} */
   get credentials() {
@@ -2052,7 +2073,7 @@ export class Ratification {
           if (!byProject.has(pid)) byProject.set(pid, []);
           byProject.get(pid).push(`${pin.case_id} edition ${Number(pin.edition)}`);
         }
-        /** @type {CaseAuthorityRefusal | null} */
+        /** @type {ProjectAuthorityRefusal | FindingAuthorityRefusal | null} */
         let refused = null;
         for (const pid of [...byProject.keys()].sort()) {
           /* unstated: the project id waits on membership taking a row value as record-core hands it */
@@ -2247,7 +2268,10 @@ export function ratificationOf(host, deps) {
     instances.set(host, made);
     promotion.registerCaseCatalogue("ratification", checkCaseDocument);
     /* R34: R22's own examination, registered once as capture's `batch-examination` reader (its R78). */
-    (d.capture || captureOf(host)).registerReader("batch-examination", "ratification", /** @param {string} id */ (id) => made.examine(id));
+    /* unstated: waits on capture stating a slot's reader by its slot (its `BatchExamination`, called with a document id
+       alone), where `registerReader` states every reader as `ReaderFn`, called with an id or a captured-for query */
+    (d.capture || captureOf(host)).registerReader("batch-examination", "ratification",
+      unstated(/** @param {string} id */ (id) => made.examine(id)));
     promotion.registerStep("ratification", { check: (c) => made.check(c) });
     record.registerAuditCheck("ratification", (image) => made.audit(image));
     /* R43 (DEC-147; N823): this module creates `publish-schedule` and registers R42 once as the one publisher of a
