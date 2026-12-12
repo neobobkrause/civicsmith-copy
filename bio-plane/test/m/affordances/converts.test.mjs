@@ -22,7 +22,6 @@ import * as bvFix from "../basis-versions/fixture.mjs";
 import * as caFix from "../case-authoring/fixture.mjs";
 import { affordancesOf, deriveActs, decorate, SELF_ATTESTED_PROMPT } from "../../../src/affordances.mjs";
 import { MACHINE_REFUSALS } from "../../../src/op-grades/index.mjs";
-import { caseTensionsOf } from "../../../src/case-tensions/index.mjs";
 /** @import { Facts } from "../../../src/affordances.mjs" */
 
 const NOTHING_RESTS = { confirmed: [], frozen: [], severed: [] };
@@ -166,7 +165,7 @@ function publishable() {
   w.join(P, "ruth");
   const a = affordancesOf(w.host, {
     record: w.record, membership: w.membership, connections: w.connections, inquiry: w.inquiry, sql: w.st.sql,
-    caseTensions: caseTensionsOf(w.host), basisVersions: w.basisVersions, ratification: w.ratification,
+    caseTensions: w.publication.caseTensionsModule, basisVersions: w.basisVersions, ratification: w.ratification,
     contradiction: w.contradiction, citation: { retiredNotCitable: () => false },
   });
   /** @param {string} m */
