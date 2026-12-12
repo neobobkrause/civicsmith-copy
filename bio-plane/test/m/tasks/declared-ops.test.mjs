@@ -137,3 +137,11 @@ test("R22, R23: each row is whole — class, mutating, weight and a description;
   const d = DECLARED_OPS.taskdecide;
   assert.deepEqual([d.weight, d.refusal, d.machineClasses, d.needs, d.stamps], ["reasoned", "AUTHORITY_NO_BASIS", [], null, []]);
 });
+
+test("R22, R24: the ops map lists every op with no instance, as the door lists its keys; each declared op is one of them, and an op called with no instance throws", () => {
+  const listed = tasksOps(null, new URL("http://do/x"), null);
+  assert.deepEqual(Object.keys(listed), ["taskdrain", "tasks", "taskforward", "taskresolve", "taskdecide", "checkrequest", "checktake",
+    "checkrecord", "checkrequests", "checksof", "signrequest"]);
+  for (const op of Object.keys(DECLARED_OPS)) assert.ok(Object.keys(listed).includes(op), op);
+  for (const route of Object.values(listed)) assert.throws(() => route(), TypeError);
+});
