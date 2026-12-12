@@ -4,28 +4,18 @@
    module's interface: the rows as exported, and each refusal as the acts answer it, beside its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { seeded, file, prepare, post, filed, refused, V, CASE, OUTCOME } from "./fixture.mjs";
 import { DOCKET_CHECKS, DOCKET_WORDS } from "../../../src/docket/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { DocketPublic, FileAnswer, MarksAnswer, Posted, PrepareAnswer, PressureAnswer } from "../../../src/docket/index.mjs" */
 /** @import { Seeded } from "./fixture.mjs" */
 
-/** @param {unknown} v @returns {v is readonly unknown[]} */
-function isList(v) { return Array.isArray(v); }
 /** A value's fields when it is an object; anything else has none. @param {unknown} v @returns {{readonly [field: string]: unknown}} */
 const fieldsOf = (v) => (typeof v === "object" && v !== null && !Array.isArray(v) ? { ...v } : {});
-/** words.json's rows, each as its fields. @param {unknown} doc @returns {{readonly [field: string]: unknown}[]} */
-function wordRows(doc) {
-  const words = fieldsOf(doc).words;
-  if (!isList(words)) assert.fail("words.json holds a list of words");
-  const list = words;
-  return list.map(fieldsOf);
-}
 
 const A = V("alice");
-const WORDS = wordRows(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")));
-/** words.json's English for a key. @param {string} key @returns {unknown} */
+const WORDS = readWordsFile().words;
+/** words.json's English for a key. @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
