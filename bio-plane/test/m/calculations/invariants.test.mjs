@@ -5,7 +5,7 @@ import { seeded, world, V, MACHINE, R } from "./fixture.mjs";
 import { evaluate, resultKey } from "../../../src/calc-grammar/index.mjs";
 import { calculationsOps, CALCULATIONS_TABLES } from "../../../src/calculations/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-/** @import { Calculations, CalculationsOps, ReadAnswer, ReadTableAnswer, Results } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, CalculationsOps, CreateAnswer, ReadAnswer, ReadTableAnswer, Results } from "../../../src/calculations/index.mjs" */
 /** @import { FactArgs } from "./fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
@@ -22,6 +22,8 @@ const present = (v) => { assert.ok(v != null); return v; };
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number", currency: "USD" }];
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 /** What `read` answers of a calculation found. @param {ReadAnswer} r */
 const found = (r) => { if (!r.ok || !r.found) assert.fail("the calculation is read"); return r; };
 /** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
@@ -48,7 +50,7 @@ test("R24 calculationsOps publishes route arms for the ops (tabledeclare, table,
   assert.equal((await ops({ viewer: V("carol"), sha: t.sha }, {}).table()).found, true);
   const body = { question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("alice") };
   const e = await ops({ viewer: V("carol") }, body).calculationevaluate();
-  const c = await ops({ viewer: V("carol") }, body).calculationcreate();
+  const c = created(await ops({ viewer: V("carol") }, body).calculationcreate());
   assert.deepEqual(e.results, c.results);
   assert.equal(first(w.rows(`SELECT created_by FROM calculations`)).created_by, V("carol"), "the url's stamp, not the body's by");
   if (!c.ok) assert.fail("the calculation is created");
@@ -67,7 +69,7 @@ test("R25 only the evaluator computes: every stored number is calc-grammar's res
   /* the caller's own results, key and computed value, which the act never reads */
   const forged = { question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob"),
     results: { output: { value: "1000000", sign: "+", precision: "exact" } }, result_key: "f".repeat(64), computed: "999" };
-  const c = await w.c.create(forged);
+  const c = created(await w.c.create(forged));
   const held = foundTable(await w.c.readTable({ sha: t.sha, viewer: V("bob") })).page.rows;
   assert.ok(held);
   const direct = evaluate(SUM, { t: { fields: F, rows: held.map(([dept, amount]) => ({ dept, amount })) } });
@@ -77,7 +79,7 @@ test("R25 only the evaluator computes: every stored number is calc-grammar's res
   assert.equal(first(w.rows(`SELECT result_key FROM calculations`)).result_key, resultKey(SUM, { t: t.sha }));
   assert.equal(c.results.output.value, "30", "the caller's results field is never read");
   const m = w.fact({ amount: "12.50" });
-  const mc = await w.c.create({ question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [m] }], recipe: SUM, by: V("bob") });
+  const mc = created(await w.c.create({ question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [m] }], recipe: SUM, by: V("bob") }));
   assert.equal(mc.results.output.value, "12.50", "a money fact's amount, never another field of it");
 });
 
@@ -112,7 +114,7 @@ test("R27 no outward text uses breach, violation, diverted, misused, a score's w
   const g = { period: PERIOD, inputs: [{ name: "t", table: t.sha }], by: V("bob") };
   const rank = R([{ op: "group", from: "t", by: ["vendor"], measure: { op: "sum", field: "amount" }, as: "g" }, { op: "sort", from: "g", by: "sum", order: "desc", as: "r" }], "r");
   const terms = { quantity: "dollars awarded", scope: "contracts", period: "FY2025-26" };
-  const c = await keep(w.c.create({ ...g, question: "Q", kind: "ranking", terms, recipe: rank }));
+  const c = created(await keep(w.c.create({ ...g, question: "Q", kind: "ranking", terms, recipe: rank })));
   await keep(w.c.create({ ...g, question: "Q", kind: "ranking", terms: { ...terms, quantity: "suspicion score" }, recipe: rank }));
   await keep(w.c.create({ ...g, question: "Q", kind: "ranking", terms: { ...terms, quantity: ["a", "b"] }, recipe: rank }));
   await keep(w.c.create({ ...g, question: "Q", kind: "comparison", inputs: [{ name: "a", value: "5" }, { name: "b", value: "6" }],
@@ -181,7 +183,7 @@ test("R29 the table declarations (record-core): tables, bindings, calculations, 
   const t = await w.table("dept,amount\nparks,10\n", F);
   /** @param {string} project */
   const mk = (project) => w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, project, by: V("bob") });
-  const p = await mk(P), q = await mk(Q);
+  const p = created(await mk(P)), q = created(await mk(Q));
   w.record.purge({ bundleId: P });
   assert.deepEqual(w.rows(`SELECT calc_id FROM calculations ORDER BY calc_id`).map((r) => r.calc_id), [q.calc_id]);
   assert.equal(first(w.rows(`SELECT COUNT(*) AS n FROM calc_inputs WHERE calc_id=?`, p.calc_id)).n, 0);

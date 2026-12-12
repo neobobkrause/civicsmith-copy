@@ -5,13 +5,15 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, R, saved } from "./fixture.mjs";
 import { draw as gDraw, divide, multiply } from "../../../src/calc-grammar/index.mjs";
 import { INPUT_CHANGED, VISIT_ASSUMPTION, calculationsOps } from "../../../src/calculations/index.mjs";
-/** @import { GivenRecord, InputNotice } from "../../../src/calculations/index.mjs" */
+/** @import { CreateAnswer, GivenRecord, InputNotice } from "../../../src/calculations/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
 const unstated = (v) => v;
 
 /** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 const PERIOD = { from: "2026-01-01", to: "2026-12-31" };
 const Q = "Is the bench at this site repaired and usable?";
 const FIELDS = [{ name: "site", type: "string" }];
@@ -277,7 +279,7 @@ test("R40 an estimate over a draw carrying a question takes its visits as they s
   /* the capture axis is testimony's */
   assert.deepEqual([read.grade.capture.grade, read.grade.inputs[0]?.grade], ["D", "D"]);
   /* another confidence, stated in the terms */
-  const e90 = await w.c.create({ question: Q, period: PERIOD, kind: "estimate", terms: { confidence: "0.9" }, inputs: [{ name: "v", draw: d.draw }], by: V("bob") });
+  const e90 = created(await w.c.create({ question: Q, period: PERIOD, kind: "estimate", terms: { confidence: "0.9" }, inputs: [{ name: "v", draw: d.draw }], by: V("bob") }));
   assert.deepEqual({ low: e90.results.interval.low, high: e90.results.interval.high }, handInterval(20, 3, 2, [9n, 10n]));
   /* a recipe other than the composed one, another input beside the draw: refused, writing nothing */
   const n0 = w.count("calculations");
@@ -339,7 +341,7 @@ test("R40 no result, label or sentence of a spot-check, a visit or an estimate o
   for (const [k, f] of [[0, "yes"], [1, "no"], [2, "could_not_tell"]]) out.push(visit(d.sample[k], "bob", f));
   out.push(w.c.spotCheck({ draw: d.draw, viewer: V("carol") }));
   const e = await w.c.create({ question: Q, period: PERIOD, kind: "estimate", inputs: [{ name: "v", draw: d.draw }], by: V("bob") });
-  out.push(e, await w.c.read({ calcId: e.calc_id, viewer: V("bob") }), await w.c.create({ question: Q, period: PERIOD, kind: "estimate", inputs: [{ name: "v", draw: "0".repeat(64) }], by: V("bob") }));
+  out.push(e, await w.c.read({ calcId: e.ok === true ? e.calc_id : undefined, viewer: V("bob") }), await w.c.create({ question: Q, period: PERIOD, kind: "estimate", inputs: [{ name: "v", draw: "0".repeat(64) }], by: V("bob") }));
   for (const r of [w.c.recordVisit({ draw: d.draw, item: "x", testimony: null, finding: "yes", by: V("bob") }), w.c.recordVisit({ draw: d.draw, item: d.sample[0], testimony: "f".repeat(64), finding: "yes", by: V("bob") })]) out.push(r);
   const text = JSON.stringify(out, (k, v) => (k === "reason" || k === "code" ? undefined : v));
   assert.doesNotMatch(text, /\bbreach|\bviolat|\bnon-?conforming|not met|\bdiverted\b|\bmisused\b|\bscore\b|\bsuspicious\b|Noticed/i);

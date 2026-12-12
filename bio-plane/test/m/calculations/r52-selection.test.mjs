@@ -2,10 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, R, saved } from "./fixture.mjs";
-/** @import { Calculations, ReadAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, CreateAnswer, ReadAnswer } from "../../../src/calculations/index.mjs" */
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 /** What `read` answers of a calculation found. @param {ReadAnswer} r */
 const found = (r) => { if (!r.ok || !r.found) assert.fail("the calculation is read"); return r; };
 /** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
@@ -40,7 +42,7 @@ test("R52 a held selection is a set input: create with {name: 'held', set: <hand
   assert.equal((await w.retrieval.selectionRelease({ handle, owner: V("bob") })).ok, true);
   assert.equal((await w.c.recompute({ calcId: c.calc_id })).agrees, true);
   /* control: a frozen set's sha binds as before */
-  assert.equal((await ask(w, frozen.set)).results.output.value, "2");
+  assert.equal(created(await ask(w, frozen.set)).results.output.value, "2");
 });
 
 test("R52 evaluate resolves a held selection and writes nothing: no record set is frozen", async () => {
@@ -55,14 +57,14 @@ test("R52 a handle that does not resolve is refused as retrieval R19 answers it,
   const { w, handle } = await held();
   const notYours = await ask(w, handle, V("carol"));
   assert.equal(code(notYours), "SELECTION_NOT_YOURS");
-  if (notYours.ok) assert.fail("refused");
+  if (notYours.ok || "prefix" in notYours) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(notYours.input, "held");
   assert.match(notYours.detail, /held/);
   assert.equal(code(await ask(w, "sel-unknown-handle")), "NO_SUCH_SELECTION");
   assert.equal((await w.retrieval.selectionRelease({ handle, owner: V("bob") })).ok, true);
   const released = await ask(w, handle);
   assert.equal(code(released), "NO_SUCH_SELECTION");
-  if (released.ok) assert.fail("refused");
+  if (released.ok || "prefix" in released) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(released.input, "held");
   assert.equal((await w.c.freezeSet({ query: saved("wombat"), by: V("bob") })).already, undefined, "nothing was frozen by a refused create");
   /* control: a set sha that is not held is still NO_SUCH_INPUT */
