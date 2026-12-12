@@ -27,7 +27,8 @@ async function spot({ question = Q } = {}) {
   const t = await w.table(CSV, FIELDS);
   const d = w.c.draw({ set: t.sha, n: 6, seed: "spot", ...(question !== null ? { question } : {}), by: V("bob") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
-  if (!d.ok) assert.fail("drawn");
+  if (!d.ok || !d.sample) assert.fail("drawn");
+  const { sample } = d;
   let k = 0;
   /** @param {string} member @param {string} [observedAt] */
   const testify = (member, observedAt = "2026-10-01") => {
@@ -37,7 +38,7 @@ async function spot({ question = Q } = {}) {
   };
   /** @param {string | undefined} item @param {string} member @param finding @param {GivenRecord} [extra] */
   const visit = (item, member, finding, extra = {}) => w.c.recordVisit({ draw: d.draw, item, testimony: testify(member).capture_sha, finding, by: V(member), ...extra });
-  return { w, t, d, testify, visit };
+  return { w, t, d: { ...d, sample }, testify, visit };
 }
 
 /* The exact hypergeometric interval by hand: every count M of the frame tried in turn, each tail summed exactly. */
@@ -96,10 +97,12 @@ test("R38 recordVisit's refusals in order, each writing nothing, each with a neg
   const P = w.project("Closed", "alice");
   const hiddenT = await w.table(CLOSED_CSV, FIELDS, { by: V("alice") }, { project: P });
   const hidden = w.c.draw({ set: hiddenT.sha, n: 2, seed: "h", question: Q, by: V("alice") });
+  if (!hidden.ok || !hidden.sample) assert.fail("drawn");
   const refusedHidden = w.c.recordVisit({ ...good, draw: hidden.draw, item: hidden.sample[0] });
   assert.deepEqual({ ...refusedHidden }, { ...absent }, "not one you may see: answered exactly as absent");
   assert.equal(code(w.c.recordVisit({ ...good, draw: d.draw, item: "x", finding: "maybe" })), "NOT_DRAWN", "NO_SUCH_DRAW passed, NOT_DRAWN before BAD_FINDING");
   const bare = w.c.draw({ set: (await w.table("site\nbare-a\nbare-b\n", FIELDS)).sha, n: 2, seed: "bare", by: V("bob") });
+  if (!bare.ok || !bare.sample) assert.fail("drawn");
   assert.equal(code(w.c.recordVisit({ ...good, draw: bare.draw, item: bare.sample[0] })), "NO_QUESTION");
   const notDrawn = String([...Array(20).keys()].find((i) => !d.sample.includes(String(i))));
   const nd = w.c.recordVisit({ ...good, item: notDrawn });
@@ -262,6 +265,7 @@ test("R40 an estimate over a draw carrying a question takes its visits as they s
   assert.deepEqual(r.interval.low_share, divide(fig(hand.low), fig(20), { places: 12, mode: "half_even" }), "low as a share of the set");
   assert.deepEqual(r.interval.high_share, divide(fig(hand.high), fig(20), { places: 12, mode: "half_even" }), "high as a share of the set");
   assert.deepEqual(r.estimate_count, multiply(r.share_judged.value, fig(20)), "share_judged times the set's size");
+  if (!r.estimate_count || "refused" in r.estimate_count) assert.fail("a figure");
   assert.equal(r.estimate_count.value, "13.333333333340", "an exact decimal, never rounded further");
   assert.deepEqual([r.counted_apart.could_not_tell.value, r.counted_apart.disagree.value, r.counted_apart.not_visited.value], ["1", "1", "1"]);
   assert.equal(r.assumption, VISIT_ASSUMPTION);

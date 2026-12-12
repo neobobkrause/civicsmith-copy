@@ -291,6 +291,7 @@ test("R35 target_met: per period of the target, the measured value beside the th
   assert.equal(bp[0].comparison.label, "computed fact");
   const bench = created(await run(target("at_least", "90", "percent", "benchmark"), { definition_differs: "ours counts withdrawn applications" }));
   const kp = bench.results.application.periods;
+  if (!kp) assert.fail("periods");
   assert.deepEqual(kp.map((p) => p.compared), ["below", word("calculations.above")]);
   assert.ok(kp.every((p) => p.met === undefined), "a benchmark is never met or not met");
   assert.equal(kp[0].label, "Benchmark · not binding on Permit Office");
@@ -367,7 +368,7 @@ test("R37 no result, label or sentence says nonconforming, violated, breach or n
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") }));
   for (const r of out) assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   await keep(Promise.resolve(w.c.applicationRecipes()));
-  for (const r of out.slice(0, -1)) await keep(w.c.read({ calcId: r.calc_id, viewer: V("bob") }));
+  for (const r of out.slice(0, -1)) await keep(w.c.read({ calcId: typeof r.calc_id === "string" ? r.calc_id : undefined, viewer: V("bob") }));
   const text = JSON.stringify(out, (k, v) => (k === "reason" || k === "code" ? undefined : v));
   assert.doesNotMatch(text, /nonconforming|non-conforming|\bviolat|\bbreach|not met|\bdiverted\b|\bmisused\b|\bscore\b/i);
   assert.ok(text.includes("Benchmark · not binding on Permit Office") && text.includes("below"));

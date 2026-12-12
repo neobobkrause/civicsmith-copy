@@ -4,7 +4,7 @@
    was loaded before the size gate. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { runWithPlatformSqlite } from "../../sandbox.mjs";
 import { fileURLToPath } from "node:url";
 import { seeded, V, R } from "./fixture.mjs";
 import { TABLE_MAX_BYTES } from "../../../src/calculations/index.mjs";
@@ -73,8 +73,8 @@ test("R48 (G182; S-29) the size is judged before the capture is loaded: a file w
 test("R48 (G182; S-28) a declaration of a table at the bytes bound survives the object's cap at 85 % of runtime-limits' capFor, and a page of it reads", () => {
   const mib = 20;
   const cap = Math.floor(0.85 * capFor(mib));
-  const run = execFileSync(process.execPath, ["--import", fileURLToPath(new URL("../../platform-sqlite.mjs", import.meta.url)), "--expose-gc", `--max-old-space-size=${cap}`,
-    fileURLToPath(new URL("./fixtures/declare-big.mjs", import.meta.url))], { encoding: "utf8", maxBuffer: 1 << 24, env: { ...process.env, CALC_BIG_CHILD: "1", CALC_BIG_MIB: "19.5" } });
+  const run = runWithPlatformSqlite(fileURLToPath(new URL("./fixtures/declare-big.mjs", import.meta.url)),
+    { flags: ["--expose-gc", `--max-old-space-size=${cap}`], env: { CALC_BIG_CHILD: "1", CALC_BIG_MIB: "19.5" }, maxBuffer: 1 << 24 });
   /* the last line the module's own child program writes: its answer */
   const out = /** @type {{ ok: boolean, reason?: string, source_mib: number, page: unknown[] }} */ (JSON.parse(String(run.trim().split("\n").at(-1))));
   assert.equal(out.ok, true, out.reason);

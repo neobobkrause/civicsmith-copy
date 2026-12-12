@@ -37,7 +37,8 @@ test("R52 a held selection is a set input: create with {name: 'held', set: <hand
   if (!frozen.ok) assert.fail(frozen.detail);
   const r = found(await w.c.read({ calcId: c.calc_id, viewer: V("bob") }));
   assert.equal(at(r.calculation.inputs, 0).sha, frozen.set, "read names the frozen set's sha");
-  assert.equal(at(r.calculation.inputs, 0).set, frozen.set, "the stored input names the frozen set, not a handle that expires");
+  const i0 = at(r.calculation.inputs, 0);
+  assert.equal("set" in i0 ? i0.set : undefined, frozen.set, "the stored input names the frozen set, not a handle that expires");
   /* reproducible from the frozen set: the selection released, the calculation still recomputes */
   assert.equal((await w.retrieval.selectionRelease({ handle, owner: V("bob") })).ok, true);
   assert.equal((await w.c.recompute({ calcId: c.calc_id })).agrees, true);

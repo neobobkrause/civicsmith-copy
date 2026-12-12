@@ -189,6 +189,7 @@ test("R5 every share or ratio carries its denominator; a compare is labelled a c
   assert.equal(set.n, 2, "alice's saved query answers both, under her sight");
   if (!set.ok) assert.fail("frozen");
   const n = await w.c.evaluate({ inputs: [{ name: "s", set: set.set }], recipe: R([{ op: "count", from: "s", as: "n" }], "n", [{ name: "s", kind: "table" }]), viewer: V("carol") });
+  if (!n.ok) assert.fail("evaluated");
   assert.equal(n.results.output.value, "1");
   assert.deepEqual(n.results.out_of_view.map((o) => o.count), [1], "one member out of view, stated, never as zero");
 });
@@ -438,7 +439,9 @@ test("R10 a calculation any of whose inputs the viewer may not see is withheld w
 test("R11 onInputChanged takes one registration per module (membership's listenerRefusal); when a money fact a held calculation names changes, or a table vintage it names is superseded, its recompute status becomes stale and each listener is told once with {calcId, input, cause: calculation_input_changed}; nothing is recomputed by itself", async () => {
   const w = seeded();
   assert.equal(code(w.c.onInputChanged("", () => {})), "LISTENER_MALFORMED");
-  assert.equal(code(w.c.onInputChanged("reevaluation", "fn")), "LISTENER_MALFORMED");
+  /* a text where the listener goes, handed on purpose to show the refusal */
+  const notAFunction = /** @type {(notice: InputNotice) => unknown} */ (/** @type {unknown} */ ("fn"));
+  assert.equal(code(w.c.onInputChanged("reevaluation", notAFunction)), "LISTENER_MALFORMED");
   /** @type {InputNotice[]} */
   const told = [];
   /** @type {InputNotice[]} */

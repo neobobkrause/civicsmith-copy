@@ -303,12 +303,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
- *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
+ *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
 /** R7: what `evaluate` takes. @typedef {{ recipe?, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
- *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
+ *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
 /** R8: where a recompute differs: the first path at which its results differ, or the inputs, with why. @typedef {Difference | { path: string, why: string }} Differing */
 /** R8: a recompute under the machine's view: agreeing or not, its results, and where it differs; or refused, with why.
  *  @typedef {{ agrees: false, results: null, refused: { reason: string, detail: string }, differing: Differing, result_key?: undefined }

@@ -47,7 +47,7 @@ const unstated = (v) => v;
  *    transactionSync<T>(fn: () => T): T }} StandIn */
 /** An object the bucket holds, read whole or as text. @typedef {{ text: () => Promise<string>, arrayBuffer: () => Promise<ArrayBuffer> }} HeldObject */
 /** An evidence bucket in memory: the bytes under each key (`m`), and R2's reads and writes.
- *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string, size: undefined } | null>, get(k: string, opts?: unknown): Promise<HeldObject | null>,
+ *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string, size: number | undefined } | null>, get(k: string, opts?: unknown): Promise<HeldObject | null>,
  *    put(k: string, bytes: EvidenceBytes): Promise<{ key: string }> }} MemoryBucket */
 /** progressions' feed as the test holds it: the open instances, each a record as progressions R38 answers it. @typedef {{ instances: GivenRecord[] }} Feed */
 /** progressions as the test provides it. @typedef {{ feed: Feed, proposalsFeed(): Feed }} ProgressionsStandIn */

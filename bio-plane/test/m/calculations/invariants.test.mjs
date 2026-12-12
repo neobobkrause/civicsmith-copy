@@ -91,7 +91,7 @@ test("R26 no eval and no user code is run: a recipe outside the closed grammar i
   const bad = [
     R([{ op: "eval", code: "globalThis.__calcRan()", as: "x" }], "x"),
     R([{ op: "sum", from: "t", field: "amount", as: "total", map: "(x) => globalThis.__calcRan()" }], "total"),
-    R([{ op: "sum", from: "t", field: "amount", as: "total", where: () => globalThis.__calcRan() }], "total"),
+    { method: "bio-calc/1", inputs: [{ name: "t", kind: "table" }], steps: [{ op: "sum", from: "t", field: "amount", as: "total", where: () => globalThis.__calcRan() }], output: "total" },
     { method: "bio-calc/1", inputs: [{ name: "t", kind: "table" }], steps: "t.amount.reduce((a,b)=>a+b)", output: "x" },
     { ...SUM, toJSON: () => globalThis.__calcRan() },
   ];
