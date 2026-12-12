@@ -26,9 +26,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { StepCreateArgs } from "../../../src/steps/index.mjs" */
 /** @import { ProjectQuestion } from "../../../src/basis-versions/index.mjs" */
 /** @import { RequestView } from "../../../src/capture-requests/index.mjs" */
-/** A stand-in past its provider's stated kind, handed as it is: its kind left unstated until the provider takes it (ARCH, PR 2039:
- *  a conversion leaves unstated what a provider cannot yet take; connections states its capture as capture's whole class). @param v */
-const unstated = (v) => v;
+/** @import { DepsInput as ConnectionsDeps } from "../../../src/connections/index.mjs" */
 
 /** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
 /** A value the tables these tests read hold, as node:sqlite reads it (none holds a blob). @typedef {null | number | bigint | string} Cell */
@@ -193,8 +191,9 @@ export function world(opts = {}) {
   const entities = entitiesOf(host, { record, membership, provenance: prov, now });
   entities.migrate();
   /* connections makes over the same host the record, membership, promotion, content, extraction and entities made
-     above (each the one instance per host), and takes a capture that answers no link, never reached here */
-  const connections = connectionsOf(host, unstated({ capture: { resolveLinks() { throw new TypeError("no capture in this world"); } } }));
+     above (each the one instance per host), and takes a capture that answers no link, never reached here; connections states
+     its capture as capture's whole class, so this stand-in is handed as connections' deps, unchanged */
+  const connections = connectionsOf(host, /** @type {ConnectionsDeps} */ (/** @type {unknown} */ ({ capture: { resolveLinks() { throw new TypeError("no capture in this world"); } } })));
   connections.migrate();
   const legEarning = legEarningOf(host, { record, membership, promotion, content, connections, entities, provenance: prov, now });
   const view = opts.zone === false ? () => null : () => ({ time_zone: { value: "America/Los_Angeles" } });
