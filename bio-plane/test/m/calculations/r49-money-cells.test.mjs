@@ -77,7 +77,8 @@ test("R49 (G182) with no locale stated by the source or the team, 1.234,56 and 1
   const r = await ingest(w, ["1.234,56", "1 234,56", "1 234,56", "1,5", "1,234", "1.234", "1,234.56", "1.234.567"]);
   assert.deepEqual(r.facts.map((f) => f.amount), ["1234.56", "1234.56", "1234.56", "1.5", "1234.56", "1234567"]);
   assert.deepEqual(Object.entries(r.notWritten).map(([i, n]) => [Number(i), n.reason]), [[4, "AMOUNT_LOCALE_UNDETERMINED"], [5, "AMOUNT_LOCALE_UNDETERMINED"]]);
-  assert.deepEqual(at(r.notWritten, "4").readings, undefined, "the reasons are the rows' own; the readings are in the detail");
+  const n4 = at(r.notWritten, "4");
+  assert.deepEqual("readings" in n4 ? n4.readings : undefined, undefined, "the reasons are the rows' own; the readings are in the detail");
 });
 
 test("R49 (G182) a fiscal-year label as a period value names the year: FY 2025-26 reaches money as the fiscal key FY2025-26", async () => {
