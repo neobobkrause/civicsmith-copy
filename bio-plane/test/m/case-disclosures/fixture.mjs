@@ -189,8 +189,10 @@ export function world({ group = "test-group", deps = {}, realImports = false, re
   lines.migrate();
   const money = moneyOf(host, { record, membership, entities: unstated(entities), provenance: prov, events: unstated(events), lines, now: () => clock.now });
   money.migrate();
+  /* the duties stand-in left unstated: people states its `duties` as duties' whole `Duties` class, which no stand-in
+     can be; waits on people */
   const people = peopleOf(host, { record, membership, entities, provenance: prov, content, sources, events, lines, money,
-                                  duties: { dutiesOf: () => ({ ok: true, duties: [] }) }, now: () => clock.now });
+                                  duties: unstated({ dutiesOf: () => ({ ok: true, duties: [] }) }), now: () => clock.now });
   people.migrate();
   const retrieval = unstated({ selectionResolve: (args) => NO_SELECTION.selectionResolve(args) });
   const inquiry = inquiryOf(host, { record, membership, content, retrieval, provenance: prov, entities, now: () => clock.now });
@@ -221,9 +223,12 @@ export function world({ group = "test-group", deps = {}, realImports = false, re
      scripted at case-checker's R1 (`w.checks`); else the stand-in, registered with accepted-work's one instance. */
   /** @type {{group: string, case: string, edition: number, findings: object[]}} */
   const checks = { group: "other-group", case: "CASE-2026-0900", edition: 1, findings: [] };
+  /* `strength.acceptedWork` left unstated: strength states it as its read alone (`AcceptedWorkDep`), not accepted-work's
+     instance it is, whose registration case-import takes; waits on strength */
   const imports = realImports
-    ? caseImportOf(host, { record, membership, strength, acceptedWork: strength.acceptedWork,
-                           reevaluation: { acceptanceWithdrawn: () => ({ ok: true, told: true, dependents: 0 }) },
+    ? caseImportOf(host, { record, membership, strength, acceptedWork: unstated(strength.acceptedWork),
+                           reevaluation: { acceptanceWithdrawn: () => ({ ok: true, told: true, dependents: 0 }),
+                                           citedCaseMoved: () => ({ ok: true, told: true, dependents: 0 }) },
                            checkCaseFile: async () => ({ format: "bio-case-file/1", case: checks.case, edition: checks.edition,
                              group: checks.group, checker: { grading_versions: ["bio-grading/1"], checks_version: "1.57.0" },
                              integrity: { departures: [] }, signatures: { case: { verified: true } },
@@ -266,6 +271,8 @@ export function world({ group = "test-group", deps = {}, realImports = false, re
   /** @type {{zone: string | null}} */
   const team = { zone: "America/Los_Angeles" };
   let n = 0;
+  /* `caseImport` handed on unstated: the stand-in answers an imported edition as this module reads it, not case-import's
+     whole `ImportedCaseAnswer` (`EditionInFull`), and its acceptances as written, not `AcceptanceFor` */
   const w = {
     /* `content` is the helper below (it was always the helper: the module is not answered on the world) */
     team, lens, marks, carriage, evidence, bucket, cover, clean, imports, checks, st, host, record, membership, promotion, prov, inquiry, strength, contradiction, runs, clock,
@@ -283,7 +290,7 @@ export function world({ group = "test-group", deps = {}, realImports = false, re
       return out;
     },
     cd: caseDisclosuresOf(host, { record, inquiry, strength, contradiction, provenance: prov, attestation, capture,
-      sources, extraction: ex, promotion: unstated(promotion), caseImport: imports, entities, events: unstated(events), lines, money, people,
+      sources, extraction: ex, promotion: unstated(promotion), caseImport: unstated(imports), entities, events: unstated(events), lines, money, people,
       membership, caseCarriage: carriage || marks, bias: lens, retrieval: { zone: () => team.zone }, now: () => clock.now, ...deps }),
     /** @param {string} id @returns {string | null} */
     head: (id) => record.head(id)?.bundleSha ?? null,

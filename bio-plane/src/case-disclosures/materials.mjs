@@ -19,13 +19,10 @@ import { word, localize } from "../setup-words/index.mjs";
 /* ---- the kinds this file reads and answers ---- */
 
 /** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
-/** R34: a register row of a bundle, as `provenance.registeredFor` answers it; `part_of` is read where a row states one.
- *  @typedef {{capture_sha: string, part_of?: unknown}} RegisteredPart */
 /** R8, R12: the reads `chainsOf` walks, as the viewer sees the record: the read contracts' rows, a target's sight, and
  *  whether a target is another group's finding (`parseRef` answers something for one).
  *  @typedef {{rows(query: string, ...bindings: unknown[]): Row[], one(query: string, ...bindings: unknown[]): Row | null,
- *    normalizeType<T>(t: T): string | T, parseRef(target: string): unknown, visible(id: string): boolean,
- *    registeredFor?: (bundleId: Cell) => readonly RegisteredPart[]}} ChainWalk */
+ *    normalizeType<T>(t: T): string | T, parseRef(target: string): unknown, visible(id: string): boolean}} ChainWalk */
 /** R6, R7, R34: the reads `materialHeld` makes of one material.
  *  @typedef {{one(query: string, ...bindings: unknown[]): Row | null, readFile(bundleId: Cell, path: Cell): InlineFile | BlobFile | null,
  *    partsNamed?: (bundleId: Cell, sha: Cell) => PartsNamed, unitsOf(captureSha: Cell): UnitsPage | null, sha256(text: string): string,
@@ -89,12 +86,9 @@ function materialsOfLeg(leg, io) {
     ? io.rows(`SELECT capture_sha, bundle_id, authored FROM register WHERE capture_sha=?`, cap.capture_sha)
     : io.rows(`SELECT capture_sha, bundle_id, authored FROM register WHERE bundle_id=? ORDER BY capture_sha`, leg.target_id);
   if (cap && cap.capture_sha && !regs.length) return [{ ref: leg.target_id, kind: "document", sha: cap.capture_sha }];
-  /* R34: a capture held in parts is one material, its whole (provenance R73's marks); its parts' rows are files of it. */
-  /** @type {Set<Cell>} */
-  const parts = !cap && typeof io.registeredFor === "function"
-    ? new Set(io.registeredFor(leg.target_id).filter((r) => r.part_of).map((r) => r.capture_sha)) : new Set();
-  return regs.filter((r) => !parts.has(r.capture_sha)).map((r) => ({ ref: r.bundle_id, kind: Number(r.authored) === 1 ? "observation" : "document",
-                            sha: r.capture_sha }));
+  /* R34: a capture held in parts is one material, its whole: the register holds wholes only, its parts being rows of
+     `register_parts` (provenance R72, R74), so each register row read here is a material. */
+  return regs.map((r) => ({ ref: r.bundle_id, kind: Number(r.authored) === 1 ? "observation" : "document", sha: r.capture_sha }));
 }
 
 /** R6, R7: what of one material this copy holds whole. Its captured bytes are held when record-core's file at the
