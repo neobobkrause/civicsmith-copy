@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7823,
+      "bytes": 7938,
       "header": null,
-      "lines": 72,
+      "lines": 73,
       "last_section": null,
       "homes": [
         {
@@ -485,6 +485,11 @@
           "subject": "The ledger's acquisition run is handed in —",
           "line": 72,
           "key": "process/decisions/arch.md§the ledger s acquisition run is handed in"
+        },
+        {
+          "subject": "The screens' hooks state what the shell hands",
+          "line": 73,
+          "key": "process/decisions/arch.md§the screens hooks state what the shell hands"
         }
       ]
     },
@@ -1084,7 +1089,7 @@
       "path": "process/decisions/arch/screen-parts-accept-any-function.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1160,
+      "bytes": 1213,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1429,6 +1434,22 @@
           "subject": "The routing belongs to the door",
           "line": 1,
           "key": "The routing belongs to the door"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-screens-hooks-state-what-the-shell-hands-them.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1998,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The screens' hooks state what the shell hands them",
+          "line": 1,
+          "key": "The screens' hooks state what the shell hands them"
         }
       ]
     },

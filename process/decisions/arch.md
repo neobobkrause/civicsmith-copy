@@ -70,3 +70,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A record handed on is stated as what its receivers state — arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md
 - A hand-on the checker cannot represent stays unstated — arch/a-hand-on-the-checker-cannot-represent-stays-unstated.md
 - The ledger's acquisition run is handed in — arch/the-ledger-s-acquisition-run-is-handed-in.md
+- The screens' hooks state what the shell hands them — arch/the-screens-hooks-state-what-the-shell-hands-them.md
