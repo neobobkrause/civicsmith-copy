@@ -72,7 +72,7 @@ export const present = (v, member) => {
  * (a promotion, a fact, and the registration of a step and of a post-commit listener), as promotion states them.
  * @typedef {{promote: (pkg: unknown) => PromoteAnswer, reopen: (args?: ReopenArgs) => ReopenAnswer,
  *            fact: (name: unknown, ...args: unknown[]) => FactAnswer,
- *            registerStep: (module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => unknown,
+ *            registerStep: (module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => object,
  *            onCommitted: (module: unknown, fn: ((notice: CommittedNotice) => unknown) | {} | null | undefined) => unknown}} WorldPromotion
  */
 /**

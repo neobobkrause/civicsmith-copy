@@ -3,9 +3,9 @@
    DEC-194, N913). Each has its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { seeded, opened, present, V, ms } from "./fixture.mjs";
 import { ACTION_PLAN_CHECKS, PLAN_WORDS } from "../../../src/action-plans/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { Seeded } from "./fixture.mjs" */
 /** @import { Answer, PlanPauseArgs, PlanOpened, ScenarioSet, ScenarioMoved, PlanPaused } from "../../../src/action-plans/index.mjs" */
 /** @import { PlanCheckCode } from "../../../src/action-plans/checks.mjs" */
@@ -19,11 +19,8 @@ const code = (r) => ("code" in r ? r.code : undefined) ?? ("reason" in r ? r.rea
 const mapOf = (v, what) => { assert.ok(v && typeof v === "object" && !Array.isArray(v), `${what} is a map`); return v; };
 /** A member of the plan's document the test expects to be a list. @param {FrontValue | undefined} v @param {string} what @returns {FrontList} */
 const listOf = (v, what) => { assert.ok(Array.isArray(v), `${what} is a list`); return v; };
-/* words.json, setup-words' file, read by its path and taken as it is written there: a list of words, each with its key
-   and English (it waits on setup-words' reader of it). */
-const WORDS = Object.fromEntries(
-  /** @type {{words: {key?: unknown, en?: unknown}[]}} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"))).words
-    .filter((w) => w && typeof w.key === "string").map((w) => [String(w.key), w.en]));
+/* words.json, setup-words' file, read through its reader (S5): each word's key to its English. */
+const WORDS = Object.fromEntries(readWordsFile().words.map((w) => [w.key, w.en]));
 /** PLAN_WORDS, by key. */
 const planWord = new Map(Object.entries(PLAN_WORDS));
 /** @param {Seeded} w @param {PlanPauseArgs} [extra] */
