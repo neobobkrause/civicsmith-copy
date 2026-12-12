@@ -108,3 +108,26 @@ test("R19 control: a bundle holding single captures is scoped as before, each ca
   const hidden = find(w, { ids: ["INFO-2026-0004-big"] });
   assert.equal(found(hidden).scope.captures, 0, "a hidden bundle's capture is counted nowhere");
 });
+
+test("R19 (R14's deps.provenance): a find reads the register only through provenance's registerOf — a handed reader answers every scope's holding, and what it does not answer is not held", () => {
+  /** @type {{ bundleIds?: ReadonlyArray<string>, captureShas?: ReadonlyArray<string> }[]} */
+  const asked = [];
+  /** @type {{ real: World | null, hide: boolean }} */
+  const via = { real: null, hide: false };
+  const provenance = {
+    /** @param {{ bundleIds?: ReadonlyArray<string>, captureShas?: ReadonlyArray<string> }} a */
+    registerOf: (a) => { asked.push(a); return via.hide || !via.real ? [] : via.real.prov.registerOf(a); },
+  };
+  const w = world({ deps: { provenance } });
+  via.real = w;
+  const m = heldInParts(w, "INFO-2026-0005-big", "e");
+  const byIds = found(find(w, { ids: ["INFO-2026-0005-big"] }));
+  assert.equal(byIds.scope.captures, 1, "the whole, once");
+  const byCapture = found(find(w, { capture: m.whole }));
+  assert.equal(byCapture.scope.captures, 1);
+  assert.deepEqual(asked, [{ bundleIds: ["INFO-2026-0005-big"] }, { captureShas: [m.whole] }], "each scope asked the reader, by bundle and by capture");
+  via.hide = true;
+  const none = find(w, { capture: m.whole });
+  assert.equal(none.ok, false);
+  assert.equal(none.ok === false ? none.reason : null, "CAPTURE_NOT_HELD", "a capture the reader does not answer is not held");
+});

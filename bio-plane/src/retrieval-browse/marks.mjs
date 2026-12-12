@@ -14,6 +14,7 @@ import { say } from "./words.mjs";
 
 /** @import { ListenerRefused } from '../member-roster/index.mjs' */
 /** @import { PlaneHost, SqlValue } from './index.mjs' */
+/** @import { RegisterEntry } from '../provenance/index.mjs' */
 
 /** What a recorded-by read is asked for one capture (R1, R4). @typedef {{ captureSha: string, limit: number, viewer: string }} RecordedArgs */
 /** R4: a recording module's read of who recorded what in one capture; it answers in `events` R49's shape, which `findIn`
@@ -41,16 +42,24 @@ import { say } from "./words.mjs";
  *  @typedef {{ entity_id: string, capture_sha: string, ref: string, key: null | string, label: null | string, correspondence: string, matched_alias: string }} NamingCandidate */
 /** `namingIn`'s answer. @typedef {{ ok: true, truncated: boolean, entities: NamedEntity[], candidates: NamingCandidate[] } | { ok: false, reason: string }} NamingAnswer */
 /** `aliasesOf`'s answer: a page of aliases, or its refusal with `reason`. @typedef {{ ok: boolean, aliases?: HeldAlias[], truncated?: boolean, next?: null | string, reason?: string }} AliasesAnswer */
-/** R19: provenance's rows of the captures a bundle registers (its R48, R73).
- *  @typedef {{ registeredFor(bundleId: unknown): ReadonlyArray<{ capture_sha: string }> }} ProvenancePort */
+/** R1, R19: provenance's reader of its register (its R11, R73, R74: wholes only), which this module asks instead of
+ *  reading the table. @typedef {{ registerOf(asked: { bundleIds?: ReadonlyArray<string>, captureShas?: ReadonlyArray<string> }): ReadonlyArray<RegisterEntry> }} ProvenancePort */
 /** The recording modules R1 names. @typedef {"events" | "standards" | "money" | "people"} RecordingModule */
+
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"; "A converted user follows what its providers now state"): `moneyOf`'s
+   `Ctx` and `peopleOf`'s `PeopleCtx` state the rows their sql answers without the `Uint8Array` node:sqlite hands back
+   (record-core's and membership's `SqlValue`), so the plane's host, stated as membership's sql, is handed to them unstated.
+   Listed for ARCH. */
+/** @param v */
+const unstated = (v) => v;
 
 /** R1: the recording module `m`'s instance, made from the plane's storage. @param {string} m @param {PlaneHost} host @returns {Recorder | null} */
 function makeRecorder(m, host) {
   if (m === "events") return eventsOf(host);
   if (m === "standards") return standardsOf(host, undefined);
-  if (m === "money") return moneyOf(host);
-  return peopleOf(host);
+  if (m === "money") return moneyOf(unstated(host));
+  return peopleOf(unstated(host));
 }
 
 export class Marks {
@@ -149,8 +158,8 @@ export class Marks {
     return this.#entities;
   }
 
-  /** R19: provenance's marks on a bundle's register rows (its R73: `whole`, and `part_of` on a part's row), the host's own
-   *  instance unless a caller handed one; null when none can be had. @returns {ProvenancePort | null} */
+  /** R1, R19: provenance's reader of its register (its R11, R73, R74), the host's own instance unless a caller handed one;
+   *  null when none can be had. @returns {ProvenancePort | null} */
   provenanceFor() {
     if (this.#provenance === undefined) {
       this.#provenance = null;
