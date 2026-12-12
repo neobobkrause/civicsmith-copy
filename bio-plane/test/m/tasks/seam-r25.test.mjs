@@ -10,6 +10,12 @@ import { tasksOf } from "../../../src/tasks/index.mjs";
 import { present } from "./world.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
+/* provenance-routes' fixture host, handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a
+   provider cannot yet take"): its storage states the rows SQLite may answer, a blob among them, where tasks states the
+   rows of its own tables, which hold none. */
+/** @param v */
+const unstated = (v) => v;
+
 const RETRIEVED = "2026-09-27T00:00:00Z";
 const LOCATOR = "https://example.org/big.pdf";
 
@@ -48,7 +54,7 @@ function composed() {
   w.st.sql.exec("CREATE TABLE IF NOT EXISTS refs (bundle_id TEXT, target_id TEXT, kind TEXT)");
   const cap = captureOf(w.host, { record: w.record, provenance: w.prov });
   cap.migrate();
-  const tasks = tasksOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, provenance: present(w.prov, "homeOf"),
+  const tasks = tasksOf(unstated(w.host), { record: w.record, membership: w.membership, promotion: w.promotion, provenance: present(w.prov, "homeOf"),
                                     capture: cap, start: false });
   tasks.migrate();
   return { w, cap, tasks };
