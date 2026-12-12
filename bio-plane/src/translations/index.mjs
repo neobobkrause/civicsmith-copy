@@ -59,14 +59,14 @@ export { TRANSLATION_TABLES, TRANSLATION_TABLE_DECLARATIONS, TRANSLATIONS_SCHEMA
  * @property {(ids: string[]) => Combination} combine
  */
 /**
- * A test's own providers, or the instance clock, read on the first call only (K61, R12); each absent one is the module's
- * own factory on the same context.
+ * A test's own providers, or the instance clock, read on the first call only (K61, R12); each absent one, left out or
+ * handed as `undefined`, is the module's own factory on the same context.
  * @typedef {Object} TranslationsDeps
- * @property {RecordCore} [record]
- * @property {Membership} [membership]
- * @property {AiAccounts} [aiAccounts]
- * @property {ProfileCombiner} [jurisdictions]
- * @property {() => number} [now] the instance clock, in milliseconds
+ * @property {RecordCore | undefined} [record]
+ * @property {Membership | undefined} [membership]
+ * @property {AiAccounts | undefined} [aiAccounts]
+ * @property {ProfileCombiner | undefined} [jurisdictions]
+ * @property {(() => number) | undefined} [now] the instance clock, in milliseconds
  */
 /**
  * R11: the later module's read of the language a member chose for the screens (`instance-setup` R64), answering as its
@@ -99,7 +99,7 @@ export { TRANSLATION_TABLES, TRANSLATION_TABLE_DECLARATIONS, TRANSLATIONS_SCHEMA
  * @property {string | null} [by]
  * @property {string | null} [key]
  * @property {string} [language]
- * @property {string | null} [direction]
+ * @property {{} | null} [direction] R1: the direction as it was sent, whatever its kind; null when none was
  * @property {WordState} [state]
  * @property {number | string | null} [draft]
  * @property {OfferedOfficial[]} [offered_official]
@@ -671,7 +671,7 @@ export class Translations {
   }
 
   /* R1: the first refusals, shared by `translationdraft` and its record route, and the words the door sends. */
-  /** @param {{language: unknown, direction: string | null | undefined, keys: unknown, key: unknown, by: string | null}} args
+  /** @param {{language: unknown, direction: unknown, keys: unknown, key: unknown, by: string | null}} args
    *  @returns {{refused: TranslationsRefusal | NotAnAdmin}
    *    | {direction: "to_english", tag: string, key: string, words: KeptWordSent[], refused?: undefined}
    *    | {direction: "to_language", tag: string, words: WordToDraft[], offered_official: OfferedOfficial[], refused?: undefined}} */
@@ -775,7 +775,8 @@ export class Translations {
   /** R1 (K2238), in-process: null, or R1's first refusal (the direction, the tag, a machine, `TRANSLATION_NOT_GRANTED`
    *  or `NOT_AN_ADMIN`, the word, the keys, not missing or not awaiting, nothing left to draft), each code minted here
    *  alone (K231). store-door's route asks it before its own gate (its R10). Writes nothing; never throws.
-   *  @param {{language?: unknown, direction?: string | null | undefined, keys?: readonly string[] | null | undefined, key?: unknown, by?: string | null}} [args]
+   *  @param {{language?: unknown, direction?: unknown, keys?: unknown, key?: unknown, by?: string | null}} [args] the request's
+   *    fields as sent: a `direction` that is neither word and `keys` that are no list of 1 to 100 different keys are refused
    *  @returns {TranslationsRefusal | NotAnAdmin | StoreSilence | null} */
   translationDraftRefusal({ language = null, direction = undefined, keys = undefined, key = null, by = null } = {}) {
     try {
@@ -795,8 +796,8 @@ export class Translations {
    *  `translationdraftrecord`. `assistant` is the door's `{on, account}`; a draft carries no project (T40), so a
    *  project's account handed in answers ASSISTANT_DRAFT_UNAVAILABLE with no words, nothing to draft on. The door's
    *  NO_ACCOUNT (credentials', K2577), AI_USE_SWITCHED_OFF and AI_LIMIT_REACHED are answered there, never minted here.
-   *  @param {{language?: unknown, direction?: string | null | undefined, keys?: readonly string[] | null | undefined, key?: unknown, assistant?: unknown,
-   *    by?: string | null}} [args] `assistant` is the door's `{on, account}`
+   *  @param {{language?: unknown, direction?: unknown, keys?: unknown, key?: unknown, assistant?: unknown,
+   *    by?: string | null}} [args] the request's fields as sent, each checked here; `assistant` is the door's `{on, account}`
    *  @returns {DraftAnswer} */
   translationDraft({ language = null, direction = undefined, keys = undefined, key = null, assistant = null, by = null } = {}) {
     const req = this.#draftRequest({ language, direction, keys, key, by });
@@ -817,7 +818,7 @@ export class Translations {
    *  a draft labeled machine work (record-grammar R50), with who asked and when, unless its placeholders differ from
    *  its English's or it is no one-line text within bounds (named in `not_drafted`). `to_english`: the reading's fact is
    *  recorded (K2216: key, language, the SHA-256 of the kept text read, the administrator, the instant), no text.
-   *  @param {{language?: unknown, direction?: string | null | undefined, keys?: readonly string[] | null | undefined, key?: unknown, words?: unknown,
+   *  @param {{language?: unknown, direction?: unknown, keys?: unknown, key?: unknown, words?: unknown,
    *    draft?: unknown, not_drafted?: unknown, by?: string | null}} [args] the door's hand-back: `words` as `translationdraft`
    *    answered them, `draft` agent-worker's answer, `not_drafted` the keys it reported it could not draft
    *  @returns {Promise<TranslationsRefusal | NotAnAdmin | DraftUnavailable | DraftRecorded | ReadingRecorded>} */
@@ -1198,7 +1199,7 @@ export function translationsOps(m, url, body) {
   const q = (k) => url.searchParams.get(k);
   /* R2: the body of this module's own door, read as the acts state their fields; each act checks each field it reads. A
      body that is no object names no field (spreading one names none an act reads). */
-  /** @type {{language?: unknown, direction?: string | null | undefined, keys?: readonly string[] | null | undefined, key?: unknown, assistant?: unknown,
+  /** @type {{language?: unknown, direction?: unknown, keys?: unknown, key?: unknown, assistant?: unknown,
    *    words?: unknown, draft?: unknown, not_drafted?: unknown, member?: unknown, revoke?: unknown, text?: unknown, note?: unknown}} */
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
   /** @type {{draft?: number | string | null}} R4's body: `draft` names a stored draft by its id */

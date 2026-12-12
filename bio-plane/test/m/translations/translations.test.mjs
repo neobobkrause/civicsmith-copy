@@ -203,9 +203,13 @@ test("R1 translationdraft to_language: refusals in order (TRANSLATION_DIRECTION_
   w.m.translationGrant({ member: "ruth", language: "es", by: "admin" });
   const before = counts(w);
   const many = interfaceWords().slice(0, TRANSLATION_DRAFT_MAX + 1).map((x) => x.key);
-  for (const [args, code] of /** @type {[{language: string, direction?: string, keys?: readonly string[], key?: string, assistant?: null, by: string}, TranslationsCode][]} */ ([
+  for (const [args, code] of /** @type {[{language: string, direction?: unknown, keys?: unknown, key?: string, assistant?: null, by: string}, TranslationsCode][]} */ ([
     [{ language: "bad tag", direction: "sideways", by: "class:ai" }, "TRANSLATION_DIRECTION_UNKNOWN"],
     [{ language: "bad tag", by: "class:ai" }, "TRANSLATION_DIRECTION_UNKNOWN"],
+    /* a direction that is no text, as a body may send one: refused as any other unknown direction */
+    [{ language: "es", direction: 7, by: "ruth" }, "TRANSLATION_DIRECTION_UNKNOWN"],
+    [{ language: "es", direction: ["to_language"], by: "ruth" }, "TRANSLATION_DIRECTION_UNKNOWN"],
+    [{ language: "es", direction: null, by: "ruth" }, "TRANSLATION_DIRECTION_UNKNOWN"],
     [{ language: "bad tag", direction: "to_language", by: "class:ai" }, "LANGUAGE_MALFORMED"],
     [{ language: "es", direction: "to_language", by: "class:ai" }, "MACHINE_CANNOT_TRANSLATE"],
     [{ language: "es", direction: "to_language", by: "sam" }, "TRANSLATION_NOT_GRANTED"],
@@ -213,14 +217,26 @@ test("R1 translationdraft to_language: refusals in order (TRANSLATION_DIRECTION_
     [{ language: "es", direction: "to_language", keys: many, by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
     [{ language: "es", direction: "to_language", keys: [], by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
     [{ language: "es", direction: "to_language", keys: [ORDINARY.key, ORDINARY.key], by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
-    /* keys that are no list: the malformed request the refusal answers, which the stated `keys` does not admit */
-    [{ language: "es", direction: "to_language", keys: /** @type {readonly string[]} */ (/** @type {unknown} */ ("one")), by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
+    /* keys that are no list, or a list holding what is no key: the malformed request the refusal answers */
+    [{ language: "es", direction: "to_language", keys: "one", by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
+    [{ language: "es", direction: "to_language", keys: 7, by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
+    [{ language: "es", direction: "to_language", keys: [ORDINARY.key, 7], by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
+    [{ language: "es", direction: "to_language", keys: [ORDINARY.key, " "], by: "ruth" }, "TRANSLATION_KEYS_MALFORMED"],
     [{ language: "es", direction: "to_language", keys: [ORDINARY.key, "no.such.key"], by: "ruth" }, "NO_SUCH_WORD"],
   ])) {
     const r = w.m.translationDraft(args);
     assert.equal(r.reason, code, JSON.stringify(args).slice(0, 120));
     assert.deepEqual([r.ok, r.reason, r.check], [false, code, TRANSLATIONS_CHECKS[code].check], JSON.stringify(args).slice(0, 120));
+    /* K2238: the door asks the first refusal before its own gate, and is answered the same one */
+    assert.deepEqual(w.m.translationDraftRefusal(args), r, JSON.stringify(args).slice(0, 120));
   }
+  /* the refusal names the direction as it was sent, null when none was */
+  const sent = (/** @type {unknown} */ direction) => {
+    const r = w.m.translationDraftRefusal({ language: "es", direction, by: "ruth" });
+    assert.ok(r && "direction" in r);
+    return r.direction;
+  };
+  assert.deepEqual([sent("sideways"), sent(7), sent(undefined), sent(null)], ["sideways", 7, null, null]);
   assert.equal(counts(w), before);
   /* the first 100 missing, in the list's order, each with its meaning note */
   const r = toLanguage(w.m.translationDraft({ language: "es", direction: "to_language", by: "ruth" }));

@@ -68,7 +68,7 @@ test("R51 R18: each act the facts offer on an action is accepted from that calle
      changes nothing is an overclaim, REC-186's reading for projectjoin (reported to BOB) */
   const notice = w.h.holdNoticeSent({ place: { target: A, ord: 1 }, at: "2026-09-05", medium: "email", account: "sent it",
     viewer: ALICE, author: ALICE });
-  assert.equal(notice.reason, "HOLD_NOT_IN_PLACE", JSON.stringify(notice).slice(0, 200));
+  assert.equal("reason" in notice ? notice.reason : undefined, "HOLD_NOT_IN_PLACE", JSON.stringify(notice).slice(0, 200));
   /* each offered act, performed */
   assert.equal(w.h.actionPressure({ target: A, ord: 1, pressure: { kind: "legal", note: "a threat" }, viewer: ALICE, author: ALICE }).ok, true);
   assert.equal(w.h.actionHold({ target: A, ord: 1, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);

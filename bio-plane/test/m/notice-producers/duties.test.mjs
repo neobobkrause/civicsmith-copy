@@ -250,9 +250,11 @@ test("R5 (T45) R21 R1: a following whose dutyWatchEndAt throws contributes no du
     assert.deepEqual(r.facts.failed, [], JSON.stringify(odd));
   }
   assert.deepEqual(ofKind(run(() => ({ day: "2026-02-11", at: "2026-02-11T12:00:00Z" })), KIND), [], "control: a {day, at} before it was told ends its telling");
-  const before = w.st.sql.exec(`SELECT COUNT(*) AS n FROM duties`).one().n;
+  const held = () => [...w.st.sql.exec(`SELECT COUNT(*) AS n FROM duties`)][0]?.n;
+  const before = held();
+  assert.equal(typeof before, "number");
   run(() => ({ day: "2026-02-11", at: "2026-02-11T12:00:00Z" }));
-  assert.equal(w.st.sql.exec(`SELECT COUNT(*) AS n FROM duties`).one().n, before);
+  assert.equal(held(), before);
 });
 
 /* R18 (T46; N927; amends R5; queue R16; following R25; K2996): an occurrence already told keeps its item until its

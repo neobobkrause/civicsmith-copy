@@ -216,7 +216,9 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const p = w.person("Lea Ng");
     const f = w.p.recordPersonFact({ person: p, kind: "birth", value: "1970-01-01", valid, citation: doc(w.capture("c")), by: A });
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.withdrawPersonFact({ factId: f.fact_id, by: A }) : w.p.withdrawPersonFact({ factId: f.fact_id, by: A, reason }));
+    if (!("fact_id" in f)) assert.fail(JSON.stringify(f).slice(0, 300));
+    const factId = f.fact_id;
+    const call = (reason) => (reason === undefined ? w.p.withdrawPersonFact({ factId, by: A }) : w.p.withdrawPersonFact({ factId, by: A, reason }));
     backed("personfactwithdraw", "NO_REASON", call(), call("misread the year"));
   }
   {
@@ -224,7 +226,9 @@ test("R19: people's identityclaim, identitywithdraw, personfactwithdraw, persone
     const p = w.person("Ola Berg");
     const fact = w.p.recordPersonFact({ person: p, kind: "address", value: "9 Hill Rd", valid, citation: doc(w.capture("c")), by: A });
     /** @param {string} [reason] the reason as the member gave it, or none */
-    const call = (reason) => (reason === undefined ? w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS }) : w.p.expunge({ id: fact.fact_id, ground: "unlawful", by: ppFix.BOSS, reason }));
+    if (!("fact_id" in fact)) assert.fail(JSON.stringify(fact).slice(0, 300));
+    const id = fact.fact_id;
+    const call = (reason) => (reason === undefined ? w.p.expunge({ id, ground: "unlawful", by: ppFix.BOSS }) : w.p.expunge({ id, ground: "unlawful", by: ppFix.BOSS, reason }));
     backed("personexpunge", "NO_REASON", call(), call("held unlawfully"));
   }
   {
