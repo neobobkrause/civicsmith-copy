@@ -10,10 +10,11 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf, viewerPredicate } from "../../../src/membership/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseCheckOf } from "../../../src/case-check/index.mjs";
-/** @import { CheckArgs, CheckAuthoring, CheckPublication, CheckCarriage, StandingSubject, CaseCheck, CheckHost, CheckAndHoldAnswer, CaseCheckAnswer, CheckMade, CheckStateAnswer, CaseCheckRefusal, HeldAnswer, HeldItem, VoidAnswer } from "../../../src/case-check/index.mjs" */
+/** @import { CheckArgs, CheckAuthoring, CheckPublication, CheckCarriage, StandingSubject, CaseCheck, CheckStorage, CheckAndHoldAnswer, CaseCheckAnswer, CheckMade, CheckStateAnswer, CaseCheckRefusal, HeldAnswer, HeldItem, VoidAnswer } from "../../../src/case-check/index.mjs" */
 /** @import { RecordCore, Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { PublishArgs } from "../../../src/case-authoring/index.mjs" */
 /**
  * A statement's rows, as workerd's cursor hands them: read by iterating it, by `toArray()` (the rows not yet read) or by
  * `one()` (the one row left, else it throws).
@@ -45,7 +46,7 @@ import { caseCheckOf } from "../../../src/case-check/index.mjs";
  * One world: the store, the controlled providers, and helpers that write what they read.
  * @typedef {Object} World
  * @property {TestStorage} st
- * @property {CheckHost} host
+ * @property {{readonly storage: CheckStorage}} host
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {CaseCheck} c
@@ -136,10 +137,15 @@ CREATE TABLE case_documents (case_id TEXT NOT NULL, edition INTEGER NOT NULL, te
                              ratified_at TEXT, PRIMARY KEY (case_id, edition));
 `;
 
+/** A stand-in host handed where case-check states the whole host its providers take, left unstated (ARCH: a user
+ *  states the host its providers accept): only its storage is real, and every provider it would make is handed in.
+ *  @param v */
+const unstated = (v) => v;
+
 /** One world: the store, the controlled providers, and helpers that write what they read. @returns {World} */
 export function world() {
   const st = storage();
-  /** @type {CheckHost} */
+  /** @type {{readonly storage: CheckStorage}} the stand-in host: its storage alone */
   const host = { storage: st };
   for (const t of statements(RECORD_SCHEMA)) st.db.exec(t);
   for (const t of statements(PUBLICATION_DDL)) st.db.exec(t);
@@ -247,7 +253,7 @@ export function world() {
     },
   };
 
-  const c = caseCheckOf(host, { record, caseAuthoring, publication, caseCarriage, now: () => clock.now });
+  const c = caseCheckOf(unstated(host), { record, caseAuthoring, publication, caseCarriage, now: () => clock.now });
   let bundles = 0;
   /** @type {World} */
   const w = {
@@ -321,7 +327,7 @@ export function standard() {
 
 /** op=publish's arguments for `targets` in `project`, by `author`, with the case named and the statement where given.
  *  @param {string[]} targets @param {{project?: string, author?: string, caseId?: string, statement?: string}} [over]
- *  @returns {CheckArgs} */
+ *  @returns {PublishArgs} */
 export const args = (targets, { project = P, author = "ann", caseId, statement = "It does not cover the amendments." } = {}) => ({
   project, targets, roles: Object.fromEntries(targets.map((t, i) => [t, i ? "supporting" : "load_bearing"])),
   scope: "s", statement, subjectPosition: "not_sought",
