@@ -54,7 +54,7 @@ test("R6 the export arm answers R1 with q(\"note\") passed through: the same man
   const arm = corpusExportOps(w.ce, (k) => (k === "note" ? params.note : null)).export;
   params.note = "late";
   arm();
-  assert.equal(w.row(`SELECT note FROM export_log ORDER BY seq DESC LIMIT 1`).note, "late");
+  assert.equal(w.row(`SELECT note FROM export_log ORDER BY seq DESC LIMIT 1`)?.note, "late");
 });
 
 test("R6 the exportlog arm answers R2 with q(\"limit\") passed through: the same rows, bound and truncated as exportLog", () => {
