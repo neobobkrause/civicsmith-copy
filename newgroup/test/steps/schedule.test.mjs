@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { uploadInstall, uploadUpdate, planeCrons, planeCronsOfStream, namesFor } from "../../src/steps/index.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { session, immediateTimers, account, release, chosen, realFetch, CAPABLE_SRC, CRONS_STATEMENT, sha, VERSION, LIMITS, sequence, cfok, cferr } from "./world.mjs";
-/** @import { Release, Secrets, InstallOpts, UpdateOpts, Note } from "../../src/steps/kinds.mjs" */
+/** @import { Release, Secrets, Note } from "../../src/steps/kinds.mjs" */
 /** @typedef {(rel: Release, opts?: { note?: Note }) => Promise<unknown>} Act an act on the plane: the install or the update, as these tests call it */
 /** @typedef {{ message: string, approveAgain?: boolean }} Refusal what a refused act throws, read for its message and its marker */
 /** @typedef {{ ok: true, crons: readonly string[] }} CronsRead `planeCrons`' answer when the statement reads */
@@ -21,10 +21,10 @@ const SECRETS = { boot: "boot-secret", probe: "probe-secret", daemon: "daemon-se
 const without = (src) => src.replace(/ export const PLANE_CRONS_STATEMENT = "[^"]*";/, "");
 /** @param {string} src @param {string} stmt @returns {string} */
 const withStatement = (src, stmt) => without(src) + ` export const PLANE_CRONS_STATEMENT = "${stmt}";`;
-/** @param {Release} rel @param {InstallOpts} [opts] */
-const install = (rel, opts = {}) => uploadInstall(session(), "A1", "grp", SECRETS, rel, { names: NAMES, members: [], ...opts });
-/** @param {Release} rel @param {UpdateOpts} [opts] */
-const update = (rel, opts = {}) => uploadUpdate(session(), "A1", "grp", true, rel, { names: NAMES, members: [], ...opts });
+/** @param {Release} rel */
+const install = (rel) => uploadInstall(session(), "A1", "grp", SECRETS, rel, { names: NAMES, members: [] });
+/** @param {Release} rel */
+const update = (rel) => uploadUpdate(session(), "A1", "grp", true, rel, { names: NAMES, members: [] });
 /** @param {string} src */
 const bundle = async (src) => chosen(await release({ src }));
 /** @param {{ calls: readonly { method: string, u: string }[] }} w the fake account @returns {string[]} */
