@@ -78,13 +78,13 @@ test("R56: gateFacts lists the whole's row (its parts are no rows) and ratifyGat
   assert.deepEqual(gf.registers.map((x) => x.capture_sha), [WHOLE]);
   assert.deepEqual(gf.registers.map((x) => [x.path, x.bytes]), [["snapshots/report.pdf", Buffer.concat(PARTS).length]]);
   const image = w.record.readImage(DOC);
-  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
+  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: [DOC], registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
   assert.deepEqual((gate.findings || []).filter((f) => /^PLANE_|^C-18\./.test(String(checkOf(f)))).map(checkOf), [], JSON.stringify(gate.findings));
   assert.deepEqual(gate.parted.map(([s, ps]) => [s, ps.map((p) => p.sha256)]), [[WHOLE, held.map((p) => p.sha256)]]);
   /* control: a part gone from the working bucket is still named, whole row or not */
   w.evidence.delete(`bio/captures/${present(held[1]).sha256}`);
-  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
+  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: [DOC], registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
   assert.ok((lost.findings || []).some((f) => checkOf(f) === "PLANE_PART_MISSING"), JSON.stringify(lost.findings));
   assert.deepEqual(lost.parted, []);

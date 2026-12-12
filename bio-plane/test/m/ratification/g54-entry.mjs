@@ -27,7 +27,9 @@ import * as casefile from "../../../src/publication/worker.mjs";
 /** Bytes a bucket is handed: a view of them, or a stream of them. @typedef {Uint8Array | ReadableStream<Uint8Array>} Bytes */
 /** @import { RecordCore, InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also the stand-ins for publication's
+ *  `inquiry` (inquiry's class `Inquiry`) and public-read's `docket` (docket's class `Docket`), classes with private members,
+ *  which no stand-in can be stated as. @param v */
 const unstated = (v) => v;
 
 /** An object the published bucket holds, as R2 answers `get`: its size and its bytes read whole.
@@ -162,7 +164,7 @@ export class G54Held {
                     containerResolver: () => ({ holds: () => false, gradeVia: () => null, archiveOrigin: () => ({ found: false }), authority: () => null }) };
     const none = { self: [], via: [] };
     const publication = publicationOf(host, { storage: st, record, membership, promotion, now: () => new Date().toISOString(),
-      inquiry: { exclusionsNaming: () => [] }, basisVersions: { testimonyReach: () => none },
+      inquiry: unstated({ exclusionsNaming: () => [] }), basisVersions: { testimonyReach: () => none },
       reevaluation: { registerCaseParts: () => ({ ok: true }) } });
     const publishSchedule = publishScheduleOf(host, { storage: st, record, membership, publication, now: () => NOW });
     const ratification = ratificationOf(host, { storage: st, record, membership, credentials, promotion, provenance: unstated(stand),
@@ -175,7 +177,7 @@ export class G54Held {
       networkNotices: { openSeals: async () => ({ ok: true }) }, people: { tiesConcerning: () => ({ ok: true, ties: [] }) },
       money: { readFact: () => ({ ok: true, found: false }) }, publishSchedule,
       worker: { env: this.env, storeName: "bio", stub: { fetch: (u, init) => this.fetch(u instanceof Request ? u : new Request(u, init)) } } });
-    const publicRead = publicReadOf(host, { publication, docket: {} });
+    const publicRead = publicReadOf(host, { publication, docket: unstated({}) });
     /** The modules the object composes over its storage, and the storage.
      *  @type {{record: typeof record, membership: typeof membership, promotion: typeof promotion, publication: typeof publication,
      *    publicRead: typeof publicRead, ratification: typeof ratification, st: typeof st}} */
@@ -242,14 +244,14 @@ export class G54Held {
         return json({ ok: true });
       }
       if (s === "state") {
-        const cs = pub.caseEditionState(q("case"), Number(q("edition") || 1), "test-group");
+        const cs = pub.caseEditionState(asked(url, "case"), Number(q("edition") || 1), "test-group");
         const row = [...this.ctx.storage.sql.exec(`SELECT * FROM published_cases WHERE case_id=? AND edition=?`, q("case"), Number(q("edition") || 1))][0] || {};
         const listed = await this.env.PUBLISHED.list({ prefix: "bio/published/" });
         return json({ complete: !!(cs && cs.complete), manifest_sha: cs ? cs.manifest_sha ?? null : null, awaiting: cs ? cs.awaiting ?? null : null,
                       objects: listed.objects.length, ledger: { state: row.casefile_state ?? null, attempts: row.casefile_attempts ?? null,
                                                                 why: row.casefile_why ?? null } });
       }
-      if (s === "cs") return json(pub.caseEditionState(q("case"), Number(q("edition") || 1), "test-group"));
+      if (s === "cs") return json(pub.caseEditionState(asked(url, "case"), Number(q("edition") || 1), "test-group"));
       if (s === "sweep") return json(await ratification.caseFileSweep(Number(q("now")) || Date.now()));
       if (s === "wake") return json({ wake: ratification.caseFileWake(Number(q("now")) || Date.now()) });
       return json({ error: "unknown g54 step" }, 404);

@@ -32,6 +32,7 @@ import { holdsRegister } from "../provenance/fixtures.mjs";
  *    RatificationWorker, SealsRead } from "../../../src/ratification/index.mjs" */
 /** @import { RetrievalServices, ConclusionRowSource } from "../../../src/ratification/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { PublicationDoors } from "../../../src/publish-schedule/index.mjs" */
 /** @import { TieRead, MoneySide } from "../../../src/ratification/schedule.mjs" */
 /** @import { ConcludedRecordEntry, ConclusionRecord, NoProjectConclusion, ProjectsDrawing } from "../../../src/basis-versions/index.mjs" */
 /** @import { Holds, RegisteredRow } from "../../../src/provenance/index.mjs" */
@@ -40,7 +41,9 @@ import { holdsRegister } from "../provenance/fixtures.mjs";
 
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here: the plane's in-memory buckets, which
- *  hand bytes where the Worker's bucket (RatifyEnv) hands a stream, and whose replies are plain objects, not Responses. @param v */
+ *  hand bytes where the Worker's bucket (RatifyEnv) hands a stream, and whose replies are plain objects, not Responses; and the
+ *  stand-in for publication's `inquiry`, which publication states as inquiry's class `Inquiry` (private members, which no
+ *  stand-in can be stated as). @param v */
 const unstated = (v) => v;
 
 /** A value node:sqlite binds to a statement's parameter. @typedef {null | number | bigint | string | Uint8Array} Bindable */
@@ -281,7 +284,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
   /* publication: the real module (its tables, R22's two commits and the discharge, R35), with the reads a test steers
      — the case document facts, the pins, what rests on a bundle, the claims and the registries — answered from the maps below. Every call is recorded; a test replaces any method by assigning it. */
   const realPub = publicationOf(host, { storage: st, record, membership, promotion, now: () => NOW,
-    inquiry: { exclusionsNaming: () => [] }, basisVersions: { testimonyReach: () => bv.reach },
+    inquiry: unstated({ exclusionsNaming: () => [] }), basisVersions: { testimonyReach: () => bv.reach },
     /* reevaluation R26: publication registers its R41 and R43 at creation (K359); nothing here reads them */
     reevaluation: { registerCaseParts: () => ({ ok: true }) },
     /* (T39) case-carriage's evidence bucket and store namespace, forwarded by publication (its `caseCarriage`), so a
@@ -329,7 +332,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
     ...steer,
   };
   /* Each member a steered one, else the real module's (a method bound to it), every function call recorded in `calls`. */
-  const publication = /** @type {PublicationServices} the proxy answers every member of the real publication, a steered one first */ (new Proxy(steered, {
+  const publication = /** @type {PublicationServices & PublicationDoors} the proxy answers every member of the real publication, a steered one first */ (new Proxy(steered, {
     get(t, k) {
       const fn = Object.prototype.hasOwnProperty.call(t, k) ? t[k] : boundOf(realPub, k);
       return callable(fn) ? (/** @type {unknown[]} */ ...a) => { calls.push([k, ...a]); return fn(...a); } : fn;
@@ -445,10 +448,11 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
     info(id) { return w.promote(id, infoMd(id), "information"); },
     /** A case document stored unsigned through publication's R21; its sha. `owner` also records the case as that
      *  project's production, as an earlier edition's commit would have.
-     *  @param {string} caseId @param {number} edition @param {string} text @param {{owner?: string | null}} [opts] */
+     *  @param {string} caseId @param {number} edition @param {string} text @param {{owner?: string | null}} [opts]
+     *  @returns {string} */
     caseDoc(caseId, edition, text, { owner = null } = {}) {
       const res = realPub.storeCaseDocument({ case: caseId, edition, text, author: "member:alice", at: NOW });
-      if (!res.ok) throw new Error(`fixture case document refused: ${JSON.stringify(res)}`);
+      if (!res.ok || typeof res.doc_sha !== "string") throw new Error(`fixture case document refused: ${JSON.stringify(res)}`);
       if (owner) st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES (?, ?, ?)`, caseId, owner, NOW);
       return res.doc_sha;
     },

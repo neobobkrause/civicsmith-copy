@@ -536,7 +536,7 @@ export class Ratification {
   /** @returns {BasisServices} */
   get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
   /** @returns {PublicationServices} */
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
+  get publication() { return this.#deps.publication ||= publicationOf(this.#onHost()); }
   /* case-tensions, one per host: publication is reached first, since its factory creates case-tensions and registers
      the provider case-tensions reads its tables through (publication R61). */
   /** @returns {TensionServices} */
@@ -547,25 +547,25 @@ export class Ratification {
   /** @returns {RetrievalServices} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#onHost()); }
   /** @returns {CitationServices} */
-  get connections() { return this.#deps.connections ||= connectionsOf(this.#deps.host); }
+  get connections() { return this.#deps.connections ||= connectionsOf(this.#onHost()); }
   /** @returns {CandidateServices} */
   get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#onHost()); }
   /** @returns {StrengthServices} */
   get strength() { return this.#deps.strength ||= strengthOf(this.#onHost()); }
   /** @returns {ReevaluationServices} */
-  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#deps.host); }
+  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#onHost()); }
   /** @returns {NoticeServices} */
   get networkNotices() {
-    return this.#deps.networkNotices ||= networkNoticesOf(this.#deps.host, { record: this.record, membership: this.membership });
+    return this.#deps.networkNotices ||= networkNoticesOf(this.#onHost(), { record: this.record, membership: this.membership });
   }
   /** @returns {PeopleServices} */
-  get people() { return this.#deps.people ||= peopleOf(this.#deps.host, { record: this.record, membership: this.membership }); }
+  get people() { return this.#deps.people ||= peopleOf(this.#onHost(), { record: this.record, membership: this.membership }); }
   /** @returns {MoneyServices} */
   get money() { return this.#deps.money ||= moneyOf(this.#onHost()); }
   /* publish-schedule (N823), one per host: created here, by its first user, after publication (its Suggestions). */
   /** @returns {ScheduleServices} */
   get publishSchedule() {
-    return this.#deps.publishSchedule ||= publishScheduleOf(this.#deps.host,
+    return this.#deps.publishSchedule ||= publishScheduleOf(this.#onHost(),
       { record: this.record, membership: this.membership, publication: this.publication });
   }
   /** @returns {CredentialServices} */
