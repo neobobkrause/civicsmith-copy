@@ -24,6 +24,7 @@ import { Money } from "../../../src/money/index.mjs";
  *  @typedef {{ next(): IteratorResult<Row, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[] }} Cursor */
 
 /* A value handed to a provider whose stated kind does not yet take it as its code does: left unstated. */
+/** @param {any} v @returns {any} */
 const unstated = (v) => v;
 /** @param {unknown} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
@@ -143,7 +144,7 @@ export function world({ events = true, lines = true, calculations = true, now = 
     datedFact(value, kind = "issued") {
       const r = ev.recordDatedFact({ captureSha: w.cap, extent: { kind: "document" }, kind, value,
                                      method: "read by a member", by: ANN });
-      if (!r.ok) throw new Error(`fixture dated fact refused: ${r.reason}: ${r.detail}`);
+      if (!("dated_fact" in r)) throw new Error(`fixture dated fact refused: ${"reason" in r ? r.reason : ""}: ${"detail" in r ? r.detail : ""}`);
       return r.dated_fact.dated_fact_id;
     },
     /* A real event dated by that fact's attestation. */

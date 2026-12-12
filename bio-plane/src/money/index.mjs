@@ -369,6 +369,7 @@ const negate = (v) => (/^0(?:\.0+)?$/.test(v) ? v : `-${v}`);
 
 /* The host handed on to a provider whose stated storage does not yet take the rows this one may answer (entities,
    lines): left unstated, a place outside the standard until the provider states it. */
+/** @param {any} h @returns {any} */
 const unstatedHost = (h) => h;
 
 /** @type {WeakMap<Storage | DoState, Money>} */
@@ -1634,8 +1635,9 @@ export class Money {
     const ev = this.#ev();
     const unwired = ev ? null : localize("money.index.events_is_not_wired_here", "events is not wired here, so the award and its change orders are not read");
     const committedSide = !ev ? null : (() => {
-      const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v }) || {};
-      const awards = [...(got.events || []), ...(got.placed_nowhere || [])].map((e) => e.event_id);
+      const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v });
+      /* events' refusal names no events: there are none to read. */
+      const awards = got && "events" in got ? [...got.events, ...got.placed_nowhere].map((e) => e.event_id) : [];
       /** @type {SideEntry[]} */
       const rows = [];
       /** @type {Set<string>} */
