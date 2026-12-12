@@ -10,7 +10,8 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { field } from "./kinds.mjs";
 /** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
 /** @import { SpawnContract } from '../../agent-harness/src/subsession.mjs' */
-/** @import { Asked, Dropped, LogSeq, ModelEnd, ModelHalf, PlaneCall, PlaneHalt, PlaneRefusal } from './kinds.mjs' */
+/** @import { LogSeq, ModelEnd, PlaneCall } from './kinds.mjs' */
+/** @import { Asked, Dropped, ModelHalf, PlaneHalt, PlaneRefusal } from './index.mjs' */
 /** @import { JsonObject as ModelJsonObject, ToolAnswer } from '../../agent-model/src/outcome.mjs' */
 
 /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): a value handed to or taken from
