@@ -2,7 +2,7 @@
    invariants (R24, R25, R26, R29), and the ops, public reads and scheduler consumers it publishes, at the interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, post, prepare, keyFor, V, MACHINE, NOW, DAY, WEEK, monday } from "./fixture.mjs";
+import { seeded, post, prepare, keyFor, V, MACHINE, NOW, DAY, WEEK, monday, assertServed } from "./fixture.mjs";
 import * as nn from "../../../src/network-notices/index.mjs";
 import { Attestation } from "../../../src/attestation/index.mjs";
 import { generateKeyPairSync } from "node:crypto";
@@ -372,13 +372,17 @@ test("R10 R20 R21 the ops map reads the control plane's stamps from the query, n
   assert.deepEqual(w.publicRead.publicReads().filter((r) => r.module === "network-notices"),
     [{ name: "activitymethod", module: "network-notices", params: [] }, { name: "groupkeyspublic", module: "network-notices", params: [] },
      { name: "noticespublic", module: "network-notices", params: ["after", "limit"] }]);
-  const served = w.publicRead.publicRead("noticespublic", { limit: "1", viewer: A, by: A });
-  assert.equal(served.ok, true);
-  assert.equal(served.result.items.length, 1);
-  assert.equal(w.publicRead.publicRead("groupkeyspublic", {}).result.group, "test-group");
-  assert.equal(w.publicRead.publicRead("activitymethod", {}).result.version, nn.ACTIVITY_METHOD_VERSION);
-  assert.equal(w.publicRead.publicRead("groupkeys", {}).ok, false, "only the names K1150 fixed");
-  assert.equal(w.publicRead.registerPublicReads("network-notices", nn.networkNoticesPublicReads(w.nn)).reason, "PROVIDER_DECLARED");
+  const page = w.nn.noticesPublic({ limit: 1 });
+  assert.equal(page.items.length, 1);
+  await assertServed(w, "noticespublic", page, { limit: "1", viewer: A, by: A });
+  const keys = w.nn.groupKeysPublic();
+  assert.equal(keys.group, "test-group");
+  await assertServed(w, "groupkeyspublic", keys);
+  assert.equal(w.nn.activityMethod().version, nn.ACTIVITY_METHOD_VERSION);
+  await assertServed(w, "activitymethod", w.nn.activityMethod());
+  assert.equal((await w.publicRead.publicRead("groupkeys", {})).ok, false, "only the names K1150 fixed");
+  const again = w.publicRead.registerPublicReads("network-notices", nn.networkNoticesPublicReads(w.nn));
+  assert.equal(again.ok === false ? again.reason : null, "PROVIDER_DECLARED");
   const c = nn.networkNoticesConsumers(w.nn);
   assert.deepEqual(Object.keys(c), ["working-on-seal", "working-on-attest"]);
   w.act(w.P, LAST + DAY);

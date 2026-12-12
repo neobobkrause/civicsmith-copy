@@ -34,7 +34,7 @@
  * stream's (K1031 (5)); this module carries a code and a plain statement of meaning, never their final words.
  * No place is named here (R29). */
 
-import { recordOf, stampInstant } from "../record-core/index.mjs";
+import { recordOf, stampInstant, bundlesRowOf, manifestRowOf } from "../record-core/index.mjs";
 import { membershipOf, noSuchProject } from "../membership/index.mjs";
 import { credentialsOf } from "../credentials/index.mjs";
 import { promotionOf } from "../promotion/index.mjs";
@@ -59,7 +59,7 @@ import {
 } from "./seals.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlHandle, SqlValue, Row, RecordStorage } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlHandle, SqlValue, Row, RecordStorage, JsonValue } from '../record-core/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { Credentials, AttestingKey } from '../credentials/index.mjs' */
 /** @import { FactAnswer } from '../promotion/index.mjs' */
@@ -115,7 +115,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{project: string, week: string, seal: string, size: number, secret: string, position: number}} WeekSealRow */
 /** @typedef {{project: string, week: string, position: number, bundle_id: string, digest: string, operation: string, at: string, salt: string}} WeekLeafRow */
 /** @typedef {{week: string, root: string | null, size: number | null, secret: string | null, response: string | null, token_sha: string | null, untimestamped: number, attempts: string | null, sealed_at: string}} WeekRootRow */
-/* The rows of record-core's stated read contract (its R37) and publication's tables (its R40) this module joins. */
+/* The fields of record-core's `manifest` and `bundles` rows (its R37) this module joins, each read by record-core's own
+   reader (`manifestRowOf`, `bundlesRowOf`). */
 /** @typedef {{bundle_id: string, snap_key: string, kind: string | null, base: string | null, author: string | null, created: string, writer: string | null, operation: string | null}} ManifestActRow */
 /** @typedef {{created: string, author: string | null, writer: string | null, bundle_id: string, object_type: string, project: string | null}} SealActRow */
 
@@ -139,15 +140,15 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {string} notice
  * @property {number} revision
  * @property {string | null} previous
- * @property {unknown} wording
- * @property {unknown} [body]
- * @property {unknown} [matter]
- * @property {unknown} since
+ * @property {string} wording
+ * @property {string} [body]
+ * @property {string} [matter]
+ * @property {string} since
  * @property {string} posted
  * @property {boolean} collaborate
  * @property {string} [doorbell]
  * @property {"open" | "stopped"} status
- * @property {unknown} [handoff]
+ * @property {string} [handoff]
  * @property {string} others_welcome
  */
 /** R2: what `prepareNotice` answers. @typedef {{ok: true, revision: string, digest: string, statement: string, warning: OutwardWarning, caution: string | null, expires: string}} Prepared */
@@ -188,8 +189,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** scheduler R5: a consumer, `{due, wake, tick}`, each asked with the instant.
  * @template T @typedef {{due: (now: unknown) => number | null, wake: (now: unknown) => number | null, tick: (now: unknown) => Promise<T>}} NoticesConsumer */
 /** R20: one item of the public feed.
- * @typedef {{type: "revision", notice: string, revision: number, digest: string, json: unknown, signature: string, published_at: string}
- *   | {type: "attestation", notice: string, kind: string, digest: string, json: unknown, signature: {instance_signature: string, key_id: string}, published_at: string, openings: unknown[]}} PublicItem */
+ * @typedef {{type: "revision", notice: string, revision: number, digest: string, json: Revision, signature: string, published_at: string}
+ *   | {type: "attestation", notice: string, kind: string, digest: string, json: AttestationJson, signature: {instance_signature: string, key_id: string}, published_at: string, openings: Opening[]}} PublicItem */
 /** R20: what `noticesPublic` answers. @typedef {{ok: true, items: PublicItem[], limit: number, truncated: boolean, next: string | null}} PublicPage */
 /** R21: an owner's key, as the public reads it. @typedef {{key: string, status: "attests" | "revoked", revoked_on?: string | null, first_listed: string | null}} OwnerKey */
 /** R21: a key of the group's own Civicsmith. @typedef {{key_id: string, public_key: string, first_used: string, label: string}} CopyKey */
@@ -201,9 +202,9 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {string} notice
  * @property {string} status
  * @property {string} opened_at
- * @property {{revision: number, digest: string, json: unknown, published_at: string}[]} revisions
+ * @property {{revision: number, digest: string, json: Revision, published_at: string}[]} revisions
  * @property {MemberAttestation[]} attestations
- * @property {{level: unknown, as_of: string} | null} level
+ * @property {{level: string, as_of: string} | null} level
  * @property {string | null} next_monthly
  * @property {string | null} lapse_date
  * @property {MissRow[]} missed_monthlies
@@ -269,6 +270,24 @@ const WELL_FORMED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uD
 const oneLine = (v, max) => typeof v === "string" && !!v.trim() && v.length <= max && !/[\n\r]/.test(v) && !WELL_FORMED.test(v);
 /** A list, its items read one by one as they are. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
+/** R8: a member act's fields, from a row of record-core's `manifest` its reader read (its R37).
+ * @param {Row} row @returns {ManifestActRow} */
+const actOf = (row) => {
+  const m = manifestRowOf(row) ?? {};
+  return { bundle_id: m.bundle_id ?? "", snap_key: m.snap_key ?? "", kind: m.kind ?? null, base: m.base ?? null,
+           author: m.author ?? null, created: m.created ?? "", writer: m.writer ?? null, operation: m.operation ?? null };
+};
+/** R14: a sealed act's fields, from a row of record-core's `manifest` joined to `bundles`, each read by its reader (R37).
+ * @param {Row} row @returns {SealActRow} */
+const sealActOf = (row) => {
+  const m = manifestRowOf(row) ?? {}, b = bundlesRowOf(row) ?? {};
+  return { created: m.created ?? "", author: m.author ?? null, writer: m.writer ?? null, bundle_id: b.bundle_id ?? "",
+           object_type: b.object_type ?? "", project: b.project ?? null };
+};
+/** R14: one file a manifest entry lists (record-core R42): a `ManifestFile`, or a bare path name in an older entry.
+ * @param {JsonValue} f @returns {{name: JsonValue | undefined, sha256: JsonValue | undefined} | null} */
+const entryFileOf = (f) => (typeof f === "string" ? { name: f, sha256: null }
+  : f && typeof f === "object" && !Array.isArray(f) ? { name: f["name"], sha256: f["sha256"] } : null);
 /** @type {(s: string) => unknown} */
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 /** @type {(v: unknown, dflt: number, max: number) => number} */
@@ -394,17 +413,20 @@ export class NetworkNotices {
     return f && f.ok && str(f.value) ? str(f.value) : null;
   }
   /** @param {string} pid @returns {boolean} */
-  #isProject(pid) { return this.#try(() => this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, pid))?.object_type === "project"; }
+  #isProject(pid) { return bundlesRowOf(this.#try(() => this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, pid)))?.object_type === "project"; }
   /* project-stage R2's `closed`, read as the internal caller with a machine viewer, which sees every project, hidden ones
      included (D54, K2442): the founder's viewer no longer sees a hidden project it is not in. */
   /** @param {string} pid @returns {boolean} */
-  #closed(pid) { return this.#try(() => this.stage.projectStage(/** @type {{project: null, viewer: null}} project-stage states none of its arguments yet */ (/** @type {unknown} */ ({ project: pid, viewer: "class:daemon" }))))?.stage === "closed"; }
+  #closed(pid) {
+    const r = this.#try(() => this.stage.projectStage({ project: pid, viewer: "class:daemon" }));
+    return !!r && r.ok === true && r.stage === "closed";
+  }
   /* The UTC date of the first entry in the project's history (R1, R27). */
   /** @param {string} pid @returns {string | null} */
   #createdDate(pid) {
-    /** @type {{c: string | null} | null} record-core's `manifest.created` (its R37) */
-    const r = /** @type {{c: string | null} | null} */ (this.#one(`SELECT MIN(created) AS c FROM manifest WHERE bundle_id=?`, pid));
-    const ms = r && r.c ? Date.parse(r.c) : NaN;
+    /* record-core's `manifest.created` (its R37), read by its reader; a project with no entry has none */
+    const r = manifestRowOf(this.#one(`SELECT MIN(created) AS created FROM manifest WHERE bundle_id=? HAVING COUNT(*) > 0`, pid));
+    const ms = r && r.created ? Date.parse(r.created) : NaN;
     return Number.isFinite(ms) ? dateOf(ms) : null;
   }
   /* R1: whether the instance key is bound, asked of attestation R6, which signs nothing, so no key's `first_used` is
@@ -491,24 +513,25 @@ export class NetworkNotices {
 
   /* R1's field refusals: wording, body, matter, handoff; `since` and its bounds (R27). */
   /** @param {{wording: unknown, body: unknown, matter: unknown, handoff: unknown, final: unknown, since: unknown}} fields
-   *  @param {string} pid @param {number} todayMs @returns {NoticeRefusal | null} */
+   *  @param {string} pid @param {number} todayMs
+   *  @returns {{refusal: NoticeRefusal} | {refusal: null, wording: string, since: string}} the refusal, else the wording and `since` checked */
   #fieldRefusal({ wording, body, matter, handoff, final, since }, pid, todayMs) {
     /* DEC-49 REGION is-notice-fields */
     /** @type {(v: unknown, max: number) => boolean} */
     const opt = (v, max) => v === undefined || v === null || v === "" || oneLine(v, max);
     if (!oneLine(wording, WORDING_MAX) || !opt(body, SUBJECT_MAX) || !opt(matter, SUBJECT_MAX) || !opt(handoff, HANDOFF_MAX)
         || (str(handoff) && final !== "stopped"))
-      return refuse("NOTICE_WORDING_MALFORMED", `the wording is one line of 1 to ${WORDING_MAX} characters; a body or matter `
-        + `one line of at most ${SUBJECT_MAX}; a handoff one line of at most ${HANDOFF_MAX}, with a stop only`);
+      return { refusal: refuse("NOTICE_WORDING_MALFORMED", `the wording is one line of 1 to ${WORDING_MAX} characters; a body or matter `
+        + `one line of at most ${SUBJECT_MAX}; a handoff one line of at most ${HANDOFF_MAX}, with a stop only`) };
     const s = parseDate(since);
-    if (s === null) return refuse("NOTICE_SINCE_MALFORMED", "since is a date, YYYY-MM-DD");
+    /* `parseDate` reads only text, so a date it read is text */
+    if (s === null || typeof since !== "string") return { refusal: refuse("NOTICE_SINCE_MALFORMED", "since is a date, YYYY-MM-DD") };
     const created = this.#createdDate(pid);
-    /* `since` is the date `parseDate` read, so text */
-    if (created && /** @type {string} */ (since) < created)
-      return refuse("NOTICE_SINCE_BEFORE_PROJECT", `the project was created on ${created}`, { project_created: created });
-    if (s > todayMs) return refuse("NOTICE_SINCE_IN_FUTURE", `since is later than today (${dateOf(todayMs)})`);
+    if (created && since < created)
+      return { refusal: refuse("NOTICE_SINCE_BEFORE_PROJECT", `the project was created on ${created}`, { project_created: created }) };
+    if (s > todayMs) return { refusal: refuse("NOTICE_SINCE_IN_FUTURE", `since is later than today (${dateOf(todayMs)})`) };
     /* END DEC-49 REGION is-notice-fields */
-    return null;
+    return { refusal: null, wording, since };
   }
 
   /* R1's last refusal and R6, R11: a first revision while a notice is open; a change to a notice that is not the
@@ -568,9 +591,12 @@ export class NetworkNotices {
     const nowMs = this.#nowMs(), todayMs = Math.floor(nowMs / DAY_MS) * DAY_MS;
     const c = await this.#callerRefusal({ project, by, viewer, final, notice }, "noticeprepare");
     if (c.refusal !== undefined) return c.refusal;
-    const fieldsBad = this.#fieldRefusal({ wording, body, matter, handoff, final, since }, c.pid, todayMs);
-    if (fieldsBad) return fieldsBad;
-    const fields = { wording, body: str(body) ? body : null, matter: str(matter) ? matter : null, since, collaborate: yes(collaborate) };
+    const checked = this.#fieldRefusal({ wording, body, matter, handoff, final, since }, c.pid, todayMs);
+    if (checked.refusal) return checked.refusal;
+    /** @type {(v: unknown) => v is string} text with something besides spaces, as `str` reads it */
+    const said = (v) => typeof v === "string" && !!v.trim();
+    const fields = { wording: checked.wording, body: said(body) ? body : null, matter: said(matter) ? matter : null,
+                     since: checked.since, collaborate: yes(collaborate) };
     const s = this.#noticeRefusal({ notice, final, fields }, c.pid);
     if (s.refusal !== undefined) return s.refusal;
     const nid = s.nid || this.#reserve(c.pid, todayMs);
@@ -579,11 +605,11 @@ export class NetworkNotices {
     /** @type {Revision} */
     const revision = {
       format: NOTICE_FORMAT, group: c.slug, notice: nid, revision: s.n, previous: s.previous,
-      wording, ...(fields.body ? { body: fields.body } : null), ...(fields.matter ? { matter: fields.matter } : null),
-      since, posted: dateOf(todayMs), collaborate: fields.collaborate,
+      wording: fields.wording, ...(fields.body ? { body: fields.body } : null), ...(fields.matter ? { matter: fields.matter } : null),
+      since: fields.since, posted: dateOf(todayMs), collaborate: fields.collaborate,
       ...(fields.collaborate ? { doorbell: DOORBELL_PATH } : null),
       status: final === "stopped" ? "stopped" : "open",
-      ...(final === "stopped" && str(handoff) ? { handoff } : null),
+      ...(final === "stopped" && said(handoff) ? { handoff } : null),
       others_welcome: OTHERS_WELCOME,
     };
     const text = canonicalJson(revision) ?? "";   /* a revision is a plain object, so always text */
@@ -675,10 +701,10 @@ export class NetworkNotices {
   /** @param {string} pid @param {number} fromMs @param {number} toMs @returns {ManifestActRow[]} */
   #memberActs(pid, fromMs, toMs) {
     const lo = this.#stamp(Math.max(0, fromMs - 1000)), hi = this.#stamp(toMs + 1000);
-    return /** @type {ManifestActRow[]} record-core's `manifest` (its R37) */ (this.#rows(`SELECT m.bundle_id, m.snap_key, m.kind, m.base, m.author, m.created, m.writer, m.operation
+    return this.#rows(`SELECT m.bundle_id, m.snap_key, m.kind, m.base, m.author, m.created, m.writer, m.operation
                          FROM manifest m JOIN bundles b ON b.bundle_id = m.bundle_id
                         WHERE (b.project = ? OR b.bundle_id = ?) AND m.created >= ? AND m.created <= ?
-                        ORDER BY m.created, m.rowid`, pid, pid, lo, hi))
+                        ORDER BY m.created, m.rowid`, pid, pid, lo, hi).map(actOf)
       .filter((r) => { const t = Date.parse(r.created); return Number.isFinite(t) && t >= fromMs && t < toMs; })
       .filter((r) => str(r.author) && !isMachineIdentity(r.author) && r.writer !== "mechanical");
   }
@@ -871,10 +897,11 @@ export class NetworkNotices {
       if (!projects.has(pid)) projects.set(pid, !!pid && this.#isProject(pid) && !this.#closed(pid));
       return projects.get(pid);
     };
-    for (const r of /** @type {Iterable<SealActRow>} record-core's `manifest` and `bundles` (its R37) */ (this.sql.exec(`SELECT m.created, m.author, m.writer, b.bundle_id, b.object_type, b.project
+    for (const row of this.sql.exec(`SELECT m.created, m.author, m.writer, b.bundle_id, b.object_type, b.project
                                      FROM manifest m JOIN bundles b ON b.bundle_id = m.bundle_id
                                     WHERE m.created >= ? AND (b.object_type = 'project' OR b.project IS NOT NULL)
-                                    ORDER BY m.created, m.rowid`, this.#stamp(Math.max(0, from - 1000))))) {
+                                    ORDER BY m.created, m.rowid`, this.#stamp(Math.max(0, from - 1000)))) {
+      const r = sealActOf(row);
       const t = Date.parse(r.created);
       if (!Number.isFinite(t) || t < from || !str(r.author) || isMachineIdentity(r.author) || r.writer === "mechanical") continue;
       if (!live(r.object_type === "project" ? r.bundle_id : r.project)) continue;
@@ -904,7 +931,7 @@ export class NetworkNotices {
       if (this.#one(`SELECT 1 AS x FROM nn_week_roots WHERE week=?`, week)) continue;
       /** @type {{pid: string, leaves: SealLeaf[], pos: number[], size: number, secret: string, seal: string, position: number}[]} */
       const projects = [];
-      for (const { bundle_id: pid } of /** @type {{bundle_id: string}[]} record-core's `bundles` (its R37) */ (this.#rows(`SELECT bundle_id FROM bundles WHERE object_type='project' ORDER BY bundle_id`))) {
+      for (const { bundle_id: pid = "" } of this.#rows(`SELECT bundle_id FROM bundles WHERE object_type='project' ORDER BY bundle_id`).map((b) => bundlesRowOf(b) ?? {})) {
         const acts = this.#memberActs(pid, start, start + WEEK_MS);
         if (!acts.length || this.#closed(pid)) continue;
         const leaves = acts.map((m) => /** @type {SealLeaf} */ ({ bundle: m.bundle_id, digest: this.#digestAfter(m), operation: m.operation || m.kind || "promotion",
@@ -954,10 +981,11 @@ export class NetworkNotices {
   /** @param {ManifestActRow} m @returns {string} */
   #digestAfter(m) {
     const e = this.#try(() => this.record.manifestEntry(m.bundle_id, m.snap_key));
-    /** @type {{readonly name?: unknown, readonly sha256?: unknown}[]} record-core's file list (its R42), read member by member */
-    const files = e && Array.isArray(e.files) ? e.files.map((f) => /** @type {{readonly name?: unknown, readonly sha256?: unknown}} */ (typeof f === "string" ? { name: f, sha256: null } : f)) : [];
+    /* record-core's file list (its R42), each file read as it was written */
+    const files = e && Array.isArray(e.files) ? e.files.map(entryFileOf) : [];
     const f = files.find((x) => x && x.name === "bundle.md" && x.sha256) || files.find((x) => x && x.sha256);
-    return /** @type {string} the digest record-core recorded */ ((f && f.sha256) || m.base || "");
+    const sha = f ? f.sha256 : null;
+    return typeof sha === "string" && sha ? sha : m.base || "";
   }
   /* R15: one RFC 3161 request over the week's root, through the host governor, trying `TSA_ENDPOINTS` in order. Answers
      `{response, tokenSha, attempts}`; `response` null when every authority failed (the week stays counted). */
@@ -1088,7 +1116,7 @@ export class NetworkNotices {
 
   /* ================================================================ public reads (R20, R21) */
 
-  /** @param {unknown} att an attestation's JSON as stored (R12) @returns {unknown[]} */
+  /** @param {unknown} att an attestation's JSON as stored (R12) @returns {Opening[]} */
   #openingsFor(att) {
     /** @type {{readonly openings?: unknown}} */
     const a = att && typeof att === "object" ? att : {};
@@ -1096,8 +1124,8 @@ export class NetworkNotices {
     const refs = /** @type {readonly {case: SqlValue, edition: SqlValue, week: SqlValue}[]} */ (isList(a.openings) ? a.openings : []);
     return refs.map((o) => {
       const row = /** @type {{json: string} | null} its own table */ (this.#one(`SELECT json FROM nn_openings WHERE case_id=? AND edition=? AND week=?`, o.case, o.edition, o.week));
-      return parse(/** @type {string} `JSON.parse` reads a missing row's `undefined` as text, and refuses it */ (row?.json));
-    }).filter(Boolean);
+      return /** @type {Opening | null} its own table's JSON (R17) */ (parse(/** @type {string} `JSON.parse` reads a missing row's `undefined` as text, and refuses it */ (row?.json)));
+    }).filter((o) => !!o);
   }
 
   /** R20: every revision and attestation ever published, ordered by notice, then first-published instant.
@@ -1120,11 +1148,12 @@ export class NetworkNotices {
       /* each row was just read from the table it names, so its full row is there */
       if (r.tie === 0) {
         const v = /** @type {RevisionRow} its own table */ (this.#one(`SELECT * FROM nn_revisions WHERE notice_id=? AND revision=?`, r.notice_id, r.n));
-        return { type: "revision", notice: v.notice_id, revision: v.revision, digest: v.digest, json: parse(v.json),
+        return { type: "revision", notice: v.notice_id, revision: v.revision, digest: v.digest,
+                 json: /** @type {Revision} its own table's JSON (R3) */ (parse(v.json)),
                  signature: v.signature, published_at: v.published_at };
       }
       const a = /** @type {AttestationRow} its own table */ (this.#one(`SELECT * FROM nn_attestations WHERE seq=?`, r.n));
-      const json = parse(a.json);
+      const json = /** @type {AttestationJson} its own table's JSON (R12) */ (parse(a.json));
       return { type: "attestation", notice: a.notice_id, kind: a.kind, digest: a.digest, json,
                signature: { instance_signature: a.signature, key_id: a.key_id }, published_at: a.published_at,
                openings: this.#openingsFor(json) };
@@ -1186,7 +1215,8 @@ export class NetworkNotices {
                                                     n.notice_id, lastMonthly.published_at);
       return {
         notice: n.notice_id, status, opened_at: n.opened_at,
-        revisions: this.#revisions(n.notice_id).map((v) => ({ revision: v.revision, digest: v.digest, json: parse(v.json),
+        revisions: this.#revisions(n.notice_id).map((v) => ({ revision: v.revision, digest: v.digest,
+                                                              json: /** @type {Revision} its own table's JSON (R3) */ (parse(v.json)),
                                                               published_at: v.published_at })),
         attestations,
         level: lastLevel ? { level: lastLevel.json.activity.level, as_of: lastLevel.as_of } : null,

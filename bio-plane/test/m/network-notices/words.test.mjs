@@ -5,11 +5,10 @@
    refusal or the read that answers it, and checked whole. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, world, prepare, post, sign, V, NOW } from "./fixture.mjs";
+import { seeded, world, prepare, post, sign, V, NOW, assertServed } from "./fixture.mjs";
 import * as nn from "../../../src/network-notices/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { noKeyInstanceSign } from "../attestation/fixtures.mjs";
-/** @import { CopyKey } from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
 /* "this/the/your … copy|instance|plane", and "server", as DEC-149's grep reads them (`plan/draft-T34-dec149.md`). */
@@ -90,7 +89,7 @@ test("R21 (DEC-149) groupKeysPublic labels each key of the group's own Civicsmit
   for (const k of keys.copy) assert.doesNotMatch(k.label, /copy|instance|plane|server|your/i);
   noOldName(keys, "groupkeyspublic");
   /* served the same with no credential (public-read R18) */
-  assert.deepEqual(w.publicRead.publicRead("groupkeyspublic", {}).result.copy.map((/** @type {CopyKey} */ k) => k.label), [word("network-notices.group_civicsmith_key")]);
+  await assertServed(w, "groupkeyspublic", keys);
 });
 
 test("R1 R4 R21 (DEC-149) no row, refusal or answer of this module calls the group's Civicsmith this copy, this instance or the plane", async () => {

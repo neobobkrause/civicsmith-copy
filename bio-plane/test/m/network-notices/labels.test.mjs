@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPublicKey, verify } from "node:crypto";
-import { seeded, post, keyFor, sha, V, SLUG, NOW, DAY, WEEK, monday, day, iso } from "./fixture.mjs";
+import { seeded, post, keyFor, sha, V, SLUG, NOW, DAY, WEEK, monday, day, iso, assertServed } from "./fixture.mjs";
 import * as nn from "../../../src/network-notices/index.mjs";
 import { instanceStatement } from "../../../src/attestation/index.mjs";
 import { verifySshsig, noticeStatement, NS_NOTICE } from "../../../src/sshsig.mjs";
@@ -152,7 +152,7 @@ test("R10 activityMethod names the method civicsmith-working-on-activity/1 and l
   assert.deepEqual(m.method.earlier_labels, [OLD.activity]);
   assert.match(m.method.same_method, /same method/);
   /* served the same with no credential (public-read R18) */
-  assert.deepEqual(w.publicRead.publicRead("activitymethod", {}).result, m);
+  await assertServed(w, "activitymethod", m);
   /* every attestation's method is found in the answer: the earlier one by its earlier label, a new one by the version */
   await post(w, { notice: old.nid, wording: "Changed" });
   const methods = w.nn.noticesPublic({}).items.filter((i) => i.type === "attestation").map((a) => /** @type {AttestationJson} the module's own published JSON */ (a.json).activity.method);
