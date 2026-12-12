@@ -62,7 +62,7 @@ const KINDS = () => Object.entries(C);
 const ex = (c) => {
   const s = c.viaSession, ai = c.cls === "ai", cl = `class:${c.cls}`;
   /* admission's viewer of an agent, asked only where the expression asks it */
-  const aiViewer = () => callerViewer(c, { carry: false });
+  const aiViewer = () => callerViewer({ viaSession: s === true, cls: String(c.cls), viewer: c.viewer ?? null, aiCred: c.aiCred ?? null }, { carry: false });
   /* an `ai` caller's credential, read only where the expression asks it: admission admits an `ai` caller with its credential, as the
      fixture's is; a caller without one fails the test here, as reading its member would */
   const cred = () => { if (!c.aiCred) throw new Error(`an ai caller without its credential`); return c.aiCred; };

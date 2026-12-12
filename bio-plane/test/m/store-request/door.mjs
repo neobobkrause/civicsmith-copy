@@ -68,7 +68,7 @@ import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
    unstated where the provider's kind still refuses it: admission (`readerOf`, `aiCredentialPresented`, `admit`: `doAnswer`, whose answer it states with a
    `result` that is never `null`); queue (`doAnswer`, stated as answering its `DoorEnvelope` for any pending value, and `storeRefusal`, stated as taking that
    envelope with no `reply`); publication (its reader's answer, `caseReader`'s). Beside them: bias's `withBiasChecks` where
-   ratification states `WithBiasChecks`; signin-door's `AskStore`, which does not take answer-envelope's `StoreAnswer` (its `reply.body`), and its
+   ratification states `WithBiasChecks`; signin-door's
    `member`, stated a text where the door's actor is admission's possibly-none viewer; store-assembly's `read`, which answers `unknown` where its own
    `draftOnObject` states the read's answer; and instance-setup's `bootstrapOp`, stated a fingerprint where the door hands none for no token bound.
    Admission's own (ARCH #72's family, after admission's conversion): its `AiCredential` states no `grant`, the member an ask's grant carries
@@ -509,7 +509,7 @@ async function answer(world, stub, env, page) {
   /* (5) the sign-in door's three, signin-door's functions over the store */
   /** @param {string} p @param {FetchInit} [init] */
   const stored = (p, init) => doAnswer(stub.fetch(new Request(`http://do/${p}`, init)));
-  const storedHanded = unstated(stored), actorHanded = unstated(actor);
+  const storedHanded = stored, actorHanded = unstated(actor);
   if (op === "subscriptionsignin") {
     const signed = await subscriptionSignin({ env, member: actorHanded, asked: reqBody, store: storedHanded });
     return json(signed.body, signed.status);
