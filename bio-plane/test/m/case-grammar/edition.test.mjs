@@ -13,7 +13,7 @@ import { WHAT_CHANGED_HEAD, WHAT_CHANGED_ORIGINS, whatChangedText, whatChangedBl
          caseDocumentRequiresTensionSection, signedCitations, SECTIONS, attributionFrontmatterLines,
          attributionBodyLines, SENTENCES } from "../../../src/case-grammar/index.mjs";
 import { doc, tensionLines, sha, NOW, V } from "./helpers.mjs";
-/** @import { WhatChangedGiven } from "../../../src/case-grammar/edition.mjs" */
+/** @import { WhatChangedGiven } from "../../../src/case-grammar/index.mjs" */
 
 const V5 = "bio-case-document/5";
 const V7 = "bio-case-document/7";

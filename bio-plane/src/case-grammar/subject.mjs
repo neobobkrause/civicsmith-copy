@@ -6,7 +6,7 @@
  * Pure; nothing here throws. */
 
 import { isRow, objects } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
+/** @import { Row } from "./index.mjs" */
 
 /* The row of `block` naming `finding` as its `target`, or null. */
 /** @param {unknown} block @param {string} finding @returns {Row | null} */
