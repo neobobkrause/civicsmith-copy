@@ -387,8 +387,9 @@ test("R66 the 'what we did' source: the group's correspondence and moves on visi
     "an invisible action, or no viewer, contributes nothing");
   /* registered once with the real events module: its "what we did" lane names this source; a second is refused */
   assert.ok(w.a.events, "the events module is on the host");
-  const ours = w.a.events.timeline({ set: [office], viewer: M }).ours;
-  assert.deepEqual(ours.sources.map((x) => x.source), ["actions"]);
+  const timeline = w.a.events.timeline({ set: [office], viewer: M });
+  assert.ok(timeline.ok && timeline.ours, "the timeline answers its \"what we did\" lane");
+  assert.deepEqual(timeline.ours.sources.map((x) => x.source), ["actions"]);
   assert.equal(w.a.events.registerEventSource("actions", () => []).ok, false);
 });
 
