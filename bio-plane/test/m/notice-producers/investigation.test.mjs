@@ -16,6 +16,7 @@ import { fresh, reader, ofKind, sentences, texts, dayOn } from "./fixture.mjs";
 import { NOTICE_KINDS, HINT_MARK, INVESTIGATION_ITEMS_MAX } from "../../../src/notice-producers/index.mjs";
 import { WORDS } from "../ai-use/fixture.mjs";
 /** @import { NoticeItem, NoticeAnswer, NoticeProducersDeps } from "../../../src/notice-producers/index.mjs" */
+/** @import { StepAnswer } from "../../../src/steps/index.mjs" */
 /** A kind queue R1 classes. @typedef {keyof typeof NOTICE_KINDS} NoticeKind */
 
 const UTC = () => ({ time_zone: { value: "UTC" } });
@@ -57,6 +58,9 @@ function check(it, cls, kind, key) {
   assert.equal(it.class, cls);
   assert.equal(NOTICE_KINDS[kind], cls, "the class queue R1 takes for it");
 }
+/** The work a step's read names (a refusal fails here). @param {StepAnswer} r @returns {string} */
+const workOf = (r) => { if (!r.ok) assert.fail(`the step is read: ${r.detail}`); return r.work; };
+
 /** The first of a source's entries (none fails here). @template T @param {T[]} xs @returns {T} */
 const first = (xs) => { const x = xs[0]; assert.ok(x !== undefined, "an entry"); return x; };
 
@@ -81,7 +85,7 @@ test("R17 step-later-found: one FINDING per entry steps.laterFound answers, keye
     check(it, "FINDING", "step-later-found", e.key);
     assert.deepEqual(it.recipients, [bare(v)]);
     assert.equal(it.subject.id, id);
-    words(it, { what: w.s.step({ step: id, viewer: v }).work, date: day(9, "october") });
+    words(it, { what: workOf(w.s.step({ step: id, viewer: v })), date: day(9, "october") });
   }
   assert.equal(items(ANN, "step-later-found", later)[0]?.summary, "Found later: Ask the clerk for the 2025 contract file", "the step's work");
   assert.notEqual(items(ANN, "step-later-found", later)[0]?.summary, say("queue.step-later-found.summary", { what: id }), "negative control: not the step's id");
@@ -130,7 +134,8 @@ test("R17 (T45) a step whose byWhen an action's clock entry holds (steps R29) dr
     "control: no holder, each past date is its step's own item");
   const x = make();
   assert.deepEqual(x.w.s.registerDueHolder("action-clocks", (/** @type {{step?: unknown}} */ { step }) => (step === x.held ? { entry: { clock: "CLK-1" } } : null)), { ok: true, module: "action-clocks" });
-  assert.deepEqual(x.w.s.step({ step: x.held, viewer: ANN }).by_when_held, { module: "action-clocks", entry: { clock: "CLK-1" } });
+  const heldStep = x.w.s.step({ step: x.held, viewer: ANN });
+  assert.deepEqual(heldStep.ok ? heldStep.by_when_held : heldStep, { module: "action-clocks", entry: { clock: "CLK-1" } });
   const due = x.items(ANN, "step-date-due", at);
   assert.deepEqual(due.map((i) => i.subject.id), [x.own], "the held step draws none; the unheld one keeps its own");
   assert.ok(!texts(x.items(ANN, "step-date-due", at)).includes("held"), "nothing of the held step");
@@ -152,7 +157,7 @@ test("R17 step-cost-shared and step-cost-message: FINDINGs from steps.costShares
     const [it] = items(v, "step-cost-shared", at);
     check(it, "FINDING", "step-cost-shared", key);
     assert.deepEqual(it.subject.projects?.map((p) => p.name), ["Project One", "Project Two"]);
-    words(it, { step: w.s.step({ step: id, viewer: v }).work, totals: "40 USD", projects: "Project One, Project Two" });
+    words(it, { step: workOf(w.s.step({ step: id, viewer: v })), totals: "40 USD", projects: "Project One, Project Two" });
   }
   assert.deepEqual(items(DAN, "step-cost-shared", at), [], "not an owner of either");
   const r = w.s.costMessage({ step: id, text: "Shall we split it?", by: ANN });
@@ -161,7 +166,7 @@ test("R17 step-cost-shared and step-cost-message: FINDINGs from steps.costShares
   check(m, "FINDING", "step-cost-message", String(r.message));
   assert.match(m.detail, /Shall we split it\?/);
   assert.match(m.detail, /ann-h/);
-  words(m, { step: w.s.step({ step: id, viewer: BOB }).work, member: "ann-h", text: "Shall we split it?" });
+  words(m, { step: workOf(w.s.step({ step: id, viewer: BOB })), member: "ann-h", text: "Shall we split it?" });
   assert.deepEqual(items(ANN, "step-cost-message", at), [], "not relayed to its writer");
   w.draw(Q, PH);
   assert.deepEqual(items(ANN, "step-cost-shared", at), [], "a hidden sharing project: nothing about the step");
@@ -207,7 +212,7 @@ test("R17 project-quiet: one FINDING per quiet spell from investigation.quietPro
   w.end(w.step());
   w.gapsOf.set(IP1, [{ key: "intent::g1", basis: { says: "the vote record is to be requested" } }]);
   w.progress.set(IP1, { ok: true, project: IP1, objective: "Know whether the award was proper", computable: true,
-                        condition: { progression: "PRG-1" }, satisfied: false, matched: 2, meeting: 1, short: [], undetermined: [] });
+                        condition: { progression: "PRG-1", required: { grade: "B" }, satisfied: { share: 100 } }, satisfied: false, matched: 2, meeting: 1, short: [], undetermined: [] });
   const key = first(w.inv.quietPrompts({ viewer: IANN, at }).prompts).key;
   for (const v of [IANN, IBOB]) {
     const [it] = items(v, "project-quiet", at);
@@ -422,7 +427,8 @@ test("R19 a member with 1,001 open dated steps has facts.step_due truncated (ste
   duties(w.st);
   const ids = many(w, 1001);
   const facts = () => reader(fresh(w.host, { membership: w.membership, view: UTC, steps: w.s })).read("ann", { now: Date.parse(at) });
-  assert.equal(w.s.stepsDue({ viewer: ANN, at }).truncated, true, "steps R12: its read reached past its 1,000");
+  const stepsRead = w.s.stepsDue({ viewer: ANN, at });
+  assert.equal("truncated" in stepsRead && stepsRead.truncated, true, "steps R12: its read reached past its 1,000");
   const r = facts();
   assert.deepEqual(r.facts.step_due, { bound: INVESTIGATION_ITEMS_MAX, truncated: true }, "the steps producer's bound reached, stated");
   assert.deepEqual([...ofKind(r, "step-date-due"), ...ofKind(r, "step-reminder")], [], "the items drawn are unchanged: none is past its date");
