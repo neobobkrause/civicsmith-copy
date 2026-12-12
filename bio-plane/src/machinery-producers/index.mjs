@@ -44,7 +44,7 @@ import { networkNoticesOf } from "../network-notices/index.mjs";
 /** @import { GovernorContext, GovernorRow } from "../host-governor/index.mjs" */
 /** @import { Storage as ProvenanceStorage, Home, RegisteredRow } from "../provenance/index.mjs" */
 /** @import { CaptureRequestsHost, RequestView, Attributed } from "../capture-requests/index.mjs" */
-/** @import { MonitoringHost, ArchiveEligibleRead, MonitoringRead, Fields } from "../monitoring/index.mjs" */
+/** @import { ArchiveEligibleRead, MonitoringRead, Fields } from "../monitoring/index.mjs" */
 /** @import { LinkSweepHost } from "../link-sweep/index.mjs" */
 /** @import { ActionsHost, ActionsView } from "../actions/index.mjs" */
 /** @import { NoticesHost, MemberNotices, MemberNotice, MemberAttestation, NoticeRefusal, RequiredRefusal } from "../network-notices/index.mjs" */
@@ -53,10 +53,12 @@ import { networkNoticesOf } from "../network-notices/index.mjs";
 
 /**
  * The Durable Object's state `machineryProducersOf` is handed: the state each provider this module reaches through its
- * factory on the same state takes (record-core, membership, host-governor, provenance, capture-requests, monitoring,
- * link-sweep, actions, network-notices), whose storage holds the SQL handle this module's statements run on.
+ * factory on the same state takes (record-core, membership, host-governor, provenance, capture-requests, link-sweep,
+ * actions, network-notices), whose storage holds the SQL handle this module's statements run on. monitoring's host is
+ * left out: the checker cannot represent it since monitoring's pull request 2482, so the state is handed to
+ * `monitoringOf` unstated (`unstated`, below) until monitoring's correction.
  * @typedef {RecordContext & StoreContext & GovernorContext & {readonly storage: ProvenanceStorage} & CaptureRequestsHost
- *           & MonitoringHost & LinkSweepHost & ActionsHost & NoticesHost
+ *           & LinkSweepHost & ActionsHost & NoticesHost
  *           & {readonly storage: MachineryProducersStorage}} MachineryProducersHost
  */
 /** The storage this module's statements run on: its SQL handle, as record-core states one.
@@ -441,6 +443,12 @@ function waitInWords(ms) {
   return s === 0 ? minutes : `${minutes} and ${seconds}`;
 }
 
+/* The state handed on to monitoring as it is, its kind left unstated (ARCH, "A hand-on the checker cannot represent stays
+   unstated"): monitoring's `MonitoringHost` is a kind the type checker cannot represent since monitoring's pull request
+   2482, so this module's stated host leaves it out. It waits on monitoring's correction. */
+/** @param v */
+const unstated = (v) => v;
+
 export class MachineryProducers {
   /** @type {MachineryProducersHost} */
   #host;
@@ -483,7 +491,7 @@ export class MachineryProducers {
   /** @returns {CaptureRequestsDep} */
   get #captureRequests() { const d = this.#deps; if (d.captureRequests === undefined) d.captureRequests = captureRequestsOf(this.#host); return d.captureRequests; }
   /** @returns {MonitoringDep} */
-  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(this.#host); return d.monitoring; }
+  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(unstated(this.#host)); return d.monitoring; }
   /** @returns {ActionsDep} */
   get #actions() { const d = this.#deps; if (d.actions === undefined) d.actions = actionsOf(this.#host); return d.actions; }
   /** @returns {NetworkNoticesDep} */
