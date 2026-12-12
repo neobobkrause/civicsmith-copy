@@ -22,7 +22,9 @@ test("R24, R18, K155, N131: the capture and extraction connections creates carry
   assert.throws(() => captureOf(host, { env: {} }), /`env`.*R58/);
   assert.equal(captureOf(host, { env }), k.capture, "the same env reaches the first instance");
   assert.equal(captureOf(host).env, env);
-  assert.equal(captureOf(host).governor.env, env, "host-governor is created from capture with the same env");
+  const g = captureOf(host).governor;
+  assert.ok(g && "env" in g);
+  assert.equal(g.env, env, "host-governor is created from capture with the same env");
   /* What a rendered acquire asks first is capture's env for a renderer binding (RENDER_NO_RENDERER is its absence);
      the rendered acquire itself is driven through the plane by browser-render and rendered-capture. */
   assert.equal(captureOf(host).env.RENDERER, renderer);
@@ -37,7 +39,8 @@ test("R24, R18, K155, N131: the capture and extraction connections creates carry
 test("R24, K155: with no env, the modules connections creates are created with none, and a module passed in is used as given", () => {
   const host = { storage: storage() };
   const capture = { env: { MINE: true }, resolveLinks: () => ({ links: [] }) };
-  const k = connectionsOf(host, { capture });
+  /* The test's stand-in capture, not a Capture: capture's kind refuses it, and connections uses it as given. */
+  const k = connectionsOf(host, { capture: /** @type {any} */ (capture) });
   assert.equal(k.capture, capture);
   const bare = connectionsOf({ storage: storage() });
   assert.deepEqual(/** @type {any} */ (bare.capture).env, {});

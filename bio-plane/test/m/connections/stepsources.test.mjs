@@ -52,7 +52,9 @@ test("R68: a member attaches a passage of a held capture to a declared member_of
   assert.equal(s.at, w.clock.now);
   assert.equal(w.count("step_sources"), 1);
   assert.deepEqual(w.entities.readRelation({ relationId: rel }), before, "the relation stays declared, unchanged, with no grade");
-  assert.equal("grade" in w.entities.readRelation({ relationId: rel }).relation, false);
+  const read = w.entities.readRelation({ relationId: rel });
+  assert.ok(read.ok && read.relation);
+  assert.equal("grade" in read.relation, false);
   /* The same (relation, capture, extent) again, the extent spelled another way that reads the same: nothing written. */
   const again = attach(w, { relation: rel, captureSha: d1.toUpperCase(), extent: JSON.stringify({ kind: "pdf-page", page: 3, rect: null }),
                             basis: "said twice" });
@@ -157,7 +159,8 @@ test("R69: neighbours answers, for an entity at either end, each standing source
     assert.equal(r.refused, undefined, JSON.stringify(r).slice(0, 300));
     assert.deepEqual(r.items.map((i) => i.id), [s1.id, s2.id].sort());
     for (const i of r.items) {
-      assert.deepEqual(defaultRegistry.checkConnection(i).errors ?? [], [], JSON.stringify(defaultRegistry.checkConnection(i)));
+      const checked = defaultRegistry.checkConnection(i);
+      assert.deepEqual(("errors" in checked ? checked.errors : undefined) ?? [], [], JSON.stringify(defaultRegistry.checkConnection(i)));
       assert.equal(i.from, E); assert.equal(i.to, F);
       assert.equal(i.kind, "step_source"); assert.equal(i.owner, "connections");
       assert.equal(i.evidence[0].relation, rel);
@@ -237,6 +240,7 @@ test("R69: the owner-conformance battery passes over this module's fixture for s
                                neighbours: (a) => w.k.neighbours(a), fixture, declares: STEP_SOURCE_DECLARES });
   assert.deepEqual(r.failures, [], JSON.stringify(r.failures));
   assert.equal(r.ok, true);
+  assert.ok("inapplicable" in r);
   assert.deepEqual(r.inapplicable.map((x) => x.check), ["at"]);
   /* Control: undeclared, the date rule cannot be shown and fails by name. */
   const bare = ownerConformance({ owner: "connections", kinds: STEP_SOURCE_KINDS.map((x) => ({ ...x })),

@@ -2,7 +2,7 @@
    C-74). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE } from "./fixture.mjs";
+import { world, V, MACHINE, readOf, graded, refused } from "./fixture.mjs";
 import { CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, PORTION_GRADES_MAX } from "../../../src/connections/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
@@ -32,27 +32,27 @@ function pair(w, { gA = "A", gB = "A", pagesA = [2], refA = "Ord. 1", extra = []
 test("R4: by entity or by capture, else NO_KEY; ordered by grade; bounded with truncated measured by reading one more", () => {
   const w = world();
   const { a } = pair(w);
-  assert.equal(w.k.read({}).reason, "NO_KEY");
-  const byE = w.k.read({ entityId: E, viewer: V("x") });
-  const byC = w.k.read({ captureSha: a, viewer: V("x") });
+  assert.equal(refused(w.k.read({})).reason, "NO_KEY");
+  const byE = readOf(w.k.read({ entityId: E, viewer: V("x") }));
+  const byC = readOf(w.k.read({ captureSha: a, viewer: V("x") }));
   assert.equal(byE.count, 1); assert.equal(byC.count, 1);
   assert.equal(byE.limit, 500); assert.equal(byE.truncated, false);
   const [c] = w.doc("INFO-2026-0003-c", ["gamma"]);
   w.resolve(c, "INFO-2026-0003-c", "x", E, "C");
   w.k.derive({ entityId: E });
-  const all = w.k.read({ entityId: E, viewer: V("x") });
+  const all = readOf(w.k.read({ entityId: E, viewer: V("x") }));
   assert.deepEqual(all.connections.map((r) => r.grade), [...all.connections.map((r) => r.grade)].sort());
-  const one = w.k.read({ entityId: E, limit: 1, viewer: V("x") });
+  const one = readOf(w.k.read({ entityId: E, limit: 1, viewer: V("x") }));
   assert.equal(one.count, 1); assert.equal(one.truncated, true);
-  assert.equal(w.k.read({ entityId: E, limit: 99999, viewer: V("x") }).limit, 5000);
+  assert.equal(readOf(w.k.read({ entityId: E, limit: 99999, viewer: V("x") })).limit, 5000);
 });
 
 test("R4: on_point names each end's standing member choice, only where one stands", () => {
   const w = world();
   const { a, b } = pair(w);
-  assert.equal(w.k.read({ entityId: E, viewer: V("x") }).connections[0].on_point, undefined);
+  assert.equal(readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0].on_point, undefined);
   assert.equal(w.k.choose({ capture: a, other: b, entity: E, ref: "Ord. 1", author: "alice", viewer: V("alice") }).ok, true);
-  const op = w.k.read({ entityId: E, viewer: V("x") }).connections[0].on_point;
+  const op = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0].on_point;
   const side = a < b ? "a" : "b";
   assert.equal(op[side].ref, "Ord. 1"); assert.equal(op[side].chosen_by, "alice"); assert.equal(op[side].lapsed, false);
   assert.equal(op[side === "a" ? "b" : "a"], null);
@@ -61,53 +61,55 @@ test("R4: on_point names each end's standing member choice, only where one stand
 test("R5: with an entity the answer carries the registered provider's derivation statement, else the missing cause", () => {
   const w = world();
   pair(w);
-  const none = w.k.read({ entityId: E, viewer: V("x") }).derivation;
+  const none = readOf(w.k.read({ entityId: E, viewer: V("x") })).derivation;
   assert.equal(none.recorded, false); assert.equal(none.cause, "NO_PROVIDER");
-  assert.equal(w.k.read({ captureSha: "0".repeat(64), viewer: V("x") }).derivation, undefined, "the capture arm spans entities");
+  assert.equal(readOf(w.k.read({ captureSha: "0".repeat(64), viewer: V("x") })).derivation, undefined, "the capture arm spans entities");
   assert.equal(w.k.registerDerivationProvider("observation-log", (id) => ({ recorded: true, entity: id, state: "PRESENT" })).ok, true);
   assert.equal(w.k.registerDerivationProvider("other", () => null).reason, "PROVIDER_DECLARED");
-  assert.deepEqual(w.k.read({ entityId: E, viewer: V("x") }).derivation, { recorded: true, entity: E, state: "PRESENT" });
+  assert.deepEqual(readOf(w.k.read({ entityId: E, viewer: V("x") })).derivation, { recorded: true, entity: E, state: "PRESENT" });
 });
 
 test("R6: selection states the method and tie-break, or that the row predates the rule; names a standing choice; states a lapse on every arm", () => {
   const w = world();
   const { a, b } = pair(w, { pagesA: [2, 5] });
-  let sel = w.k.read({ entityId: E, viewer: V("x") }).connections[0].determining_pair.selection;
+  let sel = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0].determining_pair.selection;
   assert.equal(sel.method, "strongest-graded"); assert.equal(sel.tie_break, "first-reference-by-sort");
   assert.equal(sel.says, NOBODY(RULE_LEAD));
   w.st.sql.exec(`UPDATE connections SET pair_rule = NULL`);
-  sel = w.k.read({ entityId: E, viewer: V("x") }).connections[0].determining_pair.selection;
+  sel = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0].determining_pair.selection;
   assert.equal(sel.tie_break, null); assert.equal(sel.says, NOBODY(UNRECORDED_LEAD));
   w.k.derive({ entityId: E });
   const occ = w.rows(`SELECT occurrence FROM reading_refs WHERE capture_sha=? ORDER BY seq`, a)[1].occurrence;
   w.k.choose({ capture: a, other: b, entity: E, ref: "Ord. 1", occurrence: occ, author: "alice", viewer: V("alice") });
-  sel = w.k.read({ entityId: E, viewer: V("x") }).connections[0].determining_pair.selection;
+  sel = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0].determining_pair.selection;
   assert.notEqual(sel.says, NOBODY(RULE_LEAD));
   assert.ok(sel.says.includes(localize("connections.end_member_chose_mention", "on end {side} a member ({chosen_by}) chose {ref}{ref_2} as the mention on point", { side: a < b ? "a" : "b", chosen_by: "alice", ref: "Ord. 1", ref_2: " (read at page 6)" })));
   assert.equal(sel.chosen, false, "chosen is about the machine's pair");
   /* The reading drops page 6: the choice lapses, stated on id=, sha256= and content= alike. */
   w.st.sql.exec(`DELETE FROM reading_refs WHERE capture_sha=? AND seq=1`, a);
-  const byE = w.k.read({ entityId: E, viewer: V("x") }).connections[0];
-  const byC = w.k.read({ captureSha: a, viewer: V("x") }).connections[0];
+  const byE = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections[0];
+  const byC = readOf(w.k.read({ captureSha: a, viewer: V("x") })).connections[0];
   const side = a < b ? "a" : "b";
   for (const c of [byE, byC]) {
-    assert.equal(c.on_point[side].lapsed, true); assert.equal(c.on_point[side].why, localize("connections.why.member_chose_mention", "a member chose this mention as on point, and this document no longer carries it {value}for this subject, so the choice cannot answer and the machine's selection is read as unchosen", { value: "at that place " }));
+    assert.equal(c.on_point?.[side]?.lapsed, true); assert.equal(c.on_point?.[side]?.why, localize("connections.why.member_chose_mention", "a member chose this mention as on point, and this document no longer carries it {value}for this subject, so the choice cannot answer and the machine's selection is read as unchosen", { value: "at that place " }));
     assert.match(c.determining_pair.selection.says, /LAPSED/);
   }
   const cid = w.mint(A, a, { kind: "pdf-page", page: 2 });
-  const pg = w.k.read({ contentId: cid, viewer: V("x") });
+  const pg = graded(w.k.read({ contentId: cid, viewer: V("x") }));
   const entry = [...pg.reaching, ...pg.undetermined, ...pg.outside][0];
-  assert.equal(entry.on_point.lapsed, true);
+  const entryOp = entry.on_point;
+  assert.ok(entryOp && "lapsed" in entryOp);
+  assert.equal(entryOp.lapsed, true);
 });
 
 test("R7: an unknown content row is CONNECTION_PAIR_NO_CONTENT (C-49.3); a document extent is reached by every connection, and says so", () => {
   const w = world();
   const { a } = pair(w);
-  const r = w.k.portionGrade({ contentId: "f".repeat(64), viewer: V("x") });
+  const r = refused(w.k.portionGrade({ contentId: "f".repeat(64), viewer: V("x") }));
   assert.equal(r.code, "CONNECTION_PAIR_NO_CONTENT"); assert.equal(r.check, "C-49.3");
   assert.equal(r.translation, CONNECTION_PAIR_CHECKS.CONNECTION_PAIR_NO_CONTENT.translation);
   const doc = w.mint(A, a, { kind: "document" });
-  const g = w.k.portionGrade({ contentId: doc, viewer: V("x") });
+  const g = graded(w.k.portionGrade({ contentId: doc, viewer: V("x") }));
   assert.equal(g.reaching.length, 1); assert.equal(g.reaching[0].why, localize("connections.index.whole_document_citation", "this citation is of the whole document, so every connection the document has is inside it"));
   assert.equal(g.connection_grade, "A");
 });
@@ -117,25 +119,25 @@ test("R8, R35: a part — no pair undetermined; unplaced C-49.2; outside C-49.1;
   const { a, b } = pair(w, { pagesA: [2] });
   const inside = w.mint(A, a, { kind: "pdf-page", page: 2 });
   const out = w.mint(A, a, { kind: "pdf-page", page: 7 });
-  assert.equal(w.k.portionGrade({ contentId: inside, viewer: V("x") }).reaching.length, 1);
-  const o = w.k.portionGrade({ contentId: out, viewer: V("x") });
+  assert.equal(graded(w.k.portionGrade({ contentId: inside, viewer: V("x") })).reaching.length, 1);
+  const o = graded(w.k.portionGrade({ contentId: out, viewer: V("x") }));
   assert.equal(o.outside[0].code, "CONNECTION_PAIR_OUTSIDE_EXTENT"); assert.equal(o.outside[0].check, "C-49.1");
   /* B's end is unplaced: a part of B is C-49.2. */
   const bPart = w.mint(B, b, { kind: "pdf-page", page: 0 });
-  const u = w.k.portionGrade({ contentId: bPart, viewer: V("x") });
+  const u = graded(w.k.portionGrade({ contentId: bPart, viewer: V("x") }));
   assert.equal(u.undetermined[0].code, "CONNECTION_PAIR_UNPLACED"); assert.equal(u.undetermined[0].check, "C-49.2");
   /* A second mention of the subject read on page 7: page 7's outside verdict is C-49.4, naming it. */
   w.resolve(a, A, "Ordinance One", E, "C"); w.read(a, A, "Ordinance One", [7]);
-  const m = w.k.portionGrade({ contentId: out, viewer: V("x") }).undetermined[0];
+  const m = graded(w.k.portionGrade({ contentId: out, viewer: V("x") })).undetermined[0];
   assert.equal(m.code, "CONNECTION_PAIR_MENTION_UNCHOSEN"); assert.equal(m.check, "C-49.4");
   assert.deepEqual(m.mentions.map((x) => x.ref), ["Ordinance One"]);
   /* A tie: an equal-grade mention elsewhere unsettles the pair's reach (C-49.4). */
   w.resolve(a, A, "Ord. 1a", E, "A"); w.read(a, A, "Ord. 1a", [9]);
-  const t = w.k.portionGrade({ contentId: inside, viewer: V("x") }).undetermined.find((x) => x.code === "CONNECTION_PAIR_MENTION_UNCHOSEN");
+  const t = graded(w.k.portionGrade({ contentId: inside, viewer: V("x") })).undetermined.find((x) => x.code === "CONNECTION_PAIR_MENTION_UNCHOSEN");
   assert.ok(t && t.mentions.some((x) => x.ref === "Ord. 1a"));
   /* No pair recorded: undetermined, CONNECTION_PAIR_NO_PAIR. */
   w.st.sql.exec(`UPDATE connections SET a_ref=NULL, b_ref=NULL`);
-  assert.equal(w.k.portionGrade({ contentId: inside, viewer: V("x") }).undetermined[0].code, "CONNECTION_PAIR_NO_PAIR");
+  assert.equal(graded(w.k.portionGrade({ contentId: inside, viewer: V("x") })).undetermined[0].code, "CONNECTION_PAIR_NO_PAIR");
   for (const code of ["CONNECTION_PAIR_OUTSIDE_EXTENT", "CONNECTION_PAIR_UNPLACED", "CONNECTION_PAIR_MENTION_UNCHOSEN"])
     assert.ok(CONNECTION_PAIR_CHECKS[code].translation);
 });
@@ -151,7 +153,7 @@ test("R8: more than 5,000 mentions are not all read, and the unread are treated 
   w.st.sql.exec(`INSERT INTO reading_refs (capture_sha, bundle_id, ref, pos_kind, pos, pos_ref, occurrence, seq)
                  SELECT capture_sha, bundle_id, ref, 'pdf-page', '{"page":20}', 'page 21', 'pdf-page:{"page":20}', 0
                    FROM resolutions WHERE capture_sha=? AND ref LIKE 'm%'`, a);
-  const g = w.k.portionGrade({ contentId: out, viewer: V("x") });
+  const g = graded(w.k.portionGrade({ contentId: out, viewer: V("x") }));
   assert.equal(g.undetermined[0].code, "CONNECTION_PAIR_MENTION_UNCHOSEN");
   assert.ok(g.undetermined[0].why.includes(localize("connections.pair.not_every_mention_read", "not every mention of the subject in this document was read, and one may be inside it")));
 });
@@ -160,41 +162,43 @@ test("R9: a standing choice on the cited end answers instead; its grade is the w
   const w = world();
   const { a, b } = pair(w, { gA: "A", pagesA: [2], extra: [{ ref: "Ord. One", grade: "C", pages: [7] }] });
   const p7 = w.mint(A, a, { kind: "pdf-page", page: 7 });
-  assert.equal(w.k.portionGrade({ contentId: p7, viewer: V("x") }).undetermined[0].code, "CONNECTION_PAIR_MENTION_UNCHOSEN");
+  assert.equal(graded(w.k.portionGrade({ contentId: p7, viewer: V("x") })).undetermined[0].code, "CONNECTION_PAIR_MENTION_UNCHOSEN");
   w.k.choose({ capture: a, other: b, entity: E, ref: "Ord. One", author: "alice", viewer: V("alice") });
-  const g = w.k.portionGrade({ contentId: p7, viewer: V("x") });
+  const g = graded(w.k.portionGrade({ contentId: p7, viewer: V("x") }));
   assert.equal(g.reaching.length, 1);
   assert.equal(g.reaching[0].grade, "C", "the chosen mention's C, weaker than the other end's A");
   assert.equal(g.reaching[0].on_point.ref, "Ord. One");
   const p2 = w.mint(A, a, { kind: "pdf-page", page: 2 });
-  assert.equal(w.k.portionGrade({ contentId: p2, viewer: V("x") }).outside.length, 1, "the chosen mention is outside page 3: a definite outside");
+  assert.equal(graded(w.k.portionGrade({ contentId: p2, viewer: V("x") })).outside.length, 1, "the chosen mention is outside page 3: a definite outside");
   /* A choice made before occurrences were recorded, whose reference is now read at several places, has lapsed. */
   w.st.sql.exec(`UPDATE connection_pair_choices SET occurrence = NULL`);
   w.read(a, A, "Ord. One", [7, 8]);
-  const l = w.k.portionGrade({ contentId: p7, viewer: V("x") });
+  const l = graded(w.k.portionGrade({ contentId: p7, viewer: V("x") }));
   const e = [...l.reaching, ...l.undetermined, ...l.outside][0];
-  assert.equal(e.on_point.lapsed, true); assert.equal(e.on_point.ambiguous, true);
-  assert.deepEqual(e.on_point.occurrences.map((x) => x.position.ref), ["page 8", "page 9"]);
+  const eOp = e.on_point;
+  assert.ok(eOp && "lapsed" in eOp);
+  assert.equal(eOp.lapsed, true); assert.equal(eOp.ambiguous, true);
+  assert.deepEqual(eOp.occurrences?.map((x) => x.position?.ref), ["page 8", "page 9"]);
 });
 
 test("R10, R11: connection_grade is the strongest reaching grade else null; the why tells apart none, unchosen, unplaced and all outside", () => {
   const w = world();
   w.entity(E);
   const [solo] = w.doc("INFO-2026-0009-s", ["solo"]);
-  const none = w.k.portionGrade({ contentId: w.mint("INFO-2026-0009-s", solo, { kind: "pdf-page", page: 1 }), viewer: V("x") });
+  const none = graded(w.k.portionGrade({ contentId: w.mint("INFO-2026-0009-s", solo, { kind: "pdf-page", page: 1 }), viewer: V("x") }));
   assert.equal(none.connection_grade, null); assert.equal(none.established, false); assert.equal(none.needs_confirmation, false);
   assert.equal(none.why, localize("connections.document_end_connection", "this document is an end of no connection, so there is nothing for {ref} to earn from", { ref: none.why.match(/nothing for (.+) to earn from$/)[1] }));
   const { a, b } = pair(w, { pagesA: [2] });
-  const p2 = w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 2 }), viewer: V("x") });
+  const p2 = graded(w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 2 }), viewer: V("x") }));
   assert.equal(p2.connection_grade, "A"); assert.equal(p2.established, true); assert.equal(p2.needs_confirmation, false);
   assert.deepEqual(Object.keys(p2.counts), ["connections", "reaching", "undetermined", "outside"]);
   for (const k of ["limit", "truncated", "stale"]) assert.ok(k in p2, k);
-  const out = w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 5 }), viewer: V("x") });
+  const out = graded(w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 5 }), viewer: V("x") }));
   assert.equal(out.connection_grade, null); assert.ok(out.why.includes(localize("connections.index.connection_established_reach_all", "all {outside} of this document's connections were established by references read outside {ref}, so none of them reaches this citation", { outside: out.counts.outside, ref: out.why.match(/read outside (.+), so none/)[1] })));
-  const unp = w.k.portionGrade({ contentId: w.mint(B, b, { kind: "pdf-page", page: 0 }), viewer: V("x") });
+  const unp = graded(w.k.portionGrade({ contentId: w.mint(B, b, { kind: "pdf-page", page: 0 }), viewer: V("x") }));
   assert.equal(unp.why, localize("connections.index.connection_established_reach_cannot", "no connection is established to reach {ref}: {undetermined} cannot be placed (the record does not hold where the determining reference was read) and {outside} were established elsewhere in this document. UNDETERMINED is the answer and it is not the same as none — reading this document with positions is what would settle it", { ref: unp.why.match(/to reach (.+?):/)[1], undetermined: String(unp.counts.undetermined), outside: String(unp.counts.outside) }));
   w.resolve(a, A, "Other", E, "C"); w.read(a, A, "Other", [5]);
-  const unch = w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 5 }), viewer: V("x") });
+  const unch = graded(w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 5 }), viewer: V("x") }));
   const unchosenN = unch.undetermined.filter((u) => u.code === "CONNECTION_PAIR_MENTION_UNCHOSEN").length;
   const REF = unch.why.match(/to reach (.+?):/)[1];
   assert.equal(unch.why, localize("connections.index.connection_established_reach", "no connection is established to reach {ref}: {unchosen_n} rest on a pair that is this document's strongest-graded mention of the subject while another mention bears on {ref_2}, and nobody has chosen which mention is on point{undetermined}; {outside} were established elsewhere in this document. UNDETERMINED is the answer and it is not the same as none", { ref: REF, unchosen_n: String(unchosenN), ref_2: REF, undetermined: unch.undetermined.length > unchosenN ? localize("connections.index.cannot_be_placed", "; {count} cannot be placed", { count: String(unch.undetermined.length - unchosenN) }) : "", outside: String(unch.outside.length) }));
@@ -214,11 +218,11 @@ test("R12: every bundle id in a portion's answer is withheld from a viewer who m
   w.resolve(a, A, "r", E, "A"); w.resolve(h, "INFO-2026-0050-h", "r", E, "A");
   w.k.derive({ entityId: E });
   const cid = w.mint(A, a, { kind: "document" });
-  const bob = w.k.portionGrade({ contentId: cid, viewer: V("bob") });
+  const bob = graded(w.k.portionGrade({ contentId: cid, viewer: V("bob") }));
   assert.equal(bob.reaching[0].other_bundle_id, null);
-  assert.equal(w.k.portionGrade({ contentId: cid, viewer: MACHINE }).reaching[0].other_bundle_id, "INFO-2026-0050-h");
+  assert.equal(graded(w.k.portionGrade({ contentId: cid, viewer: MACHINE })).reaching[0].other_bundle_id, "INFO-2026-0050-h");
   const cp = w.mint("INFO-2026-0050-h", h, { kind: "document" });
-  assert.equal(w.k.portionGrade({ contentId: cp, viewer: V("bob") }).bundle_id, null);
+  assert.equal(graded(w.k.portionGrade({ contentId: cp, viewer: V("bob") })).bundle_id, null);
 });
 
 test("R13: portionGrades answers R10's grade for at most 200 rows in one read, narrowed to one subject when asked", () => {
@@ -229,7 +233,7 @@ test("R13: portionGrades answers R10's grade for at most 200 rows in one read, n
   const g = w.k.portionGrades([...ids, "e".repeat(64)], V("x"));
   assert.deepEqual(Object.keys(g).sort(), [...ids].sort(), "an id this record does not hold is absent");
   for (const id of ids) {
-    const one = w.k.portionGrade({ contentId: id, viewer: V("x") });
+    const one = graded(w.k.portionGrade({ contentId: id, viewer: V("x") }));
     assert.equal(g[id].grade, one.connection_grade);
     assert.equal(g[id].why, one.why);
     assert.deepEqual(g[id].counts, one.counts);
@@ -329,24 +333,24 @@ test("R33: the connection (the evidence) stays visible; a hidden end's bundle id
   const { a, b } = pair(w);
   w.k.choose({ capture: b, other: a, entity: E, ref: "Ord. 1", author: "alice", viewer: V("alice") });
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, B);
-  const r = w.k.read({ entityId: E, viewer: V("bob") }).connections[0];
+  const r = readOf(w.k.read({ entityId: E, viewer: V("bob") })).connections[0];
   const hid = b < a ? "a" : "b";
   assert.equal(r[`${hid}_bundle_id`], null);
   assert.equal(r.grade, "A", "the connection itself stays visible");
   assert.equal(r.on_point, undefined, "the choice on the hidden end is withheld");
   assert.doesNotMatch(r.determining_pair.selection.says, /alice/);
-  const m = w.k.read({ entityId: E, viewer: MACHINE }).connections[0];
+  const m = readOf(w.k.read({ entityId: E, viewer: MACHINE })).connections[0];
   assert.equal(m[`${hid}_bundle_id`], B); assert.equal(m.on_point[hid].chosen_by, "alice");
 });
 
 test("R51: one module registers the derivation provider, called with the entity and {hasArtifact, enteredAt}; a second is PROVIDER_DECLARED; none is NO_PROVIDER, a throw PROVIDER_FAILED", () => {
   const w = world();
   pair(w);
-  assert.equal(w.k.read({ entityId: E, viewer: V("x") }).derivation.cause, "NO_PROVIDER");
+  assert.equal(readOf(w.k.read({ entityId: E, viewer: V("x") })).derivation.cause, "NO_PROVIDER");
   const calls = [];
   assert.equal(w.k.registerDerivationProvider("observation-log", (id, o) => { calls.push([id, o]); throw new Error("boom"); }).ok, true);
   assert.equal(w.k.registerDerivationProvider("another", () => ({})).reason, "PROVIDER_DECLARED");
-  const d = w.k.read({ entityId: E, viewer: V("x") }).derivation;
+  const d = readOf(w.k.read({ entityId: E, viewer: V("x") })).derivation;
   assert.equal(d.recorded, false); assert.equal(d.cause, "PROVIDER_FAILED");
   assert.equal(calls[0][0], E); assert.equal(calls[0][1].hasArtifact, true); assert.equal(calls[0][1].enteredAt, w.clock.now);
   w.k.derivationStatement("ENT-2026-0404");
@@ -362,10 +366,14 @@ test("R52: portionAxes — a reaching grade as a value, otherwise undetermined a
   const ax = w.k.portionAxes([inside, out, unp], { entityId: E });
   assert.deepEqual({ ...ax[inside], why: 0 }, { determined: true, grain: "portion", mode: "value", grade: "A", established: true, why: 0 });
   assert.equal(ax[out].determined, false); assert.equal(ax[out].grade, null);
-  assert.equal(ax[out].undetermined_because, "CONNECTION_OUTSIDE_PORTION");
-  assert.equal(ax[unp].undetermined_because, "CONNECTION_PORTION_UNDETERMINED");
-  for (const id of [out, unp]) { assert.ok(ax[id].empty_level); assert.ok(ax[id].why); assert.equal(ax[id].grain, "portion"); }
+  const axOut = ax[out], axUnp = ax[unp];
+  assert.ok(axOut && !axOut.determined && axUnp && !axUnp.determined);
+  assert.equal(axOut.undetermined_because, "CONNECTION_OUTSIDE_PORTION");
+  assert.equal(axUnp.undetermined_because, "CONNECTION_PORTION_UNDETERMINED");
+  for (const id of [out, unp]) { const axId = ax[id]; assert.ok(axId && !axId.determined); assert.ok(axId.empty_level); assert.ok(ax[id].why); assert.equal(ax[id].grain, "portion"); }
   const other = w.k.portionAxes([inside], { entityId: "ENT-2026-0404" });
-  assert.equal(other[inside].undetermined_because, "NO_CONNECTION");
+  const otherAx = other[inside];
+  assert.ok(otherAx && !otherAx.determined);
+  assert.equal(otherAx.undetermined_because, "NO_CONNECTION");
   assert.equal(JSON.stringify(ax).includes(A) || JSON.stringify(ax).includes(B), false, "no bundle id is named");
 });
