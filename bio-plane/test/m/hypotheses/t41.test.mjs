@@ -131,7 +131,7 @@ test("R16 hypothesisPropose's refusals in order, each writing nothing: NO_SUCH_B
 test("R17 hypothesisTakeUp, a member's act (record-grammar R52): holds the proposal by R1 as hers, as proposed, edited or her own instead, noting it came from the system; the acceptance record is kept", () => {
   const w = setup();
   for (const form of ACCEPTANCE_FORMS) {
-    const p = w.h.hypothesisPropose(PROPOSAL).proposal;
+    const p = okOf(w.h.hypothesisPropose(PROPOSAL)).proposal;
     const words = form === "as_proposed" ? undefined : `In my words (${form}).`;
     const r = w.h.hypothesisTakeUp({ proposal: p, form, statement: words, by: ANN });
     assert.equal(r.ok, true, JSON.stringify(r));
@@ -149,7 +149,7 @@ test("R17 hypothesisTakeUp, a member's act (record-grammar R52): holds the propo
   assert.equal("came_from" in okOf(w.h.read({ hypothesisId: own, viewer: ANN })).hypothesis, false);
   assert.equal(okOf(w.h.hypothesesOf({ inquiry: INQ, viewer: ANN })).hypotheses.length, 4);
   /* the ops arm: the stamp in the body is the member */
-  const p = w.h.hypothesisPropose(PROPOSAL).proposal;
+  const p = okOf(w.h.hypothesisPropose(PROPOSAL)).proposal;
   assert.equal(obj(hypothesesOps(w.h, url("hypothesistakeup"), { proposal: p, form: "as_proposed", by: "class:ai" }).hypothesistakeup()).reason, "MACHINE_CANNOT_HYPOTHESISE");
   assert.equal(hypothesesOps(w.h, url("hypothesistakeup"), { proposal: p, form: "as_proposed", by: ANN }).hypothesistakeup().ok, true);
   assert.equal(obj(hypothesesOps(w.h, url("hypothesistakeup"), null).hypothesistakeup()).reason, "NO_SUCH_HYPOTHESIS_PROPOSAL", "an empty body is refused, never thrown");
@@ -157,8 +157,8 @@ test("R17 hypothesisTakeUp, a member's act (record-grammar R52): holds the propo
 
 test("R17 hypothesisTakeUp's refusals in order, each writing nothing: NO_SUCH_HYPOTHESIS_PROPOSAL (absent, hidden or a held hypothesis, one answer), MACHINE_CANNOT_HYPOTHESISE, PROPOSAL_FORM_UNKNOWN, PROPOSAL_NOT_OPEN, HYPOTHESIS_NO_STATEMENT", () => {
   const w = setup();
-  const p = w.h.hypothesisPropose(PROPOSAL).proposal;
-  const hiddenP = w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN }).proposal;
+  const p = okOf(w.h.hypothesisPropose(PROPOSAL)).proposal;
+  const hiddenP = okOf(w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN })).proposal;
   const held = w.hold();
   /** @param {TakeUpArgs} args @param {HypothesesCode} code */
   const expect = (args, code) => {
@@ -185,7 +185,7 @@ test("R17 hypothesisTakeUp's refusals in order, each writing nothing: NO_SUCH_HY
 
 test("R18 a proposal set aside by a member stays readable with her reason; refusals in order, each writing nothing: NO_SUCH_HYPOTHESIS_PROPOSAL, MACHINE_CANNOT_HYPOTHESISE, PROPOSAL_NO_REASON, PROPOSAL_NOT_OPEN; R1's MACHINE_CANNOT_HYPOTHESISE stands for hold", () => {
   const w = setup();
-  const p = w.h.hypothesisPropose(PROPOSAL).proposal;
+  const p = okOf(w.h.hypothesisPropose(PROPOSAL)).proposal;
   /** @param {SetAsideArgs} args @param {HypothesesCode} code */
   const expect = (args, code) => {
     const before = everything(w);
@@ -212,7 +212,7 @@ test("R18 a proposal set aside by a member stays readable with her reason; refus
 
 test("R7 R18 op=hypothesissetaside sets the system's proposal aside through hypothesisSetAside, proposal and reason from the body, the member the body's stamp (the control plane's); a machine's stamp, an absent proposal, a missing reason and an empty body are refused, writing nothing", () => {
   const w = setup();
-  const p = w.h.hypothesisPropose(PROPOSAL).proposal;
+  const p = okOf(w.h.hypothesisPropose(PROPOSAL)).proposal;
   /** @param {unknown} body */
   const arm = (body) => hypothesesOps(w.h, url("hypothesissetaside"), body).hypothesissetaside();
   /** @param {unknown} body @param {HypothesesCode} code */
@@ -222,7 +222,7 @@ test("R7 R18 op=hypothesissetaside sets the system's proposal aside through hypo
   expect({ proposal: "HYP-2026-0404", reason: "not him", by: ANN }, "NO_SUCH_HYPOTHESIS_PROPOSAL");
   expect({ proposal: p, by: ANN }, "PROPOSAL_NO_REASON");
   /* a viewer named in the body is no stamp: an outsider's act on a hidden proposal answers as an absent one */
-  const hp = w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN }).proposal;
+  const hp = okOf(w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN })).proposal;
   expect({ proposal: hp, reason: "r", by: OUTSIDER, viewer: ANN }, "NO_SUCH_HYPOTHESIS_PROPOSAL");
   const r = arm({ proposal: p, reason: "A different treasurer.", by: ANN });
   landed(r);
@@ -450,7 +450,7 @@ test("R22 this module's codes name its own conditions: a proposal with no run is
   /** @template T @param {T} r @returns {T} */
   const ask = (r) => { answers.push(r); return r; };
   for (const run of [null, "", "  ", 7]) refusedAs(ask(w.h.hypothesisPropose({ ...PROPOSAL, run })), "HYPOTHESIS_PROPOSAL_NO_RUN");
-  const hp = w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN }).proposal;
+  const hp = okOf(w.h.hypothesisPropose({ ...PROPOSAL, inquiry: HIDDEN })).proposal;
   const held = w.hold();
   for (const proposal of ["HYP-2026-0404", hp, held, null, "nope"]) {
     refusedAs(ask(w.h.hypothesisTakeUp({ proposal, form: "as_proposed", by: OUTSIDER })), "NO_SUCH_HYPOTHESIS_PROPOSAL");
