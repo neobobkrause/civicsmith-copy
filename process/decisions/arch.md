@@ -68,3 +68,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A provider states the domain its requirements answer — arch/a-provider-states-the-domain-its-requirements-answer.md
 - A word another module holds a copy of is reworded in order — arch/a-word-another-module-holds-a-copy-of-is-reworded-in-order.md
 - A record handed on is stated as what its receivers state — arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md
+- A hand-on the checker cannot represent stays unstated — arch/a-hand-on-the-checker-cannot-represent-stays-unstated.md
