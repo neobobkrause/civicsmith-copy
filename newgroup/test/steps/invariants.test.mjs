@@ -28,7 +28,7 @@ test("R34: the upload metadata of R12 and R13, and of every member, holds none o
   const w = account({ rel, pre: { grp: [] } });
   const release_ = await chosen(rel);
   const loaded = await loadFleet(release_);
-  await installFleet(sink(), session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid" } });
+  await installFleet(sink(), session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid", leftover: false } });
   w.classes.delete("grp");
   w.scripts.delete("grp");
   await uploadInstall(session(), "A1", "grp", SENT, release_, { names: NAMES, members: ["agent-worker"] });
@@ -51,7 +51,7 @@ test("R34: a run with a sentinel token and sentinel credentials emits and return
   seen.push(await establishPlan(session(), "A1"), await ensureBuckets(session(), "A1", NAMES), await ensureSubdomain(session(), "A1", "grp"));
   await uploadInstall(session(), "A1", "grp", SENT, release_, { names: NAMES, members: ["pdf-worker"] });
   const loaded = await loadFleet(release_);
-  seen.push(await installFleet(emit, session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid" } }));
+  seen.push(await installFleet(emit, session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid", leftover: false } }));
   seen.push(await bindMembers(emit, session(), "A1", "grp", release_, ["pdf-worker"], /** @type {FleetResult} */ (/** @type {unknown} */ ({ done: ["agent-worker"] })), { withR2: true, names: NAMES, daemon: SENT.daemon, ownHosts: ["grp.pfx.workers.dev"] }));
   seen.push(await readBack(session(), "A1", "grp", release_), await verifyInstall("https://grp.pfx.workers.dev", SENT.probe), await verifyServing("https://grp.pfx.workers.dev", VERSION, [], true, []));
   seen.push(await logsStep(emit, session(), "A1", copyWorkers("grp", release_, NAMES)));
@@ -90,7 +90,7 @@ test("R35: no top-level state a call can change: after a full install, update an
   const w = account({ rel, subdomain: "pfx", pre: { grp: [] } });
   const release_ = await chosen(rel);
   const loaded = await loadFleet(release_);
-  await installFleet(sink(), session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid" } });
+  await installFleet(sink(), session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid", leftover: false } });
   await uploadUpdate(session(), "A1", "grp", true, release_, { names: NAMES, members: ["agent-worker"] });
   await verifyServing("https://grp.pfx.workers.dev", VERSION, [], false, []);
   assert.equal(picture(), before);
@@ -160,7 +160,7 @@ test("R36: the sentences it draws are the design's: each result is the row's Eng
   const release_ = await chosen(rel);
   const emit = sink();
   const loaded = await loadFleet(release_);
-  const r = /** @type {FleetResult} */ (await installFleet(emit, session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid" } }));
+  const r = /** @type {FleetResult} */ (await installFleet(emit, session(), "A1", "grp", release_, loaded, { names: NAMES, scope: "containers.write", plan: { plan: "paid", leftover: false } }));
   assert.equal(emit.events[0].label, word("installer.step.helpers"));
   assert.ok(/** @type {Drawn} */ (emit.last("fleet")).label.startsWith(word("installer.fleet.done.other", { n: r.done.length, names: r.done.join(", ") })));
   assert.ok(/** @type {Drawn} */ (emit.last("fleet")).label.includes(word("installer.fleet.note.scanner", { member: "file-scanner" })));
