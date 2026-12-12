@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: eight jobs may run at once on civicsmith (the slot-number note written 12 Dec 2026, 14:48 UTC, with the owner's words and read back), from the start of development after the move to the Process4 version that corrects the merge-queue issue. See also "Halting development".
+Rule now: ten jobs may run at once on civicsmith (the owner's instruction of 12 Dec 2026, about 15:10 UTC; the slot-number note written with his words and read back), replacing his decision of 12 Dec 2026, about 14:48 UTC, that set it to 8.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -34,4 +34,5 @@ Rule now: eight jobs may run at once on civicsmith (the slot-number note written
 - 11 Dec 2026: "Instruction: set slots to 6" (typed in coordinator #57's session about 17:43 UTC, after the coordinator asked once whether his "Instructions: set slots to 6" of a few minutes earlier should be recorded; the slot-number note was set to 6, confirmed by read-back, superseding the 16:10Z slots-1 note; passed to ARCH #78 exactly as typed)
 - 11 Dec 2026: "Instruction: set slots to 10" (typed in coordinator #57's session about 21:13 UTC, while round 6 of tranche t4 runs in the purpose "fix what conversion set aside"; the slot-number note was set to 10, confirmed by read-back, superseding the 17:43Z slots-6 note; passed to ARCH #78 exactly as typed)
 - 12 Dec 2026: "Decision: start development with 8 slots after the move to the corrected version" (typed in coordinator #60's session about 14:48 UTC, while development is stopped; the slot-number note was set to 8, confirmed by read-back; passed to ARCH #87 exactly as typed; see also "Halting development")
+- 12 Dec 2026: "Instruction: set civicsmith slots to 10" (typed in coordinator #61's session about 15:10 UTC, while round 6 of tranche t4 runs with all 8 slots in use; the slot-number note was set to 10, confirmed by read-back, superseding the 14:48Z slots-8 note; passed to ARCH #88 exactly as typed)
 Shown to the owner: 12 Dec 2026.

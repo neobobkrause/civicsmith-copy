@@ -70,7 +70,7 @@ export function world({ signing = false, root = false } = {}) {
      *  @param {string} id @param {string} direction @param {string} [at] */
     say: (id, direction, at = "2026-09-20") => {
       const r = w.a.actionCorrespond({ target: id, direction, at, account: "as the member recalls it", viewer: M, author: M });
-      if (!r.ok) throw new Error(`fixture correspond refused: ${JSON.stringify(r).slice(0, 400)}`);
+      if (!r.ok || !("ord" in r)) throw new Error(`fixture correspond refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r.ord;
     },
     /** A project (or plan) bundle row; `member` a participant of the project.
