@@ -100,7 +100,18 @@ test("R12 translationsOf is the one instance for a storage: two calls answer the
   assert.equal(record.declaredTables().length, declared, "and declares nothing twice");
   /* another storage is another module */
   assert.notEqual(boot().m, a);
-  const keys = Object.keys(translationsOps(a, new URL("http://do/x"), null)).sort();
+  /* each dep left absent, here handed as undefined (as a caller passing its own optional ones on does), is the module's own
+     factory on the same context: the tables are declared to that context's own record-core, and the words are read */
+  const bare = storage();
+  const bareCtx = { storage: bare };
+  const bareRecord = recordOf(bareCtx);
+  applyRecordSchema(bare);
+  const own = translationsOf(bareCtx, { record: undefined, membership: undefined, aiAccounts: undefined, jurisdictions: undefined, now: undefined });
+  assert.ok(own instanceof Translations);
+  assert.equal(bareRecord.declaredTables().filter((t) => TRANSLATION_TABLES.includes(t.name)).length, TRANSLATION_TABLES.length);
+  const read = own.interfaceWords({ language: "es" });
+  assert.ok(read.ok && read.words.length === interfaceWords().length);
+  const keys =Object.keys(translationsOps(a, new URL("http://do/x"), null)).sort();
   assert.equal(keys.length, 9);
   assert.equal(new Set(keys).size, 9);
   assert.ok(keys.includes("interfacewords"));
