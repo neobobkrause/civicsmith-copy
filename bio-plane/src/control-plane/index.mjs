@@ -94,7 +94,7 @@ import { agentPackOp, airunDispatchOp, draftCheckOp } from "../store-request/doo
 /* R53 (K1601, K1674): an ask's grant reads only its list (credentials R28). */
 import { AI_GRANT_OPS } from "../credentials/index.mjs";
 /** @import { StoreAnswer, JsonValue, JsonObject, JsonList } from "../answer-envelope/index.mjs" */
-/** @import { PresentedCredential, Caller, GateRefusal, Silence, AiCredential, AiPresented, AdmissionEnv, CallerClass } from "../admission/index.mjs" */
+/** @import { PresentedCredential, Caller, GateRefusal, Silence, AiCredential, AiPresented, AdmissionEnv, CallerClass, CallerSeen, AiViewerSource } from "../admission/index.mjs" */
 /** @import { RequestBody } from "../store-request/index.mjs" */
 /** @import { AskStore } from "../signin-door/index.mjs" */
 /** @import { DeliveryAnswer } from "../acquisition/index.mjs" */
@@ -1459,7 +1459,9 @@ export function makeFetch(hooks = unstated({})) {
        minted with none), so what the caller reads is what membership R149 admits within that project. Every viewer stamp
        below, the sight ones and the promotions' `actorViewer`, takes it; identity and author stamps keep the principal. */
     /* `carry: false` answers the stamp alone, a text (admission's `callerViewer`) */
-    const viewedAs = cls === "ai" ? callerViewer(caller, { carry: false }) : null;
+    /** @type {CallerSeen<AiViewerSource>} the caller as `callerViewer` reads it: an agent's credential or an ask's grant (R53) */
+    const callerSeen = caller;
+    const viewedAs = cls === "ai" ? callerViewer(callerSeen, { carry: false }) : null;
     const aiViewer = typeof viewedAs === "string" ? viewedAs : null;
 
     /* D-9. The register audit finishes HERE and not in the Durable Object,
