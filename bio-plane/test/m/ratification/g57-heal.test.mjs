@@ -154,7 +154,7 @@ async function house({ real = true, bucket = sharedBucket(), worker: extra = {},
   /** @type {RatificationWorker} */
   const worker = { env: unstated(env), storeName: "s", stub: door, ...extra };
   if (real) {
-    worker.assembleCaseContainer = async (a) => { spy.assembled.push(a); return publicationWorker.assembleCaseContainer(a); };
+    worker.assembleCaseContainer = async (a) => { spy.assembled.push(a); return unstated(await publicationWorker.assembleCaseContainer(a)); }; /* publication states CaseContainerNotBuilt.ok as unknown: left unstated, listed for ARCH */
     worker.recordCaseFileFailure = (a) => publicationWorker.recordCaseFileFailure(a);
   }
   const w = world({ worker, steer });
@@ -480,7 +480,7 @@ test("R57 C6: a world whose record provides no textAtSha (the dependency absent)
   const calls = [];
   const out = await sweepCaseFiles({ publication: s.w.publication, stateOf: (id, ed) => present(s.w.publication.caseEditionState)(id, ed, "test-group"),
     materialsOf: () => [], worker: { env: { PUBLISHED: s.bucket.bucket, CAPTURES: unstated(bucketOver(new Map())) }, storeName: "s", stub: s.door }, now: Date.now() + HOUR,
-    assemble: async (a) => { calls.push(a); return publicationWorker.assembleCaseContainer(a); }, recordFailure: unstated(publicationWorker.recordCaseFileFailure) });
+    assemble: async (a) => { calls.push(a); return unstated(await publicationWorker.assembleCaseContainer(a)); }, recordFailure: unstated(publicationWorker.recordCaseFileFailure) });
   assert.equal(calls.length, 1);
   assert.deepEqual([out.healed ?? [], s.published.has(e.key())], [[], false]);
   assert.equal(s.why(e).code, "FINDING_MISSING");

@@ -31,10 +31,7 @@ import { assembleEdition, priorOf, errorText } from "./finding.mjs";
  *  caseId?: string | null, edition?: unknown}} OwedEdition */
 /** R57: one attempt the sweep records itself. @typedef {{caseId: string, edition: number, state: "failed", at: string,
  *  why: {code: "UNKNOWN", step: "build", error: string}}} SweepAttempt */
-/** R57: what this module asks of `publication` (the ledger): the owed editions (a list, or `{editions}`), the recording of
- *  an attempt, and the earliest next try (a number of ms, or a date's text), or null.
- *  @typedef {{caseFilesOwed(args: {now: number, limit: number}): OwedEdition[] | {editions: OwedEdition[]},
- *    recordCaseFileAttempt(args: SweepAttempt): unknown, caseFileNextAt(): number | string | null}} SweepPublication */
+/** @import { SweepPublication } from "./index.mjs" */
 /** R57, R42: one edition's outcome. @typedef {{case: string, edition: number, built: boolean, code?: string}} EditionOutcome */
 /** R57: one edition's heal, as the tick reports it. @typedef {{case: string, edition: number, examined: number,
  *  copied: number, bytes: number, unreadable: number, error?: string}} HealLine */

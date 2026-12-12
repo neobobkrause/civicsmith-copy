@@ -219,12 +219,12 @@ function ledgerOn(w) {
       const next = ledger.next?.(a);
       if (next) { rows.set(key(id, cs.edition), { ...row, state: "failed", why: { code: next.code, step: "build" },
                                                   attempts: row.attempts + 1, next_at: ledger.clock + 1000 * 2 ** row.attempts });
-                  return REFUSED[next.code]; }
+                  return unstated(REFUSED[next.code]); } /* publication states CaseContainerNotBuilt.ok as unknown: left unstated, listed for ARCH */
       if (miss || (a.prior && a.prior.copy_error)) {
         const code = miss ? "MATERIAL_MISSING" : "BUCKET_FAILED";
         rows.set(key(id, cs.edition), { ...row, state: "failed", why: { code, step: miss ? "materials" : "copy" },
                                         attempts: row.attempts + 1, next_at: ledger.clock + 1000 * 2 ** row.attempts });
-        return REFUSED[code];
+        return unstated(REFUSED[code]); /* publication states CaseContainerNotBuilt.ok as unknown: left unstated, listed for ARCH */
       }
       const sha = `${String(a.cs.edition)}${"f".repeat(63)}`;
       w.st.sql.exec(`UPDATE published_cases SET manifest_sha=? WHERE case_id=? AND edition=?`, sha, id, cs.edition);
@@ -454,7 +454,7 @@ async function owedHouse(n = 3, { worker: extra = {}, steer: steerExtra = {} } =
   holder.ledger = ledger;
   for (let i = 1; i <= n; i++) {
     const e = await s.edition(i);
-    const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => REFUSALS.notAssembled; });
+    const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => unstated(REFUSALS.notAssembled); });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   }
   for (const e of s.editions) assert.deepEqual(present(s.w.realPub.caseEditionState(e.caseId, 1)).complete, true);
@@ -602,7 +602,7 @@ test("G54 SEAM (publication, public-read): the real ledger and the real assembly
   holder.w = s.w;
   for (let i = 1; i <= 3; i++) {
     const e = await s.edition(i);
-    const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => REFUSALS.notAssembled; });
+    const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => unstated(REFUSALS.notAssembled); });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
     published.set(`s/published/${e.member.sha}`, new TextEncoder().encode(inlineText(s.w.record.readFile(e.q, "bundle.md"))));
   }

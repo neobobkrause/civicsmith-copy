@@ -93,7 +93,7 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** @import { RecordCore, SqlHandle, Row, SqlValue, BundleImage, AuditImage, AuditFinding } from "../record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal, NotTheOwnerRefusal, RowRefusal as MembershipRefusal,
  *    SqlBinding } from "../membership/index.mjs" */
-/** @import { Refusal as PromotionRefusal, Registered, StepCheck, StepContext } from "../promotion/index.mjs" */
+/** @import { Refusal as PromotionRefusal, Registered, StepCheck, StepContext, PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { CaseCatalogue, CaseGateArgs, GateArgs, GateVerdict, CaptureProbe, GateFinding, CaseFinding,
  *    RegisterRow as GateRegisterRow } from "../gate.mjs" */
 /** @import { RegisteredRow, Holds, CheckedVerdict, HeldPart } from "../provenance/index.mjs" */
@@ -111,11 +111,11 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** @import { ScheduleReads, CheckedAnswer, HoldRead, StopEntry, StopRefusal, ScheduleUncheckableRefusal, SourceKey,
  *    AcceptedWorkStanding, ListAnswer, TieRead, MoneyFactRead, Changed } from "./schedule.mjs" */
 /** @import { CodeRow } from "./checks.mjs" */
-/** @import { PromoteServices, SelectionServices, CandidateServices, ReleaseArgs, ReleaseAnswer } from "./release.mjs" */
+/** @import { SelectionServices, CandidateServices, ReleaseArgs, ReleaseAnswer, MovePackage } from "./release.mjs" */
 /** @import { CitationServices, RetireArgs, RetireAnswer } from "./retire.mjs" */
 /** @import { GateFacts, FactsRow, FactsRegister, PublishArgs, PublishAnswer, CaseState, RatifyEnv, DoStub, Assemble,
  *    RecordFailure, ReuseRead, AskInit, ImageSha, FindingCopy, ReuseReport, Unanswered, CaseContainer } from "./finding.mjs" */
-/** @import { SweepPublication, SweepOutcome, EditionOutcome, WorkerReach } from "./casefile.mjs" */
+/** @import { SweepOutcome, EditionOutcome, WorkerReach, OwedEdition, SweepAttempt } from "./casefile.mjs" */
 /** @import { MaterialItem } from "./ops.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
@@ -124,6 +124,12 @@ const unstated = (v) => v;
 /* ---- the kinds this module reads, holds and answers ---- */
 
 /** The storage this module reads its read contracts in: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} RatificationStorage */
+/** What this module asks of `promotion` for the bulk release and retirement (R24, R30; `./release.mjs`, `./retire.mjs`).
+ *  @typedef {{promote(pkg: MovePackage): PromoteAnswer}} PromoteServices */
+/** R57: what this module asks of `publication` (the ledger, `./casefile.mjs`): the owed editions (a list, or `{editions}`),
+ *  the recording of an attempt, and the earliest next try (a number of ms, or a date's text), or null.
+ *  @typedef {{caseFilesOwed(args: {now: number, limit: number}): OwedEdition[] | {editions: OwedEdition[]},
+ *    recordCaseFileAttempt(args: SweepAttempt): unknown, caseFileNextAt(): number | string | null}} SweepPublication */
 /** The host one instance is made for (K61): its storage, and what the modules reached on the same host take.
  *  @typedef {CaseTensionsHost & InquiryHost & RetrievalHost & {storage: RatificationStorage}} RatificationHost */
 
