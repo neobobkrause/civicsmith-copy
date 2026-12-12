@@ -88,6 +88,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { ProjectBar } from "../strength/index.mjs" */
 /** @import { CaseTensionsHost } from "../case-tensions/index.mjs" */
 /** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { StatementAckRow } from "../case-inputs/index.mjs" */
+/** @import { CommentsReader } from "../case-account/index.mjs" */
 /** @import { ReviewCheckCode } from "./checks.mjs" */
 
 /** The host this module and the modules it reaches are made on (K61): a Durable Object's state, as each provider it
@@ -99,9 +101,11 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A draft's arguments as `op=publish` would take them (R4, R37), each field a JSON value.
  *  @typedef {{[field: string]: JsonValue}} DraftParams */
 /** A column as a row read answers it: undefined for one the row does not hold. @typedef {SqlValue | undefined} Cell */
-/** A row of `case_drafts` (R26), this module's own table.
+/** A row of `case_drafts` (R26), this module's own table, the read contract `case-inputs`' statement writer reads (its
+ *  R3): each column as the table holds it.
  *  @typedef {{draft_id: string, project_id: string, case_id: string | null, params: string, created_by: string,
- *  created_at: string, updated_by: string, updated_at: string, statement_by: string | null}} DraftRow */
+ *  created_at: string, updated_by: string, updated_at: string, statement_by: string | null}} DraftRow
+ *  @storedrows case_drafts */
 /** A row of `review_grants` (R6, R34), this module's own table.
  *  @typedef {{grant_id: string, draft_id: string, case_id: string | null, edition: number, recipient: string,
  *  secret_sha: string, issued_by: string, issued_at: string, revoked_by: string | null, revoked_at: string | null,
@@ -112,15 +116,21 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A live grant and its draft (R8). @typedef {{grant: GrantRow, draft: DraftRow}} LiveGrant */
 /** R13: what `publishCase` is handed: the draft's arguments with the project and the publisher's stamps.
  *  @typedef {{[field: string]: JsonValue | SqlValue}} PublishArgs */
-/** R13: what `publishCase` answers, as the copy carries it, `ok` among its fields. @typedef {{[field: string]: JsonValue}} PublishAnswer */
-/** R13: the publish gates' refusal, as `missing` carries it. @typedef {{[field: string]: JsonValue}} GateRefused */
+/** R13: a value of the publish gates' answer as `case-authoring` hands it: JSON or a stored cell (record-core's
+ *  `SqlValue`), its lists and records possibly read-only, a member absent where undefined.
+ *  @typedef {SqlValue | boolean | undefined | GateList | GateRecord} GateValue */
+/** @typedef {readonly GateValue[]} GateList */
+/** @typedef {{readonly [field: string]: GateValue}} GateRecord */
+/** R13: what `publishCase` answers, as this module reads it: a pass, of which only `ok` is read, or a refusal, which
+ *  the copy carries. @typedef {{readonly ok: true} | PublishRefused} PublishAnswer */
+/** R13: the publish gates' refusal as `publishCase` answers it, `ok` among its fields.
+ *  @typedef {{readonly ok: false, readonly [field: string]: GateValue}} PublishRefused */
+/** R13: the publish gates' refusal, as `missing` carries it. @typedef {GateRecord} GateRefused */
 /** R19: what a draft has prepared and published (`case-authoring` R83).
  *  @typedef {{case: string | null, prepared: number | null, published: {edition: number, address: string} | null}} DraftEditions */
-/** R15: one acknowledgement row of `case-inputs`' list (its R2).
- *  @typedef {{kind: string, by: string | null, recipient: string | null, at: string, reason: string | null, draft?: string}} AckRow */
-/** R15: `case-inputs`' acknowledgement list (its R2), as this module reads it.
+/** R15: `case-inputs`' acknowledgement list (its R2), as this module reads it: its rows are case-inputs' own.
  *  @typedef {{statementSha: string, truncated: boolean, byWriter: number, withheldWriterUndetermined: number,
- *  withheld_stated: string | null, rows: AckRow[]}} AckList */
+ *  withheld_stated: string | null, rows: StatementAckRow[]}} AckList */
 /** R36, R41: a project's conclusion of a question (`ratification` R1), as this module reads it.
  *  @typedef {{state: string, relationship: string, claim?: {state: string, text: string | null} | null,
  *  falsifier?: string | null, at?: string | null, by?: string | null}} CaseConclusion */
@@ -160,8 +170,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** What this module asks of `case-inputs` (its R2; R15).
  *  @typedef {{statementAcknowledgements(project: string, caseId: string | null, edition: number, statement: JsonValue,
  *  exceptAuthor: null, writer: {by: string | null}, draft: string): AckList}} InputsServices */
-/** What this module asks of `case-account` (its R7; R33).
- *  @typedef {{registerReviewComments(fn: (args: ReviewCommentsArgs) => ReviewCommentsAnswer | ReviewRefusal): unknown}} AccountServices */
+/** What this module asks of `case-account` (its R7; R33): its reader kind as case-account states it.
+ *  @typedef {{registerReviewComments(fn: CommentsReader): unknown}} AccountServices */
 /** What this module asks of `ratification` (its R1, R50; R32, R36, R41).
  *  @typedef {{caseConclusionFor(project: string, inquiry: string, viewer: unknown, state: Cell): CaseConclusion | null | undefined,
  *  registerApprovalReader(reader: ApprovalReader): unknown}} RatificationServices */
@@ -213,7 +223,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R17: the copy's last change. @typedef {{at: string | null, by: string | null, by_kind: string | null,
  *  kind: string | null, undetermined_within: DatedAct[], stated: string}} LastChange */
 /** R16: one observation the edition would reach. @typedef {{observation: string, chosen: boolean, stated: string}} Observation */
-/** R15, R28: the acknowledgement part. @typedef {{statement_sha: string, acknowledgements: AckRow[], truncated: boolean,
+/** R15, R28: the acknowledgement part. @typedef {{statement_sha: string, acknowledgements: StatementAckRow[], truncated: boolean,
  *  withheld: number, acknowledgements_by_statement_writer_not_listed?: number,
  *  acknowledgements_withheld_writer_undetermined?: number, withheld_stated: string | null, act: string,
  *  act_requires: string[]}} StatementAcks */
@@ -418,7 +428,7 @@ function isList(v) { return Array.isArray(v); }
  *  THE AUTHOR DOES NOT MOVE WITH IT: the quartet's author stays the draft's `updated_by` (a recipient who comments has
  *  not authored the copy), and `by` here says who made the last change. What the copy draws live and dates nowhere
  *  (finding text, the gates' verdict, the floors) is named in `stated`. */
-/** @param {{draft: DraftRow, comments: CopyComment[], acknowledgements: AckRow[],
+/** @param {{draft: DraftRow, comments: CopyComment[], acknowledgements: StatementAckRow[],
  *    grants: {issued_at: string, issued_by: string, revoked_at?: string | null, revoked_by?: string | null}[]}} served
  *  @returns {LastChange} */
 function lastChange({ draft, comments, grants, acknowledgements }) {
@@ -582,7 +592,7 @@ export class Review {
   /** @returns {ReachServices} */
   get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
   /** @returns {PublicationServices} */
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
+  get publication() { return this.#deps.publication ||= publicationOf(this.#onHost()); }
   /* T35-60 (N597): case-tensions, one per host, forwarded the uses this module was given, as publication forwards its. */
   /** @returns {TensionsServices} */
   get caseTensions() {
@@ -591,15 +601,15 @@ export class Review {
                                                               ...(basisVersions ? { basisVersions } : {}) });
   }
   /** @returns {AuthoringServices} */
-  get caseAuthoring() { return this.#deps.caseAuthoring ||= caseAuthoringOf(this.#deps.host); }
+  get caseAuthoring() { return this.#deps.caseAuthoring ||= caseAuthoringOf(this.#onHost()); }
   /* R15, R28 (T47; N908): case-inputs' one instance for the host (its R16), which holds the acknowledgement list. */
   /** @returns {InputsServices} */
-  get caseInputs() { return this.#deps.caseInputs ||= caseInputsOf(this.#deps.host); }
+  get caseInputs() { return this.#deps.caseInputs ||= caseInputsOf(this.#onHost()); }
   /* R33 (T42-23a): case-account's one instance for the host (its R12), which holds the review-comments reader. */
   /** @returns {AccountServices} */
-  get caseAccount() { return this.#deps.caseAccount ||= caseAccountOf(this.#deps.host); }
+  get caseAccount() { return this.#deps.caseAccount ||= caseAccountOf(this.#onHost()); }
   /** @returns {RatificationServices} */
-  get ratification() { return this.#deps.ratification ||= ratificationOf(this.#deps.host); }
+  get ratification() { return this.#deps.ratification ||= ratificationOf(this.#onHost()); }
   /* case-grammar is pure: its module, unless a test passed its own. */
   /** @returns {GrammarServices} */
   get caseGrammar() { return this.#deps.caseGrammar || caseGrammar; }
@@ -1667,6 +1677,12 @@ export class Review {
   }
 }
 
+/* R33: the review-comments reader handed to case-account as it is, its kind left unstated: case-account's stated
+   `CommentsRead` takes neither this module's numeric `comment_id` nor its dead answer, both of which its code reads
+   (ARCH, "A conversion leaves unstated what a provider cannot yet take"); waits on case-account. */
+/** @param v */
+const unstated = (v) => v;
+
 /** @type {WeakMap<ReviewHost, Review>} */
 const instances = new WeakMap();
 
@@ -1693,7 +1709,7 @@ export function reviewOf(host, deps) {
     made.ratification.registerApprovalReader(made.approvalReader());
     /* R33 (D61; K2483; T42-23a): the comments on a case's review copies, read for publishCase by case-account (its
        R7), registered there once and never through case-authoring's pass-through, which would register it twice. */
-    made.caseAccount.registerReviewComments((args) => made.reviewCommentsFor(args));
+    made.caseAccount.registerReviewComments(unstated(/** @param {ReviewCommentsArgs} args */ (args) => made.reviewCommentsFor(args)));
   }
   return r;
 }
