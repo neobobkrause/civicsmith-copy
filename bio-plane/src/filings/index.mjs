@@ -111,7 +111,7 @@ import { deadlineDate, realDate, COUNTED_FROM } from "./dates.mjs";
 import { keyed, sentencesOf, isQuestion, verdictsOf, asks, askAllowed, disclosureLines, OVERRIDE_HEAD,
          overrideDisclosure, matterWords } from "./outward.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue } from '../record-core/index.mjs' */
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, AllocatedId, MintExhausted } from '../record-core/index.mjs' */
 /** @import { Membership, StoreContext } from '../membership/index.mjs' */
 /** @import { Publication, PublicationHost } from '../publication/index.mjs' */
 /** @import { PublicRead, PublicReadHost } from '../public-read/index.mjs' */
@@ -408,6 +408,10 @@ const CLOSED = Object.freeze(["resolved", "abandoned"]);
 const MACHINE_READER = `${MACHINE_CLASS_PREFIX}admin`;
 const DRAFT_SAYS = word("filings.draft_prepared_record");
 
+/** The id `record-core.allocId` minted. This module mints only sequential prefixes (`FIL`, `HLN`, `CPK`, `THY`), for
+ *  which record-core never answers its `MintExhausted`, which alone carries `ok`; were it to, the act throws and its
+ *  transaction rolls back, nothing written (R19). @param {AllocatedId | MintExhausted} a @returns {string} */
+const allocated = (a) => { if ("ok" in a) throw new Error(a.detail); return a.id; };
 /** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** @param {unknown} v @returns {string} */
@@ -1277,10 +1281,7 @@ export class Filings {
     const tpl = used ? Filings.#templateOf(used) : null;
     const year = when.slice(0, 4);
     return this.record.transact(() => {
-      const minted = this.record.allocId("FIL", year);
-      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (R62); a sequential prefix never exhausts. */
-      if ("ok" in minted) return minted;
-      const { id } = minted;
+      const id = allocated(this.record.allocId("FIL", year));
       this.sql.exec(`INSERT INTO filing_drafts (filing_id, action_id, kind, tier, governing, text, blanks, unfilled,
                        advisory, venue, preparer, prepared_at, basis, exhibits, venue_standard, disclosure, template, outward, marks)
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -1383,10 +1384,7 @@ export class Filings {
                     ...(review ? { review_copy: review } : {}), rfc, ...(parts ? { parts } : {}), ...(claims ? { claims } : {}),
                     ...(own.length ? { blanks: own } : {}) };
     return this.record.transact(() => {
-      const minted = this.record.allocId("FIL", when.slice(0, 4));
-      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (R62); a sequential prefix never exhausts. */
-      if ("ok" in minted) return minted;
-      const { id } = minted;
+      const id = allocated(this.record.allocId("FIL", when.slice(0, 4)));
       this.sql.exec(`INSERT INTO communication_drafts (filing_id, action_id, text, purpose, disclosure, preparer, prepared_at, basis,
                        outward, marks) VALUES (?,?,?,?,?,?,?,?,?,?)`, id, a.id, body, why, disclosure, who, when, json(basis),
                     json({ ...outward, notices }), json(marks));
@@ -2364,10 +2362,7 @@ export class Filings {
     const at = this.#when();
     const text = lines.join("\n");
     return this.record.transact(() => {
-      const minted = this.record.allocId("HLN", at.slice(0, 4));
-      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (R62); a sequential prefix never exhausts. */
-      if ("ok" in minted) return minted;
-      const { id } = minted;
+      const id = allocated(this.record.allocId("HLN", at.slice(0, 4)));
       this.sql.exec(`INSERT INTO filing_hold_notices (notice_id, action_id, place, text, sources, preparer, prepared_at) VALUES (?,?,?,?,?,?,?)`,
                     id, p.target ?? null, json(p), text, json(sources), who, at);
       return { ok: /** @type {true} */ (true), id, place: p, text, sources, label: proposalLabel(who, "communication"), prepared_by: who, at, evidence: false,
@@ -3230,10 +3225,7 @@ export class Filings {
       /** @type {{ packet_id: string, v: number | null } | null} */
       const held = this.#one(`SELECT packet_id, MAX(version) AS v FROM counsel_packets WHERE action_id=? GROUP BY packet_id
                                ORDER BY packet_id LIMIT 1`, a.id);
-      const minted = held ? null : this.record.allocId("CPK", at.slice(0, 4));
-      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (R62); a sequential prefix never exhausts. */
-      if (minted && "ok" in minted) return minted;
-      const id = held ? held.packet_id : minted ? minted.id : "";
+      const id = held ? held.packet_id : allocated(this.record.allocId("CPK", at.slice(0, 4)));
       const version = held ? Number(held.v) + 1 : 1;
       this.sql.exec(`INSERT INTO counsel_packets (packet_id, version, action_id, counsel, author, at, sections, basis, disclosure,
                        template, reason, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -3617,10 +3609,7 @@ export class Filings {
     /* END DEC-49 REGION is-theory-propose */
     const at = this.#when();
     return this.record.transact(() => {
-      const minted = this.record.allocId("THY", at.slice(0, 4));
-      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (R62); a sequential prefix never exhausts. */
-      if ("ok" in minted) return minted;
-      const { id } = minted;
+      const id = allocated(this.record.allocId("THY", at.slice(0, 4)));
       this.sql.exec(`INSERT INTO theory_proposals (theory_id, action_id, packet_id, theory, remedy, standards, why, proposer, at)
                      VALUES (?,?,?,?,?,?,?,?,?)`, id, a.id, packetId, t, rem, json([...new Set(list)]), w, who, at);
       return { ok: /** @type {true} */ (true), proposal: { id, action: a.id, packet: packetId, theory: t, remedy: rem, standards: [...new Set(list)],
