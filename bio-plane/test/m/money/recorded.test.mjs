@@ -77,7 +77,7 @@ test("R24 limit clamped 1–500 (default 100) with truncated; VIEWER_MISSING and
   assert.deepEqual([one.items.length, one.truncated], [1, true]);
   assert.deepEqual([listed(s.m, { captureSha: s.cap, limit: 0, viewer: ANN }).items.length, listed(s.m, { captureSha: s.cap, limit: 3, viewer: ANN }).truncated], [1, false]);
   assert.equal(listed(s.m, { captureSha: s.cap, limit: 9999, viewer: ANN }).items.length, 3);
-  const before = s.one(`SELECT count(*) AS n FROM money_facts`).n;
+  const before = s.one(`SELECT count(*) AS n FROM money_facts`)?.n;
   for (const viewer of [undefined, null, ""]) {
     const r = s.m.recordedBy({ captureSha: s.cap, viewer });
     assert.deepEqual(Object.keys(r).sort(), ["code", "ok", "reason", "refused", "why"], "events R49's refusal shape (K2116)");
@@ -93,5 +93,5 @@ test("R24 limit clamped 1–500 (default 100) with truncated; VIEWER_MISSING and
     assert.equal(r.refused, "EXTENT_MALFORMED", JSON.stringify(bad));
   }
   assert.doesNotThrow(() => s.m.recordedBy());
-  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`).n, before);
+  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`)?.n, before);
 });
