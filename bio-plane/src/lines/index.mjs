@@ -32,14 +32,18 @@ export { reasonText, LINE_KINDS, STRUCTURE_KINDS, PEOPLE_KINDS, PROCEEDING_KINDS
 
 /* ---- the kinds this module's interface states (S4) ---- */
 
-/** @import { RecordCore, SqlValue, Row, SqlHandle, MintExhausted, GateRefusal } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlValue, Row, MintExhausted, GateRefusal } from "../record-core/index.mjs" */
 /** @import { ReadEntityAnswer, EntityByIdentifierAnswer, ResolutionsAnswer, NoSuchEntityRefusal, NoEntityRefusal, NotAProceedingRefusal } from "../entities/index.mjs" */
 /** @import { Home, CaptureGrade } from "../provenance/index.mjs" */
+/** @import { Ctx as ContentCtx } from "../content/extent.mjs" */
 
 /** R24: a reason, a key with its fills (`reasons.mjs`), named here so a caller reads it from this module's interface.
  *  @typedef {import("./reasons.mjs").Reason} Reason */
 
 /** A value bound to a statement's `?`, or none. @typedef {SqlValue | undefined} SqlBinding */
+/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in): each statement's rows,
+ *  record-core's `Row`, the cursor ending with no value.
+ *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined> }} SqlHandle */
 /** The storage a Durable Object hands in: its SQL handle, only read here. `storage` reads undefined on it, telling it
  *  from a state. @typedef {{ readonly sql: SqlHandle, readonly storage?: undefined }} Storage */
 /** A Durable Object state, whose storage is only read here. @typedef {{ readonly storage: Storage }} DoState */
@@ -59,8 +63,8 @@ export { reasonText, LINE_KINDS, STRUCTURE_KINDS, PEOPLE_KINDS, PROCEEDING_KINDS
 
 /** The provenance services this module reads a capture's home and grade through: what `provenance` answers.
  *  @typedef {{ homeOf(captureSha: string): Home | null, captureGrade(captureSha: string): CaptureGrade }} ProvenanceServices */
-/** The content services this module reads a capture's reading context through (content states no kind for the context
- *  it answers yet, so it is read as any value). @typedef {{ contentContextFor?: (sha: string) => unknown }} ContentServices */
+/** The content services this module reads a capture's reading context through: the context `content` answers.
+ *  @typedef {{ contentContextFor?: (sha: string) => ContentCtx }} ContentServices */
 /** The entities services this module resolves its ends through: what `entities` takes and answers.
  *  @typedef {{ has(entityId: unknown): boolean,
  *    readEntity(args?: { entityId?: unknown, viewer?: unknown }): ReadEntityAnswer,
