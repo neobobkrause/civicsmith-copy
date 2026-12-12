@@ -11,7 +11,6 @@ import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS, QUEUE_CONDITI
 /** @import { FeedAsk, QueueFeedAnswer, FeedList, MuteAnswer, ItemMuted, CaseMuted, DisposeAnswer, PlainRefusal, QueueItem, Disposition } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { JsonRecord } from "../../../src/record-core/index.mjs" */
-/** @import { NoSuchProjectRefusal, NotTheOwnerRefusal } from "../../../src/membership/index.mjs" */
 
 /**
  * One item as the stub keys it: its subject's bundle, and, for a to-do, the door it leaves by and the words that name it.
@@ -43,11 +42,11 @@ function caseMutedOf(r) {
   if (!r.ok || !("muted_kinds" in r)) return assert.fail(`not kinds muted on a case: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
-/** The refusal a dispose answer is that names the item's kind (this module's, or one with fields beside its own); fails
- *  where it was decided or is a refusal that names none.
- *  @param {DisposeAnswer} r @returns {PlainRefusal | NoSuchProjectRefusal<string> | NotTheOwnerRefusal} */
+/** The refusal a dispose answer is that names the item's kind: this module's own (the bridge's, R28); fails where it was
+ *  decided, is a refusal that names none, or is membership's refusal of a project (told by its own code).
+ *  @param {DisposeAnswer} r @returns {PlainRefusal} */
 function bridgeRefusalOf(r) {
-  if (!("kind" in r) || r.ok) return assert.fail(`not the bridge's refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  if (!("kind" in r) || r.ok || r.reason === "NO_SUCH_PROJECT" || r.reason === "PROJECT_ACT_NOT_THE_OWNER") return assert.fail(`not the bridge's refusal: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
 /** The item `id` of a feed's items by id; fails where it holds none. @param {{[id: string]: QueueItem}} m @param {string} id

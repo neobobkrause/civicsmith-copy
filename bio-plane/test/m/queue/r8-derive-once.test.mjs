@@ -7,9 +7,9 @@
    producers' read, never timed (R-CLOCK). Driven at the module's interface (`queueFeed`, `queueAnswer`, the ops map). */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW, iso } from "./world.mjs";
+import { world, NOW, iso, answeredListOf } from "./world.mjs";
 import { Queue, queueAnswer } from "../../../src/queue/index.mjs";
-/** @import { FeedAsk, QueueFeedAnswer, FeedList, FeedCount, QueueAnswered, Homes } from "../../../src/queue/index.mjs" */
+/** @import { FeedAsk, QueueFeedAnswer, FeedList, DecoratedFeedList, FeedCount, QueueAnswered, Homes } from "../../../src/queue/index.mjs" */
 
 /** A status item as the stub keys it. @typedef {{id: string, class: string, kind: string}} Cond */
 
@@ -18,12 +18,12 @@ function listOf(r) {
   if (!r.ok || !("items" in r)) return assert.fail(`not the feed list: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
-/** The count an answer is (R93); fails where it is a list or a refusal. @param {QueueFeedAnswer} r @returns {FeedCount} */
+/** The count an answer is (R93); fails where it is a list or a refusal. @param {QueueFeedAnswer | DecoratedFeedList} r @returns {FeedCount} */
 function countOf(r) {
   if (!r.ok || !("derivation" in r) || "items" in r) return assert.fail(`not the count: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
-/** The answer the control plane's half passes on; fails where it refused. @param {QueueAnswered} a @returns {QueueFeedAnswer} */
+/** The answer the control plane's half passes on; fails where it refused. @param {QueueAnswered} a @returns {QueueFeedAnswer | DecoratedFeedList} */
 function resultOf(a) {
   if (a.status !== 200) return assert.fail(`refused: ${JSON.stringify(a).slice(0, 300)}`);
   return a.result;
@@ -95,7 +95,7 @@ test("R94 (G116): each answer states how it was served, and a miss states its fi
   // another viewer is a derivation of its own
   assert.equal(countOf(w.q.queueFeed({ member: "bob", viewer: "member:bob", count: true })).derivation.served, "miss");
   // the mark rides through the control plane's decoration, on the list and on the count
-  assert.deepEqual(listOf(resultOf(queueAnswer(first, { gate: {} }))).derivation, first.derivation);
+  assert.deepEqual(answeredListOf(queueAnswer(first, { gate: {} })).derivation, first.derivation);
   assert.deepEqual(countOf(resultOf(queueAnswer(c, { gate: {} }))).derivation, c.derivation);
 });
 
