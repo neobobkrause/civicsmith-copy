@@ -97,7 +97,11 @@ const enc = (text) => {
 /** @param {RecordCore} record @param {PulledDocument} doc @param {PullWho} who @returns {PullPackage} */
 function filing(record, doc, { knockId, by, identity, viewer, at }) {
   const cap = doc.capture || {};
-  const id = `${record.allocId("INFO", at.slice(0, 4)).id}-${PULL_BUNDLE_SLUG}`;
+  /* record-core answers an id for `INFO`, which is no opaque prefix (its R1, R76); its `MintExhausted`, which alone
+     carries `ok`, would fault the promotion as any throw here does */
+  const minted = record.allocId("INFO", at.slice(0, 4));
+  if ("ok" in minted) throw new Error("no id was allocated");
+  const id = `${minted.id}-${PULL_BUNDLE_SLUG}`;
   /* R7 (K5129): the title names the knock's instant, never its id (`screens-intake` R32 (3)): every list draws the stored title. */
   const date = dateOf((doc.source && doc.source.receipt && doc.source.receipt.received) || doc.retrieved || at);
   const title = localize("store-door.title.material_handed_doorbell_on", "Material handed in at the doorbell on {date}", { date }).replace(/[\p{Cc}]+/gu, " ").slice(0, 200);

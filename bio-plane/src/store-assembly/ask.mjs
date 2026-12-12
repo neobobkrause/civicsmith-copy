@@ -26,7 +26,7 @@ import { deployedModesFor, draftKindDeployed, draftMayRead, partRefusal, AI_RUN_
 /** @import { SqlHandle } from "../membership/index.mjs" */
 /** @import { AiAccounts, Refusal as AccountsRefusal } from "../ai-accounts/index.mjs" */
 /** @import { GrantMinted } from "../credentials/index.mjs" */
-/** @import { PartAdmission, RunsEnv, RunsObjectId } from "../ai-runs/index.mjs" */
+/** @import { PartAdmission, RunsEnv, RunsObjectId, RunsHost } from "../ai-runs/index.mjs" */
 /** @import { UntestedLabel, PartRefusal } from "../run-rules/test-bar.mjs" */
 /** @import { StoreEnv } from "../store-place.mjs" */
 
@@ -44,8 +44,9 @@ import { deployedModesFor, draftKindDeployed, draftMayRead, partRefusal, AI_RUN_
 /**
  * The `bio` object's context the acts here run on: its storage under `storage`, the host credentials, ai-accounts,
  * answers, ai-runs and the other providers here are opened on (ARCH's decision "A user states the host its providers
- * accept"), and the object's own id where the runtime gives one.
- * @typedef {{storage: AskStorage, id?: RunsObjectId | null}} AskHost
+ * accept"), and the object's own id where the runtime gives one. ai-runs reads the same storage's rows as its own
+ * columns (its `RunsHost`), so the host is that too.
+ * @typedef {{storage: AskStorage, id?: RunsObjectId | null} & RunsHost} AskHost
  */
 /**
  * A value read member by member, each member unknown until it is checked: this file's own op's request, the `bio`
