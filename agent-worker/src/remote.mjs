@@ -58,12 +58,12 @@
  *  @typedef {{reached: true, status: number, body: unknown} | {reached: false, detail: string}} PlaneAsked */
 /** A plane refusal as `planeAnswer` reads it: its code and the plane's own body.
  *  @typedef {Object} PlaneRefused
- *  @property {unknown} code
- *  @property {unknown} plane */
+ *  @property {Json} code
+ *  @property {Json} plane */
 /** A plane answer read for what it says: refused, or its result.
  *  @typedef {Object} PlaneAnswer
  *  @property {PlaneRefused} [refused]
- *  @property {unknown} [result] */
+ *  @property {Json} [result] */
 /** A published skill pack (R48): its version, resident layer and disclosed layers.
  *  @typedef {Object} Pack
  *  @property {string} version
@@ -85,7 +85,7 @@
  *  @property {string} description
  *  @property {object} input_schema */
 /** What a tool call answers the model: its content (an error when `error`), or content blocks.
- *  @typedef {{content: string | object, error?: true, blocks?: never} | {blocks: object[], content?: never}} ToolAnswer */
+ *  @typedef {{content: Json, error?: true, blocks?: never} | {blocks: object[], content?: never}} ToolAnswer */
 /** A conversation's ending (`agent-model` R6): the final tool's input, or how it stopped, with what it used.
  *  @typedef {Object} Conversation
  *  @property {unknown} [answer]
