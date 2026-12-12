@@ -5,27 +5,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, opened, toStage, V, MACHINE, ms, OFFICE } from "./fixture.mjs";
-import { readFileSync } from "node:fs";
 import { ESCALATION_CHECKS, ESCALATION_WORDS } from "../../../src/escalation/index.mjs";
 import { STATES } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { StateArgs } from "../../../src/escalation/index.mjs" */
 /** @import { EscalationCode, EscalationWordKey } from "../../../src/escalation/checks.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { OpenableWorld } from "./fixture.mjs" */
 
-/** words.json as its bytes parse, read below entry by entry. @type {unknown} */
-const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-/** A list of words.json, read entry by entry. @typedef {readonly unknown[]} Entries */
-/** @param {unknown} v @returns {v is Entries} */
-const isEntries = (v) => Array.isArray(v);
+/** words.json's words, as setup-words reads the file. */
+const WORDS = readWordsFile().words;
 /** words.json's `en` for the word `key`; a key the file does not hold fails the test.
- *  @param {string} key @returns {unknown} */
+ *  @param {string} key @returns {string} */
 const WORD = (key) => {
-  const words = typeof LIST === "object" && LIST !== null && "words" in LIST && isEntries(LIST.words) ? LIST.words : [];
-  const w = words.find((x) => typeof x === "object" && x !== null && "key" in x && x.key === key);
+  const w = WORDS.find((x) => x.key === key);
   if (!w) throw new Error(`words.json holds no ${key}`);
-  return typeof w === "object" && "en" in w ? w.en : undefined;
+  return w.en;
 };
 /** @param {FrontMap | null} m @returns {FrontMap} a document's frontmatter; a document without one fails the test */
 const held = (m) => m ?? assert.fail("the document has no frontmatter");
