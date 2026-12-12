@@ -81,11 +81,15 @@ function queryOf(u, skip) {
 function must(v) { if (v == null) throw new TypeError("a value is present"); return v; }
 /** @template T @param {readonly T[]} list @param {number} i @returns {T | undefined} */
 const nth = (list, i) => list[i];
-/** What the member hands the model API's `fetch`. @typedef {{headers?: Headers | {[name: string]: string}, body?: unknown}} FetchInit */
+/** What the member hands the model API's `fetch`. @typedef {{headers?: SentHeaders, body?: unknown}} FetchInit */
+/** The headers `fetch` takes, as the host states them. @typedef {Headers | {[name: string]: string} | ReadonlyArray<readonly [string, string]>} SentHeaders */
+/** A header list of pairs, which `fetch` takes and agent-model never sends (it sends a plain object).
+ *  @param {SentHeaders | undefined} h @returns {h is ReadonlyArray<readonly [string, string]>} */
+const isPairs = (h) => Array.isArray(h);
 /** A request header the member set, read from a plain header object as the stub reads it. @param {FetchInit | undefined} init @param {string} name */
 function headerOf(init, name) {
   const h = init?.headers;
-  return h === undefined || h instanceof Headers || Array.isArray(h) ? undefined : h[name];
+  return h === undefined || h instanceof Headers || isPairs(h) ? undefined : h[name];
 }
 /** The first model request's body; the drive made one. @param {Driven} r */
 const sent0 = (r) => must(r.model[0]).body;

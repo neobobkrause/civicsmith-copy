@@ -262,7 +262,8 @@ export async function handleAsk(req, env, deps) {
   /* R87: the door's trace and member reference, when sent, reach both conversations (`agent-model` R16). */
   const traced = doorTrace(req);
   const meter = segmentMeter({ turnsBound: ASK_DECLARED.turns, bytesBound: DEFAULT_MAX_SEGMENT_BYTES });
-  const model = modelHalf({ reference, runner: remoteOf(env), meter, suggestions: account.suggestions });
+  /* R56: the switch is on only when the account's own switch arrived as `true`; any other value it carries is off. */
+  const model = modelHalf({ reference, runner: remoteOf(env), meter, suggestions: account.suggestions === true });
   model.pack = pack.pack;
   model.layers = loadableLayers(pack.pack, model.suggestions);
   const tools = askTools(model.layers);
