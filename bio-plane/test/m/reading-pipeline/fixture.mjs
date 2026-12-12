@@ -57,6 +57,9 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * @typedef {object} WorldReadOptions what a world's `read` is handed beside the document
  * @property {string} [storeName]
  * @property {WorldEnv | null} [env]
+ * @property {string | null} [cursor] R40: a read in pieces (null: the first piece), handed to `read` as it is
+ * @property {number} [unitsBudget] R37, R40: the bytes a piece's units may spend
+ * @property {number} [maxUnits] R40: the most units a piece holds
  */
 /**
  * @typedef {object} World a caller's world: the evidence, the bindings, the calibration and the profiles the view is combined from
@@ -219,13 +222,17 @@ export function fresh({ evidence = bucket(), env = {}, cal = calibration(), prof
       const c = Array.isArray(w.profiles) ? combine(w.profiles) : null;
       return c && c.ok ? c.view : combine([]).view;
     },
-    read: (document, { storeName = "bio", env: e = null } = {}) => {
+    read: (document, { storeName = "bio", env: e = null, cursor, unitsBudget, maxUnits } = {}) => {
       /** @type {WorldEnv} */
       const en = e || w.env || {};
       const wc = w.cal;
       return read(document, { evidence: evidenceStore(w.evidence), env: en, storeName, view: w.view(),
                               planeVersion: en.VERSION || null,
-                              liveCalibration: wc ? (q) => wc.liveCalibration(q) : null });
+                              liveCalibration: wc ? (q) => wc.liveCalibration(q) : null,
+                              /* a read in pieces only where the test asks for one (R40): a whole read hands none of the three */
+                              ...(cursor !== undefined ? { cursor } : undefined),
+                              ...(unitsBudget !== undefined ? { unitsBudget } : undefined),
+                              ...(maxUnits !== undefined ? { maxUnits } : undefined) });
     },
   };
   return w;
@@ -258,6 +265,19 @@ export function doc({ digest, bytes = 0, ct = "text/html", format = "html", from
     capture: { sha256: digest, bytes, content_type: ct, transport: { http_headers: headers } },
     ...(parts ? /** @type {ReadDocument} the capture's parts */ ({ parts }) : undefined),
   });
+}
+
+/* The pdf-worker member's `POST /structure` answer as the member writes it (pdf-worker R6, R7, R9, R42), which its reader
+   `readStructureAnswer` reads: the range read (`pages` the document's total, `from` its first page, `count` its pages), the
+   member's notes, the tier and the text. A marker in the text is `{page, reason, font, codes, count}`, all the member writes. */
+/**
+ * @param {I2Text} text the text the member read
+ * @param {{tier?: 1 | 2, pages?: number, from?: number, count?: number, notes?: string[]}} [range] absent: tier 2, the text's pages from 0
+ * @returns {{ok: true, tier: 1 | 2, text: I2Text, notes: string[], pages: number, from: number, count: number}}
+ */
+export function structureAnswer(text, { tier = 2, pages, from = 0, count, notes = [] } = {}) {
+  const n = text.pages ? text.pages.length : 0;
+  return { ok: true, pages: pages ?? from + n, from, count: count ?? n, notes, text, tier };
 }
 
 /* A scripted fleet member: `answer(body, n)` answers each call; every call is recorded. */
