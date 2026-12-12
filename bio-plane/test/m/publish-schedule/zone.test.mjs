@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, SIG } from "./fixture.mjs";
-import { scheduled, reasonOf } from "./answers.mjs";
+import { scheduled, reasonOf, held } from "./answers.mjs";
 /** @import { ScheduleWorld } from "./fixture.mjs" */
 
 const CASE = "CASE-2026-0001";
@@ -30,7 +30,7 @@ function base(profiles = [TEST_PROFILE]) {
 }
 /** @param {ScheduleWorld} w @param {{date: string, time: string}} [at] */
 const set = (w, at = AT) => w.record.transact(() => w.ps.scheduleEdition({
-  case: CASE, edition: 1, docSha: w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE).doc_sha,
+  case: CASE, edition: 1, docSha: held(w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE), "the case document").doc_sha,
   signature: SIG(1), signer: "olive", deliveredBy: V("olive"), at, checked: {}, by: V("olive") }));
 /* a member's correction of the profile's zone, through local-facts (its R1), as the group's clerk call would record it */
 /** local-facts' instance on the world's host, which R1 reads the zone from. @param {ScheduleWorld} w */

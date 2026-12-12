@@ -3,6 +3,7 @@
  * own test world (`./fixture.mjs`): a case edition prepared over an inquiry, the group's zone held unless a fixture says
  * otherwise. Refusals write nothing, so one world serves the three that need no waiting edition. */
 import { world, V, SIG } from "./fixture.mjs";
+import { held } from "./answers.mjs";
 /** @import { ScheduleWorld } from "./fixture.mjs" */
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001";
@@ -27,7 +28,7 @@ function caseWorld({ zone = true } = {}) {
  * time, inside one transaction. */
 /** @param {ScheduleWorld} w @param {{date: string, time: string}} at */
 function schedule(w, at) {
-  const doc = w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE);
+  const doc = held(w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE), "the case document");
   return w.record.transact(() => w.ps.scheduleEdition({
     case: CASE, edition: 1, docSha: doc.doc_sha, signature: SIG(1), signer: "olive", deliveredBy: V("olive"), at,
     checked: { sources: [], ties: [], holds: [] }, by: V("olive") }));
