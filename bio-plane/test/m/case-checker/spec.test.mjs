@@ -6,6 +6,7 @@ import * as CG from "../../../src/case-grammar/index.mjs";
 import { PublicRead } from "../../../src/public-read/index.mjs";
 import { STRENGTH_AXES } from "../../../src/strength/arithmetic.mjs";
 import { W } from "./fixture.mjs";
+/** @import { PublicReadHost } from "../../../src/public-read/index.mjs" */
 
 /** `v`, failing the test where it is null or undefined: where the old code read a member of it and threw a TypeError, or
  *  handed it to an `assert` that fails on it.
@@ -195,7 +196,8 @@ const unstated = (v) => v;
 
 test("R15 (DEC-149): at start the module registers casechecker and casefilespec with public-read, credential-free; a second registration is refused", async () => {
   const pr = new PublicRead(unstated({ storage: { sql: null }, publication: null, docket: null }));
-  const host = {};
+  /** @type {PublicReadHost} a host stand-in: its storage is never reached, a public read being handed in */
+  const host = { storage: unstated({ sql: null }) };
   const answer = CC.registerCaseCheckerPublicReads(host, { publicRead: pr });
   assert.deepEqual(answer, { ok: true, module: "case-checker", names: ["casechecker", "casefilespec"] });
   assert.equal(CC.registerCaseCheckerPublicReads(host, { publicRead: pr }), answer);   /* once per host */
@@ -231,7 +233,7 @@ test("R15 (DEC-149): at start the module registers casechecker and casefilespec 
   /* another module cannot take the names */
   const again = new PublicRead(unstated({ storage: { sql: null } }));
   again.registerPublicReads("someone-else", { casechecker: () => 1 });
-  assert.partialDeepStrictEqual(CC.registerCaseCheckerPublicReads({}, { publicRead: again }), { ok: false, reason: "PROVIDER_DECLARED" });
+  assert.partialDeepStrictEqual(CC.registerCaseCheckerPublicReads({ storage: unstated({ sql: null }) }, { publicRead: again }), { ok: false, reason: "PROVIDER_DECLARED" });
 });
 
 test("R17: no place is named in this module's behaviour or outward text", async () => {
