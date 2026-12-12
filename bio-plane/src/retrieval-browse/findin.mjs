@@ -24,6 +24,7 @@ import { extentRelation, canonicalExtent } from "../content/index.mjs";
 import { normAlias } from "../extraction/index.mjs";
 import { say } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+import { bundlesRowOf } from "../record-core/index.mjs";
 /** @import { RetrievalBrowse, SqlValue, PassageRow, Tally } from './index.mjs' */
 /** @import { EntitiesPort, HeldAlias, AliasesAnswer, RecordedReadFn } from './marks.mjs' */
 /** R9: a reference already found for an entity in a capture. @typedef {{ entity_id: string, capture_sha: string, extent: Extent | null }} PeopleRef */
@@ -530,7 +531,7 @@ export class Finder {
     /** @param {string | null} id @returns {string | null} */
     const titleOf = (id) => {
       if (!titles.has(id)) {
-        const row = id ? this.r.oneOf(`SELECT title FROM bundles WHERE bundle_id = ?`, id) : null;
+        const row = id ? bundlesRowOf(this.r.oneOf(`SELECT title FROM bundles WHERE bundle_id = ?`, id)) : null;
         titles.set(id, row && typeof row.title === "string" && row.title.trim() ? row.title : null);
       }
       const title = titles.get(id);
