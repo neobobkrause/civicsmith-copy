@@ -347,6 +347,12 @@ const HUNCH_VALID = Object.freeze({ from: null, to: null, precision: "day", zone
 
 /** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): inquiry takes its host as leg-earning's, which takes
+   duties' `DutiesHost`, whose `SqlHandle` states rows without the `Uint8Array` and `ArrayBuffer` this module's `Row`
+   (and node:sqlite) hands back. Waits on duties (as citation leaves it). */
+/** @param v */
+const unstated = (v) => v;
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {About | JsonValue} v @returns {string} */
@@ -1090,7 +1096,7 @@ export class Hypotheses {
   #warningFor(text, viewer) {
     try {
       if (this.#personWarning) return this.#personWarning({ text, entities: [], viewer }) ?? null;
-      if (!this.#inquiryInst && this.#host) this.#inquiryInst = inquiryOf(this.#host);
+      if (!this.#inquiryInst && this.#host) this.#inquiryInst = inquiryOf(unstated(this.#host));
       const inq = this.#inquiryInst;
       const facts = inq && typeof inq.personFacts === "function" ? inq.personFacts({ text, viewer }) : [];
       return inquiryPersonWarning({ text, entities: facts, viewer }) ?? null;
