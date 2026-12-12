@@ -1,7 +1,7 @@
 /* sources: consent by the knocker's own secret, with no account (R11). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, SECRET, OTHER_SECRET, T0 } from "./fixture.mjs";
+import { seeded, V, SECRET, OTHER_SECRET, T0, okOf, refusalOf } from "./fixture.mjs";
 import { SOURCES_CHECKS, SECRET_NOT_RECOGNISED_ANSWER, CONSENT_STATEMENT, WITHDRAWAL_STATEMENT } from "../../../src/sources/index.mjs";
 
 const KNOCK_WINDOW = 10 * 60 * 1000;
@@ -22,35 +22,37 @@ async function guessUntilRefused(w, entry, sourceAddress) {
 test("R11 a source proves who they are by presenting their knocker secret and consents to, or withdraws from, one entry for one audience, as R7 records a consent", async () => {
   const w = seeded();
   const { sourceId } = await w.pulled({ secret: SECRET });
-  const e = w.disclose(sourceId);
+  const e = okOf(w.disclose(sourceId));
   w.tick();
-  const c = await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "198.51.100.7" });
+  const c = okOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "198.51.100.7" }));
   assert.equal(c.ok, true);
+  assert.ok("act" in c, "the consent is written");
   assert.equal(c.act, "consent");
   assert.equal(c.statement, CONSENT_STATEMENT);
   const row = w.rows(`SELECT * FROM source_consents ORDER BY seq DESC LIMIT 1`)[0];
   assert.equal(row.via, "secret");
   assert.equal(row.entry_id, e.entry);
   assert.equal(row.audience, "public");
-  assert.equal(w.s.publishableAt({ source: sourceId, audience: "public" }).entries.find((x) => x.entry === e.entry).basis, "consent",
+  assert.equal(okOf(w.s.publishableAt({ source: sourceId, audience: "public" })).entries.find((x) => x.entry === e.entry).basis, "consent",
                "recorded as R7 records a consent");
   assert.ok(!JSON.stringify(w.snapshot()).includes(SECRET), "the secret is held nowhere");
   assert.ok(!JSON.stringify(c).includes(SECRET));
   /* the same consent again writes nothing; a withdrawal binds later publications */
   const n = w.count("source_consents");
-  assert.equal((await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x" })).existed, true);
+  const again = okOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x" }));
+  assert.ok("existed" in again); assert.equal(again.existed, true);
   assert.equal(w.count("source_consents"), n);
   w.tick();
-  const wd = await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", withdraw: true, sourceAddress: "x" });
-  assert.equal(wd.ok, true); assert.equal(wd.act, "withdraw"); assert.equal(wd.statement, WITHDRAWAL_STATEMENT);
+  const wd = okOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", withdraw: true, sourceAddress: "x" }));
+  assert.equal(wd.ok, true); assert.ok("act" in wd, "the withdrawal is written"); assert.equal(wd.act, "withdraw"); assert.equal(wd.statement, WITHDRAWAL_STATEMENT);
   w.tick();
-  assert.equal(w.s.publishableAt({ source: sourceId, audience: "public" }).entries.some((x) => x.entry === e.entry), false);
+  assert.equal(okOf(w.s.publishableAt({ source: sourceId, audience: "public" })).entries.some((x) => x.entry === e.entry), false);
 });
 
 test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wrong secret, a short one, none, another source's entry, an unknown entry, a bad audience, a lower audience than stands, a malformed call", async () => {
   const w = seeded();
   const a = await w.pulled({ secret: SECRET }), b = await w.pulled({ secret: OTHER_SECRET }), bare = await w.pulled();
-  const e = w.disclose(a.sourceId), eb = w.disclose(b.sourceId), ebare = w.disclose(bare.sourceId);
+  const e = okOf(w.disclose(a.sourceId)), eb = okOf(w.disclose(b.sourceId)), ebare = okOf(w.disclose(bare.sourceId));
   w.tick();
   await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "s0" });
   const before = w.snapshot();
@@ -67,7 +69,7 @@ test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wro
     [{ withdraw: "yes" }, "a malformed withdraw flag"],
   ]) {
     w.tick(KNOCK_WINDOW);   // one attempt per window: the doorbell's instance limit (its R2) never answers in its place
-    const r = await w.s.consentBySecret({ ...good, ...(/** @type {object} */ (bad)), sourceAddress: `s-${answers.length}` });
+    const r = refusalOf(await w.s.consentBySecret({ ...good, ...(/** @type {object} */ (bad)), sourceAddress: `s-${answers.length}` }));
     assert.equal(r.reason, "SECRET_NOT_RECOGNISED", why);
     answers.push(JSON.stringify(r));
   }
@@ -86,7 +88,7 @@ test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wro
 test("R11 the act is rate-bound as a knock is, in the same windows as knocks: a consent attempt counts as a knock from its source (doorbell R2, R17; K530)", async () => {
   const w = seeded();
   const { sourceId } = await w.pulled({ secret: SECRET });
-  const e = w.disclose(sourceId);
+  const e = okOf(w.disclose(sourceId));
   /* every attempt, whatever its outcome, is counted in the knock windows with its source */
   const n0 = w.spy.attempts.length, counted = () => w.rows(`SELECT coalesce(sum(count), 0) AS n FROM knock_rate WHERE bucket LIKE 'all:%'`)[0].n;
   const c0 = counted();
@@ -102,7 +104,7 @@ test("R11 the act is rate-bound as a knock is, in the same windows as knocks: a 
   assert.equal(refused.reason, "RATE_IP", "the first refusal from one source is the knock's per-source rate, never SECRET_NOT_RECOGNISED");
   /* once refused, even the right secret from that source is refused by the rate, and nothing is recorded */
   const n = w.count("source_consents");
-  const r = await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "192.0.2.1" });
+  const r = refusalOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "192.0.2.1" }));
   assert.equal(r.reason, "RATE_IP", "the right secret past the source's bound is refused by the rate");
   assert.equal(w.count("source_consents"), n, "a rate refusal records nothing");
   /* another source is not bound by that one's count */
@@ -110,9 +112,9 @@ test("R11 the act is rate-bound as a knock is, in the same windows as knocks: a 
   /* a doorbell that cannot count answers the one refusal, never an uncounted consent */
   const w2 = seeded();
   const s2 = await w2.pulled({ secret: SECRET });
-  const e2 = w2.disclose(s2.sourceId);
+  const e2 = okOf(w2.disclose(s2.sourceId));
   w2.bell.knockAttempt = async () => { throw new Error("store silent"); };
-  assert.equal((await w2.s.consentBySecret({ knockerSecret: SECRET, entry: e2.entry, audience: "group", sourceAddress: "z" })).reason,
+  assert.equal(refusalOf(await w2.s.consentBySecret({ knockerSecret: SECRET, entry: e2.entry, audience: "group", sourceAddress: "z" })).reason,
                "SECRET_NOT_RECOGNISED");
   assert.equal(w2.count("source_consents"), 0);
 });
@@ -124,7 +126,7 @@ test("R11 the rate is counted on one clock: an attempt the control plane sends n
     const edge = Math.ceil(T0 / W) * W + 7 * W;          // a window's edge, far from the wall clock's window
     w.clock.now = edge - 2000;
     const { sourceId } = await w.pulled({ secret: SECRET });
-    const e = w.disclose(sourceId);
+    const e = okOf(w.disclose(sourceId));
     w.clock.now = edge + offset;
     const all = () => w.rows(`SELECT coalesce(sum(count), 0) AS n FROM knock_rate WHERE bucket LIKE 'all:%'`)[0].n;
     const before = all();
@@ -138,14 +140,14 @@ test("R11 the rate is counted on one clock: an attempt the control plane sends n
        refusal is the knock's per-source rate, never SECRET_NOT_RECOGNISED in its place */
     const fresh = seeded();
     fresh.clock.now = edge - 2000;
-    const f = fresh.disclose((await fresh.pulled({ secret: SECRET })).sourceId);
+    const f = okOf(fresh.disclose((await fresh.pulled({ secret: SECRET })).sourceId));
     fresh.clock.now = edge + offset;
     const baseline = await guessUntilRefused(fresh, f.entry, "x1");
     assert.equal(baseline.reason, "RATE_IP", `offset ${offset}: a source with nothing counted is refused by the rate too`);
     const refused = await guessUntilRefused(w, e.entry, "x1");
     assert.equal(refused.reason, "RATE_IP", `offset ${offset}: the first refusal from one source is the knock's per-source rate`);
     assert.equal(refused.admitted, baseline.admitted - 2, `offset ${offset}: the attempts counted before stand in the window`);
-    assert.equal((await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x1" })).reason, "RATE_IP",
+    assert.equal(refusalOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x1" })).reason, "RATE_IP",
                  `offset ${offset}: the right secret from that source, past its bound, is refused by the rate`);
   }
 });
