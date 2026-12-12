@@ -5,7 +5,8 @@ import { MODEL_FOR_MODE } from "../../agent-model/src/model.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { record, field } from "./kinds.mjs";
 /** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
-/** @import { Asked, PlaneAnswer, PlaneCall, ModelHalf, ModelHalfArgs, UsageEntry } from './kinds.mjs' */
+/** @import { PlaneCall } from './kinds.mjs' */
+/** @import { Asked, PlaneAnswer, ModelHalf, ModelHalfArgs, UsageEntry } from './index.mjs' */
 
 
 /* -------------------------------------------------- D-276: THE ANSWER, NOT THE WIRE

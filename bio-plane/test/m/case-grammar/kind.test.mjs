@@ -11,7 +11,7 @@ import { doc, sha } from "./helpers.mjs";
 import { caseFileFixture, editionInput, PHOTO, PHOTO_ROW, PHOTO_COPY_BYTES, OBSCURED_LABEL, MEMBER_DOC, MEMBER_DOC_ROW,
          COPY_CLEANED_LABEL } from "./casefile-fixture.mjs";
 /** @import { FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { MaterialRead, ObscuredRead } from "../../../src/case-grammar/materials.mjs" */
+/** @import { MaterialRead, ObscuredRead } from "../../../src/case-grammar/index.mjs" */
 /** @import { CarriedMaterialRow, FixtureCaseFile, EditionInput } from "./casefile-fixture.mjs" */
 
 /** A `materials:` row of the parsed front matter, asserted a map or list (the grammar may answer null data).

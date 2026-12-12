@@ -8,7 +8,7 @@ import { driveHarness, modelHalf, MAX_STEPS, SEGMENT_END_BY } from "../src/index
 import { segmentMeter, DEFAULT_MAX_SEGMENT_BYTES } from "../../agent-model/src/model.mjs";
 import { member } from "../src/kinds.mjs";
 /** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
-/** @import { Asked, Host, PlaneBody, Refused } from '../src/kinds.mjs' */
+/** @import { Asked, Host, PlaneBody, Refused } from '../src/index.mjs' */
 
 /**
  * @typedef {Object} PlaneInit a request to the stub plane: its method, headers and body
