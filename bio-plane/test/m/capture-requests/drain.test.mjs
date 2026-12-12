@@ -9,6 +9,7 @@ import { captureRequestAttribution, CAPTURE_REQUEST_TICK_BATCH, CAPTURE_REQUEST_
 import { RENDER_CAPTURE_CHECKS, civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
 import { world as acquisitionWorld } from "../acquisition/fixture.mjs";
 /** @import { Refusal, CaptureRequestAnswer, RankFn, RequestView, SettledEntry, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
+/** @import { AllocatedId, MintExhausted } from "../../../src/record-core/index.mjs" */
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 /** @import { ArmAnswer } from "./fixture.mjs" */
 
@@ -530,7 +531,9 @@ test("R38 a refused promotion changes nothing of the row and spends no id; the d
   assert.equal(typeof refusal.reason, "string");
   assert.deepEqual([w.req(id)?.state, typeof w.req(id)?.capture_sha], ["captured", "string"]);
   assert.equal(w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`)?.n, 0);
-  assert.equal(w.record.allocId("INFO", "2026").id, world().record.allocId("INFO", "2026").id, "no id spent");
+  /** An id `allocId` handed out; its refusal fails the test. @param {AllocatedId | MintExhausted} m @returns {string} */
+  const idOfMint = (m) => { if ("ok" in m) assert.fail(`record-core refused an id: ${m.code}`); return m.id; };
+  assert.equal(idOfMint(w.record.allocId("INFO", "2026")), idOfMint(world().record.allocId("INFO", "2026")), "no id spent");
   const x = world().scene();
   x.ask();
   x.capture.script.set("https://example.org/a", (/** @type {unknown} */ b, /** @type {ArmOpts} */ o) => filed("https://example.org/a", o, { existed: true }));

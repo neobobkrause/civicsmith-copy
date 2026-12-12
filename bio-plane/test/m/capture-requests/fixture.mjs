@@ -59,7 +59,7 @@ const unstated = (v) => v;
 /** What this module hands `capture`'s arm beside the body (R15), as `CaptureArm.acquire` states it.
  *  @typedef {{cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}} ArmOpts */
 /** One call the arm was handed: the body and the options. @typedef {{body: unknown, opts: ArmOpts}} ArmCall */
-/** capture's `captured-for` reader as this module registers it (capture R83). @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
+/** capture's `captured-for` reader as this module registers it (capture R83). @typedef {(a: string | CapturedForArgs) => CapturedFor | null} CapturedForReader */
 /** One reader registered in capture's slot, as the arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
 /** The arm's registration of a reader in capture's slot, as `CaptureArm.registerReader` states it.
  *  @typedef {(kind: string, module: string, read: CapturedForReader) => unknown} RegisterReader */
@@ -150,12 +150,12 @@ export function storage() {
  *  next scripted one for the address, else the real capture's own filing of the address's bytes. */
 export function captureStage() {
   const arm = captureArm();
-  /** @type {ArmCall[]} each call capture-requests handed the arm, as the arm records it */
-  const calls = arm.calls;
-  /** @type {ReaderRegistration[]} each reader capture-requests registered, as the arm records it */
-  const readers = arm.readers;
-  /** @type {RegisterReader} */
-  const registerReader = arm.registerReader;
+  /** @type {ArmCall[]} each call capture-requests handed the arm, in this module's kinds */
+  const calls = [];
+  /** @type {ReaderRegistration[]} each reader capture-requests registered, in this module's kinds */
+  const readers = [];
+  /** @type {RegisterReader} capture's own registration, each also recorded here with the module's own `fn` */
+  const registerReader = (kind, module, read) => { readers.push({ slot: kind, module, fn: read }); return arm.registerReader(kind, module, read); };
   /** @type {Map<string, Scripted | Scripted[]>} the answers scripted for an address, one or each in turn */
   const script = new Map(/** @type {Array<[string, Scripted | Scripted[]]>} */ ([]));
   let throwing = false;
@@ -166,11 +166,12 @@ export function captureStage() {
     throwNext() { throwing = true; },
     /** @param {{locator?: string}} body @param {ArmOpts} opts @returns {Promise<ArmAnswer>} */
     async acquire(body, opts) {
-      if (throwing) { throwing = false; calls.push({ body, opts }); throw new Error("boom https://x.example/?token=SECRET"); }
+      calls.push({ body, opts });
+      if (throwing) { throwing = false; throw new Error("boom https://x.example/?token=SECRET"); }
       const loc = opts && opts.captureRequest ? opts.captureRequest.locator : body.locator;
       const q = loc === undefined ? undefined : script.get(loc);
       const next = Array.isArray(q) ? q.shift() : q;
-      if (next) { calls.push({ body, opts }); return typeof next === "function" ? next(body, opts) : next; }
+      if (next) return typeof next === "function" ? next(body, opts) : next;
       arm.routes[String(loc)] = () => new Response(`bytes of ${loc}`, { headers: { "content-type": "application/pdf" } });
       return arm.acquire(body, opts);
     },
