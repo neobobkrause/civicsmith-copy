@@ -13,7 +13,7 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
 import { fresh, hold, doc, docx, wp, wr } from "../extraction/fixture.mjs";
 import { namingInRefused } from "../entities/fixtures.mjs";
 
-/** @import { World, Capture, FixtureExtent } from './fixture.mjs' */
+/** @import { World, Capture } from './fixture.mjs' */
 /** @import { FindArgs, FindAnswer, FindFound } from '../../../src/retrieval-browse/find.mjs' */
 /** @import { KindAnswer, FindItem } from '../../../src/retrieval-browse/findin.mjs' */
 /** @import { Recorder } from '../../../src/retrieval-browse/marks.mjs' */
@@ -58,7 +58,27 @@ function corpus(recorders = quiet()) {
    address and the ordinals of its paragraphs (office-readers R11's `paras`), and a text unit's seq, words and extent. */
 /** @typedef {{source: {cell: string}, paras?: number[]}} DocxCell */
 /** @typedef {{[table: string]: DocxCell[]}} DocxCells */
-/** @typedef {{seq: number, text: string, extent: FixtureExtent & {para?: number}}} DocxUnit */
+/** @typedef {{seq: number, text: string, extent: {kind: string, para?: number}}} DocxUnit */
+/* reading-pipeline states a reading's cells, and a text unit's extent's members, `unknown`: the test decodes the parts it
+   reads (a cell's address and its paragraphs' ordinals; a unit's paragraph ordinal), keeping every other member as read,
+   and failing on any other shape. */
+/** @param {unknown} v @returns {v is { readonly [member: string]: unknown }} */
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is number[]} */
+const isOrdinals = (v) => Array.isArray(v) && v.every((n) => typeof n === "number");
+/** @param {unknown} v @returns {DocxCell} */
+const docxCell = (v) => {
+  const bad = () => new Error(`not a .docx cell: ${JSON.stringify(v)}`);
+  if (!isObj(v)) throw bad();
+  const source = v.source;
+  if (!isObj(source)) throw bad();
+  const cell = source.cell;
+  const paras = v.paras;
+  if (typeof cell !== "string" || (paras !== undefined && !isOrdinals(paras))) throw bad();
+  return paras === undefined ? { ...v, source: { ...source, cell } } : { ...v, source: { ...source, cell }, paras };
+};
+/** @param {{ readonly [name: string]: ReadonlyArray<unknown> | null }} cells @returns {DocxCells} */
+const docxCells = (cells) => Object.fromEntries(Object.entries(cells).map(([name, list]) => [name, must(list, name).map(docxCell)]));
 /** @param {T37World} w @param {string} bundleId @param {string} body
  *  @returns {Promise<{cap: Capture, cells: DocxCells, units: DocxUnit[]}>} */
 async function heldDocx(w, bundleId, body) {
@@ -68,9 +88,13 @@ async function heldDocx(w, bundleId, body) {
   const r = await x.x.read(doc({ digest, bytes: bytes.length, ct: DOCX_CT, format: "docx", headers: [["content-type", DOCX_CT]] }));
   const real = w.cap(`${bundleId}.docx`, `docx bytes of ${bundleId}`);
   w.doc(bundleId, {}, { captures: [real] });
-  w.read(real, bundleId, { cells: r.reading.cells });
-  for (const u of r.text_units) w.unit(real.sha, bundleId, u.seq, u.text, u.extent);
-  return { cap: real, cells: r.reading.cells, units: r.text_units };
+  const cells = must(must(r.reading, "the reading").cells, "the reading's cells");
+  const units = must(r.text_units, "the reading's text units");
+  w.read(real, bundleId, { cells });
+  for (const u of units) w.unit(real.sha, bundleId, u.seq, u.text, u.extent);
+  return { cap: real, cells: docxCells(cells),
+           units: units.map((u) => ({ seq: u.seq, text: u.text,
+                                      extent: typeof u.extent.para === "number" ? { kind: u.extent.kind, para: u.extent.para } : { kind: u.extent.kind } })) };
 }
 
 /* A cell: its paragraphs, and `vm` "restart" or "cont" for a vertically merged one. */

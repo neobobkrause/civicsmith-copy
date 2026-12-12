@@ -192,6 +192,8 @@ export function provDoc(c) {
  * @property {StandInReads} host_reads
  */
 /** A unit's extent, as extraction's index stores it (JSON): its kind and its own members. @typedef {{readonly kind: string, readonly [member: string]: Plain}} FixtureExtent */
+/** A unit's extent as a test hands it to `unit`, written as JSON: its kind and its own members, of any value (a reader's
+ *  unit extent states its members `unknown`). @typedef {{readonly kind: string, readonly [member: string]: unknown}} UnitExtentIn */
 /** What `w.doc` is handed beside the front matter. @typedef {{files?: BundleFile[], captures?: Capture[], body?: string, author?: string}} DocOptions */
 /**
  * The module over a world, and the helpers a test writes and reads rows with.
@@ -205,7 +207,7 @@ export function provDoc(c) {
  * @property {(id: string, fields?: DocFields, options?: DocOptions) => PromoteAccepted | PromoteIdempotent} doc
  * @property {(title: string, owner?: string, options?: {captures?: Capture[]}) => string} project
  * @property {(capSha: string, bundleId: string) => void} reading
- * @property {(capSha: string, bundleId: string, seq: number, text: string, extent?: FixtureExtent, kind?: string | null) => void} unit
+ * @property {(capSha: string, bundleId: string, seq: number, text: string, extent?: UnitExtentIn, kind?: string | null) => void} unit
  */
 /** A world, as `world()` answers it. @typedef {WorldBase & WorldTools} World */
 /**

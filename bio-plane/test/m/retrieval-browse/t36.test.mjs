@@ -55,7 +55,8 @@ const quiet = () => Object.fromEntries(RECORDED_BY_MODULES.map((m) => [m, record
 /** The read handed in for `m`, or the test fails. @param {Recorders} rec @param {string} m @returns {LoggedRecorder} */
 const slot = (rec, m) => must(rec[m], `recorder ${m}`);
 
-/** What a test's reading holds beside its content type: a sheet's or table's typed cells. @typedef {{ cells?: { [sheet: string]: Cell[] } }} ReadingExtra */
+/** What a test's reading holds beside its content type: a sheet's or table's typed cells, written as JSON (a reader's
+ *  answer states its cells' members `unknown`). @typedef {{ cells?: { readonly [sheet: string]: ReadonlyArray<unknown> | null } | null }} ReadingExtra */
 /** Writes a capture's reading as extraction does. @typedef {(cap: Capture, bundleId: string, extra?: ReadingExtra) => FixtureCursor} ReadFn */
 /** A world whose `read` writes a capture's reading. @typedef {World & { read: ReadFn }} ReadWorld */
 
@@ -250,9 +251,11 @@ async function heldDocx(w, bundleId, body) {
   const r = await x.x.read(doc({ digest, bytes: bytes.length, ct: DOCX_CT, format: "docx", headers: [["content-type", DOCX_CT]] }));
   const real = w.cap(`${bundleId}.docx`, `docx bytes of ${bundleId}`);
   w.doc(bundleId, {}, { captures: [real] });
-  w.read(real, bundleId, { cells: r.reading.cells });
-  for (const u of r.text_units) w.unit(real.sha, bundleId, u.seq, u.text, u.extent);
-  return { cap: real, cells: r.reading.cells, units: r.text_units };
+  const cells = must(must(r.reading, "the reading").cells, "the reading's cells");
+  const units = must(r.text_units, "the reading's text units");
+  w.read(real, bundleId, { cells });
+  for (const u of units) w.unit(real.sha, bundleId, u.seq, u.text, u.extent);
+  return { cap: real, cells, units };
 }
 /** @param {string[][]} rows */
 const table = (rows) => `<w:tbl><w:tblGrid>${must(rows[0], "a row").map(() => "<w:gridCol/>").join("")}</w:tblGrid>`
