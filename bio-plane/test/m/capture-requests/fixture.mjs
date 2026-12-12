@@ -213,7 +213,7 @@ export async function renderRefusal(code, _word) {
   const served = code === "RENDER_NOT_A_PAGE" ? () => new Response("%PDF", { headers: { "content-type": "application/pdf" } }) : page;
   const renderer = { fetch: async () => (code === "RENDER_FAILED" ? new Response("boom", { status: 500 }) : new Response("{}")) };
   const arm = captureArm({ routes: { [locator]: served }, env: { RENDERER: renderer } });
-  if (code === "RENDER_AT_CAPACITY") arm.capture.renderAdmit = () => ({ state: "waiting", running: 2, cap: 2 });
+  if (code === "RENDER_AT_CAPACITY") arm.capture.renderAdmit = () => ({ state: "waiting", day: "2026-01-01", cap: 2, running: 2, reserve_ms: 0, why: "two renders run of two" });
   else if (code !== "RENDER_NOT_A_PAGE" && code !== "RENDER_FAILED") throw new Error(`renderRefusal: no render refusal ${code}`);
   return arm.acquire({ locator, render: true }, {});
 }

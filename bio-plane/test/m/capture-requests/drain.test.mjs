@@ -7,12 +7,10 @@ import { captureRequestAttribution, CAPTURE_REQUEST_TICK_BATCH, CAPTURE_REQUEST_
          CAPTURE_REQUEST_CHECKS, CAPTURE_PURPOSES, CAPTURE_UA_MODES, CAPTURE_UA_MODE_ALIASES, uaModeOf, userAgentIsLegible,
          sourceReasonOf, captureRequestsOps } from "../../../src/capture-requests/index.mjs";
 import { RENDER_CAPTURE_CHECKS, civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
+import { world as acquisitionWorld } from "../acquisition/fixture.mjs";
 /** @import { Refusal, CaptureRequestAnswer, RankFn, RequestView, SettledEntry, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 /** @import { ArmAnswer } from "./fixture.mjs" */
-/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
-const unstated = (v) => v;
 
 /** A render refusal's code, a row of acquisition's C-83. @typedef {keyof typeof RENDER_CAPTURE_CHECKS} RenderCode */
 /** One item the tick offers the scheduler's rank (R12). @typedef {{kind: string, id: string, waitingSince: number, cadenceMs: number}} Offered */
@@ -331,10 +329,10 @@ test("R15 a row passing conduct is set draining in the tick that fires, counts o
 
 test("R16 nothing outside the drain makes the instance fetch for a request: the drain fires capture's in-process arm, and op=acquire refuses via capture-request from any caller (C-28.13)", async () => {
   const { acquire } = await import("../../../src/acquisition/index.mjs");
-  // fixtures-own: platform the evidence store (R2 bucket) double handed to the real acquire, whose only content is head/get/put
-  const fakeCap = { core: { evidenceStore: () => ({ head: async () => null, get: async () => null, put: async () => ({}) }) } };
+  /* acquisition's own capture store (its fixture's `FixtureStore`), every member acquire's kind requires */
+  const { store } = acquisitionWorld({ acquisition: false });
   for (const cls of ["admin", "member", "probe", "daemon", "ai", null]) {
-    const res = await acquire(unstated(fakeCap), { via: "capture-request", request: "CR-x", locator: "https://example.org/a" }, { cls });
+    const res = await acquire(store, { via: "capture-request", request: "CR-x", locator: "https://example.org/a" }, { cls });
     assert.equal(res.status, 403);
     assert.equal(res.body.code, "CAPTURE_NOT_DRAINING");
     assert.equal(res.body.check, "C-28.13");
