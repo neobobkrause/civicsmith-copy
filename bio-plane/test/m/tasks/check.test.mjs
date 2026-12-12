@@ -119,7 +119,7 @@ test("R13: checkRequest's refusals in order, each writing nothing", () => {
   for (const member of ["gone", "cpa3", "nobody", ""]) refused(ask(w, { label: null, member }), "CHECK_MEMBER_REFUSED");
   // a note over 1,000 characters once trimmed
   const long = refused(ask(w, { note: "x".repeat(1001) }), "CHECK_NOTE_TOO_LONG");
-  assert.equal(long.max, 1000);
+  assert.equal("max" in long ? long.max : undefined, 1000);
   refused(ask(w, { label: null, member: "cpa1", note: ` ${"y".repeat(1001)} ` }), "CHECK_NOTE_TOO_LONG");
   refused(ask(w, { label: null, member: "gone", note: "x".repeat(1001) }), "CHECK_MEMBER_REFUSED");   // before the note
   assert.deepEqual(snapshot(w), before, "nothing was written by any refusal");
@@ -253,7 +253,7 @@ test("R14: any active member who can see the target may take it, addressed or no
   assert.deepEqual(w.t.checkTake({ request: r.request, by: "plain", now: iso(NOW + 9000) }),
     { ok: true, already: true, request: r.request, taken: { handle: "h-plain", at } });
   const late = refused(w.t.checkTake({ request: r.request, by: "cpa1" }), "CHECK_ALREADY_TAKEN");
-  assert.deepEqual(late.taken, { handle: "h-plain", at });
+  assert.deepEqual("taken" in late ? late.taken : undefined, { handle: "h-plain", at });
   assert.match(late.detail, /h-plain/);
   assert.deepEqual(snapshot(w), before);
 });
