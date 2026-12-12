@@ -2,7 +2,7 @@
    and its rows its own (R14); the ops it answers; every table declared with its classes (R19). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, SECRET } from "./fixture.mjs";
+import { seeded, V, SECRET, okOf, refusalOf } from "./fixture.mjs";
 import { SOURCES_CHECKS, SOURCES_TABLES, SOURCES_TABLE_CLASSES, SOURCES_OP_NAMES, CONSENT_STATEMENT, WITHDRAWAL_STATEMENT, NOT_RECORDED,
          claimSentence, sourcesOps } from "../../../src/sources/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
@@ -16,7 +16,7 @@ const declaredElsewhere = (w) => { const o = new Set(w.record.declaredTables().f
 test("R13 every table here is exempt from purge: a whole-store and a one-bundle purge leave every row, and no other module may declare one", async () => {
   const w = seeded();
   const { sourceId } = await w.pulled({ secret: SECRET });
-  const e = w.disclose(sourceId);
+  const e = okOf(w.disclose(sourceId));
   w.s.rungOf({ source: sourceId, viewer: V("bob") });
   w.tick();
   w.s.recordConsent({ source: sourceId, entry: e.entry, audience: "group", evidence: "e", by: "bob" });
@@ -47,7 +47,7 @@ test("R13 a value is never written to a log, an error or a listener payload", as
   const payloads = [];
   try {
     w.s.onDisclosure("reevaluation", (p) => { payloads.push(p); throw new Error(`boom ${JSON.stringify(p)}`); });
-    const e = w.disclose(sourceId, { revealed: { kind: "name", value: VALUE } });
+    const e = okOf(w.disclose(sourceId, { revealed: { kind: "name", value: VALUE } }));
     const refusals = [
       w.s.recordDisclosure({ source: sourceId, revealed: { kind: "name", value: VALUE }, how: "rumour", knownTo: "group", evidence: "e", sight: ["bob"], by: "bob" }),
       w.s.recordDisclosure({ source: sourceId, revealed: { kind: "name", value: VALUE }, how: "self", knownTo: "group", evidence: "", sight: ["bob"], by: "bob" }),
@@ -103,19 +103,20 @@ test("R14 the ops: sourcedisclose, sourcelink, sourceconsent, sourceconsentwithd
   const url = (q) => new URL(`http://do/x?${new URLSearchParams(q)}`);
   const ops = (q, body) => sourcesOps(w.s, url(q), body);
   assert.deepEqual(Object.keys(ops({}, {})).sort(), [...SOURCES_OP_NAMES].sort(), "the ops the module declares, and no others");
-  const d = ops({ by: "carol" }, { source: sourceId, revealed: { kind: "name", value: "Pat" }, how: "self", knownTo: "group",
-                                   evidence: "e", sight: ["carol"], by: "bob" }).sourcedisclose();
+  const d = okOf(ops({ by: "carol" }, { source: sourceId, revealed: { kind: "name", value: "Pat" }, how: "self", knownTo: "group",
+                                        evidence: "e", sight: ["carol"], by: "bob" }).sourcedisclose());
   assert.equal(d.by, "carol", "the stamp wins over the body's by");
-  assert.equal(ops({ by: "mallory" }, { source: sourceId, revealed: { kind: "name", value: "P" }, how: "self", knownTo: "group", evidence: "e", sight: ["bob"], by: "bob" })
-    .sourcedisclose().reason, "NO_SUCH_SOURCE", "a body's by never stands in for a missing stamp");
-  assert.equal(ops({ capture: row.sha256, viewer: V("carol") }, null).sourceof().history[0].value, "Pat");
-  assert.equal(ops({ source_id: sourceId, viewer: V("carol") }, null).sourcerung().rung, "known_to_group");
+  assert.equal(refusalOf(ops({ by: "mallory" }, { source: sourceId, revealed: { kind: "name", value: "P" }, how: "self", knownTo: "group", evidence: "e", sight: ["bob"], by: "bob" })
+    .sourcedisclose()).reason, "NO_SUCH_SOURCE", "a body's by never stands in for a missing stamp");
+  assert.equal(okOf(ops({ capture: row.sha256, viewer: V("carol") }, null).sourceof()).history[0].value, "Pat");
+  assert.equal(okOf(ops({ source_id: sourceId, viewer: V("carol") }, null).sourcerung()).rung, "known_to_group");
   assert.equal(ops({ source_id: sourceId, viewer: V("alice") }, null).sourcereadlog().ok, true);
   w.tick();
   assert.equal(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group", evidence: "e" }).sourceconsent().ok, true);
-  assert.equal(ops({ source_id: sourceId, audience: "group" }, null).sourcepublishable().entries.length, 1);
+  assert.equal(okOf(ops({ source_id: sourceId, audience: "group" }, null).sourcepublishable()).entries.length, 1);
   w.tick();
-  assert.equal(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group" }).sourceconsentwithdraw().act, "withdraw");
+  const wd = okOf(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group" }).sourceconsentwithdraw());
+  assert.ok("act" in wd, "the withdrawal is written"); assert.equal(wd.act, "withdraw");
   const other = (await w.pulled()).sourceId;
   assert.equal((await ops({ by: "bob" }, { source: sourceId, to: other, evidence: "e" }).sourcelink()).ok, true);
   w.tick();
