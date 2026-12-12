@@ -402,13 +402,14 @@ export function moneyOf(ctx, opts = {}) {
     const record = opts.record ?? recordOf(ctx);
     const membership = opts.membership ?? membershipOf(ctx, { record });
     m = new Money(storage, { ...opts, record, membership,
-      /* entities and lines state a storage whose rows hold no bytes; this host's rows may (record-core's `Row`), as
-         their code reads them, so the host is handed on unstated until they state it (reported to ARCH). */
+      /* entities, events and lines state a storage whose rows hold no bytes (events also a state, never a bare
+         storage); this host's rows may (record-core's `Row`), as their code reads them, so the host is handed on
+         unstated until they state it (reported to ARCH). */
       entities: opts.entities ?? (() => entitiesOf(unstatedHost(ctx), { record, membership })),
       /* provenance takes a state as its host and reads its `storage`: a bare storage reaches it through the one state
          this module holds for it. */
       provenance: opts.provenance ?? (() => provenanceOf(stateOf(ctx))),
-      events: opts.events ?? (() => eventsOf(ctx, { record, membership })),
+      events: opts.events ?? (() => eventsOf(unstatedHost(ctx), { record, membership })),
       lines: opts.lines ?? (() => linesOf(unstatedHost(ctx), { record })) });
     instances.set(storage, m);
   }

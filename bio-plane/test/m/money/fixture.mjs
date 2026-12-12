@@ -116,7 +116,7 @@ export function world({ events = true, lines = true, calculations = true, now = 
   const eForLines = /** @type {LinesEntities} entities, unconverted */ (/** @type {unknown} */ (e));
   let tick = 0;
   const evClock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
-  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: e, now: evClock });
+  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: unstated(content.extraction), entities: e, now: evClock });
   ev.migrate();
   const ln = new Lines(unstated(st), { record, provenance: prov, content, entities: eForLines, events: ev, registry: createRegistry(), now: evClock });
   ln.migrate();
@@ -137,7 +137,7 @@ export function world({ events = true, lines = true, calculations = true, now = 
     event(kind, concerns = []) {
       const r = ev.createEvent({ kind, concerns, attestations: [{ testimony: `I saw the ${kind}` }], by: ANN });
       if (!r.ok) throw new Error(`fixture event refused: ${r.reason}: ${r.detail}`);
-      return r.event_id ?? r.event?.event_id;
+      return r.event_id;
     },
     /* A document's dated fact on the seeded capture (events R1), for an attestation that dates an event (R25). */
     /** @param {string} value @param {string} [kind] @returns {string} the dated fact id */

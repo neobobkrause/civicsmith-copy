@@ -191,8 +191,10 @@ test("R25 sight: a viewer who may not see an event or a fact is answered as if i
   const s = seeded();
   s.project("PROJ-1", "bob");
   const hidden = s.held("INFO-H", sha("hidden"), { project: "PROJ-1" });
-  const dfHidden = s.ev.recordDatedFact({ captureSha: hidden, extent: { kind: "document" }, kind: "issued", value: "2014-02-03",
-    method: "read by a member", by: BOB }).dated_fact.dated_fact_id;
+  const dated = s.ev.recordDatedFact({ captureSha: hidden, extent: { kind: "document" }, kind: "issued", value: "2014-02-03",
+    method: "read by a member", by: BOB });
+  assert.ok("dated_fact" in dated, JSON.stringify(dated));
+  const dfHidden = dated.dated_fact.dated_fact_id;
   const pay = s.ev.createEvent({ kind: "payment", attestations: [{ datedFactId: dfHidden }], by: BOB }).event_id;
   const id = s.rec({ concerns: [pay], by: BOB });
   const { row } = trail(s, [id], { by: BOB });
