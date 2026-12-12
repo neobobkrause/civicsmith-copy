@@ -1,5 +1,5 @@
 ### Subject: Halting development
-Rule now: development is STOPPED since 12 Dec 2026, 14:29 UTC, on the owner's word, and starts again, with 8 slots, once civicsmith has moved to the Process4 version that corrects the merge-queue issue: the coordinator then clears the stop record without asking him again (his decision of 12 Dec 2026, about 14:48 UTC, typed in the coordinator's session and passed to ARCH and ROOT exactly as typed). The purpose is still "fix what conversion set aside", and his stop-after-purpose note for it (written 12 Dec 2026, 03:56 UTC) stands. See also "Process version" and "Slots".
+Rule now: development is RUNNING since 12 Dec 2026, 14:54 UTC: civicsmith moved to the Process4 version that corrects the merge-queue issue, and the coordinator then cleared the stop record (read back) on the owner's decision of 12 Dec 2026, about 14:48 UTC, passed to ARCH and ROOT exactly as typed. The purpose is still "fix what conversion set aside", and his stop-after-purpose note for it (written 12 Dec 2026, 03:56 UTC) stands. See also "Process version" and "Slots".
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
