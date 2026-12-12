@@ -7,6 +7,9 @@ import { world } from "./fixture.mjs";
 import { OBSERVATION_LOG_MODULE, derivationStatement, derivationDocumentsFrom, derivationObservation }
   from "../../../src/observation-log/index.mjs";
 import { Connections } from "../../../src/connections/index.mjs";
+import { Extraction } from "../../../src/extraction/index.mjs";
+import { promotionOf } from "../../../src/promotion/index.mjs";
+import { captureOf } from "../../../src/capture/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Row } from "../../../src/record-core/index.mjs" */
@@ -134,7 +137,14 @@ test("R8 registered with connections itself, under this module's name: a derivat
   const w = world();
   const entities = entitiesOf(w.host, { record: w.record, membership: w.membership });
   entities.migrate();
-  const k = new Connections({ storage: w.st, record: w.record, membership: w.membership, content: w.content, extraction: w.ex, entities });
+  /* connections reads through extraction itself (its stated dependency); this module hears the notice fixture */
+  const extraction = new Extraction(w.st, { record: w.record, membership: w.membership });
+  extraction.migrate();
+  const promotion = promotionOf(w.host, { record: w.record, membership: w.membership });
+  const capture = captureOf(w.host, { record: w.record, provenance: w.prov });
+  capture.migrate();
+  const k = new Connections({ storage: w.st, record: w.record, membership: w.membership, promotion, content: w.content, extraction,
+                              capture, entities });
   k.migrate();
   assert.equal(k.derivationStatement("ENT-1").cause, "NO_PROVIDER", "before registration nothing provides it");
   const out = w.obs.attachMeaning({ connections: k });
@@ -151,6 +161,7 @@ test("R8 registered with connections itself, under this module's name: a derivat
   assert.match(String(w.log()[0]?.detail), /ran over 0 document\(s\) .* not in the subject registry/);
   // and connections' own read carries the statement read back from that row
   const read = k.read({ entityId: "ENT-1", viewer: "class:member" });
+  assert.ok("derivation" in read && read.derivation, "connections' read carries the derivation statement");
   assert.deepEqual([read.derivation.state, read.derivation.cut, read.derivation.documents, read.derivation.derived],
     ["LOOKED_ABSENT", false, 0, "derived"]);
   assert.match(read.derivation.says, /ran over 0 document\(s\), was not cut, and formed no connection/);

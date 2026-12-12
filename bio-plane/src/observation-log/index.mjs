@@ -38,6 +38,7 @@ export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } fr
 
 /** @import { SqlHandle, SqlValue, Row, RecordContext, CountsAnswer, JsonRecord } from "../record-core/index.mjs" */
 /** @import { CaptureListener } from "../capture/index.mjs" */
+/** @import { ReadingListenerFn, IndexListenerFn } from "../extraction/index.mjs" */
 /** @import { Reading, ObservationRow, Refusal, ObservationReferent, ResolutionMatch } from "./vocabulary.mjs" */
 /** @import { LeadCheckCode } from "./checks.mjs" */
 
@@ -61,7 +62,8 @@ export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } fr
 /** the argument connections' provider hands `derivationStatementFor` (its R5). @typedef {{ enteredAt?: string | null, hasArtifact?: boolean }} DerivationStatementArg */
 
 /** provenance's two slots this module registers with (R5, R30). @typedef {{ readonly onReceipt?: (module: string, fn: (e: Receipt) => unknown) => RegResult, readonly onTestimony?: (module: string, fns: { project: (t: Testimony) => unknown }) => RegResult }} ProvenanceDep */
-/** @typedef {{ onReading?: (module: string, fn: (e: ReadingNotice) => unknown) => RegResult, onIndexed?: (module: string, fn: (e: IndexNotice) => unknown) => RegResult }} ExtractionDep */
+/** extraction's two notices this module listens to (its R24, R62; R6–R8), as extraction states its listeners.
+ *  @typedef {{ readonly onReading?: (module: string, fn: ReadingListenerFn) => RegResult, readonly onIndexed?: (module: string, fn: IndexListenerFn) => RegResult }} ExtractionDep */
 /** capture's events (its R26, R44; R31): its listener takes any of its events and answers JSON. @typedef {{ readonly on?: (event: string, module: string, fn: CaptureListener) => RegResult }} CaptureDep */
 /** @typedef {{ onResolveAttempt?: (module: string, fn: (e: ResolutionPayload) => unknown) => RegResult }} EntitiesDep */
 /** @typedef {{ onDerived?: (module: string, fn: (e: DerivationPayload) => unknown) => RegResult, registerDerivationProvider?: (module: string, fn: (id: unknown, o: DerivationStatementArg) => unknown) => RegResult }} ConnectionsDep */

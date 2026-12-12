@@ -7,6 +7,7 @@ import { contentObservationsFor, CAPTURE_TEXT_UNIT_CONTAINERS, INDEX_NOTICE_UNIT
   from "../../../src/observation-log/index.mjs";
 import { CAPTURE_TEXT_CAPTURE_UNIT_BOUND } from "../../../src/extraction/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { IndexOutcome } from "../../../src/extraction/index.mjs" */
 
 /** The notice fixture's shape (fire/listeners); the real extraction instance's shape (writeReading/indexTestimony).
  *  `w.ex` is one of these per the `extraction` option; a test narrows to the variant it created.
@@ -22,12 +23,15 @@ const OCR_PAGES = (pages) => [
 /** @param {Record<string, unknown>} [over] */
 const reading = (over = {}) => ({ content_type: "agenda", reader_version: 2, read_from_text: true, found: true,
   entities: [{ ref: "k:1" }, { ref: "k:2" }], text_source: [LAYER()], text_container: "pdf", page_count: 3, ...over });
-/** @param {Record<string, unknown>} [over] */
-const indexed = (over = {}) => ({ offered: 3, written: 3, bytes: 90, truncated: 0, over_bound: 0, unaddressable: 0, ...over });
+/** The index's answer a notice carries, whole as extraction states it (its R22, R99); the figures R7 reads as given.
+ *  @param {{ offered?: number, written?: number, bytes?: number, truncated?: number, over_bound?: number, unaddressable?: number }} [over]
+ *  @returns {IndexOutcome} */
+const indexed = (over = {}) => ({ offered: 3, written: 3, bytes: 90, truncated: 0, over_bound: 0, wire_over_bound: 0, unaddressable: 0,
+  unaddressed: [], chain_kind: "text", skipped: [], skipped_named: 0, state: null, ...over });
 /** @param {ReturnType<typeof world>} w @param {string} bundleId @param {string} captureSha
- *  @param {{ text_source?: unknown } & Record<string, unknown>} r @param {Record<string, unknown>} [ix] @param {string} [author] */
+ *  @param {{ text_source?: unknown[] } & Record<string, unknown>} r @param {IndexOutcome} [ix] @param {string} [author] */
 const notice = (w, bundleId, captureSha, r, ix = indexed(), author = "member:alice") =>
-  (/** @type {NoticeEx} */ (w.ex)).fire({ bundleId, captureSha, reading: r, chainBefore: null, chainAfter: r.text_source, unitsBefore: null, indexed: ix, author });
+  (/** @type {NoticeEx} */ (w.ex)).fire({ bundleId, captureSha, reading: r, chainBefore: null, chainAfter: r.text_source ?? null, unitsBefore: null, indexed: ix, author });
 
 /** The newest log row, asserted to exist (the writers always leave one). @param {ReturnType<typeof world>} w */
 const tail = (w) => { const r = w.log().at(-1); assert.ok(r, "a row stands"); return r; };
