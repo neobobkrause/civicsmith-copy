@@ -29,7 +29,7 @@ import { rowOf } from "../public-read/checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 /** @import { DoorAnswer, DoorRefused, DoorUnanswered } from "../public-read/door.mjs" */
 /** @import { ServedOrder } from "../public-read/courtorders.mjs" */
-/** @import { CaseFileUnheld, CaseFileNotAssembled } from "../public-read/casefile.mjs" */
+/** @import { CaseFileUnheld, CaseFileNotAssembled, CaseFileFacts } from "../public-read/casefile.mjs" */
 /** @import { InbandQuartet } from "../inband.mjs" */
 
 /**
@@ -488,9 +488,11 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
     `http://do/casefilefacts?${new URLSearchParams({ caseId: cs.caseId, edition: String(cs.edition) })}`));
   if (!fOut.answered)
     return { ok: false, reason: plane().STORE_SILENT_REASON, op: `${via}/casefilefacts`, detail: plane().STORE_SILENT_DETAIL };
-  /* R2 (1): this module's own op, answered by its own store side (`PublicRead.caseFileFacts`), read as it answers */
+  /* R2 (1): this module's own op, answered by its own store side (`PublicRead.caseFileFacts`), read as it answers; an
+     answer that states `ok` is that op's `CaseFileFacts`, this module's own channel decoded */
   const factsOut = fOut.result ? membersOf(fOut.result) : null;
-  if (fOut.result && factsOut && "ok" in factsOut && factsOut.ok) return assembleCaseFile({ env, stub, storeName, cs, via, facts: fOut.result, maxBytes, mark, prior });
+  if (fOut.result && factsOut && "ok" in factsOut && factsOut.ok) return assembleCaseFile({ env, stub, storeName, cs, via,
+    facts: /** @type {CaseFileFacts} this module's own `casefilefacts` op, decoded (R2, R16) */ (fOut.result), maxBytes, mark, prior });
         const manifest = {
           /* REC-47 bumps 2 -> 3, and the bump is deliberate rather than
              bookkeeping. The container gains `bias_acknowledgement`, which is a
@@ -747,7 +749,7 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
  *  @param given.cs `publication`'s `caseEditionState` answer (unstated: it waits on `publication`'s stated answer)
  *  @param given.stub the store's Durable Object stub, a host value (unstated: no product type)
  *  @param {string} given.via
- *  @param given.facts `PublicRead.caseFileFacts`'s answer, as the store sent it (unstated: it waits on `case-grammar`'s kinds)
+ *  @param {CaseFileFacts} given.facts `PublicRead.caseFileFacts`'s answer, as the store sent it
  *  @param {number | undefined} given.maxBytes
  *  @param {(step: string) => void} [given.mark]
  *  @param {CaseFilePrior | null} [given.prior]

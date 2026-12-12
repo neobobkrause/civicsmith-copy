@@ -12,6 +12,7 @@ import { world, stubOf, bucket, okOf, resultOf } from "./fixture.mjs";
 import { bindPublishedPlane, assembleCaseContainer } from "../../../src/publication/worker.mjs";
 import { buildCaseFile, CASEFILE_GROUP } from "../../../src/public-read/casefile.mjs";
 /** @import { Bucket } from "./fixture.mjs" */
+/** @import { CaseFileFacts } from "../../../src/public-read/casefile.mjs" */
 /** A bucket call's kind. @typedef {"get" | "head" | "put"} CallKind */
 /** The case file's manifest, read back from the bucket where this module's assembly wrote it (R2: its own bytes), the
  *  members these tests read. @typedef {{files: {sha256: string}[]}} ManifestRead */
@@ -196,7 +197,8 @@ test("R44 G121b a file put that fails stops the case file before anything is rec
 
 test("R44 G121 buildCaseFile reads its materials in groups of 8 and answers what the one-at-a-time read answered", async () => {
   const { w, env } = scene();
-  const facts = resultIn(await (await stubOf(w).fetch(`http://do/casefilefacts?caseId=${CASE}&edition=1`)).json());
+  /* the module's own `casefilefacts` op, decoded as its store answers it (R2) */
+  const facts = /** @type {CaseFileFacts} */ (resultIn(await (await stubOf(w).fetch(`http://do/casefilefacts?caseId=${CASE}&edition=1`)).json()));
   /** @param {string} sha */
   const plain = async (sha) => { const o = await env.PUBLISHED.get(`bio/published/${sha}`); return o ? new Uint8Array(await o.arrayBuffer()) : null; };
   let flight = 0, peak = 0, calls = 0;

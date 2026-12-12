@@ -62,6 +62,7 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
 /** @import { Publication } from "../publication/index.mjs" */
 /** @import { Docket } from "../docket/index.mjs" */
 /** @import { ServedOrder } from "./courtorders.mjs" */
+/** @import { CaseFileFacts } from "./casefile.mjs" */
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 
@@ -1910,7 +1911,8 @@ export class PublicRead {
    *    that material (its R57: by hash, with its text where held inline).
    *  Anything else (no such edition, not complete, no signed document, a document before `/6`) answers
    *  `{ok: false, reason}`, so the Worker keeps the container form for an edition prepared before T28. Writes nothing.
-   *  @param {unknown} caseId @param {unknown} edition */
+   *  @param {unknown} caseId @param {unknown} edition
+   *  @returns {CaseFileFacts | {ok: false, reason: "NO_SUCH_CASE_EDITION" | "INCOMPLETE" | "NOT_A_CASE_FILE_DOCUMENT"}} */
   caseFileFacts(caseId, edition) {
     const c = str(caseId), ed = Number(edition);
     const state = c && Number.isInteger(ed) ? this.publication.caseEditionState(c, ed) : null;

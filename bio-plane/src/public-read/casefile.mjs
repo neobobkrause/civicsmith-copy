@@ -94,6 +94,125 @@ import { CONTAINER_MAX_BYTES } from "../container.mjs";
  * @property {SqlValue} [attempted_at] `casefile_attempted_at`, as its row holds it
  * @property {unknown} [why] `casefile_why`, as JSON text or as read
  */
+/**
+ * One finding's published row as `PublicRead.caseFileFacts` reads it: the edition, the hash of its `bundle.md`, its
+ * signature and its signer's key as the projection holds them, and its parts (each `{path, sha256}`) as their JSON
+ * column parses, which this module never wrote.
+ * @typedef {Object} CaseFileFactsPublished
+ * @property {number} edition
+ * @property {unknown} bundle_sha
+ * @property {unknown} sig_armored
+ * @property {unknown} key_b64
+ * @property {unknown} parts
+ */
+/**
+ * One finding a case file carries (`PublicRead.caseFileFacts`): a member, or one a member's chain reaches, with its
+ * published row, or null for a reached finding nothing published answers.
+ * @typedef {Object} CaseFileFactsFinding
+ * @property {string} bundle_id
+ * @property {boolean} member
+ * @property {string | null} role
+ * @property {CaseFileFactsPublished | null} published
+ */
+/**
+ * A `container` record or an archive a member document carried whole brings with it, outward (R32), as
+ * `PublicRead.caseFileFacts` reads it: its kind, its hash, its text where held inline, the member it names, and whether
+ * the commit left it unregistered (`registered: false`) or it holds a material carried as its copy.
+ * @typedef {Object} CaseFileFactsArchive
+ * @property {"container" | "archive"} kind
+ * @property {unknown} sha
+ * @property {string | null} [text]
+ * @property {string} member
+ * @property {false} [registered]
+ * @property {true} [holds_original]
+ */
+/**
+ * One included material as `PublicRead.caseFileFacts` reads it: its row's ref, kind and digests as the signed document
+ * states them; for a row at the digest of an original carried as its copy, `original_of_copy` and nothing of its bytes;
+ * else its text and extracted text where held inline, and a document's archives. `capture` (or `capture: null` with
+ * `capture_invalid`) only for a `ref` on two or more rows (G50).
+ * @typedef {Object} CaseFileFactsMaterial
+ * @property {unknown} ref
+ * @property {unknown} kind
+ * @property {unknown} sha
+ * @property {unknown} text_sha
+ * @property {boolean} [original_of_copy] true where present
+ * @property {string | null} [bytes_text]
+ * @property {string | null} [extracted_text]
+ * @property {CaseFileFactsArchive[]} archives
+ * @property {string | null} [capture]
+ * @property {boolean} [capture_invalid] true where present
+ */
+/**
+ * One material carried as its copy (T37), as `PublicRead.caseFileFacts` reads it: its ref, the copy's SHA-256 (null when
+ * the row's is not 64 hex) and label, whether the commit registered the copy under the ref, and `capture` as a material's.
+ * @typedef {Object} CaseFileFactsObscured
+ * @property {unknown} ref
+ * @property {string | null} copy
+ * @property {string | null} label
+ * @property {boolean} registered
+ * @property {string | null} [capture]
+ * @property {boolean} [capture_invalid] true where present
+ */
+/**
+ * One `material_attestations:` row of included material, as `PublicRead.caseFileFacts` reads it: the row as the signed
+ * document states it, a member's signed account where the row may name one, and each token held for it.
+ * @typedef {Object} CaseFileFactsAttestation
+ * @property {{readonly ref: unknown, readonly by_kind: unknown, readonly [field: string]: unknown}} row
+ * @property {{by: unknown, at: unknown, text: string | null, signature: string | null} | null} account
+ * @property {{sha: unknown, text: string | null}[]} held
+ */
+/**
+ * One `calculations:` row (`case-grammar` R18) and each input it names, by SHA-256, with its text where held inline.
+ * @typedef {Object} CaseFileFactsCalculation
+ * @property {{readonly calc: string | null, readonly [field: string]: unknown}} row
+ * @property {{sha: string, text: string | null}[]} inputs
+ */
+/**
+ * What a case edition's case file carries, as `PublicRead.caseFileFacts` answers it for a complete edition with a signed
+ * `/6` document: the facts `buildCaseFile` builds the case file from (R23).
+ * @typedef {Object} CaseFileFacts
+ * @property {true} ok
+ * @property {string} case
+ * @property {number} edition
+ * @property {unknown} format the document's `format`, as its front matter states it
+ * @property {string | null} ratified_at
+ * @property {unknown} bar
+ * @property {{doc_sha: string, text: string, sig_armored: string | null, key_b64: string | null,
+ *   attestor: {member: string | null, key_b64: string} | null}} document
+ * @property {CaseFileFactsFinding[]} findings
+ * @property {{readonly [bundle_id: string]: readonly unknown[]}} grading each finding's `grading_facts:` rows
+ * @property {{readonly [bundle_id: string]: readonly unknown[]}} passages each finding's `passages:` rows
+ * @property {CaseFileFactsMaterial[]} materials
+ * @property {CaseFileFactsObscured[]} obscured
+ * @property {CaseFileFactsAttestation[]} attestations
+ * @property {CaseFileFactsCalculation[]} calculations
+ * @property {readonly unknown[] | null} criteria the edition's frozen criteria rows, or null when not recorded (R33)
+ */
+/**
+ * One file of a built case file: as gathered, with the part it is carried in.
+ * @typedef {CaseFileFile & {part: number}} CaseFilePlaced
+ */
+/**
+ * A built case file's manifest (R5, `case-grammar` R13).
+ * @typedef {Object} CaseFileManifest
+ * @property {string} format
+ * @property {string | null} group
+ * @property {string} case
+ * @property {number} edition
+ * @property {string} case_document_sha
+ * @property {{key: string, fingerprint: string | null}[]} keys
+ * @property {{index: number, sha256: string, bytes: number}[]} parts
+ * @property {{path: string | null, sha256: string, bytes: number, part: number, kind: string}[]} files
+ */
+/**
+ * `buildCaseFile`'s case file: its manifest, what it names unheld, and its files.
+ * @typedef {Object} CaseFileAssembled
+ * @property {true} ok
+ * @property {CaseFileManifest} manifest
+ * @property {CaseFileUnheld[]} unheld
+ * @property {CaseFilePlaced[]} files
+ */
 
 /** An object or a function: a value whose members are its own to read. @param {unknown} v @returns {v is object} */
 function isObj(v) { return v !== null && (typeof v === "object" || typeof v === "function"); }
@@ -197,6 +316,29 @@ export function keyLine(keyB64) {
 /** @param {unknown} name @param {number} bytes @returns {number} */
 const entryCost = (name, bytes) => bytes + utf8(name).length * 2 + 76;
 
+/** The hash a finding's `bundle.md` is read at (the part its signature covers): the `sha256` of the member of its published
+ *  `parts` whose `sha256` is `bundleSha`, else `bundleSha`, read as `((parts || []).find((x) => x && x.sha256 === bundleSha)
+ *  ?? {sha256: bundleSha}).sha256` reads it: parts that are no list are asked their own `find`, and where they have none
+ *  that is a function, a TypeError is thrown, as calling it throws.
+ *  @param {unknown} parts @param {unknown} bundleSha @returns {unknown} */
+function bundlePartSha(parts, bundleSha) {
+  /** @param {unknown} x */
+  const named = (x) => { const xm = x ? membersOf(x) : null; return !!x && (xm && "sha256" in xm ? xm.sha256 : undefined) === bundleSha; };
+  const list = parts || [];
+  /** @type {unknown} */
+  let found;
+  if (isList(list)) found = list.find(named);
+  else {
+    const o = membersOf(list);
+    const find = o && "find" in o ? o.find : undefined;
+    if (typeof find !== "function") throw new TypeError("a finding's published parts: find is not a function");
+    found = Reflect.apply(find, o, [named]);
+  }
+  if (found == null) return bundleSha;
+  const fm = membersOf(found);
+  return fm && "sha256" in fm ? fm.sha256 : undefined;
+}
+
 /** R23, R24, R6: the case file for one case edition, from `facts` (`PublicRead.caseFileFacts`, the published projection)
  *  and `read(sha)` (the published bucket's bytes by hash, or null). `group` is the publishing group's slug. Answers
  *  `{ok: true, manifest, files: [{path, kind, sha256, bytes, part, content}], unheld}`, `unheld` naming each included
@@ -207,10 +349,12 @@ const entryCost = (name, bytes) => bytes + utf8(name).length * 2 + 76;
  *  never built. It is a statement inside an act that has committed, never a refusal (R6). `maxBytes` is the part bound
  *  (R5).
  *  @param {Object} given
- *  @param given.facts `PublicRead.caseFileFacts`'s answer (unstated: it waits on `case-grammar`'s kinds)
+ *  @param {CaseFileFacts} given.facts `PublicRead.caseFileFacts`'s answer
  *  @param {string | null} [given.group] the publishing group's slug, carried as the manifest's `group`; absent is null
- *  @param given.read the published bucket's bytes by hash, or null (unstated with the facts it reads)
- *  @param {number} [given.maxBytes] the part bound; absent is `CONTAINER_MAX_BYTES` */
+ *  @param given.read the published bucket's bytes by hash, or null (unstated: it is handed each sha as the facts hold it,
+ *    text or not, and a finding's `bundle_sha` unfiltered, while every caller's read is stated over text)
+ *  @param {number} [given.maxBytes] the part bound; absent is `CONTAINER_MAX_BYTES`
+ *  @returns {Promise<CaseFileAssembled | CaseFileNotAssembled>} */
 export async function buildCaseFile({ facts, group = null, read: readStore, maxBytes = CONTAINER_MAX_BYTES }) {
   /** @type {CaseFileFile[]} */
   const files = [];
@@ -235,7 +379,7 @@ export async function buildCaseFile({ facts, group = null, read: readStore, maxB
   const wanted = [];
   /** @param {unknown} sha @param {unknown} [text] absent is none, so the sha is read */
   const inline = (sha, text) => { if (text == null) wanted.push(sha); };
-  for (const f of facts.findings) if (f.published) inline(((f.published.parts || []).find((x) => x && x.sha256 === f.published.bundle_sha) ?? { sha256: f.published.bundle_sha }).sha256);
+  for (const f of facts.findings) if (f.published) inline(bundlePartSha(f.published.parts, f.published.bundle_sha));
   for (const m of facts.materials) {
     if (m.original_of_copy || m.capture_invalid) continue;
     inline(m.sha, m.bytes_text);
@@ -264,12 +408,11 @@ export async function buildCaseFile({ facts, group = null, read: readStore, maxB
     const at = (kind) => caseFilePath(kind, f.bundle_id);
     if (f.published) {
       /* A finding's published bytes are its `bundle.md` (the part its signature covers, at `bundle_sha`). */
-      const p = (f.published.parts || []).find((x) => x && x.sha256 === f.published.bundle_sha)
-        ?? { path: "bundle.md", sha256: f.published.bundle_sha };
-      const bytes = await read(p.sha256);
-      if (!bytes || (await sha256Hex(bytes)) !== p.sha256)
+      const sha = bundlePartSha(f.published.parts, f.published.bundle_sha);
+      const bytes = await read(sha);
+      if (!bytes || (await sha256Hex(bytes)) !== sha)
         return notAssembled(localize("public-read.casefile.a_finding_s_published_bytes", "a finding's published bytes are not in the published object store at their hash"),
-                            { finding: f.bundle_id, sha256: p.sha256 });
+                            { finding: f.bundle_id, sha256: sha });
       await add(at("finding"), "finding", bytes);
       if (f.published.sig_armored) await add(at("finding_signature"), "finding_signature", utf8(f.published.sig_armored));
     }
@@ -290,6 +433,7 @@ export async function buildCaseFile({ facts, group = null, read: readStore, maxB
   /* G50 (B): the key a material's files are spelled by: the `ref`, or `[ref, capture]` for a `ref` on several rows (`facts`
      states the row's `capture`); a row whose capture is not a sha (`capture_invalid`) has none to spell, so none of its files
      is carried at a plain path: each is named in `unheld`. */
+  /** @param {{readonly ref: unknown, readonly capture?: string | null}} m @returns {unknown} */
   const keyOf = (m) => (m.capture ? [m.ref, m.capture] : m.ref);
   for (const m of facts.materials) {
     const kind = m.kind === "observation" ? "observation" : "document";

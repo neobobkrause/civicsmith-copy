@@ -29,9 +29,12 @@ const recordOn = (settings = {}, { fail = false } = {}) => {
     getSetting(name) { asked.push(name); if (fail) throw new Error("storage unreadable");
                        return Object.hasOwn(settings, name) ? settings[name] : null; } };
 };
+/* The parts handed in stay unstated and listed (ARCH, "Stated types that claim more than the code hands back", test
+   stand-ins): `publication` and `docket` are stand-ins for classes with private members, which no stand-in can be. */
+const unstated = (v) => v;
 /** @param {RecordGiven} record */
-const bare = (record) => new PublicRead({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
-                                          publication: {}, docket: {}, record });
+const bare = (record) => new PublicRead(unstated({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
+                                                   publication: {}, docket: {}, record }));
 
 test("R34 registerGroupIdentity takes the one identity source once: a second is PROVIDER_DECLARED, one without the door PROVIDER_MALFORMED, each registering nothing", () => {
   const r = bare(recordOn());
