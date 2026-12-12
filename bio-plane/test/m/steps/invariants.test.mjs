@@ -93,8 +93,11 @@ test("R27: nothing here reads the project's bar or gates a step by it", () => {
   /** @param {World} w */
   const run = (w) => {
     const id = w.step({ place: { project: P1 }, work: "p" });
-    return [w.s.stepStart({ step: id, by: BOB }).state, w.s.stepEnd({ step: id, end: "ended", outcomes: "helped", by: BOB }).state,
-            w.s.stepsIn({ project: P1, viewer: ANN }).steps.length, w.promote("INQ-2026-0012-c", []).ok];
+    const started = w.s.stepStart({ step: id, by: BOB }), ended = w.s.stepEnd({ step: id, end: "ended", outcomes: "helped", by: BOB });
+    const page = w.s.stepsIn({ project: P1, viewer: ANN });
+    assert(page.ok);
+    return ["state" in started ? started.state : undefined, "state" in ended ? ended.state : undefined,
+            page.steps.length, w.promote("INQ-2026-0012-c", []).ok];
   };
   const a = run(barred), b = run(plain);
   assert.deepEqual(a, b);

@@ -48,7 +48,8 @@ test("R7: stepRefer adds a question's reference to a step on questions; a projec
   w.s.recordProduct({ step: id, record: Q, by: "class:daemon" });
   const of = w.s.stepsOf({ record: Q, viewer: ANN });
   assert(of.ok);
-  assert.deepEqual(of.steps[0]?.questions, [Q, Q2]);
+  const first = of.steps[0];
+  assert.deepEqual(first && "questions" in first ? first.questions : undefined, [Q, Q2]);
 });
 
 test("R8: a machine's stepCreate is refused STEP_ALIKE_EXISTS for an open step of the same work on its question its principal sees; a member never is", () => {
