@@ -14,7 +14,7 @@
 
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Json, JsonObject } from '../../agent-harness/src/harness.mjs' */
-/** @import { Dropped } from './kinds.mjs' */
+/** @import { Dropped } from './index.mjs' */
 
 const DATA_URL = /^\s*data:[^,]{0,200};base64,/i;
 /* Controls other than tab, newline and carriage return: a string carrying them is a binary string, not text. */
