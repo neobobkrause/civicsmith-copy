@@ -11,6 +11,7 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
+import { extractionOf } from "../../../src/extraction/index.mjs";
 import { localFactsOf } from "../../../src/local-facts/index.mjs";
 import { combine, get, validate } from "../../../../jurisdictions/index.mjs";
 /** @import { RecordServices } from "../../../src/membership/index.mjs" */
@@ -88,11 +89,15 @@ export function world({ now = NOW, profiles = [TP], own = [], lines = null, offi
   record.migrate();
   const membership = membershipOf(host, { record: /** @type {RecordServices} */ (record) });
   membership.migrate();
-  const promotion = { registerStep() { return { ok: true }; }, registerFact() { return { ok: true }; }, onCommitted() { return { ok: true }; } };
+  /* promotion's port as provenance states it; these tests never promote, so `promote` fails as an absent member would. */
+  const promotion = { registerStep() { return { ok: true }; }, registerFact() { return { ok: true }; }, onCommitted() { return { ok: true }; },
+                      promote() { throw new TypeError("promotion.promote is not a function"); } };
   const provenance = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });
   provenance.migrate();
-  const content = contentOf(host, { record, membership, provenance });
-  content.extraction.migrate();
+  /* the extraction `contentOf` reaches on this host (`extractionOf(host)`, one per host), handed in so its own members are read */
+  const extraction = extractionOf(host);
+  const content = contentOf(host, { record, membership, provenance, extraction });
+  extraction.migrate();
   content.migrate();
   for (const m of ["bob", "carol", "dan"])
     st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status) VALUES (?, 'c', 'member', 'active')`, m);
@@ -123,7 +128,7 @@ export function world({ now = NOW, profiles = [TP], own = [], lines = null, offi
       w.bundle(bundleId, { project });
       st.sql.exec(`INSERT OR REPLACE INTO register (capture_sha, bundle_id, path, encoding, bytes, registered)
                    VALUES (?, ?, 'snapshots/x', 'utf8', 1, '2026-09-27T00:00:00Z')`, captureSha, bundleId);
-      content.extraction.writeReading({ bundleId, captureSha, composed: true,
+      extraction.writeReading({ bundleId, captureSha, composed: true,
         reading: { content_type: "text/html", reader_version: 1, found: true, at: "2026-09-27T00:00:00Z", entities: [] } });
       return captureSha;
     },
