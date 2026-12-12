@@ -92,10 +92,11 @@ export { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LA
 
 /* ---- the kinds this module takes and hands out ---- */
 
-/** The Durable Object's storage, as this module and the providers it makes on the same host read it.
- *  @typedef {RecordStorage & SourcesStorage & ExtractionStorage & ProvenanceStorage & {readonly sql: SqlHandle}} CarriageStorage */
-/** The host a CaseCarriage is made for, the Durable Object's `ctx`, as its providers' factories take it.
- *  @typedef {{readonly storage: CarriageStorage}} CarriageHost */
+/** The Durable Object's storage, as this module reads it: its SQL, and its `transactionSync` where it has one (the
+ *  schema's migration). @typedef {RecordStorage & {readonly sql: SqlHandle}} CarriageStorage */
+/** The host a CaseCarriage is made for, the Durable Object's `ctx`, as its providers' factories take it: its storage as
+ *  this module and the providers it makes on the same host read it.
+ *  @typedef {{readonly storage: RecordStorage & SourcesStorage & ExtractionStorage & ProvenanceStorage & {readonly sql: SqlHandle}}} CarriageHost */
 /** accepted-work R2, R9, as R4 and R19 ask it.
  *  @typedef {{readonly acceptedFinding: (args?: unknown) => AcceptedFinding | null | AcceptedWorkAbsent | AcceptedWorkUnreadable,
  *    readonly openFlagsOn: (args?: unknown) => OpenFlags | AcceptedWorkAbsent | AcceptedWorkUnreadable,
