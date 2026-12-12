@@ -31,7 +31,11 @@ import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @typedef {{type: string, content?: unknown, source?: {data?: string}}} SentBlock */
 /** @typedef {{role?: string, content?: string | SentBlock[]}} SentMessage */
 /** A Messages API request as the stub model captured it. @typedef {{system?: unknown, tools?: SentTool[], messages?: SentMessage[]}} ModelBody */
-/** What the member hands the model API's `fetch`. @typedef {{headers?: Headers | {[name: string]: string}, body?: unknown}} FetchInit */
+/** What the member hands the model API's `fetch`. @typedef {{headers?: SentHeaders, body?: unknown}} FetchInit */
+/** The headers `fetch` takes, as the host states them. @typedef {Headers | {[name: string]: string} | ReadonlyArray<readonly [string, string]>} SentHeaders */
+/** A header list of pairs, which `fetch` takes and agent-model never sends (it sends a plain object).
+ *  @param {SentHeaders | undefined} h @returns {h is ReadonlyArray<readonly [string, string]>} */
+const isPairs = (h) => Array.isArray(h);
 /** @typedef {{key: string | undefined, body: ModelBody, raw: unknown}} ModelCall */
 /** A tool's result relayed to a runner. @typedef {{id?: string, content?: string | SentBlock[]}} RelayedResult */
 /** A frame the member sent a stub runner. @typedef {{tool_result?: RelayedResult, tools?: SentTool[], prompt?: unknown, credential?: unknown}} Frame */
@@ -87,7 +91,7 @@ function must(v) { if (v == null) throw new TypeError("a value is present"); ret
 /** A request header the member set, read from its header object as the stub reads it. @param {FetchInit | undefined} init @param {string} name */
 function headerOf(init, name) {
   const h = must(must(init).headers);
-  return h instanceof Headers || Array.isArray(h) ? undefined : h[name];
+  return h instanceof Headers || isPairs(h) ? undefined : h[name];
 }
 /** A draft's text holds `w`: absent when no draft. @param {{text?: string} | undefined} d @param {string} w */
 const textIncludes = (d, w) => (d == null ? undefined : must(d.text).includes(w));
