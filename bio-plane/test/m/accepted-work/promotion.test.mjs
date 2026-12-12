@@ -88,7 +88,8 @@ test("R4 a replay is not asked", () => {
 
 test("R4 the check is registered with promotion at start, once per host: a second make answers the same instance and registers nothing more", async () => {
   const w = world();
-  const { acceptedWorkOf } = await import("../../../src/accepted-work/index.mjs");
+  const { acceptedWorkOf, AcceptedWork } = await import("../../../src/accepted-work/index.mjs");
   assert.equal(acceptedWorkOf(w.host), w.aw);
+  assert.ok(w.aw instanceof AcceptedWork, "the instance is of the class the module exports");
   assert.equal(w.promotion.registerStep("accepted-work", { check: () => null }).ok, false, "the step is held");
 });
