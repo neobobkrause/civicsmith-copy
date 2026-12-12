@@ -28,7 +28,9 @@ import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
 /** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also public-read's `docket`, which
+ *  public-read states as docket's class `Docket` (private members, which no stand-in can be stated as), and the plane's binding
+ *  `bindPublishedPlane` takes, whose replies are plain objects where publication's `PublishedPlane` states a Response. @param v */
 const unstated = (v) => v;
 
 /** A copy's statement as the act's answer carries it. @typedef {{r2?: string, reason?: string, detail?: string}} PublishedRead */
@@ -76,6 +78,10 @@ const inlineText = (f) => { if (!f || !("text" in f)) return assert.fail("the fi
 /** An act's reply, its answer read, and the plane it ran on. @typedef {{status: number, body: ActRead, p: Tweakable}} Acted */
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A `published_cases` row's `case_id`, a TEXT column, which the test requires to be text. @param {unknown} v @returns {string} */
+const caseIdOf = (v) => { if (typeof v !== "string") return assert.fail(`case_id is not text: ${String(v)}`); return v; };
+/** A `published_cases` row's `edition`, an INTEGER column, which the test requires to be a number. @param {unknown} v @returns {number} */
+const editionOf = (v) => { if (typeof v !== "number") return assert.fail(`edition is not a number: ${String(v)}`); return v; };
 /** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
  *  stand-in plane's `json` built. @param {PlaneReply} res @returns {ActRead} */
 const bodyOf = (res) => /** @type {ActRead} this module's own answer */ (res.body);
@@ -185,7 +191,7 @@ function ledgerOn(w) {
       /** @type {OwedRow[]} */
       const out = [];
       for (const r of w.st.sql.exec(`SELECT case_id, edition FROM published_cases ORDER BY opened, case_id`)) {
-        const cs = w.realPub.caseEditionState(r.case_id, r.edition);
+        const cs = w.realPub.caseEditionState(caseIdOf(r.case_id), editionOf(r.edition));
         /** @type {SeenRow} */
         const row = rows.get(key(r.case_id, r.edition)) || {};
         if (!cs || !cs.complete || row.state === "stopped" || row.state === "built") continue;
@@ -451,7 +457,7 @@ async function owedHouse(n = 3, { worker: extra = {}, steer: steerExtra = {} } =
     const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => REFUSALS.notAssembled; });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   }
-  for (const e of s.editions) assert.deepEqual(s.w.realPub.caseEditionState(e.caseId, 1).complete, true);
+  for (const e of s.editions) assert.deepEqual(present(s.w.realPub.caseEditionState(e.caseId, 1)).complete, true);
   return { ...s, ledger, captures, published, env, worker };
 }
 
@@ -498,7 +504,7 @@ test("R39, R57: the sweep copies the materials first — one the evidence store 
   assert.equal(s.published.has(`s/published/${"c3".repeat(32)}`), false, "inline material is never copied");
   assert.deepEqual(present(s.ledger.calls[0]).prior, { materials_missing: [{ sha: B, absent: true }], copy_error: null, copy_code: null, absent: true });
   assert.deepEqual(t1.failed.map((f) => f.code), ["MATERIAL_MISSING"]);
-  assert.equal(s.w.realPub.caseEditionState(present(s.editions[0]).caseId, 1).manifest_sha, null, "no manifest recorded over a missing material");
+  assert.equal(present(s.w.realPub.caseEditionState(present(s.editions[0]).caseId, 1)).manifest_sha, null, "no manifest recorded over a missing material");
   s.captures.set(`s/captures/${B}`, new TextEncoder().encode("document B"));
   s.ledger.clock = 1_000;
   const t2 = await s.w.r.caseFileSweep(10_000);
@@ -586,12 +592,12 @@ test("G54 SEAM (publication, public-read): the real ledger and the real assembly
     const url = new URL(req.url), op = url.pathname.slice(1);
     const body = req.method === "POST" ? JSON.parse((await req.text()) || "{}") : null;
     const w = present(holder.w);
-    const pr = publicReadOf(w.host, { publication: w.realPub, docket: {} });
+    const pr = publicReadOf(w.host, { publication: w.realPub, docket: unstated({}) });
     const named = opNamed({ ...publicationOps(w.realPub, url, body), ...publicReadOps(pr, url) }, op);
     if (!named) return Response.json({ ok: false, error: `unknown op ${op}` }, { status: 400 });
     return Response.json({ ok: true, result: await named() });
   } };
-  publicationWorker.bindPublishedPlane(planeBinding());
+  publicationWorker.bindPublishedPlane(unstated(planeBinding()));
   const s = await house({ worker: { env, storeName: "s", stub: door } });
   holder.w = s.w;
   for (let i = 1; i <= 3; i++) {
@@ -604,7 +610,7 @@ test("G54 SEAM (publication, public-read): the real ledger and the real assembly
   assert.equal(owedNow.length, 3, "all three are owed past their grace");
   const t1 = await s.w.r.caseFileSweep(Date.now() + 3_600_000);
   assert.deepEqual(t1.built.map((b) => b.case), s.editions.slice(0, 2).map((e) => e.caseId), JSON.stringify(t1));
-  for (const e of s.editions.slice(0, 2)) assert.match(String(s.w.realPub.caseEditionState(e.caseId, 1).manifest_sha), /^[0-9a-f]{64}$/);
+  for (const e of s.editions.slice(0, 2)) assert.match(String(present(s.w.realPub.caseEditionState(e.caseId, 1)).manifest_sha), /^[0-9a-f]{64}$/);
   const t2 = await s.w.r.caseFileSweep(Date.now() + 3_600_000);
   assert.deepEqual(t2.built.map((b) => b.case), [present(s.editions[2]).caseId]);
   const t3 = await s.w.r.caseFileSweep(Date.now() + 3_600_000);

@@ -17,7 +17,9 @@ import { RATIFY_MACHINE_FENCE_CHECKS as FENCE, RATIFY_TESTIMONY_CHECKS as TESTIM
 /** @import { DoorCall, PlaneReply, PlaneOptions } from "./fixture.mjs" */
 /** @import { InlineFile, BlobFile, ImageBlob } from "../../../src/record-core/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also the fixture's
+ *  recording publication, which public-read states as publication's class `Publication` (private members, which no stand-in
+ *  can be stated as). @param v */
 const unstated = (v) => v;
 
 /** The act's answer as these tests read it (this module's own op). @typedef {{ok?: unknown, reason?: unknown, check?: unknown,
@@ -305,7 +307,7 @@ test("R5: a finding's reference to a target not yet published never enters the p
   assert.deepEqual(w.st.sql.exec(`SELECT to_bundle, kind, disclosure FROM published_edges WHERE from_bundle=?`, Q),
     [{ to_bundle: "INQ-2026-0000-parent", kind: "division_parent", disclosure: "name" }]);
   /* the public reads are public-read's (its R4, R2; K651) */
-  const pr = publicReadOf(w.host, { storage: w.st, publication: w.publication });
+  const pr = publicReadOf(w.host, { storage: w.st, publication: unstated(w.publication) });
   assert.doesNotMatch(JSON.stringify([pr.publishedManifest(), pr.publishedList(), pr.publishedEditions(Q)]), new RegExp(DOC));
 });
 

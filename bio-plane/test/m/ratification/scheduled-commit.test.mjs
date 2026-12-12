@@ -18,6 +18,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { CaseDocumentFacts, CaseCommit, MemberStop } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { CarriageRefusal, MarkAnswer } from "../../../src/case-carriage/index.mjs" */
 /** @import { FixtureRow, PlaneReply } from "./fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
@@ -35,6 +36,9 @@ const present = (v) => { assert.ok(v !== undefined && v !== null, "the value rea
 /** A commit's answer the test requires to be refused: its refusal, or the test fails here.
  *  @param {CaseCommit} c */
 const commitRefused = (c) => { const r = present(c); if (r.ok) return assert.fail(`expected a refusal: ${JSON.stringify(r)}`); return r; };
+/** A mark case-carriage's `obscureMark` made (its R9), which the test requires: its answer, or the test fails here.
+ *  @param {CarriageRefusal | MarkAnswer} m @returns {MarkAnswer} */
+const markMade = (m) => { if (!m.ok) return assert.fail(`mark refused: ${JSON.stringify(m)}`); return m; };
 
 /* DEC-187 (4): the words C-122.6 answers after signing, read by key from the design stream's `words.json` through setup-words' reader */
 const WORDS = readWordsFile();
@@ -104,7 +108,7 @@ async function signedForLater() {
   const { materials, ...doc } = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   assert.deepEqual(materials, []);
   const asCopy = { ref: PHOTO, kind: "document", sha: p, text_sha: null, origin: null, archived_copy: null,
-                   rests_under: "supporting", obscured: { copy: m2.copy.sha256, label: "Parts of this photo are covered." } };
+                   rests_under: "supporting", obscured: { copy: present(markMade(m2).copy).sha256, label: "Parts of this photo are covered." } };
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc), ...materialsLines([asCopy])],
                              body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text);

@@ -27,7 +27,8 @@ import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
 /** @import { Publication } from "../../../src/publication/index.mjs" */
 /** @import { PlaneReply, FixtureBucket, FixtureStorage } from "./fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also public-read's `docket`, which
+ *  public-read states as docket's class `Docket` (private members, which no stand-in can be stated as). @param v */
 const unstated = (v) => v;
 
 /** A copy's statement as the act's answer carries it. @typedef {{reason?: string}} PublishedRead */
@@ -58,6 +59,10 @@ const unstated = (v) => v;
  *  edition: number, examined: number, copied: number, unreadable: number}} HealLine */
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A `published_cases` row's `case_id`, a TEXT column, which the test requires to be text. @param {unknown} v @returns {string} */
+const caseIdOf = (v) => { if (typeof v !== "string") return assert.fail(`case_id is not text: ${String(v)}`); return v; };
+/** A `published_cases` row's `edition`, an INTEGER column, which the test requires to be a number. @param {unknown} v @returns {number} */
+const editionOf = (v) => { if (typeof v !== "number") return assert.fail(`edition is not a number: ${String(v)}`); return v; };
 /** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
  *  stand-in plane's `json` built. @param {PlaneReply} res @returns {ActRead} */
 const bodyOf = (res) => /** @type {ActRead} this module's own answer */ (res.body);
@@ -140,7 +145,7 @@ async function house({ real = true, bucket = sharedBucket(), worker: extra = {},
     const url = new URL(req.url), op = url.pathname.slice(1);
     const body = req.method === "POST" ? JSON.parse((await req.text()) || "{}") : null;
     const w = present(holder.w);
-    const pr = publicReadOf(w.host, { publication: w.realPub, docket: {} });
+    const pr = publicReadOf(w.host, { publication: w.realPub, docket: unstated({}) });
     const named = opNamed({ ...publicationOps(w.realPub, url, body), ...publicReadOps(pr, url) }, op);
     if (!named) return Response.json({ ok: false, error: `unknown op ${op}` }, { status: 400 });
     return Response.json({ ok: true, result: await named() });
@@ -304,7 +309,7 @@ test("R57 (d), R-OLD: a published finding row with parts empty (an old row) whos
   await s.act(ratifyOp, e.ratifyBody(0));
   s.f.fail = () => false;
   s.w.st.sql.exec(`UPDATE published_bundles SET parts='[]' WHERE bundle_id=?`, e.qs[0]);
-  assert.deepEqual(s.w.realPub.caseEditionState(e.caseId, 1).findings[0].parts, []);
+  assert.deepEqual(present(s.w.realPub.caseEditionState(e.caseId, 1)).findings[0].parts, []);
   const t1 = await s.sweep(1);
   assert.deepEqual(t1.built.map((b) => b.case), [e.caseId], JSON.stringify(t1).slice(0, 400));
   assert.equal(await hex(present(s.published.get(e.key()))), present(e.members[0]).sha);
@@ -501,7 +506,7 @@ function standLedger(w) {
       /** @type {{case: unknown, edition: unknown}[]} */
       const out = [];
       for (const r of w.st.sql.exec(`SELECT case_id, edition FROM published_cases ORDER BY opened, case_id`)) {
-        const cs = w.realPub.caseEditionState(r.case_id, r.edition);
+        const cs = w.realPub.caseEditionState(caseIdOf(r.case_id), editionOf(r.edition));
         /** @type {{state?: string}} */
         const row = rows.get(key(r.case_id, r.edition)) || {};
         if (!cs || !cs.complete || row.state === "built") continue;
@@ -532,7 +537,7 @@ async function boundsHouse({ extra, absent }) {
   holder.L = L;
   const editions = [await s.lay(1), await s.lay(1)];
   for (const e of editions) assert.equal((await s.act(caseRatifyOp, e.sitting, (p) => { p.ctx.assembleCaseContainer = async () => NOT_ASSEMBLED; })).status, 200);
-  for (const e of editions) assert.equal(s.w.realPub.caseEditionState(e.caseId, 1).complete, true);
+  for (const e of editions) assert.equal(present(s.w.realPub.caseEditionState(e.caseId, 1)).complete, true);
   const A = present(editions[0]);
   /** @type {Map<string, string>} */
   const syn = new Map();
