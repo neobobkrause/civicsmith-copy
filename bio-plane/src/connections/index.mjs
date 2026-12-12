@@ -139,7 +139,7 @@ const cut = (s, n) => String(s ?? "").slice(0, n);
 function entityOf(entities, id) {
   if (!id || !entities || typeof entities.readEntity !== "function") return null;
   const r = entities.readEntity({ entityId: id });
-  return r && r.found && r.entity ? { entity_id: r.entity.entity_id, kind: r.entity.kind, label: r.entity.label } : null;
+  return r && r.ok && r.found ? { entity_id: r.entity.entity_id, kind: r.entity.kind, label: r.entity.label } : null;
 }
 
 /* ------------------------------------------------------------------ types the module reads (facades for its providers and its own rows) */
@@ -148,47 +148,25 @@ function entityOf(entities, id) {
 /** @typedef {{ exec(query: string, ...binds: unknown[]): RowCursor }} SqlExec a SQL executor (workerd `SqlStorage` / `node:sqlite`) */
 /** @typedef {{ sql: SqlExec }} StorageDep the Durable Object storage this module reads its own tables through */
 /** @typedef {Record<string, unknown> | null} FileRead a bundle file as `record.readFile` hands it back */
-/**
- * @typedef {Object} RecordDep the record-core facade this module uses
- * @property {<T>(fn: () => T) => T} transact
- * @property {(bundleId: string) => ({ id: string, type?: unknown } | null)} bundleInfo
- * @property {(bundleId: string, path: string) => FileRead} readFile
- * @property {(bundleId: string) => ({ bundleSha: string, type?: unknown, title?: unknown, currentState?: unknown } | null)} head
- * @property {(bundleId: string) => (string[] | null)} livePaths
- * @property {(owner: string, tables: unknown) => ({ ok?: boolean, reason?: string, table?: string } | null | undefined)} declareTable
- * @property {(owner: string, keys: string[], fn: (hid: unknown) => unknown) => ({ ok?: boolean, reason?: string, heldBy?: string } | null | undefined)} [registerCounts]
- */
-/**
- * @typedef {Object} MembershipDep the membership facade this module uses
- * @property {(bundleId: unknown, viewer: unknown) => boolean} inSight
- * @property {(stamp: unknown) => ({ handle?: string | null, cover?: string | null } | null)} memberFacts
- * @property {(bundle: string, viewer: unknown) => (Record<string, unknown> | null)} existenceAct
- * @property {(bundle: string, identity: unknown, need: string, op: string) => (Record<string, unknown> | null)} projectAuthority
- */
-/**
- * @typedef {Object} PromotionDep the promotion facade this module uses
- * @property {(args: Record<string, unknown>) => (({ ok: boolean, reason?: string, bundleSha?: string } & Record<string, unknown>) | null | undefined)} promote
- * @property {(owner: string, step: { project: (c: PromotionContext) => unknown }) => unknown} registerStep
- * @property {(name: string, owner: string, fn: (id: string) => unknown) => unknown} registerFact
- * @property {(owner: string, fn: (e: { bundleId: string, replay?: boolean }) => unknown) => unknown} onCommitted
- */
-/** @typedef {{ provenance?: { captureGrade?: (sha: string) => ({ grade?: string, why?: unknown } | null) } }} ContentDep */
-/**
- * @typedef {Object} ExtractionDep
- * @property {(args: { sha: string, viewer: unknown, env: unknown }) => Promise<{ body?: Record<string, unknown> }>} pdfStructure
- * @property {(owner: string, fn: (e: { captureSha: string }) => unknown) => unknown} [onReading]
- */
-/** @typedef {{ resolveLinks(args: { sourceCapture: unknown, at: unknown, viewer: unknown }): { links?: LinkResolution[], tally?: { offsite?: number } } }} CaptureDep */
-/**
- * @typedef {Object} EntitiesDep
- * @property {(args: { entityId: unknown }) => ({ found?: boolean, entity?: { entity_id: string, kind: string, label: string, at?: unknown } } | null)} readEntity
- * @property {(id: string) => boolean} [has]
- * @property {(owner: string, fn: (e: { entityId: string }) => unknown) => unknown} [onResolved]
- * @property {(args: { relationId: string }) => ({ ok?: boolean, found?: boolean, relation?: RelationRow | null })} [readRelation]
- */
+/** @import { RecordCore } from '../record-core/index.mjs' */
+/** @import { Membership } from '../membership/index.mjs' */
+/** @import { Promotion } from '../promotion/index.mjs' */
+/** @import { Content } from '../content/index.mjs' */
+/** @import { Extraction } from '../extraction/index.mjs' */
+/** @import { Capture } from '../capture/index.mjs' */
+/** @import { Entities } from '../entities/index.mjs' */
+/** @typedef {RecordCore} RecordDep the record-core this module uses, as record-core states it */
+/** @typedef {Membership} MembershipDep the membership this module uses, as membership states it */
+/** @typedef {Promotion} PromotionDep the promotion this module uses, as promotion states it */
+/** @typedef {Content} ContentDep the content this module uses, as content states it */
+/** @typedef {Extraction} ExtractionDep the extraction this module uses, as extraction states it */
+/** @typedef {Capture} CaptureDep the capture this module uses, as capture states it */
+/** @typedef {Entities} EntitiesDep the entities this module uses, as entities states it */
 /** @typedef {{ relation_id: string, from_entity: string, to_entity: string, relation: string, withdrawn?: unknown }} RelationRow */
 /** @typedef {{ resolution?: string, target_bundle?: string | null, address?: unknown, fragment?: unknown, verdict?: unknown, basis?: unknown, target_capture?: unknown, target_retrieved?: unknown }} LinkResolution */
-/** @typedef {{ bundleId: string, refsReplaced?: Array<{ target_id: string, kind: string }>, files?: Array<{ path?: unknown, text?: unknown }> } & Record<string, unknown>} PromotionContext */
+/** @import { StepContext } from '../promotion/index.mjs' */
+/** @typedef {{ target_id: string, kind: string }} ReplacedRef an edge R19's projection replaced */
+/** @typedef {StepContext & { refsReplaced?: ReplacedRef[] }} PromotionContext promotion's step context, with the edges R19's projection replaced left on it */
 /** @typedef {{ from: string, to: string, rel: string, asserted_by: string, address: unknown, fragment?: unknown, verdict?: unknown, basis?: unknown, target_capture?: unknown, target_retrieved?: unknown }} Edge a resolved `links_to` edge of a source document */
 /**
  * @typedef {Object} Deps the constructor argument
@@ -200,9 +178,29 @@ function entityOf(entities, id) {
  * @property {ExtractionDep} extraction
  * @property {CaptureDep} capture
  * @property {EntitiesDep} entities
- * @property {Record<string, unknown> | null} [env]
+ * @property {ConnectionsEnv | null} [env]
  * @property {(() => string) | undefined} [now]
  */
+/**
+ * @typedef {Object} DepsInput what a caller may hand `connectionsOf`: each dep optional, made on the same host when absent
+ * @property {StorageDep} [storage]
+ * @property {RecordDep} [record]
+ * @property {MembershipDep} [membership]
+ * @property {PromotionDep} [promotion]
+ * @property {ContentDep} [content]
+ * @property {ExtractionDep} [extraction]
+ * @property {CaptureDep} [capture]
+ * @property {EntitiesDep} [entities]
+ * @property {ConnectionsEnv | null} [env]
+ * @property {(() => string) | undefined} [now]
+ */
+/** @import { RecordContext } from '../record-core/index.mjs' */
+/** @import { ExtractionStorage, ExtractionEnv } from '../extraction/index.mjs' */
+/** @import { ContentHost } from '../content/index.mjs' */
+/** @import { CaptureContext, CaptureInstanceEnv } from '../capture/index.mjs' */
+/** @import { EntitiesStorage } from '../entities/index.mjs' */
+/** @typedef {ExtractionEnv & CaptureInstanceEnv} ConnectionsEnv the bindings (R18's two, and those handed to the capture and extraction made here, K155) */
+/** @typedef {RecordContext & ContentHost & CaptureContext & { storage: ExtractionStorage & EntitiesStorage & StorageDep }} ConnectionsHost the host (the Durable Object's `ctx`) as every provider factory made on it takes it */
 /**
  * @typedef {Object} ConnectionRow a row of the `connections` table (R59)
  * @property {string} a_capture_sha
@@ -645,7 +643,7 @@ export class Connections {
        held (the pre-log evidence) and when the entity was registered. */
     const e = this.entities && typeof this.entities.readEntity === "function" ? this.entities.readEntity({ entityId }) : null;
     const hasArtifact = !!this.#one(`SELECT 1 AS x FROM connections WHERE entity_id=? LIMIT 1`, entityId);
-    try { return this.#derivationProvider.fn(entityId, { hasArtifact, enteredAt: (e && e.entity && e.entity.at) || null }); }
+    try { return this.#derivationProvider.fn(entityId, { hasArtifact, enteredAt: (e && e.ok && e.found && e.entity.at) || null }); }
     catch (e) {
       return { recorded: false, cause: "PROVIDER_FAILED", says: localize("connections.says.derivation_statement_read", "the derivation statement could not be read: {entry}", { entry: String(cut(e && e.message, 200)) }) };
     }
@@ -982,10 +980,10 @@ export class Connections {
   /** @param {PromotionContext} c @returns {null} */
   projectRefs(c) {
     const bundleId = c.bundleId;
-    c.refsReplaced = /** @type {Array<{ target_id: string, kind: string }>} */ (this.#rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, bundleId));
+    c.refsReplaced = /** @type {ReplacedRef[]} */ (this.#rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, bundleId));
     this.sql.exec(`DELETE FROM refs WHERE bundle_id=?`, bundleId);
     const md = (c.files || []).find((f) => f.path === "bundle.md");
-    const fmRefs = md && typeof md.text === "string" ? (parseFrontmatter(md.text).data?.references ?? []) : [];
+    const fmRefs = md && "text" in md && typeof md.text === "string" ? (parseFrontmatter(md.text).data?.references ?? []) : [];
     for (const raw of Array.isArray(fmRefs) ? fmRefs : []) {
       const t = refEntry(raw);
       if (!t || typeof t.target !== "string") continue;
@@ -1000,7 +998,7 @@ export class Connections {
   /** @param {string} citingId @param {string} targetId @param {string | null} [rel] @returns {boolean} */
   edgeSevered(citingId, targetId, rel = null) {
     const md = this.record.readFile(citingId, "bundle.md");
-    if (!md || typeof md.text !== "string") return false;
+    if (!md || !("text" in md) || typeof md.text !== "string") return false;
     const refs = parseFrontmatter(md.text).data?.references;
     const entry = (Array.isArray(refs) ? refs : []).map(refEntry)
       .find((x) => x && x.target === targetId && (rel === null || x.rel === rel));
@@ -1042,7 +1040,7 @@ export class Connections {
       /** @type {unknown} */ let status = null;
       /** @type {unknown} */ let note = null;
       const md = this.record.readFile(r.from_id, "bundle.md");
-      if (md && typeof md.text === "string") {
+      if (md && "text" in md && typeof md.text === "string") {
         const refs = parseFrontmatter(md.text).data?.references;
         const entry = (Array.isArray(refs) ? refs : []).map(refEntry).find((x) => x && x.rel === r.rel && x.target === targetId);
         if (entry) { status = entry.status ?? "confirmed"; note = entry.note ?? null; }
@@ -1077,10 +1075,10 @@ export class Connections {
    *  connection, apart from derived ones (R32). A self-edge is dropped; a target no bundle claims is counted
    *  `skipped_unregistered`. `bundle` naming a bundle the viewer cannot see, or none, is refused as not held (R27);
    *  a PROJECT source needs the actor to have joined it (REC-134, D-722 (2)). */
-  /** @param {{ sourceCapture?: unknown, sourceBundle?: unknown, at?: unknown, viewer?: unknown, identity?: unknown }} [args] */
+  /** @param {{ sourceCapture?: string | null | undefined, sourceBundle?: unknown, at?: string | null | undefined, viewer?: string | null | undefined, identity?: unknown }} [args] */
   projectLinks({ sourceCapture, sourceBundle = null, at = null, viewer = null, identity = null } = {}) {
     const seen = this.capture.resolveLinks({ sourceCapture, at, viewer: viewer ?? null });
-    if (!seen.links || !seen.links.length) return { projected: 0, edges: [] };
+    if (!("links" in seen) || !seen.links || !seen.links.length) return { projected: 0, edges: [] };
     /** @type {string | null} */
     let bundle = /** @type {string | null} */ (sourceBundle ?? null);
     if (bundle) {
@@ -1103,10 +1101,12 @@ export class Connections {
     let unregistered = 0, self = 0;
     for (const l of seen.links) {
       if (l.resolution !== "linked") continue;
-      if (!l.target_bundle) { unregistered++; continue; }
-      if (l.target_bundle === bundle) { self++; continue; }
-      if (edges.some((e) => e.to === l.target_bundle)) continue;
-      edges.push({ from: bundle, to: l.target_bundle, rel: "links_to", asserted_by: "source", address: l.address,
+      /* capture's row hands each column as a SQL value; `target_bundle` is a bundle id, text, as the register holds it. */
+      const to = l.target_bundle;
+      if (!to) { unregistered++; continue; }
+      if (to === bundle) { self++; continue; }
+      if (edges.some((e) => e.to === to)) continue;
+      edges.push({ from: bundle, to: String(to), rel: "links_to", asserted_by: "source", address: l.address,
                    fragment: l.fragment, verdict: l.verdict, basis: l.basis,
                    target_capture: l.target_capture, target_retrieved: l.target_retrieved });
     }
@@ -1119,7 +1119,7 @@ export class Connections {
     });
     return { projected: edges.length, source_bundle: bundle, edges,
       skipped_self: self, skipped_unregistered: unregistered, unresolved: seen.tally ? seen.tally.offsite : 0,
-      references_written: written.added ?? 0, promoted: !!written.promoted,
+      references_written: ("added" in written ? written.added : undefined) ?? 0, promoted: !!written.promoted,
       ...(("bundleSha" in written && written.bundleSha) ? { bundleSha: written.bundleSha } : {}),
       note: localize("connections.index.only_resolved_links_project_and", "only resolved links project, and only to a target some record has registered. skipped_unregistered counts targets whose BYTES the record holds while no record claims them: those become edges when the target is promoted. Each edge is written into the source document's references as links_to and never cites, because the source asserted it and not the team; a member promoting it to cites is a member's act.") };
   }
@@ -1130,7 +1130,7 @@ export class Connections {
   #writeLinkReferences(bundle, edges, identity) {
     const md = this.record.readFile(bundle, "bundle.md");
     const head = this.record.head(bundle);
-    if (!md || typeof md.text !== "string" || !head)
+    if (!md || !("text" in md) || typeof md.text !== "string" || !head)
       return { ok: false, reason: "NO_DOCUMENT", detail: localize("connections.index.source_document_not_held", "the source record's document is not held as text, so its links cannot be written into it") };
     const parsed = parseFrontmatter(md.text);
     const held = new Set((Array.isArray(parsed.data?.references) ? parsed.data.references : [])
@@ -1162,9 +1162,9 @@ export class Connections {
       if (path === "bundle.md") continue;
       const f = this.record.readFile(bundle, path);
       if (!f) continue;
-      carried.push(typeof f.text === "string"
+      carried.push("text" in f && typeof f.text === "string"
         ? { path, text: f.text, bytes: new TextEncoder().encode(f.text).length, sha256: f.sha256 }
-        : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
+        : { path, blobSha: "blobSha" in f ? f.blobSha : undefined, sha256: f.sha256, bytes: "bytes" in f ? f.bytes : undefined });
     }
     const bytes = new TextEncoder().encode(text);
     const fm = parseFrontmatter(text).data || /** @type {Record<string, unknown>} */ ({});
@@ -1208,11 +1208,11 @@ export class Connections {
          JOIN register rg ON rg.capture_sha = cl.capture_sha
         WHERE rg.bundle_id = ? AND l.partition = 'deferred'
           AND NOT EXISTS (SELECT 1 FROM register rs WHERE rs.capture_sha = l.source_capture AND rs.bundle_id = ?)`,
-      bundleId, bundleId).map((r) => r.source);
+      bundleId, bundleId).map((r) => (typeof r.source === "string" ? r.source : null));
     const out = [];
     for (const s of sources) {
       const r = this.projectLinks({ sourceCapture: s, viewer: SYSTEM_VIEWER, identity: null });
-      out.push({ source_capture: s, projected: r.projected ?? 0, ok: r.ok !== false });
+      out.push({ source_capture: s, projected: ("projected" in r ? r.projected : undefined) ?? 0, ok: !("ok" in r) || r.ok !== false });
     }
     return out;
   }
@@ -1344,7 +1344,9 @@ export class Connections {
     const m = body.membership ?? null;
     if (!m) return { ok: true, capture_sha: sha, stored: 0, pending: 0, membership: null,
                      why: body.membershipWhy || body.reason || localize("connections.why.membership_derived_document", "no membership was derived for this document") };
-    const bad = checkMembershipLabel(m);
+    /* extraction's reader states a labelled membership, and its op states its body's members as unknown, so this
+       hand-on stays unstated until extraction states the membership its op hands out. */
+    const bad = checkMembershipLabel(/** @type {any} */ (m));
     if (bad) return { ok: true, capture_sha: sha, stored: 0, pending: 0, membership: null, why: `label_check_failed: ${bad}` };
     const at = this.now();
     let stored = 0, pending = 0;
@@ -1495,7 +1497,7 @@ export function portionConnectionAxis(s) {
 }
 
 /** R19: the edges of `kind` a promotion's projection replaced (`refsReplaced` on its context), for a later step. */
-/** @param {{ refsReplaced?: Array<{ target_id: string, kind: string }> } | null | undefined} c @param {string} kind @returns {string[]} */
+/** @param {PromotionContext | null | undefined} c @param {string} kind @returns {string[]} */
 export function refsReplacedOf(c, kind) {
   return (c && Array.isArray(c.refsReplaced) ? c.refsReplaced : []).filter((r) => r.kind === kind).map((r) => r.target_id);
 }
@@ -1571,28 +1573,25 @@ export const MENTIONED_REGISTRATION = registerOwner({ owner: MENTIONED_OWNER, ki
  *  first call only. At creation it declares its tables (R36), registers its figures (R60) and registers its projection and fact with promotion
  *  (R19, R23), its link notice (R29) and its re-derivation with extraction (R49), and marks dirt on entities'
  *  `onResolved` (R17). */
-/** @param {any} host the Durable Object `ctx` (its shape varies by provider factory; passed through unchanged) @param {Partial<Deps>} [deps] @returns {Connections} */
+/** @param {ConnectionsHost} host the Durable Object `ctx` @param {DepsInput} [deps] @returns {Connections} */
 export function connectionsOf(host, deps) {
   let k = instances.get(host);
   if (!k) {
+    /** @type {DepsInput} */
     const d = deps || {};
-    const record = /** @type {RecordDep} */ (d.record || recordOf(host));
-    /* The provider factories want their owners' full record/membership services; this module declares only the
-       facade it uses, so the wiring passes the live instances through loosely (they are the full services at run time). */
-    const wire = /** @type {any} */ (record);
-    const membership = /** @type {MembershipDep} */ (d.membership || membershipOf(host, { record: wire }));
-    const wireM = /** @type {any} */ (membership);
-    const promotion = /** @type {PromotionDep} */ (d.promotion || promotionOf(host, { record: wire, membership: wireM }));
+    const record = d.record || recordOf(host);
+    const membership = d.membership || membershipOf(host, { record });
+    const promotion = d.promotion || promotionOf(host, { record, membership });
     /* K155: a module this one creates is created with this module's `env`. capture, extraction and host-governor
        keep the FIRST instance per storage, so one created here without it would leave the plane's capture with no
        bindings (no renderer, no governor appetite) whoever asks for it later. */
     const env = d.env ?? null;
-    const extraction = /** @type {ExtractionDep} */ (d.extraction || extractionOf(host, { record: wire, membership: wireM, promotion: /** @type {any} */ (promotion), env }));
-    const content = /** @type {ContentDep} */ (d.content || contentOf(host, { record: wire, membership: wireM, extraction: /** @type {any} */ (extraction) }));
-    const capture = /** @type {CaptureDep} */ (d.capture || captureOf(host, { record: wire, env }));
-    const entities = /** @type {EntitiesDep} */ (d.entities || entitiesOf(host, { record: wire, membership: wireM }));
-    k = new Connections(/** @type {Deps} */ ({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, extraction,
-                          capture, entities }));
+    const extraction = d.extraction || extractionOf(host, { record, membership, promotion, env });
+    const content = d.content || contentOf(host, { record, membership, extraction });
+    const capture = d.capture || captureOf(host, { record, env });
+    const entities = d.entities || entitiesOf(host, { record, membership });
+    k = new Connections({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, extraction,
+                          capture, entities });
     instances.set(host, k);
     created++; latest = k;
     /* R36, R67: every table declared with its classes; a refusal is a build fault, never a silent gap. */
@@ -1607,7 +1606,7 @@ export function connectionsOf(host, deps) {
                         + `${counted.heldBy ? ` (held by ${counted.heldBy})` : ""}`);
     }
     promotion.registerStep("connections", { project: (c) => k.projectRefs(c) });
-    promotion.registerFact("citedBy", "connections", (id) => k.citedBy(id));
+    promotion.registerFact("citedBy", "connections", (id) => k.citedBy(/** @type {string} */ (id)));
     promotion.onCommitted("connections", ({ bundleId, replay }) => (replay ? null : k.relinkTargetsOf(bundleId)));
     if (typeof extraction.onReading === "function")
       extraction.onReading("connections", (e) => ({ membership_rederived: k.rederiveMembership(e.captureSha) }));
