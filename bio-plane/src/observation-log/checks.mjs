@@ -224,6 +224,21 @@ export const LEAD_ID_RE = new RegExp(`^${LEAD_ID_CORE.source.slice(1, -1)}-[a-z0
  * (`is-lead-not-evidence`, C-54.1, stays with the leg grammars, in `inquiry-grammar`: the catalogue that
  * held it was deleted, K858.)
  * ===================================================================== */
+/** One row of the lead's family: its C-number, the site that mints it, and the member's translation.
+ *  @typedef {{ check: string, where: string, translation: string }} LeadCheckRow */
+/** A code of the lead's family, one per row of `LEAD_CHECKS`.
+ *  @typedef {"LEAD_NOT_A_MEMBER" | "LEAD_NO_WORDS" | "LEAD_TOO_LONG" | "LEAD_NOT_FOUND" | "LEAD_LOOK_STATE"
+ *    | "LEAD_LOOK_REFERENT" | "LEAD_LOOK_NOT_A_MEMBER" | "LEAD_SHARE_NOT_A_PARTICIPANT" | "LEAD_SHARE_NOT_AUTHOR"
+ *    | "LEAD_LOOK_NO_DETAIL" | "LEAD_SHARE_NO_REASON"} LeadCheckCode */
+/** The lead's family by code: each of its codes names its row, and the table is read by any code too (an index over
+ *  its rows, as a reader of every row takes it).
+ *  @typedef {{ readonly [code: string]: LeadCheckRow, readonly LEAD_NOT_A_MEMBER: LeadCheckRow,
+ *    readonly LEAD_NO_WORDS: LeadCheckRow, readonly LEAD_TOO_LONG: LeadCheckRow, readonly LEAD_NOT_FOUND: LeadCheckRow,
+ *    readonly LEAD_LOOK_STATE: LeadCheckRow, readonly LEAD_LOOK_REFERENT: LeadCheckRow,
+ *    readonly LEAD_LOOK_NOT_A_MEMBER: LeadCheckRow, readonly LEAD_SHARE_NOT_A_PARTICIPANT: LeadCheckRow,
+ *    readonly LEAD_SHARE_NOT_AUTHOR: LeadCheckRow, readonly LEAD_LOOK_NO_DETAIL: LeadCheckRow,
+ *    readonly LEAD_SHARE_NO_REASON: LeadCheckRow }} LeadChecks */
+/** @type {LeadChecks} */
 export const LEAD_CHECKS = {
   LEAD_NOT_A_MEMBER: {
     check: 'C-54.2',
