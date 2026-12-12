@@ -1,7 +1,7 @@
 /* sources: where a source comes from (R1) and who is never one (R12). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, MACHINE, SECRET, OTHER_SECRET, sha } from "./fixture.mjs";
+import { seeded, V, MACHINE, SECRET, OTHER_SECRET, sha, okOf, refusalOf } from "./fixture.mjs";
 import { SOURCES_CHECKS } from "../../../src/sources/index.mjs";
 
 const KNOCK_WINDOW = 10 * 60 * 1000;
@@ -19,34 +19,34 @@ test("R1 a source exists for each pulled knock: one per pseudonym, one per knock
   /* one per pseudonym: a second knock with the same secret is the same source */
   const a2 = await w.pulled({ secret: SECRET });
   assert.equal(a2.sourceId, a.sourceId, "the same knocker secret is the same source");
-  assert.equal(a2.answer.source.receipt.knock_id, a2.row.knock_id, "each capture keeps its own stated source");
+  assert.equal(okOf(a2.answer).source.receipt.knock_id, a2.row.knock_id, "each capture keeps its own stated source");
   /* a different secret: a different source */
   const b = await w.pulled({ secret: OTHER_SECRET });
   assert.notEqual(b.sourceId, a.sourceId);
   /* one per knock without a secret */
   const c1 = await w.pulled(), c2 = await w.pulled();
   assert.notEqual(c1.sourceId, c2.sourceId, "two knocks without a secret are two sources");
-  assert.equal(c1.answer.source.pseudonym, null);
+  assert.equal(okOf(c1.answer).source.pseudonym, null);
   assert.notEqual(c1.sourceId, a.sourceId);
   /* minted and kept: a later read answers the same id, and mints nothing */
   const minted = w.count("minted_ids");
-  assert.equal(w.s.sourceOf({ captureSha: c1.row.sha256, viewer: V("carol") }).sourceId, c1.sourceId);
+  assert.equal(okOf(w.s.sourceOf({ captureSha: c1.row.sha256, viewer: V("carol") })).sourceId, c1.sourceId);
   assert.equal(w.count("minted_ids"), minted, "a second read mints nothing");
   assert.equal(w.count("sources"), 4, "four sources: two pseudonyms, two knocks without a secret");
   /* the history beside it is the current one */
-  const d = w.disclose(a.sourceId);
-  const again = w.s.sourceOf({ captureSha: a.row.sha256, viewer: V("bob") });
+  const d = okOf(w.disclose(a.sourceId));
+  const again = okOf(w.s.sourceOf({ captureSha: a.row.sha256, viewer: V("bob") }));
   assert.deepEqual(again.history.map((e) => e.entry), [d.entry]);
   assert.deepEqual(again.source, a.answer.source, "a capture's stated source never changes");
   /* a capture's stated source never changes, even as the history grows and the source is linked */
-  const after = w.s.sourceOf({ captureSha: a.row.sha256, viewer: V("bob") }).source;
+  const after = okOf(w.s.sourceOf({ captureSha: a.row.sha256, viewer: V("bob") })).source;
   assert.deepEqual(after, a.answer.source);
   /* two knocks with the same bytes pulled apart: the earliest received is the source, every one listed */
   const same = "the same leaked memo";
   const k1 = await w.knock({ content: same, secret: SECRET, at: Date.parse("2026-09-30T09:00:00.000Z") });
   const k2 = await w.knock({ content: same, at: Date.parse("2026-09-30T09:30:00.000Z") });
   await w.pull(k2); await w.pull(k1);
-  const both = w.s.sourceOf({ captureSha: sha(same), viewer: V("bob") });
+  const both = okOf(w.s.sourceOf({ captureSha: sha(same), viewer: V("bob") }));
   assert.equal(both.source.receipt.knock_id, k1.knock_id);
   assert.equal(both.sourceId, a.sourceId, "the earliest knock's source (the pseudonym's)");
   assert.deepEqual(both.sources.map((x) => x.source.receipt.knock_id), [k1.knock_id, k2.knock_id]);
@@ -77,7 +77,7 @@ test("R1 refusals: NO_SUCH_SOURCE for a capture that is not a pulled knock, a kn
     [row.sha256, V("dave"), "a revoked member"],
     [row.sha256, V("nobody"), "an unknown member"],
   ]) {
-    const r = w.s.sourceOf({ captureSha, viewer });
+    const r = refusalOf(w.s.sourceOf({ captureSha, viewer }), why);
     assert.equal(codeOf(r), "NO_SUCH_SOURCE", why);
     assert.equal(r.check, SOURCES_CHECKS.NO_SUCH_SOURCE.check);
     assert.equal(r.translation, SOURCES_CHECKS.NO_SUCH_SOURCE.translation);
@@ -93,7 +93,7 @@ test("R12 the capturing member is never recorded as the source of what someone e
   const row = await w.knock({ secret: SECRET });
   const pulled = await w.pull(row, "bob");
   assert.equal(/** @type {{document: {capture: {actor: string}}}} */ (pulled).document.capture.actor, "bob", "bob is the capture's actor (doorbell R13)");
-  const r = w.s.sourceOf({ captureSha: row.sha256, viewer: V("bob") });
+  const r = okOf(w.s.sourceOf({ captureSha: row.sha256, viewer: V("bob") }));
   assert.equal(r.source.kind, "knocker");
   assert.equal(r.source.named, false);
   assert.ok(!JSON.stringify(r.source).includes("bob"), "the stated source names no member");
@@ -102,7 +102,7 @@ test("R12 the capturing member is never recorded as the source of what someone e
   assert.equal(codeOf(w.s.sourceOf({ captureSha: sha("a page bob fetched"), viewer: V("bob") })), "NO_SUCH_SOURCE",
                "a capture a member fetched has no source here");
   /* every act that records something about a source is about the source, never names the member who recorded it as it */
-  const d = w.disclose(r.sourceId);
+  const d = okOf(w.disclose(r.sourceId));
   assert.equal(d.by, "bob", "the member is who recorded it");
   assert.equal(d.source, r.sourceId, "and the source is the knocker's");
 });
