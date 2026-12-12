@@ -2,7 +2,7 @@
    fixture, the default registry's read with and without a host (K1563 (1)), and the hub bound. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, metered, got, hub, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
+import { world, metered, got, hub, answered, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
 import { ownerConformance, owners, kindOf, neighbours as registryRead, BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
 
 const doc = { kind: "document" };
@@ -28,8 +28,8 @@ test("R35 R51 registered once as owner events with took part (one per role), con
   const out = w.event({ value: "2026-03-20", participants: part }).event_id;
   const undated = w.event({ participants: part }).event_id;
   const fenced = w.ev.createEvent({ kind: "meeting", by: MEMBER, participants: part,
-    attestations: [{ datedFactId: w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id }] }).event_id;
-  const id = (e) => `events:event_present:${w.one(`SELECT participant_id FROM event_participants WHERE event_id=?`, e).participant_id}`;
+    attestations: [{ datedFactId: answered(w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER })).dated_fact.dated_fact_id }] }).event_id;
+  const id = (e) => `events:event_present:${w.rows(`SELECT participant_id FROM event_participants WHERE event_id=?`, e)[0].participant_id}`;
   const OWN = mine.kinds;
   /* the battery over this owner's own kinds, through a fresh registry (connection-grammar R5) */
   const battery = ownerConformance({ owner: "events", neighbours: (a) => w.ev.neighbours(a), kinds: OWN, fixture: {
@@ -66,7 +66,7 @@ test("R35 a node with more than the hub bound of connections is answered hub wit
   const w = world();
   const p = w.entity("Hub");
   const s = w.capture("hub");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const f = answered(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   for (let i = 0; i <= BOUNDS.hub; i++)
     w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: f }], participants: [{ entityId: p, role: "present", attestation: 0 }], by: MEMBER });
   const r = w.ev.neighbours({ node: p, at: AT, viewer: MEMBER, scope: null });
@@ -80,7 +80,7 @@ test("R35 a hub is judged per kind with connection-grammar's hubBoundOf (T36-14,
   const w = world();
   const voter = w.entity("Vera Voter"), attendee = w.entity("Pat Present");
   const s = w.capture("votes");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const f = answered(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   const value = w.ev.view().vocabulary.vote_values[0].value;
   const N = 1500;
   assert.ok(N > BOUNDS.hub && N > hubBoundOf("event_present") && N <= hubBoundOf("event_voted") && N > BOUNDS.fanout);
@@ -120,7 +120,7 @@ test("R35 a page costs its slice (T36-14, K2119): a member with 4,000 event_vote
   const w = world();
   const voter = w.entity("Vic Voter");
   const s = w.capture("term");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const f = answered(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   const value = w.ev.view().vocabulary.vote_values[0].value;
   const N = hubBoundOf("event_voted");
   assert.equal(N, 4000);
