@@ -48,6 +48,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R10: an event's when as read — the held cache's when, or "undetermined" with why when it is stale (failing closed). @typedef {{ when: When | "undetermined" | null, why?: Reason, governing: unknown }} WhenRead */
 /** A dated fact's row as `#holdFact` writes it: its extent `content`'s canonical form, which a checked extent always has. @typedef {{ dated_fact_id: string, capture_sha: string, extent: string | undefined, source_row: number | null, kind: string, value: string, precision: string, zone: string | null, method: string, grade: string | null, upper_bound: number, by_actor: string | null, at: string, question: string | null }} HeldFactRow */
 /** @typedef {{ event_id: string, end_id: string, by_actor: string | null, at: string }} ConcernRow */
+/** R6: an event `#checkCreate` found nothing to refuse in, as `#writeEvent` writes it. @typedef {{ ok: true, kind: string, status: string, where: unknown, ends: unknown[], rows: AttestationInput[], parts: { entityId: string, role: string, voteValue: string, attestation: number }[], by: unknown }} CheckedEvent */
+/** R7: an attestation's row as `#attestationFrom` makes it from what an act was handed, before it is written. @typedef {{ form: string, dated_fact_id: unknown, capture_sha: unknown, extent: unknown, source_row: unknown, statement: unknown, value: unknown, precision: unknown, zone: unknown, bundle_id: unknown, grade: unknown, upper_bound?: unknown }} AttestationInput */
 /** How an event is reached from what a list is read for: the roles held in it, each with the attestation it rests on, and whether it concerns it. @typedef {{ parts: [string, number][], concerns: boolean }} Reach */
 /** @typedef {{ participant_id: number, event_id: string, entity_id: string, role: string, vote_value: string | null, attestation_id: number, by_actor: string | null, at: string, superseded_by: number | null, superseded_actor: string | null, superseded_at: string | null, superseded_why: string | null }} ParticipantRow */
 /** @typedef {{ relation_id: number, from_event: string, to_event: string, kind: string, attestation_id: number, by_actor: string | null, at: string, withdrawn_actor: string | null, withdrawn_at: string | null, withdrawn_why: string | null }} RelationRow */
@@ -112,7 +114,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A refusal (Terms): `ok` false, its `reason` and `detail`; one with a catalogue row also carries `code`, `check` and
  *  `translation`. Some carry what they judged: the closed list a value was not on (`kinds`, `statuses`, `outcomes`,
  *  `audiences`), a bound, the listener that failed (`module`), the event or attestation named.
- *  @typedef {{ ok: false, reason: string, detail: string, code?: string, check?: string | null, translation?: string, kinds?: string[], statuses?: string[], outcomes?: string[], audiences?: string[], bound?: number, module?: string, kind?: string, event_id?: string | null, attestation_id?: number }} Refusal */
+ *  @typedef {{ ok: false, reason: string, detail: string, code?: string, check?: string | null, translation?: string, kinds?: string[], statuses?: string[], outcomes?: string[], audiences?: string[], values?: string[], bound?: number, module?: string, kind?: string, event_id?: string | null, attestation_id?: number }} Refusal */
 /** K1569: no event with the id asked is held (`noSuchEvent`); `event_id` is the id as asked when it was a string.
  *  @typedef {{ ok: false, reason: "NO_SUCH_EVENT", code: "NO_SUCH_EVENT", check: string | null, translation: string, event_id: string | null, detail: string }} NoSuchEventRefusal */
 /** K1568: no dated fact with the id asked is held where the asker can see it (`noSuchDatedFact`).
@@ -684,13 +686,15 @@ export class Events {
   /* R7: an attestation as given, read into its row, or a refusal. `by` is the stamp whose sight a capture is asked in. */
   /** @param {unknown} a @param {unknown} by */
   #attestationFrom(a, by) {
+    /** @param {AttestationInput} row @returns {{ ok: true, row: AttestationInput }} */
+    const rowHeld = (row) => ({ ok: true, row });
     if (!isObj(a)) return refuse("NO_ATTESTATION", localize("events.index.an_attestation_is_a_held", "an attestation is a held dated fact, a passage of a captured document, or a member's testimony"));
     if (a.datedFactId !== undefined) {
       const f = said(a.datedFactId) ? this.#one(`SELECT * FROM dated_facts WHERE dated_fact_id=?`, a.datedFactId.trim()) : null;
       if (!f || !this.#sees(f.bundle_id, by)) return noSuchDatedFact(typeof a.datedFactId === "string" ? a.datedFactId : null);
-      return { ok: true, row: { form: "dated_fact", dated_fact_id: f.dated_fact_id, capture_sha: f.capture_sha, extent: f.extent,
+      return rowHeld({ form: "dated_fact", dated_fact_id: f.dated_fact_id, capture_sha: f.capture_sha, extent: f.extent,
         source_row: f.source_row, statement: null, value: f.value, precision: f.precision, zone: f.zone,
-        bundle_id: f.bundle_id, grade: f.grade, upper_bound: f.upper_bound } };
+        bundle_id: f.bundle_id, grade: f.grade, upper_bound: f.upper_bound });
     }
     if (a.captureSha !== undefined) {
       if (!said(a.captureSha)) return noSha(localize("events.index.an_attestation_from_a_captured", "an attestation from a captured document names its capture sha256"));
@@ -699,9 +703,9 @@ export class Events {
       if (!isObj(a.extent)) return refuse("NO_EXTENT", localize("events.index.a_capture_attestation_names_the", "a capture attestation names the extent that attests the event"));
       const bad = this.#extentRefusal(held.sha, a.extent);
       if (bad) return bad;
-      return { ok: true, row: { form: "extent", dated_fact_id: null, capture_sha: held.sha, extent: canonicalExtent(a.extent),
+      return rowHeld({ form: "extent", dated_fact_id: null, capture_sha: held.sha, extent: canonicalExtent(a.extent),
         source_row: Number.isInteger(a.sourceRow) ? a.sourceRow : null, statement: null, value: null, precision: null, zone: null,
-        bundle_id: held.bundleId, grade: this.#captureGrade(held.sha) } };
+        bundle_id: held.bundleId, grade: this.#captureGrade(held.sha) });
     }
     if (a.testimony !== undefined) {
       if (!said(a.testimony)) return refuse("NO_STATEMENT", localize("events.index.testimony_carries_the_member_s", "testimony carries the member's own account of the event"));
@@ -718,9 +722,9 @@ export class Events {
         if (!p || !this.#sees(p.bundle_id, by)) return noSuchProject(a.project);
         bundleId = p.bundle_id;
       }
-      return { ok: true, row: { form: "testimony", dated_fact_id: null, capture_sha: null, extent: null, source_row: null,
+      return rowHeld({ form: "testimony", dated_fact_id: null, capture_sha: null, extent: null, source_row: null,
         statement: a.testimony.trim().slice(0, 4000), value: date ? date.value : null, precision: date ? date.precision : null,
-        zone: date ? date.zone : null, bundle_id: bundleId, grade: TESTIMONY_GRADE } };
+        zone: date ? date.zone : null, bundle_id: bundleId, grade: TESTIMONY_GRADE });
     }
     return refuse("NO_ATTESTATION", localize("events.index.an_attestation_is_a_held", "an attestation is a held dated fact, a passage of a captured document, or a member's testimony"));
   }
@@ -771,7 +775,7 @@ export class Events {
   /* R11: the value held for a vote, or a refusal. A member's value is matched on `value`; a value an import reads from a
      source (`fromSource`, R22) that is no entry's `value` is matched exactly on an entry's `label`, and that entry's
      `value` is held (K1788). With none held, the value is kept as written, unchecked. */
-  /** @param {unknown} voteValue @param {{ fromSource?: boolean }} [opts] */
+  /** @param {unknown} voteValue @param {{ fromSource?: boolean }} [opts] @returns {{ ok: true, value: string } | Refusal} */
   #voteMatch(voteValue, { fromSource = false } = {}) {
     if (!said(voteValue)) return refuse("NO_VOTE_VALUE", localize("events.index.a_vote_is_held_with", "a vote is held with the value the record states"));
     const v = voteValue.trim(), entries = this.#voteEntries();
@@ -811,9 +815,12 @@ export class Events {
       if (!(Number.isInteger(p.attestation) && p.attestation >= 0 && p.attestation < rows.length))
         return refuse("NO_ATTESTATION", localize("events.index.a_participant_names_the_attestation", "a participant names the attestation that states it, by its index in attestations"));
     }
-    return { ok: true, kind, status, where, ends, rows, parts, by };
+    /** @type {CheckedEvent} */
+    const checked = { ok: true, kind, status, where, ends, rows, parts, by };
+    return checked;
   }
   /* R6: the checked event written in one transaction; `facet(eventId, attIds)` writes a use's own rows there (R43). */
+  /** @param {CheckedEvent} checked @param {((eventId: string, attIds: number[]) => void) | null} [facet] */
   #writeEvent({ kind, status, where, ends, rows, parts, by }, facet = null) {
     return this.#tx(() => {
       const at = this.#instant();
@@ -867,7 +874,7 @@ export class Events {
       return { ok: true, event_id: id, attestation_id: aid };
     });
   }
-  /** @param {string} eventId @param {Record<string, SqlValue>} row @param {string} [serves] @returns {number | null} */
+  /** @param {string} eventId @param {AttestationInput} row @param {string} [serves] @returns {number | null} */
   #sameAttestation(eventId, row, serves = "event") {
     const r = this.#one(`SELECT attestation_id FROM event_attestations WHERE event_id=? AND serves=? AND form=?
                           AND dated_fact_id IS ? AND capture_sha IS ? AND extent IS ? AND source_row IS ? AND statement IS ?
@@ -1041,7 +1048,7 @@ export class Events {
       if (dup) return { ok: true, already: true, event_id: id, participant_id: Number(dup.participant_id) };
     }
     return this.#tx(() => {
-      const aid = attId ?? this.#addAttestation(id, attRow, by);
+      const aid = attId ?? this.#addAttestation(id, attRow ?? {}, by);
       if (attId === null) this.#setWhen(id);
       const pid = this.#insert("event_participants", { event_id: id, entity_id: entityId, role,
         vote_value: role === "voted" && said(voteValue) ? voteValue.trim() : null, attestation_id: aid, by_actor: stamp(by), at: this.#instant() });
