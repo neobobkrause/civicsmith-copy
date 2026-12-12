@@ -160,8 +160,9 @@ export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = 
   return w;
 }
 
+/** An entry in the table's shape, each column as SQLite holds it (`governed` 0 or 1, never a boolean; R29). */
 export const entry = (over = {}) => ({
   actor_class: "plane", actor: null, authority_kind: "acquire", authority: "INFO-2026-0001", level: "document",
-  subject_kind: "address", subject: "https://example.org/a", state: "LOOKED_ABSENT", governed: false, condition: null,
+  subject_kind: "address", subject: "https://example.org/a", state: "LOOKED_ABSENT", governed: 0, condition: null,
   bound: null, result_kind: null, result_ref: null, detail: null, ...over,
 });
