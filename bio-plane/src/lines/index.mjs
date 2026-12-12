@@ -254,15 +254,18 @@ defaultRegistry.registerOwner({ owner: OWNER, kinds: [...CONNECTION_KINDS], neig
  *  `provenance`, `content`, `entities` and `events` (each its module's instance for `ctx` when not given: the services
  *  lines reads its passages, ends and event bounds through), `registry` (a connection registry other than the default,
  *  for a test) and `now` (a clock). */
-/** @param {Ctx} ctx @param {LinesOpts} [opts] @returns {Lines} */
+/* `ctx` is a host with its storage, as provenance and content take it ("A user states the host its providers accept"). */
+/** @param {DoState} ctx @param {LinesOpts} [opts] @returns {Lines} */
 export function linesOf(ctx, opts = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  /** @type {Ctx} a bare storage is still read as one, as before */
+  const given = ctx;
+  const storage = given && given.storage ? given.storage : given;
   let l = instances.get(storage);
   if (!l) {
     const record = opts.record ?? recordOf(ctx);
     l = new Lines(storage, { ...opts, record,
-                             provenance: opts.provenance ?? /** @type {ProvenanceServices} */ (provenanceOf(ctx)),
-                             content: opts.content ?? /** @type {ContentServices} */ (contentOf(ctx)),
+                             provenance: opts.provenance ?? provenanceOf(ctx),
+                             content: opts.content ?? contentOf(ctx),
                              entities: opts.entities ?? entitiesOf(ctx),
                              events: opts.events ?? /** @type {EventsServices} */ (eventsOf(ctx)) });
     instances.set(storage, l);
