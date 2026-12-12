@@ -168,7 +168,7 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {{ readonly earned?: EarnedAxesRead, readonly subject_entity?: string | null, readonly subject_known?: boolean } | null | undefined} EarnedRead R1: the earned registry, as the walk reads it */
 /** @typedef {{ readonly bundle_id: string }} DependentRead R39: a question resting on a target */
 /** @typedef {{ readonly dependents: ReadonlyArray<DependentRead | null | undefined> } | { readonly ok: false } | null | undefined} RestingOnRead R39: the questions resting on a target, or a refusal */
-/** @typedef {{ readonly ok?: boolean, readonly reason?: string, readonly module?: string } | null | undefined} GroundedAnswer R17: the grouping act's answer to a registration */
+/** @typedef {{ readonly ok?: boolean, readonly reason?: string, readonly module?: string | null } | null | undefined} GroundedAnswer R17: the grouping act's answer to a registration (a refusal's `module` null when the slot's holder named none) */
 /** @typedef {{ capture: AxisAnswer | undefined, connection: AxisAnswer | undefined, testimony: AxisAnswer | undefined, hunches_left_out: number | undefined }} GroundedPair R17: the pair the grouping act carries (each absent when no inquiry was named) */
 /**
  * N218, T33 (K1612): the walk's one reader: `leg-earning`'s earned registry, cap and resting-on reads, and `inquiry`'s
@@ -733,7 +733,10 @@ export class Strength {
     return this.#deps.inquiry ||= inquiryReader(() => {
       if (!host) throw new TypeError("strength: no host to reach leg-earning on");
       return legEarningOf(host, { record: this.record, membership: this.membership });
-    }, () => inquiryOf(host, { record: this.record, membership: this.membership }));
+    }, () => {
+      if (!host) throw new TypeError("strength: no host to reach inquiry on");
+      return inquiryOf(host, { record: this.record, membership: this.membership });
+    });
   }
   /** @param {InquiryReader} v */
   set inquiry(v) { this.#deps.inquiry = v; }

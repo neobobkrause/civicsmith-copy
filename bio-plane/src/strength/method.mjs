@@ -40,7 +40,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
 /**
  * A target's answer as a leg inherits it (R2, R33): per axis, an axis answer, a letter, or `{state, grade}`; anything
  * else on an axis is unrated (`axisAnswerOf`).
- * @typedef {Readonly<Record<Axis, unknown>>} InheritedPair
+ * @typedef {{ readonly capture?: unknown, readonly connection?: unknown, readonly testimony?: unknown }} InheritedPair
  */
 /**
  * A stated letter bounded by what the record earns (R1), or a testimony letter read at what testimony is worth.
@@ -215,7 +215,7 @@ function onAxis(rec, axis) {
   return got;
 }
 /** @returns {PerAxis<Member[]>} */
-const perAxis = () => Object.fromEntries(STRENGTH_AXES.map((a) => [a, /** @type {Member[]} */ ([])]));
+const perAxis = () => ({ capture: [], connection: [], testimony: [] });
 
 /** R31: the version of the grading arithmetic of R1–R5, R29, R30 (with R33's and R34's arms, as built in T28, and since
  *  T33 the calculation, standard and occurrence legs of R36–R38). It changes whenever any of them changes, and whenever
@@ -423,8 +423,11 @@ export function levelPair(bundleId, legs, { kindOf, capCapture = () => null, inh
       onAxis(pool.members, axis).push(m);
     }
   }
-  return Object.fromEntries(STRENGTH_AXES.map((axis) => [axis, axisResult(axis, onAxis(members, axis), onAxis(exhausted, axis), bound,
-    [...onAxis(cut.members, axis), ...onAxis(cut.exhausted, axis)])]));
+  /** @param {Axis} axis @returns {AxisAnswer} */
+  const result = (axis) => axisResult(axis, onAxis(members, axis), onAxis(exhausted, axis), bound,
+    [...onAxis(cut.members, axis), ...onAxis(cut.exhausted, axis)]);
+  /* Each axis of `STRENGTH_AXES`, in its order. */
+  return { capture: result("capture"), connection: result("connection"), testimony: result("testimony") };
 }
 
 /* The sentence for a graded leg that counts on another axis than the one asked about; a leg that states no axis at all

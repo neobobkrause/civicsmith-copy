@@ -157,6 +157,7 @@ test("R28: every named member's why the walk answers (R1, R2, R3, R5), on every 
     conn("INFO-2026-0006-a", "B", "P2"),                                                             /* another axis */
   ]);
   const p = w.s.strengthOf("INQ-2026-0001-a");
+  assert.ok(p.ok);
   const corpus = STRENGTH_AXES.flatMap((axis) => sentences(p[axis], axis));
   const whys = corpus.filter(([where]) => where.endsWith(".why")).map(([, s]) => s).join("\n");
   /* Totality: every sentence the walk composes for a member was reached. */
@@ -362,6 +363,7 @@ test("R28: the sentences T33 added (a calculation's, a held standard's and an oc
   w.inquiry("INQ-2026-0002-a", [{ target: "STD-2026-0001", grade: "A", axis: "capture", source: "capture" }]);
   w.inquiry("INQ-2026-0003-a", [{ target: "occurrence:DUT-2026-0001/OCC-11111111111111111111111111111111" }]);
   const p = w.s.strengthOf("INQ-2026-0001-a"), q = w.s.strengthOf("INQ-2026-0002-a"), o = w.s.strengthOf("INQ-2026-0003-a");
+  assert.ok(p.ok && q.ok && o.ok);
   const corpus = STRENGTH_AXES.flatMap((axis) => [...sentences(p[axis], axis), ...sentences(q[axis], `standard ${axis}`),
                                                   ...sentences(o[axis], `occurrence ${axis}`)]);
   for (const re of [/weakest capture among its inputs/, /is not accepted/, /another program computed/, /is not a calculation your team's Civicsmith holds/,

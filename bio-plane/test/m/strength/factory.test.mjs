@@ -100,6 +100,7 @@ test("R17 (N152): strength registers its pair with inquiry's grouping act itself
   const s = strengthOf(h.host);
   assert.equal(strengthOf(h.host), s, "one instance per host");
   const again = inquiryOf(h.host).onGrounded("someone-else", () => null);
+  assert.ok(!again.ok, "a second module's registration is refused");
   assert.equal(again.reason, "LISTENER_DECLARED");
   assert.equal(again.module, "strength", "the slot is held by strength, registered at its build");
   const grounded = s.registerGrounded();

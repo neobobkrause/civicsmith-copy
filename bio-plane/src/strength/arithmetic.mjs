@@ -13,8 +13,8 @@ import { BASIS_GRADES } from "../record-grammar/grades.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
 /**
- * An axis of the pair: `capture`, `connection` or `testimony` (`STRENGTH_AXES`).
- * @typedef {string} Axis
+ * An axis of the pair: `capture`, `connection` or `testimony` (`STRENGTH_AXES`), and no fourth (DEC-44).
+ * @typedef {"capture" | "connection" | "testimony"} Axis
  */
 /**
  * A grade letter of the catalogue's vocabulary (`record-grammar`'s `BASIS_GRADES`), A strongest.
@@ -103,10 +103,10 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** The axes, named once so no site spells one and none can drift. MK-2 appended `testimony` (MEMBER-KNOWLEDGE-DESIGN
  *  §3): a member's authored observation is graded on the member's trust, which is not how a document was read in. */
-/** @type {readonly Axis[]} */
+/** @type {readonly Axis[]} @closed the three axes, and no fourth (DEC-44) */
 export const STRENGTH_AXES = Object.freeze(["capture", "connection", "testimony"]);
 /** The axes that range over DOCUMENTS: a grade on either, authored on a leg to another inquiry, has no referent. */
-/** @type {readonly Axis[]} */
+/** @type {readonly Axis[]} @closed the two axes that range over documents */
 export const DOCUMENT_AXES = Object.freeze(["capture", "testimony"]);
 /** The three states an axis answer is in, and no fourth (R3, R4): `graded`, `unrated`, `undetermined`. Defined here, where
  *  the arithmetic produces them, and read from here by every other module (ratification, R9). */
