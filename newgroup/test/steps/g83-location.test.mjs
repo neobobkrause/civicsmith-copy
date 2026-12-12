@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { locationHintFor, storeLocationBinding, LOCATION_HINTS, uploadInstall, uploadUpdate, planeInSync, heldBindings, bindMembers, namesFor } from "../../src/steps/index.mjs";
 import { session, immediateTimers, account, release, chosen, realFetch, CAPABLE_SRC, sink } from "./world.mjs";
-/** @import { Release, Secrets, InstallOpts, UpdateOpts, FleetResult, InSyncArgs, BindOpts } from "../../src/steps/kinds.mjs" */
+/** @import { Release, Secrets, FleetResult, InSyncArgs, BindOpts } from "../../src/steps/kinds.mjs" */
 /** @import { FakeAccount, AccountOpts, HeldBinding, PlanePut } from "./world.mjs" */
 /** @import { RequestPlace } from "../../src/steps/bindings.mjs" */
 /** @typedef {{ message: string, approveAgain?: boolean }} Refusal what a refused update throws, read for its message and its marker */
@@ -17,9 +17,10 @@ const NAMES = namesFor("grp");
 /** @type {Secrets} */
 const SECRETS = { boot: "boot-secret", probe: "probe-secret", daemon: "daemon-secret", seal: "seal-secret" };
 const bundle = async () => chosen(await release({ src: CAPABLE_SRC }));
-/** @param {Release} rel @param {InstallOpts} [opts] */
+/** @typedef {{ storeLocation?: string | null, members?: string[] }} Beside what these tests hand an upload beside the names */
+/** @param {Release} rel @param {Beside} [opts] */
 const install = (rel, opts = {}) => uploadInstall(session(), "A1", "grp", SECRETS, rel, { names: NAMES, members: [], ...opts });
-/** @param {Release} rel @param {UpdateOpts} [opts] */
+/** @param {Release} rel @param {Beside} [opts] */
 const update = (rel, opts = {}) => uploadUpdate(session(), "A1", "grp", true, rel, { names: NAMES, members: [], ...opts });
 /**
  * @template {{ name: string }} B
@@ -94,7 +95,7 @@ test("R42: an update restates the STORE_LOCATION and STORE_GENERATION the script
   w.restore();
   /* a hint held without a generation restates the hint alone */
   const h = account({ pre: held(["STORE_LOCATION", "enam"]) });
-  await update(await bundle(), /** @type {UpdateOpts} */ (/** @type {unknown} */ ({ storeLocation: "wnam" })));
+  await update(await bundle(), /** @type {Beside} */ (/** @type {unknown} */ ({ storeLocation: "wnam" })));
   assert.deepEqual(plain(lastPlane(h).meta.bindings, "STORE_LOCATION"), [{ type: "plain_text", name: "STORE_LOCATION", text: "enam" }], "a hint given to an update never replaces the held one: a room never moves");
   assert.equal(plain(lastPlane(h).meta.bindings, "STORE_GENERATION").length, 0);
   h.restore();
@@ -158,7 +159,7 @@ test("R42: an update of a script that exists whose held settings cannot be read 
 
 test("R42: uploadUpdate reads the held place itself, from the caller's slug: it needs nothing from the caller", async () => {
   const w = account({ pre: held(["STORE_LOCATION", "apac"], ["STORE_GENERATION", "3"]) });
-  await update(await bundle(), /** @type {UpdateOpts} */ (/** @type {unknown} */ ({ held: [], location: "sam", generation: "9", storeLocation: "sam" })));
+  await update(await bundle(), /** @type {Beside} */ (/** @type {unknown} */ ({ held: [], location: "sam", generation: "9", storeLocation: "sam" })));
   const b = lastPlane(w).meta.bindings;
   assert.deepEqual(plain(b, "STORE_LOCATION").map((x) => x.text), ["apac"]);
   assert.deepEqual(plain(b, "STORE_GENERATION").map((x) => x.text), ["3"]);

@@ -86,10 +86,10 @@ const objectBindings = (objects) => (objects?.bindings || []).map((b) => ({ type
  * @param {string} version the release's version
  * @param {Uint8Array} bundle its verified bundle
  * @param {PartBytes} partBytes its verified parts' bytes, by path
- * @param {MemberExtra} [extra]
+ * @param {MemberExtra} extra
  * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
  */
-async function uploadMember(token, acct, slug, m, version, bundle, partBytes, extra = {}) {
+async function uploadMember(token, acct, slug, m, version, bundle, partBytes, extra) {
   const names = extra.names;
   /* R37: the member's own Durable Objects, as its Worker part states them, migrated from the tag the script holds. */
   const held = extra.heldTag ?? null;
