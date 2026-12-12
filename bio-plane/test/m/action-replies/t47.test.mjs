@@ -3,25 +3,15 @@
    findings name first (R9). R3's re-pointing to `case-inputs` and R8 are in `open.test.mjs`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, M, MACHINE, INQ, INQ2, INQ3, INFO, RFC, leg } from "./fixture.mjs";
 import { ACTION_REPLY_CHECKS } from "../../../src/action-replies/index.mjs";
 /** @import { Claim, Laid, Proposed, ReplyRefusal } from '../../../src/action-replies/index.mjs' */
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 
-/** The `en` of words.json's first word whose key is `key`, read member by member from the parsed file.
- *  @param {unknown} doc @param {string} key @returns {string | undefined} */
-function sentenceOf(doc, key) {
-  /** @type {unknown} */
-  const list = doc && typeof doc === "object" && "words" in doc ? doc.words : undefined;
-  /** @type {unknown[]} */
-  const words = Array.isArray(list) ? list : [];
-  const x = words.find((x) => !!x && typeof x === "object" && "key" in x && x.key === key);
-  return x && typeof x === "object" && "en" in x && typeof x.en === "string" ? x.en : undefined;
-}
 const KEY = "refusal.BEARING_REFUSED";
-const SENTENCE = sentenceOf(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")), KEY);
+/* words.json's sentence for KEY, read through setup-words' own reader (S5). */
+const SENTENCE = readWordsFile().words.find((x) => x.key === KEY)?.en;
 
 /* A request for comment putting two inquiries and resting on a document, sent, then answered. */
 function answered() {
