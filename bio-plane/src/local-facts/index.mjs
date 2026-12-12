@@ -318,8 +318,9 @@ export class LocalFacts {
       bad = checkContentExtent(src.extent, ctx);
     } catch (e) { return { why: word("local-facts.why.extent_checked", { entry: String((e instanceof Error && e.message) || e).slice(0, 200) }) }; }
     if (!bad) return null;
-    return { why: String((isObj(bad) && (bad.detail || bad.translation || bad.reason)) || word("local-facts.why.extent_capture")).slice(0, 400),
-             code: isObj(bad) ? /** @type {string | null} */ (bad.code ?? bad.reason ?? null) : null };
+    /* content's extent refusal carries its code, row, translation and detail, and no `reason` (content's `Refusal`) */
+    return { why: String((isObj(bad) && (bad.detail || bad.translation)) || word("local-facts.why.extent_capture")).slice(0, 400),
+             code: isObj(bad) ? /** @type {string | null} */ (bad.code ?? null) : null };
   }
 
   /* ===================================================================== *
