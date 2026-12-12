@@ -9,10 +9,11 @@ import { OBSERVATION_LOG_MODULE, derivationStatement, derivationDocumentsFrom, d
 import { Connections } from "../../../src/connections/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 
 const reading = (over = {}) => ({ content_type: "agenda", reader_version: 2, read_from_text: true, found: true,
   entities: [{ ref: "k:1" }, { ref: "k:2" }], ...over });
-/** @param {Record<string, string | number | bigint | null>} r */
+/** @param {Row} r */
 const fields = (r) => [r.level, r.subject_kind, r.subject, r.authority_kind, r.authority, r.state, r.condition, r.result_kind,
                        r.result_ref, r.actor_class, r.actor];
 
@@ -143,6 +144,7 @@ test("R8 registered with connections itself, under this module's name: a derivat
   assert.equal(k.derivationStatement("ENT-1").derived, "undetermined");
   // connections derives over an entity nothing concerns: its notice reaches this module, which records the look
   const d = k.derive({ entityId: "ENT-1" });
+  assert.ok(d.ok && "count" in d && "documents" in d, "a derivation, with its count and documents");
   assert.deepEqual([d.ok, d.count, d.documents], [true, 0, 0]);
   assert.deepEqual(w.log().map(fields),
     [["meaning", "entity", "ENT-1", "derive", "ENT-1", "LOOKED_ABSENT", null, "entity", "ENT-1", "plane", null]]);

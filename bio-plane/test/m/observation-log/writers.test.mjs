@@ -48,6 +48,7 @@ test("R5 a receipt at an address is a PRESENT document-level row naming the capt
   const rec = (captureSha, via = "direct", context = null, retrieved = "2026-09-27T03:00:00Z") =>
     w.prov.recordReceipt({ address: "https://e.org/x", addressNorm: "https://e.org/x", captureSha, retrieved, via, context });
   const r1 = rec(a);
+  assert.ok(r1.recorded, "the receipt is recorded");
   assert.deepEqual(answer(/** @type {{ module: string, answer: unknown }[]} */ (r1.listeners)), { written: true });
   rec(a);                                                                  // unchanged: no row
   rec(b, "direct", null, "2026-09-27T04:00:00Z");                          // changed
@@ -261,7 +262,7 @@ test("R7 through extraction itself: indexTestimony's write (extraction R61) rais
   const [c] = w.doc("INFO-2026-0001", ["an authored observation"]);
   assert.ok(c !== undefined, "a capture");
   const words = "I asked the clerk for the minutes and was told they were not kept.";
-  const out = w.record.transact(() => (/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0001", captureSha: c, words, author: "member:alice" }));
+  const out = must(w.record.transact(() => (/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0001", captureSha: c, words, author: "member:alice" })) ?? undefined);
   assert.deepEqual([out.offered, out.written], [1, 1]);
   assert.deepEqual(w.log().map((r) => [r.level, r.authority_kind, r.authority, r.subject, r.state, r.result_kind, r.result_ref, r.actor]),
     [["content", "derive", "INFO-2026-0001", c, "PRESENT", "reading", c, "member:alice"]]);
@@ -269,10 +270,10 @@ test("R7 through extraction itself: indexTestimony's write (extraction R61) rais
   // words holding no glyph index nothing: the look is still recorded, as no text
   const [d] = w.doc("INFO-2026-0002", ["another"]);
   assert.ok(d !== undefined, "a capture");
-  assert.equal(w.record.transact(() => (/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0002", captureSha: d, words: " \n\t ", author: "member:alice" })).written, 0);
+  assert.equal(must(w.record.transact(() => (/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0002", captureSha: d, words: " \n\t ", author: "member:alice" })) ?? undefined).written, 0);
   assert.deepEqual([tail(w).subject, tail(w).state, tail(w).result_ref], [d, "LOOKED_ABSENT", null]);
   // a call naming no capture writes nothing and raises no notice
-  assert.equal((/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0001", captureSha: null, words }).written, 0);
+  assert.equal(must((/** @type {ModuleEx} */ (w.ex)).indexTestimony({ bundleId: "INFO-2026-0001", captureSha: null, words }) ?? undefined).written, 0);
   assert.equal(w.count("observation_log"), 2);
   // the reading notice is still this module's too
   assert.equal(w.obs.listenTo(w.ex), true);
@@ -334,7 +335,10 @@ test("R6 R7 R8 end to end through extraction's own reading write (its R19, R24):
   assert.match(S(at(w, 2).detail), /found 1 entity reference/);
   // a second reading of the same capture (no units this time) is a re-extraction; its index row says no unit carried text
   const again = (/** @type {ModuleEx} */ (w.ex)).writeReading({ bundleId: "INFO-2026-0001", captureSha: c, reading: { ...r, at: "2026-09-27T04:00:00Z" } });
-  assert.equal(again.listeners[OBSERVATION_LOG_MODULE].observed.reextraction, true);
+  const mine = again.listeners[OBSERVATION_LOG_MODULE];
+  assert.ok(mine && typeof mine === "object" && "observed" in mine && mine.observed && typeof mine.observed === "object"
+            && "reextraction" in mine.observed, "this module's answer, under its name");
+  assert.equal(mine.observed.reextraction, true);
   assert.deepEqual(w.log().slice(3).map((x) => [x.level, x.authority_kind, x.state, x.actor_class]),
     [["content", "derive", "LOOKED_ABSENT", "plane"], ["content", "extract", "PRESENT", "plane"], ["meaning", "derive", "PRESENT", "plane"]]);
   assert.match(S(at(w, 4).detail), /^re-extraction; /);

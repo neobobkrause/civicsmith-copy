@@ -13,6 +13,7 @@ import { OBSERVATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { StepName, TierEvidence, StepExtent } from "../textchain.mjs" */
+/** @import { SqlValue } from "../record-core/index.mjs" */
 
 /** The fields this module reads off extraction's reading notice (extraction R24, R60, R62; reading-pipeline R17),
  *  stated here because extraction states no interface yet (a conversion describes what it reads). Each is read
@@ -401,8 +402,9 @@ export const MISSING_ROW_CAUSES = {
  *  would be a second opinion that could not see the bound at all. `null` is its
  *  own answer and is handled below. */
 /**
- * @param {{ observed?: string | null, unitIndex?: boolean, unitsComplete?: boolean | null, reason?: string | null,
- *           missingCause?: string | null, indexObserved?: string | null, indexReason?: string | null }} [arg]
+ * The states and reasons are as the capture's rows hold them: any value a column holds, compared to the state words.
+ * @param {{ observed?: SqlValue | undefined, unitIndex?: boolean, unitsComplete?: boolean | null, reason?: SqlValue | undefined,
+ *           missingCause?: string | null, indexObserved?: SqlValue | undefined, indexReason?: SqlValue | undefined }} [arg]
  * @returns {{ state: string, determined: boolean, why: string, missing_cause?: string }}
  */
 export function contentAxisFor({ observed = null, unitIndex = false,

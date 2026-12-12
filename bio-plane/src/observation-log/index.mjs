@@ -36,14 +36,16 @@ export * from "./vocabulary.mjs";
 export { AI_RUN_CHECKS, LEAD_CHECKS, LEAD_ID_RE, OBSERVATION_CHECKS, OBSERVATION_CHECK_KEYS } from "./checks.mjs";
 export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } from "./schema.mjs";
 
-/** @import { SqlHandle, SqlValue, Row, RecordContext } from "../record-core/index.mjs" */
+/** @import { SqlHandle, SqlValue, Row, RecordContext, CountsAnswer, JsonRecord } from "../record-core/index.mjs" */
+/** @import { CaptureListener } from "../capture/index.mjs" */
 /** @import { Reading, ObservationRow, Refusal, ObservationReferent, ResolutionMatch } from "./vocabulary.mjs" */
+/** @import { LeadCheckCode } from "./checks.mjs" */
 
 /** A record-core instance, as `recordOf` answers it. @typedef {ReturnType<typeof recordOf>} RecordInstance */
 /** A membership instance, as `membershipOf` answers it. @typedef {ReturnType<typeof membershipOf>} MembershipInstance */
-/** The Durable Object storage this module reads its SQL from. Its `exec` is stated to membership's narrower row kind so
- *  the handle satisfies both membership's `StoreContext` and record-core's looser handle (record-core reads it as
- *  `unknown`; their iterator type arguments and value kinds differ). @typedef {{ readonly sql: { exec(query: string, ...bindings: unknown[]): Iterable<{ readonly [column: string]: string | number | bigint | null }, undefined, undefined> } }} Storage */
+/** The Durable Object storage this module reads its SQL from. Its `exec` answers record-core's row kind, every value a
+ *  column can hold (a blob among them), as SQLite hands it over; membership and record-core each read the handle as
+ *  `unknown`. @typedef {{ readonly sql: { exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined> } }} Storage */
 /** A viewer/credential stamp the control plane hands in (membership reads it). @typedef {unknown} Viewer */
 
 /** What a provider's registration answers (an ok flag, else a refusal with its fields). @typedef {{ readonly ok?: unknown, readonly [field: string]: unknown } | null | undefined | void} RegResult */
@@ -54,18 +56,25 @@ export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } fr
 /** provenance's testimony projection (its R52; R30). @typedef {{ bundleId?: unknown, captureSha?: unknown, author?: unknown, earlier?: { content?: { content_id?: unknown } | null } | null }} Testimony */
 /** extraction's reading notice (its R24; R6–R8). @typedef {{ reading: Reading, bundleId?: unknown, captureSha?: unknown, indexed?: ReadingIndex | null, author?: unknown }} ReadingNotice */
 /** extraction's index notice (its R62; R7). @typedef {{ captureSha?: unknown, container?: unknown, indexed?: ReadingIndex | null, author?: unknown, bundleId?: unknown }} IndexNotice */
-/** capture's observation event (its R26; R31). @typedef {{ row?: Record<string, unknown> | null, at?: string | null }} CaptureObservation */
 /** entities' resolve-attempt payload (its R13; R8). @typedef {{ captureSha?: unknown, bundleId?: unknown, ref?: unknown, matches?: ReadonlyArray<ResolutionMatch> | null, considered?: unknown, resolvedBy?: unknown }} ResolutionPayload */
 /** connections' derivation payload (its R3; R8). @typedef {{ entityId?: unknown, count?: number | null, documents?: number | null, truncated?: boolean, entityKnown?: boolean | null, assertedBy?: unknown }} DerivationPayload */
 /** the argument connections' provider hands `derivationStatementFor` (its R5). @typedef {{ enteredAt?: string | null, hasArtifact?: boolean }} DerivationStatementArg */
 
-/** @typedef {{ onReceipt?: (module: string, fn: (e: Receipt) => unknown) => RegResult, onTestimony?: (module: string, fns: { project: (t: Testimony) => unknown }) => RegResult, register?: unknown }} ProvenanceDep */
+/** provenance's two slots this module registers with (R5, R30). @typedef {{ readonly onReceipt?: (module: string, fn: (e: Receipt) => unknown) => RegResult, readonly onTestimony?: (module: string, fns: { project: (t: Testimony) => unknown }) => RegResult }} ProvenanceDep */
 /** @typedef {{ onReading?: (module: string, fn: (e: ReadingNotice) => unknown) => RegResult, onIndexed?: (module: string, fn: (e: IndexNotice) => unknown) => RegResult }} ExtractionDep */
-/** @typedef {{ on?: (event: string, module: string, fn: (e: CaptureObservation) => unknown) => RegResult }} CaptureDep */
+/** capture's events (its R26, R44; R31): its listener takes any of its events and answers JSON. @typedef {{ readonly on?: (event: string, module: string, fn: CaptureListener) => RegResult }} CaptureDep */
 /** @typedef {{ onResolveAttempt?: (module: string, fn: (e: ResolutionPayload) => unknown) => RegResult }} EntitiesDep */
 /** @typedef {{ onDerived?: (module: string, fn: (e: DerivationPayload) => unknown) => RegResult, registerDerivationProvider?: (module: string, fn: (id: unknown, o: DerivationStatementArg) => unknown) => RegResult }} ConnectionsDep */
 
 /** The composition root's dependencies for `observationLogOf`. @typedef {{ storage?: Storage, record?: RecordInstance, membership?: MembershipInstance, now?: (() => number) | null, provenance?: ProvenanceDep | null, extraction?: ExtractionDep | null, capture?: CaptureDep | null, entities?: EntitiesDep | null, connections?: ConnectionsDep | null }} Deps */
+
+/** An entry `observe` appends (R2–R4), in the table's spelling or the legacy callers' camelCase spelling of the same
+ *  fields; every field is read as it comes and judged by `checkObservation`. @typedef {{ readonly actor_class?: unknown,
+ *  readonly actorClass?: unknown, readonly actor?: unknown, readonly authority_kind?: unknown, readonly authorityKind?: unknown,
+ *  readonly authority?: unknown, readonly level?: unknown, readonly subject_kind?: unknown, readonly subjectKind?: unknown,
+ *  readonly subject?: unknown, readonly state?: unknown, readonly governed?: unknown, readonly condition?: unknown,
+ *  readonly bound?: unknown, readonly result_kind?: unknown, readonly resultKind?: unknown, readonly result_ref?: unknown,
+ *  readonly resultRef?: unknown, readonly detail?: unknown, readonly bundle?: unknown }} ObservationEntry */
 
 /** An op handler body for one of this module's lead ops. @typedef {Record<string, unknown> | null} OpBody */
 /** A later module's resolver of a `sweep`/`run`/`step` authority (R13): bundle ids, a decision, or null. @typedef {(authority: string, viewer: Viewer) => readonly string[] | boolean | null} Resolver */
@@ -155,7 +164,8 @@ function actorOf(author) {
  *  onto `enteredAfterFirstRow`; the probes that fetch `hasArtifact` are the caller's, since they read other modules'
  *  tables. A TERNARY HERE WOULD BE SILENTLY WRONG — every one of the three answers is a truthy string — which is why
  *  the three arms are spelled out. */
-/** @param {{ hasArtifact?: boolean, registeredAt?: string | null, firstRowAt?: string | null }} [arg] @returns {string} */
+/** `registeredAt` is the subject's registration instant as its row holds it: any value a column holds, a text instant
+ *  the only one read as one. @param {{ hasArtifact?: boolean, registeredAt?: SqlValue | undefined, firstRowAt?: string | null }} [arg] @returns {string} */
 export function missingCause({ hasArtifact = false, registeredAt = null, firstRowAt = null } = {}) {
   if (hasArtifact === true) return "pre_log";
   if (!firstRowAt) return "purged";
@@ -165,6 +175,17 @@ export function missingCause({ hasArtifact = false, registeredAt = null, firstRo
   if (order === WATERMARK_AFTER) return "never_looked";
   if (order === WATERMARK_WITHIN_BAND) return WATERMARK_BAND_CAUSE;
   return "purged";
+}
+
+/** R31: what `observe` answers, as capture's listener hands it back (its R26: carried unread into its JSON answer): null,
+ *  or the refusal's fields, each a text (a refusal this module mints carries only texts beside `ok`).
+ *  @param {Refusal | null} refused @returns {JsonRecord | null} */
+function answerOf(refused) {
+  if (!refused) return null;
+  /** @type {JsonRecord} */
+  const out = { ok: false };
+  for (const [k, v] of Object.entries(refused)) if (typeof v === "string") out[k] = v;
+  return out;
 }
 
 export class ObservationLog {
@@ -213,22 +234,22 @@ export class ObservationLog {
    *  EVERY REFUSAL IS READ OUT OF THE MAP AND NONE IS TYPED HERE. `checkObservation` is pure and holds the whole
    *  judgement; this method's only job is to put a judged row in. The entry is handed to it in the SHAPE THE TABLE
    *  STORES, so what was judged and what is written are the same object. */
-  /** @param {Record<string, unknown> | null | undefined} entry @param {string | null} [at] @param {unknown} [terminal] @returns {Refusal | null} */
+  /** @param {ObservationEntry | null | undefined} entry @param {string | null} [at] @param {unknown} [terminal] @returns {Refusal | null} */
   observe(entry, at = null, terminal = 0) {
-    /** @type {Record<string, unknown>} */
+    /** @type {ObservationEntry} */
     const e = entry && typeof entry === "object" ? entry : {};
-    /** @param {string} snake @param {string} camel @param {unknown} [dflt] @returns {unknown} */
+    /** The table's spelling, else the camelCase one, else the default. @param {unknown} snake @param {unknown} camel @param {unknown} [dflt] @returns {unknown} */
     const pick = (snake, camel, dflt = null) =>
-      (e[snake] !== undefined ? e[snake] : e[camel] !== undefined ? e[camel] : dflt);
+      (snake !== undefined ? snake : camel !== undefined ? camel : dflt);
     const row = {
-      actor_class: pick("actor_class", "actorClass", "plane"), actor: pick("actor", "actor"),
-      authority_kind: pick("authority_kind", "authorityKind"), authority: pick("authority", "authority"),
-      level: pick("level", "level", "document"), subject_kind: pick("subject_kind", "subjectKind", "unstated"),
-      subject: pick("subject", "subject"),
-      state: pick("state", "state"), governed: pick("governed", "governed", false) === true,
-      condition: pick("condition", "condition"), bound: pick("bound", "bound"),
-      result_kind: pick("result_kind", "resultKind"), result_ref: pick("result_ref", "resultRef"),
-      detail: pick("detail", "detail"), bundle: pick("bundle", "bundle"), terminal: !!terminal,
+      actor_class: pick(e.actor_class, e.actorClass, "plane"), actor: pick(e.actor, e.actor),
+      authority_kind: pick(e.authority_kind, e.authorityKind), authority: pick(e.authority, e.authority),
+      level: pick(e.level, e.level, "document"), subject_kind: pick(e.subject_kind, e.subjectKind, "unstated"),
+      subject: pick(e.subject, e.subject),
+      state: pick(e.state, e.state), governed: pick(e.governed, e.governed, false) === true,
+      condition: pick(e.condition, e.condition), bound: pick(e.bound, e.bound),
+      result_kind: pick(e.result_kind, e.resultKind), result_ref: pick(e.result_ref, e.resultRef),
+      detail: pick(e.detail, e.detail), bundle: pick(e.bundle, e.bundle), terminal: !!terminal,
     };
     const bad = checkObservation(row, CONDITION_KINDS, this.#observationReferent(row));
     if (bad) return bad;
@@ -384,7 +405,9 @@ export class ObservationLog {
   /** @param {CaptureDep | null | undefined} capture @returns {boolean} */
   listenToCapture(capture) {
     if (this.captureListening || !capture || typeof capture.on !== "function") return this.captureListening;
-    const r = capture.on("observation", OBSERVATION_LOG_MODULE, (e) => this.observe(e && e.row, (e && e.at) || null));
+    /** @type {CaptureListener} */
+    const listener = (e) => answerOf(this.observe(e && "row" in e ? e.row : undefined, (e && "at" in e && e.at) || null));
+    const r = capture.on("observation", OBSERVATION_LOG_MODULE, listener);
     this.captureListening = !(r && r.ok === false);
     return this.captureListening;
   }
@@ -683,7 +706,7 @@ export class ObservationLog {
   }
 
   /** R11 — the missing-row rule at one level, its watermark read here: `missingCause` with this log's first row. */
-  /** @param {unknown} level @param {{ hasArtifact?: boolean, registeredAt?: string | null }} [arg] @returns {string} */
+  /** @param {unknown} level @param {{ hasArtifact?: boolean, registeredAt?: SqlValue | undefined }} [arg] @returns {string} */
   missingCauseAt(level, { hasArtifact = false, registeredAt = null } = {}) {
     return missingCause({ hasArtifact, registeredAt, firstRowAt: this.firstRowAt(level) });
   }
@@ -716,9 +739,9 @@ export class ObservationLog {
    *  nothing for `hid` to subtract and every `hid`, null included, counts whole: `hid` is taken to fit R63's shape and
    *  never read. A figure whose table cannot be read is left out, and R63 answers it null, never zero. Synchronous;
    *  writes nothing; never throws. */
-  /** @param {unknown} [hid] @returns {Record<string, number>} */
+  /** @param {unknown} [hid] @returns {CountsAnswer} */
   counts(hid = null) {
-    /** @type {Record<string, number>} */
+    /** @type {{ [figure: string]: number | null | undefined }} */
     const out = {};
     for (const key of ObservationLog.COUNT_KEYS) {
       try { const r = this.#one(`SELECT count(*) AS c FROM ${ObservationLog.#COUNTED[key]}`); if (r && r.c != null) out[key] = Number(r.c); }
@@ -866,7 +889,7 @@ export class ObservationLog {
    * else, and everybody else answered exactly as for a lead that does not exist.
    * ==================================================================== */
 
-  /** @param {keyof typeof LEAD_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] @returns {Refusal} */
+  /** @param {LeadCheckCode} code @param {string} detail @param {Record<string, unknown>} [extra] @returns {Refusal} */
   static leadRefusal(code, detail, extra) {
     const row = LEAD_CHECKS[code];
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
