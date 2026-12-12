@@ -20,11 +20,14 @@ const sameCode = (x, y) => x && y && said(x)[0] === said(y)[0] && said(x)[1] ===
 const ALICE = V("alice");
 const A = "ACTN-2026-0001-a";
 /* alice's project holding an action with two received entries; with `held`, a hold already in place on the action */
+/** Each world's project, kept beside the world rather than on it. @type {WeakMap<object, string>} */
+const projectOf = new WeakMap();
 /** @param {boolean} [held] */
 const mkWorld = (held = false) => {
   const w = world();
-  w.P = w.project("alice");
-  w.action(A, [`project: ${w.P}`, ...received(2)]);
+  const P = w.project("alice");
+  projectOf.set(w, P);
+  w.action(A, [`project: ${P}`, ...received(2)]);
   if (held) {
     const h = w.h.actionHold({ target: A, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE });
     if (!h.ok) throw new Error("fixture hold refused: " + JSON.stringify(h));
@@ -34,7 +37,7 @@ const mkWorld = (held = false) => {
 /* the named fields that point at a place are filled with the place the world holds */
 /** @param {OpFields} fields */
 const placed = (fields, env) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k,
-  k === "target" ? A : k === "project" ? env.P : k === "place" ? { target: A } : v]));
+  k === "target" ? A : k === "project" ? projectOf.get(env) : k === "place" ? { target: A } : v]));
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
 /** @param {unknown} v @returns {string} */
