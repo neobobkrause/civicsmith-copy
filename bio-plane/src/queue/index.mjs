@@ -76,21 +76,18 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Investigation, InvestigationHost } from "../investigation/index.mjs" */
 /** @import { Tasks, HistoryEntry, SqlCell } from "../tasks/index.mjs" */
-/** @import { Scheduler } from "../scheduler/index.mjs" */
-/** @import { QueueProducers, JsonList as ProducedList } from "../queue-producers/index.mjs" */
+/** @import { Scheduler, SchedulerOwnHost } from "../scheduler/index.mjs" */
+/** @import { QueueProducers, QueueProducersHost, JsonList as ProducedList } from "../queue-producers/index.mjs" */
 /** @import { NoticeProducers } from "../notice-producers/index.mjs" */
 /** @import { QueueRefusal } from "./checks.mjs" */
 /** @import { Weight, DecoratedAct, Gate } from "../affordances.mjs" */
 
 /**
  * The Durable Object state this module and the providers it reaches by default run on: what each provider's own `…Of`
- * takes (progressions' host and investigation's, which between them hold what record-core, membership, connections, bias,
- * tasks and project-roster take), so one host serves them all. Queue-producers' host (`QueueProducersHost`) and the
- * scheduler's (`SchedulerHost`) are left out: each joins so many providers' hosts of two arms (a state, or its bare storage)
- * that the checker cannot represent it, here or alone, which only those providers' own hosts can make smaller; the host is
- * handed to `queueProducersOf` and to `schedulerOf`, each called unstated (ARCH, "A conversion leaves unstated what a provider cannot
- * yet take"). It waits on queue-producers and scheduler.
- * @typedef {ProgressionsHost & InvestigationHost} QueueHost
+ * takes (progressions' host, investigation's, queue-producers' and the scheduler's own storage, which between them hold
+ * what record-core, membership, connections, bias, tasks and project-roster take), so one host serves them all (ARCH, "A
+ * user states the host its providers accept").
+ * @typedef {ProgressionsHost & InvestigationHost & QueueProducersHost & SchedulerOwnHost} QueueHost
  */
 /** The storage this module reads and writes its tables through (`storage.sql`). @typedef {{readonly sql: SqlHandle}} QueueStorage */
 /**
@@ -151,7 +148,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  * instant, the identity the options are asked as, and this module's R7 walk and R12 options over the subjects named.
  * @typedef {{member: string | null, viewer: string | null, now: number, identity: string | null,
  *   homesOf: (subjects: readonly unknown[] | null | undefined) => Homes,
- *   optionsOf: (subjects: readonly string[] | null | undefined) => QueueOption[]}} FeedAsk
+ *   optionsOf: (subjects: readonly (string | null)[] | null | undefined) => QueueOption[]}} FeedAsk
  */
 /**
  * R13, R15, R59, R61: a row of `finding_dispositions`, this module's own table: one project's decision on a finding.
@@ -290,7 +287,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /**
  * R91 (L13): what one ask has already read, for its walks and its option derivations: a node's edges, an ancestor's row,
  * a set of subjects' homes and a subject's acts.
- * @typedef {{edges: Map<string, string[]>, rows: Map<string, Row | null>, homes: Map<string, Homes>, acts: Map<string, QueueOption[]>}} Memo
+ * @typedef {{edges: Map<string, string[]>, rows: Map<string, Row | null>, homes: Map<string, Homes>, acts: Map<string | null, QueueOption[]>}} Memo
  */
 /** `affordances`' instance, as `affordancesOf` hands it (its kind is not in affordances' interface files). @typedef {ReturnType<typeof affordancesOf>} AffordancesService */
 /** The instance bindings this module reads: `BIO_NOW_MS`, the clock where no caller gave one (R53). @typedef {{readonly BIO_NOW_MS?: unknown}} QueueEnv */
@@ -355,13 +352,10 @@ export const QUEUE_SORTS = Object.freeze(["added", "due", "case", "kind"]);
 const isList = (v) => Array.isArray(v);
 
 /* A value read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
-   leaves unstated what a provider cannot yet take"). Two uses. (1) The producers' items, which this module mints and
-   hands on as its `QueueItem`s: `queue-producers`' `QueueItem` states its homes' `title` (and `state`) as optional SQL
-   values (`HomeAncestor`), where this module's walk hands each a text or null; `notice-producers`' `NoticeItem` carries
-   `unknown` in its subject (`WordReason.vars`). It waits on queue-producers and notice-producers. (2) The host handed to
-   `queueProducersOf` and to `schedulerOf`: `QueueProducersHost` and `SchedulerHost` are each a kind the checker cannot
-   represent (too many arms), so `QueueHost` states neither, and `queueProducersOf` and `schedulerOf`, whose every call the
-   checker refuses for that kind whatever it is handed, are called unstated. It waits on queue-producers and scheduler. */
+   leaves unstated what a provider cannot yet take"): the producers' items, which this module mints and hands on as its
+   `QueueItem`s. `queue-producers`' `QueueItem` states its homes' `title` (and `state`) as optional SQL values
+   (`HomeAncestor`), where this module's walk hands each a text or null; `notice-producers`' `NoticeItem` carries `unknown`
+   in its subject (`WordReason.vars`). It waits on queue-producers and notice-producers. */
 /** @param v */
 const unstated = (v) => v;
 
@@ -463,7 +457,7 @@ export class Queue {
       const handed = {};
       for (const k of PRODUCER_KEYS) { const v = this.#deps[k]; if (v !== undefined) handed[k] = v; }
       /** @type {QueueProducers} */
-      const made = unstated(queueProducersOf)(this.#host, handed);
+      const made = queueProducersOf(this.#host, handed);
       this.#deps.producers = made;
       return made;
     }
@@ -471,7 +465,7 @@ export class Queue {
   }
   /** The providers handed on to `queue-producers` (its R8) when a caller gave them. @type {readonly string[]} */
   static PRODUCER_DEPS = PRODUCER_KEYS;
-  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = unstated(schedulerOf)(this.#host, this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
+  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(this.#host, this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
   /* R51 (T33-83): `notice-producers`, read beside `queue-producers`. */
   get #notices() { if (this.#deps.notices === undefined) { /** @type {NoticeProducers} */ const made = noticeProducersOf(this.#host); this.#deps.notices = made; return made; } return this.#deps.notices; }
 
@@ -976,7 +970,7 @@ export class Queue {
    *
    *  Union order is ACTS order, preserved: a single-subject item's options are
    *  byte-for-byte op=affordances' `acts`. */
-  /** @param {readonly string[] | null | undefined} subjectIds @param {string | null} viewer @param {string | null} [identity] @param {Memo | null} [memo] @returns {QueueOption[]} */
+  /** @param {readonly (string | null)[] | null | undefined} subjectIds each a subject's id, or none (as the producers hand them) @param {string | null} viewer @param {string | null} [identity] @param {Memo | null} [memo] @returns {QueueOption[]} */
   #queueOptions(subjectIds, viewer, identity = null, memo = null) {
     /** @type {Map<string, QueueOption>} */
     const byId = new Map([]);
@@ -3130,8 +3124,7 @@ export function queueOf(ctx, deps = {}) {
     /* R42 (N342): the three figures `op=stats` and purge's proof read (record-core R63). */
     record.registerCounts("queue", [...Queue.COUNT_KEYS], (hid) => made.counts(hid));
     if (!deps || deps.start !== false) {
-      /** @type {Scheduler} */
-      const scheduler = (deps && deps.scheduler) || unstated(schedulerOf)(ctx, deps && deps.env);
+      const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
       scheduler.register("queue", made.renotifyConsumer());
     }
     /* R27 (K2523; investigation R2): the project arm's read of a question's own set-aside, registered once with
