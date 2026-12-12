@@ -436,9 +436,9 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {Facts | null} [facts]
  * @property {unknown} [kinds]
  * @property {Gate | null} [gate]
- * @property {RegisteredScreen[]} [screens] `wizard-scripts`' registered screens
- * @property {AtScript[]} [wizard_scripts] the offered scripts
- * @property {HelpRefusedLists | null} [writing_help_refused] its writing-help refusals
+ * @property {RegisteredScreen[] | undefined} [screens] `wizard-scripts`' registered screens; absent is none
+ * @property {AtScript[] | undefined} [wizard_scripts] the offered scripts; absent is none
+ * @property {HelpRefusedLists | null | undefined} [writing_help_refused] its writing-help refusals; absent is null
  * @property {ProfileVocabularies | null} [profile]
  */
 /**

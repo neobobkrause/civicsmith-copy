@@ -87,7 +87,7 @@ export function affordancesAnswer({ target = null, facts = null, kinds, gate, sc
    off, so the facts read it null (R15) — never sent as "", which `actor_is_machine` would read as no identity at all. */
 /** @param {{[stamp: string]: string | null | undefined}} q @returns {string} */
 const stamped = (q) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== null && v !== undefined)
-  .map(([k, v]) => [k, String(v)])).toString();
+  .map(/** @returns {[string, string]} */ ([k, v]) => [k, String(v)])).toString();
 
 /* R2: a store's answer, read as this module's own routes answer it (`affordancefacts`, `affordancescreens` and
    `affordancevocab`; `actionkinds` only as a kind list). The envelope reader hands whatever JSON carries; the door
