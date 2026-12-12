@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7297,
+      "bytes": 7417,
       "header": null,
-      "lines": 67,
+      "lines": 68,
       "last_section": null,
       "homes": [
         {
@@ -460,6 +460,11 @@
           "subject": "A module's tests read only its own files",
           "line": 67,
           "key": "process/decisions/arch.md§a module s tests read only its own"
+        },
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 68,
+          "key": "process/decisions/arch.md§a provider states the domain its requirements answer"
         }
       ]
     },
@@ -540,6 +545,22 @@
           "subject": "A module's tests read only its own files",
           "line": 1,
           "key": "A module's tests read only its own files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-provider-states-the-domain-its-requirements-answer.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1909,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 1,
+          "key": "A provider states the domain its requirements answer"
         }
       ]
     },
