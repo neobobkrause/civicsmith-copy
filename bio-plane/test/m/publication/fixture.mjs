@@ -26,7 +26,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { noSelection } from "../retrieval/fixtures.mjs";
 import { standardReadWorld } from "../standards/fixtures.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
-/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { Standards, Refused, StandardReadAnswer } from "../../../src/standards/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
 /** @import { ResolveArgs } from "../retrieval/fixtures.mjs" */
@@ -41,7 +41,7 @@ export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Bu
 let heldNone = null;
 /** @type {Standards | null} */
 let heldStandards = null;
-/** @param {unknown} id @param {string} [viewer] */
+/** @param {unknown} id @param {string} [viewer] @returns {Refused | StandardReadAnswer} standards' own answer to the read */
 export const absentStandard = (id, viewer = "nobody") =>
   (heldStandards ||= standardReadWorld().standards).standardRead({ id: String(id), viewer });
 /** @param {unknown} v @returns {unknown} a binding as node:sqlite takes it: `undefined` as null, a boolean as 1 or 0 */
@@ -191,6 +191,11 @@ const NO_READINGS = {
 /** An edge a published edition commits, its disclosure absent where a test states none. @typedef {{to: string, kind: string, disclosure?: string}} Edge */
 /** A file hash a published edition commits. @typedef {{sha256: string, path: string, kind: string, bytes: number}} ShaRow */
 
+/* The world's answer is left to the reader, every member's own comment stating its kind, under ARCH's decision "A
+   conversion leaves unstated what a provider cannot yet take": `prepare`, `signCase` and `signFinding` answer what this
+   module's `storeCaseDocument`, `commitCaseEdition` and `commitEdition` answer, which `src/publication/index.mjs` does not
+   yet name, and a named kind of the world cannot be written without them (R20 forbids `ReturnType`); `content` is the
+   unstated stand-in below. Waits on publication's index naming those answers, and on connections. */
 /** This module's tests: the world over storage shaped as workerd's (K316). @param {WorldOptions} [opts] */
 export const planeWorld = (opts = {}) => world({ ...opts, workerd: true });
 
@@ -385,7 +390,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
     /** @param {string} id @returns {FrontMap | null} its front matter */
     fm: (id) => { const t = w.text(id); return t ? parseFrontmatter(t).data : null; },
     /** A member's firsthand observation, through provenance's `testify`.
-     *  @param {string} author @param {string} [words] */
+     *  @param {string} author @param {string} [words] @returns {string} the observation's bundle id */
     observe(author, words = `I saw it, ${author}.`) {
       const r = prov.testify({ words, observedAt: "2026-09-27", title: `Observation by ${author}`, author });
       if (!r.ok) throw new Error(`fixture testify refused: ${JSON.stringify(r).slice(0, 400)}`);
