@@ -28,7 +28,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
-/** @import { PromoteAnswer, Refusal, Registered, FactRegistered, FactFn, ReopenedNotice, ReopenArgs, ReopenAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { PromoteAnswer, Refusal, Registered, FactRegistered, FactFn, ReopenedNotice, ReopenArgs, ReopenAnswer, StepCheck, StepProjection } from "../../../src/promotion/index.mjs" */
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
 /** @import { Content, ExtractionService } from "../../../src/content/index.mjs" */
 /** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
@@ -38,7 +38,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 /** @import { Strength } from "../../../src/strength/index.mjs" */
 /** @import { Contradiction, Act } from "../../../src/contradiction/index.mjs" */
-/** @import { Sources, Answer as SourcesAnswer } from "../../../src/sources/index.mjs" */
+/** @import { Sources, Disclosed } from "../../../src/sources/index.mjs" */
 /** @import { Reevaluation } from "../../../src/reevaluation/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
 /** @import { Calculations } from "../../../src/calculations/index.mjs" */
@@ -89,11 +89,12 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** The real events, standards and calculations (`realUpstreams`). @typedef {{events: Events, standards: Standards, calculations: Calculations}} RealUpstreams */
 /** The upstreams a test builds in place of the quiet ones; each absent is the quiet one.
  *  @typedef {{events?: Events | QuietEvents, standards?: Standards | QuietStandards, calculations?: Calculations | QuietCalculations}} Upstreams */
-/** The promotion services a test asks of the world's promotion (its R1, R40, R46), as promotion states them.
+/** The promotion services a test asks of the world's promotion (its R1, R39, R40, R46), as promotion states them; standards registers a step on it (its R39).
  *  @typedef {{promote: (pkg: unknown) => PromoteAnswer,
  *             registerFact: (name: unknown, module: unknown, fn: FactFn | {} | null | undefined) => Refusal | FactRegistered,
  *             onReopened: (module: unknown, fn: ((notice: ReopenedNotice) => unknown) | {} | null | undefined) => Refusal | Registered,
- *             reopen: (args?: ReopenArgs) => ReopenAnswer}} WorldPromotion */
+ *             reopen: (args?: ReopenArgs) => ReopenAnswer,
+ *             registerStep: (module: unknown, step?: {readonly check?: StepCheck | null, readonly project?: StepProjection | null}) => Refusal | Registered}} WorldPromotion */
 /** What `realUpstreams` (or a test's own `upstreams`) is built over: the world's host and the modules it holds.
  *  @typedef {{host: FixtureHost, record: RecordCore, membership: Membership, promotion: WorldPromotion, content: Content,
  *             prov: ProvenanceService, entities: Entities, clock: {now: string}}} UpstreamHost */
@@ -180,7 +181,7 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {(candidate: string | undefined, side?: string, reason?: string, author?: string) => WrongAnswer} wrong
  * @property {(inquiryId: string, name: string, claim: string, subject?: string | null) => void} claim
  * @property {(capSha: string, opts?: {pseudonym?: string | null, knockId?: string}) => string} knocked
- * @property {(source: string, revealed?: {readonly [field: string]: string}, fields?: DisclosureFields) => SourcesAnswer} disclose
+ * @property {(source: string, revealed?: {readonly [field: string]: string}, fields?: DisclosureFields) => Disclosed} disclose
  * @property {(id: string, legs: Leg[], opts?: {updated?: string | null}) => PromoteAnswer} replayed
  * @property {(calcId: string, fact: string) => void} calculation
  * @property {(id: string, edition: number, opts?: {capture?: FrozenAxis | null, connection?: FrozenAxis | null, testimony?: FrozenAxis | null, at?: string}) => void} publish
@@ -285,7 +286,7 @@ export function quietUpstreams() {
 export function realUpstreams(h) {
   h.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin");
   const events = eventsOf(h.host, { record: h.record, membership: h.membership, provenance: h.prov, content: h.content,
-                                    entities: h.entities, extraction: {}, now: () => h.clock.now });
+                                    entities: h.entities, extraction: null, now: () => h.clock.now });
   events.migrate();
   const standards = standardsOf(h.host, { record: h.record, membership: h.membership, promotion: h.promotion,
                                           content: h.content, events: () => events, now: () => h.clock.now });
