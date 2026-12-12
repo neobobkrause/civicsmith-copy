@@ -22,15 +22,32 @@ export { Finder, FIND_KINDS, FIND_MATCHERS, FIND_CAPTURES_PER_CALL, FIND_IDS_MAX
          cutWords, extentOfSource } from "./findin.mjs";
 
 /** @import { Statement } from '../query.mjs' */
-/** @import { RecorderSlot, EntitiesPort, ProvenancePort, RecordedReadEntry, BrowseMarksEntry, RecordedReadFn, BrowseMarksFn,
- *            Registration } from './marks.mjs' */
-/** @import { FindArgs, FindAnswer } from './find.mjs' */
-/** @import { BrowseArgs, BrowseAnswer, ScopeArgs, ScopeAnswer } from './browse.mjs' */
+/** @import { RecorderSlot, EntitiesPort, ProvenancePort, BrowseMarksEntry } from './marks.mjs' */
+/** @import { RegisterEntry } from '../provenance/index.mjs' */
+/** @import { SqlValue as StoreValue } from '../record-core/index.mjs' */
+/** @import { SqlHandle as StoreSql } from '../membership/index.mjs' */
 
-/** A value in one SQL row, as the Durable Object's sql hands it over. @typedef {string | number | bigint | null} SqlValue */
+/* The kinds of this module's interface, each stated in the file whose code reads or builds it and offered here (S4). */
+/** R1: what a find is asked. @typedef {import('./find.mjs').FindArgs} FindArgs */
+/** R1: a find's answer, found or refused. @typedef {import('./find.mjs').FindAnswer} FindAnswer */
+/** R1, R5: a find's answer when it is found. @typedef {import('./find.mjs').FindFound} FindFound */
+/** R1: a find's refusal. @typedef {import('./find.mjs').FindRefusal} FindRefusal */
+/** R1, R5: the scope a find answered over. @typedef {import('./find.mjs').FindScope} FindScope */
+/** R10, R12: what a browse is asked. @typedef {import('./browse.mjs').BrowseArgs} BrowseArgs */
+/** R10, R12: a browse's answer. @typedef {import('./browse.mjs').BrowseAnswer} BrowseAnswer */
+/** R13: what a scope read is asked. @typedef {import('./browse.mjs').ScopeArgs} ScopeArgs */
+/** R13: a scope read's answer. @typedef {import('./browse.mjs').ScopeAnswer} ScopeAnswer */
+/** R1, R4: what a recorded-by read is asked. @typedef {import('./marks.mjs').RecordedArgs} RecordedArgs */
+/** R4: a recording module's read of who recorded what. @typedef {import('./marks.mjs').RecordedReadFn} RecordedReadFn */
+/** R1, R4: one read a find calls, or why it cannot. @typedef {import('./marks.mjs').RecordedReadEntry} RecordedReadEntry */
+/** R11: what the registered read of marks is asked. @typedef {import('./marks.mjs').BrowseMarksArgs} BrowseMarksArgs */
+/** R11: the read of a member's watches and the team's flags. @typedef {import('./marks.mjs').BrowseMarksFn} BrowseMarksFn */
+/** R4, R11: a registration's answer. @typedef {import('./marks.mjs').Registration} Registration */
+
+/** A value in one SQL row, as the Durable Object's sql hands it over: record-core's. @typedef {StoreValue} SqlValue */
 /** One row an SQL read answers, column name to value. @typedef {Readonly<{[column: string]: SqlValue}>} SqlRow */
 /** A value bound to a statement's `?`. @typedef {SqlValue | undefined} SqlBinding */
-/** The Durable Object's sql, as this module asks it (R14). @typedef {{ exec(query: string, ...bindings: SqlBinding[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
+/** The Durable Object's sql, as this module asks it (R14): membership's. @typedef {StoreSql} SqlHandle */
 /** The plane's storage, from which `events`, `standards`, `money`, `people`, `entities` and `provenance` are made when first asked (R14).
  *  @typedef {{ storage: { sql: SqlHandle } }} PlaneHost */
 /** The gate's answer for one viewer: whether the bundle `bundleId` is in their sight (R14's `sight`). @typedef {(bundleId: SqlValue | undefined) => boolean} Sees */
@@ -39,7 +56,7 @@ export { Finder, FIND_KINDS, FIND_MATCHERS, FIND_CAPTURES_PER_CALL, FIND_IDS_MAX
  * @typedef {Object} PlanInput
  * @property {string} q the query, `passage:"<term>"`
  * @property {string} viewer
- * @property {SqlValue[]} ids the bundles searched, at most 64
+ * @property {string[]} ids the bundles searched, at most 64
  * @property {"passage"} rows
  * @property {number} rowLimit
  * @property {number} rowOffset
@@ -56,7 +73,7 @@ export { Finder, FIND_KINDS, FIND_MATCHERS, FIND_CAPTURES_PER_CALL, FIND_IDS_MAX
  */
 /** What `selectionRead` is asked (retrieval R77). @typedef {{ handle: string, viewer: string, owner: string }} SelectionReadArgs */
 /** What `selectionRead` answers: the selection's members, or its refusal (retrieval R19, R77).
- *  @typedef {{ ok: true, members: ReadonlyArray<string> } | { ok: false, reason?: string, detail?: string }} SelectionRead */
+ *  @typedef {{ ok: true, members: ReadonlyArray<SqlValue> } | { ok: false, reason?: string, detail?: string }} SelectionRead */
 /**
  * R14: the five host reads `retrieval` hands this module; any may be missing, and a find that needs one answers
  * `HOST_READ_MISSING` naming it.
@@ -77,7 +94,7 @@ export { Finder, FIND_KINDS, FIND_MATCHERS, FIND_CAPTURES_PER_CALL, FIND_IDS_MAX
  * @property {ReadonlyArray<string> | null} [order] the modules' total order; `MODULE_ORDER` unless a test hands its own
  * @property {EntitiesPort | null | undefined} [entities] entities' name lookup, unless made from `host`
  * @property {{ [module: string]: RecorderSlot | undefined } | null} [recorders] the four recording modules, unless made from `host`
- * @property {ProvenancePort | null | undefined} [provenance] provenance's register marks, unless made from `host`
+ * @property {ProvenancePort | null | undefined} [provenance] provenance's register reader, unless made from `host`
  * @property {(viewer: string) => Sees} [sight]
  * @property {(input: PlanInput) => Plan} [planOf]
  * @property {(statement: Statement, tally: Tally) => ReadonlyArray<PassageRow>} [runQuery]
@@ -143,17 +160,13 @@ export class RetrievalBrowse {
 
   /** @returns {EntitiesPort | null} */
   entitiesFor() { return this.#marks.entitiesFor(); }
-  /** R19: the parts of the captures held in parts by `bundleIds`, as provenance marks them (its R73): the digests of the
-   *  parts' rows, which are no capture of their own. Only a bundle with a row of a whole (`register.whole`, provenance
-   *  R48) is asked. @param {ReadonlyArray<SqlValue | undefined>} bundleIds @returns {Set<unknown>} */
-  partsHeldIn(bundleIds) {
+  /** R1, R19: the register's rows (provenance R11, R73, R74: wholes only, so a capture held in parts is one row, its
+   *  whole's) whose home is one of `bundleIds` or whose capture is one of `captureShas`, read through provenance's
+   *  `registerOf`, the host's own instance unless a caller handed one; none when none can be had.
+   *  @param {{ bundleIds?: ReadonlyArray<string>, captureShas?: ReadonlyArray<string> }} asked @returns {ReadonlyArray<RegisterEntry>} */
+  registerOf(asked) {
     const prov = this.#marks.provenanceFor();
-    /** @type {Set<unknown>} */
-    const parts = new Set();
-    if (!prov || typeof prov.registeredFor !== "function") return parts;
-    for (const id of bundleIds)
-      for (const row of prov.registeredFor(id)) if ("part_of" in row && row.part_of) parts.add(row.capture_sha);
-    return parts;
+    return prov ? prov.registerOf(asked) : [];
   }
   /** @returns {RecordedReadEntry[]} */
   recordedReads() { return this.#marks.recordedReads(); }
