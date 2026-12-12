@@ -2,9 +2,84 @@
  * and never stored. A user takes a refusal from here instead of hand-building the runner's answer. `fixtures.test.mjs` calls it and checks
  * the real answer. The runner is started in process over its own wire (helpers.mjs `startRunner`), so the answer is the one the image gives,
  * with the trace and trace_detail the image adds. */
+import { readFileSync } from 'node:fs';
+import { stripJsonc } from '../../bio-plane/scripts/jsonc.mjs';
 import { stubSdk, success, request, startRunner, conversation, MEMBER } from './helpers.mjs';
 import { GOOD_CODE } from './stubs/claude-values.mjs';
-/** @import { RunnerHandle, PostAnswer, RunnerAnswer, StubSdk, StubMessage, TestRequest, Frame } from './helpers.mjs' */
+/** @import { PostAnswer } from './helpers.mjs' */
+
+/* The image's test doubles and its own files' readers, offered to the modules whose tests drive this image or its Worker
+ * (agent-worker's `agent-runner/test/worker.test.mjs`, R12, R15), so they reach them here and never by path (S5). Each is
+ * the very function or kind the module's own tests use; nothing here changes what it does. */
+export { stubSdk, success, request, startRunner, conversation, MEMBER } from './helpers.mjs';
+export { installRuntime, loadWorker, fakeCtx, conversationThrough } from './stubs/runtime.mjs';
+export { readManifest } from '../src/manifest.mjs';
+
+/** @typedef {import('../src/runner.mjs').QueryMessage} QueryMessage a message of the query's stream, as the runner reads it */
+/** @typedef {import('./helpers.mjs').SdkExtra} SdkExtra a stream message's fields the runner does not read */
+/** @typedef {import('./helpers.mjs').StubMessage} StubMessage a message the stubbed SDK yields */
+/** @typedef {import('./helpers.mjs').StubCall} StubCall one query the stubbed SDK received */
+/** @typedef {import('./helpers.mjs').ScriptTools} ScriptTools what a stubbed query's script may do */
+/** @typedef {import('./helpers.mjs').Script} Script a stubbed query's script */
+/** @typedef {import('./helpers.mjs').StubSdk} StubSdk the SDK with `query` stubbed */
+/** @typedef {import('./helpers.mjs').TestCredential} TestCredential a request's credential as a test writes it */
+/** @typedef {import('./helpers.mjs').RequestOver} RequestOver the fields a test changes in the default request */
+/** @typedef {import('./helpers.mjs').TestRequest} TestRequest a conversation's first frame, as a test writes it */
+/** @typedef {import('./helpers.mjs').AnswerFacts} AnswerFacts what the runner adds to a sign-in step's answer */
+/** @typedef {import('./helpers.mjs').RunnerAnswer} RunnerAnswer the JSON body the runner answers */
+/** @typedef {import('./helpers.mjs').RunnerHandle} RunnerHandle a runner listening on a port of 127.0.0.1 */
+/** @typedef {import('./helpers.mjs').ToolUse} ToolUse a relay the runner sends */
+/** @typedef {import('./helpers.mjs').Frame} Frame one frame the runner sends on a conversation */
+/** @typedef {import('./helpers.mjs').RelayAnswer} RelayAnswer a caller's answer to a relay */
+/** @typedef {import('./helpers.mjs').ConversationResult} ConversationResult a conversation's frames, close code and final frame */
+/** @typedef {import('./stubs/runtime.mjs').FakeCtx} FakeCtx the Durable Object state `fakeCtx` makes */
+/** @typedef {import('./stubs/runtime.mjs').SeenRequest} SeenRequest a request the class passed on to the container's port */
+/** @typedef {import('./stubs/runtime.mjs').ThroughResult} ThroughResult how a conversation through the class went */
+
+/**
+ * @typedef {Object} RunnerPackage the image's own `package.json`, as its readers read it
+ * @property {string} name
+ * @property {string} version the version the image is built with (R5)
+ * @property {{ [script: string]: string }} [scripts]
+ */
+/**
+ * @typedef {Object} RunnerBinding a Durable Object binding of the Worker's wrangler configuration
+ * @property {string} name
+ * @property {string} class_name
+ */
+/**
+ * @typedef {Object} RunnerContainer the container block of the Worker's wrangler configuration (R13, R33)
+ * @property {string} class_name
+ * @property {string} image `<repository>@sha256:<64 hex>`
+ * @property {string} instance_type
+ * @property {number} max_instances
+ */
+/**
+ * @typedef {Object} RunnerMigration a Durable Object migration of the Worker's wrangler configuration (R13, R42)
+ * @property {string} tag
+ * @property {string[]} new_sqlite_classes
+ */
+/**
+ * @typedef {Object} RunnerWrangler the Worker's own `wrangler.jsonc` (R12, R13, R15), as its readers read it; a key it does
+ *   not hold (a binding of another kind, a route) is absent
+ * @property {string} name
+ * @property {string} main the bundle wrangler deploys
+ * @property {{ [name: string]: string }} vars
+ * @property {boolean} workers_dev
+ * @property {boolean} preview_urls
+ * @property {RunnerContainer[]} containers
+ * @property {{ bindings: RunnerBinding[] }} durable_objects
+ * @property {RunnerMigration[]} migrations
+ */
+
+/** @returns {RunnerPackage} the image's own `package.json`, read afresh */
+export function readPackage() {
+  return /** @type {RunnerPackage} the module's own file (R2) */ (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')));
+}
+/** @returns {RunnerWrangler} the Worker's own `wrangler.jsonc`, read afresh */
+export function readWrangler() {
+  return /** @type {RunnerWrangler} the module's own file (R2) */ (JSON.parse(stripJsonc(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'))));
+}
 
 /**
  * @typedef {Object} SigninCase how a sign-in route's code is reached: the stubbed binary's mode and the steps over the wire
