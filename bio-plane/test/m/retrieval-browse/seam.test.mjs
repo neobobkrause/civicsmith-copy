@@ -172,7 +172,7 @@ test("R18 (retrieval R28): no search statement runs here without the gate's mark
     /** @param {Statement} stmt @param {Tally} tally */
     runQuery: (stmt, tally) => { ran.push(stmt); return w.host_reads.runQuery(stmt, tally); },
   };
-  const sql = { exec: /** @param {string} q @param {...SqlBinding} args */ (q, ...args) => { seenSql.push(q); return w.st.sql.exec(q, ...args); } };
+  const sql = { exec: /** @param {string} q @param {...unknown} args */ (q, ...args) => { seenSql.push(q); return w.st.sql.exec(q, ...args); } };
   const rb = new RetrievalBrowse({ sql, membership: w.membership, host: w.host, recorders: {}, ...spy });
   const ans = rb.findIn({ viewer: V("vera"), scope: { capture: a.sha }, kinds: ["term"], term: "fee" });
   assert.equal(kindOf(ans, "term").items.length, 1);

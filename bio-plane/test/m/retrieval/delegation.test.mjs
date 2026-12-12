@@ -8,6 +8,10 @@ import * as R from "../../../src/retrieval/index.mjs";
 import * as B from "../../../src/retrieval-browse/index.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 /** @import { BrowseMarksFn, FindAnswer } from "../../../src/retrieval/index.mjs" */
+/* A store handed on to a provider whose stated row type does not yet take every value node:sqlite answers (it leaves out
+   `Uint8Array`): left unstated, a place outside the standard until the provider states it. */
+/** @param {any} v @returns {any} */
+const unstated = (v) => v;
 
 /** The names R90 moved, each one both modules export.
  *  @typedef {"FIND_KINDS" | "FIND_MATCHERS" | "FIND_CAPTURES_PER_CALL" | "FIND_IDS_MAX" | "FIND_ITEMS_DEFAULT" | "FIND_ITEMS_MAX"
@@ -54,7 +58,7 @@ function corpus() {
   w.unit(a.sha, "INFO-A", 0, "The grant of $40,000 was awarded on March 5, 2026.");
   /* The module over the same five host reads, built apart from the one retrieval built (its own sql handle). */
   const sql = { exec: (/** @type {string} */ q, /** @type {unknown[]} */ ...x) => w.st.sql.exec(q, ...x) };
-  const apart = B.retrievalBrowseOf({ sql, membership: w.membership, host: w.host, ...w.retrieval.hostReads() });
+  const apart = B.retrievalBrowseOf({ sql: unstated(sql), membership: w.membership, host: unstated(w.host), ...w.retrieval.hostReads() });
   return { w, a, apart };
 }
 
@@ -125,5 +129,5 @@ test("R90 (R14's control): with retrieval built over the module, a find over a h
   const { w } = corpus();
   const m = w.retrieval.browseModule;
   assert.deepEqual(Object.keys(m.reads).sort(), ["localeOf", "planOf", "runQuery", "selectionRead", "sight"]);
-  assert.equal(B.retrievalBrowseOf({ sql: w.st.sql }), m, "one instance per storage");
+  assert.equal(B.retrievalBrowseOf({ sql: unstated(w.st.sql) }), m, "one instance per storage");
 });
