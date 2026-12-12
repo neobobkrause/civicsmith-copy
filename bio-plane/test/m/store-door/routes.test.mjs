@@ -54,21 +54,18 @@ test("R1 (N13, N364, N379; K566, K723, K757, K784, K1674): the map this module a
      yet say so, so the null is handed on unstated (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
   /** @type {any} */
   const noSources = null;
-  /* tasks' map likewise (its stated `Tasks` parameter does not yet say it lists with none), handed on unstated, as the door hands it */
-  /** @type {any} */
-  const tasksOpsUnstated = tasksOps;
-  /* queue's and affordances' maps likewise: each lists its keys with no instance, as the door lists them, and its stated
+  /* queue's and affordances' maps likewise (tasks' states that it lists with none): each lists its keys with no instance, as the door lists them, and its stated
      instance parameter (`Queue`, `AffordanceFactsService`) does not say so, so each is handed on unstated */
   /** @type {any} */
   const queueOpsUnstated = queueOps;
   /** @type {any} */
   const affordancesOpsUnstated = affordancesOps;
-  const want = new Set([...own(queueOpsUnstated), ...own(tasksOpsUnstated), ...own(affordancesOpsUnstated), ...Object.keys(sourcesOps(noSources, URL0, null)),
+  const want = new Set([...own(queueOpsUnstated), ...own(tasksOps), ...own(affordancesOpsUnstated), ...Object.keys(sourcesOps(noSources, URL0, null)),
     "signerregister", "signerrevoke", "wizardrefusaltally", "aigrantadmit", "aikeptaway", "subscriptionconnected", "reauthdue", "askceiling", "askusage", "askcheck",
     "groupdescriptiondraft", "writinghelp", "translationdraft", "inboxpullfile"]);
   assert.deepEqual(new Set(Object.keys(mine)), want);
   for (const [op, f] of Object.entries(mine)) assert.equal(typeof f, "function", op);
-  assert.ok(own(tasksOpsUnstated).includes("checkrequest") && own(queueOpsUnstated).length > 0 && own(affordancesOpsUnstated).length > 0);
+  assert.ok(own(tasksOps).includes("checkrequest") && own(queueOpsUnstated).length > 0 && own(affordancesOpsUnstated).length > 0);
 });
 
 test("R1 (N379, K566): the record store's door dispatches sources' own map — each of its routes, the no-account knockerconsent included, answers sources' own words through R1's envelope, never `unknown op`; the stamps it reads are the query's", async () => {

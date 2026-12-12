@@ -604,14 +604,9 @@ export function controlPlaneRoutes(ctx, url, body, grant = null) {
     .map((op) => [op, () => sourcesOps(sourcesOf(ctx), url, body)[op]()]));
   /* N13: queue's, tasks' and affordances' own maps (the `membershipOps` pattern), dispatched here (once legacy-store's,
      deleted at T20), made the same way: an instance is reached only when one of its routes runs. */
-  /**
-   * @param {(instance: unknown, url: URL, body: unknown) => {readonly [op: string]: Route}} ops the owner's map
-   * @param {(ctx: StoreHost) => unknown} of the owner's instance
-   */
-  /* tasks' map is listed with no instance, as its code allows and its stated `Tasks` parameter does not yet say, so it is
-     handed on unstated until tasks states it (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
-  /** @type {any} */
-  const tasksOpsUnstated = tasksOps;
+  /* `ops` is the owner's map and `of` the owner's instance over the host. Each owner states its own instance and body,
+     and queue's and affordances' stated instances do not yet say their maps list with none (tasks' does), so the two
+     are left unstated here, as they stood */
   const lazily = (ops, of) => {
     /** @type {{[op: string]: Route}} each of the map's keys, in its order, an own route (each a written-out op name) */
     const lazy = {};
@@ -625,7 +620,7 @@ export function controlPlaneRoutes(ctx, url, body, grant = null) {
   };
   return {
     ...lazily(queueOps, (c) => queueOf(c)),
-    ...lazily(tasksOpsUnstated, (c) => tasksOf(c)),
+    ...lazily(tasksOps, (c) => tasksOf(c)),
     /* N13 (K723 A): affordances' facts route (its R13–R16), the facts `op=affordances` derives an object's acts from. */
     ...lazily(affordancesOps, (c) => affordancesOf(c)),
     ...sourceRoutes,
@@ -681,9 +676,7 @@ export function controlPlaneRoutes(ctx, url, body, grant = null) {
        machine, `TRANSLATION_NOT_GRANTED` or, for `to_english`, `NOT_AN_ADMIN`, the word) before keep-away. */
     translationdraft: async () => {
       const translations = translationsOf(ctx);
-      /* the body's fields as sent: translations' own refusal checks the direction and the keys, which its stated kinds
-         (a string, a list of strings) do not yet say, so they are handed on unstated until it states them (ARCH #72, 10 Dec 2026: "A conversion leaves unstated what a provider cannot yet take") */
-      /** @type {any} */
+      /* the body's fields as sent: translations' own refusal checks the direction and the keys */
       const args = { language: b.language, direction: b.direction, keys: b.keys, key: b.key, by: q("by") };
       const first = translations.translationDraftRefusal(args);
       if (first) return first;
