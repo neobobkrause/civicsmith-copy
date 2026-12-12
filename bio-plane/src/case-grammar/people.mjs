@@ -17,18 +17,9 @@
 
 import { fmSafe } from "./blocks.mjs";
 import { isList, isRow, objects } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
+/** @import { MemberTieRow, Row } from "./index.mjs" */
+/** R21: a `people:` row, as `index.mjs` states it; kept here for the user that still names it in this file (ratification). @typedef {import("./index.mjs").PersonRow} PersonRow */
 
-/**
- * R21: one `people:` row read back, each field a string or null.
- * @typedef {{person: string | null, places: string | null, basis: string | null, citation: string | null,
- *   words: string | null}} PersonRow
- */
-/**
- * R21: one `member_ties:` row read back, each field a string or null.
- * @typedef {{row: string | null, signer: string | null, at: string | null, entity: string | null, kind: string | null,
- *   level: string | null, shown: string | null}} MemberTieRow
- */
 
 /** R21: the fields of a `people:` row and of a `member_ties:` row, in the order they are written.
  *  @type {readonly string[]} */
