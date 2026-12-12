@@ -1,10 +1,11 @@
 /* installer-steps: the kinds the module accepts and hands back, and those its files hand one another (the coding standard's
  * S4). The release and its signed manifest come from the installer's choice of release; a fleet member is the manifest's
  * entry, as `signatures` (`bio-plane/src/sshsig.mjs`) states it for `fleetStatement`. A value `installer-account` hands over
- * (the session, `cf`'s answers, `namesFor`'s names, `establishPlan`'s plan, the bindings `bindingsOf` reads) is not given a
- * kind here: it is left unstated (`*`) until installer-account states its own. */
+ * is stated as installer-account states it (`namesFor`'s `Names`, `establishPlan`'s `Plan`), never given a kind of this
+ * module's own. */
 /** @import { FleetMember, FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
 /** @import { Names } from "./account.mjs" */
+/** @import { Plan } from "./probes.mjs" */
 
 /* ---- the caller's sinks ---- */
 
@@ -83,9 +84,7 @@
 
 /**
  * @typedef {Object} InstallOpts what `uploadInstall` is handed beside the release
- * @property {*} [names] the copy's names (installer-account's `namesFor`; unstated: as an
- *   optional `Names` it is read with no check for absence, which would need a run-time change); read by
- *   every install upload
+ * @property {Names} names the copy's names (installer-account's `namesFor`); read by every install upload
  * @property {readonly string[]} [members] the bindable members the account holds; absent is none
  * @property {readonly string[]} [profiles] the jurisdiction profiles chosen; absent is none
  * @property {boolean} [noSelf] leave out `SELF`
@@ -94,8 +93,7 @@
  */
 /**
  * @typedef {Object} UpdateOpts what `uploadUpdate` is handed beside `withR2` and the release
- * @property {*} [names] the copy's names (installer-account's `namesFor`; unstated: as an
- *   optional `Names` it is read with no check for absence, which would need a run-time change)
+ * @property {Names} names the copy's names (installer-account's `namesFor`); read by every update upload
  * @property {readonly string[] | undefined} [members] the bindable members to bind; absent is none
  * @property {Secrets | undefined} [secrets] credentials just generated, which replace the kept ones (a resumed install)
  * @property {string | undefined} [daemon] the `DAEMON_TOKEN`; absent: `secrets.daemon`, else a new random value
@@ -153,9 +151,7 @@
 /** @typedef {{ [path: string]: Uint8Array }} PartBytes a member's parts' bytes, by path */
 /**
  * @typedef {Object} MemberExtra what `uploadMember` is handed beside the member and its bytes
- * @property {*} [names] the copy's names (installer-account's `namesFor`; unstated: as an
- *   optional `Names` it is read with no check for absence, which would need a run-time change); read by
- *   every member upload
+ * @property {Names} names the copy's names (installer-account's `namesFor`); read by every member upload
  * @property {string | null} [heldTag] the migration tag the script holds; null or absent is none
  * @property {Migration | undefined} [migrations] the migration to send; absent is the one `objects` calls for
  * @property {MemberObjects | undefined} [objects] the member's own Durable Objects
@@ -187,10 +183,9 @@
  *  what `loadFleet` answers: why no member installs this time, or each member and every member the release names */
 /**
  * @typedef {Object} FleetCtx what `installFleet` is handed beside the loaded fleet
- * @property {*} [names] the copy's names (installer-account's `namesFor`; unstated: as an
- *   optional `Names` it is read with no check for absence, which would need a run-time change)
+ * @property {Names} names the copy's names (installer-account's `namesFor`); read for every member installed
  * @property {string | null | undefined} [scope] the scopes the token response stated; null or absent: it stated none
- * @property {*} [plan] the plan established (installer-account's `establishPlan`; unstated until it states its answer);
+ * @property {Plan | null | undefined} [plan] the plan established (installer-account's `establishPlan`); null or
  *   absent, it is established here
  * @property {string | null | undefined} [vpc] the Workers VPC service named; anything but a valid id is none
  */
