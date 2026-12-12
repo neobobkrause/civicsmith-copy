@@ -17,7 +17,7 @@
  * nothing; it notifies nobody; it opens no run, writes no run and no bound row (R18), and it reads a run only through
  * `ai-runs.runFor` and spends a bound only through `ai-runs.consumeBound`. */
 
-import { recordOf, stampInstant } from "../record-core/index.mjs";
+import { recordOf, stampInstant, storageSqlOf } from "../record-core/index.mjs";
 import { membershipOf, viewerPredicate } from "../membership/index.mjs";
 import { contentOf, mintLabel, canonicalExtent, citationExtent, legContentId } from "../content/index.mjs";
 import { connectionsOf } from "../connections/index.mjs";
@@ -169,8 +169,10 @@ import { word, localize } from "../setup-words/index.mjs";
  * `caller`; R8). Every member is read guarded.
  * @typedef {Object} ExtractProposeArgs
  * @property {unknown} [run] @property {unknown} [bundleId] @property {unknown} [fn] @property {unknown} [version]
- * @property {unknown} [cap] @property {Array<ProposedRef | null | undefined> | null | undefined} [refs] the proposed references
- * @property {Array<ProposedConnection | null | undefined> | null | undefined} [connections] the proposed connections (R21) @property {unknown} [step]
+ * @property {unknown} [cap] @property {unknown} [refs] the proposed references: a list, each entry read guarded (any
+ * other value proposes none)
+ * @property {unknown} [connections] the proposed connections (R21): a list, each entry read guarded (any other value
+ * proposes none) @property {unknown} [step]
  * @property {unknown} [proposedBy] @property {unknown} [viewer] @property {unknown} [caller]
  * @property {string | null} [at] the instant the proposals are recorded at; absent is now (content R12's mint instant)
  */
@@ -316,6 +318,8 @@ const EXPLORING_RUN_MODE = "investigate";
 const PAGES_BOUND = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, "pages") ? "pages" : null;
 /** @param {unknown} v @returns {string | null} */
 const nonBlank = (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+/** A list as a caller hands it, its entries each read guarded (R10, R21). @param {unknown} v @returns {v is ReadonlyArray<unknown>} */
+const isList = (v) => Array.isArray(v);
 /** R21: a proposed connection's name, 'prc:' and the SHA-256 of what makes it one connection under a run.
  *  @param {unknown} run @param {unknown} captureSha @param {unknown} kind @param {unknown} to @param {unknown} quote
  *  @param {unknown} pos @returns {string} */
@@ -394,8 +398,8 @@ export class RunProductions {
   constructor({ storage, record, membership, content, connections, aiRuns, strength, citation, basisVersions,
                 extraction = null, steps = null, aiAccounts = null, legEarning = null, now = null }) {
     this.storage = storage;
-    /* The storage's SQL (record-core R39), whose tables this module's are: its own channel, read as the handle it is. */
-    this.sql = /** @type {SqlHandle} */ (storage.sql);
+    /* The storage's SQL, whose tables this module's are, read through record-core's one reader of it (its R39). */
+    this.sql = storageSqlOf(storage);
     this.record = record;
     this.membership = membership;
     this.content = content;
@@ -1032,8 +1036,8 @@ export class RunProductions {
         `this run has reached its 'mints' bound (${Number(bound.consumed)} of ${Number(bound.allowed)}). The next `
         + `tick ends the run, and the log says which bound stopped it and where`,
         { run: runId, allowed: Number(bound.allowed), consumed: Number(bound.consumed) });
-    const list = Array.isArray(refs) ? refs : [];
-    const links = Array.isArray(connections) ? connections : [];
+    const list = isList(refs) ? refs : [];
+    const links = isList(connections) ? connections : [];
     if (list.length === 0 && links.length === 0)
       return this.#refuse("NO_PROPOSALS",
         `a proposed reading carries what the machine found. An EMPTY one is not a reading that found nothing — that `
@@ -1067,8 +1071,11 @@ export class RunProductions {
        know it did. A quote is checked against the record's own text at its place (R21's caller duty, K2463). */
     /** @type {PassageRow[]} */
     const rows = [];
-    for (const [i, e] of list.entries()) {
-      const capture = e && typeof e === "object" && typeof e.quote === "string" ? textAt(e.source) : null;
+    for (const [i, given] of list.entries()) {
+      /* An entry that is not an object is refused by `checkProposedRef` as null is (PROPOSAL_SHAPE). */
+      /** @type {ProposedRef | null} */
+      const e = given !== null && typeof given === "object" ? given : null;
+      const capture = e && typeof e.quote === "string" ? textAt(e.source) : null;
       const bad = checkProposedRef(e, capture);
       if (bad) return { ...bad, at_index: i };
       /* `checkProposedRef` refuses an entry that is not an object, so `e` is one here. */
@@ -1202,11 +1209,13 @@ export class RunProductions {
 
   /** R21: one proposed connection, checked; a refusal naming its ordinal, or the connection as checked: its kind and
    *  target (trimmed), its quote, its place and how its link is established. `gate` is the viewer's predicate.
-   *  @param {ProposedConnection | null | undefined} c @param {number} i @param {ViewerGate} gate
+   *  @param {unknown} given the entry as the run handed it @param {number} i @param {ViewerGate} gate
    *  @param {ReadonlySet<unknown>} readerRefs
    *  @returns {{refusal: ProductionRefusal, connection?: undefined} | {refusal?: undefined, connection: CheckedConnection}} */
-  #checkConnection(c, i, gate, readerRefs) {
+  #checkConnection(given, i, gate, readerRefs) {
     const at_index = i;
+    /** @type {ProposedConnection | null} */
+    const c = given !== null && typeof given === "object" ? given : null;
     /* DEC-49 REGION is-extract-connection */
     if (!c || typeof c !== "object" || Array.isArray(c))
       return { refusal: this.#refuse("CONNECTION_NO_TARGET", `a proposed connection is an object naming what it connects to`, { at_index }) };
