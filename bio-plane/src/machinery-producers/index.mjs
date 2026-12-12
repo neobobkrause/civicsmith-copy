@@ -443,10 +443,11 @@ function waitInWords(ms) {
   return s === 0 ? minutes : `${minutes} and ${seconds}`;
 }
 
-/* The state handed on to monitoring as it is, its kind left unstated (ARCH, "A hand-on the checker cannot represent stays
+/* The state handed on to monitoring as it is, the hand-on left unstated (ARCH, "A hand-on the checker cannot represent stays
    unstated"): monitoring's `MonitoringHost` is a kind the type checker cannot represent since monitoring's pull request
-   2482, so this module's stated host leaves it out. It waits on monitoring's correction. */
-/** @param v */
+   2482, so this module's stated host leaves it out, and `monitoringOf` is called unstated, since the checker refuses any
+   call it reads that parameter for. It waits on monitoring's correction. */
+/** @param {unknown} v @returns {*} the value, unstated */
 const unstated = (v) => v;
 
 export class MachineryProducers {
@@ -491,7 +492,14 @@ export class MachineryProducers {
   /** @returns {CaptureRequestsDep} */
   get #captureRequests() { const d = this.#deps; if (d.captureRequests === undefined) d.captureRequests = captureRequestsOf(this.#host); return d.captureRequests; }
   /** @returns {MonitoringDep} */
-  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(unstated(this.#host)); return d.monitoring; }
+  get #monitoring() {
+    const d = this.#deps;
+    if (d.monitoring !== undefined) return d.monitoring;
+    /** @type {MonitoringDep} monitoring's instance on the same state, the hand-on unstated */
+    const made = unstated(monitoringOf)(this.#host);
+    d.monitoring = made;
+    return made;
+  }
   /** @returns {ActionsDep} */
   get #actions() { const d = this.#deps; if (d.actions === undefined) d.actions = actionsOf(this.#host); return d.actions; }
   /** @returns {NetworkNoticesDep} */
