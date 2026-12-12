@@ -45,7 +45,7 @@ import * as RUN_RULES from "../../bio-plane/src/run-rules/index.mjs";
 import { DEPLOYMENT_SEQUENCE, GATE_ADDRESS, DEPLOYED_MODES } from "../../bio-plane/src/run-rules/index.mjs";
 import { reportsAs } from "../../bio-plane/src/skilldoctrine.mjs";
 import * as HARNESS from "../../agent-harness/src/harness.mjs";
-import { discoverMembers, verifyStatic, verifyFresh } from "../../bio-plane/scripts/fleet-bundle.mjs";
+import { discoverMembers, bundledMember, buildMember, manifestFrom } from "../../bio-plane/scripts/fleet-bundle.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
 const { Miniflare } = await (async () => {
@@ -1482,14 +1482,17 @@ section("N53 · the skills doctrine's pins on this member, owned here (agent-har
      nextStep({ step: "gate-mode", mode: "check", pass: 0, maxPasses: 3 }).step], ["mode-not-deployed", "resume"]);
 }
 
-section("R45 · the committed bundle is a fresh build of src/index.mjs, its manifest naming every input");
+section("R45 · every fresh build of src/index.mjs is the same, byte for byte, its manifest naming every input");
 {
-  const member = discoverMembers().find((m) => m.name === "agent-worker");
-  const stat = verifyStatic(member);
-  t("R45: the static check finds nothing", stat.findings, []);
-  const fresh = await verifyFresh(member, stat.committed);
-  t("R45: a fresh build is byte-identical to the committed bundle", [fresh.checked, fresh.findings], [true, []]);
-  const inputs = (stat.manifest?.inputs || []).map((i) => i.path);
+  /* R45 as it reads: the same sources build the same bundle every time, and its manifest names every input. The
+     bundle is built here, as R120 has it; no committed bundle is compared (a built file is never committed). */
+  const found = discoverMembers().find((m) => m.name === "agent-worker");
+  const member = found ? bundledMember(found) : null;
+  if (!member) throw new TypeError("agent-worker is a fleet member with its bundle block");
+  const first = await buildMember(member), second = await buildMember(member);
+  t("R45: two fresh builds of the same sources are byte-identical",
+    [first.sha256 === second.sha256, Buffer.compare(first.bytes, second.bytes)], [true, 0]);
+  const inputs = manifestFrom(member, first).inputs.map((i) => i.path);
   t("R45, R119: the manifest names every input, bio-plane/src/tokens.mjs and the agent-steps files included",
     ["../bio-plane/src/tokens.mjs", "src/index.mjs", "src/cascade.mjs", "src/ops.mjs", "src/ask.mjs", "src/draft.mjs",
      "../agent-steps/src/index.mjs", "../agent-steps/src/drive.mjs", "../agent-steps/src/work.mjs",
