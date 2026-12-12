@@ -102,7 +102,7 @@
  * READ CONTRACTS it joins in its own SQL: record-core's `bundles` (R21's type column, the standing test),
  * provenance's `register` (R42's captures) and content's `content` (its R45; R72's `captures`). */
 
-/** @import { RecordCore, SqlHandle, SqlValue, Refusal, BundleHead, JsonValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Refusal, BundleHead, JsonValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Inquiry, InquiryHost, Exclusion } from "../inquiry/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
@@ -457,8 +457,6 @@ function noCaseDocument(id, ed) {
  * @typedef {{ draft_id: string, project_id: string, case_id: string | null, params: string, created_by: string,
  *   created_at: string, updated_by: string, updated_at: string, statement_by: string | null }} ReviewDraft
  */
-/** R23: what a draft's case identity is read from: a row naming a case, or none.
- * @typedef {{ readonly case_id?: SqlValue | undefined }} ReviewDraftRef */
 /** R23: a draft's case identity: the case it names, or null, and the edition it stands at.
  * @typedef {{ caseId: string | null, edition: number }} ReviewCaseIdentity */
 /** R23: a review grant as its registrant holds it.
@@ -476,9 +474,9 @@ function noCaseDocument(id, ed) {
  *  value its caller hands and judges it itself. `caseIdentitySentence`'s `newCase` may be left out, and with no provider
  *  the identity, sentence and edition doors answer null.
  * @typedef {{ draftForMember: (draftId: unknown, viewer: unknown) => ReviewDraft | null,
- *   draftIdentity: (draft: ReviewDraftRef | null | undefined) => ReviewCaseIdentity | null,
+ *   draftIdentity: (draft: unknown) => ReviewCaseIdentity | null,
  *   caseIdentitySentence: (caseId: unknown, edition: unknown, newCase?: unknown) => string | null,
- *   statedEdition: (identity: ReviewCaseIdentity, newCase: unknown) => number | null,
+ *   statedEdition: (identity: unknown, newCase: unknown) => number | null,
  *   liveGrant: (secretSha: unknown) => ReviewLiveGrant | null,
  *   grantAdmitsCaseEdition: (secretSha: unknown, caseId: unknown, edition: unknown) => boolean,
  *   deadAnswer: () => ReviewDeadAnswer }} ReviewDoors

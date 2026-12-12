@@ -34,7 +34,7 @@ export const PUBLICATION_DOOR_OPS = Object.freeze(["caseflags", "casedocument"])
  *   => Promise<Response> }} DoorStub
  */
 /** A store's reply as the envelope keeps it: its HTTP status and its JSON envelope. @typedef {{ status: number, body: object }} DoorReply */
-/** The store answered: its answer under `result`. @typedef {{ answered: true, refused?: undefined, result: JsonValue | undefined,
+/** The store answered: its answer under `result`. @typedef {{ answered: true, refused?: undefined, result?: JsonValue | undefined,
  *   reply: DoorReply, correlation?: undefined }} DoorAnswered */
 /** The store's own refusal, relayed at its status. @typedef {{ answered: false, refused: true, result?: undefined, reply: DoorReply,
  *   correlation?: undefined }} DoorRefused */

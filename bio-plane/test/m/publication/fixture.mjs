@@ -27,7 +27,9 @@ import { noSelection } from "../retrieval/fixtures.mjs";
 import { standardReadWorld } from "../standards/fixtures.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { Standards, Refused, StandardReadAnswer } from "../../../src/standards/index.mjs" */
-/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { PublicationStandards, PublicationEntities, PublicationRoster } from "../../../src/publication/index.mjs" */
+/** @import { ContradictionServices } from "../../../src/case-tensions/index.mjs" */
+/** @import { CarriageBucket } from "../../../src/case-carriage/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
 /** @import { ResolveArgs } from "../retrieval/fixtures.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -170,10 +172,10 @@ const NO_READINGS = {
  * @typedef {Object} WorldOptions
  * @property {string} [group]
  * @property {boolean} [workerd]
- * @property {unknown} [contradiction]
- * @property {Standards | null} [standards]
- * @property {Entities | null} [entities]
- * @property {{bucket?: unknown, store?: unknown} | null} [carriage]
+ * @property {ContradictionServices | null} [contradiction]
+ * @property {PublicationStandards | null} [standards]
+ * @property {PublicationEntities | null} [entities]
+ * @property {{bucket?: CarriageBucket, store?: string} | null} [carriage]
  * @property {boolean} [realRoster]
  */
 /** One unit extraction's stand-in answers (R57), as a test sets it. @typedef {{seq: number, extent: {kind: string} | null, ref: string, text: string, truncated: boolean}} StandInUnit */
@@ -286,9 +288,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
   const scopes = new Map();
   /** @type {Array<string | null | undefined>} */
   const scopeAsks = [];
-  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": publication
-     states its roster as project-roster's ProjectRoster, a class a stand-in cannot be; waits on project-roster. */
-  /** @type {any} */
+  /** @type {PublicationRoster} */
   const roster = { projectScope: (/** @type {string | null | undefined} */ id) => { scopeAsks.push(id);
     const scope = scopes.get(id);
     return scope !== undefined ? { scope, since: NOW, by: "olive" } : { scope: "none", since: null, by: null }; } };

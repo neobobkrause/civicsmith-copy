@@ -157,9 +157,10 @@ test("R78 the scope is read at the commit, never earlier, and changes nothing al
 test("R78 by default the scope is the real project-roster's on this host: a counsel matter set through its R21 refuses the commit, and removing it lets the commit through", () => {
   const { w, proj, sign } = base({ opts: { realRoster: true } });
   assert.equal(w.p.roster, projectRosterOf(w.host), "the host's one project-roster");
-  w.p.roster.migrate();   /* its tables, as the host's boot makes them */
+  const roster = projectRosterOf(w.host);
+  roster.migrate();   /* its tables, as the host's boot makes them */
   /** @param {string} scope */
-  const set = (scope) => w.p.roster.projectScopeSet({ projectId: proj, scope, reason: "a dispute with counsel", by: "olive",
+  const set = (scope) => roster.projectScopeSet({ projectId: proj, scope, reason: "a dispute with counsel", by: "olive",
                                                        viewer: V("olive") });
   const r = set("counsel_matter");
   assert.equal(r.ok, true, JSON.stringify(r));
