@@ -8,6 +8,7 @@ import { world, sha, infoMd, serve, NOW_MS, DAEMON, V, sweepShare, TERM_ROW } fr
 import { checkGatheringGrammar, monitoringOps, GATHERING_CHECKS, MONITOR_TICK_MS, GATHERING_LANDS_AT }
   from "../../../src/monitoring/index.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
+import { mintExhausted } from "../../../src/record-core/index.mjs";
 /** @import { AcquireAnswer, CaptureDocument } from "../../../src/acquisition/index.mjs" */
 /** @import { GatheringFinding } from "../../../src/monitoring/checks.mjs" */
 /** @import { World, InfoOpts, PromoteFile } from "./fixture.mjs" */
@@ -205,6 +206,34 @@ test("R65 land(request, filed, at, say) is R28's landing: a new Information bund
     assert.doesNotThrow(() => { x = h.land(...args); });
     assert.equal(x.ok, false);
   }
+});
+
+test("R65 R28 a landing whose bundle id record-core cannot mint answers {ok: false, reason, detail} with record-core's MINT_EXHAUSTED and its sentence, landing nothing and never throwing; control: the same landing lands once an id is minted", (t) => {
+  const w = world();
+  const B = "INFO-2026-0962-carrier";
+  assert.equal(w.promote(B, infoMd(B, "https://records.example.org/carrier-two", { enabled: false })).ok, true);
+  const h = w.m.sweepHost();
+  const bytes = "a document with no id to land under";
+  const cap = w.hold(bytes);
+  const swept = "https://records.example.org/unminted.txt";
+  /** @type {CaptureDocument} capture's document for the swept bytes */
+  const doc = { file: `snapshots/${cap.slice(0, 8)}`, locator: swept, retrieved: "2026-09-28T11:00:00Z",
+                authority: "Town Clerk", attestation_attempts: [],
+                origin: { kind: "sweep", matched_sweep: `${B}#minutes`, deeming_actor: "bio-monitor" },
+                capture: { sha256: cap, method: "direct", grade: "B", actor_class: "daemon", encoding: "binary", bytes: Buffer.byteLength(bytes), content_type: "text/plain" } };
+  const at = iso(NOW_MS);
+  const held = () => w.row(`SELECT COUNT(*) AS n FROM bundles`);
+  const before = held();
+  /* record-core's own answer for a prefix it could draw no id for, made by its maker */
+  const exhausted = mintExhausted("INFO");
+  const stub = t.mock.method(w.record, "allocId", () => exhausted);
+  const r = h.land({ id: `${B}#minutes`, bundle: B, locators: [swept], target: "minutes" }, { locator: swept, doc }, at);
+  assert.deepEqual(r, { ok: false, reason: exhausted.reason, detail: exhausted.detail });
+  assert.deepEqual(held(), before, "no bundle landed");
+  stub.mock.restore();
+  const landed = h.land({ id: `${B}#minutes`, bundle: B, locators: [swept], target: "minutes" }, { locator: swept, doc }, at);
+  assert.ok(landed.ok, "landed");
+  assert.match(landed.bundle_id, /^INFO-2026-/);
 });
 
 test("R65 gate(viewer) is membership's viewer predicate, the sight R32's reads use; recheckMs() is the archive tick's interval, one hour or the binding's", () => {

@@ -7,12 +7,13 @@ import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { DRAFT_LABEL, ASSIST_LABEL, ASSISTANT, planWorkOps } from "../../../src/plan-work/index.mjs";
 import { proposalLabel, PROPOSAL_STATES } from "../../../src/record-grammar/index.mjs";
 /** @import { PlanWork, PlanReadArgs, ReportArgs, WatchReaderFn } from "../../../src/plan-work/index.mjs" */
+/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 
 /** R7's answer, where the plan stands; a refusal fails the test (its sections were read). @param {PlanWork} pw
  *  @param {PlanReadArgs} args */
-const standing = (pw, args) => { const r = pw.whereItStands(args); return "waits" in r ? r : assert.fail(`refused: ${JSON.stringify(r)}`); };
+const standing = (pw, args) => { const r = pw.whereItStands(args); return r.ok ? r : assert.fail(`refused: ${JSON.stringify(r)}`); };
 /** R8's kept reports; a refusal fails the test (its reports were read). @param {PlanWork} pw @param {PlanReadArgs} args */
-const reportsOf = (pw, args) => { const r = pw.statusReports(args); return "reports" in r ? r : assert.fail(`refused: ${JSON.stringify(r)}`); };
+const reportsOf = (pw, args) => { const r = pw.statusReports(args); return r.ok ? r : assert.fail(`refused: ${JSON.stringify(r)}`); };
 /** The label a kept report's `from` carries; none for a member's own line or no `from`.
  *  @param {string | {readonly label: unknown} | null | undefined} from */
 const labelOf = (from) => (from !== null && typeof from === "object" ? from.label : undefined);
@@ -25,6 +26,9 @@ const said = (v) => {
 };
 /** An op's refusal code (its reason where it carries none), as the fixture's `code` reads it. @param {unknown} v */
 const codeOf = (v) => said(v).code ?? said(v).reason;
+/** A member of a JSON value that is a record, by its name; a value that is no record fails the test.
+ *  @param {JsonValue} v @param {string} name */
+const memberOf = (v, name) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[name] : assert.fail(`no record: ${JSON.stringify(v)}`));
 
 /* A plan with: a started action awaiting a response with a pending entry; an overridden breach action; a declined
    option; a scenario set aside; an escalation; a held project and a hold due on the action. */
@@ -38,10 +42,12 @@ function setup() {
      override's ground and reason (actions R8, R74) */
   const o = option(w, { subjects: [w.SI], addressee: OFFICE });
   choose(w, [o]);
-  const b = w.ap.optionStart({ plan: w.PL, option: o, kind: "other", ...by("bob") });
-  assert.equal(b.ok, true, JSON.stringify(b));
-  const head = w.record.head(b.action);
-  const text = w.text(b.action).replace("\ncorrespondence: []", ["", "breach: true", "premise_override:", "  ground_kind: irreversible_act",
+  const begun = w.ap.optionStart({ plan: w.PL, option: o, kind: "other", ...by("bob") });
+  assert.equal(begun?.ok, true, JSON.stringify(begun));
+  /* a start, never a refusal or R37's preview (which alone states `would_start`) */
+  const b = begun && begun.ok && !("would_start" in begun) ? begun : assert.fail(JSON.stringify(begun));
+  const head = w.record.head(b.action) ?? assert.fail(`no head of ${b.action}`);
+  const text = (w.text(b.action) ?? assert.fail(`no text of ${b.action}`)).replace("\ncorrespondence: []", ["", "breach: true", "premise_override:", "  ground_kind: irreversible_act",
     '  ground_what: "the hall is to be demolished"', "  ground_when: 2026-10-12T19:00",
     '  reason: "the meeting is on Monday"', "correspondence: []"].join("\n"));
   const rev = w.promotion.promote({ bundleId: b.action, base: head.bundleSha, snapKey: "ovr1", author: V("bob"),
@@ -63,7 +69,7 @@ function setup() {
 test("R7: whereItStands answers waits with their basis, next dates, holds, overrides with reasons, declined options and set-aside scenarios with reasons, escalations and watches; writes nothing", () => {
   const { w, s, b, d, dueOrd } = setup();
   /* an action outside the plan and its project, with a legal mark and no hold: never the plan's (the control below) */
-  const other = w.actions.actionCreate({ document: w.text(s.action).replace(/plan: .*\n/, "").replace(/option: .*\n/, "")
+  const other = w.actions.actionCreate({ document: (w.text(s.action) ?? assert.fail(`no text of ${s.action}`)).replace(/plan: .*\n/, "").replace(/option: .*\n/, "")
     .replace(/\nproject: .*\n/, "\n"), author: V("bob"), viewer: V("bob") });
   assert.equal(other.ok, true, JSON.stringify(other));
   const otherId = "id" in other ? String(other.id) : assert.fail(JSON.stringify(other));
@@ -111,16 +117,22 @@ test("R7: at start the module registers whereItStands with action-plans as the c
   const { w } = setup();
   assert.deepEqual(w.pw.registered?.close_snapshot, { ok: true, module: "plan-work" });
   /* action-plans' one registration: a second is refused */
-  assert.equal(w.ap.registerCloseSnapshot("following", () => ({})).code, "LISTENER_DECLARED");
+  const second = w.ap.registerCloseSnapshot("following", () => ({}));
+  assert.equal(second.ok ? undefined : second.code, "LISTENER_DECLARED");
   const now = standing(w.pw, { plan: w.PL, viewer: null });
   const c = w.ap.planClose({ id: w.PL, reason: "the hall is saved", ...by("bob") });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
-  assert.equal(c.summary.state, "stated"); assert.equal(c.summary.by, "plan-work");
-  assert.deepEqual(c.summary.value.declined, now.declined);
-  assert.deepEqual(c.summary.value.overrides, now.overrides);
-  assert.equal(c.summary.value.state, "open", "read at the instant of closing, before the close landed");
+  if (!c.ok) assert.fail(JSON.stringify(c));
+  assert.equal(c.summary.state, "stated");
+  const stated = c.summary.state === "stated" ? c.summary : assert.fail(JSON.stringify(c.summary));
+  assert.equal(stated.by, "plan-work");
+  assert.deepEqual(memberOf(stated.value, "declined"), now.declined);
+  assert.deepEqual(memberOf(stated.value, "overrides"), now.overrides);
+  assert.equal(memberOf(stated.value, "state"), "open", "read at the instant of closing, before the close landed");
   /* a later change does not alter the stored summary */
-  const kept = w.ap.planRead({ id: w.PL, viewer: V("bob") }).closed.summary;
+  const read = w.ap.planRead({ id: w.PL, viewer: V("bob") });
+  if (!read.ok) assert.fail(JSON.stringify(read));
+  const kept = (read.closed ?? assert.fail("the closed plan reads no close")).summary;
   assert.deepEqual(kept, c.summary);
   /* a plan the module cannot read throws, so action-plans stores the summary undetermined (its R44) */
   assert.throws(() => w.pw.closeSnapshot({ plan: "PLN-2026-0999-plan" }));
@@ -193,7 +205,9 @@ test("R9: registerWatchReader takes one registration; its reader answers the pla
   assert.equal(standing(w2.pw, { plan: w2.PL, viewer: V("bob") }).watches.state, "undetermined");
   const w3 = world();
   assert.equal(code(w3.pw.registerWatchReader("", reader)), "LISTENER_MALFORMED");
-  assert.equal(code(w3.pw.registerWatchReader("following", null)), "LISTENER_MALFORMED");
+  /* not a function, as a caller outside the checker could hand it: the reader's stated kind is set aside on purpose */
+  const notAReader = /** @type {WatchReaderFn} */ (/** @type {unknown} */ (null));
+  assert.equal(code(w3.pw.registerWatchReader("following", notAReader)), "LISTENER_MALFORMED");
 });
 
 test("R14: statusReportAssist answers exactly R8's items, each with its source, and nothing else; a plan the viewer may not see answers NO_SUCH_PLAN", () => {
