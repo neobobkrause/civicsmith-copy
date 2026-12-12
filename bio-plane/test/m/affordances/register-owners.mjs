@@ -38,4 +38,9 @@ if (duplicates.length) throw new Error(`an op declared by two owners: ${duplicat
 /** The declarations registered, `{owner: {op: row}}`. @type {{[owner: string]: {[op: string]: unknown}}} */
 export const REGISTERED = {};
 for (const [op, { id, row }] of Object.entries(owners)) (REGISTERED[id] ??= {})[op] = row;
-registerDeclaredOps(REGISTERED);
+/* The rows are handed as the owners' files export them, read by path as any value: op-grades states the row it takes
+   (`DeclaredRow`) and checks each at registration, but exports no reader that hands an owner's rows as that kind keeping
+   this file's search, so the hand-on is left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
+/** @param v */
+const unstated = (v) => v;
+registerDeclaredOps(unstated(REGISTERED));

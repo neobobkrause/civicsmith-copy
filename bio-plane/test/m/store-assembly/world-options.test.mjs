@@ -23,6 +23,17 @@ const isFields = (v) => typeof v === "object" && v !== null;
 /** An answer, asserted an object, read member by member. @param {unknown} v @returns {Fields} */
 const fields = (v) => { assert.ok(isFields(v), "the answer is an object"); return v; };
 
+/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** capture's `owedLater` (acquisition R100), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const owedLaterOf = (ctx) => must(captureOf(ctx).owedLater, "capture's owedLater");
+
 const answer = async (/** @type {Response} */ res) => ({ status: res.status, json: await res.json() });
 const sha = (/** @type {string} */ b) => createHash("sha256").update(b).digest("hex");
 const TSA = "https://tsa.world-options.example/";
@@ -83,7 +94,7 @@ test("R1 R90 (K5200; STORE-REQUEST #6 J17 (3a)): `storeWorld({deliver})` hands t
   const w = await storeWorld({ deliver: spy });
   let handed = /** @type {AcquireOpts | null} */ (null);
   acquisitionOf(w.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts} */ o) => { handed = o; return owedRunAnswer({ kind: "outstanding" }); };
-  await captureOf(w.ctx).owedLater({ kind: "subresources", sha: sha("shell"), session: "s-render" });
+  await owedLaterOf(w.ctx)({ kind: "subresources", sha: sha("shell"), session: "s-render" });
   await w.tick(1000);
   assert.ok(handed, "the run was handed its options");
   const run = handed;
@@ -98,7 +109,7 @@ test("R1 R90 (K5200; STORE-REQUEST #6 J17 (3a)): `storeWorld({deliver})` hands t
   const bare = await storeWorld();
   let bareHanded = /** @type {AcquireOpts | null} */ (null);
   acquisitionOf(bare.ctx).owedRun = async (/** @type {unknown} */ _cap, /** @type {unknown} */ _e, /** @type {AcquireOpts} */ o) => { bareHanded = o; return owedRunAnswer({ kind: "outstanding" }); };
-  await captureOf(bare.ctx).owedLater({ kind: "subresources", sha: sha("shell"), session: "s-render" });
+  await owedLaterOf(bare.ctx)({ kind: "subresources", sha: sha("shell"), session: "s-render" });
   await bare.tick(1000);
   assert.ok(bareHanded, "the run was made");
   assert.notEqual(typeof bareHanded.deliver, "function", "and was handed no delivery");

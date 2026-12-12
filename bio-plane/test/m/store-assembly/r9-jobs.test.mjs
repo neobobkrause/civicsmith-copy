@@ -20,6 +20,7 @@ import { pendingOf, pendingOps, administersOf, JOB_KINDS, JOB_STATES, WATCHDOG_F
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
 /** @import { AlarmedStore } from "./alarmed-store.mjs" */
+/** @import { JobWorkers } from "../../../src/store-assembly/pending.mjs" */
 
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** @param {unknown} v @returns {v is Answer} */
@@ -62,10 +63,12 @@ const NEVER = () => { began(); return new Promise(() => {}); };
 /** @param {AlarmedStore} x @param {number} at @returns {Promise<unknown>} */
 const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { began = () => r("killed"); })]);
 
-/** @param {DatabaseSync} [db] @param {{readonly readAnswer?: ReadAnswer | null}} [options]
- *  the assembled store, with the reads its scripted owner was asked (`read`) and the job table's holder (`jobs`) */
-async function world(db, { readAnswer = null } = {}) {
-  const x = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, before: null });
+/** @param {DatabaseSync} [db] @param {{readonly readAnswer?: ReadAnswer | null, readonly workers?: JobWorkers | null}} [options]
+ *  the assembled store, with the reads its scripted owner was asked (`read`) and the job table's holder (`jobs`). `workers`
+ *  are a case's scripted owners by kind, handed to the ledger as its `deps.workers` at its first construction on the host
+ *  (a factory reads its deps on its first call only), with the store's bindings, before the assembly reaches it */
+async function world(db, { readAnswer = null, workers = null } = {}) {
+  const x = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, before: workers ? (ctx, env) => pendingOf(ctx, { env, workers }) : null });
   /** @type {ReadHeldCall[]} */
   const read = [];
   /* the scripted owner answers what its case scripts, past extraction's stated answer (none, once its script is spent): handed unstated */
@@ -191,10 +194,8 @@ test("R74 G129d: a picture whose OCR failed transiently keeps its `ocr` row (an 
 });
 
 test("R74 G127c: a fetch refused for a capture another bundle holds ends `final` with the refused digest, its holder and whether it is a whole or a part on the row, never `detail {}`", async () => {
-  const x = await world(undefined, {});
-  const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
   /* acquisition's real refusal for a capture another bundle holds: its `detail` names the whole and its holder */
-  acquisitionOf(x.ctx).owedFetch = async () => owedFetchAnswer({ kind: "final" });
+  const x = await world(undefined, { workers: { fetch: async () => owedFetchAnswer({ kind: "final" }) } });
   const facts = (await owedFetchAnswer({ kind: "final" })).detail;
   x.jobs.registerJob({ kind: "fetch", session: "s-held" });
   await x.s.onAlarm(Date.now() + 1000);
@@ -275,7 +276,7 @@ test("R75: the composition wires ONE registrar: capture's `registerJob` and `arm
 test("R75: a kill between the put and the filing's transaction leaves no row without its filing: the receipt refused inside the transaction rolls the row back with it", async () => {
   const x = await world();
   const cap = captureOf(x.ctx);
-  cap.provenance.recordReceipt = () => { throw new Error("the object was killed here"); };
+  must(cap.provenance, "capture's register").recordReceipt = () => { throw new Error("the object was killed here"); };
   const bytes = new TextEncoder().encode("a file whose filing dies\n".repeat(10));
   const up = await cap.uploadCapture({ bytes, statement: "handed to me", name: "dies.txt", type: "text/plain", by: "member:ann", at: "2026-10-24T10:00:00Z" });
   assert.notEqual(up.ok, true);
@@ -529,9 +530,10 @@ test("R78: each run of the ledger states `max_stretch_ms`, `rows_read`, `rows_wr
 test("R75 R2 (capture R113, K4899): the composition assigns capture's `evidenceKey`, record-core's key for a digest, so through the assembled store a parted upload's begin answers `ok` with its parts, never PARTED_UPLOAD_UNAVAILABLE", async () => {
   /** @type {string[]} */
   const opened = [];
-  const bucket = bucketStandIn();
-  bucket.createMultipartUpload = async (/** @type {string} */ key) => { opened.push(key); return { uploadId: "u-1", key }; };
-  bucket.resumeMultipartUpload = (/** @type {string} */ key, /** @type {string} */ id) => ({ key, uploadId: id, uploadPart: async () => ({}), complete: async () => ({}), abort: async () => {} });
+  /* this test's own bucket: case-carriage's stand-in's members, and R2's multipart upload as far as the begin reaches it */
+  const bucket = { ...bucketStandIn(),
+    createMultipartUpload: async (/** @type {string} */ key) => { opened.push(key); return { uploadId: "u-1", key }; },
+    resumeMultipartUpload: (/** @type {string} */ key, /** @type {string} */ id) => ({ key, uploadId: id, uploadPart: async () => ({}), complete: async () => ({}), abort: async () => {} }) };
   const x = await store({ env: { CAPTURES: unstated(bucket) } });
   const d = sha("a file past the request-body ceiling");
   const r = await x.call("/captureuploadbegin?by=member:ann", { sha256: d, bytes: 200 * 1048576, statement: "handed to me", name: "big.pdf", type: "application/pdf" });
@@ -578,11 +580,9 @@ test("R74 G160: a final answer carries the refusal's `kind`, `capture_sha` and `
     { ok: true, done: true, final: true, reason: "CAPTURE_HELD_BY_ANOTHER_BUNDLE", refusal: { detail: { kind: "part", capture_sha: held, holder: "INFO-2026-0001" } } },
     "TOO_LARGE",   /* acquisition's published final answer of this reason, made in the stand-in below */
   ];
-  const x = await world(undefined, {});
-  const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
   /** @type {unknown[]} */
   const seen = [];
-  acquisitionOf(x.ctx).owedFetch = async (/** @type {unknown} */ _cap, /** @type {Answer} */ e) => { seen.push(e.session); const a = answers[seen.length - 1]; return typeof a === "string" ? owedFetchAnswer({ kind: "final", reason: a }) : a; };
+  const x = await world(undefined, { workers: { fetch: async (e) => { seen.push(e.sha); const a = answers[seen.length - 1]; return typeof a === "string" ? owedFetchAnswer({ kind: "final", reason: a }) : a; } } });
   for (let i = 0; i < 3; i++) x.jobs.registerJob({ kind: "fetch", session: `s-facts-${i}` });
   for (let i = 0; i < 3; i++) await x.s.onAlarm(Date.now() + 1000 + i * 3_600_000);
   const w = (/** @type {number} */ i) => must(x.jobs.jobRow({ sha: `s-facts-${i}`, kind: "fetch" }), "the job row").failed_why;
@@ -680,10 +680,8 @@ test("R82 control: a whole read with no unit stamped is charged to `whole` as be
   assert.deepEqual([r.state, r.final_why], ["final", PAGE_KILLED_READER]);
   assert.deepEqual(pendingOf(x.ctx).unitAttempts({ sha: d, kind: "reading" }).map((/** @type {Answer} */ u) => [u.unit, u.tries]), [["whole", UNIT_KILLS_MAX]]);
   /* a fetch is handed none */
-  const y = await world(undefined, {});
-  const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
   let got = "unset";
-  acquisitionOf(y.ctx).owedFetch = async (/** @type {unknown} */ _c, /** @type {unknown} */ _e, /** @type {Answer} */ o) => { got = typeof o.stampUnit; return owedFetchAnswer({ kind: "done" }); };
+  const y = await world(undefined, { workers: { fetch: async (_e, o) => { got = "stampUnit" in o ? typeof o.stampUnit : "undefined"; return owedFetchAnswer({ kind: "done" }); } } });
   y.jobs.registerJob({ kind: "fetch", session: "s-nostamp" });
   await y.s.onAlarm(Date.now() + 1000);
   assert.equal(got, "undefined");

@@ -15,6 +15,22 @@ import { captureOf } from "../../../src/capture/index.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
 import { pendingOf } from "../../../src/store-assembly/pending.mjs";
 
+/** a value the test reads on; absent, it throws a TypeError, as reading a member of it would
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`${what} is absent`);
+  return v;
+};
+/** An answer the test reads member by member. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A member of an answer, read member by member; one that is no object is a TypeError, as reading a member of it was.
+ *  @param {unknown} v @param {string} what @returns {Fields} */
+const fields = (v, what) => {
+  if (!isFields(v)) throw new TypeError(`${what} is not an object`);
+  return v;
+};
+
 const MiB = 1024 * 1024;
 /* acquisition holds a keep under way by the whole's digest for the life of the process (its R96), so each test has a document of its own */
 /** @param {string} text */
@@ -52,9 +68,10 @@ test("R62 R4 (C5c) seam: a 40 MiB `acquire` whose keep cannot end inside the bou
   } finally { globalThis.fetch = real; }
   assert.equal(pressed.status, 200, JSON.stringify(pressed.body).slice(0, 300));
   assert.equal(pressed.body.keep_pending, true, "the answer says the whole follows");
-  assert.equal(pressed.body.document.capture.sha256, whole, "the capture is the whole document's");
+  assert.equal(must(pressed.body.document, "the acquired document").capture.sha256, whole, "the capture is the whole document's");
   assert.equal(pressed.body.parts, 5);
-  assert.ok(pressed.body.timings.stages.keep >= 0, "the keep is timed apart from the read");
+  const keepMs = fields(fields(pressed.body.timings, "the timings").stages, "the stages").keep;
+  assert.ok(typeof keepMs === "number" && keepMs >= 0, "the keep is timed apart from the read");
   const ev = recordOf(x.ctx).evidenceStore();
   assert.ok(ev, "the evidence store is bound");
   assert.equal(await ev.head(whole), null, "the whole is not held when the request ends");

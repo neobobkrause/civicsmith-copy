@@ -28,6 +28,7 @@ import { draftUse } from "../../../src/store-assembly/ask.mjs";
 
 /** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { Investigation } from "../../../src/investigation/index.mjs" */
+/** @import { AccountRefused } from "../../../src/answers/index.mjs" */
 /* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
    file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"). */
 /** @param v */
@@ -260,6 +261,7 @@ test("R49 (K2500; answers R30): answers is handed no ceilingRefusal; the ask and
     assert.equal(x.asks.length, 2);
     assert.equal(memberAt(must(x.asks[0], "the first post")[1], "account", "secret"), "sk-ant-zz-ann", "the account askAccount answered is the one posted");
     /* negative control: a refusal askAccount answers (here AI_LIMIT_REACHED) is answered as given, and nothing posted */
+    /** @type {AccountRefused} the refusal as answers states it */
     const REFUSED = { ok: false, reason: "AI_LIMIT_REACHED", code: "AI_LIMIT_REACHED", detail: "the test's limit" };
     a.askAccount = async () => REFUSED;
     const r1 = await x.s.ask({ member: "member:ann", session: SESSION, question: "q" });

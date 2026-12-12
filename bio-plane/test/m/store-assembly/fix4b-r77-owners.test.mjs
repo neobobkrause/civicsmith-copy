@@ -57,6 +57,7 @@ const len = (t) => new TextEncoder().encode(t).length;
 /** @param {AssemblyHost} ctx @param {{readonly doc: FiledDoc, readonly title: string}} filed */
 async function promoteDoc(ctx, { doc, title }) {
   const minted = recordOf(ctx).allocId("INFO", "2026");
+  assert.ok(!("ok" in minted), "an id was minted, not a refusal (record-core's `MintExhausted` alone carries `ok`)");
   const id = minted.id, now = "2026-10-22T00:00:00Z";
   assert.ok(typeof id === "string", "an id was minted");
   const text = ["---", "id: " + id, "object_type: information", "schema: information@2", "title: " + JSON.stringify(title), "current_state: collected", "prior_state: null",
