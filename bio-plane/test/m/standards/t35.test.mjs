@@ -699,7 +699,9 @@ test("R48 the law services are law-relations' LawRecords, delegated: LAW_RELATIO
   const a = recorded(w.declare({ cite: "PEBL § 10", text: [at] })).id, b = recorded(w.declare({ cite: "PEBL § 20", text: [bt] })).id;
   const r = built(w).lawRelate({ type: "incorporates", from: a, to: b, citation: at, edition: "2020", reason: REASON, author: V("bob"), viewer: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.equal(built(w).lawRelationsOf({ standard: b, viewer: V("carol") }).referential[0].type, "incorporates");
+  const relations = built(w).lawRelationsOf({ standard: b, viewer: V("carol") });
+  if (!relations.ok) assert.fail(JSON.stringify(relations).slice(0, 300));
+  assert.equal(relations.referential[0]?.type, "incorporates");
   assert.equal(codeOf(built(w).lawRelate({ type: "x", from: a, to: b, citation: at, reason: REASON, author: V("bob") })), "LAW_RELATION_UNKNOWN");
   assert.deepEqual(Object.keys(standardsOps(built(w), new URL("https://p.test/"), {})).filter((k) => /^(law|court|stillstanding|citationresolve)/.test(k)).sort(),
                    ["citationresolve", "courtlink", "courttreat", "lawaddresses", "lawpropose", "lawrelate", "lawrelations", "lawwithdraw", "stillstanding"]);
