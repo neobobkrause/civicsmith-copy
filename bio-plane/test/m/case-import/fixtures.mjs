@@ -40,8 +40,8 @@ export async function importedWorld({ imports = [{ editions: [{ edition: 1, acce
     /** @type {ImportMade} */
     const entry = { group, case: caseId, import: null, editions: {} };
     for (const ed of editions) {
-      /* `findingText` writes each grade as text; these are the very bytes this helper has always written (an object's text) */
-      const pairs = Object.fromEntries(findings.map((f) => [f, { capture: String(g("B")), connection: String(g("C")) }]));
+      /* each finding graded B on capture and C on connection, the grades `findingText` writes into its file */
+      const pairs = Object.fromEntries(findings.map((f) => [f, { capture: "B", connection: "C" }]));
       const r = await imp(w, caseFile({ group, case: caseId, edition: ed.edition, lens, findings, pairs }), who);
       if (r.ok !== true) throw new Error(`importedWorld: the import was refused: ${JSON.stringify(r).slice(0, 300)}`);
       entry.import = r.import;
