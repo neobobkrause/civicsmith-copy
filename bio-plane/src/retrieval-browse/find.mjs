@@ -5,9 +5,10 @@
 import { normalizeType } from "../record-grammar/types.mjs";
 import { FIND_KINDS, FIND_CAPTURES_PER_CALL, FIND_IDS_MAX, FIND_ITEMS_DEFAULT, FIND_ITEMS_MAX,
          FIND_TERM_MAX } from "./findin.mjs";
-import { BROWSE_ID_CHUNK } from "./browse.mjs";
+import { bundlesRowOf } from "../record-core/index.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { RetrievalBrowse, SqlValue, HostReadName } from './index.mjs' */
+/** @import { RetrievalBrowse, HostReadName } from './index.mjs' */
+/** @import { RegisterEntry } from '../provenance/index.mjs' */
 /** @import { CaptureRef, KindAnswer, RecordedNotRead } from './findin.mjs' */
 
 /**
@@ -125,30 +126,20 @@ const unavailable = (missing) => ({ ok: false, reason: "HOST_READ_MISSING", code
 
 /* R1's scope, resolved under the viewer's sight to the captures it holds (`[{capture_sha, bundle_id}]`, one entry per
    capture under its first visible bundle, in capture-sha order), or the scope's refusal. A capture is held by the bundles
-   that register it (provenance's `register`, its R48). */
-/** The rows of provenance's `register` this reads (its R48). @typedef {{ capture_sha: string, bundle_id: string, whole?: number }} RegisterRow */
+   that register it, read through provenance's `registerOf` (its R11, R48, R73, R74): the register holds wholes only, so a
+   capture held in parts is one capture, its whole's (R19). */
 /** @param {RetrievalBrowse} r @param {ScopeForm} form @param {unknown} value @param {string} viewer @param {string} owner
  *  @returns {{ ok: true, captures: CaptureRef[], title: string | null } | FindRefusal} */
 function scopeOf(r, form, value, viewer, owner) {
   const sees = r.sight(viewer);
   /** @type {Map<string, string>} */
   const byCapture = new Map();
-  /** @param {RegisterRow} row */
+  /** @param {RegisterEntry} row */
   const keep = (row) => { const b = byCapture.get(row.capture_sha); if (!b || row.bundle_id < b) byCapture.set(row.capture_sha, row.bundle_id); };
-  /** @param {ReadonlyArray<SqlValue>} bundleIds */
-  const holdOf = (bundleIds) => {
-    for (let i = 0; i < bundleIds.length; i += BROWSE_ID_CHUNK) {
-      const part = bundleIds.slice(i, i + BROWSE_ID_CHUNK);
-      const rows = /** @type {RegisterRow[]} */ (r.rowsOf(`SELECT DISTINCT capture_sha, bundle_id, whole FROM register
-                              WHERE bundle_id IN (${part.map(() => "?").join(",")})`, ...part)).filter((row) => sees(row.bundle_id));
-      /* R19: a capture held in parts is one capture, its whole's: the row of a part (provenance R73's `part_of`) is skipped. */
-      const parts = r.partsHeldIn([...new Set(rows.filter((row) => Number(row.whole) === 1).map((row) => row.bundle_id))]);
-      for (const row of rows) if (!parts.has(row.capture_sha)) keep(row);
-    }
-  };
-  /** @param {string} sha @returns {RegisterRow[]} */
-  const ownersOf = (sha) => /** @type {RegisterRow[]} */ (r.rowsOf(`SELECT DISTINCT capture_sha, bundle_id FROM register WHERE capture_sha = ?`, sha))
-    .filter((row) => sees(row.bundle_id));
+  /** @param {ReadonlyArray<string>} bundleIds */
+  const holdOf = (bundleIds) => { for (const row of r.registerOf({ bundleIds })) if (sees(row.bundle_id)) keep(row); };
+  /** @param {string} sha @returns {RegisterEntry[]} */
+  const ownersOf = (sha) => r.registerOf({ captureShas: [sha] }).filter((row) => row.capture_sha === sha && sees(row.bundle_id));
   const SHA = /^[0-9a-f]{64}$/;
   if (form === "capture") {
     const sha = typeof value === "string" ? value.trim() : "";
@@ -160,7 +151,7 @@ function scopeOf(r, form, value, viewer, owner) {
     /* retrieval R77: read, never resolved, so the find extends no selection's life and writes nothing (N729). */
     const sel = r.selectionRead({ handle: typeof value === "string" ? value : "", viewer, owner });
     if (!sel || sel.ok !== true) return { ok: false, reason: sel ? sel.reason : sel, detail: sel ? sel.detail : sel };
-    holdOf(sel.members);
+    holdOf(sel.members.flatMap((m) => (typeof m === "string" ? [m] : [])));
   } else if (form === "ids") {
     /** @type {string[]} */
     const list = Array.isArray(value) ? [...new Set(value.filter((v) => typeof v === "string" && v).map((/** @type {string} */ v) => v.trim()))] : [];
@@ -170,17 +161,18 @@ function scopeOf(r, form, value, viewer, owner) {
     holdOf(list.filter((v) => !SHA.test(v)));
   } else {
     const id = typeof value === "string" ? value.trim() : "";
-    const proj = id ? /** @type {{ bundle_id: string, object_type: string } | null} */ (r.oneOf(`SELECT bundle_id, object_type FROM bundles WHERE bundle_id = ?`, id)) : null;
+    const proj = id ? bundlesRowOf(r.oneOf(`SELECT bundle_id, object_type FROM bundles WHERE bundle_id = ?`, id)) : null;
     if (!proj || normalizeType(proj.object_type) !== "project" || !sees(id))
       return no("NO_SUCH_PROJECT", localize("retrieval-browse.find.project_not_held", "this record holds no project by that id that you may see"));
-    holdOf([id, ...r.rowsOf(`SELECT bundle_id FROM bundles WHERE project = ? ORDER BY bundle_id`, id).map((row) => row.bundle_id ?? null)]);
+    holdOf([id, ...r.rowsOf(`SELECT bundle_id FROM bundles WHERE project = ? ORDER BY bundle_id`, id)
+      .flatMap((row) => { const b = bundlesRowOf(row); return b && b.bundle_id !== undefined ? [b.bundle_id] : []; })]);
   }
   const captures = [...byCapture].map(([capture_sha, bundle_id]) => ({ capture_sha, bundle_id }))
     .sort((a, b) => (a.capture_sha < b.capture_sha ? -1 : a.capture_sha > b.capture_sha ? 1 : 0));
   /* R5: a capture's title is the title of the bundle R1 attributes it to, a project's its own; a set has none. */
   /** @param {string | null} id @returns {string | null} */
   const titleOf = (id) => {
-    const row = id ? r.oneOf(`SELECT title FROM bundles WHERE bundle_id = ?`, id) : null;
+    const row = id ? bundlesRowOf(r.oneOf(`SELECT title FROM bundles WHERE bundle_id = ?`, id)) : null;
     return row && typeof row.title === "string" && row.title.trim() ? row.title : null;
   };
   const title = form === "capture" ? titleOf(captures[0] ? captures[0].bundle_id : null)
