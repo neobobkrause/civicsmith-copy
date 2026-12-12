@@ -187,6 +187,7 @@ test("R19 R20 R27 R30 (capture-container-extent §2, fw19-extent-arms §1): a re
     profile: { format: { format: r.format } }, text_units: r.text_units })) };
   project(w, { bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify(provenance) }] });
   for (const r of read) {
+    assert.ok(r.reading, "the read answers a reading");
     const of = present(w.x.readingOf(r.digest));
     assert.deepEqual(of.containerExtent, r.reading.container_extent, r.format);
     assert.equal(of.captureFormat, r.format);

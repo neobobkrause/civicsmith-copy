@@ -204,6 +204,7 @@ test("R85 (control): bytes that detect no format leave the final reading as it i
 test("R85 (control): a final reading that says it was over the ceiling is not the 'not read as text' reading: it is not replaced, whatever the bytes are", async () => {
   const made = await homeOfParts({ total: 41_500_000, n: 5, whole: true, fmt: "undetermined" });
   const out = await made.w.x.read(made.document, { storeName: "bio" });
+  assert.ok(out.reading, "the read answers a reading");
   assert.equal(out.reading.failure, "final");
   promote(made.w, made.document, out.reading);
   const stored = present(made.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, made.d)).reading;

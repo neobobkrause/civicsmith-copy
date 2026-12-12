@@ -150,7 +150,10 @@ async function readBytes(w, bytes, { format, ct, locator, chain = null, env = {}
   const d = await hold(w.evidence, bytes);
   const out = await w.x.read(doc({ digest: d, bytes: bytes.length, ct, format, locator, retrieved: RETRIEVED, chain,
                                    headers: [["content-type", ct]] }), { env });
-  return { d, out, r: out.reading };
+  /* reading-pipeline states the reading optional (a refusal carries none); every read here is answered with one */
+  const r = out.reading;
+  assert.ok(r, "the read answers a reading");
+  return { d, out, r };
 }
 /** @param {FreshStore} w @param {Uint8Array} bytes @param {string} locator @param {FixtureEnv} [env] */
 const readPdf = (w, bytes, locator, env = {}) => readBytes(w, bytes, { format: "pdf", ct: "application/pdf", locator, env });
@@ -241,6 +244,7 @@ test("R27 R19 (reading-wire): written, readingFor answers the packet's reading w
   const real = await readPdf(w, REAL, "https://oakland.legistar.com/View.ashx?M=A&ID=1425405");
   w.x.writeReading({ bundleId: "INFO-2026-0001-wire", captureSha: real.d, reading: real.r, profileFormat: "pdf" });
   const back = answerOf(w, real.d);
+  assert.ok(real.r.entities);
   assert.deepEqual([back.found, back.reader_found, back.entity_count, back.content_type, back.bundle_id],
                    [true, true, real.r.entities.length, "meeting_agenda", "INFO-2026-0001-wire"]);
   assert.equal(back.entity_count, 41);
@@ -253,6 +257,7 @@ test("R27 R19 (reading-wire): written, readingFor answers the packet's reading w
 test("R18 (reading-wire's odd note): the real packet's file numbers are recognised through the view record-core's jurisdiction_profiles names; an instance naming none, or none that exists, reads under the empty view, never a default, and reads no reference from it", async () => {
   const set = instance();
   const withView = (await readPdf(set, REAL, "https://oakland.legistar.com/View.ashx?M=A&ID=1425405")).r;
+  assert.ok(withView.entities);
   assert.equal(withView.entities.length, 41);
   const empty = fresh();
   empty.core.setSetting("jurisdiction_profiles", [], "member:admin");
