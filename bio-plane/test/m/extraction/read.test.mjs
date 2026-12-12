@@ -57,13 +57,13 @@ test("R1: op=acquire's wire answer still carries the reading and its text units 
     return new Response(JSON.stringify({ ok: true, result: { reading: { found: true }, text_units: [{ seq: 0 }], text_units_over_bound: 2,
                                                              text_units_skipped: [{ units: 2 }] } }));
   } };
-  const out = await acquireReadingOp(answer, store, { storeSilent: () => ({ silent: true }), storeName: "bio" });
+  const out = await acquireReadingOp(answer, store, { storeSilent: () => new Response(JSON.stringify({ silent: true }), { status: 502 }), storeName: "bio" });
   assert.ok("body" in out);
   assert.deepEqual(out.body.document.reading, { found: true });
   assert.deepEqual(out.body.document.text_units, [{ seq: 0 }]);
   assert.equal(out.body.document.text_units_over_bound, 2);
   assert.deepEqual(out.body.document.text_units_skipped, [{ units: 2 }]);
-  const silent = await acquireReadingOp(answer, { fetch: async () => new Response("{}") }, { storeSilent: () => ({ silent: true }), storeName: "bio" });
+  const silent = await acquireReadingOp(answer, { fetch: async () => new Response("{}") }, { storeSilent: () => new Response(JSON.stringify({ silent: true }), { status: 502 }), storeName: "bio" });
   assert.equal("response" in silent ? silent.response : undefined, undefined, "R87: a silence after a kept acquire is no failed act");
   assert.ok("body" in silent && "reading_pending" in silent.body);
   assert.equal(silent.body.reading_pending, true);

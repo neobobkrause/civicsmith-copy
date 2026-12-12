@@ -102,6 +102,11 @@ import { withReading } from "../capture/ops.mjs";
    `{answered: false, refused: true, reply}` for the store's own refusal (`ok: false` below 500); otherwise no answer
    (a silence is never read as an empty result, REC-52), carrying the correlation id of the store's own
    `STORE_INTERNAL_ERROR` when it gave one, and nothing else of the store's envelope (its `error` is a stack, R30). */
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"): capture's `withReading` states an `AcquiredDoc` with a string digest it
+   never reads, and answers `object` where it answers the acquire answer with its document. Listed for ARCH. */
+/** @param v */
+const unstated = (v) => v;
 /** @type {RegExp} */
 const CORRELATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** @param {Promise<StoreReply>} res @returns {Promise<StoreRead>} */
@@ -246,7 +251,7 @@ export async function acquireReadingOp(answer, store, { json = jsonAnswer, store
   if (r && r.refused && r.reply) return { response: unanswered(r, "acquire", { json, storeSilent, storeRefusal }) };
   if (!r || !r.answered || !r.result) return { body: { ...answer, reading_pending: true, diag: deferralDiag(answer, probe, r) } };
   const out = /** @type {ExtractReadAnswer} decodes its own route's answer */ (r.result);
-  const body = withReading(answer, { reading: out.reading, textUnits: out.text_units || null,
+  const body = unstated(withReading)(answer, { reading: out.reading, textUnits: out.text_units || null,
                                      textUnitsOverBound: out.text_units_over_bound || 0 });
   /* D-724 (reading-pipeline R15): the units left out, named, beside the count. */
   if (out.text_units_skipped) body.document.text_units_skipped = out.text_units_skipped;

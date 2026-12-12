@@ -10,6 +10,10 @@ import { fresh, bundle, bucket, doc, sha, hold, member, i2, noText, ocrAnswer, p
 import { HALF_OCR_INVOCATIONS } from "../../../src/extraction/index.mjs";
 /** @import { FreshStore, HomeRow, FixtureBucket, CaptureDoc, MemberCall } from "./fixture.mjs" */
 /** @import { ReadHeldCall, DocumentReader, Completeness } from "../../../src/extraction/index.mjs" */
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"); listed for ARCH. */
+/** @param v */
+const unstated = (v) => v;
 /** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
 /** What the reader stand-ins read of the options this module hands the reader (reading-pipeline R40, R54, R59). @typedef {Parameters<DocumentReader>[1] & {cursor?: string | null, skipKilled?: boolean, stampUnit?: unknown}} ReadOptions */
 /** A reader, or a stand-in of its contract. @typedef {(doc: CaptureDoc, o?: ReadOptions) => Promise<unknown>} Reader */
@@ -171,7 +175,7 @@ test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger 
   /** @type {[unknown, boolean][]} */
   const asked = [];
   const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
-  const w = fresh({ evidence, provenance: register(rows), reader: windowed(asked) });
+  const w = fresh({ evidence, provenance: register(rows), reader: unstated(windowed(asked)) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("a document read in windows " + Math.random());
   const d = sha(bytes);
@@ -202,7 +206,7 @@ test("R109 (G165): the plane's `stampUnit` reaches the reader of a text read in 
   /** @type {(rd: Reader) => Reader} */
   const spy = (rd) => async (doc, o = {}) => { seen.push(o.stampUnit); return rd(doc, o); };
   const inner = windowed([]);
-  const w2 = fresh({ evidence, provenance: register(rows), reader: spy(inner) });
+  const w2 = fresh({ evidence, provenance: register(rows), reader: unstated(spy(inner)) });
   bundle(w2.s, "INFO-1");
   const bytes = new TextEncoder().encode("a document read in windows " + Math.random());
   const d = sha(bytes);

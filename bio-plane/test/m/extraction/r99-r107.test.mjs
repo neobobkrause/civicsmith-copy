@@ -17,6 +17,10 @@ import { extractionOps, LAND_BATCH_BYTES, READING_SHAPE, CAPTURE_TEXT_CAPTURE_UN
 /** @import { FreshStore, HomeRow, CaptureDoc } from "./fixture.mjs" */
 /** @import { Fields, ReadHeldCall } from "../../../src/extraction/index.mjs" */
 /** @import { PdfSize, PdfEncryption, PdfHeavy, PdfHuge, PdfRotate, PdfScan, PdfDeclare, PdfHostile, PdfFile } from "../../pdfgen.mjs" */
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"); listed for ARCH. */
+/** @param v */
+const unstated = (v) => v;
 /**
  * A recipe's own members beside the kind, seed and fonts `pdfOf` sets (pdfgen's PdfRecipe, each optional).
  * @typedef {{seed?: string | number, size?: PdfSize, fonts?: readonly string[], kinds?: readonly string[], structure?: string, revisions?: number, truncate?: number,
@@ -298,7 +302,7 @@ test("G128c (R57's extraction half; red.mjs N3, PDF A1, I6): the 33-page agenda 
   const { w, d, document } = await home(bytes, { ct: "application/pdf", format: "pdf", reader });
   await readAll(w, d);
   const stored = /** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
-  const whole = (await readDocument(document, { evidence: w.core.evidenceStore(), env: {}, unitsBudget: Infinity })).reading;
+  const whole = (await readDocument(document, { evidence: unstated(w.core.evidenceStore()), env: {}, unitsBudget: Infinity })).reading;
   assert.ok(whole && whole.container_extent, "the whole read answers a reading with its container extent");
   for (const k of ["title", "page_count", "page_boxes", "text_glyphs", "words_total"]) assert.deepEqual(stored[k], whole[k], k);
   assert.deepEqual(stored.container_extent.images, whole.container_extent.images, "image placements");

@@ -88,6 +88,14 @@ const observedOf = (a) => (a && (typeof a === "object" || typeof a === "function
 /** The `ok` an answer carries, read as `a && a.ok` reads it (a primitive carries none).
  *  @param {unknown} a @returns {unknown} */
 const okOf = (a) => (a && (typeof a === "object" || typeof a === "function") && "ok" in a ? a.ok : a && undefined);
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it, or where stating it
+   would narrow an item a later module uses (ARCH, "A conversion leaves unstated what a provider cannot yet take"; "A converted
+   user follows what its providers now state"): reading-pipeline's `read` and `cellsInRange` (a document it also takes missing;
+   the profile's `source_content_type`), `completenessOf` (states a whole reading where it reads `failure`) and `ReadStore`
+   (`range` unknown, where record-core's evidence store takes an `EvidenceRange`); `tier3Extend`'s `stampUnit` and
+   `pdfStructure`'s `sha`, which extraction states as its callers hand them. Each is listed for ARCH. */
+/** @param v */
+const unstated = (v) => v;
 /** `Number.isInteger`, as a test that a value is a whole number. @type {(v: unknown) => v is number} */
 const isWhole = (v) => Number.isInteger(v);
 /** A JSON column this module wrote, decoded; null for none or text that does not parse.
@@ -1366,17 +1374,17 @@ export class Extraction {
                          skipKilled = false, stampUnit = null } = {}) {
     const e = env || this.env || {};
     /** @type {ReadAnswerOwed} */
-    const out = await this.#reader(document, {
+    const out = await this.#reader(unstated(document), {
       /* (fix round 9, K4904 (1); plan 2c item 8) the window at this cursor killed its reader three times: the reader steps past it, stated */
       ...(skipKilled === true ? { skipKilled: true } : {}),
       /* (fix round 9, G126b; R103; reading-pipeline R55; K4811 (6)) a member's request makes no OCR call: the pages are left, owed below; only the
          ledger's tick (`readHeld` with a kind) hands `null`, the pipeline's own budget */
-      ...(Number.isInteger(ocrInvocations) ? { ocrInvocations } : {}),
+      ...(isWhole(ocrInvocations) ? { ocrInvocations } : {}),
       /* (fix round 9, G129c; R101) the pages the ledger states killed their reader three times: not asked, stated `PAGE_KILLED_READER` */
       ...(Array.isArray(killedPages) && killedPages.length ? { killedPages } : {}),
       /* (fix round 9, G165; R109) the plane's `stampUnit`, handed to the reader as it was given */
-      ...(typeof stampUnit === "function" ? { stampUnit } : {}),
-      evidence: this.#evidenceOf(document && document.capture && document.capture.sha256),
+      ...(typeof stampUnit === "function" ? { stampUnit: unstated(stampUnit) } : {}),
+      evidence: unstated(this.#evidenceOf(document && document.capture && document.capture.sha256)),
       env: e, storeName, view: this.view(), planeVersion: e.VERSION || null,
       liveCalibration: (/** @type {unknown} */ q) => this.#liveCalibration(q), ...(budget === undefined ? {} : { unitsBudget: budget }),
       ...(pieces === undefined ? {} : { cursor: pieces.cursor ?? null,
@@ -1867,7 +1875,7 @@ export class Extraction {
     const built = this.#storedPages(basis, fmt);
     if (!built) return { filled: [], transient: false, why: "NO_PAGES" };
     const baseTier = Extraction.#layerTier(stored);
-    const t3 = await tier3Extend(env, { sha: digest, storeName, i2text: built.i2text, wiredTier: baseTier, tier2PerPage: null, fmt,
+    const t3 = await unstated(tier3Extend)(env, { sha: digest, storeName, i2text: built.i2text, wiredTier: baseTier, tier2PerPage: null, fmt,
       seed: built.seed, liveCalibration: (/** @type {unknown} */ q) => this.#liveCalibration(q), ...(Array.isArray(killedPages) ? { killedPages } : {}),
       /* (G129c; R101) the one retry after three kills, at half the budget */
       ...(halved === true ? { invocations: HALF_OCR_INVOCATIONS } : {}),
@@ -2769,7 +2777,7 @@ export class Extraction {
         /* an index its writer stated partial with no cause counted (an older store's row) is never read as whole */
         return n || (st.state === "partial" && !st.more ? 1 : 0); })(),
       owed: owed.count, failed: f && f.found === false && f.failure === "transient" && !f.entities ? 1 : 0 };
-    const state = pipeline.completenessOf(counters, { more: !!st.more, final: failedFinal, refused: !!(f && f.tooLarge), reading: f });
+    const state = pipeline.completenessOf(counters, { more: !!st.more, final: failedFinal, refused: !!(f && f.tooLarge), reading: unstated(f) });
     const counts = { offered: st.offered, written: st.written, over_bound: st.over_bound, unaddressable: st.unaddressable,
                      truncated: st.truncated, skipped_named: st.skipped_named };
     return { state, counts, counters, skipped,
@@ -2984,7 +2992,7 @@ export class Extraction {
     const format = await this.#cellsFormat(row.capture_format, facts && facts.container, document, sha, ev);
     let got;
     try {
-      got = await pipeline.cellsInRange(ev, document, { format, sheet, fromRow: r0 ?? 1, toRow: r1 ?? undefined,
+      got = await pipeline.cellsInRange(ev, unstated(document), { format, sheet, fromRow: r0 ?? 1, toRow: r1 ?? undefined,
         fromCol: c0 ?? undefined, toCol: c1 ?? undefined, maxCells: CELLS_RANGE_MAX });
     } catch (e) {
       return none("bytes_not_held", localize("extraction.index.cells_bytes_not_held", "the file this document was read from could not be read just now, so its cells could not be made; try again"), { transient: true });
@@ -3650,7 +3658,7 @@ export class Extraction {
     }
     /* no store reads no bytes, as `bytesOf` refused one (its throw caught here) */
     const store = this.#evidenceOf(sha);
-    const got = store ? await bytesOf(store, doc).catch(() => ({ bytes: null })) : { bytes: null };
+    const got = store ? await bytesOf(unstated(store), unstated(doc)).catch(() => ({ bytes: null })) : { bytes: null };
     if (!got.bytes) return { waiting: "the capture's bytes are not held in the evidence store" };
     const entry = getFormat(m.format);
     if (!entry || typeof entry.parts !== "function" || typeof entry.text !== "function")
@@ -3773,7 +3781,7 @@ export class Extraction {
     }
     const got = await this.#requestBytes(sha);
     /* R31 (N285): an absent object is capture's one answer for it (its R63), byte-identical to op=capture's own. */
-    if (got.absent) return evidenceAbsent(sha, storeName, { tokenClass: cls });
+    if (got.absent) return evidenceAbsent(unstated(sha), storeName, { tokenClass: cls });
     /* a request is over its bound only for an object held under the digest, a string */
     if (got.over) return { status: 200, body: await this.#overRequest(op, /** @type {string} */ (sha), got.size) };
     const bytes = got.bytes;
@@ -3789,7 +3797,7 @@ export class Extraction {
     /* R31 (reading-pipeline R3): tier 2 by the one escalation both paths run; the member's notes carried, deduped; `tier` the merge's
        own verdict; `tier2_no_improvement` / `tier2_unavailable` when the member could not help. */
     let structureTier = 1, readT2PerPage = null, readT2Note = null;
-    const t2 = await tier2Escalate(e, { sha, storeName, text: structure.text });
+    const t2 = await tier2Escalate(e, { sha: unstated(sha), storeName, text: structure.text });
     if (t2.outcome === "no_improvement") structure.notes = [...structure.notes, "tier2_no_improvement"];
     else if (t2.outcome === "unavailable") structure.notes = [...structure.notes, "tier2_unavailable"];
     else if (t2.outcome === "merged" || t2.outcome === "refused") {
