@@ -230,7 +230,7 @@ test("R21: no place is named in this module's behaviour or outward text — its 
 test("R23: every service is synchronous, and none throws when every module it reads fails — each answers, stating less", () => {
   const boom = () => { throw new Error("down"); };
   const w = world({ deps: { inquiry: { basisFor: boom, subjectEntityOf: boom, biasAppliedFindings: boom }, strength: { gradingFacts: boom },
-                 contradiction: { unresolvedRecordOn: boom }, provenance: { captureGrade: boom, registeredFor: boom, partsNamed: boom }, attestation: { attestationsOf: boom },
+                 contradiction: { unresolvedRecordOn: boom }, provenance: { captureGrade: boom, partsNamed: boom }, attestation: { attestationsOf: boom },
                  capture: { lateAttestationsOf: boom, captureAccountsOf: boom }, sources: { sourceOf: boom, publishableAt: boom },
                  extraction: { unitsOf: boom }, promotion: { fact: boom },
                  caseImport: { acceptanceOf: boom, openFlagsOn: boom, importedCase: boom },

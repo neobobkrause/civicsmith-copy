@@ -11,6 +11,10 @@ import { SHARED_ACT_CHECKS, ACCEPT_MUST_REAUTHOR, ACCEPTANCE_FORMS, acceptanceRe
 import { WORD } from "./words.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AccountSentence, AcceptanceArgs, CaseAccountDeps, Drafted, JudgeArgs } from "../../../src/case-account/index.mjs" */
+/** A refusal (or none), read by its members: any it lacks reads as undefined.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly detail?: unknown}} Coded */
+/** @param {object | null | undefined} x @returns {Coded} */
+const coded = (x) => x ?? {};
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 const RUN = "RUN-2026-0001", CASE = "CASE-2026-0001", OTHER = "CASE-2026-0002";
@@ -352,9 +356,10 @@ test("R6: case-disclosures R30's answer is accountJudged's — results map each 
   for (const judge of [() => ({}), () => null, () => ({ refusals: "none" }), () => { throw new Error("down"); }]) {
     w.judgeAccount = judge;
     const u = w.cacc.accountJudged(judgeArgs());
-    assert.deepEqual([u.refusals.length, u.refusal.ok, u.refusal.reason, u.refusal.code],
+    const uf = coded(u.refusal);
+    assert.deepEqual([u.refusals.length, uf.ok, uf.reason, uf.code],
                      [1, false, "ACCOUNT_CHECK_UNDETERMINED", "ACCOUNT_CHECK_UNDETERMINED"]);
-    assert.equal(u.refusal.detail, word("refusal.ACCOUNT_CHECK_UNDETERMINED"), "R17: the key's words, no diagnostic in them");
+    assert.equal(uf.detail, word("refusal.ACCOUNT_CHECK_UNDETERMINED"), "R17: the key's words, no diagnostic in them");
   }
   /* negative control */
   w.judgeAccount = () => ({ ok: true, refusals: [] });

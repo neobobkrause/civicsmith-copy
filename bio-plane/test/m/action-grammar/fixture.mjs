@@ -87,6 +87,9 @@ export const REWORDED = [
   "action_basis[", ];
 /** `golden.json`'s text, as recorded. @type {string} */
 export const RECORDED = readFileSync(new URL("./golden.json", import.meta.url), "utf8");
+/** `t45-rows.mjs`' text, as written: the recorded rows whose `where`s R28 and R29 move (read by `actions`' t47 and t48
+ *  tests through this accessor, never by a path into this folder). @type {string} */
+export const T45_ROWS_TEXT = readFileSync(new URL("./t45-rows.mjs", import.meta.url), "utf8");
 /** `golden.json`, read back; it is refused here when it is not of its recorded form.
  *  @returns {Golden} */
 const readGolden = () => {
