@@ -350,8 +350,12 @@ test("R11: a promotion's body: each key for each kind of caller, every forged va
   /* the type is a text or none: a legacy spelling normalised, the envelope's read where the document states none; an envelope's `object_type` that is no text names no type */
   assert.equal(promotedTypeOf({ meta: { object_type: "problem" } }), "inquiry");
   assert.equal(promotedTypeOf({ files: [{ path: "bundle.md", text: "no front matter" }], meta: { object_type: "project" } }), "project");
-  for (const none of [{}, { meta: null }, { meta: {} }, { meta: { object_type: 7 } }, { meta: { object_type: ["inquiry"] } }, { meta: { object_type: { toString: () => "inquiry" } } }])
-    assert.equal(promotedTypeOf(none), undefined);
+  assert.equal(promotedTypeOf({}), undefined);
+  assert.equal(promotedTypeOf({ meta: null }), undefined);
+  assert.equal(promotedTypeOf({ meta: {} }), undefined);
+  assert.equal(promotedTypeOf({ meta: { object_type: 7 } }), undefined);
+  assert.equal(promotedTypeOf({ meta: { object_type: ["inquiry"] } }), undefined);
+  assert.equal(promotedTypeOf({ meta: { object_type: { toString: () => "inquiry" } } }), undefined);
   /* control: a promotion whose envelope states a type that is no text creates neither an inquiry nor a project */
   assert.equal(B(make("promote", C.founder, { body: JSON.stringify({ base: null, meta: { object_type: 7 }, files: [] }) })).ownerMemberId, undefined);
 });
