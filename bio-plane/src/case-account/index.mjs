@@ -67,13 +67,13 @@ export { CASE_ACCOUNT_SCHEMA, CASE_ACCOUNT_TABLES } from "./schema.mjs";
 export { CASE_ACCOUNT_CHECKS, ADVOCACY_WORDS } from "./checks.mjs";
 export { reviewCommentBodyLines } from "./document.mjs";
 
-/** @import { RecordCore, RecordContext, SqlHandle, Row, MintExhausted } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, SqlHandle, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, NoSuchProjectRefusal } from "../membership/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
 /** @import { RunsHost } from "../ai-runs/index.mjs" */
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
-/** @import { CaseDisclosures } from "../case-disclosures/index.mjs" */
+/** @import { CaseDisclosures, AccountRefusal } from "../case-disclosures/index.mjs" */
 /** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
 /** @import { CarriedComment } from "./document.mjs" */
 
@@ -158,22 +158,33 @@ const isOutcomeList = (x) => Array.isArray(x);
  *  @typedef {{ok: true, draft: string | null, framing: string | null, form: string | null}} Drafted */
 /** R4: what `acceptanceRecorded` is asked. @typedef {{caseId?: string, edition?: number, drafted?: Drafted | null, by?: string, at?: string}} AcceptanceArgs */
 /** R6: where a judged row came from. @typedef {{began_as: string, draft: string | null | undefined}} Origin */
-/** R6: one row judged: a sentence of the account, a statement or an outcome, in order, with its cites.
- *  @typedef {{ord: number, text: string | null | undefined, cites: Cite[] | null | undefined, kind: string,
+/** R6: one row judged: a sentence of the account, a statement or an outcome, in order, with its cites: R5's, or an
+ *  outcome's as it was handed when this module cannot read them as cites (handed on as given, so case-disclosures R30
+ *  refuses them).
+ *  @typedef {{ord: number, text: string | null | undefined, cites: unknown, kind: string,
  *             bias_statement: string | null, began_as: string, draft: string | null | undefined, outcome?: string | null}} JudgedRow */
-/** R6: a row whose cites are read. @typedef {{readonly cites?: Cite[] | null | undefined}} CitingRow */
+/** R6: a row whose cites are read. @typedef {{readonly cites?: unknown}} CitingRow */
 /** R6: an exclusion as the body prints it. @typedef {{target?: string | null, description?: string | null, reason?: string | null}} Exclusion */
 /** R6: what changed in an edition above 1, as case-authoring answers it. @typedef {{ok?: boolean, text?: unknown, began_as?: string | null, draft?: string | null}} WhatChanged */
-/** R6 (T45; D6c): an outcome carried into an edition. @typedef {{outcome?: string | number | null, text?: string | null, cites?: Cite[] | null}} Outcome */
+/** R6 (T45; D6c): an outcome carried into an edition, its cites as `case-inputs` reads them back (R5's list, as stored).
+ *  @typedef {{outcome?: string | number | null, text?: string | null, cites?: unknown}} Outcome */
 /** R6: a finding the case cites, with the members' conclusion on it.
  *  @typedef {{id: string, conclusion?: {claim?: {text?: string | null, state?: string | null} | null} | null}} PreparedFinding */
-/** R6: a material the case reached (`case-disclosures` R6), by its `materials:` ref and the sha of its capture.
- *  @typedef {{ref?: string, sha?: string | null}} Material */
+/** R6: a material the case reached (`case-disclosures` R6), by its `materials:` ref and the sha of its capture, each as
+ *  `case-disclosures` reads them from its rows.
+ *  @typedef {{ref?: SqlValue | undefined, sha?: SqlValue | undefined}} Material */
 /** R6: what the caller reached. @typedef {{materials?: readonly Material[] | null}} Reached */
 /** R6: what the judgment is asked. @typedef {{sentences?: readonly AccountSentence[] | null, statementCites?: StatementCites | null,
  *    drafted?: Drafted | null, statement?: unknown, justification?: unknown, excluded?: readonly Exclusion[] | null,
  *    changed?: WhatChanged | null, outcomes?: readonly Outcome[] | Outcome | null, prepared?: readonly PreparedFinding[] | null,
  *    reached?: Reached | null, lens?: unknown, caseId?: string | null, viewer?: string | null}} JudgeArgs */
+/** R6: the one refusal of a judgment that could not be made (fail closed).
+ *  @typedef {{ok: false, reason: "ACCOUNT_CHECK_UNDETERMINED", code: "ACCOUNT_CHECK_UNDETERMINED", detail: string}} JudgmentUndetermined */
+/** R6: a refusal of the judgment: R14's, case-disclosures R30's, or one undetermined; one naming outcome rows names them.
+ *  @typedef {(RowRefused | AccountRefusal | JudgmentUndetermined) & {outcomes?: (string | null | undefined)[]}} JudgedRefusal */
+/** R6: what `accountJudged` answers: the rows judged, the refusals, each row's codes by its `ord`, the flags, and the first refusal.
+ *  @typedef {{rows: JudgedRow[], refusals: JudgedRefusal[], results: Map<number, string[]>, flags: AccountFlag[],
+ *             refusal: JudgedRefusal | null}} AccountJudgment */
 /** R2: one flag the system raised on an account. @typedef {{kind: "account_check", ord: number | null, text: string | null, cites: Cite[]}} AccountFlag */
 /** R2: a flag as a draft stores it. @typedef {{ord: number, text: string, cites: Cite[]}} Flag */
 /** R6: one holding: a cite's address and the cited thing's own words. @typedef {{address: string, quote: string}} Holding */
@@ -246,6 +257,10 @@ function citeOf(c) {
 /* R5: a list of cites, at most `ACCOUNT_CITES_MAX`, each `citeOf`'s; null when malformed. */
 /** `Boolean`, as a check that a cite was read. @param {Cite | null} c @returns {c is Cite} */
 const isCite = (c) => Boolean(c);
+/* R6, R14: a row's cite as the judgment reads it, an object naming a kind and a ref (as R5 spells one; an outcome's
+   cites, handed on as given, are read the same way, so a malformed one is no holding of its own). */
+/** @param {unknown} c @returns {c is Cite} */
+const isCiteRead = (c) => !!c && typeof c === "object" && "kind" in c && !!c.kind && "ref" in c && !!c.ref;
 /** @param {unknown} v @returns {Cite[] | null} */
 function citesOf(v) {
   if (v == null) return [];
@@ -326,6 +341,14 @@ export function accountShaped(account, statementCites, excludedCount = 0) {
 /** @param {{readonly ok?: boolean, readonly legs?: readonly unknown[]} | null} basis inquiry's `basisFor` answer */
 const legsCited = (basis) => (basis && basis.ok !== false && isList(basis.legs)
   ? basis.legs.map((l, k) => ({ ...(l && typeof l === "object" ? l : {}), ord: k + 1 })) : []);
+/* R6: the code a refusal of the judgment is named by, its `code`, else its `reason` (case-disclosures' BAD_COMPLETENESS
+   carries no `code`). */
+/** @param {object} r a refusal @returns {string} */
+function codeOf(r) {
+  /* a refusal is an object, so its members are read as they always were; each refusal names its reason in words */
+  const c = isObject(r) ? r.code ?? r.reason : undefined;
+  return typeof c === "string" ? c : String(c);
+}
 /* R6: a cite's holding address, `kind:ref`, a leg's `#ord` after it. */
 /** @param {Cite} c @returns {string} */
 const citeAddress = (c) => `${c.kind}:${c.ref}${c.kind === "leg" ? `#${c.ord}` : ""}`;
@@ -334,8 +357,10 @@ const citeAddress = (c) => `${c.kind}:${c.ref}${c.kind === "leg" ? `#${c.ord}` :
 const exclusionSentence = (r) => `${r.target ? r.target + " — " : ""}${r.description || "(named above)"}: ${r.reason}`;
 /* R6: the `ord`s of the account's rows a refusal of case-disclosures R30 names: its `sentences` (each an ord or a row
    with one), else its `ord`. */
-/** @param {{readonly sentences?: unknown, readonly ord?: unknown}} r @returns {number[]} */
+/** @param {object} r a refusal @returns {number[]} */
 function namedOrds(r) {
+  /* a refusal is an object, so its members are read as they always were */
+  if (!isObject(r)) return [];
   const list = isList(r.sentences) ? r.sentences : r.ord != null ? [r.ord] : [];
   return list.map((x) => (isObject(x) ? x.ord : x)).filter(isWhole);
 }
@@ -356,12 +381,11 @@ export class CaseAccount {
    *          checker: AccountChecker | null}} */
   #deps;
 
-  /* `host` may be null and the parts `{}` (their defaults): each factory below takes the host as given, so its getter
-     reads it as `CaseAccountHost`, and the absent parts as `CaseAccountParts` — casts kept as they are, with no run-time
-     change, until the purpose that takes flaws decides the defaults. */
-  /** @param {CaseAccountParts} [parts] */
+  /* The parts are required: `storage` and `record` are read at once. `host` is absent only where every module reached
+     on it is given (a test passes its own); a getter whose module was not given asks for the host (`#onHost`). */
+  /** @param {CaseAccountParts} parts */
   constructor({ storage, record, membership = null, host = null, inquiry = null, runs = null, disclosures = null,
-                roster = null, versions = null, checker = null, now = null } = /** @type {CaseAccountParts} */ ({})) {
+                roster = null, versions = null, checker = null, now = null }) {
     /** @type {SqlHandle} */
     this.sql = storage.sql;
     /** @type {CaseAccountStorage} */
@@ -373,24 +397,32 @@ export class CaseAccount {
     this.now = typeof now === "function" ? now : (precision) => stampInstant(precision);
   }
 
+  /* The host a module not given is reached on. Made with no host, a module reached on it fails as its factory always
+     did when handed none: a TypeError. */
+  /** @returns {CaseAccountHost} @throws {TypeError} when the instance was made with no host and the module was not given */
+  #onHost() {
+    const host = this.#deps.host;
+    if (!host) throw new TypeError("case-account: no host to reach a module on; pass the module in its deps");
+    return host;
+  }
+
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /** @returns {Membership} */
-  get membership() { return this.#deps.membership ||= membershipOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
+  get membership() { return this.#deps.membership ||= membershipOf(this.#onHost(), { record: this.record }); }
   /** @returns {Inquiry} */
-  get inquiry() { return this.#deps.inquiry ||= inquiryOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
+  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#onHost()); }
   /* R1: the runs a draft names (ai-runs' `runFor`, as the proposer may see them). */
   /** @returns {RunsReader} */
-  get runs() { return this.#deps.runs ||= aiRunsOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
+  get runs() { return this.#deps.runs ||= aiRunsOf(this.#onHost()); }
   /* R6: `case-disclosures`, the one instance on this host (its R30). */
-  /* (Its kind is left unstated until case-disclosures states its own code: its `accountJudged`'s parameters read as
-     their `null` defaults, so a stated `CaseDisclosures` here would refuse every call.) */
-  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
+  /** @returns {CaseDisclosures} */
+  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(this.#onHost()); }
   /* R13, R14: `project-roster`, the one instance on this host (its R23's `projectScope`). */
   /** @returns {ProjectRoster} */
-  get roster() { return this.#deps.roster ||= projectRosterOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
+  get roster() { return this.#deps.roster ||= projectRosterOf(this.#onHost(), { record: this.record }); }
   /* R13: `basis-versions`, the one instance on this host (its R23's `noProjectConclusionOf`). */
   /** @returns {BasisVersions} */
-  get versions() { return this.#deps.versions ||= basisVersionsOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
+  get versions() { return this.#deps.versions ||= basisVersionsOf(this.#onHost(), { record: this.record }); }
   /* R13: case-checker's `checkAccount` (its R24, pure), imported unless a test passes its own. */
   /** @returns {AccountChecker} */
   get checker() { return this.#deps.checker ||= { checkAccount }; }
@@ -506,8 +538,8 @@ export class CaseAccount {
    *  rows after the four statements, `kind: outcome`, judged as a statement is; a refusal naming one carries `outcomes`,
    *  the outcomes it names. (T45; R14) A cite of something held in a counsel matter other than the case's owning project
    *  has no holding, and its sentences are refused `ACCOUNT_CITES_COUNSEL_MATTER` (C-153.1), first among `refusals`.
-   *  (Its answer's kind is left unstated until `case-disclosures` states the refusals its R30 answers.)
-   *  @param {JudgeArgs} args */
+   *  @param {JudgeArgs} args
+   *  @returns {AccountJudgment} */
   accountJudged({ sentences, statementCites, drafted = null, statement, justification, excluded, changed = null,
                   outcomes = null, prepared, reached, lens, caseId, viewer }) {
     const began = drafted && drafted.draft && drafted.form === "edited"
@@ -561,13 +593,17 @@ export class CaseAccount {
       judged = this.disclosures.accountJudged({ account: rows.filter((r) => r.kind === "account"),
         statements: rows.filter((r) => r.kind !== "account"), cited, lens, conclusions, flags, viewer });
     } catch (e) { judged = { why: String(truthy(e) && e.message || e).slice(0, 160) }; }
-    const judgedRefusals = judged && Array.isArray(judged.refusals) ? judged.refusals.filter(isObject)
-      : [{ ok: false, reason: "ACCOUNT_CHECK_UNDETERMINED", code: "ACCOUNT_CHECK_UNDETERMINED",
-           detail: word("refusal.ACCOUNT_CHECK_UNDETERMINED") }];
+    /** @type {JudgmentUndetermined} */
+    const undetermined = { ok: false, reason: "ACCOUNT_CHECK_UNDETERMINED", code: "ACCOUNT_CHECK_UNDETERMINED",
+                           detail: word("refusal.ACCOUNT_CHECK_UNDETERMINED") };
+    /** @type {(AccountRefusal | JudgmentUndetermined)[]} */
+    const judgedRefusals = judged && "refusals" in judged && Array.isArray(judged.refusals)
+      ? judged.refusals.filter(isObject) : [undetermined];
     /* R14: a sentence citing a counsel matter's material, first, naming each sentence and the cites; then the judgment's */
     const counsel = this.#counselRefusal(rows, held);
     /* an outcome row's refusal names the outcome, as a statement's names its kind */
     const outcomeOf = new Map(rows.filter((r) => r.kind === "outcome").map((r) => [r.ord, r.outcome]));
+    /** @type {JudgedRefusal[]} */
     const refusals = [...(counsel ? [counsel] : []), ...judgedRefusals].map((r) => {
       const named = namedOrds(r).filter((o) => outcomeOf.has(o));
       return named.length ? { ...r, outcomes: [...new Set(named.map((o) => outcomeOf.get(o)))] } : r;
@@ -575,7 +611,7 @@ export class CaseAccount {
     /** @type {Map<number, string[]>} */
     const results = new Map(rows.map((r) => [r.ord, []]));
     /* `results.has(o)` holds, so the list is there */
-    for (const r of refusals) for (const o of namedOrds(r)) if (results.has(o)) results.get(o)?.push(r.code ?? r.reason);
+    for (const r of refusals) for (const o of namedOrds(r)) if (results.has(o)) results.get(o)?.push(codeOf(r));
     return { rows, refusals, results, flags, refusal: refusals[0] ?? null };
   }
 
@@ -628,7 +664,7 @@ export class CaseAccount {
     /** @param {string | null | undefined} id */
     const seenBy = (id) => gate.scope !== "DENY"
       && !!this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, id, ...gate.args);
-    /** @param {string} sha @param {string | null} [extent] */
+    /** @param {SqlValue} sha @param {string | null} [extent] */
     const indexed = (sha, extent = null) => this.#rows(`SELECT text FROM capture_text WHERE capture_sha=?`
       + (extent ? ` AND extent=?` : ``) + ` ORDER BY seq`, ...(extent ? [sha, extent] : [sha]))
       .map((r) => r.text).filter((t) => typeof t === "string").join("\n");
@@ -655,8 +691,8 @@ export class CaseAccount {
     const out = [];
     /** @type {Set<string>} */
     const done = new Set();
-    for (const c of (rows || []).flatMap((r) => (Array.isArray(r.cites) ? r.cites : []))) {
-      if (!c || typeof c !== "object" || !c.kind || !c.ref) continue;
+    for (const c of (rows || []).flatMap((r) => (isList(r.cites) ? r.cites : []))) {
+      if (!isCiteRead(c)) continue;
       const address = citeAddress(c);
       if (done.has(address)) continue;
       done.add(address);
@@ -697,7 +733,7 @@ export class CaseAccount {
     const counsel = new Set(held.filter((h) => h.counsel).map((h) => h.address));
     if (!counsel.size) return null;
     const named = rows.map((r) => ({ ord: r.ord, kind: r.kind, text: r.text,
-      cites: [...new Set((Array.isArray(r.cites) ? r.cites : []).filter((c) => c && typeof c === "object" && c.kind && c.ref)
+      cites: [...new Set((isList(r.cites) ? r.cites : []).filter(isCiteRead)
         .map(citeAddress).filter((a) => counsel.has(a)))] })).filter((r) => r.cites.length);
     /* R17: one sentence of the member's words per row named; the refusal's own `detail` is the first row's */
     const told = named.map((r) => ({ ...r, detail: word("refusal.ACCOUNT_CITES_COUNSEL_MATTER.sentence", { n: String(r.ord), cites: r.cites.join(", ") }) }));
@@ -995,7 +1031,7 @@ export class CaseAccount {
          in this transaction, and answers record-core R62's one refusal itself when none is free */
       const minted = this.record.allocId(ACCOUNT_DRAFT_PREFIX, at.slice(0, 4));
       /* `minted.ok === false`, asked of the answer that carries an `ok` (record-core's `MintExhausted`) */
-      if (!minted || ("ok" in minted && minted.ok === false) || typeof minted.id !== "string")
+      if (!minted || ("ok" in minted && minted.ok === false) || !("id" in minted) || typeof minted.id !== "string")
         return /** @type {MintExhausted} allocId's refusal: an id it answers is text */ (minted);
       const id = minted.id;
       this.sql.exec(`INSERT INTO account_drafts (draft_id, case_id, kind, framing, text, flags, run, proposed_by, label, at)
