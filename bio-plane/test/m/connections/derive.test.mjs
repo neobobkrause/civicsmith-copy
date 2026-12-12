@@ -1,7 +1,7 @@
 /* connections: the derivation (R1–R3, R34, R38), the dirty set (R17, R18) and purge (R36). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, V, refused } from "./fixture.mjs";
+import { world, sha, V, refused, derived } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { MODULE_ORDER } from "../../../src/membership/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/checks.mjs";
@@ -19,9 +19,9 @@ function three(w, grades = ["A", "B", "C"]) {
 
 test("R1: NO_ENTITY for an empty id; one connection per unordered pair, graded the weaker end, established only A/B at both", () => {
   const w = world();
-  assert.equal(w.k.derive({ entityId: "" }).reason, "NO_ENTITY");
+  assert.equal(refused(w.k.derive({ entityId: "" })).reason, "NO_ENTITY");
   const { caps } = three(w);
-  const r = w.k.derive({ entityId: E, assertedBy: "system" });
+  const r = derived(w.k.derive({ entityId: E, assertedBy: "system" }));
   assert.equal(r.ok, true);
   assert.equal(r.found, true);
   assert.equal(r.count, 3);
@@ -49,14 +49,14 @@ test("R1 (N285): a request naming no entity id (absent, not a string, or empty) 
   const one = noEntity("x");
   assert.equal(one.reason, "NO_ENTITY");
   for (const entityId of [undefined, null, "", 42, {}, ["ENT-2026-0001"]]) {
-    const r = w.k.derive({ entityId, assertedBy: "system" });
+    const r = refused(w.k.derive({ entityId, assertedBy: "system" }));
     const label = JSON.stringify(entityId) ?? "undefined";
     assert.deepEqual(r, noEntity(r.detail), `the helper's own answer, whole (${label})`);
     assert.equal(r.ok, false); assert.equal(r.reason, "NO_ENTITY"); assert.equal(r.code, one.code);
     assert.equal(r.check, one.check); assert.equal(r.translation, one.translation, "the member's translation is entities' row");
     assert.equal(r.detail, localize("connections.index.derive_names_entity", "a connection is derived among the documents that concern one entity, by its id (op=connect&id=ENT-...)"), "this act's sentence");
   }
-  assert.equal(w.k.derive().reason, "NO_ENTITY", "no arguments at all");
+  assert.equal(refused(w.k.derive()).reason, "NO_ENTITY", "no arguments at all");
   assert.deepEqual(w.snapshot(["connections", "connection_dirty", "connection_pair_choices"]), before, "nothing written");
   assert.deepEqual(heard, [], "a refused derivation is not a derivation");
 });
@@ -71,10 +71,11 @@ test("R1: per capture the strongest resolution wins, ties to the first reference
   w.resolve(a, "INFO-2026-0001-a", "alpha", E, "B");
   w.resolve(b, "INFO-2026-0002-b", "gamma", E, "A");
   w.read(a, "INFO-2026-0001-a", "alpha", [4, 9]);
-  const [c] = w.k.derive({ entityId: E }).connections;
+  const [c] = derived(w.k.derive({ entityId: E })).connections;
   const side = c.a_capture_sha === a ? "a" : "b";
   assert.equal(c.determining_pair[`${side}_ref`], "alpha", "B beats C; alpha beats beta by sort");
-  assert.equal(c.determining_pair[`${side}_position`].page, 4, "the FIRST read");
+  const first = c.determining_pair?.[`${side}_position`];
+  assert.equal(first && "page" in first ? first.page : undefined, 4, "the FIRST read");
   assert.equal(c.determining_pair[`${side === "a" ? "b" : "a"}_position`], null, "an unread end answers null");
   assert.equal(c[`${side}_grade`], "B");
 });
@@ -85,14 +86,14 @@ test("R1: a held connection is updated in place, never duplicated; an unregister
   w.k.derive({ entityId: E });
   w.resolve(caps[0], ids[0], "Ord. 13,579", E, "A");
   w.resolve(caps[1], ids[1], "Ord. 13,579", E, "A");
-  const r = w.k.derive({ entityId: E });
+  const r = derived(w.k.derive({ entityId: E }));
   assert.equal(w.count("connections"), 3);
   assert.ok(r.connections.some((c) => c.grade === "A"));
   const [x] = w.doc("INFO-2026-0009-x", ["x"]);
   const [y] = w.doc("INFO-2026-0010-y", ["y"]);
   w.resolve(x, "INFO-2026-0009-x", "n", "ENT-2026-0404", "B");
   w.resolve(y, "INFO-2026-0010-y", "n", "ENT-2026-0404", "B");
-  const u = w.k.derive({ entityId: "ENT-2026-0404" });
+  const u = derived(w.k.derive({ entityId: "ENT-2026-0404" }));
   assert.equal(u.found, false);
   assert.equal(u.entity, null);
   assert.equal(u.count, 1);
@@ -112,7 +113,7 @@ test("R2: the pair bound (default 500, max 5,000) fixes the document bound; at k
     w.resolve(c, id, "r", E, "B");
     caps.push(c);
   }
-  const r = w.k.derive({ entityId: E });
+  const r = derived(w.k.derive({ entityId: E }));
   assert.equal(r.documents, 32);
   assert.equal(r.document_limit, 32);
   assert.equal(r.limit, 500);
@@ -122,7 +123,7 @@ test("R2: the pair bound (default 500, max 5,000) fixes the document bound; at k
   const ends = new Set(r.connections.flatMap((c) => [c.a_capture_sha, c.b_capture_sha]));
   assert.deepEqual([...ends].sort(), first, "the first documents by capture digest");
   assert.equal(r.resolution_rows, 33);
-  const all = w.k.derive({ entityId: E, limit: 10000 });
+  const all = derived(w.k.derive({ entityId: E, limit: 10000 }));
   assert.equal(all.limit, 5000);
   assert.equal(all.truncated, false);
   assert.equal(all.documents, 33);
@@ -140,7 +141,7 @@ test("R2: at most 5,000 resolution rows are read and a trailing partly-read capt
   for (let i = 0; i < 2600; i++) insert.run(lo, idOf(lo), `r${String(i).padStart(5, "0")}`, E, "C");
   for (let i = 0; i < 2600; i++) insert.run(hi, idOf(hi), `r${String(i).padStart(5, "0")}`, E, i === 2599 ? "A" : "C");
   w.st.db.exec("COMMIT");
-  const r = w.k.derive({ entityId: E });
+  const r = derived(w.k.derive({ entityId: E }));
   assert.equal(r.truncated, true);
   assert.equal(r.documents, 1, "the half-read second capture is dropped");
   assert.equal(r.count, 0);
@@ -185,11 +186,11 @@ test("R34, R38: never stronger than the weaker end; a C end is never established
   const w = world();
   three(w, ["A", "A", "C"]);
   for (const author of ["member", "source"]) {
-    const r = w.k.derive({ entityId: E, assertedBy: author });
+    const r = refused(w.k.derive({ entityId: E, assertedBy: author }));
     assert.equal(r.reason, "CONNECTION_AUTHOR_NOT_DERIVED");
   }
   assert.equal(w.count("connections"), 0);
-  const r = w.k.derive({ entityId: E });
+  const r = derived(w.k.derive({ entityId: E }));
   for (const c of r.connections) {
     assert.equal(c.asserted_by, "system");
     assert.ok(!["A", "B", "C", "D"].includes(c.asserted_by));
@@ -199,8 +200,8 @@ test("R34, R38: never stronger than the weaker end; a C end is never established
   w.st.sql.exec(`INSERT INTO entities (entity_id, kind, label) VALUES ('ENT-2026-0002', 'body', 'Other')`);
   const [z] = w.doc("INFO-2026-0099-z", ["z"]);
   w.resolve(z, "INFO-2026-0099-z", "o", "ENT-2026-0002", "A");
-  assert.equal(w.k.derive({ entityId: E }).count, 3);
-  assert.equal(w.k.derive({ entityId: "ENT-2026-0002" }).count, 0);
+  assert.equal(derived(w.k.derive({ entityId: E })).count, 3);
+  assert.equal(derived(w.k.derive({ entityId: "ENT-2026-0002" })).count, 0);
   assert.equal(weakerGrade("A", "D"), "D");
   assert.equal(weakerGrade("B", "B"), "B");
 });
@@ -228,7 +229,7 @@ test("R17: registered on entities' onResolved — an inserted or raised resoluti
   w.st.sql.exec(`DELETE FROM connection_dirty`);
   w.entities.resolve({ captureSha: a, resolvedBy: "member:alice" });
   assert.equal(w.count("connection_dirty"), 0, "a kept resolution marks nothing");
-  assert.equal(w.entities.onResolved("connections", () => {}).reason, "LISTENER_DECLARED", "connections registered once");
+  assert.equal(refused(w.entities.onResolved("connections", () => {})).reason, "LISTENER_DECLARED", "connections registered once");
 });
 
 test("R18: wake is null when nothing is marked, else now plus the delay (a binding may set it); sweep derives a batch, oldest first, clearing each after", () => {
