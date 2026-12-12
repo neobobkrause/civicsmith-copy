@@ -41,8 +41,20 @@ export const SITE_ORIGIN = "https://civicsmith.org";
 const BASE = { modules: true, modulesRoot: "/", compatibilityDate: "2026-07-01",
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs", "**/*.js"] }, { type: "Text", include: ["**/*.txt"] }] };
 
-/* A request as Miniflare's dispatch takes it (its own fetch types are not the runtime's). */
+/**
+ * @typedef {Object} DispatchInit a request's parts, as the walk hands them on
+ * @property {string} method
+ * @property {Record<string, string>} headers
+ * @property {string} [redirect]
+ * @property {Buffer} [body]
+ */
+/**
+ * A request as Miniflare's dispatch takes it (its own fetch types are not the runtime's).
+ * @param {Request} req
+ * @returns {Promise<DispatchInit>}
+ */
 async function initOf(req) {
+  /** @type {DispatchInit} */
   const init = { method: req.method, headers: Object.fromEntries(req.headers), redirect: "manual" };
   if (!["GET", "HEAD"].includes(req.method)) init.body = Buffer.from(await req.arrayBuffer());
   return init;
@@ -53,6 +65,11 @@ async function initOf(req) {
    that need a container or a wasm module the upload does not carry cannot run here, and their work is not walked in the
    local arm (the live arm and BOB's release walk reach them). */
 export const MEMBERS = Object.freeze({ PDF_WORKER: "pdf-worker", OCR_WORKER: "ocr-worker", SHEET_WORKER: "sheet-worker", FILE_SCANNER: "file-scanner" });
+/**
+ * @param {string} member
+ * @param {string} version
+ * @returns {string} the stub worker's source
+ */
 const memberStub = (member, version) => `export default { fetch(req) { return new URL(req.url).pathname === "/version"
   ? new Response(JSON.stringify({ ok: true, name: ${JSON.stringify(member)}, version: ${JSON.stringify(version)} }), { headers: { "content-type": "application/json" } })
   : new Response("not found", { status: 404 }); } };`;
@@ -60,14 +77,31 @@ const memberStub = (member, version) => `export default { fetch(req) { return ne
 /* The copy's Miniflare options from the bindings a script upload holds: the plane under its own name, with agent-worker
    and the runner beside it (R11). `model: false` binds the runner with no fake model (R11's control); `segments: false`
    leaves agent-worker without its `SEGMENTS` binding (R15's control). */
+/**
+ * @param bindings the bindings the upload holds, as the installer sent them
+ * @param {Object} options
+ * @param {string} options.dir where the copy's storage persists
+ * @param {string} options.name the plane's script name
+ * @param options.outbound answers the copy's outbound requests, as Miniflare hands them
+ * @param {boolean} [options.model]
+ * @param {boolean} [options.segments]
+ */
 export function planeOptions(bindings, { dir, name, outbound, model = true, segments = true }) {
-  const vars = {}, buckets = [], durable = {};
-  const skipped = [], stubs = [];
+  /** @type {Record<string, string>} */
+  const vars = {};
+  /** @type {string[]} */
+  const buckets = [];
+  /** @type {Record<string, { className: string, useSQLite: boolean }>} */
+  const durable = {};
+  /** @type {string[]} */
+  const skipped = [];
+  /** @type {{ binding: string, service: string, member: string }[]} */
+  const stubs = [];
   for (const b of bindings) {
     if (b.type === "plain_text" || b.type === "secret_text") vars[b.name] = b.text;
     else if (b.type === "r2_bucket") buckets.push(b.name);
     else if (b.type === "durable_object_namespace") durable[b.name] = { className: b.class_name, useSQLite: true };
-    else if (b.type === "service" && b.name === "SELF") ;
+    else if (b.type === "service" && b.name === "SELF") { /* bound below, under the plane's own name */ }
     else if (b.type === "service" && MEMBERS[b.name]) stubs.push({ binding: b.name, service: b.service, member: MEMBERS[b.name] });
     else skipped.push(`${b.type}:${b.name}`);
   }
@@ -104,10 +138,19 @@ export const OUTSIDE = Object.freeze(["http://timestamp.digicert.com/", "http://
 
 /* Starts the world; `world.close()` ends it: both Miniflare instances and their storage. `unanswered` lists every
    outbound request nothing in the walk answered. */
+/**
+ * @param {{ model?: boolean, segments?: boolean }} [controls] `model: false` binds the runner with no fake model (R11's
+ *   control); `segments: false` leaves agent-worker without `SEGMENTS` (R15's control)
+ */
 export async function localWorld({ model = true, segments = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "journey-check-"));
+  /** @type {string[]} */
   const unanswered = [];
-  let plane = null, planeReady = null, skipped = [], agentBound = {};
+  let plane = null, planeReady = null;
+  /** @type {string[]} */
+  let skipped = [];
+  let agentBound = {};
+  /** @param {Request} req */
   const planeFetch = async (req) => { await planeReady; return plane.dispatchFetch(req.url, await initOf(req)); };
   /* The copy's own outbound requests reach the stub city site and nothing else in the local arm. */
   const planeOutbound = async (req) => {
@@ -131,6 +174,7 @@ export async function localWorld({ model = true, segments = true } = {}) {
   /* The installer's module exports constants beside its handler; workerd takes every export as an entry point, so it
      is run through an entry, held in memory beside it, that exports its handler alone. */
   let installer = null, site = null;
+  /** @returns {Promise<void>} */
   const close = async () => {
     if (site) await site.dispose().catch(() => {});
     if (installer) await installer.dispose().catch(() => {});
@@ -150,7 +194,11 @@ export async function localWorld({ model = true, segments = true } = {}) {
     await site.ready;
   } catch (e) { await close(); throw e; }
 
-  /* What a request to `url` reaches: the installer, the consent page, the copy, or nothing. */
+  /**
+   * What a request to `url` reaches: the installer, the consent page, the copy, or nothing.
+   * @param {string} url
+   * @param init the request's parts, as `route` gathers them
+   */
   async function answer(url, init) {
     const u = new URL(url);
     if (u.origin === INSTALLER_ORIGIN) return installer.dispatchFetch(url, { ...init, redirect: "manual" });
@@ -166,18 +214,25 @@ export async function localWorld({ model = true, segments = true } = {}) {
     return null;
   };
 
-  /* Routes every request of a browser context through `answer`; `onForeign(url)` hears each one refused. */
+  /**
+   * Routes every request of a browser context through `answer`; `onForeign(url)` hears each one refused.
+   * @param context the browser context
+   * @param {(url: string) => unknown} onForeign
+   * @returns {Promise<void>}
+   */
   async function route(context, onForeign) {
     await context.route("**/*", async (r) => {
       const req = r.request();
       /* no compression is asked: workerd compresses when asked and hands the bytes back as they are, which the browser and the walker cannot read */
       const { "accept-encoding": _ignored, ...asked } = req.headers();
+      /** @type {DispatchInit} */
       const init = { method: req.method(), headers: asked };
       const body = req.postDataBuffer();
       if (body && !["GET", "HEAD"].includes(req.method())) init.body = body;
       let res;
-      try { res = await answer(req.url(), init); } catch (e) { res = new Response(String(e && e.message), { status: 502 }); }
+      try { res = await answer(req.url(), init); } catch (e) { res = new Response(String(e instanceof Error ? e.message : e ? undefined : e), { status: 502 }); }
       if (!res) { onForeign(req.url()); return r.abort("blockedbyclient"); }
+      /** @type {Record<string, string>} */
       const headers = {};
       res.headers.forEach((v, k) => { if (k !== "set-cookie" && k !== "content-encoding") headers[k] = v; });
       const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
@@ -190,7 +245,7 @@ export async function localWorld({ model = true, segments = true } = {}) {
     account, installer, route, copyBase, unanswered, skipped: () => skipped,
     /* R15: the Durable Object bindings agent-worker runs with here, by name */
     agentBindings: () => Object.keys(agentBound),
-    fetchCopy: (req) => planeFetch(req),
+    fetchCopy: (/** @type {Request} */ req) => planeFetch(req),
     unansweredAll: () => [...account.unanswered.map((x) => `installer: ${x}`), ...unanswered],
     close,
   };

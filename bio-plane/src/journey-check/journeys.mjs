@@ -10,7 +10,50 @@ import { requireWord, wordPattern, byWord, drawsWord } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { pair, WIDTHS, viewportOf } from "./design.mjs";
 import { join, relative } from "node:path";
+/** @import { Walk } from './walker.mjs' */
+/** @import { DesignMock } from './design.mjs' */
 
+/**
+ * The person the walk is, as journey 28 makes her: her handle, `null` where she has none (R7's handleless founder,
+ * DEC-230), and her password.
+ * @typedef {Object} Founder
+ * @property {string | null} handle
+ * @property {string} password
+ */
+/**
+ * A member the walk is, by her handle and password.
+ * @typedef {Object} Person
+ * @property {string} handle
+ * @property {string} password
+ */
+/**
+ * The people the local arm walks as.
+ * @typedef {Object} Credentials
+ * @property {Founder} founder
+ * @property {Person} member
+ * @property {Person} newcomer
+ */
+/**
+ * What `control` is given: `within` a selector holding the control, `timeout` how long it waits, `which` a selector
+ * suffix picking the control of one subject.
+ * @typedef {Object} ControlOptions
+ * @property {string | null} [within]
+ * @property {number} [timeout]
+ * @property {string} [which]
+ */
+/**
+ * What `act` is given: the fields filled first (`{id: value}`), the reason and password the shell may ask, which of
+ * several controls of the act (`nth`, `which`) and where (`within`).
+ * @typedef {Object} ActOptions
+ * @property {Readonly<Record<string, string | null>>} [fields]
+ * @property {string | null} [within]
+ * @property {string} [reason]
+ * @property {string | null} [password]
+ * @property {number} [nth]
+ * @property {string} [which]
+ */
+
+/** @param {number} n */
 const rand = (n) => Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64url");
 export const SLUG = "lakeshore-tenants";
 export const GROUP_NAME = "Lakeshore Tenants";
@@ -43,6 +86,11 @@ export async function reveal(locator) {
 
 /* The visible control of act `op` (in `within`, a selector, when given), opening the disclosure that holds it; throws,
    naming it, when the screen does not draw it. */
+/**
+ * @param page the page, as Playwright hands it
+ * @param {string} op
+ * @param {ControlOptions} [options]
+ */
 export async function control(page, op, { within = null, timeout = 10000, which = "" } = {}) {
   const scope = within ? page.locator(within) : page;
   const shown = scope.locator(`[data-act="${op}"]${which}:visible`).first();
@@ -55,6 +103,11 @@ export async function control(page, op, { within = null, timeout = 10000, which 
 }
 
 /* Types `value` into the field with id `id`, as a person does, opening the disclosure that holds it. */
+/**
+ * @param {string} id
+ * @param {string | null} value
+ * @returns {Promise<void>}
+ */
 export async function type(page, id, value) {
   const f = page.locator(`[id="${id}"]`).first();
   if (await f.count()) await reveal(f);
@@ -67,6 +120,12 @@ export async function type(page, id, value) {
    R11): its confirmation, or a reason (`reason`); and, when the shell asks her password again before an act that needs
    a fresh sign-in (`REAUTH_DUE`), gives `password`. Waits for the answer to arrive. `nth` picks among several controls
    of one act; `which` (a selector suffix, as `[data-version="…"]`) picks the control of one subject. */
+/**
+ * @param page the page, as Playwright hands it
+ * @param {string} op
+ * @param {ActOptions} [options]
+ * @returns {Promise<void>}
+ */
 export async function act(page, op, { fields = {}, within = null, reason = "Recorded by the release walk.", password = null, nth = 0, which = "" } = {}) {
   for (const [id, value] of Object.entries(fields)) await type(page, id, value);
   const c = await control(page, op, { within, which });
@@ -91,16 +150,33 @@ export async function act(page, op, { fields = {}, within = null, reason = "Reco
 }
 
 /* Opens `path` on the copy and requires screen `id` drawn. */
+/**
+ * @param {Walk} walk
+ * @param {string} base
+ * @param {string} path
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
 export async function open(walk, page, base, path, id) {
   await page.goto(new URL(path, base).href);
   await settle(page);
   if (id) await requireDrawn(walk, page, id);
 }
+/**
+ * @param {Walk} walk
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
 export async function requireDrawn(walk, page, id) {
   const st = await drawnState(page, id);
   if (!st.drawn) { walk.fail(FAIL.NOT_DRAWN, `${id}: ${st.why}`); throw new Error(`screen ${id} not drawn (${st.why})`); }
 }
 /* Waits for `selector` to be shown; throws with `what` when it is not. */
+/**
+ * @param {string} selector
+ * @param {string} what
+ * @param {number} [timeout]
+ */
 async function shown(page, selector, what, timeout = 15000) {
   try { await page.locator(selector).first().waitFor({ state: "visible", timeout }); }
   catch { throw new Error(`${what} is not shown on ${where(page)}`); }
@@ -116,6 +192,12 @@ async function tenCodes(page) {
 
 /* Journey 28's first two steps (DEC-201 (9), DEC-206 (5)): civicsmith.org, what Civicsmith is; "Start a group", what a
    group needs; its "Create your group" opens the installer. Each control is found by its word (R14). */
+/**
+ * @param {Walk} walk
+ * @param {string} siteOrigin
+ * @param {string} installerOrigin
+ * @returns {Promise<void>}
+ */
 export async function walkSite(walk, page, siteOrigin, installerOrigin) {
   await walk.step(page, "civicsmith.org: what Civicsmith is", async (p) => {
     await p.goto(siteOrigin + "/");
@@ -131,6 +213,7 @@ export async function walkSite(walk, page, siteOrigin, installerOrigin) {
     await settle(p);
   });
 }
+/** @param {string} key */
 async function shownWord(page, key) {
   try { await byWord(page, key).waitFor({ state: "visible", timeout: 10000 }); }
   catch { throw new Error(`no link or control "${key}" on ${page.url()}`); }
@@ -140,6 +223,10 @@ async function shownWord(page, key) {
    holds the short name's stage (`#stage-choose`, which holds `#slug`) back until it is answered; the walk's person has one (the
    fake account), so she answers yes (`[data-guide="yes"]`, the installer's own control). A walk that came from civicsmith.org is
    on the installer's first page already. */
+/**
+ * @param {string} installerOrigin
+ * @returns {Promise<void>}
+ */
 export async function installerFirstPage(p, installerOrigin) {
   if (new URL(p.url()).origin !== installerOrigin) await p.goto(installerOrigin + "/");
   const yes = p.locator('#stage-guide [data-guide="yes"]');
@@ -154,8 +241,16 @@ export async function installerFirstPage(p, installerOrigin) {
 /* From the installer's first page to its last: the short name, Cloudflare's consent, the progress, the checks. Answers
    the copy's address and the one-time password (kept secret by the walk). A walk that came from civicsmith.org is on the
    installer's first page already. */
+/**
+ * @param {Walk} walk
+ * @param {string} installerOrigin
+ * @returns {Promise<{ copy: string | null, boot: string | null }>}
+ */
 export async function walkInstaller(walk, page, installerOrigin) {
-  let copy = null, boot = null;
+  /** @type {string | null} */
+  let copy = null;
+  /** @type {string | null} */
+  let boot = null;
   walk.mask.push("#out-boot", "#out-probe", '[href*="#invite="]', "[data-invite-link]", '[data-secret]');
   await walk.step(page, "install: the installer's first page", (p) => installerFirstPage(p, installerOrigin));
   await walk.step(page, "install: the short name, confirmed permanent", async (p) => {
@@ -196,6 +291,15 @@ export async function walkInstaller(walk, page, installerOrigin) {
    handleless founder, DEC-230), as a group claimed before T49 was. `whileHandleless(page)`, when given, is walked while
    she has no handle yet (R7's sweep with none, K3380), before she chooses one. Answers the invitation link and whether
    the claim itself took her handle. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {Object} claimed
+ * @param {string} claimed.base the copy's address
+ * @param {Founder} claimed.founder
+ * @param [claimed.whileHandleless] walked with the page while she has no handle
+ * @returns {Promise<{ invite: string | null, byHandle: boolean }>}
+ */
 export async function walkFounder(walk, page, { base, founder, whileHandleless = null }) {
   await walk.step(page, "hand-over: to the team's address, finishing setup", async (p) => {
     await p.locator("#handover").click();
@@ -207,6 +311,7 @@ export async function walkFounder(walk, page, { base, founder, whileHandleless =
   let byHandle = false;
   await walk.step(page, founder.handle ? "1 · setup: claim with her own handle; she is the team's first administrator"
     : "setup: claim; she is the team's first administrator", async (p) => {
+    /** @type {Record<string, string | null>} */
     const fields = { "su-pw": founder.password, "su-pw2": founder.password };
     /* the claim's form drawn first: whether it asks a handle is read from the form, never before it is there */
     try { await p.locator("#su-pw").waitFor({ state: "attached", timeout: 15000 }); } catch { throw new Error("the claim's form is not drawn"); }
@@ -233,7 +338,7 @@ export async function walkFounder(walk, page, { base, founder, whileHandleless =
       await open(walk, p, base, "/app/setup", "setup");
       await act(p, "founderhandleset", { fields: { "su-fh": founder.handle }, password: founder.password });
       await requireWord(p, "founder.handle.done", { vars: { handle: founder.handle }, within: "#cs-main" });
-    }).catch((e) => { if (!(e instanceof StepFailed)) throw e; chosen = false; });
+    }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; chosen = false; });
     if (!chosen) founder.handle = null;
   }
   if (founder.handle && !byHandle) {
@@ -264,6 +369,14 @@ export async function walkFounder(walk, page, { base, founder, whileHandleless =
 }
 
 /* Signs `who` in by her handle on the front screen; `whoami` must then answer that handle (R9 step 1). */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @param {Readonly<Founder>} who
+ * @param {string} label
+ * @returns {Promise<void>}
+ */
 export async function signInBy(walk, page, base, who, label) {
   await walk.step(page, label, async (p) => {
     walk.whoami = null;
@@ -282,6 +395,13 @@ export async function signInBy(walk, page, base, who, label) {
    one checkbox per capability, named `mi-caps`, valued by the capability, its id numbered by its place in the vocabulary). */
 export const START_PROJECTS_BOX = 'input[name="mi-caps"][value="create_projects"]';
 
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @param {{ id: string, cover: string, startProjects?: boolean }} invited
+ * @returns {Promise<string | null>}
+ */
 export async function inviteMember(walk, page, base, { id, cover, startProjects = false }) {
   let link = null;
   await walk.step(page, `members: an invitation link for ${id}`, async (p) => {
@@ -303,6 +423,16 @@ export async function inviteMember(walk, page, base, { id, cover, startProjects 
 
 /* The new member (journey 28's second half): joining, her codes, the welcome, her first settings, a first piece of
    work, signing out, signing in kept on her own device, the lock and unlock. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {Object} joining
+ * @param {string} joining.base the copy's address
+ * @param {string | null} joining.invite the invitation link
+ * @param {Person} joining.member
+ * @param joining.phone her phone's page, as Playwright hands it
+ * @returns {Promise<void>}
+ */
 export async function walkMember(walk, page, { base, invite, member, phone }) {
   await walk.step(page, "join: the invitation link opens the join screen", async (p) => {
     await p.goto(invite);
@@ -381,6 +511,12 @@ export async function walkMember(walk, page, { base, invite, member, phone }) {
 
 /* ---------- journey 3: a member joins and finds their footing (the welcome wizard) ---------- */
 
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {{ base: string, link: string | null, member: Person }} welcomed
+ * @returns {Promise<void>}
+ */
 export async function walkWelcome(walk, page, { base, link, member }) {
   walk.journey = "journey 3";
   await walk.step(page, "welcome 1–2: join, the language and a handle and a password", async (p) => {
@@ -426,7 +562,28 @@ export async function walkWelcome(walk, page, { base, link, member }) {
    "You can't open this" are its designed absence, expected; any other refusal fails the sweep. */
 export const ABSENCE = /^(?:NOT_FOUND|NO_SUCH_[A-Z_]+|[A-Z_]+_NOT_FOUND|NOT_VISIBLE|NOT_A_PARTICIPANT)$/;
 
+/* R8: `op=reading` answering `found: false` at its result says it found no subject, a refusal. A screen that reads a
+   reading and is opened at its bare address is reached before any reading is held, as the design allows, so its step
+   expects that refusal by its code (ARCH's decision "The local walk's unreached states, and a reading not yet held"). */
+/** @type {{ at: RegExp, code: string }} */
+export const NO_READING = Object.freeze({ at: /^result$/, code: "found: false" });
+/** The screens that read a reading where they are opened. @type {readonly string[]} */
+const READS_A_READING = Object.freeze(["standard"]);
+/** What a step that opens screen `id` at its bare address expects: its designed absence, and no reading where it reads one.
+ *  @param {string} id @returns {readonly (RegExp | { at: RegExp, code: string })[]} */
+export const absenceOf = (id) => (READS_A_READING.includes(id) ? [ABSENCE, NO_READING] : [ABSENCE]);
+
 /* `each(page, screen, drawn)`, when given, is done on each screen within its step, once it is opened and judged. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @param {Object} [options]
+ * @param [options.screens] the registry's screens to open; all `sweepScreens` gives by default
+ * @param {string} [options.journey]
+ * @param [options.each] done with the page, the screen and whether it was drawn
+ * @returns {Promise<void>}
+ */
 export async function sweep(walk, page, base, { screens = sweepScreens(), journey = "screens", each = null } = {}) {
   walk.journey = journey;
   for (const s of screens) {
@@ -436,13 +593,14 @@ export async function sweep(walk, page, base, { screens = sweepScreens(), journe
       const st = await drawnState(p, s.id);
       if (!st.drawn) walk.fail(FAIL.NOT_DRAWN, `${s.id}: ${st.why}`);
       if (each) await each(p, s, st.drawn);
-    }, { expect: [ABSENCE] }).catch((e) => { if (!(e instanceof StepFailed)) throw e; });
+    }, { expect: absenceOf(s.id) }).catch((/** @type {unknown} */ e) => { if (!(e instanceof StepFailed)) throw e; });
   }
 }
 
 /* The acts the page draws, by op (interface-shell R13's `data-act`; an act a member may not do is absent from the page). */
 export const drawnActs = (page) => page.evaluate(() => [...new Set([...document.querySelectorAll("[data-act]")].map((e) => e.getAttribute("data-act")))].sort());
 
+/** @type {() => Credentials} */
 export const credentials = () => ({
   founder: { handle: FOUNDER_HANDLE, password: "founder-" + rand(12) },
   member: { handle: "mai-k", password: "member-" + rand(12) },
@@ -451,10 +609,19 @@ export const credentials = () => ({
 
 /* R7: the sweep as the founder, her handle held or with none: no screen draws `admin` as a person's name or handle. With
    no handle, DEC-230's own words are excepted (they say she signs in as admin until she chooses); with one, nothing is. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @param {Object} founder
+ * @param {string | null} founder.handle her handle, null with none
+ * @param [founder.screens] the registry's screens to open; all `sweepScreens` gives by default
+ * @returns {Promise<void>}
+ */
 export function sweepAsFounder(walk, page, base, { handle, screens = undefined }) {
   const except = handle ? [] : ADMIN_WORDS.map((k) => wordPattern(k));
   return sweep(walk, page, base, { ...(screens ? { screens } : {}), journey: handle ? "R7 as the founder, her handle held" : "R7 as the founder, with no handle",
-    each: async (p, s, drawn) => {
+    each: async (p, s, /** @type {boolean} */ drawn) => {
       if (!drawn) return;
       const at = adminAsName(await p.locator("body").innerText(), { except });
       if (at.length) walk.fail(FAIL.ADMIN_NAME, localize("journey-check.journeys.id_draws_admin_as_a", "{id} draws admin as a name: {map}", { id: String(s.id), map: String(at.map((a) => `…${a.at}…`).join(" | ")) }));
@@ -469,6 +636,17 @@ export function sweepAsFounder(walk, page, base, { handle, screens = undefined }
    draws no Action block (DEC-219 (3): no empty block), which is asserted and noted, and `dash-action` is then opened by its address. */
 export const DASHBOARDS = Object.freeze(["dash-project", "dash-action"]);
 export const ACTION_BLOCK_NOT_DRAWN = localize("journey-check.journeys.action_block_not_drawn_the_team_holds", "Action block: not drawn, the team holds no action");
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @param {Object} [options]
+ * @param {Pick<DesignMock, "commit" | "draw"> | null} [options.mock] the design mock, to pair each dashboard with its drawing
+ *   (its commit and its drawing of a screen, all this reads of it)
+ * @param [options.b] the browser, as Playwright hands it
+ * @param [options.out] where the pairs are written, given with `mock`
+ * @returns {Promise<void>}
+ */
 export async function walkDashboards(walk, page, base, { mock = null, b = null, out = null } = {}) {
   for (const id of DASHBOARDS) {
     await walk.step(page, localize("journey-check.journeys.dashboard_id_opened_from_the_door", "dashboard {id}: opened from the door on Home", { id: String(id) }), async (p) => {
@@ -496,6 +674,16 @@ export async function walkDashboards(walk, page, base, { mock = null, b = null, 
     });
   }
 }
+/**
+ * @param {Walk} walk
+ * @param p the page, as Playwright hands it
+ * @param {string} id
+ * @param {Object} paired
+ * @param {Pick<DesignMock, "commit" | "draw">} paired.mock the design mock, as far as this reads it
+ * @param paired.b the browser, as Playwright hands it
+ * @param {string} paired.out where the pairs are written
+ * @returns {Promise<void>}
+ */
 async function pairDashboard(walk, p, id, { mock, b, out }) {
   try {
     for (const width of WIDTHS) {
@@ -510,6 +698,12 @@ async function pairDashboard(walk, p, id, { mock, b, out }) {
 
 /* R25 (K3807, K3835; control-plane R109): `/sign` is requested once on the copy, expecting 404, and answers the interface's
    "nothing is here" page, holding no signing page. */
+/**
+ * @param {Walk} walk
+ * @param page the page, as Playwright hands it
+ * @param {string} base
+ * @returns {Promise<void>}
+ */
 export async function walkSignGone(walk, page, base) {
   await walk.step(page, "sign: /sign answers the nothing-is-here page", async (p) => {
     const res = await p.goto(new URL("/sign", base).href);

@@ -14,24 +14,29 @@ import { pathToFileURL } from "node:url";
 import { runLive, browser, directFetch } from "../../../src/journey-check/run.mjs";
 import { FAIL, Walk } from "../../../src/journey-check/walker.mjs";
 import { sweepScreens } from "../../../src/journey-check/screens.mjs";
-import { developerWords, assetsCommit, designMock, WIDTHS } from "../../../src/journey-check/design.mjs";
+import { developerWords, checkoutCommit, designMock, WIDTHS } from "../../../src/journey-check/design.mjs";
 import { fakePlane, PUBLISHED_PATH } from "./fake-plane.mjs";
 import { STEP_NAMES, notReady } from "../../../src/journey-check/investigation.mjs";
 import { ACTION_BLOCK_NOT_DRAWN } from "../../../src/journey-check/journeys.mjs";
 import { NO_PUBLISHED_NOTE } from "../../../src/journey-check/published.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { WalkResult, LiveOptions, askCode } from "../../../src/journey-check/run.mjs" */
 
 const SRC = join(import.meta.dirname, "..", "..", "..", "src", "journey-check");
 const COMMIT = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+/** @type {Record<string, string>} */
 const ENV = { JOURNEY_ADMIN_HANDLE: "ada", JOURNEY_ADMIN_PASSWORD: "admin-password-x", JOURNEY_MEMBER_HANDLE: "mai", JOURNEY_MEMBER_PASSWORD: "member-password-x" };
 const WORKING = sweepScreens().filter((s) => s.frame === "working" || s.frame === "dock");
+/** @param {...string} ids */
 const only = (...ids) => sweepScreens().filter((s) => ids.includes(s.id));
-const kinds = (r) => r.walk.failures.map((f) => f.kind);
+const kinds = (/** @type {WalkResult} */ r) => r.walk.failures.map((f) => f.kind);
 
+/** @type {string} */
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), "jc-live-")); });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
+/** @param plane the fake plane's options (fake-plane.mjs) @param {LiveOptions} [opts] @returns {Promise<WalkResult>} */
 async function walked(plane, opts = {}) {
   const fp = await fakePlane(plane);
   /* R5 and R6 are the sweeps' own: R12's journeys are walked by their own tests below */
@@ -40,6 +45,7 @@ async function walked(plane, opts = {}) {
 }
 
 /* the control of R5 and R6 at once: correct roles, a plane matching its design, every working screen */
+/** @type {WalkResult | null} */
 let clean = null;
 const cleanWalk = async () => (clean ||= await walked({ admins: { ada: true } }));
 
@@ -65,30 +71,34 @@ test("R5: a member credential given as the administrator fails the walk: whoami 
   const r = await walked({ admins: { ada: true } }, { env: { ...ENV, JOURNEY_ADMIN_HANDLE: "mai" }, screens: only("members") });
   assert.equal(r.ok, false);
   assert.deepEqual(kinds(r), [FAIL.ROLE]);
-  assert.match(r.walk.failures[0].detail, /administrator's credential signs in a session whoami answers with administer: false/);
+  assert.match((r.walk.failures[0] ?? assert.fail("no failure")).detail, /administrator's credential signs in a session whoami answers with administer: false/);
   /* and an administrator given as the member fails as well */
   const swapped = await walked({ admins: { ada: true, mai: true } }, { screens: only("members") });
   assert.deepEqual(kinds(swapped), [FAIL.ROLE]);
-  assert.match(swapped.walk.failures[0].detail, /member's credential .* administer: true/);
+  assert.match((swapped.walk.failures[0] ?? assert.fail("no failure")).detail, /member's credential .* administer: true/);
 });
 
 test("R5: an administrator drawn no act the member is not drawn fails the walk (its walk did not administer); control: the clean walk's administrator is drawn memberadd on Members, the member is not", { timeout: 300000 }, async () => {
   const r = await walked({ admins: { ada: true }, adminActs: false }, { screens: only("members", "queue") });
   assert.deepEqual(kinds(r), [FAIL.ROLE]);
-  assert.match(r.walk.failures[0].detail, /did not administer/);
+  assert.match((r.walk.failures[0] ?? assert.fail("no failure")).detail, /did not administer/);
   assert.equal((await cleanWalk()).ok, true);
 });
 
 test("R5: it reaches the instance directly: an environment proxy sees none of the walk's requests, Node's or Chromium's; control: Node's own fetch and a Chromium launched without it go through that proxy", { timeout: 300000 }, async () => {
+  /** @type {string[]} */
   const hits = [];
-  const proxy = createServer((req, res) => { hits.push(req.url); res.writeHead(502); res.end(); });
-  await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+  const proxy = createServer((req, res) => { hits.push(req.url ?? assert.fail("a request with no address")); res.writeHead(502); res.end(); });
+  /** @type {Promise<void>} */
+  const listening = new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+  await listening;
   const fp = await fakePlane({ admins: { ada: true } });
   try {
-    const P = `http://127.0.0.1:${proxy.address().port}`;
+    const at = proxy.address();
+    const P = `http://127.0.0.1:${(at !== null && typeof at === "object" ? at : assert.fail("the proxy listens on no port")).port}`;
     /* a host that is not a loopback literal, so Chromium would send it to a proxy; the browser maps it to the fake plane */
     const host = `grp.test:${new URL(fp.base).port}`;
-    const child = (direct) => new Promise((done) => {
+    const child = (/** @type {boolean} */ direct) => new Promise((done) => {
       const code = `const { runLive, browser, directFetch } = await import(${JSON.stringify(pathToFileURL(join(SRC, "run.mjs")).href)});
 const rule = ["--host-resolver-rules=MAP grp.test 127.0.0.1"];
 const r = await runLive({ base: "http://${host}", env: ${JSON.stringify(ENV)}, out: ${JSON.stringify(join(dir, "proxy-" + direct))},
@@ -102,7 +112,7 @@ console.log(JSON.stringify({ ok: r.ok, kinds: r.walk.failures.map((f) => f.kind)
         env: { ...process.env, NODE_USE_ENV_PROXY: "1", HTTP_PROXY: P, http_proxy: P, HTTPS_PROXY: P, https_proxy: P, NO_PROXY: "", no_proxy: "" } });
       let out = "", err = "";
       c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (err += d));
-      c.on("exit", () => { try { done(JSON.parse(out.trim().split("\n").at(-1))); } catch { done({ err }); } });
+      c.on("exit", () => { try { done(JSON.parse(out.trim().split("\n").at(-1) ?? "")); } catch { done({ err }); } });
     });
     const direct = await child(true);
     const directHits = hits.splice(0);
@@ -119,14 +129,14 @@ console.log(JSON.stringify({ ok: r.ok, kinds: r.walk.failures.map((f) => f.kind)
 test("R6: a fixture page that overflows fails, and so does each other limit, on its own screen and width; control: the same plane without the flaw passes (the clean walk)", { timeout: 300000 }, async () => {
   const flaws = { members: "wide", queue: "tabs", home: "class", account: "band", capture: "words" };
   const r = await walked({ admins: { ada: true }, flaws }, { screens: only(...Object.keys(flaws)) });
-  const at = (kind) => [...new Set(r.walk.failures.filter((f) => f.kind === kind).map((f) => f.detail.replace(/: .*/, "")))].sort();
+  const at = (/** @type {string} */ kind) => [...new Set(r.walk.failures.filter((f) => f.kind === kind).map((f) => f.detail.replace(/: .*/, "")))].sort();
   assert.deepEqual(at(FAIL.WIDER), ["members at 1280px", "members at 390px"]);
   assert.deepEqual(at(FAIL.TABS), ["queue at 390px"], "tabs not at the viewport's foot, judged at 390 px only");
   assert.deepEqual(at(FAIL.CLASS), ["home at 1280px", "home at 390px"]);
   assert.deepEqual(at(FAIL.BAND), ["account at 1280px", "account at 390px"]);
   assert.deepEqual(at(FAIL.WORDS), ["capture at 1280px", "capture at 390px"]);
-  assert.match(r.walk.failures.find((f) => f.kind === FAIL.WORDS).detail, /a refusal code: NO_CALC/);
-  assert.match(r.walk.failures.find((f) => f.kind === FAIL.CLASS).detail, /p\.cs-unstyled: no loaded stylesheet defines the class/);
+  assert.match((r.walk.failures.find((f) => f.kind === FAIL.WORDS) ?? assert.fail("no WORDS failure")).detail, /a refusal code: NO_CALC/);
+  assert.match((r.walk.failures.find((f) => f.kind === FAIL.CLASS) ?? assert.fail("no CLASS failure")).detail, /p\.cs-unstyled: no loaded stylesheet defines the class/);
   assert.equal(r.walk.failures.length, 2 * (2 + 1 + 2 + 2 + 2), r.report);
   assert.equal((await cleanWalk()).ok, true);
 });
@@ -138,27 +148,27 @@ test("R6: a working screen the design mock does not draw fails; control: one it 
   assert.ok(r.walk.pairs.includes("pairs/administrator-members-390.png"));
 });
 
-test("R6: each pair is one image, LIVE on the left and DESIGN on the right, the mock read from git at its commit", { timeout: 120000 }, async () => {
+test("R6: each pair is one image, LIVE on the left and DESIGN on the right, the mock read from the checkout being walked, named by its commit", { timeout: 120000 }, async () => {
   const r = await cleanWalk();
   const png = readFileSync(join(r.walk.out, "pairs/administrator-members-1280.png"));
   const width = png.readUInt32BE(16);
   assert.ok(width > 1280 + 1180, `a pair holds both drawings side by side (${width}px)`);
-  /* the mock at a commit is that commit's layouts.html, whatever the working copy holds */
+  /* the mock is the checkout's own layouts.html, under the name of the commit the checkout is at */
   const b = await browser();
   try {
     const m = await designMock(b, { dir: join(dir, "mock"), commit: COMMIT });
     assert.equal(m.commit, COMMIT);
-    assert.ok(readFileSync(join(dir, "mock", `layouts-${COMMIT}.html`)).equals(execFileSync("git", ["show", `${COMMIT}:docs/development/ux-substrate/layouts.html`], { maxBuffer: 64 << 20 })));
+    assert.ok(readFileSync(join(dir, "mock", `layouts-${COMMIT}.html`)).equals(readFileSync(new URL("../../../../docs/development/ux-substrate/layouts.html", import.meta.url))));
     assert.ok(await m.draw("members", 390));
     assert.equal(await m.draw("no-such-screen", 390), null);
     await m.close();
   } finally { await b.close(); }
-  /* by default, the interface's ASSETS_COMMIT, a commit git holds */
-  assert.match(assetsCommit(), /^[0-9a-f]{7,40}$/);
-  assert.equal(execFileSync("git", ["cat-file", "-t", assetsCommit()], { encoding: "utf8" }).trim(), "commit");
+  /* by default, the commit the checkout is at */
+  assert.equal(checkoutCommit(), COMMIT);
 });
 
 test("R6: text a person must never read: a slug, a language tag, a record id, a refusal code; control: words, two-part compounds and addresses pass", () => {
+  /** @param {string} t @param {{ slugs?: readonly string[] }} [o] */
   const found = (t, o) => developerWords(t, o).map((w) => `${w.what}: ${w.word}`);
   assert.deepEqual(found("Welcome to believe-in-oakland"), ["a slug: believe-in-oakland"]);
   assert.deepEqual(found("Group biosmoke7", { slugs: ["biosmoke7"] }), ["a slug: biosmoke7"]);
@@ -176,6 +186,7 @@ test("R6: text a person must never read: a slug, a language tag, a record id, a 
 
 /* R12: the live arm walks R9 and R10 through the real sign-in, whose code the person types (`codeOf`). Against the fake
    plane, which draws R9's steps 2 to 4 only, the walk reaches the sign-in and goes no further than the plane draws. */
+/** @param {typeof askCode} codeOf */
 async function investigated(codeOf) {
   const fp = await fakePlane({ admins: { ada: true }, assistantControls: true });
   try {
@@ -186,6 +197,7 @@ async function investigated(codeOf) {
 }
 
 test("R12 (with the assistant working, R20's switch set): with no sign-in completed, step 4 fails by name before any later act", { timeout: 300000 }, async () => {
+  /** @type {[string, string][]} */
   const asked = [];
   const { r, fp } = await investigated(async (role, address) => { asked.push([role, new URL(address).host]); return null; });
   const steps = r.walk.steps.filter((s) => s.journey === "R9 as administrator");

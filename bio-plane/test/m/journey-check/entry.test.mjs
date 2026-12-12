@@ -13,8 +13,14 @@ const JOURNEY = join(import.meta.dirname, "..", "..", "..", "src", "journey-chec
 
 /* `node <args>`, which must end by itself within `deadline` ms: whether it did, its status and what it printed */
 /* the child's credentials are stand-ins, never the environment's own */
+/** @type {Record<string, string | undefined>} */
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JOURNEY_"))),
   JOURNEY_ADMIN_HANDLE: "ada", JOURNEY_ADMIN_PASSWORD: "admin-pass-xyz", JOURNEY_MEMBER_HANDLE: "mai", JOURNEY_MEMBER_PASSWORD: "member-pass-xyz" };
+/**
+ * @param {string[]} args
+ * @param {number} [deadline]
+ * @returns {Promise<{ ended: boolean, status: number | null, out: string, err: string }>}
+ */
 function run(args, deadline = 60000) {
   return new Promise((done) => {
     const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], env: ENV });
@@ -41,20 +47,26 @@ console.log("still running");`);
     assert.equal(r.ended, true, "the importing process did not end by itself: " + r.err);
     assert.equal(r.status, 0, r.err);
     const [first, second] = r.out.trim().split("\n");
-    assert.deepEqual(JSON.parse(first).exports, ["isEntry", "main"]);
-    assert.deepEqual(JSON.parse(first).handles, [], "a handle (a server, a browser, a timer) was opened by the import");
+    /* what the importer this test wrote prints: its own channel */
+    const printed = /** @type {{ exports: string[], handles: string[] }} */ (JSON.parse(first ?? assert.fail("the importer printed nothing")));
+    assert.deepEqual(printed.exports, ["isEntry", "main"]);
+    assert.deepEqual(printed.handles, [], "a handle (a server, a browser, a timer) was opened by the import");
     assert.equal(second, "still running");
     assert.equal(r.out.includes("journey-check ("), false, "a walk's report was printed");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("R4 control: running journey.mjs directly starts the walk (`--live <address>` the live arm, reading bootstrap); so does running it through a link", async () => {
+  /** @type {(string | undefined)[]} */
   const seen = [];
   const server = createServer((req, res) => { seen.push(req.url); res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true, test_instance: false })); });
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  /** @type {Promise<void>} */
+  const listening = new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  await listening;
   const dir = mkdtempSync(join(tmpdir(), "jc-entry-"));
   try {
-    const base = `http://127.0.0.1:${server.address().port}`;
+    const address = server.address();
+    const base = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : assert.fail("the server listens on no port")}`;
     const r = await run([JOURNEY, "--live", base, "--out", join(dir, "out")]);
     assert.equal(r.ended, true, r.err);
     assert.equal(r.status, 1, "a refused walk exits 1");

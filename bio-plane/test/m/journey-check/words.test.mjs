@@ -9,6 +9,7 @@ import { browser } from "../../../src/journey-check/run.mjs";
 let B;
 before(async () => { B = await browser(); });
 after(async () => { await B?.close(); });
+/** @param {string} html the page */
 const on = async (html, fn) => { const ctx = await B.newContext(); try { const p = await ctx.newPage(); await p.setContent(html); return await fn(p); } finally { await ctx.close(); } };
 
 /* every key the walk's steps assert, each held by the list (R14's keys, never sentences) */

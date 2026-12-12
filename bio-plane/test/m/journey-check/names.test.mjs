@@ -13,11 +13,17 @@ import { adminAsName, ADMIN_WORDS } from "../../../src/journey-check/screens.mjs
 import { browser } from "../../../src/journey-check/run.mjs";
 
 const COPY = "https://grp.test.workers.dev";
-let B, dir;
+let B;
+/** @type {string} */
+let dir;
 before(async () => { B = await browser(); dir = mkdtempSync(join(tmpdir(), "jc-names-")); });
 after(async () => { await B?.close(); rmSync(dir, { recursive: true, force: true }); });
 
 /* a sweep as the founder over screens `screens` ({id: html}) */
+/**
+ * @param {Record<string, string>} screens each screen's markup, by id
+ * @param {{ handle: string | null }} founder
+ */
 async function swept(screens, { handle }) {
   const walk = new Walk({ out: join(dir, String(Math.random()).slice(2)), arm: "local" });
   walk.copyHost = new URL(COPY).host;
@@ -35,6 +41,7 @@ async function swept(screens, { handle }) {
 }
 
 test("R7: a screen drawing admin as a name or handle fails the sweep, with a handle held and with none; control: the founder's own handle, and administrator, pass", async () => {
+  /** @type {Record<string, string>} */
   const screens = { projects: "<p>Owner: admin</p>", account: "<p>Your handle</p><p>admin</p>", members: "<p>rosa-l · administrator</p>", home: "<p>Owner: rosa-l</p>" };
   for (const handle of ["rosa-l", null]) {
     const f = await swept(screens, { handle });

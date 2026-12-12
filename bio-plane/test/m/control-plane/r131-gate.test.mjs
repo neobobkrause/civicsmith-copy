@@ -19,13 +19,33 @@ import { boundOf, statement } from "../../../src/read-bounds.mjs";
 import { inlineVerdict, readingVerdict, containerUnpacked, sizeOfDocument, kindOf, wholeRowOf, CONTAINER_TEXT_PART,
          READING_DEFER_PDF_BYTES, READING_DEFER_OTHER_BYTES, READING_PARTS_MAX } from "../../../src/control-plane/reading-gate.mjs";
 import { ceilingConstantsIn } from "./r9-seam-limits.mjs";
+/** @import { ZipEntry } from "../../make-zip.mjs" */
+/** @import { CeilingConstant } from "./r9-seam-limits.mjs" */
 
 const MiB = 1048576;
 const SHA = "a".repeat(64);
+/** @param {string} s */
 const te = (s) => new TextEncoder().encode(s);
-const doc = ({ bytes = 10, type = null, sha = SHA, parts = null, locator = "https://example.org/x", format = null, declared = null } = {}) => ({
-  file: "snapshots/x", locator, profile: { ...(format ? { format: { format } } : {}), ...(declared ? { source_content_type: declared } : {}) },
-  capture: { sha256: sha, bytes, ...(type ? { content_type: type } : {}) }, ...(parts ? { parts } : {}) });
+/** A part of a capture held in parts: its digest and its bytes. @typedef {{sha256: string, bytes: number}} Part */
+/** A document's profile: its format and its declared type. @typedef {{format?: {format: string}, source_content_type?: string}} Profile */
+/** A document's capture: its digest, size and type. @typedef {{sha256: string, bytes: number, content_type?: string}} Held */
+/** A document as the gate is handed one, built by the test: its file and address, profile, capture and parts. @typedef {{file: string, locator: string, profile: Profile, capture: Held, parts?: Part[]}} Doc */
+/** What `doc` takes: each absent is the default below. @typedef {{bytes?: number, type?: string | null, sha?: string, parts?: Part[] | null, locator?: string, format?: string | null, declared?: string | null}} DocOpts */
+/** @param {DocOpts} [opts] @returns {Doc} */
+const doc = ({ bytes = 10, type = null, sha = SHA, parts = null, locator = "https://example.org/x", format = null, declared = null } = {}) => {
+  /** @type {Profile} */
+  const profile = {};
+  if (format) profile.format = { format };
+  if (declared) profile.source_content_type = declared;
+  /** @type {Held} */
+  const capture = { sha256: sha, bytes };
+  if (type) capture.content_type = type;
+  /** @type {Doc} */
+  const d = { file: "snapshots/x", locator, profile, capture };
+  if (parts) d.parts = parts;
+  return d;
+};
+/** @param {number} total @returns {Part[]} */
 const inPartsOf = (total) => { const n = Math.ceil(total / (8 * MiB)); return Array.from({ length: n }, (_, i) => ({ sha256: i.toString(16).padStart(64, "1"), bytes: i < n - 1 ? 8 * MiB : total - 8 * MiB * (n - 1) })); };
 
 /* ---- the bounds the gate quotes ---- */
@@ -52,8 +72,10 @@ test("R131 (inlineVerdict, a PDF): at `pdf.request_bytes` it is read inline, one
 
 test("R131 (inlineVerdict, other kinds): a text, a CSV, an office file and an unknown kind are read inline at the 3 MiB constant and deferred one byte over it", () => {
   const at = READING_DEFER_OTHER_BYTES;
-  for (const [what, d] of [["text", doc({ type: "text/plain" })], ["csv", doc({ type: "text/csv" })], ["docx", doc({ type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })],
-                           ["no type", doc({})]]) {
+  /** @type {[string, Doc][]} */
+  const docs = [["text", doc({ type: "text/plain" })], ["csv", doc({ type: "text/csv" })], ["docx", doc({ type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })],
+                ["no type", doc({})]];
+  for (const [what, d] of docs) {
     const kind = kindOf(d);
     assert.deepEqual(inlineVerdict({ ...d, capture: { ...d.capture, bytes: at } }), { verdict: "inline", kind, size: at }, `${what} at the constant`);
     assert.deepEqual(inlineVerdict({ ...d, capture: { ...d.capture, bytes: at + 1 } }), { verdict: "deferred", why: "size", kind, size: at + 1, limit: at }, `${what} one over`);
@@ -96,7 +118,9 @@ test("R132 (G124a, PDF A3/A2): a PDF one byte over `pdf.bytes` is `stated` with 
 });
 
 test("R132 (G124a): a CSV and a text take their own whole-read rows (the light kinds' standard): stated one byte over `csv.bytes` / `text.bytes`, deferred at it and between the alpha ceiling and the standard", () => {
-  for (const [type, kind] of [["text/csv", "csv"], ["text/plain", "text"]]) {
+  /** @type {[string, string][]} */
+  const light = [["text/csv", "csv"], ["text/plain", "text"]];
+  for (const [type, kind] of light) {
     const ceiling = boundOf(kind, "bytes");
     const over = inlineVerdict(doc({ bytes: ceiling + 1, type }));
     assert.deepEqual(over, { verdict: "stated", kind, size: ceiling + 1, ...statement(kind, "bytes", ceiling + 1) });
@@ -113,9 +137,14 @@ test("R132 (G124a): a CSV and a text take their own whole-read rows (the light k
 /* ---- containerUnpacked / readingVerdict ---- */
 
 /* an evidence bucket whose objects are `held` by key; every `get` is recorded with its option */
+/** The range a ranged `get` asks for. @typedef {{offset: number, length: number}} Range */
+/** @param {Map<string, Uint8Array>} held */
 function bucketOf(held) {
+  /** @type {[string, Range | null][]} */
   const calls = [];
-  return { calls, async get(key, opts) {
+  return { calls,
+    /** @param {string} key @param {{range?: Range}} [opts] */
+    async get(key, opts) {
     calls.push([key, opts && opts.range ? { ...opts.range } : null]);
     const bytes = held.get(key);
     if (!bytes) return null;
@@ -123,10 +152,14 @@ function bucketOf(held) {
     return { async arrayBuffer() { return part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength); } };
   } };
 }
+/** @param {Uint8Array} bytes @param {string} [sha] @param {string} [store] */
 const envWith = (bytes, sha = SHA, store = "bio") => { const held = new Map([[`${store}/captures/${sha}`, bytes]]); const b = bucketOf(held); return { env: { CAPTURES: b }, bucket: b }; };
+/** @param {number} n */
 const textOf = (n) => new Uint8Array(n).fill(0x61);
 
 /* one fixture per container kind: the part that bears its text, and the type a capture states */
+/** A container kind's fixture: its name, the part bearing its text, its other parts (name and text) and its type. @typedef {{kind: string, part: string, rest: [string, string][], type: string}} ContainerKind */
+/** @type {ContainerKind[]} */
 const KINDS = [
   { kind: "xlsx", part: "xl/worksheets/sheet1.xml", rest: [["[Content_Types].xml", "<Types/>"], ["xl/workbook.xml", "<workbook/>"]], type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
   { kind: "docx", part: "word/document.xml", rest: [["[Content_Types].xml", "<Types/>"]], type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -136,7 +169,10 @@ const KINDS = [
   { kind: "zip", part: "notes/readme.txt", rest: [["notes/index.html", "<p>x</p>"]], type: "application/zip" },
   { kind: "epub", part: "OEBPS/chapter1.xhtml", rest: [["mimetype", "application/epub+zip"], ["OEBPS/content.opf", "<package/>"]], type: "application/epub+zip" },
 ];
-const zipOf = (k, partBytes, method = 8) => makeZip([...k.rest.map(([name, text]) => ({ name, data: te(text) })), { name: k.part, data: partBytes, method }]);
+/** A part of a fixture, its name and text, as a ZIP entry. @param {[string, string]} part @returns {ZipEntry} */
+const entryOf = ([name, text]) => ({ name, data: te(text) });
+/** @param {ContainerKind} k @param {Uint8Array} partBytes @param {number} [method] */
+const zipOf = (k, partBytes, method = 8) => makeZip([...k.rest.map(entryOf), { name: k.part, data: partBytes, method }]);
 
 test("R131 (G126d): one fixture per container kind (xlsx, docx, pptx, odt, ods, zip, epub), small stored and over the bound unpacked, is deferred as `unpacked` with its `unpacked_estimate`, and never read inline", async () => {
   for (const k of KINDS) {
@@ -176,12 +212,14 @@ test("R131 (G126d, control): a small ODS is read inline (inline, its container a
 });
 
 test("R131 (G126d): a corrupt or lying directory counts as large: a truncated archive and one whose directory is garbage are deferred as `lying` with no estimate; a directory declaring more than any bound is deferred by its figure", async () => {
-  const good = zipOf(KINDS[4], te("<c/>"));
+  const good = zipOf(KINDS[4] ?? assert.fail("no fifth container kind"), te("<c/>"));
   const truncated = good.slice(0, good.length - 30);
   const garbage = new Uint8Array(200); garbage.set([0x50, 0x4b, 0x03, 0x04]); garbage.fill(0x7f, 4);
-  for (const [what, bytes] of [["truncated", truncated], ["garbage after the magic", garbage]]) {
+  /** @type {[string, Uint8Array][]} */
+  const bad = [["truncated", truncated], ["garbage after the magic", garbage]];
+  for (const [what, bytes] of bad) {
     const { env } = envWith(bytes);
-    const looked = await containerUnpacked(env, "bio", SHA);
+    const looked = (await containerUnpacked(env, "bio", SHA)) ?? assert.fail(`${what}: no answer`);
     assert.deepEqual([looked.container, looked.unpacked, looked.lying], [true, Infinity, true], what);
     const v = await readingVerdict(doc({ bytes: bytes.length, type: "application/vnd.oasis.opendocument.spreadsheet" }), { env });
     assert.deepEqual([v.verdict, v.why, v.container, v.lying, v.unpacked_estimate], ["deferred", "unpacked", true, true, null], what);
@@ -204,19 +242,19 @@ test("R131 (G126d): a file that is no ZIP answers `container: false` after the f
   /* the store's name is the key's prefix */
   const other = envWith(plain, SHA, "scratch");
   await containerUnpacked(other.env, "scratch", SHA);
-  assert.equal(other.bucket.calls[0][0], `scratch/captures/${SHA}`);
+  assert.equal((other.bucket.calls[0] ?? assert.fail("no get"))[0], `scratch/captures/${SHA}`);
   /* unanswerable: no bucket, a bad digest, an object not held: null (the gate then judges by size alone), never a throw */
   assert.equal(await containerUnpacked({}, "bio", SHA), null);
   assert.equal(await containerUnpacked({ CAPTURES: {} }, "bio", SHA), null);
   assert.equal(await containerUnpacked(env, "bio", "not-a-digest"), null);
-  assert.equal(await containerUnpacked({ CAPTURES: bucketOf(new Map()) }, "bio", SHA), null);
+  assert.equal(await containerUnpacked({ CAPTURES: bucketOf(new Map([])) }, "bio", SHA), null);
   assert.equal(await containerUnpacked({ CAPTURES: { get: async () => { throw new Error("r2 down"); } } }, "bio", SHA), null);
-  const none = await readingVerdict(doc({ bytes: 100, type: "application/zip" }), { env: { CAPTURES: bucketOf(new Map()) } });
+  const none = await readingVerdict(doc({ bytes: 100, type: "application/zip" }), { env: { CAPTURES: bucketOf(new Map([])) } });
   assert.equal(none.verdict, "inline");
 });
 
 test("R131 (G126d): the gate looks into a container only for a document its size admits: a PDF, a CSV, a stated or a size-deferred document asks the bucket nothing", async () => {
-  const bytes = zipOf(KINDS[0], te("<w/>"));
+  const bytes = zipOf(KINDS[0] ?? assert.fail("no first container kind"), te("<w/>"));
   const { env, bucket } = envWith(bytes);
   for (const d of [doc({ bytes: 100, type: "application/pdf" }), doc({ bytes: 100, type: "text/csv" }),
                    doc({ bytes: READING_DEFER_OTHER_BYTES + 1, type: "application/zip" }), doc({ bytes: boundOf("pdf", "bytes") + 1, type: "application/zip" })])
@@ -230,6 +268,7 @@ test("R131 (G126d): the gate looks into a container only for a document its size
 const SRC = fileURLToPath(new URL("../../../src/control-plane/", import.meta.url));
 
 test("R132 (G124a): no numeric literal for a ceiling stands in `src/control-plane/*.mjs`: every ceiling is a READ_BOUNDS row read through boundOf", () => {
+  /** @type {({file: string} & CeilingConstant)[]} */
   const found = [];
   for (const f of readdirSync(SRC).filter((n) => n.endsWith(".mjs")).sort()) {
     const text = readFileSync(join(SRC, f), "utf8");

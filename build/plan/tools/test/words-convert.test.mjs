@@ -5,15 +5,19 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { convert, verify, slug } from '../words-convert.mjs';
+/** @import { Report } from '../words-convert.mjs' */
 
-const TOOL = join(dirname(fileURLToPath(import.meta.url)), '..', 'words-convert.mjs');
-const { convert, verify, slug } = await import(TOOL);
-
+/**
+ * @param {string} root
+ * @param {string} rel
+ * @param {string} text
+ */
 function put(root, rel, text) { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); }
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'wc-'));
+  /** @param {string} id */
   const mod = (id, extra = {}) => ({ id, layer: 1, paths: [`bio-plane/src/${id}/`], tests: [`bio-plane/test/m/${id}/`], uses: [], ...extra });
   put(root, 'build/modules.json', JSON.stringify({ status: 'x', not_product: ['docs/', 'build/'], modules: [mod('setup-words'), mod('alpha'), mod('screens-beta'), mod('strength')] }));
   put(root, 'docs/development/ux-substrate/screens/words.json', JSON.stringify({ words: [
@@ -62,6 +66,7 @@ function fixture() {
   return root;
 }
 
+/** @type {(root: string, rel: string) => string} */
 const rd = (root, rel) => readFileSync(join(root, rel), 'utf8');
 
 test('slug', () => assert.equal(slug("The run's 8 total: confirmed-cites é {name} more words"), 'the_runs_8_total_confirmed'));
@@ -104,7 +109,7 @@ test('rules a, b, c, d and the judgment cases', async () => {
   assert.deepEqual(rep.totals, { a: 4, b: 6, c: 1, d: 2 });
   // verifier: clean, then catches a doctored edit
   assert.deepEqual(verify(rep), []);
-  const bad = JSON.parse(JSON.stringify(rep));
+  const bad = /** @type {Report} a copy of the report */ (JSON.parse(JSON.stringify(rep)));
   bad.converted.find((c) => c.rule === 'b' && c.id.endsWith('nothing_was_found_for_that')).call = "localize('alpha.index.nothing_was_found_for_that', 'Nothing was found.')";
   bad.written = false;
   assert.equal(verify(bad).length, 1);

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { designRule, groupIn, senseKeys, withoutGroupSense } from "./group-words.mjs";
 import { wordPattern, pageZero } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { GroupRule } from "./group-words.mjs" */
 
 /* The interface page's mark: every document the copy serves to a browser is `interfacePage`, which links the shell's own
    stylesheet (interface-shell R1). A document without it is an old page. */
@@ -36,14 +37,23 @@ export const FAIL = Object.freeze({ REFUSED: "refused", HTTP: "http", SCRIPT: "s
   /* R27: a sentence that escaped the word list in the pseudo-locale walk */
   PSEUDO: "pseudo" });
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 const slugOf = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
-/* What a document is: the interface, the setup page, or another page. */
+/**
+ * What a document is: the interface, the setup page, or another page.
+ * @param {unknown} html the document's text; anything else is another page
+ * @returns {"interface" | "setup-page" | "other"}
+ */
 export function documentKind(html) {
   if (typeof html !== "string") return "other";
   if (html.includes(INTERFACE_MARK)) return "interface";
   const t = /<title>([^<]*)<\/title>/i.exec(html);
-  if (t && t[1].trim() === SETUP_PAGE_TITLE) return "setup-page";
+  /* the pattern's one group always takes part in a match */
+  if (t && t[1]?.trim() === SETUP_PAGE_TITLE) return "setup-page";
   return "other";
 }
 
@@ -52,9 +62,27 @@ export function documentKind(html) {
    `found: false`, or a non-empty `withheld`; its code is its own `code` or `reason`, else what it says. Each object
    counts once, under its first sign. A reading's own `found` (whether the reader found entities) is not one (K4486). */
 export const REFUSAL_FLAGS = Object.freeze(["ok", "started", "dispatched", "found"]);
+/**
+ * @typedef {Object} Refusal one refusal an answer carries (R8)
+ * @property {string} code its own code or reason, else how it refuses
+ * @property {string} how `<flag>: false` or `withheld`
+ * @property {string} at the path to the object that carries it, "" at the top
+ * @property {string} [check] the check it names, where it names one
+ * @property {string} [said] what it says, at most 200 characters
+ */
+/**
+ * @param {unknown} body an answer, read as JSON
+ * @returns {Refusal[]}
+ */
 export function refusalsIn(body) {
+  /** @type {Refusal[]} */
   const out = [];
+  /** @type {Set<unknown>} */
   const seen = new Set();
+  /**
+   * @param {string} at
+   * @param {number} depth
+   */
   const visit = (v, at, depth) => {
     if (!v || typeof v !== "object" || depth > 64 || seen.has(v)) return;
     seen.add(v);
@@ -74,7 +102,11 @@ export function refusalsIn(body) {
       const inner = first ? first[0] : null;
       const said = [v.detail, v.translation, v.message, inner && (inner.detail || inner.message)].find((d) => typeof d === "string" && d.trim());
       const check = [v.check, inner && inner.check].find((c) => typeof c === "string" && c);
-      out.push({ code: own || how, how, at, ...(check ? { check } : {}), ...(said ? { said: said.slice(0, 200) } : {}) });
+      /** @type {Refusal} */
+      const r = { code: own || how, how, at };
+      if (check) r.check = check;
+      if (said) r.said = said.slice(0, 200);
+      out.push(r);
     }
     for (const [k, x] of Object.entries(v)) visit(x, at ? `${at}.${k}` : k, depth + 1);
   };
@@ -82,35 +114,102 @@ export function refusalsIn(body) {
   return out;
 }
 
+/**
+ * @typedef {string | number | RegExp | { at: RegExp, code: string | RegExp }} Expected what a step expects: a refusal
+ *   code (a string or a pattern), an HTTP status, or `{at, code}`, that code only where its path in the answer matches `at`
+ */
+/**
+ * @typedef {Object} Failure one failure of the walk
+ * @property {string} journey
+ * @property {string | null} step the step's label, none between steps
+ * @property {string} kind one of FAIL's
+ * @property {string} detail redacted
+ */
+/**
+ * @typedef {Object} StepRecord one step walked
+ * @property {string} journey
+ * @property {string} label
+ * @property {string} screenshot its file, in the output directory
+ * @property {boolean} ok
+ */
+/**
+ * @typedef {Object} WalkOptions
+ * @property {string} out the output directory
+ * @property {string} arm "local" or "live"
+ * @property {string[]} [ownHosts] the other hosts the walk itself serves
+ * @property {string[]} [secrets] values never to be written
+ */
 export class Walk {
   /* `out` the output directory; `arm` "local" or "live"; `copyHost` the instance's host (set once known); `ownHosts` the
      other hosts the walk itself serves (the installer, the consent page); `secrets` values never to be written. */
+  /** @param {WalkOptions} options */
   constructor({ out, arm, ownHosts = [], secrets = [] }) {
-    this.out = out; this.arm = arm; this.ownHosts = new Set(ownHosts); this.copyHost = null;
-    this.secrets = [...secrets]; this.failures = []; this.steps = []; this.n = 0; this.current = null; this.pending = [];
+    /** @type {string} */
+    this.out = out;
+    /** @type {string} */
+    this.arm = arm;
+    /** @type {Set<string>} */
+    this.ownHosts = new Set(ownHosts);
+    /** @type {string | null} */
+    this.copyHost = null;
+    /** @type {string[]} */
+    this.secrets = [...secrets];
+    /** @type {Failure[]} */
+    this.failures = [];
+    /** @type {StepRecord[]} */
+    this.steps = [];
+    /** @type {number} */
+    this.n = 0;
+    /** @type {{ label: string, expect: readonly Expected[] } | null} */
+    this.current = null;
+    /** @type {Promise<void>[]} */
+    this.pending = [];
+    /** @type {string} */
     this.journey = "walk";
     /* R5: the latest member session `whoami` answered the browser, as the plane said it (`administer` and the rest) */
     this.whoami = null;
     /* R6: the LIVE and DESIGN pairs written, relative to `out`, put to BOB before a release is called ready */
+    /** @type {string[]} */
     this.pairs = [];
     /* what the walk could not walk here and says so, never a failure (R7 with no handle, K3380) */
+    /** @type {string[]} */
     this.notes = [];
     /* Elements whose text is a secret (a one-time password, a probe credential, an invitation link): masked in every
        screenshot. */
+    /** @type {string[]} */
     this.mask = [];
     mkdirSync(out, { recursive: true });
   }
 
   /* R20 (K3717, K3747): a step that needs the assistant, which does not work, is reported as not walked, never as failed */
+  /**
+   * @param {unknown} name the step's name
+   * @returns {string} the note
+   */
   notWalked(name) {
     const note = localize("journey-check.walker.name_not_walked_the_assistant", "{name}: not walked, the assistant does not work (K3717)", { name: String(name) });
     this.notes.push(note);
     return note;
   }
 
+  /**
+   * @template T
+   * @param {T} v a value never to be written, kept where it is text of six characters or more
+   * @returns {T} the same value
+   */
   keepSecret(v) { if (typeof v === "string" && v.length >= 6) this.secrets.push(v); return v; }
+  /**
+   * @param {unknown} s
+   * @returns {string} its text, each secret replaced
+   */
   redact(s) { let t = String(s ?? ""); for (const v of this.secrets) t = t.split(v).join("[secret]"); return t; }
+  /**
+   * @param {string} kind one of FAIL's
+   * @param {unknown} detail redacted before it is kept
+   * @returns {Failure}
+   */
   fail(kind, detail) {
+    /** @type {Failure} */
     const f = { journey: this.journey, step: this.current ? this.current.label : null, kind, detail: this.redact(detail) };
     this.failures.push(f);
     return f;
@@ -128,7 +227,9 @@ export class Walk {
 
   /* K4473 (RC-R1): the digests of captures the walk made whose answer stated the reading pending (`reading_pending: true`), until a
      reading of the digest is read; `op=reading`'s `found: false` for one of these is not a refusal. */
+  /** @type {Set<string>} */
   #pendingReadings = new Set();
+  /** @type {Promise<void>} */
   #answers = Promise.resolve();
 
   async #onResponse(res) {
@@ -156,17 +257,31 @@ export class Walk {
     const pendingRead = readSha !== null && this.#pendingReadings.has(readSha);
     if (pendingRead && inner && (inner.found === true || inner.reading?.found === true)) this.#pendingReadings.delete(readSha);
     const refusals = refusalsIn(body).filter((r) => !(pendingRead && r.how === "found: false"));
+    /**
+     * @param {string | number | RegExp} e
+     * @param {string} code
+     * @returns {boolean}
+     */
     const matches = (e, code) => (e instanceof RegExp ? e.test(code) : e === code);
     /* an expectation is a code (a string or a pattern), or `{at, code}`: that code where its path matches `at` */
+    /**
+     * @param {Refusal} r
+     * @returns {boolean}
+     */
     const expected = (r) => expect.some((e) => (e && typeof e === "object" && !(e instanceof RegExp)
       ? e.at.test(r.at) && matches(e.code, r.code) : matches(e, r.code)));
     const unexcused = refusals.filter((r) => !expected(r));
+    /**
+     * @param {Refusal} r
+     * @returns {string}
+     */
     const why = (r) => (r.check || r.said ? ` [${[r.check, r.said].filter(Boolean).join(": ")}]` : "");
     for (const r of unexcused) {
-      const vars = { where: String(where), code: String(r.code), status: String(res.status()), how: String(r.how), at: String(r.at || "its top") };
       this.fail(FAIL.REFUSED, (r.at === "" && r.how === "ok: false"
-        ? localize("journey-check.walker.where_answered_ok_false_code", "{where} answered ok: false ({code}, HTTP {status})", vars)
-        : localize("journey-check.walker.where_answered_how_at_code", "{where} answered {how} at {at} ({code}, HTTP {status})", vars)) + why(r));
+        ? localize("journey-check.walker.where_answered_ok_false_code", "{where} answered ok: false ({code}, HTTP {status})",
+          { where: String(where), code: String(r.code), status: String(res.status()), how: String(r.how), at: String(r.at || "its top") })
+        : localize("journey-check.walker.where_answered_how_at_code", "{where} answered {how} at {at} ({code}, HTTP {status})",
+          { where: String(where), code: String(r.code), status: String(res.status()), how: String(r.how), at: String(r.at || "its top") })) + why(r));
     }
     /* JOURNEY_DEBUG=bodies prints each answer that carries a refusal, JOURNEY_DEBUG_OP=<op> every answer of that op,
        redacted, to diagnose them; never into the report */
@@ -202,12 +317,13 @@ export class Walk {
       });
     } catch { return; }
     try {
-      this.group ||= { rule: designRule() };
+      /** @type {{ rule: GroupRule, patterns?: RegExp[] } | undefined} the design's rule, read once, and its rows' words */
+      this.group = this.group || { rule: designRule() };
       this.group.patterns ||= senseKeys({ rule: this.group.rule }).flatMap((k) => { try { return [wordPattern(k)]; } catch { return []; } });
       const found = groupIn(withoutGroupSense(text, this.group.patterns), { rule: this.group.rule });
       for (const f of found.slice(0, 5)) this.fail(FAIL.GROUP, localize("journey-check.walker.pathname_uses_the_retired_word", "{pathname} uses the retired word for a team: …{at}…", { pathname: String(url.pathname), at: String(f.at) }));
     } catch (e) {
-      if (!this.groupUnread) { this.groupUnread = true; this.fail(FAIL.GROUP, localize("journey-check.walker.the_designs_rule_for_the_retired", "the design's rule for the retired word could not be read: {v1}", { v1: String(e.message.split("\n")[0]) })); }
+      if (!this.groupUnread) { this.groupUnread = true; this.fail(FAIL.GROUP, localize("journey-check.walker.the_designs_rule_for_the_retired", "the design's rule for the retired word could not be read: {v1}", { v1: String((e instanceof Error ? e.message : String(e)).split("\n")[0]) })); }
     }
   }
 
@@ -218,7 +334,11 @@ export class Walk {
     for (const f of pageZero(text).slice(0, 5)) this.fail(FAIL.PAGE_ZERO, localize("journey-check.walker.pathname_draws_a_page_numbered_0", "{pathname} draws a page numbered 0: …{at}…", { pathname: String(url.pathname), at: String(f.at) }));
   }
 
-  /* A request the walk's router refused: an address outside the walk. */
+  /**
+   * A request the walk's router refused: an address outside the walk.
+   * @param {string} url
+   * @returns {Failure}
+   */
   foreign(url) {
     const u = new URL(url);
     if (u.host.split(".")[0] === LEGACY_UI_WORKER) return this.fail(FAIL.OLD_PAGE, `${u.host} is legacy-ui`);
@@ -228,10 +348,19 @@ export class Walk {
   /* One step: `fn(page)` performs it; `expect` names the refusal codes (a string or a pattern, or `{at, code}` for a code
      only where its path in the answer matches `at`) or HTTP statuses it expects. The page is
      screenshotted when it settles, whether the step held or not; a step that throws stops the journey. */
+  /**
+   * @param page the page the step acts on
+   * @param {string} label
+   * @param fn performs the step on the page
+   * @param {{ expect?: readonly Expected[] }} [options]
+   * @returns {Promise<void>}
+   * @throws {StepFailed} when `fn` throws
+   */
   async step(page, label, fn, { expect = [] } = {}) {
     this.current = { label, expect };
     const n = String(++this.n).padStart(2, "0");
     const file = `${n}-${this.arm}-${slugOf(this.journey)}-${slugOf(label)}.png`;
+    /** @type {unknown} */
     let error = null;
     try { await fn(page); } catch (e) { error = e; }
     await settle(page);
@@ -241,12 +370,16 @@ export class Walk {
     try { await page.screenshot({ path: join(this.out, file), fullPage: true,
       mask: this.mask.map((sel) => page.locator(sel)) }); } catch { /* a closed page has none */ }
     const failed = this.failures.filter((f) => f.step === label && f.journey === this.journey);
-    if (error) this.fail(FAIL.STEP, error.message.split("\n")[0]);
+    if (error) this.fail(FAIL.STEP, (error instanceof Error ? error.message : String(error)).split("\n")[0]);
     this.steps.push({ journey: this.journey, label, screenshot: file, ok: !error && failed.length === 0 });
     this.current = null;
     if (error) throw new StepFailed(label, error);
   }
 
+  /**
+   * Writes the report (`report.txt`, `report.json`) into the output directory.
+   * @returns {string} the report's text, redacted
+   */
   report() {
     const lines = [localize("journey-check.walker.journey_check_arm_length_steps", "journey-check ({arm}): {length} steps, {length_2} failures", { arm: String(this.arm), length: String(this.steps.length), length_2: String(this.failures.length) })];
     for (const s of this.steps) lines.push(`${s.ok ? "ok  " : "FAIL"} ${s.journey} · ${s.label} (${s.screenshot})`);
@@ -261,10 +394,15 @@ export class Walk {
 }
 
 export class StepFailed extends Error {
-  constructor(label, cause) { super(localize("journey-check.walker.step_label_failed_v1", "step \"{label}\" failed: {v1}", { label: String(label), v1: String(cause.message.split("\n")[0]) })); this.cause = cause; }
+  /**
+   * @param {string} label the step's label
+   * @param {unknown} cause what the step threw
+   */
+  constructor(label, cause) { super(localize("journey-check.walker.step_label_failed_v1", "step \"{label}\" failed: {v1}", { label: String(label), v1: String((cause instanceof Error ? cause.message : String(cause)).split("\n")[0]) })); this.cause = cause; }
 }
 
 /* Settled: the document loaded, the network quiet for a moment, no loading state drawn. */
+/** @returns {Promise<void>} */
 export async function settle(page) {
   try { await page.waitForLoadState("load", { timeout: 15000 }); } catch {}
   try { await page.waitForLoadState("networkidle", { timeout: 4000 }); } catch {}

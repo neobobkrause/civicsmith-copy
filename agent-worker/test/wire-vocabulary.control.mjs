@@ -97,20 +97,36 @@ const MOCK = join(HERE, "..", "..", "agent-steps", "test", "plane-suggest.mjs");
 const WORK = mkdtempSync(join(tmpdir(), "d323-control-"));
 process.on("exit", () => { try { rmSync(WORK, { recursive: true, force: true }); } catch { /* */ } });
 
+/** @param {Buffer} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const only = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 
 let armsRun = 0, armsAsDeclared = 0;
+/** @type {string[]} */
 const findings = [];
 
 /* A suite that DIED mid-run prints no tail line at all, and reading that as
    "0 failures" is how a control once recorded a killed file as "stayed GREEN". */
+/**
+ * One run of a suite: whether it reached its own tally line, the tally (fail -1 where it died), its FAIL lines, its output.
+ * @typedef {Object} SuiteRun
+ * @property {boolean} ran
+ * @property {number} pass
+ * @property {number} fail
+ * @property {string[]} failed
+ * @property {string} out
+ */
+/**
+ * @param {string} file
+ * @param {string} label
+ * @returns {SuiteRun}
+ */
 function runNamed(file, label) {
   const r = spawnSync(process.execPath, [join(HERE, file)], { cwd: MEMBER, encoding: "utf8" });
   const out = (r.stdout || "") + (r.stderr || "");
   const m = out.match(new RegExp(`${label}:\\s*(\\d+) passed,\\s*(\\d+) failed`));
-  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => x[1].trim());
-  return m ? { ran: true, pass: +m[1], fail: +m[2], failed, out }
+  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => (x[1] ?? "").trim());
+  return m ? { ran: true, pass: Number(m[1]), fail: Number(m[2]), failed, out }
            : { ran: false, pass: 0, fail: -1, failed, out };
 }
 const runWire = () => runNamed("wire-vocabulary.test.mjs", "wire-vocabulary");
@@ -123,6 +139,18 @@ const runFanout = () => runNamed(join("..", "..", "agent-steps", "test", "fanout
    against bytes that were no longer the original. */
 let snapshots = 0;
 const MIN_BYTES = 1000;
+/**
+ * A file's pristine bytes, the path of their per-arm copy, and their sha256.
+ * @typedef {Object} Original
+ * @property {string} file
+ * @property {Buffer} bytes
+ * @property {string} copy
+ * @property {string} sha
+ */
+/**
+ * @param {string} file
+ * @returns {Original}
+ */
 function takeOriginal(file) {
   const bytes = readFileSync(file);
   if (bytes.length < MIN_BYTES)
@@ -134,6 +162,10 @@ function takeOriginal(file) {
   return { file, bytes, copy, sha: sha(bytes) };
 }
 
+/**
+ * @param {Original} orig
+ * @returns {string}
+ */
 function restore(orig) {
   writeFileSync(orig.file, orig.bytes);
   const back = readFileSync(orig.file);
@@ -151,6 +183,12 @@ function restore(orig) {
   return `restore verified: ${back.length} B, sha256 + cmp + size all agree`;
 }
 
+/**
+ * @param {string} file
+ * @param {string} find
+ * @param {string} replace
+ * @returns {{ armed: boolean, hits: number }}
+ */
 function patch(file, find, replace) {
   const src = readFileSync(file, "utf8");
   const n = src.split(find).length - 1;
@@ -159,6 +197,23 @@ function patch(file, find, replace) {
   return { armed: true, hits: 1 };
 }
 
+/**
+ * What an arm saw, and whether that is what it declared.
+ * @typedef {{ observed: string, asDeclared: boolean }} Verdict
+ */
+/**
+ * An arm: what it breaks, what must and must not fail, and how it is measured.
+ * @typedef {Object} ArmBase
+ * @property {string} id
+ * @property {string} subject
+ * @property {string} what
+ * @property {string} mustFail
+ * @property {string} mustNot
+ * @property {() => Verdict} run
+ */
+/** An arm that patches nothing (the baseline, W-D). @typedef {ArmBase & { file?: undefined, find?: undefined, replace?: undefined }} UnarmedSpec */
+/** An arm that patches one written-out string in one file. @typedef {ArmBase & { file: string, find: string, replace: string }} ArmedSpec */
+/** @param {UnarmedSpec | ArmedSpec} spec */
 function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run }) {
   if (only.length && !only.includes(id)) return;
   armsRun++;
@@ -185,6 +240,7 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run })
     return;
   }
 
+  /** @type {Verdict} */
   let result;
   try { result = run(); }
   finally { console.log(`    ${restore(orig)}`); }
@@ -197,6 +253,10 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run })
   }
 }
 
+/**
+ * @param {SuiteRun} r
+ * @param {RegExp} re
+ */
 const anyFailed = (r, re) => r.failed.some((l) => re.test(l));
 
 /* ========================================================================== */

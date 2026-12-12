@@ -10,6 +10,7 @@ import { Miniflare } from "miniflare";
 import { RUNNER_ENTRY } from "../../../src/journey-check/local.mjs";
 import { conversation, answerTool, fill, gather } from "../../../src/journey-check/fake-model.mjs";
 
+/** @type {Miniflare[]} */
 const worlds = [];
 after(async () => { for (const w of worlds) await w.dispose().catch(() => {}); });
 
@@ -20,19 +21,50 @@ async function runnerOf({ model = true } = {}) {
     bindings: { FAKE_MODEL: model ? "on" : "off", VERSION: "0.84.0" }, durableObjects: { RUNNER: { className: "AgentRunner" } } }] });
   worlds.push(mf);
   const ns = await mf.getDurableObjectNamespace("RUNNER", "agent-runner");
-  return (member) => ns.get(ns.idFromName(member));
+  return (/** @type {string} */ member) => ns.get(ns.idFromName(member));
 }
-const post = async (stub, path, body) => { const r = await stub.fetch(`https://agent-runner${path}`, { method: "POST", body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+/**
+ * What the runner stand-in (this module's runner.mjs) answers a sign-in request.
+ * @typedef {Object} SigninAnswer
+ * @property {string} [address]
+ * @property {string} [attempt]
+ * @property {boolean} [waiting]
+ * @property {boolean} [connected]
+ * @property {string} [token]
+ * @property {string} [code]
+ */
+/**
+ * @param stub the runner's instance, as Miniflare hands it
+ * @param {string} path
+ * @param {object} body
+ * @returns {Promise<{ status: number, body: SigninAnswer }>}
+ */
+const post = async (stub, path, body) => { const r = await stub.fetch(`https://agent-runner${path}`, { method: "POST", body: JSON.stringify(body) }); return { status: r.status, body: /** @type {SigninAnswer} */ (await r.json()) }; };
 
+/**
+ * A message the runner stand-in (this module's runner.mjs) sends over a conversation: a relayed tool call, or how it ended.
+ * @typedef {Object} RunnerMessage
+ * @property {{ id: string, name: string, input: unknown }} [tool_use]
+ * @property {boolean} [ok]
+ * @property {string} [code]
+ * @property {number} [num_turns]
+ */
 /* one conversation: sends `request`, answers each relayed call with `answer(call)`, and answers what came back */
+/**
+ * @param stub the runner's instance, as Miniflare hands it
+ * @param {object} request
+ * @param {(call: { id: string, name: string, input: unknown }) => string} [answer]
+ * @returns {Promise<RunnerMessage[]>}
+ */
 async function converse(stub, request, answer = () => "{}") {
   const res = await stub.fetch("https://agent-runner/conversation", { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket;
   ws.accept();
+  /** @type {RunnerMessage[]} */
   const seen = [];
   return new Promise((done) => {
     ws.addEventListener("message", (ev) => {
-      const m = JSON.parse(ev.data);
+      const m = /** @type {RunnerMessage} */ (JSON.parse(ev.data));
       seen.push(m);
       if (m.tool_use) ws.send(JSON.stringify({ tool_result: { id: m.tool_use.id, content: answer(m.tool_use) } }));
       else done(seen);
@@ -46,8 +78,8 @@ test("R11: the runner stand-in answers the sign-in as agent-runner's contract st
   const s = runner("member:ana");
   const start = await post(s, "/signin", { member: "member:ana" });
   assert.equal(start.status, 200);
-  assert.equal(new URL(start.body.address).host, "claude.ai");
-  assert.match(start.body.attempt, /^[0-9a-f-]{36}$/);
+  assert.equal(new URL(start.body.address ?? assert.fail("no address")).host, "claude.ai");
+  assert.match(start.body.attempt ?? assert.fail("no attempt"), /^[0-9a-f-]{36}$/);
   assert.deepEqual((await post(s, "/signin/state", { member: "member:ana" })).body.waiting, true);
   assert.equal((await post(s, "/signin/code", { member: "member:ana", code: "x", attempt: "another" })).body.code, "ATTEMPT_SUPERSEDED");
   assert.equal((await post(s, "/signin/code", { member: "member:ana", code: "two\nlines", attempt: start.body.attempt })).body.code, "BAD_CODE");
@@ -55,11 +87,11 @@ test("R11: the runner stand-in answers the sign-in as agent-runner's contract st
   const code = await post(s, "/signin/code", { member: "member:ana", code: "journey-code#state", attempt: start.body.attempt });
   assert.equal(code.status, 200);
   assert.equal(code.body.connected, true);
-  assert.match(code.body.token, /^[A-Za-z0-9._-]{20,2000}$/);
+  assert.match(code.body.token ?? assert.fail("no token"), /^[A-Za-z0-9._-]{20,2000}$/);
   /* the token is answered once: no later answer carries it */
   for (const later of [await post(s, "/signin/state", { member: "member:ana" }), await post(s, "/signout", { member: "member:ana" }),
     await post(s, "/signin/code", { member: "member:ana", code: "again" })])
-    assert.equal(JSON.stringify(later.body).includes(code.body.token), false);
+    assert.equal(JSON.stringify(later.body).includes(code.body.token ?? assert.fail("no token")), false);
   assert.equal((await post(s, "/signin/code", { member: "member:ana", code: "again" })).body.code, "NO_SIGNIN_WAITING");
   assert.equal((await post(s, "/signin", { member: "" })).body.code, "BAD_MEMBER");
   const v = await (await s.fetch("https://agent-runner/version")).json();
@@ -74,6 +106,10 @@ const TOOLS = [
     observed: { type: "string", enum: ["absent", "present"] } } } },
   { name: "judge_compose", description: "compose", input_schema: { type: "object", properties: { candidates: { type: "array" } } } },
 ];
+/**
+ * @param runner the runner's instances, by member
+ * @param {string} member
+ */
 async function signedIn(runner, member) {
   const s = runner(member);
   const { body } = await post(s, "/signin", { member });
@@ -83,17 +119,18 @@ async function signedIn(runner, member) {
 test("R11: a conversation runs only on the token the sign-in minted for that member (SIGNIN_NOT_HELD, SIGNIN_TOKEN_REFUSED); on it, the fake model reads its facts and answers by the tool its prompt names, ending as R4 states", async () => {
   const runner = await runnerOf();
   const { s, token } = await signedIn(runner, "member:ana");
+  /** @param {string} [secret] */
   const req = (secret) => ({ credential: { kind: "signin", member: "member:ana", ...(secret === undefined ? {} : { secret }) }, model: "m",
     system: "s", prompt: "STEP plan: … Answer by calling judge_plan.", tools: TOOLS, max_turns: 6 });
-  assert.equal((await converse(s, req()))[0].code, "SIGNIN_NOT_HELD");
-  assert.equal((await converse(s, req("sk-ant-oat01-not-this-one")))[0].code, "SIGNIN_TOKEN_REFUSED");
-  assert.equal((await converse(runner("member:bo"), { ...req(token), credential: { kind: "signin", member: "member:bo", secret: token } }))[0].code, "SIGNIN_TOKEN_REFUSED");
-  assert.equal((await converse(s, { ...req(token), credential: { kind: "apikey", secret: "k" } }))[0].code, "NO_CREDENTIAL");
+  assert.equal(((await converse(s, req()))[0] ?? assert.fail("no message")).code, "SIGNIN_NOT_HELD");
+  assert.equal(((await converse(s, req("sk-ant-oat01-not-this-one")))[0] ?? assert.fail("no message")).code, "SIGNIN_TOKEN_REFUSED");
+  assert.equal(((await converse(runner("member:bo"), { ...req(token), credential: { kind: "signin", member: "member:bo", secret: token } }))[0] ?? assert.fail("no message")).code, "SIGNIN_TOKEN_REFUSED");
+  assert.equal(((await converse(s, { ...req(token), credential: { kind: "apikey", secret: "k" } }))[0] ?? assert.fail("no message")).code, "NO_CREDENTIAL");
   const seen = await converse(s, req(token), (u) => (u.name === "read_facts" ? JSON.stringify({ target: "INQ-2026-0001-x" }) : "received"));
   assert.deepEqual(seen.map((m) => (m.tool_use ? m.tool_use.name : m.ok)), ["read_facts", "judge_plan", true]);
   /* optional look fields are left unsaid: nothing was looked at in this conversation */
-  assert.deepEqual(seen[1].tool_use.input, {});
-  const end = seen.at(-1);
+  assert.deepEqual(((seen[1] ?? assert.fail("no second message")).tool_use ?? assert.fail("the second message relays no call")).input, {});
+  const end = seen.at(-1) ?? assert.fail("no message");
   assert.deepEqual(Object.keys(end).sort(), ["num_turns", "ok", "result", "stop_reason", "usage"]);
   assert.equal(end.num_turns, 3);
 });
@@ -102,7 +139,7 @@ test("R11 (agent-runner R28): the instance holds nothing: a conversation on anot
   const runner = await runnerOf();
   const { token } = await signedIn(runner, "member:ana");
   const seen = await converse(runner("ana"), { credential: { kind: "signin", member: "ana", secret: token }, prompt: "Answer by calling judge_plan.", tools: TOOLS, max_turns: 4 });
-  assert.equal(seen.at(-1).ok, true, JSON.stringify(seen));
+  assert.equal((seen.at(-1) ?? assert.fail("no message")).ok, true, JSON.stringify(seen));
 });
 
 test("R11 control: with no fake model bound, the sign-in still answers and a conversation on the held token ends NO_FAKE_MODEL", async () => {
@@ -138,6 +175,7 @@ test("R11: the fake model answers by the tool the conversation names, else the o
 test("R11: the fake model answers an ask in the answers contract's form: no clarifying question, no summary, no sentence it did not read, the tool's own label; the walk's step 11 checks it against answers' own check", () => {
   const F = ["question_as_read", "clarifying", "summary", "sentences", "holdings", "rules", "looks", "bound", "truncated", "out_of_view",
     "lens", "not_established", "query", "next_acts", "label"];
+  /** @type {Record<string, object>} */
   const hint = { question_as_read: { type: "string" }, clarifying: { type: ["string", "null"] }, sentences: { type: "array" },
     holdings: { type: "array" }, rules: { type: "array" }, looks: { type: "array" }, label: { type: "string", enum: ["machine work"] } };
   const tools = [{ name: "read_result", input_schema: {} }, { name: "answer", input_schema: { type: "object",

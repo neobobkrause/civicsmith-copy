@@ -12,9 +12,16 @@ import { designMock, journeyPairs, JOURNEY_29, JOURNEY_29_ORDER } from "../../..
 import { journey29Live, JOURNEY_29_STEPS } from "../../../src/journey-check/investigation.mjs";
 import { sweepScreens } from "../../../src/journey-check/screens.mjs";
 import { browser } from "../../../src/journey-check/run.mjs";
+/** @import { DesignMock, StepsMock } from "../../../src/journey-check/design.mjs" */
 
 const COMMIT = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-let B, dir, mock, shot;
+let B;
+/** @type {string} */
+let dir;
+/** @type {DesignMock} */
+let mock;
+/** @type {string} */
+let shot;
 before(async () => {
   B = await browser(); dir = mkdtempSync(join(tmpdir(), "jc-j29-"));
   mock = await designMock(B, { dir: join(dir, "design"), commit: COMMIT });
@@ -28,6 +35,7 @@ test("R13, R18: a pair is made for each of journey 29's 18 steps, in the design 
   assert.equal(steps.length, 18, `${steps.length} steps`);
   assert.deepEqual(steps.map((x) => [x.s, x.v, x.act]), JOURNEY_29_ORDER.map((x) => [x.s, x.v, x.act]), "R18's order is the design's");
   const walk = new Walk({ out: join(dir, "a"), arm: "local" });
+  /** @type {number[]} */
   const seen = [];
   const files = await journeyPairs(walk, B, mock, { out: walk.out, liveOf: (st, k) => { seen.push(k); return shot; } });
   assert.deepEqual(walk.failures, []);
@@ -42,17 +50,18 @@ test("R13, R18 control: a step with no LIVE screenshot fails by its number: a mi
   const steps = await mock.allSteps(JOURNEY_29);
   assert.equal(files.length, steps.length - 1);
   assert.deepEqual(walk.failures.map((f) => f.kind), [FAIL.DESIGN]);
-  assert.match(walk.failures[0].detail, new RegExp(`^journey 29 step 4 \\(${steps[3].s}.*\\): no LIVE screenshot of it, so no pair$`));
+  assert.match((walk.failures[0] ?? assert.fail("no failure")).detail, new RegExp(`^journey 29 step 4 \\(${(steps[3] ?? assert.fail("no fourth step")).s}.*\\): no LIVE screenshot of it, so no pair$`));
 });
 
 test("R18 control: a step the design's file does not hold fails by its number", { timeout: 300000 }, async () => {
   const walk = new Walk({ out: join(dir, "c"), arm: "local" });
   const real = await mock.allSteps(JOURNEY_29);
   /* the file without its seventh step (projects, empty, promote) */
+  /** @type {StepsMock} */
   const fake = { commit: mock.commit, allSteps: async () => real.filter((_, i) => i !== 6), drawStepAt: (j, k, w) => mock.drawStepAt(j, k, w) };
   await journeyPairs(walk, B, fake, { out: walk.out, liveOf: () => shot });
   assert.ok(walk.failures.length >= 1 && walk.failures.every((f) => f.kind === FAIL.DESIGN));
-  assert.match(walk.failures[0].detail, /^journey 29 step 7 \(projects, empty, promote\): the design's file holds no such step there$/);
+  assert.match((walk.failures[0] ?? assert.fail("no failure")).detail, /^journey 29 step 7 \(projects, empty, promote\): the design's file holds no such step there$/);
 });
 
 test("R18 (K3747): where the assistant does not work, a step the design marks for it is reported as not walked, never failed; control: reported nowhere else", { timeout: 300000 }, async () => {

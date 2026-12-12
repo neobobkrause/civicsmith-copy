@@ -1,6 +1,6 @@
 /* journey-check R6: each working screen beside the design mock's drawing of it, at 1280 and 390 px, and the limits a live
-   page fails on. The mock is `layouts.html` as committed at the interface's `ASSETS_COMMIT` (read from git, so the
-   working copy never moves it), drawn through its own walker (`CS_WALK`) in screen mode with the assistant off: `phone`
+   page fails on. The mock is `layouts.html` as the checkout being walked holds it, at the build's own commit
+   (ARCH's decision "The design mock the walk compares against"), drawn through its own walker (`CS_WALK`) in screen mode with the assistant off: `phone`
    at 390, `desktop` at 1280. Each pair is one image, LIVE on the left and DESIGN on the right, as WALK-084 #2 made them,
    in the arm's `pairs/` directory; the report lists them for BOB, who records the comparison before a release is called
    ready. */
@@ -10,28 +10,67 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FAIL } from "./walker.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Walk } from "./walker.mjs" */
+
+/**
+ * A limit a live page breaks: its kind (one of `LIMIT`, or of `checks.mjs`' `DEC340`) and what was measured.
+ * @typedef {Object} Limit
+ * @property {string} kind
+ * @property {string} detail
+ */
+/**
+ * Where a step of a design journey stands: its screen, the screen's state and the act it makes (`null` where none).
+ * @typedef {Object} StepPlace
+ * @property {string} s the screen
+ * @property {string | null} v the screen's state
+ * @property {string | null} act the act
+ */
+/**
+ * A step of a design journey as the design's file holds it: where it stands, and whether it is drawn only with the
+ * assistant ("ai") or only without it ("noai"), or either (`null`).
+ * @typedef {Object} DesignStep
+ * @property {string} s the screen
+ * @property {string | null} v the screen's state
+ * @property {string | null} act the act
+ * @property {string | null} only "ai", "noai" or null
+ */
+/**
+ * A drawing of a screen in one of the mock's own states, or why the mock has none.
+ * @typedef {{png: Buffer, label: string, why?: undefined} | {why: string, png?: undefined, label?: undefined}} StateDrawing
+ */
+/**
+ * The design mock, opened: its commit, and its drawings as PNG bytes.
+ * @typedef {Object} DesignMock
+ * @property {string} commit the commit of `layouts.html` drawn
+ * @property {(id: string, width: number) => Promise<Buffer | null>} draw screen `id` at `width`; null where the mock draws no such screen
+ * @property {(id: string, control: string, option: string, width: number) => Promise<StateDrawing>} drawState screen `id` with control `control` set to the option matching `option`
+ * @property {(journey: number) => Promise<DesignStep[]>} allSteps every step of design journey `journey`, in its order
+ * @property {(journey: number, k: number, width: number) => Promise<Buffer | null>} drawStepAt step `k` of journey `journey` at `width`; null where the file has no such step
+ * @property {() => Promise<void>} close
+ */
+/**
+ * What `journeyPairs` reads of the design mock: its commit, a journey's steps and a step's drawing.
+ * @typedef {Object} StepsMock
+ * @property {string} commit the commit of `layouts.html` drawn
+ * @property {(journey: number) => Promise<DesignStep[]>} allSteps every step of design journey `journey`, in its order
+ * @property {(journey: number, k: number, width: number) => Promise<Buffer | null>} drawStepAt step `k` of journey `journey` at `width`; null where the file has no such step
+ */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const MOCK_PATH = "docs/development/ux-substrate/layouts.html";
-/* interface-assets' own file, read as data (journey-check imports no module) */
-export const ASSETS_FILE = join(ROOT, "bio-plane", "src", "interface-assets", "index.mjs");
+/** @type {readonly [1280, 390]} */
 export const WIDTHS = Object.freeze([1280, 390]);
 export const PHONE = 390;
-const HEIGHT = { 1280: 900, 390: 844 };
-export const viewportOf = (width) => ({ width, height: HEIGHT[width] || 900 });
+const HEIGHT = new Map([[1280, 900], [390, 844]]);
+/** @param {number} width @returns {{width: number, height: number}} */
+export const viewportOf = (width) => ({ width, height: HEIGHT.get(width) || 900 });
 
 export const LIMIT = Object.freeze({ WIDER: "wider", TABS: "tabs", BAND: "band", CLASS: "class", WORDS: "words" });
-
-/* The commit the interface's assets are built from. */
-export function assetsCommit(file = ASSETS_FILE) {
-  const m = /export const ASSETS_COMMIT = "([0-9a-f]{7,40})"/.exec(readFileSync(file, "utf8"));
-  if (!m) throw new Error(`no ASSETS_COMMIT in ${file}`);
-  return m[1];
-}
 
 /* What a person must never read on a screen (R6; WALK-084 #2's C8): a slug, a language tag, a record id, a refusal code.
    `slugs` are the instance's own short names, matched as words. */
 const SLUG = /\b(?:[a-z]+[0-9][a-z0-9]*|[0-9]+[a-z][a-z0-9]*|[a-z0-9]+)(?:-[a-z0-9]+)+\b/g;
+/** @type {readonly (readonly [string, RegExp])[]} */
 const WORDS = [
   ["a record id", /\b[A-Z]{2,6}-\d{4}-(?:\d{4,}|[a-z0-9]{16})\b/g],
   ["a refusal code", /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g],
@@ -41,18 +80,24 @@ const WORDS = [
 /* English compounds of three parts that a screen's words may use: words, not slugs */
 export const COMPOUNDS = Object.freeze(["step-by-step", "side-by-side", "up-to-date", "out-of-date", "day-to-day", "face-to-face",
   "end-to-end", "one-on-one", "word-for-word", "hand-in-hand", "mother-in-law", "father-in-law"]);
+/** @param {string} s @returns {string} */
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /* The developer words in `text`: `[{what, word}]`, each word once. A hyphenated lowercase word is a slug when it holds a
    letter and a digit, or three or more parts; English compounds of two parts ("sign-in"), those of `COMPOUNDS` and dates
    are words. */
+/** @param {string} text @param {{slugs?: readonly string[]}} [options] @returns {{what: string, word: string}[]} */
 export function developerWords(text, { slugs = [] } = {}) {
   const t = String(text);
-  const found = new Map();
+  /** @type {Map<string, {what: string, word: string}>} */
+  const found = new Map([]);
+  /** @param {string} what @param {string} word */
   const add = (what, word) => { if (!found.has(word)) found.set(word, { what, word }); };
   /* a word inside an address (a host, a path, an e-mail) is the address, shown as one */
+  /** @param {RegExpExecArray} m */
   const inAddress = (m) => /[\w-][./@:]$|[/@]$/.test(t.slice(Math.max(0, m.index - 2), m.index)) || /^[./@:][\w-]/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 2));
   for (const [what, re] of WORDS) for (const m of t.matchAll(re)) if (!inAddress(m)) add(what, m[0]);
+  /** @param {RegExpExecArray} m */
   const within = (m) => [...found.values()].some((f) => f.word.includes(m[0]));
   for (const m of t.matchAll(SLUG))
     if (/[a-z]/.test(m[0]) && (/\d/.test(m[0]) || (m[0].split("-").length >= 3 && !COMPOUNDS.includes(m[0]))) && !inAddress(m) && !within(m)) add("a slug", m[0]);
@@ -61,6 +106,7 @@ export function developerWords(text, { slugs = [] } = {}) {
 }
 
 /* The limits page `page` breaks, measured as it stands at viewport width `width`: `[{kind, detail}]`. */
+/** @param page the Playwright page @param {{width: number, slugs?: readonly string[]}} options @returns {Promise<Limit[]>} */
 export async function pageLimits(page, { width, slugs = [] }) {
   const m = await page.evaluate((phone) => {
     const vw = window.innerWidth, vh = window.innerHeight;
@@ -89,9 +135,11 @@ export async function pageLimits(page, { width, slugs = [] }) {
       if (!defined.has(c) && !undefinedClasses.has(c)) undefinedClasses.set(c, e.tagName.toLowerCase());
     return { vw, wide, tabs, bandW, undefinedClasses: [...undefinedClasses], text: document.body ? document.body.innerText : "" };
   }, width <= PHONE);
+  /** @type {Limit[]} */
   const out = [];
   if (m.wide > m.vw + 1) out.push({ kind: LIMIT.WIDER, detail: `the page is ${m.wide}px wide in a ${m.vw}px viewport` });
   if (m.tabs) {
+    /** @param {number | null} y */
     const at = (y) => y !== null && Math.abs(y - m.tabs.vh) <= 1;
     if (m.tabs.top === null) out.push({ kind: LIMIT.TABS, detail: `no tabs are drawn at ${width}px` });
     else if (!at(m.tabs.top) || !at(m.tabs.end))
@@ -103,24 +151,40 @@ export async function pageLimits(page, { width, slugs = [] }) {
   return out;
 }
 
-/* The design mock: `layouts.html` at `commit`, written into `dir` and opened in its own browser context. `draw(id, width)`
+/* The commit of the checkout being walked: the one its design mock is drawn at. */
+/** @param {string} [root] the checkout @returns {string} */
+export function checkoutCommit(root = ROOT) {
+  return execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+}
+
+/* The design mock: the checkout's `layouts.html`, copied into `dir` under its commit's name and opened in its own browser context. `draw(id, width)`
    answers its drawing of screen `id` as PNG bytes, or `null` when the mock draws no such screen; drawings are kept. */
-export async function designMock(b, { dir, commit = assetsCommit(), root = ROOT } = {}) {
+/**
+ * @param b the Playwright browser
+ * @param {Object} [options]
+ * @param [options.dir] the directory the mock is written into; a call without it throws
+ * @param {string} [options.root] the checkout whose `layouts.html` is drawn
+ * @param {string} [options.commit] the commit that checkout is at, named in the report; read from the checkout by default
+ * @returns {Promise<DesignMock>}
+ */
+export async function designMock(b, { dir, root = ROOT, commit = checkoutCommit(root) } = {}) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `layouts-${commit}.html`);
-  writeFileSync(file, execFileSync("git", ["-C", root, "show", `${commit}:${MOCK_PATH}`], { maxBuffer: 64 << 20 }));
+  writeFileSync(file, readFileSync(join(root, MOCK_PATH)));
   const ctx = await b.newContext({ viewport: { width: 1600, height: 1200 } });
   /* the mock's own file only: its web fonts are not fetched */
   await ctx.route("**/*", (r) => (r.request().url().startsWith("file:") ? r.continue() : r.abort("blockedbyclient")));
   const page = await ctx.newPage();
   await page.goto(pathToFileURL(file).href);
   await page.waitForFunction(() => !!window.CS_WALK, null, { timeout: 15000 });
-  const kept = new Map();
+  /** @type {Map<string, Buffer | null>} */
+  const kept = new Map([]);
   return {
     commit,
     async draw(id, width) {
       const key = `${id}@${width}`;
-      if (kept.has(key)) return kept.get(key);
+      const had = kept.get(key);
+      if (had !== undefined) return had;
       const ok = await page.evaluate(([id, dev]) => {
         if (!REG.some((r) => r.id === id)) return false;
         const W = window.CS_WALK; Object.assign(W.st, { mode: "screen", id, ai: false, dev, step: 0 }); W.draw();
@@ -195,14 +259,25 @@ export async function designMock(b, { dir, commit = assetsCommit(), root = ROOT 
    K3747) a step the design marks for the assistant is reported in `walk.notes` as not walked, never failed. Answers the pairs
    written. */
 export const JOURNEY_29 = 29;
-export const JOURNEY_29_ORDER = Object.freeze([
+/** @type {readonly (readonly [string, string | null, string | null])[]} */
+const JOURNEY_29_ROWS = [
   ["install", "start", "bootstrap"], ["install", "done", null], ["setup", null, "claim"], ["setup", null, "groupkeyset"],
   ["home", "newgroup", null], ["security", "ordinary", null], ["projects", "empty", "promote"], ["project", "empty", "promote"],
   ["question", "new", "airunopen"], ["question", "running", null], ["question", "ended", "airunopen"], ["question", "new", "search"],
   ["capture", "question", "acquire"], ["document", "held", "release"], ["document", null, "cite"],
-  ["question", "proposal", "versionaccept"], ["question", null, "conclude"], ["question", "concluded", null]].map(([s, v, act]) => Object.freeze({ s, v, act })));
+  ["question", "proposal", "versionaccept"], ["question", null, "conclude"], ["question", "concluded", null]];
+export const JOURNEY_29_ORDER = Object.freeze(JOURNEY_29_ROWS.map(([s, v, act]) => Object.freeze({ s, v, act })));
+/** @param {number} journey @param {number} k @param {StepPlace} st @returns {string} */
 export const stepName = (journey, k, st) => localize("journey-check.design.journey_journey_step_v1_s", "journey {journey} step {v1} ({s}{v2}{v3})", { journey: String(journey), v1: String(k + 1), s: String(st.s), v2: String(st.v ? ", " + st.v : ""), v3: String(st.act ? ", " + st.act : "") });
+/**
+ * @param {Walk} walk
+ * @param b the Playwright browser
+ * @param {StepsMock} mock
+ * @param {{out: string, liveOf: (step: DesignStep, k: number) => string | null, journey?: number, width?: number, notWalked?: boolean, order?: readonly StepPlace[]}} options
+ * @returns {Promise<string[]>}
+ */
 export async function journeyPairs(walk, b, mock, { out, liveOf, journey = JOURNEY_29, width = 1280, notWalked = false, order = JOURNEY_29_ORDER }) {
+  /** @type {string[]} */
   const written = [];
   const steps = await mock.allSteps(journey);
   if (journey === JOURNEY_29) for (const [k, want] of order.entries()) {
@@ -224,11 +299,13 @@ export async function journeyPairs(walk, b, mock, { out, liveOf, journey = JOURN
 
 
 /* One image of `live` beside `design` (PNG bytes), LIVE on the left and DESIGN on the right, written to `file`. */
+/** @param b the Playwright browser @param {Buffer} live @param {Buffer} design @param {string} file @param {{title?: string}} [options] @returns {Promise<string>} */
 export async function pair(b, live, design, file, { title = "" } = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const ctx = await b.newContext({ viewport: { width: 800, height: 600 } });
   try {
     const page = await ctx.newPage();
+    /** @param {Buffer} png */
     const img = (png) => `data:image/png;base64,${png.toString("base64")}`;
     await page.setContent(`<!doctype html><html><body style="margin:0;font:14px sans-serif;background:#fff">
 <div id="pair" style="display:flex;width:max-content;gap:24px;padding:16px;align-items:flex-start">

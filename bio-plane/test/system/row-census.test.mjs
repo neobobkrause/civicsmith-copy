@@ -271,15 +271,21 @@ import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { censusRows, censusOf, lineOf, isScript } from "./row-census.mjs";
 import { ROW_CENSUS, CATALOG_VERSION } from "../../src/gate.mjs";
+/** @import { RowCensus } from "../../src/gate.mjs" */
+/** @import { CensusRow, Census } from "./row-census.mjs" */
 const LEGACY_DIR = new URL("../", import.meta.url);   /* moved to test/system/ (K612): its relative reads resolve from bio-plane/test/ */
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
-const FIXTURE = (v) => fileURLToPath(new URL(`./fixtures/row-census-${v}.jsonl`, LEGACY_DIR));
+const FIXTURE = (/** @type {string} */ v) => fileURLToPath(new URL(`./fixtures/row-census-${v}.jsonl`, LEGACY_DIR));
 
 /* THE OPEN TRANCHE'S ROWS AWAITING STAMP, each as its job record names it. `after` is the version they were changed
    after; a declaration for an older version is stamped since and is listed to be retired, never applied. `departed`
    carries the line as the stamp read it (so the stamp's census can be rebuilt); `arrived` names the row by check and
    code (its line is the tree's). */
+/** @typedef {{ after: string, kind: "arrived", by: string, record: string, check: string, code: string, named?: string }} ArrivedRow */
+/** @typedef {{ after: string, kind: "departed" | "changed", by: string, record: string, line: [string, string, string | null, string | null], named?: string }} MovedRow */
+/** @typedef {ArrivedRow | MovedRow} AwaitingRow a row awaiting stamp, as its job record names it */
+/** @type {AwaitingRow[]} */
 const AWAITING_STAMP = [
   /* RE-ANCHORED 2026-10-19 (PROMOTION #51, CR-5): over 1.80.0, the stamp's own lines (`fixtures/row-census-1.80.0.jsonl`).
      The rows added or changed after 1.79.0 are stamped in 1.80.0. None is open (see the header). */
@@ -291,26 +297,35 @@ const AWAITING_STAMP = [
    LEGACY-TESTS #15 (T17, 2026-09-30): the queue split's (1.46.0's declaration) is stamped in 1.47.0 (PROMOTION #18) and
    retired; no T17 job names a composition change. LEGACY-TESTS #19 (T21, 2026-10-01): intent's registration changed its
    ids after the 1.51.0 stamp (INTENT #9, no row), declared for T22. */
+/** @type {{ after: string, record: string, needle: string, what: string, by: string }[]} */
 const COMPOSITIONS_AWAITING = [
   /* PROMOTION #51 (T51, CR-5, 2026-10-19): re-anchored at 1.80.0; no job record names a composition change, and none is
      open. */
 ];
 /* The plane's suite shape: every arm printed PASS or FAIL with its reason, the tally last, the exit its verdict. */
 let pass = 0, fail = 0;
+/** @param {string} label @param {() => void} fn */
 const test = (label, fn) => {
   try { fn(); pass++; console.log(`  PASS  ${label}`); }
-  catch (e) { fail++; console.log(`  FAIL  ${label}\n         ${String(e && e.message || e).split("\n").join("\n         ")}`); }
+  catch (e) { fail++; console.log(`  FAIL  ${label}\n         ${String(e instanceof Error ? e.message || e : e).split("\n").join("\n         ")}`); }
 };
+/** @param {string} check @param {string} code */
 const keyOf = (check, code) => `${check} ${code}`;
-const keyOfLine = (l) => { const [check, code] = JSON.parse(l); return keyOf(check, code); };
+const keyOfLine = (/** @type {string | undefined} */ l) => { const [check, code] = JSON.parse(l); return keyOf(check, code); };
 
-/** The comparison, as a function so the negative control drives the SAME code: `lines` are the tree's census lines. */
+/** @typedef {Readonly<{ pin?: Readonly<RowCensus>, awaiting?: AwaitingRow[], stamped?: string[] | null }>} CompareOptions */
+/** The comparison, as a function so the negative control drives the SAME code: `lines` are the tree's census lines.
+ * @param {string[]} lines
+ * @param {CompareOptions} [options] */
 function compare(lines, { pin = ROW_CENSUS, awaiting = AWAITING_STAMP, stamped = null } = {}) {
   const live = awaiting.filter((a) => a.after === pin.version);
   const byKey = new Map(lines.map((l) => [keyOfLine(l), l]));
-  const listed = [], problems = [];
+  /** @type {string[]} */
+  const listed = [];
+  /** @type {string[]} */
+  const problems = [];
   const rebuilt = [...lines];   /* a multiset: two row objects with one line (C-41.x, held twice) are two lines */
-  const drop = (l) => { const i = rebuilt.indexOf(l); if (i >= 0) rebuilt.splice(i, 1); };
+  const drop = (/** @type {string} */ l) => { const i = rebuilt.indexOf(l); if (i >= 0) rebuilt.splice(i, 1); };
   for (const a of live) {
     if (a.kind === "arrived") {
       const l = byKey.get(keyOf(a.check, a.code));
@@ -328,10 +343,16 @@ function compare(lines, { pin = ROW_CENSUS, awaiting = AWAITING_STAMP, stamped =
   }
   const c = censusOf(rebuilt.map((l) => { const [check, code, where, translation] = JSON.parse(l); return { check, code, where, translation }; }));
   const held = c.rows === pin.rows && c.digest === pin.digest;
+  /** @type {string[]} */
   const named = [];
   if (!held && stamped) {
     const S = new Map(stamped.map((l) => [keyOfLine(l), l])), R = new Map(c.lines.map((l) => [keyOfLine(l), l]));
-    const plural = (m) => { const n = new Map(); for (const k of m) n.set(k, (n.get(k) || 0) + 1); return n; };
+    /** @param {string[]} m @returns {Map<string, number>} */
+    const plural = (m) => {
+      /** @type {Map<string, number>} */
+      const n = new Map([]);
+      for (const k of m) n.set(k, (n.get(k) || 0) + 1); return n;
+    };
     const sCount = plural(stamped.map(keyOfLine)), rCount = plural(c.lines.map(keyOfLine));
     for (const [k, l] of R) if (!S.has(k)) named.push(`arrived with no record: ${k}`);
       else if (S.get(k) !== l && !stamped.includes(l)) named.push(`changed with no record: ${k}`);
@@ -370,8 +391,10 @@ test("R50 (T48): the census lists journey-check/journey.mjs among the scripts an
     `${JOURNEY} was imported`);
 });
 const ctlTree = mkdtempSync(join(tmpdir(), "row-census-journey-"));
+/** @type {(Partial<Census> & { error?: unknown }) | null} the census over the control tree, or what it threw */
 let ctlRun = null;
 try {
+  /** @param {string} f @param {string} text */
   const put = (f, text) => { mkdirSync(dirname(join(ctlTree, f)), { recursive: true }); writeFileSync(join(ctlTree, f), text); };
   put("build/modules.json", JSON.stringify({ modules: [{ id: "journey-check", paths: ["bio-plane/src/journey-check/"] },
                                                        { id: "control", paths: ["bio-plane/src/control/"] }] }));
@@ -393,7 +416,8 @@ test("R50: one row object in two tables, or one table under two exports, counts 
   /* RETIRED 2026-09-30 (LEGACY-TESTS #12, T14; K408 (4), K458): the assertion that C-96.1 is held twice. The catalogue's
      copy left (LEGACY-CHECKS #8) and 1.44.0 counts membership's row once. What stays is the reader's own half: nothing
      is doubled by the reader, every repeated (check, code) being two DISTINCT row objects in two tables. */
-  const where = new Map();
+  /** @type {Map<string, string[]>} */
+  const where = new Map([]);
   for (const r of tree.rows) where.set(keyOf(r.check, r.code), [...(where.get(keyOf(r.check, r.code)) || []), `${r.file}#${r.table}`]);
   for (const [k, homes] of where) if (homes.length > 1) assert.equal(new Set(homes).size, homes.length, `${k} read twice from one table: ${homes}`);
   assert.equal(now.lines.filter((l) => l.startsWith('["C-96.1",')).length, 1, "C-96.1 is held once, membership's");
@@ -404,7 +428,7 @@ test("R50: one row object in two tables, or one table under two exports, counts 
    pinned (C-96.1 held twice, T13) is gone with the catalogue's copy, and the sort's third key closes the class. */
 test("R50: the digest does not depend on the order rows are read — the sort's third key is the line itself", () => {
   assert.equal(censusOf([...tree.rows].reverse()).digest, now.digest);
-  const shuffled = tree.rows.map((r, i) => [((i * 7919) % 104729), r]).sort((x, y) => x[0] - y[0]).map(([, r]) => r);
+  const shuffled = tree.rows.map(/** @returns {[number, CensusRow]} */ (r, i) => [((i * 7919) % 104729), r]).sort((x, y) => x[0] - y[0]).map(([, r]) => r);
   assert.equal(censusOf(shuffled).digest, now.digest);
   /* The third key does work: two lines sharing check and code sort by the line in either read order. */
   const a = { check: "C-1.1", code: "X", where: "a", translation: "t" }, b = { ...a, where: "b" };
@@ -429,6 +453,7 @@ const AWAITING = /awaiting stamp|for promotion's stamp/i;
 /* LEGACY-TESTS #19 (T21, 2026-10-01): a record may also list its rows under one line naming them `awaiting stamp`
    (FILINGS #9: "**Rows, each `awaiting stamp` (T22):**", then one bullet per kind of change). A line naming the row
    counts when it, or an earlier line of its paragraph (the lines up to a blank one), names `awaiting stamp`. */
+/** @param {string} text @param {string} needle */
 const namesAwaiting = (text, needle) => {
   let para = false;
   for (const l of text.split("\n")) {
@@ -482,6 +507,7 @@ test("R50 NEGATIVE CONTROL: a row added without a re-pin fails, naming it; so do
   /* The control's own stamp, made from the tree's lines (K884): the arm drives the SAME `compare` at every stamp, with
      or without that stamp's snapshot, and first proves its stamp holds so a red below is the arm and not the stamp. */
   const own = censusOf(now.lines.map((l) => { const [check, code, where, translation] = JSON.parse(l); return { check, code, where, translation }; }));
+  /** @type {CompareOptions} */
   const ctl = { pin: { version: "control", rows: own.rows, digest: own.digest }, stamped: own.lines, awaiting: [] };
   assert.equal(compare(now.lines, ctl).held, true, "the control's own stamp does not hold over the lines it was made from");
   // fixtures-generic: CONTROL_ARRIVAL (a row made up on purpose for the negative control; no module gives it)
