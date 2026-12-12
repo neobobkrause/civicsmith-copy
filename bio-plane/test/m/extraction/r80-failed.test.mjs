@@ -58,6 +58,7 @@ const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.o
 
 test("R80 R45 (C5b): a home promoted with a reading that failed for want of the whole is read by `readHeld` once the whole is held; `op=reading` then answers found with units", async () => {
   const { w, evidence, bytes, d, made } = await promotedFailed();
+  assert.ok(made.reading, "the read answers a reading");
   assert.equal(made.reading.found, false, "the real chain failed the reading: the whole was not held");
   const before = answered(w, d);
   assert.equal(before.found, true, "the walker's state: a reading is held");
@@ -114,6 +115,7 @@ test("R80 R45 (control): a failed reading made from the whole bytes is not read 
   /* the whole was held when the reading was made, and the reader found nothing */
   for (const parts of [null, PARTS]) {
     const { w, evidence, bytes, d, made } = await promotedFailed({ parts, holdFirst: true });
+    assert.ok(made.reading, "the read answers a reading");
     assert.equal(made.reading.found, false);
     await evidence.put(`bio/captures/${d}`, bytes);
     const stored = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;

@@ -3,7 +3,7 @@
    the passages a use cites), the extent filter, the order and bound, sight, and the refusals. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, MEMBER, MACHINE, OUTSIDER } from "./fixture.mjs";
+import { world, sha, answered, MEMBER, MACHINE, OUTSIDER } from "./fixture.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 import { eventsOps } from "../../../src/events/index.mjs";
 
@@ -23,7 +23,7 @@ test("R49 recordedBy answers {ok, module, capture_sha, items, truncated}, one it
   const s = paged(w, "decision");
   const director = w.entity("Dana Director"), college = w.entity("Harbor College", "institution");
   /* a dated fact by a member, and an event attested by it (dated-fact form) and by a page (extent form), by bob */
-  const fact = w.ev.recordDatedFact({ captureSha: s, extent: page(0), kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }).dated_fact;
+  const fact = answered(w.ev.recordDatedFact({ captureSha: s, extent: page(0), kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER })).dated_fact;
   const ev = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: fact.dated_fact_id }], by: BOB }).event_id;
   w.ev.attest({ eventId: ev, attestation: { captureSha: s, extent: page(1) }, by: MEMBER });
   w.ev.attest({ eventId: ev, attestation: { testimony: "I was there" }, by: MEMBER });
@@ -43,7 +43,7 @@ test("R49 recordedBy answers {ok, module, capture_sha, items, truncated}, one it
   const report = w.capture("report", { contentType: "staff_report", facts: { date: "2026-04-01" } });
   await new Promise((r) => setTimeout(r, 0));
 
-  let before = w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n + w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n;
+  let before = Number(w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n) + Number(w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n);
   const r = w.ev.recordedBy({ captureSha: s, viewer: MEMBER });
   assert.deepEqual(Object.keys(r).sort(), ["capture_sha", "items", "module", "ok", "truncated"]);
   assert.deepEqual([r.ok, r.module, r.capture_sha, r.truncated], [true, "events", s, false]);
@@ -78,12 +78,12 @@ test("R49 recordedBy answers {ok, module, capture_sha, items, truncated}, one it
     attestations: [{ captureSha: s, extent: page(0) }], by: MEMBER }).event_id;
   const t = w.ev.recordedBy({ captureSha: s, viewer: MEMBER }).items.filter((i) => i.record === twice);
   assert.deepEqual(t.map((i) => i.field).sort(), ["conditions", "extent", "outcome", "scope"]);
-  before = w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n + w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n;
+  before = Number(w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n) + Number(w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n);
   /* the machine's row names class:daemon */
   const m = w.ev.recordedBy({ captureSha: report, viewer: MEMBER }).items;
   assert.deepEqual(m.map((i) => [i.kind, i.by, i.extent]), [["dated_fact", MACHINE, { kind: "document" }]]);
   /* it writes nothing, and is no arm of R36 */
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n + w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n, before);
+  assert.equal(Number(w.rows(`SELECT COUNT(*) AS n FROM dated_facts`)[0].n) + Number(w.rows(`SELECT COUNT(*) AS n FROM event_attestations`)[0].n), before);
   assert.equal(eventsOps(w.ev, new URL("https://plane.test/op"), {}).recordedby, undefined);
 });
 
@@ -92,7 +92,7 @@ test("R49 each item's extent is content's canonical form parsed back to an objec
   const s = paged(w, "order", 3);
   const facts = [];
   for (const [ext, kind] of [[page(2), "signed"], [doc, "issued"], [rect(1, [10, 10, 0, 0]), "adopted"], [page(1), "effective"], [page(1), "received"]])
-    facts.push(w.ev.recordDatedFact({ captureSha: s, extent: ext, kind, value: "2026-01-01", method: "m", by: MEMBER }).dated_fact.dated_fact_id);
+    facts.push(answered(w.ev.recordDatedFact({ captureSha: s, extent: ext, kind, value: "2026-01-01", method: "m", by: MEMBER })).dated_fact.dated_fact_id);
   /* a stored attestation whose extent names no part is read as document */
   const e = w.event({ value: null, capture: s }).event_id;
   w.st.sql.exec(`UPDATE event_attestations SET extent=NULL WHERE event_id=?`, e);
@@ -125,7 +125,7 @@ test("R49 each item's extent is content's canonical form parsed back to an objec
 test("R49 with an extent, only rows whose extent is the same, narrower or wider (content.extentRelation(extent, row's)) are items, relation that answer; disjoint ones are not; a merged-away event's rows answer the kept event", () => {
   const w = world();
   const s = paged(w, "filter", 3);
-  const at = (ext, kind) => w.ev.recordDatedFact({ captureSha: s, extent: ext, kind, value: "2026-01-01", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const at = (ext, kind) => answered(w.ev.recordDatedFact({ captureSha: s, extent: ext, kind, value: "2026-01-01", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   const whole = at(doc, "issued"), p1 = at(page(1), "signed"), box = at(rect(1, [0, 0, 50, 50]), "adopted"), p2 = at(page(2), "effective");
   const rel = (extent) => Object.fromEntries(w.ev.recordedBy({ captureSha: s, extent, viewer: MEMBER }).items.map((i) => [i.record, i.relation]));
   assert.deepEqual(rel(page(1)), { [whole]: "wider", [p1]: "same", [box]: "narrower" });

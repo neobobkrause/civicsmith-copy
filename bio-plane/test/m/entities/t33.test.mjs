@@ -292,7 +292,9 @@ test("R44 entityByIdentifier answers the one entity holding the scheme identifie
   assert.deepEqual([in21.entity_id, in21.kind, in21.label, in21.normal, in21.undetermined], [w.pat, "person", "Pat Quill", "P010", undefined]);
   const in25 = holding(at("2025-05-05"));
   assert.deepEqual([in25.entity_id, in25.undetermined, typeof keyOf(in25.why)], [w.lee, true, "string"], "no end is stated: undetermined, answered as such");
-  assert.match(reasonText(in25.why), /no end is stated/);
+  const why25 = in25.why;
+  assert.ok(why25 !== undefined, "undetermined says why");
+  assert.match(reasonText(why25), /no end is stated/);
   assert.equal(at("2019-05-05"), null, "out for both");
   const none = present(w.e.entityByIdentifier({ scheme: "ellery_person", id: "P010" }));
   assert.deepEqual([none.undetermined, ("candidates" in none ? none.candidates : undefined)], [true, [w.pat, w.lee].sort()], "two holders and no date: not settled here");

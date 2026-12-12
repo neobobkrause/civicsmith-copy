@@ -7,12 +7,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, LAYER } from "./fixture.mjs";
 import { checkContentExtent, CONTENT_EXTENT_CHECKS, TRANSCRIBE_CHECKS } from "../../../src/content/index.mjs";
-import * as textChain from "../../../src/textchain.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
-/** @import { Refusal } from "../../../src/content/extent-core.mjs" */
+/** @import { Refusal } from "../../../src/content/extent.mjs" */
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { ContentExtentKind } from "../../../src/textchain.mjs" */
+/** @import { FurtherContentExtentKinds } from "../../../src/textchain.mjs" */
 
 const DOC = "INFO-2026-0001-a";
 const OLD = /\b(plane|instance|copy|server)\b/i;
@@ -39,19 +38,16 @@ test("R1 (DEC-149, extent-core.mjs:281): the dom refusal's detail says nothing p
 
 test("R1 (DEC-149, extent-core.mjs:291): an unlanded kind's detail says what it covers cannot yet be evaluated, naming no plane; C-45.3 unchanged", () => {
   /* Every kind text-chain's algebra holds has landed (its R92), so the arm is reached with one unlanded kind put
-     beside them for this test and taken away after it. */
-  /** @type {{[kind: string]: ContentExtentKind}} */
-  const kinds = textChain.CONTENT_EXTENT_KINDS;
-  kinds["test-unlanded"] = { landed: false, human: "a kind under test" };
-  try {
-    const r = refused(checkContentExtent({ kind: "test-unlanded" }, { chain: [...LAYER], pageCount: null, container: {} }));
-    assert.deepEqual([r.code, r.check, r.translation], ["CONTENT_EXTENT_UNREADABLE", "C-45.3",
-      CONTENT_EXTENT_CHECKS.CONTENT_EXTENT_UNREADABLE.translation]);
-    assert.equal(r.detail, localize("content.extent-core.extent_kind_kind_human_is", "extent kind '{kind}' ({human}) is named in the grammar and what it covers cannot yet be evaluated, so it mints nothing. The pdf-page and document arms landed with REC-82 and the other three follow with REC-85", { kind: "test-unlanded", human: "a kind under test" }));
-    assert.doesNotMatch(said(r), OLD);
-  } finally {
-    delete kinds["test-unlanded"];
-  }
+     beside them for this question, through text-chain's `further` seam; its table is never written. */
+  /** @type {FurtherContentExtentKinds} */
+  const further = { "test-unlanded": { landed: false, human: "a kind under test" } };
+  const r = refused(checkContentExtent({ kind: "test-unlanded" }, { chain: [...LAYER], pageCount: null, container: {} }, further));
+  assert.deepEqual([r.code, r.check, r.translation], ["CONTENT_EXTENT_UNREADABLE", "C-45.3",
+    CONTENT_EXTENT_CHECKS.CONTENT_EXTENT_UNREADABLE.translation]);
+  assert.equal(r.detail, localize("content.extent-core.extent_kind_kind_human_is", "extent kind '{kind}' ({human}) is named in the grammar and what it covers cannot yet be evaluated, so it mints nothing. The pdf-page and document arms landed with REC-82 and the other three follow with REC-85", { kind: "test-unlanded", human: "a kind under test" }));
+  assert.doesNotMatch(said(r), OLD);
+  /* control: without the kind beside them, the same name is no kind at all */
+  assert.match(String(refused(checkContentExtent({ kind: "test-unlanded" }, { chain: [...LAYER], pageCount: null, container: {} })).detail), /is not one of/);
 });
 
 test("R21 (DEC-149, index.mjs:758): a row whose extent kind cannot be evaluated says so on its transcription axis, naming no plane", () => {

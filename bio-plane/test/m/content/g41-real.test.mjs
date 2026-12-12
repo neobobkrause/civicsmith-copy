@@ -9,8 +9,8 @@ import { fresh, bundle, bucket, doc, sha } from "../extraction/fixture.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Cell } from "../../../src/content/notice.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Cell } from "../../../src/content/index.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { FreshStore } from "../extraction/fixture.mjs" */
 
 /** What every answer of `cellsAt` holds: its cells, or null with a reason. @typedef {{readonly cells: readonly Cell[] | null}} CellsAtAnswer */
