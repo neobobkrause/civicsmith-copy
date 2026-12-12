@@ -14,12 +14,18 @@ import { candidateReads } from "../contradiction/fixtures.mjs";
 /** @import { CandidateServices, CandidatesRead, MemberId } from "../../../src/ratification/release.mjs" */
 /** @import { Ratification, RatificationHost } from "../../../src/ratification/index.mjs" */
 /** @import { SelectionMade, SelectionRefused } from "../../../src/retrieval/index.mjs" */
+/** @import { HeldPickerRow, HeldRow } from "../../../src/capture/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also retrieval's world's host, whose
+ *  storage (record-core's test storage) answers rows of record-core's `SqlValue`, bytes among them, where contradiction's
+ *  `ContradictionHost` and bias's `BiasStorage` (in this module's `RatificationHost`) state rows that hold no bytes. @param v */
 const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A held row of capture's `full` listing (its R77, R88), which the test asks for and requires: a `picker` row carries no
+ *  `age_days`. @param {HeldPickerRow | HeldRow} x @returns {HeldRow} */
+const fullRow = (x) => { if (!("age_days" in x)) return assert.fail(`not a full row: ${JSON.stringify(x)}`); return x; };
 /** What `candidatesFor` is asked, as this module asks it (R22's contested arm). @typedef {{on: {bundle: MemberId}, state: string,
  *  limit: number, viewer: string}} CandidatesAsk */
 /** A release's answer as the tests read it: its outcome and the members they assert on.
@@ -49,7 +55,8 @@ const SIDE = "CAND-SECRET-SIDE";
 /** @returns {TestWorld} */
 function setup() {
   const rw = retrievalWorld();
-  contradictionOf(rw.host).migrate();
+  const host = unstated(rw.host);
+  contradictionOf(host).migrate();
   /** @type {CandidateServices} */
   const contradiction = {
     candidatesFor: (a) => {
@@ -62,11 +69,11 @@ function setup() {
   let k = 0;
   /** @type {TestWorld} */
   const w = {
-    host: rw.host,
+    host,
     standing: new Map(),
     read: null,
     asked: [],
-    r: ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership, promotion: unstated(rw.promotion),
+    r: ratificationOf(host, { storage: rw.st, record: rw.record, membership: rw.membership, promotion: unstated(rw.promotion),
                                  retrieval: rw.retrieval, contradiction, publication: unstated({}) }),
     info: (id, { criticality = "supporting", files = FULL } = {}) => {
       const res = rw.promotion.promote({ bundleId: id, base: null, snapKey: `c${++k}`, author: WHO,
@@ -158,7 +165,7 @@ test("R34: capture's held list reads R22's own examination: a contested document
   captureOf(w.host).migrate();   /* as the plane's boot migrates it */
   const held = await captureOf(w.host).heldCaptures({ viewer: "class:admin" });
   assert.equal(held.ok, true, JSON.stringify(held).slice(0, 200));
-  const by = Object.fromEntries(held.held.map((x) => [x.bundle_id, x]));
+  const by = Object.fromEntries(held.held.map((x) => [x.bundle_id, fullRow(x)]));
   const elig = (/** @type {string} */ id) => ({ eligible: by[id].eligible, class: by[id].class, reason: by[id].reason });
   assert.deepEqual(elig("INFO-2026-0741"),
                    { eligible: false, class: "CONTESTED_IN_BATCH", reason: CLASS_REASONS.CONTESTED_IN_BATCH });

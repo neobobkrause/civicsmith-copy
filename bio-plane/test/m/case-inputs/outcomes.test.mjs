@@ -10,7 +10,8 @@ import { outcomesOf } from "../../../src/case-grammar/index.mjs";
 import { CARRIED_OUTCOME_CHECKS, OUTCOME_KINDS, CARRIED_TEXT_MAX, CARRY_REASON_MAX, fillWords }
   from "../../../src/case-inputs/index.mjs";
 /** @import { World } from "./fixture.mjs" */
-/** @import { CaseInputsRefusal, NoSuchCase, RefusalExtra, Withdrawal, CarryArgs, DocTextRow } from "../../../src/case-inputs/index.mjs" */
+/** @import { CaseInputsRefusal, NoSuchCase, RefusalExtra, Withdrawal, CarryArgs, DocTextRow, CarriedOutcomes } from "../../../src/case-inputs/index.mjs" */
+/** @import { ReviewDeadAnswer } from "../../../src/publication/index.mjs" */
 /** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
 
 /** A code of R9's six rows. @typedef {keyof typeof CARRIED_OUTCOME_CHECKS} CarriedCode */
@@ -50,6 +51,10 @@ function badField(r, field) {
 const prepareNext = (w, P, caseId, edition, statement = `It does not cover the later amendments, edition ${edition}.`) =>
   w.prepare(P, "alice", { caseId, edition, statement, outcomes: w.ci.pendingOutcomes(caseId) });
 
+/** R9: the case's list, to a member the door admits; the dead answer fails the test.
+ *  @param {CarriedOutcomes | ReviewDeadAnswer} r @returns {CarriedOutcomes} */
+const listedTo = (r) => ("outcomes" in r ? r : assert.fail(`not listed: ${JSON.stringify(r).slice(0, 300)}`));
+
 test("R9: the six refusals are rows of this module's table, C-136.3–C-136.8, each with a translation; the kinds are case-grammar R29's", () => {
   /** @type {CarriedCode[]} */
   const codes = ["MACHINE_CANNOT_CARRY_OUTCOME", "CARRY_NOT_A_PARTICIPANT", "BAD_CARRIED_OUTCOME", "NO_SUCH_CARRIED_OUTCOME",
@@ -72,14 +77,14 @@ test("R9: carryOutcome records one pending outcome of each kind by a joined part
     return r.outcome;
   });
   assert.equal(new Set(ids).size, 3);
-  const list = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("bo") });
+  const list = listedTo(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("bo") }));
   assert.deepEqual([list.ok, list.case], [true, caseId]);
   assert.deepEqual(list.outcomes.map((o) => [o.outcome, o.kind, o.text, o.cites, o.on, o.carried_by, o.carried_at, o.state]),
     ids.map((id, i) => [id, OUTCOME_KINDS[i], `${OUTCOME.text} ${i}`, [{ kind: "finding", ref: Q, ord: null }], OUTCOME.on,
                         i === 1 ? "bo" : "alice", `2026-09-28T01:00:00.00${i}Z`, "pending"]));
   /* the text is kept trimmed, as the member's statement */
   const t = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, text: "  Padded.  ", by: "alice" }));
-  assert.equal(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("bo") }).outcomes.find((o) => o.outcome === t.outcome).text, "Padded.");
+  assert.equal(listedTo(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("bo") })).outcomes.find((o) => o.outcome === t.outcome)?.text, "Padded.");
 });
 
 test("R9: carryOutcome's refusals, in order, each writing nothing: MACHINE_CANNOT_CARRY_OUTCOME; NO_SUCH_CASE, one answer for a case with no ratified edition and one whose project the member does not see; CARRY_NOT_A_PARTICIPANT; BAD_CARRIED_OUTCOME naming the field", () => {
@@ -134,8 +139,8 @@ test("R9: withdrawCarriedOutcome withdraws a pending outcome with the member's r
   assert.deepEqual(w.snapshot(), before);
   const ok = /** @type {Withdrawn} */ (w.ci.withdrawCarriedOutcome({ outcome: o, reason: "it was the wrong case", by: "bo" }));
   assert.deepEqual([ok.ok, ok.outcome, ok.withdrawn.reason, ok.withdrawn.by], [true, o, "it was the wrong case", "bo"]);
-  const listed = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes[0];
-  assert.deepEqual([listed.state, listed.withdrawal.reason, listed.withdrawal.by], ["withdrawn", "it was the wrong case", "bo"]);
+  const listed = listedTo(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") })).outcomes[0];
+  assert.deepEqual([listed?.state, listed?.withdrawal?.reason, listed?.withdrawal?.by], ["withdrawn", "it was the wrong case", "bo"]);
   const again = w.snapshot();
   refused(w.ci.withdrawCarriedOutcome({ outcome: o, reason: "again", by: "alice" }), "CARRIED_OUTCOME_SETTLED", { state: "withdrawn" });
   assert.deepEqual(w.snapshot(), again);
@@ -181,8 +186,8 @@ test("R9 (controls): a replaced preparation leaves an outcome pending, and carri
   assert.deepEqual(outcomesOf(w.fm(/** @type {DocTextRow} */ (w.docOf(caseId, 2)).text)).map((r) => r.outcome), [a], "the replaced preparation carries it again");
   assert.deepEqual(w.ci.pendingOutcomes(caseId).map((o) => o.outcome), [a]);
   w.ratify(again, P);
-  const listed = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes;
-  assert.deepEqual([listed[0].state, listed[0].edition], ["carried", 2]);
+  const listed = listedTo(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") })).outcomes;
+  assert.deepEqual([listed[0]?.state, listed[0]?.edition], ["carried", 2]);
   assert.deepEqual(w.ci.pendingOutcomes(caseId), [], "carried, not pending");
   refused(w.ci.withdrawCarriedOutcome({ outcome: a, reason: "too late", by: "alice" }), "CARRIED_OUTCOME_SETTLED",
           { state: "carried", edition: 2 });

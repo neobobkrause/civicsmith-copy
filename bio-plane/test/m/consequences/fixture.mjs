@@ -293,8 +293,9 @@ export function world({ passages = true, group = "test-group", superseded = null
   /* people's source↔person link names a source `sources` holds (its R9); sources is not this module's use, so a
      stand-in holds every `SRC-` id. */
   const sources = { rungOf: /** @param {{ source: Given }} args */ ({ source }) => (/^SRC-/.test(String(source)) ? REAL_RUNG.held : REAL_RUNG.unheld) };
-  const people = peopleOf(host, { record, membership, entities, provenance: prov, content, events: none, money, duties: none,
-                                  lines: none, sources });
+  /* Its stand-ins answer null and a partial sources, past the kinds people states: left unstated (ARCH). */
+  const people = peopleOf(host, { record, membership, entities, provenance: prov, content, events: unstated(none), money,
+                                  duties: unstated(none), lines: unstated(none), sources: unstated(sources) });
   if (typeof people.migrate === "function") people.migrate();
   calculations = calculationsOf(host, { record, membership, content, provenance: prov, money, entities, events: none,
     duties: none, people, now: () => clock.now, clock: () => Date.parse(clock.now) });

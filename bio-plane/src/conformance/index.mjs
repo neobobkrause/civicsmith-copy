@@ -86,7 +86,7 @@ import { CONFORMANCE_TABLES, migrateConformance } from "./schema.mjs";
 export { CONFORMANCE_CHECKS, CONFORMANCE_WORDS } from "./checks.mjs";
 export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleInfo } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleInfo, AllocatedId, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Content, ContentHost, ContentRowAnswer } from "../content/index.mjs" */
 /** @import { Inquiry, InquiryHost, ContradictionLink, ReadRefusal, StateHistory } from "../inquiry/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
@@ -376,6 +376,10 @@ const strs = (list) => list.map(str).filter((x) => x !== null);
 /** An object, not a list, read member by member: a caller's input, this module's own decoded text, or a value it was
  *  handed (R2). @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** The id `record-core.allocId` minted. This module mints only sequential prefixes (`CONF`, `INQ`, `CMP`, `CURE`), for
+ *  which record-core R76 never answers `MINT_EXHAUSTED`; were it to, the act throws and its transaction rolls back.
+ *  @param {AllocatedId | MintExhausted} a @returns {string} */
+const allocated = (a) => { if ("ok" in a) throw new Error(a.detail); return a.id; };
 /** @param {unknown} v @returns {string | null} */
 const text = (v) => (typeof v === "string" && v.trim() && v.length <= TEXT_MAX ? v.trim() : null);
 /** @param {unknown} v @returns {boolean} */
@@ -1005,9 +1009,9 @@ export class Conformance {
     try { r = this.publication.publishedEditionsOf({ finding: f.finding, version: f.version, project }); } catch { r = null; }
     const items = (r && r.ok !== false && Array.isArray(r.items) ? r.items : [])
       .filter((i) => i.project === project && (!f.case || i.case === f.case) && (f.edition == null || i.edition === f.edition));
-    if (!items.length) return null;
-    const pick = items.reduce((best, i) => (!best || i.case > best.case || (i.case === best.case && i.edition > best.edition)
-      ? i : best), null);
+    let pick = null;
+    for (const i of items) if (!pick || i.case > pick.case || (i.case === pick.case && i.edition > pick.edition)) pick = i;
+    if (!pick) return null;
     return { basis: "published", finding: f.finding, case: pick.case, edition: pick.edition,
              version_sha: pick.version_sha ?? null, role: pick.role ?? null, frozen: pick.strength ?? null };
   }
@@ -1206,7 +1210,7 @@ export class Conformance {
     const inputs = isObj(r.calculation) && Array.isArray(r.calculation.inputs) ? r.calculation.inputs : [];
     const sets = inputs.filter((i) => isObj(i) && i.kind === "set");
     const population = app && Array.isArray(app.population) && app.population.length ? app.population
-      : sets.length ? sets.map((i) => ({ input: i.name, set: i.set ?? null, sha: i.sha ?? null })) : null;
+      : sets.length ? sets.map((i) => ({ input: i.name, set: (i.kind === "set" ? i.set : null) ?? null, sha: i.sha ?? null })) : null;
     /* DEC-49 REGION is-measure-denominated */
     if (denominator == null || !population)
       return refusal("MEASURE_NO_DENOMINATOR", `${calc} states ${denominator == null ? "no denominator" : "no population"}: `
@@ -1489,7 +1493,7 @@ export class Conformance {
     /** @type {string | null} */
     let id = null;
     const out = this.record.transact(() => {
-      id = `${this.record.allocId("CONF", year).id}-determination`;
+      id = `${allocated(this.record.allocId("CONF", year))}-determination`;
       const theAct = { ...act.act, id: act.act.event };
       /** @type {QuestionWritten[]} */
       const qs = [];
@@ -1556,7 +1560,7 @@ export class Conformance {
   /** @param {string} question @param {unknown} determination @param {string | null} project @param {string | null} author
    *  @param {unknown} viewer @param {string} at @returns {PromoteAnswer} */
   #openInquiry(question, determination, project, author, viewer, at) {
-    const id = `${this.record.allocId("INQ", at.slice(0, 4)).id}-question`;
+    const id = `${allocated(this.record.allocId("INQ", at.slice(0, 4)))}-question`;
     const title = deriveInquiryTitle(question) ?? question.slice(0, 120);
     const md = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: ${q(title)}`,
       "current_state: open", "prior_state: null", `created: ${q(at)}`, `last_updated: ${q(at)}`, `project: ${project}`,
@@ -2159,7 +2163,7 @@ export class Conformance {
     /** @type {unknown} */
     let id = null;
     this.record.transact(() => {
-      id = this.record.allocId("CMP", at.slice(0, 4)).id;
+      id = allocated(this.record.allocId("CMP", at.slice(0, 4)));
       this.sql.exec(`INSERT INTO comparison_proposals (proposal_id, project_id, act, standards, rows, questions, proposer,
                        machine, at, bindings) VALUES (?,?,?,?,?,?,?,?,?,?)`,
                     id, pid, JSON.stringify(theAct), JSON.stringify(stds), JSON.stringify(rs), JSON.stringify(qs), who,
@@ -2403,7 +2407,7 @@ export class Conformance {
     /** @type {unknown} */
     let id = null;
     this.record.transact(() => {
-      id = this.record.allocId("CURE", at.slice(0, 4)).id;
+      id = allocated(this.record.allocId("CURE", at.slice(0, 4)));
       this.sql.exec(`INSERT INTO determination_cures (link_id, determination_id, standard_id, cure_id, reason, by, at)
                      VALUES (?,?,?,?,?,?,?)`, id, t.determination_id, sid, c.determination_id, why, str(author), at);
       return { ok: true };

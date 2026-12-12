@@ -65,23 +65,31 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
 
 /** @import { SqlHandle, RecordCore, MintExhausted, TableEntry } from "../record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal } from "../membership/index.mjs" */
-/** @import { Entities, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
+/** @import { Entities } from "../entities/index.mjs" */
 /** @import { FactAnswer } from "../promotion/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
 /** @import { WordVars } from "../setup-words/index.mjs" */
-/** @import { Publication } from "../publication/index.mjs" */
+/** @import { Publication, ReviewDeadAnswer } from "../publication/index.mjs" */
 /** @import { PublishSchedule } from "../publish-schedule/index.mjs" */
-/** @import { CaseAccount } from "../case-account/index.mjs" */
+/** @import { CaseAccount, Cite } from "../case-account/index.mjs" */
 /** @import { AckLink, AckRow } from "./document.mjs" */
 
 /* ---- the kinds this module's interface states (S4) ---- */
 
 /**
- * The storage of the host this module runs on, as it reads it: its SQL, stated as `entities`' `SqlHandle`, the narrower
- * of its providers' (record-core's `SqlHandle` also admits byte columns, which no table here holds), and the transaction
- * record-core runs.
- * @typedef {{readonly sql: EntitiesSql, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} CaseInputsStorage
+ * The rows the host's SQL answers, as the narrowest of this module's providers takes them (`publication`'s and
+ * `case-account`'s hosts reach `duties`', whose rows hold no byte column; no table here holds one).
+ * @typedef {{readonly [column: string]: string | number | bigint | null}} CaseInputsSqlRow
+ */
+/**
+ * The host's SQL, as this module and its providers read it.
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<CaseInputsSqlRow, undefined, undefined>, readonly databaseSize?: number}} CaseInputsSql
+ */
+/**
+ * The storage of the host this module runs on, as it reads it: its SQL, stated as its providers take it, and the
+ * transaction record-core runs.
+ * @typedef {{readonly sql: CaseInputsSql, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} CaseInputsStorage
  */
 /**
  * R16: the host (a Durable Object's `ctx`) the one instance is kept for, whose storage holds this module's tables.
@@ -178,7 +186,7 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
  * @typedef {{meeting: string, date: string, minutes: string, filed: string, same: boolean}} MinutesRow
  */
 /** R19: one row's lines. @typedef {KeyedLine & {left: KeyedLine, right: KeyedLine, comparison: KeyedLine}} MinutesLine */
-/** A case member at its pinned bytes. @typedef {{readonly bundle_id: string, readonly version_sha: string}} PinnedMember */
+/** A case member at its pinned bytes; `version_sha` null where `case-authoring` pins none. @typedef {{readonly bundle_id: string, readonly version_sha: string | null}} PinnedMember */
 /**
  * R8, R19: what a registered source is asked: the case, its members and the viewer.
  * @typedef {{case: unknown, members: readonly PinnedMember[], viewer: unknown}} SourceQuery
@@ -205,8 +213,10 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
  */
 /**
  * R9: one outcome carried, as recorded; `cites` is the list case-account R5 shaped, read back as stored.
- * @typedef {{outcome: string, kind: string, text: string, cites: unknown, on: string, carried_by: string, carried_at: string}} CarriedOutcome
+ * @typedef {{outcome: string, kind: string, text: string, cites: Cite[], on: string, carried_by: string, carried_at: string}} CarriedOutcome
  */
+/** R9: one outcome as the case's list names it, with its state. @typedef {CarriedOutcome & {state?: string | undefined, edition?: number | undefined, withdrawal?: Withdrawal | undefined}} ListedOutcome */
+/** R9: the case's outcomes, pending, carried and withdrawn. @typedef {{ok: true, case: string, outcomes: ListedOutcome[]}} CarriedOutcomes */
 /** A case and its project. @typedef {{caseId: string, project: string}} RatifiedCase */
 /** A case's and a viewer's arguments. @typedef {{case?: unknown, viewer?: unknown}} CaseViewArgs */
 /** R6: a draft's proposal. @typedef {{case?: unknown, text?: unknown, proposedBy?: unknown, viewer?: unknown}} ProposeArgs */
@@ -258,6 +268,27 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
  * @property {number} withheld
  * @property {string | null} withheld_stated
  * @property {StatementAckRow[]} rows
+ */
+/** R1: one acknowledgement as recorded and answered. @typedef {{kind: string, by: string, recipient: string | null, grant_id: string | null, at: string, reason: string | null, project: string, case_id: string | null, edition: number | null, draft_id: string | null, statement_sha: string}} AckRecorded */
+/** R2 (REC-217): the case edition a publisher named the draft for. @typedef {{case_id: string, edition: number, named_by: string | null, named_at: string | null, signed: boolean}} AckDraftLink */
+/**
+ * R2: one unsigned document of the statement, as its re-authoring answered: left as authored before acknowledgements
+ * were recorded; refused by publication (with its `why` and `too_large` where it gives them), the hash unmoved; or
+ * re-authored, with its new hash.
+ * @typedef {{case_id: string, edition: number, reauthored: false, why: string}
+ *   | {case_id: string, edition: number, reauthored: false, doc_sha: string, too_large?: {bytes: number, bound: number}, why?: string}
+ *   | {case_id: string, edition: number, reauthored: boolean, doc_sha: string | null, acknowledged: number, read: string}} AckReauthored
+ */
+/**
+ * R1, R2: an acknowledgement recorded (or found, `existed`), with each unsigned document re-authored to list it.
+ * @typedef {{ok: true, existed: boolean, acknowledgement: AckRecorded, case_documents: AckReauthored[], bound_to_a_case: boolean, draft_link?: AckDraftLink, listed: string}} StatementAcked
+ */
+/** R1: what `acknowledgeStatement` answers: recorded, refused under a C-82 row, or the review copy's dead answer (R14). @typedef {StatementAcked | CaseInputsRefusal | ReviewDeadAnswer} AckAnswer */
+/**
+ * R16: this module's ops map, each arm answering what its service answers.
+ * @typedef {{whatchangedpropose: () => NoSuchCase | BadWhatChanged | MintExhausted | WhatChangedProposed,
+ *   whatchangeddrafts: () => WhatChangedDrafts | NoSuchCase, statementack: () => AckAnswer,
+ *   casedetailsset: () => DetailsSetAnswer, casedetails: () => CaseDetailsAnswer | DetailsNoSuchCase}} CaseInputsOps
  */
 /** R1: an acknowledgement's arguments. @typedef {{draft?: unknown, caseId?: unknown, edition?: unknown, secretSha?: unknown, viewer?: unknown, bySecret?: unknown, reason?: unknown}} AckArgs */
 /** An op's body, as the plane hands it. @typedef {{readonly [field: string]: unknown}} OpBody */
@@ -442,12 +473,10 @@ export class CaseInputs {
   /** @type {{module: string, minutesComparisonsOn: SourceReader} | null} */
   #minutes = null;
 
-  /* The defaults `= {}` and `host = null` are dead (with no argument `storage.sql` throws): each is cast to the stated
-     kind, and removing them is a run-time change, for the purpose that takes flaws. */
   /** @param {CaseInputsArgs} args */
-  constructor({ storage, record, membership, host = /** @type {CaseInputsHost} */ (/** @type {unknown} */ (null)), publication = null, publishSchedule = null, account = null,
-                entities = null, promotion = null, now = null } = /** @type {CaseInputsArgs} */ ({})) {
-    /** @type {EntitiesSql} */
+  constructor({ storage, record, membership, host, publication = null, publishSchedule = null, account = null,
+                entities = null, promotion = null, now = null }) {
+    /** @type {CaseInputsSql} */
     this.sql = storage.sql;
     /** @type {CaseInputsStorage} */
     this.storage = storage;
@@ -520,15 +549,19 @@ export class CaseInputs {
    *  `viewer` asks: `{ok: true, rows}` in the source's order, `[]` with none registered; `{ok: false, undetermined: true}`
    *  when the source throws or answers anything but a list of R8's rows. Synchronous; never throws.
    *  @param {SourceAsk} [query]
-   *  @returns {{ok: true, rows: (OpenRequestRow | null)[]} | SourceUnread} */
+   *  @returns {{ok: true, rows: OpenRequestRow[]} | SourceUnread} */
   openRequestsOn({ case: caseId = null, members = [], viewer = null } = {}) {
     if (!this.#openRequests) return { ok: true, rows: [] };
     let read;
     try { read = this.#openRequests.openRequestsOn({ case: caseId, members, viewer }); }
     catch (e) { return { ok: false, undetermined: true, why: String(e && /** @type {{readonly message?: unknown}} */ (e).message || e).slice(0, 200) }; }
     if (!Array.isArray(read)) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_list") };
-    const rows = read.map(openRequestRow);
-    if (rows.some((r) => r === null)) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_malformed") };
+    /** @type {OpenRequestRow[]} */
+    const rows = [];
+    for (const r of read.map(openRequestRow)) {
+      if (r === null) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_malformed") };
+      rows.push(r);
+    }
     return { ok: true, rows };
   }
 
@@ -565,15 +598,19 @@ export class CaseInputs {
    *  asks: `{ok: true, rows}` in the source's order, `[]` with none registered; `{ok: false, undetermined: true}` when the
    *  source throws or answers anything but a list of R19's rows. Synchronous; never throws.
    *  @param {SourceAsk} [query]
-   *  @returns {{ok: true, rows: (MinutesRow | null)[]} | SourceUnread} */
+   *  @returns {{ok: true, rows: MinutesRow[]} | SourceUnread} */
   minutesComparisonsOn({ case: caseId = null, members = [], viewer = null } = {}) {
     if (!this.#minutes) return { ok: true, rows: [] };
     let read;
     try { read = this.#minutes.minutesComparisonsOn({ case: caseId, members, viewer }); }
     catch (e) { return { ok: false, undetermined: true, why: String(e && /** @type {{readonly message?: unknown}} */ (e).message || e).slice(0, 200) }; }
     if (!Array.isArray(read)) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_list") };
-    const rows = read.map(minutesRow);
-    if (rows.some((r) => r === null)) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_malformed") };
+    /** @type {MinutesRow[]} */
+    const rows = [];
+    for (const r of read.map(minutesRow)) {
+      if (r === null) return { ok: false, undetermined: true, why: word("case-inputs.why.source_answered_malformed") };
+      rows.push(r);
+    }
     return { ok: true, rows };
   }
 
@@ -664,7 +701,8 @@ export class CaseInputs {
   /** R9: the case's outcomes, in the order carried, each `{outcome, kind, text, cites, on, carried_by, carried_at, state}`,
    *  `state` `pending`, `carried` (with its `edition`) or `withdrawn` (with its `withdrawal`). Fenced as R1's member door:
    *  a member who is a joined participant of the case's project; every other caller receives R1's dead answer.
-   *  @param {CaseViewArgs} [args] */
+   *  @param {CaseViewArgs} [args]
+   *  @returns {CarriedOutcomes | ReviewDeadAnswer} */
   carriedOutcomesOf({ case: caseId = null, viewer = null } = {}) {
     const v = String(viewer ?? "");
     const who = v.startsWith("member:") ? v.slice("member:".length) : "";
@@ -705,7 +743,9 @@ export class CaseInputs {
   #outcomeRows(caseId) {
     return /** @type {OutcomeDbRow[]} */ (this.#rows(`SELECT outcome_id, kind, text, cites, on_date, carried_by, at FROM carried_outcomes
                        WHERE case_id=? ORDER BY seq`, caseId))
-      .map((r) => ({ outcome: r.outcome_id, kind: r.kind, text: r.text, cites: JSON.parse(r.cites), on: r.on_date,
+      .map((r) => ({ outcome: r.outcome_id, kind: r.kind, text: r.text,
+                     /* stored by `carryOutcome` as the list case-account R5 shaped: this module's own column (R2) */
+                     cites: /** @type {Cite[]} */ (JSON.parse(r.cites)), on: r.on_date,
                      carried_by: r.carried_by, carried_at: r.at }));
   }
 
@@ -955,13 +995,15 @@ export class CaseInputs {
    *  document's list through publication R21, which writes only inside its caller's transaction: either both land or
    *  neither does. The providers are reached first, outside it, so one created lazily on the host keeps its tables
    *  whatever the act answers.
-   *  @param {AckArgs} [args] */
+   *  @param {AckArgs} [args]
+   *  @returns {AckAnswer}
+   *  @throws {TypeError} when the review copy's provider names no case identity for a draft */
   acknowledgeStatement(args = {}) {
     void this.publication; void this.publishSchedule;
     return this.record.transact(() => this.#acknowledgeStatement(args));
   }
 
-  /** @param {AckArgs} [args] */
+  /** @param {AckArgs} [args] @returns {AckAnswer} */
   #acknowledgeStatement({ draft = null, caseId = null, edition = null, secretSha = null, viewer = null,
                           bySecret = false, reason = undefined } = {}) {
     const review = this.#review();
@@ -1085,6 +1127,9 @@ export class CaseInputs {
        (publication R40): the case door's own document, or the one a publisher named this draft for (REC-217). At most
        two, by two keyed reads: `(case_id, edition)` is the key, and one draft is bound to one case edition. A draft
        naming no case has no identity and reaches only the document it was named for (REC-194). */
+    /* The review copy's provider names a draft's case identity (publication R23); one that names none is a fault of the
+       provider, thrown here as the read of it below would throw. */
+    if (!ident) throw new TypeError("acknowledgeStatement: the review copy's provider named no case identity for the draft");
     const needle = `\n  statement_sha: ${sha}\n`;
     const projectLine = `\ncase_project: ${project}\n`;
     const docCols = `case_id, edition, doc_sha, text, draft_id, authored_by, authored_at`;
@@ -1157,7 +1202,7 @@ export class CaseInputs {
      and still at the hash read, so a signature over the old bytes is refused stale and the owner signs what names the
      second reader. A document authored before this landing carries neither run and is left as it is, and says so. The
      runs are located by case-grammar's one locator (its R3, N424), the one `reauthorSection` splices by. */
-  /** @param {UnsignedDocRow} doc */
+  /** @param {UnsignedDocRow} doc @returns {AckReauthored} */
   #reauthorAcknowledgements(doc) {
     const fm = parseFrontmatter(doc.text).data || {};
     const c = /** @type {FrontMap} */ (fm.completeness && typeof fm.completeness === "object" ? fm.completeness : {});
@@ -1183,8 +1228,8 @@ export class CaseInputs {
        answered as refused with both, never as `reauthored` alone. */
     if (nowSha === doc.doc_sha)
       return { case_id: doc.case_id, edition: doc.edition, reauthored: false, doc_sha: doc.doc_sha,
-               ...(after && after.too_large ? { too_large: after.too_large } : {}),
-               ...(after && after.why ? { why: after.why } : {}) };
+               ...(after && "too_large" in after && after.too_large ? { too_large: after.too_large } : {}),
+               ...(after && "why" in after && after.why ? { why: after.why } : {}) };
     return { case_id: doc.case_id, edition: doc.edition, reauthored: nowSha !== null,
              doc_sha: nowSha, acknowledged: acks.rows.length,
              read: `op=casedocument&case=${doc.case_id}&edition=${doc.edition}` };
@@ -1402,7 +1447,8 @@ export function caseInputsOf(host, deps) {
  *  arm answers exactly what its service answers.
  *  @param {CaseInputs} c
  *  @param {URL} url the request's address, with the control plane's stamps
- *  @param {unknown} body the request's body, as the plane parsed it */
+ *  @param {unknown} body the request's body, as the plane parsed it
+ *  @returns {CaseInputsOps} */
 export function caseInputsOps(c, url, body) {
   /** @param {string} k */
   const q = (k) => url.searchParams.get(k);

@@ -3,7 +3,7 @@
    (its R10) a stand-in at its interface: each capture's marks state is the test's to set. (T38; DEC-183 (1); K2220,
    K2303) The Photos step is a gate: signing is refused while any photo the case relies on is unchecked (R34). */
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import assert from "node:assert/strict";
 import { world, V, FETCHED_COPY } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS } from "../../../src/case-authoring/index.mjs";
@@ -22,7 +22,7 @@ const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 const COPY = "f".repeat(64), COPY2 = "e".repeat(64);
 /* words.json's words, read by key (K2220). */
 /** @type {unknown} */
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const WORDS = readWordsFile();
 /** The `en` of the word `key`, as `WORDS.words.find((x) => x.key === key).en` reads it: a key the list lacks throws.
  *  @param {string} key @returns {unknown} */
 const word = (key) => {

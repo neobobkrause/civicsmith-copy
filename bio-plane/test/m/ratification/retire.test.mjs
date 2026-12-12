@@ -20,7 +20,9 @@ import { contradictionOf } from "../../../src/contradiction/index.mjs";
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { World } from "../retrieval/fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also retrieval's world's host, whose
+ *  storage (record-core's test storage) answers rows of record-core's `SqlValue`, bytes among them, where contradiction's
+ *  `ContradictionHost` and bias's `BiasStorage` (in this module's `RatificationHost`) state rows that hold no bytes. @param v */
 const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
@@ -71,18 +73,19 @@ const BODY = "\n## Summary\n\nA posting.\n\n## Session Log\n\n### Session 2026-0
 /** @param {SetupOptions} [opts] */
 function setup({ promotion, retrieval } = {}) {
   const rw = retrievalWorld();
-  contradictionOf(rw.host).migrate();   /* the plane's boot creates contradiction's tables (R22's contested arm reads them) */
+  const host = unstated(rw.host);
+  contradictionOf(host).migrate();   /* the plane's boot creates contradiction's tables (R22's contested arm reads them) */
   /** @type {Map<string, Cites>} */
   const cites = new Map();
   /** @type {string[]} */
   const citesAsked = [];
   const connections = { citesInto: (/** @type {string} */ id) => { citesAsked.push(id); return cites.get(id) ?? { confirmed: [], severed: [] }; } };
-  const made = ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership,
+  const made = ratificationOf(host, { storage: rw.st, record: rw.record, membership: rw.membership,
                                          promotion: unstated(rw.promotion), retrieval: rw.retrieval, connections, publication: unstated({}) });
   const r = promotion || retrieval
     ? new Ratification({ storage: rw.st, record: rw.record, membership: rw.membership,
                          promotion: unstated(promotion ? promotion(rw.promotion) : rw.promotion),
-                         retrieval: unstated(retrieval ? retrieval(rw.retrieval) : rw.retrieval), connections, host: rw.host })
+                         retrieval: unstated(retrieval ? retrieval(rw.retrieval) : rw.retrieval), connections, host })
     : made;
   let k = 0;
   /** A collected Information document carrying every entry requirement unless `files` or `body` say otherwise.
@@ -97,7 +100,7 @@ function setup({ promotion, retrieval } = {}) {
   };
   const select = async (/** @type {string[]} */ ids) => selected(await rw.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, ids })).handle;
   /* The test's world is its own object over retrieval's world, which it reads and does not write. */
-  return { ...rw, r, cites, citesAsked, info, select,
+  return { ...rw, host, r, cites, citesAsked, info, select,
     query: async (/** @type {string} */ q) => selected(await rw.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, q })),
     /** `ids` made `verified` through the release (R24): collected Information carrying every entry requirement.
      *  @param {...string} ids */

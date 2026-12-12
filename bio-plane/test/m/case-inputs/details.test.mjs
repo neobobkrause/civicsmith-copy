@@ -277,15 +277,15 @@ test("R23: the history lists the latest CASE_DETAILS_HISTORY_MAX entries in orde
   assert.equal(/** @type {DetailsRead} */ (w2.w.ci.caseDetails({ case: w2.published, viewer: V("alice") })).truncated, false);
 });
 
-test("R24: a published case with two fields set answers them through public-read, stated: false for the other two, the team's slug and the sentence that these are its current statement; no member id or handle appears in any public answer", () => {
+test("R24: a published case with two fields set answers them through public-read, stated: false for the other two, the team's slug and the sentence that these are its current statement; no member id or handle appears in any public answer", async () => {
   const { w, prepared, published } = setup();
   set(w, published, "area", AREA); set(w, published, "contact", CONTACT);
   /* registered once at start with public-read R18 under casedetailspublic, taking the case */
   assert.deepEqual(w.publicReadsRegistration, { ok: true, module: "case-inputs", names: ["casedetailspublic"] });
   assert.deepEqual(w.publicRead.publicReads().filter((r) => r.name === "casedetailspublic"),
     [{ name: "casedetailspublic", module: "case-inputs", params: ["case"] }]);
-  const served = w.publicRead.publicRead("casedetailspublic", { case: published, viewer: V("alice"), by: "alice" });
-  assert.equal(served.ok, true);
+  const served = await w.publicRead.publicRead("casedetailspublic", { case: published, viewer: V("alice"), by: "alice" });
+  if (served.ok !== true) assert.fail(`not served: ${JSON.stringify(served).slice(0, 300)}`);
   const r = /** @type {PublicDetailsRead} */ (served.result);
   assert.deepEqual(r, w.ci.caseDetailsPublic({ case: published }), "the door serves the module's own answer");
   assert.equal(r.group, SLUG);
@@ -314,7 +314,8 @@ test("R24: a published case with two fields set answers them through public-read
   assert.equal(JSON.stringify(prep), JSON.stringify(never));
   assert.equal(JSON.stringify(prep).includes("secret"), false);
   assert.equal(/** @type {NotPublished} */ (w.ci.caseDetailsPublic({ case: null })).reason, "NOT_PUBLISHED");
-  assert.equal(w.publicRead.publicRead("casedetailspublic", { case: prepared }).reason, "NOT_PUBLISHED", "relayed by the door as its own refusal");
+  const relayed = await w.publicRead.publicRead("casedetailspublic", { case: prepared });
+  assert.equal(relayed.ok === false ? relayed.reason : undefined, "NOT_PUBLISHED", "relayed by the door as its own refusal");
   /* the preparation, once ratified, answers what was set on it */
   w.ratify({ caseId: prepared, edition: 1 }, /** @type {CaseProjectRow} */ (w.row(`SELECT project_id FROM cases WHERE case_id=?`, published)).project_id);
   assert.deepEqual(/** @type {PublicDetailsRead} */ (w.ci.caseDetailsPublic({ case: prepared })).details.area.value, [{ words: "A secret preparation" }]);

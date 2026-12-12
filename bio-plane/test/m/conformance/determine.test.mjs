@@ -405,7 +405,7 @@ test("R6: the determination and every inquiry it opens land together or not at a
   /* the next determination id is already held (a replay, which conformance's step does not ask), so the determination's
      own promotion is refused EXISTS after its inquiry was promoted */
   const probe = w.record.allocId("PROBE", "2026");
-  assert.ok(probe.id);
+  assert.ok("id" in probe && probe.id);
   const nextConf = "CONF-2026-0001-determination";
   const held = w.promotion.promote({ bundleId: nextConf, base: null, snapKey: "replay1", author: V("olive"), replay: true,
     files: [{ path: "bundle.md", text: ["---", `id: ${nextConf}`, "object_type: determination", "schema: determination@1",

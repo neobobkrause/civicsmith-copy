@@ -8,6 +8,11 @@ import { caseAccountOf } from "../../../src/case-account/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { reviewCommentsLines, CASE_DOCUMENT_FORMAT } from "../../../src/case-grammar/index.mjs";
 import { approvalsRead } from "../../../src/ratification/refusals.mjs";
+/* A host handed on as it is, its kind left unstated: case-account's stated host (through duties') state rows that leave out the bytes (`Uint8Array`) node:sqlite
+   hands back, which this fixture's storage answers as the plane's does (ARCH, "A conversion leaves unstated what a provider
+   cannot yet take"); waits on duties. */
+/** @param v */
+const unstated = (v) => v;
 /** @import { RuleSetAnswer, ApproveAnswer, CommentAnswer, ReviewCommentsAnswer, ReviewRefusal, RatificationServices } from "../../../src/review/index.mjs" */
 /** @import { ReviewCheckCode } from "../../../src/review/checks.mjs" */
 /** @import { NotAnAdmin } from "../../../src/member-roster/index.mjs" */
@@ -244,7 +249,7 @@ test("R33: on a host that hands it no case-account, reviewOf registers with the 
   assert.equal(again.reason, "REVIEW_COMMENTS_DECLARED");
   /* negative control: a host whose review was never built leaves the slot free */
   const bare = { storage: standard().st };
-  assert.equal(caseAccountOf(bare).registerReviewComments(() => []).ok, true);
+  assert.equal(caseAccountOf(unstated(bare)).registerReviewComments(() => []).ok, true);
 });
 
 test("R33: after publication each member reviewer whose comments were left out is told once; a recipient is not; an unreadable block tells nobody", () => {

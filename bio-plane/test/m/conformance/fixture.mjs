@@ -270,7 +270,7 @@ export function world({ group = "test-group" } = {}) {
   /* the registry and the world's events, the real modules on this host (layer 5); the view gives events its zone */
   const entities = k.entities;
   const view = { time_zone: { value: "UTC" } };
-  const events = eventsOf(host, { record, membership, content, extraction: ex.provider, provenance: content.provenance,
+  const events = eventsOf(host, { record, membership, content, extraction: unstated(ex.provider), provenance: unstated(content.provenance),
                                   entities, readHooks: {}, view: () => view, now });
   events.migrate();
   /** @type {Reevaluation} */
@@ -609,8 +609,8 @@ export function world({ group = "test-group" } = {}) {
         attestorMember: "olive", gateVersion: "plane-gate/test", sigArmored: SIG(90 + edition), deliveredBy: V("olive"),
         at: NOW }));
       if (!sf.ok) throw new Error(`fixture finding edition refused: ${JSON.stringify(sf)}`);
-      const items = publication.publishedEditionsOf({ finding, project }).items;
-      if (!items.some((i) => i.case === caseId && i.edition === edition))
+      const { items } = publication.publishedEditionsOf({ finding, project });
+      if (!items || !items.some((i) => i.case === caseId && i.edition === edition))
         throw new Error(`fixture publish: ${finding} is not in ${caseId} edition ${edition}: ${JSON.stringify(items)}`);
       return pin;
     },

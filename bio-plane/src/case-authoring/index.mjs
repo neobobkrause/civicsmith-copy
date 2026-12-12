@@ -281,6 +281,9 @@ const isList = (x) => Array.isArray(x);
    conversion leaves unstated what a provider cannot yet take"); each use names the provider it waits on. */
 /** @param v */
 const unstated = (v) => v;
+/** R6: the axes a project's bar names, as `strength`'s ProjectBar states them (testimony has none, MK-2).
+ *  @type {readonly ("capture" | "connection")[]} */
+const BAR_AXES = ["capture", "connection"];
 /* publication R40's `case_id` columns, read back through this module's own SQL as the text they hold. */
 /** @param {readonly Row[]} rs @returns {string[]} */
 const caseIdsOf = (rs) => rs.map((r) => /** @type {string} publication R40's `case_id`, a text column */ (r.case_id));
@@ -536,7 +539,7 @@ export class CaseAuthoring {
   get workbooks() { return this.#deps.workbooks ||= workbooksOf(this.#onHost()); }
   /* R57: the timeline of the members' subjects and the events their legs cite (events R28–R30). */
   /** @returns {Events} */
-  get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
+  get events() { return this.#deps.events ||= eventsOf(this.#onHost()); }
   /* R85 (fix round 6, G9): the one `case-carriage` instance on this host, read for `copyNow` only. */
   /** @returns {CaseCarriage} */
   get caseCarriage() { return this.#deps.caseCarriage ||= caseCarriageOf(this.#onHost()); }
@@ -1872,8 +1875,9 @@ export class CaseAuthoring {
     /* R6 — CASE-2 / DEC-72 clause 2: THE BAR, READ FROM THE PUBLISHING PROJECT ALONE, AT ACT TIME, AND ONCE: the bar is
        the case's property, so members stamped with different bars would be the old model surviving in the bytes. THE
        GROUP DEFAULT IS NOT CONSULTED (it seeds new projects and gates no publication). An absent bar gates nothing and
-       is not a bar of zero. (`strength` states its axes a list of text, its bar without them as keys, and its pair as a
-       pair or a refusal: the bar and the pair are read by axis unstated.) */
+       is not a bar of zero. The bar is asked only on the axes `strength`'s ProjectBar states, `capture` and
+       `connection` (MK-2: testimony has no bar anyone has ruled). (`strength` states its pair as a pair or a refusal:
+       the pair is read by axis unstated.) */
     const bar = this.strength.projectBar(proj);
     const shortfalls = [];
     if (bar.declared) {
@@ -1881,9 +1885,9 @@ export class CaseAuthoring {
       const rank = (g) => BASIS_GRADES.indexOf(g);
       for (const m of loadBearing) {
         const pair = unstated(this.strength.strengthOf(m.target));
-        for (const axis of STRENGTH_AXES) {
-          const want = unstated(bar)[axis];
-          if (!BASIS_GRADES.includes(want)) continue;   /* an axis the project left unset gates nothing */
+        for (const axis of BAR_AXES) {
+          const want = bar[axis];
+          if (want === null || !BASIS_GRADES.includes(want)) continue;   /* an axis the project left unset gates nothing */
           const got = pair[axis];
           /* A DERIVED GRADE OF NULL DOES NOT MEET A DECLARED BAR: `unrated` and `undetermined` are frozen facts, not
              grades, and treating either as clearing a bar would claim a standard was met by material nobody graded. */

@@ -8,7 +8,12 @@
   ],
   "public": [
     "bio-plane/src/action-grammar/checks.mjs",
-    "bio-plane/src/action-grammar/index.mjs"
+    "bio-plane/src/action-grammar/index.mjs",
+    "bio-plane/src/action-grammar/grammar.mjs",
+    "bio-plane/src/action-grammar/finder.mjs",
+    "bio-plane/src/action-grammar/phrasings.mjs",
+    "bio-plane/test/m/action-grammar/fixture.mjs",
+    "bio-plane/test/m/action-grammar/t45-rows.mjs"
   ],
   "uses": [
     "record-grammar",
