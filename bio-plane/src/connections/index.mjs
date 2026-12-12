@@ -226,6 +226,131 @@ function entityOf(entities, id) {
  * @property {string | null} pair_rule
  */
 /** @typedef {{ capture_sha: string, bundle_id: string, grade: string, ref: unknown }} ResolutionScanRow */
+/** @import { ReadingPosition } from '../textchain.mjs' */
+/** @import { NoEntityRefusal } from '../entities/index.mjs' */
+/** @import { OtherMention } from './pair.mjs' */
+/** R6: how the pair was selected, stated on it. @typedef {{ method: string, tie_break: string | null, chosen: boolean, says: string }} PairSelection */
+/** R1, R6: the determining pair of a connection. @typedef {{ a_ref: string | null, a_position: ReadingPosition | null, b_ref: string | null, b_position: ReadingPosition | null, positioned: boolean, why: string, selection: PairSelection }} ConnectionPair */
+/**
+ * @typedef {Object} ConnectionView a connection as every read answers it (R1, R4, R34); an end's bundle id is null where withheld (R33)
+ * @property {string} a_capture_sha
+ * @property {string} b_capture_sha
+ * @property {string} entity_id
+ * @property {string | null} a_bundle_id
+ * @property {string | null} b_bundle_id
+ * @property {string} grade
+ * @property {string} a_grade
+ * @property {string} b_grade
+ * @property {boolean} established
+ * @property {boolean} needs_confirmation
+ * @property {string} asserted_by
+ * @property {string | null} basis
+ * @property {string | null} at
+ * @property {ConnectionPair | null} determining_pair null on a row derived before pairs were kept
+ */
+/** R9, R14: one place a lapsed choice's reference is read at. @typedef {{ occurrence: string | null, position: ReadingPosition | null }} ChoicePlace */
+/** R6, R9: a member's choice on one end as a read shows it: standing (`lapsed` false) or lapsed, with why and, where ambiguous, the places. @typedef {{ ref: string, occurrence?: string | null, chosen_by: string, at: string, lapsed: boolean, ambiguous?: boolean, occurrences?: ChoicePlace[], why?: string }} OnPointChoice */
+/** R70: one mention of the connection's subject in the document read. @typedef {{ ref: string, occurrence: string | null, grade: string, position: ReadingPosition | null }} MentionView */
+/** R4, R6, R70: a row of `read`. @typedef {ConnectionView & { on_point?: { a: OnPointChoice | null, b: OnPointChoice | null }, mentions?: MentionView[], mentions_truncated?: boolean }} ConnectionReadRow */
+/** R5: the derivation statement the registered provider answers, or its stated absence. @typedef {{ recorded: boolean, cause?: string, says?: string, [field: string]: unknown }} DerivationStatement */
+/** A refusal of a read or an act: its reason and sentence. @typedef {{ ok: false, reason: string, detail: string }} PlainRefusal */
+/** R1: a derivation asked of an author other than the system. @typedef {{ ok: false, reason: "CONNECTION_AUTHOR_NOT_DERIVED", asserted_by: string, detail: string }} AuthorNotDerived */
+/**
+ * @typedef {Object} Derived R1, R2: a derivation's answer
+ * @property {true} ok
+ * @property {string} entity_id
+ * @property {boolean} found
+ * @property {{ entity_id: string, kind: string, label: string } | null} entity
+ * @property {number} documents
+ * @property {number} document_limit
+ * @property {number} resolution_rows
+ * @property {number} count
+ * @property {ConnectionView[]} connections
+ * @property {number} limit
+ * @property {boolean} truncated
+ */
+/** R1's answers. @typedef {NoEntityRefusal | AuthorNotDerived | Derived} DeriveAnswer */
+/**
+ * @typedef {Object} ConnectionsRead R4, R5: the connections by entity or by capture
+ * @property {true} ok
+ * @property {string | null} entity_id
+ * @property {string | null} capture_sha
+ * @property {number} count
+ * @property {ConnectionReadRow[]} connections
+ * @property {number} limit
+ * @property {boolean} truncated
+ * @property {DerivationStatement} [derivation]
+ */
+/**
+ * @typedef {Object} PortionEntry R8: one connection of the capture as it bears on the part
+ * @property {string} entity_id
+ * @property {string} grade
+ * @property {"a" | "b"} side
+ * @property {string} other_capture_sha
+ * @property {string | null} other_bundle_id
+ * @property {ConnectionPair | null} determining_pair
+ * @property {string} why
+ * @property {OnPointChoice | (MentionView & { chosen_by: string, at: string })} [on_point]
+ * @property {string} [code]
+ * @property {string} [check]
+ * @property {string} [translation]
+ * @property {OtherMention[]} [mentions]
+ */
+/** R10: how many connections bore each verdict. @typedef {{ connections: number, reaching: number, undetermined: number, outside: number }} PortionCounts */
+/**
+ * @typedef {Object} PortionGraded R7–R12: a portion's connection grade
+ * @property {true} ok
+ * @property {string} content_id
+ * @property {string} capture_sha
+ * @property {string | null} bundle_id
+ * @property {string} extent_kind
+ * @property {string | null} ref
+ * @property {boolean} stale
+ * @property {string | null} connection_grade
+ * @property {boolean} established
+ * @property {boolean} needs_confirmation
+ * @property {PortionEntry[]} reaching
+ * @property {PortionEntry[]} undetermined
+ * @property {PortionEntry[]} outside
+ * @property {PortionCounts} counts
+ * @property {number} limit
+ * @property {boolean} truncated
+ * @property {string} why
+ */
+/** R7: a content row this record does not hold. @typedef {{ ok: false, reason: "CONNECTION_PAIR_NO_CONTENT", code: "CONNECTION_PAIR_NO_CONTENT", check: string, translation: string, content_id: string, detail: string }} NoContentRefusal */
+/** R7–R12's answers. @typedef {PlainRefusal | NoContentRefusal | PortionGraded} PortionGradeAnswer */
+/** R4–R12: what `read` answers, by entity, by capture or, with `contentId`, for a portion. @typedef {PlainRefusal | ConnectionsRead | PortionGradeAnswer} ReadAnswer */
+/** R13: one row's grade. @typedef {{ grade: string | null, established: boolean, needs_confirmation: boolean, counts: PortionCounts, why: string }} PortionGradeSummary */
+/** R52: a reaching grade a portion leg may state. @typedef {{ determined: true, grain: "portion", mode: "value", grade: string, established: boolean | undefined, why: unknown }} PortionAxisValue */
+/** R52: an undetermined axis, saying which kind. @typedef {{ determined: false, grain: "portion", grade: null, undetermined_because: string, empty_level: string, why: unknown }} PortionAxisUndetermined */
+/** R52: one row's portion connection axis. @typedef {PortionAxisValue | PortionAxisUndetermined} PortionAxis */
+/** R7–R13: a content row as content's read contract holds it (its R45). @typedef {{ content_id: string, capture_sha: string, bundle_id: string, extent_kind: string, extent: string | null, ref: string | null, stale: number | null }} ContentRowRead */
+/** R54: a containment's judgement (R57). @typedef {{ verdict: string, judged_by: string, at: string, reason: string }} Judgement */
+/**
+ * @typedef {Object} AssertedView R54: a connection asserted apart from derivation
+ * @property {number} connection_id
+ * @property {string} kind
+ * @property {string | null} a_bundle_id
+ * @property {string | null} b_bundle_id
+ * @property {string} grade
+ * @property {boolean} established
+ * @property {boolean} needs_confirmation
+ * @property {string} asserted_by
+ * @property {string} [author]
+ * @property {string | null} basis
+ * @property {string | null} at
+ * @property {string | null} [timing]
+ * @property {string} [timing_says]
+ * @property {string | null} [address]
+ * @property {string | null} [source_capture]
+ * @property {string | null} [item_address]
+ * @property {string | null} [file_address]
+ * @property {string | null} [agenda_capture]
+ * @property {Judgement[]} [judgements]
+ * @property {string} [standing]
+ */
+/** R54: the three lists. @typedef {{ ok: true, bundle_id: string, limit: number, truncated: boolean, member: AssertedView[], source: AssertedView[], containment: AssertedView[], says: string }} AssertedRead */
+
 /** @typedef {{ ref: string, grade: string, pos_kind: string | null, pos: string | null, pos_ref: string | null, occurrence: string | null, seq?: number }} ReadingRefRow */
 /** @typedef {{ entity_id: string, documents: number, document_limit: number, resolution_rows: number, pair_limit: number, truncated: number, at: string }} DerivationRow */
 /** @typedef {{ content_id: string, capture_sha: string, bundle_id: string, extent_kind: string, extent: string | null, ref: string | null, stale: unknown }} ContentRow */
@@ -238,7 +363,8 @@ const refEntry = (x) => (x && typeof x === "object" && !Array.isArray(x)) ? /** 
 
 /** @typedef {{ entityId: string, count: number, documents: number, truncated: boolean, entityKnown: boolean, assertedBy: string }} DerivedEvent what R3's listeners are handed after a derivation */
 /** @typedef {{ module: string, fn: (e: DerivedEvent) => unknown, seq: number }} Listener */
-/** @typedef {{ module: string, fn: (entityId: string, ctx: { hasArtifact: boolean, enteredAt: unknown }) => unknown }} DerivationProvider */
+/** R51: the registered provider's function, answering R5's statement. @typedef {(entityId: string, ctx: { hasArtifact: boolean, enteredAt: unknown }) => DerivationStatement} DerivationFn */
+/** @typedef {{ module: string, fn: DerivationFn }} DerivationProvider */
 
 /* ------------------------------------------------------------------ the module */
 
@@ -367,7 +493,7 @@ export class Connections {
       return { ok: false, reason: "PROVIDER_MALFORMED", detail: localize("connections.index.provider_names_module", "a provider names the module that registers it and its function") };
     if (this.#derivationProvider)
       return { ok: false, reason: "PROVIDER_DECLARED", module, detail: localize("connections.index.provider_already_provides", "{module} already provides the derivation statement", { module: String(this.#derivationProvider.module) }) };
-    this.#derivationProvider = { module, fn: /** @type {DerivationProvider["fn"]} */ (fn) };
+    this.#derivationProvider = { module, fn: /** @type {DerivationFn} */ (fn) };
     return { ok: true, module };
   }
 
@@ -387,6 +513,7 @@ export class Connections {
    *  reference, with the position of its first read. One row per unordered pair, graded the weaker end, upserted in
    *  place. `asserted_by` is the control plane's stamp (`system` from it and from the sweep); a derivation is never a
    *  member's or the source's (R38), and never runs through a declared relation or a theme (R34, R47). */
+  /** @param {{ entityId?: unknown, assertedBy?: unknown, limit?: unknown }} [args] @returns {DeriveAnswer} */
   derive({ entityId, assertedBy = "system", limit = null } = {}) {
     /* N285 (K275): a request naming no entity is entities' one answer (its R37), with this act's sentence. */
     if (typeof entityId !== "string" || !entityId)
@@ -596,6 +723,7 @@ export class Connections {
    *  `truncated` measured by reading one more. Each end's bundle id, and a member's choice on it, is withheld from a
    *  viewer who may not see that end; the connection itself (the evidence) stays visible (K102). On the capture arm
    *  each row also lists the subject's mentions in that document (R70), for the choice of the one on point. */
+  /** @param {{ entityId?: string | null, captureSha?: string | null, contentId?: unknown, limit?: unknown, viewer?: unknown }} [args] @returns {ReadAnswer} */
   read({ entityId = null, captureSha = null, contentId = null, limit = null, viewer = null } = {}) {
     if (typeof contentId === "string" && contentId.trim()) return this.portionGrade({ contentId, limit, viewer });
     const cap = clamp(limit, CONNECTIONS_LIMIT_DEFAULT, CONNECTIONS_LIMIT_MAX);
@@ -635,6 +763,7 @@ export class Connections {
   }
 
   /** R5: an entity's derivation statement, from the registered provider, or the stated absence of one. */
+  /** @param {string} entityId @returns {DerivationStatement} */
   derivationStatement(entityId) {
     if (!this.#derivationProvider)
       return { recorded: false, cause: "NO_PROVIDER",
@@ -655,6 +784,7 @@ export class Connections {
    *  (Bob's 5.1: a citation of a portion stands on what is IN it). Membership, not value: the grade is §8.1's, off the
    *  connection row; the collapse over those that reach is the strongest. Undetermined is stated per connection
    *  (C-49.2, C-49.4, no pair) and never read as none. */
+  /** @param {{ contentId?: unknown, limit?: unknown, viewer?: unknown }} [args] @returns {PortionGradeAnswer} */
   portionGrade({ contentId = null, limit = null, viewer = null } = {}) {
     if (typeof contentId !== "string" || !contentId.trim())
       return { ok: false, reason: "NO_CONTENT",
@@ -692,14 +822,16 @@ export class Connections {
    *  connections (content's standings and the earned-basis registry compose it). `entityId`, when given, narrows to the
    *  connections through that subject (the registry asks about a leg's subject, never another's). Answers
    *  `{content_id: {grade, established, needs_confirmation, counts, why}}`; an id this record does not hold is absent. */
+  /** @param {unknown} contentIds @param {unknown} [viewer] @param {{ entityId?: string | null }} [opts] @returns {Record<string, PortionGradeSummary>} */
   portionGrades(contentIds, viewer = null, { entityId = null } = {}) {
     const ids = [...new Set((Array.isArray(contentIds) ? contentIds : [])
       .filter((c) => typeof c === "string" && c))].slice(0, PORTION_GRADES_MAX);
+    /** @type {Record<string, PortionGradeSummary>} */
     const out = {};
     if (!ids.length) return out;
-    const rows = this.#rows(
+    const rows = /** @type {ContentRowRead[]} */ (this.#rows(
       `SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale FROM content
-        WHERE content_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+        WHERE content_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)));
     if (!rows.length) return out;
     const shas = [...new Set(rows.map((r) => r.capture_sha))];
     const all = this.#rows(
@@ -723,7 +855,9 @@ export class Connections {
   /** R13 composed for an internal caller with no viewer (the earned-basis registry: the write path, the gate), which
    *  names no bundle id: each held row's portion connection axis in the registry's shape, through one subject (R52); a
    *  `document` row is answered too, reached by every connection of its capture (R7, R10). */
+  /** @param {unknown} contentIds @param {{ entityId?: string | null }} [opts] @returns {Record<string, PortionAxis>} */
   portionAxes(contentIds, { entityId = null } = {}) {
+    /** @type {Record<string, PortionAxis>} */
     const out = {};
     const g = this.portionGrades(contentIds, `${MACHINE_CLASS_PREFIX}daemon`, { entityId });
     for (const [id, s] of Object.entries(g)) out[id] = portionConnectionAxis(s);
@@ -731,9 +865,10 @@ export class Connections {
   }
 
   /* The content row (content R45's read contract). */
+  /** @param {string} id @returns {ContentRowRead | null} */
   #contentRow(id) {
-    return this.#one(
-      `SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale FROM content WHERE content_id=?`, id);
+    return /** @type {ContentRowRead | null} */ (this.#one(
+      `SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale FROM content WHERE content_id=?`, id));
   }
 
   /* The mentions of `entityId` in one capture (R8, R70): each resolved reference with each place the reading kept it,
@@ -764,6 +899,7 @@ export class Connections {
       return mentionCache.get(entityId);
     };
     for (const c of conns) {
+      /** @type {"a" | "b"} */
       const side = c.a_capture_sha === row.capture_sha ? "a" : "b";
       const other = side === "a" ? "b" : "a";
       const states = this.#pairChoiceStates(c);
@@ -775,13 +911,14 @@ export class Connections {
                       other_bundle_id: keep(side === "a" ? c.b_bundle_id : c.a_bundle_id),
                       determining_pair: view.determining_pair };
       if (whole) { reaching.push({ ...entry, why: localize("connections.index.whole_document_citation", "this citation is of the whole document, so every connection the document has is inside it") }); continue; }
-      const mine = states[side] && states[side].choice;
+      const own = states[side];
+      const mine = own && own.choice;
       let lapsed = null;
-      if (mine) {
-        if (states[side].lapsed) {
-          lapsed = states[side].lapsed;
+      if (own && mine) {
+        if (own.lapsed) {
+          lapsed = own.lapsed;
         } else {
-          const { m, occ, position } = states[side];
+          const { m, occ, position } = own;
           const theirs = states[other];
           const theirGrade = (theirs && !theirs.lapsed && theirs.m.grade) || (side === "a" ? c.b_grade : c.a_grade);
           const grade = weakerGrade(m.grade, theirGrade);
@@ -1258,8 +1395,8 @@ export class Connections {
 
   #assertedView(r, keep) {
     const judged = r.kind === "containment"
-      ? this.#rows(`SELECT verdict, judged_by, at, reason FROM asserted_connection_judgements
-                     WHERE connection_id=? ORDER BY judgement_id`, r.connection_id) : [];
+      ? /** @type {Judgement[]} */ (this.#rows(`SELECT verdict, judged_by, at, reason FROM asserted_connection_judgements
+                     WHERE connection_id=? ORDER BY judgement_id`, r.connection_id)) : [];
     const standing = judged.length ? judged[judged.length - 1] : null;
     return {
       connection_id: r.connection_id, kind: r.kind, a_bundle_id: keep(r.a_bundle_id), b_bundle_id: keep(r.b_bundle_id),
@@ -1276,6 +1413,7 @@ export class Connections {
   /** R31, R32, R49, R54 (`op=connectionsasserted`): a document's connections asserted apart from derivation — a
    *  member's, a source's, the system's containment — each row whose other end the viewer cannot see omitted (R33).
    *  Sight is asked in the SQL, so the read is bounded at `cap + 1` and `truncated` counts only visible rows. */
+  /** @param {{ bundleId?: unknown, viewer?: unknown, limit?: unknown }} [args] @returns {AssertedRead | ({ ok: false } & Record<string, unknown>)} */
   asserted({ bundleId = null, viewer = null, limit = null } = {}) {
     const id = str(bundleId);
     if (!id || !this.record.bundleInfo(id) || !this.sees(id, viewer))
@@ -1481,7 +1619,7 @@ export class Connections {
 
 /** R13 as the earned-basis registry states an axis: a reaching grade is the value a portion leg may state
  *  (`mode: value`); otherwise the axis is undetermined and says which kind of undetermined, never none. */
-/** @param {{ grade?: string | null, established?: boolean, counts?: { connections?: number, undetermined?: number }, why?: unknown }} s */
+/** @param {{ grade?: string | null, established?: boolean, counts?: { connections?: number, undetermined?: number }, why?: unknown }} s @returns {PortionAxis} */
 export function portionConnectionAxis(s) {
   if (s.grade != null)
     return { determined: true, grain: "portion", mode: "value", grade: s.grade, established: s.established, why: s.why };
