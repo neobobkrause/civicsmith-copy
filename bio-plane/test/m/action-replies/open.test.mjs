@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, M, BOB, INQ, INQ2, INQ3, INFO, RFC, RFC2, REQ, PROJ2, leg, WINDOW } from "./fixture.mjs";
 import { ActionReplies, actionRepliesOf } from "../../../src/action-replies/index.mjs";
-/** @import { OpenArgs } from '../../../src/action-replies/index.mjs' */
+/** @import { SourceQuery } from '../../../src/case-inputs/index.mjs' */
 /** @import { Actions } from '../../../src/actions/index.mjs' */
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { actionsForRefusal } from "../actions/fixtures.mjs";
@@ -20,7 +20,7 @@ test("R3 at start the source is registered once with case-inputs R8, in its name
   assert.deepEqual(w.ci.openRequestsSource(), { registered: true, module: "action-replies" });
   assert.equal(actionRepliesOf(w.host), w.r, "one instance per host: nothing registered twice");
   const again = w.ci.registerOpenRequests("action-replies", { openRequestsOn: () => [] });
-  assert.equal(again.reason, "PROVIDER_DECLARED");
+  assert.equal("reason" in again ? again.reason : undefined, "PROVIDER_DECLARED");
   assert.deepEqual(w.ci.openRequestsSource(), { registered: true, module: "action-replies" });
   /* started as the composition root starts it (its environment, no case-inputs given): the host's own case-inputs */
   const root = world({ root: true });
@@ -60,6 +60,7 @@ test("R3 control: each open request for comment on the case's members is answere
     { whom: WHOM, asked_at: "2026-09-12", window_closes: "2026-10-20", answers: null, replied: false, quotable: true },
   ]);
   /* through the seam, as case-authoring R34's sign step reads it */
+  assert.ok(w.ci, "case-inputs is on the host");
   assert.deepEqual(w.ci.openRequestsOn({ case: "case-1", members: members(INQ, INQ2), viewer: M }), { ok: true, rows });
   assert.deepEqual(w.counts(), before, "writes nothing");
   /* the members alone decide which requests are on the case: a finding the request rests on counts too */
@@ -116,9 +117,9 @@ test("R3 through the seam, this source when it cannot read is undetermined, neve
   const broken = new ActionReplies({ storage: w.st, record: w.record, membership: w.membership,
     actions: /** @type {Actions} */ (/** @type {unknown} */ ({ actionsFor: () => actionsForRefusal().unknownRead })) });
   const ci = caseInputsOf(w.host);
-  assert.equal(ci.registerOpenRequests("action-replies", { openRequestsOn: (/** @type {OpenArgs} */ a) => broken.openRequestsOn(a) }).ok, true);
+  assert.equal(ci.registerOpenRequests("action-replies", { openRequestsOn: (/** @type {SourceQuery} */ a) => broken.openRequestsOn(a) }).ok, true);
   const r = ci.openRequestsOn({ case: "c", members: members(INQ), viewer: M });
-  assert.deepEqual([r.ok, r.undetermined], [false, true]);
+  assert.deepEqual([r.ok, "undetermined" in r ? r.undetermined : undefined], [false, true]);
 });
 
 test("R8 control: a request with a reply recorded and no claims laid out answers answers: null, replied: true; one with none, replied: false; case-inputs R8 takes every row as well formed", () => {
@@ -141,6 +142,7 @@ test("R8 control: a request with a reply recorded and no claims laid out answers
   assert.equal(on()[1]?.replied, false);
   /* every row is a boolean, and case-inputs R8 takes each row as well formed */
   assert.ok(on().every((r) => typeof r.replied === "boolean"));
+  assert.ok(w.ci, "case-inputs is on the host");
   const seam = w.ci.openRequestsOn({ case: "c", members: members(INQ), viewer: M });
   assert.deepEqual(seam, { ok: true, rows: on() });
 });
