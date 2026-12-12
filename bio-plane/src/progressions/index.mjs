@@ -64,6 +64,7 @@ export { PROGRESSIONS_SCHEMA, PROGRESSIONS_TABLES } from "./schema.mjs";
 export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from "./checks.mjs";
 
 /** @import { RecordContext } from "../record-core/index.mjs" */
+/** @import { SqlValue } from "../record-core/index.mjs" */
 /** @import { SqlHandle, Row, Hid, Refusal as RecordRefusal, CountsSource, TableEntry, JsonValue } from "../record-core/index.mjs" */
 /** @import { PerItemApplied, PerItemRefusal } from "../record-core/index.mjs" */
 /** @import { Home, Storage as ProvenanceStorage } from "../provenance/index.mjs" */
@@ -71,6 +72,7 @@ export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from
 /** @import { HeldReading, ExtractionContext } from "../extraction/index.mjs" */
 /** @import { NoShaRefusal } from "../extraction/checks.mjs" */
 /** @import { LocalFacts, Governs } from "../local-facts/index.mjs" */
+/** @import { WordReason } from "../setup-words/index.mjs" */
 /** @import { DateTime, Reason, Due, Undetermined, Refusal as TimeRefusal } from "../civil-time/kinds.mjs" */
 /** @import { ProgressionRefusal, GenericRefusal, NotADisposition, RefusalExtra } from "./checks.mjs" */
 /** @import { ProgressionTable } from "./schema.mjs" */
@@ -88,7 +90,7 @@ export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from
 /** @typedef {{ readingOf: (captureSha: unknown) => HeldReading | null }} ExtractionDep extraction's reading read (its R30) */
 /** @typedef {{ homeOf: (captureSha: unknown) => Home | null }} ProvenanceDep provenance's capture home read */
 /** @typedef {{ entity_id: string, kind: string, label: string }} EntityFacts an entity as entities' R5 read names it */
-/** @typedef {{ found?: boolean, entity?: EntityFacts | null }} EntityRead what entities' `readEntity` answers, as read here */
+/** @typedef {{ ok?: boolean, found?: boolean, entity?: EntityFacts | null }} EntityRead what entities' `readEntity` answers, as read here: a found entity, none, or its `NO_ENTITY` refusal (`ok: false`, no entity) */
 /** @typedef {{ bundle_id: string | null, grade: string }} Resolution a capture's strongest resolution to an entity (entities R16) */
 /**
  * The entities services this module uses (entities R5, R7, R16).
@@ -98,18 +100,18 @@ export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from
  * @property {(entityId: string) => Map<string, Resolution>} strongestByCapture
  */
 /** @typedef {{ weakerGrade: (g1: string, g2: string) => string }} ConnectionsDep connections' weaker grade (its R50) */
-/** @typedef {{ capture_sha?: string, dated_fact?: { capture_sha?: string } | null } | null} Attestation one record attesting an event */
-/** @typedef {{ undetermined?: boolean, why?: string, precision?: string, value?: string, start?: string, zone?: string | null }} EventWhen an event's `when` (events R9) */
+/** @typedef {{ capture_sha?: SqlValue, dated_fact?: { capture_sha?: SqlValue } | null } | null} Attestation one record attesting an event: its capture as events' row holds it (compared to a placed capture, never read otherwise) */
+/** @typedef {{ undetermined?: boolean, why?: string, precision?: string, value?: string, start?: string | null, zone?: string | null }} EventWhen an event's `when` (events R9); `start` is null for an open start */
 /**
  * An event as events' R9 read holds it.
  * @typedef {Object} HeldEvent
  * @property {EventWhen | string | null} [when]
  * @property {Attestation[] | { items?: Attestation[] }} [attestations]
- * @property {string} [why]
+ * @property {string | WordReason} [why] a sentence, or events' keyed reason passed on as given
  */
 /** @typedef {HeldEvent & { ok?: boolean, found?: boolean, event?: HeldEvent | null }} EventRead what events' `readEvent` answers, as read here */
 /** @typedef {{ dated_fact_id?: string, upper_bound?: boolean, zone?: string | null, value: string, precision?: string }} DatedFact a dated fact (events R27) */
-/** @typedef {DatedFact[] | { facts?: DatedFact[], dated_facts?: DatedFact[], items?: DatedFact[] }} DatedFactsRead events' `datedFactsFor` answer, as read here */
+/** @typedef {DatedFact[] | { ok?: boolean, facts?: DatedFact[], dated_facts?: DatedFact[], items?: DatedFact[] }} DatedFactsRead events' `datedFactsFor` answer, as read here: its facts, or its `NO_SHA` refusal (`ok: false`, no facts, read as none) */
 /**
  * The events services this module uses (events R9, R26, R27).
  * @typedef {Object} EventsDep
@@ -118,7 +120,7 @@ export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from
  */
 /** @typedef {{ portion?: string | { path?: string | null } | null }} HeldStandard a standard as standards' R5 read holds it */
 /** @typedef {HeldStandard & { ok?: boolean, found?: boolean, standard?: HeldStandard | string | null }} StandardRead standards' `standardRead` answer, as read here */
-/** @typedef {{ ok?: boolean, state?: string, why?: string, reason?: string }} InForceRead standards' `inForceAt` answer (its R20), as read here */
+/** @typedef {{ ok?: boolean, state?: string, why?: string | WordReason, reason?: string }} InForceRead standards' `inForceAt` answer (its R20), as read here: `why` a sentence or a keyed reason passed on as given; only a sentence is shown (R39) */
 /**
  * The standards services this module uses (standards R5, R20).
  * @typedef {Object} StandardsDep
@@ -2279,6 +2281,16 @@ export const DECLARED_OPS = Object.freeze({
 /** @type {WeakMap<object, Progressions>} */
 const instances = new WeakMap();
 
+/* "A conversion leaves unstated what a provider cannot yet take": the host handed to `entitiesOf`. entities states its
+   storage's `sql.exec` as answering an iterator whose end is `undefined`, where record-core, provenance and extraction
+   state the same handle's end `void`; the Durable Object's storage is all of them, and entities' code only iterates the
+   rows. It waits on entities stating the handle its code reads. And the record handed with it: entities states its
+   option `record` as record-core's whole instance and reads more of it than `RecordDep` (`allocId`, `getSetting`);
+   `recordOf(host)` is that instance, a test's own `record` may be less. Stating it waits on this module's own run-time
+   change (handing entities record-core's instance), for the purpose that takes flaws. */
+/** @param {ProgressionsHost | { record: RecordDep }} v @returns {*} the value, unstated */
+const unstated = (v) => v;
+
 /** K61: the one instance per host, created on the first call with `deps`. It declares its tables to purge (R29). */
 /**
  * @param {ProgressionsHost} host the Durable Object's state
@@ -2296,7 +2308,7 @@ export function progressionsOf(host, deps) {
     p = new Progressions({ ...d, storage, record,
                            extraction: d.extraction || extractionOf(host),
                            provenance: d.provenance || provenanceOf(host),
-                           entities: d.entities || entitiesOf(host, { record }),
+                           entities: d.entities || entitiesOf(unstated(host), unstated({ record })),
                            connections: d.connections || { weakerGrade },
                            events: d.events || (() => EVENTS.eventsOf(host)),
                            standards: d.standards || (() => STANDARDS.standardsOf(host, { record })),
