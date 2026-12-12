@@ -46,10 +46,12 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { Plan, Statement, CompileArgs, FieldRelation, Relation, CachedNote, ArmVocabulary, TextColumns, SavedForm } from "../query.mjs" */
 /** @import { Combination } from "../../../jurisdictions/types.mjs" */
 /** @import { RouteFinding } from "../provenance-routes/index.mjs" */
-/** @import { QueryNode, PlanSort, ArmUse, SavedQueryForm } from "../query.mjs" */
+/** @import { QueryNode, PlanSort, ArmUse } from "../query.mjs" */
 /** @import { Projection, ActionFactsFn } from "./projection.mjs" */
 /** @import { AxisTally, AxisMember, MeaningLevels, NotRead, LevelsScope } from "./levels.mjs" */
-/** @import { FrontierArgs, FrontierAnswer } from "./frontier.mjs" */
+/** R35–R50: what `frontier` is asked (`frontier.mjs`), offered here with the module's other kinds. @typedef {import("./frontier.mjs").FrontierArgs} FrontierArgs */
+/** R36–R49: one entry of a frontier's lists (`frontier.mjs`). @typedef {import("./frontier.mjs").FrontierEntry} FrontierEntry */
+/** R35–R50: `frontier`'s answer, its `tally` among its members (`frontier.mjs`). @typedef {import("./frontier.mjs").FrontierAnswer} FrontierAnswer */
 /** @import { TermRow } from "./fields.mjs" */ /** @typedef {import("./fields.mjs").TermProviders} TermProviders */
 /** @import { PartialRead, Progress, UnitRef, UnitAddress } from "./units.mjs" */
 /** @import { HostReads, PlaneHost, PassageRow, SelectionRead, RetrievalBrowse } from "../retrieval-browse/index.mjs" */
@@ -167,11 +169,12 @@ import { localize } from "../setup-words/index.mjs";
 /** R19, R20: what moved since a selection was made.
  *  @typedef {{revised: Revised[], purged: (SqlValue | undefined)[], hidden: (SqlValue | undefined)[], added: number, removed: number, kind: string, digestChanged?: true, detail?: string}} Drift */
 /** R19, R20, R77: a selection resolved: its members now, with the drift; `SET_MOVED` at `weight: "refuse"` when the answer changed.
- *  @typedef {{ok: boolean, handle: string, kind: string, q: string, owner: string, n: number, snapshotN: number, weight: string, moved: boolean, reason?: "SET_MOVED", code?: "SET_MOVED", check?: string, translation?: string, detail?: string, drift: Drift, members: (SqlValue | undefined)[], expires: string, gate: {applied: number}}} SelectionAnswer */
-/** K61: the host a Retrieval is made for: the Durable Object's `ctx`, with its storage. @typedef {{storage: RetrievalStorage}} RetrievalHost */
+ *  @typedef {{ok: true, handle: string, kind: string, q: string, owner: string, n: number, snapshotN: number, weight: string, moved: boolean, reason?: undefined, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, drift: Drift, members: (SqlValue | undefined)[], expires: string, gate: {applied: number}} | {ok: false, handle: string, kind: string, q: string, owner: string, n: number, snapshotN: number, weight: string, moved: boolean, reason: "SET_MOVED", code: "SET_MOVED", check: string, translation: string, detail: string, drift: Drift, members: (SqlValue | undefined)[], expires: string, gate: {applied: number}}} SelectionAnswer */
+/** K61: the host a Retrieval is made for: the Durable Object's `ctx`, with its storage, read and never written. @typedef {{readonly storage: RetrievalStorage}} RetrievalHost */
 /** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {{readonly record?: RecordCore, readonly membership?: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction?: RetrievalExtraction, readonly storage?: RetrievalStorage, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly money?: object | null, readonly entities?: BrowseDeps["entities"], readonly recorders?: BrowseDeps["recorders"]}} RetrievalDeps */
 /** R58, R91: one op this module serves that the screens send: who may send it, whether it writes, its weight, its description, and the fields it accepts and
  *  requires. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
+/** R70: the saved form `runSaved` reads (`query-language` R30): `v` and `q` checked, the rest handed on, absent read as none. @typedef {{readonly v: 1, readonly q: string, readonly implicitOp?: "and" | "or" | null | undefined, readonly sort?: string | null | undefined, readonly dir?: "asc" | "desc" | null | undefined}} RunSavedForm */
 /** R70: a saved query's run: its ids in the compiler's order (at most `limit`), the gated total, whether more were held, the digest of the whole ordered set,
  *  and when it ran.
  *  @typedef {{ok: true, ids: (SqlValue | undefined)[], total: SqlValue, truncated: boolean, limit: number, digest: string, at: string, warnings: string[]}} SavedRun */
@@ -294,7 +297,7 @@ const observed = (o, member) => {
   return o;
 };
 /** The store this module reads and writes: the Durable Object's `ctx.storage` (or a test's stand-in), its SQL handle.
- *  @typedef {{sql: StoreSql}} RetrievalStorage */
+ *  @typedef {{readonly sql: StoreSql}} RetrievalStorage */
 /** local-facts as the zone read asks it (its R2, R21): a fact's status by path, read for whether it governs and its value. @typedef {{readonly factStatus?: (ask: {path: string}) => {readonly ok?: unknown, readonly governs?: {readonly origin?: unknown, readonly value?: unknown} | null} | null | undefined}} LocalFactsReads */
 /** promotion as this module joins it (R1): its step registration, answering an object (`ok: false` on a refusal).
  *  @typedef {{readonly registerStep?: ((module: string, step: {project: (c: StepContext) => null}) => {readonly ok?: unknown} | null | undefined) | undefined}} RetrievalPromotion */
@@ -550,7 +553,7 @@ export class Retrieval {
     this.frontierReader = new Frontier(this);
     /* R90: "Find in this" and browse are `retrieval-browse`'s (its R14); it is handed the five reads whose rules stay
        here: R28's gate (`sight`, `planOf`, `runQuery`), R69's locale and R77's selection read. */
-    this.browseModule = retrievalBrowseOf({ sql: this.#sql, membership, host, order, entities, recorders, ...this.hostReads() });
+    this.browseModule = retrievalBrowseOf({ sql: unstated(this.#sql), membership, host, order, entities, recorders, ...this.hostReads() });
   }
 
   /** R90: the five host reads `retrieval-browse` is handed (its R14), each this module's own read answering the same values as
@@ -1974,7 +1977,7 @@ export class Retrieval {
   /** R19, R20: resolve a selection to its current membership, with a drift report. `weight` is the ACTION's weight:
    *  `report` proceeds and says what moved; `refuse` stops when the answer changed, because a state transition landing
    *  on a set the operator did not see is the accountability failure the record exists to prevent.
-   *  @param {{handle?: string | null, viewer?: Viewer, owner?: string | null, weight?: string}} [args]
+   *  @param {{handle?: string | null | undefined, viewer?: Viewer, owner?: string | null | undefined, weight?: string | undefined}} [args]
    *  @returns {SelectionAnswer | SelectionRefused} */
   selectionResolve({ handle, viewer = null, owner = null, weight = "report" } = {}) {
     /* DEC-49 REGION is-selection-known — C-33.20. */
@@ -2024,17 +2027,14 @@ export class Retrieval {
     /* DEC-49 REGION is-selection-moved — C-33.32. THE REFUSE GATE ASKS THE ANSWER-CHANGED QUESTION, not the per-row
        one (REC-55); `moved` itself is PUBLISHED UNCHANGED and still means per-row movement. */
     const stopped = answerChanged(drift, moved) && weight === "refuse";
-    /** @returns {{reason?: "SET_MOVED", code?: "SET_MOVED", check?: string, translation?: string, detail?: string}} the refusal's members, when the gate stopped */
-    const refusal = () => { if (!stopped) return {}; return { reason: "SET_MOVED", code: "SET_MOVED", check: SELECTION_CHECKS.SET_MOVED.check,
+    /* Stopped: `ok: false`, the refusal's five members and no members of the set; else `ok: true` without them. */
+    const head = { handle, kind: sel.kind, q: sel.q, owner: sel.owner, n: members.length, snapshotN: sel.n, weight, moved };
+    const tail = { expires, gate: { applied: tally.applied } };
+    return stopped ? { ok: false, ...head, reason: "SET_MOVED", code: "SET_MOVED", check: SELECTION_CHECKS.SET_MOVED.check,
       translation: SELECTION_CHECKS.SET_MOVED.translation,
-      detail: localize("retrieval.index.this_action_changes_state_so", "this action changes state, so it will not run against a set that moved since it was selected. Look at the selection again and re-select.") }; };
-    return {
-      ok: !stopped, handle, kind: sel.kind, q: sel.q, owner: sel.owner,
-      n: members.length, snapshotN: sel.n, weight, moved, ...refusal(),
-      drift, members: stopped ? [] : members.map((m) => m.bundle_id),
-      expires,
-      gate: { applied: tally.applied },
-    };
+      detail: localize("retrieval.index.this_action_changes_state_so", "this action changes state, so it will not run against a set that moved since it was selected. Look at the selection again and re-select."),
+      drift, members: [], ...tail }
+      : { ok: true, ...head, drift, members: members.map((m) => m.bundle_id), ...tail };
     /* END DEC-49 REGION is-selection-moved */
   }
 
@@ -2141,7 +2141,7 @@ export class Retrieval {
    *  viewer that is not the owner (an administrator, a machine, another member) is refused `NOT_YOUR_QUERY` exactly as
    *  an absent query is, before anything runs. A form that does not compile as saved is refused with
    *  `query-language`'s refusal. It writes nothing: no selection, no observation, no row of its own (R32).
-   *  @param {{form?: SavedQueryForm | null, owner?: unknown, viewer?: unknown, limit?: unknown}} [args]
+   *  @param {{form?: RunSavedForm | null | undefined, owner?: unknown, viewer?: unknown, limit?: unknown}} [args]
    *  @returns {SavedRun | SavedForm | {ok: false, reason: "NOT_YOUR_QUERY", code: "NOT_YOUR_QUERY", detail: string}} */
   runSaved({ form = null, owner = null, viewer = null, limit = null } = {}) {
     /** @type {{ok: false, reason: "NOT_YOUR_QUERY", code: "NOT_YOUR_QUERY", detail: string}} */
@@ -2327,6 +2327,10 @@ export function observationOf(o, sql) {
   };
 }
 
+/* A host or sql handed to a provider whose stated rows leave out `Uint8Array` (retrieval-browse, observation-log): left
+   unstated, a place outside the standard until the provider states its code. */ /** @param {any} v @returns {any} */
+const unstated = (v) => v;
+
 /** @type {WeakMap<object, Retrieval>} */
 const instances = new WeakMap();
 
@@ -2352,8 +2356,8 @@ export function retrievalOf(host, deps) {
     const promotion = d.promotion || promotionOf(host);
     const extraction = d.extraction || extractionOf(host);
     const storage = d.storage || (host.storage ?? host);
-    const observation = d.observation || observationOf(observationLogOf(host), storage.sql);
-    r = new Retrieval({ ...d, storage, record, membership, promotion, extraction, observation, host });
+    const observation = d.observation || observationOf(observationLogOf(unstated(host)), storage.sql);
+    r = new Retrieval({ ...d, storage, record, membership, promotion, extraction, observation, host: unstated(host) });
     instances.set(host, r);
     const answer = typeof record.declareTable === "function"
       ? record.declareTable("retrieval", [...retrievalTables(r)])

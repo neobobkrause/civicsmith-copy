@@ -56,6 +56,8 @@ import { localize } from '../setup-words/index.mjs';
  *  @typedef {{statement?: FrontValue | undefined, effect?: FrontValue | undefined, from?: FrontValue | undefined, to?: FrontValue | undefined}} BiasApplication */
 /** An imported finding reference's two parts (R11). @typedef {{import: string, finding: string}} ImportedFindingRef */
 /** A duty occurrence reference's two parts (R15). @typedef {{duty: string, key: string}} OccurrenceRef */
+/** One basis leg as this grammar reads it (R4): a map of its fields, each any value, read field by field.
+ *  @typedef {{readonly [field: string]: unknown}} BasisLeg */
 /** What `biasAppliedFindings` may be told (R18): the effects and the rule, a grammar at another grain's own.
  *  @typedef {{effects?: readonly string[], checkId?: string}} BiasAppliedOptions */
 
@@ -67,6 +69,9 @@ const membersOf = (v) => (isRegistry(v) ? v : {});
 /** As `v && v.k` reads a member of a front-matter value: its map, else no member at all (a scalar or a list has none of
  *  the members read here). @param {FrontValue | undefined} v @returns {FrontMap} */
 const fieldsOf = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+/** As a leg grammar reads a leg: a map (not a list) is a leg, read for its fields. @param {unknown} v
+ *  @returns {v is BasisLeg} */
+const isLeg = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v
  *  @returns {boolean} */
 const listed = (list, v) => typeof v === 'string' && list.includes(v);
@@ -663,6 +668,21 @@ export function checkLegExtentGrammar(leg, label, checkId, findings) {
         [localize("inquiry-grammar.grammar.keep_the_content_id_it_p", "keep the content id — it names the part exactly"),
          localize("inquiry-grammar.grammar.or_keep_the_extent_fields_p", "or keep the extent fields and drop the content id — the record finds or gives the part they describe")]));
   }
+}
+
+/** R4 (R2 of `accepted-work`, its read of a promoted inquiry's legs): an inquiry's basis legs as this grammar reads
+ *  them, the one reader of the basis for a module that asks what the legs name. The answer is the entries of the front
+ *  matter's `basis` that are maps, in their order; an entry that is a list or a scalar is no leg (the leg grammar
+ *  refuses it, `basis leg {i} is not an object`) and is left out, so a leg's place in the answer counts only legs.
+ *  Front matter that is absent, or whose `basis` is absent or not a list, has none. Each leg is the entry itself,
+ *  not a copy. Pure; never throws.
+ *  @param {FrontMap | null | undefined} fm the document's front matter, as record-grammar parses it
+ *  @returns {FrontMap[]} the legs, in order; none is an empty list */
+export function basisLegsOf(fm) {
+  const legs = fm?.basis;
+  return Array.isArray(legs)
+    ? legs.flatMap((v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? [v] : []))
+    : [];
 }
 
 /** REC-11: the basis[] leg grammar (above), with the grounds, over one document's front matter.
@@ -1443,11 +1463,13 @@ function checkInheritedLeg(leg, i, graded, registry, findings) {
  *  true when it pushed a finding, so the caller skips its own target complaint
  *  about the same leg rather than answering twice with the wrong name.
  *  @param {string} label the leg as a member reads it, in the sentence
- *  @param {FrontValue | undefined} leg the leg, read for `target` and `content_id`
+ *  @param {unknown} leg the leg, any value, read for `target` and `content_id`; a value that is not a map (a list,
+ *    a scalar, null, absent) is read as a leg naming neither, and answers false
  *  @param {Finding[]} findings pushed to in place
  *  @returns {boolean} true when it pushed a finding */
 export function leadLegFindings(label, leg, findings) {
-  const l = fieldsOf(leg);
+  /** @type {BasisLeg} */
+  const l = isLeg(leg) ? leg : {};
   /* The family helper, by name: DEC-49's guard judges `refusal("CODE"` at the site. */
   /** @param {'LEAD_NOT_EVIDENCE'} code @param {string} message @param {string[]} repairs @returns {Finding} */
   const refusal = (code, message, repairs) => f(LEAD_CHECKS[code].check, 'error', message, repairs, code);

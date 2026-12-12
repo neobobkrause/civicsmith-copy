@@ -68,8 +68,9 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { Content } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Entities, EntitiesStorage, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
-/** @import { Retrieval } from "../retrieval/index.mjs" */
-/** @import { LegEarning, ProvenanceDep } from "../leg-earning/index.mjs" */
+/** @import { Viewer as RetrievalViewer, SelectionAnswer, SelectionRefused, Registered, RegistrationRefused } from "../retrieval/index.mjs" */
+/** @import { LegEarning, LegEarningHost, ProvenanceDep, Earned, BasisAnswer, LiveLegs, LegContentAnswer, RestingOnAnswer, EarnedBasisAnswer }
+ *  from "../leg-earning/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
 /** @import { Calculations } from "../calculations/index.mjs" */
@@ -79,11 +80,13 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { BundleGrammar, BundleContext } from "../record-grammar/bundle.mjs" */
 /** @import { DocPartition, LoggedChange, StrengthPair } from "./partition.mjs" */
 /** @import { InquiryCheckRow } from "./checks.mjs" */
+/** @import { Explores } from "./contradiction.mjs" */
 
 /**
  * The host an inquiry is reached on (K61): a Durable Object's state, whose storage holds the SQL handle, in the shape
- * every module this one builds on the same host reads.
- * @typedef {{ storage: EntitiesStorage }} InquiryHost
+ * every module this one builds on the same host reads (leg-earning's host, which carries record-core's, content's and
+ * duties' too).
+ * @typedef {LegEarningHost} InquiryHost
  */
 /**
  * What this module asks of promotion: a promotion (R12's acts), a fact a later module provides (N56, promotion R40),
@@ -105,7 +108,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Content} [content]
  * @property {Connections | null} [connections]
  * @property {Entities | null} [entities]
- * @property {Retrieval | null} [retrieval]
+ * @property {InquiryRetrieval | null} [retrieval]
  * @property {ProvenanceDep | null} [provenance]
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
@@ -115,6 +118,17 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {BiasService | null} [bias]
  * @property {(() => unknown) | null} [view]
  * @property {() => string} [now]
+ */
+/**
+ * What this module asks of retrieval (its R18, R56, R62, R78): a selection's members (`selectionResolve`, R18), and the
+ * three registrations it makes when the retrieval it is handed offers them (`registerField`, R36;
+ * `registerProjectionDecoration`, R56; `registerSearchDecoration`, R60), each as retrieval states it. Retrieval's
+ * module is one; a stand-in offering only `selectionResolve` is another.
+ * @typedef {Object} InquiryRetrieval
+ * @property {(args?: { handle?: string | null, viewer?: RetrievalViewer, owner?: string | null, weight?: string }) => SelectionAnswer | SelectionRefused} selectionResolve
+ * @property {(module: unknown, field: unknown, relation: unknown) => Registered | RegistrationRefused} [registerField]
+ * @property {(module: unknown, fn: unknown) => Registered | RegistrationRefused} [registerProjectionDecoration]
+ * @property {(module: unknown, fn: unknown) => Registered | RegistrationRefused} [registerSearchDecoration]
  */
 /** R11 (calculations R31): what the leg check asks calculations' status read. @typedef {{ calcId: string, viewer: unknown }} CalcStatusAsk */
 /**
@@ -133,7 +147,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Content} content
  * @property {Connections | null} [connections]
  * @property {Entities | null} [entities]
- * @property {Retrieval | null} [retrieval]
+ * @property {InquiryRetrieval | null} [retrieval]
  * @property {ProvenanceDep | null} [provenance]
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
@@ -639,20 +653,6 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
 /** R62: whether a member may cite as hers a passage a machine proposed: null, or a refusal. @typedef {(args: MachinePassageArgs) => unknown} MachinePassageListener */
 /** @template F @typedef {{ module: string, fn: F }} Registration */
 /** A registration's answer: recorded, or membership's refusal. @typedef {{ ok: true, module: string } | ListenerRefused} RegisterAnswer */
-/**
- * The modules an instance reaches lazily, and its host.
- * @typedef {Object} LazyDeps
- * @property {Connections | null} connections
- * @property {Entities | null} entities
- * @property {Retrieval | null} retrieval
- * @property {ProvenanceDep | null} provenance
- * @property {Standards | null} standards
- * @property {Duties | null} duties
- * @property {LegEarning | null} legEarning
- * @property {InquiryCalculations | null} calculations
- * @property {Capture | null} capture
- * @property {InquiryHost} host
- */
 /** @param {unknown} v @returns {v is RaisedListener} */
 const isRaisedListener = (v) => typeof v === "function";
 /** @param {unknown} v @returns {v is GroundedListener} */
@@ -697,7 +697,19 @@ const isMachinePassageListener = (v) => typeof v === "function";
  * @typedef {{ ok: false, reason: string, target?: unknown }} ReadRefusal
  * @typedef {{ ok: true, id: string, transitions: Transition[], projects?: unknown, projects_truncated?: true, projects_undetermined?: string }} StateHistory
  */
-/** @typedef {{ candidate: string | null, resolution: unknown, explores: unknown }} ContradictionLink */
+/**
+ * R48 (N345): a concluded inquiry's resolution as its link row holds it: what `readResolution` read from the document's
+ * `resolution` block (R46, R47), each field the block carries as the document states it, a field it does not carry
+ * left out.
+ * @typedef {Object} HeldResolution
+ * @property {FrontValue} [kind]
+ * @property {FrontValue} [coordinates]
+ * @property {{ a?: FrontValue, b?: FrontValue }} [qualifiers]
+ * @property {FrontValue} [wrong_side]
+ * @property {FrontValue} [reason]
+ * @property {FrontValue} [canon]
+ */
+/** R48: an inquiry's contradiction link: the candidate it names, its resolution while concluded, and what it explores, each null where it has none. @typedef {{ candidate: string | null, resolution: HeldResolution | null, explores: Explores | null }} ContradictionLink */
 /**
  * @typedef {Object} MigratedSurfacing
  * @property {false} recorded
@@ -800,7 +812,10 @@ export class Inquiry {
   #onMachinePassage = null; // {module, fn}: whether a member may cite as hers a passage a machine proposed (R62)
   /** @type {(() => unknown) | null} */
   #view;                 // R55, R57: the active jurisdiction view, whose time_zone is the profile's
-  /** @type {LazyDeps} */
+  /** The modules an instance reaches lazily, and its host (the whole modules leg-earning is handed, its R1).
+   *  @type {{ connections: Connections | null, entities: Entities | null, retrieval: InquiryRetrieval | null,
+   *    provenance: ProvenanceDep | null, standards: Standards | null, duties: Duties | null, legEarning: LegEarning | null,
+   *    calculations: InquiryCalculations | null, capture: Capture | null, host: InquiryHost }} */
   #deps;
 
   /** @param {InquiryParts} [parts] */
@@ -836,7 +851,7 @@ export class Inquiry {
   /** @returns {Entities} */
   get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
 
-  /** @returns {Retrieval} */
+  /** @returns {InquiryRetrieval} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#deps.host); }
   /** R11, R12, R29, R39, R52 (T33-45): the earned registry, the resting-on reads and `inquiry_basis`'s one write, which
    *  are `leg-earning`'s (K1505). Built on the same host with this module's own deps unless a test passes its own. */
@@ -1779,7 +1794,10 @@ export class Inquiry {
       /** @type {{ candidate: string | null, resolution: string | null, explores: string | null } | null} */
       const r = this.#one(`SELECT candidate, resolution, explores FROM inquiry_contradiction_links WHERE bundle_id=?`, id);
       if (!r) return null;
-      return { candidate: r.candidate ?? null, resolution: safeJson(r.resolution), explores: safeJson(r.explores) };
+      /* the module's own columns, written only from `readResolution` and `exploresOf` (R48) */
+      return { candidate: r.candidate ?? null,
+               resolution: /** @type {HeldResolution | null} the link row's own resolution */ (safeJson(r.resolution)),
+               explores: /** @type {Explores | null} the link row's own explores */ (safeJson(r.explores)) };
     } catch { return null; }
   }
 
@@ -2180,7 +2198,7 @@ export class Inquiry {
       try { r = capture.heldActsOf({ question: id, viewer, limit: HELD_ACTS_PAGE, after }); } catch { r = null; }
       if (!r || r.ok !== true || !Array.isArray(r.acts))
         return undetermined(word("inquiry.undetermined.documents_set_aside_question",
-          { r: r && typeof r.reason === "string" ? ` (${r.reason})` : "" }));
+          { r: r && typeof r === "object" && "reason" in r && typeof r.reason === "string" ? ` (${r.reason})` : "" }));
       acts.push(...r.acts.filter(isObj));
       for (const d of (Array.isArray(r.documents) ? r.documents : []))
         if (d && typeof d.document === "string") setAside.set(d.document, d.set_aside === true);
@@ -2603,24 +2621,25 @@ export class Inquiry {
   /** R39, R11, R23 (T33-45; K617, K1505): the earned registry and the resting-on reads moved by copy to `leg-earning`
    *  (its R1–R7); each name below answers exactly what leg-earning's does, so importers not yet re-pointed read through
    *  them (plan Rules (9) item 4). This module asks leg-earning directly. */
-  /** @param {string | null | undefined} id */
+  /** @param {string | null | undefined} id @returns {string[] & { truncated?: boolean }} */
   projectsDrawingOn(id) { return this.legEarning.projectsDrawingOn(id); }
-  /** @param {string} id */
+  /** @param {string} id @returns {LiveLegs} */
   restsOnLive(id) { return this.legEarning.restsOnLive(id); }
-  /** @param {string} bundleId @param {number} ord */
+  /** @param {string} bundleId @param {number} ord @returns {LegContentAnswer} */
   ensureLegContent(bundleId, ord) { return this.legEarning.ensureLegContent(bundleId, ord); }
-  /** @param {string | null | undefined} subjectEntity @param {string[]} [targetIds] @param {Array<string | null>} [contentIds] */
+  /** @param {string | null | undefined} subjectEntity @param {string[]} [targetIds] @param {Array<string | null>} [contentIds]
+   *  @returns {Earned} */
   earned(subjectEntity, targetIds = [], contentIds = []) { return this.legEarning.earned(subjectEntity, targetIds, contentIds); }
   /** @param {{ readonly subject_entity?: unknown } | null | undefined} fm
-   *  @param {Array<{ readonly target?: unknown } | null | undefined> | null | undefined} legs */
+   *  @param {Array<{ readonly target?: unknown } | null | undefined> | null | undefined} legs @returns {Earned} */
   earnedForDoc(fm, legs) { return this.legEarning.earnedForDoc(fm, legs); }
-  /** @param {string} bundleId @param {ReadonlyArray<string>} targets */
+  /** @param {string} bundleId @param {ReadonlyArray<string>} targets @returns {string[] | null} */
   cyclePath(bundleId, targets) { return this.legEarning.cyclePath(bundleId, targets); }
-  /** @param {string | null | undefined} bundleId @param {{ limit?: unknown }} [opts] */
+  /** @param {string | null | undefined} bundleId @param {{ limit?: unknown }} [opts] @returns {BasisAnswer} */
   basisFor(bundleId, opts = {}) { return this.legEarning.basisFor(bundleId, opts); }
-  /** @param {string | null | undefined} targetId */
+  /** @param {string | null | undefined} targetId @returns {RestingOnAnswer} */
   restingOn(targetId) { return this.legEarning.restingOn(targetId); }
-  /** @param {{ id?: string | null, targets?: unknown, viewer?: unknown }} [args] */
+  /** @param {{ id?: string | null, targets?: unknown, viewer?: unknown }} [args] @returns {EarnedBasisAnswer} */
   earnedBasis(args = {}) { return this.legEarning.earnedBasis(args); }
 
   /* REC-16: DIVIDING an inquiry. open|surfaced|concluded -> `divided`, which is

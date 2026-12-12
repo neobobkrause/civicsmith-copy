@@ -24,6 +24,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { RecordCore, RecordContext, JsonValue } from "../record-core/index.mjs" */
 /** @import { StepContext, StepCheck, StepProjection, PromotedFile } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { AcceptedWorkCheckRow } from "./checks.mjs" */
 
@@ -155,7 +156,10 @@ export { ACCEPTED_WORK_CHECKS };
  */
 /**
  * What the first `acceptedWorkOf` call reads (K61): each provider's instance, the host's own unless a test passes its own.
- * @typedef {{record?: RecordCore | undefined, promotion?: AcceptedWorkPromotion | undefined}} AcceptedWorkDeps
+ * `membership` may be handed with the others (a caller's one set of instances) and is not read: the registration's
+ * refusals are `membership`'s plain `listenerRefusal` (R1), which needs no instance.
+ * @typedef {{record?: RecordCore | undefined, promotion?: AcceptedWorkPromotion | undefined,
+ *   membership?: Membership | undefined}} AcceptedWorkDeps
  */
 
 /** R2: what a read answers when no module has registered (`case-import` is not composed). */
@@ -171,6 +175,22 @@ const OPTIONAL_ABSENT_DETAIL = {
 };
 const UNREADABLE_DETAIL = localize("accepted-work.index.could_not_answer", "the module holding another team's work could not answer");
 const DETAIL_MAX = 200;
+
+/** R2: whether a read's answer is the absent one (none registered, or for R8 and R9 none given), so a reader can
+ *  tell it from the registered function's own answer.
+ *  @param {unknown} v any read's answer
+ *  @returns {v is AcceptedWorkAbsent} */
+export function isAcceptedWorkAbsent(v) {
+  return isObj(v) && v.absent === true && v.reason === ACCEPTED_WORK_ABSENT && typeof v.detail === "string";
+}
+
+/** R2: whether a read's answer is the unreadable one (the registered function threw, or answered later), so a reader
+ *  can tell it from the registered function's own answer.
+ *  @param {unknown} v any read's answer
+ *  @returns {v is AcceptedWorkUnreadable} */
+export function isAcceptedWorkUnreadable(v) {
+  return isObj(v) && v.unreadable === true && v.reason === ACCEPTED_WORK_UNREADABLE_WHY && typeof v.detail === "string";
+}
 
 /** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -191,7 +211,9 @@ function isSource(fns) {
     && typeof fns.withdrawals === "function" && optionalFn(fns.moves) && optionalFn(fns.flagHistory);
 }
 
-class AcceptedWork {
+/** The one instance per host `acceptedWorkOf` answers (K61): R1's registration, R2's, R8's and R9's reads, R3's leg
+ *  refusals and R4's promotion check. Users name it as `AcceptedWorkService`; only `acceptedWorkOf` makes one. */
+export class AcceptedWork {
   /** @type {RecordCore} */
   #record;
   /** @type {HeldSource | null} {module, finding, openFlags, withdrawals, moves, flagHistory}: R1's one registration */
