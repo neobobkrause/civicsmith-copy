@@ -5,7 +5,7 @@ import { readFactNotFound, readFactOf, checkConstantOk, checkConstantRefused, fa
 
 test("R8 readFactNotFound: money's own answer for an absent fact over an empty record, found false and no fact", () => {
   const r = readFactNotFound();
-  assert.ok(r.ok);
+  assert.ok(r.ok && !r.found);
   assert.deepEqual([r.ok, r.found, r.fact], [true, false, null]);
   assert.ok(r.fact_id !== undefined);
   assert.match(r.fact_id, /^MNY-/);

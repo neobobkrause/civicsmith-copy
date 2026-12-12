@@ -14,26 +14,34 @@ import { eventsOf } from "../../../src/events/index.mjs";
 import { Lines } from "../../../src/lines/index.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { Money } from "../../../src/money/index.mjs";
-/** @import { SqlRow, EntitiesServices } from "../../../src/money/index.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
 /** @import { PromotionPort } from "../../../src/provenance/index.mjs" */
 
 /** A value a test binds to a statement's `?`: a boolean is bound as 1 or 0, undefined as null.
  *  @typedef {string | number | bigint | null | boolean | undefined} Bound */
 /** The stand-in's cursor over the rows a statement read, as workerd's `sql.exec` answers one.
- *  @typedef {{ next(): IteratorResult<SqlRow, undefined>, [Symbol.iterator](): Cursor, toArray(): SqlRow[] }} Cursor */
+ *  @typedef {{ next(): IteratorResult<Row, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[] }} Cursor */
 
+/* A value handed to a provider whose stated kind does not yet take it as its code does: left unstated. */
+const unstated = (v) => v;
 /** @param {unknown} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
-/** @param {Bound} v @returns {string | number | bigint | null} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound as `node:sqlite` takes it; any other value is refused, as the store refuses one it cannot bind.
+ *  @param {unknown} v @returns {string | number | bigint | null} */
+const bind = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "bigint") return v;
+  throw new TypeError("the stand-in binds text, a number, a boolean or null");
+};
 export const MACHINE = "class:daemon";
 export const ANN = "member:ann";
 export const BOB = "member:bob";
 export const OUTSIDER = "member:outsider";
 export const ZONE = "America/Halifax";
 
-/** @param {SqlRow[]} rows @returns {Cursor} */
+/** @param {Row[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
   /** @type {Cursor} */
@@ -50,7 +58,7 @@ function cursor(rows) {
 
 /** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, and transactions nesting as
  *  savepoints. `storage` reads undefined on it, telling it from a state.
- *  @typedef {{ db: DatabaseSync, sql: { exec(q: string, ...args: Bound[]): Cursor },
+ *  @typedef {{ db: DatabaseSync, sql: { exec: (q: string, ...args: unknown[]) => Cursor },
  *    transactionSync<T>(fn: () => T): T, storage?: undefined }} StandIn */
 /** @returns {StandIn} */
 export function storage() {
@@ -61,11 +69,10 @@ export function storage() {
   return {
     db,
     sql: {
-      /** @param {string} q @param {...Bound} args @returns {Cursor} */
+      /** @param {string} q @param {...unknown} args @returns {Cursor} */
       exec(q, ...args) {
       const st = db.prepare(q);
-      /* No table money's tests read holds a blob: each row read is a SqlRow. */
-      return cursor(st.columns().length ? /** @type {SqlRow[]} */ (st.all(...args.map(bind)).map((r) => ({ ...r }))) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
     } },
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
@@ -97,25 +104,27 @@ export function world({ events = true, lines = true, calculations = true, now = 
   prov.migrate();
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
   const content = contentOf(host, { record, membership, provenance: prov });
-  content.extraction.migrate();
+  /* content states its extraction service without the `migrate` its code holds: read unstated until it states it. */
+  unstated(content.extraction).migrate();
   content.migrate();
-  const e = new Entities(st, { record, membership, provenance: prov });
+  /* entities and lines state a storage whose rows hold no bytes; the stand-in's rows may, as record-core states them,
+     so it is handed to them unstated until they state it. */
+  const e = new Entities(unstated(st), { record, membership, provenance: prov });
   e.migrate();
-  /* entities is unconverted: its inferred kinds do not yet meet the services lines and money state for it. */
+  /* entities is unconverted: its inferred kinds do not yet meet the services lines states for it. */
   const eForLines = /** @type {LinesEntities} entities, unconverted */ (/** @type {unknown} */ (e));
-  const eForMoney = /** @type {EntitiesServices} entities, unconverted */ (/** @type {unknown} */ (e));
   let tick = 0;
   const evClock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
   const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: e, now: evClock });
   ev.migrate();
-  const ln = new Lines(st, { record, provenance: prov, content, entities: eForLines, events: ev, registry: createRegistry(), now: evClock });
+  const ln = new Lines(unstated(st), { record, provenance: prov, content, entities: eForLines, events: ev, registry: createRegistry(), now: evClock });
   ln.migrate();
   /* calculations' bindings, K1563 (6): bindingOf(key) → {adopted, table, roles, capture_sha} | null. */
   /** @type {Map<string, TestBinding>} */
   const bindings = new Map(/** @type {[string, TestBinding][]} */ ([]));
   const calc = calculations ? { bindingOf: /** @param {string} key */ (key) => bindings.get(key) ?? null } : null;
   let clock = 0;
-  const m = new Money(st, { record, membership, entities: eForMoney, provenance: prov, events: events ? ev : null, lines: lines ? ln : null, calculations: calc,
+  const m = new Money(st, { record, membership, entities: e, provenance: prov, events: events ? ev : null, lines: lines ? ln : null, calculations: calc,
     now: now || (() => new Date(Date.UTC(2026, 9, 6, 0, 0, clock++)).toISOString().replace(/\.\d{3}Z$/, "Z")) });
   m.migrate();
   const w = {
@@ -158,9 +167,9 @@ export function world({ events = true, lines = true, calculations = true, now = 
       if (!("ok" in r) || !r.ok) throw new Error(`fixture line refused: ${"reason" in r ? r.reason : undefined}: ${"detail" in r ? r.detail : undefined}`);
       return "line_id" in r ? r.line_id : undefined;
     },
-    /** @param {string} q @param {...Bound} a @returns {SqlRow[]} */
+    /** @param {string} q @param {...Bound} a @returns {Row[]} */
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    /** @param {string} q @param {...Bound} a @returns {SqlRow | null} */
+    /** @param {string} q @param {...Bound} a @returns {Row | null} */
     one: (q, ...a) => [...st.sql.exec(q, ...a)][0] || null,
     /** @param {string} id @param {{ type?: string, project?: string | null }} [opts] */
     bundle(id, { type = "information", project = null } = {}) {
@@ -189,7 +198,11 @@ export function world({ events = true, lines = true, calculations = true, now = 
       return id;
     },
     /** @param {string} kind @param {string} label @returns {string} the entity id */
-    entity(kind, label) { return e.createEntity({ kind, label, note: "registered by the money tests", declaredBy: ANN }).entity_id; },
+    entity(kind, label) {
+      const id = e.createEntity({ kind, label, note: "registered by the money tests", declaredBy: ANN }).entity_id;
+      if (typeof id !== "string") throw new Error("fixture createEntity answered no id");
+      return id;
+    },
     /* A scheme identifier held by entities' own act (its R43). */
     /** @param {string} entityId @param {string} scheme @param {unknown} id */
     identify(entityId, scheme, id) {

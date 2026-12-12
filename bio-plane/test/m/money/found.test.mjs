@@ -100,7 +100,7 @@ test("R2 the question is kept beside the fact, unchanged by an adjustment or a w
   s.rec({ phase: "adjusted", stage: null, adjusts: id, by: BOB });
   s.m.withdrawFact({ factId: id, reason: "misread", by: BOB });
   assert.equal(q(id, BOB), "INQ-1");
-  assert.equal(s.one(`SELECT question FROM money_facts WHERE fact_id=?`, id).question, "INQ-1");
+  assert.equal(s.one(`SELECT question FROM money_facts WHERE fact_id=?`, id)?.question, "INQ-1");
 });
 
 test("R2 a store made before T35 gains the question column at migrate, keeps its facts, and records a question after", () => {
