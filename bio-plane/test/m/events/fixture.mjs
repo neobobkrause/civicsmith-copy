@@ -20,15 +20,34 @@ import { eventsOf } from "../../../src/events/index.mjs";
 import { promotionOver } from "../promotion/fixtures.mjs";
 
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
-/** A cursor over the rows a statement read, as the plane's `sql.exec` answers one. @typedef {IterableIterator<Row, undefined, undefined> & { toArray: () => Row[] }} TestCursor */
+/** A cursor over the rows a statement read, as the plane's `sql.exec` answers one. @typedef {{ next(): IteratorResult<SqlRow, undefined>, [Symbol.iterator](): TestCursor, toArray(): SqlRow[] }} TestCursor */
 /** The storage stand-in: node:sqlite at the plane's shape. @typedef {{ db: DatabaseSync, sql: { exec: (q: string, ...args: unknown[]) => TestCursor }, transactionSync: <T>(fn: () => T) => T }} TestStorage */
-/** @param {unknown} v @returns {import("node:sqlite").SQLInputValue} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
-/** @param {Row[]} rows @returns {TestCursor} */
+/** A value bound to a statement: a test's `undefined` is null and a boolean 1 or 0, as the store binds them.
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`a test bound a value the store cannot hold: ${typeof v}`);
+};
+/** A row as the store answers it, each column copied; the tables these tests read hold no blob.
+ *  @param {{[column: string]: null | number | bigint | string | Uint8Array}} r @returns {SqlRow} */
+const rowOf = (r) => {
+  /** @type {{[column: string]: string | number | bigint | null}} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v instanceof Uint8Array) throw new TypeError(`column ${k} holds a blob, which these tests never store`);
+    out[k] = v;
+  }
+  return out;
+};
+/** @param {SqlRow[]} rows @returns {TestCursor} */
 function cursor(rows) {
   let i = 0;
-  const c = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
-              [Symbol.iterator]() { return c; }, toArray() { const o = rows.slice(i); i = rows.length; return o; } };
+  /** @type {TestCursor} */
+  const c = {
+    next() { const value = rows[i]; if (i < rows.length && value !== undefined) { i++; return { done: false, value }; } return { done: true, value: undefined }; },
+    [Symbol.iterator]() { return c; }, toArray() { const o = rows.slice(i); i = rows.length; return o; } };
   return c;
 }
 /** @returns {TestStorage} */
@@ -41,7 +60,7 @@ export function storage() {
     db,
     sql: { exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map(rowOf) : (st.run(...args.map(bind)), []));
     } },
     transactionSync(fn) {
       const sp = `sp${n++}`;
@@ -52,8 +71,8 @@ export function storage() {
   };
 }
 
-/** @import { Refusal, NoSuchEventRefusal, NoSuchDatedFactRefusal, Events } from "../../../src/events/index.mjs" */
-/** @import { NoEntityRefusal, NoSuchEntityRefusal } from "../../../src/entities/index.mjs" */
+/** @import { Refusal, NoSuchEventRefusal, NoSuchDatedFactRefusal, Events, ReadEventAnswer, EventView, When } from "../../../src/events/index.mjs" */
+/** @import { NoEntityRefusal, NoSuchEntityRefusal, SqlRow } from "../../../src/entities/index.mjs" */
 /** @import { NoShaRefusal } from "../../../src/extraction/checks.mjs" */
 /** @import { TextUnit, ReadingFields } from "../../../src/extraction/index.mjs" */
 /** @import { RecordCore, Row } from "../../../src/record-core/index.mjs" */
@@ -75,6 +94,22 @@ export function answered(r) {
 export function refusalOf(r) {
   if (r.ok || !("reason" in r)) throw new Error("events answered where the test expected a refusal");
   return r;
+}
+
+/** The event a `readEvent` answer shows, for an event the test arranged to be held and in the viewer's sight; a refusal
+ *  or an event not found fails the test here.
+ * @param {ReadEventAnswer} r @returns {EventView} */
+export function heldEvent(r) {
+  const a = answered(r);
+  if (!a.found) throw new Error(`events found no event ${a.event_id}`);
+  return a.event;
+}
+
+/** The when an event view holds, for an event the test arranged to be placed; "undetermined" or none fails the test here.
+ * @param {EventView} v @returns {When} */
+export function whenOf(v) {
+  if (v.when === null || v.when === "undetermined") throw new Error(`event ${v.event_id} has no placed when: ${String(v.when)}`);
+  return v.when;
 }
 
 export const MACHINE = "class:daemon";
