@@ -82,13 +82,13 @@ export async function openFlagsUnread() {
   return { ci, import: id, flags: ci.openFlagsOn({ import: id, edition: 1 }), acceptance: ci.acceptanceOf({ import: id, edition: 1, finding: F1 }) };
 }
 
+/** A watch `watchedImports` set. @typedef {{import: string, case: string, publisher: string, docket: string}} WatchMade */
 /** R17, R18, R20: the real watches of `watchImport` over `n` imports (each of its own case, so its own import id) at the
    publishers given, with `watchedImports`' own pages, the real `recordDocketRead` refusal IMPORT_NOT_WATCHED for an
    import nobody watches, and `watchItems`' answer while no docket has been read.
    @param {{publishers?: string[], unwatched?: boolean}} [args]
    @returns {Promise<{w: World, ci: CaseImport, watched: WatchMade[], notWatched: {import: string, refusal: Refusal | DocketRead | DocketReadFailed} | null,
                       watches: WatchedPage, items: WatchItems}>} */
-/** A watch `watchedImports` set. @typedef {{import: string, case: string, publisher: string, docket: string}} WatchMade */
 export async function watchedImports({ publishers = ["https://publisher1.example.org", "https://publisher2.example.org", "https://publisher3.example.org"], unwatched = true } = {}) {
   const w = seeded();
   /** @type {WatchMade[]} */
