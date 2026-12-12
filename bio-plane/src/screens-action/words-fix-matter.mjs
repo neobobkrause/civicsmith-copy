@@ -1,5 +1,6 @@
 /* screens-action's T51 fix-round words, group "matter" (R36–R54; the keys this group's entries read, each one setup-words holds; K3366, K3810).
    WORDS: keys added to SCREEN_WORDS. EXTRA: keys a screen draws that do not start with its `screen.<id>.` prefix, by screen id. */
+/** @type {readonly string[]} */
 export const WORDS = Object.freeze([
   "screen.matter.the_rule_it_is_measured_against",
   "screen.matter.record_the_revised_determination",
@@ -125,6 +126,7 @@ export const WORDS = Object.freeze([
   "screen.matter.unavailable",
   "screen.matter.what_the_breach_did",
 ]);
+/** @type {Readonly<{matter: readonly string[]}>} */
 export const EXTRA = Object.freeze({
   matter: Object.freeze([
     "screen.actionnew.rests",

@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, main, text, press, last, ok, beside, W, D, hasWord, DATA_PLANE, ROUTES, ACTION, ACTION_ID, PROJECT, AFFORDANCES } from "./page.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
 const SHA = "a".repeat(64);
 const VOC = { vocabularies: { ...AFFORDANCES.vocabularies,
@@ -18,8 +20,15 @@ const WITH = { ...ACTION, correspondence: [ACTION.correspondence[0], { ...ACTION
   { ord: 3, direction: "received", at: "2026-10-05", medium: "email", party: "Office of the City Clerk", stage: "fee_estimate", quote_amount: "75.00", quote_currency: "USD" }],
   entries: [{ ord: 2 }, { ord: 3 }] };
 const plane = (over = {}) => ({ ...DATA_PLANE, action: ok(WITH), affordances: ok(VOC), heldcaptures: HELD, actioncorrespond: ok({}), ...over });
-const sentOf = (p) => Object.fromEntries(Object.entries(last(p, "actioncorrespond").query).filter(([k]) => k !== "op" && k !== "reason"));
-const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => [o.getAttribute("value"), o.textContent.trim()]);
+/** The fields the last `actioncorrespond` sent, but its op and reason. @param {Page} p @returns {{[name: string]: string}} */
+const sentOf = (p) => {
+  /** @type {{[name: string]: string}} */
+  const sent = {};
+  for (const [k, v] of Object.entries(last(p, "actioncorrespond").query)) if (k !== "op" && k !== "reason") sent[k] = v;
+  return sent;
+};
+/** Each option of the choice `id`: its value and its text, trimmed. @param {Page} p @param {string} id @returns {[string | null, string][]} */
+const optionsOf = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map(/** @param {Element} o @returns {[string | null, string]} */ (o) => [o.getAttribute("value"), o.textContent.trim()]);
 
 test("R38 (B15 (1), B16 b): how it came is one of the design's five tokens, what it follows is an earlier entry's place, and the stage and outcome are the vocabulary's by their keys; the family's 'none' is the empty choice and sends nothing", async () => {
   for (const k of ["screen.action.how.it.came", "screen.action.it.follows", "screen.action.reply.follows.none", "screen.action.reply.follows.request", "screen.action.reply.follows.reply",
@@ -50,7 +59,7 @@ test("R38 (B15 (1)): the reply itself is a document the project holds, picked fr
   const p = await open(ROUTES.action, plane());
   const read = p.byOp("heldcaptures");
   assert.equal(read.length, 1, "the project's documents are read once");
-  assert.equal(read[0].query.project, PROJECT);
+  assert.equal(read[0]?.query.project, PROJECT);
   // only a document whose capture is filed is offered, by its title and the day it was collected
   assert.deepEqual(optionsOf(p, "reply-doc"), [["", ""], [SHA, W("screen.docket.capture.option", { title: "Acknowledgment email", date: D("2026-10-03") })]]);
   assert.deepEqual(optionsOf(p, "reply-held").map((o) => o[1]), [W("screen.action.your.account.of.it"), W("screen.action.the.reply.itself.a.document.you")]);

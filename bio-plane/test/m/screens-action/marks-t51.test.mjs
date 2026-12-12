@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SCREENS, open, main, text, press, last, button, ok, W, DATA_PLANE, ACTION_ID, ACTION, FILING, draft, FILINGS, READ, choose } from "./page.mjs";
 import { realWorld, realPlane, profilesOf, until, open as openReal, V } from "./real.mjs";
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
 const STEP2 = `/app/start-send/${ACTION_ID}`;
 const TEXT = "We ask the Clerk for the logs.";
@@ -20,7 +21,7 @@ test("R3 (filings R43): the body of 'Prepare what is sent' carries the language 
 
 test("R3 (filings R43): she may change the language for one letter; a language of the team's is the only one offered, hers among them", async () => {
   const p = await open(STEP2, DATA_PLANE);
-  const tags = p.doc.getElementById("send-lang").querySelectorAll("option").map((o) => o.value);
+  const tags = p.doc.getElementById("send-lang").querySelectorAll("option").map((/** @type {Element} */ o) => o.value);
   assert.deepEqual(tags, ["en", "es"]);
   await press(p, "communicationprepare", { values: { "send-text-0": TEXT, "send-lang": "es" }, reason: "ready" });
   assert.equal(last(p, "communicationprepare").body.language, "es");

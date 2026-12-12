@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, text, ok, W, D, DATA_PLANE, PLAN, PREVIEW, PLAN_ID, PROJECT } from "./page.mjs";
 import { scene, V } from "../conformance/fixture.mjs";
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
 const IDS = /\b(EVT|CONF|STD|INQ)-\d{4}-/;
 
@@ -18,9 +19,13 @@ function world() {
   const stds = x.w.standards.standardsIn({ viewer });
   return { ...x, id: made.id, read, list, stds };
 }
+/** The fixture plan, of the project `x.proj`, holding the matter (the determination `x.id` on the standard `x.std`) as its subject.
+    @param {{ readonly proj: string, readonly id: string, readonly std: string }} x */
 const planOf = (x) => ({ ...PLAN, project: x.proj,
   subjects: [{ subject: { kind: "outcome", determination: x.id, standard: x.std }, key: `outcome:${x.id}#${x.std}`, support: "established", why: "determined", liveness: { state: "live" } }],
   options: [{ ...PLAN.options[0], subjects: [`outcome:${x.id}#${x.std}`] }] });
+/** The plane over the scene's own answers (`x.read`, `x.list`, `x.stds`) and its project, with `more` answers.
+    @param {{ readonly proj: string, readonly read: unknown, readonly list: unknown, readonly stds: unknown }} x @param {Readonly<{[op: string]: unknown}>} [more] */
 const plane = (x, more = {}) => ({ ...DATA_PLANE, determination: ok(x.read), determinations: ok(x.list), standards: ok(x.stds), list: ok({ bundles: [{ bundle_id: x.proj, object_type: "project", title: "Parks" }], limit: 500, cursor: null, total: 1 }), ...more });
 
 test("R18 (diagnosis 11 §7a): the Matter names the act by the kind of event, its day and the office, and each standard by its citation, never by an id", async () => {
@@ -42,8 +47,8 @@ test("R18 (diagnosis 11 §7a): the Plan names a matter by its act (its day and o
   assert.ok(t.includes(`${D(x.read.act.when.value)} · Director of Parks, Parks Department`) && t.includes("Parks Code 12.08.030"));
   // control: a project's second determination's standard is offered by its citation too, and a matter the plan holds is not offered again
   const q = await open(`/app/plan/${PLAN_ID}`, plane(x, { plan: ok({ ...planOf(x), subjects: [] }) }));
-  const offered = q.doc.getElementById("plan-subject-id").querySelectorAll("option").map((o) => o.textContent.trim());
-  assert.ok(offered.some((o) => o.includes("Parks Code 12.08.030")) && offered.every((o) => !IDS.test(o)), JSON.stringify(offered));
+  const offered = q.doc.getElementById("plan-subject-id").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
+  assert.ok(offered.some((/** @type {string} */ o) => o.includes("Parks Code 12.08.030")) && offered.every((/** @type {string} */ o) => !IDS.test(o)), JSON.stringify(offered));
 });
 
 test("R18 (diagnosis 11 §7a): Start and send names what the option rests on, a matter by its act and a question by its title, never by id", async () => {

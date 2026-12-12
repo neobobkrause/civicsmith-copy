@@ -5,11 +5,14 @@ import { inWorld, actionDoc, correspond } from "./world.mjs";
 
 export * from "./world.mjs";
 
-/** The clock entries of an action's document: `[date, text]` pairs, each pending. */
+/** The clock entries of an action's document: `[date, text]` pairs, each pending.
+ *  @param {ReadonlyArray<readonly [string, string]>} entries @returns {string[]} */
 export const clockLines = (entries) => ["clock:", ...entries.flatMap(([date, text]) => [`  - text: "${text}"`, '    description: "the records law"', `    date: ${date}`, '    basis: "ten days from receipt"', "    status: pending"])];
 
 /** A fresh world with `handle` signed in, the Oakland profile active (an action's zone is then held, and a reminder's day can come), a project she
- *  starts and an action in it that states `clock` (`[date, text]` pairs), sent when `sent`. Answers `{world, me, project, action}`. */
+ *  starts and an action in it that states `clock` (`[date, text]` pairs), sent when `sent`. Answers `{world, me, project, action}`
+ *  (`world` and `me` as `inWorld` answers them).
+ *  @param {{handle?: string, title?: string, clock?: ReadonlyArray<readonly [string, string]>, sent?: boolean}} [options] */
 export async function clockWorld({ handle = "olive", title = "Stormwater", clock = [["2026-10-12", "Response due"], ["2099-10-26", "Extension ends"]], sent = true } = {}) {
   const { world, me } = await inWorld({ handle });
   await world.recipes.profiles(me, ["oakland-alameda"]);
@@ -19,9 +22,10 @@ export async function clockWorld({ handle = "olive", title = "Stormwater", clock
   return { world, me, project, action: made.id };
 }
 
-const stamp = (now) => now.replace(/[-:]/g, "");
+const stamp = (/** @type {string} */ now) => now.replace(/[-:]/g, "");
 
-/** A question `me` asks in `project`: the inquiry promoted, then the project draws on it. Answers its id. */
+/** A question `me` asks in `project`: the inquiry promoted, then the project draws on it. Answers its id.
+ *  `world` and `me` as `inWorld` answers them. @param {string} project @param {string} [title] */
 async function question(world, me, project, title = "Is closed the same as repaired?") {
   const now = new Date(world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const { id: base } = await me.read("allocid", { query: { prefix: "INQ", year: now.slice(0, 4) } });
@@ -37,7 +41,8 @@ async function question(world, me, project, title = "Is closed the same as repai
 }
 
 /** `me` opens a plan in `project` about a question, adds an option, chooses it, sets a scenario whose phase holds a checkpoint; with `start`, starts the
- *  option as a records request (the plan's option then names the action it made). Answers `{plan, option, action}` (`action` null unless started). */
+ *  option as a records request (the plan's option then names the action it made). Answers `{plan, option, action}` (`action` null unless started).
+ *  `world` and `me` as `inWorld` answers them. @param world @param me @param {string} project @param {{start?: boolean, summary?: string}} [options] */
 export async function plannedIn(world, me, project, { start = true, summary = "Write to the clerk" } = {}) {
   const inquiry = await question(world, me, project);
   const plan = (await me.act("planopen", { query: { project, title: "What we do" }, body: { subjects: [{ kind: "inquiry", inquiry }] } })).id;

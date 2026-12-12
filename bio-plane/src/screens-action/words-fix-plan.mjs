@@ -1,5 +1,6 @@
 /* screens-action's T51 fix round words, group "plan" (R36–R54; the keys this group's entries read, each one setup-words holds; K3366, K3810).
    WORDS: keys added to SCREEN_WORDS. EXTRA: keys a screen draws that do not start with its `screen.<id>.` prefix, by screen id. */
+/** @type {readonly string[]} */
 export const WORDS = Object.freeze([
   "screen.plan.option.unnamed",
   "screen.plan.phase.unnamed",
@@ -97,6 +98,7 @@ export const WORDS = Object.freeze([
   "screen.plan.phase.which",
   "screen.plan.phase.none",
 ]);
+/** @type {Readonly<{plan: readonly string[]}>} */
 export const EXTRA = Object.freeze({
   plan: [
     "action-plans.says.phase_checkpoint_leads",

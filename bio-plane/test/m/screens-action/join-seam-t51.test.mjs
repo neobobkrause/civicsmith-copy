@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, text, press, button, last, ok, W, PROJECTS } from "./page.mjs";
 import { realWorld, realPlane, profilesOf, open, until, V } from "./real.mjs";
+/** @import { RealWorld } from "./real.mjs" */
 
 const NOT_JOINED = "refusal.PROJECT_ACT_NOT_A_PARTICIPANT.invited";
 
@@ -22,12 +23,15 @@ function inviteWorld() {
     list: ok({ bundles: [{ bundle_id: x.proj, object_type: "project", title: "Parks" }], limit: 500, cursor: null, total: 1 }) }, { roster: true });
   return { x, id, plane };
 }
-const drafts = (x, id) => x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", id)[0].n;
+/** How many drafts the real filings holds for the action `id`; `x` is `realWorld`'s answer. @param {RealWorld} x @param {string} id */
+const drafts = (x, id) => x.rows("SELECT COUNT(*) AS n FROM communication_drafts WHERE action_id = ?", id)[0]?.n;
 
 test("E9 (R3, R4, R48): the walker's case over the real providers: the invited member opens the action's send screen and is told, nothing is drafted; she follows the reference, joins, returns, and the steps work to the template", async () => {
   const { x, id, plane } = inviteWorld();
   // the state the screens read is the real roster's: invited, then joined
-  assert.equal(x.roster.projectList({ viewer: V("quinn") }).projects.find((r) => r.id === x.proj).participation, "invited");
+  const invited = x.roster.projectList({ viewer: V("quinn") }).projects.find((r) => r.id === x.proj);
+  assert.ok(invited, "the project is on her roster");
+  assert.equal(invited.participation, "invited");
   const p = await open(`/app/start-send/${id}`, plane);
   assert.ok(text(p).includes(W(NOT_JOINED)), "the held sentence");
   for (const op of ["communicationprepare", "filingprepare", "filingapprove", "filingrecordsent", "templatesave"]) assert.ok(!button(p, op), `no ${op}`);
@@ -42,7 +46,9 @@ test("E9 (R3, R4, R48): the walker's case over the real providers: the invited m
   await press(req, "projectjoin");
   assert.equal(last(req, "projectjoin").query.projectId, x.proj, "projectjoin sent with the project");
   await until(req, () => !button(req, "projectjoin") && button(req, "communicationprepare"), "the request screen to offer the steps once joined");
-  assert.equal(x.roster.projectList({ viewer: V("quinn") }).projects.find((r) => r.id === x.proj).participation, "joined");
+  const joined = x.roster.projectList({ viewer: V("quinn") }).projects.find((r) => r.id === x.proj);
+  assert.ok(joined, "the project is on her roster");
+  assert.equal(joined.participation, "joined");
   // she returns: the steps are offered and work, end to end, over the real filings and filing-templates
   const back = await open(`/app/start-send/${id}`, plane);
   assert.ok(!text(back).includes(W(NOT_JOINED)), "no sentence once joined");

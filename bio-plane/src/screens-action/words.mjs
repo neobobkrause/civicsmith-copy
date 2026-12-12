@@ -16,9 +16,22 @@ import * as FIX_ACTION from "./words-fix-action.mjs";
 import * as FIX_REQUEST from "./words-fix-request.mjs";
 import * as FIX_R56 from "./words-fix-r56.mjs";
 
-/** The fix round's word files (T51 FR-31), one per group of entries. */
+/** A registry screen's id, one of the screens this module draws.
+ *  @typedef {"plan" | "start-send" | "request" | "action" | "matter" | "help-records" | "actionnew" | "hold" | "holdnotice" | "counsel" | "dash-action"} ScreenId */
+/** Word keys listed by the id of the screen that draws them, for the screens that have any.
+ *  @typedef {{readonly plan?: readonly string[], readonly "start-send"?: readonly string[], readonly request?: readonly string[],
+ *    readonly action?: readonly string[], readonly matter?: readonly string[], readonly "help-records"?: readonly string[],
+ *    readonly actionnew?: readonly string[], readonly hold?: readonly string[], readonly holdnotice?: readonly string[],
+ *    readonly counsel?: readonly string[], readonly "dash-action"?: readonly string[]}} KeysByScreen */
+/** One fix round's word file: the keys it adds to `SCREEN_WORDS`, and the keys each screen draws outside its own prefix.
+ *  @typedef {{readonly WORDS: readonly string[], readonly EXTRA: KeysByScreen}} FixWords */
+
+/** The fix round's word files (T51 FR-31), one per group of entries.
+ *  @type {readonly FixWords[]} */
 export const FIX = Object.freeze([FIX_MATTER, FIX_PLAN, FIX_SEND, FIX_ACTION, FIX_REQUEST, FIX_R56]);
 
+/** Every key this module's screens draw, each one setup-words holds.
+ *  @type {readonly string[]} */
 export const SCREEN_WORDS = Object.freeze([
   "act.filingrecordsent.does",
   "act.optionadd.label.plan",
