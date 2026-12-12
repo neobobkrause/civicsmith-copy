@@ -13,8 +13,8 @@ import { BASIS_GRADES } from "../record-grammar/grades.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
 /**
- * An axis of the pair: `capture`, `connection` or `testimony` (`STRENGTH_AXES`).
- * @typedef {string} Axis
+ * An axis of the pair: `capture`, `connection` or `testimony` (`STRENGTH_AXES`), and no fourth (DEC-44).
+ * @typedef {"capture" | "connection" | "testimony"} Axis
  */
 /**
  * A grade letter of the catalogue's vocabulary (`record-grammar`'s `BASIS_GRADES`), A strongest.
@@ -37,7 +37,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {unknown} [ord] the leg's place in that basis
  * @property {unknown} [target_id] the leg's target
  * @property {unknown} [role] the leg's role (`supports`, `cuts_against`, …)
- * @property {unknown} [grade] the grade it counts at (a letter of the vocabulary); null or absent is inert
+ * @property {Grade | null} [grade] the grade it counts at (a letter of the vocabulary); null or absent is inert
  * @property {unknown} [grade_source] where the grade came from (`hunch` is inert, R5)
  * @property {unknown} [via] how it became a member: `leg`, `inherited`, `imported` or `derived`
  * @property {unknown} [ground] the ground label the leg belongs to (R4); null or absent is the necessary part
@@ -54,7 +54,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {unknown} ord the leg's place in that basis
  * @property {unknown} target_id the leg's target
  * @property {unknown} role the leg's role
- * @property {unknown} grade the grade it counts at, or null
+ * @property {Grade | null} grade the grade it counts at, or null
  * @property {unknown} grade_source where the grade came from, or null
  * @property {unknown} via how it became a member
  * @property {unknown} [ground] its ground label, when it has one
@@ -69,7 +69,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} GroundAnswer
  * @property {unknown} ground the ground's label; null for the unlabelled necessary part
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {unknown} grade the weakest graded member's grade, or null
+ * @property {Grade | null} grade the weakest graded member's grade, or null
  * @property {NamedMember | null} weakest the member that sets the grade, or null
  * @property {number} load_bearing how many members carry a grade
  * @property {number} population how many members it has
@@ -81,7 +81,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} AxisAnswer
  * @property {Axis} axis the axis answered
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {unknown} grade the grade, or null when not graded
+ * @property {Grade | null} grade the grade, or null when not graded
  * @property {boolean} determined whether the axis carries a grade
  * @property {NamedMember | null} weakest the member that sets the grade, or null
  * @property {number} load_bearing how many members carry a grade
@@ -97,16 +97,16 @@ import { word, localize } from "../setup-words/index.mjs";
  * A part of an axis's composition: the unlabelled ground, or the labelled grounds as one part (the strongest).
  * @typedef {Object} AxisPart
  * @property {string} state `graded`, `unrated` or `undetermined`
- * @property {unknown} [grade] its grade, when graded
+ * @property {Grade | null} [grade] its grade, when graded
  * @property {NamedMember | null} [weakest] the member that sets its grade, when graded
  */
 
 /** The axes, named once so no site spells one and none can drift. MK-2 appended `testimony` (MEMBER-KNOWLEDGE-DESIGN
  *  §3): a member's authored observation is graded on the member's trust, which is not how a document was read in. */
-/** @type {readonly Axis[]} */
+/** @type {readonly Axis[]} @closed the three axes, and no fourth (DEC-44) */
 export const STRENGTH_AXES = Object.freeze(["capture", "connection", "testimony"]);
 /** The axes that range over DOCUMENTS: a grade on either, authored on a leg to another inquiry, has no referent. */
-/** @type {readonly Axis[]} */
+/** @type {readonly Axis[]} @closed the two axes that range over documents */
 export const DOCUMENT_AXES = Object.freeze(["capture", "testimony"]);
 /** The three states an axis answer is in, and no fourth (R3, R4): `graded`, `unrated`, `undetermined`. Defined here, where
  *  the arithmetic produces them, and read from here by every other module (ratification, R9). */

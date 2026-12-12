@@ -69,10 +69,15 @@ import { fmSafe, setFrontmatterLines, appendSessionLog, setOrAddScalar, rand } f
 /** @import { BasisVersions } from "../basis-versions/index.mjs" */
 /** @import { Inquiry } from "../inquiry/index.mjs" */
 /** @import { StepContext, PromoteAnswer } from "../promotion/index.mjs" */
-/** R24: a candidate's weight (`./derive.mjs`). @typedef {import("./derive.mjs").Weight} Weight */
-/** R26: a candidate's state (`./derive.mjs`). @typedef {import("./derive.mjs").State} State */
-/** R36, R46: a contradiction inquiry's resolution (`./derive.mjs`). @typedef {import("./derive.mjs").Resolution} Resolution */
-/** R48: a contradiction inquiry's link (`./derive.mjs`). @typedef {import("./derive.mjs").ContradictionLink} ContradictionLink */
+/** @import { Bounds, Refusal as TimeRefusal } from "../civil-time/kinds.mjs" */
+/** R24: a candidate's weight, as `./derive.mjs` derives it. @typedef {"lead" | "duty" | "plurality" | "not_shown"} Weight */
+/** R26: a candidate's state, as `./derive.mjs` derives it. @typedef {"open" | "dismissed" | "explained_not_shown" | "taken_up" | "resolved"} State */
+/** R36, R46: the resolution a contradiction inquiry's document records, as `inquiry` R46 states its logical shape
+ *  (`{kind, coordinates?, qualifiers?: {a?, b?}, wrong_side?, reason?, canon?}`) and R48's link carries it.
+ *  @typedef {{kind?: string, coordinates?: string[], qualifiers?: {a?: string, b?: string}, wrong_side?: string,
+ *    reason?: string, canon?: string}} Resolution */
+/** R48: `inquiry`'s `contradictionLink`: the candidate a contradiction inquiry names and its resolution (null unless
+ *  concluded); null for a plain inquiry. @typedef {{candidate?: string | null, resolution?: Resolution | null} | null} ContradictionLink */
 
 /* ---- the kinds this module reads, holds and answers ---- */
 
@@ -92,14 +97,17 @@ const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function"
  *  a provider cannot yet take). @param v */
 const unstated = (v) => v;
 
-/** A value a column holds or a statement binds, as the storage's SQL hands it over. @typedef {string | number | bigint | null} SqlValue */
-/** One row a statement answers, column name to value. @typedef {Readonly<Record<string, SqlValue>>} SqlRow */
-/** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
-/** The storage's SQL, as this module asks it. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} SqlHandle */
+/** A value a statement binds, as the storage's SQL takes it: a blob among them (a gate's bound values are membership's).
+ *  @typedef {string | number | bigint | null | Uint8Array | ArrayBuffer} SqlValue */
+/** A value a column of the tables this module reads holds, as the storage's SQL hands it over (none holds a blob).
+ *  @typedef {string | number | bigint | null} SqlCell */
+/** One row a statement answers, column name to value. @typedef {Readonly<Record<string, SqlCell>>} SqlRow */
+/** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlCell | undefined} Cell */
+/** The storage's SQL, as this module asks it. @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<SqlRow, undefined, undefined>}} SqlHandle */
 /** A Durable Object's storage, as this module and the modules it opens over the same storage read it.
- *  @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} ContradictionStorage */
+ *  @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} ContradictionStorage */
 /** The Durable Object's state this module is reached over (K61): its storage, in the one shape every module it opens
- *  reads (content's the narrowest, which reads the host's `storage`). @typedef {{storage: ContradictionStorage}} ContradictionHost */
+ *  reads (content's the narrowest, which reads the host's `storage`). @typedef {{readonly storage: ContradictionStorage}} ContradictionHost */
 /** A service handed in, or a function that makes it on first use. @template S @typedef {S | (() => S)} Lazy */
 
 /** A date as the record states it (R9): a value at a precision, in a zone when one is stated.
@@ -813,7 +821,7 @@ export class Contradiction {
    *  document's date. None held, or several the reading does not settle, is no date — never the content row's,
    *  the capture's or the registration's time, which are facts about US. Answers `{read, doctype, date, dated}`:
    *  `date` the value as stated, `dated` the civil-time value `{value, precision, zone}` it is compared as.
-   *  @param {SqlValue | undefined} captureSha @param {Map<string, DocFacts>} memo @param {unknown} [viewer] @returns {DocFacts} */
+   *  @param {Cell} captureSha @param {Map<string, DocFacts>} memo @param {unknown} [viewer] @returns {DocFacts} */
   #doc(captureSha, memo, viewer = INTERNAL) {
     const k = `${captureSha}\u0000${viewer ?? ""}`;
     const seen = memo.get(k);
@@ -829,7 +837,7 @@ export class Contradiction {
     return out;
   }
 
-  /** R9: a capture's own date as `events` holds it, or null (see `#doc`). @param {SqlValue | undefined} captureSha @param {unknown} viewer @param {SqlRow | null} readingRow @returns {Dated | null} */
+  /** R9: a capture's own date as `events` holds it, or null (see `#doc`). @param {Cell} captureSha @param {unknown} viewer @param {SqlRow | null} readingRow @returns {Dated | null} */
   #ownDate(captureSha, viewer, readingRow) {
     const ev = this.#ev();
     if (!captureSha || !ev || typeof ev.datedFactsFor !== "function") return null;
@@ -1268,7 +1276,7 @@ export class Contradiction {
   /** R8: a K6 side, `{kind: "money", fact, capture_sha, ref, amount, period, stage}`, from money's read contract (its
    *  R19): the capture its source extent is in (through the facts it cites, at most 32 deep), the reference a member
    *  reads, the figure as stated with its currency and precision, its accounting period and its stage.
-   *  @param {SqlValue | undefined} factId @returns {MoneySide} */
+   *  @param {Cell} factId @returns {MoneySide} */
   #moneySide(factId) {
     const f = this.#one(`SELECT * FROM money_facts WHERE fact_id=?`, factId);
     if (!f) return { kind: "money", fact: factId, capture_sha: null, ref: null, amount: null, period: null, stage: null };
@@ -2056,10 +2064,10 @@ export class Contradiction {
       if (o === "undetermined") { apart.push(x); continue; }
       const d = o === "after" ? b : a; /* the side that is dated: never null here */
       if (!d || typeof d.zone !== "string") { apart.push(x); continue; }
-      /** @type {{earliest?: string | null, latest?: string | null, refused?: string, undetermined?: unknown} | null} */
+      /** @type {Bounds | TimeRefusal | null} */
       let bd;
       try { bd = bounds({ value: d.value, precision: d.precision, zone: d.zone }); } catch { bd = null; }
-      if (!bd || bd.refused || bd.undetermined || typeof bd.earliest !== "string") { apart.push(x); continue; }
+      if (!bd || "refused" in bd || typeof bd.earliest !== "string") { apart.push(x); continue; }
       dated.push({ ...x, d, lo: bd.earliest, hi: bd.latest ?? "" });
     }
     /* Sorted by the instants civil-time bounds each date by; every neighbour's order is then asked of compare. Of two
@@ -2968,7 +2976,11 @@ export class Contradiction {
     const when = at || this.#now();
     const p = this.#p();
     return this.#record.transact(() => {
-      const id = `${this.#record.allocId("INQ", String(when).slice(0, 4)).id}-contradiction`;
+      /* INQ is minted sequentially, so record-core's MINT_EXHAUSTED (an opaque prefix's) never comes; were it to, the
+         transaction rolls back and nothing is written. */
+      const minted = this.#record.allocId("INQ", String(when).slice(0, 4));
+      if (!("id" in minted)) throw new Error(`${minted.code}: ${minted.detail}`);
+      const id = `${minted.id}-contradiction`;
       const doc = this.#takeUpDocument(id, row, question.trim(), frame, who, when);
       if (!doc) return Contradiction.#noSuch(localize("contradiction.index.side_no_longer_held", "a side of this contradiction is no longer held"));
       const promoted = /** @type {PromotionServices} its null left unstated */ (unstated(p)).promote({ bundleId: id, base: null, snapKey: `takeup_${String(when).replace(/[-:.]/g, "")}_${rand(4)}`,

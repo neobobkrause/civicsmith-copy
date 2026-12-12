@@ -59,9 +59,11 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
   assert.equal(machine.ok, true);
   assert.ok(machine.ok);
   assert.equal(machine.out_of_view, undefined);
+  const live = w.s.strengthOf(INQ);
+  assert.ok(live.ok);
   for (const axis of STRENGTH_AXES) {
     assert.equal(machine[axis].out_of_view, undefined, "a viewer who sees everything gets the derivation verbatim");
-    assert.deepEqual(machine[axis], w.s.strengthOf(INQ)[axis]);
+    assert.deepEqual(machine[axis], live[axis]);
   }
   const carol = w.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   assert.equal(carol.ok, true);
