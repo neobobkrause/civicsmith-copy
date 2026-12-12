@@ -44,7 +44,7 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md
 - membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md
 - acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets) — arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md
-- Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
+- Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities, promotion, extraction, events) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
 - Unknown values a module reads from its own channel (R2) — arch/unknown-values-a-module-reads-from-its-own-channel.md
 - A user states the host its providers accept — arch/a-user-states-the-host-its-providers-accept.md
 - A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md

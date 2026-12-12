@@ -136,7 +136,7 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7677,
+      "bytes": 7708,
       "header": null,
       "lines": 70,
       "last_section": null,
@@ -802,15 +802,15 @@
       "path": "process/decisions/arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3217,
+      "bytes": 4019,
       "header": null,
-      "lines": 10,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)",
+          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities, promotion, extraction, events)",
           "line": 1,
-          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)"
+          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities, promotion, extraction, events)"
         }
       ]
     },
