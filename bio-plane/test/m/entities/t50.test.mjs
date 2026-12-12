@@ -3,7 +3,7 @@
    Every test drives `entities` at its interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { FORUM_KINDS, FORUM_ENTITY_KINDS, ENTITY_KINDS, ALIASES_LIMIT_DEFAULT, ALIASES_LIMIT_MAX, LABELS_IDS_MAX, WORD_KEYS,
          IDSPACE_CHECKS, ENTITY_CHECKS, entitiesOps, noSuchEntity, noEntity, notAProceeding } from "../../../src/entities/index.mjs";
@@ -417,11 +417,13 @@ test("R35 (T50; N1092) the table entities states its label column, the canonical
 /* ------------------------------------------------- plan rule 6: words by key */
 
 /** A value's elements when it is a list, the list itself; none for anything else. @param {unknown} v @returns {unknown[] | null} */
-const listOf = (v) => (Array.isArray(v) ? v : null);
+const listOf = (v) => (isList(v) ? v : null);
+/** @param {unknown} v @returns {v is unknown[]} */
+function isList(v) { return Array.isArray(v); }
 /** The `reads` list words-reads.json holds for entities, as it is written there. @returns {Promise<unknown[]>} */
 const reads = async () => {
   /** @type {unknown} */
-  const doc = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"));
+  const doc = readWordsReads();
   const modules = typeof doc === "object" && doc !== null && "modules" in doc ? doc.modules : null;
   const entities = typeof modules === "object" && modules !== null && "entities" in modules ? modules.entities : null;
   const list = listOf(typeof entities === "object" && entities !== null && "reads" in entities ? entities.reads : null);
