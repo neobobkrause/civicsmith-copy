@@ -3001,7 +3001,7 @@ export class Extraction {
     const format = await this.#cellsFormat(row.capture_format, facts && facts.container, document, sha, ev);
     let got;
     try {
-      got = await pipeline.cellsInRange(ev, unstated(document), { format, sheet, fromRow: r0 ?? 1, toRow: r1 ?? undefined,
+      got = await pipeline.cellsInRange(unstated(ev), unstated(document), { format, sheet, fromRow: r0 ?? 1, toRow: r1 ?? undefined,
         fromCol: c0 ?? undefined, toCol: c1 ?? undefined, maxCells: CELLS_RANGE_MAX });
     } catch (e) {
       return none("bytes_not_held", localize("extraction.index.cells_bytes_not_held", "the file this document was read from could not be read just now, so its cells could not be made; try again"), { transient: true });
