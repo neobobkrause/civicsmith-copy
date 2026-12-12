@@ -535,6 +535,10 @@ const STATIC_ONLY = word("following.static_only");
 const NOT_PUBLIC = word("following.not_public");
 const POLICY_PAGE = 200;
 
+/* A value handed on as it is, its kind left unstated where the provider's stated kind cannot yet take it (ARCH: a
+   conversion leaves unstated what a provider cannot yet take; a hand-on the checker cannot represent stays unstated). */
+/** @param v */
+const unstated = (v) => v;
 /** @param {unknown} v @returns {v is string} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /* every refusal carries its C-137 row (DEC-49; `checks.mjs`) */
@@ -618,7 +622,11 @@ export function followingOf(host, deps = {}) {
       entities: lazy(deps.entities, () => entitiesOf(host)),
       events: lazy(deps.events, () => eventsOf(host)),
       standards: lazy(deps.standards, () => standardsOf(host, { record, membership })),
-      monitoring: lazy(deps.monitoring, () => monitoringOf(host, { record, membership })),
+      /* the hand-on to monitoring is left unstated, its factory with it: monitoring's `MonitoringHost` is a kind the
+         checker cannot represent ("a union type that is too complex to represent"), so no call of `monitoringOf` as
+         stated can be read, whatever it is handed; placed on monitoring (ARCH: a hand-on the checker cannot represent
+         stays unstated) */
+      monitoring: lazy(deps.monitoring, () => unstated(monitoringOf)(host, { record, membership })),
       actionPlans: lazy(deps.actionPlans, () => actionPlansOf(host, { record, membership })),
       planWork: lazy(deps.planWork, () => planWorkOf(host, { record, membership })),
       duties: lazy(deps.duties, () => dutiesOf(host, { record, membership })),
