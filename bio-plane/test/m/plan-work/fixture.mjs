@@ -16,11 +16,12 @@ import { actionRead as publishedActionRead } from "../actions/fixtures.mjs";
 /** @import { ActionReplies } from '../../../src/action-replies/index.mjs' */
 /** @import { CuresQuery } from '../../../src/conformance/index.mjs' */
 /** @import { OpenArgs } from '../../../src/ai-runs/index.mjs' */
+/** @import { Seeded, WorldOptions as PlansWorldOptions } from '../action-plans/fixture.mjs' */
 
 /**
- * What a test may give `world`: its own providers in place of the world's, each a stand-in in its provider's shape
- * (left unstated: a stand-in is not of its provider's kind).
- * @typedef {{readonly deps?: *}} WorldOptions
+ * What a test may give `world`: what action-plans' world takes, and its own providers in place of the world's (`deps`),
+ * each a stand-in in its provider's shape (left unstated: a stand-in is not of its provider's kind).
+ * @typedef {PlansWorldOptions & {readonly deps?: *}} WorldOptions
  */
 /** A chosen option started (`started`): the option's id and its action's. @typedef {{option: string, action: string}} Started */
 /**
@@ -62,6 +63,9 @@ import { actionRead as publishedActionRead } from "../actions/fixtures.mjs";
  * }} PlanWorkWorldParts
  */
 
+/** The world `world` builds: action-plans' seeded world, its plan opened (`PL`), with plan-work's parts written onto it.
+ *  @typedef {Seeded & PlanWorkWorldParts & {PL: string}} PlanWorkWorld */
+
 /**
  * A value made on the first call and answered again while it is not null or undefined (`??=`).
  * @template T
@@ -85,10 +89,10 @@ const noSuchAction = (id) => ({ ...unseenAction(), action: id });
 
 export { V, MACHINE, by, OFFICE, ms, DAY, NOW, option, choose };
 
-/** @param {WorldOptions} [opts] */
+/** @param {WorldOptions} [opts] @returns {PlanWorkWorld} */
 export function world(opts = {}) {
   const w = seeded(opts);
-  opened(w, [w.SI, w.S1, w.S3]);
+  const PL = opened(w, [w.SI, w.S1, w.S3]).id;
   /* action-plans, real (T45-33 merged, K2864): planMark, registerCloseSnapshot, marks, offers, set-aside scenarios */
   const ap = w.ap;
   /* escalation: the action-plans fixture's stand-in, its items' state set by the test */
@@ -145,7 +149,7 @@ export function world(opts = {}) {
   /* plan-work's parts, written onto action-plans' world as one object (its kind stated: the hooks are absent until a test
      sets one). The world is handed back with its kind left unstated: it carries action-plans' part, whose kind is
      action-plans' and unstated until action-plans states its code. */
-  const whole = Object.assign(w, /** @type {PlanWorkWorldParts} */ ({ pw, cures, drafts, holds: actionHolds, replies: actionReplies, dutyCalls, transitionCalls, guides, runs,
+  const whole = Object.assign(w, { PL }, /** @type {PlanWorkWorldParts} */ ({ pw, cures, drafts, holds: actionHolds, replies: actionReplies, dutyCalls, transitionCalls, guides, runs,
     /** Start a chosen option addressed to the office and answer its action's id. */
     started: (fields = {}, extra = {}) => {
       const o = option(w, { addressee: OFFICE, ...fields });
@@ -153,7 +157,7 @@ export function world(opts = {}) {
       /* R42: an outward option going before its infraction is documented says why (its control is in matters.test.mjs) */
       const r = w.ap.optionStart({ plan: w.PL, option: o, kind: "other", why_first: "the reply is due before we can document it",
                                    ...by("bob"), ...extra });
-      if (!r.ok) throw new Error(`fixture start refused: ${JSON.stringify(r).slice(0, 300)}`);
+      if (!r || !r.ok) throw new Error(`fixture start refused: ${JSON.stringify(r).slice(0, 300)}`);
       return { option: o, action: r.action };
     },
     /** The plan's machine marks (action-plans R43), as members read them. */
@@ -192,7 +196,7 @@ export function world(opts = {}) {
     /** plan-work's listener called directly, as actions' R95 calls it (for a call actions itself never makes). */
     respond: (action, ord, project = w.P, recorder = V("bob")) => whole.pw.onResponse({ action, ord, project, recorder, at: w.clock.now }),
   }));
-  return w;
+  return whole;
 }
 
 /**
