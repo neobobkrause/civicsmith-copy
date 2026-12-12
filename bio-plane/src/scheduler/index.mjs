@@ -93,7 +93,7 @@ import { localize } from "../setup-words/index.mjs";
 
 /** @import { RecordCore, RecordContext } from "../record-core/index.mjs" */
 /** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
-/** @import { Monitoring, MonitoringHost } from "../monitoring/index.mjs" */
+/** @import { Monitoring } from "../monitoring/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Progressions, ProgressionsHost } from "../progressions/index.mjs" */
 /** @import { AiRuns, RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
@@ -300,8 +300,10 @@ const isDaily = (v) => typeof v === "object" && v !== null;
  *  large to represent). @typedef {{readonly storage: SchedulerStorage}} SchedulerOwnHost */
 /** The Durable Object's state as the scheduler and the owners it builds read it (each owner's own host), with the
  *  storage this module uses (`SchedulerOwnHost`). Where an owner takes a state or its storage itself (calibration,
- *  bias, entities), the state is the one given.
- *  @typedef {RetrievalHost & MonitoringHost & ProgressionsHost & RunsHost & CaptureRequestsHost
+ *  bias, entities), the state is the one given. monitoring's host (`MonitoringHost`) is left out: since pull request
+ *  2482 it is a kind the checker cannot represent, so the host is handed to `monitoringOf` unstated (see `unstated`);
+ *  it waits on monitoring.
+ *  @typedef {RetrievalHost & ProgressionsHost & RunsHost & CaptureRequestsHost
  *  & IntentHost & ReevaluationHost & NoticesHost & LinkSweepHost & DutiesHost & MoneyChecksHost & AnswersContext
  *  & InquiryHost & FollowingHost & ScheduleHost & CarriageHost & CalcHost & RecordContext
  *  & {readonly storage: CalibrationStorage & BiasStorage & EntitiesStorage} & SchedulerOwnHost} SchedulerHost */
@@ -1428,6 +1430,12 @@ const DAILY_OWNER = Object.freeze([["duty-transitions", "duties"], ["interest-ch
 /** @type {WeakMap<object, Scheduler>} */
 const instances = new WeakMap();
 
+/* A value read as it is, its kind left unstated: the host handed to `monitoringOf`. monitoring's `MonitoringHost` is,
+   since pull request 2482, a kind the checker cannot represent (too many arms), so `SchedulerHost` leaves it out and
+   the hand-on stays unstated (ARCH, "A hand-on the checker cannot represent stays unstated"). It waits on monitoring. */
+/** @param v */
+const unstated = (v) => v;
+
 /** The one scheduler of a Durable Object (K61). `deps.owners` replaces the default owners (a test's); `deps.fileSafety`
  *  (R24) and `deps.questionExplorer` (R26) are handed to the instance, new or already made. question-explorer is never
  *  built here: the plane builds and migrates it, then hands it (its tables exist only once it has migrated them).
@@ -1440,7 +1448,7 @@ export function schedulerOf(ctx, env = null, deps = {}) {
     const e = env || {};
     /* the default owners, each reached through its factory on the object (K61) */
     const owners = deps.owners || {
-      retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(ctx), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
+      retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(unstated(ctx)), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
       aiRuns: () => aiRunsOf(ctx, e), captureRequests: () => captureRequestsOf(ctx), calibration: () => calibrationOf(ctx),
       bias: () => biasOf(ctx), intent: () => intentOf(ctx), reevaluation: () => reevaluationOf(ctx),
       networkNotices: () => networkNoticesOf(ctx, { env: e }), linkSweep: () => linkSweepOf(ctx),
