@@ -12,7 +12,7 @@ import { monitoringOps, MONITOR_CADENCE_DELAY_MS, MONITOR_TICK_MS, MONITOR_CADEN
   from "../../../src/monitoring/index.mjs";
 import { notAnAdmin, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 /** @import { Monitoring, MonitorArgs } from "../../../src/monitoring/index.mjs" */
-/** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
+/** @import { AcquireAnswer, AcquireBodyIn, AcquireOpts } from "../../../src/acquisition/index.mjs" */
 /** @import { World, Route, SweepDefOver } from "./fixture.mjs" */
 /** @import { Hid } from "../../../src/record-core/index.mjs" */
 
@@ -23,7 +23,7 @@ const ADMIN = "class:admin";
  *  and a capture's grade and chain; capture's answer carries more.
  *  @typedef {{ok: boolean, reason?: string, document?: {capture: {grade: string, sha256: string}, provenance_chain: object[]}}} ArchiveAcquiredBody */
 /** What the archive tick hands capture's `acquire`, as the recorder keeps it: the body's address, and the caller's class.
- *  @typedef {{body: {readonly address: string}, opts: {readonly cls?: unknown}}} AcquireCall */
+ *  @typedef {{body: AcquireBodyIn | null | undefined, opts: AcquireOpts | null | undefined}} AcquireCall */
 /** The stand-in's answer, handed on as capture's own kind: it answers only the members the archive tick reads.
  *  @param {{status: number, body: ArchiveAcquiredBody}} a @returns {AcquireAnswer} */
 const asAcquired = (a) => /** @type {AcquireAnswer} */ (/** @type {unknown} */ (a));
@@ -34,11 +34,11 @@ const asAcquired = (a) => /** @type {AcquireAnswer} */ (/** @type {unknown} */ (
 function acquirer(w, { answers = {}, hold = null } = {}) {
   /** @type {AcquireCall[]} */
   const calls = [];
-  /** @param {{readonly address: string}} body @param {{readonly cls?: unknown}} opts */
+  /** @param {AcquireBodyIn | null | undefined} body @param {AcquireOpts | null} [opts] */
   w.capture.acquire = async (body, opts) => {
     calls.push({ body, opts });
     if (hold) await hold.promise;
-    const a = answers[body.address];
+    const a = answers[String(body?.address)];
     if (a instanceof Error) throw a;
     return asAcquired({ status: 200, body: a ?? { ok: true, document: { capture: { grade: "C", sha256: "c".repeat(64) }, provenance_chain: [{}, {}] } } });
   };
@@ -179,7 +179,7 @@ test("R20 the archive tick: due every firing; wake now + interval while a failin
   assert.deepEqual(Object.keys(t).sort(), ["at", "checked", "configured", "eligible", "epoch", "failed", "fired", "paused", "skipped"].sort());
   assert.deepEqual(t.eligible, ["https://gone.example.org/a", "https://gone.example.org/b"], "oldest failing run first");
   assert.deepEqual(t.fired, [{ address: "https://gone.example.org/a", grade: "C", hops: 2 }, { address: "https://gone.example.org/b", grade: "C", hops: 2 }]);
-  assert.deepEqual(calls.map((c) => [JSON.stringify(c.body), c.opts.cls]),
+  assert.deepEqual(calls.map((c) => [JSON.stringify(c.body), c.opts?.cls]),
     [['{"via":"archive.org","address":"https://gone.example.org/a"}', "daemon"],
      ['{"via":"archive.org","address":"https://gone.example.org/b"}', "daemon"]]);
   /* it records nothing about the source itself */
@@ -199,7 +199,7 @@ test("R20 (N224) given the rank, the archive tick reads at most ten times its ba
   await failing(w, "https://gone.example.org/new", 3, "2026-09-05T00:00:00Z");
   const rank = reverser();
   const t = await w.m.archiveTick(NOW_MS, rank);
-  assert.deepEqual(calls.map((c) => c.body.address), ["https://gone.example.org/new", "https://gone.example.org/old"]);
+  assert.deepEqual(calls.map((c) => c.body?.address), ["https://gone.example.org/new", "https://gone.example.org/old"]);
   assert.deepEqual(rank.seen[0].items, [
     { kind: "address", id: "https://gone.example.org/old", waitingSince: Date.parse("2026-09-01T00:00:00Z") },
     { kind: "address", id: "https://gone.example.org/new", waitingSince: Date.parse("2026-09-05T00:00:00Z") }]);
@@ -209,7 +209,7 @@ test("R20 (N224) given the rank, the archive tick reads at most ten times its ba
   await failing(v, "https://gone.example.org/old", 3, "2026-09-01T00:00:00Z");
   await failing(v, "https://gone.example.org/new", 3, "2026-09-05T00:00:00Z");
   await v.m.archiveTick(NOW_MS, () => { throw new Error("x"); });
-  assert.deepEqual(vc.map((c) => c.body.address), ["https://gone.example.org/old", "https://gone.example.org/new"]);
+  assert.deepEqual(vc.map((c) => c.body?.address), ["https://gone.example.org/old", "https://gone.example.org/new"]);
   /* the read bound: ten times the batch */
   const big = world();
   acquirer(big, { answers: {} });
@@ -231,12 +231,12 @@ test("R21 a retry never fires a subject twice; an open epoch is reused while fre
   assert.ok("epoch" in t1 && "epoch" in t2, "both ticks ran");
   assert.equal(t2.epoch, t1.epoch);
   assert.deepEqual([t2.skipped, t2.fired.length, t2.failed.map((f) => f.address)], [["https://gone.example.org/a", "https://gone.example.org/b"], 0, []]);
-  assert.equal(calls.filter((c) => c.body.address === "https://gone.example.org/a").length, 1, "never fired twice");
+  assert.equal(calls.filter((c) => c.body?.address === "https://gone.example.org/a").length, 1, "never fired twice");
   /* D-518: a tick that only skipped finished nothing, so the epoch stays open */
   const t3 = await w.m.archiveTick(NOW_MS + 120000);
   assert.ok("epoch" in t3, "the tick ran");
   assert.equal(t3.epoch, t1.epoch);
-  assert.equal(calls.filter((c) => c.body.address === "https://gone.example.org/a").length, 1);
+  assert.equal(calls.filter((c) => c.body?.address === "https://gone.example.org/a").length, 1);
   /* past the interval the epoch is spent: a fresh one drops every other's claims */
   const t4 = await w.m.archiveTick(NOW_MS + MONITOR_TICK_MS + 1);
   assert.ok("epoch" in t4, "the tick ran");
@@ -510,7 +510,11 @@ test("R25 each tick's outcome is recorded with capture's reachability as its cla
   /* every outcome capture records, as capture hands it to a listener (its R8) */
   const heard = [];
   assert.equal(w.capture.on("source-outcome", "r25-test", (o) => { heard.push(o); }).ok, true);
-  const reach = () => w.capture.sourceReachability({ addressNorm: loc });
+  const reach = () => {
+    const r = w.capture.sourceReachability({ addressNorm: loc });
+    assert.ok(r.known, "capture holds a record of the address once a tick's outcome is recorded");
+    return r;
+  };
   /** @param {Route} route */
   const tickAs = async (route) => {
     w.net.routes[loc] = route;
