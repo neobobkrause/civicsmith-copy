@@ -276,7 +276,7 @@ export function world({ budgetClock = null } = {}) {
     event(kind, concerns = []) {
       const r = ev.createEvent({ kind, concerns, attestations: [{ testimony: `I saw the ${kind}` }], by: ALICE });
       if (!r.ok) throw new Error(`fixture event refused: ${r.reason}: ${r.detail}`);
-      return r.event_id ?? r.event?.event_id;
+      return r.event_id;
     },
     relate(from, to, kind) {
       const r = ev.relate({ from, to, kind, attestation: { testimony: `the minutes say the ${kind}` }, by: ALICE });
