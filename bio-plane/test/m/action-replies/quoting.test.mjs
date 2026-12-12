@@ -144,7 +144,10 @@ test("R11 control: a request whose reply asks not to be quoted answers quotable 
   quote(w, { target: RFC, ord: second, quotable: false, words: WORDS });
   assert.equal(row().quotable, false);
   /* through the seam, as case-inputs R8 reads it */
-  assert.equal(w.ci.openRequestsOn({ case: "c", members, viewer: M }).rows[0].quotable, false);
+  assert.ok(w.ci, "case-inputs is on the host");
+  const seam = w.ci.openRequestsOn({ case: "c", members, viewer: M });
+  assert.ok(seam.ok, "the seam reads the requests");
+  assert.equal(seam.rows[0]?.quotable, false);
   void before;
   /* a request with no reply recorded answers true */
   const w2 = world(); w2.rfc(RFC); w2.say(RFC, "sent");
