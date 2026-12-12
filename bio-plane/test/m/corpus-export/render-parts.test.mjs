@@ -29,7 +29,7 @@ function crowded() {
     facts.push(w.factOn(open, { from: { entity: board, as_written: "Harbour Board" }, to: { entity: persons[i], as_written: `Person ${i}` } }));
   }
   /* a membership whose person is the last entity (part 2) and whose post and organization are in part 1 */
-  const late = persons.at(-1);
+  const late = must(persons.at(-1), "the last person");
   const holds = w.line("holds", late, master, { from: "2020-01-01" });
   w.line("post_in", master, board, {});
   /** @param {string} table @param {string} col @returns {unknown[]} */

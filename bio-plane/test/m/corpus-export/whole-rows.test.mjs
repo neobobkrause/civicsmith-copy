@@ -113,7 +113,7 @@ test("R13: a rendering reads the whole's row as the sight of a capture: a person
   const w = rich();
   const ada = w.person("Ada Lane");
   promote({ promotion: w.dw.promotion }, BIG, "mp1", ANN);
-  w.dw.sw.ex.readings[WHOLE] = { chain: [{ step: "layer", tier: 1 }], pageCount: 3 };    /* the whole has been read (extraction R81) */
+  w.dw.sw.ex.readings[WHOLE] = { chain: [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }], pageCount: 3 };    /* the whole has been read (extraction R81) */
   const r = w.p.recordPersonFact({ person: ada, kind: "birth", value: "1970-05-01",
     valid: { valid: { from: null, to: null, precision: "day", zone: "UTC" }, basis: "a cv" },
     citation: { captureSha: WHOLE, extent: { kind: "pdf-page", page: 0 } }, by: ANN });

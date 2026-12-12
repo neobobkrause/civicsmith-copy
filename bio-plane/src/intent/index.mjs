@@ -53,7 +53,7 @@ import { ASPIRATION, GOAL, ASPIRATION_SCOPES, GRADES, TOKEN, quotable, q, parseF
 import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
-/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleHead, AuditImage, JsonValue, InlineFile, BlobFile } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleHead, AuditImage, JsonValue, InlineFile, BlobFile, AllocatedId, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, StoreContext, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
 /** @import { PromoteAnswer, StepContext, StepRefusal, Refusal as PromotionRefusal } from "../promotion/index.mjs" */
 /** @import { Entities, EntitiesHost, NoSuchEntityRefusal } from "../entities/index.mjs" */
@@ -61,7 +61,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { PerItemRefusal } from "../record-core/index.mjs" */
 /** @import { Progressions, ProgressionsHost, Instance, ChainLink, ProposalInstance as FeedInstanceOf } from "../progressions/index.mjs" */
 /** @import { InquiryHost, PersonWarning, DisposeArgs, Disposed, ActRefusal } from "../inquiry/index.mjs" */
-/** @import { RunsHost } from "../ai-runs/index.mjs" */
+/** @import { RunsHost, OpenAnswer, OpenStarted } from "../ai-runs/index.mjs" */
 /** @import { RetrievalHost, SelectionArgs, SelectionMade, SelectionRefused } from "../retrieval/index.mjs" */
 /** @import { CaptureRequestsHost } from "../capture-requests/index.mjs" */
 /** @import { Money, Ctx as MoneyHost } from "../money/index.mjs" */
@@ -85,7 +85,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {(args: DisposeArgs) => Disposed | ActRefusal} dispose
  */
 /** What intent asks of `retrieval`: a selection to dispose through (R17). @typedef {{ selectionCreate: (args: SelectionArgs) => Promise<SelectionMade | SelectionRefused> }} IntentRetrieval */
-/** What intent asks of `ai-runs`: a run opened (R18), whose answer it hands back beside its own fields. @typedef {{ open: (args: Obj) => Promise<object> }} IntentAiRuns */
+/** What intent asks of `ai-runs`: a run opened (R18), whose answer it hands back beside its own fields. @typedef {{ open: (args: Obj) => Promise<OpenAnswer> }} IntentAiRuns */
 /** R28: a capture request as intent reads it from a list: its address and target question. @typedef {{ request: string, address?: string, target?: string | null }} RequestRef */
 /** R14: a capture request's outcome as intent reads it by key. @typedef {{ state: string, code?: string | null, capture_sha?: string | null, captured_at?: string | null }} RequestRead */
 /**
@@ -286,7 +286,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R17: what `ageSurfaced` answers. @typedef {{ ok: true, aged: string[], refused: { id: string, reason: unknown }[], interval_days: number, reason: string, limit: number, truncated: boolean }} AgeingAnswer */
 /** R18: what a run working an objective is told. @typedef {{ objective: FrontValue, condition: ReadCondition | null, gaps: Gap[], authority: { kind: string, ref: string }, reason: string }} WorkInstructions */
 /** R18: what `workObjective` adds to ai-runs' answer. @typedef {{ project: string, reason: string, instructions: WorkInstructions }} WorkFields */
-/** R18: what `workObjective` answers: ai-runs' answer to the open, with these fields beside it. @typedef {IntentRefusal | ProjectRefused | WorkFields} WorkAnswer */
+/** R18: what `workObjective` answers: ai-runs' answer to the open, with these fields beside it. @typedef {IntentRefusal | ProjectRefused | (OpenStarted & WorkFields) | WorkNotOpened} WorkAnswer */
+/** R18: ai-runs refused the open, nothing opened: the run named and `started: false`, with ai-runs' further fields as it
+ *  gave them and these beside it. @typedef {WorkFields & { run: string | null, started: false }} WorkNotOpened */
 /** @typedef {{ project?: unknown, viewer?: unknown }} ProjectArgs */
 /** @typedef {{ viewer?: unknown }} ViewerArgs */
 /** @typedef {{ project?: unknown, condition?: unknown, reason?: unknown, author?: unknown, viewer?: unknown, personWarningSeen?: unknown }} SetConditionArgs */
@@ -392,6 +394,10 @@ const entryAt = (list, i) => {
 /** A grade's rank, as `gradeRank[g]` reads it in a comparison: a grade it does not rank compares as `undefined` does,
  *  never higher or lower. @param {unknown} g @returns {number} */
 const rankOf = (g) => gradeRank[String(g)] ?? NaN;
+/** The id `record-core`'s `allocId` handed out, as reading its `id` reads it: none for a `MINT_EXHAUSTED`, which only an
+ *  opaque prefix answers and none of this module's (`ASP`, `GOAL`, `INQ`) is. @param {AllocatedId | MintExhausted} m
+ *  @returns {string | undefined} */
+const mintedId = (m) => ("id" in m ? m.id : undefined);
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v @returns {v is string} */
@@ -416,6 +422,9 @@ const AUTHORS_PAGE = 64;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** A value read member by member, as `isObj(v) ? v : {}` reads it: none for a value that is not a map.
+ *  @param {unknown} v @returns {Obj} */
+const mapOf = (v) => (isObj(v) ? v : {});
 /** A map's member `k`, as `(isObj(v) ? v : {})[k]` reads it: none for a value that is not a map.
  *  @param {unknown} v @param {string} k @returns {unknown} */
 const memberOf = (v, k) => (isObj(v) ? v[k] : undefined);
@@ -1297,7 +1306,7 @@ export class Intent {
         return refusePursuitEnded("a goal is not opened under a retired aspiration. Nothing was written.", { aspiration });
     }
     const at = this.#when();
-    const id = pursuitId(this.record.allocId("GOAL", at.slice(0, 4)).id, GOAL);
+    const id = pursuitId(mintedId(this.record.allocId("GOAL", at.slice(0, 4))), GOAL);
     /* any other aspiration named was refused above: one named is a held aspiration's id */
     const under = typeof aspiration === "string" && aspiration ? aspiration : null;
     const r = this.#create(id, GOAL, goalDoc({ id, statement, bounds, aspiration: under, author: str(author), at }),
@@ -1400,7 +1409,7 @@ export class Intent {
     if (badProg) return refuseNoSuchProgression("the aspiration names a flow the record has not declared. Nothing "
                                 + "was written.", { progression: badProg });
     const at = this.#when();
-    const id = pursuitId(this.record.allocId("ASP", at.slice(0, 4)).id, ASPIRATION);
+    const id = pursuitId(mintedId(this.record.allocId("ASP", at.slice(0, 4))), ASPIRATION);
     const r = this.#create(id, ASPIRATION, aspirationDoc({ id, scope, owner: own, statement, entities: ents,
                                                          progressions: progs, author: str(author), at }), str(author),
                            { actorViewer: viewer ?? str(author) });
@@ -1885,7 +1894,7 @@ export class Intent {
      its R25, run inside it), the proposal as its basis. */
   /** @param {Proposal} found @param {unknown} author @param {unknown} viewer @param {unknown} run @param {unknown} assistantPrincipal @param {string} at @returns {PromoteAnswer} */
   #openQuestion(found, author, viewer, run, assistantPrincipal, at) {
-    const id = `${this.record.allocId("INQ", at.slice(0, 4)).id}-question`;
+    const id = `${mintedId(this.record.allocId("INQ", at.slice(0, 4)))}-question`;
     const question = questionOf(found);
     const who = str(author) || PLANE_ACTOR;
     const text = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: ${q(question.slice(0, 120))}`,
@@ -2048,7 +2057,9 @@ export class Intent {
                            gaps: (g.ok === true ? g.gaps : undefined) || [], authority: { kind: "objective", ref: p.doc.id }, reason: why };
     const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open({ ...(isObj(run) ? run : {}), contextType: "project",
       contextId: p.doc.id, label: why, state: { instructions }, actor: this.#memberOf(author), viewer: viewer ?? author });
-    return { ...(isObj(opened) ? opened : {}), project: p.doc.id, reason: why, instructions };
+    /* a spread of what is not a map adds nothing, as before; ai-runs states its answer a map */
+    const answer = { ...opened, project: p.doc.id, reason: why, instructions };
+    return answer;
   }
 }
 
@@ -2257,16 +2268,23 @@ function figureOfFact(f) {
 }
 
 /* R16: the question a proposal opens, in words a member can read; an obstacle reads as such (Suggestions). */
-/* `p` is left unstated: a registered source's basis is any JSON it offers, and the question reads its
-   `stages_missing` as a list whatever it holds. */
-/** @returns {string} */
+/** A list's members joined by a comma, as `v.join(", ")` reads it: a TypeError for a value that is not a list.
+ *  @param {unknown} v @returns {string} */
+function joined(v) {
+  if (!isList(v)) throw new TypeError("intent: a gap's stages_missing is not a list");
+  return v.join(", ");
+}
+
+/* A registered source's basis is any JSON it offers; a gap's `stages_missing` that is present and not a list is a
+   TypeError, as joining it was. */
+/** @param {Proposal} p @returns {string} */
 function questionOf(p) {
-  const b = isObj(p.basis) ? p.basis : {};
+  const b = mapOf(p.basis);
   if (p.source === "progressions")
     return word("intent.stage_missing_flow", { stage_key: String(b.stage_key), progression_key: String(b.progression_key) });
   if (p.kind === GAP_KIND)
     return b.stages_missing
-      ? word("intent.fill_stages", { stages_missing: String(b.stages_missing.join(", ")), progression: String(b.progression), entity: String(b.entity) })
+      ? word("intent.fill_stages", { stages_missing: joined(b.stages_missing), progression: String(b.progression), entity: String(b.entity) })
       : word("intent.strengthen_weakest_link", { progression: String(b.progression), entity: String(b.entity) });
   return word("intent.finding_show", { key: String(p.key) });
 }
