@@ -92,6 +92,7 @@ export { escalationOps } from "./ops.mjs";
 /** @import { WordVars } from "../setup-words/index.mjs" */
 /** @import { ActionsHost, ActionPlace } from "../actions/index.mjs" */
 /** @import { NoSuchAction } from "../action-records/index.mjs" */
+/** @import { FilingsHost } from "../filings/index.mjs" */
 /** @import { Entities } from "../entities/index.mjs" */
 /** @import { Lines, DoState } from "../lines/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
@@ -112,9 +113,9 @@ export { escalationOps } from "./ops.mjs";
 /** A list this module reads entry by entry, each of a kind it checks. @typedef {readonly unknown[]} List */
 /**
  * The host an instance is reached on (K61): a Durable Object's state, whose `storage` holds the SQL handle, stated as
- * the host every provider this module makes on it accepts (conformance, consequences, actions, lines; ARCH: a user
- * states the host its providers accept). It is also the key of the one instance per host.
- * @typedef {ConformanceHost & ConsequencesHost & ActionsHost & DoState} EscalationHost
+ * the host every provider this module makes on it accepts (conformance, consequences, actions, filings, lines; ARCH: a
+ * user states the host its providers accept). It is also the key of the one instance per host.
+ * @typedef {ConformanceHost & ConsequencesHost & ActionsHost & FilingsHost & DoState} EscalationHost
  */
 /**
  * The storage this module reads its own tables through (`storage.sql`), handed in or the host's own.
@@ -1574,7 +1575,10 @@ export class Escalation {
     const at = this.now();
     const actId = actIdOf(d);
     const r = this.record.transact(/** @returns {{ ok: true, id: string } | PromotionRefusal | StepRefusal} */ () => {
-      const id = escalationId(this.record.allocId("ESC", at.slice(0, 4)).id);
+      const minted = this.record.allocId("ESC", at.slice(0, 4));
+      /* record-core answers `{id}`; its refusal is an opaque prefix's alone, which `ESC` is not (R21). */
+      if ("ok" in minted) throw new Error(minted.detail);
+      const id = escalationId(minted.id);
       const entry = { kind: "open", to: 1, determination, project, standards: pursued, reason, author, at };
       const text = escalationDoc({ id, project, determination, act: actId, standards: pursued, author, at, entry });
       /** @type {FrontMap} */
