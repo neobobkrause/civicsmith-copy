@@ -35,6 +35,13 @@ function firstOf(list) {
   return one;
 }
 
+/** An event's id, where the act made one. @param {{event_id?: string | null | undefined}} e @returns {string} */
+function idOf(e) {
+  const id = e.event_id;
+  assert.ok(typeof id === "string", "an event made");
+  return id;
+}
+
 /** The real events, calculations and standards; one event held (attested by alice's testimony), a question resting on
  *  it, one resting on an act aliasing it, one on another event, and one resting on the first question only. */
 function eventWorld() {
@@ -48,13 +55,13 @@ function eventWorld() {
   assert.equal(ev.aliasAct({ actId: ACT, eventId: e.event_id, by: V("alice") }).ok, true);
   w.replayed(Q, [{ target: e.event_id }]);
   w.replayed(QA, [{ target: ACT }]);
-  w.replayed(QO, [{ target: other.event_id }]);
+  w.replayed(QO, [{ target: idOf(other) }]);
   w.inquiry(UP, { legs: [{ target: Q }] });
   /** @type {BasisEvent[]} */
   const told = [];
   w.r.onBasisChanged("listener", (x) => told.push(x));
   /** @type {string} the event ids events answers (its answers are not yet stated) */
-  const E = e.event_id, O = other.event_id;
+  const E = e.event_id, O = idOf(other);
   return { w, ev, E, O, told };
 }
 
@@ -118,7 +125,7 @@ test("R34 R18: a telling of a change events does not name (merged, split), or ab
   const { w, ev, E, O, told } = eventWorld();
   for (const change of ["merged", "split", "", null]) assert.deepEqual(w.r.eventChanged({ eventId: E, change }), { ok: true, kept: false });
   const lone = ev.createEvent({ kind: "vote", attestations: [{ testimony: "a vote nobody cites", value: "2026-05-01" }], by: V("alice") });
-  moveWhen(w, ev, lone.event_id);
+  moveWhen(w, ev, idOf(lone));
   assert.equal(w.count("reevaluation_event_changes"), 0, "nothing rests on it: no row");
   assert.deepEqual(EVENT_CHANGES, ["when_moved", "participant_re_resolved"]);
   /* the other event's dependent is written after the telling: no cause */

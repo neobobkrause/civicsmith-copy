@@ -8,9 +8,11 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
 /* ------------------------------------------------------------------ THE SHAPES (stated once; both paths and model.mjs use them)
  *
- * A value as JSON carries it: what a tool's input, a final answer and a record's facts are (a nested array or object
- * is any object: the checker's comments cannot name a kind by itself). */
-/** @typedef {string | number | boolean | null | object} Json */
+ * A value as JSON carries it: what a tool's input, a final answer and a record's facts are, a nested array or object
+ * of such values; a member of an object may be absent or `undefined`, which JSON leaves out. */
+/** @typedef {null | boolean | number | string | JsonList | JsonRecord} Json */
+/** @typedef {Json[]} JsonList */
+/** @typedef {{[key: string]: Json | undefined}} JsonRecord */
 /** @typedef {{[key: string]: Json}} JsonObject */
 /** @typedef {"input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens" | "total_cost_usd"} UsageFigure */
 /** @typedef {UsageFigure | "estimated_cost_usd"} UsageKey */
@@ -197,6 +199,15 @@ export function scrubDeep(value, secret) {
   };
   /* The same shape with every string scrubbed: the value walked is the value given. */
   return /** @type {T} */ (walk(value));
+}
+
+/** R3 — what a caught throw says, as it said before the module's conversion: an Error's message; for any other thrown
+ *  object, its `message` member where that is present and not empty; else the thrown value itself; each as text. A throw from the host or a binding may be any value, so the read is made here, once, for every catch. */
+/** @param {unknown} e @returns {string} */
+export function thrownDetail(e) {
+  if (e instanceof Error) return e.message || String(e);
+  if (e !== null && typeof e === "object" && "message" in e && e.message) return String(e.message);
+  return String(e ?? "");
 }
 
 /** @param {unknown} detail @param {string | null} [secret] @returns {Silent} */

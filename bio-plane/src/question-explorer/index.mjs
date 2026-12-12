@@ -60,6 +60,7 @@ import { say } from "./words.mjs";
 /** @import { Refusal as RunRefusal } from "../run-rules/index.mjs" */
 /** @import { Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
 /** @import { ExploreCheckCode } from "./checks.mjs" */
+/** @import { Acceptance } from "../record-grammar/index.mjs" */
 
 /**
  * R15: the storage a Durable Object hands its modules (`ctx.storage`), the part this module reads: its SQL handle.
@@ -226,7 +227,13 @@ import { say } from "./words.mjs";
 /** R5, R14, R16: a find offered to a member. @typedef {{key: string, find: string, question: string, kind: string, ref: string, bearing: string | null, how: string | null, false_alarm_rate: number | null, gold_set: string | null, untested: Readonly<UntestedLabel> | null, label: "machine", by: "system", says: string, at: string, enabled_by?: string}} OfferedFind */
 /** R6: a find offered to a member, and the member. @typedef {{f: FindRow, member: string}} Offer */
 /** R6: one of a find's doors. @typedef {{door: string, by: string, forms?: string[]}} Door */
+/** R6: what `findDoors` is handed: the find, its question, and the member reading. @typedef {{find?: string | null, question?: unknown, viewer?: unknown}} FindDoorsArgs */
+/** R6: the doors a find offers the member it was offered to. @typedef {{find: string, question: string, doors: Door[]}} FindDoors */
+/** R6: what `findAccept` is handed: the find, its question, `record-grammar` R52's form, her edit for `edited`, the member, and when. @typedef {{find?: string | null, question?: unknown, form?: unknown, edit?: unknown, by?: unknown, at?: At}} FindAcceptArgs */
+/** R6: what `findMute` is handed: the find, its question, the member, and when. @typedef {{find?: string | null, question?: unknown, by?: unknown, at?: At}} FindMuteArgs */
+/** R6: a find muted by the member it was offered to. @typedef {{ok: true, find: string, question: string, muted: true}} FindMuted */
 /** R6: an accepted find's leg, as the member's own promotion would carry it. @typedef {{question: string, target: string, content_id?: string, note: string | null}} AcceptedLeg */
+/** R6: a find accepted by the member it was offered to: her acceptance record (`record-grammar` R52), the leg her own promotion would carry (none for her own instead, or a page not yet captured), and where she takes it; no leg is written here. @typedef {{ok: true, find: string, question: string, accepted: Readonly<Acceptance>, leg: AcceptedLeg | null, route: string, wrote_leg: false}} FindAccepted */
 
 export { EXPLORE_CHECKS, EXPLORE_CHECK_KEYS } from "./checks.mjs";
 export { QUESTION_EXPLORER_SCHEMA, QUESTION_EXPLORER_TABLES, migrateQuestionExplorer } from "./schema.mjs";
@@ -1220,8 +1227,8 @@ export class QuestionExplorer {
   /** R6: the doors a find offers its member: dismiss (in a drawing project, the queue's project-scoped disposition,
    *  `queue` R27; outside every one, `findMute`), accept (`findAccept`, `record-grammar` R52's forms), hold a
    *  hypothesis (`hypotheses`), or start a step (`steps.stepCreate`). Answers null for a find not offered to her.
-   *  @param {{find?: string | null, question?: unknown, viewer?: unknown}} [args]
-   *  @returns {{find: string, question: string, doors: Door[]} | null} */
+   *  @param {FindDoorsArgs} [args]
+   *  @returns {FindDoors | null} */
   findDoors({ find, question, viewer = null } = {}) {
     const o = this.#offered(find, question, viewer);
     if (!o) return null;
@@ -1236,9 +1243,9 @@ export class QuestionExplorer {
 
   /** R6: a member accepts a find into the evidence by one act, in one of `record-grammar` R52's forms: as found, edited
    *  (her own words), or her own instead. Records the acceptance and answers the leg her own promotion would carry;
-   *  writes no leg, no grade, no conclusion and no hypothesis. The acceptance record's kind is record-grammar's,
-   *  unstated until record-grammar names it in its interface files.
-   *  @param {{find?: string | null, question?: unknown, form?: unknown, edit?: unknown, by?: unknown, at?: At}} [args] */
+   *  writes no leg, no grade, no conclusion and no hypothesis. The acceptance record is record-grammar's `Acceptance`.
+   *  @param {FindAcceptArgs} [args]
+   *  @returns {ExploreRefusal | FindAccepted} */
   findAccept({ find, question, form, edit = null, by = null, at = null } = {}) {
     if (!bareMember(by) || isMachineIdentity(String(by ?? "")) || !(typeof form === "string" && ACCEPTANCE_FORMS.includes(form))
         || (form === "edited" && !str(edit)))
@@ -1260,8 +1267,8 @@ export class QuestionExplorer {
 
   /** R6: a follower outside every project drawing on the question mutes a find; within a drawing project the find is
    *  dismissed for the project by the queue (`queue` R27), not here.
-   *  @param {{find?: string | null, question?: unknown, by?: unknown, at?: At}} [args]
-   *  @returns {ExploreRefusal | {ok: true, find: string, question: string, muted: true}} */
+   *  @param {FindMuteArgs} [args]
+   *  @returns {ExploreRefusal | FindMuted} */
   findMute({ find, question, by = null, at = null } = {}) {
     const o = this.#offered(find, question, by);
     if (!o) return this.#refuse("EXPLORE_NO_SUCH_FIND", "answered as absent", { find: find ?? null });

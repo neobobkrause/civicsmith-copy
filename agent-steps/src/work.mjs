@@ -13,7 +13,8 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { field, list, record as objectOf, spreadOf, stateWith } from "./kinds.mjs";
 /** @import { Json, JsonList, JsonObject, RunState, UndeterminedRead, PlanRead } from '../../agent-harness/src/harness.mjs' */
 /** @import { SpawnContract, ResolvedCitation } from '../../agent-harness/src/subsession.mjs' */
-/** @import { LogSeq, ModelHalf, PlaneAnswer, PlaneCall, Refused, StepWork } from './kinds.mjs' */
+/** @import { LogSeq, PlaneCall, StepWork } from './kinds.mjs' */
+/** @import { ModelHalf, PlaneAnswer, Refused } from './index.mjs' */
 
 /** WHAT EACH ROW ACTUALLY DOES AGAINST THE PLANE. One `case` per row that has
  *  work, and rows that have none say so by falling through — the table already
