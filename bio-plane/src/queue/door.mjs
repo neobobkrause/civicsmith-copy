@@ -7,21 +7,37 @@
 import { queueAnswer } from "./index.mjs";
 
 /** @import { JsonValue } from "../record-core/index.mjs" */
-/** @import { QueueFeedAnswer } from "./index.mjs" */
+/** @import { QueueFeedAnswer, StoredFeedList, DecoratedFeedList } from "./index.mjs" */
+/** @import { Gate } from "../affordances.mjs" */
 
-/** The Durable Object stub the op is scoped to: `fetch` asks it for a route. @typedef {{fetch: (route: string) => unknown}} DoorStore */
 /**
- * The store's envelope as the control plane's `doAnswer` reads it: `refused` (the store's own refusal), else `answered`
- * with its `result` (`op=queue`'s answer), else a silence with its `correlation`.
- * @typedef {{refused?: unknown, answered?: unknown, correlation?: string, result?: QueueFeedAnswer | null}} DoorEnvelope
+ * The Durable Object stub the op is scoped to: `fetch` asks it for a route and answers what the control plane's `doAnswer`
+ * takes (`P`: the store's reply, or a promise of it), which this module hands on unread.
+ * @template P
+ * @typedef {{fetch: (route: string) => P}} DoorStore
  */
-/** What the door answers the caller with, as the control plane's `json` writes it. @typedef {{readonly [field: string]: JsonValue | QueueFeedAnswer | undefined}} DoorBody */
+/** A store's reply as the control plane's `doAnswer` keeps it: its HTTP status and its JSON envelope. @typedef {{status: number, body: object}} DoorReply */
+/**
+ * The store answered: `result` is its envelope's result as it parsed (any JSON value, or none), which this module reads as
+ * its own Durable Object's answer to `op=queue` (R17); the `reply` a relay would re-wrap is not read here.
+ * @typedef {{answered: true, refused?: undefined, result?: unknown, reply?: DoorReply | undefined, correlation?: undefined}} DoorAnswered
+ */
+/** The store's own refusal: its `reply`, which the control plane's `storeRefusal` relays at its status. @typedef {{answered: false, refused: true, result?: undefined, reply: DoorReply, correlation?: undefined}} DoorRefused */
+/** The store did not answer: no reply, and the `correlation` of its internal error where it gave one. @typedef {{answered: false, refused?: undefined, result?: undefined, reply?: undefined, correlation?: string | undefined}} DoorSilence */
+/**
+ * The store's envelope as the control plane's `doAnswer` reads it: `refused` (the store's own refusal, with its reply), else
+ * `answered` with its `result` (`op=queue`'s answer), else a silence with its `correlation`.
+ * @typedef {DoorAnswered | DoorRefused | DoorSilence} DoorEnvelope
+ */
+/** What the door answers the caller with, as the control plane's `json` writes it. @typedef {{readonly [field: string]: JsonValue | QueueFeedAnswer | DecoratedFeedList | undefined}} DoorBody */
 /**
  * What the control plane hands the door (layers.md ruling 2): its envelope helpers, each answering the control plane's
- * response `R`, the stamps it decided (`member`, `viewer`), its act gate, and the store's name and the caller's token class.
+ * response `R` (`doAnswer` taking what the store's `fetch` answers, `P`), the stamps it decided (`member`, `viewer`), its
+ * act gate, and the store's name and the caller's token class.
  * @template R
- * @typedef {{json: (body: DoorBody, status: number) => R, doAnswer: (pending: unknown) => DoorEnvelope | Promise<DoorEnvelope>,
- *   storeRefusal: (out: DoorEnvelope) => R, storeSilent: (op: string, correlation?: string) => R, gate?: unknown,
+ * @template P
+ * @typedef {{json: (body: DoorBody, status: number) => R, doAnswer: (pending: P) => DoorEnvelope | Promise<DoorEnvelope>,
+ *   storeRefusal: (out: DoorRefused) => R, storeSilent: (op: string, correlation?: string) => R, gate?: Gate | null,
  *   member: string, viewer: string, storeName?: string, cls?: string}} DoorStamps
  */
 
@@ -52,7 +68,8 @@ export const QUEUE_DOOR_OPS = Object.freeze(["queue"]);
  *  never said. A store refusal (`ok` not true) is passed through with status 400 (R17). One store call: the
  *  vocabularies are `op=affordances`' alone (R17; K1717, K1863), so `actions`' kinds are not asked here.
  *  @template R
- *  @param {URL} url the caller's request @param {DoorStore} store @param {DoorStamps<R>} stamps
+ *  @template P
+ *  @param {URL} url the caller's request @param {DoorStore<P>} store @param {DoorStamps<R, P>} stamps
  *  @returns {Promise<R>} */
 export async function queueFeedOp(url, store, { json, doAnswer, storeRefusal, storeSilent, gate, member, viewer,
                                                storeName, cls }) {
@@ -66,8 +83,9 @@ export async function queueFeedOp(url, store, { json, doAnswer, storeRefusal, st
   const qOut = await doAnswer(store.fetch(inner.toString()));
   if (qOut.refused) return storeRefusal(qOut);
   if (!qOut.answered) return storeSilent("queue", qOut.correlation);
-  const r = qOut.result;
-  if (!r) return storeSilent("queue");
+  if (!qOut.result) return storeSilent("queue");
+  /* R17: this module's own Durable Object's answer to `op=queue`, read from its own channel (the store's envelope). */
+  const r = /** @type {QueueFeedAnswer | StoredFeedList} */ (qOut.result);
   const a = queueAnswer(r, { gate });
   if (a.status !== 200) return json({ ok: false, ...a.refusal, store: storeName, tokenClass: cls }, a.status);
   return json({ ok: true, result: a.result, store: storeName, tokenClass: cls }, 200);
@@ -76,7 +94,8 @@ export async function queueFeedOp(url, store, { json, doAnswer, storeRefusal, st
 /** The control plane's dispatch of this module's door op, moved out of `src/index.mjs` with the stamps it hands, which
  *  stay the control plane's. Answers the op's response, or null for an op that is not this module's.
  *  @template R
- *  @param {string} op @param {URL} url @param {() => DoorStore} getStore @param {DoorStamps<R>} stamps
+ *  @template P
+ *  @param {string} op @param {URL} url @param {() => DoorStore<P>} getStore @param {DoorStamps<R, P>} stamps
  *  @returns {Promise<R | null>} */
 export async function queueOp(op, url, getStore, stamps) {
   if (op === "queue") return queueFeedOp(url, getStore(), stamps);

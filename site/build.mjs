@@ -1,16 +1,17 @@
 /* site's generator (R9, R11, R12, R14; tests: site/test/site.test.mjs, "R9", "R11", "R12"). Run from the repository root:
  *   node site/build.mjs            writes site/src/pages.mjs
  *   node site/build.mjs --check    exits non-zero, naming the first difference, when site/src/pages.mjs is stale
- * It is not imported by the Worker, so it is not bundled. It reads the design's `SCR.site` at SITE_COMMIT from git
- * (mock-kit.js and mock-screens.js, evaluated in a sandbox), removes the mock's controls, makes the menu's links real,
+ * It is not imported by the Worker, so it is not bundled. It reads the design's `SCR.site` as it stands in this tree,
+ * through setup-words' design reader (mock-kit.js and mock-screens.js, evaluated in a sandbox); SITE_COMMIT is the
+ * version label the generated file carries (R16). It removes the mock's controls, makes the menu's links real,
  * puts the deploy values' slots in place of the mock's samples and placeholder (R4–R7), and draws every sentence as
  * setup-words' `word(key, vars)` for the keys in KEYS (R12): a drawn sentence no key holds stops the generation, so no
  * English is ever written here. The places ready now are read from the released `jurisdictions` profiles as data,
  * never imported (R11). The look is not generated here: the pages link interface-assets' files (R8, R9). */
 import vm from "node:vm";
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { word } from "../bio-plane/src/setup-words/index.mjs";
+import { readDesignText } from "../bio-plane/src/setup-words/build.mjs";
 import { ASSETS_COMMIT } from "../bio-plane/src/interface-assets/index.mjs";
 
 /**
@@ -50,7 +51,6 @@ import { ASSETS_COMMIT } from "../bio-plane/src/interface-assets/index.mjs";
 /** @type {string} the one design commit the pages are generated from, interface-assets' ASSETS_COMMIT (R16) */
 export const SITE_COMMIT = ASSETS_COMMIT;
 const ROOT = new URL("../", import.meta.url);
-const SCREENS = "docs/development/ux-substrate/screens/";
 const OUT = new URL("src/pages.mjs", import.meta.url);
 
 /** Every key the site reads, with the placeholders each fills (R12). @type {Readonly<{ [key: string]: readonly string[] }>} */
@@ -67,7 +67,7 @@ export const KEYS = Object.freeze({
   "screen.site.member.head": [], "screen.site.member.where": [],
   "screen.site.questions.head": [], "screen.site.questions.write": ["address"], "screen.site.questions.unset": [],
   "screen.site.start.lede": [], "screen.site.fit.head": [], "screen.site.fit.what": [],
-  "screen.site.need.head": [], "screen.site.need.cloudflare": [], "screen.site.need.time": [], "screen.site.need.nothing": [],
+  "screen.site.need.head": [], "screen.site.need.cloudflare": [], "screen.site.need.time": [], "screen.site.need.nothing": [], "screen.site.start.noaccount": [],
   "screen.site.hold.head": [], "screen.site.hold.what": [],
   "screen.site.steps.head": [], "screen.site.steps.name": ["places"], "screen.site.steps.name.noplace": [], "screen.site.steps.permission": [], "screen.site.steps.install": [],
   "screen.site.steps.claim": [], "screen.site.steps.setup": [], "screen.site.steps.invite": [],
@@ -82,19 +82,15 @@ export const KEYS = Object.freeze({
 /** The design's states, the page each becomes and its path (R1). @type {Readonly<{ [state: string]: readonly [string, string] }>} */
 export const STATES = Object.freeze({ a: ["home", "/"], b: ["start", "/start"], c: ["groups", "/groups"], d: ["groupsEmpty", "/groups"] });
 
-// ---- the design, read at SITE_COMMIT ----
+// ---- the design, as it stands in this tree ----
 
 /**
- * The design's `SCR.site({}).main` at `commit`: the mock's HTML.
- * @param {string} [commit]
+ * The design's `SCR.site({}).main` as it stands in this tree: the mock's HTML.
  * @returns {string}
  */
-export function designMain(commit = SITE_COMMIT) {
+export function designMain() {
   const ctx = vm.createContext({});
-  for (const f of ["mock-kit.js", "mock-screens.js"]) {
-    const src = execFileSync("git", ["-C", ROOT.pathname, "show", `${commit}:${SCREENS}${f}`], { encoding: "utf8", maxBuffer: 1 << 26 });
-    vm.runInContext(src, ctx, { filename: f });
-  }
+  for (const f of ["mock-kit.js", "mock-screens.js"]) vm.runInContext(readDesignText(`screens/${f}`), ctx, { filename: f });
   return vm.runInContext("SCR.site({})", ctx).main;
 }
 
@@ -273,18 +269,18 @@ const KEEP = new Set(["class", "href", "viewBox", "aria-hidden", "aria-label", "
 const DROP_CLASS = new Set(["mk-data", "st"]);
 
 /**
- * The site's pages and parts from the design at `commit`, with `places` as the places ready now.
- * @param {{ commit?: string, places?: string }} [options]
+ * The site's pages and parts from the design as it stands in this tree, with `places` as the places ready now.
+ * @param {{ places?: string }} [options]
  * @returns {Generated}
  * @throws {Error & { code: string, unkeyed: string[] }} UNKEYED when the design draws a sentence no key in KEYS holds
  */
-export function generate({ commit = SITE_COMMIT, places = placesReady() } = {}) {
+export function generate({ places = placesReady() } = {}) {
   const pats = patterns();
   /* R14: with no place ready, the places step is the key that says so, never "Places ready now:" with nothing after it. */
   const NOPLACE = "screen.site.steps.name.noplace";
   /** @param {Match[] | null} m @returns {Match[] | null} */
   const keyed = (m) => (m && !places ? m.map((k) => (k.key === "screen.site.steps.name" ? { key: NOPLACE, en: norm(word(NOPLACE)) } : k)) : m);
-  const tree = parse(designMain(commit));
+  const tree = parse(designMain());
   /** @type {string[]} */
   const unkeyed = [];
   /** @type {{ readonly [name: string]: string }} */

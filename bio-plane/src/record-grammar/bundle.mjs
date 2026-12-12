@@ -83,7 +83,8 @@ function f(check, severity, message, repairs, code) {
  * @typedef {Object} BundleInput
  * @property {string} folderName
  * @property {Map<string, Uint8Array|string>} files
- * @property {(bytes: Uint8Array|string) => Promise<string>} sha256
+ * @property {((bytes: Uint8Array|string) => Promise<string>)|undefined} [sha256] read only to hash a pending package
+ *   (`PENDING_PROMOTION.json` among the files); a check that reaches one without it rejects with a `TypeError`
  * @property {number|undefined} [nowMs]
  * @property {number|undefined} [maxPackageAgeDays]
  * @property {number|undefined} [maxReevalAgeDays]
@@ -961,6 +962,11 @@ function grammarsOf(list) {
   return { byArm, rest };
 }
 
+/* An input with no `sha256` (R39: it is read only to hash a pending package): the arms are handed one that rejects
+   with a `TypeError`, as calling the absent member did. */
+/** @param {Uint8Array|string} _bytes @returns {Promise<string>} */
+const noSha256 = async (_bytes) => { throw new TypeError('checkBundle: input.sha256 is needed to hash these bytes'); };
+
 /**
  * Run all applicable checks over one bundle.
  * @param {BundleInput} input
@@ -989,7 +995,7 @@ export async function checkBundle(input, opts = {}) {
     // here and is byte-complete as before.
     elided: elidedPaths instanceof Set ? elidedPaths
       : new Set(Array.isArray(input.elidedPaths) ? elidedPaths : []),
-    sha256: input.sha256,
+    sha256: input.sha256 ?? noSha256,
     nowMs: input.nowMs,
     maxPackageAgeDays: input.maxPackageAgeDays ?? 14,
     maxReevalAgeDays: input.maxReevalAgeDays ?? 30,

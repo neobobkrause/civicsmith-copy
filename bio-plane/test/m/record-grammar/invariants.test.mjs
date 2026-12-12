@@ -93,7 +93,7 @@ const MOVED = /** @type {const} */ (["BUNDLE_ID_RE", "ANN_ID_RE", "FILENAME_RE",
 /* Provided here from the first without a catalogue twin: `checkBundle`, `EXTENSION_ARMS`, the shared act rows (R29) and
    T33's id table (R46–R48); T41's step and guide ids and the one accepting act (R51–R53); T43's C-1.1 judgment (R56);
    T46's success record id (R59). */
-const OWN = /** @type {const} */ (["b64ToBytes", "SHARED_ACT_CHECKS", "EXTENSION_ARMS", "checkBundle", "ID_TABLE", "idPattern", "isHypothesisId",
+const OWN = /** @type {const} */ (["b64ToBytes", "SHARED_ACT_CHECKS", "EXTENSION_ARMS", "checkBundle", "ID_TABLE", "idPattern", "heldIdPattern", "isHypothesisId",
   "isStepId", "isGuideId", "ACCEPTANCE_FORMS", "ACCEPT_MUST_REAUTHOR", "acceptanceRecord", "idDisagrees", "isSuccessRecordId", "createResumableSha256"]);
 /* Every name the entry provides, written out: the first test below holds it equal to the entry's own keys. */
 const NAMES = [...MOVED, ...OWN];

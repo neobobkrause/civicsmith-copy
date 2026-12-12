@@ -6,7 +6,7 @@
    (`schema.mjs` holds no fragment since T19, so nothing is read from it). */
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { recordOf } from "../../../src/record-core/index.mjs";
+import { recordOf, isPerItemAnswer } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { queueOf } from "../../../src/queue/index.mjs";
@@ -16,17 +16,12 @@ import { homeOfEmpty } from "../provenance/fixtures.mjs";
 import { disposeProposalRefusal } from "../progressions/fixtures.mjs";
 import { monitoringReads } from "../monitoring/fixtures.mjs";
 import { coreDue } from "../docket/fixtures.mjs";
-/** @import { QueueFeedAnswer, FeedList, FeedCount, MuteAnswer, CaseMuted, SnoozeAnswer, SnoozeDone, DisposeAnswer, ProjectDecided } from "../../../src/queue/index.mjs" */
-/** @import { PerItemOutcome } from "../../../src/record-core/index.mjs" */
+/** @import { QueueAnswered, DecoratedFeedList, QueueFeedAnswer, FeedList, FeedCount, MuteAnswer, CaseMuted, SnoozeAnswer, SnoozeDone, DisposeAnswer, ProjectDecided } from "../../../src/queue/index.mjs" */
+/** @import { PerItemApplied, PerItemRefusal } from "../../../src/record-core/index.mjs" */
 /**
  * Any refusal an op of queue answers, its own or a provider's passed on (progressions', membership's, record-core's set's),
  * its `reason` and every other field read as a test compares it.
  * @typedef {{ok: false, reason: string, readonly [field: string]: unknown}} Refused
- */
-/**
- * What a set's answer (record-core's perItem, every item applied or some retained) is read for: its weight, its count,
- * how many were applied and retained, and each item's outcome.
- * @typedef {{ok: boolean, weight?: unknown, count?: unknown, applied?: unknown, retained?: unknown, items?: readonly PerItemOutcome[]}} SetRead
  */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
@@ -34,6 +29,17 @@ export const NOW = Date.parse("2026-09-01T00:00:00Z");
 export const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** A value bound as node:sqlite takes it: undefined as null, a boolean as 1 or 0. @param {unknown} v @returns {unknown} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+
+/** The members of a Durable Object's storage that the scheduler alone uses (its one alarm and the values it keeps), as a
+ *  storage with none set and nothing kept answers them: `queueOf`'s host carries them (scheduler's `SchedulerOwnHost`), and a
+ *  world whose scheduler is a fake, or is not started, never calls one. */
+export const alarmStorage = () => ({
+  /** @param {string} _key @returns {Promise<unknown>} */ get: async (_key) => undefined,
+  /** @param {string} _key @param {unknown} _value @returns {Promise<unknown>} */ put: async (_key, _value) => undefined,
+  /** @returns {Promise<number | null>} */ getAlarm: async () => null,
+  /** @param {number} _at @returns {Promise<unknown>} */ setAlarm: async (_at) => undefined,
+  /** @returns {Promise<unknown>} */ deleteAlarm: async () => undefined,
+});
 
 /** A workerd-shaped cursor over rows: iterable once, `toArray()`, `one()`. Its rows are left unstated: record-core's `Row`
  *  holds a `Uint8Array` that provenance's, which `queueOf`'s host also takes, leaves out (placed against provenance). */
@@ -63,7 +69,7 @@ export function world(fakes = {}, { bare = false, notices = null } = {}) {
     if (st.columns().length) return cursor(st.all(...a.map(bind)).map((r) => ({ ...r })));
     st.run(...a.map(bind)); return cursor([]);
   } };
-  const storage = { sql,
+  const storage = { sql, ...alarmStorage(),
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
     try { const r = fn(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}`); db.exec(`RELEASE ${n}`); throw e; } } };
@@ -235,6 +241,14 @@ export function listOf(r) {
   return r;
 }
 
+/** The feed list the control plane's half answers (R17: every option decorated; a list with no option to decorate is the
+ *  store's own), failing where it refused or answered another list.
+ *  @param {QueueAnswered} a @returns {FeedList | DecoratedFeedList} */
+export function answeredListOf(a) {
+  if (a.status !== 200 || !a.result.ok || !("items" in a.result)) assert.fail(`not a feed list answered: ${JSON.stringify(a).slice(0, 300)}`);
+  return a.result;
+}
+
 /** The count an answer is, failing where it is another answer. @param {QueueFeedAnswer} r @returns {FeedCount} */
 export function countOf(r) {
   if (!r.ok || !("count" in r) || !("derivation" in r)) assert.fail(`not a count: ${JSON.stringify(r).slice(0, 300)}`);
@@ -268,9 +282,10 @@ export function decidedOf(r) {
   return r;
 }
 
-/** A set's answer, failing where the act answered anything else. @param {DisposeAnswer} r @returns {SetRead} */
+/** A set's answer (record-core's `perItem`: every item applied, or some retained), told by record-core's own guard
+ *  (`isPerItemAnswer`), failing where the act answered anything else. @param {DisposeAnswer} r @returns {PerItemApplied | PerItemRefusal} */
 export function setOf(r) {
-  if (!("weight" in r) || r.weight !== "per-item") assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
+  if (!isPerItemAnswer(r)) assert.fail(`not a set's answer: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
 

@@ -93,7 +93,7 @@ function NOW(i) { return `2026-10-03T12:${String(Math.floor(i / 60)).padStart(2,
 test("R10 wizardRead answers one version, the latest approved by default, with its steps and whole attribution; a version the viewer may not see is absent", () => {
   const w = seeded();
   const a = approved(w);
-  const n2 = w.wz.wizardDraft({ from: a.version, author: F, viewer: F });
+  const n2 = okOf(w.wz.wizardDraft({ from: a.version, author: F, viewer: F }));
   const r = okOf(w.wz.wizardRead({ script: a.script, viewer: A }));
   assert.deepEqual([r.ok, r.version.id, r.offered, r.version.steps], [true, a.version, true, STEPS]);
   for (const k of ["author", "contributors", "approved", "revisions", "submitted", "derived_from", "ended", "proposals_adopted"]) assert.ok(k in r.version, k);
@@ -167,7 +167,7 @@ test("R17 submittedFor lists every (version, owner) pair for a submitted version
   assert.equal(refusalOf(w.wz.wizardApprove({ version: s1.version, widen: true, by: E, viewer: E })).reason, "NO_SUCH_WIZARD", "D54: hidden, uninvited");
   discoverable(w);
   assert.equal(w.wz.wizardApprove({ version: s1.version, widen: true, by: E, viewer: E }).ok, true, "D54 control: discoverable");
-  const n2 = w.wz.wizardDraft({ from: s1.version, author: F, viewer: F });
+  const n2 = okOf(w.wz.wizardDraft({ from: s1.version, author: F, viewer: F }));
   w.wz.wizardSubmit({ version: n2.version, author: F, viewer: F });
   assert.deepEqual(w.wz.submittedFor({ viewer: MACHINE }).entries.map((e) => [e.version, e.owner, e.project]), [[2, "erin", null]]);
 });

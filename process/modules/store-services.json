@@ -13,6 +13,7 @@
     "bio-plane/src/store-assembly/owner-ops.mjs"
   ],
   "tests": [
+    "bio-plane/test/m/store-assembly/ask-words.test.mjs",
     "bio-plane/test/m/store-assembly/cp-declared-disagree.test.mjs",
     "bio-plane/test/m/store-assembly/cp-declared-ops.test.mjs",
     "bio-plane/test/m/store-assembly/cp-declared-registration.test.mjs",

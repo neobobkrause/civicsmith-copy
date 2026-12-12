@@ -35,6 +35,11 @@ import { monitorAnswer } from "../monitoring/fixtures.mjs";
 
 /** @import { View, Space, SpaceForm } from "../../../../jurisdictions/types.mjs" */
 
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes what
+   this file hands it (ARCH: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
+
 /* The refusals of the providers following's stand-ins answer, each made by the provider's real code (K4990; fix round 10):
    acquire's FETCH_FAILED, standards' NO_SUCH_STANDARD, duties' NO_SUCH_DUTY, plan-work's registration refusals and answers'
    standing-question refusals. A stand-in returns a copy, with the id the test's own call named. */
@@ -170,8 +175,11 @@ export function world({ view = testView(), now = T0, realRetrieval = false, door
   ents.migrate();
   ents.view = () => ({ ...view, conflicts: [] });
   let clock = 0;
-  /* content's extent context (its R12–R13) for a capture whose container extent this record does not hold */
-  const content = { contentContextFor: () => ({ chain: null, pageCount: null, pageBoxes: null, container: { held: false }, format: null, office: null }) };
+  /* content's extent context (its R12–R13) for a capture whose container extent this record does not hold. events states
+     its `content` as the class `Content`, though its code reads `contentContextFor` alone; a stand-in cannot be that
+     class, so its kind is left unstated until events states what it reads (ARCH: a conversion leaves unstated what a
+     provider cannot yet take; a record handed on is stated as what its receivers state). */
+  const content = unstated({ contentContextFor: () => ({ chain: null, pageCount: null, pageBoxes: null, container: { held: false }, format: null, office: null }) });
   const ev = eventsOf(host, { record, membership, provenance: prov, extraction: x, content, entities: ents,
                               now: () => new Date(Date.UTC(2026, 9, 1, 0, 0, clock++)).toISOString(), view: () => view });
   ev.migrate();
@@ -216,7 +224,7 @@ export function world({ view = testView(), now = T0, realRetrieval = false, door
   const real = mon.sweepHost();
   const sweepHost = Object.freeze({ ...real, land: (request, filed, at, say) => {
     const r = real.land(request, filed, at, say);
-    w.landed.push({ request, filed, at, say, bundle: r && r.bundle_id, answer: r });
+    w.landed.push({ request, filed, at, say, bundle: r && ("bundle_id" in r ? r.bundle_id : undefined), answer: r });
     return r;
   } });
   const monitoring = {

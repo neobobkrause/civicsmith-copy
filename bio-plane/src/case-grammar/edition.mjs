@@ -31,73 +31,8 @@ import { fmSafe } from "./blocks.mjs";
 import { WORDS, caseWordsOf, wordsOfFormat } from "./words.mjs";
 import { isList, isObject, objectsOrLists } from "./kinds.mjs";
 /** @import { FrontMap, FrontValue, FrontList } from "../record-grammar/frontmatter.mjs" */
-/** @import { Row } from "./kinds.mjs" */
+/** @import { CitationValue, EditionStatements, EditionValue, Lens, LensRow, LensSectionGiven, Row, WhatChanged, WhatChangedGiven } from "./index.mjs" */
 
-/** A front-matter value read back: as the document states it, `"null"` read as null.
- *  @typedef {string | number | boolean | FrontList | FrontMap | null} EditionValue */
-/** A printed citation read back: any value but null.
- *  @typedef {string | number | boolean | FrontList | FrontMap} CitationValue */
-/**
- * R8: what `whatChangedBlockLines` is handed; each member as handed, absent read as its default.
- * @typedef {Object} WhatChangedGiven
- * @property {unknown} [statement] absent is `""`
- * @property {unknown} [began_as] `member` or `machine_draft`
- * @property {unknown} [draft]
- * @property {unknown} [adopted_as_drafted]
- */
-/**
- * R8: the statement and its block read back.
- * @typedef {Object} WhatChanged
- * @property {string | null} statement null when the block's `statement_sha` does not hash it
- * @property {EditionValue} began_as
- * @property {EditionValue} draft
- * @property {boolean | null} adopted_as_drafted
- */
-/**
- * R9: a `lens_statements:` row as the writer writes it.
- * @typedef {Object} LensRow
- * @property {string | null} bundle
- * @property {string | null} id
- * @property {string | null} kind
- * @property {string | null} subject
- * @property {string | null} text
- * @property {string | null} justification
- * @property {number} withheld
- * @bound withheld: whole number, zero or more
- */
-/**
- * R9: what `lensSectionLines` is handed; each member as handed, absent read as its default.
- * @typedef {Object} LensSectionGiven
- * @property {unknown} [acknowledgement] absent is null
- * @property {unknown} [statements] as `lensBlockLines` takes them; absent is none
- * @property {unknown} [inForce] true, false for no manifest, null for undetermined; absent is true
- * @property {unknown} [stated] what is undetermined, with `inForce` null
- * @property {unknown} [format] absent is the format in force
- */
-/**
- * R9: a statement read back, with its printed citations.
- * @typedef {Object} LensStatement
- * @property {EditionValue} bundle
- * @property {EditionValue} id
- * @property {EditionValue} kind
- * @property {EditionValue} subject
- * @property {EditionValue} text
- * @property {EditionValue} justification
- * @property {number | null} withheld null when it is not a count
- * @property {CitationValue[]} citations
- * @bound withheld: whole number, zero or more
- */
-/**
- * R9: the lens blocks read back.
- * @typedef {Object} Lens
- * @property {LensStatement[]} statements
- */
-/**
- * R8, R9: both read back from a document's text.
- * @typedef {Object} EditionStatements
- * @property {WhatChanged | null} what_changed
- * @property {Lens | null} lens
- */
 
 /** @param {FrontValue | undefined} v @returns {EditionValue} */
 const val = (v) => (v === undefined || v === null || v === "null" ? null : v);

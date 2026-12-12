@@ -9,6 +9,7 @@ import { word, localize, hasWord } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
 /** @import { KindEntry } from './shape.mjs' */
+/** @import { Failure } from './index.mjs' */
 /**
  * What an answer is judged against: whose it is, the owner's kinds, what was asked, and the registry's reader of kinds.
  * @typedef {Object} AnswerContext
@@ -19,12 +20,6 @@ import { membersOf, entriesOf, textOf } from './decode.mjs';
  * @property {unknown} at
  * @property {unknown} scope
  * @property {(kind: string) => (KindEntry | null)} kindOf
- */
-/**
- * One way an answer breaks the contract: the check it fails, and why.
- * @typedef {Object} Failure
- * @property {string} check
- * @property {string} why
  */
 
 const ID = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;

@@ -22,7 +22,7 @@ const isList = (v) => Array.isArray(v);
 const isTable = (v) => { const o = isObject(v) ? v : null; return o !== null && isList(o.fields) && isList(o.rows); };
 
 /* A row object from a streamed row; a cell the object table did not hold stays absent. */
-/** @param {Field[]} fields @param {Members | Data[]} row @returns {Members} */
+/** @param {readonly Field[]} fields @param {Members | Data[]} row @returns {Members} */
 const asObject = (fields, row) => {
   /** @type {Members} */
   const out = {};

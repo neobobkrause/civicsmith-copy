@@ -187,6 +187,7 @@ function factsOf(w, legs) {
       return { ...own, grade: c && c.grade === null ? null : g };
     }
     const s = w.s.strengthOf(l.target_id);
+    assert.ok(s.ok, "each question a leg rests on is answered");
     return { ...own, answer: Object.fromEntries(STRENGTH_AXES.map((a) => [a, s[a]])) };
   });
 }
@@ -253,9 +254,10 @@ test("R32, R33: a leg on another group's finding recomputes from the accepted_wo
   assert.equal(r.testimony.state, "unrated");
   /* With no answer stated: undetermined on every axis, said why. */
   const none = recomputePair({ version: V, legs: [{ target: ref, kind: "imported" }] });
+  assert.ok(none.ok);
   for (const a of STRENGTH_AXES) {
     assert.equal(none[a].state, "undetermined");
-    assert.equal(none[a].undetermined_at[0].why, word("strength.stopped.case_file_states"));
+    assert.equal(none[a].undetermined_at?.[0]?.why, word("strength.stopped.case_file_states"));
   }
   /* The same as the live pair over the same leg. */
   const w = world();

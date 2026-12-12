@@ -77,14 +77,15 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /* The kinds this module states of its own code (S4), and the providers' kinds it names. A provider's kind is named, never
    relabelled as capture's own; a kind capture states of what a later module hands it in (the composition root's hooks, a
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
-/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, EvidenceObject, EvidenceHead, EvidenceBytes, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
 /** @import { CaptureGrade as RegisterGrade, ReceiptArgs, Observation as UploadObservation } from '../provenance/index.mjs' */
 /** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { KeyedCredentials, CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture, RequestHeaders } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
- *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
+ *  `transactionSync` is asked only of a Capture built with no record (`#tx`); a storage without it fails that call as calling one does.
+ *  @typedef {{readonly sql: SqlHandle, readonly transactionSync?: (<T>(fn: () => T) => T) | undefined}} CaptureStorage */
 /** What `captureOf` is handed: a Durable Object's state (`{storage}`), the host provenance's `provenanceOf` takes; the code still
  *  reads a bare storage as the storage itself, which no caller hands (ARCH: "A user states the host its providers accept").
  *  @typedef {{storage: CaptureStorage}} CaptureContext */
@@ -98,8 +99,21 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
  *  @property {(partNumber: number, bytes: Uint8Array) => Promise<{partNumber: number, etag: string}>} uploadPart
  *  @property {(parts: {partNumber: number, etag: string}[]) => Promise<unknown>} complete
  *  @property {() => Promise<unknown>} abort */
-/** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
- *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
+/** The evidence bucket binding as the instance's `env` binds it (R2's bucket), held and handed on whole with `env` (`doorbell` R25
+ *  reads its `get`, `put` and `delete`; `op=capture` its `get`, `head` and `put`). This module asks of it only R113's multipart
+ *  upload, where both its calls are offered (`#offersParts`), so every member may be missing.
+ *  Its `get`, `head` and `put` are as record-core states the same binding (its `EvidenceBucket`, R38), which it is when record-core is
+ *  handed it as `evidence`.
+ *  @typedef {{readonly get?: ((key: string, options?: {range: {offset: number, length: number}}) => Promise<EvidenceObject | null>) | undefined,
+ *             readonly head?: ((key: string) => Promise<EvidenceHead | null>) | undefined,
+ *             readonly put?: ((key: string, bytes: EvidenceBytes, options: {sha256: string}) => Promise<unknown>) | undefined,
+ *             readonly delete?: ((key: string) => Promise<unknown>) | undefined,
+ *             readonly createMultipartUpload?: unknown, readonly resumeMultipartUpload?: unknown}} CaptureBucket */
+/** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113); and the bindings
+ *  it holds unread and hands on with `env` (`doorbell` R25: `KNOCK_FINGERPRINT_KEY`, `KNOCKER_SECRET_KEY`, read there only when a
+ *  non-empty string).
+ *  @typedef {CaptureEnv & {readonly CAPTURES?: CaptureBucket | null | undefined, readonly KNOCK_FINGERPRINT_KEY?: unknown,
+ *             readonly KNOCKER_SECRET_KEY?: unknown}} CaptureInstanceEnv */
 /** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
 /** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member checked before it is called (a member
  *  absent or undefined is not asked), and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes
@@ -232,9 +246,10 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
 /* R86: an upload's bytes as a reader of chunks, whatever form the caller holds them in: a `ReadableStream` (the request's
    raw body), bytes (`Uint8Array`, any typed array or `ArrayBuffer`), or an async iterable of byte chunks. `cancel` stops a
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
-/** The bytes of an upload as the caller holds them (R86); a store request's parsed fields (a body that is no bytes), a string, a number or a
- *  boolean read as none (R86 answers it NO_BODY).
- *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array, unknown, undefined> | {readonly [field: string]: JsonValue | undefined} | string | number | boolean | null | undefined} UploadBytes */
+/** The bytes of an upload as the caller holds them (R86): bytes, a stream or an async iterable of chunks; any other value (a store
+ *  request's parsed fields, a string, a number, a boolean, nothing) is read as none, and R86 answers it NO_BODY. The door hands the
+ *  request's raw body unread, so this module takes any value and decodes it itself (R2: its own op's body).
+ *  @typedef {unknown} UploadBytes */
 /** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true} | {done: false, value: Uint8Array | null}} UploadChunk */
 /** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
 /** @param {UploadBytes} bytes @returns {UploadReader | null} */
@@ -248,12 +263,14 @@ const uploadReader = (bytes) => {
     return { read: async () => (done ? { done: true } : (done = true, { done: false, value: whole })), cancel: async () => {} };
   }
   if (bytes && typeof bytes === "object" && "getReader" in bytes && typeof bytes.getReader === "function") {
-    const r = bytes.getReader();
+    /* R2: the upload's own body, read as the stream it says it is; each chunk is judged by `asBytes` */
+    const r = /** @type {ReadableStream<unknown>} */ (bytes).getReader();
     return { read: async () => { const c = await r.read(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await r.cancel(); } catch { /* already closed */ } } };
   }
   if (bytes && typeof bytes === "object" && Symbol.asyncIterator in bytes && typeof bytes[Symbol.asyncIterator] === "function") {
-    const it = bytes[Symbol.asyncIterator]();
+    /* R2: the upload's own body, read as the iterable it says it is; each chunk is judged by `asBytes` */
+    const it = /** @type {AsyncIterable<unknown, unknown, undefined>} */ (bytes)[Symbol.asyncIterator]();
     return { read: async () => { const c = await it.next(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await it.return?.(); } catch { /* already closed */ } } };
   }
@@ -564,7 +581,8 @@ function thrownWords(e) {
 /** R86, R107: the profile of an upload's bytes (`acquisition`'s), with who declared its type when the member's browser did. @typedef {UploadCaptureProfile & {declared_by?: string}} UploadProfile */
 /** R109: the bytes a one-part upload holds, read as the evidence store's object. @typedef {{key: unknown, size: number, body: Uint8Array, arrayBuffer: () => Promise<ArrayBufferLike>}} UploadHeldObject */
 /** R109: a member of the evidence store, called as the store's own. @typedef {(...args: unknown[]) => unknown} UploadCallable */
-/** R109: the range `profileOf` asks of an object. @typedef {{readonly range?: {readonly offset: number, readonly length: number} | null} | null | undefined} UploadRange */
+/** R109: the range `profileOf` asks of an object, as record-core's evidence store takes it (the held upload stands in for that store's `get`).
+ *  @typedef {{readonly range?: {readonly offset: number, readonly length: number} | undefined} | null | undefined} UploadRange */
 /** R86: an upload's refusal: its reason, status and sentence. @typedef {{ok: false, reason: string, status: number, detail: string}} UploadRefusal */
 /** R86 (C-118.10): no statement of origin. @typedef {{ok: false, reason: "UPLOAD_NO_STATEMENT", code: "UPLOAD_NO_STATEMENT", check: string, translation: string, status: number, maxChars: number}} UploadNoStatement */
 /** R86 (`acquisition`'s C-68.1): no evidence store. @typedef {{ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: string, translation: string, status: number, detail: string}} UploadStorageAbsent */
@@ -1231,7 +1249,10 @@ export class Capture {
      bare storage) falls back to the storage's own `transactionSync`. `fn` is synchronous. */
   /** @template T @param {() => T} fn @returns {T} */
   #tx(fn) {
-    return this.core && typeof this.core.transact === "function" ? this.core.transact(fn) : this.#storage.transactionSync(fn);
+    if (this.core && typeof this.core.transact === "function") return this.core.transact(fn);
+    /* a storage without `transactionSync` fails as calling one does (record-core's own words for it) */
+    if (!this.#storage.transactionSync) throw new TypeError("this.#storage.transactionSync is not a function");
+    return this.#storage.transactionSync(fn);
   }
   /** @param {string} q @param {...(SqlValue | undefined)} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
@@ -1944,7 +1965,7 @@ export class Capture {
     const found = typeof upload === "string" && upload ? this.#one(`SELECT * FROM parted_uploads WHERE upload = ?`, upload) : null;
     if (!found || memberIdOf(found.by) !== memberIdOf(by))
       return { refusal: { ok: false, reason: "UPLOAD_UNKNOWN", status: 404,
-                          detail: localize("capture.index.upload_unknown", "your group's Civicsmith holds no upload in parts under that name for you; begin it again") } };
+                          detail: localize("capture.index.upload_unknown", "your team's Civicsmith holds no upload in parts under that name for you; begin it again") } };
     const row = Capture.#partedOf(found);
     if (row.expires <= stampSecond(this.#instant())) {
       await this.#partedDrop(row, bucket, key);
@@ -2042,7 +2063,7 @@ export class Capture {
     const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
     if (!bucket || !keyOf)
       return { ok: false, reason: "PARTED_UPLOAD_UNAVAILABLE", status: 503,
-               detail: localize("capture.index.parted_unavailable", "your group's Civicsmith cannot take a file in parts (its evidence bucket offers no multipart upload, or its key is not known), so nothing was written") };
+               detail: localize("capture.index.parted_unavailable", "your team's Civicsmith cannot take a file in parts (its evidence bucket offers no multipart upload, or its key is not known), so nothing was written") };
     await this.expireUploads({ key });
     /* the same member's earlier session for this file is abandoned: a restarted upload begins clean */
     /* `String(by)`: the fence admitted only a string */
@@ -2133,7 +2154,7 @@ export class Capture {
       if (row.parts.length > 0 && !live) {
         await this.#partedDrop(row, bucket, keyOf);
         return await stop({ ok: false, reason: "UPLOAD_LOST", status: 409,
-                            detail: localize("capture.index.upload_lost", "your group's Civicsmith lost the digest of the parts so far, so the upload was aborted and holds nothing; begin it again") });
+                            detail: localize("capture.index.upload_lost", "your team's Civicsmith lost the digest of the parts so far, so the upload was aborted and holds nothing; begin it again") });
       }
       if (!live) { live = { hasher: createResumableSha256(), next: 0, busy: false, whole: null }; this.#parted.set(row.upload, live); }
       if (live.busy)
@@ -2228,7 +2249,7 @@ export class Capture {
       if (!live || live.next !== count) {
         await this.#partedDrop(row, bucket, keyOf);
         return { ok: false, reason: "UPLOAD_LOST", status: 409,
-                 detail: localize("capture.index.upload_lost", "your group's Civicsmith lost the digest of the parts so far, so the upload was aborted and holds nothing; begin it again") };
+                 detail: localize("capture.index.upload_lost", "your team's Civicsmith lost the digest of the parts so far, so the upload was aborted and holds nothing; begin it again") };
       }
       if (live.whole === null) live.whole = live.hasher.hex();
       if (live.whole !== row.sha256) {
@@ -5123,9 +5144,11 @@ export function captureOwns(t) {
  *    archivelookup: () => Promise<AcquisitionAnswer>, unpack: () => Promise<UnpackAnswer>,
  *    opencaptures: () => {ok: true, captures: OpenCapture[], truncated: boolean}, archivelist: () => Promise<ArchiveListAnswer>}} CaptureOps */
 /** @param {Capture} c @param {URL} url the store request's address, with the control plane's stamps in its query
- *  @param {OpsFields | null | undefined} body the parsed body @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
+ *  @param {unknown} unread the parsed body, as the door hands it unread @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
  *  @param {OpsParts} [h] @returns {CaptureOps} */
-export function captureOps(c, url, body, env, h = {}) {
+export function captureOps(c, url, unread, env, h = {}) {
+  /* R2: the op's own body, the request's parsed JSON, read as its fields where the arms below read them, as before */
+  const body = /** @type {OpsFields | null | undefined} */ (unread);
   /* R115: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */
   if (env && typeof env === "object") c.clockEnv = env;
   /** @param {string} k @returns {string | null} */

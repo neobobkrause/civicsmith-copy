@@ -42,8 +42,9 @@ export { assembleStore, STEP_ORDER, stepOrderFrom, FIRST_LAYER_11, namespaceOf }
    stand-in; and the bindings handed to store-services' `askOnObject` and `draftOnObject`, whose `ObjectEnv` states
    `AGENT_WORKER` as its own `AgentWorker`, where ai-runs' `RunsEnv`, which the store's bindings carry, states it as
    ai-runs' `AgentWorkerBinding` (it waits on store-services and ai-runs), with the arguments a test hands them, which a
-   test may hand partial on purpose (store-services' `AskArgs` states `member` always named), and the read the draft is
-   handed, whose answer the assembled store states as any value (store-services' `RecordRead` states a read's answer). */
+   test may hand partial on purpose (store-services' `AskArgs` states `member` always named); and the Durable Object's state this stand-in makes over node:sqlite, handed on as the store's host
+   (`AssemblyHost`): its rows are stated as any values (`FixtureRow`) and its transaction as answering any value, where the
+   store's host states SQLite's values and the transaction's own answer, which would need a change to the stand-in. */
 /** @param v */
 const unstated = (v) => v;
 
@@ -90,7 +91,7 @@ export function storage(db = new DatabaseSync(":memory:")) {
     blockConcurrencyWhile(fn) { const p = fn(); blocked.push(p); return p; },
     waitUntil() {},
   };
-  return { db, ctx, blocked };
+  return { db, ctx: unstated(ctx), blocked };
 }
 
 /** R50 (K2853): the doors' deploy flags all on and a one-matter test set, for a module test (`assistantGateOf`); the
@@ -127,7 +128,7 @@ export async function store({ db, env: extra, before = null, deliver = null } = 
     routes: (/** @type {URL} */ url, /** @type {unknown} */ body = null, /** @type {string | null} */ grant = null) => a.routes(url, body, grant),
     ask: (/** @type {FixtureArgs | null | undefined} */ args) => askOnObject(st.ctx, unstated(env), unstated(args || {})),
     draft: (/** @type {FixtureArgs | null | undefined} */ args) => draftOnObject(st.ctx, unstated(env), unstated(args || {}),
-      { read: (/** @type {string} */ op, /** @type {{readonly [param: string]: string | number | boolean | null | undefined} | null | undefined} */ params) => unstated(a.read(op, params)) }),
+      { read: (/** @type {string} */ op, /** @type {{readonly [param: string]: string | number | boolean | null | undefined} | null | undefined} */ params) => a.read(op, params) }),
     fetch: async (/** @type {Request} */ req) => a.dispatch(await traceStamped(req)),
   };
   /** @param {string} path @param {unknown} [body] */

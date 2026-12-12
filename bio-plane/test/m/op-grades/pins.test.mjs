@@ -16,7 +16,7 @@ import { T50_RUNGS } from "../../../src/op-grades/t50.mjs";
 
 const { RUNGS, RUNG_ABSENT, NON_ACTS, JUSTIFICATION_REFUSALS, CONSEQUENCE_STATEMENTS, IRREVERSIBLE_CORRECTION_KEY,
         OP_ALIASES } = G;
-/** @import { Absence, AbsenceTable, RungTable } from "../../../src/op-grades/declared.mjs" */
+/** @import { Absence, AbsenceTable, RungTable } from "../../../src/op-grades/index.mjs" */
 /** @param {string} op @returns {string | null | undefined} */
 const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUNG_ABSENT, op) ? RUNG_ABSENT[op]?.ground : null;
 /** @param {string} op @returns {boolean} */

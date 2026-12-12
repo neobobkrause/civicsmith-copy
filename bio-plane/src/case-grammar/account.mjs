@@ -29,73 +29,8 @@ import { exact, unexact, exactRowsBlock } from "./facts.mjs";
 import { sha256HexSync } from "../record-grammar/index.mjs";
 import { SENTENCES } from "./sentences.mjs";
 import { isList, isObject, isRow, objects, textOrNull } from "./kinds.mjs";
-/** @import { JsonMap, Row } from "./kinds.mjs" */
+/** @import { AccountRow, ApprovalRow, ApprovalRule, Approvals, BiasApplicationRow, Cite, JsonMap, ReviewCommentRow, ReviewComments, Row } from "./index.mjs" */
 
-/**
- * R23: what a sentence cites, as read and written: `kind` one of `ACCOUNT_CITE_KINDS`, `ord` a leg's only.
- * @typedef {Object} Cite
- * @property {string | null} kind
- * @property {string | null} ref
- * @property {number | null} ord
- * @bound ord: whole number, zero or more
- */
-/**
- * R23: an `account:` row as written and read back; a value outside its words is null.
- * @typedef {Object} AccountRow
- * @property {number | null} ord
- * @property {string | null} text
- * @property {Cite[]} cites
- * @property {string | null} kind one of `ACCOUNT_KINDS`
- * @property {string | null} bias_statement
- * @property {string | null} began_as one of `ACCOUNT_ORIGINS`
- * @property {string | null} draft null for a sentence that began with the member
- * @bound ord: whole number, zero or more
- */
-/**
- * R24: a `bias_applications:` row as written and read back.
- * @typedef {Object} BiasApplicationRow
- * @property {string | null} finding
- * @property {number | null} ord a leg's only
- * @property {string | null} target one of `BIAS_APPLICATION_TARGETS`
- * @property {string | null} statement
- * @property {string | null} effect one of `BIAS_APPLICATION_EFFECTS`
- * @property {string | null} from a grade letter, for `grade_lowered` only
- * @property {string | null} to a grade letter, for `grade_lowered` only
- * @bound ord: whole number, zero or more
- */
-/**
- * R25: a `review_comments:` row as written and read back.
- * @typedef {Object} ReviewCommentRow
- * @property {string | null} reviewer
- * @property {string | null} text
- * @property {string | null} at
- */
-/**
- * R25: the comments and the count left out, read back.
- * @typedef {Object} ReviewComments
- * @property {ReviewCommentRow[]} comments
- * @property {number | null} left_out null when it is not a count
- * @bound left_out: whole number, zero or more
- */
-/**
- * R26: the approval rule in force at signing.
- * @typedef {Object} ApprovalRule
- * @property {string[]} approvers each a non-empty sentence
- * @property {string | null} set_by
- * @property {string | null} set_at
- */
-/**
- * R26: an `approvals:` row as written and read back.
- * @typedef {Object} ApprovalRow
- * @property {string | null} by
- * @property {string | null} at
- */
-/**
- * R26: the rule and the approvals, read back.
- * @typedef {Object} Approvals
- * @property {ApprovalRule | null} rule null when none was in force
- * @property {ApprovalRow[]} approvals
- */
 
 /** R23: the fields of an `account:` row, in the order they are written. */
 export const ACCOUNT_FIELDS = Object.freeze(["ord", "text", "cites", "kind", "bias_statement", "began_as", "draft"]);

@@ -467,7 +467,10 @@ test("R21 (T47; N947) a source's changes are read whole through `next` until not
   w.clock.now = "2026-09-28T02:30:00Z";
   w.src.recordConsent({ source, entry: employer, audience: "public", evidence: "signed again", by: V("olive") });
   w.clock.now = "2026-09-28T03:00:00Z";
-  const real = w.src.sourceChangesSince({ source, since: SINCE });
+  const answered = w.src.sourceChangesSince({ source, since: SINCE });
+  /* sources' R20 answers its changes only when the source is seen and `since` is an instant */
+  assert.ok(answered.ok && "since" in answered, "sources answers the source's changes");
+  const real = answered;
   assert.equal(real.changes.length, 2);
   /* page one names only the consent given again; the withdrawal is on page two */
   /** @type {unknown[]} */

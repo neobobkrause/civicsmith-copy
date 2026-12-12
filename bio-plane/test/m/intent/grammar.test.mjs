@@ -198,9 +198,9 @@ test("R29 the closed_reason finding is this grammar's only finding: a project at
   checkProjectExtension({ fm: { object_type: "project", current_state: "closed", workproduct_state: "distributed", evaluations: evals } }, direct);
   assert.deepEqual(direct, mine);
   /* at the slot's place: after the C-2.8 slot before it, before every grammar claiming no slot (record-grammar R39, R40) */
-  /** A probe arm: a warning finding on a project, its severity a word the probe writes as it is.
-   *  @param {string} check @returns {(ctx: { readonly fm: FrontMap | null }, out: { check: string, severity: string, message: string }[]) => void} */
-  const marker = (check) => (ctx, out) => { if (ctx.fm?.object_type === "project") out.push({ check, severity: "warning", message: "probe" }); };
+  /** A probe arm: a warning finding on a project, its severity one of record-grammar's (`warn`).
+   *  @param {string} check @returns {(ctx: { readonly fm: FrontMap | null }, out: Finding[]) => void} */
+  const marker = (check) => (ctx, out) => { if (ctx.fm?.object_type === "project") out.push({ check, severity: "warn", message: "probe" }); };
   const probed = await checkBundle({ folderName: "PROJ-2026-0001-p", files: new Map([["bundle.md", text]]), sha256: async () => "0" },
     { grammars: [{ module: "probe-after", ids: ["C-800.1"], arm: marker("C-800.1") }, ...w.record.grammars(),
                  { module: "probe-before", ids: ["C-2.8"], arm: marker("C-2.8") }] });

@@ -3,7 +3,7 @@
    R12–R15, R19). The judges take any value and never throw on one (R1, R18), so each reads a member only through
    these, and a value of no stated kind is given a shape here alone. */
 
-/** @typedef {{readonly [member: string]: unknown}} Members a value read member by member */
+/** @import { Members, NeighboursRead } from './index.mjs' */
 
 /**
  * The members of a plain object, or null for anything else (null, a list, a string, a function).
@@ -47,8 +47,8 @@ export function membersListOf(v) {
 /**
  * An owner's read, or null when what was handed is not a function. Its answers are judged, never trusted (R19).
  * @param {unknown} v
- * @returns {import('./registry.mjs').NeighboursRead | null}
+ * @returns {NeighboursRead | null}
  */
 export function readOf(v) {
-  return typeof v === 'function' ? /** @type {import('./registry.mjs').NeighboursRead} a function an owner registers as its read */ (v) : null;
+  return typeof v === 'function' ? /** @type {NeighboursRead} a function an owner registers as its read */ (v) : null;
 }

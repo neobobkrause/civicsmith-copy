@@ -59,14 +59,26 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * @typedef {{readonly storage: DoorbellStorage}} DoorbellContext
  */
 /**
- * R25: the instance's evidence bucket (`CAPTURES`), as this module asks it for a knock's bytes under `bio/inbox/<digest>`.
+ * R25: the instance's evidence bucket (`CAPTURES`), as this module asks it to hold a knock's bytes under `bio/inbox/<digest>`
+ * (R3, R11).
  * - `head`: answers the object's metadata, or null when it is not held
  * @typedef {{
  *   readonly head?: (key: string) => Promise<unknown>,
- *   readonly get: (key: string) => Promise<{readonly arrayBuffer: () => Promise<ArrayBuffer>} | null>,
  *   readonly put: (key: string, bytes: Uint8Array, options: {sha256: ArrayBuffer}) => Promise<unknown>,
  *   readonly delete?: (key: string) => Promise<unknown>
  * }} InboxBucket
+ */
+/**
+ * R25: the instance's evidence bucket (`CAPTURES`), as this module asks it to read a knock's bytes back (R13).
+ * @typedef {{
+ *   readonly get: (key: string) => Promise<{readonly arrayBuffer: () => Promise<ArrayBuffer>} | null>
+ * }} InboxReader
+ */
+/**
+ * R25: the storage's evidence binding as capture's instance holds it (capture R58): a binding of any members, or none.
+ * This module asks of it only what it finds there (`InboxBucket` where its `put` is a function, `InboxReader` where its
+ * `get` is).
+ * @typedef {{readonly [member: string]: unknown} | null | undefined} EvidenceBinding
  */
 /**
  * R25: the storage's `env`, read from capture's instance at each use (capture R58).
@@ -76,7 +88,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * - `INSTANCE_NAME`: R13's first hop names it
  * - `VERSION`: R13's first hop names it
  * @typedef {{
- *   readonly CAPTURES?: InboxBucket | null,
+ *   readonly CAPTURES?: EvidenceBinding,
  *   readonly KNOCK_FINGERPRINT_KEY?: unknown,
  *   readonly KNOCKER_SECRET_KEY?: unknown,
  *   readonly INSTANCE_NAME?: unknown,
@@ -137,8 +149,8 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  *   readonly core?: DoorbellRecord | null,
  *   readonly provenance?: DoorbellProvenance | null,
  *   readonly recordCaptureActor?: (actor: {captureSha: string, actor: string, at: string}) => unknown,
- *   readonly registerJob?: Registrar,
- *   readonly armJobs?: () => unknown
+ *   readonly registerJob?: Registrar | null | undefined,
+ *   readonly armJobs?: (() => unknown) | null | undefined
  * }} DoorbellCapture
  */
 /**
@@ -443,6 +455,12 @@ class WithinFault {}
 /** R3: the litigation-hold reader a later module registers. @typedef {() => unknown} HoldReader */
 /** @param {unknown} v @returns {v is HoldReader} */
 function isHoldReader(v) { return typeof v === "function"; }
+/* R3, R11: whether the storage's evidence binding can hold a knock's bytes (its `put` a function). */
+/** @param {EvidenceBinding} b @returns {b is InboxBucket} */
+function holdsBytes(b) { return typeof b === "object" && b !== null && "put" in b && typeof b.put === "function"; }
+/* R13: whether the storage's evidence binding can read a knock's bytes back (its `get` a function). */
+/** @param {EvidenceBinding} b @returns {b is InboxReader} */
+function readsBytes(b) { return typeof b === "object" && b !== null && "get" in b && typeof b.get === "function"; }
 /* Whether a value is a promise-like (its `then` a function), which a synchronous answer must not be. */
 /** @param {unknown} v @returns {boolean} */
 function isThenable(v) {
@@ -604,7 +622,12 @@ export class Doorbell {
   /* credentials' instance for this storage (R20's security tally, its R44), reached when first needed. */
   /** @returns {DoorbellCredentials} */
   #credentials() {
-    if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record: this.core });
+    /** @type {*} record-core's instance handed on to credentials, left unstated: credentials now states it as its
+        `CredentialsRecord` (with `declareTable`), wider than the parts this module states it calls (`DoorbellRecord`); stating
+        this module's record so would narrow what `doorbellOf` takes, which is ARCH's to decide first (ARCH: a converted user
+        follows what its providers now state) */
+    const record = this.core;
+    if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record });
     return this.credentials;
   }
 
@@ -928,7 +951,8 @@ export class Doorbell {
     const rate = await this.#rateWindows({ sourceAddress, nowMs, windowMs, perIpLimit, globalLimit });
     const early = this.#knockRateRefusal(rate);
     if (early) return this.#refusedKnock(early, nowMs, country);
-    const bucket = this.env && typeof this.env.CAPTURES?.put === "function" ? this.env.CAPTURES : null;
+    const binding = this.env.CAPTURES;
+    const bucket = holdsBytes(binding) ? binding : null;
     const key = `bio/inbox/${sha}`;
     let stored = false;
     if (bucket) {
@@ -1139,8 +1163,8 @@ export class Doorbell {
     let bytes = null;
     try {
       if (row.in_r2) {
-        const env = this.env;
-        const bucket = env && typeof env.CAPTURES?.get === "function" ? env.CAPTURES : null;
+        const binding = this.env.CAPTURES;
+        const bucket = readsBytes(binding) ? binding : null;
         const obj = bucket ? await bucket.get(`bio/inbox/${row.sha256}`) : null;
         if (obj) bytes = new Uint8Array(await obj.arrayBuffer());
       } else if (typeof row.content_b64 === "string") {

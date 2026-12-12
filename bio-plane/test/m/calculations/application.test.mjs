@@ -8,7 +8,7 @@ import { USES_HEADER, APPLICATION_KINDS, APPLICATION_RECIPES, NONE_HELD, FILE_EN
   from "../../../src/calculations/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { World, UsesStandIn, StandardsStandIn } from "./fixture.mjs" */
-/** @import { Calculations, CreateArgs, Given, GivenRecord } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, CreateAnswer, CreateArgs, Given, GivenRecord } from "../../../src/calculations/index.mjs" */
 
 /** A world whose calculations reads the providers' stand-ins. @typedef {World & { uses: UsesStandIn, std: StandardsStandIn }} AppWorld */
 
@@ -43,6 +43,8 @@ async function rows(w, tableSha) {
 /** @param {{ c: Calculations }} w @param {string} kind @param {Given} uses @param {GivenRecord} [terms] @param {CreateArgs} [extra] */
 const app = (w, kind, uses, terms = {}, extra = {}) => w.c.create({ question: `${kind}?`, period: PERIOD, kind, terms,
   inputs: [{ name: "uses", table: uses }], by: V("bob"), ...extra });
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 
 test("R9 an input a third-party engine computed (a table from a workbook range holding a formula cell, a figure citing a formula cell) carries engine, the file's spreadsheet program, and engine_measured false, its grade undetermined with why and the derivation step third-party engine, so strength stops on it; every other input carries engine: null; gradeFactsOf answers the same two fields", async () => {
   const w = world();
@@ -206,24 +208,24 @@ test("R33 applicationRecipes lists the recipes of application as data; outcome_r
   assert.deepEqual([ga.shares.granted.numerator, ga.shares.granted.denominator].map(num), ["2", "3"], "each share with its denominator");
   assert.match(A.people, /K1483/);
   /* by period of when: a band across two years and an undetermined when are counted apart */
-  const byY = (await app(w, "outcome_rate_by", f.sha, { by: "when", period: "year" })).results;
+  const byY = created(await app(w, "outcome_rate_by", f.sha, { by: "when", period: "year" })).results;
   assert.deepEqual(byY.application.groups.map((g) => [g.group, num(g.rows)]), [["2025", "2"], ["2026", "1"]]);
   assert.ok(byY.undetermined_rows >= 1 && byY.application.counted_apart.length, "the undetermined when, stated apart");
   /* outcomes named: an other outcome counted apart */
-  const named = (await app(w, "outcome_rate_by", f.sha, { by: "decider", outcomes: ["granted", "denied"] })).results.application;
+  const named = created(await app(w, "outcome_rate_by", f.sha, { by: "decider", outcomes: ["granted", "denied"] })).results.application;
   assert.equal(num(named.counted_apart.find((x) => x.step === "other_outcome").rows), "1");
   assert.equal(num(named.denominator.rows), "4");
   /* reasons_missing */
-  const miss = (await app(w, "reasons_missing", f.sha)).results.application.groups[0].shares.no_reason_stated;
+  const miss = created(await app(w, "reasons_missing", f.sha)).results.application.groups[0].shares.no_reason_stated;
   assert.deepEqual([miss.numerator, miss.denominator].map(num), ["2", "5"]);
   /* reasons_repeated: two acts give the same folded reason */
-  const rep = (await app(w, "reasons_repeated", f.sha)).results.application;
+  const rep = created(await app(w, "reasons_repeated", f.sha)).results.application;
   assert.equal(num(rep.distinct_reasons), "2");
   assert.deepEqual([rep.share_repeated.numerator, rep.share_repeated.denominator].map(num), ["2", "3"]);
   assert.deepEqual(rep.reasons.rows[0], { reason_fold: "granted in the interest of the public", count: "2" });
   assert.doesNotMatch(JSON.stringify(rep), /boilerplate/i, "never named so by the machine");
   /* waiver_share */
-  const ws = (await app(w, "waiver_share", f.sha)).results.application.groups[0].shares.waiver;
+  const ws = created(await app(w, "waiver_share", f.sha)).results.application.groups[0].shares.waiver;
   assert.deepEqual([ws.numerator, ws.denominator].map(num), ["1", "5"]);
   /* the member's calculation: no Noticed, no gate, no why */
   assert.doesNotMatch(JSON.stringify(byD), /Noticed|gated|hypothesis|because/);
@@ -248,13 +250,13 @@ test("R34 consistency answers, for each group of two or more like cases, the sha
   if (!f.ok) assert.fail("frozen");
   assert.equal(code(await app(w, "consistency", f.sha, {})), "NO_LIKE_CASE_KEYS");
   assert.equal(code(await app(w, "consistency", f.sha, { keys: ["outcome"] })), "NO_LIKE_CASE_KEYS");
-  const c = (await app(w, "consistency", f.sha, { keys: ["subject"] })).results.application;
+  const c = created(await app(w, "consistency", f.sha, { keys: ["subject"] })).results.application;
   assert.equal(c.groups.length, 1);
   assert.deepEqual([c.groups[0].group, c.groups[0].most_frequent, num(c.groups[0].rows)], [{ subject: o }, "granted", "4"]);
   assert.deepEqual([c.groups[0].share.numerator, c.groups[0].share.denominator].map(num), ["3", "4"]);
   assert.equal(num(c.groups_of_one), "1", "o2's one act counted apart");
   /* before and after a date */
-  const ba = (await app(w, "before_after", f.sha, { change: { date: "2025-07-01" } })).results.application;
+  const ba = created(await app(w, "before_after", f.sha, { change: { date: "2025-07-01" } })).results.application;
   assert.equal(ba.change.date, "2025-07-01");
   assert.match(ba.change.rests_on.says, /the member named/);
   assert.equal(num(ba.before.rows), "2");
@@ -263,7 +265,7 @@ test("R34 consistency answers, for each group of two or more like cases, the sha
   assert.deepEqual([ba.before.shares.granted.numerator, ba.before.shares.granted.denominator].map(num), ["2", "2"]);
   /* before and after a standard's version */
   const S = w.std.add({ period: { from: "2025-07-01", to: null } });
-  const bs = (await app(w, "before_after", f.sha, { change: { standard: S } })).results.application;
+  const bs = created(await app(w, "before_after", f.sha, { change: { standard: S } })).results.application;
   assert.equal(bs.change.date, "2025-07-01");
   assert.equal(bs.change.rests_on.standard, S);
   assert.equal(code(await app(w, "before_after", f.sha, { change: { standard: "STD-2026-nope" } })), "NO_SUCH_STANDARD");
@@ -287,16 +289,17 @@ test("R35 target_met: per period of the target, the measured value beside the th
   const bp = binding.results.application.periods;
   assert.deepEqual(bp.map((p) => [p.to, num(p.measured), p.met]), [["2024-12-31", "82", "not met"], ["2025-12-31", "95", "met"]]);
   assert.equal(bp[0].comparison.label, "computed fact");
-  const bench = await run(target("at_least", "90", "percent", "benchmark"), { definition_differs: "ours counts withdrawn applications" });
+  const bench = created(await run(target("at_least", "90", "percent", "benchmark"), { definition_differs: "ours counts withdrawn applications" }));
   const kp = bench.results.application.periods;
+  if (!kp) assert.fail("periods");
   assert.deepEqual(kp.map((p) => p.compared), ["below", word("calculations.above")]);
   assert.ok(kp.every((p) => p.met === undefined), "a benchmark is never met or not met");
   assert.equal(kp[0].label, "Benchmark · not binding on Permit Office");
   assert.doesNotMatch(JSON.stringify(bench), /not met|nonconforming|violated/);
   assert.deepEqual(bench.results.application.definition_differs.says, "ours counts withdrawn applications");
-  const slow = await run(target("at_most", "90", "days", "benchmark"));
+  const slow = created(await run(target("at_most", "90", "days", "benchmark")));
   assert.deepEqual(slow.results.application.periods.map((p) => p.compared), ["faster than", "slower than"]);
-  const open = await run(target("at_least", "90", "percent", null));
+  const open = created(await run(target("at_least", "90", "percent", null)));
   assert.ok(open.results.application.periods.every((p) => p.compared && p.why && p.met === undefined), "bindsAt undetermined: the comparison with its why");
   const later = w.std.add({ period: { from: "2025-01-01", to: "2030-12-31" }, binds: { [body]: "binds" },
     target: { metric: "m", threshold: { comparator: "at_least", value: "90", unit: "percent" }, period: "each year", definition: "none" } });
@@ -304,8 +307,8 @@ test("R35 target_met: per period of the target, the measured value beside the th
   assert.equal(code(await run(w.std.add({ period: { from: "2020-01-01", to: null } }))), "NO_TARGET");
   assert.equal(code(await w.c.create({ question: "Met?", period: PERIOD, kind: "target_met", terms: { target: later }, inputs: [{ name: "measure", table: measure.sha }], by: V("bob") })), "BAD_TERMS");
   /* a figure measure, over the calculation's own period */
-  const fig = await w.c.create({ question: "Met?", period: { from: "2025-01-01", to: "2025-12-31" }, kind: "target_met", terms: { target: later, body },
-    inputs: [{ name: "measure", value: "88" }], by: V("bob") });
+  const fig = created(await w.c.create({ question: "Met?", period: { from: "2025-01-01", to: "2025-12-31" }, kind: "target_met", terms: { target: later, body },
+    inputs: [{ name: "measure", value: "88" }], by: V("bob") }));
   assert.deepEqual(fig.results.application.periods.map((p) => [p.to, p.met]), [["2025-12-31", "not met"]]);
 });
 
@@ -323,7 +326,7 @@ test("R36 policy_against_practice answers the divergence (the measured rate of a
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") });
   const refused = await run(cited);
   assert.equal(code(refused), "PROVISION_NOT_A_MEASURE");
-  if (refused.ok !== false) assert.fail("refused");
+  if (refused.ok !== false || "prefix" in refused) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(refused.held, "cited", "naming its held state");
   const standardsBefore = w.rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'standard%'`)[0]?.n;
   const r = await run(policy);
@@ -365,7 +368,7 @@ test("R37 no result, label or sentence says nonconforming, violated, breach or n
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") }));
   for (const r of out) assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   await keep(Promise.resolve(w.c.applicationRecipes()));
-  for (const r of out.slice(0, -1)) await keep(w.c.read({ calcId: r.calc_id, viewer: V("bob") }));
+  for (const r of out.slice(0, -1)) await keep(w.c.read({ calcId: typeof r.calc_id === "string" ? r.calc_id : undefined, viewer: V("bob") }));
   const text = JSON.stringify(out, (k, v) => (k === "reason" || k === "code" ? undefined : v));
   assert.doesNotMatch(text, /nonconforming|non-conforming|\bviolat|\bbreach|not met|\bdiverted\b|\bmisused\b|\bscore\b/i);
   assert.ok(text.includes("Benchmark · not binding on Permit Office") && text.includes("below"));
@@ -429,6 +432,6 @@ test("R32, R36 over events' and standards' real services: a discretion events re
   assert.equal(w.standards.isMeasure(cited.id, V("bob")), false);
   const refused = await run(cited.id);
   assert.equal(code(refused), "PROVISION_NOT_A_MEASURE");
-  if (refused.ok !== false) assert.fail("refused");
+  if (refused.ok !== false || "prefix" in refused) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(refused.held, "cited", "naming its held state");
 });

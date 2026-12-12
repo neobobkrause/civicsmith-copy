@@ -1,5 +1,5 @@
 ### Subject: Stopping for an account switch
-Rule now: civicsmith development was stopped for a fourth account switch (7 Dec 2026, about 14:02 UTC). The restart under the new Claude account is done. On the owner's word (7 Dec 2026, about 16:20 UTC), development restarts once civicsmith has moved to the latest Process4 version (ca58d8e, the version he also chose at PROCESS): the coordinator lifts the stop when ARCH reports the move done, and ARCH then starts each open job fresh from its branch on that version. The slot number (2), the module-first notes (acquisition, provenance) and the stop at the end of round 1 stand.
+Rule now: civicsmith development runs again, under the new Claude account. The stop of 12 Dec 2026, 05:14 UTC, made for the account switch, was lifted about 14:12 UTC the same day on the owner's word typed in the coordinator's session there; the stop record was cleared and read back at 14:13 UTC, and his words passed to ARCH and ROOT exactly as typed. The slot number (10) and the stop at the end of "fix what conversion set aside" stand.
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
@@ -10,5 +10,7 @@ Rule now: civicsmith development was stopped for a fourth account switch (7 Dec 
 - 7 Dec 2026: "Instruction: Set the slot count value to 2, halt new development, and start making sure that jobs are able to be restarted under a different account" (typed in coordinator #40's session about 13:47 UTC, after: "The slot count for civicsmith is currently set to 7, and the weekly quota for this account is 89%. So we're going to start preparing for an account switch."; the slot-number note was set to 2, confirmed by read-back; no stop record was written; passed to ARCH #63 exactly as typed)
 - 7 Dec 2026: "Instruction: stop civicsmith development for an account switch" (typed in coordinator #40's session about 14:02 UTC; the stop record was written, confirmed by read-back, and passed to ARCH #63 exactly as typed)
 - 7 Dec 2026: "Instruction: after updating to the latest process4 version, restart development" (typed in coordinator #42's session about 16:20 UTC, while development was stopped for the account switch and the move to ca58d8e was under way; passed to ARCH exactly as typed)
-Shown to the owner: not yet.
+- 12 Dec 2026: "Instruction: shut down civicsmith development to move development to another Claude account" (typed in coordinator #58's session about 05:14 UTC; the stop record was written, confirmed by read-back, and passed to ARCH #85 and ROOT #30 exactly as typed)
+- 12 Dec 2026: "Instruction: restart civicsmith development under this account" (typed in coordinator #59's session about 14:12 UTC, in the new Claude account; moments earlier he had typed the same words beginning "Instructions:"; the stop record was cleared, confirmed by read-back at 14:13 UTC, and his words passed to ARCH #86 and ROOT #31 exactly as typed)
+Shown to the owner: 12 Dec 2026.
 

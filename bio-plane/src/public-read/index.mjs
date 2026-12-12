@@ -61,6 +61,8 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { Publication } from "../publication/index.mjs" */
 /** @import { Docket } from "../docket/index.mjs" */
+/** @import { ServedOrder } from "./courtorders.mjs" */
+/** @import { CaseFileFacts } from "./casefile.mjs" */
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 
@@ -318,6 +320,11 @@ export function caseWordsOf(fm) {
 /** @param {unknown} v @returns {string | null} */
 const heldText = (v) => (typeof v === "string" ? v : isFields(v) && typeof v.text === "string" ? v.text : null);
 const HEX64 = /^[0-9a-f]{64}$/;
+/* A case id as `publication.caseEditionState` states it, read from this module's own rows and arguments: text as it is, a
+   number as the text SQLite compares it as against the TEXT column `case_id`; anything else (null, bytes) names no case, as
+   that read answers null for it. */
+/** @param {unknown} v @returns {string | null} */
+const caseKey = (v) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "bigint" ? String(v) : null);
 /* R28 (K5148): the case-file kinds that are the grammar's scaffolding and hold no member material of their own: the criteria, and a finding's facts files (a finding's own bytes are its `finding` kind). */
 const SCAFFOLD_KINDS = new Set(["criteria", "grading_facts", "passages"]);
 /* R5 (T46; N906, K2832): a SHA-256 of 64 hexadecimal digits in upper or mixed case is read as its lowercase form, by
@@ -334,13 +341,16 @@ const lowerSha = (v) => (typeof v === "string" && /^[0-9a-fA-F]{64}$/.test(v) ? 
    falls back to the ref level (everything under `materials/<ref>/`), except another capture's own first-link record, which
    belongs to a document this order does not name. It may therefore over-withhold a sibling capture's outward chain and never
    under-withholds. A one-row `ref` and every `/1`-`/3` file keep the directory prefix rule as it was. */
-/** @param {unknown} manifest the case edition's manifest as `publication` holds it, read back */
+/** @param {Map<string, ServedOrder[]>} withheld `withholdingOf`'s map, keyed by hash
+ *  @param {unknown} manifest the case edition's manifest as `publication` holds it, read back; this module's own (R6),
+ *    each file's `sha256` the hex text `buildCaseFile` wrote, so a file whose `sha256` is not text names no hash here */
 function withholdChains(withheld, manifest) {
   const files = isFields(manifest) && isList(manifest.files) ? manifest.files : [];
   /** @param {unknown} f */
   const entryOf = (f) => (isFields(f) && typeof f.path === "string" ? caseFileEntryOf(f.path) : null);
   for (const d of files) {
-    if (!isFields(d) || d.kind !== "document" || typeof d.path !== "string" || !withheld.has(d.sha256)) continue;
+    if (!isFields(d) || d.kind !== "document" || typeof d.path !== "string" || typeof d.sha256 !== "string"
+        || !withheld.has(d.sha256)) continue;
     const path = d.path;
     const at = entryOf(d);
     const captured = at && at.kind === "document" && at.capture ? at : null;
@@ -348,9 +358,10 @@ function withholdChains(withheld, manifest) {
     /* each other capture of the ref, in file order */
     const siblings = captured ? new Set(files.map(entryOf).flatMap((e) => (e && e.kind === "document" && e.ref === captured.ref && e.capture
       && e.capture !== captured.capture ? [e.capture] : []))) : null;
-    const orders = withheld.get(d.sha256);
+    const orders = withheld.get(d.sha256) || [];
     for (const f of files) {
-      if (!isFields(f) || (f.kind !== "archive" && f.kind !== "container") || typeof f.path !== "string" || !f.path.startsWith(under)) continue;
+      if (!isFields(f) || (f.kind !== "archive" && f.kind !== "container") || typeof f.path !== "string" || !f.path.startsWith(under)
+          || typeof f.sha256 !== "string") continue;
       if (siblings && f.kind === "container") { const e = entryOf(f); if (e && e.member !== undefined && siblings.has(e.member)) continue; }
       const prev = withheld.get(f.sha256) || [];
       withheld.set(f.sha256, [...prev, ...orders.filter((o) => !prev.includes(o))]);
@@ -545,10 +556,10 @@ export class PublicRead {
   /** @type {() => MembersSource | null} */
   #members; // R41: () => membership, reached at the read
 
-  /* `parts`, what `PublicReadParts` names, stays unstated under ARCH's "A conversion leaves unstated what a provider cannot
-     yet take": its `= {}` default (no parts: a TypeError at `storage.sql`) is behaviour, which that kind does not take, and
-     a test hands stand-ins for `publication` and `docket` that are not their classes. */
-  constructor({ storage, publication, docket, record = null, roster = null, members = null } = {}) {
+  /** Its parts, as `PublicReadParts` names them; none is a TypeError, as it always was (formerly at `storage.sql`, now at
+   *  reading the parts).
+   *  @param {PublicReadParts} parts */
+  constructor({ storage, publication, docket, record = null, roster = null, members = null }) {
     /** @type {SqlHandle} the storage's SQL, over `publication`'s tables */
     this.sql = storage.sql;
     /** @type {Publication} */
@@ -1105,7 +1116,8 @@ export class PublicRead {
     for (const e of this.#rows(`SELECT case_id, edition FROM published_cases`)) {
       const k = `${e.case_id}\u0000${Number(e.edition)}`;
       if (this.#originalsByEdition.has(k)) continue;
-      const state = this.publication.caseEditionState(e.case_id, Number(e.edition));
+      const key = caseKey(e.case_id);
+      const state = key === null ? null : this.publication.caseEditionState(key, Number(e.edition));
       const doc = state ? signedParts(state.document) : null;
       if (!doc) continue;
       const read = materialsOf(doc.fm);
@@ -1283,7 +1295,8 @@ export class PublicRead {
     const handles = new Map([]);
     for (const pin of pins) {
       const ced = Number(pin.edition);
-      const state = this.publication.caseEditionState(pin.case_id, ced);
+      const pinCase = caseKey(pin.case_id);
+      const state = pinCase === null ? null : this.publication.caseEditionState(pinCase, ced);
       if (!state) continue;
       const held = (state.findings || []).find((f) => f.bundle_id === want) || null;
       /* The finding edition the pin names. A pin that names nothing published leaves the member awaiting; the edition the
@@ -1465,7 +1478,9 @@ export class PublicRead {
       const top = this.#one(`SELECT MAX(edition) AS m FROM published_cases WHERE case_id=?`, theCase);
       ed = top && top.m != null ? Number(top.m) : null;
     }
-    let state = theCase && ed != null ? this.publication.caseEditionState(theCase, ed) : null;
+    const stateKey = theCase ? caseKey(theCase) : null;
+    /* `ed` is null or a number (`Number(...)` at each assignment above), so this is the test `ed != null` was */
+    let state = stateKey !== null && typeof ed === "number" ? this.publication.caseEditionState(stateKey, ed) : null;
     /* A RATIFIED BUNDLE THAT IS IN NO CASE still answers here, and it answers
        as what it is: an information bundle (or any non-inquiry) that was
        ratified and is verifiable by hash, carrying NO case identity, NO scope
@@ -1896,7 +1911,8 @@ export class PublicRead {
    *    that material (its R57: by hash, with its text where held inline).
    *  Anything else (no such edition, not complete, no signed document, a document before `/6`) answers
    *  `{ok: false, reason}`, so the Worker keeps the container form for an edition prepared before T28. Writes nothing.
-   *  @param {unknown} caseId @param {unknown} edition */
+   *  @param {unknown} caseId @param {unknown} edition
+   *  @returns {CaseFileFacts | {ok: false, reason: "NO_SUCH_CASE_EDITION" | "INCOMPLETE" | "NOT_A_CASE_FILE_DOCUMENT"}} */
   caseFileFacts(caseId, edition) {
     const c = str(caseId), ed = Number(edition);
     const state = c && Number.isInteger(ed) ? this.publication.caseEditionState(c, ed) : null;
@@ -2136,7 +2152,8 @@ export class PublicRead {
     const next = theCase ? editions.map((e) => Number(e.edition)).filter((n) => n > Number(ed)).sort((a, b) => a - b)[0]
                          : undefined;
     if (next !== undefined) {
-      const nstate = this.publication.caseEditionState(theCase, next);
+      const nextKey = caseKey(theCase);
+      const nstate = nextKey === null ? null : this.publication.caseEditionState(nextKey, next);
       const ndoc = nstate ? nstate.document : undefined;
       /* R28: a successor whose document an order withholds is pointed to, and its statement is not quoted. */
       const held = !(ndoc && index && (index.bySha.has(ndoc.doc_sha)
@@ -2262,7 +2279,8 @@ export class PublicRead {
     for (const e of this.#rows(`SELECT case_id, edition, manifest_sha, manifest FROM published_cases ORDER BY case_id, edition`)) {
       const stamps = stamped.get(`${e.case_id}\u0000${Number(e.edition)}`);
       if (!stamps) continue;
-      const state = this.publication.caseEditionState(e.case_id, Number(e.edition));
+      const stampKey = caseKey(e.case_id);
+      const state = stampKey === null ? null : this.publication.caseEditionState(stampKey, Number(e.edition));
       const manifest = safeJson(e.manifest);
       const items = this.#editionItems(e.case_id, state, e.manifest_sha, manifest);
       const w = withholdingOf(e.case_id, stamps, items, docketAddress);
@@ -2559,6 +2577,13 @@ export class PublicRead {
 /** @type {WeakMap<PublicReadHost, PublicRead>} */
 const instances = new WeakMap([]);
 
+/* Handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"; as
+   standards #5, PR 2376): the host, stated `PublicReadHost` (its storage's SQL rows `record-core`'s `Row`, bytes among
+   their values), handed to `publicationOf` (`PublicationHost`, whose `duties` part states rows without bytes) and to
+   `docketOf` (`DocketHost`, whose `bias` part states its own `SqlRow` without bytes). Its providers disagree on the rows
+   it reads, so the host waits on them stating one kind of row. */
+const unstated = (v) => v;
+
 /** The one instance for a host (K61). The first call creates it with `deps` (a test passes its own). It owns no table,
  *  so it creates and declares none (R16).
  *  @param {PublicReadHost} host
@@ -2569,8 +2594,8 @@ export function publicReadOf(host, deps) {
   if (!r) {
     const d = deps || {};
     const storage = d.storage || host.storage;
-    const publication = d.publication || publicationOf(host);
-    const docket = d.docket || docketOf(host);
+    const publication = d.publication || publicationOf(unstated(host));
+    const docket = d.docket || docketOf(unstated(host));
     /* R34: record-core, reached at the read (a throw there reads the stake undetermined). */
     const record = d.record || (() => recordOf(host));
     /* R36: project-roster, reached at the read (a throw there reads the matter stake undetermined). */

@@ -65,6 +65,7 @@ test("R19 every act naming a project the caller cannot see answers byte for byte
 test("R19 at EXISTENCE every act naming the project answers membership's existence refusal (C-70.1), before any other check; the request alone is open", async () => {
   const w = await sightWorld();
   const ex = w.m.existenceAct("PROJ-D", V("cal"));
+  assert.ok(ex, "cal is at EXISTENCE of D");
   assert.deepEqual([ex.reason, ex.check, ex.project, ex.name], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1", "PROJ-D", "Discoverable D"]);
   for (const [name, got] of Object.entries(acts(w, "PROJ-D"))) {
     if (name === "projectRequest") { assert.equal((got ?? absent()).ok, true, "asking to join is the one act open at EXISTENCE"); continue; }

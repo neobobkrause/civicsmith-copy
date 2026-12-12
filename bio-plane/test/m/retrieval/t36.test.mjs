@@ -16,6 +16,10 @@ import { peopleOf } from "../../../src/people/index.mjs";
 /** @import { SelectionMade, SelectionRefused, SelectionAnswer, FindAnswer } from "../../../src/retrieval/index.mjs" */
 /** @import { Capture, TestStorage } from "./fixture.mjs" */
 /** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
+/* A store handed on to a provider whose stated row type does not yet take every value node:sqlite answers (people's
+   storage leaves out `Uint8Array`): left unstated, a place outside the standard until the provider states it. */
+/** @param {any} v @returns {any} */
+const unstated = (v) => v;
 /** @typedef {import("./fixture.mjs").World} World */
 /** A row a recording module holds, as `recorder` is handed it.
  *  @typedef {{capture: string, extent: unknown, record: string, kind: string, field: string, by: string, at: string, withdrawn?: boolean,
@@ -170,7 +174,7 @@ test("R73, R77 (N729): findIn over a {selection} reads it through selectionRead:
 test("R73 (N715; K2122): through the four real recordedBy reads — a dated fact recorded from a found passage, then the same find names who recorded it; every read answered; a passage nobody recorded from carries recorded: []", async () => {
   const ew = eventsWorld();
   /* The plane's boot: each module made and migrated before retrieval (plane/store.mjs:167–195, :407–413). */
-  for (const of of [standardsOf, moneyOf, peopleOf]) { const m = of(ew.host); if (typeof m.migrate === "function") m.migrate(); }
+  for (const make of [() => standardsOf(ew.host), () => moneyOf(ew.host), () => peopleOf(unstated(ew.host))]) { const m = make(); if (typeof m.migrate === "function") m.migrate(); }
   const r = retrievalOf(ew.host, { record: ew.record, membership: ew.membership, extraction: ew.x });
   r.migrate();
   const s = ew.capture("minutes", { pages: 2, units: [

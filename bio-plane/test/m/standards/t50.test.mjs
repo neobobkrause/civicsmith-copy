@@ -223,6 +223,7 @@ test("R60 'Hold this as a standard' on an uncited passage of a held capture land
   assert.notEqual(r.text[0], p.contentId, "a row of its own, for the passage not yet cited");
   assert.equal(w.count("content"), rows + 1, "one row minted");
   const row = w.content.contentRow(r.text[0]);
+  if (!row) assert.fail(`no content row for ${r.text[0]}`);
   assert.deepEqual([row.capture_sha, row.bundle_id, row.mint.by, row.mint.state, row.mint.machine_work],
                    [p.capSha, p.bundleId, V("bob"), "member_marked", false]);
   /* the whole document of a text file, and a second member over the same extent: mint or find, never rewrite (content R13) */
@@ -232,7 +233,7 @@ test("R60 'Hold this as a standard' on an uncited passage of a held capture land
   const again = held(w.declare({ cite: "PEBL § 23", text: [match], author: V("carol"), viewer: V("carol") }));
   assert.deepEqual([again.ok, again.text], [true, r.text]);
   assert.equal(w.count("content"), rows2, "nothing minted for a row already held");
-  assert.equal(w.content.contentRow(r.text[0]).mint.by, V("bob"), "the first minter stays");
+  assert.equal(w.content.contentRow(r.text[0])?.mint.by, V("bob"), "the first minter stays");
 });
 
 test("R60 a refused declaration leaves the content row count unchanged, before the mint (STANDARD_NO_REASON) and after it (a period that ends before it starts); control: an adoption of a proposal mints the same way and is refused the same", () => {

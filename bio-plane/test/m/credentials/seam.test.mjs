@@ -1,7 +1,7 @@
 /* The seam with membership (K637): R16's revocation listener, R17's claim fact, R18's purge exemption; and the start
    that registers them, at the interface. */
 import { tableDeclarationRefusals } from "../record-core/fixtures.mjs";
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { world, realWorld, PASSWORD, FOUNDER_HANDLE } from "./fixture.mjs";
 import { credentialsOf, CREDENTIALS_EXEMPT_TABLES, CREDENTIALS_TABLES } from "../../../src/credentials/index.mjs";
@@ -101,8 +101,9 @@ test("R17 claimed() is true exactly when the founder's credential is held; membe
   assert.equal((await w.c.claim({ password: "y".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-2" })).ok, true);
   assert.equal(w.c.claimed(), true);
   /* never throws: a store it cannot read answers not claimed */
+  const beside = world();   /* a real record-core and membership, over a store of their own */
   const broken = credentialsOf({ storage: { sql: { exec() { throw new Error("no store"); } } } },
-    { record: { declarePurge() {} }, membership: { onRevoked() { return { ok: true }; }, registerClaimed() { return { ok: true }; } } });
+    { record: beside.core, membership: beside.m });
   assert.equal(broken.claimed(), false);
 });
 
@@ -126,9 +127,13 @@ test("R18 R30 every credentials table is declared exempt from purge, and a whole
   w.c.signerAdd({ keyB64: "AAAAsecond", memberId: "second", by: "admin" });
   w.c.aiCredentialMint({ tokenId: "t1", secretSha: "a".repeat(64), principalKind: "member", who: "second" });
   assert.equal((await w.c.accountReferenceSet({ member: "second", kind: "apikey", secret: "sk-test", by: "second" })).ok, true);
-  assert.equal((await w.c.keyedServiceSet({ service: "courtlistener", key: "cl-key", by: "second" })).ok, true);
+  const keyed = await w.c.keyedServiceSet({ service: "courtlistener", key: "cl-key", by: "second" });
+  assert.ok(keyed !== null);
+  assert.equal(keyed.ok, true);
   assert.equal((await w.c.aiGrantMint({ member: "second", by: "second", session: sess })).ok, true);
-  assert.equal(w.c.passwordResetLinkMake({ member: "second", by: "admin" }).ok, true);   /* T47: R69's table */
+  const link = w.c.passwordResetLinkMake({ member: "second", by: "admin" });
+  assert.ok(link !== null);
+  assert.equal(link.ok, true);   /* T47: R69's table */
   const count = () => Object.fromEntries(CREDENTIALS_EXEMPT_TABLES.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n]));
   const before = count();
   assert.deepEqual(before, { credentials: 2, sessions: 1, bootstrap: 1, signers: 1, ai_credentials: 1,
@@ -152,11 +157,17 @@ test("R18 R30 the declaration: (T48) its own fourteen tables declared once by cr
   assert.equal(theirs.length, 11);
   for (const t of theirs) assert.equal(w.core.declared.get(t)?.module, "ai-accounts", `${t} is declared, once, by ai-accounts`);
   const cls = Object.fromEntries(mine.map(([n, d]) => [n, d.classes]));
-  for (const t of CREDENTIALS_EXEMPT_TABLES)
-    assert.deepEqual([cls[t].purge, cls[t].expunge, cls[t].derive, cls[t].version_chain], ["exempt", "none", "stored", false], t);
+  for (const t of CREDENTIALS_EXEMPT_TABLES) {
+    const c = cls[t];
+    if (c === undefined) assert.fail(`${t} declared`);
+    assert.deepEqual([c.purge, c.expunge, c.derive, c.version_chain], ["exempt", "none", "stored", false], t);
+  }
   /* R30: keyed-service keys, password hashes, sessions, AI credentials and the ask grants never exported */
-  for (const t of ["keyed_services", "credentials", "sessions", "ai_credentials", "ai_grants"])
-    assert.equal(cls[t].export, "never", t);
+  for (const t of ["keyed_services", "credentials", "sessions", "ai_credentials", "ai_grants"]) {
+    const c = cls[t];
+    if (c === undefined) assert.fail(`${t} declared`);
+    assert.equal(c.export, "never", t);
+  }
   assert.deepEqual(CREDENTIALS_TABLES.map((t) => t.name), CREDENTIALS_EXEMPT_TABLES);
   /* once */
   assert.equal(w.c.declareTables(), false, "once");
@@ -182,25 +193,20 @@ test("R20 start registers setPassword as membership's password setter (its R95):
   /* membership's R95 as worded: one registration, held; a second refused by R81 */
   /** @type {Array<(asked: {role: string, password: string}) => Promise<unknown>>} the setters registered */
   const held = [];
-  const m = world().m;
+  const beside = world();
+  const membership = beside.m;
   /* member-roster's published R81 answers: the real registered, declared and malformed refusals of the setter's slot */
   const refusals = listenerRefusals();
-  const membership = {
-    /** @param {unknown} mod @param {unknown} fn */
-    onRevoked: (mod, fn) => m.onRevoked(mod, fn),
-    /** @param {unknown} mod @param {unknown} fn */
-    registerClaimed: (mod, fn) => ({ ok: true, module: mod }),
-    /** @param {unknown} id */
-    memberFacts: (id) => m.memberFacts(id),
+  /* membership's own R95 slot, held here so the setter registered can be read back: one registration, a second refused */
+  mock.method(membership, "registerPasswordSetter",
     /** @param {(asked: {role: string, password: string}) => Promise<unknown>} fn the setter credentials registers */
-    registerPasswordSetter(fn) {
+    (fn) => {
       if (typeof fn !== "function") return refusals.malformed;
       if (held.length) return refusals.declared;
       held.push(fn); return refusals.registered;
-    },
-  };
+    });
   const w = world();
-  const c = credentialsOf({ storage: { sql: w.sql } }, { record: { declarePurge() { return { ok: true }; } }, membership });
+  const c = credentialsOf({ storage: { sql: w.sql } }, { record: beside.core, membership });
   assert.equal(held.length, 1, "held once, from the first start");
   assert.equal(c.start().password, refusals.declared, "a second start is membership's refusal");
   /* the setter is R3's: a salted derived hash for the role, the password never stored, the answer {ok, role} */

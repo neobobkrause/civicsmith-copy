@@ -13,9 +13,8 @@ const { publicationDoorOp, PUBLICATION_DOOR_OPS } = DOOR;
 import { NS_RATIFY, caseRatifyStatement } from "../../../src/sshsig.mjs";
 
 /** @import { Publication, PublicationHost } from "../../../src/publication/index.mjs" */
-/** @import { DoorStub, DoorStoreAnswer, DoorResult, DoorBody } from "../../../src/publication/door.mjs" */
-/** The store's answer as this test's `doAnswer` reads it: the door's kind, with the store's own reply kept for a refusal.
- *  @typedef {DoorStoreAnswer & {readonly reply?: {status: number, body: object}}} StoreAnswer */
+/** @import { DoorStub, DoorStoreAnswer, DoorBody, DoorReply as StoreReply } from "../../../src/publication/door.mjs" */
+/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 /** The door's own reply (R2), its JSON object read member by member. @typedef {{readonly [field: string]: unknown}} DoorReply */
 /** What `door` answers. @typedef {{status: number, body: DoorReply, asked: number}} DoorAnswer */
 
@@ -29,7 +28,7 @@ const outstandingOf = (v) => (typeof v === "object" && v !== null && "outstandin
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-/** @param {Promise<Response>} res @returns {Promise<StoreAnswer>} */
+/** @param {Promise<Response>} res @returns {Promise<DoorStoreAnswer>} */
 async function doAnswer(res) {
   /** @type {Response | null} */
   let r = null;
@@ -39,7 +38,7 @@ async function doAnswer(res) {
   /* no `result` member where there is none: the door reads a missing one as `undefined`, as it read `result: undefined` */
   if (!read || typeof read !== "object" || Array.isArray(read)) return { answered: false };
   /* the store's own reply (R2): this module's op map, in the envelope the plane reads */
-  const out = /** @type {{ok?: unknown, result?: DoorResult | null, reason?: unknown, correlation?: unknown}} */ (read);
+  const out = /** @type {{ok?: unknown, result?: JsonValue, reason?: unknown, correlation?: unknown}} */ (read);
   const reply = { status: r !== null && typeof r.status === "number" ? r.status : 200, body: read };
   if (out.ok === true) return { answered: true, ...(out.result !== undefined ? { result: out.result } : {}), reply };
   if (out.ok === false && reply.status < 500) return { answered: false, refused: true, reply };
@@ -47,9 +46,9 @@ async function doAnswer(res) {
     ? out.correlation : undefined;
   return correlation ? { answered: false, correlation } : { answered: false };
 }
-/** @param {StoreAnswer} out */
+/** @param {{ reply: StoreReply }} out */
 const storeRefusal = (out) => { const { reply } = out; assert.ok(reply, "a refusal carries the store's reply"); return json(reply.body, reply.status); };
-/** @param {string} op @param {unknown} [correlation] */
+/** @param {string} op @param {string} [correlation] */
 const storeSilent = (op, correlation = undefined) =>
   json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer", correlation }, 502);
 /** @param {string} v */
@@ -88,7 +87,7 @@ async function doorOrNull(op, q, stub, { viewer = "", silent = false, body = und
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   let asked = 0;
-  const readerOf = async () => { asked++; return silent ? { silent: "session", correlation: undefined, viewer: "" } : { viewer }; };
+  const readerOf = async () => { asked++; return silent ? { silent: "session", correlation: undefined } : { viewer }; };
   /* the request's body as the control plane hands it, the door's own channel (R2): a test hands malformed ones on purpose */
   const given = /** @type {DoorBody} */ (body);
   const r = await publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, sha256Hex, NS_RATIFY,

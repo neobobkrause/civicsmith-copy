@@ -1,6 +1,7 @@
 /* R30: no Logpush job may keep a record of each request of the copy's Workers. */
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { cf } from "./api.mjs";
+import { messageOf } from "./errors.mjs";
 /** @import { Session } from "./api.mjs" */
 /** @import { Emit, LogpushRead, LogsAnswer } from "./kinds.mjs" */
 /** @import { WordVars } from "../../../bio-plane/src/setup-words/index.mjs" */
@@ -53,7 +54,7 @@ export function filterExcludes(filter, names) {
 async function logpushCheck(token, acct, names) {
   let jobs;
   try { jobs = /** @type {CfLogJob[] | null | undefined} */ (await cf(token, `/accounts/${acct}/logpush/jobs`)); }
-  catch (e) { return { state: "undetermined", why: e.message }; }
+  catch (e) { return { state: "undetermined", why: messageOf(e) }; }
   if (!Array.isArray(jobs)) return { state: "undetermined", why: word("installer.logs.unreadable") };
   const named = jobs.filter((j) => j && j.dataset === PER_REQUEST_DATASET && !filterExcludes(j.filter, names));
   return named.length ? { state: "named", jobs: named } : { state: "clear" };

@@ -11,7 +11,7 @@ import {
 } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
 /** @import { Content, MintAnswer, UnitsAnswer } from "../../../src/content/index.mjs" */
-/** @import { Ctx, Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Ctx, Extent } from "../../../src/content/extent.mjs" */
 /** @import { StoredUnit, UnitExtent, UnitsPage } from "../../../src/extraction/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { ReadingFacts, StandInUnit } from "./fixture.mjs" */
@@ -232,7 +232,7 @@ test("R46: the units of a reading of more than one page are read page by page to
 /* ------------------------------------------------------------------------------------------------------------------ R1 doc-part, R58 */
 
 test("R1 (K4910): a doc-part extent is the tenth kind: canonical {kind, part, ref}, human form by key, `same` only as itself, narrower than the document, refused only when malformed, its part list undetermined", () => {
-  assert.ok(CONTENT_EXTENT_KINDS["doc-part"].landed);
+  assert.ok(CONTENT_EXTENT_KINDS["doc-part"]?.landed);
   const a = { kind: "doc-part", part: " word/footnotes.xml ", ref: " fn:3 " };
   assert.equal(canonicalExtent(a), canonicalExtent(PART));
   const partCanonical = canonicalExtent(PART);

@@ -38,7 +38,7 @@ const HELPERS = { json, doAnswer, storeRefusal: (out) => {
 
 function served() {
   const w = seeded();
-  publicationT34({ st: w.st, p: w.publication ?? w.p });
+  publicationT34({ st: w.st, p: w.publication });
   const pr = publicReadOf(w.host);
   /** @param {string} name @param {{[param: string]: unknown}} [query] */
   const read = (name, query = {}) => {
@@ -72,6 +72,7 @@ test("R20 R16 over the real docket: reached as docketOf(host); a posted withdraw
   assert.deepEqual([before.edition, before.withdrawn, before.docket_last_entry], [1, null, null]);
   const posted = await post(w, { kind: "withdrawal", edition: 1, reason: "We no longer stand behind edition 1." });
   const w1 = w.docket.withdrawalOf({ case: CASE, edition: 1 });
+  if (!w1) return assert.fail("the docket names the withdrawal of edition 1");
   assert.equal(w1.seq, posted.seq);
   const c = read("publishedcase", { caseId: CASE });
   assert.deepEqual(c.withdrawn, { seq: w1.seq, date: w1.date, reason: "We no longer stand behind edition 1.",
@@ -86,7 +87,9 @@ test("R20 R16 over the real docket: reached as docketOf(host); a posted withdraw
   assert.deepEqual(ei.map(withoutWithdrawn), ei0.map(withoutWithdrawn));
   /* the docket's last date: `lastEntryOf`, the same as its public read's `last_entry` */
   assert.equal(c.docket_last_entry, w.docket.lastEntryOf({ case: CASE }));
-  assert.equal(c.docket_last_entry, (await w.docket.docketPublic({ case: CASE })).last_entry);
+  const pub = await w.docket.docketPublic({ case: CASE });
+  if (!pub) return assert.fail("the docket answers its public read for the case");
+  assert.equal(c.docket_last_entry, pub.last_entry);
   assert.notEqual(c.docket_last_entry, null);
   /* nothing written by the reads */
   const snap = JSON.stringify(w.snapshot());
@@ -100,6 +103,7 @@ test("R21 over the real docket: op=docketpublic is the docket's own answer, op=d
   const { w, read, door } = served();
   await post(w, { kind: "withdrawal", edition: 1, reason: "Withdrawn." });
   const own = await w.docket.docketPublic({ case: CASE });
+  if (!own) return assert.fail("the docket answers its public read for the case");
   assert.deepEqual(await read("docketpublic", { case: CASE }), { ...own, ok: true, case: CASE });
   const r = replied(await door("docketpublic", { case: CASE, token: "t", viewer: "member:alice" }));
   assert.deepEqual([r.status, await r.json()], [200, { ...own, ok: true, case: CASE }]);
@@ -121,12 +125,14 @@ test("R25 over the real docket: op=docketpublic&captures=omit is the docket's ow
   const { w, read, door } = served();
   await post(w, { kind: "withdrawal", edition: 1, reason: "Withdrawn." });
   const omitted = await w.docket.docketPublic({ case: CASE, captures: "omit" });
+  if (!omitted) return assert.fail("the docket answers its public read for the case");
   assert.deepEqual([omitted.captures, omitted.captures_omitted], [{}, true]);
   assert.deepEqual(await read("docketpublic", { case: CASE, captures: "omit" }), { ...omitted, ok: true, case: CASE });
   const r = replied(await door("docketpublic", { case: CASE, captures: "omit", token: "t" }));
   assert.deepEqual([r.status, await r.json()], [200, { ...omitted, ok: true, case: CASE }]);
   /* negative control: another value, or none, is the docket's plain answer, which says nothing was omitted */
   const plain = await w.docket.docketPublic({ case: CASE });
+  if (!plain) return assert.fail("the docket answers its public read for the case");
   assert.equal("captures_omitted" in plain, false);
   for (const q of [{}, { captures: "OMIT" }, { captures: "keep" }]) {
     assert.deepEqual(await read("docketpublic", { case: CASE, ...q }), { ...plain, ok: true, case: CASE }, JSON.stringify(q));

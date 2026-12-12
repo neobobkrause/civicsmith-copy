@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { seeded, sha, ANN, BOB, OUTSIDER } from "./fixture.mjs";
 import { BOUNDS } from "../../../src/connection-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { SqlRow } from "../../../src/money/index.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Bound } from "./fixture.mjs" */
 
-/** @param {{ one(q: string, ...a: Bound[]): SqlRow | null }} s */
+/** @param {{ one(q: string, ...a: Bound[]): Row | null }} s */
 const factCount = (s) => s.one(`SELECT count(*) AS n FROM money_facts`)?.n;
 
 test("R10 summable answers ok, with the interfund transfers flagged, when every fact shares kind, phase and stage, basis, currency and period", () => {

@@ -50,8 +50,6 @@ function rendererOf(world) {
 }
 /** @param {RecipeWorld} world @param {string} address @param {string} html */
 const page = (world, address, html) => world.script(address, async () => new Response(html, { status: 200, headers: { "content-type": "text/html" } }));
-/** @param {number} [ms] @returns {Promise<void>} */
-const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
 /** R19: a page captured as a visitor saw it, by the real act: the source serves a shell (`shell`), the renderer the page a browser makes of it (`html`), and `as`'s real `acquire` with
  *  `render: true` makes the capture of the rendered document (`capture.method` `rendered`, the shell kept beside it as the pair). Needs `storeWorld({ renderer: true })`. Answers
@@ -70,8 +68,8 @@ export async function rendered(world, as, { address = "https://events.example.go
 
 /** R19: a capture whose render is still being made, by the real act: the renderer keeps its answer back (`hold`), so `as`'s real `acquire` with `render: true` waits the bound the call gives a
  *  render (10 s) and answers the shell it fetched with `render_pending` and the session that is finishing it. The member's open captures list it (outstanding). Needs `storeWorld({ renderer: true })`.
- *  `release()` lets the renderer answer (the object finishes the render as the alarm would); then `as`'s `acquire` with `{ continue: session }` answers the visitor copy, or `world.tick` (a world made
- *  with `deliver: true`) has the alarm file it. Answers `{address, session, answer, listed, release}` (unstated: its parts are the acts' answers).
+ *  `release()` lets the renderer answer and waits for nothing: the act that finishes the capture waits for the render, or makes it again where the object no longer holds it; then `as`'s
+ *  `acquire` with `{ continue: session }` answers the visitor copy, or `world.tick` (a world made with `deliver: true`) has the alarm file it. Answers `{address, session, answer, listed, release}` (unstated: its parts are the acts' answers).
  *  @param {RecipeWorld} world @param {Member} as @param {RenderOptions} [options] @returns {Promise<RenderPending>} */
 export async function renderPending(world, as, { address = "https://events.example.gov/council", shell = SHELL, html = VISITOR_PAGE, project = null } = {}) {
   const renderer = rendererOf(world);
@@ -82,7 +80,7 @@ export async function renderPending(world, as, { address = "https://events.examp
   const session = answer.document && answer.document.render_pending && answer.document.render_pending.session;
   if (!session) throw new Error(`storeWorld: the render at ${address} was not left pending: ${JSON.stringify(answer).slice(0, 300)}`);
   return { address, session, answer, listed: (await as.read("opencaptures")).captures,
-           release: async () => { renderer.release(); await settle(); } };
+           release: async () => { renderer.release(); } };
 }
 
 /** R19: a capture unfinished with its supporting files outstanding, by the real act: `as`'s `acquire` with `subresources: true` over a page that names `images` pictures, the platform stopping the

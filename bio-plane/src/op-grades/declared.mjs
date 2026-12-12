@@ -9,30 +9,11 @@
  * already read: the tables `./index.mjs` exports are guarded (`guard`), and the first read through one closes registration.
  *
  * This file is built by `./index.mjs`, which hands it the raw tables; it imports only `setup-words` (R44), so it closes no
- * cycle (R19, R20). The row's other fields (`classes`, `machineClasses`, `fields`) are `op-declarations`'. */
+ * cycle (R19, R20); the kinds its users read (`RungTable`, `AbsenceTable`, `DeclaredOwners`, `Registration` and their parts)
+ * are stated in `./index.mjs`, the module's interface file. The row's other fields (`classes`, `machineClasses`, `fields`) are `op-declarations`'. */
 import { hasWord, word } from "../setup-words/index.mjs";
 
-/** @typedef {Record<string, string>} RungTable an op's name to its rung, or to its reason, or to its machine code */
-/**
- * @typedef {Object} Absence
- * @property {string} ground one of `RUNG_ABSENCE_GROUNDS`
- * @property {string} is the op's one-line description
- */
-/** @typedef {Record<string, Absence>} AbsenceTable an op's name to its ground and description */
-/**
- * @typedef {Object} DeclaredRow
- * @property {boolean} mutating whether the op writes
- * @property {string} weight a rung of the ladder, a ground, or `read`
- * @property {string} description a `setup-words` key, or the sentence itself
- * @property {string} [refusal] the code that refuses the absent reason; only with the rung `reasoned`
- */
-/** @typedef {Readonly<Record<string, DeclaredRow>>} DeclaredRows one module's `DECLARED_OPS`: an op's name to its row */
-/** @typedef {Readonly<Record<string, DeclaredRows>> | Array<[string, DeclaredRows]>} DeclaredOwners a module id to its rows, or a list of pairs */
-/**
- * @typedef {Object} Registration
- * @property {string[]} registered the ops added to the tables
- * @property {string[]} agreed the ops that already had a hand row
- */
+/** @import { RungTable, AbsenceTable, DeclaredRow, DeclaredRows, DeclaredOwners, Registration, RegisterDeclaredOps } from "./index.mjs" */
 /**
  * @typedef {Object} GradingTables the raw tables `./index.mjs` hands in, written by a registration
  * @property {readonly string[]} ladder
@@ -44,7 +25,6 @@ import { hasWord, word } from "../setup-words/index.mjs";
  * @property {string[]} refusals
  */
 /** @typedef {Error & {code: string, op: string}} DeclaredOpError */
-/** @typedef {(owners: DeclaredOwners) => Registration} RegisterDeclaredOps */
 /** @typedef {"rung" | "read" | "ground"} RowKind */
 
 /** @type {DeclaredRows} */

@@ -150,7 +150,9 @@ test("R59 (K2097; capture R45): the drain reads archive-unpack events in pages p
   reads.length = 0;
   /* the drain itself, as the plane registers it: the scheduler's own wrapper (R27) also reads `wake` before and after a
      tick, each a pass over the queue of its own, so the drain's reads are counted on the consumer it wraps */
-  const r = await archiveUnpackConsumer({ capture: () => cap, env }).tick(now);
+  /* capture's instance handed unstated: store-services' `UnpackQueue` states a queued task's `attempts` a number or none,
+     where capture's `TaskQueued` states it any stored value (it waits on the two providers) */
+  const r = await archiveUnpackConsumer({ capture: () => unstated(cap), env }).tick(now);
   assert.deepEqual(reads.map((p) => p.n), [1000, 200]);
   assert.equal(must(reads[0], "the first read").after, null);
   assert.equal(typeof must(reads[1], "the second read").after, "string");

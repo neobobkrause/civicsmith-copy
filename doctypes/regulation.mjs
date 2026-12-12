@@ -58,6 +58,7 @@ import { event, worstSignificance, isMeaningful, bySeverity } from "../site-prof
 import { codeHeadingsIn, readSections, readDefinitions, readExceptions, textDigest } from "./sections.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend } from "./windows.mjs";
+/** @import { InstrumentFacts, CodeSectionFacts, RegulationFacts, RegulationCounts, RegulationStructure, RegulationReading, RegulationConfirmed, RegulationAssessment } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Entity, Locate } from "./index.mjs" */
 /** @import { ReferencesCut, ReferenceBook, Tagged } from "./windows.mjs" */
 /** @import { Section, Definition, Exception } from "./sections.mjs" */
@@ -69,78 +70,6 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
  * What `detect` answers: whether this is an instrument or a code section, how surely — a recogniser answer on the one
  * confidence ladder, docprofile's `TypeDetection` (R4).
  * @typedef {TypeDetection} RegulationDetection
- */
-/**
- * An instrument this one acts on or cites: its kind (`ordinance`, `resolution`, ...) and its number as its form gives it.
- * @typedef {Object} InstrumentFacts
- * @property {string} instrument
- * @property {string} number
- */
-/**
- * A code section this one acts on or cites: the code's key and the section's number.
- * @typedef {Object} CodeSectionFacts
- * @property {string} code
- * @property {string} section
- */
-/**
- * The facts of a regulation's entity: an instrument's or a code section's.
- * @typedef {InstrumentFacts | CodeSectionFacts} RegulationFacts
- */
-/**
- * How many of each structure reading were read, and how many could not be placed in a section (R19).
- * @typedef {Object} RegulationCounts
- * @property {number} sections
- * @property {number} definitions
- * @property {number} exceptions
- * @property {number} definitions_unplaced
- * @property {number} exceptions_unplaced
- */
-/**
- * The structure readings of an instrument or a code section (R9-R14, R19): its sections (or none and why), each
- * section's text digest by its path joined with `/`, its definitions and exceptions, and their counts.
- * @typedef {Object} RegulationStructure
- * @property {Section[]} sections
- * @property {string | null} sections_why
- * @property {{[path: string]: string}} section_digests
- * @property {Definition[]} definitions
- * @property {Exception[]} exceptions
- * @property {RegulationCounts} counts
- */
-/**
- * What `parse` reads: the references it names (`entities`, with what a cut adds, R40), the form of law (`instrument`,
- * `code` or null, and why), the structure readings, the instrument's kind, own number (or null and why), title and
- * number of recitals, the other types it also satisfies, and when it was read.
- * @typedef {ReferencesCut & RegulationStructure & {
- *   entities: Entity[],
- *   form: string | null,
- *   form_why: string | null,
- *   instrument: string | null,
- *   number: string | null,
- *   number_why: string | null,
- *   title: string | null,
- *   recitals: number,
- *   also_satisfies: string[],
- *   at: string | null,
- * }} RegulationReading
- */
-/**
- * What was verified unchanged between two readings (R16): the references now named, how many of them were named before,
- * and which of the instrument's own facts agree.
- * @typedef {Object} RegulationConfirmed
- * @property {number} entries
- * @property {number} intact
- * @property {string[]} facts
- */
-/**
- * What `assess` answers for two readings of one address.
- * @typedef {Object} RegulationAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {RegulationConfirmed | null} confirmed
- * @property {boolean} sections_compared
- * @property {string | null} sections_why
- * @property {string} why
  */
 /**
  * What an instrument caption's pattern carries (docprofile's `enactmentPatterns`): the instrument's kind and the forms

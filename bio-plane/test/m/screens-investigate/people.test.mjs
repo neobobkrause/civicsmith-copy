@@ -265,7 +265,7 @@ test("R40 the Show choice offers the record's other kinds; Everything lists a fu
   assert.deepEqual(sel.querySelectorAll("option").map((o) => o.getAttribute("value")), ["both", "people", "organisations", "offices", "ordinances", "contracts", "funds", "sources", "everything"]);
   fill(p, { "people-show": "everything" });
   await press(p, "search");
-  assert.equal(p.byOp("peopledirectory").pop().query.show, "everything");
+  assert.equal(p.byOp("peopledirectory").pop()?.query.show, "everything");
   const all = await directory(me, { show: "everything" });
   const [fr, or, ofr] = [fund, ordinance, office].map((id) => all.rows.find((x) => x.entity === id));
   const m = main(p);

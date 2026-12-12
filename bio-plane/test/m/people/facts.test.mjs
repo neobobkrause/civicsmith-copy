@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, doc, ANN, OUT, BOSS, MACHINE } from "./fixture.mjs";
-import { FACT_KINDS, EXPUNGE_GROUNDS, PEOPLE_TABLES } from "../../../src/people/index.mjs";
+import { FACT_KINDS, EXPUNGE_GROUNDS, PEOPLE_TABLES, personFactRows } from "../../../src/people/index.mjs";
 import { validAt } from "../../../src/civil-time/index.mjs";
 /** @import { PersonFactArgs, PersonExpungeArgs } from '../../../src/people/index.mjs' */
 
@@ -202,6 +202,32 @@ test("R33 every table is declared explicitly through record-core's declareTable 
   w.p.claimIdentity({ a: p, b: q, kind: "unsure", basis: "testimony", note: "n", by: ANN });
   w.record.purge({ bundleId: w.project() });
   assert.equal(w.one(`SELECT COUNT(*) AS n FROM identity_claims`)?.n, 1);
+});
+
+test("R33 person_facts, export yes, is read for a module rendering the record from the store (personFactRows): the facts of the persons and kinds asked, as held, in fact id order; a withdrawn fact (R11) and the contact table, export never (R10), are never read; nothing asked reads nothing", () => {
+  const w = world();
+  const p = w.person("Ines Calder"), q = w.person("Ari Lund"), other = w.person("Not Asked");
+  const c = w.capture("bio");
+  /** @param {string} person @param {string} kind @param {string} value @returns {string} */
+  const fact = (person, kind, value) => {
+    const r = w.p.recordPersonFact({ person, kind, value, valid, citation: doc(c), by: ANN });
+    assert.ok(r.ok === true, JSON.stringify(r));
+    return r.fact_id;
+  };
+  const name = fact(p, "name", "Ines Calder-Voss"), birth = fact(q, "birth", "1970-03-04");
+  fact(p, "locality", "Port Ellery");
+  fact(other, "name", "Not Asked");
+  fact(p, "address", "1 Harbour Road");
+  const gone = fact(q, "name", "Ari Lunde");
+  assert.equal(w.p.withdrawPersonFact({ factId: gone, reason: "misread", by: ANN }).ok, true);
+  const got = personFactRows(w.store.sql, { persons: [p, q], kinds: ["name", "birth", "death", "address"] });
+  assert.deepEqual(got.map((f) => f.fact_id), [name, birth].sort());
+  const named = got.find((f) => f.fact_id === name);
+  assert.deepEqual(named && { ...named, extent: JSON.parse(named.extent_json), extent_json: undefined },
+                   { fact_id: name, person: p, kind: "name", value: "Ines Calder-Voss", capture_sha: c.captureSha,
+                     extent: { kind: "pdf-page", page: 0 }, extent_json: undefined });
+  assert.deepEqual(personFactRows(w.store.sql, { persons: [], kinds: ["name"] }), []);
+  assert.deepEqual(personFactRows(w.store.sql, { persons: [p], kinds: [] }), []);
 });
 
 /* retrieval R73's match: what a find answers, a recording act taking its capture and extent as the citation. */

@@ -13,6 +13,7 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { inquiryOf, legCapped } from "../../../src/inquiry/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { migrateContent } from "../../../src/content/schema.mjs";
 import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 import { migratePublication } from "../../../src/publication/schema.mjs";
@@ -186,9 +187,9 @@ export function world({ group = "test-group", deps = {}, create = true } = {}) {
   const printed = new Set();
   const bias = { statementInForce: (/** @type {{statement: string}} */ { statement }) => ({ ok: true, in_force: printed.has(statement) }) };
   const disclosures = caseDisclosuresOf(host, { storage: st, record, membership, inquiry, bias });
-  /* provenance's register, which every promotion writes (its R1), migrated on the one instance content created on this
-     host, reached through case-disclosures (no import of a module this one does not use) */
-  disclosures.provenance.migrate();
+  /* provenance's register, which every promotion writes (its R1), migrated on the one instance on this host (the one
+     case-disclosures reaches), through provenance's own factory */
+  provenanceOf(host).migrate();
   /* connections' and entities' tables, which promoting a cited bundle projects into (their R1s), each the one instance
      on this host, reached through inquiry */
   inquiry.connections.migrate();

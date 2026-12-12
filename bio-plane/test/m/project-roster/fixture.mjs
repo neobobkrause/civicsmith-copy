@@ -11,11 +11,11 @@ import { projectRosterOf, projectRosterOps } from "../../../src/project-roster/i
 /** @import { SqlBinding, SqlCell, ProjectRoster } from "../../../src/project-roster/index.mjs" */
 
 /**
- * A value as SQLite binds it: an absent one as NULL, a boolean as 1 or 0.
+ * A value as SQLite binds it: an absent one as NULL, a boolean as 1 or 0, bytes as a byte view.
  * @param {SqlBinding | boolean} v
- * @returns {string | number | null}
+ * @returns {string | number | bigint | null | Uint8Array}
  */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v instanceof ArrayBuffer ? new Uint8Array(v) : v);
 
 /**
  * The store's SQL handle over a node:sqlite database: a statement that reads answers its rows, any other none.

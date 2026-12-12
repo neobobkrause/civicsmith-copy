@@ -55,7 +55,7 @@ function setup({ extra = [], conclusions = true } = {}) {
   const rows = conclusions ? members.map((m) => [m.id, w.r.caseConclusionFor(P, m.id, V("alice"), "open")]) : [];
   const text = caseMd({ caseId: CASE, edition: 1, project: P, members, conclusions: rows, extra,
                         rowLines: caseConclusionRowLines });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   const args = { caseId: CASE, edition: 1, docSha, sigArmored: SIG, attestorKey: "KEY", attestorMember: "alice",
                  gateVersion: "plane-gate/1.0", deliveredBy: V("alice") };
   /** @param {ArgsOverride} [o] @returns {Promise<CaseActRead>} */
@@ -100,7 +100,7 @@ test("R3: a document naming no project has no owner to sign it", async () => {
   const w = world(); w.member("alice"); w.inquiry(Q1);
   const text = caseMd({ caseId: CASE, edition: 1, project: "null", members: [{ id: Q1, pin: w.sha(Q1) }],
                         rowLines: caseConclusionRowLines });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   /** @type {CaseActRead} */
   const r = await w.r.ratifyCaseDocument({ caseId: CASE, edition: 1, docSha, sigArmored: SIG, attestorKey: "K",
                                      attestorMember: "alice", gateVersion: "g", deliveredBy: V("alice") });
@@ -286,7 +286,7 @@ test("R36: a level that moved between two ratified editions is told to reevaluat
   const rows = s.members.map((m) => [m.id, s.w.r.caseConclusionFor(s.P, m.id, V("alice"), "open")]);
   const text2 = caseMd({ caseId: CASE, edition: 2, project: s.P, members: s.members, conclusions: rows,
                          extra: attributions([[OA, "name"], [OB, "cover"], [OC, "project"]]), rowLines: caseConclusionRowLines });
-  const sha2 = s.w.caseDoc(CASE, 2, text2);
+  const sha2 = present(s.w.caseDoc(CASE, 2, text2));
   /* a refused commit tells nothing: the conclusion moved */
   s.w.bv.conc.set(s.w.key(s.P, Q1), unstated({ ...OWN, version: "second" }));
   assert.equal((await s.commit({ edition: 2, docSha: sha2 })).reason, "CASE_CONCLUSION_MOVED");

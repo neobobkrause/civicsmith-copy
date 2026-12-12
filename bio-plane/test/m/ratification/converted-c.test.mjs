@@ -224,7 +224,7 @@ async function caseCeremony() {
   const members = [{ id: LEAD, pin: w.sha(LEAD), role: "load_bearing" }, { id: SUPP, pin: w.sha(SUPP), role: "supporting" }];
   /** @param {string} text */
   const store = (text) => {
-    const docSha = w.caseDoc(CASE, 1, text);
+    const docSha = present(w.caseDoc(CASE, 1, text));
     /** @type {SteeredFacts} */
     const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                     attribution: { reached: [], legacy: [], stated: [], current: [] },
@@ -502,7 +502,7 @@ test("R6 (ratify-envelope site 2): a bundle that genuinely reused nothing carrie
 test("R6 (ratify-envelope site 2): a budget-bounded report — two reused parts under a budget of one: one re-fetched with a plain GET and confirmed by our own hash, one not_attempted with a basis naming the ceiling; the answered ceiling is stated and every outcome is handed to the record", async () => {
   /* capture's own reused parts and its own recorder (its `fixtures.mjs`, made by its real code), read back from its record */
   const rv = recordReuseVerdicts({ bundleId: REUSE_DOC, host: HOST, parts: [...BODIES].map(([path, text]) => ({ address: `https://${HOST}${path}`, text })) });
-  const r = await reuseRun({ env: BUDGET_ONE, ops: rv.ops });
+  const r = await reuseRun({ env: BUDGET_ONE, ops: unstated(rv.ops) });
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
   const reuse = present(r.body.reuse);
   assert.deepEqual([reuse.reused_parts, reuse.budget, reuse.confirmed, reuse.changed,

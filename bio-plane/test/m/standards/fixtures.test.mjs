@@ -114,6 +114,8 @@ test("R10 R17 R23 host-refusals: the ten refusals standards gives law-relations,
   const proposal = proposed.proposal.id;
   const adopted = built(w).lawRelate(relWith({ proposal }));
   assert.equal(adopted.ok, true);
+  /** Each row: the code, the real answer (read field by field), and the fields it carries beyond the row's own.
+   *  @type {[string, {readonly [field: string]: unknown}, {readonly [field: string]: unknown}][]} */
   const rows = [
     ["STANDARD_NO_ID", built(w).lawRelationsOf({}), { op: "lawrelations" }],
     ["STANDARD_DATE_INVALID", built(w).stillStanding({ decision: a.id, date: "not-a-day" }), { date: "not-a-day" }],
@@ -131,7 +133,7 @@ test("R10 R17 R23 host-refusals: the ten refusals standards gives law-relations,
     assert.equal(got.ok, false, code);
     assert.deepEqual([got.reason, got.code], [code, code], code);
     assert.equal(typeof got.detail, "string", `${code} says what it refused`);
-    assert.ok(got.detail.length > 0, code);
+    assert.ok(typeof got.detail === "string" && got.detail.length > 0, code);
     assert.equal(got.host, undefined, `${code}: the real answer has no host field`);
     assert.deepEqual(rest(got), fields, code);
   }

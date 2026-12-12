@@ -14,19 +14,20 @@ import { ProjectRoster, PROJECT_ROSTER_TABLES } from "../../../src/project-roste
 import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster as Roster, SqlBinding, SqlCell } from "../../../src/project-roster/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
-/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { RecordCore, Hid } from "../../../src/record-core/index.mjs" */
 
 const KEYS = ["projectOwnerVotes"];
 /**
  * @param {{exec: (q: string, ...args: (SqlBinding | boolean)[]) => Record<string, SqlCell>[]}} sql
- * @param {{sql: string, args: SqlBinding[]} | null} hid
+ * @param {Hid | null} h
  */
-function pinned(sql, hid) {
+function pinned(sql, h) {
+  const hid = h;
   const args = hid ? hid.args : [];
   return { projectOwnerVotes: sql.exec(`SELECT count(*) c FROM project_owner_votes${hid
     ? ` WHERE COALESCE(project_id, '') NOT IN ${hid.sql}` : ""}`, ...args)[0].c };
 }
-const hidOf = (/** @type {string | undefined} */ viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
+const hidOf = (/** @type {string | null | undefined} */ viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
 
 /* A owned by ann and bob, one pending owner vote (ann proposing cal); B owned by dee and eve, one pending removal vote */
 /**
@@ -130,12 +131,12 @@ test("R17 registered through record-core R63 under this module's name, it answer
   await w.enrol("second", "admin");
   await build(m, r, (/** @type {string} */ id) => w.bundle(id), (/** @type {string} */ id) => w.enrol(id));
   assert.equal("projectOwnerVotes" in rc.counts(null), false, "not registered by this module itself");
-  assert.deepEqual(rc.registerCounts("project-roster", [...ProjectRoster.COUNT_KEYS], (/** @type {{sql: string, args: SqlBinding[]} | null} */ hid) => r.counts(hid)),
+  assert.deepEqual(rc.registerCounts("project-roster", [...ProjectRoster.COUNT_KEYS], (/** @type {Hid | null} */ hid) => r.counts(hid)),
     { ok: true, module: "project-roster", keys: KEYS });
   for (const [viewer, want, why] of VIEWERS) {
     assert.equal(rc.counts(hidOf(viewer)).projectOwnerVotes, want, `R63 ${why}`);
   }
-  assert.equal(rc.registerStatsSource("plane", (/** @type {{viewer?: string}} */ { viewer }) => rc.counts(hidOf(viewer))).ok, true);
+  assert.equal(rc.registerStatsSource("plane", (/** @type {{viewer: string | null | undefined}} */ { viewer }) => rc.counts(hidOf(viewer))).ok, true);
   for (const [viewer, want, why] of VIEWERS) {
     const s = viewer === undefined ? rc.stats({}) : rc.stats({ viewer });
     assert.equal(s.projectOwnerVotes, want, `op=stats ${why}`);

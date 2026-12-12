@@ -171,7 +171,7 @@ test("R12 a pulled knock's source is read through sourceof by its capture digest
   const t = await sources();
   const p = await pulled(t);
   const src = await t.srcOf(t.K3);
-  assert.equal(p.byOp("sourceof").find((r) => r.query.capture === t.K3.capture_sha).query.capture, t.K3.capture_sha);
+  assert.equal(p.byOp("sourceof").find((r) => r.query.capture === t.K3.capture_sha)?.query.capture, t.K3.capture_sha);
   assert.deepEqual(p.byOp("sourcerung").map((r) => r.query.source_id), [src]);
   assert.equal(main(p).querySelector('[data-ladder="ident"] [aria-current="step"]').textContent, rung("partly"));
   /* a knock at each other rung, every one a pulled knock whose source the sources' own acts have moved there */

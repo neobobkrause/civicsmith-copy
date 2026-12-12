@@ -56,6 +56,15 @@ export { listenerRefusal } from "../membership/index.mjs";
 /** @import { FrontMap } from '../record-grammar/frontmatter.mjs' */
 /** @typedef {Readonly<Record<string, unknown>>} Obj an object, read member by member */
 /**
+ * A viewer stamp: the control plane's, set from the session and trusted as given (Suggestions, "For callers"); null or
+ * absent for an internal caller.
+ * @typedef {string | null | undefined} Viewer
+ */
+/**
+ * The package as the caller sent it, read member by member, with its viewer stamps as the control plane sets them.
+ * @typedef {Obj & {readonly actorViewer?: Viewer, readonly viewer?: Viewer}} StepPackage
+ */
+/**
  * A catalogue row a refusal carries: its check id, where it is enforced, and its translation.
  * @typedef {Object} CheckRow
  * @property {string} check
@@ -183,13 +192,13 @@ export { listenerRefusal } from "../membership/index.mjs";
  * `bundleHistory`'s arguments: the bundle's id and the viewer stamp.
  * @typedef {Object} BundleHistoryArgs
  * @property {unknown} [bundle]
- * @property {unknown} [viewer]
+ * @property {Viewer} [viewer]
  */
 /**
  * The promotion's context as it is built before the transaction: the request as sent, and `state`, each registered
  * module's own scratch object by module id.
  * @typedef {Object} StepContextStart
- * @property {Obj} pkg the package as the caller sent it
+ * @property {StepPackage} pkg the package as the caller sent it
  * @property {unknown} base
  * @property {Obj} meta the envelope
  * @property {string | number} snapKey
@@ -268,7 +277,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * @property {string} from
  * @property {string} at
  * @property {string} author
- * @property {unknown} viewer
+ * @property {Viewer} viewer
  */
 /**
  * A registered listener, in the modules' total order.
@@ -321,7 +330,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * @typedef {Object} ReopenArgs
  * @property {unknown} [target]
  * @property {unknown} [reason]
- * @property {unknown} [viewer]
+ * @property {Viewer} [viewer]
  * @property {unknown} [author]
  */
 /**
@@ -337,7 +346,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * @property {unknown} [newId]
  * @property {unknown} [title]
  * @property {unknown} [by]
- * @property {unknown} [viewer]
+ * @property {Viewer} [viewer]
  * @property {unknown} [visibility]
  */
 /**
@@ -1122,8 +1131,10 @@ export class Promotion {
       }
     }
 
+    /* The package is this module's own channel (op=promote's body, R54): its viewer stamps are the control plane's, trusted as
+       given (Suggestions, "For callers"), and read as such by the steps. No value changes. */
     /** @type {StepContextStart} */
-    const ctx = { pkg, base, meta: envelope, snapKey, author: author ?? null, writer, operation, replay,
+    const ctx = { pkg: /** @type {StepPackage} */ (pkg), base, meta: envelope, snapKey, author: author ?? null, writer, operation, replay,
                   register: isList(pkg.register) ? pkg.register : [], state: {} };
 
     /* R2: one transaction; any refusal returned inside it rolls back every row written. */

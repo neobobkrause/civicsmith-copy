@@ -151,7 +151,7 @@ test("R43 each refusal is drawn by its words, never the builder's detail: BAD_DI
   assert.equal((await standing.dev.read("sourcepublishable", { query: { source_id: standing.source, audience: "public" } })).entries.length, 1, "the consent that stood is unchanged");
   /* the two the page cannot make the owner give: the page sends its evidence field as the reason, so a blank is stopped before the owner; a source the capture lacks
      cannot be reached from a page opened over one it has. The owner's refusal is a fault, the one scripted answer */
-  for (const [code, op, fields] of [["NO_EVIDENCE", "sourcedisclose", { "ab-value": "v", "ab-evidence": "e" }], ["NO_SUCH_SOURCE", "sourcedisclose", { "ab-value": "v", "ab-evidence": "e" }]])
+  for (const { code, op, fields } of [{ code: "NO_EVIDENCE", op: "sourcedisclose", fields: { "ab-value": "v", "ab-evidence": "e" } }, { code: "NO_SUCH_SOURCE", op: "sourcedisclose", fields: { "ab-value": "v", "ab-evidence": "e" } }])
     await drawn(code, async (s) => ({ op, plane: { [op]: refused(code, "builder detail") }, fields: { ...fields, [`ab-sight-${await boxOf(s, s.dev)}`]: true } }));
   assert.equal(seen.size, 5);
 });

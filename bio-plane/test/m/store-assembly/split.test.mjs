@@ -49,8 +49,11 @@ test("R2 (N512): attestation is built once with the deployment's receipt-signing
   for (const [who, held] of HELD)
     assert.equal(held, a, `${who} holds the plane's one attestation instance`);
   /* The acquisition act's receipt, signed through `cap.attestation`, names this instance and verifies. */
+  /* `cap.attestation` is the plane's one attestation instance (asserted, as above), so its `signReceipt` is attestation's own */
+  const signer = captureOf(x.ctx).attestation;
+  assert.equal(signer, a, "capture holds the plane's one attestation instance");
   /** @type {SignedReceipt | ReceiptRefusal} */
-  const r = await captureOf(x.ctx).attestation.signReceipt({ captureSha: SHA, retrievalLocator: "https://example.org/a",
+  const r = await signer.signReceipt({ captureSha: SHA, retrievalLocator: "https://example.org/a",
                                                             retrieved: "2026-10-02T00:00:00Z" });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.match(r.statement, /oak-plane/);

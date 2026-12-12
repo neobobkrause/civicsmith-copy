@@ -2,7 +2,7 @@
    `action-records` R16's one site (T48; N1024, K231, K3207). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, present } from "./fixture.mjs";
 import * as records from "../../../src/action-records/index.mjs";
 import { ACTION_HOLDS_CHECKS } from "../../../src/action-holds/index.mjs";
 
@@ -23,10 +23,10 @@ test("R17 shared codes: CAPTURE_AND_TESTIMONY, NEITHER_CAPTURE_NOR_TESTIMONY and
     author: ALICE, ...x });
   const missing = "f".repeat(64);
   const site = {
-    CAPTURE_AND_TESTIMONY: records.correspondEntryRefusal({ at: "2026-09-29", artifactSha: s, account: "a" }),
-    NEITHER_CAPTURE_NOR_TESTIMONY: records.correspondEntryRefusal({ at: "2026-09-29" }),
-    UNREGISTERED_ARTIFACT: records.actionRecordsOf(w.host).unregisteredArtifact(missing),
-    BAD_DATE: records.correspondEntryRefusal({ at: "2026-02-30", account: "a" }),
+    CAPTURE_AND_TESTIMONY: present(records.correspondEntryRefusal({ at: "2026-09-29", artifactSha: s, account: "a" }), "CAPTURE_AND_TESTIMONY"),
+    NEITHER_CAPTURE_NOR_TESTIMONY: present(records.correspondEntryRefusal({ at: "2026-09-29" }), "NEITHER_CAPTURE_NOR_TESTIMONY"),
+    UNREGISTERED_ARTIFACT: present(records.actionRecordsOf(w.host).unregisteredArtifact(missing), "UNREGISTERED_ARTIFACT"),
+    BAD_DATE: present(records.correspondEntryRefusal({ at: "2026-02-30", account: "a" }), "BAD_DATE"),
   };
   /** @param {{readonly [k: string]: unknown}} got @param {{readonly [k: string]: unknown}} want */
   const same = (got, want) => {
@@ -36,7 +36,8 @@ test("R17 shared codes: CAPTURE_AND_TESTIMONY, NEITHER_CAPTURE_NOR_TESTIMONY and
     same(act({ artifactSha: s, account: "a" }), site.CAPTURE_AND_TESTIMONY);
     same(act({ account: undefined }), site.NEITHER_CAPTURE_NOR_TESTIMONY);
     same(act({ artifactSha: missing }), site.UNREGISTERED_ARTIFACT);
-    assert.equal(act({ artifactSha: missing }).artifact_sha, missing);
+    const unregistered = act({ artifactSha: missing });
+    assert.equal("artifact_sha" in unregistered ? unregistered.artifact_sha : undefined, missing);
     same(act({ account: "a", at: "2026-02-30" }), site.BAD_DATE);
   }
   /* the codes' rows are the site's, not this module's */

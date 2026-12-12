@@ -6,16 +6,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, file, filed, post, fileAndPlace, V, CASE, SUBJECT, NOW, DAY } from "./fixture.mjs";
 /** @import { Seeded } from "./fixture.mjs" */
+/** @import { SourceLaneItem } from "../../../src/events/index.mjs" */
 
 const A = V("alice");
-/** @param {Seeded} w @param {{[field: string]: unknown}} [x] */
+/** The docket's lane of events' timeline, as R30 answers it; a refusal, a missing lane or a source that threw fails the test.
+ *  @param {Seeded} w @param {{[field: string]: unknown}} [x] @returns {{source: string, items: SourceLaneItem[], truncated: boolean}} */
 const lane = (w, x = {}) => {
-  /* events' timeline states no kinds for its query or answer yet: this read stays unstated, waiting on events */
   const t = w.events.timeline({ set: [SUBJECT], lanes: ["ours"], viewer: A, ...x });
-  assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
+  if (!t.ok) assert.fail(JSON.stringify(t).slice(0, 300));
+  if (!t.ours) assert.fail("the 'what we did' lane is answered");
   const s = t.ours.sources.find((y) => y.source === "docket");
-  assert.ok(s, "the docket's lane is answered");
-  assert.equal(s.error, undefined, "the source did not throw");
+  if (!s) assert.fail("the docket's lane is answered");
+  if ("error" in s) assert.fail(`the source did not throw: ${s.error}`);
   return s;
 };
 
@@ -39,8 +41,8 @@ test("R26 through events' timeline the lane shows a member's cases: each public 
   assert.deepEqual(w.snapshot(), before, "reading the lane writes nothing");
   const direct = w.docket.docketEvents({ set: [SUBJECT], viewer: A });
   assert.ok(direct.items.length === 5, `the source answers five items (${direct.items.length})`);
-  /** @param {{at: string, ref: string, kind: unknown, label: string}} i @returns {string} */
-  const key = (i) => `${i.at}|${i.ref}|${i.kind}|${i.label}`;
+  /** @param {{at: unknown, ref: unknown, kind: unknown, label: unknown}} i @returns {string} */
+  const key = (i) => `${String(i.at)}|${String(i.ref)}|${String(i.kind)}|${String(i.label)}`;
   assert.deepEqual(s.items.map(key).sort(), direct.items.map(key).sort(), "the lane carries exactly the source's items");
   assert.deepEqual(s.items.map((i) => [i.at, i.ref, i.kind]), [
     ["2026-10-01", `${CASE}#1`, "response"], ["2026-10-01", `${CASE}#1`, "response"],
@@ -65,7 +67,7 @@ test("R26 fail-closed: through events' timeline, a reader who does not see the p
   w.publish(w.Q, "CASE-2026-0909", 1, [{ id: w.F1, role: "load_bearing" }]);
   await post(w, { case: "CASE-2026-0909", kind: "standing-granted", edition: 1, holder: "A union", reason: "Named." }, "dave");
   assert.deepEqual(lane(w, { viewer: V("dave") }).items.map((i) => i.ref), ["CASE-2026-0909#1"], "his case's entry, and none of P's");
-  assert.ok(!lane(w).items.some((i) => i.ref.startsWith("CASE-2026-0909")), "and alice sees none of Q's");
+  assert.ok(!lane(w).items.some((i) => String(i.ref).startsWith("CASE-2026-0909")), "and alice sees none of Q's");
 });
 
 test("R26 the lane carries the source's own truncated: a source that answered truncated is truncated in the lane, at events' limit", async () => {

@@ -10,16 +10,15 @@ import { storage } from "../publication/fixture.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { publishScheduleOf, PUBLISH_SCHEDULE_DECLARATIONS, SCHEDULED_CHECK_UNAVAILABLE } from "../../../src/publish-schedule/index.mjs";
-import { reasonOf, nth } from "./answers.mjs";
+import { reasonOf, nth, held } from "./answers.mjs";
 /** @import { ScheduleWorld } from "./fixture.mjs" */
 /** @import { PublishEntry } from "../../../src/publish-schedule/schedule.mjs" */
 /** @import { WaitingEditionsSource, PublicationDoors, ScheduleHost } from "../../../src/publish-schedule/index.mjs" */
-/** @import { Row } from "../../../src/record-core/index.mjs" */
 
 const CASE = "CASE-2026-0001", CASE2 = "CASE-2026-0002";
 const AT = { date: "2026-10-01", time: "09:00" }, AT_UTC = "2026-10-01T12:00:00Z";
 /** @param {ScheduleWorld} w @param {string} [c] */
-const docOf = (w, c = CASE) => w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, c);
+const docOf = (w, c = CASE) => held(w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, c), "the case document");
 
 function base() {
   const w = world();
@@ -36,7 +35,7 @@ function base() {
       scope: "The question.", roster: roles.map((x) => ({ bundle_id: x.target, version_sha: x.version_sha })),
       sigArmored: entry.signature, attestorKey: KEY, attestorMember: entry.signer, gateVersion: "plane-gate/test",
       deliveredBy: entry.delivered_by, at: now }));
-    return r.ok ? { published: true, published_at: now } : { stopped: [{ code: r.reason, translation: "no" }] };
+    return r.ok ? { published: true, published_at: now } : { stopped: [{ code: reasonOf(r), translation: "no" }] };
   } };
   return { w, proj, roles, sched, publisher };
 }
@@ -47,7 +46,7 @@ function base() {
 function standIn(w, { r77 = true } = {}) {
   /** @type {WaitingEditionsSource[]} */
   const got = [];
-  return { got, hasCaseStanding: (/** @type {Row} */ doc, /** @type {string | null} */ viewer) => w.p.hasCaseStanding(doc, viewer),
+  return { got, hasCaseStanding: (/** @type {{readonly text: string, readonly case_id: string}} */ doc, /** @type {string | null} */ viewer) => w.p.hasCaseStanding(doc, viewer),
            ...(r77 ? { registerWaitingEditions(/** @type {WaitingEditionsSource} */ src) {
              if (got.length) return { ok: false, reason: "PROVIDER_DECLARED" };
              got.push(src);
@@ -200,7 +199,7 @@ test("R11 no place is named in this module's behaviour or outward text", async (
     w.ps.publishAtMove({ case: CASE, edition: 1, at: { date: "2026-09-01", time: "09:00" }, by: V("olive") }),
     w.ps.publishAtMove({ case: CASE, edition: 1, at: { date: "bad" }, by: V("olive") }),
     w.ps.publishAtCancel({ case: CASE, edition: 1, by: MACHINE }), w.ps.publishAtCancel({ case: CASE, edition: 1, by: V("zed") }),
-    w.op("publishschedule", { viewer: V("olive") }), w.op("publishatcancel", { by: V("olive") }, { case: CASE2, edition: 1 }),
+    w.scheduleOp("publishschedule", { viewer: V("olive") }), w.scheduleOp("publishatcancel", { by: V("olive") }, { case: CASE2, edition: 1 }),
     w.ps.registerScheduledPublisher("x", {}), SCHEDULED_CHECK_UNAVAILABLE, await w.ps.publishDue("2026-10-02T00:00:00Z")];
   const outward = JSON.stringify(out);
   assert.ok(outward.includes("SCHEDULED_CHECK_UNAVAILABLE") && outward.includes("NOT_WAITING"), "the control: the text was read");
@@ -219,9 +218,9 @@ test("R1 R10 the factory: one instance per host; it creates scheduled_editions w
   w.ps.migrate();
   assert.deepEqual(w.rows(`SELECT * FROM scheduled_editions`), rows, "every boot keeps the rows");
   /** @param {string} t */
-  const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((/** @type {{name: unknown, type: unknown, notnull: unknown, dflt_value: unknown}} */ c) => [c.name, c.type, c.notnull, c.dflt_value]);
+  const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => [c.name, c.type, c.notnull, c.dflt_value]);
   assert.equal(cols("scheduled_editions").length, 20, "publication's 19 columns and R2's case_file (G54), added once");
   assert.deepEqual(cols("scheduled_editions").at(-1), ["case_file", "TEXT", 0, null]);
   const idx = w.rows(`SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='scheduled_editions' AND name NOT LIKE 'sqlite_%' ORDER BY name`);
-  assert.deepEqual(idx.map((/** @type {{name: unknown}} */ r) => r.name), ["scheduled_editions_case", "scheduled_editions_due"]);
+  assert.deepEqual(idx.map((r) => r.name), ["scheduled_editions_case", "scheduled_editions_due"]);
 });

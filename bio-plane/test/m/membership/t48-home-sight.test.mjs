@@ -26,7 +26,7 @@ test("R143 home_looks is declared through record-core's declareTable with export
   assert.deepEqual([d.purge, d.export, d.sight], ["exempt", "never", "owner"]);
   w.m.lookedSince({ by: "admin" });
   w.rc.purge({});
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM home_looks`).n, 1, "kept by purge");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM home_looks`)?.n, 1, "kept by purge");
   /* control: a table purge clears (a project-keyed one) is not declared so */
   const [pp] = w.rc.declaredTables().filter((x) => x.module === "membership" && x.name === "project_participants");
   assert.equal(pp.purge, "clear");

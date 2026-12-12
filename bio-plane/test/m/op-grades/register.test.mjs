@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hasWord, word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { collectDeclaredOps, declaredSentence } from "./declared.mjs";
-/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow } from "../../../src/op-grades/index.mjs" */
 
 /** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 /** An answer, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
@@ -149,7 +149,7 @@ test("R49: a description is a word key the list holds, or the sentence localize 
 test("R49: a weight the module cannot grade is refused naming the op, and nothing changes: irreversible, an unknown word, a "
    + "rung on a read, a read on a writing op, an absence on a read, none", async () => {
   const [m, ref] = await twins();
-  /** @type {[string, DeclaredRow][]} each op and its row; the last row's weight is deliberately absent */
+  /** @type {[string, DeclaredRow | {readonly weight: undefined}][]} each op and its row; the last is no `DeclaredRow`: its weight is deliberately absent */
   const cases = [
     ["fxirreversible", row("irreversible", KEY_A)],
     ["fxunknown", row("heavy", KEY_A)],

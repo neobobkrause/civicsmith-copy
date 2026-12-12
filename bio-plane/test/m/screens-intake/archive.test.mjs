@@ -27,9 +27,9 @@ async function scene({ entries = entriesOf(), earlier = "03_Resolution.pdf", kep
   const opened = await t.mai.act("acquire", { body: { locator: "https://files.example/packet.zip" } });
   const sha = opened.document.capture.sha256;
   /** @param {string} name an entry's name in the archive */
-  const bodyOf = (name) => { const e = entries.find((x) => x.name === name); if (!e) throw new Error("no entry " + name); return e.data; };
+  const bodyOf = (name) => { const e = entries.find((x) => x.name === name); if (!e || e.data === undefined) throw new Error("no entry " + name); return e.data; };
   const bundles = {};
-  for (const name of kept) bundles[name] = (await t.world.recipes.hold(t.mai, name.split("/").pop(), bodyOf(name), project)).bundle;
+  for (const name of kept) bundles[name] = (await t.world.recipes.hold(t.mai, name.slice(name.lastIndexOf("/") + 1), bodyOf(name), project)).bundle;
   const list = async (query = {}) => t.mai.read("archivelist", { query: { archive: sha, ...query } });
   const entry = async (name) => (await list()).entries.find((e) => e.name === name);
   return { ...t, project, sha, zip, bundles, list, entry };
@@ -121,7 +121,7 @@ test("R15 the hold strip offers release, heldsetaside (one reason for all picked
   assert.ok(says(p, "screen.archive.setaside", { count: 2 }));
   await pick(p, s.bundles[STAFF]);
   await press(p, "archivelist");
-  assert.equal(p.byOp("archivelist").find((r) => r.query.state).query.state, "not_filed");
+  assert.equal(p.byOp("archivelist").find((r) => r.query.state)?.query.state, "not_filed");
   assert.ok(says(p, "screen.archive.onlynotfiled"));
   assert.doesNotMatch(text(p), /01_Agenda\.pdf/);
   assert.match(text(p), /07_Closed session minutes\.pdf/);
@@ -159,7 +159,9 @@ test("R15 an archive refused whole: its refusal by its words, nothing filed, and
   assert.doesNotMatch(text(p), /a\.pdf/);
   assert.ok(btn(p, "archivelist").textContent.includes(word("screen.archive.see")));
   await press(p, "archivelist");
-  assert.equal(p.byOp("archivelist").at(-1).query.state, undefined, "the whole listing, every entry with the refusal");
+  const last = p.byOp("archivelist").at(-1);
+  assert.ok(last, "the listing was asked");
+  assert.equal(last.query.state, undefined, "the whole listing, every entry with the refusal");
   assert.match(text(p), /a\.pdf/);
 });
 

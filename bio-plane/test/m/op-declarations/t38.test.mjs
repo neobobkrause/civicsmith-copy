@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as O from "../../../src/op-declarations/index.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { browserActs, OWED_BY_FIX_ROUND_AT_43379A1A44 } from "./browser.mjs";
 import { AI_GRANT_OPS } from "../../../src/credentials/index.mjs";
 import { caseCarriageOps } from "../../../src/case-carriage/index.mjs";
@@ -80,7 +81,6 @@ const SENT = "member:sentinel-38";
 /** @param {CarriageOp} op @param {Where} [st] @returns {Promise<boolean>} */
 const reaches = async (op, st) => JSON.stringify(await drive(op, st)).includes(SENT);
 
-const ROOT = new URL("../../../../", import.meta.url);
 /* the screen registry this module's tests keep (its fixtures folder), decoded as browser.mjs reads it */
 const registry = /** @type {ActRegistry} */ (JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8")));
 const owedActs = () => [...new Set(registry.screens.flatMap((s) => s.acts).filter((a) => a.status === "owed")
@@ -145,7 +145,7 @@ test("R21 (T38; N788; DEC-183; K2300): on PR #15's registry the owed act obscure
 test("R34 (T38; K2300): obscuremarkwithdraw is named under no ground of ACT_HELP_ABSENT — PR #15's mock-acts.js explains it under its owed key, since T43 (DEC-189 (3)) under the op, which affordances R48 carries to ACT_HELP under the op (negative control: a named read is found)", () => {
   const ground = (/** @type {string} */ op) => Object.entries(ACT_HELP_ABSENT).find(([, g]) => g.ops.includes(op))?.[0] ?? null;
   assert.equal(ground("obscuremarkwithdraw"), null);
-  const mock = readFileSync(new URL("docs/development/ux-substrate/screens/mock-acts.js", ROOT), "utf8");
+  const mock = readDesignText("screens/mock-acts.js");
   /* T43 (DEC-189 (3)): keyed by the op, `owed_` dropped */
   assert.match(mock, /^  obscuremarkwithdraw: '/m);
   assert.doesNotMatch(mock, /^  owed_obscuremarkwithdraw: /m);

@@ -63,7 +63,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { ProvenanceService } from "../provenance/index.mjs" */
 /** @import { Registry, NeighboursArgs } from "../connection-grammar/index.mjs" */
 /** @import { Relation, Undetermined as CalcUndetermined, Refusal as CalcRefusal } from "../calc-grammar/decimal.mjs" */
-/** @import { When, DateTime, FactOf, Reason, Due, RuleDue, RuleUndetermined, BasisOf, StatedDue, RuleTrace, StatedTrace, Refusal as CivilRefusal, Undetermined } from "../civil-time/kinds.mjs" */
+/** @import { When, DateTime, FactOf, Reason, Due, RuleDue, RuleUndetermined, BasisOf, StatedDue, RuleTrace, StatedTrace, Refusal as CivilRefusal, Undetermined, Lead } from "../civil-time/kinds.mjs" */
 /** @import { Validity } from "../civil-time/values.mjs" */
 /** @import { Deadline, Vocabulary, TimeZone } from "../../../jurisdictions/types.mjs" */
 /** @import { DutiesRefusal, OccurrenceReason } from "./checks.mjs" */
@@ -93,7 +93,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *    reason: string, by_member: string, at: string }} UseLinkRow */
 /** R3: a duty adopted. @typedef {{ ok: true, duty_id: string, version: 1, adopted_by: string, at: string, clause: string,
  *    proposal_id: number | null, tracked: true }} Adopted */
-/** R2, R3: what an adoption or a declaration answers. @typedef {DutiesRefusal | ProviderRefusal | GateRefusal | MintExhausted | { id: string } | Adopted} AdoptAnswer */
+/** R2, R3: what an adoption or a declaration answers. @typedef {DutiesRefusal | ProviderRefusal | GateRefusal | MintExhausted | Adopted} AdoptAnswer */
 /** R6: a duty revised. @typedef {{ ok: true, duty_id: string, version: number, prior_version: number, by: string, at: string, reason: string }} Revised */
 /** R6: what a revision answers. @typedef {DutiesRefusal | ProviderRefusal | NoSuchDuty | GateRefusal | Revised} ReviseAnswer */
 /** R6: a duty withdrawn, or already withdrawn. @typedef {{ ok: true, duty_id: string, withdrawn_at: string, withdrawn_by: string, reason: string }
@@ -119,7 +119,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R16, R23: an item a trigger source answers: its reference, date and label; the group's own checkpoint is skipped.
  *  @typedef {{ ref?: JsonValue, date?: JsonValue, label?: JsonValue, group_checkpoint?: JsonValue }} TriggerItem */
 /** R12: what an evidence source is asked. @typedef {{ duty: ListenedDuty, occurrence: { key: string, trigger: OccTrigger, due: OccDue }, viewer: Given }} EvidenceArgs */
-/** R12: measured evidence an evidence source answers, and when it was measured. @typedef {{ when?: JsonValue, evidence?: JsonValue }} EvidenceItem */
+/** R12: measured evidence an evidence source answers, and when it was measured. The evidence is the source's own (a
+ *  calculation output, `calculations` R19), cited unread and handed back as it came. @typedef {{ when?: JsonValue, evidence?: object | JsonValue }} EvidenceItem */
 /** R9: a trigger instance in the window. @typedef {{ kind: string, ref: Given, date: DateRead, label?: Given, source?: string }} Instance */
 /** R9, R16: a source that could not be read in full. @typedef {{ source: string, error: string | Reason, truncated?: true }} SourceError */
 /** R9, R18: a due computed by `civil-time`. @typedef {(RuleDue & BasisOf) | StatedDue} DueHeld */
@@ -139,7 +140,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{ kind: "exception", exception: JsonValue | null, by: string, at: string, reason: string }
  *    | { kind: "event", event_id: string, when: DateRead, by: string, at: string, reason: string, corrects: number[] }
  *    | { kind: "measured", source: string, error: string }
- *    | { kind: "measured", source: string, evidence: JsonValue, when: When | null, says: string }} OccEvidence */
+ *    | { kind: "measured", source: string, evidence: object | JsonValue, when: When | null, says: string }} OccEvidence */
 /** R9, R11: how an occurrence was derived. @typedef {{ source_in_force: InForce, trigger_date: DateRead, due_date: Due | When | null,
  *    basis_kind: string | undefined, law_set: boolean, level_searched: string, level_says: string | null }} Derivation */
 /** R9–R14, R28, R33: an occurrence as derived on read: its key, trigger, due, evidence and recorded transitions, how it
@@ -379,6 +380,22 @@ const safeJson = (s) => { try { return s == null ? null : JSON.parse(typeof s ==
 const isThing = (v) => (typeof v === "object" && v !== null) || typeof v === "function";
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
+/* R1, R9 (K1431): a dependency's stored lead as `civil-time` takes it: a number of days, or the parts of a lead it reads,
+   each kept where it holds `civil-time`'s kind; anything else is no lead, which `civil-time` answers as missing. */
+/** @param {JsonValue | undefined} v @returns {number | Lead | null} */
+function leadOf(v) {
+  if (typeof v === "number") return v;
+  if (!isObj(v)) return null;
+  /** @type {Lead} */
+  const l = {};
+  if (typeof v.amount === "number") l.amount = v.amount;
+  if (typeof v.days === "number") l.days = v.days;
+  if (typeof v.count === "string") l.count = v.count;
+  if (typeof v.units === "string") l.units = v.units;
+  if (typeof v.roll === "boolean") l.roll = v.roll;
+  if (typeof v.closures === "string") l.closures = v.closures;
+  return l;
+}
 /** Whether `v` is one of `list`'s words. @param {readonly string[]} list @param {unknown} v @returns {boolean} */
 const oneOf = (list, v) => typeof v === "string" && list.includes(v);
 /** An undetermined or refused answer, as this module or `civil-time` tells one.
@@ -1255,8 +1272,8 @@ export class Duties {
     const at = this.#stamp();
     return this.#told(() => this.record.transact(() => {
       const alloc = this.record.allocId("DUT", at.slice(0, 4));
-      /* record-core's id is a string; its refusal (`MINT_EXHAUSTED`) carries none */
-      if (!alloc || !alloc.id || typeof alloc.id !== "string") return alloc;
+      /* record-core's refusal (`MINT_EXHAUSTED`) carries `ok` and an id none (its R76: `"ok" in` tells the two apart) */
+      if ("ok" in alloc) return alloc;
       const id = alloc.id;
       let g = this.#write("duties", { duty_id: id, modality: fields.modality, obligor: fields.obligor, obligee: fields.obligee ?? null,
                                       enforcer: fields.enforcer ?? null, arising_in: Duties.capturedIn(fields), version: 1, adopted_by: by, adopted_at: at, clause: clause.trim(),
@@ -1593,7 +1610,7 @@ export class Duties {
         const d = tm.date !== undefined ? this.#dt(tm.date) : date;
         return computed(civilDue({ basis: tm.basis, date: d, citation: tm.citation ?? null }));
       }
-      if (tm.basis === "dependency") return computed(civilDue({ basis: "dependency", precedes: date, lead: tm.lead, why: tm.why, view, factOf: this.factOf }));
+      if (tm.basis === "dependency") return computed(civilDue({ basis: "dependency", precedes: date, lead: leadOf(tm.lead), why: tm.why, view, factOf: this.factOf }));
     } catch (e) { return { undetermined: true, why: word("duties.why.due_date_computed", { e: String(errText(e).slice(0, 200)) }), rc: "due_not_computed" }; }
     return { undetermined: true, why: word("duties.why.due_date_basis"), rc: "due_not_computed" };
   }

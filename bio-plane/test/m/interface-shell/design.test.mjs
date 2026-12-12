@@ -5,8 +5,6 @@
 import { frameAnswers } from "./frame-answers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { interfacePage, interfaceScript, checkScreens, classLiterals, stylesheetClasses, HOOK_CLASSES, PATHS, RE_POINTS, SETTINGS_SCREENS } from "../../../src/interface-shell/index.mjs";
 import { ADMIN_SCREENS } from "../../../src/wizard-scripts/index.mjs";
 import { ASSET_FILES } from "../../../src/interface-assets/index.mjs";
@@ -15,6 +13,7 @@ import { fitSend, boot, ok, refused, httpError, ADMIN, MEMBER } from "./harness.
 import { inWorld, bootAs, obligations } from "./world.mjs";
 import { documentOf } from "./dom.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile, readDesignText } from "../../../src/setup-words/build.mjs";
 import { ALL, HELD } from "./screens.fixture.mjs";
 /** @import { Screen, ScreenFn, Guide } from "../../../src/interface-shell/index.mjs" */
 /** @import { Page, WhoAmI } from "./harness.mjs" */
@@ -27,7 +26,7 @@ const btn = (p, op) => p.root().querySelector(`button[data-act="${op}"]`);
 /* a screen's function as its own source text, so a value it names travels with it into the page (R21's contract) */
 /** @param {string} body @returns {ScreenFn} */
 const fn = (body) => /** @type {ScreenFn} */ (new Function("cs", "view", body));
-const DESIGN_WORDS = new Map(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words.map((r) => [r.key, r.en]));
+const DESIGN_WORDS = new Map(readWordsFile().words.map((r) => [r.key, r.en]));
 
 test("R52 no style the shell carries gives cursor: help to any element, nor a pointer to an element that only explains itself; control: the rail's grip keeps col-resize and cs.areas crosshair", () => {
   const style = styleOf(interfacePage(ALL));
@@ -59,9 +58,10 @@ test("R53 the test-instance band spans the working frame: above the frame, outsi
   }
 });
 
-test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PATH at its merge (4664e8efd4): elsewhere Home › Where else to go, updates Settings › Updates; each drawn; Updates listed among the Settings sections after Security only for a member who administers (control: a member sees none)", async () => {
-  const src = execFileSync("git", ["show", "4664e8efd4:docs/development/ux-substrate/screens/mock-shell.js"], { encoding: "utf8" });
-  const PATH = new Function(/(const PATH = \{[\s\S]*?\n\};)/.exec(src)[1] + "; return PATH;")();
+test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PATH in the same checkout as the code: elsewhere Home › Where else to go, updates Settings › Updates; each drawn; Updates listed among the Settings sections after Security only for a member who administers (control: a member sees none)", async () => {
+  /* the design's mock as it stands in this tree, read through setup-words' reader (a test never depends on the repository's history) */
+  const src = readDesignText("screens/mock-shell.js");
+  const PATH = new Function(/(const PATH = \{[\s\S]*?\n\};)/.exec(src)?.[1] + "; return PATH;")();
   /** @param {string} k */
   const step = (k) => (/^screen\./.test(k) ? DESIGN_WORDS.get(k) : DESIGN_WORDS.get("rail." + k + ".name"));
   assert.deepEqual(PATHS.elsewhere.map(step), PATH.elsewhere);
@@ -94,7 +94,7 @@ test("R54 the paths of the screens PR #34's registry adds are mock-shell.js' PAT
 });
 
 test("R55 (amended by R73) the one op a screen needs that the registry does not list stays a named re-point: stepsourcewithdraw on explore; control: a screen naming another unlisted op still throws", () => {
-  assert.deepEqual(RE_POINTS, { explore: ["stepsourcewithdraw"], document: ["readheld", "resolve"], person: ["linecurrentthrough"], setup: ["factconfirm"], question: ["leggrade"], queue: ["signerknown"] });
+  assert.deepEqual(RE_POINTS, { explore: ["stepsourcewithdraw"], document: ["readheld"], person: ["linecurrentthrough"] });
   /** @param {string} id @param {...string} ops @returns {Screen} */
   const r = (id, ...ops) => ({ id, render: () => "", acts: ops.map((op) => ({ op })) });
   assert.equal(checkScreens([r("explore", "stepsourcewithdraw")]), true);

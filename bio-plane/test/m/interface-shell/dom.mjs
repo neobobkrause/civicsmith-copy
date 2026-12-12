@@ -43,7 +43,9 @@ const escText = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": 
 /** @param {string} s @returns {string} */
 const escAttr = (s) => String(s).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" }[/** @type {"&" | '"' | "<" | ">"} the pattern's own characters */ (c)]));
 
-class Node {
+/* a node of the stand-in document: what `Element`, `Text` and `Document` share (its `textContent` among it); exported so the
+   members the tests of every screen module read on a node (`textNodes(root)[i].textContent`) are this module's stated interface */
+export class Node {
   /** @param {Document | null} doc the document the node belongs to; null only from the document itself, which names itself at once */
   constructor(doc) {
     /* the document the node belongs to: its kind is left unstated, as a page writes `scrolledTo` on it, which it does not declare */
@@ -106,7 +108,7 @@ class Node {
     return !ev.defaultPrevented;
   }
 }
-class Text extends Node {
+export class Text extends Node {
   /** @param {Document} doc @param {string} data */
   constructor(doc, data) {
     super(doc);

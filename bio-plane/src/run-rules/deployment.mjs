@@ -391,8 +391,11 @@ export function deployedModesFor(flags) {
  *  which are no runs and in no order, each by its own flag alone. */
 export const DEPLOYED_MODES = deployedModesFor();
 
-/** The mode a run that names none opens in (K182 (4c)): the first deployed, recorded on the run. */
-export const DEFAULT_MODE = DEPLOYED_MODES[0];
+/** The mode a run that names none opens in (K182 (4c)): the first deployed, recorded on the run. Always a mode: the chain's
+ *  first member is deployed whatever the flags (`deployedModesFor`), and it is `first_deployed_mode`, which stands in only
+ *  for the type checker's reading of a list's first entry.
+ *  @type {string} */
+export const DEFAULT_MODE = DEPLOYED_MODES[0] ?? DEPLOYMENT_SEQUENCE.first_deployed_mode;
 
 /* R19 (Q0-5; VF-4; T33-49) — THE ACT THAT RECORDS A MODE'S FIRST LIVE RUN VERIFIED, and the one judgement of whether a
    mode may be deployed. This module holds nothing: `ai-runs` writes the act where runs are (K1521 (2)) and hands the

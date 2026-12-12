@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { sha, NOW, V } from "./helpers.mjs";
 /** @import { FlatRow } from "./helpers.mjs" */
-/** @import { CasePartDigest } from "../../../src/case-grammar/casefile.mjs" */
+/** @import { CasePartDigest } from "../../../src/case-grammar/index.mjs" */
 
 /**
  * A file of a part, as a test lists it for its fingerprint.

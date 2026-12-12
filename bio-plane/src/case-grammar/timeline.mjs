@@ -20,14 +20,8 @@
 import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { unexact, exactRowsBlock } from "./facts.mjs";
 import { isList, isRow, objects } from "./kinds.mjs";
-/** @import { JsonValue, Row } from "./kinds.mjs" */
+/** @import { Row, Timeline, TimelineItem } from "./index.mjs" */
 
-/**
- * R20: one timeline item read back, every value as written (`unexact`).
- * @typedef {{lane: JsonValue, ord: JsonValue, when: JsonValue, label: JsonValue, ref: JsonValue,
- *   source: JsonValue}} TimelineItem
- */
-/** R20: the block read back, the lanes apart. @typedef {{they_did: TimelineItem[], we_did: TimelineItem[]}} Timeline */
 
 /** R20: the fields of a `timeline:` row, in the order they are written.
  *  @type {readonly string[]} */

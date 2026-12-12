@@ -29,6 +29,6 @@ async function main() {
   sample();
   clearInterval(timer);
   const page = t.ok ? await w.c.readTable({ sha: t.sha, viewer: V("bob"), limit: 1 }) : null;
-  process.stdout.write(`${JSON.stringify({ ok: t.ok, reason: t.reason ?? null, rows: t.rows ?? null, source_mib: bytes / MiB, peak_mb: peak / MiB, page: page && page.page ? page.page.rows : null })}\n`);
+  process.stdout.write(`${JSON.stringify({ ok: t.ok, reason: t.reason ?? null, rows: t.rows ?? null, source_mib: bytes / MiB, peak_mb: peak / MiB, page: page && page.ok && page.found ? page.page.rows : null })}\n`);
 }
 if (process.env.CALC_BIG_CHILD === "1") await main();

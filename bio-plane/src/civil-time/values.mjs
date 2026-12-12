@@ -6,8 +6,7 @@ import { parseDay, dayText, DAY_RE } from "./days.mjs";
 import { isZone, startOfDay, wallToInstants, instantText, parseInstant, localDayNumber, wallOf } from "./zone.mjs";
 import { readEdtf } from "./edtf.mjs";
 import { reason } from "./reasons.mjs";
-/** @import { Reason, Refusal, DateTime, When, Undetermined, View } from "./kinds.mjs" */
-/** @import { EndKind, Qualifiers } from "./edtf.mjs" */
+/** @import { Reason, Refusal, DateTime, When, Undetermined, View, EndKind, Qualifiers, Bounds } from "./kinds.mjs" */
 
 /** @typedef {{ value?: unknown, precision?: unknown, zone?: unknown }} DateTimeIn an object handed to `spanOf` as a
  *  date-time: read as one where its value, precision and zone are strings, else a TypeError */
@@ -124,9 +123,10 @@ export function spanOf(x) {
 /** @type {(t: number | null) => string | null} */
 const text = (t) => (t === null ? null : instantText(t));
 
-/** R2.
- * @param {When} dt
- * @returns {{ earliest: string | null, latest: string | null } | Refusal}
+/** R2. It reads an unchecked value itself, as `spanOf` does: a value of another form is refused, and anything that is
+ * neither a date-time object nor an instant string throws, so a caller hands what it holds without a cast.
+ * @param {unknown} dt
+ * @returns {Bounds | Refusal}
  * @throws {TypeError} when `dt` is not a date-time object or an instant string */
 export function bounds(dt) {
   const s = spanOf(dt);

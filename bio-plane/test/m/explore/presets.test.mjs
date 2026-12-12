@@ -7,7 +7,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { AT, ZONE, valid, ent, evt, conn, world, byOwner, OWNER_KINDS, makeStore, makeOwner } from "./fixtures/owners.mjs";
 import { membersOf } from "../../../src/explore/answer.mjs";
-/** @import { Refusal } from "../../../src/explore/answer.mjs" */
+/** @import { Refusal } from "../../../src/explore/index.mjs" */
 /** @import { FixtureConnection } from "./fixtures/owners.mjs" */
 
 const V = "alice";

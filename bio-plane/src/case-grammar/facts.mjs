@@ -19,14 +19,14 @@
 import { canonicalJson } from "../record-grammar/index.mjs";
 import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { isList, isRow, objects } from "./kinds.mjs";
-/** @import { JsonValue, JsonMap, Row } from "./kinds.mjs" */
+/** @import { GradingFactField, JsonMap, JsonValue, Row, RowsByFinding } from "./index.mjs" */
+
 
 /**
- * R17: a block read back, by finding: each finding's rows, every field a value as written (`unexact`).
- * @typedef {{[finding: string]: JsonMap[]}} RowsByFinding
+ * R17: the fields of a `grading_facts:` row (strength R35's per leg, after `finding` and `ord`), in order.
+ * @type {ReadonlyArray<GradingFactField>}
+ * @closed
  */
-
-/** R17: the fields of a `grading_facts:` row (strength R35's per leg, after `finding` and `ord`), in order. */
 export const GRADING_FACT_FIELDS = Object.freeze(["finding", "ord", "target", "kind", "role", "grade", "grade_axis",
   "grade_source", "ground", "target_edition", "answer", "origins", "origins_complete", "captures", "author_key",
   /* K1608 (strength R35): a calculation, standard or occurrence leg's reason its capture grade is undetermined. Last, so

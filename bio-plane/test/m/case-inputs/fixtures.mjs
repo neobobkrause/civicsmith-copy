@@ -6,7 +6,7 @@
 import { world, V, MACHINE, WORDS } from "./fixture.mjs";
 import { caseInputsOps } from "../../../src/case-inputs/index.mjs";
 /** @import { World, DeadAnswer } from "./fixture.mjs" */
-/** @import { CaseInputsRefusal, NoSuchCase, CaseDetailsAnswer, DetailJson, PublicDetail } from "../../../src/case-inputs/index.mjs" */
+/** @import { CaseInputsRefusal, NoSuchCase, CaseDetailsAnswer, DetailJson, PublicDetail, AckAnswer } from "../../../src/case-inputs/index.mjs" */
 
 /** R9: an outcome carried. @typedef {{ok: true, outcome: string}} OutcomeCarried */
 /** R9: `carryOutcome`'s three answers. @typedef {{noSuchCase: NoSuchCase, badCarriedOutcome: CaseInputsRefusal, ok: OutcomeCarried}} CarryOutcomeAnswers */
@@ -71,10 +71,32 @@ export function statementAck() {
   const act = (/** @type {{readonly [param: string]: string}} */ params) => caseInputsOps(w.ci, new URL(`http://do/statementack?${new URLSearchParams({
     case: pub.caseId, edition: "1", ...params })}`), null).statementack();
   return {
-    noReviewCopy: act({ viewer: MACHINE, reason: WORDS }),
-    noReason: act({ viewer: V("bo") }),
-    ok: act({ viewer: V("bo"), reason: WORDS }),
+    noReviewCopy: deadOf(act({ viewer: MACHINE, reason: WORDS })),
+    noReason: refusalOf(act({ viewer: V("bo") })),
+    ok: doneOf(act({ viewer: V("bo"), reason: WORDS })),
   };
+}
+
+/** R1, R14: the review copy's dead answer as the real act gave it, each field checked; any other answer throws.
+ *  @param {AckAnswer} r @returns {DeadAnswer} */
+function deadOf(r) {
+  if ("acknowledgement" in r || r.reason !== "NO_REVIEW_COPY" || r.code !== "NO_REVIEW_COPY" || typeof r.check !== "string"
+      || typeof r.translation !== "string" || typeof r.detail !== "string")
+    throw new Error(`statementAck fixture: not the dead answer: ${JSON.stringify(r).slice(0, 300)}`);
+  return { ...r, ok: false, reason: "NO_REVIEW_COPY", code: "NO_REVIEW_COPY", check: r.check, translation: r.translation, detail: r.detail };
+}
+/** R1, R12: a refusal under a C-82 row as the real act gave it; any other answer throws.
+ *  @param {AckAnswer} r @returns {CaseInputsRefusal} */
+function refusalOf(r) {
+  if ("acknowledgement" in r || typeof r.check !== "string" || typeof r.translation !== "string")
+    throw new Error(`statementAck fixture: not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return { ...r, check: r.check, translation: r.translation };
+}
+/** R1, R2: the act recorded, as the real act gave it; any other answer throws.
+ *  @param {AckAnswer} r @returns {StatementAckDone} */
+function doneOf(r) {
+  if (!("acknowledgement" in r)) throw new Error(`statementAck fixture: not recorded: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
 }
 
 const AREA = [{ words: "The harbour authority" }];

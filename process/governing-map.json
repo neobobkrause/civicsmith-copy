@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 6847,
+      "bytes": 7725,
       "header": null,
-      "lines": 63,
+      "lines": 71,
       "last_section": null,
       "homes": [
         {
@@ -357,9 +357,9 @@
           "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
         },
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces,",
+          "subject": "Further providers state their own code — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
           "line": 47,
-          "key": "process/decisions/arch.md§further providers state their own code civil time"
+          "key": "process/decisions/arch.md§further providers state their own code arch further"
         },
         {
           "subject": "Unknown values a module reads from its own",
@@ -440,6 +440,46 @@
           "subject": "Other modules read setup-words' files through its readers",
           "line": 63,
           "key": "process/decisions/arch.md§other modules read setup words files through its"
+        },
+        {
+          "subject": "Screen parts accept any function — arch/screen-parts-accept-any-function.md",
+          "line": 64,
+          "key": "process/decisions/arch.md§screen parts accept any function arch screen parts"
+        },
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by",
+          "line": 65,
+          "key": "process/decisions/arch.md§control plane r105 g60 a spoiled history written"
+        },
+        {
+          "subject": "site's pages are checked against the design in",
+          "line": 66,
+          "key": "process/decisions/arch.md§site s pages are checked against the design"
+        },
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 67,
+          "key": "process/decisions/arch.md§a module s tests read only its own"
+        },
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 68,
+          "key": "process/decisions/arch.md§a provider states the domain its requirements answer"
+        },
+        {
+          "subject": "A word another module holds a copy of",
+          "line": 69,
+          "key": "process/decisions/arch.md§a word another module holds a copy of"
+        },
+        {
+          "subject": "A record handed on is stated as what",
+          "line": 70,
+          "key": "process/decisions/arch.md§a record handed on is stated as what"
+        },
+        {
+          "subject": "A hand-on the checker cannot represent stays unstated",
+          "line": 71,
+          "key": "process/decisions/arch.md§a hand on the checker cannot represent stays"
         }
       ]
     },
@@ -447,7 +487,7 @@
       "path": "process/decisions/arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2473,
+      "bytes": 3370,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -463,7 +503,7 @@
       "path": "process/decisions/arch/a-converted-user-follows-what-its-providers-now-state.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2051,
+      "bytes": 5103,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -472,6 +512,22 @@
           "subject": "A converted user follows what its providers now state",
           "line": 1,
           "key": "A converted user follows what its providers now state"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-hand-on-the-checker-cannot-represent-stays-unstated.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2430,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A hand-on the checker cannot represent stays unstated",
+          "line": 1,
+          "key": "A hand-on the checker cannot represent stays unstated"
         }
       ]
     },
@@ -508,10 +564,58 @@
       ]
     },
     {
+      "path": "process/decisions/arch/a-module-s-tests-read-only-its-own-folder-s-files.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 772,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A module's tests read only its own files",
+          "line": 1,
+          "key": "A module's tests read only its own files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-provider-states-the-domain-its-requirements-answer.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1909,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 1,
+          "key": "A provider states the domain its requirements answer"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1666,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A record handed on is stated as what its receivers state",
+          "line": 1,
+          "key": "A record handed on is stated as what its receivers state"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2522,
+      "bytes": 5136,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -520,6 +624,22 @@
           "subject": "A user states the host its providers accept",
           "line": 1,
           "key": "A user states the host its providers accept"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-word-another-module-holds-a-copy-of-is-reworded-in-order.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2098,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A word another module holds a copy of is reworded in order",
+          "line": 1,
+          "key": "A word another module holds a copy of is reworded in order"
         }
       ]
     },
@@ -636,6 +756,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 953,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "control-plane R105 (G60): a spoiled history written by the test",
+          "line": 1,
+          "key": "control-plane R105 (G60): a spoiled history written by the test"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/counsel-s-version-acts-and-their-help-taken-into-the-conversion-purpose.md",
       "group": "record-arch",
       "kind": "subject",
@@ -687,15 +823,15 @@
       "path": "process/decisions/arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3217,
+      "bytes": 3914,
       "header": null,
-      "lines": 10,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)",
+          "subject": "Further providers state their own code",
           "line": 1,
-          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)"
+          "key": "Further providers state their own code"
         }
       ]
     },
@@ -940,10 +1076,42 @@
       ]
     },
     {
+      "path": "process/decisions/arch/screen-parts-accept-any-function.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1160,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Screen parts accept any function",
+          "line": 1,
+          "key": "Screen parts accept any function"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/site-s-pages-are-checked-against-the-design-in-the-tree.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1108,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "site's pages are checked against the design in the tree",
+          "line": 1,
+          "key": "site's pages are checked against the design in the tree"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/stated-types-that-claim-more-than-the-code-hands-back.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1697,
+      "bytes": 2470,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -1375,7 +1543,7 @@
       "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3557,
+      "bytes": 3883,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1701,9 +1869,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 5420,
+      "bytes": 7324,
       "header": null,
-      "lines": 25,
+      "lines": 29,
       "last_section": null,
       "homes": [
         {
@@ -1813,9 +1981,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 16618,
+      "bytes": 18581,
       "header": null,
-      "lines": 56,
+      "lines": 60,
       "last_section": null,
       "homes": [
         {
@@ -1893,9 +2061,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 9355,
+      "bytes": 10228,
       "header": null,
-      "lines": 35,
+      "lines": 38,
       "last_section": null,
       "homes": [
         {
@@ -1909,9 +2077,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 3031,
+      "bytes": 3524,
       "header": null,
-      "lines": 14,
+      "lines": 16,
       "last_section": null,
       "homes": [
         {

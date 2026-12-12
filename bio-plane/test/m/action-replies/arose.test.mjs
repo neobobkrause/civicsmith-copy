@@ -37,7 +37,7 @@ test("R2 control: a link from a received entry lands, appended, project and plan
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([r.target, r.ord, r.arising, r.by, r.at, r.weight], [REQ, 1, { project: PROJ }, M, "2026-09-28T12:00:00Z", "single"]);
   const m = link(w, { plan: PLAN, matter: "INQ-2026-0001-transfer" });
-  assert.deepEqual([m.ok, m.arising], [true, { plan: PLAN, matter: "INQ-2026-0001-transfer" }]);
+  assert.deepEqual([m.ok, "arising" in m ? m.arising : undefined], [true, { plan: PLAN, matter: "INQ-2026-0001-transfer" }]);
   assert.deepEqual(w.counts(), [before[0], before[1], (before[2] ?? NaN) + 2, before[3], before[4]], "two link rows; nothing else written");
   const sent = w.r.aroseFromLink({ target: REQ, ord: 0, arising: { project: PROJ2 }, author: M, viewer: M });
   assert.ok(!sent.ok, JSON.stringify(sent));
@@ -117,7 +117,9 @@ test("R2 R4 a response on an action the viewer may not see is withheld from aris
   const w = linked();
   /* an action inside PROJ2, which bob may not see, with a response linked to PROJ */
   const inner = "ACTN-2026-0009-inner";
-  assert.equal(w.promote(inner, w.text(REQ).replaceAll(REQ, inner), { extra: { project: PROJ2 } }).ok, true);
+  const text = w.text(REQ);
+  assert.ok(text, "the request's text is held");
+  assert.equal(w.promote(inner, text.replaceAll(REQ, inner), { extra: { project: PROJ2 } }).ok, true);
   w.say(inner, "sent"); w.say(inner, "received");
   w.st.db.prepare(`UPDATE bundles SET project=? WHERE bundle_id=?`).run(PROJ2, inner);
   assert.equal(w.r.aroseFromLink({ target: inner, ord: 1, arising: { project: PROJ }, author: M, viewer: M }).ok, true);

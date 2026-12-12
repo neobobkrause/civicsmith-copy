@@ -53,7 +53,9 @@ const receipt = (x, captureSha, via) =>
 /** @param {{readonly namespace?: string | null, readonly env?: {readonly CAPTURES?: BucketStandIn}}} [options] */
 async function built({ namespace = null, env = {} } = {}) {
   const st = storage();
-  if (namespace) st.ctx.id = { equals: (/** @type {unknown} */ m) => m === namespace, toString: () => namespace };
+  /* the object's id, as the stand-in binding names it: its `idFromName` answers the name itself, so `equals` is asked a name */
+  const id = { equals: (/** @type {unknown} */ m) => m === namespace, toString: () => namespace };
+  if (namespace) st.ctx.id = id;
   const fullEnv = unstated({ STORE: { idFromName: (/** @type {string} */ m) => m }, ...env });
   const s = assembleStore(st.ctx, fullEnv);
   for (const b of st.blocked) await b;

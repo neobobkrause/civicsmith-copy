@@ -8,7 +8,7 @@ import { exploreOf, LEAD_SENTENCE } from "../../../src/explore/index.mjs";
 import { defaultRegistry } from "../../../src/connection-grammar/index.mjs";
 import { world, V } from "../connections/fixture.mjs";
 import { membersOf } from "../../../src/explore/answer.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 
 /** The answer itself, failing the test when it is a refusal. @template {object} T @param {T | Refusal} r @returns {T} */
 const answered = (r) => { if ("refused" in r) return assert.fail(`refused: ${JSON.stringify(r)}`); return r; };

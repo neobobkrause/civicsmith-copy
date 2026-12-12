@@ -27,12 +27,14 @@ import { projectRosterOf } from "../project-roster/index.mjs";
 /** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
 /** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
 /** @import { ExtractionStorage } from "../extraction/index.mjs" */
-/** @import { FilingsHost } from "../filings/index.mjs" */
 /** @import { ActionPlansHost } from "../action-plans/index.mjs" */
 /** The Durable Object's state the getters build their owners on: each owner's stated host, for every owner that states
- *  one (capture states none, and waits on it; extraction's is its storage, or a state holding it).
+ *  one (capture states none, and waits on it; extraction's is its storage, or a state holding it). filings' host
+ *  (`FilingsHost`) is not named beside action-plans': action-plans states its own as filings' and more
+ *  (`ActionPlansHost`), so the state stated here is one filings takes, and the two named together are a kind the
+ *  checker cannot represent ("a union type that is too complex to represent").
  *  @typedef {AiUseContext & RunsHost & CaseAccountHost & ReviewHost & LegEarningHost & StepsHost & InvestigationHost
- *  & QuestionExplorerHost & ActionClocksHost & FilingsHost & ActionPlansHost & {readonly storage: ExtractionStorage}} OwnersHost */
+ *  & QuestionExplorerHost & ActionClocksHost & ActionPlansHost & {readonly storage: ExtractionStorage}} OwnersHost */
 
 /** The getters of `ctx`'s one instances, for `controlPlaneOwnerOps(of, url, body)`.
  *  @param {OwnersHost} ctx @param {RunsEnv | null | undefined} env the bindings ai-runs reads */

@@ -46,7 +46,7 @@ test("R7 wizardApprove: an owner of the script's project approves a submitted ve
   assert.deepEqual(read(w, d.version).approved, { by: { id: "alice", name: "h_alice" }, at: "2026-10-04T10:00:00Z" });
   assert.deepEqual(offered(w).filter((v) => v.startsWith(d.script)), [d.version]);
   /* version 2 */
-  const n2 = w.wz.wizardDraft({ from: d.version, author: F, viewer: F });
+  const n2 = okOf(w.wz.wizardDraft({ from: d.version, author: F, viewer: F }));
   w.wz.wizardRevise({ version: n2.version, steps: [STEPS[1], STEPS[0]], author: F, viewer: F });
   w.wz.wizardSubmit({ version: n2.version, author: F, viewer: F });
   const a2 = approvalOf(w.wz.wizardApprove({ version: n2.version, by: B, viewer: B }));
@@ -66,7 +66,7 @@ test("R7 APPROVER_IS_AUTHOR: the sole author is refused; an author with a co-con
   refused(w.wz.wizardApprove({ version: d.version, by: A, viewer: A }), "APPROVER_IS_AUTHOR");
   assert.equal(w.wz.wizardApprove({ version: d.version, by: B, viewer: B }).ok, true, "another owner");
   /* a machine's proposal adopted: a run, not a member */
-  const d2 = w.wz.wizardDraft({ from: d.version, author: A, viewer: A });
+  const d2 = okOf(w.wz.wizardDraft({ from: d.version, author: A, viewer: A }));
   const pm = okOf(w.wz.wizardPropose({ script: d.script, steps: [STEPS[0]], why: "w", proposer: MACHINE, viewer: MACHINE }));
   w.wz.wizardRevise({ version: d2.version, adopt: pm.proposal.id, author: A, viewer: A });
   w.wz.wizardSubmit({ version: d2.version, author: A, viewer: A });
@@ -99,7 +99,7 @@ test("R7 widen: an administrator who sees the project makes an approved project 
   assert.deepEqual(read(w, d.version, E), before);
   assert.equal(wideningOf(w.wz.wizardApprove({ version: d.version, widen: "true", by: E, viewer: E })).existed, true);
   assert.deepEqual(okOf(w.wz.wizardRead({ script: d.script, viewer: D })).script.scope, "group", "now seen by every member");
-  const n2 = w.wz.wizardDraft({ from: d.version, author: F, viewer: F });
+  const n2 = okOf(w.wz.wizardDraft({ from: d.version, author: F, viewer: F }));
   w.wz.wizardSubmit({ version: n2.version, author: F, viewer: F });
   refused(w.wz.wizardApprove({ version: n2.version, by: A, viewer: A }), "NOT_AN_APPROVER", "a group-wide script's versions are administrators'");
   assert.equal(w.wz.wizardApprove({ version: n2.version, by: E, viewer: E }).ok, true);
@@ -137,7 +137,7 @@ test("R8 wizardEditorGrant and wizardEditorRevoke: an administrator grants and r
   const g = okOf(w.wz.wizardEditorGrant({ member: "frank", by: E }));
   assert.deepEqual([g.ok, g.existed, g.by.id, g.at, g.member.id], [true, false, "erin", "2026-10-03T12:00:00Z", "frank"]);
   assert.match(g.grant, /^WEG-\d{4}-\d{4}$/);
-  assert.deepEqual(w.wz.wizardEditorGrant({ member: "member:frank", by: E }).grant, g.grant, "a live grant answers itself");
+  assert.deepEqual(okOf(w.wz.wizardEditorGrant({ member: "member:frank", by: E })).grant, g.grant, "a live grant answers itself");
   for (const by of [A, MACHINE]) assert.equal(notAnAnswer(w.wz.wizardEditorRevoke({ grant: g.grant, by })).reason, "NOT_AN_ADMIN");
   refused(w.wz.wizardEditorRevoke({ grant: "WEG-2026-0000", by: E }), "WIZARD_NO_SUCH_GRANT");
   w.clock.now = "2026-10-07T00:00:00Z";
@@ -146,7 +146,7 @@ test("R8 wizardEditorGrant and wizardEditorRevoke: an administrator grants and r
   w.clock.now = "2026-10-08T00:00:00Z";
   assert.deepEqual(w.wz.wizardEditorRevoke({ grant: g.grant, by: E }), { ok: true, grant: g.grant, existed: true, revoked: r1.revoked });
   assert.deepEqual([w.count("wiz_editor_grants"), w.count("wiz_editor_revocations")], [1, 1], "appended, never deleted");
-  const g2 = w.wz.wizardEditorGrant({ member: "frank", by: E });
+  const g2 = okOf(w.wz.wizardEditorGrant({ member: "frank", by: E }));
   assert.notEqual(g2.grant, g.grant, "a new grant after revocation");
   assert.equal(w.wz.wizardDraft({ project: w.P, name: "Blank", author: F, viewer: F }).ok, true, "live");
 });

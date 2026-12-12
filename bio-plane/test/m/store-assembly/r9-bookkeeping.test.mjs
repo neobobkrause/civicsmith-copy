@@ -12,11 +12,16 @@ import { storage } from "../record-core/storage.mjs";
 const SHA = "a".repeat(64);
 /** @param {{readonly sql: {readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>}}} s a storage, whose statements this only runs */
 const tables = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`)].map((r) => r.name);
+/* The stand-in as it is handed to `pendingOf`, its kind left unstated: the ledger's host (`PendingHost`) is the scheduler's, which this
+   stand-in (record-core's test storage, whose rows hold `Uint8Array`, and which keeps no alarm) is not; the ledger's arming of the alarm
+   fails on it and is left to the next start, as on any storage that refuses it. */
+/** @param v */
+const unstated = (v) => v;
 const ledger = () => {
   const s = storage();
   const ctx = { storage: s };
   const rc = core.recordOf(ctx); rc.migrate();
-  const p = plane.pendingOf(ctx, { now: () => 1_000_000 }); p.migrate();
+  const p = plane.pendingOf(unstated(ctx), { now: () => 1_000_000 }); p.migrate();
   rc.writeCount();   /* the first reading watches the listed tables */
   return { s, rc, p };
 };

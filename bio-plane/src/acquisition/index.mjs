@@ -103,7 +103,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * The evidence store as this file asks it (record-core R38, R87, R88): `putFromParts` only where the store offers it.
  * @typedef {Object} UnpackEvidence
  * @property {(key: unknown) => Promise<unknown>} head
- * @property {(key: unknown, options?: RangeAsk | null) => Promise<HeldObject | null>} get
+ * @property {(key: unknown, options?: {readonly range?: {readonly offset: number, readonly length: number}} | null) => Promise<HeldObject | null>} get
  * @property {(key: unknown, bytes: EvidenceBytes, options?: unknown) => Promise<unknown>} put
  * @property {((key: unknown, partDigests: unknown) => Promise<PartsMade>) | undefined} [putFromParts]
  */
@@ -164,7 +164,8 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {number} tree_bytes
  */
 /** A row as the storage answers it, before it is read. @typedef {{readonly [column: string]: unknown}} StoredRow */
-/** The storage whose SQL holds this module's tables. @typedef {{sql: SqlHandle}} AcquisitionStorage */
+/** The storage whose SQL holds this module's tables: record-core's SQL, whose rows may hold bytes.
+ *  @typedef {{sql: RecordSqlHandle}} AcquisitionStorage */
 /** A host's context holding its storage, or the storage itself; its SQL is what this module's tables are read and written
  *  through. @typedef {{readonly storage: AcquisitionStorage, readonly sql?: undefined} | (AcquisitionStorage & {readonly storage?: undefined})} AcquisitionHost */
 /** provenance R4: a capture's home. @typedef {{readonly bundleId: string}} CaptureHome */
@@ -688,7 +689,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * }} RangeStore
  */
 /** R113: the bytes of a range, or why they could not be read. @typedef {Uint8Array | {ok: false, reason: string}} RangeAnswer */
-/** @import { EvidenceStore, Refusal, SqlValue } from '../record-core/index.mjs' */
+/** @import { EvidenceStore, Refusal, SqlValue, SqlHandle as RecordSqlHandle } from '../record-core/index.mjs' */
 /** @import { AdmitAnswer, ReportAnswer, GovernedFetchOptions, AdmitAsk, ReportAsk } from '../host-governor/index.mjs' */
 /** @import { ArchiveListing, ArchiveRow, CutResult, Chunks } from '../ooxml.mjs' */
 /** @import { RecordCore, EvidenceBytes } from '../record-core/index.mjs' */

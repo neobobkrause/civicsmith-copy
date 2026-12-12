@@ -18,7 +18,8 @@ const { owedFetchAnswer, owedRunAnswer } = await import("../acquisition/fixtures
 import { captureOf } from "../../../src/capture/index.mjs";
 import { pendingOf, PENDING_KINDS } from "../../../src/store-assembly/pending.mjs";
 /** @import { DatabaseSync } from "node:sqlite" */
-/** @import { AssemblyHost } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { JobWorkers } from "../../../src/store-assembly/pending.mjs" */
 /** @import { AlarmedStore } from "./alarmed-store.mjs" */
 /** @import { AcquireOpts, CaptureStore } from "../../../src/acquisition/index.mjs" */
 /** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
@@ -51,7 +52,17 @@ const isOweHook = (v) => typeof v === "function";
 /** What a world's `owedFetch` was handed. @typedef {{cap: CaptureStore, entry: FetchRow, o: AcquireOpts}} Fetched */
 /** The test's scripts of acquisition's `owedFetch` and extraction's `readHeld`.
  *  @typedef {{readonly fetchAnswer?: ((entry: FetchRow, o: AcquireOpts) => unknown) | null,
- *    readonly readAnswer?: ((a: ReadHeldCall) => unknown) | null}} Scripts */
+ *    readonly readAnswer?: ((a: ReadHeldCall) => unknown) | null,
+ *    readonly workers?: JobWorkers | null}} Scripts
+ *  `workers`: a test's own owners by kind, handed the ledger as `pendingOf`'s `deps.workers` before the assembly asks for it (the ledger's
+ *  deps are read on its first call for a host only), with the bindings and the delivery the assembly hands it. */
+
+/** capture's `owedLater` (acquisition R100), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const owedLaterOf = (ctx) => must(captureOf(ctx).owedLater, "capture's owedLater");
+/* A malformed entry, handed on purpose past acquisition's `JobEntry` to prove the ledger's refusal of it: its kind is left unstated at that one hand-on. */
+/** @param {unknown} entry */
+const malformed = (entry) => unstated(entry);
 
 const sha = (/** @type {string} */ b) => createHash("sha256").update(b).digest("hex");
 /* R74: the rows still held as work (owed, or ended for a stated reason); a finished row stays in the job table for its readers */
@@ -66,11 +77,13 @@ const NEVER = () => { began(); return new Promise(() => {}); };
 const alarm = (x, at) => Promise.race([x.s.onAlarm(at), new Promise((r) => { began = () => r("killed"); })]);
 
 /** @param {DatabaseSync} [db] @param {Scripts} [scripts] */
-async function world(db, { fetchAnswer = null, readAnswer = null } = {}) {
+async function world(db, { fetchAnswer = null, readAnswer = null, workers = null } = {}) {
   /* the delivery the assembly is handed (control-plane's `deliverOwedRender` in the class, a later module's): the test's own */
   /** @type {OwedRender[]} */
   const delivered = [];
-  const made = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, deliver: async (a) => { delivered.push(a); return { ok: true }; } });
+  const deliver = async (/** @type {OwedRender} */ a) => { delivered.push(a); return { ok: true }; };
+  const made = await store({ db, env: { CAPTURES: unstated(bucketStandIn()) }, deliver,
+    ...(workers ? { before: (/** @type {AssemblyHost} */ ctx, /** @type {AssemblyEnv} */ env) => { pendingOf(ctx, { env, deliver: unstated(deliver), workers }); } } : {}) });
   /** @type {{fetched: Fetched[], read: ReadHeldCall[], delivered: OwedRender[]}} */
   const kept = { fetched: [], read: [], delivered };
   const x = Object.assign(made, kept);
@@ -82,21 +95,21 @@ async function world(db, { fetchAnswer = null, readAnswer = null } = {}) {
 test("R67 (G2): `fetch` is a ledger kind, keyed by its capture session, never by a digest; a malformed key is refused; the digest named beside it is kept in its detail", async () => {
   assert.ok(PENDING_KINDS.includes("fetch"));
   const x = await world();
-  const own = captureOf(x.ctx);
-  assert.deepEqual(await own.owedLater({ kind: "fetch", session: "s-large-1", sha: sha("the shell") }), { ok: true });
+  const owedLater = owedLaterOf(x.ctx);
+  assert.deepEqual(await owedLater({ kind: "fetch", session: "s-large-1", sha: sha("the shell") }), { ok: true });
   const r = must(rows(x)[0], "the row");
   assert.deepEqual([r.kind, r.sha, JSON.parse(String(r.detail))], ["fetch", "s-large-1", { sha: sha("the shell") }]);
   for (const bad of [{ kind: "fetch" }, { kind: "fetch", session: "" }, { kind: "fetch", session: "s".repeat(201) }, { kind: "fetch", sha: sha("a digest is not its key") }, { kind: "fetch", session: 7 }]) {
-    assert.deepEqual(await own.owedLater(bad), { ok: false, reason: "PENDING_MALFORMED" }, JSON.stringify(bad));
+    assert.deepEqual(await owedLater(malformed(bad)), { ok: false, reason: "PENDING_MALFORMED" }, JSON.stringify(bad));
   }
   assert.equal(rows(x).length, 1, "none of the malformed was written");
   /* control: a `reading` is still keyed by a digest, and a session is no key for it */
-  assert.deepEqual(await own.owedLater({ kind: "reading", session: "s-large-1" }), { ok: false, reason: "PENDING_MALFORMED" });
+  assert.deepEqual(await owedLater({ kind: "reading", session: "s-large-1" }), { ok: false, reason: "PENDING_MALFORMED" });
 });
 
 test("R67 (G2): the tick runs a due `fetch` row through acquisition's `owedFetch`, handing it the session, the store's name and the door's `deliver`; done ends it, a final reason ends it stated, anything else backs off", async () => {
   const x = await world(undefined, { fetchAnswer: (e) => (e.session === "s-ok" ? { kind: "done" } : e.session === "s-final" ? { kind: "final" } : { kind: "outstanding" }) });
-  for (const s of ["s-ok", "s-final", "s-slow"]) { await captureOf(x.ctx).owedLater({ kind: "fetch", session: s }); await new Promise((r) => setTimeout(r, 2)); }
+  for (const s of ["s-ok", "s-final", "s-slow"]) { await owedLaterOf(x.ctx)({ kind: "fetch", session: s }); await new Promise((r) => setTimeout(r, 2)); }
   const at = Date.now() + 1000;
   await x.s.onAlarm(at);
   assert.deepEqual(x.fetched.map((f) => f.entry), [{ kind: "fetch", session: "s-ok" }], "one heavy row for each tick: the oldest");
@@ -117,26 +130,25 @@ test("R67 (G2): the tick runs a due `fetch` row through acquisition's `owedFetch
 test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever its kind, beside the light ones; with no owner of `owedFetch` the row waits, owed", async () => {
   const x = await world(undefined, { fetchAnswer: () => ({ kind: "done" }), readAnswer: () => "read" });
   const d = sha("a reading owed");
-  await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-a" });
+  await owedLaterOf(x.ctx)({ kind: "fetch", session: "s-a" });
   await new Promise((r) => setTimeout(r, 2));
-  await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-b" });
+  await owedLaterOf(x.ctx)({ kind: "fetch", session: "s-b" });
   await new Promise((r) => setTimeout(r, 2));
   await x.call(`/pendingadd?kind=reading&sha=${d}`);
   const asked = fields((await x.s.onAlarm(Date.now() + 1000)).pendingwork);
   assert.equal(x.fetched.length + x.read.length, 1, "one heavy row in the tick");
   assert.equal(asked.asked, 1);
   /* control: a light row runs beside the one heavy row */
-  const y = await world(undefined, { fetchAnswer: () => ({ kind: "done" }) });
-  await captureOf(y.ctx).owedLater({ kind: "fetch", session: "s-a" });
-  acquisitionOf(y.ctx).owedRun = async () => owedRunAnswer({ kind: "done" });
-  await captureOf(y.ctx).owedLater({ kind: "subresources", session: "s-light" });
+  const y = await world(undefined, { fetchAnswer: () => ({ kind: "done" }), workers: { subresources: async () => owedRunAnswer({ kind: "done" }) } });
+  await owedLaterOf(y.ctx)({ kind: "fetch", session: "s-a" });
+  await owedLaterOf(y.ctx)({ kind: "subresources", session: "s-light" });
   const out = fields((await y.s.onAlarm(Date.now() + 1000)).pendingwork);
   assert.deepEqual(list(out.results).map((r) => fields(r).kind).sort(), ["fetch", "subresources"]);
   /* and with no owner: the row is owed, tried again later */
   const z = await store({ env: { CAPTURES: unstated(bucketStandIn()) } });
   const { owedFetch } = await import("../../../src/acquisition/index.mjs");
   if (typeof owedFetch !== "function") {
-    await captureOf(z.ctx).owedLater({ kind: "fetch", session: "s-none" });
+    await owedLaterOf(z.ctx)({ kind: "fetch", session: "s-none" });
     await z.s.onAlarm(Date.now() + 1000);
     const r = must(rows(z)[0], "the row");
     assert.deepEqual([r.final_why, r.last_why], [null, "NO_OWNER"]);
@@ -145,7 +157,7 @@ test("R67 (G2): a fetch is heavy: a tick runs at most one heavy row, whatever it
 
 test("R67 (G2): a fetch interrupted as an isolate stops is counted as a reading's is, and the third interruption ends it stated", async () => {
   let x = await world(undefined, { fetchAnswer: NEVER });
-  await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-big" });
+  await owedLaterOf(x.ctx)({ kind: "fetch", session: "s-big" });
   const db = x.db;
   let at = Date.now() + 1000;
   assert.equal(await alarm(x, at), "killed");
@@ -166,7 +178,7 @@ test("R67 (G2): a fetch interrupted as an isolate stops is counted as a reading'
 
 test("R67 (G2): `owedwork` answers a `fetch` row by its session key, which is no digest; a key no row holds is BAD_SHA", async () => {
   const x = await world();
-  await captureOf(x.ctx).owedLater({ kind: "fetch", session: "s-big" });
+  await owedLaterOf(x.ctx)({ kind: "fetch", session: "s-big" });
   const ask = async (/** @type {string} */ k) => fields(fields(await (await x.fetch(`/owedwork?viewer=member:ann&sha=${k}`)).json()).result);
   const said = await ask("s-big");
   assert.deepEqual(list(said.owed).map((o) => fields(o)).map((e) => [e.kind, e.state, e.sha]), [["fetch", "owed", "s-big"]]);
@@ -303,7 +315,7 @@ test("R67 (G2) seam: a 9 MiB source declared by Content-Length is parked by the 
     assert.equal(out.body.document, undefined);
     assert.equal(pulled, 0, "no body byte pulled in the request");
     const parked = pendingOf(x.ctx).list().filter((r) => r.kind === "fetch");
-    assert.deepEqual(parked.map((r) => [r.sha, r.state]), [[out.body.fetch_pending.session, "owed"]], "the assembly's ledger holds it, keyed by the session");
+    assert.deepEqual(parked.map((r) => [r.sha, r.state]), [[fields(out.body.fetch_pending).session, "owed"]], "the assembly's ledger holds it, keyed by the session");
     await x.s.onAlarm(Date.now() + 1000);
     assert.ok(pulled > 0, "the tick ran the real owedFetch: the body was pulled");
     const [r] = pendingOf(x.ctx).list().filter((q) => q.kind === "fetch");

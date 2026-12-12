@@ -61,6 +61,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 /** @import { Undetermined as CivilUndetermined, Refusal as CivilRefusal, Reason } from "../civil-time/kinds.mjs" */
 /** @import { Figure as CalcFigure } from "../calc-grammar/decimal.mjs" */
+/** @import { Data as CalcData } from "../calc-grammar/index.mjs" */
 /** @import { TableField, GrammarField, TableFault, UndeterminedCell, TooLarge, BuiltTable, TableBuilder, TextTable } from "./tables.mjs" */
 /** @import { AmountRead } from "./money-cells.mjs" */
 /** @import { AppComposed, AppRefusal, AppPlan, AppAnswer } from "./application.mjs" */
@@ -84,8 +85,8 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @typedef {{ readonly method?: Given, readonly inputs?: readonly unknown[], readonly steps: readonly unknown[], readonly output?: Given }} RecipeShape */
 /** A table calc-grammar answers streamed (its R22): its fields, and a function answering its rows as arrays of cells.
  *  @typedef {{ readonly fields: readonly { readonly name: string }[], readonly rows: () => Iterable<GivenList> }} StreamedTable */
-/** R4 (K1734): a table answered as row objects. @typedef {{ fields, rows: { [field: string]: Given }[] }} RowTable */
-/** R8: where a recompute first differs from what is stored. @typedef {{ path: string, stored, recomputed }} Difference */
+/** R4 (K1734): a table answered as row objects. @typedef {{ fields: readonly { readonly name: string }[], rows: { [field: string]: Given }[] }} RowTable */
+/** R8: where a recompute first differs from what is stored. @typedef {{ path: string, stored: Computed, recomputed: Computed }} Difference */
 /** R39: a drawn item's standing over its visits. @typedef {"yes" | "no" | "disagree" | "could_not_tell" | "not_visited"} Standing */
 /** R38: a `calc_visits` row (own channel). @typedef {{ draw_key: string, seq: number, project: string | null, item: string, testimony: string,
  *    finding: string, exhibits_json: string, visitor: string, observed_at: string | null, recorded_at: string }} VisitRow */
@@ -150,10 +151,10 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @typedef {{ storage: CalcStorage } & ContentHost & { storage: ProvenanceStorage }} CalcHost */
 /** The modules this one uses directly, as the constructor takes them, beside the ones `deps` names (`Upstream`).
  *  @typedef {Upstream & { storage: CalcStorage, record: RecordCore, membership: Membership, content: Content, provenance,
- *    combine?, now?: (() => string) | null, clock?: (() => number) | null, host?: CalcHost | null,
- *    registry? }} CalculationsOpts */
+ *    combine?: typeof combineProfiles, now?: (() => string) | null, clock?: (() => number) | null, host?: CalcHost | null,
+ *    registry?: Readonly<Registry> }} CalculationsOpts */
 /** What `calculationsOf` takes beside the host: each module it uses, given or made on the same host.
- *  @typedef {Upstream & { storage?: CalcStorage, record?, membership?: Membership, content?: Content, provenance?: ProvenanceService,
+ *  @typedef {Upstream & { storage?: CalcStorage, record?: RecordCore, membership?: Membership, content?: Content, provenance?: ProvenanceService,
  *    combine?: typeof combineProfiles, now?: (() => string) | null, clock?: (() => number) | null, registry?: Readonly<Registry> }} CalculationsDeps */
 /** A registered listener (R11, R14, R23): its module, and the function told. @template A @template [R=unknown] @typedef {{ module: string, fn: (notice: A) => R }} Listener */
 /** R11: what a listener to changed inputs is told. @typedef {{ calcId: string, input: Given, cause: string }} InputNotice */
@@ -228,7 +229,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  table the viewer may not see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, sha: string, page?: undefined } | (TableAnswer & { ok: true, found: true,
  *    table: { sha: string, fields: readonly TableField[], rows: { [column: string]: string | undefined }[] | null, grade_facts: TableGradeFacts },
- *    page })} ReadTableAnswer */
+ *    page: { after: number, limit: number, rows: string[][], truncated: boolean } | { rows: null, why: string } })} ReadTableAnswer */
 /** R3: what `tablesAt` takes. @typedef {{ key?: Given, at?: Given, viewer?: Given }} TablesAtArgs */
 /** R3: a vintage under the key, as `tablesAt` lists it. @typedef {{ sha: string, valid: Validity, superseded_by: string | null, at: string, why?: string | Reason }} ListedVintage */
 /** R3: what `tablesAt` answers: the one vintage valid at the date, or undetermined with why; never the latest by default.
@@ -279,8 +280,8 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R35: whether the standard binds the body measured on a day. @typedef {{ state: string, why: Given, rests_on?: Given, body: string }} BindsAt */
 /** calc-grammar's `evaluate` options as this module states them: the id-space normaliser for a join (R15) and the view.
  *  @typedef {{ resolveId: (space: string, v: unknown) => string | null, view?: View }} EvalOpts */
-/** A value calc-grammar computed (a figure, a ratio, a comparison, a table, undetermined), its cells read as calc-grammar's
- *  `Data`: kinds its interface files do not name (`recipe.mjs`, `tables.mjs`), so read here as unknown. @typedef {unknown} Computed */
+/** A value calc-grammar computed (a figure, a ratio, a comparison, a table, undetermined), read as calc-grammar's `Data`, member
+ *  by member where it is read. @typedef {CalcData} Computed */
 /** R4–R7, R12, R40: a calculation's results, as `create` stores them and `read` answers them: the output and each step's, the rows set
  *  apart and why, and what its kind adds (a unit, a ranking, periods, an interval, an application's answer).
  *  @typedef {{ output, steps: { [step: string]: Computed }, undetermined_rows: number, counted_apart,
@@ -312,10 +313,10 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R8: a recompute under the machine's view: agreeing or not, its results, and where it differs; or refused, with why.
  *  @typedef {{ agrees: false, results: null, refused: { reason: string, detail: string }, differing: Differing, result_key?: undefined }
  *    | { agrees: boolean, results: Results, result_key: string, differing: Difference | null, refused?: undefined }} RecomputeRow */
-/** R8: what `recompute` and `accept` take. @typedef {{ calcId?, by?: Given }} CalcIdArgs */
+/** R8: what `recompute` and `accept` take. @typedef {{ calcId?: Given, by?: Given }} CalcIdArgs */
 /** R8: what `recompute` answers. @typedef {Refused | { ok: true, calc_id: string, agrees: boolean, results: Results | null, differing?: Differing,
  *    refused?: { reason: string, detail: string }, recomputed_at: string }} RecomputeAnswer */
-/** R8: what `accept` answers: accepted (or already), or refused CALC_RECOMPUTE_DIFFERS naming where. @typedef {(Refused & { differing? })
+/** R8: what `accept` answers: accepted (or already), or refused CALC_RECOMPUTE_DIFFERS naming where. @typedef {(Refused & { differing?: Differing })
  *    | { ok: true, already: true, calc_id: string, accepted_by: string | null, accepted_at: string | null }
  *    | { ok: true, already?: undefined, calc_id: string, accepted_by: string, accepted_at: string, recompute_status: "agrees" }} AcceptAnswer */
 /** A value a caller handed in, present (a member left out defaults to null). @typedef {string | number | boolean | null | GivenList | GivenRecord} Present */
@@ -327,7 +328,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    engine: string | null, engine_measured: boolean | null, derivation_step?: string }} InputGrade */
 /** R9 (K1447 (ii)): a calculation's grade facts: each input's, the capture axis (the weakest input's), and its method, disclosed and never graded.
  *  @typedef {{ inputs: InputGrade[], capture: GradeWhy, method: GradeFacts_method }} GradeFacts */
-/** R8–R10: what `read` takes, and `gradeFactsOf` and `calcStatusOf`. @typedef {{ calcId?, viewer?: Given }} ReadArgs */
+/** R8–R10: what `read` takes, and `gradeFactsOf` and `calcStatusOf`. @typedef {{ calcId?: Given, viewer?: Given }} ReadArgs */
 /** R9: an input as `read` answers it, with the sha256 of its canonical bytes (null where none was recorded): a table; a figure (cited, or
  *  typed: `as_read`) with the figure bound; another kind, by its name (`money`, `calculation`, `set` or `draw`) holding its reference; the threshold.
  *  @typedef {{ name: Given, kind: "table", sha: Given } | { name: Given, kind: "figure", figure: BoundValue | null, content_id?: Given, as_read?: Given, sha: Given }
@@ -339,7 +340,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *  calculation the viewer may not wholly see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, calc_id: string } | { ok: true, found: true,
  *    calculation: { calc_id: string, question: string, period: Period, recipe: RecipeShape, method_version: string, result_key: string,
- *      inputs, results: { [step: string]: Computed } },
+ *      inputs: ReadInput[], results: { [step: string]: Computed } },
  *    calc_id: string, project: string | null, question: string, terms: GivenRecord | null, period: Period, kind: string, inputs: readonly GivenRecord[],
  *    threshold: ThresholdHeld | null, evidences: readonly EvidenceRef[] | null, result_key: string, results: Results, computed_at: string, method_version: string,
  *    method_note: string | null, recompute_status: string, recompute: RecomputeHeld | null, accepted_by: string | null, accepted_at: string | null,
@@ -377,7 +378,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R14 (G55): an ingest started in the background. @typedef {{ ok: true, ingest: string, binding: string, state: "ingesting", complete: false,
  *    rows_total: number, rows_done: 0, written_count: 0, not_written_count: 0, by: string, asked_by: string, says: string }} IngestStarted */
 /** R14: what `ingestMoney` answers: the rows written and not, the ingest started in the background, or a refusal.
- *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, state?: undefined, written: WrittenRow[], not_written, by: string,
+ *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, state?: undefined, written: WrittenRow[], not_written: NotWritten[], by: string,
  *    asked_by: string }} IngestMoneyAnswer */
 /** R14 (G55): one slice of a background ingest, done. @typedef {{ ok: true, judged: number, written: number, state: string }} IngestSlice */
 /** R14 (G55): what `ingestTick` answers. @typedef {{ ok: true, ran: false } | { ok: true, ran: true, ingest: string, state: "stopped" }
@@ -399,7 +400,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R14 (G55): what `ingestNotices` answers. @typedef {{ ok: true, items: IngestNotice14[], next: number | null }} IngestNoticesAnswer */
 /** R18: what `draw` takes. @typedef {{ set?: Given, n?: Given, seed?: Given, question?: Given, by?: Given, project?: Given }} DrawArgs */
 /** R18: a recorded draw, as it is answered. @typedef {{ ok: true, draw: string, set: string, set_kind: string, seed: string, n: number, frame_size: number,
- *    frame_hash: string, method: string, sample, question: string | null, drawn_by: string, drawn_at: string, says: string }} DrawAnswer */
+ *    frame_hash: string, method: string, sample: string[] | null, question: string | null, drawn_by: string, drawn_at: string, says: string }} DrawAnswer */
 /** R18: what `draw` answers: the draw recorded (or already held), or a refusal. @typedef {Refused | (DrawAnswer & { already?: true })} DrawActAnswer */
 /** R18: a draw drawn again from its set, seed and method. @typedef {{ reproduced: boolean, sample: string[] | null }} Reproduced */
 /** R18: what `reproduceDraw` and `spotCheck` take. @typedef {{ draw?: Given, viewer?: Given }} DrawReadArgs */
@@ -526,11 +527,12 @@ const GRADES = Object.freeze(["A", "B", "C", "D"]);
 const TESTIMONY = "D";
 const SHA = /^[0-9a-f]{64}$/;
 const BARE_HANDLE = /^[A-Za-z0-9._-]{1,128}$/;   /* a member id spelled bare, as `testify` stamps an author (K5131) */
-const CALC_RE = idPattern("CALC");
-const MONEY_RE = idPattern("MNY");
-/* An entity id's pattern: record-grammar answers it or null, and states no reader that answers it alone, so it is left unstated here. */
-let ENTITY_RE;
-ENTITY_RE = idPattern("ENT");
+/** An id prefix's pattern from record-grammar, which answers null only for a prefix it does not hold; these three it holds.
+ *  @param {string} prefix @returns {RegExp} */
+const idPatternOf = (prefix) => { const re = idPattern(prefix); if (!re) throw new TypeError(`record-grammar holds no id pattern for ${prefix}`); return re; };
+const CALC_RE = idPatternOf("CALC");
+const MONEY_RE = idPatternOf("MNY");
+const ENTITY_RE = idPatternOf("ENT");
 const READ_LIMIT_MAX = 1000;
 const BUILT_IN_KINDS = Object.freeze(["count", "total", "share", "ratio", "difference"]);   /* R4 (K5131): kinds that compose a default recipe */
 const TABLE_CACHE_CHARS = 24 * 1024 * 1024;   /* the held tables' text kept at hand, at most (R1: one 20 MiB table fits) */
@@ -806,10 +808,10 @@ function visitRecipe(name) {
 }
 
 /* R1, R45: where a typed cell sits: its row and column (1-based), from its address (`source.cell`, or `source`), else its own `row` and `col`. */
-/** @param {unknown} c @returns {{ r, col }} */
+/** @param {unknown} c @returns {{ r: number, col: number }} */
 function cellPosition(c) {
   const m = /^([A-Z]+)(\d+)$/.exec(String((plain(c) ? (plain(c.source) ? c.source.cell : c.source) : null) ?? "").replace(/\$/g, "").toUpperCase());
-  return { r: m ? Number(m[2]) : (plain(c) ? c.row ?? 0 : 0), col: m ? [...String(m[1])].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) : (plain(c) ? c.col ?? 0 : 0) };
+  return { r: m ? Number(m[2]) : (plain(c) ? Number(c.row ?? 0) : 0), col: m ? [...String(m[1])].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) : (plain(c) ? Number(c.col ?? 0) : 0) };
 }
 
 /* R45: the box a range or cell extent names, `{r0, r1, c0, c1}` (1-based, inclusive, corners in either order), or null when it names none. */
@@ -1080,7 +1082,7 @@ export class Calculations {
    * ===================================================================== */
 
   /* R44: whether a capture is a CSV file, as its provenance profile or its reading records (content's container format). */
-  /** @param captureSha @returns {boolean} */
+  /** @param {string} captureSha @returns {boolean} */
   #isCsv(captureSha) {
     try {
       const c = this.content.contentContextFor(captureSha);
@@ -1193,7 +1195,7 @@ export class Calculations {
        over twice the table's bytes bound is refused with its size and the bound, its body never read */
     /** @param {unknown} size @returns {{ text: null, tooLarge: TooLarge } | null} */
     const over = (size) => (typeof size === "number" && Number.isFinite(size) && size > TABLE_MAX_BYTES * 2 ? { text: null, tooLarge: { bound: "bytes", max: TABLE_MAX_BYTES, got: size } } : null);
-    try { const h = typeof ev.head === "function" ? await ev.head(captureSha) : null; const o = over(h && h.size); if (o) { log({ phase: "end", outcome: "too_large", bytes: h.size }); return o; } } catch { /* the head is asked again below when the read finds nothing */ }
+    try { const h = typeof ev.head === "function" ? await ev.head(captureSha) : null; const o = over(h && h.size); if (o && h) { log({ phase: "end", outcome: "too_large", bytes: h.size }); return o; } } catch { /* the head is asked again below when the read finds nothing */ }
     /** @type {(EvidenceObject & { size?, httpMetadata?, text? }) | null} */
     let obj = null;
     try { obj = await ev.get(captureSha); }
@@ -2101,12 +2103,13 @@ export class Calculations {
     }
     const e = evaluateRecipe(rc, bound, opts);
     /* R4 (K1734): a table result answered streamed is stored and answered as the same table of row objects */
-    if (!("refused" in e)) e.result = rowObjects(e.result);
     if ("refused" in e) return no(e.refused, `calc-grammar refused the recipe: ${e.why}${"step" in e && e.step ? ` (step ${e.step})` : ""}. Nothing was written.`, { step: "step" in e ? e.step ?? null : null, ...("errors" in e && e.errors ? { errors: e.errors } : {}) });
+    /** @type {Computed} R4 (K1734): the result, a streamed table as row objects */
+    const result = rowObjects(e.result);
     const counted = e.trace.filter((t) => t.undetermined.length).map((t) => ({ step: t.step, op: t.op, rows: t.undetermined.length, set_aside: t.undetermined.slice(0, 50) }));
-    const steps = Object.fromEntries(e.trace.map((t) => [t.step, t.step === rc.output ? e.result : t.output]));
+    const steps = Object.fromEntries(e.trace.map((t) => [t.step, t.step === rc.output ? result : t.output]));
     /** @type {Results} */
-    const results = { output: e.result, steps, undetermined_rows: e.undetermined_rows, counted_apart: counted,
+    const results = { output: result, steps, undetermined_rows: e.undetermined_rows, counted_apart: counted,
       ...(b.apart.withdrawn.length && { withdrawn_apart: b.apart.withdrawn }),
       ...(b.apart.out_of_view.length && { out_of_view: b.apart.out_of_view }),
       ...(interfund.length && { interfund }),
@@ -2114,7 +2117,7 @@ export class Calculations {
         ? word("calculations.says.values_counted_counted")
         : word("calculations.says.value_counted") };
     /** @type {Computed} */
-    const output = e.result;
+    const output = result;
     if (plain(output) && output.relation !== undefined) results.label = "computed fact";
     if (plan && plan.unit) results.unit = plan.unit;
     if (plan && plan.ranking) results.ranking = { ...plan.ranking, could_not_count: e.undetermined_rows };
@@ -2135,7 +2138,7 @@ export class Calculations {
       /** @param {unknown} f @returns {number | null} */
       const whole = (f) => (plain(f) && f.precision === "exact" && f.sign === "+" && /^\d+$/.test(String(f.value || "")) ? Number(f.value) : null);
       /** @type {Computed} */
-      const share = e.result;
+      const share = result;
       const judged = plain(share) ? whole(share.denominator) : null, yes = plain(share) ? whole(share.numerator) : null;
       if (!judged || yes === null)
         return no("NOTHING_JUDGED", "no drawn item is judged yet: no item's visits find yes or no, so there is nothing to estimate from. Nothing was written.", { counted_apart: { could_not_tell: at("could_not_tell"), disagree: at("disagree"), not_visited: at("not_visited") } });
@@ -2157,7 +2160,7 @@ export class Calculations {
       /* `#kindPlan` refused an estimate without a draw input, and a draw input is described with its draw */
       const dr = /** @type {DrawFacts} */ (/** @type {DescribedInput} */ (b.inputs.find((d) => d.kind === "draw")).draw);
       /** @type {Computed} */
-      const succ = e.result;
+      const succ = result;
       const x = plain(succ) && succ.precision === "exact" && succ.sign === "+" && /^\d+$/.test(String(succ.value || "")) ? Number(succ.value) : null;
       const confidence = terms && terms.confidence !== undefined ? String(terms.confidence) : "0.95";
       const iv = x === null ? { refused: "INTERVAL_INVALID", why: word("calculations.why.recipe_answer_whole") }
@@ -2169,7 +2172,7 @@ export class Calculations {
     if (plan && plan.application) {
       const a = plan.application;
       /** @param {Given} n @returns {Computed} */
-      const at = (n) => rowObjects(n === rc.output ? e.result : (e.trace.find((x) => x.step === n) || { output: null }).output ?? null);
+      const at = (n) => rowObjects(n === rc.output ? result : (e.trace.find((x) => x.step === n) || { output: null }).output ?? null);
       const population = b.inputs.filter((d) => d.kind === "table" || d.kind === "calculation").map((d) => (plain(d.source) && d.source.kind === "uses"
         ? { input: d.name, table: d.ref, filter: d.source.filter, frozen_by: d.source.frozen_by, frozen_at: d.source.frozen_at, says: word("calculations.says.held_uses_member") }
         : { input: d.name, [d.kind]: d.ref }));
@@ -2227,7 +2230,9 @@ export class Calculations {
     let calcId = null;
     const out = this.record.transact(/** @returns {Done | MintExhausted} */ () => {
       const id = this.record.allocId("CALC", year);
-      if (!id || !id.id || typeof id.id !== "string") return id && "ok" in id && id.ok === false ? /** @type {MintExhausted} */ (id) : no("MINT_FAILED", "no calculation id could be drawn. Nothing was written.");   /* an id drawn is text */
+      if (!id) return no("MINT_FAILED", "no calculation id could be drawn. Nothing was written.");
+      if ("ok" in id) return id.ok === false ? id : no("MINT_FAILED", "no calculation id could be drawn. Nothing was written.");   /* record-core's MintExhausted */
+      if (!id.id || typeof id.id !== "string") return no("MINT_FAILED", "no calculation id could be drawn. Nothing was written.");   /* an id drawn is text */
       calcId = id.id;
       /* R52: a held selection's ids, frozen with the calculation that counts them */
       for (const f of sel.pending.values())
@@ -2538,7 +2543,8 @@ export class Calculations {
    * ===================================================================== */
 
   /** R11: `onInputChanged(module, fn)`, one registration per module (membership's `listenerRefusal`). */
-  /** @param {string} module @param fn @returns {ListenerAnswer} */
+  /** @param {string} module @param {(notice: InputNotice) => unknown} fn told `{calcId, input, cause}` once per calculation made stale
+   *  @returns {ListenerAnswer} */
   onInputChanged(module, fn) {
     const r = listenerRefusal(this.#inputListeners, module, fn);
     if (r) return r;

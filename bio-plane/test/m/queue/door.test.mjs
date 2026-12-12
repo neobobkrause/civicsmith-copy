@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { QUEUE_DOOR_OPS, queueOp, queueFeedOp } from "../../../src/queue/door.mjs";
 import { decorate } from "../../../src/affordances.mjs";
 /** @import { DoorStamps, DoorStore, DoorBody, DoorEnvelope } from "../../../src/queue/door.mjs" */
-/** @import { FeedList, QueueItem } from "../../../src/queue/index.mjs" */
+/** @import { FeedList, DecoratedFeedList, QueueItem, DecoratedItem, QueueOption } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { JsonRecord } from "../../../src/record-core/index.mjs" */
 
@@ -29,7 +29,7 @@ function writtenOf(r) {
 /**
  * The feed the door wrote into its body, failing loudly where the body holds no list of items.
  * @param {DoorBody} body
- * @returns {JsonRecord | FeedList | QueueRefusal}
+ * @returns {JsonRecord | FeedList | DecoratedFeedList | QueueRefusal}
  */
 function feedIn(body) {
   const r = body.result;
@@ -38,8 +38,8 @@ function feedIn(body) {
 }
 /**
  * A feed's first item, failing loudly where it has none.
- * @param {JsonRecord | FeedList | QueueRefusal} feed
- * @returns {JsonRecord | QueueItem}
+ * @param {JsonRecord | FeedList | DecoratedFeedList | QueueRefusal} feed
+ * @returns {JsonRecord | QueueItem | DecoratedItem}
  */
 function firstItemOf(feed) {
   const items = feed.items;
@@ -55,9 +55,9 @@ const GATE = { needs: (/** @type {string} */ op) => (op === "linkproject" ? "con
 function door(answers) {
   /** @type {URL[]} */
   const asked = [];
-  /** @type {DoorStore} */
+  /** @type {DoorStore<string>} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return new URL(u).pathname.slice(1); } };
-  /** @type {DoorStamps<Reply>} */
+  /** @type {DoorStamps<Reply, string>} */
   const helpers = {
     json: (body, status) => ({ body, status }),
     doAnswer: async (route) => answers[route] ?? { answered: false, correlation: `c-${route}` },
@@ -68,9 +68,10 @@ function door(answers) {
   return { asked, store, helpers };
 }
 
+/** The one item's options, as the store derives them (R12). @type {QueueOption[]} */
+const OPTIONS = [{ id: "linkproject", label: "Link", weight: "single" }];
 const FEED = { ok: true, member: "alice", limit: 200, item_count: 1, truncated: false,
-  items: [{ id: "T-1", class: "OBLIGATION", kind: "authority-undetermined",
-            options: [{ id: "linkproject", label: "Link", weight: "single" }] }] };
+  items: [{ id: "T-1", class: "OBLIGATION", kind: "authority-undetermined", options: OPTIONS }] };
 
 test("R6, R37, R53: the store is asked for the feed with the control plane's member and viewer, and only limit from the caller: a request's now is not passed on", async () => {
   const d = door({ queue: { answered: true, result: FEED } });

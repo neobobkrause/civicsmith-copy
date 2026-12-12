@@ -162,8 +162,13 @@ test("R4 R20 resolveCourtCitation answers verified only when a held capture the 
   const before = w.snapshot();
   const v = await w.law.resolveCourtCitation({ citation: "5 Cal. 4th 100", viewer: V("carol") });
   const row = w.content.contentRow(opinion);
-  assert.deepEqual([v.ok, v.state, v.verified, v.citation, v.held.map((h) => [h.standard, h.content_id, h.capture_sha, h.bundle_id, h.extent.kind])],
-                   [true, "verified", true, { volume: 5, reporter: "Cal.", page: 100 }, [[std, opinion, row.capture_sha, row.bundle_id, "pdf-page"]]]);
+  assert.ok(row, "the opinion's passage is held");
+  assert.equal(typeof row.extent === "object" && row.extent !== null && "page" in row.extent ? row.extent.page : undefined, 0,
+               "content holds the passage's extent beyond its kind");
+  assert.deepEqual([v.ok, v.state, v.verified, v.citation, v.held.map((h) => [h.standard, h.content_id, h.capture_sha, h.bundle_id, h.extent])],
+                   [true, "verified", true, { volume: 5, reporter: "Cal.", page: 100 },
+                    [[std, opinion, row.capture_sha, row.bundle_id, Object.assign({ kind: "pdf-page" }, row.extent)]]],
+                   "the extent whole, as content holds it, beside its kind");
   assert.ok(Number.isInteger(v.held[0].at.start) && v.held[0].at.end > v.held[0].at.start, "the extent of the citation in the passage");
   assert.equal(v.lookup, null, "no lookup asked");
   assert.equal((await w.law.resolveCourtCitation({ citation: { volume: 5, reporter: "Cal.", page: 100 }, viewer: V("carol") })).state, "verified",

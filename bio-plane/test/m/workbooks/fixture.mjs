@@ -395,7 +395,7 @@ export function world({ recompute = undefined, now = NOW } = {}) {
     async calc(fields) {
       const r = await calculations.create({ question: "What is left of the budget?", period: { from: "2024-07-01", to: "2025-06-30" },
                                             project: w.P, by: V("bob"), ...fields });
-      if (!r.ok) throw new Error(`fixture calculation refused: ${JSON.stringify(r).slice(0, 400)}`);
+      if (!r.ok || typeof r.calc_id !== "string") throw new Error(`fixture calculation refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r.calc_id;
     },
   });

@@ -8,6 +8,7 @@ import { consequencesOwns, CONSEQUENCES_TABLES, CONSEQUENCES_CHECKS, AFFECTED_KI
 /** @import { World, WorldOpts } from "./fixture.mjs" */
 /** @import { Given, GivenRecord } from "../../../src/consequences/index.mjs" */
 /** @import { ConsequencesCode } from "../../../src/consequences/checks.mjs" */
+/** @import { NoSuchDetermination, DeterminationSuperseded } from "../../../src/conformance/index.mjs" */
 /** @import { InlineFile, BlobFile, Refusal as RecordRefusal } from "../../../src/record-core/index.mjs" */
 /** The part each test records or varies: a fund's cut, assessed by alice.
  *  @typedef {{ determination: string, standard: string, affected: { kind: string, description: string },
@@ -72,6 +73,7 @@ test("R1 (D54): a valid part lands; each refusal holds in the requirement's orde
   /* Negative control: P set discoverable, carol sees it whole, and R1's order below holds for her. */
   w.discoverable();
   /* The determination's two conditions are conformance's (its R19, R20): answered through its helpers, exactly. */
+  /** @type {[GivenRecord, NoSuchDetermination | DeterminationSuperseded][]} */
   const theirs = [
     [{ determination: "CONF-2026-0099-none", standard: "STD-x", author: V("bob"), ...bad },
      noSuchDetermination("CONF-2026-0099-none")],
@@ -260,7 +262,9 @@ test("R13 (D54): parts, revisions and addressed records are append-only, declare
   assert.equal(CONSEQUENCES_TABLES.every((t) => consequencesOwns(t)), true);
   assert.equal(refusedByRecord(w.record.declarePurge("other", ["consequence_parts"])).reason, "TABLE_DECLARED");
   const p = w.record.purge({ bundleId: rev.id });
-  assert.equal(p.ok !== false, true);
+  /* record-core's purge answers `{ok: true, scope, removed}`, `scope` the bundle purged. */
+  assert.equal(p.ok, true);
+  assert.equal(p.scope, rev.id);
   assert.equal(w.rows(`SELECT 1 FROM consequence_parts WHERE bundle_id=?`, rev.id).length, 0);
   assert.equal(w.rows(`SELECT 1 FROM consequence_addressed WHERE part_id=?`, rev.id).length, 0);
   assert.equal(w.rows(`SELECT 1 FROM consequence_parts WHERE bundle_id=?`, r.id).length, 1);

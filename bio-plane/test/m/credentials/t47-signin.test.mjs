@@ -158,6 +158,7 @@ test("R65 R71 an ask's grant is not admitted while its session is locked, and ag
   const { w, token } = await signedIn("own");
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann", by: "ann" });
   const g = await at(T0, () => w.c.aiGrantMint({ member: "ann", by: "ann", session: token }));
+  assert.ok("token" in g);
   const late = T0 + SESSION_LIMITS.ownLock + S;
   w.sql.exec(`UPDATE ai_grants SET expires=?`, late + 3600 * S);
   assert.equal(reasonOf(await at(late, () => w.c.aiGrantHeld({ token: g.token }))), "GRANT_NOT_HELD");

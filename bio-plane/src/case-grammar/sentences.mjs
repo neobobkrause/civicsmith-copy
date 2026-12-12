@@ -1,39 +1,8 @@
+/** @import { Sentences } from "./index.mjs" */
 /* R14, R9: the sentences of a case document's rendering that the module's own tests name, held once. They are signed,
    format-pinned text (K1333, K4024): never read from the word table, and a change is a new format. The renderers read
    them from here so a test compares the rendering with the same value instead of copying the text. */
 const NO_LEVEL_TAIL = "This edition cannot be signed until its author chooses one, or the finding resting on it leaves the case.";
-/**
- * R14, R9: the sentences, by name. A function's arguments are printed as they are handed.
- * @typedef {Object} Sentences
- * @property {string} noMaterials
- * @property {string} notSearched
- * @property {string} noMethod
- * @property {(finding: unknown) => string} noGradingFacts
- * @property {(finding: unknown) => string} alreadyShown
- * @property {string} chainStops
- * @property {string} noAcceptance
- * @property {string} includedWhole
- * @property {string} reliesOn
- * @property {string} onlySupporting
- * @property {(sha: unknown) => string} textFingerprint
- * @property {string} recreating
- * @property {string} noCalculation
- * @property {string} noOutcome
- * @property {string} noAccount
- * @property {string} noReviewComment
- * @property {string} leftOutUnstated
- * @property {(n: unknown) => string} leftOut "1 reviewer's comment was", any other count "s were"
- * @property {string} noApprovalRule
- * @property {string} noApproval
- * @property {string} laneEmpty
- * @property {string} standingUnread
- * @property {string} noBar
- * @property {string} caseOwner
- * @property {(observation: unknown, why: unknown) => string} noLevel
- * @property {(text: unknown) => string} publisherDisclosure
- * @property {string} noLevelTail
- * @property {string} whoElse
- */
 /** @type {Readonly<Sentences>} */
 export const SENTENCES = Object.freeze({
   noMaterials: "This case document lists no materials.",

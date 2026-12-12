@@ -256,7 +256,7 @@ test("R19 a relation, link or treatment is answered by addressesOf, stillStandin
   assert.equal(link.ok, true, JSON.stringify(link).slice(0, 200));
   const treat = w.law.courtTreat({ decision: court.id, treatment: "reversed", by_decision: later.id, citation: later.t, reason: REASON, author: V("alice"), viewer: V("alice") });
   assert.equal(treat.ok, true);
-  assert.equal(w.content.contentRow(policy.t).bundle_id.startsWith("INFO-"), true, "the passage carol may read");
+  assert.match(String(w.content.contentRow(policy.t)?.bundle_id), /^INFO-/, "the passage carol may read");
   assert.equal(w.reads.readable(policy.id, V("carol")), false, "the policy carol may not");
   /* carol: as if absent */
   const ofStatute = w.law.lawRelationsOf({ standard: statute.id, viewer: V("carol") });

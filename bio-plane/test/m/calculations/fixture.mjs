@@ -47,7 +47,7 @@ const unstated = (v) => v;
  *    transactionSync<T>(fn: () => T): T }} StandIn */
 /** An object the bucket holds, read whole or as text. @typedef {{ text: () => Promise<string>, arrayBuffer: () => Promise<ArrayBuffer> }} HeldObject */
 /** An evidence bucket in memory: the bytes under each key (`m`), and R2's reads and writes.
- *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string } | null>, get(k: string, opts?: unknown): Promise<HeldObject | null>,
+ *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string, size: number | undefined } | null>, get(k: string, opts?: unknown): Promise<HeldObject | null>,
  *    put(k: string, bytes: EvidenceBytes): Promise<{ key: string }> }} MemoryBucket */
 /** progressions' feed as the test holds it: the open instances, each a record as progressions R38 answers it. @typedef {{ instances: GivenRecord[] }} Feed */
 /** progressions as the test provides it. @typedef {{ feed: Feed, proposalsFeed(): Feed }} ProgressionsStandIn */
@@ -156,7 +156,7 @@ export function bucket() {
   const m = new Map();
   return {
     m,
-    async head(k) { return m.has(k) ? { key: k } : null; },
+    async head(k) { return m.has(k) ? { key: k, size: undefined } : null; },   /* no size, as before: the store reads the object's own */
     async get(k) {
       const bytes = m.get(k);
       if (bytes === undefined) return null;
@@ -355,7 +355,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
   /* entities, events and standards are the real modules (merged, K1576, K1578); the rest are providers until their merges. */
   const entities = entitiesOf(host, { record, membership, provenance: prov });
   if (typeof entities.migrate === "function") entities.migrate();
-  const events = eventsOf(host, { record, membership, provenance: prov, extraction, content, entities, now: () => clock.now });
+  const events = eventsOf(host, { record, membership, provenance: prov, extraction: unstated(extraction), content, entities, now: () => clock.now });
   if (typeof events.migrate === "function") events.migrate();
   const standards = standardsOf(host, { record, membership, promotion, content, events, now: () => clock.now });
   /* money, real (K1580), reached by calculations through a port that records each write it asks for (R13, R14). */
@@ -595,7 +595,7 @@ export function seeded(opts) {
 export const saved = (word) => ({ v: 1, q: `title:${word}` });
 
 /** A recipe in calc-grammar's grammar over one table input `t`. */
-/** @param steps @param {string} output @param {readonly GivenRecord[]} [inputs]
+/** @param {readonly GivenRecord[]} steps @param {string} output @param {readonly GivenRecord[]} [inputs]
  *  @returns {{ method: string, inputs: readonly GivenRecord[], steps: readonly GivenRecord[], output: string }} */
 export const R = (steps, output, inputs = [{ name: "t", kind: "table" }]) => ({ method: "bio-calc/1", inputs, steps, output });
 

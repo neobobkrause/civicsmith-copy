@@ -51,17 +51,19 @@ test("B2 (K2480; J5 (8)): the run holder steps asks answers {enabled_by, princip
   for (const [by, run, machine] of holders) {
     const made = take(by, run, open);
     assert.equal(made.ok, true, `${by} ${run} ${JSON.stringify(made).slice(0, 200)}`);
-    assert.equal(f.steps.step({ step: made.step, viewer: "member:ann" }).enabled_by, "member:ann", `${by} ${run}`);
+    const read = f.steps.step({ step: made.step, viewer: "member:ann" });
+    assert.ok(read.ok === true, `${by} ${run}: the step is read`);
+    assert.equal(read.enabled_by, "member:ann", `${by} ${run}`);
     assert.equal(take(by, run, hidden).ok === true, machine, `${by} ${run}: a ${machine ? "machine's run acts in its class's sight" : "member's run acts in her sight"}`);
   }
   /** @type {[string | null, string | null][]} the holder asked and the run, none of them holding it */
   const notHeld = [[ORG, "R404"], [ORG, ""], [ORG, null], ["class:ai/other", "R1"], ["", "R1"], [null, "R1"],
                    [SYS("R2"), "R1"], ["class:daemon", "R1"]];
   for (const [by, run] of notHeld)
-    assert.equal(take(by, run, open).code, "STEP_NOT_YOUR_RUN", `${by} ${run}`);
+    assert.equal(codeOf(take(by, run, open)), "STEP_NOT_YOUR_RUN", `${by} ${run}`);
   await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG });
-  assert.equal(take(ORG, "R1", open).code, "STEP_NOT_YOUR_RUN", "an ended run is held by nobody");
-  assert.equal(take(SYS("R1"), "R1", open).code, "STEP_NOT_YOUR_RUN");
+  assert.equal(codeOf(take(ORG, "R1", open)), "STEP_NOT_YOUR_RUN", "an ended run is held by nobody");
+  assert.equal(codeOf(take(SYS("R1"), "R1", open)), "STEP_NOT_YOUR_RUN");
 });
 
 test("R73 (K2490): an exploring run names its system step's place and work and is refused otherwise — an unknown origin (run-rules' originAllowed, relayed), explore while investigate cannot deploy, then explore with no place and work or with a step, a step the opener cannot see, a step and a place at once — nothing written; control: it opens, then its step is created by the run's own system identity and tied to it", async () => {
@@ -100,7 +102,9 @@ test("R73 (K2490): an exploring run names its system step's place and work and i
   assert.deepEqual(made, { ...own, run: "X", by: SYS("X") });
   const s = present((await w.runs.read({ run: "X", viewer: "admin" })).session);
   assert.deepEqual([s.step, s.origin], [x.step, "explore"]);
-  assert.equal(steps.step({ step: x.step, viewer: "admin" }).doer, "system", "the step is the system's, made by steps");
+  const xs = steps.step({ step: x.step, viewer: "admin" });
+  assert.ok(xs.ok === true, "the run's step is read");
+  assert.equal(xs.doer, "system", "the step is the system's, made by steps");
   /* a member's run of an existing step she sees opens too, naming it and no origin */
   const m = await w.runs.open(OPEN({ run: "S", step: seen }));
   assert.ok(m.started, JSON.stringify(m));
@@ -175,7 +179,7 @@ test("R74 (B4 (5); J5 (8), (9), (11)): openMany, a member's batch — no member'
     "ai-use R10, asked once for the batch");
   assert.deepEqual(runs.map((x) => [x.step, x.run ?? null, x.refusal ? x.refusal.code : null]),
     [[A, `RUN-${A}-1`, null], [H, null, "AI_RUN_STEP_UNKNOWN"], [G, null, "AI_RUN_NO_CONTEXT"], [C, `RUN-${C}-1`, null]]);
-  const created = f.acts.filter(([a]) => a === "stepCreate").map(([, a]) => a);
+  const created = f.acts.flatMap((act) => (act[0] === "stepCreate" ? [act[1]] : []));
   assert.deepEqual(created.map((a) => [a.run, a.by, a.work, JSON.stringify(a.place)]),
     [[`RUN-${A}-1`, SYS(`RUN-${A}-1`), "AI run on " + A + ": Ask the clerk for the agenda", JSON.stringify({ questions: [Q] })],
      [`RUN-${C}-1`, SYS(`RUN-${C}-1`), "AI run on " + C + ": Ask the clerk for the minutes", JSON.stringify({ questions: [Q] })]]);
@@ -186,7 +190,7 @@ test("R74 (B4 (5); J5 (8), (9), (11)): openMany, a member's batch — no member'
   assert.ok("ended" in t, "the tick ended the run");
   assert.ok(t.ticked, "the tick happened");
   assert.equal(endOf(stepEndOf(t.ended)), "set_aside");
-  assert.deepEqual(f.acts.filter(([k]) => k === "stepEnd").map(([, x]) => x.step), [present(runs[0]).system_step]);
+  assert.deepEqual(f.acts.flatMap((act) => (act[0] === "stepEnd" ? [act[1].step] : [])), [present(runs[0]).system_step]);
   assert.equal(present((await w.runs.read({ run: `RUN-${C}-1`, viewer: ANN })).session).status, "running");
   /* a second batch over the same step mints the next run id */
   const again = await w.runs.openMany({ steps: [A], mode: "check", skillVersion: "bio@1", principalPlane: ANN_CRED, actor: ANN, viewer: ANN, at: T0 });

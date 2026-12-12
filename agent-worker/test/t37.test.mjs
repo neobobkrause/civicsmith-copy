@@ -44,7 +44,8 @@ import { remoteBindings } from "./remote.mjs";
 /** A Messages API request body as the stub `fetch` captured it. @typedef {{model?: string, system?: unknown, messages?: SentMessage[], tools?: SentTool[]}} ModelBody */
 /** A model request the stub recorded. @typedef {{url: string, body: ModelBody, raw: string}} ModelCall */
 /** A word the member asked drafted, as the user turn lists it. @typedef {{key: string, en: string}} AskedWord */
-/** A request the member sent the stub model, as this stub reads it. @typedef {{headers?: {[name: string]: string} | Headers, body?: unknown}} ModelInit */
+/** A request the member sent the stub model, as this stub reads it. @typedef {{headers?: SentHeaders, body?: unknown}} ModelInit */
+/** The headers `fetch` takes, as the host states them. @typedef {Headers | {[name: string]: string} | ReadonlyArray<readonly [string, string]>} SentHeaders */
 /** The stub model's fetch, as the stand-in for the global one. @typedef {(url: string | URL | Request, init?: ModelInit) => Promise<Response>} Fetch */
 /** A console method. @typedef {typeof console.log} Logger */
 /** @typedef {"log" | "info" | "warn" | "error" | "debug"} Level */

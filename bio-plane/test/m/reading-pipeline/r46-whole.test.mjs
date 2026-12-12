@@ -3,14 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generate } from "../../../test/pdfgen.mjs";
-import { fresh, hold, doc, member, evidenceStore } from "./fixture.mjs";
+import { fresh, hold, doc, member, evidenceStore, structureAnswer } from "./fixture.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 /** @import { ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { WorldEnv } from './fixture.mjs' */
 
 const locked = () => member(() => {
   const marker = { page: null, reason: "password_required", font: null, codes: "", count: 0 };
-  return { ok: true, tier: 1, text: { document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } } };
+  return structureAnswer({ document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } }, { tier: 1 });
 });
 
 /* `encryption` stays unstated (the decision "A conversion leaves unstated what a provider cannot yet take"): the control hands

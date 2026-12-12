@@ -1,6 +1,6 @@
 /* The seed for Settings › Security, Updates and The team's assistant over the world (store-request's `storeWorld`, K5054): the worlds
    these screens' tests need, made by the real acts; and the few faults a world cannot make (an answer that never comes). */
-import { storeWorld } from "./kit.mjs";
+import { instantOf, storeWorld } from "./kit.mjs";
 
 /** The sealing secret a deployment sets so that a key can be kept (ai-accounts R22; a platform binding, so a double of the environment). */
 export const SEAL = "a-long-seal-secret-for-screens-settings";
@@ -146,7 +146,7 @@ export async function scannerTeam({ state = null, cutAfterMs = 20, env = {}, sig
   const FILE_SCANNER = scanner === "bound" ? bound : scanner === "unreachable" ? { fetch: async () => { throw new Error("the scanner did not answer"); } } : undefined;
   world = await storeWorld({ now, env: { ACCOUNT_SEAL_SECRET: SEAL, ...(FILE_SCANNER ? { FILE_SCANNER } : {}), ...env } });
   if (state) await bucket.put("clamav/state.json", JSON.stringify(state(world.now())));
-  if (signatures !== null) mirrorTestSet(bucket, { published: new Date(world.now() - signatures).toISOString() });
+  if (signatures !== null) mirrorTestSet(bucket, { published: new Date(instantOf(world) - signatures).toISOString() });
   const founder = await world.signIn("founder");
   const sigs = async () => (await scannerHandle(new Request("https://file-scanner/version"), deps()).then((r) => r.json())).signatures;
   return { w: world, founder, bucket, env0, deps, sigs, bound, tick: (/** @type {number} */ ms) => world.tick(ms), pass: (/** @type {number} */ ms) => { world.env.BIO_NOW_MS = Number(world.env.BIO_NOW_MS) + ms; skew.ms += ms; }, settle: (ms = 60) => new Promise((r) => setTimeout(r, ms)) };
@@ -168,7 +168,7 @@ export async function hardTries(w, n, { country = null } = {}) {
 export async function burstTeam({ days = 16, n = 12, ...o } = {}) {
   const HOUR = 3600000, DAY = 24 * HOUR;
   const s = await scannerTeam({ ...o, now: Date.now() - 3 * HOUR });
-  const hour = Math.floor(s.w.now() / HOUR);
+  const hour = Math.floor(instantOf(s.w) / HOUR);
   for (let i = 1; i <= days; i++) s.w.sql.exec("INSERT INTO security_counts (kind, hour, country, count) VALUES ('signin', ?, '', 1)", hour - 24 * i);
   await hardTries(s.w, n);
   await s.w.tick(3 * HOUR);

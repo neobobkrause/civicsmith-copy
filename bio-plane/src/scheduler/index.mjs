@@ -93,7 +93,7 @@ import { localize } from "../setup-words/index.mjs";
 
 /** @import { RecordCore, RecordContext } from "../record-core/index.mjs" */
 /** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
-/** @import { Monitoring, MonitoringHost } from "../monitoring/index.mjs" */
+/** @import { Monitoring } from "../monitoring/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Progressions, ProgressionsHost } from "../progressions/index.mjs" */
 /** @import { AiRuns, RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
@@ -293,12 +293,20 @@ const isDaily = (v) => typeof v === "object" && v !== null;
  *  readonly calculations?: unknown}} Producers */
 /** R9: each producer's answer to its registration, by notice. @typedef {{[notice: string]: unknown}} Registrations */
 
+/** The Durable Object's state as this module's own code reads it: the storage that holds its one alarm and the values
+ *  it keeps. It is the whole of what `schedulerOf` asks of a host beyond what the owners it builds ask, so a module
+ *  whose stated host every one of those owners already accepts states this kind with it, and hands that host to
+ *  `schedulerOf` (written with the owners' hosts again, as `SchedulerHost` is, the two together can be a kind too
+ *  large to represent). @typedef {{readonly storage: SchedulerStorage}} SchedulerOwnHost */
 /** The Durable Object's state as the scheduler and the owners it builds read it (each owner's own host), with the
- *  storage this module uses. Where an owner takes a state or its storage itself (calibration, bias, entities), the
- *  state is the one given. @typedef {RetrievalHost & MonitoringHost & ProgressionsHost & RunsHost & CaptureRequestsHost
+ *  storage this module uses (`SchedulerOwnHost`). Where an owner takes a state or its storage itself (calibration,
+ *  bias, entities), the state is the one given. monitoring's host (`MonitoringHost`) is left out: since pull request
+ *  2482 it is a kind the checker cannot represent, so the host is handed to `monitoringOf` unstated (see `schedulerOf`);
+ *  it waits on monitoring.
+ *  @typedef {RetrievalHost & ProgressionsHost & RunsHost & CaptureRequestsHost
  *  & IntentHost & ReevaluationHost & NoticesHost & LinkSweepHost & DutiesHost & MoneyChecksHost & AnswersContext
  *  & InquiryHost & FollowingHost & ScheduleHost & CarriageHost & CalcHost & RecordContext
- *  & {readonly storage: CalibrationStorage & BiasStorage & EntitiesStorage & SchedulerStorage}} SchedulerHost */
+ *  & {readonly storage: CalibrationStorage & BiasStorage & EntitiesStorage} & SchedulerOwnHost} SchedulerHost */
 /** The Worker's bindings, as the scheduler and the owners it builds read them.
  *  @typedef {RunsEnv & NoticesEnv & ProbeEnv & {readonly BIO_NOW_MS?: unknown}} SchedulerEnv */
 /** `schedulerOf`'s deps: the owners in place of the default ones (a test's), the group's time zone, a storage in place
@@ -1363,7 +1371,7 @@ export class Scheduler {
     if (promotion) out.promotion = promo.onCommitted("scheduler", async () =>
       (configured() || clockPending() || sweepPending() || (bias && bias.biasDebtDue(Date.now()) !== null) ? await arm() : null));
     if (capture) out.capture = capture.on("source-outcome", "scheduler",   /* capture R44 */
-      async (o) => (o && o.counted && o.outcome !== "success" && configured() ? await arm() : null));
+      async (o) => (o && "counted" in o && o.counted && o.outcome !== "success" && configured() ? await arm() : null));
     if (progressions) out.progressions = progressions.onThreaded("scheduler", () => arm());   /* progressions R33 */
     /* N223: each of these acts creates its consumer's work, so each arms outright; the reconcile reads the owner's
        wake (the re-probe's, the reaper's, the drain's). */
@@ -1422,6 +1430,7 @@ const DAILY_OWNER = Object.freeze([["duty-transitions", "duties"], ["interest-ch
 /** @type {WeakMap<object, Scheduler>} */
 const instances = new WeakMap();
 
+
 /** The one scheduler of a Durable Object (K61). `deps.owners` replaces the default owners (a test's); `deps.fileSafety`
  *  (R24) and `deps.questionExplorer` (R26) are handed to the instance, new or already made. question-explorer is never
  *  built here: the plane builds and migrates it, then hands it (its tables exist only once it has migrated them).
@@ -1432,9 +1441,14 @@ export function schedulerOf(ctx, env = null, deps = {}) {
   if (!s) {
     /** @type {SchedulerEnv} */
     const e = env || {};
+    /* The host as it is handed to `monitoringOf`, its kind left unstated: monitoring's `MonitoringHost` is, since pull
+       request 2482, a kind the checker cannot represent (too many arms), so `SchedulerHost` leaves it out (ARCH, "A
+       hand-on the checker cannot represent stays unstated"). It waits on monitoring. */
+    /** @type {any} */
+    const unstated = ctx;
     /* the default owners, each reached through its factory on the object (K61) */
     const owners = deps.owners || {
-      retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(ctx), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
+      retrieval: () => retrievalOf(ctx), monitoring: () => monitoringOf(unstated), connections: () => connectionsOf(ctx), progressions: () => progressionsOf(ctx, { env: e }),
       aiRuns: () => aiRunsOf(ctx, e), captureRequests: () => captureRequestsOf(ctx), calibration: () => calibrationOf(ctx),
       bias: () => biasOf(ctx), intent: () => intentOf(ctx), reevaluation: () => reevaluationOf(ctx),
       networkNotices: () => networkNoticesOf(ctx, { env: e }), linkSweep: () => linkSweepOf(ctx),

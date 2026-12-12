@@ -523,6 +523,13 @@ const objectOf = (v) => {
   if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
   return x && typeof x === "object" && !Array.isArray(x) ? /** @type {GivenObject} a caller's own value, each member read as given */ (x) : null;
 };
+/* The host handed on to docket, ratification and actions, left unstated: they take bias's (docket, ratification) and
+   duties' (actions) storage, whose rows leave out the
+   `Uint8Array` node:sqlite hands back (and workerd's `ArrayBuffer`) that this module's rows state, so the host this module
+   is reached on cannot be stated as theirs until bias and duties state their own code (ARCH: a converted user follows what its
+   providers now state; a conversion leaves unstated what a provider cannot yet take). No change at run time. */
+/** @param v */
+const unstatedHost = (v) => v;
 /* An entry's position as given (a whole number, or its digits), or NaN. */
 /** @type {(ord: unknown) => number} */
 const positionOf = (ord) => (typeof ord === "number" ? ord : /^\d+$/.test(String(ord ?? "").trim()) ? Number(String(ord).trim()) : NaN);
@@ -562,7 +569,7 @@ export class ActionHolds {
   /** @returns {*} */
   get docket() {
     if (this.#docket === undefined || this.#docket === null) {
-      try { this.#docket = docketOf(this.#hostOf()); } catch { this.#docket = false; }
+      try { this.#docket = docketOf(unstatedHost(this.#hostOf())); } catch { this.#docket = false; }
     }
     return this.#docket || null;
   }
@@ -571,7 +578,7 @@ export class ActionHolds {
   /** @returns {*} */
   get actions() {
     if (this.#actions === undefined || this.#actions === null) {
-      try { this.#actions = actionsOf(this.#hostOf()); } catch { this.#actions = false; }
+      try { this.#actions = actionsOf(unstatedHost(this.#hostOf())); } catch { this.#actions = false; }
     }
     return this.#actions || null;
   }
@@ -1373,7 +1380,7 @@ export class ActionHolds {
         return { refusal: { ok: false, reason: `BAD_${name.toUpperCase()}`, detail: localize("action-holds.index.a_field_is_at_most", "{name} is at most {max} characters and cannot contain a quote, a backslash, or a newline", { name, max: NOTE_MAX }) } };
     /* R17 (T48; N1024): the register judgment is `action-records` R16's one site. */
     if (sha) {
-      const records = actionRecordsOf(this.#host, { storage: { sql: this.sql }, record: this.record, membership: this.membership });
+      const records = actionRecordsOf(this.#hostOf(), { storage: { sql: this.sql }, record: this.record, membership: this.membership });
       const unregistered = records.unregisteredArtifact(sha);
       if (unregistered) return { refusal: unregistered };
     }
@@ -1625,7 +1632,7 @@ export function actionHoldsOf(host, deps) {
     /** @type {*} ratification's instance, left unstated until `ratification` states its own code */
     let ratification = null;
     if (d.ratification !== null && (d.ratification || d.env)) {
-      try { ratification = d.ratification || ratificationOf(host); } catch { ratification = null; }
+      try { ratification = d.ratification || ratificationOf(unstatedHost(host)); } catch { ratification = null; }
     }
     if (ratification && typeof ratification.registerHoldReader === "function")
       ratification.registerHoldReader({ holdsOn: /** @param {{readonly project?: unknown} | null} [args] */ (args) => made.holdsOn(args) });

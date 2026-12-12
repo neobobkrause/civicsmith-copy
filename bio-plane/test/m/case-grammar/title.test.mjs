@@ -7,7 +7,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha } from "./helpers.mjs";
 import { caseFileFixture } from "./casefile-fixture.mjs";
-/** @import { MaterialRead } from "../../../src/case-grammar/materials.mjs" */
+/** @import { MaterialRead } from "../../../src/case-grammar/index.mjs" */
 
 /** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };

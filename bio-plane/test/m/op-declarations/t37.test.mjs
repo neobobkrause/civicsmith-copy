@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as O from "../../../src/op-declarations/index.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { browserActs, OWED_BY_FIX_ROUND_AT_43379A1A44 } from "./browser.mjs";
 import { AI_GRANT_OPS, credentialsOps } from "../../../src/credentials/index.mjs";
 import { caseCarriageOps } from "../../../src/case-carriage/index.mjs";
@@ -285,7 +286,7 @@ test("R34 (T37; N776; DEC-182 (5); K2159): ACT_HELP_ABSENT names the reads photo
   const ground = (/** @type {string} */ op) => Object.entries(ACT_HELP_ABSENT).find(([, g]) => g.ops.includes(op))?.[0] ?? null;
   for (const op of ["photomarks", "translations", "interfacewords"]) assert.equal(ground(op), "read", op);
   assert.equal(ground("translationmark"), "unexplained");
-  const mock = readFileSync(new URL("docs/development/ux-substrate/screens/mock-acts.js", ROOT), "utf8");
+  const mock = readDesignText("screens/mock-acts.js");
   /* T43 (DEC-189 (3); K2704): the texts of the re-pointed acts are keyed by the op, `owed_` dropped; subscriptionsignin,
      still owed, keeps its `owed_` key */
   for (const op of ["obscuremark", "setpassword", "subscriptionsignin", "translationdraft", "translationadopt", "translationgrant",

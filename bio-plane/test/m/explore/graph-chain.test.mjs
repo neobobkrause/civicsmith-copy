@@ -10,9 +10,9 @@ import { DECLARED_LABEL, LOWEST_GRADE, hubBoundOf } from "../../../src/connectio
 import { word } from "../../../src/setup-words/index.mjs";
 import { membersOf, listOf } from "../../../src/explore/answer.mjs";
 import { AT, INQUIRY, ZONE, ent, evt, conn, world, byOwner, makeStore } from "./fixtures/owners.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 /** @import { Path } from '../../../src/explore/walk.mjs' */
-/** @import { Rederived, NoMatch, ChainAnswer } from '../../../src/explore/rederive.mjs' */
+/** @import { Rederived, NoMatch, ChainAnswer } from '../../../src/explore/index.mjs' */
 /** @import { NeighboursArgs } from '../../../src/connection-grammar/index.mjs' */
 /** @import { Connection } from '../../../src/connection-grammar/shape.mjs' */
 /** @import { FixtureConnection, FixtureStore, OwnerOptions } from './fixtures/owners.mjs' */

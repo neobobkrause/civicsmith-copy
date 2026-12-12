@@ -7,9 +7,9 @@ import { PLAN_WORK_CHECKS } from "../../../src/plan-work/index.mjs";
 /** @import { PlanWork, PrepArgs, PrepReadArgs, CommentArgs, CommentsArgs } from "../../../src/plan-work/index.mjs" */
 
 /** The plan's preparation items; a refusal fails the test (its items were read). @param {PlanWork} pw @param {PrepReadArgs} a */
-const prepItemsOf = (pw, a) => { const r = pw.prepItems(a); if (!("items" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+const prepItemsOf = (pw, a) => { const r = pw.prepItems(a); if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
 /** The plan's comments; a refusal fails the test (its comments were read). @param {PlanWork} pw @param {CommentsArgs} a */
-const commentsOf = (pw, a) => { const r = pw.planComments(a); if (!("comments" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+const commentsOf = (pw, a) => { const r = pw.planComments(a); if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
 /** A refusal's catalogue check, none where the answer carries none. @template {object} R @param {R} r */
 const checkOf = (r) => ("check" in r ? r.check : undefined);
 /** Whether an answer says some of it is out of the reader's view, none where it says nothing. @template {object} R @param {R} r */

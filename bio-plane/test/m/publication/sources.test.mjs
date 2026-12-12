@@ -199,7 +199,9 @@ test("R52 no published answer states a source detail except what publishableAt a
   /* afterwards: the consent withdrawn (what is published stays published), the name consented: no answer moves */
   tick(w, "2026-09-28T02:00:00Z");
   w.src.withdrawConsent({ source, entry: employer, audience: "public", by: V("olive") });
-  assert.deepEqual(w.src.publishableAt({ source, audience: "public" }).entries, [], "withdrawn from the public now");
+  const now = w.src.publishableAt({ source, audience: "public" });
+  assert.ok("entries" in now, "the source answers what may be published of it");
+  assert.deepEqual(now.entries, [], "withdrawn from the public now");
   const nameEntry = w.rows(`SELECT entry_id FROM source_entries WHERE kind='name'`)[0]?.entry_id;
   w.src.recordConsent({ source, entry: nameEntry, audience: "public", evidence: "form", by: V("olive") });
   assert.equal(published(), at, "the published answers are read from the signed bytes, never live");

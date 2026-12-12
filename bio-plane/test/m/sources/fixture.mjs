@@ -10,12 +10,38 @@
    and `files`). Every test drives `sources` at its interface. */
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { Capture } from "../../../src/capture/index.mjs";
 import { doorbellOf } from "../../../src/doorbell/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { sourcesOf } from "../../../src/sources/index.mjs";
+/** @import { CaptureRegister } from "../../../src/capture/index.mjs" */
+
+/**
+ * The answer of an act a test expects to succeed, held to its success arm: asserts `ok` is true (each requirement's
+ * answer, R1–R20, is `ok: true` on success) and hands the answer back as that arm.
+ * @template {{ok: boolean}} A
+ * @param {A} a @param {string} [why]
+ * @returns {A & {ok: true}}
+ */
+export function okOf(a, why) {
+  assert.equal(a.ok, true, why ?? `expected the act to succeed: ${JSON.stringify(a)}`);
+  return /** @type {A & {ok: true}} the arm the assertion above holds it to */ (a);
+}
+
+/**
+ * The answer of an act a test expects to be refused, held to its refusal arm: asserts `ok` is false (every refusal
+ * names its `reason` and `code`, with its row's `check` and `translation`) and hands the answer back as that arm.
+ * @template {{ok: boolean}} A
+ * @param {A} a @param {string} [why]
+ * @returns {A & {ok: false}}
+ */
+export function refusalOf(a, why) {
+  assert.equal(a.ok, false, why ?? `expected the act to be refused: ${JSON.stringify(a)}`);
+  return /** @type {A & {ok: false}} the arm the assertion above holds it to */ (a);
+}
 
 /** @type {(s: string) => string} */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -87,7 +113,9 @@ export function world({ gradeAs = null } = {}) {
   const membership = membershipOf(host, { record });
   membership.migrate();
   const receipts = [];
-  const provenance = { recordReceipt(r) { receipts.push(r); return { recorded: true, observation: receipts.length }; } };
+  /* provenance's recordReceipt as capture states it (a receipt recorded, a first look); sources never reads it */
+  /** @type {CaptureRegister} */
+  const provenance = { recordReceipt(r) { receipts.push(r); return { recorded: true, observation: "new" }; } };
   const cap = new Capture(st, { record, env: { INSTANCE_NAME: "test", VERSION: "0.0.0" }, governor: null, provenance });
   cap.migrate();
   const bell = doorbellOf(host, { capture: /** @type {any} */ (cap) });
@@ -136,7 +164,7 @@ export function world({ gradeAs = null } = {}) {
       const row = await w.knock({ secret, content });
       const pulled = await w.pull(row);
       const answer = s.sourceOf({ captureSha: row.sha256, viewer });
-      return { row, sourceId: answer.sourceId, answer, pulled };
+      return { row, sourceId: answer.ok === true ? answer.sourceId : undefined, answer, pulled };
     },
     /** A capture a member made (`acquisition` R16's document: `capture.actor` the member's stamp, or `actor_class`
      *  `daemon` with no actor), held in an information bundle whose register row is its home (provenance R1, R48) and

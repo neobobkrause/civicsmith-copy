@@ -42,17 +42,21 @@ const CAPTURES = [
 /** @param {Capture} c @param {boolean} several */
 const materialOf = (c, several) => ({ ref: REF, ...(several ? { capture: c.sha } : {}), kind: "document", sha: c.sha, bytes_text: c.bytes_text, text_sha: sha(c.text), extracted_text: c.text,
                              origin: "https://example.org/minutes", archived_copy: null, included: true, rests_under: "load_bearing", archives: [] });
-/** @param {Capture[]} captures */
-const factsOf = (captures) => ({ case: "CASE-2026-0001", edition: 1,
-  document: { text: DOC, doc_sha: sha(DOC), sig_armored: null, key_b64: KEY },
+/** The facts `PublicRead.caseFileFacts` answers for the case, unratified and with no bar or criteria recorded.
+ *  @param {Capture[]} captures */
+const factsOf = (captures) => ({ ok: /** @type {const} */ (true), case: "CASE-2026-0001", edition: 1, format: "bio-case-document/7", ratified_at: null, bar: null, criteria: null,
+  document: { text: DOC, doc_sha: sha(DOC), sig_armored: null, key_b64: KEY, attestor: null },
   findings: [], grading: {}, passages: {}, materials: captures.map((c) => materialOf(c, captures.length > 1)), obscured: [], attestations: [], calculations: [] });
 
 /** The parts of a built case file as stored ZIPs: the manifest at the root and each file at its path, once.
- *  @param {unknown} manifest @param {{path: string, content: ArrayLike<number>}[]} files */
+ *  @param {unknown} manifest @param {{path: string | null, content: ArrayLike<number>}[]} files */
 function zipOf(manifest, files) {
   const entries = [{ name: CASE_FILE_MANIFEST_PATH, bytes: utf8(canonicalJson(manifest)) }];
   const seen = new Set();
-  for (const f of files) if (!seen.has(f.path)) { seen.add(f.path); entries.push({ name: f.path, bytes: new Uint8Array(f.content) }); }
+  for (const f of files) {
+    assert.ok(f.path !== null, "every file the writer places has a path");
+    if (!seen.has(f.path)) { seen.add(f.path); entries.push({ name: f.path, bytes: new Uint8Array(f.content) }); }
+  }
   const z = serialiseContainer(entries);
   assert.equal(z.ok, true, JSON.stringify(z).slice(0, 200));
   return [z.bytes];
@@ -79,7 +83,7 @@ test("R1 R13 a /4 case file of two included captures of one ref imports, and the
   assert.equal(new Set(listed).size, listed.length, "no path is listed twice");
   assert.deepEqual(paths(w), listed, "every file the manifest lists is stored: nothing is dropped at one path");
   for (const c of CAPTURES) {
-    const own = b.manifest.files.find((f) => f.path.includes(c.sha) && f.kind === "document");
+    const own = b.manifest.files.find((f) => f.path !== null && f.path.includes(c.sha) && f.kind === "document");
     assert.ok(own, `a document file under the capture ${c.sha.slice(0, 8)}`);
     const got = w.ci.fileOf({ import: r.import, edition: 1, path: own.path });
     assert.equal(got && got.sha, own.sha256, "each capture's own bytes are read back at its own path");

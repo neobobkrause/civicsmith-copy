@@ -3,7 +3,8 @@
 import { validAt } from "../../../../src/civil-time/index.mjs";
 import { derivedId, DECLARED_LABEL, HUNCH_LABEL } from "../../../../src/connection-grammar/index.mjs";
 
-/** @import { Connection } from "../../../../src/connection-grammar/shape.mjs" */
+/** @import { Connection, Derived } from "../../../../src/connection-grammar/shape.mjs" */
+/** @import { Bound, Validity } from "../../../../src/civil-time/values.mjs" */
 /** @import { KindDecl, NeighboursArgs, NeighboursRead, Fixture } from "../../../../src/connection-grammar/index.mjs" */
 /** @typedef {Connection & {seen_by?: string[]}} Held a connection with who may see it, absent for everyone */
 /** @typedef {{undated?: boolean, groupWide?: boolean, unread?: unknown}} Mode what the sample owner declares and adds (R9, R20) */
@@ -22,38 +23,40 @@ export const KINDS = [
 const ZONE = "America/Los_Angeles";
 /**
  * A validity of day precision in the sample's zone.
- * @param {unknown} from @param {unknown} to
+ * @param {Bound} from @param {Bound} to
+ * @returns {Validity}
  */
 export const valid = (from, to) => ({ from, to, precision: "day", zone: ZONE });
 /** The validity every sample connection holds unless a test gives another: in at `AT`. */
 export const IN = valid("2025-01-01", "2027-01-01");
 
 /**
- * @param {string} id @param {string} from @param {string} to @param {unknown} [v] @param {object} [extra]
+ * @param {string} id @param {string} from @param {string} to @param {Validity} [v] @param {object} [extra]
  * @returns {Connection}
  */
 export function tie(id, from, to, v = IN, extra = {}) {
   return { id, from, to, kind: "sample_tie", owner: "sample", valid: v, evidence: [{ source: "INFO-2026-0001-a-source" }],
     grade: { assertion: "B", ends: ["A", "B"] }, derived: null, ...extra };
 }
-/** @param {string} from @param {string} to @param {unknown} [v] @returns {Connection} */
+/** @param {string} from @param {string} to @param {Validity} [v] @returns {Connection} */
 export function mention(from, to, v = IN) {
+  /** @type {Derived} */
   const d = { method: "co-mention", inputs: ["INFO-2026-0001-a-source"], as_of: "2026-02-01" };
   return { id: derivedId({ kind: "sample_mention", from, to, as_of: d.as_of, method: d.method }), from, to, kind: "sample_mention",
     owner: "sample", valid: v, evidence: [], grade: { assertion: "C", ends: ["B", "C"] }, derived: d };
 }
-/** @param {string} id @param {string} from @param {string} to @param {unknown} [v] @returns {Connection} */
+/** @param {string} id @param {string} from @param {string} to @param {Validity} [v] @returns {Connection} */
 export function said(id, from, to, v = IN) {
   return { id, from, to, kind: "sample_said", owner: "sample", valid: v, evidence: [], grade: { assertion: "D", ends: ["B", "B"] },
     derived: null, label: DECLARED_LABEL };
 }
-/** @param {string} id @param {string} from @param {string} to @param {string} [scope] @param {unknown} [v] @returns {Connection} */
+/** @param {string} id @param {string} from @param {string} to @param {string} [scope] @param {Validity} [v] @returns {Connection} */
 export function guess(id, from, to, scope = INQUIRY, v = IN) {
   return { id, from, to, kind: "sample_guess", owner: "sample", valid: v, evidence: [], grade: null, derived: null, label: HUNCH_LABEL, scope };
 }
 
 /** An undated validity: the owner states no dates (R9's `undated` declaration). */
-export const UNDATED = Object.freeze({ from: null, to: null, precision: "day", zone: ZONE });
+export const UNDATED = Object.freeze(valid(null, null));
 
 /**
  * The owner's held connections, each with who may see it (`seen_by`, absent for everyone). `undated`: every validity
@@ -124,7 +127,7 @@ export function makeNeighbours(broken, mode = {}) {
       const v = validAt({ valid: c.valid }, at);
       if (v === "out" && broken !== "out") continue;
       const item = strip(c);
-      set.push(v === "in" || broken === "unmarked" ? item : { ...item, undetermined: { why: v.why } });
+      set.push(v === "in" || broken === "unmarked" ? item : { ...item, undetermined: { why: typeof v === "string" ? undefined : v.why } });
     }
     if (broken === "label") set = set.map((c) => { if (c.kind !== "sample_said") return c; const { label: _gone, ...unlabelled } = c; return unlabelled; });
     if (broken === "derived") set = set.map((c) => (c.kind === "sample_mention" ? { ...c, id: "not-the-derived-id" } : c));

@@ -1,5 +1,5 @@
-/* bundler's release tooling (T19 BOB-5): requirement-named tests at the module's interface,
- * build/requirements/bundler.md R11–R23. R11–R15 are called as functions; R16–R23 are run as the
+/* The release tooling (T19 BOB-5): requirement-named tests at the module's interface. Each R<n> named here is release's
+ * (process/modules/release.md), the tooling's requirements since the split from bundler. R11–R15 are called as functions; R16–R23 are run as the
  * commands an operator runs, against a throwaway fixture repository (`repo.mjs`), with `fetch` stubbed
  * (`stubfetch.mjs`), a fake `wrangler`, and a throwaway release key checked by stock `ssh-keygen`.
  * Nothing here reaches a real account or writes the real repository. */
@@ -209,13 +209,8 @@ test("R15: deriveLimits returns subrequests and cpu_ms, refusing a missing or no
       /^REFUSED \[UNKNOWN_LIMIT_KEY\]: wrangler\.jsonc's limits declares memory,/);
 
     const want = { subrequests: 500 };
-    for (const s of [null, undefined, "x", {}, { limits: {} }, { limits: { subrequests: null } }]) {
-      /* Left unstated on purpose (ARCH's decision "A conversion leaves unstated what a provider cannot yet take"): waits on bundler
-         stating limitsReadBack's read-back parameter as what its code takes, any answer read back ("x" among them). */
-      /** @type {any} */
-      const readBack = s;
-      assert.equal(limitsReadBack(readBack, want).verdict, "UNDETERMINED", JSON.stringify(s));
-    }
+    for (const s of [null, undefined, "x", {}, { limits: {} }, { limits: { subrequests: null } }])
+      assert.equal(limitsReadBack(s, want).verdict, "UNDETERMINED", JSON.stringify(s));
     assert.match(limitsReadBack(null, want).why, /could not be read/);
     assert.match(limitsReadBack({}, want).why, /state no limits\.subrequests/);
     const mis = limitsReadBack({ limits: { subrequests: 50 } }, want);
@@ -1009,6 +1004,25 @@ test("R22, R46: refuses BUILD_FAILED, naming the member, when a fresh build from
       if (!existsSync(join(root, "gamma-worker/node_modules"))) addMember(root, "gamma-worker", { vendored: true });
     }
     assert.equal(assemble(root, ["--dry-run"]).status, 0, "restored, it assembles");
+  } finally { rm(root); }
+});
+
+test("R21, R22, R46: a bundle whose fresh build still imports what a one-part upload cannot resolve fails --check by name, and the release refuses STALE_OR_UNINSTALLABLE naming it, writing nothing", async () => {
+  const root = await makeRepo();
+  try {
+    writeFileSync(join(root, "alpha-worker/src/word.mjs"), 'export { word } from "https://example.com/word.mjs";\n');
+    const before = snapshot(root);
+    const check = bundles(root, ["--check"]);
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    assert.match(check.stdout, /! alpha-worker: its build still imports https:\/\/example\.com\/word\.mjs, which a one-part upload cannot resolve/);
+    assert.match(check.stdout, /2 of 3 bundle\(s\) build alike twice from this checkout, 1 do not \(alpha-worker\)/);
+    assert.deepEqual(snapshot(root), before, "--check writes nothing");
+    /* Not a dry run, so the refusal is what keeps release/ as it was: only the fresh builds in dist/ are written. */
+    const released = snapshot(join(root, "release"));
+    const r = assemble(root);
+    refused(r, "STALE_OR_UNINSTALLABLE");
+    assert.match(r.stderr, /alpha-worker: the built module still imports https:\/\/example\.com\/word\.mjs/);
+    assert.deepEqual(snapshot(join(root, "release")), released, "nothing is written into release/");
   } finally { rm(root); }
 });
 

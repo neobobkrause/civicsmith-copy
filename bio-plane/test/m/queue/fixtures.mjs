@@ -2,9 +2,10 @@
    empty and one whose feed holds one obligation, made by queue's own `queueFeed` over its test world each time the function
    runs and never stored. A user's test takes the answer from here and does not write it by hand. `fixtures.test.mjs` checks
    that each is the real answer. The member is `mai`, asked as herself (`member:mai`), the way the control plane stamps the
-   call; the count is the number `count: true` answers over the same world. */
-import { world } from "./world.mjs";
-/** @import { QueueFeedAnswer } from "../../../src/queue/index.mjs" */
+   call; the count is the number `count: true` answers over the same world. Each states the answer it is (the list, `FeedList`,
+   or the count, `FeedCount`), read through the world's `listOf` and `countOf`, which fail where `op=queue` answered another. */
+import { world, listOf, countOf } from "./world.mjs";
+/** @import { FeedList, FeedCount } from "../../../src/queue/index.mjs" */
 
 export const FIXTURE_MEMBER = "mai";
 const ASK = { member: FIXTURE_MEMBER, viewer: `member:${FIXTURE_MEMBER}` };
@@ -25,25 +26,25 @@ function oneItemWorld() {
 }
 
 /** `op=queue` for a member with an empty feed: the list answer, `items` [] and the answer's own fields.
- *  @returns {QueueFeedAnswer} */
+ *  @returns {FeedList} */
 export function emptyFeed() {
-  return emptyWorld().q.queueFeed({ ...ASK });
+  return listOf(emptyWorld().q.queueFeed({ ...ASK }));
 }
 
 /** `op=queue` for a member with one item: the list answer, `items` holding the one OBLIGATION.
- *  @returns {QueueFeedAnswer} */
+ *  @returns {FeedList} */
 export function feedWithItem() {
-  return oneItemWorld().q.queueFeed({ ...ASK });
+  return listOf(oneItemWorld().q.queueFeed({ ...ASK }));
 }
 
 /** `op=queue` with `count: true` for a member with an empty feed: the count alone.
- *  @returns {QueueFeedAnswer} */
+ *  @returns {FeedCount} */
 export function emptyCount() {
-  return emptyWorld().q.queueFeed({ ...ASK, count: true });
+  return countOf(emptyWorld().q.queueFeed({ ...ASK, count: true }));
 }
 
 /** `op=queue` with `count: true` for a member with one item: the count alone.
- *  @returns {QueueFeedAnswer} */
+ *  @returns {FeedCount} */
 export function countWithItem() {
-  return oneItemWorld().q.queueFeed({ ...ASK, count: true });
+  return countOf(oneItemWorld().q.queueFeed({ ...ASK, count: true }));
 }

@@ -173,7 +173,7 @@ export { QUEUE_MACHINE_CHECKS, TASK_ACTOR_CHECKS, QUEUE_INBOX_CHECKS, CHECK_REQU
  * @typedef {Object} InboxStepContext
  * @property {ReadonlyArray<InboxStepFile | null | undefined>} [files]
  * @property {unknown} [replay]
- * @property {{readonly replay?: unknown} | null} [pkg]
+ * @property {{readonly [member: string]: unknown} | null} [pkg] the package, read member by member (its `replay`)
  */
 /**
  * What the C-19.1 audit check reads of a bundle image (record-core R59).
@@ -367,7 +367,7 @@ export class Tasks {
   }
   get #scheduler() {
     const d = this.#deps;
-    return !("scheduler" in d) || d.scheduler === undefined ? (d.scheduler = schedulerOf(this.#host, this.#env)) : d.scheduler;
+    return !("scheduler" in d) || d.scheduler === undefined ? (d.scheduler = schedulerOf(unstated(this.#host), this.#env)) : d.scheduler;
   }
 
   /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
@@ -1593,6 +1593,12 @@ export const TASK_DRAIN_BACKSTOP_MS = Tasks.TASK_DRAIN_BACKSTOP_MS;
 /** @type {number} */
 export const TASK_DRAIN_RETRY_LIMIT = Tasks.TASK_DRAIN_RETRY_LIMIT;
 
+/* The host handed to `schedulerOf`, read as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a
+   provider cannot yet take"): `SchedulerHost` is the hosts of every owner the scheduler builds together, which this
+   module's host, made also for callers who hand a scheduler or start none (`deps.scheduler`, `start: false`), does not
+   state. It waits on scheduler. */
+/** @param v */
+const unstated = (v) => v;
 /** @type {WeakMap<object, Tasks>} */
 const OF = new WeakMap();
 /** The storage a host carries (the store hands its `ctx`; a storage handed itself is its own). @param {TasksHost | TasksStorage} h @returns {TasksStorage} */
@@ -1626,7 +1632,7 @@ export function tasksOf(ctx, deps = {}) {
         || (deps && deps.membership ? promotionOf(ctx, { record, membership: deps.membership }) : promotionOf(ctx, { record }));
       promotion.registerStep("tasks", { check: (c) => made.inboxCheck(c) });
       if (!deps || deps.start !== false) {
-        const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
+        const scheduler = (deps && deps.scheduler) || schedulerOf(unstated(ctx), deps && deps.env);
         scheduler.register("tasks", made.drainConsumer());
         const capture = (deps && deps.capture) || captureOf(ctx);
         capture.on("task", "tasks", async () => ({ armedAt: await made.armDrain() }));
@@ -1668,31 +1674,34 @@ export const DECLARED_OPS = Object.freeze({
 /* The ops this module answers, as entries of the plane's one op map (K3), which control-plane's routes spread in
    (`control-plane/dispatch.mjs`). `viewer` is the control plane's stamp, read from the URL so a body never supplies one
    (R10); the task acts' actor rides in the body, stamped there by the control plane; the check acts' `by` is the URL's.
-   The body is the request's, this module's own door (R2), each field as the op reads it. */
-/** @param {Tasks} t @param {OpsUrl} url @param {TasksOpsBody | null | undefined} body @returns {TasksOps} */
-export function tasksOps(t, url, body) {
+   The body is the request's, this module's own door (R2), each field as the op reads it. With no instance (`null`)
+   the map still lists every op, and an op called then throws, as reading a method of null does. */
+/** @param {Tasks | null} tasks @param {OpsUrl} url @param {TasksOpsBody | null | undefined} body @returns {TasksOps} */
+export function tasksOps(tasks, url, body) {
+  /** @type {() => Tasks} the instance, read when an op runs */
+  const one = () => { if (tasks === null) throw new TypeError("Cannot read properties of null (tasks: no instance)"); return tasks; };
   /** @param {string} k */
   const s = (k) => url.searchParams.get(k);
   /* the instance's clock stamps an act on a task: a body's own `now` is not read, so no caller dates a history entry */
   /** @param {TasksOpsBody | null | undefined} b @returns {TasksOpsBody} the body without its `now` */
   const act = (b) => { const { now: _now, ...rest } = b || {}; return rest; };
   return {
-    taskdrain: () => t.taskDrain(body || {}),
-    tasks: () => t.taskList({ assignee: s("assignee"), status: s("status"), refersTo: s("refers"),
+    taskdrain: () => one().taskDrain(body || {}),
+    tasks: () => one().taskList({ assignee: s("assignee"), status: s("status"), refersTo: s("refers"),
                               limit: s("limit"), viewer: s("viewer") }),
-    taskforward: () => t.taskForward(act(body)),
-    taskresolve: () => t.taskResolve(act(body)),
+    taskforward: () => one().taskForward(act(body)),
+    taskresolve: () => one().taskResolve(act(body)),
     /* R20 (K4169): `actor` the control plane's stamp in the body, as the two above; the decision the body's */
-    taskdecide: () => t.taskDecide({ id: body?.id, outcome: body?.outcome, authority: body?.authority, basis: body?.basis, actor: body?.actor }),
+    taskdecide: () => one().taskDecide({ id: body?.id, outcome: body?.outcome, authority: body?.authority, basis: body?.basis, actor: body?.actor }),
     /* R13–R16 (T34; DEC-135): the stamps (`by`, `viewer`) from the query, read after the body so a body's copy never wins
        (R10); the request's own fields from the body. op-declarations R23 declares these and control-plane R55 routes them. */
-    checkrequest: () => t.checkRequest({ target: body?.target, label: body?.label, member: body?.member, note: body?.note,
+    checkrequest: () => one().checkRequest({ target: body?.target, label: body?.label, member: body?.member, note: body?.note,
                                          by: s("by"), viewer: s("viewer") }),
-    checktake: () => t.checkTake({ request: body?.request, by: s("by") }),
-    checkrecord: () => t.checkRecord({ request: body?.request, verdict: body?.verdict, reason: body?.reason, by: s("by") }),
-    checkrequests: () => t.checkRequests({ viewer: s("viewer"), after: s("after"), limit: s("limit") }),
-    checksof: () => t.checksOf({ target: s("target"), viewer: s("viewer") }),
+    checktake: () => one().checkTake({ request: body?.request, by: s("by") }),
+    checkrecord: () => one().checkRecord({ request: body?.request, verdict: body?.verdict, reason: body?.reason, by: s("by") }),
+    checkrequests: () => one().checkRequests({ viewer: s("viewer"), after: s("after"), limit: s("limit") }),
+    checksof: () => one().checksOf({ target: s("target"), viewer: s("viewer") }),
     /* R19 (DEC-207 (8)): `by` and `viewer` the URL's stamps (op-declarations R59; control-plane R84), the edition the body's */
-    signrequest: () => t.signRequest({ case: body?.case, edition: body?.edition, by: s("by"), viewer: s("viewer") }),
+    signrequest: () => one().signRequest({ case: body?.case, edition: body?.edition, by: s("by"), viewer: s("viewer") }),
   };
 }

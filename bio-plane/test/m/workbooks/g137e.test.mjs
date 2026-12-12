@@ -15,6 +15,8 @@ import { world, V } from "./fixture.mjs";
 import * as S from "./g44-shapes.mjs";
 import * as F from "../office-readers/fixtures.mjs";
 import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
+/** @import { XlsxText, PartsOrBytes } from "../../../src/formats-xlsx.mjs" */
+/** @import { ReadOptions } from "../../../src/docx.mjs" */
 import { WORKBOOK_FILE_MAX_BYTES, WORKBOOK_CELLS_MAX, WORKBOOK_CELLS_MAX_BYTES } from "../../../src/workbooks/index.mjs";
 import { boundOf, statement } from "../../../src/read-bounds.mjs";
 import { capFor } from "../../../src/byte-ledger.mjs";
@@ -109,7 +111,11 @@ test("R20 R1 R2 a workbook whose cells' JSON the reader will not list is refused
   /** What the reader was asked with. @type {{opts: unknown}} */
   const asked = { opts: null };
   /* the reader's contract (office-readers R30, G41): over the caller's cap a sheet's cells are not listed and say so */
-  const reader = mock.property(xlsxEntry, "text", async (b, opts) => { asked.opts = opts; return { ok: true, sheets: [{ name: "Big", hidden: false, cells: null, cells_held: true }], counts: { cells: 77 } }; });
+  /** @type {XlsxText} the reader's answer for a sheet whose cells it holds and does not list */
+  const held = { ok: true, container: "xlsx", document: null, rangeUnits: [], rangeUnitsSkipped: [], undetermined: [],
+    sheets: [{ sheet: 0, name: "Big", hidden: false, rows: 0, cols: 0, usedRows: null, usedCols: null, range: null, text: "", cells: null, undetermined: [], cells_held: true }],
+    counts: { chars: 0, cells: 77, formulas: 0, undetermined: 0, scanned_bytes: 0 }, metadata: null, variant: null, active: [], images: null };
+  const reader = mock.property(xlsxEntry, "text", async (/** @type {PartsOrBytes} */ b, /** @type {ReadOptions | undefined} */ opts) => { asked.opts = opts; return held; });
   const before = w.snapshot();
   try {
     const r = answer(await w.wb.addWorkbook({ captureSha: cap, question: "q", period: "p", project: P, by: V("bob") }));

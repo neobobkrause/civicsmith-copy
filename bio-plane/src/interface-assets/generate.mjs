@@ -1,18 +1,22 @@
 /* interface-assets' generator (R1, R5–R7, R10; K1043): writes `index.mjs` beside it from the design stream's visual language
-   and page as committed at ASSETS_COMMIT, read from git so the working copy never moves it. Kept beside the module and
-   imported by nothing in the product, so it is not bundled; its test imports `shellCss` to state R7's transform, and
-   `indexSource` to regenerate index.mjs from its own bodies.
+   and page as they stand in this tree, read through setup-words' design readers (decision "Other modules read
+   setup-words' files through its readers"); COMMIT names the commit of this repository they were read at, which
+   `index.mjs` carries as ASSETS_COMMIT. Kept beside the module and imported by nothing in the product, so it is not
+   bundled; its test imports `shellCss` to state R7's transform, `designFiles` to read the design as the generator
+   does, and `indexSource` to compare index.mjs with the design.
    Run from anywhere: node bio-plane/src/interface-assets/generate.mjs
-   A later commit is carried only by a later requirement naming it (R1, R5): change COMMIT here, rerun, and rerun the
-   tests. `shell.css` is regenerated with it (R7), never edited by hand. */
-import { execFileSync } from "node:child_process";
+   When the design's files change: set COMMIT to the commit that holds them, rerun, and rerun the tests. `shell.css` is
+   regenerated with it (R7), never edited by hand. */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
+import { listDesignFolder, readDesignBytes, readDesignText } from "../setup-words/build.mjs";
 
-const COMMIT = "2a64c5ae77"; // R10 (T51): the design branch's last merge into tranche/T51 (DEC-359), the commit `site` takes
+const COMMIT = "1f6855137e"; // the tranche commit of this repository whose design files index.mjs holds (R1)
 const DIR = "docs/development/ux-substrate/visual-language";
 const PAGE = "docs/development/ux-substrate/screens/page.src.html";
+const DESIGN_DIR = "visual-language"; // DIR and PAGE as setup-words' design readers name them
+const DESIGN_PAGE = "screens/page.src.html";
 
 /* R7: which of the page's rules are product rules, and how they are rewritten. */
 const PHONE = '.mk-device[data-device="phone"] ';
@@ -175,7 +179,7 @@ export function indexSource(commit, files) {
    each url("fonts/<f>") rewritten to url("/app/assets/fonts/<f>") (R1, R2). A face's body is built on its first read,
    never parsed in the global scope (R6). The map and each entry are frozen (R3); the module imports nothing (R4).
    Written by generate.mjs beside this file; bio-plane/test/m/interface-assets/assets.test.mjs checks every entry
-   byte for byte against git. */
+   byte for byte against the design. */
 /**
  * One published file (R1): its media type and its body, a face's bytes as base64.
  * @typedef {Object} AssetFile
@@ -184,9 +188,11 @@ export function indexSource(commit, files) {
  * @property {"base64"} [encoding] on a face only
  */
 /**
- * The published files by name (R1, R7), the map and each file frozen (R3).
+ * The published files by name (R1, R7), the map and each file frozen (R3). Each name R1 and R7 give is stated, so a
+ * read of one answers its file; a read by any other name answers undefined, the map holding no other.
  * @typedef {Readonly<{
 ${entries.map(([name]) => ` *   ${lit(name)}: Readonly<AssetFile>,`).join("\n")}
+ *   [name: string]: Readonly<AssetFile>,
  * }>} AssetFiles
  */
 /** @type {string} the design commit the files are read at (R1, R10) */
@@ -200,33 +206,33 @@ ${entries.map(([name, e]) => `  ${lit(name)}: ${e},`).join("\n")}
 `;
 }
 
-function main() {
-  const HERE = dirname(fileURLToPath(import.meta.url));
-  const ROOT = join(HERE, "../../..");
-  /** @param {string[]} args @returns {Buffer} */
-  const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 26 });
-  /** @param {string} path @returns {Buffer} */
-  const at = (path) => git(["show", `${COMMIT}:${path}`]);
-  /** @param {string} path @returns {Buffer} */
-  const show = (path) => at(`${DIR}/${path}`);
-
-  const faces = git(["ls-tree", "--name-only", `${COMMIT}`, `${DIR}/fonts/`]).toString("utf8").split("\n")
-    .filter((p) => p.endsWith(".woff2")).map((p) => p.slice(`${DIR}/fonts/`.length)).sort();
-  if (faces.length !== 15) throw new Error(`expected 15 faces at ${COMMIT}, found ${faces.length}`);
-
-  const css = show("civicsmith.css").toString("utf8")
-    + show("faces.css").toString("utf8").replace(/url\("fonts\/([^"]+)"\)/g, 'url("/app/assets/fonts/$1")');
-  /** @type {[string, SourceFile][]} */
-  const files = [
-    ["civicsmith.css", { type: "text/css", body: css }],
-    ["shell.css", { type: "text/css", body: shellCss(at(PAGE).toString("utf8")) }],
-    ["icons.svg", { type: "image/svg+xml", body: show("icons.svg").toString("utf8") }],
-    ...faces.map((f) => file(`fonts/${f}`, { type: "font/woff2", encoding: "base64", body: show(`fonts/${f}`).toString("base64") })),
+/**
+ * The published files as the design in this tree gives them (R1, R7), in index.mjs's order: the stylesheet with its
+ * faces' urls rewritten, shell.css, the icons, the 15 faces and the three licences.
+ * @returns {[string, SourceFile][]}
+ * @throws {Error} when the design holds other than 15 faces, a file is absent, or the page holds no <style>
+ */
+export function designFiles() {
+  /** @param {string} path @returns {string} */
+  const text = (path) => readDesignText(`${DESIGN_DIR}/${path}`);
+  const faces = listDesignFolder(`${DESIGN_DIR}/fonts`).filter((p) => p.endsWith(".woff2")).sort();
+  if (faces.length !== 15) throw new Error(`expected 15 faces, found ${faces.length}`);
+  const css = text("civicsmith.css") + text("faces.css").replace(/url\("fonts\/([^"]+)"\)/g, 'url("/app/assets/fonts/$1")');
+  return [
+    file("civicsmith.css", { type: "text/css", body: css }),
+    file("shell.css", { type: "text/css", body: shellCss(readDesignText(DESIGN_PAGE)) }),
+    file("icons.svg", { type: "image/svg+xml", body: text("icons.svg") }),
+    ...faces.map((f) => file(`fonts/${f}`, { type: "font/woff2", encoding: "base64",
+      body: Buffer.from(readDesignBytes(`${DESIGN_DIR}/fonts/${f}`)).toString("base64") })),
     ...["source-serif-4", "source-sans-3", "source-code-pro"].map((n) =>
-      file(`fonts/OFL-${n}.txt`, { type: "text/plain", body: show(`fonts/OFL-${n}.txt`).toString("utf8") })),
+      file(`fonts/OFL-${n}.txt`, { type: "text/plain", body: text(`fonts/OFL-${n}.txt`) })),
   ];
+}
+
+function main() {
+  const files = designFiles();
   const out = indexSource(COMMIT, files);
-  writeFileSync(join(HERE, "index.mjs"), out);
+  writeFileSync(join(dirname(fileURLToPath(import.meta.url)), "index.mjs"), out);
   console.log(`interface-assets: ${files.length} files at ${COMMIT}, ${out.length} bytes`);
 }
 

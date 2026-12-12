@@ -24,6 +24,9 @@ const answer = (v) => {
   if (!v || typeof v !== "object" || Array.isArray(v)) assert.fail(`expected an answer: ${JSON.stringify(v)}`);
   return v;
 };
+/** The outcome id a carry's answer holds, read as the answer carries it (`MintExhausted` holds none).
+ *  @param {Given | MintExhausted} v @returns {Given} */
+const outcomeOf = (v) => { const a = answer(v); return "outcome" in a ? a.outcome : undefined; };
 
 const S = "STD-2026-0001-law";
 const CASE = "CASE-2026-0001";
@@ -191,15 +194,15 @@ test("R22 (T47, N908): carryOutcome is reached on the one case-inputs instance f
   const a = carry({ addressed: w.part });
   const k = carry({ cure: { determination: w.D, standard: S } }, { text: "The office published the report" });
   for (const r of [s, a, k]) assert.deepEqual(Object.keys(answer(r)).sort(), ["ok", "outcome"], JSON.stringify(r));
-  assert.ok([s, a, k].every((r) => answer(r).ok === true && /^OUTC/.test(String(answer(r).outcome))));
+  assert.ok([s, a, k].every((r) => answer(r).ok === true && /^OUTC/.test(String(outcomeOf(r)))));
   const pending = caseInputsOf(w.host).pendingOutcomes(CASE);
   assert.deepEqual(pending.map((o) => [o.outcome, o.kind, o.text, o.on, o.carried_by]), [
-    [answer(s).outcome, "success", "The City published both reports", "2026-05-14", "alice"],
-    [answer(a).outcome, "harm_addressed", "the fund was restored in full", "2026-06-02", "alice"],
-    [answer(k).outcome, "cure", "The office published the report", "2026-05-20", "alice"]]);
+    [outcomeOf(s), "success", "The City published both reports", "2026-05-14", "alice"],
+    [outcomeOf(a), "harm_addressed", "the fund was restored in full", "2026-06-02", "alice"],
+    [outcomeOf(k), "cure", "The office published the report", "2026-05-20", "alice"]]);
   /* Only text and cites passed: the success record's cause, figures and sequence are nowhere in what case-inputs holds. */
   const held = JSON.stringify(pending);
   for (const word of ["our demand caused it", w.other, "after our demand"]) assert.equal(held.includes(word), false, word);
-  assert.deepEqual(landed(c.successRecordRead({ id: w.success.id, viewer: V("alice") })).success.carries.map((x) => x.carried), [answer(s).outcome]);
+  assert.deepEqual(landed(c.successRecordRead({ id: w.success.id, viewer: V("alice") })).success.carries.map((x) => x.carried), [outcomeOf(s)]);
   assert.equal(w.carried.length, 0, "the fixture's stand-in was not called");
 });

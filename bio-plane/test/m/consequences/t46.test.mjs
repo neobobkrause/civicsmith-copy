@@ -7,17 +7,16 @@
    the record objects as record-core holds them. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { world, V, MACHINE, inHand, landed, present } from "./fixture.mjs";
 import { groupUndetermined } from "../promotion/fixtures.mjs";
 import { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, SEQUENCE_NOT_CAUSE, CAUSE_NOT_STATED, consequencesModule }
   from "../../../src/consequences/index.mjs";
 import { canonicalJson, sha256HexSync, checkBundle } from "../../../src/record-grammar/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { World, WorldOpts, AnyRefusal } from "./fixture.mjs" */
 /** @import { Given, PartAnswer, SuccessAnswer, ConsequencesPromotion } from "../../../src/consequences/index.mjs" */
 
-/** One entry of words.json: its key and its English words. @typedef {{ readonly key: string, readonly en: string }} WordEntry */
 /** A refusal row as the test reads it: its number, where it is minted, and its translation.
  *  @typedef {Readonly<{ check: string, where: string, translation: string }>} CheckSeen */
 /** What `successRecord` is handed here: the record's fields, each as a caller gives it, and who records it.
@@ -36,8 +35,7 @@ import { canonicalJson, sha256HexSync, checkBundle } from "../../../src/record-g
 /** What a test lays over a held row. @typedef {{ statement?: string, supersedes?: string, reason?: string, at?: string }} HeldOver */
 
 /* words.json, the screens' words (the test's own reading of the file: its shape stated where it is read). */
-const WORDS = /** @type {{ words: WordEntry[] }} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8"))).words;
+const WORDS = readWordsFile().words;
 /** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);

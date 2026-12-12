@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, V, LAYER } from "./fixture.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
 /** @import { StandInUnit, UnitGiven, ReadingFacts } from "./fixture.mjs" */
 /** @import { Held } from "../../../src/content/notice.mjs" */

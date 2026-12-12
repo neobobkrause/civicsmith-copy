@@ -268,12 +268,12 @@ test("R53, R50 (T48): readtranslate is refused AI_RUN_MODE_NOT_DEPLOYED while dr
 test("R38 (T48; N847): the front door's pointer reads record-core's jurisdiction_profiles at each call and answers {places, pointers} over jurisdictions.combine; the test profile's pointers reach startfrom's elsewhere route through the door; control: no active profile gives places []", async () => {
   const x = await doors();
   const setting = (/** @type {unknown} */ v) => assert.equal(recordOf(x.ctx).setSetting("jurisdiction_profiles", v, "ada").ok, true);
-  const elsewhere = (viewer = "member:ann") => wizardScriptsOf(x.ctx).startFrom({ viewer }).routes.find((r) => r.route === "elsewhere");
+  const elsewhere = (viewer = "member:ann") => must(wizardScriptsOf(x.ctx).startFrom({ viewer }).routes.find((r) => r.route === "elsewhere"), "startfrom's elsewhere route");
   /* control: no active profile */
   assert.deepEqual(elsewhere().pointer, { places: [], pointers: [] });
   /* the profile set afterwards is seen at the next call, never once at start */
   setting(["test-port-ellery"]);
-  const p = elsewhere().pointer;
+  const p = must(elsewhere().pointer, "the elsewhere route's pointer");
   const view = combine(["test-port-ellery"]).view;
   assert.deepEqual(p.places, [must(profileOf("test-port-ellery"), "the test profile").name]);
   assert.ok(must(must(view, "the combination's view").pointers, "the view's pointers").length > 0, "the test profile supplies pointers (jurisdictions R91)");

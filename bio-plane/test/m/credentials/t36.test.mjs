@@ -14,9 +14,12 @@ import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { TestSql } from './fixture.mjs' */
 
 const H = 3600e3;
-/** @param {object} r an answer */
-const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined, code: "code" in r ? r.code : undefined,
-  check: "check" in r ? r.check : undefined, translation: "translation" in r ? r.translation : undefined });
+/** @param {object | null} r an answer */
+const shape = (r) => {
+  if (r === null) assert.fail("an answer, not null");
+  return { ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined, code: "code" in r ? r.code : undefined,
+    check: "check" in r ? r.check : undefined, translation: "translation" in r ? r.translation : undefined };
+};
 /** @param {Readonly<{check: string, translation: unknown}>} entry the code's row of its table @param {string} code */
 const row = (entry, code) => ({ ok: false, reason: code, code, check: entry.check, translation: entry.translation });
 /** @param {string | null} member */
@@ -61,9 +64,13 @@ test("R29 a security tool's credentials are held under `security:<tool_id>` by a
   assert.deepEqual(await w.c.keyedServiceFor({ service: "security:scanii-1" }), { ok: true, service: "security:scanii-1", key: "scanii-SENTINEL-key" });
   /* a set replaces a key and a key a set, one row, the switch kept */
   await w.c.keyedServiceSet({ service: "security:scanii-1", key: { api_key: "k2", api_secret: "s2" }, by: "admin" });
-  assert.deepEqual((await w.c.keyedServiceFor({ service: "security:scanii-1" })).key, { api_key: "k2", api_secret: "s2" });
+  const asSet = await w.c.keyedServiceFor({ service: "security:scanii-1" });
+  assert.ok(asSet !== null && asSet.ok === true);
+  assert.deepEqual(asSet.key, { api_key: "k2", api_secret: "s2" });
   await w.c.keyedServiceSet({ service: "security:scanii-1", key: "k3", by: "admin" });
-  assert.equal((await w.c.keyedServiceFor({ service: "security:scanii-1" })).key, "k3");
+  const asKey = await w.c.keyedServiceFor({ service: "security:scanii-1" });
+  assert.ok(asKey !== null && asKey.ok === true);
+  assert.equal(asKey.key, "k3");
   assert.equal(w.row(`SELECT COUNT(*) AS n FROM keyed_services WHERE service='security:scanii-1'`)?.n, 1);
   /* listed after the named services, by service, never a key */
   const listed = w.c.keyedServices().services;
@@ -95,7 +102,9 @@ test("R29 a set with no key removes the service's key and the service is off: fo
   for (const service of ["security:t1", "courtlistener"]) {
     await w.c.keyedServiceSet({ service, key: { api_key: "k" }, by: "admin" });
     w.c.keyedServiceSwitch({ service, on: true, by: "admin" });
-    assert.equal((await w.c.keyedServiceFor({ service })).ok, true, service);
+    const on = await w.c.keyedServiceFor({ service });
+    assert.ok(on !== null, service);
+    assert.equal(on.ok, true, service);
     const before = w.snapshot();
     assert.deepEqual(await w.c.keyedServiceSet({ service, by: "ann" }), notAnAdmin("ann", localize("credentials.index.setting_the_teams_key", "setting the team's key for an outside service")));
     assert.equal(w.snapshot(), before, "a refused removal removes nothing");
@@ -111,10 +120,14 @@ test("R29 a set with no key removes the service's key and the service is off: fo
   }
   assert.deepEqual(w.c.keyedServices().services.map((x) => x.service), ["courtlistener", "security:t1"]);
   /* the route: the body's set, the stamp's `by`, and a body with no key removes */
-  assert.equal((await w.ops("by=admin", { service: "security:t9", key: { a: "b" } }).keyedserviceset()).held, true);
+  const t9 = await w.ops("by=admin", { service: "security:t9", key: { a: "b" } }).keyedserviceset();
+  assert.ok(t9 !== null && t9.ok === true);
+  assert.equal(t9.held, true);
   assert.deepEqual(await w.ops("by=admin", { service: "security:t9" }).keyedserviceset(),
     { ok: true, service: "security:t9", held: false, removed: true });
-  assert.equal((await w.ops("by=ann", { service: "security:t9", by: "admin" }).keyedserviceset()).reason, "NOT_AN_ADMIN");
+  const t9Ann = await w.ops("by=ann", { service: "security:t9", by: "admin" }).keyedserviceset();
+  assert.ok(t9Ann !== null && t9Ann.ok === false);
+  assert.equal(t9Ann.reason, "NOT_AN_ADMIN");
 });
 
 /* ===== R51, R52: keeping the group's material away from AI ===== */
@@ -142,9 +155,14 @@ async function servedWorld() {
 
 test("R35 while the group keeps its material away every account is refused AI_KEPT_AWAY (C-29.31) with R52's reason, who and when, before any account is read: the member's own reference and the group key alike, for every act and every caller; R27 and R32 are refused the same, minting nothing", async () => {
   const w = await servedWorld();
-  assert.equal((await w.c.accountFor({ member: "ann", act: ask("ann") })).level, "member");
-  assert.equal((await w.c.accountFor({ member: "bob", act: ask("bob") })).level, "group");
+  const annServed = await w.c.accountFor({ member: "ann", act: ask("ann") });
+  assert.ok(annServed.ok === true);
+  assert.equal(annServed.level, "member");
+  const bobServed = await w.c.accountFor({ member: "bob", act: ask("bob") });
+  assert.ok(bobServed.ok === true);
+  assert.equal(bobServed.level, "group");
   const set = w.c.aiKeepAwaySet({ on: true, reason: "A confidentiality order.", by: "second" });
+  assert.ok(set.ok === true);
   const keepAway = { reason: "A confidentiality order.", set_by: "second", set_at: set.set_at };
   /** @param {object} r @param {string} label */
   const want = (r, label) => {
@@ -154,6 +172,7 @@ test("R35 while the group keeps its material away every account is refused AI_KE
   /* the refusal carries the setting's reason, who and when, as R52 answers them */
   const kept = await w.c.accountFor({ member: "ann", act: ask("ann") });
   assert.deepEqual(Object.keys(kept).sort(), ["check", "code", "detail", "keep_away", "ok", "reason", "translation"]);
+  assert.ok(kept.ok === false);
   const { on, uses, ...state } = w.c.aiKeepAwayState();
   assert.deepEqual([on, kept.keep_away], [true, state]);
   const before = w.snapshot();
@@ -172,16 +191,23 @@ test("R35 while the group keeps its material away every account is refused AI_KE
   const other = credentialsOf({ storage: { sql: w.sql } }, { record: w.core, membership: w.m, sealSecret: "another-secret" });
   want(await other.accountFor({ member: "ann", act: ask("ann") }), "before the seal");
   /* R22's own-act refusals still come first for the mint: they are about the caller, not an account */
-  assert.equal((await w.c.aiGrantMint({ member: "ann", by: "bob", session: w.session.bob })).reason, "NOT_YOUR_ACCOUNT");
+  const notYours = await w.c.aiGrantMint({ member: "ann", by: "bob", session: w.session.bob });
+  assert.ok(notYours.ok === false);
+  assert.equal(notYours.reason, "NOT_YOUR_ACCOUNT");
   /* turned off: served again, each as before */
   w.c.aiKeepAwaySet({ on: false, by: "admin" });
-  assert.equal((await w.c.accountFor({ member: "ann", act: ask("ann") })).level, "member");
-  assert.equal((await w.c.accountFor({ member: "bob", act: ask("bob") })).level, "group");
+  const annAgain = await w.c.accountFor({ member: "ann", act: ask("ann") });
+  assert.ok(annAgain.ok === true);
+  assert.equal(annAgain.level, "member");
+  const bobAgain = await w.c.accountFor({ member: "bob", act: ask("bob") });
+  assert.ok(bobAgain.ok === true);
+  assert.equal(bobAgain.level, "group");
   assert.equal((await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann })).ok, true);
   assert.equal((await w.c.aiGrantMintStanding({ member: "bob", question: "q" })).ok, true);
   /* a setting that cannot be read keeps everything away (fail closed), naming that it could not be read */
   w.sql.exec(`DROP TABLE ai_keep_away`);
   const unread = await w.c.accountFor({ member: "ann", act: ask("ann") });
+  assert.ok(unread.ok === false);
   assert.deepEqual([shape(unread), unread.keep_away], [row(ACCOUNT_CHECKS.AI_KEPT_AWAY, "AI_KEPT_AWAY"), { reason: null, set_by: null, set_at: null }]);
   assert.match(unread.detail, /could not be read/);
 });
@@ -193,6 +219,8 @@ test("R35 R52 the refusal carries the reason R52 answers, in the administrator's
   for (const r of [await w.c.accountFor({ member: "ann", act: ask("ann") }), await w.c.accountFor({ member: "bob", act: ask("bob") }),
                    await w.c.aiGrantMint({ member: "ann", by: "ann", session: w.session.ann }),
                    await w.c.aiGrantMintStanding({ member: "bob", question: "q" })]) {
+    if (!(r.ok === false && "keep_away" in r && typeof r.keep_away === "object" && r.keep_away !== null
+      && "reason" in r.keep_away)) assert.fail("AI_KEPT_AWAY, with its keep_away");
     assert.equal(r.reason, "AI_KEPT_AWAY");
     assert.equal(r.keep_away.reason, words);
     assert.equal(r.keep_away.reason, w.c.aiKeepAwayState().reason);

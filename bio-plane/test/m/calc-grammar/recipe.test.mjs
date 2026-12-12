@@ -1,7 +1,7 @@
 /* calc-grammar at its interface: the closed recipe grammar (R6) and its evaluation (R7–R14, R20). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRecipe, evaluate, OPS, TESTS, METHOD, SUM_RULE } from "../../../src/calc-grammar/index.mjs";
+import { checkRecipe, isRecipe, evaluate, OPS, TESTS, METHOD, SUM_RULE } from "../../../src/calc-grammar/index.mjs";
 import { isObject, isUndetermined } from "../../../src/calc-grammar/decimal.mjs";
 import { bothWays } from "./fixtures/stream.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -248,6 +248,30 @@ const run = (steps, bound = {}, opts) => {
 };
 /** @param {Answer} res @returns {Data[]} */
 const names = (res) => rowsOf(resultOf(res)).map((r) => r.name);
+
+test("R6 isRecipe answers whether checkRecipe accepts a value: true for a recipe in the closed grammar, false for any other", () => {
+  for (const op of OPS) assert.equal(isRecipe(recipe(stepsFor(op))), true, op);
+  for (const bad of [null, "a recipe", {}, { ...recipe([SEL]), method: "bio-calc/2" }, recipe([{ ...SEL, op: "eval" }])])
+    assert.equal(isRecipe(bad), false, JSON.stringify(bad));
+});
+
+test("R7 R20 a date row civil-time leaves undetermined is set aside with why in words, a string; a date cell with no zone is set aside, never coerced", () => {
+  /** @type {TableIn} */
+  const t = { fields: [{ name: "d", type: "datetime" }], rows: [{ d: { value: "2024-02-15T10:00", precision: "minute", zone: "UTC" } },
+    { d: "2024-01-01" }, { d: { value: "2024-01-01", precision: "day" } }] };
+  const r = run([{ op: "select", as: "s", from: "t", where: [{ field: "d", test: "lt", value: "2024-02-15" }] }], { t });
+  assert.deepEqual(rowsOf(resultOf(r)), [{ d: "2024-01-01" }]);
+  const aside = traceLine(r, 0).undetermined;
+  assert.deepEqual(aside.map((u) => u.row), [0, 2]);
+  for (const u of aside) assert.equal(typeof u.why, "string");
+  assert.match(aside[0]?.why ?? "", /overlap/);
+  assert.equal(aside[1]?.why, word("calc-grammar.civil_time_answered"));
+  /** @type {TableIn} */
+  const s = { fields: [{ name: "d", type: "date" }, { name: "e", type: "datetime" }],
+    rows: [{ d: "2024-01-01", e: { value: "2024-01-05", precision: "day" } }, { d: "2024-01-01", e: "2024-01-05" }] };
+  const sp = run([{ op: "span", as: "sp", from: "t", start: "d", end: "e", unit: "days" }], { t: s });
+  assert.deepEqual(traceLine(sp, 0).undetermined, [{ row: 0, why: word("calc-grammar.why.civil_time_gave") }]);
+});
 
 test("R7 select keeps rows meeting every condition (eq ne lt le gt ge in between, inclusive); an undetermined field is set aside and counted, never coerced", () => {
   /** @param {Condition[]} where */

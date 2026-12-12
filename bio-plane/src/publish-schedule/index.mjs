@@ -38,10 +38,12 @@ import { PUBLISH_SCHEDULE_DECLARATIONS, migratePublishSchedule } from "./schema.
 import * as schedule from "./schedule.mjs";
 import { localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Refusal as RecordRefusal } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { LocalFacts } from "../local-facts/index.mjs" */
-/** @import { ScheduleEntry, PublishEntry, PublisherAnswer, MoveArgs, CancelArgs, ScheduleArgs, ScheduledEditionsArgs, ScheduleAnswer, MoveAnswer, EditionsAnswer, DueAnswer, WaitingEdition, SignerOf, ScheduleRefusal } from "./schedule.mjs" */
+/** @import { PublicationHost } from "../publication/index.mjs" */
+/** @import { ScheduleEntry, PublishEntry, PublisherAnswer, MoveArgs, CancelArgs, ScheduleArgs, ScheduledEditionsArgs, ScheduleAnswer, MoveAnswer, EditionsAnswer, DueAnswer, SignerOf, ScheduleRefusal } from "./schedule.mjs" */
+/** R7: a case's waiting edition, as `waitingEditionOf` answers it (null when none waits). @typedef {import("./schedule.mjs").WaitingEdition} WaitingEdition */
 
 export { SCHEDULED_EDITIONS_MAX, SCHEDULE_STATES, SCHEDULED_CHECK_UNAVAILABLE, CASE_FILE_MAX, CASE_FILE_CODE_MAX } from "./schedule.mjs";
 export { PUBLISH_SCHEDULE_SCHEMA, PUBLISH_SCHEDULE_TABLES, PUBLISH_SCHEDULE_DECLARATIONS } from "./schema.mjs";
@@ -67,7 +69,7 @@ const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
 /**
  * What this module reads of `publication`: its R1 standing and its R77 registration (offered once T41-36 merges).
  * @typedef {Object} PublicationDoors
- * @property {(doc: Row, viewer: string | null) => boolean} hasCaseStanding a `case_documents` row (`case_id`, `edition`, `text`), read under its R40
+ * @property {(doc: {readonly text: string, readonly case_id: string}, viewer: string | null) => boolean} hasCaseStanding a `case_documents` row's `text` and `case_id`, read under its R40
  * @property {(source: WaitingEditionsSource) => WaitingSourceAnswer} [registerWaitingEditions]
  */
 /** The host's storage, as `publishScheduleOf` reads it. @typedef {{sql: SqlHandle}} ScheduleStorage */
@@ -91,7 +93,7 @@ const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
  * @property {LocalFacts | null} [localFacts] the instance, or null for none
  * @property {(() => string) | null} [now]
  */
-/** The host `publishScheduleOf` keys its instance by. @typedef {{storage: ScheduleStorage}} ScheduleHost */
+/** The host `publishScheduleOf` keys its instance by: publication's, as the providers it reaches on the same host take it. @typedef {PublicationHost} ScheduleHost */
 
 export class PublishSchedule {
   /** @type {ScheduledPublisher | null} */

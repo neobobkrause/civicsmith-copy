@@ -23,20 +23,8 @@ import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { exactRowsBlock } from "./facts.mjs";
 import { citesOf, readBack } from "./account.mjs";
 import { isList, isObject, objects, textOrNull } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
-/** @import { Cite } from "./account.mjs" */
+/** @import { OutcomeRow, Row } from "./index.mjs" */
 
-/**
- * R29: an `outcomes:` row as written and read back; a value outside its words is null.
- * @typedef {Object} OutcomeRow
- * @property {string | null} outcome
- * @property {string | null} kind one of `OUTCOME_KINDS`
- * @property {string | null} text
- * @property {Cite[]} cites
- * @property {string | null} on
- * @property {string | null} carried_by
- * @property {string | null} carried_at
- */
 
 /** R29: the fields of an `outcomes:` row, in the order they are written. */
 export const OUTCOME_FIELDS = Object.freeze(["outcome", "kind", "text", "cites", "on", "carried_by", "carried_at"]);

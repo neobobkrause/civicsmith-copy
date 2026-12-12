@@ -82,11 +82,11 @@ async function observabilityHeld(token, acct, slug, note) {
  * @param {string} slug the plane's script name
  * @param {Secrets} secrets
  * @param {Release} release
- * @param {InstallOpts} [opts]
+ * @param {InstallOpts} opts
  * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
  * @throws {Error} a refusal, the release's schedule unstated, or the logs not on
  */
-async function uploadInstall(token, acct, slug, secrets, release, opts = {}) {
+async function uploadInstall(token, acct, slug, secrets, release, opts) {
   const names = opts.names;
   const crons = await cronsOf(release);
   const meta = {
@@ -158,11 +158,11 @@ async function uploadInstall(token, acct, slug, secrets, release, opts = {}) {
  * @param {string} slug the plane's script name
  * @param {boolean} withR2 whether the buckets are restated (else kept)
  * @param {Release} release
- * @param {UpdateOpts} [opts]
+ * @param {UpdateOpts} opts
  * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
  * @throws {Error} a refusal, the held place unreadable, the release's schedule unstated, or the logs not on
  */
-async function uploadUpdate(token, acct, slug, withR2, release, opts = {}) {
+async function uploadUpdate(token, acct, slug, withR2, release, opts) {
   const names = opts.names;
   const crons = await cronsOf(release);
   /* R42: the place the script holds is read here, by this function, before anything is uploaded; unreadable refuses the act. */

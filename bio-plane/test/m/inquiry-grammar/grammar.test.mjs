@@ -82,6 +82,13 @@ test("R1 (C-2.8) entry requirements, by hand: surfaced_by, a disposition's reaso
   for (const k of ["case_id", "case_edition", "case_project", "case_scope", "case_findings", "case_roles", "bias_acknowledgement", "required_strength"])
     has({ [k]: "x" }, new RegExp("case facts of its own"));
   assert.ok(!msgs({ case_id: "null", case_edition: "" }).length, "an absent case field is not named");
+  /* R1, R69: what a person reads names no field, so the case facts are counted, never named: one finding for each case
+     fact the inquiry carries, and none for one it leaves absent. */
+  const caseFacts = (/** @type {Fields} */ fm) => msgs(fm).filter((m) => /case facts of its own/.test(m)).length;
+  assert.equal(caseFacts({ case_id: "CASE-1", required_strength: "B" }), 2, "one finding for each case fact carried");
+  assert.equal(caseFacts({ case_id: "CASE-1", case_edition: 2, case_project: "p", case_scope: "s", case_findings: "f",
+                           case_roles: "r", bias_acknowledgement: "b", required_strength: "B" }), 8, "all eight, eight findings");
+  assert.equal(caseFacts({ case_id: "CASE-1", case_edition: "", required_strength: "null" }), 1, "an absent fact is not counted");
   for (const t of ["information", "project", undefined]) assert.deepEqual(sync((f) => checkInquiryExtension(ctxOf({ object_type: t, surfaced_by: "x" }), f)), []);
   assert.ok(sync((f) => checkInquiryExtension(ctxOf({ object_type: "problem", surfaced_by: "x" }), f)).length, "a legacy type alias is an inquiry");
 });
@@ -247,6 +254,38 @@ test("R5 (C-54.1) leadLegFindings: a lead id at a leg's target or content_id, tr
   assert.equal(both.findings.length, 1, "the first such field only");
   assert.match(nth(both.findings, 0).message, /^the target on x \('LEAD-/);
   assert.ok(LEAD_ID_RE.test(L), "the shape is observation-log's");
+  /* Any value: a leg that is not a map names neither field, so it answers false and pushes nothing (R5). */
+  for (const v of [L, [L], [{ target: L }], 7, null, undefined, true]) {
+    const n = run((f) => leadLegFindings("basis leg 1", v, f));
+    assert.deepEqual([n.answer, n.findings.length], [false, 0], JSON.stringify(v));
+  }
+});
+
+test("R4 basisLegsOf: an inquiry's basis legs as the leg grammar reads them, the map entries of basis in order (a list or scalar entry left out), each the entry itself; none where basis is absent or not a list, or the front matter not a map", () => {
+  const { basisLegsOf } = IG;
+  /** @type {FrontMap} */
+  const a = { target: "INF-2026-0001-a", role: "supports" };
+  /** @type {FrontMap} */
+  const b = { target: "imported:" + "a".repeat(64) + "/INQ-2026-0002-b", target_edition: 2 };
+  /** @type {Fields} */
+  const fm = { object_type: "inquiry", basis: [a, "INF-2026-0003-c", null, [a], 4, b] };
+  const legs = basisLegsOf(frontMap(fm));
+  assert.equal(legs.length, 2);
+  assert.equal(legs[0], a, "the entry itself");
+  assert.equal(legs[1], b);
+  assert.deepEqual(basisLegsOf(frontMap({ basis: [] })), []);
+  /** @type {Fields[]} */
+  const none = [{}, { basis: null }, { basis: { target: "INF-2026-0001-a" } }, { basis: "x" }, { basis: 3 }];
+  for (const v of none) assert.deepEqual(basisLegsOf(frontMap(v)), [], JSON.stringify(v));
+  assert.deepEqual(basisLegsOf(null), []);
+  assert.deepEqual(basisLegsOf(undefined), []);
+  /* the legs it answers are those checkInquiryBasis judges as legs: a non-map entry is refused there, never read */
+  const judged = sync((f) => checkInquiryBasis(frontMap({ basis: ["INF-2026-0003-c"] }), f));
+  assert.ok(judged.some((x) => /is not an object/.test(x.message)));
+  assert.deepEqual(basisLegsOf(frontMap({ basis: ["INF-2026-0003-c"] })), []);
+  const frozen = frontMap({ basis: [{ target: "INF-2026-0001-a", role: "supports" }] });
+  freezeAll(frozen);
+  assert.doesNotThrow(() => basisLegsOf(frozen), "pure: reads only");
 });
 
 test("R5 the row: this module's LEAD_CHECKS is exactly {LEAD_NOT_EVIDENCE: C-54.1}, its translation unchanged, and the lead's own family (C-54.2–C-54.10) stays observation-log's", () => {

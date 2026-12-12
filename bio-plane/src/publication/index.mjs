@@ -105,13 +105,17 @@
 /** @import { RecordCore, SqlHandle, Refusal, BundleHead, JsonValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Inquiry, InquiryHost, Exclusion } from "../inquiry/index.mjs" */
-/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
-/** @import { Standards } from "../standards/index.mjs" */
-/** @import { Entities } from "../entities/index.mjs" */
+/** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
 /** @import { Credentials } from "../credentials/index.mjs" */
-/** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Deliverer } from "../deliverer.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { StandardsPromotion, Refused as StandardsRefused, StandardReadAnswer, BindsAnswer } from "../standards/index.mjs" */
+/** @import { ReadEntityAnswer } from "../entities/index.mjs" */
+/** @import { Asked, ProjectScopeAnswer } from "../project-roster/index.mjs" */
+/** @import { CasePartsFns } from "../reevaluation/index.mjs" */
+/** @import { CorpusExport } from "../corpus-export/index.mjs" */
+/** @import { CarriagePromotion, CarriageStorage, CarriageSources, CarriageAcceptedWork, CarriageExtraction, CarriageBucket, CaseCarriageDeps, HeldItem } from "../case-carriage/index.mjs" */
+/** @import { PromotionServices, CaseTensionsStorage, ReachServices, ContradictionServices, CaptureServices, CaseTensionsFactoryDeps } from "../case-tensions/index.mjs" */
 import { recordOf, instantOrder } from "../record-core/index.mjs";
 import { membershipOf, viewerPredicate } from "../membership/index.mjs";
 import { promotionOf } from "../promotion/index.mjs";
@@ -274,11 +278,12 @@ const shaOf = (text) => createSha256().update(new TextEncoder().encode(String(te
    module has filled R23. */
 const REVIEW_DOORS = Object.freeze(["draftForMember", "draftIdentity", "caseIdentitySentence", "statedEdition",
                                     "liveGrant", "grantAdmitsCaseEdition", "deadAnswer"]);
+/** @type {ReviewProvider} R23: the answer that no provider is registered */
 const NO_REVIEW_PROVIDER = Object.freeze({
   registered: false, module: null,
   draftForMember: () => null, draftIdentity: () => null, caseIdentitySentence: () => null, statedEdition: () => null,
   liveGrant: () => null, grantAdmitsCaseEdition: () => false,
-  deadAnswer: () => ({ ok: false, reason: "NO_REVIEW_COPY", code: "NO_REVIEW_COPY" }),
+  deadAnswer: /** @returns {ReviewDeadAnswer} */ () => ({ ok: false, reason: "NO_REVIEW_COPY", code: "NO_REVIEW_COPY" }),
   detail: localize("publication.index.no_module_has_registered_the", "no module has registered the review provider, so no grant admits and no draft is read through it"),
 });
 
@@ -328,25 +333,25 @@ function noCaseDocument(id, ed) {
  * or corpus-export (`contradiction`, `capture`, `sources`, `acceptedWork`, `extraction`, `bucket`, `store`) are handed
  * on as given.
  * @typedef {Object} PublicationDeps
- * @property {{ readonly sql: SqlHandle }} storage
+ * @property {PublicationStorage} storage
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {PublicationPromotion} promotion
  * @property {PublicationHost | null} [host]
  * @property {Inquiry | null} [inquiry]
- * @property {BasisVersions | null} [basisVersions]
- * @property {unknown} [contradiction]
- * @property {unknown} [sources]
+ * @property {ReachServices | null} [basisVersions]
+ * @property {ContradictionServices | null} [contradiction]
+ * @property {CarriageSources | null} [sources]
  * @property {Credentials | null} [credentials]
- * @property {unknown} [corpusExport]
- * @property {unknown} [acceptedWork]
- * @property {unknown} [capture]
- * @property {unknown} [extraction]
- * @property {Standards | null} [standards]
- * @property {Entities | null} [entities]
- * @property {unknown} [bucket]
- * @property {unknown} [store]
- * @property {ProjectRoster | null} [roster]
+ * @property {CorpusExport | null} [corpusExport]
+ * @property {CarriageAcceptedWork | null} [acceptedWork]
+ * @property {CaptureServices | null} [capture]
+ * @property {CarriageExtraction | null} [extraction]
+ * @property {PublicationStandards | null} [standards]
+ * @property {PublicationEntities | null} [entities]
+ * @property {CarriageBucket | null} [bucket]
+ * @property {string | (() => unknown) | null} [store]
+ * @property {PublicationRoster | null} [roster]
  * @property {(() => string) | null} [now]
  */
 /**
@@ -418,22 +423,63 @@ function noCaseDocument(id, ed) {
  * @property {number} n
  */
 /**
- * The promotion this module registers its facts with (R7), and hands on to the modules it creates.
- * @typedef {{ registerFact: (name: string, module: string, fn: (...args: unknown[]) => unknown) => unknown }} PublicationPromotion
+ * The promotion this module registers its facts with (R7), and hands on to the modules it creates: what each of them
+ * states it takes (standards, case-tensions, case-carriage), with this module's own registration. `promotionOf(host)`'s
+ * instance is one.
+ * @typedef {StandardsPromotion & PromotionServices & CarriagePromotion
+ *   & { registerFact: (name: string, module: string, fn: (...args: unknown[]) => unknown) => unknown }} PublicationPromotion
  */
 /**
- * The uses held for the lazy getters and forwarded to the modules this one creates.
- * @typedef {{ host: PublicationHost | null, storage: { readonly sql: SqlHandle }, inquiry: Inquiry | null,
- *   basisVersions: BasisVersions | null, contradiction: unknown, sources: unknown, credentials: Credentials | null,
- *   corpusExport: unknown, acceptedWork: unknown, capture: unknown, extraction: unknown, standards: Standards | null,
- *   entities: Entities | null, bucket: unknown, store: unknown, roster: ProjectRoster | null }} HeldUses
+ * The storage this module's SQL reads and writes, handed on to the modules it creates: what each of them states it takes.
+ * @typedef {CarriageStorage & CaseTensionsStorage & { readonly sql: SqlHandle }} PublicationStorage
  */
-/** R23: the doors a review provider gives (`registerReviewProvider`), each as its registrant gave it.
- * @typedef {{ draftForMember: (id: string, viewer: string) => unknown, draftIdentity: (draft: unknown) => unknown,
- *   caseIdentitySentence: (caseId: string, edition: number, newCase: boolean) => unknown,
- *   statedEdition: (identity: unknown, newCase: boolean) => unknown, liveGrant: (secretSha: string) => unknown,
- *   grantAdmitsCaseEdition: (secretSha: string, caseId: string, edition: number) => unknown,
- *   deadAnswer: () => unknown }} ReviewDoors
+/** R72: what this module reads of `standards` (its R5 read and its bindingness read).
+ * @typedef {{ standardRead: (args?: { id?: unknown, viewer?: unknown }) => StandardsRefused | StandardReadAnswer,
+ *   bindsAt: (args?: { standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown }) => BindsAnswer }} PublicationStandards
+ */
+/** R72: what this module reads of `entities` (a body's name). @typedef {{ readEntity: (args?: { entityId?: unknown, viewer?: unknown }) => ReadEntityAnswer }} PublicationEntities */
+/** R78: what this module reads of `project-roster`. @typedef {{ projectScope: (projectId: Asked) => ProjectScopeAnswer }} PublicationRoster */
+/** R41, R43 (K359): reevaluation's one registration of a case's cited parts (its R26).
+ * @typedef {{ registerCaseParts: (module: string, fns: CasePartsFns) => unknown }} CasePartsRegistrar
+ */
+/**
+ * The uses held for the lazy getters and forwarded to the modules this one creates, each stated as what this module
+ * reads of it and what the module it is forwarded to states it takes. `inquiry` and `credentials` are handed back whole
+ * by their getters, as later modules read them.
+ * @typedef {{ host: PublicationHost | null, storage: PublicationStorage, inquiry: Inquiry | null,
+ *   basisVersions: ReachServices | null, contradiction: ContradictionServices | null, sources: CarriageSources | null,
+ *   credentials: Credentials | null, corpusExport: CorpusExport | null, acceptedWork: CarriageAcceptedWork | null,
+ *   capture: CaptureServices | null, extraction: CarriageExtraction | null, standards: PublicationStandards | null,
+ *   entities: PublicationEntities | null, bucket: CarriageBucket | null, store: string | (() => unknown) | null,
+ *   roster: PublicationRoster | null }} HeldUses
+ */
+/** R23: a draft a review door answers (the registrant's own row of its drafts).
+ * @typedef {{ draft_id: string, project_id: string, case_id: string | null, params: string, created_by: string,
+ *   created_at: string, updated_by: string, updated_at: string, statement_by: string | null }} ReviewDraft
+ */
+/** R23: a draft's case identity: the case it names, or null, and the edition it stands at.
+ * @typedef {{ caseId: string | null, edition: number }} ReviewCaseIdentity */
+/** R23: a review grant as its registrant holds it.
+ * @typedef {{ grant_id: string, draft_id: string, case_id: string | null, edition: number, recipient: string,
+ *   secret_sha: string, issued_by: string, issued_at: string, revoked_by: string | null, revoked_at: string | null,
+ *   until: string | null }} ReviewGrant
+ */
+/** R23: a live grant and its draft. @typedef {{ grant: ReviewGrant, draft: ReviewDraft }} ReviewLiveGrant */
+/** R23: the dead answer: a refusal by code; the registrant's carries its catalogue row and detail, the answer with no
+ *  provider only `NO_REVIEW_COPY` and its code.
+ * @typedef {{ ok: false, reason: string, code: string, check?: string, translation?: string, detail?: string,
+ *   act?: string, caseId?: string, max?: number }} ReviewDeadAnswer
+ */
+/** R23: the doors a review provider gives (`registerReviewProvider`), each as its registrant gave it; a door takes any
+ *  value its caller hands and judges it itself. `caseIdentitySentence`'s `newCase` may be left out, and with no provider
+ *  the identity, sentence and edition doors answer null.
+ * @typedef {{ draftForMember: (draftId: unknown, viewer: unknown) => ReviewDraft | null,
+ *   draftIdentity: (draft: unknown) => ReviewCaseIdentity | null,
+ *   caseIdentitySentence: (caseId: unknown, edition: unknown, newCase?: unknown) => string | null,
+ *   statedEdition: (identity: unknown, newCase: unknown) => number | null,
+ *   liveGrant: (secretSha: unknown) => ReviewLiveGrant | null,
+ *   grantAdmitsCaseEdition: (secretSha: unknown, caseId: unknown, edition: unknown) => boolean,
+ *   deadAnswer: () => ReviewDeadAnswer }} ReviewDoors
  */
 /** R22: an edge of a committed edition, as the caller hands it in: its target, kind and disclosure (`name` or serve).
  * @typedef {{ readonly to?: unknown, readonly kind?: unknown, readonly disclosure?: unknown } | null} EdgeArg
@@ -456,6 +502,9 @@ function noCaseDocument(id, ed) {
  * @typedef {{ edition: number | null, excludes: string | null, version_sha: string | null,
  *   strength: Array<{ [key: string]: FrontValue }>, grounds: Array<{ [key: string]: FrontValue }> }} MemberFrozen
  */
+/** R57: a `materials:` row case-carriage answers lapsed (its R13), or the fail-closed row when its marks cannot be read,
+ *  which states no `kind` and is a photo's. @typedef {{ ref: string | null, sha: string | null, kind?: string, why: string }} LapsedRow */
+/** R57: a held material's text by its SHA-256 (case-carriage R3). @typedef {{ found: true, sha256: string, kind: string, text: string } | { found: false }} MaterialText */
 /** R7: a frozen axis's pair, as committed. @typedef {{ state: JsonValue | undefined, grade: JsonValue }} AxisPair */
 /** R7: each published edition of the findings asked about, and its frozen pair (`publishedRegistry`).
  * @typedef {{ [bundleId: string]: { object_type: string | null, latest: number, editions: { [edition: string]: {
@@ -486,6 +535,42 @@ function noCaseDocument(id, ed) {
  *   signerOf: (caseId: string, edition: number) => unknown }} WaitingSource
  */
 
+/** R21: what storing an unsigned document answers: the refusal, the bound passed, or the row held after the call.
+ * @typedef {{ ok: boolean; reason: string; detail: string; bytes?: never; bound?: never; case_id?: never; edition?: never; doc_sha?: never; stored?: never; } | { ok: boolean; reason: string; bytes: number; bound: number; detail?: never; case_id?: never; edition?: never; doc_sha?: never; stored?: never; } | { ok: boolean; case_id: string; edition: number; doc_sha: string | null; stored: boolean; reason?: never; detail?: never; bytes?: never; bound?: never; }} StoredCaseDocument
+ */
+/** R21: what a re-authored section answers: the refusal, or the row held after the call and whether it moved.
+ * @typedef {{ ok: boolean; reason: string; detail: string; case_id?: never; edition?: never; doc_sha?: never; reauthored?: never; read?: never; } | { reauthored: boolean; why: string; case_id: string; edition: number; doc_sha: string | null; ok: boolean; reason?: never; detail?: never; read?: never; } | { reauthored: boolean; case_id: string; edition: number; doc_sha: string | null; ok: boolean; reason?: never; detail?: never; read?: never; } | { reauthored: boolean; too_large: { bytes: number; bound: number; }; why: string; case_id: string; edition: number; doc_sha: string | null; ok: boolean; reason?: never; detail?: never; read?: never; } | { ok: boolean; case_id: string; edition: number; doc_sha: string | null; reauthored: boolean; read: string; reason?: never; detail?: never; }} ReauthoredSection
+ */
+/** R62: what stamping a court order on ratified editions answers.
+ * @typedef {{ ok: boolean; reason: string; detail: string; case?: never; editions?: never; entry?: never; effect?: never; parts?: never; existed?: never; stamps?: never; } | { ok: boolean; reason: string; case: string; editions: number[]; detail: string; entry?: never; effect?: never; parts?: never; existed?: never; stamps?: never; } | { ok: boolean; reason: string; case: string; detail: string; editions?: never; entry?: never; effect?: never; parts?: never; existed?: never; stamps?: never; } | { ok: boolean; case: string; entry: number; effect: string; parts: string[] | null; editions: number[]; existed: boolean; stamps: { case: string; edition: number; effect: string; parts: JsonValue; entry: number; stamped_at: string; }[]; reason?: never; detail?: never; }} EditionStamped
+ */
+/** R64: every edition holding a stamp, with its stamps.
+ * @typedef {{ ok: boolean; editions: { case: string; edition: number; stamps: Array<{ case: string; edition: number; effect: string; parts: JsonValue | null; entry: number; stamped_at: string; }>; }[]; }} StampedEditions
+ */
+/** R37: the ratified case editions a finding is a member of.
+ * @typedef {{ ok: boolean; reason: string; detail: string; finding?: never; items?: never; limit?: never; truncated?: never; } | { ok: boolean; finding: string; items: { case: string; edition: number; project: string; version_sha: string | null; role: string | null; strength: { [axis: string]: { state: JsonValue; grade: JsonValue; }; } | null; }[]; limit: number; truncated: boolean; reason?: never; detail?: never; }} PublishedEditions
+ */
+/** R41: a ratified case edition's cited parts, or why none are answered.
+ * @typedef {{ ok: boolean; reason: string; detail: string; case?: never; edition?: never; project?: never; parts?: never; limit?: never; truncated?: never; } | { ok: boolean; reason: string; case: string; edition: number | null; detail: string; project?: never; parts?: never; limit?: never; truncated?: never; } | { ok: boolean; case: string; edition: number; project: string | null; parts: { bundle_id: string; capture_sha: string; }[]; limit: number; truncated: boolean; reason?: never; detail?: never; }} CitedParts
+ */
+/** R42: the captures ratified findings rest on, a page at a time.
+ * @typedef {{ ok: boolean; captures: { capture_sha: string | null; findings: { bundle_id: string; projects: (string | null)[]; }[]; findings_truncated: boolean; }[]; limit: number; truncated: boolean; cursor: string | null; }} RestingCaptures
+ */
+/** R15: what recording a case edition's manifest answers.
+ * @typedef {{ ok: boolean; reason: string; caseId: string; edition: number; manifest_sha?: never; existed?: never; detail?: never; } | { ok: boolean; caseId: string; edition: number; manifest_sha: string; existed: boolean; reason?: never; detail?: never; } | { ok: boolean; reason: string; caseId: string; edition: number; manifest_sha: string; detail: string; existed?: never; } | { files?: number; ok: boolean; caseId: string; edition: number; manifest_sha: string; reason?: never; existed?: never; detail?: never; } | { ok: boolean; reason: string; detail: string; }} ManifestRecorded
+ */
+/** R15 (G54): what recording a case file's attempt answers.
+ * @typedef {{ ok: boolean; reason: string; caseId: string; edition: number; state?: never; attempts?: never; existed?: never; } | { ok: boolean; caseId: string; edition: number; state: string; attempts: number; existed: boolean; reason?: never; } | { ok: boolean; caseId: string; edition: number; state: string; attempts: number; reason?: never; existed?: never; } | { ok: boolean; reason: string; }} CaseFileAttempt
+ */
+/** R15 (G54): the case files owed, oldest due first.
+ * @typedef {{ next_at: string; case: string; edition: number; manifest_sha: string | null; state: string | null; attempts: number; attempted_at: string | null; why: JsonValue; ratified_at: string | null; }[]} CaseFilesOwed
+ */
+/** R54: the one case a list names, at its highest edition, or null.
+ * @typedef {{ case_id: string; edition: number | null; } | null} SoleCase
+ */
+/** R38: the ratified findings resting on a bundle, a page of pins at a time.
+ * @typedef {{ findings: { case_id: string; finding: string; project: string | null; }[]; limit: number; cursor: string | null; }} FindingsRestingOn
+ */
 export class Publication {
   /** @type {HeldUses} */
   #deps;
@@ -541,10 +626,7 @@ export class Publication {
      registered by the factory below. */
   get caseTensionsModule() {
     const { storage, basisVersions, contradiction, capture } = this.#deps;
-    /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the uses this
-       module holds are stated as what it reads itself, and are forwarded where case-tensions states wider kinds; waits on
-       case-tensions. */
-    /** @type {any} */
+    /** @type {CaseTensionsFactoryDeps} the uses this module holds, stated as case-tensions takes them */
     const deps = { storage, record: this.record, membership: this.membership, promotion: this.promotion,
                    now: this.now, ...(basisVersions ? { basisVersions } : {}),
                    ...(contradiction ? { contradiction } : {}), ...(capture ? { capture } : {}) };
@@ -555,10 +637,7 @@ export class Publication {
     const { storage, sources, acceptedWork, extraction, bucket, store } = this.#deps;
     /* (T37; K2226) the evidence bucket and the store's namespace, when given, so case-carriage holds an obscured copy
        (its R11); the plane passes them. */
-    /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the uses this
-       module holds are stated as what it reads itself, and are forwarded where case-carriage states wider kinds; waits on
-       case-carriage. */
-    /** @type {any} */
+    /** @type {CaseCarriageDeps} the uses this module holds, stated as case-carriage takes them */
     const deps = { storage, record: this.record, membership: this.membership, promotion: this.promotion,
                    now: this.now, ...(sources ? { sources } : {}), ...(acceptedWork ? { acceptedWork } : {}),
                    ...(extraction ? { extraction } : {}), ...(bucket ? { bucket } : {}),
@@ -789,7 +868,7 @@ export class Publication {
    *  exclusions (R3). Inside the caller's transaction; never throws on a signed document; answers what the store holds
    *  after the call, read back, so a caller sees a write that did not happen. */
   /** @param {{ case?: unknown, caseId?: unknown, edition?: unknown, text?: unknown, author?: unknown, at?: unknown,
-   *    draft?: unknown }} [args] */
+   *    draft?: unknown }} [args]  @returns {StoredCaseDocument} */
   storeCaseDocument({ case: caseArg = null, caseId = null, edition = null, text = null, author = null, at = null,
                       draft = null } = {}) {
     const id = str(caseArg ?? caseId), ed = Number(edition);
@@ -821,7 +900,7 @@ export class Publication {
    *  document still at `docSha`. `lines` is `{frontmatter, body}`, each an array of lines the section's owner built.
    *  Only those runs change; the document's hash moves, so a signature over the old bytes is refused as stale. A
    *  signed or moved document, or one carrying no such section, is left as it is and the answer says so. */
-  /** @param {ReauthorArgs} [args] */
+  /** @param {ReauthorArgs} [args]  @returns {ReauthoredSection} */
   reauthorSection({ case: caseArg = null, caseId = null, edition = null, docSha = null, section = null,
                     lines = null } = {}) {
     const id = str(caseArg ?? caseId), ed = Number(edition);
@@ -1417,10 +1496,11 @@ export class Publication {
        marks unread (fail closed, as before T39). */
     const answered = this.caseCarriage.marksLapsed(docFm);
     const lapses = Array.isArray(answered) ? answered : [{ ref: null, sha: null, why: word("publication.why.photos_marks_read") }];
+    /** @param {LapsedRow} m */
     const named = (m) => ({ ref: m?.ref ?? null, sha: m?.sha ?? null, why: m?.why ?? null });
     /* the row's `kind` alone is read here; the fail-closed row states none, so it is a photo's */
-    const docs = lapses.filter((/** @type {{ kind?: unknown }} */ m) => m?.kind === "document"),
-          marks = lapses.filter((/** @type {{ kind?: unknown }} */ m) => m?.kind !== "document");
+    const docs = lapses.filter((/** @type {LapsedRow} */ m) => m?.kind === "document"),
+          marks = lapses.filter((/** @type {LapsedRow} */ m) => m?.kind !== "document");
     const refusals = [];
     if (marks.length) {
       /* DEC-49 REGION is-photo-marks-current */
@@ -1690,9 +1770,9 @@ export class Publication {
 
   /* R22: every input a document's `calculations:` rows name, `{calc, sha, path}`, once per (calculation, input), in the
      document's order; a row whose input or id the case file cannot spell carries nothing. */
-  /** @param {FrontMap} fm @returns {Array<{ calc: unknown, sha: unknown, path: string }>} */
+  /** @param {FrontMap} fm @returns {Array<{ calc: string | null, sha: string, path: string }>} */
   #calculationInputs(fm) {
-    /** @type {Array<{ calc: unknown, sha: unknown, path: string }>} */
+    /** @type {Array<{ calc: string | null, sha: string, path: string }>} */
     const out = [];
     /** @type {Set<string>} */
     const seen = new Set();
@@ -1708,8 +1788,10 @@ export class Publication {
   }
 
   /* R22: the materials answer with each calculation input not already among them, `held: "evidence"`. */
-  /** @param {unknown} materials case-carriage's answer @param {ReadonlyArray<{ sha: unknown }>} inputs */
+  /** @param {HeldItem[]} materials case-carriage's answer @param {ReadonlyArray<{ sha: string }>} inputs
+   *  @returns {HeldItem[]} */
   #withInputs(materials, inputs) {
+    /** @type {HeldItem[]} */
     const list = Array.isArray(materials) ? [...materials] : [];
     const have = new Set(list.map((m) => m && m.sha));
     for (const x of inputs) if (!have.has(x.sha)) { have.add(x.sha); list.push({ sha: x.sha, held: "evidence" }); }
@@ -1718,7 +1800,7 @@ export class Publication {
 
   /** R57 (K1317): what a committed case edition held, as case-carriage answers it (its R2), with each calculation input
    *  its signed document names (R22), so a retried ratification copies what is left (ratification R39). */
-  /** @param {unknown} caseId @param {unknown} edition */
+  /** @param {unknown} caseId @param {unknown} edition @returns {HeldItem[]} */
   heldMaterialsOf(caseId, edition) {
     const d = this.#one(`SELECT text FROM case_documents WHERE case_id=? AND edition=? AND sig_armored IS NOT NULL`,
                         str(caseId), Number(edition));
@@ -1727,7 +1809,7 @@ export class Publication {
   }
 
   /** R57 (K1316): a held material's text by its SHA-256, as case-carriage answers it (its R3), for `public-read`. */
-  /** @param {unknown} sha */
+  /** @param {unknown} sha @returns {MaterialText} */
   publishedMaterialText(sha) { return this.caseCarriage.publishedMaterialText(sha); }
 
   /* D-734: THE BYTES op=publishedbytes SERVES FOR A `case_document` HASH, read from `case_documents.text` — the signed
@@ -1764,7 +1846,7 @@ export class Publication {
    *  source does not answer as a posted `court-order` entry of that case with this effect (or no source registered)
    *  `STAMP_NO_ORDER`. Never throws. */
   /** @param {{ case?: unknown, caseId?: unknown, editions?: unknown, entry?: unknown, effect?: unknown, parts?: unknown,
-   *    at?: unknown }} [args] */
+   *    at?: unknown }} [args]  @returns {EditionStamped} */
   stampEdition({ case: caseArg = null, caseId = null, editions = null, entry = null, effect = null, parts = null,
                  at = null } = {}) {
     const id = str(caseArg ?? caseId);
@@ -1824,7 +1906,7 @@ export class Publication {
 
   /** R64 (N598, K1644): every edition holding at least one R62 stamp, in one read over the whole store, in case id and
    *  edition order, each edition's `stamps` exactly as `stampsOf` answers them (in the order made): `{ok: true,
-   *  editions: [{case, edition, stamps}]}`. Takes no viewer, writes nothing and never throws. */
+   *  editions: [{case, edition, stamps}]}`. Takes no viewer, writes nothing and never throws.  @returns {StampedEditions} */
   stampedEditions() {
     try {
       /** @type {Array<{ case: string, edition: number, stamps: Array<{ case: string, edition: number, effect: string,
@@ -1873,7 +1955,7 @@ export class Publication {
    *  that case's document states it (R7's frozen pair), never composed. `version` keeps the editions pinning that
    *  version, `project` the cases that project owns. An unsigned preparation is never an edition here. The read
    *  `conformance` R2 uses. */
-  /** @param {{ finding?: unknown, version?: unknown, project?: unknown }} [args] */
+  /** @param {{ finding?: unknown, version?: unknown, project?: unknown }} [args]  @returns {PublishedEditions} */
   publishedEditionsOf({ finding = null, version = null, project = null } = {}) {
     const id = str(finding);
     if (!id) return { ok: false, reason: "NO_ID", detail: localize("publication.index.publishededitionsof_requires_a_finding", "publishedEditionsOf requires a finding") };
@@ -1920,7 +2002,7 @@ export class Publication {
    *  the case's owning project, null for a case older than DEC-72. Registered with R43 as reevaluation's
    *  `registerCaseParts` (its R26). A case with no ratified edition (or not that one) answers `NO_SUCH_CASE_EDITION`;
    *  no case named, `NO_ID`. Writes nothing. */
-  /** @param {EditionArgs} [args] */
+  /** @param {EditionArgs} [args]  @returns {CitedParts} */
   caseCitedParts({ case: caseArg = null, caseId = null, edition = null } = {}) {
     const id = str(caseArg ?? caseId);
     if (!id) return { ok: false, reason: "NO_ID", detail: localize("publication.index.casecitedparts_names_a_case", "caseCitedParts names a case") };
@@ -1961,7 +2043,8 @@ export class Publication {
    *  (default RATIFIED_CASES_MAX, clamped to 1–RATIFIED_CASES_MAX): `{cases: [case_id], cursor}`, `cursor` the last case
    *  answered when more follow, else null, so reevaluation pages through them (a case is no bundle; only this module
    *  can list them). Viewer-free; writes nothing. */
-  /** @param {{ after?: unknown, limit?: unknown }} [args] */
+  /** @param {{ after?: unknown, limit?: unknown }} [args]
+   *  @returns {{ ok: true, cases: string[], limit: number, cursor: string | null }} */
   ratifiedCases({ after = null, limit = null } = {}) {
     const cap = pageOf(limit, RATIFIED_CASES_MAX);
     const rows = this.#rows(
@@ -1969,7 +2052,8 @@ export class Publication {
         ORDER BY case_id LIMIT ?`, typeof after === "string" ? after : "", cap + 1);
     const more = rows.length > cap;
     const cases = rows.slice(0, cap).map((r) => r.case_id);
-    return { ok: true, cases, limit: cap, cursor: more ? cases[cases.length - 1] : null };
+    /* `more` holds only with a full page, so the last case is there */
+    return { ok: true, cases, limit: cap, cursor: more ? cases[cases.length - 1] ?? null : null };
   }
 
   /* ---------------------------------------------------------------- R61: what moved to case-tensions, and its provider */
@@ -2055,7 +2139,7 @@ export class Publication {
    *  exists. A RATIFIED finding is one with a published edition that a committed case edition's roster names; its
    *  owning projects are those cases' (`cases`), null for a case older than DEC-72. `published_bundles` names no
    *  capture, and the published basis files would be a parse per finding, unpageable in capture order. */
-  /** @param {{ after?: unknown, limit?: unknown }} [args] */
+  /** @param {{ after?: unknown, limit?: unknown }} [args]  @returns {RestingCaptures} */
   restingCapturesOf({ after = null, limit = null } = {}) {
     const cap = pageOf(limit, RESTING_CAPTURES_MAX);
     const rests = `WITH rests(finding, target) AS (
@@ -2510,14 +2594,14 @@ export class Publication {
                       attestor: { member: r.attestor_member, key_b64: r.attestor_key },
                       /* REC-128: who SIGNED is `attestor`; who DELIVERED is this. */
                       delivered_by: this.#deliveredBy(r),
-                      strength: frozenHere ? frozenHere.strength : (r.strength ? JSON.parse(r.strength) : null),
+                      strength: frozenHere ? frozenHere.strength : (r.strength ? /** @type {JsonValue} decoded from this module's own column (R2) */ (JSON.parse(r.strength)) : null),
                       /* D-442: the frozen BRANCHES, where the case document states them. A legacy
                          member's grounds are in its own signed bytes and were never on this row. */
                       ...(frozenHere ? { grounds: frozenHere.grounds } : {}),
                       frozen_from: frozenHere ? "case_document" : "member_bytes",
                       ...(frozenHere ? { case_excludes: frozenHere.excludes ?? null } : {}),
-                      required: r.required ? JSON.parse(r.required) : null,
-                      parts: r.parts ? JSON.parse(r.parts) : [] });
+                      required: r.required ? /** @type {JsonValue} decoded from this module's own column (R2) */ (JSON.parse(r.required)) : null,
+                      parts: r.parts ? /** @type {JsonValue} decoded from this module's own column (R2) */ (JSON.parse(r.parts)) : [] });
     }
     const complete = roster.length > 0 && awaiting.length === 0;
     /* The instant the LAST member landed is the instant the case edition was
@@ -2580,7 +2664,7 @@ export class Publication {
                 the reason it is a plain disclosure here and not a verdict —
                 the reader weighs it; this plane never does. */
              bias_acknowledgement: c.bias_acknowledgement ?? null,
-             completeness: c.completeness ? JSON.parse(c.completeness) : null,
+             completeness: c.completeness ? /** @type {JsonValue} decoded from this module's own column (R2) */ (JSON.parse(c.completeness)) : null,
              /* `opened` STAYS, DECIDED 2026-08-05 (REC-58) — a decision, not an
                 omission, which is what that item was raised to leave here.
                 It is the instant the case edition was opened, off the
@@ -2642,7 +2726,7 @@ export class Publication {
      published_shas row is what makes it answerable by its own hash and what
      op=publishedbytes checks before serving anything. */
   /** @param {{ caseId?: unknown, edition?: unknown, manifest?: unknown, manifestSha?: unknown, bytes?: unknown,
-   *    built?: unknown }} [args] */
+   *    built?: unknown }} [args]  @returns {ManifestRecorded} */
   recordCaseManifest({ caseId, edition, manifest, manifestSha, bytes = null, built = undefined } = {}) {
     /* R15: a case id, a whole edition, a manifest object, its SHA-256 as 64 lowercase hex, a byte count that is a
        whole number or absent, and `built` absent or a boolean; anything else is MALFORMED and nothing is written (never a
@@ -2708,7 +2792,7 @@ export class Publication {
      gone), that is the `CASEFILE_MISSING_MAX_ATTEMPTS`th in a row (counted in `why.run`) is stored `stopped`. A built or
      stopped edition is not rewritten by a late `building` or `failed`; a `built` is accepted over anything. It is a
      store-internal hop (`recordcasefile`), no caller's op, and `recordCaseManifest` leaves these columns alone but for `built: true`. */
-  /** @param {{ caseId?: unknown, edition?: unknown, state?: unknown, why?: unknown, at?: unknown, absent?: unknown }} [args] */
+  /** @param {{ caseId?: unknown, edition?: unknown, state?: unknown, why?: unknown, at?: unknown, absent?: unknown }} [args]  @returns {CaseFileAttempt} */
   recordCaseFileAttempt({ caseId, edition, state: given, why = null, at = null, absent = false } = {}) {
     const ed = Number(edition);
     const state = given === "building" || given === "failed" || given === "built" ? given : null;
@@ -2785,7 +2869,7 @@ export class Publication {
   /** R15 (G54): the editions owed a case file and due at `now` (default the module's clock), oldest due first, at most `limit`
    *  (default and ceiling `CASEFILES_OWED_MAX`); each carries the instant it was due (`next_at`). Writes nothing but
    *  `caseEditionState`'s completion stamp; never throws. */
-  /** @param {{ now?: unknown, limit?: unknown }} [args] */
+  /** @param {{ now?: unknown, limit?: unknown }} [args]  @returns {CaseFilesOwed} */
   caseFilesOwed({ now = null, limit = null } = {}) {
     try {
       const t = typeof now === "number" ? now : Date.parse(String(now ?? this.#when()));
@@ -3017,7 +3101,7 @@ export class Publication {
      pinned sha order after `after`, and `cursor` is the last pin read (`<case>#<member>#<sha>`) when more follow, else
      null. A page may answer no finding while `cursor` is set; a caller follows it to null, so nothing is decided on
      part of the pins (a truncated list would change who may sign, K380). */
-  /** @param {unknown} bundleId @param {{ after?: unknown, limit?: unknown }} [args] */
+  /** @param {unknown} bundleId @param {{ after?: unknown, limit?: unknown }} [args]  @returns {FindingsRestingOn} */
   ratifiedFindingsRestingOn(bundleId, { after = null, limit = null } = {}) {
     const id = String(bundleId ?? "");
     const cap = pageOf(limit, RESTING_PINS_MAX);
@@ -3262,12 +3346,13 @@ const instances = new WeakMap();
  *  ratified cases (R41, R43), and with membership its published-work guard (R76). */
 /**
  * What `publicationOf` is handed beside its host: each use a test passes, else the module's own on the same host.
- * @typedef {{ storage?: { readonly sql: SqlHandle }, record?: RecordCore, membership?: Membership,
- *   promotion?: PublicationPromotion, reevaluation?: unknown, inquiry?: Inquiry | null, basisVersions?: BasisVersions | null,
- *   contradiction?: unknown, sources?: unknown, credentials?: Credentials | null, corpusExport?: unknown,
- *   acceptedWork?: unknown, capture?: unknown, extraction?: unknown, standards?: Standards | null,
- *   entities?: Entities | null, bucket?: unknown, store?: unknown, roster?: ProjectRoster | null,
- *   now?: (() => string) | null }} PublicationFactoryDeps
+ * @typedef {{ storage?: PublicationStorage, record?: RecordCore, membership?: Membership,
+ *   promotion?: PublicationPromotion, reevaluation?: CasePartsRegistrar | null, inquiry?: Inquiry | null,
+ *   basisVersions?: ReachServices | null, contradiction?: ContradictionServices | null, sources?: CarriageSources | null,
+ *   credentials?: Credentials | null, corpusExport?: CorpusExport | null, acceptedWork?: CarriageAcceptedWork | null,
+ *   capture?: CaptureServices | null, extraction?: CarriageExtraction | null, standards?: PublicationStandards | null,
+ *   entities?: PublicationEntities | null, bucket?: CarriageBucket | null, store?: string | (() => unknown) | null,
+ *   roster?: PublicationRoster | null, now?: (() => string) | null }} PublicationFactoryDeps
  */
 /** @param {PublicationHost} host @param {PublicationFactoryDeps | null} [deps] @returns {Publication} */
 export function publicationOf(host, deps) {
@@ -3293,8 +3378,8 @@ export function publicationOf(host, deps) {
        are declared at every boot; it registers `caseMember` and the revision step itself. Its provider is this module's. */
     made.caseTensionsModule.registerPublicationProvider("publication", made.publicationProvider());
     promotion.registerFact("publishedRegistry", "publication",
-      (id, targets) => made.publishedRegistryFor(id, /** @type {Iterable<unknown> | undefined} the fact's argument, spread as given */ (targets)));
-    promotion.registerFact("publishedCaseRegistry", "publication", (ids) => made.publishedCaseRegistryFor(ids));
+      /** @param {unknown} id @param {unknown} targets */ (id, targets) => made.publishedRegistryFor(id, /** @type {Iterable<unknown> | undefined} the fact's argument, spread as given */ (targets)));
+    promotion.registerFact("publishedCaseRegistry", "publication", /** @param {unknown} ids */ (ids) => made.publishedCaseRegistryFor(ids));
     /* R7, record-core R69 (K783): the audit judges each bundle's inherited legs (C-21.2) against the registry this
        module holds, for the bundle and every target its basis names (inquiry R16), as the gate does through the fact. */
     record.registerAuditContext("publication", (id) => {

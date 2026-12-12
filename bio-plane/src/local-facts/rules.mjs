@@ -258,8 +258,10 @@ export class GroupRules {
       const rules = this.#rules().filter((r) => r.state === "confirmed"
         && !(isObj(r.entry) && typeof r.entry[EFFECTIVE_FROM] === "string" && r.entry[EFFECTIVE_FROM] > today));
       if (!rules.length) return c;
+      /* A deep copy of jurisdictions' view (JSON through and through: `combine` builds it from JSON profiles), read and
+         written here section by section as JSON. */
       /** @type {JsonRecord} */
-      const view = /** @type {JsonRecord} */ (clone(view0));
+      const view = /** @type {JsonRecord} */ (/** @type {unknown} */ (clone(view0)));
       /** @type {JsonValue[]} */
       const conflicts = /** @type {JsonValue[]} */ (isList(c.conflicts) ? [...c.conflicts] : []);
       for (const r of rules) {
@@ -283,7 +285,7 @@ export class GroupRules {
         list.push({ ...applied, status: "researched", basis, profile: GROUP_PROFILE,
                     bases: [{ profile: GROUP_PROFILE, basis }] });
       }
-      return { ok: true, view: /** @type {View} */ (view), conflicts };
+      return { ok: true, view: /** @type {View} */ (/** @type {unknown} */ (view)), conflicts };
     } catch (e) {
       return { ok: false, errors: [{ code: "VIEW_FAILED", detail: String(e && e instanceof Error ? e.message : e).slice(0, 200) }] };
     }

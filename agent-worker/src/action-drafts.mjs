@@ -45,6 +45,7 @@ import { remoteOf, isObject } from "./remote.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Env, Obj, Message, Tool, ToolAnswer, Conversation, Meter, Published, Refusal, DraftDeps } from "./remote.mjs" */
 /** @import { Traced } from "./signin.mjs" */
+/** @import { Json } from "../../agent-harness/src/harness.mjs" */
 /** @import { Labelled } from "./untested.mjs" */
 
 /** R76 — the four tasks' ops.
@@ -318,7 +319,8 @@ export async function actionDraft(body, task, env, deps, shared) {
   if (records) {
     messages.push({ role: "assistant", content: [{ type: "tool_use", id: "facts_1", name: READ_FACTS.name, input: {} }] });
     messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: "facts_1",
-      content: [{ type: "text", text: JSON.stringify(toolContent(records).content) }] }] });
+      /* The records arrived in this path's own request body, read as JSON (R2, the module's own channel). */
+      content: [{ type: "text", text: JSON.stringify(toolContent(/** @type {Json} */ (records)).content) }] }] });
   }
   const tools = [...(records ? [READ_FACTS] : []), ...(grant ? [readTool()] : []), answerTool(task.op)];
 

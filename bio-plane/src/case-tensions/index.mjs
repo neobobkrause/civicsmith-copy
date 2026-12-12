@@ -56,7 +56,7 @@ import { word, localize } from "../setup-words/index.mjs";
 export { ATTRIBUTION_ACT_CHECKS, rowOf } from "./checks.mjs";
 export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from "./schema.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, SqlValue, Refusal as RecordRefusal, BundleHead, InlineFile, BlobFile } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Refusal as RecordRefusal, BundleHead, InlineFile, BlobFile, JsonValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { FactAnswer, StepProjection } from "../promotion/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
@@ -70,9 +70,10 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
 /** The storage this module keeps its tables in: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} CaseTensionsStorage */
 /** The host one instance is made for (K61): its storage, and what the modules reached on the same host take.
  *  @typedef {BasisVersionsHost & ContradictionHost & {storage: CaseTensionsStorage}} CaseTensionsHost */
-/** What this module asks of `promotion` (R1's fact, R2's step, the fact `producingGroup`).
- *  @typedef {{fact(name: string): FactAnswer, registerFact(name: string, module: string, fn: (id: string) => boolean): object,
- *    registerStep(module: string, step: {project: StepProjection}): object}} PromotionServices */
+/** What this module asks of `promotion` (R1's fact, R2's step, the fact `producingGroup`): the fact's provider is handed
+ *  its caller's arguments as promotion hands them, and what a registration answers is not read.
+ *  @typedef {{fact(name: string): FactAnswer, registerFact(name: string, module: string, fn: (...args: unknown[]) => unknown): unknown,
+ *    registerStep(module: string, step: {project: StepProjection}): unknown}} PromotionServices */
 /** What this module asks of `basis-versions` (R5's reach): the observations findings reach, themselves and through another.
  *  @typedef {{testimonyReach(ids: string[]): {self: string[], via: {observation: string}[]}}} ReachServices */
 /** R4: one candidate `contradiction` R29 answers over a member.
@@ -122,7 +123,7 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
 /** R3: `caseFlags`' answer. @typedef {{ok: true, caseId?: string, target?: string, flags: CaseFlag[], count: number, limit: number,
  *  truncated: boolean, outstanding: number, projects_owing: SqlValue[], doctrine: string}} CaseFlagsAnswer */
 /** R5, R7: one statement of an edition's attribution. `shown` is what the level publishes; at `group`, `promotion`'s fact
- *  `producingGroup` as it answers it. @typedef {{capture?: string, observation?: string, level: Cell | null, shown: unknown,
+ *  `producingGroup` as it answers it. @typedef {{capture?: string, observation?: string, level: string | null, shown: JsonValue,
  *  chosen_at_edition: number | null, why: string | null}} AttributionStatement */
 /** R5, R7: what a refusal of the act carries beside its row. @typedef {Readonly<{allowed?: readonly string[], limit?: number,
  *  capture?: string, observation?: string | null, caseId?: string | null, edition?: number | null}>} RefusalExtra */
@@ -226,7 +227,7 @@ export class CaseTensions {
   /** @returns {ContradictionServices} */
   get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#onHost()); }
   /** @returns {CaptureServices} */
-  get capture() { return this.#deps.capture ||= captureOf(this.#deps.host, { record: this.record }); }
+  get capture() { return this.#deps.capture ||= captureOf(this.#onHost(), { record: this.record }); }
 
   /** @returns {void} */
   migrate() { migrateCaseTensions(this.sql); }
@@ -256,10 +257,10 @@ export class CaseTensions {
 
   /* The instance's producing group, promotion's fact (instance-setup provides it); null when
      no module provides it, which the attribution prose states rather than filling. */
-  /** @returns {unknown} the fact's value as `promotion` answers it, or null */
+  /** @returns {JsonValue} the fact's value as `promotion` answers it, or null */
   #producingGroup() {
     const f = this.promotion.fact("producingGroup");
-    return f && f.ok ? f.value ?? null : null;
+    return f && f.ok ? /** @type {JsonValue} the producing group's slug, as promotion's fact answers it (its value is unknown) */ (f.value ?? null) : null;
   }
 
   /* ---------------------------------------------------------------- the seam: publication's provider */
@@ -644,7 +645,7 @@ export class CaseTensions {
    *  project, `cover` the administrator's cover for the author, `name` the author's handle. The author's member id is
    *  never a value here. A level whose published value cannot be produced is UNCHOSEN with its reason. With no
    *  observations named, those the edition's own document reaches. */
-  /** @param {string} caseId @param {number} edition @param {unknown} project the publishing project, what `project` publishes
+  /** @param {string} caseId @param {number} edition @param {JsonValue} project the publishing project, what `project` publishes
    *  @param {string[]} [observations] @returns {AttributionStatement[]} */
   attributionStatements(caseId, edition, project, observations = undefined) {
     const obsList = Array.isArray(observations) ? observations : (() => {
@@ -662,15 +663,17 @@ export class CaseTensions {
         : this.#one(`SELECT author FROM register WHERE bundle_id=? AND authored=1 LIMIT 1`, obs);
       const m = g ? this.membership.memberFacts(g.author) : null;
       /* WHAT EACH LEVEL PUBLISHES, and nothing else (a projection, not a refusal site, so it carries no DEC-49 marker). */
-      const shown = act.level === "group" ? this.#producingGroup()
-        : act.level === "project" ? project
-        : act.level === "cover" ? (m && m.cover ? m.cover : null)
-        : act.level === "name" ? (m && m.handle ? m.handle : null)
+      const level = act.level === "group" || act.level === "project" || act.level === "cover" || act.level === "name"
+        ? act.level : null;
+      const shown = level === "group" ? this.#producingGroup()
+        : level === "project" ? project
+        : level === "cover" ? (m && m.cover ? m.cover : null)
+        : level === "name" ? (m && m.handle ? m.handle : null)
         : null;
-      if (shown === null && act.level !== "group")
+      if (shown === null && level !== "group")
         return { ...key, level: null, shown: null, chosen_at_edition: null,
                  why: word("case-tensions.why.author_chose_edition", { level: String(act.level), edition: String(act.edition), level3: String(act.level === "name" ? "handle" : act.level) }) };
-      return { ...key, level: act.level, shown, chosen_at_edition: Number(act.edition), why: null };
+      return { ...key, level, shown, chosen_at_edition: Number(act.edition), why: null };
     });
   }
 
@@ -933,7 +936,7 @@ export function caseTensionsOf(host, deps) {
     /* R10: the declaration's answer is kept, so a refused one (TABLE_DECLARED: nothing declared) is seen. */
     made.purgeDeclaration = record.declareTable("case-tensions", CASE_TENSIONS_TABLES.map((t) => ({ ...t, keys: [...t.keys] })));
     promotion.registerFact("caseMember", "case-tensions", (id) => {
-      const r = made.caseRelation(id);
+      const r = made.caseRelation(/** @type {string} this module's own fact's one argument: the bundle id its caller asks about */ (id));
       if (r.undetermined) throw new Error(r.why);
       return !!r.member;
     });

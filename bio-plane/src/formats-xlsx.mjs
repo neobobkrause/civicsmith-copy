@@ -110,6 +110,7 @@ import {
 } from "./office-xml.mjs";
 /** @import { Container, RelsWalk, RelsPart, Relationship, CoreProperties, DeclaredText, TextRefusal, Piecewise } from "./ooxml.mjs" */
 /** @import { ScanHandler, PartialNote, PartFailure, ObjectsExceeded, AddressedUnit, TextUnit } from "./office-xml.mjs" */
+/** @import { SheetCellRef, SheetRangeRef } from "./csv-reader/index.mjs" */
 /** @import { ActiveItem, Link, LinkCounts, UrlTarget, IntraTarget, CorePropertiesItem, ActiveCarried, MetadataCarried, ImagesCarried, DetectAnswer, ReadFailure, ReadOptions, BytesInput, Undetermined, FailureBody } from "./docx.mjs" */
 
 /* ------------------------------------------------------------------ *
@@ -138,9 +139,9 @@ import {
  * @property {number} cols
  */
 /**
- * A rectangle made a unit (R27): `unit` csv-reader's `sheetRangeRef` (csv-reader states no kind for it yet).
+ * A rectangle made a unit (R27): `unit` csv-reader's `sheetRangeRef`.
  * @typedef {Object} RangeUnitMade
- * @property {any} unit
+ * @property {SheetRangeRef} unit
  */
 /**
  * Why a rectangle or a name is not a unit (R9, R27).
@@ -149,14 +150,13 @@ import {
  */
 /** @typedef {RangeUnitMade | RangeUnitRefused} RangeUnitResult what `rangeUnitFor` answers (R27) */
 /**
- * A defined name or a table as a `sheet-range` unit (R9): `unit` csv-reader's `sheetRangeRef` (csv-reader states no
- * kind for it yet).
+ * A defined name or a table as a `sheet-range` unit (R9): `unit` csv-reader's `sheetRangeRef`.
  * @typedef {Object} RangeUnit
  * @property {"defined-name" | "table"} source
  * @property {string | null} name
  * @property {string | null} scope the sheet it belongs to, null for a workbook-scoped name
  * @property {boolean} hidden
- * @property {any} unit
+ * @property {SheetRangeRef} unit
  */
 /**
  * A defined name skipped, with its reason (R9).
@@ -396,11 +396,10 @@ import {
  */
 /** @typedef {"number" | "text" | "boolean" | "date" | "error"} CellType a cell's type (R30) */
 /**
- * One typed cell (R30, R36, R37): `source` csv-reader's `sheetCellRef` (csv-reader states no kind for it yet), null
- * with no readable address; `value` the lexical value as stored, the ISO date for a date; `serial` the stored number
+ * One typed cell (R30, R36, R37): `source` csv-reader's `sheetCellRef`, null with no readable address; `value` the lexical value as stored, the ISO date for a date; `serial` the stored number
  * beside a date.
  * @typedef {Object} TypedCell
- * @property {any} source
+ * @property {SheetCellRef | null} source
  * @property {string | null} value
  * @property {CellType | null} type
  * @property {string | null} declared
@@ -489,7 +488,7 @@ import {
  */
 /**
  * One sheet of `text()` (R11, R30): `rows`/`cols` the grid, `usedRows`/`usedCols` how far its cells reach (null when
- * not walked); `range` csv-reader's `usedSheetRange` (csv-reader states no kind for it yet); `cells` null read in
+ * not walked); `range` csv-reader's `usedSheetRange`, null for an empty or unmeasured sheet; `cells` null read in
  * pieces or held (G41).
  * @typedef {Object} XlsxSheetText
  * @property {number} sheet
@@ -499,7 +498,7 @@ import {
  * @property {number} cols
  * @property {number | null} usedRows
  * @property {number | null} usedCols
- * @property {any} range
+ * @property {SheetRangeRef | null} range
  * @property {string} text
  * @property {number[]} [lineRows]
  * @property {TypedCell[] | null} cells
@@ -518,14 +517,14 @@ import {
  */
 /**
  * `text()`'s answer before `metadata`, `active` and `images` are carried onto it (R11, R9, R35, R38): `parts` the
- * notes on cells, anchored by csv-reader's `sheetCellRef` (csv-reader states no kind for it yet); `piecewise` ooxml
+ * notes on cells, anchored by csv-reader's `sheetCellRef`; `piecewise` ooxml
  * `textPlan`'s statement.
  * @typedef {Object} XlsxTextBody
  * @property {true} ok
  * @property {"xlsx"} container
  * @property {string | null} document
  * @property {XlsxSheetText[]} sheets
- * @property {AddressedUnit<any>[]} [parts]
+ * @property {AddressedUnit<SheetCellRef>[]} [parts]
  * @property {RangeUnit[]} rangeUnits
  * @property {RangeUnitSkipped[]} rangeUnitsSkipped
  * @property {(XlsxUndetermined | TextRefusal)[]} undetermined the statements, the size guard's marker verbatim among them (R12)
@@ -537,11 +536,10 @@ import {
  * @typedef {XlsxTextBody & MetadataCarried & ActiveCarried & ImagesCarried} XlsxText
  */
 /**
- * A cell's formula beside its cached value (R10): `source` csv-reader's `sheetCellRef` (csv-reader states no kind for
- * it yet).
+ * A cell's formula beside its cached value (R10): `source` csv-reader's `sheetCellRef`.
  * @typedef {Object} FormulaItem
  * @property {"formula"} kind
- * @property {any} source
+ * @property {SheetCellRef | null} source
  * @property {string} formula
  * @property {string | null} value
  */
@@ -601,9 +599,8 @@ import {
  */
 /** @typedef {UrlTarget | LocationTarget | DefinedNameTarget | IntraTarget | XlsxUndeterminedTarget} XlsxLinkTarget an xlsx link's target */
 /**
- * One link (R7): `source` csv-reader's `sheetCellRef` (csv-reader states no kind for it yet), null for a
- * document-level fact; `note` why a cell join is unavailable.
- * @typedef {Link<XlsxLinkTarget, any> & {note?: string}} XlsxLink
+ * One link (R7): `source` csv-reader's `sheetCellRef`, null for a document-level fact; `note` why a cell join is unavailable.
+ * @typedef {Link<XlsxLinkTarget, SheetCellRef> & {note?: string}} XlsxLink
  */
 /**
  * One sheet of `structure()`.
@@ -2304,7 +2301,7 @@ async function xlsxText(parts, opts) {
   }
 
   /* R38: the notes on cells are units (`cell_note`); the parts that can hold other text are stated unread. */
-  /** @type {TextUnit<any>[]} */
+  /** @type {TextUnit<SheetCellRef>[]} */
   const cellNotes = [];
   for (const sheet of sheets) {
     /* a sheet's rels are read only when it has its part */

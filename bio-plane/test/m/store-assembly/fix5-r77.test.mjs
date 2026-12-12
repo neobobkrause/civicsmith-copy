@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { store } from "./alarmed-store.mjs";
 import { bucketStandIn } from "../case-carriage/fixture.mjs";
 import { extractionOf } from "../../../src/extraction/index.mjs";
+import { captureOf } from "../../../src/capture/index.mjs";
 /* the owners' published answers (extraction's `readHeldAnswer`, acquisition's `owedRunAnswer`), made by their real code */
 const { readHeldAnswer: { read: readDone } } = await import("../extraction/fixtures.mjs");
 const { owedRunAnswer } = await import("../acquisition/fixtures.mjs");
@@ -49,6 +50,12 @@ const must = (v, what) => {
 /** What a test's `readHeld` answers: extraction's answer, "read" for its published read-to-its-end answer, or a run that
  *  never returns. @typedef {(a: ReadHeldCall | undefined) => ReadFields | "read" | Promise<never>} Answering */
 
+/** @import { AssemblyHost, AssemblyEnv } from "../../../src/store-assembly/assemble.mjs" */
+/** @import { JobWorkers } from "../../../src/store-assembly/pending.mjs" */
+/** capture's `owedLater` (acquisition R100), the hook the assembly sets on the store's capture; not set, a TypeError, as calling it was.
+ *  @param {AssemblyHost} ctx */
+const owedLaterOf = (ctx) => must(captureOf(ctx).owedLater, "capture's owedLater");
+
 /** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 /* R74: the rows still held as work (owed, or ended for a stated reason); a finished row stays in the job table for its readers */
@@ -62,12 +69,14 @@ const NEVER = () => { began(); return new Promise(() => {}); };
    whole: no page or piece) states that unit, which ends the row */
 const stopped = "PAGE_KILLED_READER";
 
-/* an object over `db` whose `readHeld` is `answer(a)`, a log of what it was asked */
-/** @param {DatabaseSync | undefined} db @param {Answering} answer */
-async function world(db, answer) {
+/* an object over `db` whose `readHeld` is `answer(a)`, a log of what it was asked. `workers`: a test's own owners by kind, handed the ledger
+   as `pendingOf`'s `deps.workers`, before the assembly asks for it (the ledger's deps are read on its first call for a host only) */
+/** @param {DatabaseSync | undefined} db @param {Answering} answer @param {JobWorkers} [workers] */
+async function world(db, answer, workers) {
   /** @type {Array<ReadHeldCall | undefined>} */
   const asked = [];
-  const x = Object.assign(await store({ db, env: { CAPTURES: unstated(bucketStandIn()) } }), { asked });
+  const x = Object.assign(await store({ db, env: { CAPTURES: unstated(bucketStandIn()) },
+    ...(workers ? { before: (/** @type {AssemblyHost} */ ctx, /** @type {AssemblyEnv} */ env) => { pendingOf(ctx, { env, workers }); } } : {}) }), { asked });
   extractionOf(x.ctx).readHeld = async (a) => { x.asked.push(a); const k = answer(a); return k === "read" ? readDone() : k; };   /* "read": extraction's published read-to-its-end answer */
   return x;
 }
@@ -143,7 +152,10 @@ test("R64 (E2): a row re-registered after each interrupted run keeps its interru
 
 test("R64 (E2): one heavy row (reading, ocr, keep) runs in a tick, and the other kinds run before it", async () => {
   const a = sha("heavy a"), b = sha("heavy b"), c = sha("heavy c"), d = sha("heavy d");
-  const x = await world(undefined, () => ({ ok: true, read: true }));
+  /** @type {string[]} the order the tick ran the light row and the heavy one in */
+  const order = [];
+  /* the owner of the light kind is the test's own, handed the ledger by kind: it says it ran and answers acquisition's published done */
+  const x = await world(undefined, () => ({ ok: true, read: true }), { subresources: async () => { order.push("light"); return owedRunAnswer({ kind: "done" }); } });
   for (const s of [a, b, c, d]) { await x.call(`/pendingadd?kind=reading&sha=${s}`); await new Promise((/** @type {(v?: unknown) => void} */ r) => setTimeout(r, 2)); }
   await x.s.onAlarm(Date.now() + 1000);
   assert.deepEqual(x.asked.map((e) => must(e, "a call").sha), [a], "one heavy row in the tick, the oldest");
@@ -151,15 +163,10 @@ test("R64 (E2): one heavy row (reading, ocr, keep) runs in a tick, and the other
   assert.deepEqual(x.asked.map((e) => must(e, "a call").sha), [a, b], "the next in the next tick");
   assert.ok(PENDING_BATCH >= 1);
   /* a light row (an owed render) is run in the tick of a heavy one, and before it */
-  /** @type {string[]} */
-  const order = [];
   const light = "rs_" + "f".repeat(16) + "_abc";
   x.asked.length = 0;
   extractionOf(x.ctx).readHeld = async (e) => { order.push("heavy"); return readDone(); };
-  const { acquisitionOf } = await import("../../../src/acquisition/index.mjs");
-  acquisitionOf(x.ctx).owedRun = async () => { order.push("light"); return owedRunAnswer({ kind: "done" }); };
-  const { captureOf } = await import("../../../src/capture/index.mjs");
-  await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("page"), session: light });
+  await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("page"), session: light });
   await x.s.onAlarm(Date.now() + 3000);
   assert.deepEqual(order, ["light", "heavy"]);
 });
@@ -187,8 +194,7 @@ test("R64 (E6): a 60-page scan's `ocr` entry, 24 pages for each call, reaches al
 test("R64 (E2): `owedwork` answers a `subresources` row by its session key as well as a digest, and a key no row holds is still BAD_SHA", async () => {
   const x = await world(undefined, () => ({ ok: true, read: true }));
   const session = "rs_af6c46c7d9ab1c80_mvjalfx2";
-  const { captureOf } = await import("../../../src/capture/index.mjs");
-  await captureOf(x.ctx).owedLater({ kind: "subresources", sha: sha("the capture's primary"), session });
+  await owedLaterOf(x.ctx)({ kind: "subresources", sha: sha("the capture's primary"), session });
   const ask = async (/** @type {string} */ k) => fields(fields(await (await x.fetch(`/owedwork?cls=member&viewer=member:ann&sha=${k}`)).json()).result);
   const got = await ask(session);
   assert.equal(got.ok, true, JSON.stringify(got));

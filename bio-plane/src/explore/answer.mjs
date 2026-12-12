@@ -5,14 +5,7 @@
 import { bounds } from '../civil-time/index.mjs';
 import { isRecordId, depthOf, DECLARED_LABEL, HUNCH_LABEL } from '../connection-grammar/index.mjs';
 import { word, localize } from '../setup-words/index.mjs';
-/** @import { When } from '../civil-time/kinds.mjs' */
 
-/**
- * A refusal: which kind of no, and why (R1).
- * @typedef {Object} Refusal
- * @property {string} refused
- * @property {string} why
- */
 /** A value read member by member: an argument a caller hands in, or a part of one (R1). @typedef {{readonly [member: string]: unknown}} Members */
 
 /** @param {string} refused @param {string} why @returns {Refusal} */
@@ -65,7 +58,7 @@ export function dateRefusal(at, name = 'at') {
   if (at === undefined || at === null || at === '') return refuse('NO_DATE', localize('explore.answer.no_name_is_stated_an', 'no {name} is stated: an exploration is always as of a stated date, never of "now"', { name: String(name) }));
   /** @type {{earliest: string | null, latest: string | null} | {refused: string, why: string}} */
   let b;
-  try { b = bounds(/** @type {When} checked by civil-time, which throws on any other value */ (at)); } catch (e) {
+  try { b = bounds(at); } catch (e) {
     return refuse('BAD_DATE', localize('explore.answer.bad_date_detail', '{name} is not a date-time {value, precision, zone} or an instant: {detail}', { name: String(name), detail: String(e instanceof Error ? e.message : e) }));
   }
   if ('refused' in b) return refuse('BAD_DATE', localize('explore.answer.date_named_why', '{name}: {why}', { name: String(name), why: String(b.why) }));
@@ -82,35 +75,6 @@ export function depthOrRefusal(depth) {
 export const dateText = (at) => (typeof at === 'string' ? at : isObj(at) ? `${at.value} (${at.precision}, ${at.zone})` : String(at));
 
 /**
- * A scope: the working inquiry whose hunch hops may be walked (Terms, R6).
- * @typedef {Object} Scope
- * @property {string} inquiry
- */
-/**
- * The documents reader R29 names `INFO-` nodes through: `titlesOf({ids, viewer})` answers `{titles: {[id]: title}}`, or
- * the map itself. It is handed in by the host that wires the instance; none leaves document nodes unnamed.
- * @typedef {Object} Documents
- * @property {(arg: {ids: string[], viewer: unknown}) => unknown} titlesOf
- */
-/**
- * A reader of events handed in instead of `events`' instance: the reads R13 and R29 make of it, `readEvent` (an
- * event's kind and date) and `timeline` (R13), each answer read member by member.
- * @typedef {Object} EventReads
- * @property {(arg: {eventId: string, viewer: unknown}) => unknown} [readEvent]
- * @property {(arg: {set: readonly unknown[], from: unknown, to: unknown, viewer: unknown}) => unknown} [timeline]
- */
-/**
- * A reader of money handed in instead of `money`'s instance: the money facts concerning an event (R13).
- * @typedef {Object} MoneyReads
- * @property {(arg: {entity: string, viewer: unknown}) => unknown} [moneyOf]
- */
-/**
- * A reader of names handed in instead of `entities`' instance: the canonical labels of at most 500 entity ids (R25,
- * R26), `{labels: {[id]: {label, kind}}}` or the map itself.
- * @typedef {Object} EntityLabels
- * @property {(arg: {ids: string[], viewer: unknown}) => unknown} [labelsOf]
- */
-/**
  * What every read of an instance works over: the owner registry, the clock and budget, the host passed to every owner
  * unchanged (K1563 (1)), and the instances R13, R25 and R29 read through, each given or made on first use.
  * @typedef {Object} Ctx
@@ -124,6 +88,7 @@ export const dateText = (at) => (typeof at === 'string' ? at : isObj(at) ? `${at
  * @property {Documents | (() => Documents)} [documents]
  */
 /** @import { Registry } from '../connection-grammar/index.mjs' */
+/** @import { Refusal, Scope, Documents, EventReads, MoneyReads, EntityLabels } from './index.mjs' */
 /** @import { Events } from '../events/index.mjs' */
 /** @import { Money } from '../money/index.mjs' */
 /** @import { Entities } from '../entities/index.mjs' */

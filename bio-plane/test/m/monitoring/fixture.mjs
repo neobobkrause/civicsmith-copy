@@ -73,10 +73,12 @@ import { registerDoctype, CONTRACT, CONFIDENCE } from "../../../../docprofile/re
 /** A governor call recorded: an admission asked for a host, or a report of a host's status.
  *  @typedef {["admit", string] | ["report", string, number]} GovernorCall */
 /** The stand-in's admission: refused for a host it names, else admitted at once.
- *  @typedef {{ admitted: false, reason: "cooling_off", retry_in_ms: number } | { admitted: true, wait_ms: number }} StandInAdmit */
+ *  @typedef {{ admitted: false, reason: "cooling_off", retry_in_ms: number, refusals: number, last_refusal_status: null }
+ *  | { admitted: true, wait_ms: number, appetite_per_min: number }} StandInAdmit */
 /** The host-governor stand-in (`governor()`): its calls, the hosts it refuses, and the two members monitoring asks.
  *  @typedef {{ calls: GovernorCall[], refuse: string[], governorAdmit(q: { readonly host: string }): StandInAdmit,
- *    governorReport(r: { readonly host: string, readonly status: number }): { recorded: true } }} GovernorStandIn */
+ *    governorReport(r: { readonly host: string, readonly status: number }): { recorded: true, ignored: number },
+ *    governorConfig(q: { readonly host: string }): null, isHeld(host: string): false }} GovernorStandIn */
 /** What a URL answers on the scripted network: a response, a factory of one, or an error the fetch throws.
  *  @typedef {Response | Error | ((url: string) => Response | Promise<Response>)} Route */
 /** The scripted network (`network()`): the routes a test sets, each URL fetched and each fetch's init, in order.
@@ -214,8 +216,11 @@ export function governor({ refuse = [] } = {}) {
   return {
     calls, refuse,
     governorAdmit({ host }) { calls.push(["admit", host]); return this.refuse.includes(host)
-      ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000 } : { admitted: true, wait_ms: 0 }; },
-    governorReport(r) { calls.push(["report", r.host, r.status]); return { recorded: true }; },
+      ? { admitted: false, reason: "cooling_off", retry_in_ms: 5000, refusals: 1, last_refusal_status: null } : { admitted: true, wait_ms: 0, appetite_per_min: 60 }; },
+    governorReport(r) { calls.push(["report", r.host, r.status]); return { recorded: true, ignored: r.status }; },
+    /* capture's other two asks: the stand-in keeps no appetite and holds no host */
+    governorConfig() { return null; },
+    isHeld() { return false; },
   };
 }
 

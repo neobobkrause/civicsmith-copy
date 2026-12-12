@@ -13,7 +13,7 @@ import { CONCLUDE_ACT_CHECKS } from "../../../src/basis-versions/checks.mjs";
 import { readBiasApplied } from "../../../src/inquiry-grammar/index.mjs";
 import { biasNotInForce } from "../../../src/inquiry/index.mjs";
 import { biasOf } from "../../../src/bias/index.mjs";
-/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/index.mjs" */
 /** @import { ConclusionRecordEntry, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
 /** @import { StatementInForce, StatementInForceArgs, ScopeType, BiasHost } from "../../../src/bias/index.mjs" */
 /** @import { World, BlockRow } from "./fixture.mjs" */

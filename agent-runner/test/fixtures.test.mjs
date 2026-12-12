@@ -1,7 +1,7 @@
 // The published runnerRefusal fixture (fixtures.mjs) calls the image's real code and gives its real refusals: R17, R18, R20, R28, R31.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerRefusal } from './fixtures.mjs';
+import { runnerRefusal, readPackage, readWrangler, readManifest, startRunner, stubSdk, success } from './fixtures.mjs';
 import { says } from '../src/says.mjs';
 import { GOOD_CODE } from './stubs/claude-values.mjs';
 /** @import { SaysCode } from '../src/says.mjs' */
@@ -43,4 +43,27 @@ test('R28 runnerRefusal: each conversation code is the runner\'s real frame, ok 
 test('runnerRefusal: a code the runner gives no refusal for throws, rather than handing back a made-up answer', async () => {
   await assert.rejects(runnerRefusal('SIGNOUT_FAILED'), /no refusal with code "SIGNOUT_FAILED"/);
   await assert.rejects(runnerRefusal('RUNNER_NOT_STARTED'), /no refusal with code "RUNNER_NOT_STARTED"/);
+});
+
+test('R5 readPackage gives the version the image answers on GET /version', async () => {
+  const pkg = readPackage();
+  assert.equal(pkg.name, 'agent-runner');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+/);
+  const r = await startRunner(stubSdk(async () => success()).sdk);
+  try {
+    const v = await (await fetch(`http://${r.base}/version`)).json();
+    assert.equal(v.version, pkg.version, 'the package\'s version is the one the image answers');
+  } finally { await r.stop(); }
+});
+
+test('R13 R33 R42 readWrangler gives the Worker\'s own configuration: its container, binding and migrations', () => {
+  const w = readWrangler();
+  assert.equal(w.name, 'agent-runner');
+  assert.equal(w.main, readManifest().bundle.outfile, 'the bundle wrangler deploys is the manifest\'s');
+  assert.deepEqual(w.containers.map((c) => [c.class_name, c.instance_type]), [['AgentRunner', 'standard-1']]);
+  assert.match(w.containers[0]?.image ?? '', /@sha256:/, 'the image named by digest');
+  assert.deepEqual(w.durable_objects.bindings.map((b) => b.class_name), ['AgentRunner']);
+  assert.deepEqual(w.migrations.map((m) => [m.tag, m.new_sqlite_classes]), [['v1', ['AgentRunner']], ['v2', ['RemoteSession']]]);
+  assert.deepEqual([w.workers_dev, w.preview_urls], [false, false]);
+  assert.equal(readWrangler() === w, false, 'read afresh at each call');
 });

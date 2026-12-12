@@ -264,9 +264,9 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
 
 /** The store's SQL and the storage that holds it (a Durable Object's, or a test's stand-in). @typedef {{ sql: SqlHandle }} ConsequencesStorage */
 /** What this module calls of promotion (its R1): `promote`. @typedef {{ readonly promote: (pkg: unknown) => PromoteAnswer }} ConsequencesPromotion */
-/** What this module reads of conformance (its R9, R37), which states no kinds of its own yet: each answer read by this
- *  module's guards. @typedef {{ determinationRead?: (args: { id: Given, viewer: string }) => Given,
- *    curesOf?: (args: { determination: string, standard: string, viewer: string }) => Given }} ConformanceReads */
+/** What this module reads of conformance (its R9, R37), whose answers conformance leaves unstated (its `[member]:
+ *  unknown` kinds): each answer read by this module's guards. @typedef {{ determinationRead?: (args: { id: Given, viewer: string }) => unknown,
+ *    curesOf?: (args: { determination: string, standard: string, viewer: string }) => unknown }} ConformanceReads */
 /** What this module reads of people (its R34), which states no kinds of its own yet. @typedef {{ sourceLinkSight: (person: Given) => Given }} PeopleReads */
 /** What this module calls of case-inputs (its R9): its answer read by this module's guards, a value of the request's
  *  own kinds or record-core's id mint's refusal (`MINT_EXHAUSTED`), which case-inputs' answer may be.
@@ -587,10 +587,10 @@ export class Consequences {
   /** @type {HeldDeps} */
   #deps;
 
-  /** @param {ConsequencesDeps} [deps] the store, layer 2's modules, and each module reached (`ConsequencesDeps`) */
+  /** @param {ConsequencesDeps} deps the store, layer 2's modules, and each module reached (`ConsequencesDeps`) */
   constructor({ storage, record, membership, promotion, host = null, conformance = null, content = null,
                 provenance = null, inquiry = null, strength = null, money = null, calculations = null, entities = null,
-                people = null, caseInputs = null, basisVersions = null, passageText = null, now = null } = /** @type {ConsequencesDeps} */ ({})) {
+                people = null, caseInputs = null, basisVersions = null, passageText = null, now = null }) {
     /** @type {SqlHandle} the store's SQL, this module's own tables */
     this.sql = storage.sql;
     /** @type {RecordCore} */
@@ -605,10 +605,14 @@ export class Consequences {
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
-  /* The host the four modules below are made on, handed on as given: reached only when no module was given, and a
-     factory fails on a null host, as before the conversion. The cast states that hand-off; it is listed. */
+  /* The host the four modules below are made on: reached only when no module was given. With no host either, the read
+     fails, as a factory fails on a null host. */
   /** @returns {ConsequencesHost} */
-  #onHost() { return /** @type {ConsequencesHost} its null left unstated: reached only when no module was given */ (this.#deps.host); }
+  #onHost() {
+    const host = this.#deps.host;
+    if (!host) throw new Error("consequences: no host to make a module on, and none was given");
+    return host;
+  }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /** @returns {Content} */
@@ -675,7 +679,7 @@ export class Consequences {
   #determination(id, viewer) {
     const c = this.conformance;
     if (!str(id) || !c || typeof c.determinationRead !== "function") return null;
-    /** @type {Given} */
+    /** @type {unknown} */
     let d;
     try { d = c.determinationRead({ id, viewer: viewer ?? INTERNAL }); } catch { return null; }
     if (!isObj(d) || d.ok === false) return null;
@@ -820,8 +824,11 @@ export class Consequences {
     const row = person.named_in ? this.content.contentRow(person.named_in) : null;
     if (!row || !this.membership.inSight(row.bundle_id, viewer)) return false;
     const member = /^member:(.+)$/.exec(viewer)?.[1] ?? (viewer === "admin" ? "admin" : null);
+    /* With no people to ask, a protected source cannot be ruled out: withheld (fail closed). */
+    const people = this.people;
+    if (!people) return false;
     try {
-      const sight = this.people.sourceLinkSight(person.entity);
+      const sight = people.sourceLinkSight(person.entity);
       if (sight === null) return true;
       return Array.isArray(sight) && !!member && sight.includes(member);
     } catch { return false; }
@@ -1045,7 +1052,10 @@ export class Consequences {
     const cause = isZeroMeasure(b.measure) ? zeroCausation(causation) : this.#causationNow(causation, who, d.project);
     const at = this.#when();
     return this.record.transact(() => {
-      const id = `${this.record.allocId("CONS", at.slice(0, 4)).id}-${a.affected.kind}`;
+      const got = this.record.allocId("CONS", at.slice(0, 4));
+      /* record-core answers `{id}`, or its refusal (`ok: false`, only for an opaque prefix), passed through. */
+      if ("ok" in got) return got;
+      const id = `${got.id}-${a.affected.kind}`;
       /** @type {PartDraft} */
       const part = { determination: d.id, standard, project: d.project, affected: a.affected,
         measure: b.measure, period: p.period, state: b.state, causation: cause, author: str(author) ?? "",
@@ -1424,7 +1434,7 @@ export class Consequences {
         try { n = this.content.passageNotice({ contentId: o.content_id, viewer: who }); } catch { n = null; }
         /* Own kinds: an operand answered has its place (`place.has` above). */
         const at = /** @type {number} */ (place.get(o.ord));
-        if (n && n.affects === "affected")
+        if (n && "affects" in n && n.affects === "affected")
           causes.push({ cause: "newer_capture", operand: at, why: word("consequences.why.newer_capture_operand", { at: String(at) }) });
       }
     }
@@ -1998,15 +2008,16 @@ export class Consequences {
       out = { record: cure.determination, ref: cure.standard, kind: CARRY_KINDS.cure, text, cites: cure.cites, on: cure.on };
     }
     const ci = this.caseInputs;
+    /* With neither a host nor a `caseInputs` given there is no case to carry into: the act fails, writing nothing. */
+    if (!ci) throw new Error("consequences: outcomeCarry needs case-inputs, and neither a host nor case-inputs was given");
     const by = memberOf(author);
     const at = this.#when();
     return this.record.transact(() => {
-      /* Own held deps: case-inputs is reached on the host, or given; with neither, reading it fails as it always has. */
-      const r = /** @type {CaseInputsReads} */ (ci).carryOutcome({ case: caseId, kind: out.kind, text: out.text, cites: out.cites, on: out.on, by });
+      const r = ci.carryOutcome({ case: caseId, kind: out.kind, text: out.text, cites: out.cites, on: out.on, by });
       /* Only a record answers `ok: true`: anything else passes through unchanged. */
       if (!isObj(r) || r.ok !== true) return r;
       this.sql.exec(`INSERT INTO consequence_carries (record_id, kind, ref, case_id, outcome, by, at) VALUES (?,?,?,?,?,?,?)`,
-                    out.record, out.kind, out.ref, String(caseId), String(r.outcome), str(author), at);
+                    out.record, out.kind, out.ref, String(caseId), String("outcome" in r ? r.outcome : undefined), str(author), at);
       return r;
     });
   }
@@ -2022,7 +2033,7 @@ export class Consequences {
     const conf = this.conformance;
     if (!str(k.determination) || !str(k.standard) || !conf || typeof conf.curesOf !== "function")
       return noCure(k);
-    /** @type {Given} */
+    /** @type {unknown} */
     let res;
     /* Own channel (case 4): the determination and standard the caller names, strings by the checks above. */
     try { res = conf.curesOf({ determination: /** @type {string} */ (k.determination).trim(), standard: /** @type {string} */ (k.standard).trim(), viewer: who ?? INTERNAL }); }
@@ -2030,7 +2041,7 @@ export class Consequences {
     if (isObj(res) && isRefused(res)) return res;
     const link = standingLink(res, /** @type {string} */ (k.standard).trim());
     if (!link || link.cure_standing === false || !str(link.cure)) return noCure(k);
-    /** @type {Given} */
+    /** @type {unknown} */
     let d = null;
     /* Without a read here, the call fails and is caught, as before: no determination. */
     try { d = conf.determinationRead ? conf.determinationRead({ id: link.cure, viewer: who ?? INTERNAL }) : null; } catch { d = null; }
@@ -2172,7 +2183,7 @@ function noCure(k) {
 
 /** R22: the standing link `curesOf` answers for one standard (its R37 answer, K2850: `{standards: [{standard, link,
    ended}]}`, `link` the standing link `{link, cure, standard, by, at, cure_standing}` or null); null when none stands.
-   @param {Given} res @param {string} standard @returns {GivenRecord | null} */
+   @param {unknown} res @param {string} standard @returns {GivenRecord | null} */
 function standingLink(res, standard) {
   const rows = isObj(res) && Array.isArray(res.standards) ? res.standards : [];
   const row = rows.find((x) => isObj(x) && x.standard === standard);

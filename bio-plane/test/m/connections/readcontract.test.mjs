@@ -4,7 +4,7 @@
    stays until purge (R36). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, derived, readOf } from "./fixture.mjs";
 
 const E = "ENT-2026-0001";
 const ids = ["INFO-2026-0001-a", "INFO-2026-0002-b", "INFO-2026-0003-c"];
@@ -22,8 +22,8 @@ test("R59 (N288): the table connections and its column entity_id are a stated re
   /* An unregistered id, mixed case: kept exactly as given, never normalised or registered. */
   const U = "Ent-unregistered-x";
   w.resolve(caps[0], ids[0], "u", U, "C"); w.resolve(caps[2], ids[2], "u", U, "C");
-  assert.equal(w.k.derive({ entityId: E }).found, true);
-  assert.equal(w.k.derive({ entityId: U }).found, false);
+  assert.equal(derived(w.k.derive({ entityId: E })).found, true);
+  assert.equal(derived(w.k.derive({ entityId: U })).found, false);
   assert.deepEqual(w.rows(`SELECT entity_id, COUNT(*) AS n FROM connections GROUP BY entity_id ORDER BY entity_id`),
                    [{ entity_id: E, n: 3 }, { entity_id: U, n: 1 }]);
   /* One row per unordered pair of captures: re-deriving never duplicates. */
@@ -33,10 +33,10 @@ test("R59 (N288): the table connections and its column entity_id are a stated re
     .map((r) => [r.a_capture_sha, r.b_capture_sha].sort().join("|"));
   assert.equal(new Set(pairs).size, 3);
   /* entity_id is the id every connection R4's read answers for it: the column and the service agree. */
-  const read = w.k.read({ entityId: E, viewer: V("x") });
+  const read = readOf(w.k.read({ entityId: E, viewer: V("x") }));
   assert.equal(read.count, 3);
   assert.ok(read.connections.every((c) => c.entity_id === E));
-  assert.deepEqual(w.k.read({ entityId: U, viewer: V("x") }).connections.map((c) => c.entity_id), [U]);
+  assert.deepEqual(readOf(w.k.read({ entityId: U, viewer: V("x") })).connections.map((c) => c.entity_id), [U]);
 });
 
 test("R59 (N288): the missing-row probe answers a row for every id a derivation wrote under, and none for an id no derivation wrote a pair for", () => {
@@ -50,7 +50,7 @@ test("R59 (N288): the missing-row probe answers a row for every id a derivation 
   assert.equal(probe(w, "ENT-2026-0404"), false, "an id nothing names");
   /* One capture alone forms no pair: derived, and still no row. */
   w.resolve(caps[0], ids[0], "s", "ENT-2026-0005", "A");
-  assert.equal(w.k.derive({ entityId: "ENT-2026-0005" }).count, 0);
+  assert.equal(derived(w.k.derive({ entityId: "ENT-2026-0005" })).count, 0);
   assert.equal(probe(w, "ENT-2026-0005"), false);
   /* Case and surrounding space are part of the id: the probe matches exactly. */
   assert.equal(probe(w, E.toLowerCase()), false);
