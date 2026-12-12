@@ -12,6 +12,12 @@ import { notAnAdmin } from "../../../src/membership/index.mjs";
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { InstanceSetup } from "../../../src/setup.mjs" */
 
+/* A stand-in past a provider's stated kind, handed as it is: its kind left unstated until the provider takes what this
+   file hands (ARCH, "A conversion leaves unstated what a provider cannot yet take"): public-read's deps over the test's
+   storage, with empty stand-ins for publication and docket, which the reads made here never reach. */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {InstanceSetup} m @param {string} path @param {unknown} body */
 const post = async (m, path, body) => doAnswer(stubOver(m).fetch(new Request(`http://do/${path}`,
   { method: "POST", body: JSON.stringify(body) })));
@@ -150,7 +156,7 @@ test("R77 R11 null clears the stake: getSetting answers null, R11 answers stake:
   assert.equal(absent.reason, "STAKE_MALFORMED");
   assert.equal(historyRows(w).length, 2);
   /* public-read's reader, the real one, reads the latest through getSetting: a set, then a clear (its "none declared") */
-  const pr = new PublicRead({ storage: w.st, publication: {}, docket: {}, record: () => w.record });
+  const pr = new PublicRead(unstated({ storage: w.st, publication: {}, docket: {}, record: () => w.record }));
   assert.equal(pr.groupFields().stake, null);
   assert.match(pr.groupFields().detail, new RegExp(STAKE_NONE_SENTENCE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   w.m.declaredStakeSet({ stake: "Read by the fields.", by: "admin" });
@@ -316,7 +322,7 @@ test("R78 through the real public-read: groupFields answers the group, its displ
   const prov = providers();
   const st0 = await boot({ env: { INSTANCE_NAME: "river-town" }, prov, more: { publicRead: null } });
   /* a real PublicRead over the same storage and record, registered by a second boot of the same database */
-  const pr = new PublicRead({ storage: st0.st, publication: {}, docket: {}, record: () => st0.record });
+  const pr = new PublicRead(unstated({ storage: st0.st, publication: {}, docket: {}, record: () => st0.record }));
   const w = await boot({ st: st0.st, prov, more: { publicRead: pr } });
   assert.ok("identity" in w.started);
   assert.deepEqual(w.started.identity, { ok: true });

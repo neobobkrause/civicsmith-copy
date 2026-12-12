@@ -583,8 +583,8 @@ test("R51 R52 (N756) a held capture is read with its earliest receipt asked of p
     const reg = await registryOver(() => viewOf(Object.values(views)), Object.keys(CAPS));
     const prov = providers({ admins: ["admin"] });
     const m = new InstanceSetup(unstated(ctx), {}, { record, membership: unstated(prov.membership), credentials: unstated(prov.credentials),
-      promotion: prov.promotion, scheduler: prov.scheduler, capture: prov.capture, governor: unstated(prov.governor),
-      fetch: prov.fetch, sleep: async () => {}, now: () => Date.parse("2026-10-06T12:00:00Z"),
+      promotion: prov.promotion, scheduler: unstated(prov.scheduler), capture: unstated(prov.capture), governor: unstated(prov.governor),
+      fetch: unstated(prov.fetch), sleep: async () => {}, now: () => Date.parse("2026-10-06T12:00:00Z"),
       jurisdictions: unstated(jurisOver(() => views)), entities: reg.entities, lines: unstated(reg.lines), provenance: unstated(provenance) });
     await m.start({ firstBoot: false });
     real.setSetting("jurisdiction_profiles", [PID], "test");
