@@ -27,6 +27,8 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 /** @import { Content, ExtractionService } from "../../../src/content/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
+/* A value this world hands a provider that states less than the world's stand-in gives (ARCH #81). */
+const unstated = (v) => v;
 
 /** A value a column of the fixture's own tables holds as node:sqlite reads it back: none of them holds a blob. @typedef {null | number | bigint | string} Cell */
 /** A value a test hands `sql.exec` to bind: `undefined` binds null, a boolean 1 or 0. @typedef {Cell | Uint8Array | boolean | undefined} Bound */
@@ -256,7 +258,9 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
   const byId = new Map(written.map((p) => [p.id, p]));
   /* the real events module over the same host (K1574), with no reading hook (standards reads no reading-pipeline); `events: "none"` wires none, to show what standards answers then */
   /** @type {Events | null} */
-  const ev = events === "none" ? null : events || eventsOf(host, { record, membership, content, extraction, provenance: prov,
+  /* events states its extraction as the Extraction class; this world hands a stand-in of the reads events makes, so it
+     is left unstated until events states what it reads (ARCH #81) */
+  const ev = events === "none" ? null : events || eventsOf(host, { record, membership, content, extraction: unstated(extraction), provenance: prov,
                                                                    readHooks: {}, now: () => clock.now });
   if (ev && ev !== events) ev.migrate();
   /* the events module the world wired; a world made with `events: "none"` has none, and an event asked of it fails as a

@@ -711,7 +711,7 @@ export class Standards {
     /** @type {() => string} */
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
     migrateStandards(this.sql);   // R16: the tables exist once the instance does, so no caller migrates (N220, N267)
-    this.#law = new LawRecords(this.#internal());
+    this.#law = new LawRecords(unstated(this.#internal()));
   }
 
   /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow[]} */
@@ -1863,7 +1863,7 @@ export class Standards {
     /* a caller that names no viewer is internal and is not asked sight (membership's terms); events fails closed on an
        absent viewer, so the internal read is asked as the machine's stamp, which sees every bundle (membership R43) and
        only reads */
-    try { r = ev.readEvent({ eventId, viewer: viewer ?? INTERNAL_READER }); } catch { r = null; }
+    try { r = unstated(ev.readEvent({ eventId, viewer: viewer ?? INTERNAL_READER })); } catch { r = null; }
     if (!r || r.ok === false || r.found === false)
       return { day: null, why: word("standards.why.event_held_read", { event_id: String(eventId) }) };
     const w = r.when !== undefined ? r.when : r.event ? r.event.when : undefined;
@@ -3712,9 +3712,12 @@ export const connectionOwnerOf = (s) => ({ owner: CONNECTION_OWNER,
 registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ ...k })),
   neighbours: ownerRead });
 
-/* The host's storage, read here and handed on to content, entities and capture: they state it differently from one
-   another (record-core's rows against theirs), so it is left unstated until they agree (ARCH #81). */
-const unstatedHost = (h) => h;
+/* A value left unstated where a provider states less than this module's code reads (ARCH #81; "A conversion leaves
+   unstated what a provider cannot yet take"): the host's storage, handed on to content, events, entities and capture,
+   which state it differently from one another (record-core's rows against theirs); the host this module hands
+   law-relations, whose stated `inForceAt` takes a string reason where this module answers a keyed one too (K3992); and
+   events' `readEvent` answer, whose `when` this module also reads where a caller gives it at the top (K3992). */
+const unstated = (v) => v;
 
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it (R16); it
  *  registers its check with promotion (R39, for R11) and its tables with purge (R14). `deps` are read on the first call
@@ -3723,7 +3726,7 @@ const unstatedHost = (h) => h;
 export function standardsOf(host, deps) {
   let s = instances.get(host);
   if (!s) {
-    const handed = unstatedHost(host);
+    const handed = unstated(host);
     /** @type {StandardsDeps} */
     const d = deps || {};
     const storage = d.storage || handed.storage;
@@ -3732,7 +3735,7 @@ export function standardsOf(host, deps) {
     const promotion = d.promotion || promotionOf(host, { record, membership });
     s = new Standards({ ...d, storage, record, membership, promotion,
                         content: d.content || (() => contentOf(handed, { record, membership })),
-                        events: d.events || (() => eventsOf(host, { record, membership })),
+                        events: d.events || (() => eventsOf(handed, { record, membership })),
                         entities: d.entities || (() => entitiesOf(handed, { record, membership })),
                         capture: d.capture || (() => captureOf(handed, { record })) });
     instances.set(host, s);
