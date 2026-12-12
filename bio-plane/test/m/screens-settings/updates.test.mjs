@@ -3,7 +3,7 @@
    (`updatestart`, `updateskip`, `updatelater`), and every expectation is read back from the owners' answers. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acts, all, day, has, lacks, open, said, textOf } from "./kit.mjs";
+import { acts, all, day, has, instantOf, lacks, open, said, textOf } from "./kit.mjs";
 import { env, refuse } from "./fixtures.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { team, unnamedTeam, handleOf, notesOf, shipped, deployed, holdsHosting, aDayLater, serving, gone, measured, ceiling } from "./seed-security.mjs";
@@ -196,7 +196,7 @@ async function history(by, make = team) {
   const { w, founder: first } = await make();
   const decide = async (as, /** @type {string} */ version) => {
     if (by === "founder") await as.act("updatestart", { body: { version } });
-    else if (by) w.sql.exec("INSERT INTO update_decisions (version, kind, by_member, by_name, at) VALUES (?, 'start', ?, ?, ?)", version, by, by, new Date(w.now()).toISOString());
+    else if (by) w.sql.exec("INSERT INTO update_decisions (version, kind, by_member, by_name, at) VALUES (?, 'start', ?, ?, ?)", version, by, by, new Date(instantOf(w)).toISOString());
   };
   shipped(w, { version: "0.82.0", date: "2026-09-02" });
   await decide(first, "0.82.0");

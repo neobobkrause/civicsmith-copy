@@ -7,6 +7,16 @@
    drew: its text nodes, its acts (`[data-act]`), its fields and its links. `w`/`said` give a word's expected text. */
 import { storeWorld } from "../store-request/fixtures.mjs";   // the world registers every owner's declarations once, as the plane does at start-up (store-assembly R83)
 export { storeWorld };
+/** The instant a world is pinned at, in milliseconds: every world these tests make holds one (store-assembly's `now()` answers none only for a
+ *  world made with no clock).
+ *  @param {{now: () => number | undefined}} w the world
+ *  @returns {number}
+ *  @throws {Error} when the world holds no instant */
+export const instantOf = (w) => {
+  const at = w.now();
+  if (at === undefined) throw new Error("the world holds no pinned instant");
+  return at;
+};
 import { wordsOf } from "../../../src/interface-shell/index.mjs";
 import { boot, ok, pending, silent, counted } from "../interface-shell/harness.mjs";
 import { decode } from "../interface-shell/dom.mjs";
@@ -297,8 +307,8 @@ export const has = (o, key, fills) => { if (!o.text.includes(said(key, fills))) 
 export const lacks = (o, key, fills) => { if (o.text.includes(said(key, fills))) throw new Error(`drawn: ${key}`); };
 
 /** The ops the design's registry lists for a screen (an owed act by the op it owes): the owner's declaration of a screen's acts (N1073). */
-import { readFileSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 export const registryOps = (id) => {
-  const reg = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/registry.json", import.meta.url), "utf8")).screens.find((x) => x.id === id);
+  const reg = JSON.parse(readDesignText("screens/registry.json")).screens.find((x) => x.id === id);
   return reg.acts.map((a) => (/^owed:/.test(a.op) ? a.op.slice(5).split(" ")[0] : a.op)).sort();
 };
