@@ -631,7 +631,8 @@ test("R9 control: another commit, a hand edit of a served file, and a stylesheet
 
 /* R10: the design as this tree holds it at ASSETS_COMMIT, and no style a screen carries of its own. A class a drawing
    writes that neither served stylesheet defines is a failure, except the markers and mock-only classes R10 lists. */
-const R10_NO_STYLE = ["mk-data", "mk-codes", "mk-cv", "mk-unpick", "mk-updband", "mk-lvlbtn", "mk-front", "mk-held", "mk-used", "mk-page", "mk-mockctl", "mk-osprompt"];
+const R10_NO_STYLE = ["mk-data", "mk-codes", "mk-cv", "mk-unpick", "mk-updband", "mk-lvlbtn", "mk-front", "mk-held", "mk-used", "mk-page", "mk-mockctl", "mk-osprompt",
+  "mk-det"]; // mk-det: the case details' part wrapper (K4169), a marker with no style (ARCH, 12 Dec 2026)
 /* The drawings R10 names, in the design's screens folder, as this tree holds them. */
 const DRAWINGS = ["mock-screens.js", "mock-shell.js", "mock-kit.js", "mock-acts.js", "mock-refs.js"];
 /** @returns {string} */
