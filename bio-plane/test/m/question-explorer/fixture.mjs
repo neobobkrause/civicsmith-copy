@@ -50,6 +50,10 @@ import { LAYER } from "../content/fixture.mjs";
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 /** @import { Promotion } from "../../../src/steps/index.mjs" */
 /** @import { ObservationLog } from "../../../src/observation-log/index.mjs" */
+/** @import { HostGovernor } from "../../../src/host-governor/index.mjs" */
+/** @import { CaptureCredentials } from "../../../src/capture-sources/credentials.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { CaptureArm, MemberAgents, Promotion as CrPromotion } from "../../../src/capture-requests/index.mjs" */
 /** @import { Admission } from "../../../src/run-rules/test-bar.mjs" */
 /** @import { QuestionExplorer, TestSet, Opened, NotOpened } from "../../../src/question-explorer/index.mjs" */
 
@@ -464,9 +468,14 @@ export function world({ gateOpen = true, testSet = TEST_SET, migrate = true, aiA
      `captured_locators` and `register` read contracts, and R55's `step`, read through the real steps. Its other
      providers (the observation log, the governor, capture, promotion, inquiry, standards) are not reached by the door. */
   const captureRequests = captureRequestsOf(host, {
-    record, membership, runs: aiRuns, steps: realSteps, credentials,
-    observations: { registerAuthority: () => ({ ok: true }) }, governor: {}, capture: {}, promotion: {}, inquiry: {},
-    standards: () => ({}) });
+    record, runs: aiRuns, steps: realSteps,
+    credentials: /** @type {CaptureCredentials} the real credentials, as a stand-in, its kind unstated */ (/** @type {unknown} */ (credentials)),
+    observations: /** @type {ObservationLog} the stand-in, its kind unstated */ (/** @type {unknown} */ ({ registerAuthority: () => ({ ok: true }) })),
+    governor: /** @type {HostGovernor} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    capture: /** @type {CaptureArm} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    promotion: /** @type {CrPromotion} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    inquiry: /** @type {MemberAgents} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    standards: () => /** @type {Standards} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})) });
   captureRequests.migrate();
   /* run-productions is the real module (merged, K2499): R24 `readPages` over the real credentials' limits and
      ai-runs' bounds (the stand-in's `runFor`, `boundOf`, `consumeBound`), a document's capture and its text units
