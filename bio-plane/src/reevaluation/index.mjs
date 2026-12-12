@@ -93,24 +93,24 @@ export { checkReevalPending, REEVAL_SOURCES, REEVAL_POLICY_AGE_DAYS, VERSION_NOT
          REEVALUATION_ACT_CHECKS } from "./checks.mjs";
 export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditImage, JsonRecord, InlineFile, BlobFile, BundleHead } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditImage, JsonRecord, JsonValue, InlineFile, BlobFile, BundleHead } from "../record-core/index.mjs" */
 /** @import { Membership, ViewerGate } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { FactAnswer, ReopenedNotice, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
-/** @import { Storage as ProvenanceStorage, ProvenanceService } from "../provenance/index.mjs" */
-/** @import { Content, ContentHost } from "../content/index.mjs" */
-/** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
-/** @import { LegEarningHost, LiveLeg, LiveLegs, Dependent as RestingDependent, CaptureEntry } from "../leg-earning/index.mjs" */
-/** @import { BasisVersions, BasisVersionsHost, AppendVersionAnswer } from "../basis-versions/index.mjs" */
+/** @import { Storage as ProvenanceStorage, ProvenanceService, Version } from "../provenance/index.mjs" */
+/** @import { Content, ContentHost, RowNotice, PassageNoticeAnswer } from "../content/index.mjs" */
+/** @import { Inquiry, InquiryHost, RegisterAnswer as InquiryRegistered } from "../inquiry/index.mjs" */
+/** @import { LegEarningHost, LiveLeg, LiveLegs, Dependent as RestingDependent, CaptureEntry, Earned, RestingOnAnswer } from "../leg-earning/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost, AppendVersionAnswer, AppendVersionArgs } from "../basis-versions/index.mjs" */
 /** @import { Strength, StrengthAnswer } from "../strength/index.mjs" */
 /** @import { AxisAnswer } from "../strength/arithmetic.mjs" */
 /** @import { Contradiction, ContradictionHost, Mark } from "../contradiction/index.mjs" */
-/** @import { Sources, SourcesStorage } from "../sources/index.mjs" */
+/** @import { Sources, SourcesStorage, RegistrationAnswer } from "../sources/index.mjs" */
 /** @import { AcceptedWorkService, PublisherMove, WithdrawalsPage, MovesPage, AcceptedFinding, AcceptedWorkAbsent, AcceptedWorkUnreadable } from "../accepted-work/index.mjs" */
-/** @import { Events } from "../events/index.mjs" */
-/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
-/** @import { Standards, VersionsAnswer } from "../standards/index.mjs" */
-/** @import { Address, EffectiveAnswer } from "../law-relations/index.mjs" */
+/** @import { Events, ReadEventAnswer } from "../events/index.mjs" */
+/** @import { Calculations, CalcHost, InputNotice, ListenerAnswer as CalcListenerAnswer } from "../calculations/index.mjs" */
+/** @import { Standards, VersionsAnswer, Obj as StandardsObj } from "../standards/index.mjs" */
+/** @import { Address, EffectiveAnswer, Addresses, HostRefusal } from "../law-relations/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ReevalFinding, SubjectCode, ActCode } from "./checks.mjs" */
@@ -153,10 +153,48 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *    onReopened: (module: unknown, fn: ((notice: ReopenedNotice) => unknown) | {} | null | undefined) => unknown,
  *    registerStep: (module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => unknown}} ReevaluationPromotion */
 /** The later modules, each given or made on the host on first use.
- *  @typedef {{host: ReevaluationHost, inquiry: Inquiry | null, content: Content | null, connections: Connections | null,
- *    provenance: ProvenanceService | null, strength: Strength | null, basisVersions: BasisVersions | null,
- *    contradiction: Contradiction | null, sources: Sources | null, acceptedWork: AcceptedWorkService | null,
- *    events: Events | null, calculations: Calculations | null, standards: Standards | null}} ReevaluationDeps */
+ *  @typedef {{host: ReevaluationHost, inquiry: ReevaluationInquiry | null, content: ReevaluationContent | null,
+ *    provenance: ReevaluationProvenance | null, strength: ReevaluationStrength | null,
+ *    basisVersions: ReevaluationBasisVersions | null, contradiction: ReevaluationContradiction | null,
+ *    sources: ReevaluationSources | null, acceptedWork: ReevaluationAcceptedWork | null, events: ReevaluationEvents | null,
+ *    calculations: ReevaluationCalculations | null, standards: ReevaluationStandards | null}} ReevaluationDeps */
+/* What this module calls of each later module, stated as those members alone (each provider's own stated kinds), so
+   that its kinds name no other module's whole class. */
+/** inquiry's members it calls (its R13, R16, R17, R42).
+ *  @typedef {{earned: (subjectEntity: string | null | undefined, targetIds?: string[], contentIds?: (string | null)[]) => Earned,
+ *    onRaised: (module: unknown, fn: unknown) => InquiryRegistered, restingOn: (targetId: string | null | undefined) => RestingOnAnswer,
+ *    restsOnLive: (id: string) => LiveLegs, supersededBy: (id: string) => string[]}} ReevaluationInquiry */
+/** content's members it calls (its R29–R31, R55): the parts of `passageAcross`'s candidate it reads.
+ *  @typedef {{noticeForRow: (row: unknown, viewer: unknown, memo?: unknown) => RowNotice | null,
+ *    passageAcross: (row: unknown, captureSha: unknown, memo?: unknown)
+ *      => {grade: string, affects: unknown, grade_reason: string, grade_why: string} | null,
+ *    passageNotice: (args?: {contentId?: unknown, viewer?: unknown}) => PassageNoticeAnswer}} ReevaluationContent */
+/** provenance's members it calls (its R17, R18, R47): the parts of the version chain it reads.
+ *  @typedef {{onReceipt: (module: unknown, fn: unknown) => ListenerRefused | {ok: true, module: string} | null,
+ *    versionChain: (args?: {addressNorm?: unknown, at?: unknown, limit?: unknown, offset?: unknown, viewer?: unknown})
+ *      => {ok: true, at_index: number | null, predecessor: Version | null} | {ok: false}}} ReevaluationProvenance */
+/** strength's member it calls (its R1–R5).
+ *  @typedef {{strengthOf: (bundleId: string | null | undefined, opts?: {levels?: unknown}) => StrengthAnswer}} ReevaluationStrength */
+/** basis-versions' members it calls (its R28), and the tables' migration its users' tests ask of it.
+ *  @typedef {{appendVersion: (args?: AppendVersionArgs) => AppendVersionAnswer, migrate: () => void}} ReevaluationBasisVersions */
+/** contradiction's member it calls (its R27): the parts of the answer it reads.
+ *  @typedef {{tensionsOn: (args?: {referents?: unknown, viewer?: unknown})
+ *    => {ok: boolean, undetermined?: boolean, referents?: {marks: Mark[]}[]}}} ReevaluationContradiction */
+/** sources' member it calls (its R10). @typedef {{onDisclosure: (module: unknown, fn: unknown) => RegistrationAnswer}} ReevaluationSources */
+/** accepted-work's members it calls (its R2, R8).
+ *  @typedef {{acceptanceWithdrawals: (args?: unknown) => WithdrawalsPage | AcceptedWorkAbsent | AcceptedWorkUnreadable,
+ *    acceptedFinding: (args?: unknown) => AcceptedFinding | null | AcceptedWorkAbsent | AcceptedWorkUnreadable,
+ *    publisherMoves: (args?: unknown) => MovesPage | AcceptedWorkAbsent | AcceptedWorkUnreadable}} ReevaluationAcceptedWork */
+/** events' members it calls (its R16, R21, R26): the parts of `eventForAct`'s answer it reads.
+ *  @typedef {{eventForAct: (actId: unknown) => {ok: boolean, found: boolean, event_id?: string},
+ *    onEventChanged: (module: string, fn: (...args: unknown[]) => unknown) => ListenerRefused | {ok: boolean},
+ *    readEvent: (args?: {eventId?: unknown, viewer?: unknown}) => ReadEventAnswer}} ReevaluationEvents */
+/** calculations' member it calls (its R11).
+ *  @typedef {{onInputChanged: (module: string, fn: (notice: InputNotice) => unknown) => CalcListenerAnswer}} ReevaluationCalculations */
+/** standards' members it calls (its R24, R32).
+ *  @typedef {{addressesOf: (args: StandardsObj) => Addresses | HostRefusal,
+ *    standardsAt: (args?: {key?: unknown, portion?: unknown, viewer?: unknown}) => VersionsAnswer,
+ *    standardsWithPortion: (args?: {contentId?: unknown, viewer?: unknown}) => VersionsAnswer}} ReevaluationStandards */
 
 /** An instant as a cause, a move or a row states it, or none. @typedef {string | null | undefined} Instant */
 /** R3, R20: one viewer's sight of an id: the id when it may be seen, null when not; no id is left as none.
@@ -263,10 +301,12 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R26 (N210): the two functions a registration of a case edition's cited parts hands in.
  *  @typedef {{parts: (args: {case: string}) => CaseParts | null | undefined, cases: (args: PageArgs) => CasesPage | null | undefined}} CasePartsFns */
 /** R26: the one registration held. @typedef {CasePartsFns & {module: unknown}} CasePartsRegistration */
-/** R30: one pinned finding of a docket entry, as the registration hands it. @typedef {{bundle_id?: string | null, sha?: string | null, edition?: number | string | null} | null} DocketPinRead */
-/** R30: one withdrawal or contesting entry, as the registration hands it (`docket` R13).
- *  @typedef {{case?: string | null, project?: string | null, editions?: number | string | (number | string)[] | null,
- *    edition?: number | string | null, findings?: DocketPinRead[] | null, at?: string | null, seq?: number | string | null,
+/** R30: one pinned finding of a docket entry, as the registration hands it; an edition is read as a whole number where
+ *  it reads as one, and any other value as none. @typedef {{bundle_id?: string | null, sha?: string | null, edition?: JsonValue} | null} DocketPinRead */
+/** R30: one withdrawal or contesting entry, as the registration hands it (`docket` R13); each edition is read as a whole
+ *  number where it reads as one, and any other value as none.
+ *  @typedef {{case?: string | null, project?: string | null, editions?: JsonValue,
+ *    edition?: JsonValue, findings?: DocketPinRead[] | null, at?: string | null, seq?: number | string | null,
  *    entry?: string | null}} DocketEntryRead */
 /** R30: a page of the docket's withdrawals or contesting entries. @typedef {{withdrawals?: DocketEntryRead[] | null, contested?: DocketEntryRead[] | null, cursor?: string | null}} DocketPage */
 /** R30: one of the docket registration's two readers. @typedef {(args: PageArgs) => DocketPage | null | undefined} DocketPageFn */
@@ -826,7 +866,7 @@ export class Reevaluation {
     this.membership = membership;
     /** @type {ReevaluationPromotion} */
     this.promotion = promotion;
-    this.#deps = { host, inquiry, content, connections, provenance, strength, basisVersions, contradiction, sources, acceptedWork,
+    this.#deps = { host, inquiry, content, provenance, strength, basisVersions, contradiction, sources, acceptedWork,
                    events, calculations, standards };
     /** @type {() => unknown} the clock for the instants it writes */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
@@ -837,27 +877,27 @@ export class Reevaluation {
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  /** @returns {Inquiry} */
+  /** @returns {ReevaluationInquiry} */
   get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
-  /** @returns {Content} */
+  /** @returns {ReevaluationContent} */
   get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
-  /** @returns {ProvenanceService} */
+  /** @returns {ReevaluationProvenance} */
   get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
-  /** @returns {Strength} */
+  /** @returns {ReevaluationStrength} */
   get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
-  /** @returns {BasisVersions} */
+  /** @returns {ReevaluationBasisVersions} */
   get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#deps.host); }
-  /** @returns {Contradiction} */
+  /** @returns {ReevaluationContradiction} */
   get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#deps.host); }
-  /** @returns {Sources} */
+  /** @returns {ReevaluationSources} */
   get sources() { return this.#deps.sources ||= sourcesOf(this.#deps.host); }
-  /** @returns {Events} */
+  /** @returns {ReevaluationEvents} */
   get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
-  /** @returns {Calculations} */
+  /** @returns {ReevaluationCalculations} */
   get calculations() { return this.#deps.calculations ||= calculationsOf(this.#deps.host); }
-  /** @returns {Standards} */
+  /** @returns {ReevaluationStandards} */
   get standards() { return this.#deps.standards ||= standardsOf(this.#deps.host, undefined); }
-  /** @returns {AcceptedWorkService} */
+  /** @returns {ReevaluationAcceptedWork} */
   get acceptedWork() {
     return this.#deps.acceptedWork ||= acceptedWorkOf(this.#deps.host, { record: this.record, promotion: this.promotion });
   }
