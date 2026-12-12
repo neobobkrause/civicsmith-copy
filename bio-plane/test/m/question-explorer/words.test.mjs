@@ -4,15 +4,15 @@
    the key, so a change of the list's English reaches an answer with no edit here. Each test names its ids. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { WORD_KEYS, say, keysRead } from "../../../src/question-explorer/words.mjs";
 import { EXPLORE_CHECKS, EXPLORE_WORK, EXPLORE_FIND_SAYS } from "../../../src/question-explorer/index.mjs";
 import { world, entry, CAP, CALLER } from "./fixture.mjs";
 
-const READS = /** @type {{modules: {"question-explorer": {reads: string[]}}}} the declared list, as setup-words' file holds it */ (
-  JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
-  .modules["question-explorer"].reads;
+const OWN = readWordsReads().modules["question-explorer"];
+if (!OWN) throw new Error("setup-words' words-reads.json holds no entry for question-explorer");
+const READS = OWN.reads;
 
 test("R5 R8 R9 R10 (plan rule 6): the module's keys are the owner's declared list for question-explorer, every one held by the word list", () => {
   assert.deepEqual([...WORD_KEYS].sort(), [...READS].sort());
