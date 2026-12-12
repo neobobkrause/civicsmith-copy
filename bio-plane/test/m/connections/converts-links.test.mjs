@@ -261,8 +261,7 @@ test("R24, R25, R27 (converted, subresources.test \"a resolved link becomes an e
   const [t] = w.doc(B, ["target"]);
   await w.settle(); await w.settle();
   w.receipt("https://example.org/b", t);
-  /* The fixture's `links` states a bundle id; this test hands capture's recordLinks the null a loose capture carries. */
-  w.links(loose, /** @type {any} */ (null), ["https://example.org/b"]);
+  w.links(loose, null, ["https://example.org/b"]);
   const orphan = await op(w, `capture=${loose}`, { viewer: MACHINE });
   assert.equal(orphan.body.ok, true); assert.equal(orphan.body.projected, 0);
   assert.equal(orphan.body.note, localize("connections.note.capture_registered_record", "this capture is not registered to a record, so there is no canonical source to hang an edge on"));

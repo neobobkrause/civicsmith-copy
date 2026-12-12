@@ -161,7 +161,7 @@ export const MACHINE = "class:daemon";
  * @property {(capSha: string, bundleId: string, ref: string, pages?: Array<number | null>) => void} read
  * @property {(bundleId: string, capSha: string, extent: Extent) => string} mint
  * @property {(address: string, capSha: string, at?: string, via?: string) => void} receipt
- * @property {(sourceCapture: string, sourceBundle: string, addresses: string[], capturedAt?: string) => LinksRecorded} links
+ * @property {(sourceCapture: string, sourceBundle: string | null, addresses: string[], capturedAt?: string) => LinksRecorded} links the links capture recorded in a source capture; a loose capture's bundle is null
  * @property {() => Promise<void>} settle
  */
 /** @param {{ now?: string, env?: Record<string, unknown> }} [opts] @returns {World} */

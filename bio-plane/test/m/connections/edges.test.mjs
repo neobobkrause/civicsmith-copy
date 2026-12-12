@@ -179,8 +179,7 @@ test("R25: a capture not registered to a bundle writes nothing and says so", () 
   w.doc(B, ["target"]);
   const loose = "7".repeat(64);
   w.receipt("https://example.org/loose", loose);
-  /* The fixture's `links` states a bundle id; this test hands capture's recordLinks the null a loose capture carries. */
-  w.links(loose, /** @type {any} */ (null), ["https://example.org/b"]);
+  w.links(loose, null, ["https://example.org/b"]);
   const before = w.snapshot(["refs", "asserted_connections", "bundles"]);
   const r = answered(w.k.projectLinks({ sourceCapture: loose, viewer: MACHINE }));
   assert.equal(r.projected, 0);
