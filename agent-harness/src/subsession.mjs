@@ -187,7 +187,8 @@ import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {Json | undefined} [address_norm]
  * @property {Json | undefined} [total]
  * @property {Json | undefined} [truncated]
- * @property {Array<{bundle_id?: Json | undefined} | null> | null | undefined} [versions]
+ * @property {Array<{bundle_id?: Json | undefined, capture_sha?: Json | undefined} | null> | null | undefined} [versions] each version as
+ *   the plane answers it: its bundle id and that version's capture
  */
 /**
  * @typedef {Object} ResolvedCitation one citation as the shell resolved it

@@ -179,7 +179,8 @@ export function governor({ refuse = [], held = [] } = {}) {
  * @property {string} route
  * @property {boolean} determined
  * @property {string} basis
- * @property {{sha256: string | undefined, through: number[], route: string, basis: string}} [archive]
+ * @property {string} why the words that say why, as provenance's grade says them (here the stand-in's own, short)
+ * @property {{sha256: string, through: number[], route: string, basis: string}} [archive]
  */
 /** provenance R4: a capture's home, as provenance's `homeOf` answers it (its bundle named back where this fixture renamed it), or null. @typedef {{bundleId: string, path?: string, encoding?: string, bytes?: number, registered?: string, authored?: boolean} | null} FixtureHome */
 /**
@@ -284,19 +285,19 @@ export function provenance({ registered = [], acquired = [], sql = null, homes =
     homeOf(s) { sync(); return named_(real.provenance.homeOf(s)); },
     captureGrade(s, depth = 0) {
       const v = vias(s);
-      if (v.includes("direct")) return { grade: EARNED_CAPTURE_CEILING, route: "direct", determined: true, basis: "measured" };
-      if (v.includes("archive.org")) return { grade: ARCHIVE_CAPTURE_GRADE, route: "archive", determined: true, basis: "measured" };
+      if (v.includes("direct")) return { grade: EARNED_CAPTURE_CEILING, route: "direct", determined: true, basis: "measured", why: "fetched directly" };
+      if (v.includes("archive.org")) return { grade: ARCHIVE_CAPTURE_GRADE, route: "archive", determined: true, basis: "measured", why: "fetched through an archive's replay" };
       if (v.includes("unpacked")) {
         const r = receipts.find((x) => x.captureSha === s && x.via === "unpacked");
         const m = /^zip:([0-9a-f]{64})!(\d+)$/.exec(r.retrievalLocator || "");
-        if (!m || depth >= 3) return { grade: null, route: "unpacked", determined: false, basis: "CAPTURE_UNPACKED_UNRESOLVED" };
+        if (!m || depth >= 3) return { grade: null, route: "unpacked", determined: false, basis: "CAPTURE_UNPACKED_UNRESOLVED", why: "cut from an archive that cannot be named" };
         const a = p.captureGrade(m[1], depth + 1);
         return { ...a, route: "unpacked", basis: "CAPTURE_UNPACKED_FROM_ARCHIVE",
-                 archive: { sha256: a.archive ? a.archive.sha256 : m[1], through: [...(a.archive ? a.archive.through : []), Number(m[2])],
+                 archive: { sha256: a.archive ? a.archive.sha256 : (m[1] ?? ""), through: [...(a.archive ? a.archive.through : []), Number(m[2])],
                             route: a.archive ? a.archive.route : a.route, basis: a.archive ? a.archive.basis : a.basis } };
       }
-      if (v.includes("doorbell")) return { grade: null, route: "doorbell", determined: false, basis: "CAPTURE_RECEIVED_NOT_FETCHED" };
-      return { grade: null, route: "unrecorded", determined: false, basis: "CAPTURE_ROUTE_UNRECORDED" };
+      if (v.includes("doorbell")) return { grade: null, route: "doorbell", determined: false, basis: "CAPTURE_RECEIVED_NOT_FETCHED", why: "received, not fetched" };
+      return { grade: null, route: "unrecorded", determined: false, basis: "CAPTURE_ROUTE_UNRECORDED", why: "no route recorded" };
     },
   };
   return p;

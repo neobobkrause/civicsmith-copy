@@ -10,7 +10,9 @@
  * bundle is neither listed nor counted (R15), and a flagged one the viewer cannot see is not shown through its flag. */
 import { viewerPredicate } from "../membership/index.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { RetrievalBrowse } from './index.mjs' */
+import { bundlesRowOf } from "../record-core/index.mjs";
+/** @import { RetrievalBrowse, SqlRow } from './index.mjs' */
+/** @import { BundlesRow } from '../record-core/index.mjs' */
 /** @import { ViewerGate } from '../membership/index.mjs' */
 /** @import { BrowseMarksEntry, BrowseMarksArgs } from './marks.mjs' */
 
@@ -64,7 +66,6 @@ import { localize } from "../setup-words/index.mjs";
  *              undetermined?: { why: string } } | BrowseRefusal} ScopeAnswer */
 /** A row of the set a browse lists, before its page is cut. @typedef {{ kind: string, id: string, title: string | null, state: string | null, last_changed: string | null }} Row */
 /** A row with its instant and whether it awaits review (R12). @typedef {Row & { ms: number, awaiting: boolean }} SetItem */
-/** The rows of record-core's `bundles` a browse reads (its R37). @typedef {{ bundle_id: string, object_type: string, title: unknown, current_state: unknown, last_updated: unknown }} BundleRow */
 /** The rows of the entities' registry a browse reads (`entities` R51). @typedef {{ entity_id: string, kind: string, label: unknown, at: unknown }} EntityRow */
 
 /* R10: the kinds a browse is narrowed to, the bundle types behind the four that are bundles, and the entity kinds behind
@@ -282,7 +283,7 @@ export class Browser {
     const rows = [];
     const types = wanted.flatMap((k) => { const t = BUNDLE_TYPES[k]; return t ? [t] : []; });
     if (types.length)
-      for (const b of /** @type {BundleRow[]} */ (this.r.rowsOf(`SELECT b.bundle_id, b.object_type, b.title, b.current_state, b.last_updated FROM bundles b
+      for (const b of bundlesOf(this.r.rowsOf(`SELECT b.bundle_id, b.object_type, b.title, b.current_state, b.last_updated FROM bundles b
                                       WHERE (${gate.sql}) AND b.object_type IN (${types.map(() => "?").join(",")})`, ...gate.args, ...types)))
         rows.push(bundleRow(b));
     if (wanted.includes("entity"))
@@ -301,7 +302,7 @@ export class Browser {
       const part = ids.slice(i, i + BROWSE_ID_CHUNK);
       const marks = part.map(() => "?").join(",");
       if (types.length)
-        for (const b of /** @type {BundleRow[]} */ (this.r.rowsOf(`SELECT b.bundle_id, b.object_type, b.title, b.current_state, b.last_updated FROM bundles b
+        for (const b of bundlesOf(this.r.rowsOf(`SELECT b.bundle_id, b.object_type, b.title, b.current_state, b.last_updated FROM bundles b
                                         WHERE b.bundle_id IN (${marks}) AND (${gate.sql})
                                           AND b.object_type IN (${types.map(() => "?").join(",")})`, ...part, ...gate.args, ...types)))
           rows.push(bundleRow(b));
@@ -320,9 +321,12 @@ export class Browser {
   }
 }
 
+/* The rows of record-core's `bundles` a browse reads (its R37), each read by record-core's own reader; a row with no id is none. */
+/** @param {ReadonlyArray<SqlRow>} rows @returns {(BundlesRow & { bundle_id: string })[]} */
+const bundlesOf = (rows) => rows.flatMap((row) => { const b = bundlesRowOf(row); return b && b.bundle_id !== undefined ? [{ ...b, bundle_id: b.bundle_id }] : []; });
 /* R12: a bundle's `state` is its `current_state` as stored; an entity has none. */
-/** @param {BundleRow} b @returns {Row} */
-const bundleRow = (b) => ({ kind: ITEM_KIND_OF_TYPE[b.object_type] || "document", id: b.bundle_id, title: text(b.title) || null,
+/** @param {BundlesRow & { bundle_id: string }} b @returns {Row} */
+const bundleRow = (b) => ({ kind: (b.object_type !== undefined ? ITEM_KIND_OF_TYPE[b.object_type] : undefined) || "document", id: b.bundle_id, title: text(b.title) || null,
                             state: text(b.current_state) || null, last_changed: text(b.last_updated) });
 /* An entity's last change is its creation instant: the registry holds no later one (R10). */
 /** @param {EntityRow} e @returns {Row} */

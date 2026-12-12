@@ -745,7 +745,7 @@ test("R8 R25 R26: acquire writes no bundle or register row, keeps the raw bytes 
   const d = r.body.document;
   assert.ok(w.held(d.capture.sha256));
   assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(d.capture.sha256))), d.capture.sha256, "the raw bytes as served");
-  assert.equal(Buffer.from(w.bytesOf(d.capture.sha256)).toString(), SITE(), "never rewritten");
+  assert.equal(Buffer.from(w.bytesOf(d.capture.sha256) ?? new Uint8Array(0)).toString(), SITE(), "never rewritten");
   assert.notEqual(r.body.snapshot.render_sha256, d.capture.sha256, "the companion is separate");
   assert.ok(d.renditions && d.renditions.length === 2);
   for (const k of ["reading", "text_units"]) { assert.equal(k in d, false); assert.equal(k in r.body, false); }

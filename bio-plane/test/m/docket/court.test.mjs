@@ -9,6 +9,13 @@ import { seeded, file, prepare, sign, post, fileAndPlace, filed as accepted, pre
 import { DOCKET_CHECKS, ENTRY_FORMAT, ORDER_EFFECTS } from "../../../src/docket/index.mjs";
 /** @import { PrepareAnswer, PrepareArgs } from "../../../src/docket/index.mjs" */
 /** @import { Seeded } from "./fixture.mjs" */
+/** @import { TimelineAnswer, OursLane } from "../../../src/events/index.mjs" */
+/** A timeline's "what we did" lane; a refusal, or a timeline without that lane, fails the test. @param {TimelineAnswer} t @returns {OursLane} */
+const oursOf = (t) => {
+  if (!t.ok) assert.fail(JSON.stringify(t).slice(0, 300));
+  if (!t.ours) assert.fail("the 'what we did' lane is answered");
+  return t.ours;
+};
 /** An answer as a refusal's row is read of it. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} RowRead */
 
 const A = V("alice");
@@ -201,9 +208,10 @@ test("R26 at start the docket registers its event source with events once; event
   const again = w.events.registerEventSource("docket", () => []);
   assert.equal("reason" in again ? again.reason : undefined, "LISTENER_DECLARED", "registered once: a second registration by docket is refused");
   const t = w.events.timeline({ set: [SUBJECT], lanes: ["ours"], viewer: A });
-  assert.deepEqual(t.ours.sources.map((s) => s.source), ["docket"]);
-  assert.equal(t.ours.sources[0].error, undefined);
-  assert.equal(t.world, undefined, "never in the world's lane");
+  const ours = oursOf(t);
+  assert.deepEqual(ours.sources.map((s) => s.source), ["docket"]);
+  assert.equal(ours.sources.some((s) => "error" in s), false);
+  assert.equal(t.ok && t.world, undefined, "never in the world's lane");
 });
 
 test("R26 docketEvents: each public entry of a case whose named subjects are in the set, by date (and received), bounded; only for a viewer who sees the project; never record entries; writes nothing", async () => {
@@ -252,7 +260,7 @@ test("R26 docketEvents: each public entry of a case whose named subjects are in 
   assert.equal(q({ limit: 0 }).items.length, 1, "limit clamped to at least 1");
   /* through events' timeline, as R30 calls it: the docket's own lane, apart from the world's */
   const t = w.events.timeline({ set: [SUBJECT], lanes: ["ours"], viewer: A });
-  assert.equal(t.ours.sources[0].source, "docket");
+  assert.equal(oursOf(t).sources[0]?.source, "docket");
 });
 
 test("R25 (K1632) at start the docket registers its order source with publication once; courtOrderOf answers a posted court-order entry, null otherwise", async () => {

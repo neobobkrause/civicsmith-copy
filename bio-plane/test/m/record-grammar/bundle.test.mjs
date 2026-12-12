@@ -202,6 +202,23 @@ test("R39 checkBundle: the injected sha256, nowMs and package age are what it re
   assert.ok((await run(oneDay)).findings.some((f) => f.check === "C-16.3"));
 });
 
+test("R39 checkBundle: sha256 is read only to hash a pending package; without it a bundle with none is judged the same, and one with a pending package rejects with a TypeError", async () => {
+  for (const name of ["clean information", "C-1.2 malformed id"]) {
+    const b = fixture(name);
+    assert.ok(!b.files.has("PENDING_PROMOTION.json"), name);
+    const { sha256: _hash, ...noHash } = b;
+    /** @type {BundleFixture} */
+    const without = noHash;
+    assert.deepEqual(await run(without), EXPECTED[name], name);
+  }
+  const pending = fixture("C-17.1 fast-forward");
+  assert.ok(pending.files.has("PENDING_PROMOTION.json"));
+  const { sha256: _hash, ...pendingNoHash } = pending;
+  /** @type {BundleFixture} */
+  const pendingWithout = pendingNoHash;
+  await assert.rejects(run(pendingWithout), TypeError);
+});
+
 test("R39 R62 the default knownSchemas are the sixteen stamps, success_record@1 among them; a passed list replaces them; elidedPaths as a Set or a list", async () => {
   const STAMPS = ["information@1", "information@2", "inquiry@1", "focus@1", "problem@1", "project@1", "action@1", "bias@1",
     "standard@1", "determination@1", "consequence@1", "escalation@1", "aspiration@1", "goal@1", "action_plan@1", "success_record@1"];

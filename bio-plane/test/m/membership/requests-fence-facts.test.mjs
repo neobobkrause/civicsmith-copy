@@ -166,7 +166,7 @@ test("R115 through the real record-core: a purge clears the project's rows and n
     m.projectVisibilitySet({ projectId: id, setting: "discoverable", by: "ann", viewer: V("ann") });
   }
   m.expertiseDeclare({ memberId: "ann", label: "CPA" });
-  const count = /** @param {string} t @param {string} [where] */ (t, where = "1=1") => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`).n;
+  const count = /** @param {string} t @param {string} [where] */ (t, where = "1=1") => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`)?.n;
   rc.purge({ bundleId: "PROJ-A" });
   assert.deepEqual(["project_participants", "project_visibility", "project_sight"].map((t) => count(t, "project_id='PROJ-A'")), [0, 0, 0]);
   assert.deepEqual(["project_participants", "project_visibility", "project_sight"].map((t) => count(t, "project_id='PROJ-B'")), [1, 1, 1]);

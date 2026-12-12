@@ -16,7 +16,8 @@ import { canonicalExtent, describeExtent, containerBoundUndetermined } from "./e
 import { rangeCorners, a1ToRowCol } from "../textchain.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { Extent, Ctx, Container, Undetermined } from "./extent-core.mjs" */
+/** @import { Extent, Ctx, Container, Undetermined } from "./extent.mjs" */
+/** @import { Cell } from "./index.mjs" */
 /** @import { Chain } from "../textchain.mjs" */
 /** A normalized text unit of a capture's reading (`normUnits`): its element address (canonical JSON), chunk number,
  *  text, the kind it names, and the raw fields it carries.
@@ -28,8 +29,6 @@ import { word, localize } from "../setup-words/index.mjs";
 /** The grade of a cited passage across versions (`gradeAcross`).
  *  @typedef {{grade: string, affects: unknown, reason: string, why: string, found_at?: FoundAt | null, similarity?: number | null}} Grade */
 /** Where a grade found the passage in the newer version: the unit's extent (canonical, or as stored) and its ref. @typedef {{extent: unknown, ref: unknown}} FoundAt */
-/** A typed cell as a reading holds it, copied field for field (`typedCellsAt`, R52).
- *  @typedef {{source: {readonly [k: string]: unknown}, value: unknown, type: unknown, declared: unknown, cached: unknown, formula: unknown}} Cell */
 /** A cell as `sheetCells` hands it over, before it is copied. @typedef {{source?: {readonly [k: string]: unknown}, value?: unknown, type?: unknown, declared?: unknown, cached?: unknown, formula?: unknown}} RawCell */
 /** `typedCellsAt`'s answer: the cells inside the extent, or null with a reason. @typedef {{cells: Cell[]} | {cells: null, reason: string, why: string}} CellsAnswer */
 /** `heldTextAt`'s answer: the held text and its canonical extent, or null with a reason. @typedef {{text: string | null, extent?: string | undefined, reason?: string, why?: string}} HeldText */

@@ -11,6 +11,9 @@
 import { isMachineIdentity } from "../record-grammar/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** R8: a refusal row: its C-number, the site that raises it and the member's sentence.
+ *  @typedef {{check: string, where: string, translation: string}} KindCheckRow */
+
 /* The site every row the grammar raises names (R1–R3, R6, R7). */
 const GRAMMAR_WHERE = "src/basis-version-grammar/grammar.mjs basisVersionFindings, reached from op=promote through the step "
   + "basis-versions registers with promotion (K31) and from the C-2.8 grammar slot";
@@ -338,6 +341,9 @@ export const BASIS_VERSION_GRAMMAR_CHECKS = {
 
 /* §6 rule 4's four states. Exported so IS-2's six member ops read the vocabulary
    from here rather than holding a second copy of it — the drift DEC-8 closed. */
+/** R1: the four states, in this order; a closed set its users handle state by state.
+ *  @type {['suggested', 'considering', 'accepted', 'rejected']}
+ *  @closed */
 export const VERSION_STATES = ['suggested', 'considering', 'accepted', 'rejected'];
 
 /* ===================================================================
@@ -381,6 +387,8 @@ export const VERSION_STATES = ['suggested', 'considering', 'accepted', 'rejected
  * stays accepted, because it honestly was (§6 rule 5). Current is a property of
  * the PROJECT's relationship to the inquiry (§7) and is not a state here.
  */
+/** R4: the machine: its legal states and, by state, the states it may move to.
+ *  @type {{legal: string[], edges: Record<string, string[]>}} */
 export const VERSION_MACHINE = {
   legal: VERSION_STATES,
   edges: {
@@ -449,6 +457,8 @@ export const SUGGEST_KINDS = {
 
 /* C-27.15, the one row of the catalogue's `SUGGEST_CHECKS` this module raises (R1): the kind a DOCUMENT carries, checked
    by the grammar at both gates. The rest of C-27 is the suggest endpoint's, run-productions'. */
+/** R8: C-27.15's row by its code, read by any code a finding carries.
+ *  @type {Record<string, KindCheckRow>} */
 export const VERSION_KIND_CHECKS = {
   /* ---- the grammar's own row, fired from `basisVersionFindings` at both
      gates. A DOCUMENT can carry a kind without ever passing through the

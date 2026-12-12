@@ -58,7 +58,7 @@ import { publicReadOf, DECLARED_STAKE_SETTING } from "./public-read/index.mjs";
 /* R80 (T46; ai-runs R78): whether this is a test instance is ai-runs' one computation, asked of its own method. */
 import { AiRuns } from "./ai-runs/index.mjs";
 /** @import { CheckRow } from "./membership/checks.mjs" */
-/** @import { DoorAnswer } from "./public-read/door.mjs" */
+/** @import { DoorAnswer, DoorRefused } from "./public-read/door.mjs" */
 /** @import { TableEntry } from "./record-core/index.mjs" */
 /** @import { Profile } from "../../jurisdictions/types.mjs" */
 /** @import { StoreChannel, Bucket as BatteryBucket } from "./livefire.mjs" */
@@ -1225,6 +1225,10 @@ function cmpVersion(a, b) {
 /** @import { Lines, Ctx as LinesContext } from "./lines/index.mjs" */
 /** @import { ProvenanceService, Storage as ProvenanceStorage } from "./provenance/index.mjs" */
 /** @import { Finding } from "./record-grammar/frontmatter.mjs" */
+/** @import { Promotion } from "./promotion/index.mjs" */
+/** @import { Scheduler } from "./scheduler/index.mjs" */
+/** @import { Capture } from "./capture/index.mjs" */
+/** @import { Translations, RegistrationRefused as LanguageReadRefused } from "./translations/index.mjs" */
 
 /**
  * A value in a row this module's statements read: its own columns, and the ones it reads of `PRAGMA table_info`, are
@@ -1247,6 +1251,13 @@ function cmpVersion(a, b) {
  * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
  * runs one statement with its bound values and answers the rows it reads (none for a write).
  * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} SqlHandle
+ */
+
+/**
+ * The store's SQL handle as the host hands it, before this module reads its own tables through it: a Durable Object's
+ * `ctx.storage.sql` as the providers on the same `ctx` state it (rows of any column value), or a `sql` the context
+ * carries itself. The module's own statements read it as its `SqlHandle` (`#db`).
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Readonly<Record<string, unknown>>, unknown, undefined>}} HostSqlHandle
  */
 
 /**
@@ -1284,20 +1295,27 @@ function cmpVersion(a, b) {
  */
 
 /**
+ * `queue-producers`' instance as this module uses it (R62): the one door its `placeArrivals` read is registered through.
+ * `queue-producers` is a later module, so its class is not named here: this is what the module calls of whatever it is
+ * handed, the read it hands over, and an answer it only passes on in its start's report.
+ * @typedef {{readonly registerPlaceArrivals: (read: (args?: {viewer?: unknown}) => {ok: true, arrivals: PlaceArrival[]}) => unknown}} PlaceArrivalsDoor
+ */
+
+/**
  * What a test may hand in place of each provider or host facility; each absent one defaults to the module's own factory
- * on the same `ctx` (or the host's facility). `scheduler`, `capture` and `translations` are untyped providers, `promotion`
- * names no kind for its instance, and `queue-producers` is a later module, so those four are stated without a kind.
+ * on the same `ctx` (or the host's facility). Each provider's is that provider's own class; `queue-producers` is a later
+ * module, so its instance is stated as the one door this module calls of it (`PlaceArrivalsDoor`).
  * @typedef {Object} SetupDeps
  * @property {RecordCore} [record]
  * @property {Membership} [membership]
  * @property {Credentials & MovedServices} [credentials]
  * @property {AiAccounts} [aiAccounts]
- * @property [promotion]
+ * @property {Promotion} [promotion]
  * @property {HostGovernor} [governor]
- * @property [scheduler]
- * @property [capture]
- * @property [translations]
- * @property [queueProducers] `queue-producers`' instance, with which `placeArrivals` is registered (R62)
+ * @property {Scheduler} [scheduler]
+ * @property {Capture} [capture]
+ * @property {Translations} [translations]
+ * @property {PlaceArrivalsDoor | null} [queueProducers] `queue-producers`' instance, with which `placeArrivals` is registered (R62)
  * @property {PublicRead | null} [publicRead] null: no public-read to register with
  * @property {typeof lawStagesFindings} [lawStagesFindings]
  * @property {typeof fetch} [fetch]
@@ -1332,10 +1350,10 @@ export class InstanceSetup {
   /** @type {SetupEnv} */ #env;
   /** @type {SetupDeps} */ #deps;
   /* the store's SQL handle as the constructor read it from `ctx` (the stated context may carry none where it is the storage itself) */
-  /** @type {SqlHandle | undefined} */ #sql;
+  /** @type {HostSqlHandle | undefined} */ #sql;
   #started = false;
-  /* what translations' registration answered: translations states no kind yet */
-  #languageRegistered = null;
+  /* what translations' registration answered (its `registerMemberLanguageRead`), kept once it is asked */
+  /** @type {{ok: true} | LanguageReadRefused | null} */ #languageRegistered = null;
   /** @type {{at: number, parts: Readonly<Record<string, boolean | null>>} | null} */ #fleetKept = null;
 
   /**
@@ -1356,7 +1374,9 @@ export class InstanceSetup {
   #db() {
     const s = this.#sql;
     if (s === null || s === undefined) throw new TypeError(`Cannot read properties of ${s} (reading 'exec')`);
-    return s;
+    /* the module's own channel (R2): every statement it runs reads its own tables, or `PRAGMA table_info` of them, whose
+       columns are text and integers, so the host's rows are read as its `SqlRow`s here, the one place */
+    return /** @type {SqlHandle} */ (s);
   }
   /** @returns {RecordCore} */
   #record() { return this.#deps.record ?? recordOf(this.#ctx); }
@@ -1367,16 +1387,20 @@ export class InstanceSetup {
   /** N996 §5 (T48): the keep-away reads and the account reference's disclosure order are `ai-accounts`'.
    *  @returns {AiAccounts} */
   #aiAccounts() { return this.#deps.aiAccounts ?? aiAccountsOf(this.#ctx, { record: this.#record(), membership: this.#membership() }); }
-  /* promotion's instance on this storage: promotion names no kind for it yet. */
+  /** promotion's instance on this storage.
+   *  @returns {Promotion} */
   #promotion() { return this.#deps.promotion ?? promotionOf(this.#ctx); }
   /** @returns {HostGovernor} */
   #governor() { return this.#deps.governor ?? governorOf(this.#ctx); }
   /* scheduler's and capture's instances on this storage. The state is handed to scheduler as it is, its kind left unstated
      there (ARCH, "A conversion leaves unstated what a provider cannot yet take"): scheduler's host is the whole plane's, a
      union the reader cannot put together with this module's own context. */
+  /** @returns {Scheduler} */
   #scheduler() { return this.#deps.scheduler ?? schedulerOf(unstatedHost(this.#ctx), this.#env); }
+  /** @returns {Capture} */
   #capture() { return this.#deps.capture ?? captureOf(this.#ctx, { env: this.#env }); }
-  /* `queue-producers`' instance (a later module, so unnamed here), or null when none was handed. */
+  /** `queue-producers`' instance (a later module, so unnamed here), or null when none was handed.
+   *  @returns {PlaceArrivalsDoor | null} */
   #queueProducers() { return this.#deps.queueProducers ?? null; }
   /** R78: public-read's one instance on this storage (the plane builds it first); a test hands its own, or null.
    *  @returns {PublicRead | null} */
@@ -1509,8 +1533,12 @@ export class InstanceSetup {
     try { out.running = this.#recordRunning(); }
     catch (e) { out.running = { recorded: false, detail: localize("instance-setup.setup.the_running_release_could_not", "the running release could not be recorded: {reason}", { reason: String(String(caughtReason(e)).slice(0, 200)) }) }; }
     out.compute = this.#capture().on("compute", "instance-setup",
-      (m) => this.recordRuntimeObservation({ metric: m && m.metric, ms: m && m.value, detail: m && m.detail,
-                                            unit: unitOfMetric(m && m.metric) }));
+      (m) => {
+        /* capture hands each listener one of its events; a walk's compute measurement is the one that carries a metric */
+        const c = m && "metric" in m ? m : undefined;
+        return this.recordRuntimeObservation({ metric: c && c.metric, ms: c && c.value, detail: c && c.detail,
+                                               unit: unitOfMetric(c && c.metric) });
+      });
     const first = firstBoot === undefined ? this.#record().isFirstBoot() : firstBoot === true;
     if (first) {
       out.group = this.#recordGroupAtFirstBoot();
@@ -2198,7 +2226,7 @@ export class InstanceSetup {
       if (p) return { id, name: p.name, covers: p.covers };
       return { id, name: null, covers: null, held: false };
     });
-    /** @type {JurisCombination} */
+    /** @type {JurisCombination | NothingCombined} */
     const combined = ids.length ? J.combine(ids) : { ok: true, conflicts: [] };
     /** @type {ProfilesAnswer} */
     const out = { ok: true, profiles: active, conflicts: combined.ok ? combined.conflicts : [],
@@ -2220,7 +2248,7 @@ export class InstanceSetup {
      `stages` (jurisdictions R76), each finding action-grammar's `lawStagesFindings` answers, as `{law, check:
      "LAW_STAGE_UNKNOWN", stage}`; `[]` when every law's stages are known or none carries any. It reports and refuses
      nothing, writes nothing and never throws: a check that throws is `stage_findings: null` with why, never `[]`. */
-  /** @param {JurisCombination} combined @returns {StageFindings} */
+  /** @param {JurisCombination | NothingCombined} combined @returns {StageFindings} */
   #stageFindings(combined) {
     const v = combined && combined.ok === true && combined.view && typeof combined.view === "object" ? combined.view : null;
     const laws = v && Array.isArray(v.records_laws) ? v.records_laws : [];
@@ -3475,6 +3503,7 @@ export class InstanceSetup {
 
   /* R94, R64: `memberLanguage` registered once with `translations` (its R11), at start, so the translations read the member's
      own language through it; a second registration is only `PROVIDER_DECLARED`, harmless. Answered in the start's report. */
+  /** @returns {Translations} */
   #translationsSvc() {
     const me = this;
     /* `aiAccounts` is a getter: `translations` asks for it only when a draft reaches the keep-away gate. */
@@ -3485,7 +3514,7 @@ export class InstanceSetup {
     if (this.#languageRegistered) return this.#languageRegistered;
     try {
       const t = this.#translationsSvc();
-      this.#languageRegistered = t.registerMemberLanguageRead(({ viewer = null } = {}) => this.memberLanguage({ viewer }));
+      this.#languageRegistered = t.registerMemberLanguageRead((/** @type {{viewer?: unknown}} */ { viewer = null } = {}) => this.memberLanguage({ viewer }));
     } catch (e) { return { ok: false, detail: String(caughtReason(e)).slice(0, 200) }; }
     return this.#languageRegistered;
   }
@@ -4029,8 +4058,8 @@ export class InstanceSetup {
   /**
    * R33: what `recordRuntimeObservation` answers: the metric as it now stands, or `recorded: false` for an observation
    * not recorded (malformed, or the store did not take it).
-   * @typedef {{recorded: false, metric?: undefined}
-   *         | {metric: string, peak_ms: number, last_ms: number, samples: number, new_peak: boolean, recorded?: undefined}} ObservationRecorded
+   * @typedef {{recorded: false}
+   *         | {metric: string, peak_ms: number, last_ms: number, samples: number, new_peak: boolean}} ObservationRecorded
    */
   /**
    * R34: one metric as `runtimeObservations` answers it, a time's also under its `_ms` names.
@@ -4208,7 +4237,12 @@ export class InstanceSetup {
  * @typedef {{deadlines?: Deadline[], legal_organisations?: LegalOrganisation[], venues?: {kind: string, venue: Venue}[],
  *            records_laws?: RecordsLaw[], records_help?: RecordsHelp, name?: string}} ProfileView
  */
-/** @param {Combination} combined @returns {ProfileView} */
+/**
+ * R12: what `profiles()` reads in place of a combination while no profile is active: nothing was combined, so there is
+ * no view and no conflict (`jurisdictions.combine` is not asked).
+ * @typedef {{ok: true, conflicts: never[], view?: undefined, errors?: undefined}} NothingCombined
+ */
+/** @param {Combination | NothingCombined} combined @returns {ProfileView} */
 function profileView(combined) {
   /** @type {ProfileView} */
   const view = {};
@@ -4438,8 +4472,9 @@ export const DECLARED_OPS = Object.freeze({
  *  @typedef {(body: unknown, status?: number) => Response} DoorJson */
 /** The door's `storeSilent`: the silence refusal for an op, with the correlation id when one was read.
  *  @typedef {(op: string, correlation?: string) => Response} DoorSilence */
-/** The door's `storeRefusal`: the store's own refusal, relayed with its status.
- *  @typedef {(out: DoorAnswer) => Response} DoorRefusal */
+/** The door's `storeRefusal`: the store's own refusal, relayed with its status. It is handed a refused reply only (one
+ *  that carries the store's `reply`), as `notAnswered` calls it; a silence never reaches it.
+ *  @typedef {(out: DoorRefused) => Response} DoorRefusal */
 /** What a relay answers with when the store did not answer (R43): `json` and `storeSilent`, and `storeRefusal` when handed.
  *  @typedef {Object} DoorRelay
  *  @property {DoorJson} json
@@ -4548,7 +4583,8 @@ export async function groupLogoAsset(env, storeName, io) {
  *  R95 (T51): to a credentialed `caller` only (`{cls: "admin"}` for an admin-class token, `{administrator: true}` for an
  *  administrator's signed-in session, as the control plane resolved it) it adds the seven flat facts of the copy, read from
  *  the store's own `bootstrapfacts` route; a caller with none, or of another class, is answered exactly R132's key set.
- *  @param {BootstrapEnv} env this isolate's environment @param {string} fp the caller's fingerprint, handed on to the store
+ *  @param {BootstrapEnv} env this isolate's environment @param {string | null} fp the caller's fingerprint, handed on to the store
+ *  as the address's `fp` (null where no `ADMIN_TOKEN` is bound, written there as the text `null`)
  *  @param {BootstrapOptions} options @returns {Promise<Response>} */
 export async function bootstrapReport(env, fp, { members = false, stub, json, storeSilent, doAnswer, storeRefusal, caller = null, stateTiming = null, now = () => Date.now() }) {
   /* R104: `stateTiming(name, ms)`, when the door hands one, is told `fleet` (the time of the parts' ask, 0 when kept) and `facts` (the
@@ -4949,7 +4985,8 @@ export async function instanceSetupOp(op, url, env, storeName, { cls = null, vie
  *  bootstrap flag and NOTHING the store knows — an instance answering "here is what I am" while unable to say
  *  anything about itself. The installer and `newgroup` both read this op, so the false success reached a caller
  *  deciding whether an instance was ready. `members=1` adds each member's own build.
- *  @param {URL} url the request's address @param {BootstrapEnv} env @param {string} fp the caller's fingerprint
+ *  @param {URL} url the request's address @param {BootstrapEnv} env @param {string | null} fp the caller's fingerprint, or null
+ *  where no `ADMIN_TOKEN` is bound
  *  @param {BootstrapOptions} options the door's functions, the store's stub, the caller and the timing sink
  *  @returns {Promise<Response>} */
 export function bootstrapOp(url, env, fp, { stub, json, storeSilent, storeRefusal, doAnswer, caller = null, stateTiming = null }) {

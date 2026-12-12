@@ -64,7 +64,7 @@ test("R25, R65: every authorship field is a stamp — the author, an acknowledge
   /* the acknowledger is the viewer the control plane stamped (case-inputs R13), a body naming nobody; the document lists that stamp */
   const au = new URL(`http://do/statementack?draft=DRAFT-2026-0001&viewer=${encodeURIComponent(V("cy"))}&reason=read`);
   const a = caseInputsOps(w.ci, au, { viewer: V("mallory"), by: "mallory" }).statementack();
-  assert.deepEqual([a.ok, a.acknowledgement.by], [true, "cy"]);
+  assert.deepEqual([a.ok, membersOf(membersOf(a).acknowledgement).by], [true, "cy"]);
   const url = new URL(`http://do/publishcase?author=alice&viewer=${encodeURIComponent(V("alice"))}&project=${P}&draft=DRAFT-2026-0001`);
   const body = { ...AUTHORED, targets: [Q], roles: { [Q]: "load_bearing" }, author: "mallory", viewer: V("mallory"),
                  draft: "DRAFT-2026-0099" };

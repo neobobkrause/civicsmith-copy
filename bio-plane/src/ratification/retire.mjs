@@ -38,7 +38,8 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { SqlHandle, Row } from "../record-core/index.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { SelectionRefused, SelectionAnswer, Drift } from "../retrieval/index.mjs" */
-/** @import { MemberId, Cell, PromoteServices, SelectionServices } from "./release.mjs" */
+/** @import { MemberId, Cell, SelectionServices } from "./release.mjs" */
+/** @import { PromoteServices } from "./index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
 const unstated = (v) => v;

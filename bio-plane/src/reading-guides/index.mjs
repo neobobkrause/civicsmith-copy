@@ -55,11 +55,13 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { View, GuideItem as ProfileGuideItem } from "../../../jurisdictions/types.mjs" */
 /** @import { GuideRefusal, GuideRefusalCode, GuideRefusalExtra } from "./checks.mjs" */
 /** @import { TableEntry } from "../record-core/index.mjs" */
-/** @import { GuideItem as CheckedGuideItem, ProcedureItem as CheckedProcedureItem } from "./check.mjs" */
 /** @import { CivicsmithGuide as LibraryGuide, MeasuredUse as LibraryMeasuredUse } from "./library.mjs" */
 
-/** R4: a reading guide's item: a label, what to look for and, where given, where. @typedef {CheckedGuideItem} GuideItem */
-/** R13: a procedure guide's item: a route, an expected reply where given, and its citation. @typedef {CheckedProcedureItem} ProcedureItem */
+/** R4: a reading guide's item, as the check answers it: a label, what to look for and, where given, where, each trimmed. @typedef {{label: string, look_for: string, where?: string}} GuideItem */
+/** R13: a procedure guide's item, as the check answers it: a route, an expected reply where given, and its citation, each trimmed. @typedef {{route: string, expect?: string, citation: string}} ProcedureItem */
+/** R4, R13: what `checkGuide` answers for items it passed: the items, trimmed. @typedef {{ok: true, items: GuideItem[] | ProcedureItem[]}} CheckedGuide */
+/** R4 (K31): what `registerConductCheck` answers when it takes the registration. @typedef {{ok: true, module: string}} ConductRegistered */
+/** R4 (K31): what `registerConductCheck` answers when it refuses the registration, a starting module's error with no row. @typedef {{ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", module: string, detail: string}} ConductRefused */
 /** R1: one of Civicsmith's guides, as the library holds it. @typedef {LibraryGuide} CivicsmithGuide */
 /** R1: the record of measured use that showed a guide works. @typedef {LibraryMeasuredUse} MeasuredUse */
 
@@ -370,7 +372,7 @@ export class ReadingGuides {
   #mint(at) {
     const r = this.#record.allocId("GUD", at.slice(0, 4));
     /* record-core's answer is the id, or MINT_EXHAUSTED (its R-stated `{id} | MintExhausted`) */
-    if (r && "ok" in r && r.ok === false) return { refused: r };
+    if ("ok" in r) return { refused: r };
     const id = r.id;
     if (typeof id !== "string") throw new TypeError("record-core answered a mint with neither an id nor MINT_EXHAUSTED");
     return { refused: null, id };

@@ -82,7 +82,7 @@ import { CATEGORIES, DISPOSITIONS, NEEDS_REASON, WORK_KINDS, REFUSED_KEYS, TIERS
          CLOSING_NOTES_MAX, MARKS_MAX } from "./values.mjs";
 import { localize, word } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, JsonValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Row, JsonValue, AllocatedId, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { PromoteAnswer, StepCheck, StepProjection, StepContext, Obj } from "../promotion/index.mjs" */
 /** @import { LegEarning, LegEarningHost } from "../leg-earning/index.mjs" */
@@ -93,7 +93,7 @@ import { localize, word } from "../setup-words/index.mjs";
 /** @import { Actions, ActionsHost } from "../actions/index.mjs" */
 /** @import { ActionClocks, ActionClocksHost, ClockRefusal } from "../action-clocks/index.mjs" */
 /** @import { Escalation } from "../escalation/index.mjs" */
-/** @import { Filings } from "../filings/index.mjs" */
+/** @import { Filings, FilingsHost } from "../filings/index.mjs" */
 /** @import { Duties, OccurrencesAnswer, Occurrence, OccTrigger, OccDue, Derivation } from "../duties/index.mjs" */
 /** @import { Reason } from "../civil-time/kinds.mjs" */
 /** @import { AiRuns, RunsHost, RunFacts, OpenAnswer } from "../ai-runs/index.mjs" */
@@ -133,7 +133,7 @@ import { localize, word } from "../setup-words/index.mjs";
  * The host an instance is reached on (K61): a Durable Object's state, stated as the host every provider this module
  * makes on it accepts (ARCH: a user states the host its providers accept). It is also the key of the one instance per
  * host.
- * @typedef {ConformanceHost & LegEarningHost & BasisVersionsHost & ActionsHost & ActionClocksHost & RunsHost} ActionPlansHost
+ * @typedef {ConformanceHost & LegEarningHost & BasisVersionsHost & ActionsHost & ActionClocksHost & RunsHost & FilingsHost} ActionPlansHost
  */
 /** The storage this module's own tables are read through. @typedef {{ readonly sql: SqlHandle }} PlansStorage */
 /** The instance clock: an instant, an ISO string. @typedef {() => string} PlansClock */
@@ -142,7 +142,7 @@ import { localize, word } from "../setup-words/index.mjs";
  * registration of this module's check and projection (R21, R24, R27).
  * @typedef {Object} PlansPromotion
  * @property {(pkg: unknown) => PromoteAnswer} promote
- * @property {(module: unknown, step?: { check?: StepCheck | null, project?: StepProjection | null }) => unknown} registerStep
+ * @property {(module: unknown, step?: { check?: StepCheck | null, project?: StepProjection | null }) => object} registerStep
  */
 /**
  * A provider as `deps` hands it: the module itself, or its factory, called when it is first needed; null where this
@@ -586,6 +586,10 @@ const unstated = (v) => v;
 const inquiryFact = (s, f) => ({ kind: "inquiry", s, f });
 /** @template D @param {OutcomeSubject} s @param {D} d conformance's answer @returns {{ kind: "outcome", s: OutcomeSubject, d: D }} */
 const outcomeFact = (s, d) => ({ kind: "outcome", s, d });
+/** The id `record-core.allocId` minted. This module mints only the sequential prefix `PLN`, for which record-core R76
+ *  never answers `MINT_EXHAUSTED`; were it to, the act throws and its transaction rolls back.
+ *  @param {AllocatedId | MintExhausted} a @returns {string} */
+const allocated = (a) => { if ("ok" in a) throw new Error(a.detail); return a.id; };
 /** The SQL handle's `exec`, used where the handle is absent as the code always used it. */
 const NO_SQL = "Cannot read properties of undefined (reading 'exec')";
 
@@ -1252,7 +1256,7 @@ export class ActionPlans {
     if (s.ok === false) return s;
     const at = this.now();
     const r = this.record.transact(() => {
-      const id = planId(this.record.allocId("PLN", at.slice(0, 4)).id);
+      const id = planId(allocated(this.record.allocId("PLN", at.slice(0, 4))));
       /* an entry of the Plan Log (`LogEntry`), written as `#append` takes it */
       const entry = { kind: "open", project, title: title.trim(), subjects: s.items, author, at };
       const text = planDoc({ id, project, title: title.trim(), author, at, entry });
@@ -1989,7 +1993,7 @@ export class ActionPlans {
           const r = this.escalation.escalationRead({ id: e.id, viewer });
           if (!ok(r)) continue;
           for (const h of r.history || [])
-            if ((h.kind === "open" || h.kind === "advance") && h.to === s.stage && (!first || instantOrder(h.at, first) < 0)) first = h.at;
+            if ((h.kind === "open" || h.kind === "advance") && h.to === s.stage && h.at && (!first || instantOrder(h.at, first) < 0)) first = h.at;
         }
         return first;
       }

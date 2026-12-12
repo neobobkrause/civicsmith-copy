@@ -3,11 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, MACHINE, R } from "./fixture.mjs";
 import { INGEST_STAMP } from "../../../src/calculations/index.mjs";
-/** @import { Calculations, RecipeShape } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, CreateAnswer, RecipeShape } from "../../../src/calculations/index.mjs" */
 /** @import { FactArgs } from "./fixture.mjs" */
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 /** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
 /** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
@@ -63,7 +65,7 @@ test("R12 a total over money facts is refused by name across kind, phase or stag
 test("R13 no act of this module records a money fact whose source is a CALC-, and no result is ever written as a money fact", async () => {
   const w = seeded();
   const f = w.fact({ amount: "10" }), g = w.fact({ amount: "20" });
-  const c = await total(w, [f, g]);
+  const c = created(await total(w, [f, g]));
   await w.c.accept({ calcId: c.calc_id, by: V("carol") });
   await w.c.recompute({ calcId: c.calc_id });
   await w.c.read({ calcId: c.calc_id, viewer: V("bob") });
@@ -159,7 +161,7 @@ test("R15 a join from a table to registered entities, persons included, runs onl
   for (const join of [{}, { space: "name" }, { space: "label" }]) {
     const r = await w.c.create({ ...c, recipe: joined(join) });
     assert.equal(code(r), "JOIN_NOT_BY_IDENTIFIER", JSON.stringify(join));
-    if (r.ok) assert.fail("refused");
+    if (r.ok || "prefix" in r) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
     assert.equal(r.step, "j");
   }
   /* a crosswalk declared as one, and a table that is not */
@@ -168,7 +170,7 @@ test("R15 a join from a table to registered entities, persons included, runs onl
   /** @param {string} input @param {string} left @param {string} right */
   const viaCw = (input, left, right) => R([{ op: "join", left: "pay", right: "reg", on: { left: "person", right: "person" }, crosswalk: { input, left, right }, as: "j" },
     { op: "count", from: "j", as: "n" }], "n", [...tables, { name: "cw", kind: "table" }]);
-  const yes = await w.c.create({ ...c, inputs: [...inputs, { name: "cw", table: cw.sha }], recipe: viaCw("cw", "from", "to") });
+  const yes = created(await w.c.create({ ...c, inputs: [...inputs, { name: "cw", table: cw.sha }], recipe: viaCw("cw", "from", "to") }));
   assert.equal(yes.results.output.value, "3");
   const no = await w.c.create({ ...c, inputs: [...inputs, { name: "cw", table: reg.sha }], recipe: viaCw("cw", "person", "name") });
   assert.equal(code(no), "JOIN_NOT_BY_IDENTIFIER", "a table not declared as a crosswalk joins nothing");

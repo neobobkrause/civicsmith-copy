@@ -9,7 +9,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { citationExtent } from "../../../src/content/index.mjs";
 /** @import { BasisVersionsAnswer, PassageLeg, NarrowAnswer } from "../../../src/basis-versions/index.mjs" */
 /** @import { ContentRowAnswer } from "../../../src/content/index.mjs" */
-/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/index.mjs" */
 /** @import { World, WorldOptions, BlockRow, BlockValue, BlockInput, ReadingFacts } from "./fixture.mjs" */
 /** @import { FrontMap, FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 

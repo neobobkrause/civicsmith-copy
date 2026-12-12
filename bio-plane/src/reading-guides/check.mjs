@@ -21,14 +21,10 @@
 import { refusal } from "./checks.mjs";
 import { localize } from "../setup-words/index.mjs";
 /** @import { ConductFound, GuideRefusal } from "./checks.mjs" */
+/** @import { GuideItem, ProcedureItem, CheckedGuide, ConductRegistered, ConductRefused } from "./index.mjs" */
 
-/** R4: a reading guide's item, as the check answers it: trimmed, `where` only when given. @typedef {{label: string, look_for: string, where?: string}} GuideItem */
-/** R13: a procedure guide's item, as the check answers it: trimmed, `expect` only when given. @typedef {{route: string, expect?: string, citation: string}} ProcedureItem */
-/** R4, R13: the items the check passed, trimmed. @typedef {{ok: true, items: GuideItem[] | ProcedureItem[]}} CheckedGuide */
 /** R4: a reading guide's items the check passed, trimmed. @typedef {{ok: true, items: GuideItem[]}} CheckedReading */
 /** R4 (K31): the registered conduct check, handed one text and answering the names of the patterns it carries. @typedef {(text: string) => unknown} ConductCheck */
-/** R4 (K31): a registration taken. @typedef {{ok: true, module: string}} ConductRegistered */
-/** R4 (K31): a registration refused, a starting module's error with no row. @typedef {{ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", module: string, detail: string}} ConductRefused */
 /** An object's fields, read as values of no known kind. @typedef {{readonly [field: string]: unknown}} Fields */
 
 /** R4: an item's `look_for` is a look-for statement when it opens with one of these (case-insensitive, then a word

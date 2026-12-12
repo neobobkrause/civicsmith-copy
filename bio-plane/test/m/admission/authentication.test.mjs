@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { A, O, world, gate, urlOf, presenting, refused, doAnswer, opCalls, sha, hex64, aik } from "./harness.mjs";
 import { PUBLISHED_TOKEN_HASHES } from "../../../src/tokens.mjs";
 /** @import { QueryParams, TestEnv } from "./harness.mjs" */
-/** @import { BindingClass } from "../../../src/admission/index.mjs" */
+/** @import { BindingClass, DoAnswer } from "../../../src/admission/index.mjs" */
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
 
 const { OPS } = O;
@@ -190,4 +190,24 @@ test("R6: both lookups are credentials' (K637): the routes the module asks, `ses
   /* negative controls: an unknown session and an unknown agent credential resolve to no one, through the same routes */
   refused(await gate(env, { op: "index", token: hex64(), method: "GET" }), 401, "NOT_AUTHENTICATED", "C-38.1");
   refused(await gate(env, { op: "index", token: aik(), method: "GET" }), 401, "NOT_AUTHENTICATED", "C-38.1");
+});
+
+test("R6: a store that answers a lookup with no result (null) names no credential and no session, so the caller is no one (401 NOT_AUTHENTICATED), never a silence; control: a store that does not answer is a silence", async () => {
+  const { env } = world();
+  /** @type {DoAnswer} the door's reader of a store that answers the route with a null result */
+  const nullResult = async (asked) => { await asked; return { answered: true, result: null }; };
+  /** @type {DoAnswer} the door's reader of a store that does not answer */
+  const noAnswer = async (asked) => { await asked; return { answered: false, correlation: "c-1" }; };
+  const key = aik(), session = hex64();
+  assert.deepEqual(await A.aiCredentialPresented(urlOf(), env, nullResult, { credential: presenting(key) }), { cred: null });
+  assert.deepEqual(await A.aiCredentialPresented(urlOf(), env, noAnswer, { credential: presenting(key) }),
+    { silent: { op: "aicredentiallook", correlation: "c-1" } });
+  const index = rowOf("index");
+  assert.ok(index.classes !== null, "index is a gated op");
+  const asked = { url: urlOf(), env, op: "index", spec: { ...index, classes: index.classes }, method: "GET", presented: { cred: null },
+    credential: presenting(session) };
+  const admitted = await A.admit({ ...asked, doAnswer: nullResult });
+  assert.deepEqual([admitted.refusal?.status, admitted.refusal?.body.reason], [401, "NOT_AUTHENTICATED"]);
+  assert.deepEqual((await A.admit({ ...asked, doAnswer: noAnswer })).silent, { op: "session", correlation: "c-1" });
+  assert.deepEqual(await A.readerOf(urlOf(), env, "bio", undefined, nullResult, presenting(session)), { viewer: "" });
 });

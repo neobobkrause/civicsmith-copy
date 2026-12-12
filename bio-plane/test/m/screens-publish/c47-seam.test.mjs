@@ -97,14 +97,20 @@ test("R80 R76 C47 (case-disclosures R7 + case-grammar R12 + public-read R41 + sc
   const { fm, doc, answer } = await reader(w, caseId);
 
   /* case-disclosures R7 wrote the title, case-grammar R12 carried it in the signed bytes (the row still reads back) */
-  const row = materialsOf(fm).materials.find((m) => m.ref === DOC);
+  const stated = materialsOf(fm);
+  assert.ok(stated && stated.materials, "R12: the signed case document states its materials");
+  const row = stated.materials.find((m) => m.ref === DOC);
+  assert.ok(row, "R7/R12: the signed materials list the captured document");
   assert.equal(row.title, TITLE, "R7/R12: the signed materials row carries the capture's title");
   assert.equal(row.origin, ADDRESS);
   assert.notEqual(row.title, row.origin, "the title is not the address");
   /* ... and the passages (R17) carry the cited paragraphs */
-  const places = passagesOf(fm)[Q].map((p) => (typeof p.extent === "string" ? JSON.parse(p.extent) : p.extent)).map((e) => e.para).sort();
+  const passages = passagesOf(fm);
+  assert.ok(passages, "R17: the signed case document states its passages");
+  const places = (passages[Q] ?? []).map((p) => (typeof p.extent === "string" ? JSON.parse(p.extent) : p.extent)).map((e) => e.para).sort();
   assert.deepEqual(places, [1, 3], "R17: the passages state the cited paragraphs, counted from zero");
-  assert.ok(Object.keys(gradingFactsOf(fm)).includes(Q) && doc.includes(TITLE));
+  const facts = gradingFactsOf(fm);
+  assert.ok(facts && Object.keys(facts).includes(Q) && doc.includes(TITLE));
 
   /* public-read R41: the entry's name is the title, its place the passage's extent */
   const f = answer.findings.find((x) => x.bundle_id === Q);

@@ -4,28 +4,16 @@
    `open.test.mjs`, beside R3. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { world, M, BOB, MACHINE, INQ, INQ3, INFO, RFC, REQ, PROJ, PROJ2, PLAN, PLAN2, leg } from "./fixture.mjs";
 import { ACTION_REPLY_CHECKS, bearingProposalLabel } from "../../../src/action-replies/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { LinkArgs, Laid, Proposed, Linked, Bearings, BearingEntry, Arisen, ArisenItem, NoProject, ReplyRefusal }
  *  from "../../../src/action-replies/index.mjs" */
 
-/** One row of words.json as R7 reads it: its key and its English. @typedef {{key: string, en: string}} WordRow */
-/** @param {unknown} v @returns {v is unknown[]} */
-const isList = (v) => Array.isArray(v);
-/** @param {unknown} x @returns {x is WordRow} */
-const isWordRow = (x) => typeof x === "object" && x !== null && "key" in x && typeof x.key === "string" && "en" in x
-  && typeof x.en === "string";
-/** words.json's rows as the file holds them, each checked to be a key and its English. @param {unknown} json @returns {WordRow[]} */
-const wordRows = (json) => {
-  const words = typeof json === "object" && json !== null && "words" in json ? json.words : undefined;
-  assert.ok(isList(words), "words.json holds its words");
-  return words.map((x) => { assert.ok(isWordRow(x), JSON.stringify(x)); return x; });
-};
-const WORDS = wordRows(JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")));
+/* words.json's rows, read through setup-words' own reader (S5). */
+const WORDS = readWordsFile().words;
 /** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
@@ -111,7 +99,7 @@ test("R6 control: a well-formed link to a project the author sees at FULL lands;
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_arose_from`)[0].n, 0, "nothing written");
   /* the control */
   const ok = link({});
-  assert.deepEqual([ok.ok, ok.arising], [true, { project: PROJ2 }]);
+  assert.deepEqual([ok.ok, "arising" in ok ? ok.arising : undefined], [true, { project: PROJ2 }]);
 });
 
 test("R6 aroseFromLink's refusals in order, each writing nothing: machine, no target, no such bundle, not an action, not a response, AROSE_FROM_REFUSED (before NO_SUCH_PROJECT), no such project, already linked", () => {

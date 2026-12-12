@@ -30,7 +30,7 @@ import { caseTensionsOf } from "../../../src/case-tensions/index.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
 import { NS_DOCKET, docketStatement } from "../../../src/sshsig.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
-/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { RecordCore, JsonValue } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
 /** @import { Attestation } from "../../../src/attestation/index.mjs" */
@@ -117,7 +117,7 @@ export function keyFor(label) {
 }
 
 /** The evidence bucket, as R2 answers: `get` an object with `arrayBuffer`, or null.
- *  @typedef {{m: Map<unknown, Uint8Array>, gets: unknown[], head: (k: unknown) => Promise<{key: unknown} | null>,
+ *  @typedef {{m: Map<unknown, Uint8Array>, gets: unknown[], head: (k: unknown) => Promise<{key: unknown, size: number | undefined} | null>,
  *    get: (k: unknown) => Promise<{arrayBuffer: () => Promise<ArrayBuffer>} | null>, put: (k: unknown, b: unknown) => Promise<{key: unknown}>}} Bucket */
 /** @returns {Bucket} */
 function bucket() {
@@ -126,13 +126,13 @@ function bucket() {
   /** @type {unknown[]} */
   const gets = [];
   return { m, gets,
-    head: async (k) => (m.has(k) ? { key: k } : null),
+    head: async (k) => (m.has(k) ? { key: k, size: m.get(k)?.byteLength } : null),
     get: async (k) => { gets.push(k); const b = m.get(k); return b ? { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) } : null; },
     put: async (k, b) => { m.set(k, new Uint8Array(/** @type {ArrayBuffer} a test's own bytes */ (b))); return { key: k }; } };
 }
 
 /** A tension candidate the stand-in contradiction answers on a finding. @typedef {{member: string, candidate: string, state: State, case?: string, edition?: number}} TensionSeed */
-/** One stamp publication holds (its R62), as its `stampsOf` lists it. @typedef {{case: string, edition: number, entry: number, effect: string, parts: string[] | null}} Stamp */
+/** One stamp publication holds (its R62), as its `stampsOf` lists it. @typedef {{case: string, edition: number, entry: number, effect: string, parts: JsonValue | null, stamped_at: string}} Stamp */
 /** The world's tables, by name, as JSON text. @typedef {{[table: string]: string}} Snapshot */
 /** A capture the fixture held. @typedef {{sha: string, bytes: Buffer, origin: string, archived: string | null}} Held */
 /** The test's world.
@@ -153,7 +153,7 @@ function bucket() {
 /** reevaluation R30's recorder. @typedef {{registrations: {module: string, fns: DocketRegistration}[], acted: DocketAct[], throws: boolean,
  *    registerDocket: (module: string, fns: DocketRegistration) => Registered, docketActed: (q: DocketAct) => {ok: true, told: true}}} Reeval */
 /** publication R62's pass-through, and what a test asks of it. @typedef {{calls: StampArgs[], refuse: unknown, throws: boolean, readonly list: Stamp[]}} Stamps */
-/** What the tests read of the real publication (its R62). @typedef {{stampsOf: (q: {case: string, edition: number}) => {stamps: Stamp[]},
+/** What the tests read of the real publication (its R62). @typedef {{stampsOf: (q: {case: string, edition: number}) => {stamps?: Stamp[]},
  *    orderSource: () => {registered: boolean, module: string | null}, registerOrderSource: (module: string, source: OrderSource) => {ok: boolean, reason?: string}}} PublicationReads */
 
 /** @param {{slug?: string | null, before?: ((w: Base) => void) | null}} [opts] @returns {World} */
@@ -189,7 +189,7 @@ export function world({ slug = SLUG, before = null } = {}) {
   const stamps = { calls: [], refuse: null, throws: false,
     get list() {
       return [...st.sql.exec(`SELECT case_id, edition FROM edition_stamps GROUP BY case_id, edition ORDER BY MIN(rowid)`)]
-        .flatMap((r) => realPublication.stampsOf({ case: String(r.case_id), edition: Number(r.edition) }).stamps)
+        .flatMap((r) => realPublication.stampsOf({ case: String(r.case_id), edition: Number(r.edition) }).stamps ?? [])
         .sort((a, b) => a.entry - b.entry || a.edition - b.edition);
     } };
   const publication = {
@@ -295,7 +295,7 @@ export function world({ slug = SLUG, before = null } = {}) {
     },
   };
   if (typeof before === "function") before(w);
-  const events = eventsOf(host, { record, membership, provenance, now: () => clock.now });
+  const events = eventsOf(host, { record, membership, provenance, now: () => iso(clock.now) });
   const docket = docketOf(host, { record, membership, credentials, promotion, provenance, attestation, inquiry, entities,
                                   reevaluation: reeval, publication, caseTensions, events, projectRoster: roster,
                                   now: () => clock.now });

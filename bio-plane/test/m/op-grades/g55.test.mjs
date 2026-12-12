@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, JUSTIFICATION_REFUSALS, MACHINE_REFUSALS, IRREVERSIBLE_WEIGHT, CONSEQUENCE_STATEMENTS, phoneOf } from "../../../src/op-grades/index.mjs";
 import { collectDeclaredOps, declaredSentence } from "./declared.mjs";
-/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow } from "../../../src/op-grades/index.mjs" */
 /** A fresh instance of the module. @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 /** An owner's row as the test hands it: op-grades' row, with the classes the owner's declaration carries beside it.
  *  @typedef {DeclaredRow & {readonly classes?: readonly string[]}} OwnerRow */

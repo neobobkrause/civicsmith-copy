@@ -193,6 +193,7 @@ test("R10 no key, code or password typed is kept in the browser's storage, put i
 /* R28: the common line. Every element these screens draw uses a class a served stylesheet defines (interface-shell R56),
    and a section, list or reading that holds nothing is not drawn. */
 import { readFileSync } from "node:fs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 
 const rootOf = new URL("../../../../", import.meta.url);
 const styleOf = (/** @type {string} */ src) => (/<style[^>]*>([\s\S]*?)<\/style>/.exec(src) || [, ""])[1];
@@ -201,8 +202,8 @@ const styleOf = (/** @type {string} */ src) => (/<style[^>]*>([\s\S]*?)<\/style>
 const served = (() => {
   // the design's two stylesheets as `interface-assets` serves them (R1, R7: byte-identical to these files), and the shell's own `STYLE`
   const read = (/** @type {string} */ p) => readFileSync(new URL(p, rootOf), "utf8");
-  const css = read("docs/development/ux-substrate/visual-language/civicsmith.css");
-  const shell = styleOf(read("docs/development/ux-substrate/screens/page.src.html"));
+  const css = readDesignText("visual-language/civicsmith.css");
+  const shell = styleOf(readDesignText("screens/page.src.html"));
   const own = /const STYLE = `([\s\S]*?)`;/.exec(read("bio-plane/src/interface-shell/index.mjs"));
   return new Set([...(css + shell + (own ? own[1] : "")).matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]));
 })();

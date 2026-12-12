@@ -417,10 +417,12 @@ test("R33 the case file carries the edition's criteria as one file of kind crite
   assert.deepEqual(crit.map((f) => f.path), [caseFilePath("criteria")]);
   const answered = w.pr.publishedCase({ caseId: CASE }).criteria;
   assert.ok(Array.isArray(answered));
-  assert.equal(dec(await read(caseFilePath("criteria"))), canonicalJson(answered), "exactly R31's rows");
+  const critJson = canonicalJson(answered);
+  assert.equal(dec(await read(caseFilePath("criteria"))), critJson, "exactly R31's rows");
   const crit0 = crit[0];
   if (!crit0) throw new TypeError("Cannot read properties of undefined (reading 'sha256')");
-  assert.equal(crit0.sha256, sha(canonicalJson(answered)));
+  if (critJson === undefined) return assert.fail("R31's rows have a canonical JSON");
+  assert.equal(crit0.sha256, sha(critJson));
   /* committed before T35: criteria not recorded, so no file (a fresh world; the same edition with its column null) */
   const s2 = scene();
   const orig = s2.w.signCase.bind(s2.w);

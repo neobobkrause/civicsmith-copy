@@ -70,6 +70,27 @@ test("R35 the read contract: entities(entity_id key, kind the entity's kind (K15
     .map((r) => rows(`SELECT at FROM entities WHERE entity_id=?`, r.entity_id)[0]?.at));
 });
 
+test("R35 registryEntries reads the registry's contract columns back for retrieval's browse: the entities of the kinds named, in id order, only the ids named when ids are given; kinds outside the list, or ids not a list, empty or over the bound, answer none; never throws", () => {
+  const { e, rows } = world();
+  const pat = e.createEntity({ note: "a subject the test registers", kind: "person", label: "Pat Quill" });
+  const desk = e.createEntity({ note: "a subject the test registers", kind: "office", label: "City Clerk" });
+  const body = e.createEntity({ note: "a subject the test registers", kind: "body", label: "Council" });
+  assert.ok(pat.ok && desk.ok && body.ok);
+  const all = e.registryEntries({ kinds: ["person", "body"] });
+  assert.deepEqual(all.map((r) => r.entity_id), [pat.entity_id, body.entity_id].sort());
+  const held = rows(`SELECT entity_id, kind, label, at FROM entities WHERE entity_id=?`, pat.entity_id)[0];
+  assert.deepEqual(all.find((r) => r.entity_id === pat.entity_id), { entity_id: pat.entity_id, kind: "person", label: "Pat Quill", at: held?.at });
+  assert.deepEqual(e.registryEntries({ kinds: ["person", "body", "office"], ids: [desk.entity_id, "ENT-1900-0001", 7] }).map((r) => r.label), ["City Clerk"]);
+  assert.deepEqual(e.registryEntries({ kinds: ["person"], ids: [desk.entity_id] }), [], "an id of another kind is not listed");
+  assert.deepEqual(e.registryEntries({ kinds: ["nope"] }), []);
+  assert.deepEqual(e.registryEntries({ kinds: "person" }), [], "kinds is a list");
+  assert.deepEqual(e.registryEntries({ kinds: ["person"], ids: "x" }), []);
+  assert.deepEqual(e.registryEntries({ kinds: ["person"], ids: [] }), []);
+  assert.deepEqual(e.registryEntries({ kinds: ["person"], ids: Array.from({ length: 501 }, (_, i) => `ENT-2026-${String(i).padStart(4, "0")}`) }), [], "over the bound");
+  assert.equal(e.registryEntries({ kinds: ["person"], ids: Array.from({ length: 500 }, (_, i) => i ? `ENT-1900-${String(i).padStart(4, "0")}` : pat.entity_id) }).length, 1, "at the bound");
+  assert.deepEqual(e.registryEntries(), []);
+});
+
 test("R36 noSuchEntity answers the one refusal: reason and code NO_SUCH_ENTITY, its row's check and translation, the id as asked, one fixed detail; extra adds and never replaces; writes nothing, never throws", () => {
   const row = ENTITY_CHECKS.NO_SUCH_ENTITY;
   assert.ok(row.check && row.translation);

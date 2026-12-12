@@ -55,7 +55,7 @@ import { word } from "../setup-words/index.mjs";
 /** @import { AiRuns, RunsSql, RunsEnv, PartAdmission } from '../ai-runs/index.mjs' */
 /** @import { UntestedLabel } from '../run-rules/test-bar.mjs' */
 /** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
-/** @import { CheckRow } from './checks.mjs' */
+/** @import { CheckRow, CheckCode } from './checks.mjs' */
 /** @import { NameList, HelpAt } from './writing-help.mjs' */
 /** @import { Match, StartProposal, StartRoute } from './start.mjs' */
 
@@ -542,7 +542,7 @@ function withheldLibrary(reg) {
 
 /* ================================================================ R12: checkScript */
 
-/** @param {keyof typeof WIZARD_SCRIPTS_CHECKS} code @param {number | null} step @param {string} detail
+/** @param {CheckCode} code @param {number | null} step @param {string} detail
  *  @param {{script?: string | null}} [extra] @returns {Finding} */
 const finding = (code, step, detail, extra) => {
   const row = WIZARD_SCRIPTS_CHECKS[code];

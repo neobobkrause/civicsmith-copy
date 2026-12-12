@@ -41,7 +41,9 @@ test("R24: the group's own date owed to an office answers queue.action-clock-ove
     entry({ ord: 2, venue: { kind: "office", role: "the Auditor", body: null } }),
     entry({ ord: 3, venue: null, venue_why: "no office or venue is held for this action" }),
     entry({ ord: 4, owed_by: "body", venue: office }),
-    entry({ ord: 5, date: "2025-12-30", venue: office })]) } });
+    entry({ ord: 5, date: "2025-12-30", venue: office }),
+    entry({ ord: 6, venue: { kind: "office", role: "the Registrar", body: 7 } }),
+    entry({ ord: 7, venue: { kind: "elsewhere", role: "the Registrar" } })]) } });
   const m = Object.fromEntries(overdue(w).map((i) => [i.subject.entry, i]));
   const K = "queue.action-clock-overdue.ours.detail";
   assert.equal(m[0].detail_key, K);
@@ -52,6 +54,13 @@ test("R24: the group's own date owed to an office answers queue.action-clock-ove
   assert.equal(m[2].detail, FILLED(K, { what: "file the reply brief", venue: "the Auditor", date: "August 25" }), "an office with no body by its role");
   assert.equal(m[5].detail, FILLED(K, { what: "file the reply brief", venue: "the Clerk, the City Council", date: "December 30, 2025" }),
     "a day of another year names its year (date.daymonthyear)");
+  /* bounds: the item states an office's body only where the record states it in words, and an office or a venue only */
+  assert.deepEqual(m[2].basis.venue, { kind: "office", role: "the Auditor", body: null });
+  assert.deepEqual(m[1].basis.venue, { kind: "venue", action_kind: "appeal", name: "the Board of Appeals" });
+  assert.deepEqual(m[6].basis.venue, { kind: "office", role: "the Registrar", body: null }, "a body not in words is none");
+  assert.equal(m[6].detail, FILLED(K, { what: "file the reply brief", venue: "the Registrar", date: "August 25" }));
+  assert.equal(m[7].basis.venue, null, "neither an office nor a venue: none held");
+  assert.equal("detail_key" in m[7], false);
   /* controls: no office or venue held; a date the addressee owes (not the group's own) */
   assert.equal("detail_key" in m[3], false, "venue: null keeps the present detail, returned to BOB");
   assert.match(m[3].detail, /nothing marks it met or waived/);

@@ -6,12 +6,13 @@
 import { readingDialect as readingDialectOf } from "../../../src/formats.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fresh, bucket, hold, doc, member, withEntry, i2, noText, folio, unreadImage, ocrAnswer, calibration, sha, EVIDENCE_PREFIX } from "./fixture.mjs";
+import { fresh, bucket, hold, doc, member, withEntry, i2, noText, folio, unreadImage, ocrAnswer, calibration, sha, EVIDENCE_PREFIX, structureAnswer } from "./fixture.mjs";
 import { identify, doctypeFor, registerDoctype } from "../../../../docprofile/registry.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { OCR_INVOCATIONS_PER_REQUEST, ACQUIRE_TEXT_UNITS_BUDGET, ACQUIRE_TEXT_UNIT_ENVELOPE, CAPTURE_TEXT_UNIT_CAP, tier2Escalate, tier3Extend } from "../../../src/reading-pipeline/index.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
+import { stepPagesExtent } from "../../../src/textchain.mjs";
 /** @import { World, WorldEnv, DocOptions, EntryOverride, MemberReply } from './fixture.mjs' */
 /** @import { ReadAnswer, PipelineReading, I2Text, I2Marker } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { DoctypeContext } from '../../../../docprofile/doctypes/index.mjs' */
@@ -191,7 +192,7 @@ test("R3 R10: tier 2 is asked only when undetermined markers outnumber glyphs (n
   const garbled = { page: 1, reason: "no_tounicode", count: 5 };
   const t1 = i2([{ page: 0, text: "Page zero text" }, { page: 1, text: "", undetermined: [garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled, garbled] }],
                { producer: { determination: "ocr", ocr: { engine: "ABBYY FineReader", field: "Producer", marker: "ABBYY" } } });
-  const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "" }, { page: 1, text: "Page one decoded by tier two" }]) }));
+  const pdf = member(() => structureAnswer(i2([{ page: 0, text: "" }, { page: 1, text: "Page one decoded by tier two" }])));
   const out = await readPdf(w, t1, { env: { PDF_WORKER: pdf } });
   assert.equal(pdf.calls.length, 1);
   assert.ok(pdf.calls[0]);
@@ -358,9 +359,11 @@ test("R7 R8: a folio page keeps its text, gains the transcription appended and i
   assert.ok(p1);
   assert.ok(p1.producers && p1.producers.length === 2, "credited to the layer and the engine");
   assert.ok(r.text_source);
-  /* text-chain states no kind for a part's extent (a step's own members are unknown): read as the chain wrote it, unstated */
-  const onPageTwo = (s) => s.extent && s.extent.pages.includes(1);
-  const partOf = (s) => s.extent.part;
+  /* a part's extent read by text-chain's own reader (`stepPagesExtent`, its R22) */
+  /** @type {(s: unknown) => boolean} */
+  const onPageTwo = (s) => { const e = stepPagesExtent(s); return e !== null && e.pages.includes(1); };
+  /** @type {(s: unknown) => number | undefined} */
+  const partOf = (s) => { const e = stepPagesExtent(s); return e === null ? undefined : e.part; };
   const parts = r.text_source.filter(onPageTwo);
   assert.ok(new Set(parts.map(partOf)).size === 2, "listed in both parts");
   assert.ok(r.basis !== undefined);
@@ -395,7 +398,7 @@ test("R8: a page tier 2 wins keeps a still-true image_unread marker, and image_u
   /** @type {I2Marker} */
   const bad = { page: 0, reason: "no_tounicode", count: 1 };
   const t1 = i2([{ page: 0, text: "", undetermined: [bad, bad, bad, unreadImage(0)] }]);
-  const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded well by tier two" }]) }));
+  const pdf = member(() => structureAnswer(i2([{ page: 0, text: "decoded well by tier two" }])));
   const seen = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(t1), pages: 1, notes: [] }) }, async () => {
     assert.ok(w.evidence);
     const d = await hold(w.evidence, "%PDF r9");
@@ -407,7 +410,7 @@ test("R8: a page tier 2 wins keeps a still-true image_unread marker, and image_u
   assert.equal(seen.read_from_text, true, "image_unread counts no undecoded character");
   assert.equal(seen.text_undetermined, 0, "the image_unread marker the page keeps is not counted (R3, R17)");
   /* the page tier 2 won keeps its still-true image_unread, as tier2Escalate (R23) answers the text the reader is handed */
-  const t2 = await tier2Escalate({ PDF_WORKER: member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded well by tier two" }]) })) },
+  const t2 = await tier2Escalate({ PDF_WORKER: member(() => structureAnswer(i2([{ page: 0, text: "decoded well by tier two" }]))) },
                                  { sha: "d", storeName: "bio", text: structuredClone(t1) });
   assert.deepEqual([t2.outcome, t2.replaced], ["merged", [0]]);
   assert.ok(t2.text && t2.text.pages && t2.text.pages[0] && t2.text.pages[0].undetermined);
@@ -600,7 +603,7 @@ test("R16: nothing about the source is fetched: tiers 2 and 3 are reached only t
   try {
     /** @type {I2Marker} */
     const bad = { page: 0, reason: "no_tounicode", count: 1 };
-    const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "" }]) }));
+    const pdf = member(() => structureAnswer(i2([{ page: 0, text: "" }])));
     const ocr = member(() => ocrAnswer([0]));
     assert.ok(w.evidence);
     const d = await hold(w.evidence, "%PDF r17");
@@ -649,7 +652,7 @@ test("R3 R11 (N253): image_unread markers count no undecoded character: a photo 
   assert.doesNotMatch(out.reading.basis, /tier 1 read essentially nothing/);
   /* control: the same page with undecoded glyph markers in their place escalates */
   const garbled = i2([{ page: 0, text: "Photo caption", undetermined: images.map(/** @returns {I2Marker} */ () => ({ page: 0, reason: "no_tounicode", count: 1 })) }]);
-  const asked = member(() => ({ ok: true, text: i2([{ page: 0, text: "" }]) }));
+  const asked = member(() => structureAnswer(i2([{ page: 0, text: "" }])));
   await readPdf(w, garbled, { env: { PDF_WORKER: asked } });
   assert.equal(asked.calls.length, 1);
 });
@@ -660,9 +663,10 @@ test("R8 (N253): a page tier 2 wins keeps its image_unread markers once, through
   const bad = { page: 0, reason: "no_tounicode", count: 1 };
   const img = unreadImage(0, [1, 2, 3, 4]);
   const t1 = i2([{ page: 0, text: "", undetermined: [bad, bad, bad, img] }]);
-  /* tier 2 states the same image itself: carried once, never twice */
-  for (const t2own of [[], [img]]) {
-    const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded well by tier two", undetermined: t2own }]) }));
+  /* tier 2 states no image of its own: the pdf-worker member reads no image, and its answer is read through its reader
+     (`readStructureAnswer`), which keeps a marker's page, reason, font, codes and count */
+  {
+    const pdf = member(() => structureAnswer(i2([{ page: 0, text: "decoded well by tier two" }])));
     const out = await readPdf(w, t1, { env: { PDF_WORKER: pdf } });
     assert.ok(out.reading);
     assert.equal(out.reading.text_tier, 2);
@@ -674,11 +678,11 @@ test("R8 (N253): a page tier 2 wins keeps its image_unread markers once, through
     assert.equal(u.text, "decoded well by tier two");
   }
   /* the marker list of the text the reader is handed (tier2Escalate, R23): each image_unread stated once */
-  for (const t2own of [[], [img]]) {
-    const t2 = await tier2Escalate({ PDF_WORKER: member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded well by tier two", undetermined: t2own }]) })) },
+  {
+    const t2 = await tier2Escalate({ PDF_WORKER: member(() => structureAnswer(i2([{ page: 0, text: "decoded well by tier two" }]))) },
                                    { sha: "d", storeName: "bio", text: structuredClone(t1) });
     assert.ok(t2.text && t2.text.pages && t2.text.pages[0] && t2.text.pages[0].undetermined);
-    assert.deepEqual(t2.text.pages[0].undetermined.filter((x) => x.reason === "image_unread"), [img], `tier 2 stating ${t2own.length}`);
+    assert.deepEqual(t2.text.pages[0].undetermined.filter((x) => x.reason === "image_unread"), [img]);
   }
 });
 

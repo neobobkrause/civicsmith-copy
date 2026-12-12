@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { world, V, LAYER, sha } from "./fixture.mjs";
 import { VERSION_NOTICE_CHECKS, VERSION_NOTICE_GRADES, VERSION_NOTICE_STATES } from "../../../src/content/index.mjs";
 
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { Cap, ReadingFacts, UnitGiven } from "./fixture.mjs" */
 
 /** A notice's member read as an object of the notice's own answer. @param {unknown} v @returns {v is {readonly [k: string]: unknown}} */

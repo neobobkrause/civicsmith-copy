@@ -5,9 +5,16 @@
 
    Not here: `assembleCaseContainer` and the case file's build refusals (`CASE_FILE_NOT_ASSEMBLED`, `MATERIAL_MISSING`,
    `BUCKET_FAILED`) are `public-read`'s (`modules.json` gives `publication/worker.mjs` and `public-read/casefile.mjs` to it),
-   so `public-read` publishes them; `caseFileLedger` below is the ledger half, this module's own. */
+   so `public-read` publishes them; `caseFileLedger` below is the ledger half, this module's own.
+
+   Each export's answer is left to the reader, its parts' kinds stated where they are made, under ARCH's decision "A
+   conversion leaves unstated what a provider cannot yet take": each holds `fixture.mjs`'s world and answers of this
+   module's own reads and writes (`caseDocumentFacts`, `caseFilesOwed`, `caseFileNextAt`, `recordCaseManifest`,
+   `restingCapturesOf`, `stampEdition`, `storeCaseDocument`) that `src/publication/index.mjs` does not yet name, and R20
+   forbids `ReturnType`. Waits on publication's index naming those answers. */
 import assert from "node:assert/strict";
 import { planeWorld, NOW, V, sha, SIG } from "./fixture.mjs";
+/** @import { RosterRow } from "./fixture.mjs" */
 
 /** A finding a case pins, at its head. @typedef {{target: string, version_sha: string | null}} PinnedRole */
 /** One case of `houses`: its edition, its finding and the document the finding rests on. @typedef {{case: string, edition: number, finding: string, doc: string, roles: PinnedRole[]}} HouseCase */
@@ -20,7 +27,7 @@ const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
-/** @param {PinnedRole[]} roles */
+/** @param {PinnedRole[]} roles @returns {RosterRow[]} the roster a commit names, each finding load-bearing */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
 
 /* A world with one member, one project, and `n` cases, each over its own finding resting on its own document; none
@@ -86,7 +93,7 @@ export function caseDocumentFacts() {
 export function caseFileLedger({ editions = 1, at = NOW } = {}) {
   const { w, project, cases, complete } = houses(editions);
   for (const c of cases) complete(c, { at });
-  /** @param {unknown} a */
+  /** @param {unknown} a @returns {unknown} the op's answer, as the world's `op` hands it */
   const record = (a) => w.op("recordcasefile", {}, a);
   const first = firstOf(cases);
   const refusals = {

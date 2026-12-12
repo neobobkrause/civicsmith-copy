@@ -9,12 +9,8 @@
 
 import { fmSafe } from "./blocks.mjs";
 import { isList, isRow, objects } from "./kinds.mjs";
+/** @import { MemberBasisVersion } from "./index.mjs" */
 
-/**
- * R34: what the document states for one member: whether it is recorded, and the version's name and identity (both null
- * when the project stated none, or when undetermined).
- * @typedef {{recorded: boolean, name: string | null, identity: string | null}} MemberBasisVersion
- */
 
 const IDENTITY_RE = /^[0-9a-f]{64}$/;
 const NAME_MAX = 64;

@@ -76,18 +76,18 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** @import { ProjectRoster } from "../project-roster/index.mjs" */
 /** @import { Investigation, InvestigationHost } from "../investigation/index.mjs" */
 /** @import { Tasks, HistoryEntry, SqlCell } from "../tasks/index.mjs" */
-/** @import { Scheduler } from "../scheduler/index.mjs" */
+/** @import { Scheduler, SchedulerOwnHost } from "../scheduler/index.mjs" */
 /** @import { QueueProducers, QueueProducersHost, JsonList as ProducedList } from "../queue-producers/index.mjs" */
 /** @import { NoticeProducers } from "../notice-producers/index.mjs" */
 /** @import { QueueRefusal } from "./checks.mjs" */
+/** @import { Weight, DecoratedAct, Gate } from "../affordances.mjs" */
 
 /**
  * The Durable Object state this module and the providers it reaches by default run on: what each provider's own `…Of`
- * takes (progressions' host, investigation's and queue-producers'), so one host serves them all. The scheduler's host
- * (`SchedulerHost`) is left out: with queue-producers' it makes a kind the checker cannot represent (too many arms), which
- * only those providers' own hosts can make smaller; the host is handed to `schedulerOf` unstated (ARCH, "A conversion
- * leaves unstated what a provider cannot yet take"). It waits on scheduler and queue-producers.
- * @typedef {ProgressionsHost & InvestigationHost & QueueProducersHost} QueueHost
+ * takes (progressions' host, investigation's, queue-producers' and the scheduler's own storage, which between them hold
+ * what record-core, membership, connections, bias, tasks and project-roster take), so one host serves them all (ARCH, "A
+ * user states the host its providers accept").
+ * @typedef {ProgressionsHost & InvestigationHost & QueueProducersHost & SchedulerOwnHost} QueueHost
  */
 /** The storage this module reads and writes its tables through (`storage.sql`). @typedef {{readonly sql: SqlHandle}} QueueStorage */
 /**
@@ -148,7 +148,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  * instant, the identity the options are asked as, and this module's R7 walk and R12 options over the subjects named.
  * @typedef {{member: string | null, viewer: string | null, now: number, identity: string | null,
  *   homesOf: (subjects: readonly unknown[] | null | undefined) => Homes,
- *   optionsOf: (subjects: readonly unknown[] | null | undefined) => QueueOption[]}} FeedAsk
+ *   optionsOf: (subjects: readonly (string | null)[] | null | undefined) => QueueOption[]}} FeedAsk
  */
 /**
  * R13, R15, R59, R61: a row of `finding_dispositions`, this module's own table: one project's decision on a finding.
@@ -225,6 +225,15 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** R17: the store's answer to `op=queue` as `queueAnswer` takes it: the feed, its items' `options` possibly absent.
  * @typedef {FeedListCore & {items: StoredItem[]}} StoredFeedList
  */
+/** R17: an item as the control plane answers it: an item's every member (`QueueItemCore`), with every option decorated by
+ * `affordances.decorate` over its gate.
+ * @typedef {{id: string, class: string, kind: string, catalogue_id?: JsonValue, case: Homes, subject?: JsonValue,
+ *   disposition?: Disposition, door?: Door, snoozed?: Snoozed, options: DecoratedAct[],
+ *   [field: string]: JsonValue | DecoratedAct[] | undefined}} DecoratedItem
+ */
+/** R17: the feed as the control plane answers it, its items' options decorated.
+ * @typedef {FeedListCore & {items: DecoratedItem[]}} DecoratedFeedList
+ */
 /** `op=queue`'s answer: the feed, its count, the muted list, what a member answered, the set-aside findings, or a refusal. @typedef {FeedList | FeedCount | MutedList | AnsweredList | AsideList | QueueRefusal} QueueFeedAnswer */
 /**
  * `op=queue`'s arguments: `member` and `viewer` the control plane's stamps; `nowMs` an in-plane caller's instant; `limit`,
@@ -271,13 +280,14 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
 /** R92: an op declared beside the ops map: who may send it, whether it writes, its weight, its words and the fields it reads. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: (string | string[])[]}}} QueueDeclaredOp */
 /**
  * R17: the control plane's half of `op=queue`: a refusal passed through with 400, or the answer with every item's options
- * decorated by `affordances.decorate` (each option then also carries what the gate adds).
- * @typedef {{status: 400, refusal: QueueRefusal | null | undefined} | {status: 200, result: QueueFeedAnswer}} QueueAnswered
+ * decorated by `affordances.decorate` (each option then also carries what the gate adds: `DecoratedFeedList`); a list
+ * that holds no items (the muted list, what a member answered, the set-aside findings, the count) is passed through as it is.
+ * @typedef {{status: 400, refusal: QueueRefusal | null | undefined} | {status: 200, result: QueueFeedAnswer | DecoratedFeedList}} QueueAnswered
  */
 /**
  * R91 (L13): what one ask has already read, for its walks and its option derivations: a node's edges, an ancestor's row,
  * a set of subjects' homes and a subject's acts.
- * @typedef {{edges: Map<string, string[]>, rows: Map<string, Row | null>, homes: Map<string, Homes>, acts: Map<unknown, QueueOption[]>}} Memo
+ * @typedef {{edges: Map<string, string[]>, rows: Map<string, Row | null>, homes: Map<string, Homes>, acts: Map<string | null, QueueOption[]>}} Memo
  */
 /** `affordances`' instance, as `affordancesOf` hands it (its kind is not in affordances' interface files). @typedef {ReturnType<typeof affordancesOf>} AffordancesService */
 /** The instance bindings this module reads: `BIO_NOW_MS`, the clock where no caller gave one (R53). @typedef {{readonly BIO_NOW_MS?: unknown}} QueueEnv */
@@ -295,7 +305,7 @@ export { QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS } from "./checks.mjs";
  * @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null, ancestors: HomeCase[],
  *   disposed_by?: DisposedBy[]}} Homes
  */
-/** R12: an act offered on an item, as `affordances` derives it (decorated by the control plane, R17). @typedef {{readonly id: string, readonly label: string, readonly weight: string}} QueueOption */
+/** R12: an act offered on an item, as `affordances` derives it: its id, its label and its set-application weight (affordances R1). The control plane decorates it (R17; `DecoratedItem`). @typedef {{readonly id: string, readonly label: string, readonly weight: Weight}} QueueOption */
 /** R12: a door, an op name or a list of op names, the first the one a screen leads with. @typedef {string | string[]} Door */
 /**
  * R12, R46: what an item's disposition is: whether it is `available`, the op and `scope` it is keyed on, the key, or
@@ -342,12 +352,10 @@ export const QUEUE_SORTS = Object.freeze(["added", "due", "case", "kind"]);
 const isList = (v) => Array.isArray(v);
 
 /* A value read as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A conversion
-   leaves unstated what a provider cannot yet take"). Two uses. (1) The producers' items, which this module mints and
-   hands on as its `QueueItem`s: `queue-producers`' `QueueItem` states its homes' `title` (and `state`) as optional SQL
-   values (`HomeAncestor`), where this module's walk hands each a text or null; `notice-producers`' `NoticeItem` carries
-   `unknown` in its subject (`WordReason.vars`). It waits on queue-producers and notice-producers. (2) The host handed to
-   `schedulerOf`: `SchedulerHost` together with `QueueProducersHost` is a kind the checker cannot represent (too many
-   arms), so `QueueHost` states queue-producers' alone. It waits on scheduler and queue-producers. */
+   leaves unstated what a provider cannot yet take"): the producers' items, which this module mints and hands on as its
+   `QueueItem`s. `queue-producers`' `QueueItem` states its homes' `title` (and `state`) as optional SQL values
+   (`HomeAncestor`), where this module's walk hands each a text or null; `notice-producers`' `NoticeItem` carries `unknown`
+   in its subject (`WordReason.vars`). It waits on queue-producers and notice-producers. */
 /** @param v */
 const unstated = (v) => v;
 
@@ -457,7 +465,7 @@ export class Queue {
   }
   /** The providers handed on to `queue-producers` (its R8) when a caller gave them. @type {readonly string[]} */
   static PRODUCER_DEPS = PRODUCER_KEYS;
-  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(unstated(this.#host), this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
+  get #scheduler() { if (this.#deps.scheduler === undefined) { /** @type {Scheduler} */ const made = schedulerOf(this.#host, this.#env); this.#deps.scheduler = made; return made; } return this.#deps.scheduler; }
   /* R51 (T33-83): `notice-producers`, read beside `queue-producers`. */
   get #notices() { if (this.#deps.notices === undefined) { /** @type {NoticeProducers} */ const made = noticeProducersOf(this.#host); this.#deps.notices = made; return made; } return this.#deps.notices; }
 
@@ -962,7 +970,7 @@ export class Queue {
    *
    *  Union order is ACTS order, preserved: a single-subject item's options are
    *  byte-for-byte op=affordances' `acts`. */
-  /** @param {readonly unknown[] | null | undefined} subjectIds @param {unknown} viewer @param {unknown} [identity] @param {Memo | null} [memo] @returns {QueueOption[]} */
+  /** @param {readonly (string | null)[] | null | undefined} subjectIds each a subject's id, or none (as the producers hand them) @param {string | null} viewer @param {string | null} [identity] @param {Memo | null} [memo] @returns {QueueOption[]} */
   #queueOptions(subjectIds, viewer, identity = null, memo = null) {
     /** @type {Map<string, QueueOption>} */
     const byId = new Map([]);
@@ -3116,7 +3124,7 @@ export function queueOf(ctx, deps = {}) {
     /* R42 (N342): the three figures `op=stats` and purge's proof read (record-core R63). */
     record.registerCounts("queue", [...Queue.COUNT_KEYS], (hid) => made.counts(hid));
     if (!deps || deps.start !== false) {
-      const scheduler = (deps && deps.scheduler) || schedulerOf(unstated(ctx), deps && deps.env);
+      const scheduler = (deps && deps.scheduler) || schedulerOf(ctx, deps && deps.env);
       scheduler.register("queue", made.renotifyConsumer());
     }
     /* R27 (K2523; investigation R2): the project arm's read of a question's own set-aside, registered once with
@@ -3135,17 +3143,22 @@ export function queueOf(ctx, deps = {}) {
    them in, plane R5, and control-plane's `dispatch` answers every store request over it). `member`, `viewer` and
    `identity` are the control plane's stamps, read from the URL AFTER the body spread so a body never supplies one
    (R37); the decider and the actor ride in the body, stamped there by the control plane. */
-/** @param {Queue} q @param {OpsUrl} url @param {{readonly [field: string]: unknown} | null | undefined} body the request's body, the act's fields
+/* The map may be made over no instance (`q` null), where only its op names are read: store-door lists them so before any
+   instance exists, and reaches the instance when a route runs. A route called over none throws, as calling a member of
+   none does. */
+/** @param {Queue | null} q the instance, or none where only the map's op names are read @param {OpsUrl} url @param {{readonly [field: string]: unknown} | null | undefined} body the request's body, the act's fields
  *  @returns {QueueOps} */
 export function queueOps(q, url, body) {
   const s = (/** @type {string} */ k) => url.searchParams.get(k);
+  /** The instance a route runs over. @returns {Queue} */
+  const the = () => { if (q === null) throw new TypeError("queueOps: a route was called over no queue instance"); return q; };
   return {
     /* R53 (N983): judged at this module's clock; a `now` in the query or the body is never read. */
-    queue: () => q.queueFeed({ member: s("member"), viewer: s("viewer"), limit: s("limit"), sort: s("sort"),
-                              muted: s("muted"), answered: s("answered"), aside: s("aside"), after: s("after"), count: s("count") }),
-    queuemute: () => q.queueMute({ ...(body || {}), member: s("member"), viewer: s("viewer") }),
-    queuesnooze: () => q.queueSnooze({ ...(body || {}), member: s("member"), viewer: s("viewer") }),
-    proposedispose: () => q.proposeDispose({ ...(body || {}), viewer: s("viewer"), identity: s("identity") }),
+    queue: () => the().queueFeed({ member: s("member"), viewer: s("viewer"), limit: s("limit"), sort: s("sort"),
+                                  muted: s("muted"), answered: s("answered"), aside: s("aside"), after: s("after"), count: s("count") }),
+    queuemute: () => the().queueMute({ ...(body || {}), member: s("member"), viewer: s("viewer") }),
+    queuesnooze: () => the().queueSnooze({ ...(body || {}), member: s("member"), viewer: s("viewer") }),
+    proposedispose: () => the().proposeDispose({ ...(body || {}), viewer: s("viewer"), identity: s("identity") }),
   };
 }
 
@@ -3154,7 +3167,7 @@ export function queueOps(q, url, body) {
  *  refusal is passed through with status 400; an answer has every option decorated, so an option equals the act
  *  `op=affordances` publishes for that subject. It attaches no vocabularies: `op=affordances` publishes them once, and
  *  the app reads them there (K1717, K1863). Pure; never throws on a well-formed answer. */
-/** @param {QueueFeedAnswer | StoredFeedList | null | undefined} r the store's answer to `op=queue` (an item's `options` may be absent: none) @param {{gate?: unknown}} [opts] the control plane's act gate
+/** @param {QueueFeedAnswer | StoredFeedList | null | undefined} r the store's answer to `op=queue` (an item's `options` may be absent: none) @param {{gate?: Gate | null | undefined}} [opts] the control plane's act gate
  *  @returns {QueueAnswered} */
 export function queueAnswer(r, { gate } = {}) {
   if (!r || r.ok !== true) return { status: 400, refusal: r };
@@ -3166,7 +3179,7 @@ export function queueAnswer(r, { gate } = {}) {
   return { status: 200, result: {
     ...r,
     items: (("items" in r && r.items) || []).map((i) => {
-      /** @type {QueueOption[]} each as `affordances.decorate` makes it over the gate */
+      /** @type {DecoratedAct[]} each as `affordances.decorate` makes it over the gate */
       const options = (i.options || []).map((a) => decorate(a, gate));
       return { ...i, options };
     }),

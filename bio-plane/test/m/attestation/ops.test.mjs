@@ -54,3 +54,23 @@ test("R1, R2: op=attest is a POST over the working bucket, asks the store's regi
     assert.equal(asked.length, r.body?.attempts?.length, "every authority asked is an attempt");
   } finally { globalThis.fetch = real; }
 });
+
+test("R1: op=attest reads the store's registerholds answer, whatever value it is: an object by its acquired and registered, another truthy value as naming neither, a falsy one as no answer", async () => {
+  const s = sha("capture");
+  const post = { method: "POST", json: async () => ({ sha256: s }) };
+  const bucket = evidence({});
+  /** @param {unknown} result */
+  const asked = (result) => attestOp(post, { CAPTURES: bucket }, storeAnswering(() => ({ answered: true, result })), helpers());
+  const parts = await asked({ registered: true });
+  assert.deepEqual([parts.status, parts.body?.reason], [409, "CAPTURE_HELD_IN_PARTS"]);
+  for (const named of [true, "held", 1, [], { acquired: "yes", registered: "yes" }]) {
+    const r = await asked(named);
+    assert.deepEqual([r.status, r.body?.reason], [404, "NO_SUCH_CAPTURE"], JSON.stringify(named));
+    assert.equal(r.body?.detail, word("attestation.index.no_such_capture"), JSON.stringify(named));
+  }
+  for (const none of [null, false, 0, ""]) {
+    const r = await asked(none);
+    assert.deepEqual([r.status, r.body?.reason], [404, "NO_SUCH_CAPTURE"], JSON.stringify(none));
+    assert.match(r.body?.detail ?? "", /could not be asked/, JSON.stringify(none));
+  }
+});

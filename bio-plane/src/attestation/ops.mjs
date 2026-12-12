@@ -12,9 +12,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** `op=attest`'s answer: `attest`'s, with the store's name and the caller's token class. @typedef {AttestAnswer & {store: string, tokenClass: string}} AttestOpAnswer */
 /** `op=attest`'s refusal of a request that is not a POST. @typedef {{ok: false, error: string}} NotAPost */
 /**
- * What `doAnswer` reads from the store's envelope: whether it `answered`, and its `result`, provenance's `registerholds`
- * answer (`attest`'s `holds`); null when it read none.
- * @typedef {{readonly answered?: unknown, readonly result?: HoldsAnswer} | null} StoreRead
+ * What `doAnswer` reads from the store's envelope: whether it `answered`, and its `result`, any value the store answered
+ * (provenance's `registerholds` answer, which the arm reads member by member as `attest`'s `holds`); null when it read none.
+ * @typedef {{readonly answered?: unknown, readonly result?: unknown} | null} StoreRead
  */
 /**
  * What the control plane hands the arm: its envelope helpers, the evidence store's key for a digest, and its stamps.
@@ -75,10 +75,19 @@ export async function attestOp(req, env, store, { json, doAnswer, storageAbsent,
     fetch: (url, init) => fetch(url, init),
     holds: async (sha) => {
       const hOut = await doAnswer(store.fetch(`http://x/registerholds?sha256=${encodeURIComponent(sha)}`));
-      return hOut && hOut.answered ? hOut.result : null;
+      return holdsRead(hOut && hOut.answered ? hOut.result : null);
     },
   });
   return json({ ...attested, store: storeName, tokenClass: cls }, attestStatus(attested));
+}
+
+/* `registerholds`' answer, as `attest` reads it (R1): its `acquired` and `registered`, each as the store answered it; a
+   result that is no object but truthy is an answer naming neither, and one that is falsy is no answer. */
+/** @param {unknown} r @returns {HoldsAnswer} */
+function holdsRead(r) {
+  if (!r) return null;
+  if (typeof r !== "object") return {};
+  return { acquired: "acquired" in r ? r.acquired : undefined, registered: "registered" in r ? r.registered : undefined };
 }
 
 /* What the request's body may be read as: anything but a value that does not stand for itself (`attest` reads each

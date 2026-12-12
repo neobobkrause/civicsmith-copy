@@ -36,8 +36,8 @@ import { isMachineIdentity, proposalLabel, BUNDLE_ID_RE, idPattern } from "../re
 import { word, localize } from "../setup-words/index.mjs";
 import { ACTION_REPLY_CHECKS } from "./checks.mjs";
 import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
-/** @import { Actions } from '../actions/index.mjs' */
-/** @import { CaseInputs } from '../case-inputs/index.mjs' */
+/** @import { Actions, ActionsHost } from '../actions/index.mjs' */
+/** @import { CaseInputs, CaseInputsHost, SourceQuery } from '../case-inputs/index.mjs' */
 /** @import { Membership, NoSuchProjectRefusal } from '../membership/index.mjs' */
 /** @import { RecordCore, SqlHandle, SqlValue, Row } from '../record-core/index.mjs' */
 /** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
@@ -45,7 +45,8 @@ import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
 /** @import { ReplyCheckRow } from './checks.mjs' */
 
 /** A Durable Object's storage, as this module reads it: its SQL handle. @typedef {{sql: SqlHandle}} ReplyStorage */
-/** The host this module is reached on: a Durable Object's state, its storage. @typedef {{storage: ReplyStorage}} ReplyHost */
+/** The host this module is reached on: a Durable Object's state, as the providers it reaches there take it (`actions`'
+ *  `ActionsHost`, `case-inputs`' `CaseInputsHost`). @typedef {ActionsHost & CaseInputsHost} ReplyHost */
 /** The instance bindings this module reads: the instance clock, milliseconds, where the environment sets one.
  *  @typedef {{readonly BIO_NOW_MS?: string | number}} ReplyEnv */
 /** What `actionRepliesOf` is handed beside the host, each reached through its factory on the same host unless given.
@@ -99,7 +100,8 @@ import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
 /** What `bearingsOf` and `aroseFrom` are handed. @typedef {{target?: string | null | undefined, ord?: OrdArg | undefined,
  *    viewer?: string | null | undefined}} ReadArgs */
 /** What `openRequestsOn` is handed (`case-inputs` R8): the case, its members (ids, or rows naming `bundle_id`), the viewer.
- *  @typedef {{case?: unknown, members?: unknown, viewer?: string | null | undefined}} OpenArgs */
+ *  `viewer` is handed on to `actions` as given (its R29, R30).
+ *  @typedef {{case?: unknown, members?: unknown, viewer?: unknown}} OpenArgs */
 /** A layout recorded (R1). @typedef {{ok: true, target: string, ord: number, claims: Claim[], by: string, at: string,
  *    layout: number | null, weight: "single", says: string}} Laid */
 /** A proposal stored (R1, R5). @typedef {{ok: true, target: string, ord: number, weight: "single", proposal: Proposal,
@@ -244,8 +246,14 @@ export class ActionReplies {
     this.now = typeof now === "function" ? now : null;
   }
 
-  /** `actions`, given or reached on the host; its kind is `actions`' factory's, unstated until `actions` states it. */
-  get actions() { return this.#deps.actions ||= actionsOf(this.#deps.host); }
+  /** `actions`, given or reached on the host.
+   *  @returns {Actions} @throws {TypeError} when it was not given and the instance was made with no host */
+  get actions() {
+    if (this.#deps.actions) return this.#deps.actions;
+    const host = this.#deps.host;
+    if (!host) throw new TypeError("action-replies: no actions given and no host to reach them on");
+    return this.#deps.actions = actionsOf(host);
+  }
 
   /** Creates the tables; idempotent. @returns {void} */
   migrate() { migrateActionReplies(this.sql); }
@@ -293,14 +301,14 @@ export class ActionReplies {
   /** @param {string} target @param {OrdArg} ord @param {string | null} viewer @param {boolean} [quoting] */
   #bearingTarget(target, ord, viewer, quoting = false) {
     const a = this.#action(target, viewer);
-    if (a.ok === false) return a;
+    if ("reason" in a) return a;
     const e = ActionReplies.#entry(a, ord);
     if (quoting) return this.#quotingTarget(a, e, target, ord);
     /* DEC-49 REGION is-bearing-rfc */
     if (a.kind !== "request_for_comment" || !e || e.direction !== "received")
       return refuse("BEARING_NOT_RFC", a.kind !== "request_for_comment"
         ? localize("action-replies.index.not_rfc_laid_out", "this action is not a request for comment; only a reply to one is laid out claim by claim")
-        : ENTRY_NOT_REPLY_DETAIL, { target, ord: ord ?? null, kind: a.kind ?? null });
+        : ENTRY_NOT_REPLY_DETAIL, { target, ord: ord ?? null, kind: typeof a.kind === "string" ? a.kind : null });
     /* END DEC-49 REGION is-bearing-rfc */
     return { ok: true, a, ord: e.ord };
   }
@@ -311,7 +319,7 @@ export class ActionReplies {
     if (a.kind !== "request_for_comment" || !e || e.direction !== "received")
       return refuse("QUOTING_NOT_RFC", a.kind !== "request_for_comment"
         ? localize("action-replies.index.not_rfc_quoting", "this action is not a request for comment; only a reply to one can ask not to be quoted")
-        : ENTRY_NOT_REPLY_DETAIL, { target, ord: ord ?? null, kind: a.kind ?? null });
+        : ENTRY_NOT_REPLY_DETAIL, { target, ord: ord ?? null, kind: typeof a.kind === "string" ? a.kind : null });
     /* END DEC-49 REGION is-quoting-rfc */
     return { ok: true, a, ord: e.ord };
   }
@@ -368,7 +376,7 @@ export class ActionReplies {
     /* END DEC-49 REGION is-machine-bearing */
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const t = this.#bearingTarget(target, ord, viewer);
-    if (t.ok === false) return t;
+    if ("reason" in t) return t;
     const s = this.#bearingShape(claims, t.a, target);
     if (s.ok === false) return s;
     const at = this.#at();
@@ -394,7 +402,7 @@ export class ActionReplies {
       return { ok: false, reason: "NO_AUTHOR", detail: NO_AUTHOR_DETAIL };
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const t = this.#bearingTarget(target, ord, viewer);
-    if (t.ok === false) return t;
+    if ("reason" in t) return t;
     const s = this.#bearingShape(claims, t.a, target);
     if (s.ok === false) return s;
     const at = this.#at();
@@ -425,7 +433,7 @@ export class ActionReplies {
     /* END DEC-49 REGION is-machine-quoting */
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const t = this.#bearingTarget(target, ord, viewer, true);
-    if (t.ok === false) return t;
+    if ("reason" in t) return t;
     const s = this.#quotingShape(quotable, words, target);
     if (s.ok === false) return s;
     const at = this.#at();
@@ -468,7 +476,7 @@ export class ActionReplies {
   bearingsOf({ target, ord = null, viewer = null } = {}) {
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const a = this.#action(target, viewer);
-    if (a.ok === false) return a;
+    if ("reason" in a) return a;
     const want = ord === null || ord === undefined || ord === "" ? null : ordOf(ord);
     const entries = (Array.isArray(a.correspondence) ? a.correspondence : [])
       .filter((e) => e && e.direction === "received" && (want === null || e.ord === want))
@@ -478,7 +486,7 @@ export class ActionReplies {
         return { ord: e.ord, at: e.at ?? null, latest: all[0] || null, earlier: all.slice(1), proposals: this.#proposals(target, e.ord),
                  quotable: q ? q.quotable : true, quoting: q };
       });
-    return { ok: true, target, kind: a.kind ?? null, entries };
+    return { ok: true, target, kind: typeof a.kind === "string" ? a.kind : null, entries };
   }
 
   /* ================================================================ R2: arose_from */
@@ -519,7 +527,7 @@ export class ActionReplies {
     /* END DEC-49 REGION is-machine-link */
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const a = this.#action(target, viewer);
-    if (a.ok === false) return a;
+    if ("reason" in a) return a;
     const e = ActionReplies.#entry(a, ord);
     /* DEC-49 REGION is-arose-response */
     if (!e || e.direction !== "received")
@@ -552,7 +560,7 @@ export class ActionReplies {
   aroseFrom({ target, ord = null, viewer = null } = {}) {
     if (!target) return { ok: false, reason: "NO_TARGET", detail: ONE_ACTION_DETAIL };
     const a = this.#action(target, viewer);
-    if (a.ok === false) return a;
+    if ("reason" in a) return a;
     const want = ord === null || ord === undefined || ord === "" ? null : ordOf(ord);
     const rows = this.#rows(`SELECT ord, project, plan, matter, linked_by, linked_at FROM action_arose_from WHERE bundle_id=?
       ORDER BY seq`, target).map(aroseRow).filter((r) => want === null || r.ord === want);
@@ -607,7 +615,7 @@ export class ActionReplies {
       for (const it of page.items) {
         if (CLOSED_STATES.includes(it.state)) continue;
         const a = this.actions.actionRead({ id: it.id, viewer });
-        if (!a || a.ok === false) {
+        if (!a || "reason" in a) {
           if (a && a.reason === "NO_SUCH_ACTION") continue;
           throw new Error(`action-replies: the request ${it.id} could not be read`);
         }
@@ -689,7 +697,7 @@ export function actionRepliesOf(host, deps) {
     }
     const inst = r;
     if (ci && typeof ci.registerOpenRequests === "function")
-      ci.registerOpenRequests("action-replies", { openRequestsOn: (/** @type {OpenArgs | undefined} */ args) => inst.openRequestsOn(args || {}) });
+      ci.registerOpenRequests("action-replies", { openRequestsOn: (/** @type {SourceQuery} */ query) => inst.openRequestsOn(query) });
   }
   return r;
 }

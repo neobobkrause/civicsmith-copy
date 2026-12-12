@@ -172,7 +172,7 @@ test("R31: without ocr it is a read: EVIDENCE_NOT_HELD, FORMAT_UNREGISTERED, the
   assert.ok(notesOf(noImp).includes("tier2_no_improvement"));
   const gone = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => new Error("down")) } }));
   assert.ok(notesOf(gone).includes("tier2_unavailable"));
-  const won = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => ({ ok: true, notes: ["member note"], text: i2([{ page: 0, text: "decoded" }]) })) } }));
+  const won = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => ({ ok: true, tier: 2, pages: 1, from: 0, count: 1, notes: ["member note"], text: i2([{ page: 0, text: "decoded" }]) })) } }));
   assert.equal(won.body.tier, 2);
   assert.ok(notesOf(won).includes("member note"));
 });

@@ -16,7 +16,8 @@ import { PORT_ALDER, LAKEMONT, view, HELD, PA_BYLAW, PA_CODE, withCodeSections, 
 import { servedDocuments, textOf, CODIFIER } from "./codifier.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Locate } from "../index.mjs" */
-/** @import { RegulationDetection, RegulationReading } from "../regulation.mjs" */
+/** @import { RegulationDetection } from "../regulation.mjs" */
+/** @import { RegulationReading } from "../index.mjs" */
 /** @import { Section, Exception } from "../sections.mjs" */
 /** @import { SectionsByCode } from "./fixtures.mjs" */
 /** @import { CodifierText } from "./codifier.mjs" */

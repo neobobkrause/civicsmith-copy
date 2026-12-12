@@ -10,7 +10,8 @@ import { refuse, isObj, membersOf, viewerRefusal, nodeRefusal, dateRefusal, NOT_
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Registry } from '../connection-grammar/index.mjs' */
 /** @import { Connection } from '../connection-grammar/shape.mjs' */
-/** @import { Ctx, Refusal, Members } from './answer.mjs' */
+/** @import { Ctx, Members } from './answer.mjs' */
+/** @import { Refusal } from './index.mjs' */
 /** @import { WalkAnswer } from './walk.mjs' */
 /** @import { Reader, Hub, Fanout, OwnerRefusal } from './reader.mjs' */
 /** @import { Span, Shared } from './intervals.mjs' */

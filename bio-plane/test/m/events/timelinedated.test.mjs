@@ -1,13 +1,20 @@
 /* events: the timeline's third list, the dated facts of a set of captures (R53; N1193, JOURNEYS V4 B-33), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, testView, sha, datedFacts, MEMBER, OUTSIDER } from "./fixture.mjs";
+import { world, testView, sha, datedFacts, answered, refusalOf, MEMBER, OUTSIDER } from "./fixture.mjs";
 import { CAPTURES_MAX, eventsOps } from "../../../src/events/index.mjs";
+/** @import { ItemOrder, SourceLane } from "../../../src/events/index.mjs" */
 
 const doc = { kind: "document" };
 const fact = (w, capture, value, kind = "adopted", by = MEMBER, extent = doc) =>
   w.ev.recordDatedFact({ captureSha: capture, extent, kind, value, method: "read by a member", by }).dated_fact;
 const ids = (list) => list.map((i) => i.dated_fact_id);
+/** An item's order the test arranged to be undetermined, with its band; a settled order fails the test here.
+ * @param {ItemOrder | undefined} o */
+const unsettled = (o) => { if (!o?.undetermined) throw new Error("the order is settled"); return o; };
+/** A source's lane the test arranged to answer; a source that threw fails the test here, naming its error.
+ * @param {SourceLane} l */
+const itemsOf = (l) => { if (!("items" in l)) throw new Error(`the source threw: ${l.error}`); return l.items; };
 
 test("R53 timeline takes captures: with a set of no entity and no lanes it answers dated, the facts of those captures in the order of their stated dates, never interleaved with the world or our lane, creating no event", () => {
   const w = world();
@@ -19,7 +26,7 @@ test("R53 timeline takes captures: with a set of no entity and no lanes it answe
   const t = w.ev.timeline({ set: [], captures: [a, b], viewer: MEMBER });
   assert.equal(t.ok, true);
   assert.deepEqual(t.captures, [a, b]);
-  assert.deepEqual(Object.keys(t.dated).sort(), ["items", "limit", "placed_nowhere", "truncated"]);
+  assert.deepEqual(Object.keys(t.dated ?? {}).sort(), ["items", "limit", "placed_nowhere", "truncated"]);
   assert.deepEqual(ids(t.dated.items), [early.dated_fact_id, late.dated_fact_id], "in the order of the stated dates, the other capture's fact left out");
   assert.deepEqual(t.dated.placed_nowhere, []);
   assert.equal(t.dated.truncated, false);
@@ -39,7 +46,7 @@ test("R53 timeline takes captures: with a set of no entity and no lanes it answe
   /* the same captures asked with the dated fact's lane named alone, and the set given too */
   assert.deepEqual(Object.keys(w.ev.timeline({ set: [], captures: [a], lanes: ["dated"], viewer: MEMBER })).sort(), ["captures", "dated", "ok", "set"]);
   const p = w.entity("Ann");
-  assert.deepEqual(ids(w.ev.timeline({ set: [p], captures: [a, b], viewer: MEMBER }).dated.items), [early.dated_fact_id, late.dated_fact_id]);
+  assert.deepEqual(ids(answered(w.ev.timeline({ set: [p], captures: [a, b], viewer: MEMBER })).dated.items), [early.dated_fact_id, late.dated_fact_id]);
   /* without captures nothing changes: no dated list, the answer keeps its keys */
   assert.deepEqual(Object.keys(w.ev.timeline({ set: [p], viewer: MEMBER })).sort(), ["ok", "ours", "set", "world"]);
 });
@@ -49,19 +56,20 @@ test("R53 NO_SET refuses only when both set and captures are empty; AUDIENCE_UNK
   const a = w.capture("r53-bound");
   fact(w, a, "2026-05-05");
   for (const empty of [{}, { set: [] }, { captures: [] }, { set: [], captures: [] }, { set: "", captures: " , " }, { set: [" "], captures: [""] }])
-    assert.equal(w.ev.timeline({ ...empty, viewer: MEMBER }).reason, "NO_SET", JSON.stringify(empty));
+    assert.equal(refusalOf(w.ev.timeline({ ...empty, viewer: MEMBER })).reason, "NO_SET", JSON.stringify(empty));
   assert.equal(w.ev.timeline({ set: [], captures: [a], viewer: MEMBER }).ok, true, "captures alone are a set");
-  assert.equal(w.ev.timeline({ set: [], captures: a, viewer: MEMBER }).dated.items.length, 1, "a comma list is read as a list");
+  assert.equal(answered(w.ev.timeline({ set: [], captures: a, viewer: MEMBER })).dated.items.length, 1, "a comma list is read as a list");
   assert.equal(CAPTURES_MAX, 200);
   const many = (n) => Array.from({ length: n }, (_, i) => sha(`r53-many-${i}`));
   const over = w.ev.timeline({ set: [], captures: many(201), viewer: MEMBER });
-  assert.deepEqual([over.ok, over.reason, over.bound], [false, "TOO_MANY_CAPTURES", 200]);
-  assert.match(over.detail, /200/);
+  const refused = over.ok ? undefined : over;
+  assert.deepEqual([over.ok, refused?.reason, refused?.bound], [false, "TOO_MANY_CAPTURES", 200]);
+  assert.match(refusalOf(over).detail, /200/);
   assert.ok(!("dated" in over) && !("world" in over));
   assert.equal(w.ev.timeline({ set: [], captures: many(200), viewer: MEMBER }).ok, true, "the bound itself is allowed");
   const bad = w.ev.timeline({ set: [], captures: many(201), audience: "secret", viewer: MEMBER });
-  assert.equal(bad.reason, "AUDIENCE_UNKNOWN", "the audience is refused first");
-  assert.equal(w.ev.timeline({ set: [], captures: many(201), audience: "public", viewer: MEMBER }).reason, "TOO_MANY_CAPTURES");
+  assert.equal(refusalOf(bad).reason, "AUDIENCE_UNKNOWN", "the audience is refused first");
+  assert.equal(refusalOf(w.ev.timeline({ set: [], captures: many(201), audience: "public", viewer: MEMBER })).reason, "TOO_MANY_CAPTURES");
 });
 
 test("R53 R29 dated: undetermined orders shown with their bands, from and to bound only the placed items, a fact whose date cannot be placed listed apart, limit for this list", () => {
@@ -77,28 +85,28 @@ test("R53 R29 dated: undetermined orders shown with their bands, from and to bou
   const m1 = fact(zoned, s, "2026-04-10T09:00", "hearing");
   const d2 = fact(zoned, s, "2026-06-01", "adopted");
   const d3 = fact(zoned, s, "2026-08-15", "effective");
-  const t = zoned.ev.timeline({ set: [], captures: [s], viewer: MEMBER });
+  const t = answered(zoned.ev.timeline({ set: [], captures: [s], viewer: MEMBER }));
   assert.deepEqual(ids(t.dated.items).slice(2), [d2.dated_fact_id, d3.dated_fact_id]);
   const band = t.dated.items.find((i) => i.dated_fact_id === d1.dated_fact_id), minute = t.dated.items.find((i) => i.dated_fact_id === m1.dated_fact_id);
   assert.equal(band.order.undetermined, true, "a day and a minute in it do not settle the order");
-  assert.deepEqual(band.order.with, [m1.dated_fact_id]);
-  assert.ok(band.order.band.start && band.order.band.end);
-  assert.deepEqual(minute.order.with, [d1.dated_fact_id]);
+  assert.deepEqual(unsettled(band.order).with, [m1.dated_fact_id]);
+  assert.ok(unsettled(band.order).band.start && unsettled(band.order).band.end);
+  assert.deepEqual(unsettled(minute.order).with, [d1.dated_fact_id]);
   assert.equal(t.dated.items.find((i) => i.dated_fact_id === d2.dated_fact_id).order.undetermined, false);
   /* from and to bound the placed items */
-  const mid = zoned.ev.timeline({ set: [], captures: [s], from: "2026-05-01", to: "2026-07-01", viewer: MEMBER }).dated;
+  const mid = answered(zoned.ev.timeline({ set: [], captures: [s], from: "2026-05-01", to: "2026-07-01", viewer: MEMBER })).dated;
   assert.deepEqual(ids(mid.items), [d2.dated_fact_id]);
-  assert.equal(zoned.ev.timeline({ set: [], captures: [s], from: "2026-02-31", viewer: MEMBER }).reason, "BAD_DATE");
+  assert.equal(refusalOf(zoned.ev.timeline({ set: [], captures: [s], from: "2026-02-31", viewer: MEMBER })).reason, "BAD_DATE");
   /* a fact whose date cannot be placed is listed apart, and no bound can exclude it */
-  const none = w.ev.timeline({ set: [], captures: [a], viewer: MEMBER }).dated;
+  const none = answered(w.ev.timeline({ set: [], captures: [a], viewer: MEMBER })).dated;
   assert.deepEqual([none.items.length, ids(none.placed_nowhere)], [0, [day.dated_fact_id]]);
-  const bounded = w.ev.timeline({ set: [], captures: [a], from: "2030-01-01", viewer: MEMBER }).dated;
+  const bounded = answered(w.ev.timeline({ set: [], captures: [a], from: "2030-01-01", viewer: MEMBER })).dated;
   assert.deepEqual(ids(bounded.placed_nowhere), [day.dated_fact_id]);
   /* limit is this list's, clamped as R27, truncated by reading one past */
-  const one = zoned.ev.timeline({ set: [], captures: [s], limit: 1, viewer: MEMBER }).dated;
+  const one = answered(zoned.ev.timeline({ set: [], captures: [s], limit: 1, viewer: MEMBER })).dated;
   assert.deepEqual([one.items.length, one.limit, one.truncated], [1, 1, true]);
-  assert.equal(zoned.ev.timeline({ set: [], captures: [s], limit: 4, viewer: MEMBER }).dated.truncated, false);
-  assert.equal(zoned.ev.timeline({ set: [], captures: [s], limit: 99999, viewer: MEMBER }).dated.limit, 500);
+  assert.equal(answered(zoned.ev.timeline({ set: [], captures: [s], limit: 4, viewer: MEMBER })).dated.truncated, false);
+  assert.equal(answered(zoned.ev.timeline({ set: [], captures: [s], limit: 99999, viewer: MEMBER })).dated.limit, 500);
 });
 
 test("R53 R28 R30 dated stays in its own list: a fact a source also reports stays in that source's lane, an event's attestation does not become a dated item twice, and a set of no entity asks no source", () => {
@@ -111,14 +119,14 @@ test("R53 R28 R30 dated stays in its own list: a fact a source also reports stay
   assert.equal(ev.ok, true);
   const asked = [];
   w.ev.registerEventSource("actions", (a) => { asked.push(a); return [{ at: "2026-05-05", label: "we cited it", ref: "A-9", kind: "letter" }]; });
-  const t = w.ev.timeline({ set: [p], captures: [s], viewer: MEMBER });
+  const t = answered(w.ev.timeline({ set: [p], captures: [s], viewer: MEMBER }));
   assert.deepEqual(ids(t.dated.items), [f.dated_fact_id], "the document's date, once");
   assert.equal(t.world.items.length, 1, "the event it attests is the world's");
   assert.ok(!("dated_fact_id" in t.world.items[0]));
-  assert.deepEqual(t.ours.sources[0].items.map(({ order, ...x }) => x), [{ at: "2026-05-05", label: "we cited it", ref: "A-9", kind: "letter" }]);
+  assert.deepEqual(itemsOf(t.ours.sources[0]).map(({ order, ...x }) => x), [{ at: "2026-05-05", label: "we cited it", ref: "A-9", kind: "letter" }]);
   assert.ok(!t.dated.items.some((i) => "ref" in i), "nothing of ours in the dated list");
   assert.equal(asked.length, 1);
-  const alone = w.ev.timeline({ set: [], captures: [s], viewer: MEMBER });
+  const alone = answered(w.ev.timeline({ set: [], captures: [s], viewer: MEMBER }));
   assert.equal(asked.length, 1, "a set of no entity or event asks no source");
   assert.deepEqual(alone.ours.sources, [{ source: "actions", items: [], truncated: false }]);
   assert.deepEqual(alone.world.items.map((i) => i.event_id), [ev.event_id], "K4310: the event the capture is cited by is the world's, found by the capture");
@@ -132,7 +140,7 @@ test("R53 R40 control: a fact whose capture is in a hidden project is absent and
   const seen = fact(w, open, "2026-02-02", "issued");
   fact(w, hidden, "2026-01-01", "issued");
   const never = sha("r53-never-held");
-  const asked = (viewer, captures) => w.ev.timeline({ set: [], captures, viewer });
+  const asked = (viewer, captures) => answered(w.ev.timeline({ set: [], captures, viewer }));
   const mine = asked(MEMBER, [open, hidden]).dated;
   assert.equal(mine.items.length, 2, "the member of the project sees both");
   const out = asked(OUTSIDER, [open, hidden]).dated;
@@ -142,7 +150,7 @@ test("R53 R40 control: a fact whose capture is in a hidden project is absent and
   const onlyHidden = asked(OUTSIDER, [hidden]), onlyNever = asked(OUTSIDER, [never]);
   assert.deepEqual(onlyHidden.dated, onlyNever.dated);
   assert.deepEqual(onlyHidden.dated.items, []);
-  const limited = w.ev.timeline({ set: [], captures: [open, hidden], limit: 1, viewer: OUTSIDER }).dated;
+  const limited = answered(w.ev.timeline({ set: [], captures: [open, hidden], limit: 1, viewer: OUTSIDER })).dated;
   assert.equal(limited.truncated, false, "a hidden fact does not count toward truncated");
   assert.deepEqual(asked(null, [open]).dated.items, [], "no viewer sees nothing");
   /* audience public: dated is not answered, the other lanes are as without it */
@@ -172,7 +180,7 @@ test("R53 R36 the timeline op reads captures from the url or the body, and lanes
 });
 
 const cites = (w, capture, by = MEMBER, extra = {}) => w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: capture, extent: doc }], by, ...extra });
-const worldIds = (t) => [...t.world.items, ...t.world.placed_nowhere].map((i) => i.event_id);
+const worldIds = (t) => [...answered(t).world.items, ...t.world.placed_nowhere].map((i) => i.event_id);
 
 test("R53 events found by the captures they cite: an event with one capture attestation and no concerns is answered by timeline({captures}) with no set, whether it cites an extent or a dated fact", () => {
   const w = world();
@@ -209,7 +217,7 @@ test("R53 control: an event is not answered by a capture it does not cite, nor b
   assert.deepEqual(worldIds(t), [mine.event_id], "neither the other capture's event nor the testimony event");
   const both = w.ev.timeline({ set: [p], captures: [a], viewer: MEMBER });
   assert.deepEqual(worldIds(both), [mine.event_id], "once");
-  assert.deepEqual(both.world.placed_nowhere[0].of, [p], "as the set found it");
+  assert.deepEqual(answered(both).world.placed_nowhere[0].of, [p], "as the set found it");
   assert.deepEqual(worldIds(w.ev.timeline({ set: [p], viewer: MEMBER })), [mine.event_id]);
   assert.deepEqual(worldIds(w.ev.timeline({ captures: [sha("r53c-never")], viewer: MEMBER })), []);
 });
@@ -225,12 +233,12 @@ test("R53 R40 control: a capture the viewer may not see contributes no event, un
   const out = w.ev.timeline({ captures: [open, hidden], viewer: OUTSIDER });
   assert.deepEqual(worldIds(out), [seen.event_id]);
   const limited = w.ev.timeline({ captures: [open, hidden], limit: 1, viewer: OUTSIDER });
-  assert.equal(limited.world.truncated, false, "a hidden event does not count toward truncated");
-  assert.deepEqual(w.ev.timeline({ captures: [hidden], viewer: OUTSIDER }).world, w.ev.timeline({ captures: [sha("r53c-nope")], viewer: OUTSIDER }).world, "hidden and not held alike");
+  assert.equal(answered(limited).world.truncated, false, "a hidden event does not count toward truncated");
+  assert.deepEqual(answered(w.ev.timeline({ captures: [hidden], viewer: OUTSIDER })).world, answered(w.ev.timeline({ captures: [sha("r53c-nope")], viewer: OUTSIDER })).world, "hidden and not held alike");
   assert.deepEqual(worldIds(w.ev.timeline({ captures: [open], viewer: null })), [], "no viewer sees nothing");
   const cut = w.ev.timeline({ captures: [open, hidden], limit: 1, viewer: MEMBER });
-  assert.deepEqual([cut.world.placed_nowhere.length, cut.world.truncated], [1, true], "R27's limit cuts the lane");
+  assert.deepEqual([answered(cut).world.placed_nowhere.length, answered(cut).world.truncated], [1, true], "R27's limit cuts the lane");
   const pub = w.ev.timeline({ captures: [open], audience: "public", viewer: MEMBER });
-  assert.deepEqual(pub.world, w.ev.timeline({ captures: [open], viewer: MEMBER }).world);
+  assert.deepEqual(answered(pub).world, answered(w.ev.timeline({ captures: [open], viewer: MEMBER })).world);
   assert.ok(!("dated" in pub));
 });

@@ -22,10 +22,8 @@ export const COVER_MAX_PIXELS = boundOf("image", "pixels");
 export const COVER_MAX_STRIDE = boundOf("image", "row_stride");
 export const COVER_MAX_CHUNKS = boundOf("image", "chunks");
 
-/**
- * Every refusal code of `coverAreas` and `stripMetadata` (R3, R8, R10).
- * @typedef {"NOT_A_COVERABLE_FORMAT" | "UNSUPPORTED_JPEG_PROCESS" | "PNG_INTERLACED" | "AREA_MALFORMED" | "AREA_OUTSIDE" | "PHOTO_TOO_LARGE" | "TRUNCATED_IMAGE_DATA" | "IMAGE_DATA_CORRUPT" | "IMAGE_TOO_LARGE" | "NOT_A_STRIPPABLE_FORMAT" | "ANIMATED_IMAGE"} RefusalCode
- */
+/* Every refusal code is stated in the module's interface file. */
+/** @import { RefusalCode } from "./index.mjs" */
 /**
  * A half-open rectangle `[x0, y0, x1, y1]` of pixels, `x0 < x1` and `y0 < y1`, each a safe integer.
  * @typedef {[number, number, number, number]} Rect

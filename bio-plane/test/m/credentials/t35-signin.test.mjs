@@ -178,10 +178,10 @@ test("R38 a call with no source counts under one shared source of its own; the w
 test("R38 R1 claim is under the window as the role `admin`: its refusals count, and refused sign-ins for `admin` pause a claim; a pause is asked before the password's length or the claim", async () => {
   const w = world();
   await at(into(0.2), async () => {
-    assert.equal((await w.c.claim({ password: "short", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: "s0" })).reason, "PASSWORD_TOO_SHORT");
+    assert.equal(reasonOf(await w.c.claim({ password: "short", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: "s0" })), "PASSWORD_TOO_SHORT");
     assert.equal((await w.c.claim({ password: "founder-passphrase-1", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: "s1" })).ok, true);
     for (let i = 2; i < 10; i++)
-      assert.equal((await w.c.claim({ password: "another-passphrase", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: `s${i}` })).reason, "ALREADY_CLAIMED");
+      assert.equal(reasonOf(await w.c.claim({ password: "another-passphrase", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: `s${i}` })), "ALREADY_CLAIMED");
     assert.equal(counts(w, "signin"), 9, "each refused claim counts");
     assert.equal(reasonOf(await w.c.login({ handle: FOUNDER_HANDLE, password: "wrong-passphrase", source: "s10" })), "SIGN_IN_REFUSED");
     /** @type {Array<{password: string, tokenFp?: string, handle?: unknown, source?: unknown, country?: unknown}>} */
@@ -199,8 +199,8 @@ test("R39 signOut ends the session its token names, with the ask grants minted u
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann", by: "ann" });
   const one = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
   const two = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
-  const g1 = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: one })).token;
-  const g2 = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: two })).token;
+  const g1 = tokenOf(await w.c.aiGrantMint({ member: "ann", by: "ann", session: one }));
+  const g2 = tokenOf(await w.c.aiGrantMint({ member: "ann", by: "ann", session: two }));
   assert.deepEqual(w.c.signOut({ token: one }), { ok: true, ended: 1 });
   assert.equal(w.c.session(one), null);
   assert.equal(reasonOf(await w.c.aiGrantHeld({ token: g1 })), "GRANT_NOT_HELD", "its grant ends with it");
@@ -231,9 +231,9 @@ test("R39 signOutEverywhere ends every session of the token's role, that one inc
   const founder = tokenOf(await w.c.login({ handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD }));
   /** @type {unknown[]} */
   const grants = [];
-  for (const s of ann) grants.push((await w.c.aiGrantMint({ member: "ann", by: "ann", session: s })).token);
-  const bobGrant = (await w.c.aiGrantMint({ member: "bob", by: "bob", session: bob })).token;
-  const standing = (await w.c.aiGrantMintStanding({ member: "ann", question: "what is new?" })).token;
+  for (const s of ann) grants.push(tokenOf(await w.c.aiGrantMint({ member: "ann", by: "ann", session: s })));
+  const bobGrant = tokenOf(await w.c.aiGrantMint({ member: "bob", by: "bob", session: bob }));
+  const standing = tokenOf(await w.c.aiGrantMintStanding({ member: "ann", question: "what is new?" }));
   w.sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`, sha("old"), Date.now() - 1);
   assert.deepEqual(w.c.signOutEverywhere({ token: ann[1] }), { ok: true, ended: 3 }, "the live ones counted");
   for (const s of ann) assert.equal(w.c.session(s), null);

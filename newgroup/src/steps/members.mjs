@@ -1,6 +1,7 @@
 /* R16, R24: one file of a release fetched and checked against its hash, and one member's upload. */
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
-import { cf, patiently } from "./api.mjs";
+import { cf, patiently, Lasting } from "./api.mjs";
+import { whyOf } from "./errors.mjs";
 import { hex, relHeaders } from "./bytes.mjs";
 import { DESCRIPTOR_PARTS } from "./containers.mjs";
 /** @import { Session } from "./api.mjs" */
@@ -44,11 +45,11 @@ async function fetchVerified(url, wantSha, what, onWait = null) {
     bytes = await patiently(async () => {
       let r;
       try { r = await fetch(url, { redirect: "follow", headers: relHeaders }); }
-      catch (e) { throw Object.assign(new Error(what + " " + String(e && e.message || e)), { network: true }); }
+      catch (e) { throw Object.assign(new Error(what + " " + whyOf(e)), { network: true }); }
       if (!r.ok) throw Object.assign(new Error(what + " http " + r.status), { fleetWhy: word("installer.fleet.why.http", { status: r.status }) }, { status: r.status });
       return new Uint8Array(await r.arrayBuffer());
     }, { onWait });
-  } catch (e) { if (e && e.lasting) throw new SourceUnavailable(what, e); throw e; }
+  } catch (e) { if (e instanceof Lasting) throw new SourceUnavailable(what, e); throw e; }
   const got = hex(await crypto.subtle.digest("SHA-256", bytes));
   if (got !== wantSha) throw Object.assign(new Error(what + " failed its integrity check"), { fleetWhy: word("installer.fleet.why.integrity") });
   return bytes;
@@ -67,8 +68,9 @@ export function objectMigrations(heldTag, objects) {
   if (!objects) return null;
   const at = heldTag ? objects.migrations.findIndex((x) => x.tag === heldTag) : -1;
   const rest = objects.migrations.slice(at + 1);
-  if (!rest.length) return null;
-  return { ...(heldTag ? { old_tag: heldTag } : {}), new_tag: rest.at(-1).tag, steps: rest.map((x) => ({ new_sqlite_classes: [...x.classes] })) };
+  const last = rest.at(-1);
+  if (!last) return null;
+  return { ...(heldTag ? { old_tag: heldTag } : {}), new_tag: last.tag, steps: rest.map((x) => ({ new_sqlite_classes: [...x.classes] })) };
 }
 /**
  * @param {MemberObjects} [objects] the member's own Durable Objects; absent: none
@@ -84,10 +86,10 @@ const objectBindings = (objects) => (objects?.bindings || []).map((b) => ({ type
  * @param {string} version the release's version
  * @param {Uint8Array} bundle its verified bundle
  * @param {PartBytes} partBytes its verified parts' bytes, by path
- * @param {MemberExtra} [extra]
+ * @param {MemberExtra} extra
  * @returns what Cloudflare answers the upload (installer-account's `cf`; unstated)
  */
-async function uploadMember(token, acct, slug, m, version, bundle, partBytes, extra = {}) {
+async function uploadMember(token, acct, slug, m, version, bundle, partBytes, extra) {
   const names = extra.names;
   /* R37: the member's own Durable Objects, as its Worker part states them, migrated from the tag the script holds. */
   const held = extra.heldTag ?? null;
@@ -121,7 +123,10 @@ async function uploadMember(token, acct, slug, m, version, bundle, partBytes, ex
   fd.append("index.mjs", new Blob([bundle], { type: "application/javascript+module" }), "index.mjs");
   /* A container or Worker descriptor is read here, never uploaded as a module. */
   for (const p of (m.parts || []).filter((pp) => !DESCRIPTOR_PARTS.has(pp.type))) {
-    fd.append(p.path, new Blob([partBytes[p.path]], { type: PART_MIME[p.type] }), p.path);
+    /* A part its fetch did not hand back is never sent as an empty or made-up file: the member is left out (R18). */
+    const part = partBytes[p.path];
+    if (!part) throw new Error(word("installer.fleet.why.refetch"));
+    fd.append(p.path, new Blob([part], { type: PART_MIME[p.type] ?? "" }), p.path);
   }
   return cf(token, `/accounts/${acct}/workers/scripts/${names.member(m.member)}`, { method: "PUT", body: fd });
 }

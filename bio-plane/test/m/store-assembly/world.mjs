@@ -20,10 +20,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 /** @import { AssemblyHost, AssemblyEnv, AssembledStore, OwedRender } from "../../../src/store-assembly/assemble.mjs" */
 /** @import { AlarmAnswer } from "../../../src/scheduler/index.mjs" */
+/** @import { EvidenceHttpMetadata } from "../../../src/record-core/index.mjs" */
 /** The world's bindings (R90, R93): the store's bindings, the record-object binding answering `idFromName`, the in-memory
  *  evidence bucket (its own kind, which the store takes as its evidence bucket) and the pinned clock, which `tick` moves
- *  (absent where a test removed the pin, so the store reads the wall).
- *  @typedef {{CAPTURES: MemoryBucket, BIO_NOW_MS?: number} & AssemblyEnv} WorldEnv */
+ *  (absent where a test removed the pin, so the store reads the wall). It is one plain object the store reads at each
+ *  use (R1: each binding optional and read where it is used), so a test may take a binding away and put it back, or
+ *  bind another, between two requests: the bucket, the clock and the scanner are stated writable and optional for
+ *  that, and every other binding is written by its name (the store's bindings carry extraction's open ones). A world
+ *  `storeWorld` answers always binds `CAPTURES` (R90), so a test that reads the bucket's members says it is bound
+ *  where it reads it.
+ *  @typedef {{CAPTURES?: MemoryBucket, BIO_NOW_MS?: number, FILE_SCANNER?: unknown} & AssemblyEnv} WorldEnv */
 /** A store request as `store-request`'s `innerRequest` makes it (R92): its address, its body (a JSON value, text, bytes or a
  *  stream), its headers and, where it is not the body's default, its method.
  *  @typedef {{readonly url: string, readonly body?: unknown, readonly headers?: {readonly [name: string]: string},
@@ -49,7 +55,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  *  @typedef {Object} World
  *  @property {AssembledStore} store
  *  @property {AssemblyHost} ctx
- *  @property sql the store's SQL storage, as the assembled store's state holds it (its kind left unstated, as the state's is)
+ *  @property {WorldSql} sql the store's SQL storage, the stand-in over node:sqlite the state holds (`ctx.storage.sql`)
  *  @property {WorldEnv} env
  *  @property {DatabaseSync} db
  *  @property {{readonly base: number, readonly copy: number}} timing
@@ -97,17 +103,26 @@ export const WORLD_INSTANCE_NAME = "town";
    the record-object binding's stand-in, whose `idFromName` answers the name itself (the platform's answers an id,
    ai-runs' `RunsObjectId`, and its `get` a stub; the world's store asks neither), which would need a run-time change to the
    stand-in; and an object the bucket's listing reads by a key of its own keys, which is held, though the language's `get`
-   states it possibly missing (a run-time change here would narrow it). */
+   states it possibly missing (a run-time change here would narrow it); and the Durable Object's state `contextOver` makes
+   over node:sqlite, handed on as the store's host (`AssemblyHost`): its rows are stated as any values (`WorldRow`) and its
+   transaction as answering any value, where the store's host states SQLite's values and the transaction's own answer,
+   which would need a change to the stand-in. */
 /** @param v */
 const unstated = (v) => v;
 
 /** @param {unknown} v */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** A row as node:sqlite reads it. @typedef {{[column: string]: unknown}} WorldRow */
-/** @param {WorldRow[]} rows */
+/** R90: a statement's rows as the storage's `sql.exec` answers them (workerd's cursor): iterated, or read at once (`toArray`,
+ *  the rows not yet read; `one`, the one row there is, throwing when there is not exactly one).
+ *  @typedef {{next(): IteratorResult<WorldRow | undefined, undefined>, [Symbol.iterator](): Iterator<WorldRow | undefined, undefined>, toArray(): WorldRow[], one(): WorldRow | undefined}} WorldCursor */
+/** R90: the world's SQL storage, as a Durable Object's `storage.sql`: one statement run with its bindings, answering its
+ *  rows; the database's size (the stand-in answers 0).
+ *  @typedef {{exec: (q: string, ...args: unknown[]) => WorldCursor, readonly databaseSize: number}} WorldSql */
+/** @param {WorldRow[]} rows @returns {WorldCursor} */
 function cursor(rows) {
   let i = 0;
-  /** @type {{next(): IteratorResult<WorldRow | undefined, undefined>, [Symbol.iterator](): Iterator<WorldRow | undefined, undefined>, toArray(): WorldRow[], one(): WorldRow | undefined}} */
+  /** @type {WorldCursor} */
   const c = {
     next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
@@ -118,8 +133,9 @@ function cursor(rows) {
 }
 
 /* R90: `ctx` over `db`, as the runtime hands a Durable Object its state */
-/** @param {DatabaseSync} db @returns {{ctx: AssemblyHost, blocked: Promise<unknown>[]}} */
+/** @param {DatabaseSync} db @returns {{ctx: AssemblyHost, sql: WorldSql, blocked: Promise<unknown>[]}} */
 function contextOver(db) {
+  /** @type {WorldSql} */
   const sql = {
     /** @param {string} q @param {...unknown} args */
     exec(q, ...args) {
@@ -150,7 +166,7 @@ function contextOver(db) {
     /** @param {unknown} p */
     waitUntil(p) { blocked.push(Promise.resolve(p).catch(() => {})); },
   };
-  return { ctx, blocked };
+  return { ctx: unstated(ctx), sql, blocked };
 }
 
 /* ---- the platform: an R2 bucket in memory (the surface the evidence store and capture use) ---- */
@@ -168,7 +184,7 @@ const toBytes = async (v) => {
 };
 /** R90: an object's metadata as the bucket answers it (R2's `head`, `put`, `list`, a multipart upload's `complete`).
  *  @typedef {{readonly key: string, readonly size: number, readonly etag: string, readonly httpEtag: string,
- *  readonly uploaded: Date, readonly httpMetadata: unknown, readonly customMetadata: unknown, readonly range?: HeldRange}} HeldHead */
+ *  readonly uploaded: Date, readonly httpMetadata: EvidenceHttpMetadata, readonly customMetadata: unknown, readonly range?: HeldRange}} HeldHead */
 /** R90: an object the bucket answers with its bytes (R2's `get`), whole or the range asked for.
  *  @typedef {HeldHead & {readonly body: ReadableStream<Uint8Array> | null, arrayBuffer: () => Promise<ArrayBuffer>,
  *  bytes: () => Promise<Uint8Array>, text: () => Promise<string>, json: () => Promise<unknown>}} HeldBody */
@@ -184,7 +200,7 @@ const toBytes = async (v) => {
  *  createMultipartUpload: (key: string, opts?: PutOptions) => Promise<HeldUpload>,
  *  resumeMultipartUpload: (key: string, uploadId: string) => HeldUpload}} MemoryBucket */
 /** An object the bucket holds: its bytes, etag, upload time and metadata.
- *  @typedef {{bytes: Uint8Array, etag: string, uploaded: Date, httpMetadata: unknown, customMetadata: unknown}} HeldObject */
+ *  @typedef {{bytes: Uint8Array, etag: string, uploaded: Date, httpMetadata: EvidenceHttpMetadata, customMetadata: unknown}} HeldObject */
 /** A range of an object's bytes. @typedef {{offset: number, length: number}} HeldRange */
 /** @param {string} key @param {HeldObject} held @param {HeldRange | null} [range] */
 function objectOf(key, held, range = null) {
@@ -282,8 +298,9 @@ export function memoryBucket(objects = new Map(/** @type {Array<[string, HeldObj
     resumeMultipartUpload(key, uploadId) { return upload(key, uploadId); },
   };
 }
-/** What `put` is told of an object: its metadata, and the digest R2 checks the bytes by (the memory bucket checks none).
- *  @typedef {{readonly httpMetadata?: unknown, readonly customMetadata?: unknown, readonly sha256?: string}} PutOptions */
+/** What `put` is told of an object: its metadata (its HTTP metadata as record-core states an evidence object's), and the
+ *  digest R2 checks the bytes by (the memory bucket checks none).
+ *  @typedef {{readonly httpMetadata?: EvidenceHttpMetadata, readonly customMetadata?: unknown, readonly sha256?: string}} PutOptions */
 /** @param {Map<string, HeldObject>} objects @returns {Map<string, HeldObject>} */
 const copyObjects = (objects) => new Map([...objects].map(([k, h]) => [k, { ...h, bytes: h.bytes.slice() }]));
 
@@ -325,10 +342,10 @@ async function settle(blocked) {
 /* R1, R90: a fresh assembled store over `db` with `env`; the blocked work (migration, starts) awaited */
 /** @param {DatabaseSync} db @param {AssemblyEnv} env @param {{readonly deliver?: ((owed: OwedRender) => unknown) | null, readonly releaseKeys?: readonly string[]}} [opts] */
 async function assembled(db, env, opts = {}) {
-  const { ctx, blocked } = contextOver(db);
+  const { ctx, sql, blocked } = contextOver(db);
   const store = assembleStore(ctx, env, opts);
   await settle(blocked);
-  return { ctx, store, blocked };
+  return { ctx, sql, store, blocked };
 }
 
 /* R92: a request to the store's own route, as the store's door is asked in process */
@@ -408,7 +425,7 @@ export async function storeWorld({ claimed = true, now = WORLD_NOW, env: extra =
   db.deserialize(base.bytes);
   /** @type {WorldEnv} */
   const env = { STORE: unstated({ idFromName: (/** @type {string} */ n) => n }), CAPTURES: memoryBucket(copyObjects(base.objects)), ...(instanceName === null ? {} : { INSTANCE_NAME: instanceName }), ...extra, BIO_NOW_MS: now };
-  const { ctx, store } = await assembled(db, env, { deliver, ...(releaseKeys ? { releaseKeys } : {}) });
+  const { ctx, sql, store } = await assembled(db, env, { deliver, ...(releaseKeys ? { releaseKeys } : {}) });
   const copyMs = ms(t0);
   if (!printed) { printed = true; console.log(`storeWorld: base ${base.ms} ms, copy ${copyMs} ms`); }
   /** @type {WorldScope} */
@@ -420,7 +437,7 @@ export async function storeWorld({ claimed = true, now = WORLD_NOW, env: extra =
   let founder = base.founder;
   /** @type {World} */
   const world = {
-    store, ctx, env, db, sql: ctx.storage.sql, timing: { base: base.ms, copy: copyMs },
+    store, ctx, env, db, sql, timing: { base: base.ms, copy: copyMs },
     get claimed() { return password !== null; },
     get password() { return password; },
     get founder() { return founder; },

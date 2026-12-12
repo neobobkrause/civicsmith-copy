@@ -24,6 +24,15 @@ import { wordsOf } from "../../../src/interface-shell/index.mjs";
  * @property {{method: string} | {method: string, headers: {"content-type": string}, body: string}} init a read's (GET), or a write's (POST, its body as JSON)
  */
 /** @typedef {{op: string, query: Strings, body: Json | undefined}} Asked an op the guide asked, as the stand-in records it */
+/** @typedef {CallArgs & {refuse?: string}} ActRequest what an act's `send` hands the shell (interface-shell R21): a refusal's key, or the request's parts */
+/** @param {unknown} v what a `send` handed back @returns {ActRequest | null} it as a request; null where it handed back none */
+const sentOf = (v) => {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "object") throw new TypeError("an act's send handed back neither a request nor null");
+  /** @type {ActRequest} */
+  const req = v;
+  return req;
+};
 
 const WORDS = new Map(wordsOf([...SCREENS, GUIDE]));
 const ESCAPED = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ["\"", "&quot;"], ["'", "&#39;"]]);
@@ -152,10 +161,11 @@ export function standIn({ team = null, as = null, faults = NO_FAULTS, reachable 
     text: () => unhtml(GUIDE.render(cs, view)),
     marks: () => GUIDE.marks(cs, view),
     /* the guide's own act, as the shell runs it (its R21: `send`, then `done` on success) */
-    /** @param {string} op */
+    /** @param {string} op @returns {Promise<ActRequest | null>} what its `send` handed back */
     async act(op) {
       const a = GUIDE.acts.find((x) => x.op === op);
-      const req = a.send(view, { dataset: {} }, cs, {});
+      if (a === undefined || a.send === undefined) throw new TypeError(`the guide has no act ${op} to send`);
+      const req = sentOf(a.send(view, { dataset: {} }, cs, {}));
       if (!req || req.refuse) return req;
       requests.push({ op, query: req.query || {}, body: req.body });
       const made = team && as ? await answer(op, req) : { ok: true, result: { ok: true } };

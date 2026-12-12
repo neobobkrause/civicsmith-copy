@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { seeded, V, REASON } from "./fixture.mjs";
 import { IN_FORCE_STATES } from "../../../src/standards/index.mjs";
 /** @import { Standards, StandardDeclared, Why } from "../../../src/standards/index.mjs" */
+/* K3992's events stand-ins give the found event's `when` at the top, a shape standards' code reads beside events' stated
+   one; events states only its own, so the stand-ins are left unstated (ARCH #81). */
+const unstated = (v) => v;
 /** What these tests ask R20 of a standard or an instrument key. @typedef {{standard?: string, key?: string, portion?: string, date: string, viewer?: string}} AtArgs */
 
 /** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
@@ -178,12 +181,12 @@ test("R8 with at, standardsIn carries R7's answer, relations and event bounds in
 test("K3992 a reason events gives as {key, vars} reaches inForceAt as given, never String()-ed: an event bound with no readable when answers undetermined with that reason; a string reason still reads as its sentence", () => {
   const keyed = { key: "events.why.keyed_test", vars: { n: "1" } };
   const fake = { readEvent: () => ({ ok: true, found: true, when: { undetermined: true, why: keyed } }) };
-  const w = seeded({ events: fake });
+  const w = seeded({ events: unstated(fake) });
   const s = idOf(w.declare({ period: null, period_basis: { from: { event: EV("keyed"), edge: "start" } } }));
   const a = inForceAt(w, { standard: s, date: "2022-01-01" });
   assert.equal(a.state, "undetermined");
   assert.deepEqual(a.why, keyed, "the reason as given");
-  const b = seeded({ events: { readEvent: () => ({ ok: true, found: true, when: { undetermined: true, why: "a plain reason" } }) } });
+  const b = seeded({ events: unstated({ readEvent: () => ({ ok: true, found: true, when: { undetermined: true, why: "a plain reason" } }) }) });
   const t = idOf(b.declare({ period: null, period_basis: { from: { event: EV("plain"), edge: "start" } } }));
   assert.match(sentence(inForceAt(b, { standard: t, date: "2022-01-01" }).why), /a plain reason/);
 });

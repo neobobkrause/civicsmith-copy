@@ -54,6 +54,7 @@ test("R70 R1 R19 R30: a .docx table of dates and amounts read from its bytes car
   const w = fresh();
   bundle(w.s, "INFO-1");
   const { d, bytes, r } = await readDocx(w, BODY);
+  assert.ok(r.reading, "the read answers a reading");
   const text = await emitted(bytes);
   assert.ok(text.tables);
   assert.equal(text.tables.length, 2, "the fixture holds two tables");
@@ -102,6 +103,7 @@ test("R70 R45: a .docx with no tables stores and answers `cells: {}`, a stored `
   const w = fresh();
   bundle(w.s, "INFO-1");
   const { d, r } = await readDocx(w, wp(wr("No tables here")));
+  assert.ok(r.reading, "the read answers a reading");
   assert.deepEqual(r.reading.cells, {});
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
   const empty = heldReading(w, d);
@@ -126,6 +128,7 @@ test("R70 R23: a capture whose pre-cells reading is read again keeps the old rea
   const w = fresh();
   bundle(w.s, "INFO-1");
   const { d, r } = await readDocx(w, BODY);
+  assert.ok(r.reading, "the read answers a reading");
   const before = { ...r.reading };
   delete before.cells;
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: before, textUnits: r.text_units, profileFormat: "docx" });

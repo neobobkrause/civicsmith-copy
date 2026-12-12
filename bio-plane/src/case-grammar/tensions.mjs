@@ -23,54 +23,8 @@ import { parseFrontmatter } from "../record-grammar/index.mjs";
 import { caseDocumentRequiresTensionSection } from "./formats.mjs";
 import { SENTENCES } from "./sentences.mjs";
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { CaseTensions, Tension, TensionSentence, TensionSide, TensionStateWords } from "./index.mjs" */
 
-/**
- * R10: the words of each state a disclosed contradiction is read as.
- * @typedef {{open: string, explained_not_shown: string, taken_up: string, irreconcilable: string}} TensionStateWords
- */
-/**
- * R10: one side of a disclosed contradiction, every value as written.
- * @typedef {{kind: FrontValue, text: FrontValue, source: FrontValue, date: FrontValue, doctype: FrontValue,
- *   capture: FrontValue}} TensionSide
- */
-/** R10: the owner's words on a contradiction, and whose they are. @typedef {{text: string, by: string}} OwnerWords */
-/**
- * R10: what every disclosed contradiction states.
- * @typedef {Object} TensionCommon
- * @property {FrontValue} candidate
- * @property {FrontValue} finding
- * @property {string | null} state
- * @property {number} depth always 1
- * @property {string} depth_stated
- * @property {OwnerWords | null} owner_words
- * @property {FrontValue} acknowledged_by
- * @property {FrontValue} acknowledged_at
- */
-/**
- * R10 (DEC-85): a contradiction with a side the publisher could not see: its seen side and the fixed sentence only.
- * @typedef {TensionCommon & {unseen_other_side: true, highlighted: true, side: TensionSide, sentence: string}} HighlightedTension
- */
-/**
- * R10: a contradiction both of whose sides were seen.
- * @typedef {TensionCommon & {unseen_other_side: false, highlighted: false, kind: FrontValue,
- *   sides: {a: TensionSide, b: TensionSide}, explanation: FrontValue}} ShownTension
- */
-/** R10: one disclosed contradiction. @typedef {HighlightedTension | ShownTension} Tension */
-/**
- * R10: one sentence attributed to a member.
- * @typedef {{candidate: FrontValue, template: FrontValue, sentence: FrontValue, highlighted: boolean}} TensionSentence
- */
-/** R10 (K499): a member's document legs the conflict read could not examine. @typedef {{member: string, legs: FrontValue}} TensionUnread */
-/**
- * R10: the tensions one case document disclosed.
- * @typedef {Object} CaseTensions
- * @property {Tension[] | null} tensions
- * @property {number | null} highlighted
- * @property {string | null} depth
- * @property {{[member: string]: TensionSentence[]}} members
- * @property {TensionUnread[] | null} unread
- * @property {string | null} detail
- */
 
 /** R10: the four states a disclosed contradiction is read as, by the row's `state` (and `kind`).
  *  @type {Readonly<TensionStateWords>} */

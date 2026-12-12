@@ -11,6 +11,7 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
+import { extractionOf } from "../../../src/extraction/index.mjs";
 import { Entities } from "../../../src/entities/index.mjs";
 import { eventsOf } from "../../../src/events/index.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
@@ -99,14 +100,16 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
   const prov = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });
   prov.migrate();
   const content = contentOf(host, { record, membership, provenance: prov });
-  content.extraction.migrate();
+  /* the one extraction content made for this storage (`extractionOf(host)`, extraction R30) */
+  const extraction = extractionOf(host);
+  extraction.migrate();
   content.migrate();
   const view = testView();
   const ents = new Entities(st, { record, membership, provenance: prov });
   ents.migrate();
   ents.view = () => ({ ...view, conflicts: [] });
   const clock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
-  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: ents,
+  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction, entities: ents,
                               now: clock, view: () => view });
   ev.migrate();
   const registry = createRegistry();
@@ -129,7 +132,7 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
       st.sql.exec(`INSERT OR REPLACE INTO register (capture_sha, bundle_id, path, encoding, bytes, registered)
                    VALUES (?, ?, 'snapshots/x', 'utf8', 1, '2026-09-27T00:00:00Z')`, captureSha, bundleId);
       prov.recordReceipt({ address, addressNorm: address.toLowerCase(), captureSha, retrieved: "2026-09-27T00:00:00Z", via: "direct" });
-      content.extraction.writeReading({ bundleId, captureSha, composed: true,
+      extraction.writeReading({ bundleId, captureSha, composed: true,
         reading: { content_type: "text/html", reader_version: 1, found: true, at: "2026-09-27T00:00:00Z", entities: refs } });
       return captureSha;
     },
@@ -142,11 +145,12 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
       return id;
     },
     /* A registered entity; a proceeding with its facet (entities R45). */
+    /** @param {string} kind @param {string} label @returns {string} */
     ent(kind, label) {
       const proceeding = kind === "proceeding"
         ? { forum: w.ent("institution", `${label}, its forum`), kind: "commitment_suit", number: `MC-26-${String(1000 + n++).slice(-4)}` } : undefined;
       const r = ents.createEntity({ kind, label, note: `${label}, registered by the test`, declaredBy: ANN, proceeding });
-      if (!r.ok) throw new Error(`${kind} ${label}: ${r.reason} ${r.detail}`);
+      if (!r.ok || r.entity_id === undefined) throw new Error(`${kind} ${label}: ${r.ok ? "no id" : `${r.reason} ${r.detail}`}`);
       return r.entity_id;
     },
     /* A scheme identifier held by entities' own act (its R43). */
@@ -175,9 +179,10 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
       return ev.chooseGoverning({ eventId, attestationId: a.attestation_id, reason: "the later minutes correct it", by: ANN });
     },
     /* A member's testimony line: the shortest valid act. */
+    /** @param {string} kind @param {string} from @param {string} to @param {Record<string, unknown>} [more] @returns {string} */
     say(kind, from, to, more = {}) {
-      const r = w.l.recordLine({ kind, from, to, basis: { statement: "I was there" }, by: ANN, ...more });
-      if (!r.ok) throw new Error(`${kind}: ${r.reason} ${r.detail}`);
+      const r = l.recordLine({ kind, from, to, basis: { statement: "I was there" }, by: ANN, ...more });
+      if (!r.ok) throw new Error(`${kind}: ${r.reason} ${"detail" in r ? r.detail : ""}`);
       return r.line_id;
     },
   };

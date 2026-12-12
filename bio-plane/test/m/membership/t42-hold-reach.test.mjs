@@ -69,6 +69,7 @@ test("R60 R44 T42 the hold's reach opens nothing inside the project: no bundle o
     assert.deepEqual(w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} AND b.bundle_id IN ('PROJ-H','NOTE-H')`,
       ...g.args), [], `${v}: the record read is not widened`);
     const hid = hiddenBundles(v);
+    assert.ok(hid, "a subquery for a viewer this test hides bundles from");
     assert.deepEqual(w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
       .map((r) => r.bundle_id), ["NOTE-H", "PROJ-H"], `${v}: still subtracted from every count`);
   }

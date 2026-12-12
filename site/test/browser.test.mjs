@@ -1,9 +1,8 @@
-/* R9 in a browser: each page of each design state at 1280 and 390 px, its screenshot written to $SITE_PAIRS or a fresh
- * temporary directory, whose path the test prints for BOB. Each served page is checked: no wider than the viewport,
- * every class it draws defined by a stylesheet it loads, every face and icon loaded from the site itself. The design's
- * own drawing at SITE_COMMIT, the other half of each pair, comes back when SITE_COMMIT names a design commit this
- * repository holds (ARCH's decision "The design mock the walk compares against"). Needs `npm ci` in site/
- * (playwright-core) and Chromium (CHROMIUM, or /opt/pw-browsers/chromium). */
+/* R9 in a browser: each page beside the design's drawing of its state as it stands in this tree, at 1280 and 390 px, screenshots
+ * in pairs (journey-check R6's method), written to $SITE_PAIRS or a fresh temporary directory, whose path the test
+ * prints for BOB. Each served page is checked: no wider than the viewport, every class it draws defined by a stylesheet
+ * it loads, every face and icon loaded from the site itself. Needs `npm ci` in site/ (playwright-core) and Chromium
+ * (CHROMIUM, or /opt/pw-browsers/chromium). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -11,7 +10,8 @@ import { mkdtempSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import worker from "../src/index.mjs";
-import { STATES } from "../build.mjs";
+import { STATES, designMain } from "../build.mjs";
+import { readDesignText } from "../../bio-plane/src/setup-words/build.mjs";
 /** @import { SiteEnv } from "../src/index.mjs" */
 
 /**
@@ -30,11 +30,29 @@ const ENV = {
   LISTED_GROUPS: [{ name: "Group A", place: "Place A", focus: "Focus A", cases: 1, editions: 2, latest: "Date A", address: "https://a.example/" },
     { name: "Group B", place: "Place B", focus: "Focus B", cases: 1, address: "https://b.example/" }],
 };
-test("R9: each page at 1280 and 390 px, its look the site's own; control: no page is wider than the viewport", async (t) => {
+
+/* The design's drawing of a state: the design page's own stylesheet with the visual language, the icons, and SCR.site's
+   main in the setup frame, its mock control removed. */
+/**
+ * @param {string} st
+ * @returns {string}
+ */
+function design(st) {
+  const src = readDesignText("screens/page.src.html");
+  const style = src.slice(src.indexOf("<style>"), src.indexOf("</style>") + 8)
+    .replace("{{FACES}}", readDesignText("visual-language/faces.css").replaceAll('url("fonts/', 'url("/app/assets/fonts/'))
+    .replace("{{CSS}}", readDesignText("visual-language/civicsmith.css"));
+  const main = designMain().replace(/<div class="mk-mockctl">[\s\S]*?<\/select><\/div>/, "");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${style}</head>`
+    + `<body class="cs">${readDesignText("visual-language/icons.svg")}<div class="cs-frame mk-page mk-plain" data-frame="setup"><main class="mk-plainmain" data-st="${st}">${main}</main></div></body></html>`;
+}
+
+test("R9: each page beside the design's drawing at 1280 and 390 px; control: no page is wider than the viewport", async (t) => {
   const out = process.env.SITE_PAIRS || mkdtempSync(join(tmpdir(), "site-pairs-"));
   if (!existsSync(out)) mkdirSync(out, { recursive: true });
   const server = http.createServer(async (q, s) => {
     const url = q.url ?? ""; // a server's request always has its url
+    if (url.startsWith("/__design/")) { s.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return s.end(design(url.slice(10))); }
     /** @type {SiteEnv} */
     const env = url.startsWith("/groups?empty") ? { ...ENV, LISTED_GROUPS: [] } : ENV;
     const r = await worker.fetch(new Request(`http://127.0.0.1${url}`), env);
@@ -77,13 +95,15 @@ test("R9: each page at 1280 and 390 px, its look the site's own; control: no pag
         assert.ok(m.faces.length > 0, `${name} at ${width}: no face loaded`);
         assert.ok(m.mark, `${name} at ${width}: the mark is not drawn`);
         await page.screenshot({ path: join(out, `${width}-${st}-${name}-site.png`), fullPage: true });
+        await page.goto(`${base}/__design/${st}`, { waitUntil: "networkidle" });
+        await page.screenshot({ path: join(out, `${width}-${st}-${name}-design.png`), fullPage: true });
       }
       assert.deepEqual(outside, [], `at ${width}: requests to another origin`);
       assert.deepEqual(violations, [], `at ${width}`);
       await page.close();
     }
   } finally { await browser.close(); server.close(); }
-  t.diagnostic(`screenshots at ${out}`);
+  t.diagnostic(`pairs at ${out}`);
 });
 
 test("R9 control: a page wider than the viewport is caught by the same measure", async () => {

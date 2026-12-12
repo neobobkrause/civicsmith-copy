@@ -16,7 +16,7 @@
  *   bytesOf(sha)           a capture's bytes (default: the record's evidence store).
  *   now                    the module's clock, an ISO instant (default: the wall clock). */
 
-import { recordOf } from "../record-core/index.mjs";
+import { recordOf, storageSqlOf } from "../record-core/index.mjs";
 import { membershipOf } from "../membership/index.mjs";
 import { xlsxEntry, rangeUnitFor, a1Corner } from "../formats-xlsx.mjs";
 import { ENGINE_NAME, ENGINE_VERSION } from "../../../sheet-worker/src/contract.mjs";
@@ -35,13 +35,14 @@ import { boundOf, statement } from "../read-bounds.mjs";
 /** @import { CellRow, Grid, Facts, InputCell, Finding, WorkbookIndex } from "./lint.mjs" */
 /** @import { Calculation, ExportTable } from "./export.mjs" */
 /** @import { Field } from "../calc-grammar/tables.mjs" */
+/** @import { ReadTableArgs, ReadArgs } from "../calculations/index.mjs" */
 
 /** The provenance a workbook's capture is read through (R1, R12, R13): the members this module calls.
  *  @typedef {{homeOf: (captureSha: unknown) => Home | null, partsNamed: (bundleId: unknown, sha: unknown) => PartsNamed,
  *    captureGrade: (captureSha: unknown) => CaptureGrade, originOf: (bundleId: unknown) => Origin | null}} ProvenanceReader */
-/** A table read through `calculations.readTable` (R3, R4, R12, R14, R23). @typedef {{sha: unknown, viewer: unknown, rows: "all"} | {sha: unknown, viewer: unknown, limit: number}} TableAsk */
-/** The calculations a binding and an export read (R3, R4, R12, R14): the members this module calls, each optional.
- *  @typedef {{readTable?: (args: TableAsk) => unknown, read?: (args: {calcId: unknown, viewer: string}) => unknown}} CalculationsReader */
+/** The calculations a binding and an export read (R3, R4, R12, R14, R23): the members this module calls, each optional, taking
+ *  what calculations states they take.
+ *  @typedef {{readTable?: (args: ReadTableArgs) => unknown, read?: (args: ReadArgs) => unknown}} CalculationsReader */
 /** A table as the adapter reads it (J1). @typedef {ExportTable & {row_count: number | null, grade_facts: unknown}} Table */
 /** The plane's call to the engine (R6, R7). @typedef {(captureSha: string) => unknown} Engine */
 /** A capture's bytes, by sha. @typedef {(sha: string) => Promise<Uint8Array | null> | Uint8Array | null} BytesOf */
@@ -72,6 +73,15 @@ import { boundOf, statement } from "../read-bounds.mjs";
 /** R6: the engine's answer as a recompute reads it. @typedef {{cells: unknown[], engine: unknown, engine_version: unknown}} EngineAnswer */
 /** R4: a cell that differs from its source. @typedef {{cell: string, workbook_value: unknown, source_value: unknown}} Differing */
 /** R10: a method note as every read shows it. @typedef {{purpose: string, sources: unknown, steps: string, limitations: string, by: string, at: string, current: boolean}} MethodNote */
+/** R12: one input's grade facts: a bound input at its source's capture grade capped by its derivation, or an unbound one, D.
+ *  @typedef {{cell: string, binding_id?: number | null, source?: object | null, capture_grade?: unknown, derivation?: unknown, grade?: unknown, basis?: string}} InputGrade */
+/** R12: the grade facts a read answers (K1447 (ii)).
+ *  @typedef {{inputs: InputGrade[], results: Array<{cell: string, derivation_step: string, grade: string}>, method: {graded: boolean, disclosed: MethodNote | null}, rule: string}} GradeFacts */
+/** R2: a workbook read whole.
+ *  @typedef {{ok: true, workbook: {capture_sha: string, project: string, question: string, period: unknown, origin: unknown, author: string, at: string, sheets: Array<{name: string, hidden: boolean}>, counts: {cells: number, formulas: number}},
+ *    bindings: BindingView[], inputs: Array<{cell: string, type: string | null, value: string | null, bound: boolean, binding_id: number | null, grade?: string, basis?: string}>,
+ *    recompute: RecomputeView | null, lint: Array<Finding & {notes: Array<{note: string, by: string, at: string}>}>, method_notes: MethodNote[],
+ *    checks: Array<{outcome: string, note: string | null, by: string, at: string}>, grade_facts: GradeFacts, disclosure: Disclosure | undefined}} WorkbookRead */
 
 /* a member of a value another module hands back, read by name */
 /** @param {unknown} v @param {string} k @returns {unknown} */
@@ -244,7 +254,7 @@ export class Workbooks {
   /** @param {WorkbooksDeps & {storage: HostStorage}} deps */
   constructor({ storage, record, membership, provenance, content, calculations = null, recompute = null, bytesOf = null, now }) {
     this.storage = storage;
-    this.sql = /** @type {SqlHandle} */ (storage.sql);
+    this.sql = storageSqlOf(storage);
     this.record = record || recordOf({ storage });
     this.membership = membership || membershipOf({ storage }, { record: this.record });
     const contentProvenance = content ? member(content, "provenance") : null;
@@ -312,7 +322,9 @@ export class Workbooks {
   async #readTable(sha, viewer, { all = false } = {}) {
     const calculations = this.calculations;
     if (!calculations || typeof calculations.readTable !== "function") return null;
-    try { return tableFrom(await calculations.readTable(all ? { sha, viewer, rows: "all" } : { sha, viewer, limit: 1 })); } catch { return null; }
+    /* calculations reads a sha and a viewer only as text, refusing or withholding any other value as it does null */
+    const ask = { sha: typeof sha === "string" ? sha : null, viewer: typeof viewer === "string" ? viewer : null };
+    try { return tableFrom(await calculations.readTable(all ? { ...ask, rows: "all" } : { ...ask, limit: 1 })); } catch { return null; }
   }
 
   /** @param {unknown} id @param {unknown} viewer */
@@ -831,7 +843,7 @@ export class Workbooks {
 
   /** R12: the grade facts (K1447 (ii)). */
   /** @param {Workbook} wb @param {Grid} grid @param {Array<{cell: string, bound: boolean, binding_id: number | null}>} inputs
-   *  @param {BindingView[]} bindings @param {unknown} viewer @returns {Promise<object>} */
+   *  @param {BindingView[]} bindings @param {unknown} viewer @returns {Promise<GradeFacts>} */
   async #gradeFacts(wb, grid, inputs, bindings, viewer) {
     const byBinding = new Map(/** @type {Array<[number | null, {source: object | null, capture_grade: unknown, derivation: unknown, grade: unknown}]>} */ ([]));
     for (const b of bindings) {
@@ -872,7 +884,7 @@ export class Workbooks {
   }
 
   /** R2: the workbook whole. It never recomputes.
-   *  @param {{captureSha?: unknown, project?: unknown, viewer?: unknown}} [args] @returns {Promise<object>} */
+   *  @param {{captureSha?: unknown, project?: unknown, viewer?: unknown}} [args] @returns {Promise<Refusal | WorkbookRead>} */
   async readWorkbook({ captureSha, project, viewer } = {}) {
     const wb = await this.#workbook(captureSha, project, viewer);
     if (!wb) return this.#absent(captureSha, project);

@@ -55,7 +55,7 @@ test("R8 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEM
 test("R8 revocation records the revoker and instant; a second answers existed: true with the first; every caller with a secret not live receives one byte-identical dead answer", () => {
   const w = seeded();
   const d = draft(w);
-  const g = grant(w, d.version, "rv");
+  const g = okOf(grant(w, d.version, "rv"));
   /** @param {RevokeArgs} x */
   const rv = (x) => w.ft.templateGrantRevoke({ grant: g.grant, by: B, viewer: B, ...x });
   refused(rv({ by: MACHINE }), "MACHINE_CANNOT_DRAFT_TEMPLATE");

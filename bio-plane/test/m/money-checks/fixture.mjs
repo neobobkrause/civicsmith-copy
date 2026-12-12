@@ -11,6 +11,7 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
+import { extractionOf } from "../../../src/extraction/index.mjs";
 import { Entities } from "../../../src/entities/index.mjs";
 import { eventsOf } from "../../../src/events/index.mjs";
 import { Lines } from "../../../src/lines/index.mjs";
@@ -24,6 +25,8 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Progressions } from "../../../src/progressions/index.mjs" */
 /** @import { MoneyChecks, ActArgs, SqlValue, CheckAnswer, ParameterStated, ParametersAnswer, AmountChecksAnswer, JunctionAbsent, JunctionAnswer, DetectorDefined, DetectorSwitched, DetectorsAnswer, RunAnswer, GateRecorded, NoticedAnswer, PassedRefusal, EntityRefusal, RosterRefusal, SumView, EntitiesServices, ProgressionsServices, MoneyServices } from "../../../src/money-checks/index.mjs" */
 /** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
+/** @import { EntitiesServices as MoneyEntities, EventsServices as MoneyEvents } from "../../../src/money/index.mjs" */
+/** @import { EntitiesDep as ProgressionsEntities } from "../../../src/progressions/index.mjs" */
 /** @import { MoneyChecksRefusal } from "../../../src/money-checks/checks.mjs" */
 /** @import { Figure, Refusal as CalcRefusal } from "../../../src/calc-grammar/decimal.mjs" */
 
@@ -181,23 +184,31 @@ export function world({ budgetClock = null } = {}) {
   const prov = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });
   prov.migrate();
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
-  const content = contentOf(host, { record, membership, provenance: prov });
-  content.extraction.migrate();
+  /* extraction's one instance for this storage, the one content reads (extraction keeps one per storage). */
+  const extraction = extractionOf(host);
+  extraction.migrate();
+  const content = contentOf(host, { record, membership, provenance: prov, extraction });
   content.migrate();
   const e = new Entities(st, { record, membership, provenance: prov });
   e.migrate();
   let tick = 0;
   const evClock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
-  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: e, now: evClock });
+  const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction, entities: e, now: evClock });
   ev.migrate();
   const ln = new Lines(st, { record, provenance: prov, content, entities: /** @type {LinesEntities} */ (/** @type {unknown} */ (e)), events: ev, registry: createRegistry(), now: evClock });
   ln.migrate();
   let mclock = 0;
-  const m = new Money(st, { record, membership, entities: e, provenance: prov, events: ev, lines: ln, calculations: null,
+  /* money states entities' and events' services as kinds of its own that their own stated answers do not fit (each
+     with ARCH): handed over unstated until money states them as entities and events do. */
+  const m = new Money(st, { record, membership, entities: /** @type {MoneyEntities} */ (/** @type {unknown} */ (e)), provenance: prov,
+    events: /** @type {MoneyEvents} */ (/** @type {unknown} */ (ev)), lines: ln, calculations: null,
     now: () => new Date(Date.UTC(2026, 9, 6, 0, 0, mclock++)).toISOString().replace(/\.\d{3}Z$/, "Z") });
   m.migrate();
   /** @type {Progressions} */
-  const progressions = progressionsOf(host, { record, entities: e, extraction: content.extraction, provenance: prov, now: () => NOW });
+  /* progressions states entities' read as a kind of its own that entities' stated answer does not fit (with ARCH):
+     handed over unstated until progressions states it as entities does. */
+  const progressions = progressionsOf(host, { record, entities: /** @type {ProgressionsEntities} */ (/** @type {unknown} */ (e)),
+                                              extraction, provenance: prov, now: () => NOW });
   progressions.migrate();
   const clock = { ms: 0 };
   /* entities, progressions and money state no types yet: their objects are handed over as the kinds this module states for them. */
@@ -224,6 +235,7 @@ export function world({ budgetClock = null } = {}) {
     entity(kind, label = `${kind} ${tick++}`) {
       const r = e.createEntity({ kind, label, note: "registered by the money-checks tests", declaredBy: ALICE });
       if (!r.ok) throw new Error(`fixture entity refused: ${r.reason}`);
+      if (r.entity_id === undefined) throw new Error("fixture entity: entities answered no id");
       return r.entity_id;
     },
     bundle(id, type = "information", project = null) {
@@ -264,7 +276,7 @@ export function world({ budgetClock = null } = {}) {
     event(kind, concerns = []) {
       const r = ev.createEvent({ kind, concerns, attestations: [{ testimony: `I saw the ${kind}` }], by: ALICE });
       if (!r.ok) throw new Error(`fixture event refused: ${r.reason}: ${r.detail}`);
-      return r.event_id ?? r.event?.event_id;
+      return r.event_id;
     },
     relate(from, to, kind) {
       const r = ev.relate({ from, to, kind, attestation: { testimony: `the minutes say the ${kind}` }, by: ALICE });
@@ -285,7 +297,7 @@ export function world({ budgetClock = null } = {}) {
         phase: "actual", stage: "encumbered", basis: "modified accrual", period: { fiscal: "FY2025-26" },
         from: { entity: w.city, as_written: "City of Port Ellery" }, to: { entity: w.vendor ?? w.city, as_written: "a payee" },
         source: { capture_sha: capture, extent: { kind: "pdf-page", page: 1 } }, by: ALICE, ...rest });
-      if (!r.ok) throw new Error(`fixture fact refused: ${r.reason}: ${r.detail}`);
+      if (!r.ok) throw new Error(`fixture fact refused: ${r.reason}: ${"detail" in r ? r.detail : ""}`);
       return r.fact_id;
     },
     id: (name) => named.get(name) ?? name,
@@ -310,7 +322,7 @@ export function world({ budgetClock = null } = {}) {
       if (!r.ok) throw new Error(`fixture switch refused: ${r.reason}`);
       return r;
     },
-    withdraw(name) { const r = m.withdrawFact({ factId: w.id(name), reason: "a test withdraws it", by: ALICE }); if (!r.ok) throw new Error(r.reason); },
+    withdraw(name) { const r = m.withdrawFact({ factId: w.id(name), reason: "a test withdraws it", by: ALICE }); if (!r.ok) throw new Error("reason" in r ? r.reason : "fixture withdraw refused"); },
   };
   w.member("alice"); w.member("bob", "admin");
   w.city = w.entity("institution", "City of Port Ellery");

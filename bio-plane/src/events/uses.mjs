@@ -15,6 +15,8 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @typedef {import("./index.mjs").Kernel} Kernel */
 /** @typedef {import("./time.mjs").When} When */
+/** @import { UseRow, UnmetRow } from "./index.mjs" */
+/** @import { JsonValue } from "../record-grammar/bundle.mjs" */
 
 export const USE_KINDS = Object.freeze(["discretion", "waiver", "assessment"]);
 export const OUTCOMES = Object.freeze(["granted", "denied", "partly_granted", "other"]);
@@ -184,27 +186,41 @@ export function withdrawUse(k, { eventId, reason, by = null } = {}) {
 
 /** @param {string} s */
 const cut = (s) => (s.length <= WORDS_MAX ? s : `${s.slice(0, WORDS_MAX).replace(/\s+\S*$/, "")}…`);
-/** @type {Record<string, unknown>} */
+/** @type {Record<string, string>} */
 const OUTCOME_WORDS = { granted: word("events.outcome.granted"), denied: word("events.outcome.denied"), partly_granted: word("events.outcome.partly_granted"), other: word("events.outcome.other") };
+
+/** A provision key as a use holds it (Terms): `portion` absent where none was given. @typedef {{ standard: string, portion?: string }} HeldProvision */
+/** A passage a use cites, as read: its capture, its extent and its words (null where they cannot be read), or
+ *  `withheld` where the viewer may not see its capture (R40). @typedef {{ capture_sha: string, extent: JsonValue, words: string | null } | { withheld: true }} CitedPassage */
+/** R44: one standard an assessment found unmet, with the passage stating it. @typedef {{ provision: HeldProvision, extent: CitedPassage | null }} UnmetItem */
+/** R43: a use's outcome, its value and the passage stating it. @typedef {{ value: string | null, extent: CitedPassage | null }} UseOutcome */
+/** R45: who withdrew a use, when and why. @typedef {{ by: string | null, at: string | null, reason: string | null }} UseWithdrawal */
+/** R45, R48: a use's facet as read: its kind, its provision (null with `provision_says` where none is recorded), and
+ *  `says`, its members' words; for an assessment its unmet items; for discretion and a waiver its stated reason (`"none"`
+ *  where none is stated) and outcome; for a waiver its scope, conditions and expiry. `question` is absent where the
+ *  viewer may not see the inquiry it names, null where none was given.
+ *  @typedef {{ kind: string, provision: HeldProvision | null, provision_says?: string, unmet?: UnmetItem[], stated_reason?: CitedPassage | null | "none", outcome?: UseOutcome, scope?: CitedPassage | null, conditions?: (CitedPassage | null)[], expiry?: JsonValue, says: string, withdrawn: UseWithdrawal | null, question?: string | null, by: string | null, at: string }} UseFacet */
 
 /** The facet of a use event for a viewer, or null for an event that is no use. `view` is the event as read (its `when`
  *  and participants), so the facet says only what that reader may see. */
-/** @param {Kernel} k @param {string} eventId @param {unknown} viewer @param {Record<string, unknown> | null | undefined} view */
+/** @param {Kernel} k @param {string} eventId @param {unknown} viewer @param {Record<string, unknown> | null | undefined} view @returns {UseFacet | null} */
 export function facetOf(k, eventId, viewer, view) {
-  const u = k.one(`SELECT * FROM event_uses WHERE event_id=?`, eventId);
+  const u = /** @type {UseRow | null} (R2: own event_uses table) */ (k.one(`SELECT * FROM event_uses WHERE event_id=?`, eventId));
   if (!u) return null;
   /** @param {unknown} b */
   const sees = (b) => k.sees(b, viewer);
-  /** @param {unknown} s */
+  /** @param {unknown} s @returns {CitedPassage | null} */
   const cite = (s) => {
     const c = typeof s === "string" ? json(s) : s;
     if (!isObj(c)) return null;
     if (!sees(c.bundle_id)) return { withheld: true };
     const text = c.content_id ? k.passageText(c.content_id) : null;
-    return { capture_sha: c.capture_sha, extent: json(c.extent), words: typeof text === "string" && text.trim() ? cut(text.trim()) : null };
+    return { capture_sha: /** @type {string} (R2: own column, a citation this module wrote) */ (c.capture_sha),
+             extent: /** @type {JsonValue} (R2: own column, content's canonical form read back) */ (json(c.extent)),
+             words: typeof text === "string" && text.trim() ? cut(text.trim()) : null };
   };
-  /** @param {{ withheld?: unknown, words?: unknown } | null} c */
-  const quoted = (c) => (c && c.withheld ? word("events.text.document_see") : c && c.words ? `“${String(c.words)}”` : word("events.text.cited_passage_words"));
+  /** @param {CitedPassage | null} c */
+  const quoted = (c) => (c && "withheld" in c ? word("events.text.document_see") : c && c.words ? `“${String(c.words)}”` : word("events.text.cited_passage_words"));
   const parts = (isObj(view) && Array.isArray(view.participants) ? view.participants : []).filter(isObj).filter((p) => !p.superseded);
   /** @param {string} role */
   const who = (role) => { const p = parts.find((x) => x.role === role); return p ? k.entityLabel(p.entity_id, viewer) : null; };
@@ -212,36 +228,38 @@ export function facetOf(k, eventId, viewer, view) {
   const w = isObj(view) && isObj(view.when) ? view.when : null;
   const date = w && w.value ? w.value : word("events.text.date_recorded");
   const by = decider || word("duties.why.decider_recorded");
+  /** @type {HeldProvision | null} */
   const provision = u.provision_standard ? { standard: u.provision_standard, ...(u.provision_portion ? { portion: u.provision_portion } : {}) } : null;
   const provWords = provision ? `${String(provision.standard)}${provision.portion ? ` ${String(provision.portion)}` : ""}` : word("events.text.provision_recorded");
-  /** @type {Record<string, unknown>} */
-  const facet = { kind: u.kind, provision, ...(provision ? {} : { provision_says: word("events.text.provision_recorded") }) };
+  const head = { kind: u.kind, provision, ...(provision ? {} : { provision_says: word("events.text.provision_recorded") }) };
+  /** @type {{ unmet?: UnmetItem[], stated_reason?: CitedPassage | null | "none", outcome?: UseOutcome, scope?: CitedPassage | null, conditions?: (CitedPassage | null)[], expiry?: JsonValue, says: string }} */
+  let body;
   if (u.kind === "assessment") {
-    const unmet = k.rows(`SELECT * FROM event_unmet WHERE event_id=? ORDER BY unmet_id`, eventId).map((r) => ({
+    /** @type {UnmetItem[]} */
+    const unmet = k.rows(`SELECT * FROM event_unmet WHERE event_id=? ORDER BY unmet_id`, eventId).map((row) => /** @type {UnmetRow} (R2: own event_unmet table) */ (row)).map((r) => ({
       provision: { standard: r.provision_standard, ...(r.provision_portion ? { portion: r.provision_portion } : {}) }, extent: cite(r.cite) }));
     const list = unmet.map((x) => `${x.provision.standard}${x.provision.portion ? ` ${x.provision.portion}` : ""}`);
-    Object.assign(facet, { unmet, says: word("events.says.assessment_against", { subject: subject || word("events.says.subject_recorded"), by, date,
-      standard: provWords, result: unmet.length ? word("events.text.found_unmet", { standards: list.join("; ") }) : word("events.says.standard_found_unmet") }) });
+    body = { unmet, says: word("events.says.assessment_against", { subject: subject || word("events.says.subject_recorded"), by, date,
+      standard: provWords, result: unmet.length ? word("events.text.found_unmet", { standards: list.join("; ") }) : word("events.says.standard_found_unmet") }) };
   } else {
     const reason = u.reason_stated ? cite(u.reason) : "none";
+    /** @type {UseOutcome} */
     const outcome = { value: u.outcome, extent: cite(u.outcome_cite) };
     const why = reason === "none" ? word("events.text.reason_stated") : word("events.text.reason_given", { reason: quoted(reason) });
-    Object.assign(facet, { stated_reason: reason, outcome });
-    if (u.kind === "discretion") facet.says = word("events.says.discretion_used", { by, date, why });
+    if (u.kind === "discretion") body = { stated_reason: reason, outcome, says: word("events.says.discretion_used", { by, date, why }) };
     else {
       const condJson = json(u.conditions);
-      const scope = cite(u.scope), conditions = (Array.isArray(condJson) ? condJson : []).map(cite), expiry = json(u.expiry);
-      Object.assign(facet, { scope, conditions, expiry });
-      facet.says = word("events.says.waiver_waived", { outcome: OUTCOME_WORDS[String(u.outcome)] || OUTCOME_WORDS.other, by, date, why, scope: quoted(scope),
-        conditions: conditions.length ? word("events.text.conditions_listed", { conditions: conditions.map(quoted).join("; ") }) : word("events.text.conditions_stated"),
-        expiry: isObj(expiry) ? word("events.text.expires_on", { date: String(expiry.value) }) : word("events.text.expiry_stated") });
+      const scope = cite(u.scope), conditions = (Array.isArray(condJson) ? condJson : []).map(cite);
+      const expiry = /** @type {JsonValue} (R2: own event_uses column) */ (json(u.expiry));
+      body = { stated_reason: reason, outcome, scope, conditions, expiry,
+        says: word("events.says.waiver_waived", { outcome: OUTCOME_WORDS[String(u.outcome)] || OUTCOME_WORDS.other, by, date, why, scope: quoted(scope),
+          conditions: conditions.length ? word("events.text.conditions_listed", { conditions: conditions.map(quoted).join("; ") }) : word("events.text.conditions_stated"),
+          expiry: isObj(expiry) ? word("events.text.expires_on", { date: String(expiry.value) }) : word("events.text.expiry_stated") }) };
     }
   }
-  facet.withdrawn = u.withdrawn ? { by: u.withdrawn_actor, at: u.withdrawn_at, reason: u.withdrawn_why } : null;
-  if (u.question == null) facet.question = null;
-  else if (k.questionSeen(u.question, viewer)) facet.question = u.question;
-  facet.by = u.by_actor; facet.at = u.at;
-  return facet;
+  const question = u.question == null ? { question: null } : k.questionSeen(u.question, viewer) ? { question: u.question } : {};
+  return { ...head, ...body, withdrawn: u.withdrawn ? { by: u.withdrawn_actor, at: u.withdrawn_at, reason: u.withdrawn_why } : null,
+           ...question, by: u.by_actor, at: u.at };
 }
 
 /* ---- R46: the population of held uses ---- */

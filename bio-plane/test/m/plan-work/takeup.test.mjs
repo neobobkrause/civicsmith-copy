@@ -8,7 +8,7 @@ import { INTERNAL as DUTIES_INTERNAL } from "../../../src/duties/index.mjs";
 import { escalationRead } from "../escalation/fixtures.mjs";
 import { transitionsUnknownDuty } from "../duties/fixtures.mjs";
 /** @import { PlanWork, DutiesArgs, TakeUpArgs, Fields } from "../../../src/plan-work/index.mjs" */
-/** @import { Started } from "./fixture.mjs" */
+/** @import { Started, PlanWorkWorld } from "./fixture.mjs" */
 
 /** A matter's promise-duties; a refusal fails the test (its duties were read). @param {PlanWork} pw @param {DutiesArgs} a */
 const dutiesOf = (pw, a) => { const r = pw.matterPromiseDuties(a); if (!("all_met" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
@@ -26,13 +26,21 @@ const whyOf = (r) => {
 const unknownDuty = transitionsUnknownDuty().read;
 
 function setup() {
-  const w = world();
+  const refused = escalationRead().unknownAnswer;
+  /* plan-work's own escalation stand-in, handed through the fixture's `deps`: `escalationsFor` is the world's own (read
+     once the world is built), `escalationRead` the one escalation proposing stage 4, else escalation's real refusal */
+  /** @type {PlanWorkWorld | null} */
+  let built = null;
+  const escalation = {
+    escalationsFor: (/** @type {{determination: string, viewer?: string | null}} */ a) =>
+      (built ? built.stand.escalation.escalationsFor(a) : assert.fail("escalations asked before the world was built")),
+    escalationRead: (/** @type {{id: string, viewer?: string | null}} */ { id, viewer }) => (viewer === V("dave") || id !== "ESC-2026-0001-e" ? refused
+      : { ok: true, id, stage: 3, history: [], proposed: [{ from: 3, to: 4, ids: [], instant: "2026-10-20T00:00:00Z" }] }),
+  };
+  const w = built = world({ deps: { escalation } });
   const s = w.started({ subjects: [w.S1], dates: [{ date: "2026-11-01", basis: "statute" }] });
   w.ap.scenarioSet({ plan: w.PL, scenario: 1, name: "Main",
     phases: [{ id: "ask", name: "Ask", options: [s.option], starts: "plan_start", checkpoint: { after_days: 10 } }], ...by("bob") });
-  const refused = escalationRead().unknownAnswer;
-  w.stand.escalation.escalationRead = ({ id, viewer }) => (viewer === V("dave") || id !== "ESC-2026-0001-e" ? refused
-    : { ok: true, id, stage: 3, history: [], proposed: [{ from: 3, to: 4, ids: [], instant: "2026-10-20T00:00:00Z" }] });
   /* on the project: an action started from a plan carries no project, so a hold on it is seen by every member (J2 (a)) */
   const h = w.holds.actionHold({ project: w.P, hold: "in_place", reason: "a letter from their lawyer", author: V("bob"), viewer: V("bob") });
   assert.equal(h.ok, true, JSON.stringify(h));

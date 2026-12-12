@@ -8,6 +8,8 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha, NOW, V } from "./helpers.mjs";
 import { manifestFor, caseFileFixture, digest, editionInput } from "./casefile-fixture.mjs";
+import { caseFileReasonCalls } from "./casefile-words.mjs";
+import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { ListedFile, FixtureManifest } from "./casefile-fixture.mjs" */
 
@@ -465,4 +467,16 @@ test("R13 R14 the complete edition renders from the case file's other files only
   const v2 = manifestFor(v2Files(manifest), { format: CG.CASE_FILE_FORMAT_V2 });
   for (const f of v2.files) if (!more.has(f.path)) more.set(f.path, f.kind === "criteria" ? "[]" : "bytes");
   assert.equal(CG.completeEditionOf(editionInput(v2, more)), base);
+});
+
+test("R13: the manifest check's reasons as casefile.mjs spells them — each case-grammar.casefile call in source order, with its sentence, and a departure's detail is that sentence as localize words it", () => {
+  const calls = caseFileReasonCalls();
+  assert.ok(calls.length >= 40, `${calls.length} reasons`);
+  assert.ok(calls.every((c) => c.id.startsWith("case-grammar.casefile.") && c.en.length > 0));
+  assert.deepEqual(calls.map((c) => c.line), [...calls.map((c) => c.line)].sort((a, b) => a - b), "in source order");
+  const keys = calls.find((c) => c.id === "case-grammar.casefile.keys");
+  assert.ok(keys, "the reason for a manifest naming no key");
+  const departure = CG.caseFileManifestCheck({}).find((d) => d.at === "keys");
+  assert.ok(departure, "a manifest naming no key departs at keys");
+  assert.equal(departure.detail, localize(keys.id, keys.en));
 });

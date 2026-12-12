@@ -75,6 +75,7 @@ import { CONFIDENCE, CONTRACT, entity, diffEntities, alsoSatisfies } from "../do
 import { flatCount, firstLines, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { DirectoryFacts, DirectoryReadingOwn, DirectoryEntriesCut, DirectoryReading, DirectoryConfirmed, DirectoryAssessment } from "./index.mjs" */
 /** @import { Doctype, Entity } from "./index.mjs" */
 /** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
@@ -84,39 +85,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * a recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
  * @typedef {TypeDetection} DirectoryDetection
  */
-/**
- * The facts of one directory entry (the entity keyed by its address).
- * @typedef {Object} DirectoryFacts
- * @property {string} address the address, case-folded
- * @property {boolean} organisation whether it is at the document's commonest domain
- * @property {string} line the line it stands on, white space collapsed (cut to `LINE_MAX` around the address when longer)
- * @property {string | null} phone the distinct phone numbers on that line, comma-joined
- * @property {true} [line_cut]
- * @property {number} [line_length] the line's full length, when it was cut
- */
-/**
- * What the directory's `parse` reads: one entity per distinct address, the organisation's domain, and the document's
- * facts; with `DirectoryEntriesCut`'s members when the bound on addresses was reached.
- * @typedef {Object} DirectoryReadingOwn
- * @property {Entity[]} entities
- * @property {string | null} domain
- * @property {number} entries how many distinct addresses are at `domain`
- * @property {string | null} title
- * @property {string | null} title_why
- * @property {string[]} also_satisfies
- * @property {string | null} at
- */
-/**
- * What a directory's reading says when the bound on addresses (`ENTRIES_MAX`) was reached: that it was, the bound, how far
- * the text was read, its length, and why; nothing when it was not.
- * @typedef {Object} DirectoryEntriesCut
- * @property {true} [entries_cut]
- * @property {number} [entries_limit]
- * @property {number} [read_to]
- * @property {number} [chars]
- * @property {string} [entries_why]
- */
-/** @typedef {DirectoryReadingOwn & DirectoryEntriesCut} DirectoryReading */
 /**
  * One distinct address `sdAddresses` read: the address and its domain, case-folded, and its raw offset.
  * @typedef {Object} DirectoryAddress
@@ -140,21 +108,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {number} atDomain
  * @property {number} read how far the text was read
  * @property {boolean} cut
- */
-/**
- * The entries verified unchanged between two readings (R16).
- * @typedef {Object} DirectoryConfirmed
- * @property {number} entries
- * @property {number} intact
- */
-/**
- * What the directory's `assess` answers.
- * @typedef {Object} DirectoryAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {DirectoryConfirmed | null} confirmed
- * @property {string} why
  */
 
 /* The smallest number of distinct addresses at one domain that makes contact points the

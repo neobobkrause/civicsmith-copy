@@ -338,7 +338,7 @@ export function world({ provider = true, now = null, publicReads = true } = {}) 
       const text = caseDocText({ caseId: id, edition, project, statement, author, writer, acks, link, outcomes, withAckRuns });
       const stored = publication.storeCaseDocument({ caseId: id, edition, text, author, at: NOW, draft });
       if (!stored.ok) throw new Error(`fixture prepare refused: ${JSON.stringify(stored).slice(0, 300)}`);
-      return { caseId: id, edition, writer, acks, doc_sha: stored.doc_sha };
+      return { caseId: id, edition, writer, acks, doc_sha: stored.doc_sha ?? null };
     },
     /** The edition signed, as ratification's commit leaves it (publication R40): the document's signature and instant,
      *  the case's `cases` row (written at its first ratification) and its `published_cases` row.

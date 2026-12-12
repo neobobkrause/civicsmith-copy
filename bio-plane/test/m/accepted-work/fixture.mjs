@@ -126,7 +126,7 @@ export function world({ register = true } = {}) {
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   promotion.registerFact("citedBy", "connections", () => []);
   promotion.registerFact("caseMember", "publication", () => false);
-  const aw = acceptedWorkOf(host, { record, promotion });
+  const aw = acceptedWorkOf(host, { record, promotion, membership });   // membership is handed as users hand it, and not read
   const source = importer();
   if (register) {
     const r = aw.registerAcceptedWork("case-import", source.fns);

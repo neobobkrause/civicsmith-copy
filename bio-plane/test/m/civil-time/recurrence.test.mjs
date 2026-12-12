@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { expandRecurrence, fiscalPeriod, reasonText } from "../../../src/civil-time/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { firstView, testView, day, minute, zoneOf, need, refusal, open, coded, answered } from "./helpers.mjs";
-/** @import { Expansion, FiscalPeriod } from "../../../src/civil-time/recurrence.mjs" */
+/** @import { Expansion, FiscalPeriod } from "../../../src/civil-time/kinds.mjs" */
 /** @import { When, Conflict, Reason } from "../../../src/civil-time/kinds.mjs" */
 
 const LA = zoneOf(firstView()), HFX = zoneOf(testView());

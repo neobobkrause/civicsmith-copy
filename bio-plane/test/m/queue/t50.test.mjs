@@ -197,11 +197,11 @@ test("R55: the door passes `muted` on to the store and answers the list as it is
   const asked = [];
   /** @type {MutedList} */
   const list = { ok: true, muted: [{ kind: "render-deferred", case: { id: "INQ-1", title: null }, at: null }], count: 1 };
-  /** @type {DoorStamps<Reply>} */
+  /** @type {DoorStamps<Reply, string>} */
   const helpers = { json: (body, status) => ({ body, status }), doAnswer: async () => ({ answered: true, result: list }),
     storeRefusal: (o) => ({ refusal: o }), storeSilent: (op) => ({ silent: op }), gate: { needs: () => null, mode: () => "session" },
     storeName: "bio", cls: "member", member: "alice", viewer: "member:alice" };
-  /** @type {DoorStore} */
+  /** @type {DoorStore<string>} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return "queue"; } };
   const out = await queueFeedOp(new URL("http://plane/?op=queue&muted=true&sort=kind"), store, helpers);
   if (!("status" in out)) assert.fail(`not what json writes: ${JSON.stringify(out)}`);

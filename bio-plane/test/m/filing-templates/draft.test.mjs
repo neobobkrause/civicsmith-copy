@@ -69,12 +69,12 @@ test("R1 the template's own refusals, in order, each with a negative control: ki
 
 test("R1 a name held by a retired template is free again in its scope; a general template is offered under every profile and its tier is the active view's", () => {
   const w = seeded({ profiles: [TEST, HARBOUR], jur: twoProfiles });
-  const t = make(w, { name: "Again" });
+  const t = okOf(make(w, { name: "Again" }));
   assert.equal(w.ft.templateRetire({ template: t.template, reason: "superseded by practice", by: A, viewer: A }).ok, true);
   assert.equal(make(w, { name: "Again" }).ok, true);
   /* records_request is Tier 2 in the test profile and Tier 1 in the harbour profile: the strictest, 2, needs a
      professional review (R10), which `REVIEWS_INSUFFICIENT` names as `needs` */
-  const g = make(w, { name: "Gen", profiles: "general" });
+  const g = okOf(make(w, { name: "Gen", profiles: "general" }));
   w.ft.templateSubmit({ version: g.version, reviewers: ["bob"], author: A, viewer: A });
   w.ft.templateReview({ version: g.version, outcome: "no_concerns", scope: "all", author: V("bob"), viewer: V("bob") });
   const r = refusalOf(w.ft.templateApprove({ version: g.version, by: V("bob"), viewer: V("bob") }));
@@ -163,8 +163,8 @@ test("R3 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEM
     refused(make(w, { name: `f${JSON.stringify(from).length}`, from }), "TEMPLATE_FROM_REFUSED");
   /* a version the author may not see: dave's project's template */
   w.join(w.Q, "dave", "joined", true);
-  const q = w.ft.templateDraft({ project: w.Q, kind: "records_request", use: "file", profiles: [TEST], name: "Q's", text: TEXT,
-                                 author: V("dave"), viewer: V("dave") });
+  const q = okOf(w.ft.templateDraft({ project: w.Q, kind: "records_request", use: "file", profiles: [TEST], name: "Q's", text: TEXT,
+                                 author: V("dave"), viewer: V("dave") }));
   refused(make(w, { name: "hidden", from: q.version }), "TEMPLATE_FROM_REFUSED");
   /* a filing source through the op is refused */
   refused(make(w, { name: "viaop", from: { filing: "FIL-2026-0001", sha: sha(TEXT) }, via: "op" }), "TEMPLATE_FROM_REFUSED");
@@ -213,7 +213,7 @@ test("R21 TEMPLATE_STATES, TEMPLATE_USES and REVIEW_OUTCOMES are exported frozen
   /* every state a version reaches is one of them */
   const w = seeded();
   const a = approved(w);
-  const two = w.ft.templateDraft({ template: a.template, text: "v2 {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "v2 {{group}}", author: A, viewer: A }));
   w.ft.templateSubmit({ version: two.version, reviewers: ["bob"], author: A, viewer: A });
   const seen = new Set(listedOf(w.ft.templatesFor({ state: "in_review", viewer: A })).templates.flatMap((t) => { assert.ok(t.versions); return t.versions.map((v) => v.state); }));
   for (const s of seen) assert.ok(ft.TEMPLATE_STATES.includes(s));

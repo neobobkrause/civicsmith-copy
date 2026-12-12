@@ -5,6 +5,8 @@ import { BASIS_GRADES, idPattern, canonicalJson, sha256HexSync } from '../record
 import { word, localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
+/** @import { JsonValue } from '../record-grammar/bundle.mjs' */
+/** @import { Validity } from '../civil-time/values.mjs' */
 /**
  * A connection's grade: its assertion's letter and its two ends' letters, from `record-grammar`'s `BASIS_GRADES` (R1).
  * @typedef {Object} Grade
@@ -15,7 +17,7 @@ import { membersOf, entriesOf, textOf } from './decode.mjs';
  * What a derived connection carries: how it was derived, from what, and as of when (R1, R11).
  * @typedef {Object} Derived
  * @property {string} method
- * @property {readonly unknown[]} inputs
+ * @property {readonly JsonValue[]} inputs what it was derived from, as the owner names them
  * @property {string} as_of
  */
 /**
@@ -28,7 +30,7 @@ import { membersOf, entriesOf, textOf } from './decode.mjs';
  * @property {string} to
  * @property {string} kind
  * @property {string} owner
- * @property {unknown} valid
+ * @property {Validity} valid
  * @property {{source: string}[]} evidence
  * @property {Grade | null} grade null for a hunch
  * @property {Derived | null} derived null for every class but derived
@@ -59,8 +61,21 @@ export const CLASSES = Object.freeze(['evidentiary', 'derived', 'declared', 'hun
 export const DECLARED_LABEL = localize('connection-grammar.shape.label_declared', 'declared, not evidenced');
 /** The label a hunch connection carries (R1). */
 export const HUNCH_LABEL = 'hunch';
-/** The lowest grade, which a declared assertion carries and a declared hop gives a chain (R1, R12). */
-export const LOWEST_GRADE = BASIS_GRADES[BASIS_GRADES.length - 1];
+/**
+ * The last of a list of grades, weakest last; `BASIS_GRADES` always holds one, so the answer is a letter.
+ * @param {readonly string[]} grades
+ * @returns {string}
+ */
+function lowestOf(grades) {
+  const lowest = grades[grades.length - 1];
+  if (lowest === undefined) throw new TypeError('BASIS_GRADES holds no grade');
+  return lowest;
+}
+/**
+ * The lowest grade, which a declared assertion carries and a declared hop gives a chain (R1, R12).
+ * @type {string}
+ */
+export const LOWEST_GRADE = lowestOf(BASIS_GRADES);
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** @type {string[]} */

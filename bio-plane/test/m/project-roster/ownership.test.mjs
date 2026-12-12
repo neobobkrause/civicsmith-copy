@@ -281,7 +281,7 @@ test("R5 (D54) the rescue is reachable at an administrator's EXISTENCE of a hidd
   const OTHERS = /"(cal|dee|eve)"|title of|Project PROJ-P/;   // participants not named, nor anything of its contents
   for (const [by, v] of ADMINS) {
     assert.equal(w.m.sight("PROJ-P", v), Membership.SIGHT_EXISTENCE, v);
-    assert.equal(w.m.existenceAct("PROJ-P", v).reason, "PROJECT_SEEN_NOT_A_PARTICIPANT", `${v}: at EXISTENCE`);
+    assert.equal(w.m.existenceAct("PROJ-P", v)?.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT", `${v}: at EXISTENCE`);
     const busy = resc(by, v);
     assert.deepEqual([busy.reason, ("active" in busy ? busy.active : undefined)], ["OWNERS_ARE_ACTIVE", ["ann"]], v);
     assert.doesNotMatch(JSON.stringify(busy), OTHERS, v);

@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { seeded, ANN } from "./fixture.mjs";
 import { moneyOps } from "../../../src/money/index.mjs";
 import { SHARED_ACT_CHECKS } from "../../../src/record-grammar/index.mjs";
-/** @import { Money, SqlRow } from "../../../src/money/index.mjs" */
+/** @import { Money } from "../../../src/money/index.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Bound } from "./fixture.mjs" */
 
 /** @param {Record<string, string>} q */
 const url = (q) => new URL(`https://do.invalid/?${new URLSearchParams(q)}`);
 const ROW = SHARED_ACT_CHECKS.NO_BASIS;
-/** @param {{ one(q: string, ...a: Bound[]): SqlRow | null }} s */
+/** @param {{ one(q: string, ...a: Bound[]): Row | null }} s */
 const types = (s) => s.one(`SELECT count(*) AS n FROM money_fund_types`)?.n;
 
 /* Every site that answers NO_BASIS: `setFundType` with no basis, called directly and through its op arm. */

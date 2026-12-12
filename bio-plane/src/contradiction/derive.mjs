@@ -2,16 +2,10 @@
    candidate's row, its acts, and its inquiry's link as `inquiry` R48 answers it. Every read and every act asks these,
    so no surface and no act holds a second copy of the rule. */
 
-/** R24: a candidate's weight. @typedef {"lead" | "duty" | "plurality" | "not_shown"} Weight */
-/** R26: a candidate's state. @typedef {"open" | "dismissed" | "explained_not_shown" | "taken_up" | "resolved"} State */
+/* R24's weight, R26's state, R36's resolution and R48's link are stated in the module's interface file. */
+/** @import { Weight, State, Resolution, ContradictionLink } from "./index.mjs" */
 /** R24: a weight, and why a candidate is withheld (null except for a withheld K5 or K6 candidate).
  *  @typedef {{weight: Weight, why: string | null}} Weighed */
-/** The resolution a contradiction inquiry's document records, as `inquiry` R46 states its logical shape
- *  (`{kind, coordinates?, qualifiers?: {a?, b?}, wrong_side?, reason?, canon?}`) and R48's link carries it.
- *  @typedef {{kind?: string, coordinates?: string[], qualifiers?: {a?: string, b?: string}, wrong_side?: string,
- *    reason?: string, canon?: string}} Resolution */
-/** `inquiry` R48's `contradictionLink`: the candidate a contradiction inquiry names and its resolution (null unless
- *  concluded); null for a plain inquiry. @typedef {{candidate?: string | null, resolution?: Resolution | null} | null} ContradictionLink */
 /** What R26 reads of an act: its name, its choice, who and when, and the evidence it cites.
  *  @typedef {{act: string, choice: string | null, author: string, at: string, evidence: {length: number} | null}} ActLike */
 /** R26: what a candidate is from its acts and its inquiry's link: `kind` the resolution's kind when resolved, `act`

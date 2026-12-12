@@ -205,16 +205,17 @@ export const VIEWER_STAMPED_OPS = Object.freeze([...VIEWER_OPS]);
 
 /* R11 (D-526): what a promotion is, derived once from the bytes the caller sent: the document's own `object_type` through
    record-grammar's `normalizeType`, the envelope's only where the document states none, as `promote` derives it. */
-/** The promotion's type: the document's `object_type`, else the envelope's, normalised; an envelope's `object_type` that is
- *  no legacy spelling is answered as given, whatever it is.
+/** The promotion's type: the document's `object_type`, else the envelope's, normalised; none where neither states a text
+ *  (an envelope's `object_type` that is no text names no type).
  *  @param {Members} b the promotion's body
- *  @returns {unknown} */
+ *  @returns {string | undefined} */
 export function promotedTypeOf(b) {
   const md = isList(b.files) ? b.files.find((f) => !!f && hasMembers(f) && f.path === "bundle.md") : null;
   const fm = hasMembers(md) && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
   const said = fm && typeof fm === "object" ? fm.object_type : undefined;
   if (typeof said === "string" && said.trim() !== "") return normalizeType(said);
-  return isMembers(b.meta) ? normalizeType(b.meta.object_type) : undefined;
+  const enveloped = isMembers(b.meta) ? b.meta.object_type : undefined;
+  return typeof enveloped === "string" ? normalizeType(enveloped) : undefined;
 }
 
 /** @param {unknown} b @returns {b is Members} */
@@ -259,7 +260,7 @@ function make({ op, url, method = "GET", body, caller, source = null, country = 
   const C = cls ? `${MACHINE_CLASS_PREFIX}${cls}` : null;
   /* admission's viewer asked without its credential (`carry: false`) is the stamp alone, a string, or a session's none; the object
      admission's stated answer also names is its `carry: true` answer, never handed here */
-  const asked = isAi ? callerViewer(c, { carry: false }) : null;
+  const asked = cls === "ai" && aiCred ? callerViewer({ viaSession, cls, viewer: sessViewer ?? null, aiCred }, { carry: false }) : null;
   /** @type {string | null} */
   const aiViewer = typeof asked === "string" ? asked : null;
   /* the expressions, by letter (the requirements' terms) */

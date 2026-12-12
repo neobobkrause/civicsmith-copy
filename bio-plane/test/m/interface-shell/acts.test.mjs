@@ -341,6 +341,24 @@ test("R21 (K3002) parts in view.parts, view.origin, a refusal word filled from t
   }
 });
 
+test("R21 (K3002) a part that states its own parameters is a screen's part: the page carries it by its text and the screen calls it there with its own values; control: the shell never calls a part", async () => {
+  /** @param {string} kind @param {boolean} lower @returns {string} */
+  const kindWord = (kind, lower) => (lower ? kind.toLowerCase() : kind);
+  /** @satisfies {Screen} */
+  const s = { id: "home", reads: () => ({}), acts: [], parts: { kindWord },
+    /** @param {any} cs @param {any} view */
+    render: (cs, view) => `<p id="part">${cs.esc(view.parts.kindWord("Notice", true))}</p>` };
+  const p = await boot({ screens: [s], path: "/app/home" });
+  assert.equal(p.doc.getElementById("part")?.textContent, "notice");
+  /* control: a part that throws when called is carried and never called by the shell */
+  /** @param {string} why @returns {never} */
+  const never = (why) => { throw new Error("the shell called a part: " + why); };
+  /** @satisfies {Screen} */
+  const t = { id: "home", reads: () => ({}), acts: [], parts: { never }, render: () => '<p id="drawn">x</p>' };
+  const q = await boot({ screens: [t], path: "/app/home" });
+  assert.ok(q.doc.getElementById("drawn"));
+});
+
 test("R21 (K3009) an act's done that answers a promise is awaited before the reads named in rereads; and after an act succeeds every password field its screen drew is cleared, surviving no redraw (controls: a refused act keeps it; a plain field is kept)", async () => {
   /** @satisfies {Screen} */
   const s = { id: "account", reads: () => ({ r: { op: "memberlanguage" } }),

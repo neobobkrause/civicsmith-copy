@@ -173,12 +173,15 @@ test("R56 R54 (ratify-authority) delivery needs a joined position, the signature
   /** @type {{project: string, act: string, subject: string, deliveredBy?: unknown, signer?: SqlBinding, extra?: ExtraFields}} */
   const base = { project: "P", act: "ratifying a finding", subject: "the finding F-1" };
   const jo = w.m.caseAuthority({ ...base, deliveredBy: V("jo"), signer: "iris" });
+  assert.ok(jo, "a refusal");
   assert.deepEqual([jo.code, jo.check, jo.translation, jo.act],
     ["PROJECT_ACT_NOT_A_PARTICIPANT", "C-56.1", PROJECT_AUTHORITY_CHECKS.PROJECT_ACT_NOT_A_PARTICIPANT.translation,
      "ratifying a finding"], "an invited, not joined, deliverer is refused");
   const outsideAdmin = w.m.caseAuthority({ ...base, deliveredBy: V("second"), signer: "iris" });
+  assert.ok(outsideAdmin, "a refusal");
   assert.equal(outsideAdmin.check, "C-56.1", "an administrator with no role in the project may not carry it in");
   const nonOwner = w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "kit", extra: { finding: "F-1" } });
+  assert.ok(nonOwner, "a refusal");
   assert.deepEqual([nonOwner.code, nonOwner.check, nonOwner.translation, ("signer" in nonOwner ? nonOwner.signer : undefined), ("finding" in nonOwner ? nonOwner.finding : undefined)],
     ["CASE_SIGNER_NOT_AN_OWNER", "C-57.1", CASE_AUTHORITY_CHECKS.CASE_SIGNER_NOT_AN_OWNER.translation, "kit", "F-1"]);
   assert.equal(w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "iris" }), null, "joined deliverer, owner signer");

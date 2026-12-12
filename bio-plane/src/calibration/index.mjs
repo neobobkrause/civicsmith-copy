@@ -42,10 +42,11 @@ export { CALIBRATION_SCHEMA, CALIBRATION_TABLES } from "./schema.mjs";
 /* ===== The kinds this module states (coding standard S4) ===== */
 
 /**
- * A Durable Object's storage as this module reads it: record-core's, holding the SQL handle.
- * @typedef {RecordStorage & {sql: SqlHandle}} CalibrationStorage
+ * A Durable Object's storage as this module reads it: record-core's, holding the SQL handle. Both are only read here,
+ * so `sql` and the handle's members are `readonly`: a caller hands its own storage without an R6 invariance place.
+ * @typedef {RecordStorage & {readonly sql: Readonly<SqlHandle>}} CalibrationStorage
  */
-/** What `calibrationOf` is handed: a Durable Object's state, or its storage itself. @typedef {{storage: CalibrationStorage} | CalibrationStorage} CalibrationContext */
+/** What `calibrationOf` is handed: a Durable Object's state, or its storage itself. @typedef {{readonly storage: CalibrationStorage} | CalibrationStorage} CalibrationContext */
 /**
  * What a caller may hand `calibrationOf` on its first call (the header's `deps`).
  * @typedef {Object} CalibrationDeps
@@ -181,8 +182,9 @@ export const subjectProbeState = (lastProbeMs) => lastProbeMs == null
   ? localize("calibration.index.nothing_has_ever_probed", "Nothing has ever probed it, so a probe is due immediately")
   : localize("calibration.index.next_probe_at_cadence", "The next probe is due at its own cadence");
 
-class Calibration {
-  /** @type {SqlHandle} */ #sql;
+/** K61: the one calibration instance of a storage, as `calibrationOf` hands it back. */
+export class Calibration {
+  /** @type {Readonly<SqlHandle>} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {readonly unknown[]} */ #order;
   /** @type {() => number} */ #now;
@@ -190,7 +192,7 @@ class Calibration {
   /** @type {Held[]} */ #subjectListeners = []; // R18: the same shape
   /** @type {Held[]} */ #signalListeners = [];  // R19: the same shape
 
-  /** @param {{sql: SqlHandle, record: RecordCore, order?: unknown, now?: (() => number) | null | undefined}} parts */
+  /** @param {{sql: Readonly<SqlHandle>, record: RecordCore, order?: unknown, now?: (() => number) | null | undefined}} parts */
   constructor({ sql, record, order, now }) {
     this.#sql = sql;
     this.#record = record;

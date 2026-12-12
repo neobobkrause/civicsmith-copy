@@ -9,6 +9,7 @@ import * as G from "../../../src/op-grades/index.mjs";
 import { caseImportOps } from "../../../src/case-import/index.mjs";
 import { wizardScriptsOps } from "../../../src/wizard-scripts/index.mjs";
 import * as ci from "../case-import/fixture.mjs";
+import * as wzFix from "../wizard-scripts/fixture.mjs";
 /** @import { DecoratedAct } from "../../../src/affordances.mjs" */
 
 const { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, VOCABULARIES, decorate, unaccounted } = A;
@@ -107,7 +108,7 @@ test("R36 R11 R17: every decorated act, capture act and set act op=affordances c
 /* ============================================================ wizard-scripts' ops (op-grades R11) */
 /* The ops are wizard-scripts' own op map's; a write is one op-grades ranks (a rung or a stated absence), a read the rest
    (op-grades R11: DEC-158 (4)'s `baseupdates`, R17's `startfrom` among them), so an op the map gains is seen. */
-const WIZARD_OPS = Object.keys(wizardScriptsOps({}, new URL("http://x/"), {}));
+const WIZARD_OPS = Object.keys(wizardScriptsOps(wzFix.world().wz, new URL("http://x/"), {}));
 const WIZARD_WRITES = WIZARD_OPS.filter((op) => Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
 const WIZARD_READS = WIZARD_OPS.filter((op) => !WIZARD_WRITES.includes(op));
 

@@ -94,15 +94,11 @@
  * the reading that must NOT report as PRESENT.
  * ========================================================================= */
 
-import { AI_RUN_CHECKS as OBSERVATION_LOG_AI_RUN_CHECKS } from "../observation-log/checks.mjs";
-import { AI_RUNS_CHECKS } from "./checks.mjs";
+import { AI_RUN_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/* R11: one map — observation-log's C-22 rows (C-22.1–.4, .6, .9, .10, .17, read from that module since its T18 job holds
-   them, no longer from the catalogue) and every row of this module's own table (`./checks.mjs`), the run's C-22 rows and
-   the rows of ai-runs' acts. `translationOf` below reads a received code's translation from it. */
-const RUN_CHECK_ROWS = { ...OBSERVATION_LOG_AI_RUN_CHECKS, ...AI_RUNS_CHECKS };
-const AI_RUN_CHECKS = Object.freeze(RUN_CHECK_ROWS);
+/* R11: the one map, observation-log's C-22 rows and every row of this module's own table, is built in `./checks.mjs`.
+   `translationOf` below reads a received code's translation from it. */
 
 /** A code of the one map: a row's key.
  *  @typedef {keyof typeof AI_RUN_CHECKS} CheckCode */
@@ -1188,8 +1184,6 @@ export function translationOf(code) {
   const row = CHECK_ROWS.get(key);
   return row === undefined ? null : row.translation;
 }
-
-export { AI_RUN_CHECKS };
 
 /* R8: the skill version's grammar is in the vocabulary block too; held in `./skill-version.mjs` (K82 (4)). */
 export { checkSkillVersion, parseSkillVersion } from "./skill-version.mjs";

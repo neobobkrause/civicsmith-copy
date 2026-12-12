@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hasWord, word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
-/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @import { DeclaredRow } from "../../../src/op-grades/index.mjs" */
 /** @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 
 let n = 0;

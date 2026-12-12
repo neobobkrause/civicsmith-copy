@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, obj, list, importer, REF, REF2, ALICE, NOW } from "./fixture.mjs";
-import { ACCEPTED_WORK_ABSENT } from "../../../src/accepted-work/index.mjs";
+import { ACCEPTED_WORK_ABSENT, isAcceptedWorkAbsent, isAcceptedWorkUnreadable } from "../../../src/accepted-work/index.mjs";
 
 /** The four reads, by name. @typedef {"acceptedFinding" | "openFlagsOn" | "acceptanceWithdrawals" | "publisherMoves"} ReadName */
 /** @type {ReadName[]} */
@@ -110,4 +110,29 @@ test("R2 a read handed arguments that cannot be read answers, never throws: abse
     assert.equal(obj(bare.aw[name](hostile)).absent, true, name);
   }
   assert.equal(w.source.calls.length, 4 * 4, "only readable arguments reached the registered functions");
+});
+
+test("R2 a reader tells the absent and the unreadable answers from the registered function's own by the module's two checks: each holds of its own answer from every read, and of no other", () => {
+  const bare = world({ register: false });
+  const w = world();
+  w.source.publish(REF, 1); w.source.accept(REF, 1);
+  const broken = world();
+  broken.source.throws = "the import table is locked";
+  for (const [name, args] of READS) {
+    const absent = bare.aw[name](args), unread = broken.aw[name](args), given = w.aw[name](args);
+    assert.equal(isAcceptedWorkAbsent(absent), true, `${name} absent`);
+    assert.equal(isAcceptedWorkUnreadable(absent), false, `${name} absent is not unreadable`);
+    assert.equal(isAcceptedWorkUnreadable(unread), true, `${name} unreadable`);
+    assert.equal(isAcceptedWorkAbsent(unread), false, `${name} unreadable is not absent`);
+    assert.equal(isAcceptedWorkAbsent(given), false, `${name} the registered answer is not absent`);
+    assert.equal(isAcceptedWorkUnreadable(given), false, `${name} the registered answer is not unreadable`);
+  }
+  /* bounds: a value that only looks like one, or no object at all, is neither */
+  for (const v of [null, undefined, 0, "accepted_work_absent", [], {}, { absent: true }, { absent: "true", reason: ACCEPTED_WORK_ABSENT, detail: "" },
+                   { unreadable: true, reason: ACCEPTED_WORK_ABSENT, detail: "" }, { absent: true, reason: ACCEPTED_WORK_ABSENT }]) {
+    assert.equal(isAcceptedWorkAbsent(v), false, JSON.stringify(v) ?? String(v));
+    assert.equal(isAcceptedWorkUnreadable(v), false, JSON.stringify(v) ?? String(v));
+  }
+  assert.equal(isAcceptedWorkAbsent({ absent: true, reason: ACCEPTED_WORK_ABSENT, detail: "" }), true);
+  assert.equal(isAcceptedWorkUnreadable({ unreadable: true, reason: "accepted_work_unreadable", detail: "" }), true);
 });

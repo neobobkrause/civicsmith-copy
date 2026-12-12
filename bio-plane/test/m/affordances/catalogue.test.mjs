@@ -9,11 +9,10 @@
 import "./register-owners.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import * as A from "../../../src/affordances.mjs";
 import * as G from "../../../src/op-grades/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readDecisionsText } from "../../../src/setup-words/build.mjs";
 /* The grammars the catalogue reads (T19): the record's (states, grades) and the action document's (kinds and the action
    vocabularies), each the module whose refusals run on it. */
 import { STATES, BASIS_GRADES, EARNED_CAPTURE_CEILING, UNREACHABLE_CAPTURE_GRADE } from "../../../src/record-grammar/index.mjs";
@@ -242,7 +241,7 @@ test("R5: inquirydivide carries DIVIDE_PROMPT, inquiryground GROUND_PROMPT, atte
    case-authoring's case document prints beside a self-attested capture (its R36). */
 import * as caseAuthoring from "../../../src/case-authoring/index.mjs";
 import * as sources from "../../../src/sources/index.mjs";
-const DECISIONS = () => readFileSync(fileURLToPath(new URL("../../../../docs/development/DECISIONS.md", import.meta.url)), "utf8");
+const DECISIONS = () => readDecisionsText();
 test("R28: SELF_ATTESTED_PROMPT is DEC-81 item 3's reader sentence, verbatim, and case-authoring's own string (R36)", () => {
   const dec = DECISIONS();
   const at = dec.indexOf("### DEC-81");
@@ -271,7 +270,7 @@ test("R29: CONSENT_PROMPT states that consent to publish is permanent for what i
 });
 
 test("R5: ATTEST_FENCE is DEC-39's wording verbatim, its two letters composed from the capture ceiling and the grade above it", () => {
-  const dec = readFileSync(fileURLToPath(new URL("../../../../docs/development/DECISIONS.md", import.meta.url)), "utf8");
+  const dec = readDecisionsText();
   const at = dec.indexOf("> **What co-attestation answers:**");
   assert.ok(at > 0, "DEC-39's wording is in DECISIONS.md");
   const lines = dec.slice(at).split("\n").map((l) => l.trimStart());
@@ -648,7 +647,7 @@ test("R4 R11 R25: CONSEQUENCE_STATEMENTS is published as VOCABULARIES.rung_conse
   assert.ok(Object.keys(C).length > 0, "the instrument has statements to publish");
   assert.equal(VOCABULARIES.rung_consequences, C, "the same object, never a copy");
   assert.equal(A.vocabulariesFor(["x"]).rung_consequences, C);
-  assert.equal(A.affordancesAnswer({ kinds: null, gate: null }).vocabularies.rung_consequences, C);
+  assert.equal(must(A.affordancesAnswer({ kinds: null, gate: null }).vocabularies, "the no-target answer's vocabularies").rung_consequences, C);
   /* R11: the decorated shape is unchanged — no consequence key on any act */
   const KEYS = ["id", "label", "weight", "needs", "mode", "rung", "rung_absence", "prompt", "phone" /* R36 */];
   for (const a of [...ACTS, ...CAPTURE_ACTS, ...PER_ITEM_ACTS]) assert.deepEqual(Object.keys(A.decorate(a, null)), KEYS, a.id);
@@ -667,7 +666,7 @@ import { escalationOps } from "../../../src/escalation/index.mjs";
 import { monitoringOps } from "../../../src/monitoring/index.mjs";
 test("R12: T22's new ops — escalation's, capture's, the doorbell's and monitoring's op maps hold them, the four writes and capture's three reads named in NON_ACTS, escalationstatus and doorbellrefused named nowhere — and with the control plane's rows for them nothing is unaccounted", () => {
   const url = new URL("http://x/");
-  const esc = Object.keys(escalationOps(standIn({}), url, {})), cap = Object.keys(captureOps({}, url, {}, {})),
+  const esc = Object.keys(escalationOps(standIn({}), url, {})), cap = Object.keys(captureOps(standIn({}), url, {}, {})),
         mon = Object.keys(monitoringOps(standIn({}), url, {})), door = Object.keys(doorbellOps(standIn({}), url, {}));
   for (const op of ["declinetoescalate", "escalationstatus"]) assert.ok(esc.includes(op), op);
   for (const op of ["heldsetaside", "heldrestore", "heldcaptures", "gradenote"]) assert.ok(cap.includes(op), op);
@@ -703,7 +702,7 @@ const T23_PUBLIC = ["activitymethod", "noticespublic", "groupkeyspublic"];
 test("R1 R12 R24: T23's ops — case-inputs' and escalation's op maps hold theirs, each write decorates with a rung or a stated absence, none is an act — and with the control plane's rows for them nothing is unaccounted; an ungated read is not stale (K4279) and an op left out is seen", () => {
   const url = new URL("http://x/");
   const ca = Object.keys(caseInputsOps(standIn({}), url, {})), esc = Object.keys(escalationOps(standIn({}), url, {}));
-  for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(!Object.keys(caseAuthoringOps({}, url, {})).includes(op), op);
+  for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(!Object.keys(caseAuthoringOps(standIn({}), url, {})).includes(op), op);
   for (const op of ["whatchangedpropose", "whatchangeddrafts"]) assert.ok(ca.includes(op), op);
   assert.ok(esc.includes("escalationreasondraft"));
   /* R24: each write decorates with a rung or a stated absence, never both and never neither */
@@ -744,12 +743,18 @@ test("R1 R12 R19 R24: case-inputs' ops — its op map holds every op it declares
   for (const op of served) assert.deepEqual([memberAt(declared, op, "mutating"), memberAt(declared, op, "weight")], [false, "read"], `${op} is a read the door serves`);
   const unlisted = mapOps.filter((op) => !Object.hasOwn(declared, op));
   for (const op of unlisted) assert.ok([RUNGS, RUNG_ABSENT, NON_ACTS].some((t) => Object.hasOwn(t, op)), `${op}: a hand grade`);
-  const left = Object.keys(caseAuthoringOps({}, url, {}));
+  const left = Object.keys(caseAuthoringOps(standIn({}), url, {}));
   for (const op of mapOps) assert.ok(!left.includes(op), op);
   assert.equal(typeof caseInputs.caseInputsOf, "function", "the namespace answers its factory");
   assert.ok(Object.hasOwn(caseInputs.STATEMENT_ACK_CHECKS, "STATEMENT_ACK_NO_REASON"), "a row of case-inputs' checks");
   assert.ok(JUSTIFICATION_REFUSALS.includes("STATEMENT_ACK_NO_REASON"));
-  const mutates = (/** @type {string} */ op) => (Object.hasOwn(declared, op) ? memberAt(declared, op, "mutating") : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
+  /** whether the op writes: as its owner declares it, else by its hand grade @param {string} op @returns {boolean} */
+  const mutates = (op) => {
+    if (!Object.hasOwn(declared, op)) return Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op);
+    const m = memberAt(declared, op, "mutating");
+    if (typeof m !== "boolean") throw new TypeError(`${op}: its declaration says not whether it writes`);
+    return m;
+  };
   const WRITES = mapOps.filter(mutates), READS = mapOps.filter((op) => !mutates(op));
   assert.ok(WRITES.length > 0 && READS.length > 0, "the owner has writes and reads");
   for (const op of WRITES) {
@@ -904,7 +909,13 @@ test("R1 R4 R12 R19 R24: case-import's ops — its op map holds every op it decl
     assert.ok(JUSTIFICATION_REFUSALS.includes(c), c);
   }
   for (const c of Object.keys(CASE_IMPORT_CHECKS).filter((k) => !codes.includes(k))) assert.ok(!JUSTIFICATION_REFUSALS.includes(c), `${c} stays out`);
-  const mutates = (/** @type {string} */ op) => (Object.hasOwn(declared, op) ? memberAt(declared, op, "mutating") : Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op));
+  /** whether the op writes: as its owner declares it, else by its hand grade @param {string} op @returns {boolean} */
+  const mutates = (op) => {
+    if (!Object.hasOwn(declared, op)) return Object.hasOwn(RUNGS, op) || Object.hasOwn(RUNG_ABSENT, op);
+    const m = memberAt(declared, op, "mutating");
+    if (typeof m !== "boolean") throw new TypeError(`${op}: its declaration says not whether it writes`);
+    return m;
+  };
   const IMPORT_WRITES = mapOps.filter(mutates), IMPORT_READS = mapOps.filter((op) => !mutates(op));
   assert.ok(IMPORT_WRITES.length > 0 && IMPORT_READS.length > 0, "the owner has writes and reads");
   for (const op of IMPORT_WRITES) {
@@ -942,7 +953,9 @@ test("R64: each act's label is word(act.<id>.name) over the 57 ACTS and the 3 CA
   for (const a of PER_ITEM_ACTS) assert.equal(a.label, word(`act.${a.id}.name.selected`), a.id);
   for (const id of ["retire", "conclude", "reopen", "projectleave"]) assert.equal(must(ACTS.find((a) => a.id === id), id).label, word(`act.${id}.name`), id);
   /* the decorated act (R11) and the catalogue answer carry the same words */
-  const { catalog, capture_acts, set_acts } = A.affordancesAnswer({ kinds: null, gate: null });
+  const answer = A.affordancesAnswer({ kinds: null, gate: null });
+  const catalog = must(answer.catalog, "the answer's catalogue"), capture_acts = must(answer.capture_acts, "the answer's capture acts"),
+        set_acts = must(answer.set_acts, "the answer's set acts");
   for (const d of [...catalog, ...capture_acts]) assert.equal(d.label, word(`act.${d.id}.name`), d.id);
   for (const d of set_acts) assert.equal(d.label, word(`act.${d.id}.name.selected`), d.id);
   /* control: an act with no `act.<id>.name` word fails by its id, so the plane never publishes an act it cannot name */

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { openWorld, members, dayOf, html, text, main, btn, fill, press, idle, ok, refused, refusedIn, rawKeys, word, hasWord, says, saysIn, DOCUMENT_STUB } from "./page.mjs";
+import { WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { silent, pending } from "../interface-shell/harness.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 import { generate } from "../../pdfgen.mjs";
@@ -331,7 +332,6 @@ test("R14 an address not captured this visit is watched through the held documen
 });
 
 test("R14 NOT_MONITORED, NO_LOCATOR and MONITOR_SET_REFUSED are drawn by the shell's rule (R13): the code's refusal word where held, else the answer's own words", async () => {
-  const { WORD_ROWS } = await import("../../../src/setup-words/index.mjs");
   for (const [op, code] of [["monitor", "NOT_MONITORED"], ["monitorset", "NO_LOCATOR"], ["monitorset", "MONITOR_SET_REFUSED"]]) {
     const t = await team();
     serve(t.world);

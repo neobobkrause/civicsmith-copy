@@ -40,7 +40,7 @@ test("R2: void document_replaced when the stored preparation of that case editio
   voidWith(w.c.caseCheckOf({ case: CASE }), ["document_replaced"]);
   const w2 = standard();
   const r2 = held(w2);
-  w2.caseAuthoring.publishCase(args([F1, F2]), undefined);
+  w2.caseAuthoring.publishCase(args([F1, F2]), null);
   const asked = w2.calls.sources.length;
   voidWith(w2.c.caseCheckOf({ check: r2.check }), ["document_replaced"]);
   assert.equal(w2.calls.sources.length, asked, "the lapse reads are not asked of a replaced text");
@@ -205,7 +205,7 @@ test("R2: published, with the edition, once that edition is ratified (publicatio
 
 test("R2: none when there is no check: a case prepared and never checked, an edition with none, a check not of that case; checked_at and by are not answered", () => {
   const w = standard();
-  w.caseAuthoring.publishCase(args([F1]), undefined);
+  w.caseAuthoring.publishCase(args([F1]), null);
   assert.deepEqual(w.c.caseCheckOf({ case: CASE }), { ok: true, state: "none", case: CASE, edition: 1, check: null, key: null });
   const r = held(w);
   assert.equal(seen(w.c.caseCheckOf({ case: CASE, edition: 2 })).state, "none");

@@ -13,7 +13,11 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { sha as shaOf, drafted, granted, copied } from "./fixture.mjs";
 /** @import { Review, ReviewCopy, ReviewRefusal, Observation } from "../../../src/review/index.mjs" */
-/** @import { CaseTensionsHost } from "../../../src/case-tensions/index.mjs" */
+/* A host handed on as it is, its kind left unstated: duties' and case-tensions' stated hosts state rows that leave out the bytes (`Uint8Array`) node:sqlite
+   hands back, which this fixture's storage answers as the plane's does (ARCH, "A conversion leaves unstated what a provider
+   cannot yet take"); waits on duties and case-tensions. */
+/** @param v */
+const unstated = (v) => v;
 /** What a preparation answers, as these tests read it. @typedef {{ok?: unknown, edition?: unknown, caseId?: unknown}} Prepared */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
@@ -33,9 +37,9 @@ function setup() {
   w.finding(Q, [{ target: DOC, grade: "C", grade_axis: "capture", grade_source: "capture" }]);
   w.finding(Q2, obs.map((target) => ({ target, grade: "D", grade_axis: "testimony", grade_source: "testimony" })));
   const P = w.project("Team", "alice", [Q, Q2]);
-  const r = reviewOf(w.host, { record: w.record, membership: w.membership, strength: w.strength,
+  const r = reviewOf(unstated(w.host), { record: w.record, membership: w.membership, strength: w.strength,
     basisVersions: w.basisVersions, publication: w.publication, caseAuthoring: w.ca, caseInputs: w.ci,
-    caseAccount: w.cacc, ratification: w.ratification, caseTensions: caseTensionsOf(w.host), now: () => w.clock.ms });
+    caseAccount: w.cacc, ratification: w.ratification, caseTensions: caseTensionsOf(unstated(w.host)), now: () => w.clock.ms });
   return { w, P, r, obs };
 }
 const ROLES = { [Q]: "load_bearing", [Q2]: "supporting" };
@@ -55,7 +59,8 @@ const prepare = (w, P, draft) => {
   assert.equal(p.edition, 1);
   return p;
 };
-/** @param {{host: CaseTensionsHost}} w @param {Prepared} p @param {string} observation @param {string} by @param {string} level */
+/* `w` is handed to case-tensions as it is (above). */
+/** @param w @param {Prepared} p @param {string} observation @param {string} by @param {string} level */
 const choose = (w, p, observation, by, level) => {
   const c = caseTensionsOf(w.host).attributeObservation({ caseId: p.caseId, edition: 1, observation, level,
     reason: `I choose ${level} for this edition.`, by });

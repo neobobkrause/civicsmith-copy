@@ -186,7 +186,7 @@ async function caseWorld({ mutate = (d) => d } = {}) {
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                   attribution: { reached: [], legacy: [], stated: [], current: [] },

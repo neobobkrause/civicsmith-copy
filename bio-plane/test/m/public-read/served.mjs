@@ -152,8 +152,10 @@ export async function everyAnswer() {
   const raw = env.PUBLISHED.m.get(`bio/published/${containerSha}`);
   add("the container's manifest", JSON.parse(new TextDecoder().decode(raw)));
   /* the refusals the pure halves answer, met at their interface */
-  add("a case file not built", await buildCaseFile({ facts: { document: { text: "x", doc_sha: NEVER }, findings: [],
-    materials: [], attestations: [] }, read: async () => null }));
+  /* facts whose document's text is not at its digest: every member `CaseFileFacts` states, the rest empty */
+  add("a case file not built", await buildCaseFile({ facts: { ok: true, case: CASE, edition: 1, format: null, ratified_at: null, bar: null,
+    document: { text: "x", doc_sha: NEVER, sig_armored: null, key_b64: null, attestor: null }, findings: [], grading: {}, passages: {},
+    materials: [], obscured: [], attestations: [], calculations: [], criteria: null }, read: async () => null }));
   add("a duplicate path", serialiseContainer([{ name: "a", bytes: new Uint8Array(1) }, { name: "a", bytes: new Uint8Array(1) }]));
   add("a container too large", serialiseContainer([{ name: "a", bytes: new Uint8Array(10) }], { maxBytes: 1 }));
   add("a part missing", await containerEntries({ parts: [{ path: "p", sha256: NEVER }] }, new Uint8Array(0), async () => null));

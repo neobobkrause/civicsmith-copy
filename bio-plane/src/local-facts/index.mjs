@@ -57,11 +57,17 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
 /** @import { Membership, StoreContext, RecordServices } from "../membership/index.mjs" */
 /** @import { Combination, View, Profile, Validation, ValidationError, Counterparty, Venue, ActionKind, HolidayYear, HolidayDay, HoursSpan, TimeZone, Hours, Giver } from "../../../jurisdictions/types.mjs" */
 /** @import { FactParts, Office } from "./paths.mjs" */
+/** @import { ProvenanceHost } from "../provenance/index.mjs" */
+/** @import { ContentHost } from "../content/index.mjs" */
+/** @import { DoState as LinesHost } from "../lines/index.mjs" */
 /** @import { Refusal } from "./checks.mjs" */
 /** @import { GroupRuleRow, FieldRow } from "./rules.mjs" */
 
 /** A value whose members this module reads one by one, each as any value. @typedef {{ readonly [key: string]: unknown }} Fields */
 /** A list whose entries this module reads one by one, each as any value. @typedef {readonly unknown[]} Items */
+/** The host this module reaches `provenance`, `content` and `lines` over when a dependency is not handed in (K61): a
+ *  Durable Object's state, whose `storage` `provenanceOf`, `contentOf` and `linesOf` each read, as each states it.
+ *  @typedef {ProvenanceHost & ContentHost & LinesHost} Host */
 /** @typedef {(ids: unknown) => Combination} CombineFn */
 /** @typedef {(profile: unknown) => Validation} ValidateFn */
 /** A fact a profile holds, as read out (R2): the governing value, its status and its basis. @typedef {{ value: JsonValue, status: JsonValue, basis: JsonValue }} FactRead */
@@ -70,7 +76,7 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
 /** `content` as this module reaches it (T45, R10): `contentContextFor` over a capture's extent. @typedef {{ contentContextFor: (sha: string) => unknown }} ContentService */
 /** `provenance` as this module reaches it (T45, R10): `homeOf` a capture's home bundle. @typedef {{ homeOf: (sha: string) => unknown }} ProvenanceService */
 /** The bridge from an entity to its profile office (ladders §5.4): a counterparty's role and body, or a venue's kind. @typedef {(entity: string, profile: string) => (Office | null)} OfficeOfFn */
-/** `LocalFacts`' dependencies (K61). @typedef {{ storage: RecordStorage, record: RecordCore, membership?: Membership | null, combine?: CombineFn, get?: (id: unknown) => Profile | null, validate?: ValidateFn, lines?: LinesService | null, officeOf?: OfficeOfFn | null, content?: ContentService | null, provenance?: ProvenanceService | null, now?: (() => string) | null, host?: unknown }} LocalFactsDeps */
+/** `LocalFacts`' dependencies (K61). @typedef {{ storage: RecordStorage, record: RecordCore, membership?: Membership | null, combine?: CombineFn, get?: (id: string) => Profile | null, validate?: ValidateFn, lines?: LinesService | null, officeOf?: OfficeOfFn | null, content?: ContentService | null, provenance?: ProvenanceService | null, now?: (() => string) | null, host?: Host | null }} LocalFactsDeps */
 /** One recorded act of `local_fact_acts` (R1, R5), this module's own channel. @typedef {{ act: string, by: string, at: string, how: string, value: JsonValue, source?: JsonValue }} Act */
 /** The active profiles: each held by id, and their combined view. @typedef {{ held: Map<string, Profile>, view: View | null }} Active */
 /** One path against the active profiles. @typedef {{ named: false, parts?: FactParts } | { named: true, parts: FactParts, p: Profile | null, held: FactRead | null, inView: FactRead | null }} Resolved */
@@ -248,10 +254,10 @@ export class LocalFacts {
   /** @type {RecordCore} */ record;
   /** @type {Membership | null} */ membership;
   /** @type {CombineFn} */ combine;
-  /** @type {(id: unknown) => Profile | null} */ getProfile;
+  /** @type {(id: string) => Profile | null} */ getProfile;
   /** @type {ValidateFn} */ validate;
   /** @type {LinesService | null} */ lines;
-  /** @type {unknown} */ host;
+  /** @type {Host | null} */ host;
   /** @type {OfficeOfFn | null} */ officeOf;
   /** @type {ContentService | null} */ content;
   /** @type {ProvenanceService | null} */ provenance;
@@ -312,8 +318,9 @@ export class LocalFacts {
       bad = checkContentExtent(src.extent, ctx);
     } catch (e) { return { why: word("local-facts.why.extent_checked", { entry: String((e instanceof Error && e.message) || e).slice(0, 200) }) }; }
     if (!bad) return null;
-    return { why: String((isObj(bad) && (bad.detail || bad.translation || bad.reason)) || word("local-facts.why.extent_capture")).slice(0, 400),
-             code: isObj(bad) ? /** @type {string | null} */ (bad.code ?? bad.reason ?? null) : null };
+    /* content's extent refusal carries its code, row, translation and detail, and no `reason` (content's `Refusal`) */
+    return { why: String((isObj(bad) && (bad.detail || bad.translation)) || word("local-facts.why.extent_capture")).slice(0, 400),
+             code: isObj(bad) ? /** @type {string | null} */ (bad.code ?? null) : null };
   }
 
   /* ===================================================================== *

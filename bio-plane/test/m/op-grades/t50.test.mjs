@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS, CONSEQUENCE_STATEMENTS, IRREVERSIBLE_WEIGHT, OP_ALIASES, phoneOf,
          MARKS, MARK_SOURCES } from "../../../src/op-grades/index.mjs";
 import { MARKS_KIT_COMMIT } from "../../../src/op-grades/marks.mjs";
@@ -33,8 +33,6 @@ const T50_RUNGS = T50.T50_RUNGS;
 const T50_NON_ACTS = T50.T50_NON_ACTS;
 /** an op's weight as the kit writes it (`name:digit`) @param {RegExpExecArray} m @returns {[string, number]} */
 const weightOf = ([, k, v]) => [must(k, "a kit weight's name"), Number(v)];
-/** @param {string} p @returns {string} */
-const root = (p) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 /** @param {string} op @returns {string | null | undefined} */
 const gradeOf = (op) => (Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUNG_ABSENT, op) ? must(RUNG_ABSENT[op], op).ground : null);
 /** @param {string} op @returns {string} the NON_ACTS reason an op holds, which it must hold */
@@ -112,7 +110,7 @@ test("R46: MARKS_KIT_COMMIT is the design commit the tree holds, and MARKS holds
 });
 
 test("R46: MARKS equals the kit's WEIGHT at that commit for every rungless registered act, except notewrite, whose weight DEC-300 (5) sets (its source names the ruling); no registered act lacks an entry", () => {
-  const KIT = readFileSync(root("docs/development/ux-substrate/screens/mock-kit.js"), "utf8");
+  const KIT = readDesignText("screens/mock-kit.js");
   /** @type {{[name: string]: number}} */
   const KIT_WEIGHT = Object.fromEntries([...must(must(KIT.match(/const WEIGHT = \{([\s\S]*?)\n\};/), "the kit's WEIGHT")[1], "the kit's WEIGHT").matchAll(/([A-Za-z_0-9]+):(\d)/g)]
     .map(weightOf));

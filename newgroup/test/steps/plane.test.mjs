@@ -9,7 +9,7 @@ import { word } from "../../../bio-plane/src/setup-words/index.mjs";
 import { FLEET_BINDINGS } from "../../../bio-plane/src/setup-fleet.mjs";
 import { ApproveAgain } from "../../src/steps/index.mjs";
 import { TOK, session, immediateTimers, account, heldCopy, sequence, release, chosen, sha, VERSION, LIMITS, CAPABLE_SRC, realFetch, cfok, cferr } from "./world.mjs";
-/** @import { Release, Secrets, UpdateOpts, InSyncArgs, Limits } from "../../src/steps/kinds.mjs" */
+/** @import { Release, Secrets, InSyncArgs, Limits } from "../../src/steps/kinds.mjs" */
 /** @import { HeldBinding, ScriptMeta, AccountOpts, SentForm } from "./world.mjs" */
 
 /** @typedef {{ chunks: number, largest: number, whole: string[] }} Seen what a streamed response counts of its reading */
@@ -243,7 +243,7 @@ test("R13: credentials are restated only from opts.secrets; a seal only when giv
   const w = account({ pre: { pdf: [] }, preClasses: {} });
   w.scripts.set("pdf-worker-grp", []);
   const release_ = await chosen(await release());
-  /** @param {UpdateOpts} opts */
+  /** @param {{ secrets?: Secrets, instanceAi?: string, seal?: string, profiles?: string[], noSelf?: boolean, members?: string[] }} opts */
   const put = async (opts) => { await uploadUpdate(session(), "A1", "grp", true, release_, { names: NAMES, ...opts }); return w.puts.at(-1).meta; };
   let m = await put({});
   for (const n of ["ADMIN_TOKEN", "PROBE_TOKEN", SEAL_BINDING, INSTANCE_AI_BINDING, "JURISDICTION_PROFILES"]) assert.equal(byName(m, n), undefined, n);

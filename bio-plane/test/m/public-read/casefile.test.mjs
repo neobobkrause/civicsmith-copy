@@ -101,8 +101,10 @@ function publishedCase(extraMaterials = null) {
   w.inquiry(G, { legs: [{ target: DOC }] });
   w.inquiry(F, { legs: [{ target: DOC }, { target: G }] });
   const pins = { [F]: w.head(F), [G]: w.head(G) };
+  const unitsText = extractedTextOf(UNITS);
+  if (unitsText === null) throw new TypeError("the units have an extracted text");
   const materials = [
-    { ref: DOC, kind: "document", sha: docSha, text_sha: sha(extractedTextOf(UNITS)), origin: "https://example.org/m",
+    { ref: DOC, kind: "document", sha: docSha, text_sha: sha(unitsText), origin: "https://example.org/m",
       archived_copy: null, included: true, rests_under: "load_bearing" },
     { ref: obs, kind: "observation", sha: capOf(obs), text_sha: null, origin: null, archived_copy: null, included: true,
       rests_under: "load_bearing" },

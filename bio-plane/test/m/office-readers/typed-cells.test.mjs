@@ -52,8 +52,10 @@ test("R30 xlsx cells: every cell holding a value or formula, typed only from `t`
   assert(s.ok);
   const formulas = s.evidentiary.items.flatMap((i) => (i.kind === "formula" ? [i] : []));
   for (const f of formulas) {
+    const at = f.source?.cell;
+    assert(at, "a formula names its cell");
     /** @type {TypedCell | undefined} */
-    const c = cells.find((x) => x.source.cell === f.source.cell);
+    const c = cells.find((x) => x.source?.cell === at);
     assert(c);
     assert.deepEqual([c.formula, c.cached], [f.formula, f.value]);
   }

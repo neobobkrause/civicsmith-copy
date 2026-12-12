@@ -18,9 +18,10 @@ const setStake = (w, projectId, stake) => {
 };
 /* the stand-ins for publication, docket, record-core and project-roster stay unstated: PublicReadDeps names their
    classes, which a stand-in cannot be (waits on each provider's interface kind for what public-read reads of it) */
+const unstated = (v) => v;
 /** @param {() => object | null} roster */
-const bare = (roster) => new PublicRead({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
-                                          publication: {}, docket: {}, record: { getSetting: () => TEAM }, roster });
+const bare = (roster) => new PublicRead(unstated({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
+                                                   publication: {}, docket: {}, record: { getSetting: () => TEAM }, roster }));
 
 test("R36 groupFields({project}) answers matter_stake as project-roster's projectStake, beside an unchanged team stake", () => {
   const w = world();

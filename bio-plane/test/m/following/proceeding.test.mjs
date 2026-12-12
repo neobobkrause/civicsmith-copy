@@ -10,7 +10,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { HeldClockEntry, HeldAction } from "./fixture.mjs" */
 /** @import { FollowRefusal } from "../../../src/following/checks.mjs" */
 /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../../../src/entities/index.mjs" */
-/** @import { TickRead, TickCapture, TickFailure, FollowItem, MeetingItem } from "../../../src/following/index.mjs" */
+/** @import { TickRead, TickCapture, TickFailure, FollowItem, MeetingItem, DatesUnread } from "../../../src/following/index.mjs" */
+/** @import { FollowRefusal as OwnRefusal, RefusalExtra } from "../../../src/following/checks.mjs" */
+/** @import { Refusal as EventsRefusal } from "../../../src/events/index.mjs" */
+/** @import { NoEntityRefusal } from "../../../src/entities/index.mjs" */
 
 const REG = "https://dockets.registry.example/case/2";
 const REG2 = "https://dockets.registry.example/case/3";
@@ -48,6 +51,18 @@ const landed = (r) => { if (r.ok === false) assert.fail(JSON.stringify(r)); retu
 /** The refusal an act answered. Read only where the test's own reads of that answer already fail it when the act lands
  *  (its `ok` or `reason` compared with a refusal's). @param {{ok: true} | RegisterRefusal} r @returns {RegisterRefusal} */
 const refused = (r) => { if (r.ok !== false) assert.fail(JSON.stringify(r)); return r; };
+/** What a read of a proceeding's dates answers when it holds none (R30): R29's two refusals, this module's own, what
+ *  `events.eventsFor` refuses, or the read not made.
+ *  @typedef {(OwnRefusal & RefusalExtra) | NoSuchEntityRefusal | NotAProceedingRefusal | NoEntityRefusal | EventsRefusal | DatesUnread} DatesRefusal */
+/** A proceeding's dates as answered, with their two lanes; a test that reads the lanes of a refused read fails here.
+ *  @template {{ok: boolean, lanes: object}} T @param {T | DatesRefusal} r @returns {T} */
+const dated = (r) => { if (r.ok === false) assert.fail(JSON.stringify(r)); return r; };
+/** The refusal a read of a proceeding's dates answered; a test that reads the refusal of dates that were answered
+ *  fails here. @param {{lanes: object} | DatesRefusal} r @returns {DatesRefusal} */
+const undated = (r) => { if ("lanes" in r) assert.fail(JSON.stringify(r)); return r; };
+/** A refusal's row as answered, its check and its translation; none for a refusal that names no row.
+ *  @param {DatesRefusal} d */
+const rowOf = (d) => ("check" in d && "translation" in d ? [d.check, d.translation] : [undefined, undefined]);
 /* The follow a tick's read, capture or failure, or a listed watch, names; none for a per-meeting one (read as before:
    absent is undefined). */
 /** @param {TickRead} x @returns {number | undefined} */
@@ -88,7 +103,9 @@ test("R29 followRegister takes a proceeding: each read of that follow hands its 
   assert.equal(result.written.length, numbered.length);
   assert.ok(result.written.length > 0);
   for (const x of result.written) {
-    const v = w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER }).event;
+    const got = w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER });
+    if (!("event" in got)) assert.fail(JSON.stringify(got));
+    const v = got.event;
     assert.ok(["filing", "order"].includes(v.kind));
     assert.deepEqual(v.concerns, [proc]);
   }
@@ -149,8 +166,8 @@ test("R29 a person entity named as proceeding is refused NOT_A_PROCEEDING; R31 t
   if (!("entity_id" in r)) assert.fail(JSON.stringify(r));
   assert.equal(r.entity_id, person);
   assert.equal(r.kind, "person");
-  const d = w.f.proceedingDates({ proceeding: person, viewer: MEMBER });
-  assert.deepEqual([d.reason, d.check, d.translation], ["NOT_A_PROCEEDING", own.check, own.translation]);
+  const d = undated(w.f.proceedingDates({ proceeding: person, viewer: MEMBER }));
+  assert.deepEqual([d.reason, ...rowOf(d)], ["NOT_A_PROCEEDING", own.check, own.translation]);
   assert.equal("NOT_A_PROCEEDING" in FOLLOWING_CHECKS, false);
 });
 
@@ -224,7 +241,7 @@ test("R30 proceedingDates answers two lanes, never interleaved: the proceeding's
     act("ACT-2", other, [due("2026-10-21")]),
     act("ACT-3", proc, [due("2026-10-12", "group", "pending", { basis: "statute" })]),
     act("ACT-4", null, [due("2026-10-13")]));
-  const r = w.f.proceedingDates({ proceeding: proc, viewer: MEMBER });
+  const r = dated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER }));
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r.lanes).sort(), ["group", "proceeding"]);
   const own = r.lanes.proceeding;
@@ -237,7 +254,7 @@ test("R30 proceedingDates answers two lanes, never interleaved: the proceeding's
   }
   assert.equal(own.items[0].captures[0], past.capture);
   assert.equal(own.truncated, false);
-  const today = w.f.proceedingDates({ proceeding: proc, viewer: MEMBER }).lanes.proceeding.status;
+  const today = dated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER })).lanes.proceeding.status;
   assert.deepEqual(own.status, w.ev.proceedingStatusAt({ proceeding: proc, at: "2026-10-06", viewer: MEMBER }), "today's stage as events answers it");
   assert.deepEqual(today, own.status);
   const g = r.lanes.group;
@@ -256,7 +273,7 @@ test("R30 from and to bound both lanes' dated items; the group lane asks the dea
   const mid = proceedingEvent(w, proc, "2026-10-15", "hearing");
   const late = proceedingEvent(w, proc, "2026-12-01", "hearing");
   w.actionRows.push(act("ACT-1", proc, [due("2026-09-02"), due("2026-10-16"), due("2026-12-02")]));
-  const r = w.f.proceedingDates({ proceeding: proc, from: "2026-10-01", to: "2026-11-30", viewer: MEMBER });
+  const r = dated(w.f.proceedingDates({ proceeding: proc, from: "2026-10-01", to: "2026-11-30", viewer: MEMBER }));
   assert.deepEqual(r.lanes.proceeding.items.map((i) => i.event), [mid.event]);
   assert.deepEqual(r.lanes.group.items.map((i) => i.date), ["2026-10-16"]);
   assert.deepEqual([r.from, r.to], ["2026-10-01", "2026-11-30"]);
@@ -275,8 +292,8 @@ test("R30 an event placed nowhere is listed in the proceeding's lane with its un
     reading: { content_type: "text/html", reader_version: 1, found: true, at: "2026-10-01T00:00:00Z", entities: [], facts: {} } });
   const nowhere = w.ev.createEvent({ kind: "filing", status: "EventScheduled", concerns: [proc], attestations: [{ captureSha: s, extent: { kind: "document" } }], by: MEMBER });
   assert.equal(nowhere.ok, true, JSON.stringify(nowhere));
-  const r = w.f.proceedingDates({ proceeding: proc, viewer: MEMBER });
-  const n = r.lanes.proceeding.items.find((i) => i.event === (nowhere.event_id ?? nowhere.event?.event_id));
+  const r = dated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER }));
+  const n = r.lanes.proceeding.items.find((i) => i.event === nowhere.event_id);
   assert.ok(n);
   assert.deepEqual([n.when, n.when_undetermined], [null, true]);
   assert.equal(typeof n.why, "string");
@@ -291,7 +308,7 @@ test("R30 each lane holds at most 500 items with truncated: events' truncation i
   const real = w.ev.eventsFor.bind(w.ev);
   let asked = null;
   w.ev.eventsFor = (a) => { asked = a; return { ...real(a), truncated: true }; };
-  const r = w.f.proceedingDates({ proceeding: proc, viewer: MEMBER });
+  const r = dated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER }));
   assert.equal(asked.limit, 500, "events' bound");
   assert.equal(r.lanes.proceeding.truncated, true);
   assert.equal(r.lanes.group.items.length, 500);
@@ -300,7 +317,7 @@ test("R30 each lane holds at most 500 items with truncated: events' truncation i
   assert.equal(new Set(r.lanes.group.items.map((i) => i.action)).size, 500);
   /* control: 499 deadlines fill no lane to its bound */
   w.actionRows.length = 499;
-  const r2 = w.f.proceedingDates({ proceeding: proc, viewer: MEMBER });
+  const r2 = dated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER }));
   assert.deepEqual([r2.lanes.group.items.length, r2.lanes.group.truncated], [499, false]);
 });
 
@@ -308,15 +325,15 @@ test("R30 an absent or unseen proceeding answers as R29 refuses (NO_SUCH_ENTITY,
   const w = docketWorld();
   const proc = w.proceeding("Commitment suit");
   const person = w.entity("A. Person", "person");
-  const absent = w.f.proceedingDates({ proceeding: "ENT-2026-9999", viewer: MEMBER });
-  const unseen = w.f.proceedingDates({ proceeding: proc, viewer: null });
+  const absent = undated(w.f.proceedingDates({ proceeding: "ENT-2026-9999", viewer: MEMBER }));
+  const unseen = undated(w.f.proceedingDates({ proceeding: proc, viewer: null }));
   assert.deepEqual([absent.reason, unseen.reason], ["NO_SUCH_ENTITY", "NO_SUCH_ENTITY"]);
-  assert.equal(absent.translation, unseen.translation);
-  assert.equal(w.f.proceedingDates({ proceeding: person, viewer: MEMBER }).reason, "NOT_A_PROCEEDING");
+  assert.equal(rowOf(absent)[1], rowOf(unseen)[1]);
+  assert.equal(undated(w.f.proceedingDates({ proceeding: person, viewer: MEMBER })).reason, "NOT_A_PROCEEDING");
   /** @type {{proceeding?: unknown, from?: unknown, to?: unknown, viewer?: unknown}[]} days that are refused */
   const bad = [{ from: "next week" }, { to: "2026-13-40" }, { from: "2026-11-01", to: "2026-10-01" }];
   for (const x of bad)
-    assert.equal(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER, ...x }).reason, "BAD_PROCEEDING_DATES", JSON.stringify(x));
+    assert.equal(undated(w.f.proceedingDates({ proceeding: proc, viewer: MEMBER, ...x })).reason, "BAD_PROCEEDING_DATES", JSON.stringify(x));
   assert.equal(w.f.proceedingDates({ proceeding: proc, from: "2026-10-01", to: "2026-10-01", viewer: MEMBER }).ok, true);
   assert.deepEqual(tables(w), [0, 0, 0, 0, 0]);
 });
@@ -326,10 +343,10 @@ test("R30 the proceeding's lane is what events.eventsFor answers to the viewer: 
   const proc = w.proceeding("Commitment suit");
   w.project("PRJ-2026-0001-a", "alice");
   const seen = proceedingEvent(w, proc, "2026-11-01", "hearing");
-  const asBob = w.f.proceedingDates({ proceeding: proc, viewer: BOB });
-  const asOutsider = w.f.proceedingDates({ proceeding: proc, viewer: OUTSIDER });
-  /** @param {unknown} v the viewer, as the pairs below hand it */
-  const direct = (v) => w.ev.eventsFor({ entity: proc, limit: 500, viewer: v });
+  const asBob = dated(w.f.proceedingDates({ proceeding: proc, viewer: BOB }));
+  const asOutsider = dated(w.f.proceedingDates({ proceeding: proc, viewer: OUTSIDER }));
+  /** The proceeding's events as events lists them to a viewer; a refused list fails here. @param {unknown} v the viewer, as the pairs below hand it */
+  const direct = (v) => { const a = w.ev.eventsFor({ entity: proc, limit: 500, viewer: v }); if (!("events" in a)) assert.fail(JSON.stringify(a)); return a; };
   for (const [r, v] of [[asBob, BOB], [asOutsider, OUTSIDER]])
     assert.deepEqual(r.lanes.proceeding.items.map((i) => i.event), [...direct(v).events, ...direct(v).placed_nowhere].map((e) => e.event_id));
   assert.ok(seen.event);

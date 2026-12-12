@@ -11,7 +11,7 @@ import * as DISCLOSURES from "../../../src/case-disclosures/index.mjs";
 import { caseDocumentBlocks, unnamedSourceStatement, sourceStatement } from "../../../src/publication/index.mjs";
 import { ARCHIVE_VIA, ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { localize, word as listed } from "../../../src/setup-words/index.mjs";
 import { preflightRefusal } from "../ratification/fixtures.mjs";
 import { membersOf, itemsOf } from "./read.mjs";
@@ -22,7 +22,7 @@ import { membersOf, itemsOf } from "./read.mjs";
 /** @import { BasisEvent } from "../../../src/reevaluation/index.mjs" */
 
 /* words.json's words, read by key (K2220). */
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+const WORDS = readWordsFile();
 /** @param {string} key */
 const word = (key) => membersOf(itemsOf(membersOf(WORDS).words).find((x) => membersOf(x).key === key)).en;
 
@@ -339,12 +339,15 @@ test("R55 (case-disclosures R4): a capture given to the group states only what s
   /* what is written is what publication re-derives at the commit (its R51): the edition signs */
   assert.equal(w.ratify(r).ok, true);
   /* a name disclosed to the group and consented for the public is stated, with its basis; one not consented is not */
-  const sourceId = w.sources.sourceOf({ captureSha: k, viewer: V("alice") }).sourceId;
+  const found = w.sources.sourceOf({ captureSha: k, viewer: V("alice") });
+  assert.ok("sourceId" in found, JSON.stringify(found).slice(0, 300));
+  const sourceId = found.sourceId;
   const name = w.sources.recordDisclosure({ source: sourceId, revealed: { kind: "name", value: "Pat Q. Example" }, how: "self",
                                             knownTo: "group", evidence: "told to alice", sight: ["alice"], by: "alice" });
   const role = w.sources.recordDisclosure({ source: sourceId, revealed: { kind: "attribute", attribute: "role", value: "clerk" },
                                             how: "self", knownTo: "group", evidence: "told to alice", sight: ["alice"], by: "alice" });
   assert.equal(name.ok && role.ok, true, JSON.stringify([name, role]).slice(0, 300));
+  assert.ok("entry" in name && "entry" in role);
   assert.equal(w.sources.recordConsent({ source: sourceId, entry: name.entry, audience: "public", evidence: "a signed note",
                                          by: "alice" }).ok, true);
   w.finding(Q2, [{ target: DOC }]);
@@ -352,7 +355,9 @@ test("R55 (case-disclosures R4): a capture given to the group states only what s
   const r2 = w.publish(P2, "alice", [Q2]);
   assert.equal(r2.ok, true, JSON.stringify(r2).slice(0, 300));
   const text = docOf(w, r2).text;
-  const entry = w.sources.publishableAt({ source: sourceId, audience: "public" }).entries;
+  const publishable = w.sources.publishableAt({ source: sourceId, audience: "public" });
+  assert.ok("entries" in publishable, JSON.stringify(publishable).slice(0, 300));
+  const entry = publishable.entries;
   assert.equal(entry.length, 1);
   assert.deepEqual(caseDocumentBlocks(text).sources, [{ capture: k, stated: sourceStatement(entry[0]), basis: "consent" }]);
   assert.match(String(caseDocumentBlocks(text).sources?.[0]?.stated), /Pat Q\. Example/);

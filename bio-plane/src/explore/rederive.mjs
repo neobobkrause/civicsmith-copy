@@ -11,46 +11,9 @@ import { isObj, filled, textOf, listOf, membersOf, refuse, viewerRefusal, nodeRe
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Registry } from '../connection-grammar/index.mjs' */
 /** @import { Connection, Derived } from '../connection-grammar/shape.mjs' */
-/** @import { Ctx, Refusal, Members } from './answer.mjs' */
+/** @import { Ctx, Members } from './answer.mjs' */
+/** @import { Refusal, Rest, NoMatch, Rederived, ChainHop, ChainAnswer } from './index.mjs' */
 /** @import { Reader } from './reader.mjs' */
-
-/**
- * What one input of a derivation rests on (R12, R19): the hop it names as read, a cited record or value, or an input
- * naming a hop that is not read, undetermined.
- * @typedef {Object} Rest
- * @property {unknown} input
- * @property {Connection} [connection]
- * @property {string | null} class
- * @property {true} [undetermined]
- * @property {string} [why]
- */
-/**
- * A derivation that does not re-derive, with why (R12): never a guess.
- * @typedef {{ok: true, matches: false, why: string, recomputed_id?: string}} NoMatch
- */
-/**
- * A derivation re-derived through its owner (R12, R19).
- * @typedef {Object} Rederived
- * @property {true} ok
- * @property {boolean} matches
- * @property {string} recomputed_id
- * @property {unknown} id
- * @property {string} held_id
- * @property {Derived | null} derivation
- * @property {unknown} scope
- * @property {Rest[]} rests_on
- * @property {boolean} declared_or_hunch
- * @property {true} [undetermined]
- * @property {string} [why]
- */
-/**
- * One hop of a chain as R23 answers it: a derived hop re-derived, or another hop cited.
- * @typedef {({rederived: true} & (Rederived | NoMatch | Refusal)) | {id: unknown, rederived: false, class: string | null, undetermined?: true, why?: string}} ChainHop
- */
-/**
- * A chain re-derived (R23).
- * @typedef {{ok: true, matches: boolean, lead: boolean, hops: ChainHop[], scope: unknown, undetermined?: true}} ChainAnswer
- */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 

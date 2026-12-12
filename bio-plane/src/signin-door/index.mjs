@@ -36,14 +36,17 @@ import { hasWord, localize, word } from "../setup-words/index.mjs";
 /** @typedef {Json[]} JsonList */
 /** A JSON object, by field; a field holding `undefined` is left out when it is written. @typedef {{[field: string]: Json | undefined}} JsonRecord */
 /** An answer of the door's: its status, and the body sent as JSON. @typedef {{status: number, body: JsonRecord}} DoorAnswer */
+/** A store's reply as `answer-envelope`'s `doAnswer` keeps it: its HTTP status, and its envelope, a JSON object the door
+ *  reads by field. @typedef {{status: number, body: object}} StoreReply */
 /**
- * What the caller's store answers (`answer-envelope`'s `doAnswer` shape): `answered` with its `result`; `refused` with
- * the store's own refusal in `reply`; or neither, a silence, with the store's `correlation` where one was read.
+ * What the caller's store answers (`answer-envelope`'s `doAnswer` shape, each of its three arms): `answered` with its
+ * `result`; `refused` with the store's own refusal in `reply`; or neither, a silence, with the store's `correlation`
+ * where one was read. A member a given arm does not carry may be absent or `undefined`.
  * @typedef {Object} StoreAnswer
  * @property {boolean} answered
- * @property {boolean} [refused]
+ * @property {boolean | undefined} [refused]
  * @property {Json | undefined} [result]
- * @property {DoorAnswer} [reply]
+ * @property {StoreReply | undefined} [reply]
  * @property {string | undefined} [correlation]
  */
 /** A request to the store: its method, and a JSON body where one is sent. @typedef {{method: string, headers?: {[name: string]: string}, body?: string}} StoreInit */
@@ -135,6 +138,15 @@ const TOKEN_FIELDS = Object.freeze(["token", "valid_for"]);
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** `isObject` of a value already read as JSON. @type {(v: Json | undefined) => v is JsonRecord} */
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A store reply's envelope, by field: any object's own fields, as `merged` copies them and `codeOf` reads them.
+ *  @param {object} body @returns {JsonRecord} */
+function fieldsOf(body) {
+  /** @type {unknown} */
+  const v = body;
+  return hasFields(v) ? v : {};
+}
+/** @type {(v: unknown) => v is JsonRecord} */
+const hasFields = (v) => v !== null && typeof v === "object";
 /** @type {DoorLog} */
 const defaultLog = (line) => { try { console.log(JSON.stringify(line)); } catch { /* a log never changes an answer */ } };
 /** @type {(b: Json | undefined) => string | null} */
@@ -176,7 +188,7 @@ export async function memberRefOf(env, by) {
  *  @param {string | undefined} trace
  *  @returns {Promise<DoorAnswer>} */
 async function unreadAnswer(op, out, trace) {
-  if (out && out.refused && out.reply) return answerOf(out.reply.status, merged(out.reply.body, { trace }));
+  if (out && out.refused && out.reply) return answerOf(out.reply.status, merged(fieldsOf(out.reply.body), { trace }));
   /** @type {unknown} */
   let read;
   try { read = await storeSilent(op, out?.correlation).json(); } catch { read = { ok: false, reason: "STORE_DID_NOT_ANSWER", op }; }
@@ -249,10 +261,11 @@ async function writeLine({ env, store, log, line }) {
                                                body: JSON.stringify({ line: kept }) });
 }
 
-/** `op=subscriptionsignin` (R1–R4). `member` is the door's stamp (the session's `by`); `asked` the request's parsed
- *  body (the address is never read); `store(path, init)` the caller's store. Answers `{status, body}`, `body.trace`
- *  always set.
- *  @param {{env: DoorEnv | null | undefined, member: string, asked: unknown, store: AskStore, log?: DoorLog}} args
+/** `op=subscriptionsignin` (R1–R4). `member` is the door's stamp (the session's `by`), sent and asked as it is given
+ *  (a caller with none, which admission lets reach no step, is named as its text, `null` or `undefined`); `asked` the
+ *  request's parsed body (the address is never read); `store(path, init)` the caller's store. Answers `{status, body}`,
+ *  `body.trace` always set.
+ *  @param {{env: DoorEnv | null | undefined, member: string | null | undefined, asked: unknown, store: AskStore, log?: DoorLog}} args
  *  @returns {Promise<DoorAnswer>} */
 export async function subscriptionSignin({ env, member, asked, store, log = defaultLog }) {
   const t0 = Date.now();
@@ -260,6 +273,7 @@ export async function subscriptionSignin({ env, member, asked, store, log = defa
   const a = isObject(asked) ? asked : {};
   const step = typeof a.step === "string" && SIGNIN_STEPS.includes(a.step) ? a.step : null;
   const memberRef = await memberRefOf(env, member);
+  const by = encodeURIComponent(`${member}`);   /* the member in a store route's query */
   /** @type {number | undefined} */
   let msAgent;
   /** @type {(answer: DoorAnswer, outcome: string, extra?: JsonRecord) => Promise<DoorAnswer>} */
@@ -282,14 +296,14 @@ export async function subscriptionSignin({ env, member, asked, store, log = defa
   }
   if (step !== null && DISCLOSURE_STEPS.includes(step)) {
     /* R2: `credentials.disclosureDue`'s answer, as given; fail closed as the keep-away question is */
-    const due = await ask(store, `${STORE_ROUTES.disclosureDue}?by=${encodeURIComponent(member)}`);
+    const due = await ask(store, `${STORE_ROUTES.disclosureDue}?by=${by}`);
     if (due.refused || !due.answered) return done(await unreadAnswer("subscriptionsignin", due, trace), "refused_local");
     const d = due.result;
     if (!isRecord(d) || d.ok !== true) return done(answerOf(409, merged({ ok: false }, isRecord(d) ? d : {})), "refused_local");
   }
   if (step === "state") {
     /* R4: answered from credentials, nothing sent to the runner; a failed read is said, never "not connected" */
-    const q = encodeURIComponent(member);
+    const q = by;
     const st = await ask(store, `${STORE_ROUTES.state}?member=${q}&viewer=${q}`, { method: "GET" });
     if (st.refused || !st.answered) return done(await unreadAnswer("subscriptionsignin", st, trace), "refused_local");
     const r = st.result;
@@ -324,11 +338,11 @@ export async function subscriptionSignin({ env, member, asked, store, log = defa
     let fact;
     if (!own) fact = { code: "NOT_THIS_MEMBER" };
     else {
-      const h = await ask(store, `${STORE_ROUTES.hold}?by=${encodeURIComponent(member)}`, { method: "POST",
+      const h = await ask(store, `${STORE_ROUTES.hold}?by=${by}`, { method: "POST",
         headers: { "content-type": "application/json" }, body: JSON.stringify({ token, validFor: validFor ?? null }) });
       if (h.answered && isRecord(h.result) && h.result.ok === true) { held = true; if (h.result.since) rest.since = h.result.since; }
       else fact = { code: h.answered && isRecord(h.result) ? codeOf(h.result) ?? "SIGNIN_NOT_HELD"
-                                                           : h.refused ? codeOf(h.reply?.body) ?? "STORE_DID_NOT_ANSWER" : "STORE_DID_NOT_ANSWER" };
+                                                           : h.refused ? codeOf(h.reply ? fieldsOf(h.reply.body) : undefined) ?? "STORE_DID_NOT_ANSWER" : "STORE_DID_NOT_ANSWER" };
     }
     const heldBody = merged(rest, { held });
     if (!held) heldBody.fact = fact;
@@ -336,7 +350,7 @@ export async function subscriptionSignin({ env, member, asked, store, log = defa
   }
   if (step === "code" && b.ok === true && b.connected === true && own) {
     /* R1 (ai-accounts R18): the fact only, the member alone; a record that fails changes nothing of the answer */
-    await ask(store, `${STORE_ROUTES.connected}?by=${encodeURIComponent(member)}`);
+    await ask(store, `${STORE_ROUTES.connected}?by=${by}`);
   }
   return done(out, out.body.reason === "AGENT_WORKER_UNBOUND" || out.body.reason === "AGENT_WORKER_SILENT" ? "refused_local" : "relayed");
 }
@@ -380,10 +394,10 @@ export async function signoutLeaver(env, member) {
  *  drops the held token, its R19) through the store's `subscriptiondisconnect` with `by` the door's stamp; when it
  *  succeeds, `signout` is sent for that member. Answers the store's answer as `doAnswer` read it, for the door to relay
  *  as every store answer is.
- *  @param {{env: DoorEnv | null | undefined, member: string, store: AskStore}} args
+ *  @param {{env: DoorEnv | null | undefined, member: string | null | undefined, store: AskStore}} args
  *  @returns {Promise<StoreAnswer>} */
 export async function subscriptionDisconnect({ env, member, store }) {
-  const out = await ask(store, `${STORE_ROUTES.disconnect}?by=${encodeURIComponent(member)}`);
+  const out = await ask(store, `${STORE_ROUTES.disconnect}?by=${encodeURIComponent(`${member}`)}`);
   if (out.answered && leaverOf("subscriptiondisconnect", {}, out.result, member)) await signoutLeaver(env, member);
   return out;
 }

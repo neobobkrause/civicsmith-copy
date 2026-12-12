@@ -33,6 +33,7 @@ import { event, worstSignificance, isMeaningful, bySeverity, unescapeHtml } from
 import { evaluateRule, localDay, reasonText } from "../bio-plane/src/civil-time/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { counted, spend } from "./windows.mjs";
+/** @import { CalendarFacts, CalendarWindow, CalendarReading, CalendarConfirmed, CalendarAssessment, CalendarConnection, CalendarConnections, CalendarType } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
 /** @import { TypeDetection, Connection } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
@@ -41,65 +42,6 @@ import { counted, spend } from "./windows.mjs";
  * What the calendar's `detect` answers: whether the text is a meeting calendar, how sure, and the signals seen — a
  * recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
  * @typedef {TypeDetection} CalendarDetection
- */
-/**
- * The facts of one meeting on a calendar: the body holding it, its day (`YYYY-MM-DD`, or null when the row names
- * none), its status (`scheduled`, `cancelled` or `rescheduled`) and the ids of its agenda and minutes, or null.
- * @typedef {Object} CalendarFacts
- * @property {string} body
- * @property {string | null} date
- * @property {string} status
- * @property {string | null} agenda
- * @property {string | null} minutes
- */
-/**
- * The range of dates a calendar shows: the range control's own value (or null), whether the range moves with now,
- * and the first and last dates on the page as UTC milliseconds (null with no dates, NaN when a date is not a number).
- * @typedef {Object} CalendarWindow
- * @property {string | null} named
- * @property {boolean} relative
- * @property {number | null} from
- * @property {number | null} to
- */
-/**
- * What the calendar's `parse` reads: one entity per meeting, the window shown, and the capture's time.
- * @typedef {Object} CalendarReading
- * @property {Entity<CalendarFacts>[]} entities
- * @property {CalendarWindow} window
- * @property {string | null} at
- */
-/**
- * What was verified unchanged on a calendar: the meetings listed, how many are intact, the named range, and how
- * many scrolled out of it.
- * @typedef {Object} CalendarConfirmed
- * @property {number} entries
- * @property {number} intact
- * @property {string | null} window
- * @property {number} scrolled_out
- */
-/**
- * What the calendar's `assess` of two readings answers (null `meaningful` and `significance` when a reading found
- * no meetings).
- * @typedef {Object} CalendarAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {CalendarConfirmed | null} confirmed
- * @property {string} why
- */
-/**
- * A connection the calendar implies: docprofile's `Connection` (a `referential` — a document is a meeting's agenda or
- * minutes, or a meeting is held by a body — or a `temporal`, whose `to` is null for a document expected and not yet
- * there, `at` the meeting's day and `expected_by` the day it is due by, or null when not known).
- * @typedef {Connection} CalendarConnection
- */
-/**
- * The calendar's `connections` of two readings, with the reading context.
- * @typedef {(a: CalendarReading, b: CalendarReading, ctx: DoctypeCtx) => CalendarConnection[]} CalendarConnections
- */
-/**
- * The meeting-calendar type: a `Doctype` with its `connections`.
- * @typedef {Doctype<CalendarDetection, CalendarReading, CalendarAssessment> & {connections: CalendarConnections}} CalendarType
  */
 /**
  * When minutes are due (`due`, a `YYYY-MM-DD`, with the unit, amount and zone it was counted in), or a null `due`

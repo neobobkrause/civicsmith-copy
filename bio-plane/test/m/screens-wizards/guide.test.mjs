@@ -154,7 +154,7 @@ test("R3 recording: each act pressed is added as {screen, act}, never a value; a
   assert.deepEqual(g.view.ui.rec.pairs, [{ screen: "finder", act: "search" }, { screen: "document", act: "cite" }, { screen: "question", act: "cite" }]);
   await g.control("unrecord", { i: "1" });
   const req = await g.act("wizarddraft");
-  assert.deepEqual(req.body, { project: x.P1, name: "Check a claim, our way", recorded: [{ screen: "finder", act: "search" }, { screen: "question", act: "cite" }] });
+  assert.deepEqual(req?.body, { project: x.P1, name: "Check a claim, our way", recorded: [{ screen: "finder", act: "search" }, { screen: "question", act: "cite" }] });
   assert.ok(!JSON.stringify(g.requests).includes("secret words"));
   assert.ok(g.text().includes(said("screen.guide.recording.saved")));
   // the store holds the draft, its steps the two recorded pairs and no value

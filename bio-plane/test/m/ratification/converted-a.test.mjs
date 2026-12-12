@@ -77,7 +77,7 @@ async function caseWorld({ mutate = (d) => d, body = CASE_BODY } = {}) {
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }), P);
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                   attribution: { reached: [], legacy: [], stated: [], current: [] },
@@ -148,8 +148,8 @@ function commitWorld() {
   const store = (edition, project, ms = members) => {
     /** @type {[string, Readonly<ConclusionRowSource> | null][]} */
     const rows = ms.map((m) => [m.id, w.r.caseConclusionFor(project, m.id, V("alice"), "open")]);
-    return w.caseDoc(CASE, edition, caseMd({ caseId: CASE, edition, project, members: ms, conclusions: rows,
-                                             rowLines: caseConclusionRowLines }));
+    return present(w.caseDoc(CASE, edition, caseMd({ caseId: CASE, edition, project, members: ms, conclusions: rows,
+                                                     rowLines: caseConclusionRowLines })));
   };
   /** @param {number} edition @param {string} docSha @param {CaseActArgs} [o] @returns {Promise<ActRead>} */
   const commit = (edition, docSha, o = {}) => {

@@ -97,7 +97,7 @@ test("R16: deps (publication, publishSchedule, account) are each reached lazily 
   assert.equal(tablesOf(host).includes("case_documents"), false, "publication not reached at creation");
   /* the case door asks publication's review provider and its table: reached on the host, with no provider registered */
   const r = c.acknowledgeStatement({ viewer: V("bo"), caseId: "CASE-2026-0001", edition: 1, reason: WORDS });
-  assert.equal(r.reason, "NO_REVIEW_COPY", "publication reached on the host: no provider, the bare dead answer");
+  assert.equal("reason" in r && r.reason, "NO_REVIEW_COPY", "publication reached on the host: no provider, the bare dead answer");
   assert.ok(tablesOf(host).includes("case_documents"), "publication created on the host by the first act needing it");
   assert.equal(c.openRequestsOn({ case: "CASE-2026-0001" }).ok, true, "R8 reaches no other module");
   /* given deps are used, not created */
@@ -140,13 +140,14 @@ test("R16 (K3): caseInputsOps publishes exactly the five ops, statementack, what
   /* statementack: draft, case, edition, bySecret and reason from the query, the viewer its stamp */
   const viaOp = caseInputsOps(w.ci, url(`case=${pub.caseId}&edition=1&viewer=${encodeURIComponent(V("bo"))}&reason=${encodeURIComponent(WORDS)}`),
                               { case: "CASE-2026-0404", reason: "a body's words", viewer: V("cy") }).statementack();
-  assert.deepEqual([viaOp.ok, viaOp.acknowledgement.by, viaOp.acknowledgement.reason, viaOp.acknowledgement.case_id],
+  const viaAck = "acknowledgement" in viaOp ? viaOp.acknowledgement : assert.fail(`not recorded: ${JSON.stringify(viaOp).slice(0, 300)}`);
+  assert.deepEqual([viaOp.ok, viaAck.by, viaAck.reason, viaAck.case_id],
     [true, "bo", WORDS, pub.caseId]);
   const again = w.ci.acknowledgeStatement({ caseId: pub.caseId, edition: "1", viewer: V("bo"), reason: WORDS });
   assert.deepEqual(caseInputsOps(w.ci, url(`case=${pub.caseId}&edition=1&viewer=${encodeURIComponent(V("bo"))}&reason=${encodeURIComponent(WORDS)}`), null)
     .statementack(), again, "exactly what the service answers");
   const none = caseInputsOps(w.ci, url(`case=${pub.caseId}&edition=1&viewer=${encodeURIComponent(V("cy"))}`), { reason: "a body's words" }).statementack();
-  assert.equal(none.reason, "STATEMENT_ACK_NO_REASON", "a body's reason is not read: the arm reads the query (R1)");
+  assert.equal("reason" in none && none.reason, "STATEMENT_ACK_NO_REASON", "a body's reason is not read: the arm reads the query (R1)");
   /* whatchangedpropose and whatchangeddrafts: the case's sight is the viewer stamp's */
   w.ratify(pub, P);
   const p = /** @type {WhatChangedProposed} */ (caseInputsOps(w.ci, url(`case=${pub.caseId}&viewer=${encodeURIComponent(V("bo"))}&author=bo`), { text: "words", proposedBy: "cy" })

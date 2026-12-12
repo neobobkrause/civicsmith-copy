@@ -9,7 +9,7 @@
 import { isGuideId } from "../record-grammar/ids.mjs";
 import { DOCTYPES } from "../../../doctypes/index.mjs";
 import { checkReading } from "./check.mjs";
-/** @import { GuideItem } from "./check.mjs" */
+/** @import { GuideItem } from "./index.mjs" */
 
 /** R1: the record of measured use that showed a guide works. @typedef {{summary: string, measured_on: string}} MeasuredUse */
 /**

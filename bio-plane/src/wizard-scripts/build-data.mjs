@@ -14,8 +14,13 @@
  * design commit (`LIBRARY_RETAKEN`, R42); the front doors from the library at `DOORS_SOURCE` (R33, R41). It writes
  * `screen-registry.mjs`, `civicsmith-library.mjs` and `front-doors.mjs`, each naming its own source's commit, path and
  * SHA-256. A run on the same files writes the same bytes. Not part of the bundle: nothing imports it, and importing it (as
- * a test that reads every module file does) writes nothing: it runs only as a command. */
-import { readFileSync, writeFileSync } from "node:fs";
+ * a test that reads every module file does) writes nothing: it runs only as a command.
+ *
+ * For the tests of the modules that carry and serve this data, which never reach these files by path: the vendored design
+ * files are read through `designFileNames`, `readDesignFile`, `readRegistryFile` and `readLibraryFile`, a carried
+ * generated file through `readGeneratedFile`, and the command is started through `runBuildData`. */
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sha256HexSync } from "../record-grammar/sha256.mjs";
@@ -33,7 +38,22 @@ import { screensFromFile, libraryFromFile, adoptedLibrary, doorsFromFile, deepFr
  *   the text of each generated file, by its name
  */
 
+/**
+ * @typedef {Object} BuildDataRun what a run of this file's command left (R41)
+ * @property {number | null} status its exit code: 0 when it wrote the files or `--check` found them as their sources
+ *   generate them, 1 when a source could not be read or made into the data or `--check` found a file stale; null where
+ *   the host ended it by a signal
+ * @property {string} stdout what it wrote on its standard output: one line saying what it wrote or that the files match
+ * @property {string} stderr what it wrote on its standard error: one line for each stale file, or the failure
+ */
+
 const here = dirname(fileURLToPath(import.meta.url));
+/* the vendored design files stand in the module's tests' folder, each as it does at its commit */
+const SOURCE_DIR = join(here, "../../test/m/wizard-scripts/source");
+const REGISTRY_NAME = /^registry(?:-[0-9a-f]{10})?\.json$/;
+const LIBRARY_NAME = /^library(?:-[0-9a-f]{10})?\.json$/;
+/** @type {(message: string) => Error} */
+const fail = (message) => new Error(`wizard-scripts build-data: ${message}`);
 /** @type {(list: ReadonlyArray<unknown>) => string} */
 const lines = (list) => `[\n${list.map((x) => `  ${JSON.stringify(x)},`).join("\n")}\n]`;
 
@@ -155,11 +175,96 @@ export function firstDifference(have, want) {
   return "differs";
 }
 
+/**
+ * The names of the vendored design files (R41, R50): the registry and the library as they stand at the carried commits
+ * (`registry.json`, `library.json`) and each earlier or newer one kept whole beside them, in name order.
+ * @returns {string[]}
+ * @throws {Error} when the folder is absent
+ */
+export function designFileNames() {
+  return readdirSync(SOURCE_DIR).filter((n) => REGISTRY_NAME.test(n) || LIBRARY_NAME.test(n)).sort();
+}
+
+/**
+ * A vendored design file's whole text, read as UTF-8, as it stands at its commit (R41, R50): what `generate` reads of
+ * the default `--from`, and what each generated file's `sha256` is taken over.
+ * @param {string} name the file's name, one of `designFileNames()`
+ * @bound name: "registry.json", "library.json", or "registry-" or "library-" then ten lower-case hex digits then ".json"
+ * @returns {string}
+ * @throws {Error} when the name is outside its bound, or no such file is vendored
+ */
+export function readDesignFile(name) {
+  if (typeof name !== "string" || !(REGISTRY_NAME.test(name) || LIBRARY_NAME.test(name))) throw fail(`${JSON.stringify(name)} is not a vendored design file's name`);
+  return readFileSync(join(SOURCE_DIR, name), "utf8");
+}
+
+/** @type {(name: string) => object} a design file's text as the object it holds */
+const decoded = (name) => {
+  /** @type {unknown} */
+  const file = JSON.parse(readDesignFile(name));
+  if (typeof file !== "object" || file === null || Array.isArray(file)) throw fail(`${name} does not hold an object`);
+  return file;
+};
+
+/**
+ * A vendored screen registry as this module reads it (R13, R41): the file's screens, each with its acts.
+ * @param {string} [name] the file's name; absent is the carried one, `SOURCES.registry.file`
+ * @bound name: "registry.json", or "registry-" then ten lower-case hex digits then ".json"
+ * @returns {RegistryFile}
+ * @throws {Error} when the name is outside its bound, no such file is vendored, or it does not hold an object
+ * @throws {SyntaxError} when the file is not JSON
+ */
+export function readRegistryFile(name = SOURCES.registry.file) {
+  if (typeof name !== "string" || !REGISTRY_NAME.test(name)) throw fail(`${JSON.stringify(name)} is not a vendored registry's name`);
+  /* the design files are this module's own, vendored beside its tests (R2): decoded here as its kind */
+  return /** @type {RegistryFile} */ (decoded(name));
+}
+
+/**
+ * A vendored Civicsmith library as this module reads it (R22, R42): the file's scripts, each with its versions, and its
+ * front doors.
+ * @param {string} [name] the file's name; absent is the library's version 1, `SOURCES.library.file`
+ * @bound name: "library.json", or "library-" then ten lower-case hex digits then ".json"
+ * @returns {LibraryFile}
+ * @throws {Error} when the name is outside its bound, no such file is vendored, or it does not hold an object
+ * @throws {SyntaxError} when the file is not JSON
+ */
+export function readLibraryFile(name = SOURCES.library.file) {
+  if (typeof name !== "string" || !LIBRARY_NAME.test(name)) throw fail(`${JSON.stringify(name)} is not a vendored library's name`);
+  /* the design files are this module's own, vendored beside its tests (R2): decoded here as its kind */
+  return /** @type {LibraryFile} */ (decoded(name));
+}
+
+/**
+ * A carried generated file's whole text, as it is committed beside this file (R41): what `--check` compares with what
+ * the sources generate.
+ * @param {GeneratedName} name one of `GENERATED`
+ * @returns {string}
+ * @throws {Error} when the file is absent
+ */
+export function readGeneratedFile(name) {
+  return readFileSync(join(here, name), "utf8");
+}
+
+/**
+ * Starts this file's command in a process of its own and waits for it (R41): `node build-data.mjs <args>`, as the head
+ * of this file words its arguments (`--check`, `--from <dir>`, `--out <dir>`). Without `--check` it writes the three
+ * generated files into `--out` (default: beside this file).
+ * @param {ReadonlyArray<string>} [args] the command's arguments, in order; absent is none
+ * @returns {BuildDataRun}
+ * @throws {Error} when the host cannot start the program
+ */
+export function runBuildData(args = []) {
+  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { encoding: "utf8" });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
 /** @param {string[]} argv @returns {number} */
 function main(argv) {
   /** @type {(name: string, dflt: string) => string} */
   const opt = (name, dflt) => { const i = argv.indexOf(name); const v = i >= 0 ? argv[i + 1] : undefined; return v ? v : dflt; };
-  const from = opt("--from", join(here, "../../test/m/wizard-scripts/source"));
+  const from = opt("--from", SOURCE_DIR);
   const out = opt("--out", here);
   /** @type {{files: GeneratedFiles, summary: string}} */
   let made;

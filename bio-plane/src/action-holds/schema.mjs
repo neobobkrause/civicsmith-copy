@@ -15,7 +15,7 @@
  */
 /**
  * The storage's SQL handle (`storage.sql`): `exec` runs one statement with its bindings and answers its rows.
- * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<HoldsSqlRow, void, undefined>}} HoldsSql
+ * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<HoldsSqlRow, undefined, undefined>}} HoldsSql
  */
 
 /** @type {string} */

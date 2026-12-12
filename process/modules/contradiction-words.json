@@ -5,7 +5,8 @@
     "bio-plane/src/contradiction/checks.mjs"
   ],
   "tests": [
-    "bio-plane/test/m/contradiction-words/"
+    "bio-plane/test/m/contradiction-words/",
+    "bio-plane/test/m/contradiction/words.test.mjs"
   ],
   "public": [
     "bio-plane/src/contradiction.mjs",

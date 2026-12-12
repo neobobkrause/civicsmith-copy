@@ -5,18 +5,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, eventsOps } from "../../../src/events/index.mjs";
-import { world, MEMBER } from "./fixture.mjs";
+import { world, answered, MEMBER } from "./fixture.mjs";
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 /* the door's names for the acts the screens send under other names */
 const arm = (op) => ({ createevent: "eventcreate", addparticipant: "participantadd", recorddatedfact: "datedfact", relate: "eventrelate" })[op];
 /* a capture, a registered subject and two events of it (the second dated) */
 const mkWorld = async () => {
   const w = world();
-  w.s = w.capture("ops");
-  w.p = w.entity("Ola");
-  w.e1 = w.event({}).event_id;
-  w.e2 = w.event({ value: "2026-02-05" }).event_id;
-  return w;
+  const s = w.capture("ops");
+  const p = w.entity("Ola");
+  const e1 = answered(w.event({})).event_id;
+  const e2 = answered(w.event({ value: "2026-02-05" })).event_id;
+  return Object.assign(w, { s, p, e1, e2 });
 };
 /* the real capture, subject and events stand for the ones the call names */
 const real = (fields, env) => ({ ...fields, ...("captureSha" in fields ? { captureSha: env.s } : {}), ...("entityId" in fields ? { entityId: env.p } : {}),

@@ -155,7 +155,7 @@ test("R25: a running store's inbox, keys and tally are kept as they are, with no
 test("R25 (the map's doubt 5): its env is capture's for the same storage, read at each use; it takes no env of its own", async () => {
   const h = host();
   const d = doorbellOf(h.ctx, { env: { KNOCK_FINGERPRINT_KEY: "ignored" } });
-  assert.equal(d.env, h.cap.env, "capture's env");
+  assert.ok(d.env === h.cap.env, "capture's env");
   /* an env capture adopts later (capture R58) is the doorbell's at its next use */
   captureOf(h.ctx, { env: unstated({ KNOCK_FINGERPRINT_KEY: "operator-secret", INSTANCE_NAME: "inst" }) });
   assert.equal(d.env.KNOCK_FINGERPRINT_KEY, "operator-secret");

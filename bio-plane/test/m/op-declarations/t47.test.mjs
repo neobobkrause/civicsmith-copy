@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as O from "../../../src/op-declarations/index.mjs";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { explained } from "./help.mjs";
 import { browserActs, OWED_BY_FIX_ROUND_AT_43379A1A44, OWED_SERVED_BY_OWNERS } from "./browser.mjs";
 import { T47_SHARES, T47_FAMILIES, REAUTH_ACTS } from "../../../src/op-declarations/t47.mjs";
@@ -117,7 +118,7 @@ const registryRead = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a
 assert.ok(isActRegistry(registryRead), "the registry's screens and acts");
 const registry = registryRead;
 /** @type {unknown} the design's library */
-const libraryRead = JSON.parse(readFileSync(new URL("docs/development/ux-substrate/screens/library.json", ROOT), "utf8"));
+const libraryRead = JSON.parse(readDesignText("screens/library.json"));
 assert.ok(isLibrary(libraryRead), "the library's scripts, versions and steps");
 const library = libraryRead;
 /** @type {Act[]} */

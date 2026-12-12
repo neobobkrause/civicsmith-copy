@@ -1,5 +1,6 @@
 /* R20, R22, R23, R25: a container member, and the description a Worker member states of its own buckets and schedule. */
 import { cf, special, sleep, WAIT_BOUND_MINUTES } from "./api.mjs";
+import { messageOf } from "./errors.mjs";
 import { establishPlan } from "./probes.mjs";
 import { imageWhy, imageSaid, lacksOf } from "./images.mjs";
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
@@ -105,7 +106,8 @@ export function containerDescriptor(bytes) {
  * @returns {ClassesRead}
  */
 export function containerClasses(parts, bytesOf) {
-  if (parts.length === 1) return (/** @param {ContainerRead} r @returns {ClassesRead} */ (r) => r.ok ? { ok: true, classes: [r.d] } : r)(containerDescriptor(bytesOf(parts[0].path)));
+  const [only] = parts;
+  if (parts.length === 1 && only) return (/** @param {ContainerRead} r @returns {ClassesRead} */ (r) => r.ok ? { ok: true, classes: [r.d] } : r)(containerDescriptor(bytesOf(only.path)));
   /** @type {ContainerClass[]} */
   const classes = [];
   for (const p of parts) {
@@ -194,11 +196,11 @@ async function containerConditions(token, acct, { scope, plan }) {
       return { ok: false, code: "nopermission" };
   } else {
     try { await cf(token, `/accounts/${acct}/containers/applications`); }
-    catch (e) { return { ok: false, code: "permissionunknown", said: e.message }; }
+    catch (e) { return { ok: false, code: "permissionunknown", said: messageOf(e) }; }
   }
   let p = plan;
   if (!p) {
-    try { p = await establishPlan(token, acct); } catch (e) { p = { plan: "unknown", detail: e.message }; }
+    try { p = await establishPlan(token, acct); } catch (e) { p = { plan: "unknown", detail: messageOf(e) }; }
   }
   if (p.plan === "free") return { ok: false, code: "freeplan" };
   if (p.plan !== "paid") return { ok: false, code: "planunknown", said: p.detail || "" };

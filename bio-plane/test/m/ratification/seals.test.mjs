@@ -13,7 +13,9 @@ import { networkNoticesOf } from "../../../src/network-notices/index.mjs";
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FixtureRow, SealArgs, PlaneReply } from "./fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also the fixture's
+ *  recording publication, which network-notices states as publication's class `Publication` (private members, which no
+ *  stand-in can be stated as). @param v */
 const unstated = (v) => v;
 
 /** The case act's answer as these tests read it: every member any of its arms may hold that the tests read.
@@ -128,7 +130,7 @@ test("R37: with the real network-notices module, an edition complete at its docu
   /** @param {typeof done.w} w */
   const boot = (w) => {
     const nn = networkNoticesOf(w.host, { storage: w.st, record: w.record, membership: w.membership,
-      credentials: w.credentials, promotion: w.promotion, publication: w.publication });
+      credentials: w.credentials, promotion: w.promotion, publication: unstated(w.publication) });
     w.openSeals = (a) => nn.openSeals(a);
   };
   /* complete at its document's ratification: every member already published at its pin, so publication stamps the

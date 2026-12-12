@@ -14,7 +14,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { readWith } from "./read.mjs";
 import { POLICIES, ANSWERS, SECTION_ANSWERS, FRESH, FRESH_ANSWERS, score, scoreSections, same, fieldIn } from "./policies.mjs";
 /** @import { DoctypeCtx } from "../index.mjs" */
-/** @import { PolicyParse } from "../policy.mjs" */
+/** @import { PolicyParse } from "../index.mjs" */
 /** @import { CatalogueEvent } from "../../site-profiles/index.mjs" */
 /**
  * A policy `instrument_changed` event as `policy.assess` emits it (R34): a `CatalogueEvent` with the detail it carries.

@@ -68,6 +68,7 @@ import { CONFIDENCE, CONTRACT, diffEntities, flatten, alsoSatisfies,
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { eachLine, lineTable, flatPrefix, flatFirst, scanFlatMany, rawMergedHits, referenceBook, counted, spend } from "./windows.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { StaffReportInstrumentFacts, StaffReportFileFacts, StaffReportCodeFacts, StaffReportFacts, StaffReportMemoFields, StaffReportMemo, StaffReportReadingOwn, StaffReportReading, StaffReportConfirmed, StaffReportAssessment } from "./index.mjs" */
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
 /** @import { FlatHit, ReferenceBook, ReferencesCut, Tagged } from "./windows.mjs" */
 /** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
@@ -77,73 +78,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /**
  * What the staff report's `detect` answers: whether the text is a staff report, how sure, and the signals that fired.
  * @typedef {TypeDetection} StaffReportDetection
- */
-/**
- * The facts of an instrument the report cites (`instrument:<kind>:<number>`'s entity).
- * @typedef {Object} StaffReportInstrumentFacts
- * @property {string} instrument the instrument's kind, lower-cased
- * @property {string} number the instrument's number as the enactment space normalises it
- */
-/**
- * The facts of a legislative record's file number the report cites (`file:<number>`'s entity).
- * @typedef {Object} StaffReportFileFacts
- * @property {string} file
- */
-/**
- * The facts of a code section the report cites (`<code>:<section>`'s entity).
- * @typedef {Object} StaffReportCodeFacts
- * @property {string} code the code's key in the view
- * @property {string} section
- */
-/**
- * The facts of one reference a staff report points at.
- * @typedef {StaffReportInstrumentFacts | StaffReportFileFacts | StaffReportCodeFacts} StaffReportFacts
- */
-/**
- * The memorandum header's fields, by label lower-cased (`to`, `from`, `subject`, `date`); a field read empty is null.
- * @typedef {{[field: string]: string | null}} StaffReportMemoFields
- */
-/**
- * The memorandum header block `memoHeader` found: its fields, how many distinct labels, their span and where it begins.
- * @typedef {Object} StaffReportMemo
- * @property {StaffReportMemoFields} fields
- * @property {number} labels
- * @property {number} span
- * @property {number} at
- */
-/**
- * What the staff report's `parse` reads: its references, the memorandum header, the recommendation, and the document's
- * facts; with `ReferencesCut`'s members when the reference bounds were reached.
- * @typedef {Object} StaffReportReadingOwn
- * @property {Entity[]} entities
- * @property {string | null} to
- * @property {string | null} from
- * @property {string | null} subject
- * @property {string | null} date
- * @property {string | null} recommendation
- * @property {true} [recommendation_cut]
- * @property {number | null} [recommendation_length]
- * @property {number} sections how many of the template's section headings appear
- * @property {boolean} signed_off
- * @property {string[]} also_satisfies
- * @property {string | null} at
- */
-/** @typedef {StaffReportReadingOwn & ReferencesCut} StaffReportReading */
-/**
- * What was verified unchanged between two readings of a report (R16).
- * @typedef {Object} StaffReportConfirmed
- * @property {number} entries
- * @property {number} intact
- * @property {boolean} recommendation_unchanged
- */
-/**
- * What the staff report's `assess` answers.
- * @typedef {Object} StaffReportAssessment
- * @property {boolean | null} meaningful
- * @property {string | null} significance
- * @property {CatalogueEvent[]} events
- * @property {StaffReportConfirmed | null} confirmed
- * @property {string} why
  */
 /**
  * The tag an enactment pattern carries (docprofile's `enactmentPatterns`): the instrument's kind and the space's forms.

@@ -62,27 +62,8 @@
 import { sha256HexSync } from "../record-grammar/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { isList, isObject, isRow, objectsOrLists } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
+/** @import { CaseFileEntry, CaseFilePaths, CasePartDigest, ManifestDeparture, MaterialFileKey, Row, SeveralRefs } from "./index.mjs" */
 
-/**
- * R13: what a path spells (`caseFileEntryOf`): its kind, and the finding, ref, capture, attestation name, calculation,
- * input, archive or member it names.
- * @typedef {Object} CaseFileEntry
- * @property {string} kind
- * @property {string} [finding]
- * @property {string} [ref]
- * @property {string} [capture]
- * @property {string} [name]
- * @property {string} [calc]
- * @property {string} [input]
- * @property {true} [prov]
- * @property {string} [archive]
- * @property {string} [member]
- */
-/** R13 (K1318): a part's fingerprint and size. @typedef {{sha256: string, bytes: number}} CasePartDigest */
-/** R13 (G50): the key of a material row's files, `[ref, sha256]` under its capture, or the plain ref.
- *  @typedef {string | [string, string | null]} MaterialFileKey */
-/** R13: one way a manifest departs from its format. @typedef {{at: string, rule: string, detail: string}} ManifestDeparture */
 
 /** R13: the format token written, and the formats read as written (newest first). */
 export const CASE_FILE_FORMAT = "bio-case-file/3";
@@ -249,8 +230,6 @@ export function casePartDigest(files, index) {
            bytes: mine.reduce((n, { f }) => { const b = f.bytes; return n + (typeof b === "number" && Number.isSafeInteger(b) ? b : 0); }, 0) };
 }
 
-/** R13 (G50): the paths `caseFileFormatFor` reads, each as `caseFileEntryOf` reads it.
- *  @typedef {Iterable<unknown, unknown, unknown>} CaseFilePaths */
 /** Whether `for…of` can iterate `v`: a string, or an object whose `Symbol.iterator` is a function.
  *  @param {unknown} v
  *  @returns {v is CaseFilePaths} */
@@ -291,8 +270,6 @@ export function refsOnSeveralRows(rows) {
   return several;
 }
 
-/** R13 (G50): the refs on several rows, as `refsOnSeveralRows` answers them, read only by `has`.
- *  @typedef {ReadonlySet<unknown>} SeveralRefs */
 /** A `Set` (`instanceof Set`).
  *  @param {unknown} v
  *  @returns {v is SeveralRefs} */

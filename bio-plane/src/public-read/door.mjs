@@ -26,26 +26,38 @@ import { publishedRoutes } from "../publication/worker.mjs";
 import { PUBLIC_READ_NAME, PUBLIC_READ_RESERVED_PARAMS, PUBLIC_READ_NOT_REGISTERED, DOCKET_FEED_MEDIA_TYPE } from "./reads.mjs";
 import { creditPage } from "./credit.mjs";
 
+/** A store's reply as the door's `doAnswer` keeps it: its HTTP status and its JSON envelope. @typedef {{status: number, body: object}} DoorReply */
 /**
  * A Durable Object's reply that is an answer, as the door's `doAnswer` opens it: the store's `result`, and its status and
  * envelope.
  * @typedef {Object} DoorAnswered
  * @property {true} answered
- * @property {false} [refused] never set on an answer
+ * @property {undefined} [refused] never set on an answer
  * @property {undefined} [correlation] never set on an answer
  * @property {unknown} result the store's answer, as the store sent it
- * @property {{status: number, body: object}} [reply]
+ * @property {DoorReply} [reply]
  */
 /**
- * A Durable Object's reply that is no answer: `refused` for the store's own refusal (with its `reply`), `correlation`
- * naming a silence's logged stack.
- * @typedef {Object} DoorUnanswered
+ * The store's own refusal (`ok: false` below 500), as the door's `doAnswer` opens it: its reply, relayed at its status
+ * by `storeRefusal` (R9).
+ * @typedef {Object} DoorRefused
  * @property {false} answered
- * @property {boolean} [refused]
+ * @property {true} refused
  * @property {undefined} [result]
- * @property {string} [correlation]
- * @property {{status: number, body: object}} [reply]
+ * @property {undefined} [correlation] never set on a refusal
+ * @property {DoorReply} reply
  */
+/**
+ * A Durable Object's reply that is no answer: no reply, and `correlation` naming a silence's logged stack where the store
+ * gave one (R9).
+ * @typedef {Object} DoorSilence
+ * @property {false} answered
+ * @property {undefined} [refused] never set on a silence
+ * @property {undefined} [result]
+ * @property {undefined} [reply] never set on a silence
+ * @property {string} [correlation]
+ */
+/** A Durable Object's reply that is not an answer: the store's refusal or its silence. @typedef {DoorRefused | DoorSilence} DoorUnanswered */
 /** A Durable Object's reply as the door's `doAnswer` opens it. @typedef {DoorAnswered | DoorUnanswered} DoorAnswer */
 /**
  * The door's own helpers, handed in by the door that asks this module (`control-plane`'s, later in the order).
@@ -53,8 +65,8 @@ import { creditPage } from "./credit.mjs";
  * @property {(body: object, status: number) => Response} json an answer at a status
  * @property {(op: string, argument: string, shape: string, error?: string) => object} requiredArgument the
  *   required-argument refusal's fields, spread into an answer
- * @property {(op: string, correlation?: string) => Response} storeSilent a reply that is no answer
- * @property {(out: DoorAnswer) => Response} storeRefusal the store's own refusal, relayed
+ * @property {(op: string, correlation?: string | undefined) => Response} storeSilent a reply that is no answer
+ * @property {(out: DoorRefused) => Response} storeRefusal the store's own refusal, relayed
  * @property {(reply: Promise<Response>) => Promise<DoorAnswer>} doAnswer opens a Durable Object's reply
  * @property {string[] | ReadonlySet<string> | null} [publicReads] the registered reads the door routes as ops of their own
  */

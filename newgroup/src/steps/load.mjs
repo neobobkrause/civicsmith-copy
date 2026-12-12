@@ -1,10 +1,11 @@
 /* R17, R18: the release's fleet, verified in full before anything is created and held as hashes, not as bytes. */
 import { word } from "../../../bio-plane/src/setup-words/index.mjs";
-import { RELEASE_LATEST } from "./api.mjs";
+import { RELEASE_LATEST, approve } from "./api.mjs";
 import { releaseSha } from "./readback.mjs";
 import { memberLimits } from "./statements.mjs";
 import { containerPartsOf, DESCRIPTOR_PARTS, WORKER_PART, containerClasses, workerDescriptor } from "./containers.mjs";
-import { PART_MIME, fetchVerified } from "./members.mjs";
+import { PART_MIME, fetchVerified, SourceUnavailable } from "./members.mjs";
+import { whyOf } from "./errors.mjs";
 import { ARMED_SIGNERS } from "./signers.mjs";
 import { verifySshsig, NS_FLEET, fleetStatement } from "../../../bio-plane/src/sshsig.mjs";
 /** @import { FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
@@ -62,6 +63,7 @@ async function loadFleet(release, onWait = null) {
       const box = containerPartsOf(m);
       const workerParts = (m.parts || []).filter((pp) => pp.type === WORKER_PART);
       if (workerParts.length > 1) throw new Error(word("installer.fleet.why.program"));
+      const [workerPart] = workerParts;
       const fetchBundle = () => fetchVerified(base + "/" + m.asset, m.sha256, m.member, onWait);
       const bundle = await fetchBundle();
       /* R39: read from the verified bytes; a statement that cannot be read leaves this member out, named. */
@@ -75,8 +77,8 @@ async function loadFleet(release, onWait = null) {
       /* R44, R45: the member's own buckets, schedule and private-network binding, as its signed `Worker` part states them. */
       /** @type {WorkerDescriptor} */
       let own = { r2_buckets: [], crons: [] };
-      if (workerParts.length) {
-        const w = workerDescriptor(partBytes[workerParts[0].path]);
+      if (workerPart) {
+        const w = workerDescriptor(partBytes[workerPart.path]);
         if (!w.ok) throw new Error(w.why);
         own = w.d;
       }
@@ -98,8 +100,8 @@ async function loadFleet(release, onWait = null) {
       };
       members.push({ m, box, limits: stated.limits, own, classes, workerPart: workerParts.length > 0, bytes });
     } catch (e) {
-      if (e && (e.source || e.approveAgain)) throw e;
-      members.push({ m, error: String(e && e.fleetWhy ? e.fleetWhy : e && e.message || e) });
+      if (e instanceof SourceUnavailable || approve(e)) throw e;
+      members.push({ m, error: whyOf(e) });
     }
   }
   return { members, fleet: new Set(man.fleet.map((x) => x.member)) };

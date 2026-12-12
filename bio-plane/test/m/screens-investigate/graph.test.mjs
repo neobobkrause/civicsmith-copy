@@ -80,7 +80,7 @@ test("R18 pressing a node makes it the centre; the centres are kept as the trail
   const node = graphOf(p).querySelectorAll('button[data-act="explore"]').find((b) => b.getAttribute("data-node") === S.alvarez);
   await p.click(node);
   await settled(p);
-  assert.equal(p.byOp("exploregraph").at(-1).body.centre, S.alvarez, "the read again from the pressed node");
+  assert.equal(p.byOp("exploregraph").at(-1)?.body.centre, S.alvarez, "the read again from the pressed node");
   assert.equal(p.byOp("explore").length, 0, "no walk is sent by it");
   const trail = graphOf(p).querySelector(".mk-trail");
   drew(trail, "connection.graph.trail.label");
@@ -158,7 +158,7 @@ test("R18 person draws \"Connections\" from exploregraph with this person as the
   const node = sec.querySelectorAll('button[data-act="explore"]').find((b) => b.getAttribute("data-node") === S.alvarez);
   await p.click(node);
   await settled(p);
-  assert.equal(p.byOp("exploregraph").at(-1).body.centre, S.alvarez);
+  assert.equal(p.byOp("exploregraph").at(-1)?.body.centre, S.alvarez);
   assert.equal(p.location.pathname, "/app/person/" + S.chen, "pressing a node on person recentres, it does not leave");
   const q = await openAs(world, me, "/app/person/" + S.chen, { plane: { exploregraph: refusedIn("NO_NODE", "No such record.") } });
   assert.ok(main(q).querySelectorAll("section").find((s) => s.querySelector("h2").textContent === word("screen.person.connections")).querySelector('[data-state="failed"]'));

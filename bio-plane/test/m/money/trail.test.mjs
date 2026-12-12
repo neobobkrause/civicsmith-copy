@@ -121,7 +121,7 @@ test("R25 compared: a budget figure is answered beside the paid figure sharing i
   const paid = s.rec({ amount: "1250000.00", concerns: [s.contract] });
   const elsewhere = s.rec({ amount: "9.00", concerns: [s.general] });
   const lone = s.rec({ phase: "proposed", stage: null, concerns: [s.harbour] });
-  const before = s.one(`SELECT count(*) AS n FROM money_facts`).n;
+  const before = s.one(`SELECT count(*) AS n FROM money_facts`)?.n;
   const { row } = trail(s, [adopted, paid, elsewhere, lone]);
   const r = row(adopted);
   assert.deepEqual(r.compared.map((c) => c.fact_id), [paid]);
@@ -131,7 +131,7 @@ test("R25 compared: a budget figure is answered beside the paid figure sharing i
   assert.equal(/"(sum|total|merged|net)"/.test(JSON.stringify(r)), false, "nothing summed or merged");
   assert.deepEqual([row(lone).compared, row(lone).budget_only], [[], true]);
   assert.equal(Object.keys(row(paid)).includes("compared"), false, "an actual fact is not compared");
-  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`).n, before);
+  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`)?.n, before);
   // a withdrawn actual fact is never counted (R7)
   s.m.withdrawFact({ factId: paid, reason: "duplicate", by: ANN });
   assert.deepEqual([row(adopted).compared, row(adopted).budget_only], [[], true]);
@@ -191,8 +191,10 @@ test("R25 sight: a viewer who may not see an event or a fact is answered as if i
   const s = seeded();
   s.project("PROJ-1", "bob");
   const hidden = s.held("INFO-H", sha("hidden"), { project: "PROJ-1" });
-  const dfHidden = s.ev.recordDatedFact({ captureSha: hidden, extent: { kind: "document" }, kind: "issued", value: "2014-02-03",
-    method: "read by a member", by: BOB }).dated_fact.dated_fact_id;
+  const dated = s.ev.recordDatedFact({ captureSha: hidden, extent: { kind: "document" }, kind: "issued", value: "2014-02-03",
+    method: "read by a member", by: BOB });
+  assert.ok("dated_fact" in dated, JSON.stringify(dated));
+  const dfHidden = dated.dated_fact.dated_fact_id;
   const pay = s.ev.createEvent({ kind: "payment", attestations: [{ datedFactId: dfHidden }], by: BOB }).event_id;
   const id = s.rec({ concerns: [pay], by: BOB });
   const { row } = trail(s, [id], { by: BOB });

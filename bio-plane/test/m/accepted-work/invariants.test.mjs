@@ -24,12 +24,14 @@ test("R5 no table, and nothing regrades: making the module adds no table; the pa
   assert.equal(w.promote("INQ-2026-0001-q", [onRef(REF, 1)]).ok, true);
   const text = String(obj(w.record.readFile("INQ-2026-0001-q", "bundle.md")).text);
   assert.ok(!/grade|strength|trust/i.test(text), "nothing graded into the document");
-  /* its interface: the registration, the reads, the leg check; no grading, composing or scoring function */
+  /* its interface: the registration, the reads, the leg check, the class they live on and the two checks that tell
+     R2's absent and unreadable answers; no grading, composing or scoring function */
   const methods = Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.aw) ?? {}).filter((m) => m !== "constructor").sort();
   assert.deepEqual(methods, ["acceptanceWithdrawals", "acceptedFinding", "acceptedLegRefusals", "check", "flagHistoryOn",
                              "openFlagsOn", "publisherMoves", "registerAcceptedWork"]);
   assert.deepEqual(Object.keys(accepted).sort(),
-    ["ACCEPTED_WORK_ABSENT", "ACCEPTED_WORK_CHECKS", "ACCEPTED_WORK_UNREADABLE_WHY", "acceptedWorkOf"]);
+    ["ACCEPTED_WORK_ABSENT", "ACCEPTED_WORK_CHECKS", "ACCEPTED_WORK_UNREADABLE_WHY", "AcceptedWork", "acceptedWorkOf",
+     "isAcceptedWorkAbsent", "isAcceptedWorkUnreadable"]);
 });
 
 test("R6 rows C-21.4 IMPORTED_NOT_ACCEPTED and C-21.5 ACCEPTED_WORK_UNREADABLE are held in the module's own checks.mjs, with their translations, as the table the catalogue census reads; the refusals carry them", () => {

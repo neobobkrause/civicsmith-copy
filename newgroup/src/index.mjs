@@ -931,7 +931,7 @@ async function installRun(emit0, code, saved, guard) {
   await readBackInto();
 
   /* IC-82/D-297: the fleet rides the same act. Per-member degradation lives inside installFleet — it never fails the install. */
-  const fleet = await installFleet(emit, token, acct.id, slug, release, loaded, { scope, plan: { plan: "paid" }, vpc: saved.vpc, names });
+  const fleet = await installFleet(emit, token, acct.id, slug, release, loaded, { scope, plan: { plan: "paid", leftover: false }, vpc: saved.vpc, names });
   if (fleet) completed.push(...fleet.completed.filter((m) => !present.includes(m)).map((name) => word("installer.partial.what.helper", { name })));
 
   /* R14, then R47: the address is enabled before the plane's last upload, so that upload can tell the copy its own

@@ -112,8 +112,9 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
   } finally { globalThis.fetch = real; }
   assert.equal(pressed.status, 200, JSON.stringify(pressed.body).slice(0, 300));
   const shell = sha(SHELL);
-  assert.equal(pressed.body.document.capture.sha256, shell, "the shell is kept while the render is pending");
-  assert.equal(typeof pressed.body.document.render_pending.session, "string", "the render is in flight past the wait");
+  const acquired = must(pressed.body.document, "the acquired document");
+  assert.equal(acquired.capture.sha256, shell, "the shell is kept while the render is pending");
+  assert.equal(typeof fields(acquired.render_pending).session, "string", "the render is in flight past the wait");
   assert.ok(await must(recordOf(x.ctx).evidenceStore(), "the evidence store").head(shell), "kept");
   /* the door's read of the kept capture (plane/door.mjs `readAcquired`), the first call to the stub lost */
   const st = flaky(x.s);
@@ -123,9 +124,10 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
   const body = must("body" in read ? read.body : undefined, "the read's body");
   assert.equal(body.ok, true);
   assert.equal(body.reading_pending, true);
-  assert.equal(body.document.capture.sha256, shell);
-  assert.equal(body.document.reading, undefined);
-  assert.equal(body.diag.message, "the Durable Object's stub could not be reached");
+  const unread = must(body.document, "the read's document");
+  assert.equal(unread.capture.sha256, shell);
+  assert.equal(unread.reading, undefined);
+  assert.equal(fields(body.diag).message, "the Durable Object's stub could not be reached");
   assert.equal(logged.length, 1);
   assert.equal(fields(JSON.parse(must(logged[0], "the logged line"))).event, "extraction.acquire_read_unanswered");
   /* the door owes it (`pendReading`: the store-internal `pendingadd`), and the member's promotion gives it its home */
@@ -150,7 +152,7 @@ test("R87 (G4) seam: a page acquired with a render slower than the wait is kept 
   const ok = await quiet(() => acquireReadingOp(pressed.body, flaky(x.s, { lose: 0 }), { json, storeSilent, doAnswer, storeName: "bio" }));
   const okBody = must("body" in ok.value ? ok.value.body : undefined, "the read's body");
   assert.equal(okBody.reading_pending, undefined);
-  assert.equal(okBody.document.reading.found !== undefined, true);
+  assert.equal(fields(must(okBody.document, "the read's document").reading).found !== undefined, true);
   assert.deepEqual(ok.logged, []);
 });
 

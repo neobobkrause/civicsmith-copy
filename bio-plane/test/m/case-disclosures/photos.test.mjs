@@ -10,7 +10,8 @@
    R10) is the fixture's stand-in at its ruled interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
+/** @import { WordsFile } from "../../../src/setup-words/build.mjs" */
 import { world, V, sha } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS, carriesBodyLines, PHOTO_NOT_COVERABLE_WORDS, PHOTO_UNCHECKED_WORDS, PHOTO_WORDS, PHOTO_STATES,
          photoRead } from "../../../src/case-disclosures/index.mjs";
@@ -39,18 +40,14 @@ const AT = "2026-09-28T01:00:00Z";
    module's declaration, never hand-listed) */
 const AREA_REFUSALS = ["AREA_MALFORMED", "AREA_OUTSIDE"];
 const FORMAT_REFUSALS = Object.keys(COVER_REFUSALS).filter((code) => !AREA_REFUSALS.includes(code));
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
-const isList = (v) => Array.isArray(v);
-/** words.json's entry for `key`, its words and whether they are protected, read member by member; the test holds it is there.
- *  @param {string} key @returns {{en: string | undefined, protected: unknown}} */
+/** setup-words' `words.json`, read through its reader (S5). @type {WordsFile} */
+const WORDS = readWordsFile();
+/** words.json's entry for `key`, its words and whether they are protected; the test holds it is there.
+ *  @param {string} key @returns {{en: string, protected: boolean}} */
 const wordOf = (key) => {
-  const words = WORDS && typeof WORDS === "object" && "words" in WORDS ? WORDS.words : undefined;
-  const list = isList(WORDS) ? WORDS : isList(words) ? words : WORDS && typeof WORDS === "object" ? Object.values(WORDS).find(isList) : undefined;
-  assert.ok(list, "words.json holds a list of words");
-  const w = list.find((x) => !!x && typeof x === "object" && "key" in x && x.key === key);
-  assert.ok(w && typeof w === "object", key);
-  return { en: "en" in w && typeof w.en === "string" ? w.en : undefined, protected: "protected" in w ? w.protected : undefined };
+  const w = WORDS.words.find((x) => x.key === key);
+  assert.ok(w, key);
+  return { en: w.en, protected: w.protected };
 };
 const AREA = [{ rect: [0, 0, 8, 8], kind: "person" }];
 /** @param {string} id @param {readonly unknown[]} areas @param {Withdrawal | null} [withdrawn] @returns {TestMark} */

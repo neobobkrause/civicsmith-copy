@@ -9,7 +9,7 @@ import * as wz from "../../../src/wizard-scripts/index.mjs";
 /** @import { CheckOptions, Checked, Registered, WizardRefusal, ScriptsListed, ProposalsListed } from "../../../src/wizard-scripts/index.mjs" */
 
 const A = V("alice"), F = V("frank"), E = V("erin"), D = V("dave");
-/** One of this module's rows, by its code. @typedef {keyof typeof wz.WIZARD_SCRIPTS_CHECKS} CheckCode */
+/** @import { CheckCode } from "../../../src/wizard-scripts/checks.mjs" */
 /** @param {CheckCode} c */
 const row = (c) => wz.WIZARD_SCRIPTS_CHECKS[c];
 /** The refusal `c`, with its row, which the test expects (an answer fails here, as reading a refusal's fields through it
@@ -80,7 +80,7 @@ test("R12 warnings: WIZARD_TRIVIAL (one step) and WIZARD_DUPLICATE (the same (sc
   /* submit carries the warnings and passes */
   const w = seeded();
   const a = approved(w);
-  const d = w.wz.wizardDraft({ project: w.P, name: "Copy", recorded: STEPS.map((s) => ({ screen: s.screen, act: s.act })), author: A, viewer: A });
+  const d = okOf(w.wz.wizardDraft({ project: w.P, name: "Copy", recorded: STEPS.map((s) => ({ screen: s.screen, act: s.act })), author: A, viewer: A }));
   w.wz.wizardRevise({ version: d.version, steps: STEPS, author: A, viewer: A });
   const s = okOf(w.wz.wizardSubmit({ version: d.version, author: A, viewer: A }));
   assert.deepEqual([s.ok, s.warnings.map((x) => [x.code, x.script])], [true, [["WIZARD_DUPLICATE", a.script]]]);

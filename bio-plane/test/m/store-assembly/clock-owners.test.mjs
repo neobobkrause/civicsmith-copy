@@ -81,8 +81,11 @@ test("R5 (K5200): file-safety and capture take the store's clock: a file queued 
   assert.ok(Date.parse(began.expires) > WORLD_NOW && Date.parse(began.expires) < WORLD_NOW + 31 * 86_400_000, "and its window runs from the pin, not from the wall");
   await w.tick(90_000);
   const again = await captureOf(w.ctx).uploadCapture({ bytes: new TextEncoder().encode("a second upload\n".repeat(20)), statement: "and another", name: "more.txt", type: "text/plain", by: "member:ann" });
+  assert.equal(again.ok, true, JSON.stringify(again).slice(0, 300));
   assert.equal(queuedAt(again.capture.sha256), iso(WORLD_NOW + 90_000), "file-safety: moved by tick");
-  assert.equal((await begin(2)).created, second(WORLD_NOW + 90_000), "capture: moved by tick");
+  const moved = await begin(2);
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.equal(moved.created, second(WORLD_NOW + 90_000), "capture: moved by tick");
 });
 
 test("R5 (K5200): corpus-export takes the store's clock through publication: an export on a pinned world is logged at the pin, and `exportlog` reads it back", async () => {

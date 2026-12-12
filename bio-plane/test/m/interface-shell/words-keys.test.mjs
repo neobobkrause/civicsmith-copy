@@ -2,11 +2,11 @@
    reads is a word of `setup-words`, and what it draws for a key is that word filled (`word(key, vars)`). This file holds
    keys only, never a sentence. */
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as shellModule from "../../../src/interface-shell/index.mjs";
 import { wordsOf } from "../../../src/interface-shell/index.mjs";
 import { WORD_ROWS, word, hasWord } from "../../../src/setup-words/index.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { boot, ok, refused, httpError, textNodes } from "./harness.mjs";
 import { ALL, FIXTURE_WORDS } from "./screens.fixture.mjs";
 import { inWorld, bootAs, obligations } from "./world.mjs";
@@ -15,7 +15,9 @@ import { inWorld, bootAs, obligations } from "./world.mjs";
 
 /* the keys the module reads: the design's list for it (`words-reads.json`, DEC-258: this module's own declaration of what it
    reads), and the families it builds a key from */
-const KEYS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["interface-shell"].reads;
+const OWN_READS = readWordsReads().modules["interface-shell"];
+if (!OWN_READS) throw new Error("words-reads.json holds no entry for interface-shell");
+const KEYS = OWN_READS.reads;
 const RAIL = ["home", "queue", "find", "add", "projects", "people", "settings"];
 const WEIGHTS = ["reversible", "reasoned", "terminal", "signed", "irreversible"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];

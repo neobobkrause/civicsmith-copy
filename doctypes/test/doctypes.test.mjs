@@ -19,7 +19,7 @@ import { CASES, pairsOf } from "./golden-cases.mjs";
 import { registryOf, readWith, typeFor } from "./read.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { AnyDoctype, DoctypeCtx } from "../index.mjs" */
-/** @import { CalendarConnection } from "../meeting-calendar.mjs" */
+/** @import { CalendarConnection } from "../index.mjs" */
 /** @import { ReadType, ReadReading, ReadAssessment, Also } from "./read.mjs" */
 /** @import { TestProfile } from "./fixtures.mjs" */
 

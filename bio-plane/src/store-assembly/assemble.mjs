@@ -133,6 +133,7 @@ import { ownerOps } from "./owner-ops.mjs";
 /** @import { RecordContext, EvidenceBucket } from "../record-core/index.mjs" */
 /** @import { SheetWorker } from "./wiring.mjs" */
 /** @import { DeliveredAnswer } from "../acquisition/index.mjs" */
+/** @import { ReadAnswer } from "./ask.mjs" */
 /** @import { Storage as CredentialsStorage, StoreEnv as CredentialsEnv } from "../credentials/index.mjs" */
 /** @import { SqlStore as AiAccountsSql } from "../ai-accounts/index.mjs" */
 /** @import { DoState as MoneyState } from "../money/index.mjs" */
@@ -142,10 +143,7 @@ import { ownerOps } from "./owner-ops.mjs";
 /** @import { SchedulerStorage, SchedulerEnv } from "../scheduler/index.mjs" */
 /** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
 /** @import { ActionHoldsHost, ActionHoldsEnv } from "../action-holds/index.mjs" */
-/** @import { ActionPlansHost } from "../action-plans/index.mjs" */
-/** @import { ActionProducersHost } from "../action-producers/index.mjs" */
-/** @import { ActionRecordsHost } from "../action-records/index.mjs" */
-/** @import { ActionsHost, ActionsEnv } from "../actions/index.mjs" */
+/** @import { ActionsEnv } from "../actions/index.mjs" */
 /** @import { AiUseContext, AiUseEnv } from "../ai-use/index.mjs" */
 /** @import { AnswersContext } from "../answers/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
@@ -154,13 +152,10 @@ import { ownerOps } from "./owner-ops.mjs";
 /** @import { CalibrationStorage } from "../calibration/index.mjs" */
 /** @import { CaptureRequestsHost, CaptureRequestsEnv } from "../capture-requests/index.mjs" */
 /** @import { CaseAccountHost } from "../case-account/index.mjs" */
-/** @import { CaseImportHost } from "../case-import/index.mjs" */
 /** @import { CaseInputsHost } from "../case-inputs/index.mjs" */
 /** @import { CaseTensionsHost } from "../case-tensions/index.mjs" */
-/** @import { CheckHost } from "../case-check/index.mjs" */
 /** @import { CitationHost } from "../citation/index.mjs" */
 /** @import { ConformanceHost } from "../conformance/index.mjs" */
-/** @import { ConsequencesHost } from "../consequences/index.mjs" */
 /** @import { ContentHost } from "../content/index.mjs" */
 /** @import { ContradictionHost } from "../contradiction/index.mjs" */
 /** @import { DisclosuresHost } from "../case-disclosures/index.mjs" */
@@ -168,36 +163,28 @@ import { ownerOps } from "./owner-ops.mjs";
 /** @import { DoorbellStorage } from "../doorbell/index.mjs" */
 /** @import { DutiesHost } from "../duties/index.mjs" */
 /** @import { EntitiesStorage } from "../entities/index.mjs" */
-/** @import { EscalationHost } from "../escalation/index.mjs" */
 /** @import { ExtractionStorage, ExtractionEnv } from "../extraction/index.mjs" */
-/** @import { FilingsHost, FilingsEnv } from "../filings/index.mjs" */
-/** @import { FollowingHost } from "../following/index.mjs" */
-/** @import { GovernorContext, GovernorEnv } from "../host-governor/index.mjs" */
+/** @import { FilingsEnv } from "../filings/index.mjs" */
+/** @import { GovernorEnv } from "../host-governor/index.mjs" */
 /** @import { HypothesesHost } from "../hypotheses/index.mjs" */
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
-/** @import { IntentHost } from "../intent/index.mjs" */
 /** @import { InvestigationHost } from "../investigation/index.mjs" */
 /** @import { LegEarningHost } from "../leg-earning/index.mjs" */
-/** @import { LinkSweepHost } from "../link-sweep/index.mjs" */
-/** @import { MachineryProducersHost } from "../machinery-producers/index.mjs" */
-/** @import { MonitoringHost, MonitoringEnv } from "../monitoring/index.mjs" */
+/** @import { MonitoringEnv } from "../monitoring/index.mjs" */
 /** @import { NoticesHost, NoticesEnv } from "../network-notices/index.mjs" */
-/** @import { PlanWorkHost } from "../plan-work/index.mjs" */
-/** @import { ProgressionsHost } from "../progressions/index.mjs" */
 /** @import { ProjectStageHost } from "../project-stage/index.mjs" */
 /** @import { PublicReadHost } from "../public-read/index.mjs" */
 /** @import { PublicationHost } from "../publication/index.mjs" */
 /** @import { QuestionExplorerHost } from "../question-explorer/index.mjs" */
-/** @import { QueueProducersHost } from "../queue-producers/index.mjs" */
 /** @import { RatificationHost } from "../ratification/index.mjs" */
 /** @import { ReadingGuidesHost } from "../reading-guides/index.mjs" */
 /** @import { ReevaluationHost, ReevaluationEnv } from "../reevaluation/index.mjs" */
-/** @import { ReplyHost, ReplyEnv } from "../action-replies/index.mjs" */
+/** @import { ReplyEnv } from "../action-replies/index.mjs" */
 /** @import { RetrievalHost } from "../retrieval/index.mjs" */
 /** @import { ReviewHost } from "../review/index.mjs" */
 /** @import { RoutesHost } from "../provenance-routes/index.mjs" */
 /** @import { RunProductionsHost } from "../run-productions/index.mjs" */
-/** @import { RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
+/** @import { RunsHost, RunsEnv, RunsObjectId } from "../ai-runs/index.mjs" */
 /** @import { StepsHost } from "../steps/index.mjs" */
 /** @import { TasksHost, TasksEnv } from "../tasks/index.mjs" */
 /** @import { TemplatesHost } from "../filing-templates/index.mjs" */
@@ -211,23 +198,40 @@ import { ownerOps } from "./owner-ops.mjs";
  *  (`runtime-limits`' `StoreEnv`), or the place's bindings alone where `STORE` is not bound.
  *  @template Id @typedef {StoreEnv<Id, unknown> | (PlaceEnv & {readonly STORE?: null})} NamespaceEnv */
 /** R1, R90: the Durable Object's state the assembly takes, as the runtime hands it, and hands on to every module of the
- *  store; the assembly itself reads its storage, its blocked start (R1, R3) and its id (R4). Left unstated (ARCH, "A
- *  conversion leaves unstated what a provider cannot yet take"): no one kind is every module's stated host. The hosts the
- *  modules state as one kind (imported above) do not join instance-setup's `SetupContext`, whose arms state the
- *  storage's `sql` as ai-accounts' `SqlStore` where host-governor's states it optional; some modules state no host
- *  (acquisition's interface files, events, people, capture, file-safety, wizard-scripts, admission, case-authoring,
- *  notice-producers, queue, store-door); and others state a union too wide for the checker to join (scheduler,
- *  actions, action-plans, action-producers, action-records, case-import, consequences, escalation, filings,
- *  following, intent, link-sweep, machinery-producers, monitoring, plan-work, progressions, queue-producers). It
- *  waits on instance-setup and on those modules. @typedef {*} AssemblyHost */
+ *  store; the assembly itself reads its storage, its blocked start (R1, R3) and its id (R4). It is every module's stated
+ *  host that is one kind, together (ARCH, "A user states the host its providers accept"): each module that states its host
+ *  as one kind is named here, its storage with it where the module states the storage alone. Left out are the hosts
+ *  stated as a choice of kinds (case-check, host-governor, action-replies, progressions, intent, actions,
+ *  action-records, case-import, consequences, filings, escalation, action-plans, plan-work, following,
+ *  action-producers, link-sweep, machinery-producers, queue-producers, monitoring): joined with the rest they make a
+ *  kind the checker cannot represent ("a union type that is too complex to represent"). Each of their factories takes
+ *  this host as it is stated here, but monitoring's and action-producers', whose own hosts the checker cannot
+ *  represent at all (those two calls are left unstated, below). The modules that state no host (acquisition's
+ *  interface files, events, people, capture, file-safety, wizard-scripts, admission, case-authoring, notice-producers,
+ *  queue, store-door) take it as they take any.
+ *  @typedef {RecordContext & MoneyState & LinesState & MoneyChecksHost & CorpusExportHost & ActionClocksHost
+ *  & ActionHoldsHost & AiUseContext & AnswersContext & BasisVersionsHost & CalcHost & CaptureRequestsHost
+ *  & CaseAccountHost & CaseInputsHost & CaseTensionsHost & CitationHost & ConformanceHost & ContentHost
+ *  & ContradictionHost & DisclosuresHost & DocketHost & DutiesHost & HypothesesHost & InquiryHost & InvestigationHost
+ *  & LegEarningHost & NoticesHost & ProjectStageHost & PublicReadHost & PublicationHost & QuestionExplorerHost
+ *  & RatificationHost & ReadingGuidesHost & ReevaluationHost & RetrievalHost & ReviewHost & RoutesHost
+ *  & RunProductionsHost & RunsHost & StepsHost & TasksHost & TemplatesHost
+ *  & {readonly storage: SchedulerStorage & CredentialsStorage & BiasStorage & CalibrationStorage & DoorbellStorage
+ *  & EntitiesStorage & ExtractionStorage & TranslationsStorage & WorkbooksStorage & {readonly sql: AiAccountsSql},
+ *  readonly blockConcurrencyWhile: (work: () => Promise<unknown>) => unknown}} AssemblyHost */
 /** R1: the Worker's bindings the assembly reads (`STORE`, `CAPTURES`, `ACCOUNT_SEAL_SECRET`, `RECEIPT_SIGNING_KEY`,
  *  `INSTANCE_NAME`, `AGENT_WORKER`, `FILE_SCANNER`, `CAPTURE_CREDENTIALS_KEY`, `OWN_HOSTS`, `BIO_NOW_MS`, and the
  *  `SHEET_WORKER` workbooks recompute through), each optional
  *  and read where it is used, and each module's own stated bindings, for every module it hands them to that states them.
+ *  The record-object binding's id is the runtime's, as ai-runs states it. capture's and connections' stated bindings
+ *  (`CaptureInstanceEnv`, `ConnectionsEnv`) are not named: they state `FILE_SCANNER` as acquisition's
+ *  `ReputationScanner`, whose `fetch` answers a reply already read as the scanner's, where the binding the Worker hands
+ *  (a service binding) answers a `Response`; the bindings are handed to those two unstated (below), and `FILE_SCANNER`
+ *  stays any binding here, read where it is used. It waits on acquisition.
  *  @typedef {ExtractionEnv & GovernorEnv & AiUseEnv & ReevaluationEnv & DocketEnv & NoticesEnv & ActionsEnv
  *  & ActionHoldsEnv & BiasEnv & ReplyEnv & FilingsEnv & CaptureRequestsEnv & MonitoringEnv & TasksEnv & RunsEnv
- *  & SchedulerEnv & CredentialsEnv & NamespaceEnv<unknown> & {readonly CAPTURES?: EvidenceBucket,
- *  readonly SHEET_WORKER?: SheetWorker | null,
+ *  & SchedulerEnv & CredentialsEnv & NamespaceEnv<RunsObjectId>
+ *  & {readonly CAPTURES?: EvidenceBucket, readonly SHEET_WORKER?: SheetWorker | null,
  *  readonly ACCOUNT_SEAL_SECRET?: string, readonly RECEIPT_SIGNING_KEY?: unknown, readonly INSTANCE_NAME?: string,
  *  readonly FILE_SCANNER?: unknown, readonly CAPTURE_CREDENTIALS_KEY?: unknown, readonly OWN_HOSTS?: unknown}} AssemblyEnv */
 /** R1: what `deliver` is handed for one owed row: the object's state and bindings and its namespace (R4), beside the
@@ -244,10 +248,13 @@ import { ownerOps } from "./owner-ops.mjs";
 /** R6: the one route map: each op's arm, answering the route's answer. @typedef {{readonly [op: string]: () => unknown}} RouteMap */
 /** R1: the assembled store: the route map (R6), every store request's answer through store-door's frame (R7), the
  *  object's logical name (R4), the injectable clock in milliseconds (R5), and one synchronous read as the door would
- *  answer it, or null for an op the map lacks (R8).
+ *  answer it, or null for an op the map lacks (R8). A read's answer is its route's, read as store-services states the
+ *  answer of a read the object's route map makes (`ReadAnswer`, which `draftOnObject` is handed this `read` for, R8):
+ *  an answered read (`ok: true`, its owner's members beside it) or a refused one.
  *  @typedef {{readonly routes: (url: URL, body: unknown, grant?: string | null) => RouteMap,
  *  readonly dispatch: (req: Request) => Promise<Response>, readonly namespace: () => string,
- *  readonly nowMs: (explicit?: unknown) => number, readonly read: (op: string, params?: ReadParams | null) => unknown}} AssembledStore */
+ *  readonly nowMs: (explicit?: unknown) => number,
+ *  readonly read: (op: string, params?: ReadParams | null) => ReadAnswer | null | undefined}} AssembledStore */
 /** R7, R49: a read served under a grant, as store-door's frame hands it to be recorded in this object's read log.
  *  @typedef {{readonly grant?: unknown, readonly op?: unknown, readonly args?: unknown, readonly answer?: unknown,
  *  readonly viewer?: unknown, readonly use?: unknown}} ReadEntry */
@@ -261,7 +268,16 @@ import { ownerOps } from "./owner-ops.mjs";
    project-roster's ops (its fourth argument is not the bindings), for ratification's worker (its `RatifyEnv` states
    `PUBLISHED` and `CAPTURES` always bound) and for store-services' unpack consumer (its `UnpackEnv` states only `SELF`
    and `DAEMON_TOKEN`, which the store's bindings, as this module states them, do not name); ratification's
-   `publishSchedule` for publish-schedule and for its own `migrate`. */
+   `publishSchedule` for publish-schedule, for its own `migrate` and for case-authoring (ratification states the getter as
+   the three members it calls, its `ScheduleServices`; the instance is publish-schedule's `PublishSchedule`, which
+   case-authoring and publish-schedule's ops take); capture's instance for store-services' unpack consumer (its
+   `UnpackQueue` states a queued task's `attempts` a number, where capture's `TaskQueued` states it any SQLite value);
+   store-services' handler parts for capture's ops (capture's `OpsParts` states `timings` as acquisition's opened
+   `Timings`, where store-services' `acquireHandlerParts` hands the object before the act opens it, its
+   `AcquireTimingsObject`); monitoring's and action-producers' factories, each at its one call (their hosts are kinds
+   the checker cannot represent); the bindings for capture's and connections' factories, and the `FILE_SCANNER` binding
+   for capture (acquisition's `ReputationScanner` states the binding's `fetch` as answering a reply whose `json` is
+   already the scanner's reply, where a service binding answers a `Response`, whose `json` is any value until read). */
 /** @param v */
 const unstated = (v) => v;
 
@@ -531,7 +547,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      `purgeHeld` (its R9) is the reader store-door's door is handed (R14). */
   const actionHolds = actionHoldsOf(ctx, { env });
   retrieval.registerLegGrades("inquiry", inquiryLegGrades(ctx));   /* R10 (K861): inquiry's leg grades (its R52, retrieval R55) */
-  const connections = connectionsOf(ctx, { env });
+  const connections = connectionsOf(ctx, { env: unstated(env) });
   observationLogOf(ctx).attachMeaning({ connections });
   /* R58 (T50; N1186, K3557; membership R150): the two readers of a project's reach `provenance` and `connections` cannot
      register (closed layers), made here once each, over this object's own instances: the home bundles of the captures
@@ -576,13 +592,16 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      (R17) and registers its candidates with basis-versions (R14). ai-runs is handed over as its own module (its
      R28–R29). */
   runProductionsOf(ctx, { aiRuns: aiRunsOf(ctx, env) });
-  reviewOf(ctx);
+  /* R5: review's first construction takes the store's clock, as an instant to the millisecond (its `now`; a factory
+     reads its deps on its first call only), so a grant, a comment and an approval are stamped, and a grant's lapse
+     judged, at the instant a suite pins (`BIO_NOW_MS`); unpinned, it is the wall clock, as before. */
+  reviewOf(ctx, { now: () => stampInstant("millisecond", nowMs(null)) });
   intentOf(ctx);   /* intent: its check (R1, R2, R26) joins every promotion; its audit check keeps C-2.9 (R22) */
   /* R30, R34 (K2525, K2567; investigation R20, R14): investigation, directly after intent, one instance per host on the
      plane's promotion; ai-runs' run holder registered with it once (ai-runs is earlier in the order and cannot), so a
      running run's principal reaches `planPropose` and `claimFindStep`'s run arm. */
   investigationOf(ctx, { promotion }).registerRunHolder("ai-runs", (by, run) => aiRunsOf(ctx, env).runHolder(by, run));
-  caseAuthoringOf(ctx, { publishSchedule });   /* R18: its disclosures, with their attestation, are case-disclosures' (built above) */
+  caseAuthoringOf(ctx, { publishSchedule: unstated(publishSchedule) });   /* R18: its disclosures, with their attestation, are case-disclosures' (built above) */
   /* R17 (K4221; case-inputs R24): case-inputs' public read `casedetailspublic`, registered once at start with public-read, over the
      instance case-authoring's creation made (with its record, membership and clock: a factory reads its deps on its first call
      only), so case-inputs keeps its place after case-import and case-checker's registration keeps its own. */
@@ -621,7 +640,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      actions R95), once each. following's watch reader is registered with it when following is built (below). */
   planWorkOf(ctx, { actionHolds, aiRuns: aiRunsOf(ctx, env) });
   /* the acquisition act signs its receipt through `cap.attestation`; R5 (K5200): handed the store's clock, so a session and a receipt read it */
-  const capture = captureOf(ctx, { env, attestation, now: captureClockOf(ctx, env) });
+  const capture = captureOf(ctx, { env: unstated(env), attestation, now: captureClockOf(ctx, env) });
   /* R75 (T51 fix round 4; C5c; K4429; acquisition R96, control-plane R120): what a request left pending, finished by this object's
      own alarm. `keeps_pending` and `acquire_stages` are the plane's two operational tables, declared to purge as a whole-store
      clear (record-core K23). Acquisition reads `cap.keepLater` as it reads `cap.waitUntil`: a keep that will not end inside the
@@ -677,12 +696,20 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   /* R20 (N534; DEC-101 (3)): monitoring is handed the case-import instance built above, whose watches its cadence tick
      reads and whose `recordDocketRead` records each docket read (monitoring R67, R68). */
   const caseImport = caseImportOf(ctx);
-  const monitoring = monitoringOf(ctx, { env, caseImport });
+  /* monitoring's factory is left unstated at this call, the hand-on of the host with it: its `MonitoringHost` is a kind
+     the checker cannot represent ("a union type that is too complex to represent"), so no call of `monitoringOf` as it
+     is stated can be checked (ARCH, "A conversion leaves unstated what a provider cannot yet take"); it waits on monitoring.
+     The instance it answers is left unstated with it: link-sweep states the `monitoring` it is handed as
+     `ReturnType<typeof monitoringOf>`, which names the same factory, so a stated instance handed to it cannot be
+     checked either (that call is left unstated below). */
+  const monitoring = unstated(monitoringOf)(ctx, { env, caseImport });
   /* link-sweep (N506), after monitoring, whose seam it registers with at creation (`registerSweep`, monitoring R66:
      C-18.5's sweep arm, the fence and the slate share), handed the composed capture-requests (its R12) and capture.
      Built before the scheduler, whose `gathering-sweep` owner (`linkSweepOf(ctx)`, scheduler R5) then reaches this
      instance, the one per storage (K1210). */
-  linkSweepOf(ctx, { monitoring, captureRequests, capture });
+  /* link-sweep's factory is left unstated at this call, for monitoring's cause: it states the `monitoring` it is handed
+     as `ReturnType<typeof monitoringOf>`, a kind the checker cannot represent; it waits on link-sweep and monitoring. */
+  unstated(linkSweepOf)(ctx, { monitoring, captureRequests, capture });
   /* R21 (T33-79): following, after monitoring whose sweep host it reads, built before the scheduler reaches it
      (scheduler R21's `follow` consumer and its `onFollowed` notice). */
   /* R39 (K2874): handed the plane's own instances it reads (action-plans, plan-work, duties, answers, standards), so
@@ -746,7 +773,10 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
      the one instance per storage, built here with the plane's own instances it reads, before queue-producers'
      factory reaches it (a factory keeps the first instance per storage), so none is built bare. It registers
      nothing and holds no table. */
-  actionProducersOf(ctx, { actions: actionsOf(ctx), actionHolds, actionClocks: actionClocksOf(ctx), escalation: escalationOf(ctx),
+  /* action-producers' factory is left unstated at this call, as monitoring's is above and for the same cause: its
+     `ActionProducersHost` (filings' host and following's together) is a kind the checker cannot represent; it waits on
+     action-producers. */
+  unstated(actionProducersOf)(ctx, { actions: actionsOf(ctx), actionHolds, actionClocks: actionClocksOf(ctx), escalation: escalationOf(ctx),
     actionPlans: actionPlansOf(ctx), planWork: planWorkOf(ctx), filingTemplates, localFacts, following: followingOf(ctx) });
   /* R52 (T48; N1047; K3189; machinery-producers R12; instance-setup R88, R89): the update notice read, handed to
      machinery-producers as `deps.updateNotice`: a function calling instance-setup's `updateNoticeState()` on the
@@ -762,7 +792,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
   tasksOf(ctx, { env }).migrate();
   /* K1951, K2042, K2046: the daemon's drain of capture's `archive-unpack` events, registered with the scheduler after
      tasks' `task-drain` (scheduler R8), each event asked of the Worker as `op=unpack` through `SELF`. */
-  schedulerOf(ctx, env).register("plane", archiveUnpackConsumer({ capture: () => captureOf(ctx), env: unstated(env) }));
+  schedulerOf(ctx, env).register("plane", archiveUnpackConsumer({ capture: unstated(() => captureOf(ctx)), env: unstated(env) }));
   /* R1: instance-setup started once per object (its `start` is idempotent on one storage), built here first, with the
      queue's producers (K1868 (2)). */
   /* R61 (T50; N1084; translations R12): translations, directly before instance-setup in the modules' order, the one
@@ -789,7 +819,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
     const ownHosts = ownHostsOf(identity, env.OWN_HOSTS);
     /* R29 (K2087, K2130; acquisition R44): capture (for acquisition) is handed the `FILE_SCANNER` binding and a reader
        of file-safety's reputation tool, asked at each acquisition, never a value read once here. */
-    captureOf(ctx, { ownHosts, fileScanner: env.FILE_SCANNER ?? null, reputation: () => fileSafety.reputationTool() });
+    captureOf(ctx, { ownHosts, fileScanner: unstated(env.FILE_SCANNER ?? null), reputation: () => fileSafety.reputationTool() });
     captureCredentialsOf(ctx, { key: env.CAPTURE_CREDENTIALS_KEY ?? null, ownHosts });
     return started;   /* R1: the blocked work answers instance-setup's start */
   });
@@ -939,7 +969,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
       ...pendingOps(pendingOf(ctx), url, { health: () => schedulerOf(ctx, env).health(),
         /* R80, R90: an administrator is the root of trust's credential (`class:admin`), the founder's session (the door stamps the bare `admin`) or a member membership R64 names (an active member of role `admin`) */
         administers: administersOf((/** @type {string} */ id) => membershipOf(ctx).isAdministrator(id)) }),
-      ...captureOps(captureOf(ctx), url, body, env, acquireHandlerParts(ctx, url)),
+      ...captureOps(captureOf(ctx), url, body, env, unstated(acquireHandlerParts(ctx, url))),
       /* R37 (N826; K2630): doorbell's nine routes, directly after capture's map, each answered by doorbell's instance
          (capture's copy deleted in T43, N849). */
       ...doorbellOps(doorbellOf(ctx), url, body),
@@ -1046,7 +1076,7 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
       ...actionPlansOps(actionPlansOf(ctx), url, body),   /* `optionpropose` answers a promise, which the frame awaits */
       ...planWorkOps(planWorkOf(ctx), url, body),   /* R39 (T45): plan-work's ops, directly after action-plans' */
       ...escalationOps(escalationOf(ctx), url, body),
-      ...monitoringOps(monitoringOf(ctx), url, body),
+      ...monitoringOps(monitoring, url, body),
       ...linkSweepOps(linkSweepOf(ctx), url, body),   /* `sweeps` (link-sweep R9), at the place monitoring's map held it (N506) */
       ...followingOps(followingOf(ctx), url, body),   /* R21 (T33-79) */
       ...reviewOps(reviewOf(ctx), url, body),
@@ -1088,13 +1118,15 @@ export function assembleStore(ctx, givenEnv, { deliver = null, releaseKeys = nul
 
   /* R8: one read the asking member may make, answered by the route map exactly as the door would answer it, her viewer
      stamp in `params.viewer`; a synchronous read's answer, or null for an op the map lacks. It reaches no write. */
-  /** @param {string} op @param {ReadParams | null} [params] @returns {unknown} */
+  /** @param {string} op @param {ReadParams | null} [params] @returns {ReadAnswer | null | undefined} */
   function read(op, params) {
     const u = new URL(`http://do/${op}`);
     for (const [k, v] of Object.entries(params || {})) if (v !== null && v !== undefined) u.searchParams.set(k, String(v));
     /** @type {RouteMap} */
     const map = routes(u, null);
-    return Object.hasOwn(map, op) ? map[op]() : null;
+    /* the route's answer handed back as it is, its kind left unstated: each op's answer is its owner's kind, which the
+       one route map (`RouteMap`, as store-door states a route) does not carry; it waits on store-door's map */
+    return Object.hasOwn(map, op) ? unstated(map[op]()) : null;
   }
 
   return Object.freeze({ routes, dispatch: dispatchRequest, namespace, nowMs, read });

@@ -195,6 +195,7 @@ test("R3 recognise returns null for an unknown space, an empty value, or a value
   assert.equal(recognise(H, "enactment", "Ordinance No."), null);
   assert.equal(recognise(L, "fund", "3100"), null, "a space with no form recognises nothing");
   assert.equal(recognise(EMPTY, "project", "C329142"), null);
+  for (const none of [null, undefined]) assert.equal(recognise(none, "project", "C329142"), null, "a missing view holds no form, so recognises nothing");
   for (const j of JUNK) for (const sp of SPACE_NAMES) assert.doesNotThrow(() => assert.equal(recognise(j, sp, "12345 H.C."), null), "never throws");
 });
 

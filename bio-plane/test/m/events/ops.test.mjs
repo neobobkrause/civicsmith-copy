@@ -1,7 +1,7 @@
 /* events: the ops map (R36) and no place in behaviour, defaults or outward text (R42), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, MEMBER } from "./fixture.mjs";
+import { world, answered, heldEvent, whenOf, MEMBER } from "./fixture.mjs";
 import { eventsOps } from "../../../src/events/index.mjs";
 
 const call = (w, op, query = {}, body = undefined) => {
@@ -67,12 +67,12 @@ test("R42 no place is named in the module's behaviour, defaults or outward text;
   assert.ok(!/oakland|alameda|california|los angeles|america\/|port ellery|marlow|halifax/i.test(text), "no place in outward text");
   /* with no profile, nothing local is assumed: no zone, so a date's span is not placed */
   assert.equal(f.dated_fact.zone, null);
-  const v = w.ev.readEvent({ eventId: e, viewer: MEMBER }).event;
-  assert.deepEqual([v.when.start, v.when.end, v.when.zone], [null, null, null]);
-  assert.equal(w.ev.sequence({ a: e, b: e }).answer, "undetermined");
+  const v = heldEvent(w.ev.readEvent({ eventId: e, viewer: MEMBER }));
+  assert.deepEqual([whenOf(v).start, whenOf(v).end, whenOf(v).zone], [null, null, null]);
+  assert.equal(answered(w.ev.sequence({ a: e, b: e })).answer, "undetermined");
   /* the zone is the governing zone (K5292): the team's stated zone over the profile's, so another statement, another zone */
   const w2 = world({ view: {} });
   assert.equal(w2.record.setSetting("team_time_zone", "UTC", MEMBER).ok !== false, true);
   const s2 = w2.capture("utc");
-  assert.equal(w2.ev.recordDatedFact({ captureSha: s2, extent: { kind: "document" }, kind: "meeting", value: "2026-02-02", method: "m", by: MEMBER }).dated_fact.zone, "UTC");
+  assert.equal(answered(w2.ev.recordDatedFact({ captureSha: s2, extent: { kind: "document" }, kind: "meeting", value: "2026-02-02", method: "m", by: MEMBER })).dated_fact.zone, "UTC");
 });

@@ -36,6 +36,8 @@ export function readerFor({ doAnswer, storeSilent, storeName = "bio" }) {
     const doc = answer.document;
     if (doc === undefined || doc === null) throw new TypeError(`Cannot destructure property 'file' of 'answer.document' as it is ${doc}.`);
     const { file, locator, retrieved, profile, ...rest } = doc;
-    return { body: { ...answer, document: { file, locator, retrieved, profile, reading: r.result.reading, ...(r.result.text_units ? { text_units: r.result.text_units } : {}), ...rest } } };
+    /* R2: capture's own Durable Object's answer, read as the reading it carries */
+    const result = /** @type {{readonly reading?: unknown, readonly text_units?: unknown}} */ (r.result);
+    return { body: { ...answer, document: { file, locator, retrieved, profile, reading: result.reading, ...(result.text_units ? { text_units: result.text_units } : {}), ...rest } } };
   };
 }
