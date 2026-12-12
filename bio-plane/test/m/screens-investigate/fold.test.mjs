@@ -2,12 +2,12 @@
  * over `store-request`'s world. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { refusedIn } from "../interface-shell/harness.mjs";
 import { SCREENS } from "../../../src/screens-investigate/index.mjs";
 import { inWorld, openAs, settled, readHeld, declareStandard } from "./world.mjs";
-import { main, button, fill, ENT, CALC, PROC, STD, word, drew, notDrew } from "./fixtures.mjs";
+import { main, button, fill, ENT, CALC, PROC, STD, word, drew, notDrew, ownSources } from "./fixtures.mjs";
 
 const page = readDesignText("screens/page.src.html");
 const [, styled] = page.split("<style>");
@@ -74,9 +74,7 @@ test("R22 every element these screens draw uses a class a served stylesheet defi
 });
 
 test("R22 control: no source of this module writes a class the design spells mk-* as cs-* (the shell's own kit draws its own)", () => {
-  const dir = new URL("../../../src/screens-investigate/", import.meta.url);
-  for (const f of readdirSync(dir)) {
-    const text = readFileSync(new URL(f, dir), "utf8");
+  for (const { file: f, text } of ownSources()) {
     for (const c of DESIGN_SPELT) assert.ok(!new RegExp(`["' ]${c}["' ]`).test(text), `${f} writes ${c}`);
   }
 });

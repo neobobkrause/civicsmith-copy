@@ -5,6 +5,7 @@ import { SCREENS } from "../../../src/screens-investigate/index.mjs";
 import { ok, textNodes } from "../interface-shell/harness.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 export { SCREENS, word, hasWord };
 
@@ -18,6 +19,24 @@ export const MSR = "MSR-2026-0001";
 export const CALC = "CALC-2026-0001";
 export const PROC = "ENT-2026-0100";
 export const STD = "STD-2026-0004-policy";
+
+/** This module's own source files, each written out: the folder also holds `screens-people`'s files, which its own tests read.
+ *  @type {URL[]} */
+const OWN_SOURCES = [
+  new URL("../../../src/screens-investigate/calculation.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/due-date.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/index.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/money.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/proceeding.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/standard.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/theme.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/ties.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/timeline-parts.mjs", import.meta.url),
+  new URL("../../../src/screens-investigate/timeline.mjs", import.meta.url),
+];
+/** Each of this module's own source files, by its name and its text.
+ *  @returns {{ file: string, text: string }[]} */
+export const ownSources = () => OWN_SOURCES.map((u) => ({ file: u.pathname.slice(u.pathname.lastIndexOf("/") + 1), text: readFileSync(u, "utf8") }));
 
 export const main = (p) => p.doc.getElementById("cs-main");
 export const actsIn = (el) => [...new Set(el.querySelectorAll("button[data-act]").map((b) => b.getAttribute("data-act")))];
