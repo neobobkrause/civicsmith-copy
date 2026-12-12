@@ -7,11 +7,10 @@ import { answersWorld, V } from "./fixture.mjs";
 
 /** @import { AnswersRefusal } from "../../../src/answers/checks.mjs" */
 /** @import { PlainRefusal } from "../../../src/answers/index.mjs" */
-/** @import { OwnerAnswer } from "../../../src/answers/rules.mjs" */
-/** @import { StandingEntry } from "../../../src/answers/standing.mjs" */
+/** @import { AccountRefused, OwnerAnswer, StandingEntry } from "../../../src/answers/index.mjs" */
 
-/** `askAccount`'s answer (R30): the refusal, the paying account's own answer, or the account and its owner.
- *  @typedef {AnswersRefusal | PlainRefusal | OwnerAnswer | {ok: true, account: OwnerAnswer, owner: string}} AskAccountAnswer */
+/** `askAccount`'s answer (R30): the refusal, the paying account's own refusal, or the account and its owner.
+ *  @typedef {AnswersRefusal | PlainRefusal | AccountRefused | {ok: true, account: OwnerAnswer, owner: string}} AskAccountAnswer */
 /** `standingQuestionEnd`'s answer (R16): its refusal with the id asked, or the end.
  *  @typedef {(AnswersRefusal & {id: unknown}) | {ok: true, id: string, already?: true, ended: {at: string | null, by: string | null}}} StandingEndAnswer */
 /** `standingQuestionEndSet`'s answer (R34): its refusal, or the end date kept or changed.
