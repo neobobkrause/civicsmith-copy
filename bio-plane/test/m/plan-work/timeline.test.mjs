@@ -8,11 +8,11 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PlanWork, PlanReadArgs, RhythmArgs, ReviewArgs } from "../../../src/plan-work/index.mjs" */
 
 /** The plan's timeline; a refusal fails the test (its items were read). @param {PlanWork} pw @param {PlanReadArgs} a */
-const timelineOf = (pw, a) => { const t = pw.planTimeline(a); if (!("items" in t)) assert.fail(`refused: ${JSON.stringify(t)}`); return t; };
+const timelineOf = (pw, a) => { const t = pw.planTimeline(a); if (!t.ok) assert.fail(`refused: ${JSON.stringify(t)}`); return t; };
 /** What changed since the last review; a refusal fails the test (its changes were read). @param {PlanWork} pw @param {PlanReadArgs} a */
-const reviewOpenOf = (pw, a) => { const r = pw.planReviewOpen(a); if (!("since" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+const reviewOpenOf = (pw, a) => { const r = pw.planReviewOpen(a); if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
 /** The plan's review entries and the reader's rhythm; a refusal fails the test (they were read). @param {PlanWork} pw @param {PlanReadArgs} a */
-const reviewsOf = (pw, a) => { const r = pw.planReviews(a); if (!("reviews" in r)) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
+const reviewsOf = (pw, a) => { const r = pw.planReviews(a); if (!r.ok) assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
 /** A refusal's catalogue check, none where the answer carries none. @template {object} R @param {R} r */
 const checkOf = (r) => ("check" in r ? r.check : undefined);
 /** The bound a refused text broke, none where the answer carries none. @template {object} R @param {R} r */

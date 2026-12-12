@@ -265,7 +265,7 @@ test("R67 each tick reads due watches after its batch's addresses and before its
   standInMonitor(w.m, async (q) => { order.push(["address", q.bundleId]);
     return order.length === 1 ? { status: 409, body: { ok: false, reason: staleBaseRefusal().reason } } : { status: 200, body: { ok: true, status: "unchanged" } }; });
   const refused = await acquireRefusals({ kind: "source_refused" });
-  w.capture.acquire = async (body, opts) => { order.push(["request", opts.captureRequest.locator]); return refused; };
+  w.capture.acquire = async (body, opts) => { order.push(["request", opts?.captureRequest?.locator]); return refused; };
   for (const n of [1, 2, 3]) w.net.routes[D(n)] = () => { order.push(["docket", D(n)]); return json(ans(n))(); };
   const t = await w.m.cadenceTick(NOW_MS);
   assert.ok("watched" in t, "the tick read the dockets");
