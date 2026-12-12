@@ -190,40 +190,48 @@ test("R14 (K3261; DEC-221): every specification held spells the word as labeled,
   assert.match(present(CC.CASE_FILE_SPECS[V3]), /is labeled published/);
 });
 
+/* a hand-on left unstated: the tests' partial stand-ins for public-read's providers (listed) */
+const unstated = (v) => v;
+
 test("R15 (DEC-149): at start the module registers casechecker and casefilespec with public-read, credential-free; a second registration is refused", async () => {
-  const pr = new PublicRead({ storage: { sql: null }, publication: null, docket: null });
+  const pr = new PublicRead(unstated({ storage: { sql: null }, publication: null, docket: null }));
   const host = {};
   const answer = CC.registerCaseCheckerPublicReads(host, { publicRead: pr });
   assert.deepEqual(answer, { ok: true, module: "case-checker", names: ["casechecker", "casefilespec"] });
   assert.equal(CC.registerCaseCheckerPublicReads(host, { publicRead: pr }), answer);   /* once per host */
   assert.deepEqual(pr.publicReads(), [{ name: "casechecker", module: "case-checker", params: [] },
                                       { name: "casefilespec", module: "case-checker", params: ["version"] }]);
-  const program = pr.publicRead("casechecker", { token: "secret", viewer: "x" });
-  assert.equal(program.ok, true);
-  assert.equal(program.result.program, CC.caseCheckerProgramText().text);
-  assert.equal(program.result.sha256, CC.caseCheckerProgramText().sha256);
+  /* the program, as served: its text and SHA-256 are the program's, and nothing the caller sent (a credential) reaches it */
+  assert.deepEqual(pr.publicRead("casechecker", { token: "secret", viewer: "x" }),
+                   { ok: true, read: "casechecker", module: "case-checker", result: CC.caseCheckerProgram() });
+  assert.equal(CC.caseCheckerProgram().program, CC.caseCheckerProgramText().text);
+  assert.equal(CC.caseCheckerProgram().sha256, CC.caseCheckerProgramText().sha256);
   for (const v of [V1, V2, V3, V4]) {
-    const spec = pr.publicRead("casefilespec", { version: v });
-    assert.deepEqual([spec.ok, spec.result.held, spec.result.version, spec.result.text, spec.result.versions], [true, true, v, CC.CASE_FILE_SPECS[v], [V1, V2, V3, V4]]);
+    assert.deepEqual(pr.publicRead("casefilespec", { version: v }),
+                     { ok: true, read: "casefilespec", module: "case-checker", result: CC.caseFileSpec(v) });
+    assert.deepEqual([CC.caseFileSpec(v).held, CC.caseFileSpec(v).version, CC.caseFileSpec(v).text, CC.caseFileSpec(v).versions],
+                     [true, v, CC.CASE_FILE_SPECS[v], [V1, V2, V3, V4]]);
   }
   /* an unknown or absent version is answered with the versions held */
-  for (const q of [{ version: "bio-case-file/9" }, {}]) {
-    const r = pr.publicRead("casefilespec", q);
-    assert.equal(r.ok, true);
-    assert.equal(r.result.held, false);
-    assert.deepEqual(r.result.versions, [V1, V2, V3, V4]);
-    assert.equal("text" in r.result, false);
+  /** @type {Array<[{version?: string}, string | null]>} each query, and the version it names */
+  const queries = [[{ version: "bio-case-file/9" }, "bio-case-file/9"], [{}, null]];
+  for (const [q, v] of queries) {
+    assert.deepEqual(pr.publicRead("casefilespec", q), { ok: true, read: "casefilespec", module: "case-checker", result: CC.caseFileSpec(v) });
+    const r = CC.caseFileSpec(v);
+    assert.equal(r.held, false);
+    assert.deepEqual(r.versions, [V1, V2, V3, V4]);
+    assert.equal("text" in r, false);
   }
   /* DEC-149 (T34-87; K1821): the reader has no credential, so the detail speaks of this group's Civicsmith, never "this copy" */
-  const unknown = pr.publicRead("casefilespec", { version: "bio-case-file/9" }).result.detail;
+  const unknown = CC.caseFileSpec("bio-case-file/9").detail;
   const held = CC.CASE_FILE_SPEC_VERSIONS;
   assert.equal(unknown, W("case-checker.index.holds_several", { reason: W("case-checker.index.no_specification"), head: held.slice(0, -1).join(", "), last: held.at(-1) }));
   assert.equal(CC.caseFileSpec(null).detail, W("case-checker.index.holds_several", { reason: W("case-checker.index.no_version_named"), head: held.slice(0, -1).join(", "), last: held.at(-1) }));
   assert.equal(/this (copy|plane|instance)/.test(unknown + CC.caseFileSpec(null).detail), false);
   /* another module cannot take the names */
-  const again = new PublicRead({ storage: { sql: null } });
+  const again = new PublicRead(unstated({ storage: { sql: null } }));
   again.registerPublicReads("someone-else", { casechecker: () => 1 });
-  assert.equal(CC.registerCaseCheckerPublicReads({}, { publicRead: again }).reason, "PROVIDER_DECLARED");
+  assert.partialDeepStrictEqual(CC.registerCaseCheckerPublicReads({}, { publicRead: again }), { ok: false, reason: "PROVIDER_DECLARED" });
 });
 
 test("R17: no place is named in this module's behaviour or outward text", async () => {
