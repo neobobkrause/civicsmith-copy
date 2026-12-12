@@ -20,8 +20,8 @@ import { ACTS, CAPTURE_ACTS, PER_ITEM_ACTS, PER_ITEM_MAX, deriveActs, decorate, 
 /* K1601 (SKILLS #12 J1 (1)): `answers`' check family, which skills' `ask` layer carries in the pack. */
 import { ANSWERS_CHECKS } from "../answers/index.mjs";
 import { ACT_HELP } from "./act-help.mjs";
-/** @import { AnswerArgs, AffordancesAnswer, Facts, DoorStub, AffordancesDoor, PublishedAct, DecoratedAct, UnreadList }
-    from "../affordances.mjs" */
+/** @import { AnswerArgs, AffordancesAnswer, Facts, DoorStub, AffordancesDoor, PublishedAct, DecoratedAct, UnreadList,
+             StoreValue, StoreResult } from "../affordances.mjs" */
 
 /** A list, as the language tells one (`Array.isArray`), its members not yet read.
  *  @param {unknown} v @returns {v is UnreadList} */
@@ -87,7 +87,13 @@ export function affordancesAnswer({ target = null, facts = null, kinds, gate, sc
    off, so the facts read it null (R15) — never sent as "", which `actor_is_machine` would read as no identity at all. */
 /** @param {{[stamp: string]: string | null | undefined}} q @returns {string} */
 const stamped = (q) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== null && v !== undefined)
-  .map(([k, v]) => [k, String(v)])).toString();
+  .map(/** @returns {[string, string]} */ ([k, v]) => [k, String(v)])).toString();
+
+/* R2: a store's answer, read as this module's own routes answer it (`affordancefacts`, `affordancescreens` and
+   `affordancevocab`; `actionkinds` only as a kind list). The envelope reader hands whatever JSON carries; the door
+   decodes its own channel here and checks nothing at run time, each member read as the route states it. */
+/** @param {StoreValue | undefined} v @returns {StoreResult | null | undefined} */
+const routed = (v) => /** @type {StoreResult | null | undefined} */ (v);
 
 /** R17 at the door: `op=affordances`. `stub` is the store this request addresses; `json`, `doAnswer`, `storeSilent` and
  *  `storeRefusal` the control plane's envelope and silence answers; `gate` its act gate; `viewer`, `identity`, `author`
@@ -114,8 +120,9 @@ export async function affordancesOp(url, stub, { json, doAnswer, storeSilent, st
     doAnswer(stub.fetch("http://do/affordancevocab"))]);
   if (kOut.refused) return storeRefusal(kOut);
   if (!kOut.answered) return storeSilent("affordances", kOut.correlation);
-  const kinds = kOut.result?.kinds;
-  const profile = vOut && vOut.answered && !vOut.refused && vOut.result && vOut.result.ok === true ? vOut.result : null;
+  const kinds = routed(kOut.result)?.kinds;
+  const vocab = vOut && vOut.answered && !vOut.refused ? routed(vOut.result) : null;
+  const profile = vocab && vocab.ok === true ? vocab : null;
   /** @param {AffordancesAnswer} result @returns {J} */
   const answer = (result) => json({ ok: true, result, store: storeName, tokenClass: cls }, 200);
   /* REC-52: a store silence or refusal is answered as one, never as "no screens" or as "there are no facts about that
@@ -124,12 +131,13 @@ export async function affordancesOp(url, stub, { json, doAnswer, storeSilent, st
      NO_SUCH_BUNDLE, and its 404, stand. */
   if (out.refused) return storeRefusal(out);
   if (!target) {
-    if (!out.answered || !out.result) return storeSilent("affordances", out.correlation);
-    return answer(affordancesAnswer({ kinds, gate, screens: out.result.screens, wizard_scripts: out.result.wizard_scripts,
-                                      writing_help_refused: out.result.writing_help_refused, profile }));
+    const pack = out.answered ? routed(out.result) : null;
+    if (!pack) return storeSilent("affordances", out.correlation);
+    return answer(affordancesAnswer({ kinds, gate, screens: pack.screens, wizard_scripts: pack.wizard_scripts,
+                                      writing_help_refused: pack.writing_help_refused, profile }));
   }
   if (!out.answered) return storeSilent("affordances", out.correlation);
-  const facts = out.result;
+  const facts = routed(out.result);
   if (!facts) return storeSilent("affordances");
   const result = affordancesAnswer({ target, facts, kinds, gate, profile });
   if (result.ok === false)
