@@ -818,7 +818,15 @@ const inHand = (d) => (d instanceof Promise ? null : d);
  * @property {(entry: OweEntry) => RegistrarAnswer | PromiseLike<RegistrarAnswer>} owe
  * @property {() => Promise<void>} arm
  */
-/** A registered listener (R24, R62), run in `MODULE_ORDER`. @typedef {{module: string, fn: (facts: Fields) => unknown, rank: number, seq: number}} Listener */
+/** The reading notice (R24): what each write of a reading hands its listeners, in the write's transaction. `chainBefore` is the
+ *  stored text source before the write as it was held, `unitsBefore` the capture's indexed units before it (null when never indexed).
+ *  @typedef {{bundleId: string, captureSha: string, reading: ReadingFields, chainBefore: unknown, chainAfter: unknown[] | null,
+ *             unitsBefore: TextUnit[] | null, indexed: IndexOutcome | null, author: unknown}} ReadingNotice */
+/** The index notice (R62): what each `indexTestimony` write hands its listeners.
+ *  @typedef {{bundleId: string, captureSha: string, indexed: IndexOutcome | null, author: unknown, container: string}} IndexNotice */
+/** A listener of the reading notice (R24). @typedef {(facts: ReadingNotice) => unknown} ReadingListenerFn */
+/** A listener of the index notice (R62). @typedef {(facts: IndexNotice) => unknown} IndexListenerFn */
+/** A registered listener (R24, R62), run in `MODULE_ORDER`. @template F @typedef {{module: string, fn: F, rank: number, seq: number}} Listener */
 /** reading-pipeline's read hooks for this storage (R69): `afterRead` runs once a reading's write commits (its answer read member by member, `ran` and
  *  `failed` each kept only where it is a list); `wants`, where the registry has it, says whether any hook runs for a class.
  *  @typedef {{afterRead: (facts: Fields) => unknown, wants?: (captureClass: string | null) => unknown}} ReadHooks */
@@ -1136,8 +1144,8 @@ export function extractionOf(ctx, opts = {}) {
 export class Extraction {
   /** @type {ExtractionSql} */ #sql;
   /** @type {ExtractionStorage} */ #storage;
-  /** @type {Listener[]} */ #listeners = [];
-  /** @type {Listener[]} */ #indexListeners = [];
+  /** @type {Listener<ReadingListenerFn>[]} */ #listeners = [];
+  /** @type {Listener<IndexListenerFn>[]} */ #indexListeners = [];
   #declared = false; #stepped = false; #calListening = false;
   #testified = false; #counted = false;
   /** @type {ObjectHost | null} */ #host = null;
@@ -1350,13 +1358,13 @@ export class Extraction {
   /** @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
   onIndexed(module, fn) { return this.#register(this.#indexListeners, module, fn); }
 
-  /** @param {Listener[]} list @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
+  /** @template F @param {Listener<F>[]} list @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
   #register(list, module, fn) {
     const refused = listenerRefusal(list, module, fn);
     if (refused) return refused;
     /* membership's listenerRefusal refuses all but a module's name and a function (its R81) */
     const name = /** @type {string} */ (module);
-    const run = /** @type {(facts: Fields) => unknown} */ (fn);
+    const run = /** @type {F} */ (fn);
     const i = MODULE_ORDER.indexOf(name);
     list.push({ module: name, fn: run, rank: i === -1 ? Infinity : i, seq: list.length });
     list.sort((a, b) => (a.rank - b.rank) || (a.seq - b.seq));
@@ -2667,10 +2675,11 @@ export class Extraction {
       return { offered: 0, written: 0, bytes: 0, truncated: 0, over_bound: 0, wire_over_bound: 0, unaddressable: 0,
                unaddressed: [], chain_kind: "undetermined", skipped: [], skipped_named: 0, state: null,
                why: say("extraction.why.authored_observation_indexed") };
+    const bundle = bundleId, capture = captureSha;
     return this.core.transact(() => {
-      const indexed = this.indexUnits(bundleId, captureSha, [{ extent: { kind: "document" }, text: words, seq: 0 }], null);
+      const indexed = this.indexUnits(bundle, capture, [{ extent: { kind: "document" }, text: words, seq: 0 }], null);
       for (const l of this.#indexListeners)
-        l.fn({ bundleId, captureSha, indexed, author, container: "document" });
+        l.fn({ bundleId: bundle, captureSha: capture, indexed, author, container: "document" });
       return indexed;
     });
   }
