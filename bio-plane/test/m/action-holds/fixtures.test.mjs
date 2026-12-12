@@ -2,7 +2,7 @@
    answer over the real `holdsDue`, made fresh on each call, and a control reads what the module reads. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { V } from "./fixture.mjs";
+import { V, accepted } from "./fixture.mjs";
 import { CASE } from "../docket/fixture.mjs";
 import { holdsDueAnswer, holdsDueDocketAnswer, holdPlacedReleasedAnswers } from "./fixtures.mjs";
 
@@ -22,7 +22,9 @@ test("R19 holdsdue fixture: the published answer is the door's answer over the r
 
 test("R19 holdsdue fixture control: a viewer who sees no project of the mark reads no item of the page", () => {
   const { w } = holdsDueAnswer();
-  assert.deepEqual(w.h.holdsDue({ viewer: V("bob") }).items, []);
+  const bobs = w.h.holdsDue({ viewer: V("bob") });
+  accepted(bobs);
+  assert.deepEqual(bobs.items, []);
 });
 
 test("R19 holdsdue docket fixture: the published answer lists the docket's legal mark with its arrival, is the real holdsDue's answer, and is empty once the hold is placed", () => {

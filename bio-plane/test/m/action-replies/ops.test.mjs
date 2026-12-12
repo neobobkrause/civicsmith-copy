@@ -11,7 +11,7 @@ test("R1 R2 the ops map holds exactly the four acts, each reading the control pl
   const w = world();
   w.rfc(RFC);
   w.say(RFC, "sent");
-  const got = w.say(RFC, "received");
+  const got = String(w.say(RFC, "received"));   /* a query member is text */
   w.bundle(PROJ, "project");
   w.participant(PROJ, "alice");
   const claims = [{ claim: INQ, bearing: "new_evidence" }];
