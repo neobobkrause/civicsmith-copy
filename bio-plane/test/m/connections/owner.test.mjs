@@ -5,7 +5,7 @@
    owner declares its kind undated to the battery, which then answers ok whole. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, V, MACHINE, answered } from "./fixture.mjs";
+import { world, sha, V, MACHINE, answered, derived } from "./fixture.mjs";
 import { defaultRegistry, ownerConformance, derivedId, BOUNDS, createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { MENTIONED_KIND, MENTIONED_KINDS, MENTIONED_OWNER, MENTIONED_DECLARES, MENTIONED_REGISTRATION, CO_MENTION_HUB,
@@ -80,6 +80,7 @@ test("R62 (N560; K1563 (2)): its owner-conformance battery (connection-grammar R
   const r = battery(MENTIONED_DECLARES);
   assert.deepEqual(r.failures, [], "shape, kinds, sight (the fenced item and the missing viewer), paging, derivedId, determinism, hub");
   assert.equal(r.ok, true, "ok whole");
+  assert.ok("inapplicable" in r);
   assert.deepEqual(r.inapplicable.map((x) => x.check), ["at"], "only R6's at rule, which an undated kind cannot show");
   /* Without the declaration the battery cannot show R6's rule over this fixture, which names no in, out or
      undetermined connection: the declaration, and nothing weaker, is what makes the answer ok. */
@@ -111,6 +112,7 @@ test("R63: each item is one derived connection in connection-grammar's shape: fr
   const r = ask(w, { node: A, viewer: V("alice") });
   assert.equal(r.items.length, 3, "B through E, C through E, B through F; H hidden");
   const row = w.row(`SELECT * FROM connections WHERE entity_id=? AND a_bundle_id IN (?,?) AND b_bundle_id IN (?,?)`, E, A, B, A, B);
+  assert.ok(row);
   const it = r.items.find((i) => i.derived.inputs[0].entity === E && [i.from, i.to].includes(B));
   assert.deepEqual([it.from, it.to], [A, B], "sorted bundle ids");
   assert.equal(it.kind, "mentioned_together"); assert.equal(it.owner, "connections");
@@ -177,7 +179,7 @@ test("R64: a capped derivation answers so — every item through an entity last 
   w.entity(E);
   const docs = [A, B, C, "INFO-2026-0004-d"];
   for (const [i, id] of docs.entries()) { const [c] = w.doc(id, [`t${i}`]); w.resolve(c, id, "r", E, "B"); }
-  const cut = w.k.derive({ entityId: E, limit: 1 });
+  const cut = derived(w.k.derive({ entityId: E, limit: 1 }));
   assert.equal(cut.truncated, true);
   assert.equal(w.count("connection_derivations"), 1);
   const caps = w.rows(`SELECT a_bundle_id, b_bundle_id FROM connections`)[0];

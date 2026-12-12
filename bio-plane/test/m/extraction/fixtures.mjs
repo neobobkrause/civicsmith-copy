@@ -5,7 +5,7 @@
 import { fresh, bundle, bucket, doc, sha, member, ocrAnswer, homesOver, hold, i2, noText, pageUnits, pressThenPass } from "./fixture.mjs";
 /** @import { FreshStore, FixtureBucket, FixtureEnv, FixtureRow, RowValue, HomeRow, CaptureDoc } from "./fixture.mjs" */
 /** @import { Extraction } from "../../../src/extraction/index.mjs" */
-/** @import { DocumentReader, HeldReading, UnitsPage, Fields, OpAnswer, Registered } from "../../../src/extraction/index.mjs" */
+/** @import { DocumentReader, HeldReading, UnitsPage, Fields, OpAnswer, Registered, ReadingNotice, IndexNotice, ReadingListenerFn, IndexListenerFn } from "../../../src/extraction/index.mjs" */
 /** @import { ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
 /** @template T @param {number} n @param {(i: number) => T} f @returns {T[]} */
@@ -49,9 +49,12 @@ async function held(bytes, { ct = "text/plain", format = "undetermined", fromTex
  *  are the real registrations (one listener a module; a second by the same module is `LISTENER_DECLARED`, a malformed one `LISTENER_MALFORMED`); each
  *  registration that was accepted is kept in `listeners` / `indexListeners`, and `fire(e)` / `fireIndexed(e)` run those in registration order, answering each
  *  `{module, answer}`. `readingOf`, `unitsOf` and `capturesReadFor` are the real reads over the instance's (empty) store; `extraction` is the instance. */
-/** The facts a notice carries, as the module hands them to its listeners. @typedef {{[member: string]: unknown}} NoticeFacts */
-/** A listener a module registers. @typedef {(facts: NoticeFacts) => unknown} NoticeFn */
+/** The facts the reading notice carries, as the module hands them to its listeners (R24). @typedef {ReadingNotice} NoticeFacts */
+/** The facts the index notice carries (R62). @typedef {IndexNotice} IndexNoticeFacts */
+/** A listener a module registers with the reading notice. @typedef {ReadingListenerFn} NoticeFn */
+/** A listener a module registers with the index notice. @typedef {IndexListenerFn} IndexNoticeFn */
 /** A registration that was accepted: its module and its listener. @typedef {{module: string, fn: NoticeFn}} NoticeListener */
+/** An index registration that was accepted. @typedef {{module: string, fn: IndexNoticeFn}} IndexNoticeListener */
 /** A registration's answer: taken, or refused (`LISTENER_DECLARED`, `LISTENER_MALFORMED`). @typedef {Registered | ListenerRefused} NoticeRegistration */
 /** A listener's answer to a fired notice, by its module. @typedef {{module: string, answer: unknown}} NoticeAnswer */
 /**
@@ -59,13 +62,13 @@ async function held(bytes, { ct = "text/plain", format = "undetermined", fromTex
  * @property {Extraction} extraction
  * @property {FreshStore} world
  * @property {NoticeListener[]} listeners
- * @property {NoticeListener[]} indexListeners
+ * @property {IndexNoticeListener[]} indexListeners
  * @property {(module: string, fn: NoticeFn) => NoticeRegistration} onReading
- * @property {(module: string, fn: NoticeFn) => NoticeRegistration} onIndexed
+ * @property {(module: string, fn: IndexNoticeFn) => NoticeRegistration} onIndexed
  * @property {(e: NoticeFacts) => NoticeAnswer[]} fire
- * @property {(e: NoticeFacts) => NoticeAnswer[]} fireIndexed
+ * @property {(e: IndexNoticeFacts) => NoticeAnswer[]} fireIndexed
  * @property {(s: string) => HeldReading | null} readingOf
- * @property {(s: string, o?: {after?: string | null, maxBytes?: number | null}) => UnitsPage} unitsOf
+ * @property {(s: unknown, o?: {after?: unknown, maxBytes?: unknown}) => UnitsPage} unitsOf
  * @property {(b: string) => {capture_sha: string, at: string | null}[] & {limit: number, truncated: boolean}} capturesReadFor
  */
 /** @returns {ExtractionNotice} */
@@ -73,13 +76,14 @@ export function extractionNotice() {
   const w = fresh();
   /** @type {NoticeListener[]} */
   const listeners = [];
-  /** @type {NoticeListener[]} */
+  /** @type {IndexNoticeListener[]} */
   const indexListeners = [];
   /**
    * @template {{readonly ok?: unknown} | null | undefined} A
-   * @param {NoticeListener[]} list
-   * @param {(module: string, fn: NoticeFn) => A} register
-   * @returns {(module: string, fn: NoticeFn) => A}
+   * @template F
+   * @param {{module: string, fn: F}[]} list
+   * @param {(module: string, fn: F) => A} register
+   * @returns {(module: string, fn: F) => A}
    */
   const taking = (list, register) => (module, fn) => {
     const answer = register(module, fn);
@@ -91,9 +95,9 @@ export function extractionNotice() {
     onReading: taking(listeners, (module, fn) => w.x.onReading(module, fn)),
     onIndexed: taking(indexListeners, (module, fn) => w.x.onIndexed(module, fn)),
     fire: (/** @type {NoticeFacts} */ e) => listeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
-    fireIndexed: (/** @type {NoticeFacts} */ e) => indexListeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
+    fireIndexed: (/** @type {IndexNoticeFacts} */ e) => indexListeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
     readingOf: (/** @type {string} */ s) => w.x.readingOf(s),
-    unitsOf: (/** @type {string} */ s, /** @type {{after?: string | null, maxBytes?: number | null} | undefined} */ o) => w.x.unitsOf(s, o),
+    unitsOf: (/** @type {unknown} */ s, /** @type {{after?: unknown, maxBytes?: unknown} | undefined} */ o) => w.x.unitsOf(s, o),
     capturesReadFor: (/** @type {string} */ b) => w.x.capturesReadFor(b),
   };
 }
@@ -109,8 +113,13 @@ const together = (answers) => {
   for (const a of answers) Object.assign(out, a);
   return out;
 };
+/** The fixture's captures' digests: the scan, the short text, the big text read in pieces, and one nothing holds.
+ *  @typedef {{scan: string, text: string, big: string, unknown: string}} ProgressShas */
+/** What `progressOf()` answers: `shas` the captures' digests, `progressOf(list)` the real answer for the digests listed (each asked of the instance
+ *  that holds it), `answer` the real answer for all four.
+ *  @typedef {{shas: ProgressShas, progressOf: (list: string[]) => Progress, answer: Progress}} ProgressFixture */
 /**
- * @returns {Promise<{shas: {scan: string, text: string, big: string, unknown: string}, progressOf: (list: string[]) => Progress, answer: Progress}>}
+ * @returns {Promise<ProgressFixture>}
  */
 export async function progressOf() {
   const { generate } = await import("../../pdfgen.mjs");

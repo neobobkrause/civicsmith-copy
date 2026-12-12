@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { world, testView, sha, MEMBER } from "./fixture.mjs";
+import { world, testView, sha, answered, heldEvent, whenOf, MEMBER } from "./fixture.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { parse as legistarParse } from "../../../../legistar-reader/index.mjs";
 import { courtlistenerDocket } from "../../../../court-doctypes/index.mjs";
@@ -53,12 +53,12 @@ test("R22 followedImport refuses NO_BODY, NO_PERIOD, CAPTURE_NOT_HELD, NOT_LEGIS
   assert.equal(r.written.length, mine.length, "every meeting of the followed body, and no other");
   assert.equal(r.outside + r.unresolved.length, rows.length - mine.length);
   assert.ok(r.unresolved.every((u) => Number.isInteger(u.row) && u.why === word("events.why.bodyid_resolves_registered")));
-  const one = w.ev.readEvent({ eventId: r.written[0].event_id, viewer: MEMBER }).event;
+  const one = heldEvent(w.ev.readEvent({ eventId: r.written[0].event_id, viewer: MEMBER }));
   assert.equal(one.by, "class:daemon");
   assert.ok(one.attestations.every((a) => a.capture_sha === ev && a.by === "class:daemon" && Number.isInteger(a.source_row)));
   /* each meeting written concerns the body it was imported for, once, so the body's events are read from it (R27) */
-  for (const x of r.written) assert.deepEqual(w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER }).event.concerns, [body]);
-  const ofBody = w.ev.eventsFor({ entity: body, kinds: ["meeting"], limit: 500, viewer: MEMBER });
+  for (const x of r.written) assert.deepEqual(heldEvent(w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER })).concerns, [body]);
+  const ofBody = answered(w.ev.eventsFor({ entity: body, kinds: ["meeting"], limit: 500, viewer: MEMBER }));
   assert.deepEqual(ofBody.events.map((e) => e.event_id).concat(ofBody.placed_nowhere.map((e) => e.event_id)).sort(),
                    r.written.map((x) => x.event_id).sort());
   assert.ok(ofBody.events.every((e) => e.concerns === true));
@@ -74,8 +74,8 @@ test("R22 followedImport refuses NO_BODY, NO_PERIOD, CAPTURE_NOT_HELD, NOT_LEGIS
   const all = load("eventitems-9451").body;
   assert.equal(items.written.length, all.length);
   const moved = all.find((x) => x.EventItemId === 232608);
-  const ie = w.one(`SELECT target_id FROM event_sources WHERE source_key='legistar:event_item:232608'`).target_id;
-  const iv = w.ev.readEvent({ eventId: ie, viewer: MEMBER }).event;
+  const ie = w.rows(`SELECT target_id FROM event_sources WHERE source_key='legistar:event_item:232608'`)[0].target_id;
+  const iv = heldEvent(w.ev.readEvent({ eventId: ie, viewer: MEMBER }));
   assert.equal(iv.kind, "vote");
   assert.deepEqual(iv.within, [eventOf(w, 9451)]);
   assert.deepEqual(iv.participants.map((p) => [p.role, p.entity_id]).sort(), [["mover", p1012], ["seconder", null]].filter((x) => x[1]).sort());
@@ -85,7 +85,7 @@ test("R22 followedImport refuses NO_BODY, NO_PERIOD, CAPTURE_NOT_HELD, NOT_LEGIS
   const vrows = load("votes-232608").body;
   assert.equal(votes.written.length, vrows.filter((v) => [734, 1012].includes(v.VotePersonId)).length);
   assert.equal(votes.unresolved.length, vrows.length - votes.written.length);
-  const voted = w.ev.readEvent({ eventId: ie, viewer: MEMBER }).event.participants.filter((p) => p.role === "voted");
+  const voted = heldEvent(w.ev.readEvent({ eventId: ie, viewer: MEMBER })).participants.filter((p) => p.role === "voted");
   assert.deepEqual(voted.map((p) => p.vote_value), ["Aye", "Aye"]);
   assert.ok(voted.every((p) => p.vote_value_checked === false), "no vote values held: kept as written, unchecked (R11)");
   /* votes for an item not held are answered unresolved, never written */
@@ -117,8 +117,8 @@ test("R22 followedImport refuses NO_BODY, NO_PERIOD, CAPTURE_NOT_HELD, NOT_LEGIS
   assert.ok(!byLabel.unresolved.some((u) => u.refusal), "every value matched a label");
   const held3 = v3.w.rows(`SELECT vote_value FROM event_participants WHERE role='voted' ORDER BY participant_id`).map((r) => r.vote_value);
   assert.deepEqual(held3, mine3.map((v) => v.VoteValueName.toLowerCase()), "the entry's value is held, not the label");
-  const item3 = v3.w.one(`SELECT target_id FROM event_sources WHERE source_key='legistar:event_item:232608'`).target_id;
-  assert.ok(v3.w.ev.readEvent({ eventId: item3, viewer: MEMBER }).event.participants.filter((p) => p.role === "voted").every((p) => p.vote_value_checked === true));
+  const item3 = v3.w.rows(`SELECT target_id FROM event_sources WHERE source_key='legistar:event_item:232608'`)[0].target_id;
+  assert.ok(heldEvent(v3.w.ev.readEvent({ eventId: item3, viewer: MEMBER })).participants.filter((p) => p.role === "voted").every((p) => p.vote_value_checked === true));
   /* the same votes again are unchanged */
   assert.equal(v3.w.ev.followedImport({ captureSha: legistar(v3.w, "votes-232608"), body: v3.body, period: ALL }).written.length, 0);
 });
@@ -133,10 +133,10 @@ test("R23 a meeting's start is the source day and local time joined in the profi
   for (const g of GOLD.events) {
     const id = eventOf(w, g.EventId);
     assert.ok(id, `gold ${g.n} (${g.EventId}) is held`);
-    const v = w.ev.readEvent({ eventId: id, viewer: MEMBER }).event;
-    assert.equal(v.when.start, iso(g.start), `gold ${g.n}: ${g.start}`);
-    assert.equal(v.when.precision, "minute");
-    assert.equal(v.when.zone, GOLD.zone);
+    const v = heldEvent(w.ev.readEvent({ eventId: id, viewer: MEMBER }));
+    assert.equal(whenOf(v).start, iso(g.start), `gold ${g.n}: ${g.start}`);
+    assert.equal(whenOf(v).precision, "minute");
+    assert.equal(whenOf(v).zone, GOLD.zone);
     assert.equal(v.status, g.kind === "cancelled" ? "EventCancelled" : "EventScheduled", `gold ${g.n} status`);
     offsets.add(g.start.slice(-6));
   }
@@ -152,19 +152,19 @@ test("R24 a posting time is a publication event within its meeting, when an uppe
   const loc = g.locator;
   w.ev.followedImport({ captureSha: legistar(w, "9451-a", { body: base, locator: loc }), body, period: ALL });
   const meeting = eventOf(w, 9451);
-  const pubId = w.one(`SELECT target_id FROM event_sources WHERE source_key='legistar:event:9451:agenda_published'`).target_id;
-  const pub = () => w.ev.readEvent({ eventId: pubId, viewer: MEMBER }).event;
+  const pubId = w.rows(`SELECT target_id FROM event_sources WHERE source_key='legistar:event:9451:agenda_published'`)[0].target_id;
+  const pub = () => heldEvent(w.ev.readEvent({ eventId: pubId, viewer: MEMBER }));
   assert.equal(pub().kind, "publication");
   assert.deepEqual(pub().within, [meeting]);
-  assert.deepEqual([pub().when.start, pub().when.end, pub().when.precision], [null, "2025-12-30T18:00:01Z", "upper_bound"]);
-  assert.equal(w.ev.sequence({ a: pubId, b: meeting }).answer, "before", "on or before the agenda's value, which precedes the meeting");
+  assert.deepEqual([whenOf(pub()).start, whenOf(pub()).end, whenOf(pub()).precision], [null, "2025-12-30T18:00:01Z", "upper_bound"]);
+  assert.equal(answered(w.ev.sequence({ a: pubId, b: meeting })).answer, "before", "on or before the agenda's value, which precedes the meeting");
   /* a supplemental republication carries a later value: the bound does not move */
   w.ev.followedImport({ captureSha: legistar(w, "9451-b", { body: { ...base, EventAgendaLastPublishedUTC: "2026-01-05T09:00:00.000" }, locator: loc }), body, period: ALL });
-  assert.equal(pub().when.end, "2025-12-30T18:00:01Z");
+  assert.equal(whenOf(pub()).end, "2025-12-30T18:00:01Z");
   /* an earlier value observed moves it earlier */
   w.ev.followedImport({ captureSha: legistar(w, "9451-c", { body: { ...base, EventAgendaLastPublishedUTC: "2025-12-29T08:00:00.000" }, locator: loc }), body, period: ALL });
-  assert.equal(pub().when.end, "2025-12-29T08:00:01Z");
-  assert.ok(pub().attestations.every((a) => ["Agenda", "Minutes"].map((v1) => localize("events.follow.legistar_reader_event_v1_lastpublishedutc", "legistar-reader: Event{v1}LastPublishedUTC, the last publication, an upper bound", { v1 })).includes(w.one(`SELECT method FROM dated_facts WHERE dated_fact_id=?`, a.dated_fact_id).method)));
+  assert.equal(whenOf(pub()).end, "2025-12-29T08:00:01Z");
+  assert.ok(pub().attestations.every((a) => ["Agenda", "Minutes"].map((v1) => localize("events.follow.legistar_reader_event_v1_lastpublishedutc", "legistar-reader: Event{v1}LastPublishedUTC, the last publication, an upper bound", { v1 })).includes(w.rows(`SELECT method FROM dated_facts WHERE dated_fact_id=?`, a.dated_fact_id)[0].method)));
 });
 
 test("R25 an import is idempotent by source id: a held row changes only with a changed source value, the change recorded and R15/R16 told; a new row is added", async () => {
@@ -187,15 +187,18 @@ test("R25 an import is idempotent by source id: a held row changes only with a c
   assert.deepEqual([up.written.length, up.updated.length], [0, 1]);
   assert.equal(count(), 1);
   const e = eventOf(w, 9451);
-  const v = w.ev.readEvent({ eventId: e, viewer: MEMBER }).event;
-  assert.match(v.when.value, /T18:30$/);
-  assert.equal(v.merges_and_splits.at(-1).kind, "source_changed");
-  assert.equal(v.merges_and_splits.at(-1).detail.now.time, "6:30 PM");
+  const v = heldEvent(w.ev.readEvent({ eventId: e, viewer: MEMBER }));
+  assert.match(whenOf(v).value, /T18:30$/);
+  const change = v.merges_and_splits.at(-1);
+  assert.equal(change?.kind, "source_changed");
+  const detail = change?.detail;
+  const now = detail && typeof detail === "object" && !Array.isArray(detail) ? detail.now : undefined;
+  assert.equal(now && typeof now === "object" && !Array.isArray(now) ? now.time : undefined, "6:30 PM");
   assert.ok(moved.includes(e));
   assert.ok(told.includes("when_moved"));
   /* a cancellation in the source changes the one event's status */
   w.ev.followedImport({ captureSha: legistar(w, "9451-3", { body: { ...g.body, EventTime: "6:30 PM", EventBodyName: `${g.body.EventBodyName} - CANCELLED` }, locator: g.locator }), body, period: ALL });
-  assert.equal(w.ev.readEvent({ eventId: e, viewer: MEMBER }).event.status, "EventCancelled");
+  assert.equal(heldEvent(w.ev.readEvent({ eventId: e, viewer: MEMBER })).status, "EventCancelled");
   assert.equal(count(), 1);
 });
 
@@ -217,14 +220,14 @@ test("R38 a followed proceeding's register rows with a source-assigned entry id 
   assert.equal(r.written.length, numbered.length);
   assert.equal(r.skipped.length, parsed.rows.length - numbered.length);
   for (const x of r.written) {
-    const v = w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER }).event;
+    const v = heldEvent(w.ev.readEvent({ eventId: x.event_id, viewer: MEMBER }));
     assert.ok(["filing", "order"].includes(v.kind));
     assert.deepEqual(v.concerns, [proc]);
     assert.equal(v.by, "class:daemon");
   }
   const sample = numbered[0];
-  const held = w.ev.readEvent({ eventId: r.written[0].event_id, viewer: MEMBER }).event;
-  if (held.when) assert.equal(held.when.precision, "day");
+  const held = heldEvent(w.ev.readEvent({ eventId: r.written[0].event_id, viewer: MEMBER }));
+  if (held.when) assert.equal(typeof held.when === "object" ? held.when.precision : held.when, "day");
   assert.equal(r.written[0].entry_id, sample.entry_id);
   assert.deepEqual(w.ev.followedRegister({ captureSha: cap, proceeding: proc }).written, [], "idempotent by entry id");
 });

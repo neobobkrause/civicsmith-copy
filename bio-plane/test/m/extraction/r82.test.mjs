@@ -73,6 +73,7 @@ test("R82 R22 seam (needs reading-pipeline R37's `budget` option) (F8): a 400-pa
   assert.equal(rd.words_read, rd.words_total, "the reading says it read every word");
   /* control: the wire the acquire answer rides on keeps its budget */
   const wire = await withEntry(pdf(bigText()), () => w.x.read(doc({ digest: d, bytes: 20, ct: "application/pdf", format: "pdf" }), {}));
+  assert.ok(typeof wire.text_units_over_bound === "number", "reading-pipeline states the count optional; a read whole carries it");
   assert.ok(wire.text_units_over_bound > 0, "op=acquire's wire answer is still cut at its budget");
 });
 
@@ -273,6 +274,7 @@ test("R82 R66 (F12 control): a candidate left for a reason of its own (already m
   const d = await hold(evidence, bytes);
   const r = await f.x.read({ ...{ capture: { sha256: d, bytes: bytes.length, content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", transport: { http_headers: [] } },
     profile: { format: { format: "docx" } }, retrieved: AT } });
+  assert.ok(r.reading, "the read answers a reading");
   f.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx", composed: true });
   const out = await f.x.migrateDocxReadings();
   assert.equal(out.done, true, "nothing waits: a docx with no branch is unmoved, which is final");

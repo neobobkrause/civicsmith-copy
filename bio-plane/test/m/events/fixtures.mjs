@@ -1,6 +1,6 @@
 /* The fixtures events publishes for the modules that use it (K4990, K4993, K4995, K5044). Each is made by events' real
  * code when it is called, over a fresh `world()`, never stored; each is checked by `fixtures.test.mjs`. */
-import { world, MEMBER, OUTSIDER, MACHINE } from "./fixture.mjs";
+import { world, answered, heldEvent, MEMBER, OUTSIDER, MACHINE } from "./fixture.mjs";
 
 const doc = { kind: "document" };
 
@@ -17,12 +17,12 @@ export function recordedByMalformedExtent(malformed = "page 1") {
 export function sequenceUndetermined() {
   const w = world();
   const a = w.event({ value: "2026-07-01" }).event_id, b = w.event({ value: "2026-07-01" }).event_id;
-  const withWhy = w.ev.sequence({ a, b, viewer: MEMBER });
+  const withWhy = answered(w.ev.sequence({ a, b, viewer: MEMBER }));
   const { why, ...withoutWhy } = withWhy;
   const s = w.capture("order");
   w.ev.relate({ from: a, to: b, kind: "precedes", attestation: { captureSha: s, extent: doc }, by: MEMBER });
   w.ev.relate({ from: b, to: a, kind: "precedes", attestation: { captureSha: s, extent: doc }, by: MEMBER });
-  const disagree = w.ev.sequence({ a, b, viewer: MEMBER });
+  const disagree = answered(w.ev.sequence({ a, b, viewer: MEMBER }));
   return { withWhy, withoutWhy, disagree };
 }
 
@@ -46,7 +46,7 @@ export function usesOf() {
   const s = w.capture("decision", { pages: 3, units: [0, 1, 2].map((i) => ({ seq: i, extent: { kind: "pdf-page", page: i }, text: `Page ${i} of the decision.` })) });
   const decider = w.entity("Dana Director"), subject = w.entity("Owen Owner");
   const page = (n) => ({ captureSha: s, extent: { kind: "pdf-page", page: n } });
-  const fact = w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }).dated_fact.dated_fact_id;
+  const fact = answered(w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER })).dated_fact.dated_fact_id;
   const common = { provision: { standard: "STD-2026-0001", portion: "§4.2" }, statedReason: page(1), attestations: [{ datedFactId: fact }],
     participants: [{ entityId: decider, role: "decider", attestation: 0 }, { entityId: subject, role: "subject", attestation: 0 }], by: MEMBER };
   const made = {};
@@ -63,8 +63,9 @@ export function timelineUndated() {
   const p = w.entity("Una");
   const e = w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: w.capture("undated"), extent: doc }], by: MEMBER,
     participants: [{ entityId: p, role: "present", attestation: 0 }] }).event_id;
-  const t = w.ev.timeline({ set: [p], viewer: MEMBER });
-  return { timeline: t, item: t.world.placed_nowhere.find((i) => i.event_id === e), view: w.ev.readEvent({ eventId: e, viewer: MEMBER }).event };
+  const t = answered(w.ev.timeline({ set: [p], viewer: MEMBER }));
+  if (!t.world) throw new Error("events answered no world lane");
+  return { timeline: t, item: t.world.placed_nowhere.find((i) => i.event_id === e), view: heldEvent(w.ev.readEvent({ eventId: e, viewer: MEMBER })) };
 }
 
 /** The event view (`readEvent`) for an event whose governing dated attestation the viewer cannot see (R50): `why` is the
@@ -75,8 +76,8 @@ export function timelineDatedHidden() {
   const project = "PROJ-2026-0001-f";
   w.project(project, "alice");
   const hidden = w.capture("gov", { bundleId: "INFO-2026-0003-gov", project });
-  const hf = w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-06-01", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const hf = answered(w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-06-01", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   const e = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: hf }, { captureSha: w.capture("seen"), extent: doc }], by: MEMBER,
     participants: [{ entityId: p, role: "present", attestation: 1 }] }).event_id;
-  return { outsider: w.ev.readEvent({ eventId: e, viewer: OUTSIDER }).event, member: w.ev.readEvent({ eventId: e, viewer: MEMBER }).event };
+  return { outsider: heldEvent(w.ev.readEvent({ eventId: e, viewer: OUTSIDER })), member: heldEvent(w.ev.readEvent({ eventId: e, viewer: MEMBER })) };
 }

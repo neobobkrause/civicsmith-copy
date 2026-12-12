@@ -15,20 +15,12 @@
 import { idPattern } from "../record-grammar/index.mjs";
 import { word, localize } from '../setup-words/index.mjs';
 
-/* The catalogue's finding shape (`f`, legacy-checks), copied for `themeLegFindings`: a finding is
-   `{check, severity, message}`, with `repairable` and `repairs` when repairs are named and `code` when one is. */
-/**
- * @typedef {Object} Finding
- * @property {string} check
- * @property {string} severity
- * @property {string} message
- * @property {boolean} [repairable]
- * @property {string[]} [repairs]
- * @property {string} [code]
- */
+/* A finding as record-grammar states it (`frontmatter.mjs`): `{check, severity, message}`, with `repairable` and
+   `repairs` when repairs are named and `code` when one is. The leg grammars hand their own findings lists in (R46). */
+/** @import { Finding } from '../record-grammar/frontmatter.mjs' */
 /**
  * @param {string} check
- * @param {string} severity
+ * @param {'error'|'warn'|'info'} severity
  * @param {string} message
  * @param {string[]} [repairs]
  * @param {string} [code]

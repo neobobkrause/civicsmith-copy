@@ -443,3 +443,28 @@ CREATE TABLE IF NOT EXISTS reading_repairs (
 );
 CREATE INDEX IF NOT EXISTS reading_repairs_bundle ON reading_repairs(bundle_id);
 `;
+
+/* The rows of this module's tables that another module reads over the store's SQL (retrieval-browse's find), each with its reader: a
+   row is this module's own channel, decoded here into its stated kind, so a reader of the table states no kind of its own. Each kind
+   names the columns a read selects; a column not selected is absent. */
+/** A `readings` row: the capture's content type and its reading's JSON text.
+ *  @typedef {{readonly content_type?: string | null, readonly reading?: string}} ReadingsRow */
+/** A `reading_refs` row: where a reference was read (its kind, the place's fields as JSON, the place's human form).
+ *  @typedef {{readonly pos_kind?: string | null, readonly pos?: string | null, readonly pos_ref?: string | null}} ReadingRefRow */
+/** A `capture_text` row: a text unit's place in reading order, its extent (its kind and canonical JSON), its reference, its text, and the
+ *  part kind it was stored with (null for a unit stored before the kind, extraction R107).
+ *  @typedef {{readonly seq?: number, readonly extent_kind?: string, readonly extent?: string, readonly ref?: string, readonly text?: string,
+ *             readonly kind?: string | null}} CaptureTextRow */
+
+/** A row read from `readings`, decoded; null for no row. @param {unknown} row @returns {ReadingsRow | null} */
+export function readingsRowOf(row) {
+  return row && typeof row === "object" ? /** @type {ReadingsRow} this module's own row (its table) */ (row) : null;
+}
+/** A row read from `reading_refs`, decoded; null for no row. @param {unknown} row @returns {ReadingRefRow | null} */
+export function readingRefRowOf(row) {
+  return row && typeof row === "object" ? /** @type {ReadingRefRow} this module's own row (its table) */ (row) : null;
+}
+/** A row read from `capture_text`, decoded; null for no row. @param {unknown} row @returns {CaptureTextRow | null} */
+export function captureTextRowOf(row) {
+  return row && typeof row === "object" ? /** @type {CaptureTextRow} this module's own row (its table) */ (row) : null;
+}
