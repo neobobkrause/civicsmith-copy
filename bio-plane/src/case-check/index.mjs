@@ -48,14 +48,16 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
 /** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { CarriageHost } from "../case-carriage/index.mjs" */
-/** @import { PreflightArgs, PublishArgs, CalcFacts } from "../case-authoring/index.mjs" */
+/** @import { PreflightArgs, PublishArgs, CalcFacts, AuthoringHost } from "../case-authoring/index.mjs" */
+/** @import { PublicationHost } from "../publication/index.mjs" */
 /** @import { CaseCheckCode } from "./checks.mjs" */
 
 /* ---- the kinds this module takes and hands out ---- */
 
 /** The Durable Object's storage, as this module and record-core read it. @typedef {RecordStorage & {readonly sql: SqlHandle}} CheckStorage */
-/** The host a CaseCheck is made for, the Durable Object's `ctx`, as record-core's factory takes it.
- *  @typedef {{readonly storage: CheckStorage}} CheckHost */
+/** The host a CaseCheck is made for, the Durable Object's `ctx`, stated as the host every provider this module makes on
+ *  it accepts (record-core's, case-authoring's, publication's and case-carriage's factories).
+ *  @typedef {AuthoringHost & PublicationHost & CarriageHost & {readonly storage: CheckStorage}} CheckHost */
 /**
  * R1: `checkAndHold`'s arguments: `publishCase`'s inputs, which case-authoring reads (its R14, R34), with the stamps
  * the control plane adds, as case-authoring's pre-flight states them. `viewer` is the viewer stamp, or `{stamp, aiCred}`
@@ -237,13 +239,13 @@ export class CaseCheck {
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /** @returns {CheckAuthoring} */
-  get caseAuthoring() { return this.#deps.caseAuthoring ||= caseAuthoringOf(this.#deps.host); }
+  get caseAuthoring() { return this.#deps.caseAuthoring ||= caseAuthoringOf(this.#onHost()); }
   /** @returns {CheckPublication} */
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
+  get publication() { return this.#deps.publication ||= publicationOf(this.#onHost()); }
   /** @returns {CheckCarriage} */
-  get caseCarriage() {
-    return this.#deps.caseCarriage ||= caseCarriageOf(/** @type {CarriageHost} the same Durable Object's state, which caseCheckOf always gives */ (this.#deps.host));
-  }
+  get caseCarriage() { return this.#deps.caseCarriage ||= caseCarriageOf(this.#onHost()); }
+  /** @returns {CheckHost} */
+  #onHost() { return /** @type {CheckHost} its null left unstated: reached only when no module was given, and caseCheckOf always gives the host */ (this.#deps.host); }
 
   /** @returns {void} */
   migrate() { migrateCaseCheck(this.sql); }

@@ -9,6 +9,11 @@ import { caseCheckOf } from "../../../src/case-check/index.mjs";
 import { made, seen, voided, listed, refusedAct } from "./fixture.mjs";
 /** @import { CheckArgs } from "../../../src/case-check/index.mjs" */
 
+/** A stand-in host handed where case-check states the whole host its providers take, left unstated (ARCH: a user
+ *  states the host its providers accept): case-authoring's fixture host, with every provider it would make handed in.
+ *  @param v */
+const unstated = (v) => v;
+
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q";
 const ready = (real) => new Proxy(real, { get: (t, p) => (p === "caseRatifyPreflight"
@@ -26,7 +31,7 @@ function setup() {
   w.doc(DOC); w.doc(DOC2);
   w.finding(Q, [{ target: DOC }, { target: DOC2 }]);
   const P = w.project("Team", "alice", [Q]);
-  const c = caseCheckOf(w.host, { record: w.record, caseAuthoring: w.ca, publication: w.publication,
+  const c = caseCheckOf(unstated(w.host), { record: w.record, caseAuthoring: w.ca, publication: w.publication,
                                   caseCarriage: w.cc, now: () => w.clock.now });
   return { w, P, c, a: act(P) };
 }
