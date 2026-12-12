@@ -5,6 +5,7 @@ import * as ol from "../../../src/observation-log/index.mjs";
 import { world } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { TierEvidence, StepName } from "../../../src/textchain.mjs" */
+/** @import { LeadCheckCode } from "../../../src/observation-log/checks.mjs" */
 
 /** @param {unknown} s @returns {boolean} */
 const sentence = (s) => typeof s === "string" && s.trim().length > 10;
@@ -193,7 +194,7 @@ test("R26 every C-22 row is this module's: AI_RUN_CHECKS held here whole (K586),
   const L = w.obs.lead({ words: "w", author: "alice" }).lead_id;
   const look = w.obs.leadLook({ lead: L, state: "LOOKED_ABSENT", looker: "alice", viewer: "member:alice" });
   const share = w.obs.leadShare({ lead: L, project: "PROJ-A", sharer: "alice", viewer: "member:alice" });
-  /** @type {[unknown, keyof typeof ol.LEAD_CHECKS][]} */
+  /** @type {[unknown, LeadCheckCode][]} */
   const pairs = [[look, "LEAD_LOOK_NO_DETAIL"], [share, "LEAD_SHARE_NO_REASON"]];
   for (const [r, k] of pairs) {
     const rr = /** @type {Record<string, unknown>} */ (r);

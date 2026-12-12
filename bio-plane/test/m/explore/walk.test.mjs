@@ -8,7 +8,7 @@ import { AT, INQUIRY, ZONE, valid, ent, evt, conn, world, byOwner, makeStore, ma
 import { word } from "../../../src/setup-words/index.mjs";
 import { membersOf } from "../../../src/explore/answer.mjs";
 /** @import { Explore, ExploreDeps } from "../../../src/explore/index.mjs" */
-/** @import { Refusal } from "../../../src/explore/answer.mjs" */
+/** @import { Refusal } from "../../../src/explore/index.mjs" */
 /** @import { WalkAnswer, Path } from "../../../src/explore/walk.mjs" */
 /** @import { NeighboursArgs } from "../../../src/connection-grammar/index.mjs" */
 /** @import { FixtureConnection, FixtureStore, OwnerOptions } from "./fixtures/owners.mjs" */

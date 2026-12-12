@@ -27,8 +27,7 @@ const COMMITMENT = { cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow Co
 const commitment = (w, extra = {}) => w.declare({ ...COMMITMENT, ...extra });
 
 /* A member's firsthand observation (provenance R28, `testify`), and a passage of it minted as content. */
-/** @param {World<unknown> & {readonly prov: {readonly testify: (args: {words: string, observedAt: string, author: string}) => {readonly ok: unknown, readonly capture_sha: string, readonly bundle_id: string}},
- *   readonly content: {readonly mint: (args: {bundleId: string, captureSha: string, extent: {kind: string, page: number}, mintedBy: string}) => {readonly ok: unknown, readonly content_id: string}}}} w */
+/** @param {World<unknown>} w */
 function heard(w) {
   const t = w.prov.testify({ words: "The chair said the commission will publish the audit by June.", observedAt: "2026-09-01", author: V("bob") });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));

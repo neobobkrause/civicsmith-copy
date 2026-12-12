@@ -5,7 +5,8 @@
    caller resolves the set (R-3 I-6). */
 import { refuse, isObj, isRefusal, listOf, membersOf, viewerRefusal } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
-/** @import { Ctx, Refusal, EventReads } from './answer.mjs' */
+/** @import { Ctx } from './answer.mjs' */
+/** @import { Refusal, EventReads } from './index.mjs' */
 
 /**
  * The money facts concerning one event, each cited (R13), or the money reader's refusal for it.

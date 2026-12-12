@@ -14,6 +14,9 @@ const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
 /** A reason the answer gives as a sentence; one given keyed fails the test, as reading it as text would.
  *  @param {Why} why @returns {string} */
 const sentence = (why) => (typeof why === "string" ? why : assert.fail(JSON.stringify(why).slice(0, 300)));
+/** A value content gives that standards passes on as it gives it (a text's standing, its notice), read member by member.
+ *  @param {unknown} v @returns {v is {readonly [member: string]: unknown}} */
+const isRecord = (v) => v !== null && typeof v === "object";
 /** A listed standard, with R7's answer where `at` asks for it. @typedef {{readonly in_force?: {readonly state: unknown}}} InForceItem */
 
 test("R5 standardRead answers R1's fields, R3's source, the declarer and time, both ends of a supersession, and for each text passage its standing and whether a newer capture of its document holds it, moving nothing; STANDARD_NO_ID (N269: coded, R5's NO_ID); an absent id and any id for a viewer naming no member are NO_SUCH_STANDARD, one answer", () => {
@@ -36,11 +39,11 @@ test("R5 standardRead answers R1's fields, R3's source, the declarer and time, b
   const [ta, tb] = read.texts;
   if (!ta || !tb) assert.fail(JSON.stringify(read.texts).slice(0, 300));
   assert.deepEqual(ta.standing, w.content.standings([a.contentId])[a.contentId], "content's standing, as content answers it");
-  assert.equal(ta.standing.stale, false);
-  assert.equal(ta.newer.ok, true);
-  assert.equal("newer" in ta.newer ? ta.newer.newer : undefined, true, "a newer capture of its document is seen");
+  assert.equal(isRecord(ta.standing) ? ta.standing.stale : undefined, false);
+  assert.equal(isRecord(ta.newer) ? ta.newer.ok : undefined, true);
+  assert.equal(isRecord(ta.newer) && "newer" in ta.newer ? ta.newer.newer : undefined, true, "a newer capture of its document is seen");
   assert.deepEqual(ta.newer, w.content.passageNotice({ contentId: a.contentId, viewer: V("carol") }), "content's notice, as content answers it");
-  assert.equal("state" in tb.newer ? tb.newer.state : undefined, "chain_unread", "no recorded address: unread, never read as none");
+  assert.equal(isRecord(tb.newer) && "state" in tb.newer ? tb.newer.state : undefined, "chain_unread", "no recorded address: unread, never read as none");
   assert.deepEqual(read.text, [a.contentId, b.contentId], "nothing was moved");
   assert.equal(read.says.note, WORD("standard.note"));
   /* R5's NO_ID, refused through its own row as STANDARD_NO_ID (N269, K275), never codeless; for any viewer */

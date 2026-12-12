@@ -6,9 +6,17 @@
  * why: no place is named in code (R13, `layers.md` rule 1). */
 
 import { word } from "../setup-words/index.mjs";
-/** @import { View, StandardSource, VocabularyEntry } from '../../../jurisdictions/types.mjs' */
+/** @import { StandardSource, VocabularyEntry } from '../../../jurisdictions/types.mjs' */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
+/**
+ * What this module, and R3 and R18-R21 in `index.mjs`, read of the combined view of the active jurisdiction profiles
+ * (`jurisdictions.combine`'s `View`, or the view a provider handed in its place gives): its `standard_sources`, its
+ * `vocabulary.codes`, its `instrument_key` and its `time_zone`, each read only where it is present.
+ * @typedef {{readonly standard_sources?: StandardSource[], readonly vocabulary?: {readonly codes?: VocabularyEntry[]},
+ *            readonly instrument_key?: {readonly jurisdiction?: unknown, readonly basis?: unknown},
+ *            readonly time_zone?: {readonly value?: unknown}}} ViewRead
+ */
 /** What a citation pattern matched (R3): the entry, the text matched, where, and its named groups. @typedef {{entry: StandardSource, matched: string, index: number, groups: {[group: string]: string} | null}} SourceMatch */
 /**
  * R18: an instrument key, composed from its three segments, or undetermined with why.
@@ -23,7 +31,7 @@ const SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
 const TRAILING_NUMBER = /(\d[\w.\-]*)\s*(?:\([^()]{1,12}\)\s*)*$/u;
 
 /** The first `standard_sources` entry whose `cite` pattern matches `cite`, with what it matched; null for none.
- *  @param {View | null | undefined} view @param {unknown} cite @returns {SourceMatch | null} */
+ *  @param {ViewRead | null | undefined} view @param {unknown} cite @returns {SourceMatch | null} */
 export function matchSource(view, cite) {
   const entries = isObj(view) && Array.isArray(view.standard_sources) ? view.standard_sources : [];
   const text = String(cite ?? "");
@@ -37,7 +45,7 @@ export function matchSource(view, cite) {
 }
 
 /** The `vocabulary.codes` entry a source names, or null.
- *  @param {View | null | undefined} view @param {StandardSource | null | undefined} source @returns {VocabularyEntry | null} */
+ *  @param {ViewRead | null | undefined} view @param {StandardSource | null | undefined} source @returns {VocabularyEntry | null} */
 export function codeOf(view, source) {
   const codes = isObj(view) && isObj(view.vocabulary) && Array.isArray(view.vocabulary.codes) ? view.vocabulary.codes : [];
   return source && typeof source.code === "string" ? codes.find((c) => c && c.key === source.code) || null : null;
@@ -46,7 +54,7 @@ export function codeOf(view, source) {
 /* The instrument's own number or section path as `text` states it: a code's section-number pattern when the source
    names a code that states one, else the number ending what the source's pattern matched. Lower-cased, white space
    removed; null when the text states none. */
-/** @param {View | null | undefined} view @param {StandardSource | null | undefined} source @param {string} text
+/** @param {ViewRead | null | undefined} view @param {StandardSource | null | undefined} source @param {string} text
  *  @param {unknown} matched @param {{[group: string]: string} | null} [groups] @returns {string | null} */
 function numberIn(view, source, text, matched, groups = null) {
   /* a series' own `number` group (jurisdictions R63) names the instrument's number; anything after it (a paragraph)
@@ -66,7 +74,7 @@ function numberIn(view, source, text, matched, groups = null) {
 }
 
 /* A key from its three segments; undetermined with why when the view or the source states one not. */
-/** @param {View | null | undefined} view @param {StandardSource | null | undefined} source @param {string | null} number
+/** @param {ViewRead | null | undefined} view @param {StandardSource | null | undefined} source @param {string | null} number
  *  @returns {InstrumentKeyAnswer} */
 function compose(view, source, number) {
   const ik = isObj(view) && isObj(view.instrument_key) ? view.instrument_key : null;
@@ -84,7 +92,7 @@ function compose(view, source, number) {
 /** R18: `instrumentKey({cite, view})` → `{state: "composed", key, source, basis}` or `{state: "undetermined", key:
  *  null, why}`. The source is R3's first match; no view, no match, a source with no `key` or a cite with no number is
  *  undetermined. Never throws.
- *  @param {{cite?: unknown, view?: View | null}} [args] @returns {InstrumentKeyAnswer} */
+ *  @param {{cite?: unknown, view?: ViewRead | null}} [args] @returns {InstrumentKeyAnswer} */
 export function instrumentKey({ cite = null, view = null } = {}) {
   try {
     if (!isObj(view)) return { state: "undetermined", key: null, why: word("standards.why.active_jurisdiction_profile") };
@@ -100,7 +108,7 @@ export function instrumentKey({ cite = null, view = null } = {}) {
 /** R21: the instrument key a reading's reference names, with how it was read, or null. A `code_section` reference
  *  (`<code>:<section>`, `doctypes`' reading) names the source whose `code` is that code; any other reference is read
  *  as a citation through R3's patterns, over its label, then its key, then the reference itself. Never throws.
- *  @param {View | null | undefined} view @param {unknown} ref
+ *  @param {ViewRead | null | undefined} view @param {unknown} ref
  *  @returns {{key: string, how: "code_section" | "instrument_key"} | null} */
 export function referenceKey(view, ref) {
   try {
@@ -122,7 +130,7 @@ export function referenceKey(view, ref) {
 }
 
 /** R19: the copy status a source's code states (`jurisdictions` R6), or `undetermined` when it states none.
- *  @param {View | null | undefined} view @param {StandardSource | null | undefined} source @returns {string} */
+ *  @param {ViewRead | null | undefined} view @param {StandardSource | null | undefined} source @returns {string} */
 export function sourceCopy(view, source) {
   const code = codeOf(view, source);
   return code && typeof code.copy === "string" && ["official", "codifier", "undetermined"].includes(code.copy) ? code.copy : "undetermined";

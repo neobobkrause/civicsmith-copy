@@ -19,7 +19,7 @@ import { dutiesOf, dutiesOps } from "../../../src/duties/index.mjs";
 /** @import { Duties, DutiesOpts, DutiesOpsTable, AdoptAnswer, ViewRead, OpsUrl, Given, FieldsIn, FieldsOut } from "../../../src/duties/index.mjs" */
 /** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
 /** @import { EntitiesServices as MoneyEntities, EventsServices as MoneyEvents } from "../../../src/money/index.mjs" */
-/** @import { Combination,
+/** @import { CombineError, StandardSource,
  Deadline, Vocabulary, TimeZone, Weekend, HolidayYear, HolidayDay } from "../../../../jurisdictions/types.mjs" */
 
 /** The entities every world registers, by the name the tests use. @typedef {"clerk" | "council" | "contractor" | "private" | "filer" | "parcel" | "case" | "group" | "auditor" | "fund" | "undet"} EntityKey */
@@ -125,8 +125,13 @@ export function fictionalView(extra = {}) {
 /** A world: duties over the real modules, on one host. @param {WorldOptions} [opts] */
 export function world({ now = NOW, view = fictionalView(), deps = {} } = {}) {
   /* every module reads the held test profile; standards alone also reads the written code profile, beside it */
-  /** @param {readonly unknown[]} ids @returns {Combination} */
-  const combineWith = (ids) => combine([...ids, LAW_PROFILE]);
+  /* standards' world reads the view's `standard_sources` alone, a view holding none as an empty list (standards R3) */
+  /** @param {string[]} ids @returns {{ ok: boolean, view?: { standard_sources: StandardSource[] }, errors?: CombineError[] }} */
+  const combineWith = (ids) => {
+    const c = combine([...ids, LAW_PROFILE]);
+    if (!c.ok) return c.errors ? { ok: false, errors: c.errors } : { ok: false };
+    return { ...c, view: { ...c.view, standard_sources: c.view.standard_sources ?? [] } };
+  };
   const sw = standardsWorld({ now, combine: combineWith });
   const { st, host, record, membership, content, prov, events: ev, s: standards, clock } = sw;
   /* the fixture's own database: the tables these modules make hold no BLOB column, so node:sqlite hands their rows
@@ -170,6 +175,8 @@ export function world({ now = NOW, view = fictionalView(), deps = {} } = {}) {
 
   const w = {
     ...sw, sw, duties, registry, entities, lines, money, ev, standards,
+    /* the host and storage as the modules over them take them: the fixture's own rows, which hold no blob (above) */
+    host: plainHost, st: store,
     /** The records law `fields` declares on first use. */
     recordsLaw: /** @type {string | undefined} */ (undefined),
     /** Rows a query answers. @param {string} q @param {...(string | number | null)} a @returns {{ readonly [column: string]: string | number | bigint | null }[]} */

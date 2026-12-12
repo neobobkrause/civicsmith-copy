@@ -6,7 +6,7 @@
    `why` unchanged. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, fictionalView, E, BOB, ZONE } from "./fixture.mjs";
 import { OCCURRENCE_REASONS, DUTIES_REASON_WORDS, NEVER_SAID } from "../../../src/duties/index.mjs";
 import { OCCURRENCE_REASONS as VOCAB_REASONS } from "../../../src/duties/vocab.mjs";
@@ -17,9 +17,8 @@ import { reasonText } from "../../../src/civil-time/index.mjs";
 /** @import { DayValue, WorldOptions } from "./fixture.mjs" */
 /** A world's duties, all `occ` reads of it. @typedef {{ duties: Duties }} HasDuties */
 
-/** words.json, as the checker's description of `JSON.parse` types it. @type {unknown} */
-const WORDS_FILE = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8"));
+/** words.json, as setup-words' reader hands it, held of no known kind until read. @type {unknown} */
+const WORDS_FILE = readWordsFile();
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 const WORDS = WORDS_FILE && typeof WORDS_FILE === "object" && "words" in WORDS_FILE && isList(WORDS_FILE.words) ? WORDS_FILE.words
