@@ -1373,7 +1373,7 @@ export class ActionHolds {
         return { refusal: { ok: false, reason: `BAD_${name.toUpperCase()}`, detail: localize("action-holds.index.a_field_is_at_most", "{name} is at most {max} characters and cannot contain a quote, a backslash, or a newline", { name, max: NOTE_MAX }) } };
     /* R17 (T48; N1024): the register judgment is `action-records` R16's one site. */
     if (sha) {
-      const records = actionRecordsOf(this.#host, { storage: { sql: this.sql }, record: this.record, membership: this.membership });
+      const records = actionRecordsOf(this.#hostOf(), { storage: { sql: this.sql }, record: this.record, membership: this.membership });
       const unregistered = records.unregisteredArtifact(sha);
       if (unregistered) return { refusal: unregistered };
     }
