@@ -1,9 +1,10 @@
 /* interface-assets at its interface (R1–R11; DEC-138; N897 (1); N559; N1039; K3254): `ASSET_FILES` read against the
-   design stream's docs/development/ux-substrate/visual-language/ as this repository holds it. ASSETS_COMMIT (2a64c5ae77)
-   is not in this repository (decision "The design mock the walk compares against"), so nothing is read at it: the
-   faces, icons.svg, the licences and faces.css are compared with the checkout's, which still equal them; civicsmith.css
-   and shell.css, whose design has moved on since, are checked in their stated form; and index.mjs is checked as the
-   generator's output from its own bodies. The comparison at ASSETS_COMMIT waits until it names a commit held here.
+   design stream's files as this tree holds them, docs/development/ux-substrate/visual-language/ and screens/page.src.html,
+   through setup-words' design readers. ASSETS_COMMIT names the commit of this repository the files were read at; the
+   tests read no commit by git (decision "Other modules read setup-words' files through its readers"), so every entry is
+   compared byte for byte with the design beside it: the faces, icons.svg and the licences as the design's bytes,
+   civicsmith.css as the stylesheet followed by faces.css rewritten, shell.css as R7's transform of the page, and
+   index.mjs as the generator's output for that design.
    Each check is a function returning its failures, so a negative control shows it refusing a wrong map. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,10 +13,10 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { listDesignFolder } from "../../../src/setup-words/build.mjs";
+import { listDesignFolder, readDesignBytes, readDesignText } from "../../../src/setup-words/build.mjs";
 import * as assets from "../../../src/interface-assets/index.mjs";
 import { ASSET_FILES, ASSETS_COMMIT } from "../../../src/interface-assets/index.mjs";
-import { indexSource, shellCss } from "../../../src/interface-assets/generate.mjs";
+import { designFiles, indexSource, shellCss } from "../../../src/interface-assets/generate.mjs";
 /** @import { AssetFile, AssetFiles } from "../../../src/interface-assets/index.mjs" */
 
 /** A file as the checks read it: one of ASSET_FILES, or one a test builds or changes (any media type or encoding, so a
@@ -30,13 +31,12 @@ import { indexSource, shellCss } from "../../../src/interface-assets/generate.mj
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const MODULE = join(ROOT, "bio-plane/src/interface-assets/index.mjs");
-const DIR = "docs/development/ux-substrate/visual-language";
 const PAGE = "docs/development/ux-substrate/screens/page.src.html";
-const COMMIT = "2a64c5ae77"; // R10 (T51): the design commit the START names; R9 named 7be06eb4cb and R8 f498560a37 before it
+const COMMIT = "1f6855137e"; // the commit of this repository the files are read at; R10 named 2a64c5ae77, R9 7be06eb4cb and R8 f498560a37 before it
+const R10_COMMIT = "2a64c5ae77";
 const R9_COMMIT = "7be06eb4cb";
-const VL = join(ROOT, DIR);
-/** A file of the checkout's visual language. @param {string} path @returns {Buffer} */
-const inCheckout = (path) => readFileSync(join(VL, path));
+/** A file of the design's visual language as this tree holds it: its bytes. @param {string} path @returns {Buffer} */
+const inDesign = (path) => Buffer.from(readDesignBytes(`visual-language/${path}`));
 const PHONE_QUERY = "@media (max-width: 760px)";
 const PHONE_WEIGHT = ":root:root "; // K3295: the design's phone prefix keeps its weight
 /* The header the generator writes on shell.css (R7), naming the page and ASSETS_COMMIT. */
@@ -72,21 +72,22 @@ const entry = (c, n) => {
   return e;
 };
 
-/* What R1 says the map holds that this repository can show, stated independently of the generator: every name and
-   type; the faces, icons.svg and the licences as the checkout's bytes; faces.css rewritten, which civicsmith.css ends with. */
-/** @returns {{ want: Map<string, { type: string, bytes?: Buffer, base64?: boolean }>, faces: string[], faceCss: string }} */
+/* What R1 and R7 say the map holds, stated independently of the generator's reading: every name and type, and each
+   file's bytes from the design: the faces, icons.svg and the licences as they are; civicsmith.css as the stylesheet
+   followed by faces.css with each font url rewritten; shell.css as R7's transform of the page. */
+/** @returns {{ want: Map<string, { type: string, bytes: Buffer, base64?: boolean }>, faces: string[], faceCss: string }} */
 function expected() {
   const faces = listDesignFolder("visual-language/fonts").filter((f) => f.endsWith(".woff2")).sort().map((f) => `fonts/${f}`);
-  const faceCss = inCheckout("faces.css").toString("utf8").split('url("fonts/').join('url("/app/assets/fonts/');
-  /** @type {Map<string, { type: string, bytes?: Buffer, base64?: boolean }>} */
+  const faceCss = inDesign("faces.css").toString("utf8").split('url("fonts/').join('url("/app/assets/fonts/');
+  /** @type {Map<string, { type: string, bytes: Buffer, base64?: boolean }>} */
   const want = new Map([
-    ["civicsmith.css", { type: "text/css" }],
-    ["shell.css", { type: "text/css" }],
-    ["icons.svg", { type: "image/svg+xml", bytes: inCheckout("icons.svg") }],
+    ["civicsmith.css", { type: "text/css", bytes: Buffer.concat([inDesign("civicsmith.css"), Buffer.from(faceCss, "utf8")]) }],
+    ["shell.css", { type: "text/css", bytes: Buffer.from(shellCss(readDesignText("screens/page.src.html")), "utf8") }],
+    ["icons.svg", { type: "image/svg+xml", bytes: inDesign("icons.svg") }],
   ]);
-  for (const f of faces) want.set(f, { type: "font/woff2", base64: true, bytes: inCheckout(f) });
+  for (const f of faces) want.set(f, { type: "font/woff2", base64: true, bytes: inDesign(f) });
   for (const n of ["source-serif-4", "source-sans-3", "source-code-pro"])
-    want.set(`fonts/OFL-${n}.txt`, { type: "text/plain", bytes: inCheckout(`fonts/OFL-${n}.txt`) });
+    want.set(`fonts/OFL-${n}.txt`, { type: "text/plain", bytes: inDesign(`fonts/OFL-${n}.txt`) });
   return { want, faces, faceCss };
 }
 
@@ -107,7 +108,7 @@ function r1Failures(files, commit) {
     if (typeof e.body !== "string") { out.push(`${n}: body not a string`); continue; }
     if (w.base64 && e.encoding !== "base64") out.push(`${n}: encoding ${e.encoding}`);
     if (w.base64 && Buffer.from(e.body, "base64").toString("base64") !== e.body) out.push(`${n}: not canonical base64`);
-    if (w.bytes && !bytesOf(e).equals(w.bytes)) out.push(`${n}: bytes differ from the design's`);
+    if (!bytesOf(e).equals(w.bytes)) out.push(`${n}: bytes differ from the design's`);
   }
   // civicsmith.css is the visual language's stylesheet followed by faces.css, each face named at /app/assets/fonts/.
   const civ = files["civicsmith.css"]?.body;
@@ -264,7 +265,7 @@ function r4Failures(loaded) {
   return out;
 }
 
-test("R1, R5, R8, R9, R10: ASSETS_COMMIT is 2a64c5ae77 and ASSET_FILES holds exactly R1's 20 files and R7's shell.css; the faces, icons and licences are the design's bytes, the stylesheets keep their stated form, and index.mjs is the generator's output from its bodies", () => {
+test("R1, R5, R7, R8, R9, R10: ASSETS_COMMIT is 1f6855137e and ASSET_FILES holds exactly R1's 20 files and R7's shell.css, each equal byte for byte to the design's file, the stylesheet joined with only the stated rewriting and shell.css the transform of the page; index.mjs is the generator's output for that design", () => {
   const { faces } = expected();
   assert.equal(faces.length, 15);
   assert.equal(Object.keys(ASSET_FILES).length, 21);
@@ -283,6 +284,10 @@ test("R1, R5, R8, R9, R10: ASSETS_COMMIT is 2a64c5ae77 and ASSET_FILES holds exa
     bodies.push([n, f]);
   }
   assert.equal(indexSource(ASSETS_COMMIT, bodies), readFileSync(MODULE, "utf8"));
+  // And from the design as the generator reads it: the committed file is its output there, never edited by hand.
+  assert.equal(indexSource(COMMIT, designFiles()), readFileSync(MODULE, "utf8"));
+  // A name R1 does not give answers no file (the map's stated type says so of any other name).
+  assert.equal(ASSET_FILES["page.src.html"], undefined);
 });
 
 test("R1 control: a wrong commit, a changed byte, a lost face, an extra name, a wrong type or a missing encoding is refused", () => {
@@ -299,6 +304,9 @@ test("R1 control: a wrong commit, a changed byte, a lost face, an extra name, a 
   c = copy(); entry(c, "icons.svg").type = "text/xml"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   assert.ok(r1Failures(ASSET_FILES, "f498560a37").length > 0, "R9: the commit before R9 is refused");
   assert.ok(r1Failures(ASSET_FILES, R9_COMMIT).length > 0, "R10: R9's commit is refused");
+  assert.ok(r1Failures(ASSET_FILES, R10_COMMIT).length > 0, "R10's commit, which this repository does not hold, is refused");
+  c = copy(); entry(c, "shell.css").body = entry(c, "shell.css").body.replace(".mk-door", ".mk-doorx"); assert.ok(r1Failures(c, ASSETS_COMMIT).some((f) => f.startsWith("shell.css: bytes")));
+  c = copy(); entry(c, "civicsmith.css").body = entry(c, "civicsmith.css").body.replace(".cs-btn", ".cs-btnx"); assert.ok(r1Failures(c, ASSETS_COMMIT).some((f) => f.startsWith("civicsmith.css: bytes")));
   c = copy(); delete entry(c, face).encoding; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
   c = copy(); entry(c, "fonts/OFL-source-sans-3.txt").encoding = "base64"; assert.ok(r1Failures(c, ASSETS_COMMIT).length > 0);
 });
@@ -410,7 +418,7 @@ function r5Failures(css) {
   return out;
 }
 
-test("R5, R8, R9, R10: civicsmith.css at 2a64c5ae77 holds no cursor: help, no cursor in .cs-card, and the three kind tokens light and dark", () => {
+test("R5, R8, R9, R10: civicsmith.css at ASSETS_COMMIT holds no cursor: help, no cursor in .cs-card, and the three kind tokens light and dark", () => {
   assert.equal(ASSETS_COMMIT, COMMIT);
   const css = ASSET_FILES["civicsmith.css"].body;
   assert.deepEqual(r5Failures(css), []);
@@ -603,7 +611,7 @@ function r9Failures(civicsmith) {
   return R9_CLASSES.filter((c) => !namedBy(named, c)).map((c) => `civicsmith.css: no rule for ${c}`);
 }
 
-test("R9, R10: ASSETS_COMMIT is 2a64c5ae77, the design commit the START names; civicsmith.css names each class DEC-280, DEC-249 and DEC-279 added; each served file keeps R1's bytes and R7's form", () => {
+test("R9, R10: ASSETS_COMMIT is the commit the files are read at; civicsmith.css names each class DEC-280, DEC-249 and DEC-279 added; each served file keeps R1's bytes and R7's form", () => {
   assert.equal(ASSETS_COMMIT, COMMIT);
   const civ = ASSET_FILES["civicsmith.css"].body;
   assert.deepEqual(r9Failures(civ), []);
@@ -621,11 +629,14 @@ test("R9 control: another commit, a hand edit of a served file, and a stylesheet
   assert.ok(r1Failures(copy, ASSETS_COMMIT).some((f) => f.startsWith("civicsmith.css")), "a hand edit of a served file fails R1's check");
 });
 
-/* R10: the design as merged into tranche/T51 at ASSETS_COMMIT, and no style a screen carries of its own. A class a
-   drawing writes that neither served stylesheet defines is a failure, except the markers and mock-only classes R10 lists.
-   The drawings at ASSETS_COMMIT are not in this repository, so the scan reads the classes R10 names as drawn, written
-   out below; the scan of every drawing waits until ASSETS_COMMIT names a commit held here. */
-const R10_NO_STYLE = ["mk-data", "mk-codes", "mk-cv", "mk-unpick", "mk-updband", "mk-lvlbtn", "mk-front", "mk-held", "mk-used", "mk-page", "mk-mockctl", "mk-osprompt"];
+/* R10: the design as this tree holds it at ASSETS_COMMIT, and no style a screen carries of its own. A class a drawing
+   writes that neither served stylesheet defines is a failure, except the markers and mock-only classes R10 lists. */
+const R10_NO_STYLE = ["mk-data", "mk-codes", "mk-cv", "mk-unpick", "mk-updband", "mk-lvlbtn", "mk-front", "mk-held", "mk-used", "mk-page", "mk-mockctl", "mk-osprompt",
+  "mk-det"]; // mk-det: the case details' part wrapper (K4169), a marker with no style (ARCH, 12 Dec 2026)
+/* The drawings R10 names, in the design's screens folder, as this tree holds them. */
+const DRAWINGS = ["mock-screens.js", "mock-shell.js", "mock-kit.js", "mock-acts.js", "mock-refs.js"];
+/** @returns {string} */
+const drawings = () => DRAWINGS.map((f) => readDesignText(`screens/${f}`)).join("\n");
 /* R10's drawn classes: A14's sort buttons, A11's state chips and A77's "A filtered view you built" mark. */
 const R10_DRAWN = '<button class="mk-sort"></button><span class="mk-chip"></span><i class="cs-gap"></i>';
 /** @param {string} css @returns {Set<string>} */
@@ -644,7 +655,7 @@ function r10Undefined(files, drawn) {
   return [...drawnClasses(drawn)].filter((c) => !defined.has(c) && !R10_NO_STYLE.includes(c)).sort();
 }
 
-test("R10: ASSETS_COMMIT is the START's design commit; the faces and licences are the design's, shell.css holds the 32 px sort buttons and the further st- states, icons.svg holds the three icons, and the classes R10 names as drawn are defined", () => {
+test("R10: at ASSETS_COMMIT the faces and licences are the design's, shell.css holds the 32 px sort buttons and the further st- states, icons.svg holds the three icons, and every class the drawings write is defined, R10's markers apart", () => {
   assert.equal(ASSETS_COMMIT, COMMIT);
   // The 15 faces and the three licences are the design's bytes (R1's check), unchanged since R9's commit.
   assert.deepEqual(r1Failures(ASSET_FILES, ASSETS_COMMIT), []);
@@ -661,11 +672,17 @@ test("R10: ASSETS_COMMIT is the START's design commit; the faces and licences ar
   // No class R10 names as drawn is left without a style, and the scan reads each of them.
   assert.equal(drawnClasses(R10_DRAWN).size, 3, "the scan finds the drawn classes");
   assert.deepEqual(r10Undefined(ASSET_FILES, R10_DRAWN), []);
+  // Every class the drawings write is defined by one of the two served stylesheets, R10's markers apart.
+  const drawn = drawings();
+  for (const c of drawnClasses(R10_DRAWN)) assert.ok(drawnClasses(drawn).has(c), `the drawings write ${c}`);
+  assert.ok(drawnClasses(drawn).size > 100, "the scan reads the drawings' classes");
+  assert.deepEqual(r10Undefined(ASSET_FILES, drawn), []);
 });
 
 test("R10 control: a drawn class with no style fails the scan, so a later design's new class is found; a hand edit of a served file or R9's commit is refused", () => {
   const files = ASSET_FILES;
   assert.deepEqual(r10Undefined(files, R10_DRAWN + '\n<div class="mk-newthing cs-another">'), ["cs-another", "mk-newthing"]);
+  assert.deepEqual(r10Undefined(files, drawings() + '\n<div class="mk-newthing">').filter((c) => c === "mk-newthing"), ["mk-newthing"], "a later design's new class is found among the drawings'");
   for (const c of R10_NO_STYLE) assert.deepEqual(r10Undefined(files, R10_DRAWN + `\n<i class="${c}">`), [], `${c} is a marker`);
   assert.ok(r10Undefined({ "civicsmith.css": { body: "" }, "shell.css": { body: "" } }, R10_DRAWN).length > 0);
   assert.ok(r1Failures(ASSET_FILES, R9_COMMIT).length > 0, "R9's commit is refused");

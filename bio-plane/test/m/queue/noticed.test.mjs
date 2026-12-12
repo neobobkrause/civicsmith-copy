@@ -16,7 +16,7 @@ import { datedWaitOf } from "../inquiry/fixtures.mjs";
 /** @import { FeedAsk, QueueFeedAnswer, FeedList, QueueMuteAsk, MuteAnswer, SnoozeAnswer, SnoozeDone, DisposeAnswer, PlainRefusal, QueueItem, QueueOption, Homes, Disposition } from "../../../src/queue/index.mjs" */
 /** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
 /** @import { JsonValue, JsonRecord } from "../../../src/record-core/index.mjs" */
-/** @import { Membership, NoSuchProjectRefusal, NotTheOwnerRefusal } from "../../../src/membership/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 /**
  * An item as the fake notice-producers keys it, homed and offered through the functions queue passes in.
@@ -49,11 +49,11 @@ function snoozeRefusalOf(r) {
   if (r.ok) return assert.fail(`not a refusal: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
-/** The refusal a dispose answer is that names the item's kind (this module's, or one with fields beside its own); fails
- *  where it was decided or is a refusal that names none.
- *  @param {DisposeAnswer} r @returns {PlainRefusal | NoSuchProjectRefusal<string> | NotTheOwnerRefusal} */
+/** The refusal a dispose answer is that names the item's kind: this module's own (the bridge's, R28); fails where it was
+ *  decided, is a refusal that names none, or is membership's refusal of a project (told by its own code).
+ *  @param {DisposeAnswer} r @returns {PlainRefusal} */
 function bridgeRefusalOf(r) {
-  if (!("kind" in r) || r.ok) return assert.fail(`not the bridge's refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  if (!("kind" in r) || r.ok || r.reason === "NO_SUCH_PROJECT" || r.reason === "PROJECT_ACT_NOT_THE_OWNER") return assert.fail(`not the bridge's refusal: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
 /** The item `id` of a feed's items by id; fails where it holds none. @param {{[id: string]: QueueItem}} m @param {string} id

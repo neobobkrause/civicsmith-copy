@@ -6,19 +6,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, queueOps } from "../../../src/queue/index.mjs";
+import { isPerItemAnswer } from "../../../src/record-core/index.mjs";
 import { world, NOW } from "./world.mjs";
-/** @import { DisposeAnswer, PlainRefusal } from "../../../src/queue/index.mjs" */
-/** @import { QueueRefusal } from "../../../src/queue/checks.mjs" */
+/** @import { DisposeAnswer } from "../../../src/queue/index.mjs" */
+/** @import { RegisterDeclaredOps } from "../../../src/op-grades/index.mjs" */
 /** @import { JsonValue, JsonRecord, PerItemRefusal, PerItemOutcome } from "../../../src/record-core/index.mjs" */
 
 /**
- * A set's refusal, with the items it retained, failing loudly on any other answer. Membership's refusals of a project
- * carry open fields of any kind, so they are told apart by the project they name, which a set's refusal names nowhere.
+ * A set's refusal, with the items it retained, told by record-core's own guard (`isPerItemAnswer`), failing loudly on any
+ * other answer.
  * @param {DisposeAnswer} r
- * @returns {PlainRefusal | QueueRefusal | PerItemRefusal}
+ * @returns {PerItemRefusal}
  */
 function setRefusalOf(r) {
-  if (r.ok || "project" in r || !("items" in r)) assert.fail(`not a set's refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  if (!isPerItemAnswer(r) || r.ok) assert.fail(`not a set's refusal: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
 /**
@@ -75,6 +76,8 @@ test("R92 queue declares queuesnooze: its requires alone raise no refusal naming
 });
 
 test("R92: the three rows are the ops' existing rows (control): classes, mutating, weight, description, and a field the arm reads is declared", async () => {
+  /** A fresh instance of op-grades (its tables unread, so open to registration), read for its registration alone.
+   *  @type {{registerDeclaredOps: RegisterDeclaredOps}} */
   const G = await import("../../../src/op-grades/index.mjs?queue-declared");
   assert.deepEqual(G.registerDeclaredOps({ queue: DECLARED_OPS }).agreed.sort(), ["proposedispose", "queuemute", "queuesnooze"]);
   /* op-declarations' read-back of these fields from the assembled table is store-assembly's (its declarations.test.mjs) */
