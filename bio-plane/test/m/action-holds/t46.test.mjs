@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, received } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
-/** @import { HoldArgs } from "../../../src/action-holds/index.mjs" */
+/** @import { Coded, HoldArgs } from "../../../src/action-holds/index.mjs" */
 import { localize } from "../../../src/setup-words/index.mjs";
 import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
@@ -48,6 +48,7 @@ test("R15 C-149.10 MACHINE_CANNOT_SEND reads words.json's refusal.MACHINE_CANNOT
   const { w, hold } = ground();
   hold({ target: A, ord: 0 });
   for (const author of [MACHINE, "token:cron", "", null]) {
+    /** @type {Coded} a refusal's members as the catalogue row reads them, each as given */
     const r = w.h.holdNoticeSent({ place: { target: A, ord: 0 }, at: "2026-09-29", account: "a", viewer: ALICE, author });
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
       [false, "MACHINE_CANNOT_SEND", "MACHINE_CANNOT_SEND", "C-149.10", en("refusal.MACHINE_CANNOT_SEND")], String(author));
