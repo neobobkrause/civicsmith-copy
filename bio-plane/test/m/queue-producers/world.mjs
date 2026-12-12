@@ -167,7 +167,7 @@ import { homeOfEmpty, homeOfHomed, sha } from "../provenance/fixtures.mjs";
  *    actions?: { place?: BareRead, holdsDue?: MovedRead, holdsReleased?: MovedRead }, actionProducers?: { actionItems?: (args: ProducerArgs) => unknown }, docket?: { coreDue?: ViewerRead },
  *    networkNotices?: { noticesOf?: ProjectRead } } & Replacements} StandInsOver */
 
-/** What a read asked queue's walk and options about: the subjects of each call, in order. @typedef {{ homes: string[][], options: string[][] }} Asked */
+/** What a read asked queue's walk and options about: the subjects of each call, in order. @typedef {{ homes: (string | null)[][], options: (string | null)[][] }} Asked */
 /** `bundle`'s options: its title (the id when absent) and its state (its type's first state when absent or null).
  *  @typedef {{ title?: string | null | undefined, state?: string | null | undefined }} BundleOpts */
 /** `member`'s options. @typedef {{ role?: string | undefined, status?: string | undefined, handle?: string | null | undefined }} MemberOpts */
@@ -424,8 +424,8 @@ export function world(fakes = {}) {
     read(member = null, viewer = member ? `member:${member}` : "class:admin", { now = NOW, homes = true, options = true } = {}) {
       const walk = homesOf(viewer);
       return p.feedItems({ member, viewer, now, identity: member ? `member:${member}` : null,
-        ...(homes ? { homesOf: (/** @type {string[]} */ s) => { asked.homes.push([...s]); return walk(s); } } : {}),
-        ...(options ? { optionsOf: (/** @type {string[]} */ s) => { asked.options.push([...s]); return s.length ? [/** @type {ItemOption} */ ({ id: "opt", on: [...s] })] : []; } } : {}) });
+        ...(homes ? { homesOf: (/** @type {readonly (string | null)[]} */ s) => { asked.homes.push([...s]); return walk(s); } } : {}),
+        ...(options ? { optionsOf: (/** @type {readonly (string | null)[]} */ s) => { asked.options.push([...s]); return s.length ? [/** @type {ItemOption} */ ({ id: "opt", on: [...s] })] : []; } } : {}) });
     },
   };
   return w;

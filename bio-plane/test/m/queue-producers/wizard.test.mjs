@@ -181,6 +181,7 @@ test("R39 against wizard-scripts itself (its R26, K1869 (4)): a copy whose base 
   assert.deepEqual(told("alice"), [], "the base has not moved: nothing");
   w.clock.now = "2026-10-05T00:00:00Z";
   const n2 = w.wz.wizardDraft({ from: base.version, author: fx.V("frank"), viewer: fx.V("frank") });
+  if (!("version" in n2)) assert.fail("the newer base version is drafted");
   w.wz.wizardRevise({ version: n2.version, steps: [fx.STEPS[1], fx.STEPS[0]], author: fx.V("frank"), viewer: fx.V("frank") });
   w.wz.wizardSubmit({ version: n2.version, author: fx.V("frank"), viewer: fx.V("frank") });
   w.wz.wizardApprove({ version: n2.version, by: fx.V("alice"), viewer: fx.V("alice") });
