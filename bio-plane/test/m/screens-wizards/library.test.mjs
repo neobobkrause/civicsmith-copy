@@ -164,17 +164,18 @@ test("R1 R3 \"Record a new wizard\" hands over to the guide and sends nothing fr
   const r = await a.press("wizarddraft", { data: { mode: "record" }, values: { "wz-project": lt.P1 } });
   assert.deepEqual(r.sent, []);
   // the screen calls `cs.wizard(null, null, {record: {project}})` (the guide's recording, J2 (10))
-  const rec = SCREENS[0]?.acts.find((x) => x.op === "wizarddraft");
+  const rec = SCREENS[0]?.acts.find((x) => x.op === "wizarddraft")?.send;
+  if (rec === undefined) throw new TypeError("wizarddraft has no send");
   /** @typedef {[string | null, string | null, {record: {project: string}}]} WizardCall what the screen hands `cs.wizard(script, version, o)` */
   /** @type {WizardCall[]} */
   const calls = [];
-  const out = rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => lt.P1, wizard: (/** @type {WizardCall} */ ...x) => calls.push(x) }, {});
+  const out = rec({ ui: {} }, { dataset: { mode: "record" } }, { value: () => lt.P1, wizard: (/** @type {WizardCall} */ ...x) => calls.push(x) }, {});
   assert.equal(out, null);
   assert.deepEqual(calls, [[null, null, { record: { project: lt.P1 } }]]);
   // control: with no project chosen, the guide is not started
   /** @type {WizardCall[]} */
   const none = [];
-  assert.deepEqual(rec.send({ ui: {} }, { dataset: { mode: "record" } }, { value: () => "", wizard: (/** @type {WizardCall} */ ...x) => none.push(x) }, {}), { refuse: "screen.wizards.project.none" });
+  assert.deepEqual(rec({ ui: {} }, { dataset: { mode: "record" } }, { value: () => "", wizard: (/** @type {WizardCall} */ ...x) => none.push(x) }, {}), { refuse: "screen.wizards.project.none" });
   assert.deepEqual(none, []);
 });
 

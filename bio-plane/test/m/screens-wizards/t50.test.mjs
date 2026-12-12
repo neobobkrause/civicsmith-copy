@@ -61,10 +61,21 @@ test("R13 the module holds no English: SCREEN_WORDS is empty and what the librar
   assert.equal(SCREEN_WORDS.length, 0);
 });
 
+/* `wizardsubmit`'s own drawing of a check's refusal that names its step (R1, R13), as the library screen's act holds it: called as the shell
+   calls it, with the answer and the kit, and handing back the sentence drawn */
+/** @returns {(answer: {code: string, translation?: string, step?: number}, cs: {w: (k: string, f?: StandInFills) => string, esc: (s: Plain) => string}) => string} */
+const stepRefusal = () => {
+  const fn = SCREENS[0]?.acts.find((x) => x.op === "wizardsubmit")?.refusals?.WIZARD_ACT_UNKNOWN;
+  if (typeof fn !== "function") throw new TypeError("wizardsubmit draws WIZARD_ACT_UNKNOWN by no function");
+  return (answer, cs) => {
+    const drawn = fn(answer, cs);
+    if (typeof drawn !== "string") throw new TypeError("the refusal drew no sentence");
+    return drawn;
+  };
+};
+
 test("R13 a check's refusal naming its step keeps its {step} fill and is drawn by its key, never by a stub translation", () => {
-  const lib = SCREENS[0];
-  if (lib === undefined) throw new TypeError("no library screen");
-  const fn = lib.acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
+  const fn = stepRefusal();
   const cs = { w: (/** @type {string} */ k, /** @type {StandInFills} */ f = {}) => (hasWord(k) ? word(k, Object.fromEntries(Object.entries(f).map(([a, v]) => [a, v && typeof v === "object" && v.html ? v.html : v]))) : k),
     esc: (/** @type {Plain} */ s) => String(s) };
   const held = fn({ code: "WIZARD_ACT_UNKNOWN", translation: "STUB", step: 3 }, cs);
@@ -90,9 +101,7 @@ test("R14 a refusal of the library is asserted by its key (hasWord) and drawn as
   await a.press("wizardretire", { data: { field: "wz-rr-" + kc }, values: { ["wz-rr-" + kc]: "replaced" } });
   assert.equal(a.refused?.text, squash(word("refusal.WIZARD_NOT_THE_GROUPS")));
   // control: a step code with no key is drawn as interface-shell R83 says: the answer's own translation, else refusal.uncatalogued and the code
-  const lib = SCREENS[0];
-  if (lib === undefined) throw new TypeError("no library screen");
-  const fn = lib.acts.find((x) => x.op === "wizardsubmit").refusals.WIZARD_ACT_UNKNOWN;
+  const fn = stepRefusal();
   const bare = { w: (/** @type {string} */ k, /** @type {StandInFills} */ f = {}) => (k === "refusal.uncatalogued" ? word(k) : k === "screen.wizards.refusal.step" ? word(k, { step: f.step, words: htmlOf(f.words) }) : k),
     esc: (/** @type {Plain} */ x) => String(x) };
   assert.equal(fn({ code: "WIZARD_ACT_UNKNOWN", translation: "its own words" }, bare), "its own words");

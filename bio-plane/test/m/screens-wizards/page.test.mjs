@@ -51,7 +51,7 @@ test("R2 R6 in the page: cs.wizard starts the guide in the dock, which opens the
   assert.equal(rung.getAttribute("data-act"), "wizardapprove");
   assert.equal(rung.closest("tr.cs-panel").hidden, false, "its row panel opened");
   // Alt+Shift+W rings again (the guide's `ring`)
-  p.fire(p.doc, "keydown", { key: "W", altKey: true, shiftKey: true });
+  p.fire(p.doc.body, "keydown", { key: "W", altKey: true, shiftKey: true });
   await p.settle(40);
   assert.ok(p.root().querySelector("#cs-main .cs-target"));
   const sent = new Set(p.requests.map((r) => r.op));
