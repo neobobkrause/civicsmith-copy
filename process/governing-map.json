@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7725,
+      "bytes": 7823,
       "header": null,
-      "lines": 71,
+      "lines": 72,
       "last_section": null,
       "homes": [
         {
@@ -480,6 +480,11 @@
           "subject": "A hand-on the checker cannot represent stays unstated",
           "line": 71,
           "key": "process/decisions/arch.md§a hand on the checker cannot represent stays"
+        },
+        {
+          "subject": "The ledger's acquisition run is handed in —",
+          "line": 72,
+          "key": "process/decisions/arch.md§the ledger s acquisition run is handed in"
         }
       ]
     },
@@ -1344,6 +1349,22 @@
           "subject": "The layers: order and the refactoring plan",
           "line": 1,
           "key": "The layers: order and the refactoring plan"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-ledger-s-acquisition-run-is-handed-in.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1719,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The ledger's acquisition run is handed in",
+          "line": 1,
+          "key": "The ledger's acquisition run is handed in"
         }
       ]
     },
