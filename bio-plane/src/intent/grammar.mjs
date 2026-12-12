@@ -13,7 +13,7 @@
 /** @import { Finding, FrontMap } from '../record-grammar/frontmatter.mjs' */
 
 /** What the arm reads of `checkBundle`'s context (record-grammar's `BundleContext`): the document's front matter.
- *  @typedef {{ readonly fm: FrontMap | null }} ProjectContext */
+ *  @typedef {{ readonly fm?: FrontMap | null | undefined }} ProjectContext */
 /** record-core's answer to a grammar's registration (its R67), as this module reads it.
  *  @typedef {{ ok: true, module: string, ids: string[] } | { ok: false, reason: string, heldBy?: string }} GrammarRegistration */
 /** A record with record-core's grammar seam, as `registerProjectGrammar` reads it.
