@@ -28,7 +28,7 @@ const METHOD = { grading: "bio-grading/1", checks: "1.57.0" };
 
 /* A case document of `format`, its members F (load-bearing) and G (supporting), their frozen pairs, the bar it records
    (`required_strength`), and, for /6, the method and materials blocks. */
-/** @param {{format?: string, bar?: Bar, pins: {[id: string]: unknown}}} given */
+/** @param {{format?: string, bar?: Bar, pins: {[id: string]: string | null}}} given */
 function docOf({ format = CASE_DOCUMENT_FORMAT_V6, bar = { declared: true, capture: "B", connection: "C" }, pins }) {
   const text = caseDoc(CASE, 1, { format, project: "PROJ-1", method: METHOD, ...MATERIALS,
     roles: [{ target: F, version_sha: pins[F], role: "load_bearing" }, { target: G, version_sha: pins[G], role: "supporting" }],
