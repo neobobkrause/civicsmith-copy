@@ -35,19 +35,23 @@
  *  @typedef {{[key: string]: unknown}} Obj */
 
 /** @import { Usage } from "../../agent-model/src/outcome.mjs" */
+/** @import { Json } from "../../agent-harness/src/harness.mjs" */
 
 /* THE SHELL'S PIECES: what `agent-worker`'s shell (its index.mjs) hands each path's handler as `deps`, as the paths
  * use them: one route to the plane, one refusal helper, one account judgement, and `agent-model`'s conversation. */
 /** The reference a conversation runs under (`agent-model` R16): an API key, or a member's own sign-in.
  *  @typedef {{kind: "apikey", key: string} | {kind: "signin", member: string, secret: string}} ModelReference */
-/** The account that serves the member's act (R6, R71, R82), as the shell has judged it.
+/** The account that serves the member's act (R6, R71, R82), as the shell has judged it. The paths read its kind, level
+ *  and member, and its switch only as `suggestions === true` (R56); its secret and project they never read, but hand
+ *  the whole account on to the shell's cascade, which judges them itself (a secret that is no non-empty string is
+ *  refused there, 409 `NO_ACCOUNT`).
  *  @typedef {Object} Account
  *  @property {string} kind
  *  @property {string} level
  *  @property {string} member
- *  @property {string | null} [secret]
- *  @property {boolean} [suggestions]
- *  @property {string} [project] */
+ *  @property {unknown} [secret]
+ *  @property {Json} [suggestions] the account's own switch, as it arrived in the body
+ *  @property {unknown} [project] */
 /** A read's arguments: plain values by name (R55).
  *  @typedef {{[name: string]: string | number | boolean}} ReadArgs */
 /** What the plane answered the one call: its status and body, or the binding's silence.
