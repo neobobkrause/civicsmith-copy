@@ -24,6 +24,9 @@ const stepContext = (bundleId, pkg) => ({
 const testimony = (bundleId, captureSha, author = "alice") => stepContext(bundleId, { [TESTIMONY_PATH]: {
   captureSha, author, observedAt: "2026-09-27T02:00:00Z", recordedAt: "2026-09-27T03:00:00Z", words: "the words" } });
 
+/** extraction's notice provider, handed to content as given: its kind left unstated until content's listener takes the
+ *  notice extraction states (ARCH: a conversion leaves unstated what a provider cannot yet take; placed on content). @param v */
+const unstated = (v) => v;
 /** A host built in the order given, so a test can register observation-log before content.
  *  @param {("content" | "obs")[]} order @param {{ content?: boolean }} [opts] */
 function host(order, { content = true } = {}) {
@@ -37,7 +40,7 @@ function host(order, { content = true } = {}) {
   const ex = extractionNotice();
   const now = () => Date.parse("2026-09-27T03:00:00Z");
   const make = {
-    content: () => content && contentOf(h, { record, membership, provenance: prov, extraction: ex, now: () => "2026-09-27T03:00:00Z" }).migrate(),
+    content: () => content && contentOf(h, { record, membership, provenance: prov, extraction: unstated(ex), now: () => "2026-09-27T03:00:00Z" }).migrate(),
     obs: () => observationLogOf(h, { record, membership, provenance: prov, extraction: ex, now }).migrate(),
   };
   for (const m of order) make[m]();

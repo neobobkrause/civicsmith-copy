@@ -81,6 +81,10 @@ export function storage() {
 /** Extraction's reading notice and index notice, as its R24 and R62 state them: extraction's own published fixture (K4990), made by its real code. */
 export { extractionNotice };
 
+/** extraction's notice provider, handed to content as given: its kind left unstated until content's listener takes the
+ *  notice extraction states (ARCH: a conversion leaves unstated what a provider cannot yet take; placed on content). @param v */
+const unstated = (v) => v;
+
 export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = {}) {
   const st = storage();
   const host = { storage: st };
@@ -98,7 +102,7 @@ export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = 
   let ex;
   if (extraction === "module") { const e = new Extraction(st, { record, membership }); e.migrate(); ex = e; }
   else ex = extractionNotice();
-  const content = contentOf(host, { record, membership, provenance: prov, extraction: ex, now: () => clock.now });
+  const content = contentOf(host, { record, membership, provenance: prov, extraction: unstated(ex), now: () => clock.now });
   content.migrate();
   const obs = observationLogOf(host, { record, membership, provenance: prov, extraction: ex, now: () => Date.parse(clock.now) });
   obs.migrate();
