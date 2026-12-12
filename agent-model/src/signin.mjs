@@ -50,7 +50,7 @@
  * THE METER (D-611). Every message this side sends is a request: the conversation request and each `tool_result`
  * are counted, turn and bytes, before they are sent, and one that would pass a bound is not sent. */
 import { usageOf, sumUsage, finalRefusal, callsOf, sumCalls, silent, refused, READ_FACTS, toolResultContent, relayText, factsOf,
-         scrub, scrubDeep, toolInput } from "./outcome.mjs";
+         scrub, scrubDeep, toolInput, thrownDetail } from "./outcome.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Block, ResultContent, Message, Tool, TextBlock, MessagesBody, Outcome, Usage, Json, JsonObject, SilentDetail, Refusal, Silent, Refused, RunEnd, SpentEnd, CheckFinal, OnTool, ToolAnswer } from "./outcome.mjs" */
 
@@ -264,7 +264,7 @@ async function openRunner(runner, { member, secret, headers }) {
   try {
     res = await runner.get(runner.idFromName(member)).fetch(RUNNER_URL, { headers: { ...headers, Upgrade: "websocket" } });
   } catch (e) {
-    return silent((e instanceof Error && e.message) || e, secret);
+    return silent(thrownDetail(e), secret);
   }
   const ws = res && res.webSocket;
   if (!ws) return refused(res ? res.status : null, "RUNNER_REFUSED",
@@ -290,7 +290,7 @@ async function openRunner(runner, { member, secret, headers }) {
     ws.addEventListener("close", (ev) => push({ closed: true, detail: localize("agent-model.signin.the_runner_closed_the_connection", "the runner closed the connection ({v1})", { v1: String(ev && ev.code) }) }));
     ws.addEventListener("error", () => push({ closed: true, detail: "the runner's connection failed" }));
   } catch (e) {
-    return silent((e instanceof Error && e.message) || e, secret);
+    return silent(thrownDetail(e), secret);
   }
   return {
     send(text) { try { ws.send(text); return true; } catch { push({ closed: true, detail: localize("agent-model.signin.the_runners_connection_failed_on", "the runner's connection failed on send") }); return false; } },
