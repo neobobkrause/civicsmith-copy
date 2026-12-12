@@ -110,7 +110,7 @@ test("R6 the skips: already_swept, already_held and budget_spent, the budget cou
   site(w, map);
   /* already held: the record holds a capture at docs[1] */
   const held = w.held("INFO-2026-0951-held", doc1, "held-bytes");
-  w.capture.provenance.recordReceipt({ address: doc1, addressNorm: normalizeAddress(doc1), captureSha: held.cap,
+  w.provenance.recordReceipt({ address: doc1, addressNorm: normalizeAddress(doc1), captureSha: held.cap,
     retrieved: "2026-09-20T00:00:00Z", via: "direct", context: { authorityKind: "sweep", authority: "x", actorClass: "plane", actor: null, observe: false } });
   const t = await w.s.sweepTick(NOW_MS);
   let d = runAt(w, 0).detail;
@@ -210,7 +210,7 @@ test("R4 due only when ratified, not paused, daemon enabled, its project not clo
   const gate = Promise.withResolvers();
   const { promise: hold, resolve: release } = gate;
   const real = w.capture.acquire;
-  w.capture.acquire = async (/** @type {unknown[]} */ ...a) => { await hold; return real(...a); };
+  w.capture.acquire = async (/** @type {Parameters<typeof real>} */ ...a) => { await hold; return real(...a); };
   const first = w.s.sweepTick(NOW_MS + 2 * WEEK);
   const second = await w.s.sweepTick(NOW_MS + 2 * WEEK);
   assert.equal(second.busy, true);
