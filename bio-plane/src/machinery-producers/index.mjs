@@ -39,7 +39,7 @@ import { word, localize } from "../setup-words/index.mjs";
 import { runPrincipalOf } from "../run-rules/index.mjs";
 import { networkNoticesOf } from "../network-notices/index.mjs";
 
-/** @import { RecordContext, SqlHandle, Row, JsonValue, AuthorEntry, BundleInfo } from "../record-core/index.mjs" */
+/** @import { RecordContext, SqlHandle, Row, SqlValue, JsonValue, AuthorEntry, BundleInfo } from "../record-core/index.mjs" */
 /** @import { StoreContext, Participation, SqlValue as MemberValue } from "../membership/index.mjs" */
 /** @import { GovernorContext, GovernorRow } from "../host-governor/index.mjs" */
 /** @import { Storage as ProvenanceStorage, Home, RegisteredRow } from "../provenance/index.mjs" */
@@ -88,17 +88,18 @@ import { networkNoticesOf } from "../network-notices/index.mjs";
 /** provenance, as this module asks it: a capture's home (its R4) and the wholes registered under a bundle (its R73).
  * @typedef {{homeOf: (captureSha: string) => Home | null, registeredFor: (bundleId: string) => RegisteredRow[]}} ProvenanceDep */
 /**
- * capture R46's live session, as this module reads it: capture states no kind for it yet, so this is what its
- * requirements publish. `state` is the session's ledger state as capture parsed it, null when it did not parse.
+ * capture R46's live session, as this module reads it of what capture states (its `SessionListed`): the locator, the
+ * primary and the two stamps may be missing there, and `ticks` is the column as SQLite hands it over. `state` is the
+ * session's ledger state as capture parsed it, null when it did not parse, read here field by field.
  * @typedef {Object} LiveCaptureSession
  * @property {string} session
- * @property {string} locator
- * @property {string} primarySha
- * @property {string} created
- * @property {string} updated
+ * @property {string} [locator]
+ * @property {string} [primarySha]
+ * @property {string} [created]
+ * @property {string} [updated]
  * @property {string} expires
- * @property {number} ticks
- * @property {unknown} state
+ * @property {SqlValue | undefined} ticks
+ * @property {unknown} [state]
  */
 /** capture, as this module asks it: the live sessions at an instant (its R46).
  * @typedef {{liveCaptureSessions: (now: string) => LiveCaptureSession[]}} CaptureDep */
@@ -476,7 +477,7 @@ export class MachineryProducers {
   /** @returns {CaptureDep} */
   get #capture() {
     const d = this.#deps;
-    if (d.capture === undefined) { /** @type {CaptureDep} capture's instance, of no stated kind yet */ const made = captureOf(this.#host); d.capture = made; return made; }
+    if (d.capture === undefined) d.capture = captureOf(this.#host);
     return d.capture;
   }
   /** @returns {CaptureRequestsDep} */
@@ -851,7 +852,12 @@ export class MachineryProducers {
       /* R2 (G25; K4577): a large fetch acquisition parked as owed work (`state.fetch_pending`, a zero digest for its primary) has
          captured nothing and reached no ceiling; it is the Capture screen's "being fetched", not a partial capture. */
       if (s.state && typeof s.state === "object" && "fetch_pending" in s.state && s.state.fetch_pending) continue;
-      const r = { ...s, primary_sha: s.primarySha };
+      /* capture states a session's locator, primary, stamps and ticks as values that may be missing (its `SessionListed`);
+         its own code hands each, and a session without one holds no capture's primary this producer can name (R2). */
+      const { locator, primarySha, created, updated, ticks } = s;
+      if (typeof locator !== "string" || typeof primarySha !== "string" || typeof created !== "string"
+        || typeof updated !== "string" || typeof ticks !== "number") continue;
+      const r = { ...s, locator, created, updated, ticks, primary_sha: primarySha };
       const home = this.#provenance.homeOf(r.primary_sha);
       const bundleId = home ? home.bundleId : null;
       /* REC-30: a condition about a bundle this viewer may not see is withheld
