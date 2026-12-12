@@ -38,7 +38,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Registry, NeighboursArgs, KindDecl } from "../connection-grammar/index.mjs" */
 /** @import { StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
 /** @import { NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
-/** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
+/** @import { Acceptance } from "../record-grammar/index.mjs" */
 /** @import { HypothesesCode } from "./checks.mjs" */
 
 /* ---- the kinds this module accepts and hands back (S4) ----
@@ -47,12 +47,13 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @typedef {{readonly [key: string]: unknown}} Obj an object, read member by member */
 /** A row of this module's own tables, column by column, as SQLite hands it back. @typedef {{readonly [column: string]: string | number | bigint | null | Uint8Array | ArrayBuffer}} Row */
-/** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, void, undefined>}} SqlHandle */
+/** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>}} SqlHandle */
 /**
- * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs.
- * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} HypothesesStorage
+ * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs. Read only:
+ * nothing here writes a member of it (store-services #3 flaw, PR 2174).
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} HypothesesStorage
  */
-/** The host this module is reached on (K61): a Durable Object's state. @typedef {{storage: HypothesesStorage}} HypothesesHost */
+/** The host this module is reached on (K61): a Durable Object's state. @typedef {{readonly storage: HypothesesStorage}} HypothesesHost */
 /** R1: one of the five kinds of hypothesis. @typedef {"cause" | "identity" | "relation" | "flow" | "other"} HypothesisKind */
 /** R1: what a hypothesis is about: two ends, or a list of record ids. @typedef {{from: string, to: string} | string[]} About */
 /** R13: what a note may become. @typedef {"observation" | "hunch" | "question"} NoteTurnInto */
@@ -346,6 +347,12 @@ const HUNCH_VALID = Object.freeze({ from: null, to: null, precision: "day", zone
 
 /** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): inquiry takes its host as leg-earning's, which takes
+   duties' `DutiesHost`, whose `SqlHandle` states rows without the `Uint8Array` and `ArrayBuffer` this module's `Row`
+   (and node:sqlite) hands back. Waits on duties (as citation leaves it). */
+/** @param v */
+const unstated = (v) => v;
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {About | JsonValue} v @returns {string} */
@@ -1089,7 +1096,7 @@ export class Hypotheses {
   #warningFor(text, viewer) {
     try {
       if (this.#personWarning) return this.#personWarning({ text, entities: [], viewer }) ?? null;
-      if (!this.#inquiryInst && this.#host) this.#inquiryInst = inquiryOf(this.#host);
+      if (!this.#inquiryInst && this.#host) this.#inquiryInst = inquiryOf(unstated(this.#host));
       const inq = this.#inquiryInst;
       const facts = inq && typeof inq.personFacts === "function" ? inq.personFacts({ text, viewer }) : [];
       return inquiryPersonWarning({ text, entities: facts, viewer }) ?? null;
