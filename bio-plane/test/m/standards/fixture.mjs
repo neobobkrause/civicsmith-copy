@@ -11,21 +11,27 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { standardsOf } from "../../../src/standards/index.mjs";
 import { eventsOf } from "../../../src/events/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
-/** @import { CombineError, StandardSource } from "../../../../jurisdictions/types.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
-/** @import { Standards } from '../../../src/standards/index.mjs' */
+/** @import { Provenance } from "../../../src/provenance/index.mjs" */
+/** @import { Standards, StandardDeclared, CombineProfiles, CitationLookup, ProvenanceRead } from '../../../src/standards/index.mjs' */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Promotion } from "../../../src/promotion/index.mjs" */
+/** @import { Content, ExtractionService } from "../../../src/content/index.mjs" */
+/** @import { Events } from "../../../src/events/index.mjs" */
+/** @import { Entities } from "../../../src/entities/index.mjs" */
+/* A value this world hands a provider that states less than the world's stand-in gives (ARCH #81). */
+const unstated = (v) => v;
 
-/** A value a column holds as node:sqlite reads it, and a value it binds. @typedef {null | number | bigint | string | Uint8Array} Cell */
-/** A value a test hands `sql.exec` to bind: `undefined` binds null, a boolean 1 or 0. @typedef {Cell | boolean | undefined} Bound */
+/** A value a column of the fixture's own tables holds as node:sqlite reads it back: none of them holds a blob. @typedef {null | number | bigint | string} Cell */
+/** A value a test hands `sql.exec` to bind: `undefined` binds null, a boolean 1 or 0. @typedef {Cell | Uint8Array | boolean | undefined} Bound */
 /** A row as node:sqlite hands it, column by column. @typedef {{readonly [column: string]: Cell}} FixtureRow */
 /**
  * A statement's rows, as workerd's `sql.exec` answers them: an iterator over the rows, read once.
@@ -37,7 +43,7 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * the fixture's own reads as arrays (`rows`).
  * @typedef {Object} FixtureStorage
  * @property {DatabaseSync} db
- * @property {{exec: (q: string, ...args: Bound[]) => Cursor}} sql
+ * @property {{exec: (q: string, ...args: unknown[]) => Cursor}} sql
  * @property {(q: string, ...args: Bound[]) => FixtureRow[]} rows
  * @property {<T>(fn: () => T) => T} transactionSync
  */
@@ -65,11 +71,11 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * @property {string[] | null} [profiles]
  * @property {ProfileDef[]} [written]
  * @property {boolean} [construct]
- * @property {((ids: string[]) => {ok: boolean, view?: {standard_sources: StandardSource[]}, errors?: CombineError[]}) | null} [combine]  the module reads the view's `standard_sources` alone
- * @property {object | "none" | null} [events]
+ * @property {CombineProfiles | null} [combine]  the provider of the combined view, as standards takes one
+ * @property {Events | "none" | null} [events]
  * @property {object | (() => object) | null} [keyedStore] the store the citation lookup reads the group's key through
- * @property {((store: object, asked: {text: string, viewer: string}) => Promise<object>) | null} [citationLookup]
- * @property {((prov: ProvenanceService) => object) | null} [provenance]
+ * @property {CitationLookup | null} [citationLookup]
+ * @property {((prov: Provenance) => ProvenanceRead) | null} [provenance]
  */
 /** A day, or a dated value with its precision and zone. @typedef {string | {readonly value: string, readonly precision: string, readonly zone?: string}} EventValue */
 /** A passage `world().passage` mints: its content id, the bundle holding it and its capture's digest. @typedef {{contentId: string, bundleId: string, capSha: string}} Passage */
@@ -79,8 +85,15 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * @template D
  * @typedef {Object} World
  * @property {FixtureStorage} st
+ * @property {{storage: FixtureStorage}} host
  * @property {RecordCore} record
  * @property {Membership} membership
+ * @property {Promotion} promotion
+ * @property {Provenance} prov   the provenance content reads, on the same host
+ * @property {Content} content
+ * @property {Events | null} events   null where the world was made with `events: "none"`
+ * @property {Entities} entities
+ * @property {{[captureSha: string]: string[]}} actors   who captured each capture, as the capture stand-in answers it
  * @property {Standards} s
  * @property {{now: string}} clock
  * @property {{readings: {[captureSha: string]: ReadingStandIn}, units: {[captureSha: string]: UnitsStandIn}}} ex
@@ -90,6 +103,7 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * @property {(options?: {value?: EventValue | null, kind?: string, by?: string, fencedTo?: string | null}) => string} event
  * @property {(q: string, ...a: Bound[]) => FixtureRow[]} rows
  * @property {(t: string) => Cell | undefined} count
+ * @property {(id: string) => FrontMap | null} fm
  * @property {() => {[table: string]: FixtureRow[]}} snapshot
  * @property {(id: string, options?: {role?: string, status?: string}) => void} member
  * @property {(name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => Passage} passage
@@ -100,8 +114,10 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 
 /** @param {string} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
-/** @param {Bound} v @returns {Cell} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/* The fixture's own storage decodes what a module binds: undefined and booleans as SQLite stores them, any other value
+   handed to node:sqlite as it is, which refuses one it cannot bind. */
+/** @param {unknown} v @returns {Cell | Uint8Array} */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Cell | Uint8Array} as it is */ (v));
 
 export const WORKERD_PATTERN_CAP = 50;
 
@@ -131,7 +147,7 @@ function cursor(rows) {
 }
 
 /* The patterns a statement would hand LIKE or GLOB: its quoted literals, and every string it binds when it binds one. */
-/** @param {string} q @param {Bound[]} args @returns {string[]} */
+/** @param {string} q @param {unknown[]} args @returns {string[]} */
 function patternsOf(q, args) {
   const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
   const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
@@ -143,12 +159,13 @@ export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
   const sql = {
-    /** @param {string} q @param {...Bound} args @returns {Cursor} */
+    /** @param {string} q @param {...unknown} args @returns {Cursor} */
     exec(q, ...args) {
       if (patternsOf(q, args).some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      /* the rows read back from the fixture's own tables, which hold no blob: decoded as the rows a module reads */
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => /** @type {FixtureRow} its own rows */ ({ ...r })) : (st.run(...args.map(bind)), []));
     },
   };
   /* the fixture's own reads, as arrays */
@@ -165,6 +182,9 @@ export function storage() {
     },
   };
 }
+
+/** An entity's id where an answer holds one in an `entity` member, read member by member. @param {unknown} v @returns {unknown} */
+const entityIdOf = (v) => (v !== null && typeof v === "object" && "entity_id" in v ? v.entity_id : undefined);
 
 /** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
@@ -192,7 +212,7 @@ export const src = (source, re, extra = {}) => ({ source, kind: "statute", issue
  *  wrapper over the real one). `written`: profile objects the test wrote, which the instance setting names by id; `jurisdictions.combine` (the
  *  real one) is handed the object for such an id and the id itself for a held profile. `combine` replaces it with a
  *  provider the test controls. */
-/** @param {WorldOptions} [options] */
+/** @param {WorldOptions} [options] @returns {World<StandardDeclared>} */
 export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], construct = true, combine: combineWith = null,
                         events = null, keyedStore = null, citationLookup = null, provenance = null } = {}) {
   const st = storage();
@@ -216,27 +236,37 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
   promotion.registerFact("caseMember", "publication", () => false);
   /** @type {{readings: {[captureSha: string]: ReadingStandIn}, units: {[captureSha: string]: UnitsStandIn}}} */
   const ex = { readings: {}, units: {} };
+  /** @type {ExtractionService} the readings and units the test sets, as content reads extraction's */
   const extraction = {
     /** @param {string} s */
     readingOf: (s) => (ex.readings[s] ? { reading: { page_boxes: null }, chain: LAYER, pageCount: 3, textContainer: null,
                                           captureFormat: null, ...ex.readings[s] } : null),
-    /** @param {string} s @returns {UnitsStandIn} */
-    unitsOf: (s) => ex.units[s] || { units: [], state: null },
+    /** @param {unknown} s @returns {UnitsStandIn} */
+    unitsOf: (s) => ex.units[String(s)] || { units: [], state: null },
     capturesReadFor: () => [],
     onReading: () => ({ ok: true }),
   };
   /* content builds provenance on the same host (standards reads it through content unless a test wraps it); the fixture reaches it there to
      migrate it and to record where a capture was retrieved from, for R5's newer capture. */
   const content = contentOf(host, { record, membership, extraction, now: () => clock.now });
-  const prov = content.provenance;
+  /* the provenance content built on this host (`contentOf` takes `provenanceOf(host)` when handed none): the same instance */
+  const prov = provenanceOf(host);
   prov.migrate();
   content.migrate();
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
+  /** @type {Map<unknown, ProfileDef>} */
   const byId = new Map(written.map((p) => [p.id, p]));
   /* the real events module over the same host (K1574), with no reading hook (standards reads no reading-pipeline); `events: "none"` wires none, to show what standards answers then */
-  const ev = events === "none" ? null : events || eventsOf(host, { record, membership, content, extraction, provenance: prov,
+  /** @type {Events | null} */
+  /* events states its extraction as the Extraction class; this world hands a stand-in of the reads events makes, so it
+     is left unstated until events states what it reads (ARCH #81) */
+  const ev = events === "none" ? null : events || eventsOf(host, { record, membership, content, extraction: unstated(extraction), provenance: prov,
                                                                    readHooks: {}, now: () => clock.now });
   if (ev && ev !== events) ev.migrate();
+  /* the events module the world wired; a world made with `events: "none"` has none, and an event asked of it fails as a
+     member read of null does */
+  /** @returns {Events} */
+  const evHeld = () => { if (!ev) throw new TypeError("fixture: the world was made with events: \"none\""); return ev; };
   /* the real entities module over the same host (R39, R35, R43: an issuer, a holder, a body) */
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
@@ -244,11 +274,11 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
      whose own instance needs the host governor and attestation) */
   /** @type {{[captureSha: string]: string[]}} */
   const actors = {};
-  const capture = { captureAccountsOf: /** @param {string} sha */ (sha) => ({ captureSha: sha, actors: (actors[sha] || []).map((actor) => ({ actor, at: "t" })),
+  const capture = { captureAccountsOf: /** @param {unknown} sha */ (sha) => ({ captureSha: sha, actors: (actors[String(sha)] || []).map((actor) => ({ actor, at: "t" })),
                                                   accounts: [] }) };
   /* R16: the instance is constructed and never migrated by its caller. `construct: false` leaves it to the test. */
   const build = () => standardsOf(host, { record, membership, promotion, content, now: () => clock.now,
-                                          combine: combineWith || (/** @param {string[]} ids */ (ids) => combine(ids.map((id) => byId.get(id) ?? id))),
+                                          combine: combineWith || (/** @param {readonly unknown[]} ids */ (ids) => combine(ids.map((id) => byId.get(id) ?? id))),
                                           events: () => ev, entities, capture, ...(keyedStore ? { keyedStore } : {}),
                                           ...(citationLookup ? { citationLookup } : {}),
                                           ...(provenance ? { provenance: provenance(prov) } : {}) });
@@ -266,7 +296,9 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
     entity(label, { kind = "institution", sector = "government" } = {}) {
       const r = entities.createEntity({ kind, label, sector, note: `${label}, as the record names it.`, declaredBy: V("bob") });
       if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
-      return r.entity_id ?? r.entity?.entity_id;
+      const id = r.entity_id ?? ("entity" in r ? entityIdOf(r.entity) : undefined);
+      if (typeof id !== "string") throw new Error(`fixture entity answered no id: ${JSON.stringify(r).slice(0, 300)}`);
+      return id;
     },
     /** An inquiry's bundle (R47's question), filed in `project` when given. */
     /** @param {string | null} [project] @returns {string} */
@@ -284,14 +316,14 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
         const P = w.project(`Fence ${++n}`, fencedTo);
         const p = w.passage();
         st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, p.bundleId);
-        const f = ev.recordDatedFact({ captureSha: p.capSha, extent: { kind: "pdf-page", page: 0 }, kind: "meeting", value,
+        const f = evHeld().recordDatedFact({ captureSha: p.capSha, extent: { kind: "pdf-page", page: 0 }, kind: "meeting", value,
                                        method: "a member's reading", by: V(fencedTo) });
-        if (!f.ok) throw new Error(`fixture dated fact refused: ${JSON.stringify(f).slice(0, 300)}`);
-        const e = ev.createEvent({ kind, attestations: [{ datedFactId: f.dated_fact.dated_fact_id }], by: V(fencedTo) });
+        if (!f.ok || !("dated_fact" in f)) throw new Error(`fixture dated fact refused: ${JSON.stringify(f).slice(0, 300)}`);
+        const e = evHeld().createEvent({ kind, attestations: [{ datedFactId: f.dated_fact.dated_fact_id }], by: V(fencedTo) });
         if (!e.ok) throw new Error(`fixture event refused: ${JSON.stringify(e).slice(0, 300)}`);
         return e.event_id;
       }
-      const e = ev.createEvent({ kind, attestations: [{ testimony: "I was there.", ...(value !== null ? { value } : {}) }], by });
+      const e = evHeld().createEvent({ kind, attestations: [{ testimony: "I was there.", ...(value !== null ? { value } : {}) }], by });
       if (!e.ok) throw new Error(`fixture event refused: ${JSON.stringify(e).slice(0, 300)}`);
       return e.event_id;
     },
@@ -361,7 +393,7 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
 }
 
 /** bob and carol members, alice an administrator. */
-/** @param {WorldOptions} [opts] */
+/** @param {WorldOptions} [opts] @returns {World<StandardDeclared>} */
 export function seeded(opts) {
   const w = world(opts);
   w.member("alice", { role: "admin" });
