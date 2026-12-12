@@ -1,3 +1,4 @@
+/** @import { List, Row } from "./index.mjs" */
 /* case-grammar — the module's shared kinds and guards (requirements: `build/requirements/case-grammar.md` R1). The case
  * document's front matter, rows and blocks are this module's own format: its requirements make it their reader, so a
  * value handed in (`fm`, a block's rows, a document's text) is read as `unknown` and given a shape only by the guards
@@ -5,15 +6,6 @@
  * from its own channel", case 4). Each guard is the test the module's files already wrote, held once: none changes what
  * any of them answers. `./index.mjs` does not re-export this file. Pure; nothing here throws. */
 
-/**
- * A value read back from its canonical JSON (`unexact`, `./facts.mjs`), as `JSON.parse` builds it.
- * @typedef {null | boolean | number | string | JsonList | JsonMap} JsonValue
- */
-/** A JSON list. @typedef {JsonValue[]} JsonList */
-/** A JSON object. @typedef {{[key: string]: JsonValue}} JsonMap */
-/** A row of a block, or any object handed in, read member by member, each member unknown until it is checked.
- *  @typedef {{[key: string]: unknown}} Row */
-/** A list handed in, its members not yet read. @typedef {readonly unknown[]} List */
 
 /** A list: `Array.isArray`.
  *  @param {unknown} v

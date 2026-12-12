@@ -90,14 +90,8 @@ import { accountOf, accountBiasMark, reviewCommentsOf, approvalsOf } from "./acc
 import { outcomesOf, outcomeWords } from "./outcomes.mjs";
 import { SENTENCES } from "./sentences.mjs";
 import { isObject, isList, objects } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
-/** @import { CaseWords } from "./words.mjs" */
+/** @import { AcceptedWork, AccountRow, Approvals, AttestationRead, CalculationRow, CaseWords, Lens, ObscuredRead, ReviewComments, Row, Timeline } from "./index.mjs" */
 
-/** @import { AcceptedWork, ObscuredRead, AttestationRead } from "./materials.mjs" */
-/** @import { Timeline } from "./timeline.mjs" */
-/** @import { Lens } from "./edition.mjs" */
-/** @import { CalculationRow } from "./calculations.mjs" */
-/** @import { AccountRow, ReviewComments, Approvals } from "./account.mjs" */
 
 /** A file's content in a case file: its text or its bytes. @typedef {string | Uint8Array} Content */
 /** One axis of a finding's frozen pair, as the case document states it.

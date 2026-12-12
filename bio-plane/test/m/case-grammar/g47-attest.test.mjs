@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha, NOW } from "./helpers.mjs";
-/** @import { AttestationRead } from "../../../src/case-grammar/materials.mjs" */
+/** @import { AttestationRead } from "../../../src/case-grammar/index.mjs" */
 
 /** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };

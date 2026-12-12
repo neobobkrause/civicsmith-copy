@@ -12,7 +12,7 @@ import { doc, sha } from "./helpers.mjs";
 import { caseFileFixture, editionInput, PHOTO, PHOTO_ROW, OBSCURED_LABEL, PLAIN_PHOTO, PLAIN_PHOTO_ROW, PLAIN_PHOTO_COPY_BYTES,
          PHOTO_COPY_BYTES, MEMBER_DOC, MEMBER_DOC_ROW, COPY_CLEANED_LABEL, MINUTES } from "./casefile-fixture.mjs";
 /** @import { FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { MaterialRead } from "../../../src/case-grammar/materials.mjs" */
+/** @import { MaterialRead } from "../../../src/case-grammar/index.mjs" */
 /** @import { FixtureOptions } from "./casefile-fixture.mjs" */
 
 /** @param {string} text */
