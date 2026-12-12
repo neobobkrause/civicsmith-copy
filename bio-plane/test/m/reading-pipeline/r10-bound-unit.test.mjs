@@ -5,6 +5,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
+/** @typedef {{format: string, confidence: string, signals: string[]}} ZipDetection the stand-in entry's detection */
+/** The stand-in zip entry's `detect`: any bytes are a zip, certain, with no signals.
+ * @param {unknown} x the bytes the registry hands it
+ * @returns {ZipDetection | null} */
+const zipDetect = (x) => {
+  /** @type {string[]} */
+  const signals = [];
+  return x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals } : null;
+};
 /** @import { ReadDocument, ReadArgs, ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { Bucket } from './fixture.mjs' */
 
@@ -35,7 +44,7 @@ test("R60 R54 (cause 2b; walk B3d): a DOCX refused for objects carries bound 250
   const marker = { ok: false, why: "TOO_MANY_OBJECTS", n: 250001, bound: 250000, final: true };
   const b = bucket();
   const d = await hold(b, "PK-stand-in");
-  await withEntry({ format: "zip", detect: (x) => (x && x.length ? { format: "zip", confidence: "certain", signals: [] } : null), parts: null,
+  await withEntry({ format: "zip", detect: zipDetect, parts: null,
                     text: async () => ({ document: "", undetermined: [{ part: "word/document.xml", why: marker.why, guard: marker }], counts: { chars: 0, undetermined: 1 } }) }, async () => {
     const r = (await readOf(b, doc({ digest: d, bytes: 11, ct: "application/octet-stream", format: "zip" }))).reading;
     assert.ok(r);
@@ -55,7 +64,7 @@ test("R60 R54 (cause 2b): a size over a byte bound still says bytes, with the me
   const guard = { ok: false, text: "undetermined", why: "over_size_bound", size: 34603008, bound: 33554432, boundName: "STREAMED_TEXT_BOUND_BYTES", metric: "bytes", final: true };
   const b = bucket();
   const d = await hold(b, "PK-stand-in");
-  await withEntry({ format: "zip", detect: (x) => (x && x.length ? { format: "zip", confidence: "certain", signals: [] } : null), parts: null,
+  await withEntry({ format: "zip", detect: zipDetect, parts: null,
                     text: async () => ({ document: "", undetermined: [{ part: "xl/worksheets/sheet1.xml", why: guard.why, guard }], counts: { chars: 0, undetermined: 1 } }) }, async () => {
     const r = (await readOf(b, doc({ digest: d, bytes: 11, ct: "application/octet-stream", format: "zip" }))).reading;
     assert.ok(r);
