@@ -12,7 +12,8 @@ import { refuse, isObj, membersOf, DECLARED_MARK, HUNCH_MARK, NOT_ASSERTED } fro
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Registry, Exhausted } from '../connection-grammar/index.mjs' */
 /** @import { Grade, Derived } from '../connection-grammar/shape.mjs' */
-/** @import { Ctx, Refusal, Scope, Members } from './answer.mjs' */
+/** @import { Ctx, Members } from './answer.mjs' */
+/** @import { Refusal, Scope } from './index.mjs' */
 /** @import { Step, DepthStop } from './walk.mjs' */
 /** @import { OwnerRefusal } from './reader.mjs' */
 

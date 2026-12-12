@@ -15,7 +15,8 @@ import {
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Registry, Exhausted, ChainGrade, UngradedChain } from '../connection-grammar/index.mjs' */
 /** @import { Connection, Derived } from '../connection-grammar/shape.mjs' */
-/** @import { Ctx, Refusal, Scope, Members } from './answer.mjs' */
+/** @import { Ctx, Members } from './answer.mjs' */
+/** @import { Refusal, Scope } from './index.mjs' */
 /** @import { Reader, Hub, Fanout, OwnerRefusal, Unread } from './reader.mjs' */
 
 /**

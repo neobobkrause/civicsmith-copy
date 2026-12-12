@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exploreOf } from "../../../src/explore/index.mjs";
 import { AT, ent, evt, conn, world, byOwner } from "./fixtures/owners.mjs";
-/** @import { Refusal, Documents } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal, Documents } from '../../../src/explore/index.mjs' */
 /** @import { GraphAnswer } from '../../../src/explore/graph.mjs' */
 /** @import { FixtureConnection } from './fixtures/owners.mjs' */
 

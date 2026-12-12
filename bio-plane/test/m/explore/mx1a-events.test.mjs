@@ -13,7 +13,7 @@ import { createRegistry, defaultRegistry, hubBoundOf } from "../../../src/connec
 import { world as eventsWorld, MEMBER as ALICE, ZONE } from "../events/fixture.mjs";
 import { OWNER_KINDS, conn, ent, valid, makeStore, makeOwner } from "./fixtures/owners.mjs";
 import { membersOf } from "../../../src/explore/answer.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 /** @import { NeighboursArgs } from '../../../src/connection-grammar/index.mjs' */
 /** @import { FixtureConnection } from './fixtures/owners.mjs' */
 /** What a test reads of its context: the diagnostics it prints. @typedef {{diagnostic: (message: string) => void}} Diagnostics */

@@ -40,7 +40,9 @@ export const CONNECTION_KINDS = Object.freeze([
 
 /** R24 (N583; T35: N675, K1799): the form of R9's occurrence key, `OCC-` and 32 lowercase hexadecimal digits, anchored
  *  at both ends. Stated here, in a file that imports nothing of the record, so a later module that checks a key's form
- *  (`inquiry-grammar` R15) imports it from this file and loads no record code; `index.mjs` re-exports this same value. */
+ *  (`inquiry-grammar` R15) imports it from this file and loads no record code; `index.mjs` re-exports this same value.
+ *  Frozen; a caller tests a key with it.
+ *  @type {RegExp} */
 export const OCCURRENCE_KEY_RE = Object.freeze(/^OCC-[0-9a-f]{32}$/);
 /** R27: the `events` kinds that use a power (`events` R43, R44). */
 export const USE_KINDS = Object.freeze(["discretion", "waiver", "assessment"]);
