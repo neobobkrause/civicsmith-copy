@@ -15,6 +15,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { COMPUTED_FACT, CALC_DISCLOSED_SENTENCE, CALC_UNDISCLOSED_SENTENCE, SHARE_NO_DENOMINATOR_SENTENCE }
   from "../../../src/public-read/index.mjs";
 /** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { CaseFileFacts } from "../../../src/public-read/casefile.mjs" */
 /** @import { CalculationOutput, OutputValue } from "../../../src/public-read/index.mjs" */
 /** A calculation of the case file's facts, as these tests read it. @typedef {{row: {calc?: unknown}, inputs: {sha?: unknown}[]}} FactsCalculation */
 /** The case file's manifest, decoded, as these tests read it. @typedef {{files: {kind?: unknown, path?: unknown}[]}} ManifestRead */
@@ -117,9 +118,11 @@ test("R23 the case file carries each calculation as its row and, under it, each 
                 { ...DIFFERS, inputs: { payments: sha(B), contracts: sha(A) } },
                 { ...UNBOUND, inputs: { gone: H("e"), wrong: H("f") } }];
   const docText = "---\nformat: bio-case-document/6\n---\n";
-  const facts = { case: "CASE-2026-0001", edition: 1,
-    document: { doc_sha: sha(enc(docText)), text: docText, sig_armored: "sig", key_b64: null },
-    findings: [], grading: {}, passages: {}, materials: [], attestations: [],
+  /* every member `CaseFileFacts` states; those the case file does not read here are none */
+  /** @type {CaseFileFacts} */
+  const facts = { ok: true, case: "CASE-2026-0001", edition: 1, format: "bio-case-document/6", ratified_at: null, bar: null,
+    document: { doc_sha: sha(enc(docText)), text: docText, sig_armored: "sig", key_b64: null, attestor: null },
+    findings: [], grading: {}, passages: {}, materials: [], obscured: [], attestations: [], criteria: null,
     calculations: rows.map((row) => ({ row, inputs: Object.values(row.inputs).map((s) => ({ sha: s, text: null })) })) };
   const bucket = new Map([[sha(A), A], [sha(B), B], [H("f"), enc("not these bytes")]]);
   const built = await buildCaseFile({ facts, read: async (/** @type {string} */ s) => bucket.get(s) ?? null });
