@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { storage, store, assembleStore, namespaceOf } from "./fixture.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import * as entry from "../../../src/store-assembly/index.mjs";
 import { traceStamped } from "../../../src/store-assembly/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
@@ -156,7 +157,7 @@ test("R8: read(op, params) answers a synchronous read as its route does, with pa
 
 /* ---- R96 ---- */
 
-const MODULES = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8")).modules;
+const MODULES = readModuleList().modules;
 const ORDER = MODULES.map((m) => m.id);
 /* the module whose `paths` hold `file` (repository-relative), the longest match */
 function ownerOfFile(file) {

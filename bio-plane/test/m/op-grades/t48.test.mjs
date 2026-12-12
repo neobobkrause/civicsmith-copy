@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readDesignText } from "../../../src/setup-words/build.mjs";
 import { RUNGS, RUNG_ABSENT, NON_ACTS, MACHINE_REFUSALS, JUSTIFICATION_REFUSALS, CONSEQUENCE_STATEMENTS, IRREVERSIBLE_WEIGHT,
          LARGER_SCREEN_ACTS, OP_ALIASES, phoneOf, MARKS, MARK_SOURCES } from "../../../src/op-grades/index.mjs";
 import * as T48 from "../../../src/op-grades/t48.mjs";
@@ -29,7 +29,6 @@ const gradeOf = (op) => Object.hasOwn(RUNGS, op) ? RUNGS[op] : Object.hasOwn(RUN
 /** @param {string} op @returns {boolean} */
 const isRead = (op) => typeof NON_ACTS[op] === "string" && NON_ACTS[op].startsWith("read: ")
   && /writes nothing$/.test(NON_ACTS[op]) && NON_ACTS[op].length > 30;
-const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 const countOf = (/** @type {string} */ code) => JUSTIFICATION_REFUSALS.filter((c) => c === code).length;
 
 /** @type {{readonly [op: string]: string}} */
@@ -237,7 +236,7 @@ const isActRegistry = (v) => typeof v === "object" && v !== null && "screens" in
 const READ_REGISTRY = JSON.parse(readFileSync(new URL("./fixtures/registry-43379a1a44.json", import.meta.url), "utf8"));
 assert.ok(isActRegistry(READ_REGISTRY), "the registry fixture is a screen registry");
 const REGISTRY = READ_REGISTRY;
-const KIT = readFileSync(root("docs/development/ux-substrate/screens/mock-kit.js"), "utf8");
+const KIT = readDesignText("screens/mock-kit.js");
 /** @type {{[name: string]: number}} */
 const KIT_WEIGHT = Object.fromEntries([...must(must(KIT.match(/const WEIGHT = \{([\s\S]*?)\n\};/), "the kit's WEIGHT")[1], "the kit's WEIGHT").matchAll(/([A-Za-z_0-9]+):(\d)/g)]
   .map(([, k, v]) => [k, Number(v)]));

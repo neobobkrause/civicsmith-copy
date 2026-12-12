@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { store, storage, assembleStore, STEP_ORDER, stepOrderFrom } from "./fixture.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
@@ -32,9 +32,7 @@ const at = (v, ...path) => {
   for (const k of path) cur = isAnswer(cur) ? cur[k] : undefined;
   return cur;
 };
-/** A module of `build/modules.json`, by its id and its layer. @typedef {{readonly id: string, readonly layer: number}} FileModule */
-/** @param {unknown} m @returns {m is FileModule} */
-const isFileModule = (m) => isAnswer(m) && typeof m.id === "string" && typeof m.layer === "number";
+/** @import { ModuleListEntry } from "../../../src/setup-words/build.mjs" */
 
 /** @param {SqlHandle} sql */
 const tables = (sql) => [...sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY type, name`)].map((r) => ({ ...r }));
@@ -113,7 +111,7 @@ test("R2: before the first request every module's start registrations are held, 
 /* R10 (T50; N1171; K3268, K3368 (2); membership R146): the order laws, read from `build/modules.json`'s modules (their
    ids, their layers), never from a list typed here: the step is ranked once, every module of layers 1-10 before it and
    every later one after it, directly before the first layer-11 module, and the rest in the file's order. */
-/** @param {readonly FileModule[]} mods @param {readonly string[]} stepOrder */
+/** @param {readonly ModuleListEntry[]} mods @param {readonly string[]} stepOrder */
 function orderLaws(mods, stepOrder) {
   const at = stepOrder.indexOf(STEP);
   assert.equal(stepOrder.filter((m) => m === STEP).length, 1, "the step is ranked once");
@@ -126,14 +124,8 @@ function orderLaws(mods, stepOrder) {
   assert.equal(stepOrder[at + 1], first11.id, "directly before the first layer-11 module");
   assert.deepEqual(stepOrder.filter((m) => m !== STEP), mods.map((m) => m.id), "otherwise the file's order");
 }
-/** @returns {FileModule[]} */
-const modulesFile = () => {
-  /** @type {unknown} the file: its modules, or an object holding them under `modules` */
-  const file = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
-  const listed = at(file, "modules") || file;
-  assert.ok(isList(listed), "the file lists its modules");
-  return listed.filter((m) => at(m, "id") !== STEP).map((m) => { assert.ok(isFileModule(m), JSON.stringify(m)); return m; });
-};
+/** `build/modules.json`'s modules in the file's order, read by setup-words' reader, the step's own entry left out. @returns {ModuleListEntry[]} */
+const modulesFile = () => readModuleList().modules.filter((m) => m.id !== STEP);
 
 test("R2, R100 (K1416, K1832; control-plane R42): store-door's step (was control-plane's) ranks after every module of layers 1-10 and before every later module of `build/modules.json`, directly before the first layer-11 module, so checks and refusals keep their order; a pure module the order does not rank holds no step", async () => {
   const mods = modulesFile();
@@ -166,8 +158,8 @@ test("R2, R100 (K1416, K1832; control-plane R42): store-door's step (was control
 test("R10 (T50; N1171; K3268; membership R146): the order laws read the file, so they hold after a module is added to it and another moved, with no edit to a list in the tests; control: a step order that holds the step after the first layer-11 module, or lacks the file's last module, fails them", () => {
   const mods = modulesFile();
   /* a module added in layer 3 and one in layer 11 (the last), and one existing module moved within its layer */
-  /** @type {FileModule[]} */
-  const added = [...mods.slice(0, 40), { id: "zz-added-3", layer: 3 }, ...mods.slice(40), { id: "zz-added-11", layer: 11 }];
+  /** @type {ModuleListEntry[]} */
+  const added = [...mods.slice(0, 40), { id: "zz-added-3", layer: 3, paths: [], tests: [], uses: [] }, ...mods.slice(40), { id: "zz-added-11", layer: 11, paths: [], tests: [], uses: [] }];
   const l = added.findIndex((m) => m.id === "zz-added-3");
   const moved = [...added];
   const before1 = moved[l - 1], before2 = moved[l - 2];
