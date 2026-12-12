@@ -15,7 +15,9 @@ export function watchReaderRegistrar() {
   const registered = w.pw.registerWatchReader("following", reader);
   const again = w.pw.registerWatchReader("monitoring", reader);
   const fresh = world().pw;
+  /* not a function, as a caller outside the checker could hand it: the reader's stated kind is set aside on purpose */
+  const notAReader = /** @type {WatchReaderFn} */ (/** @type {unknown} */ (null));
   return { planWork: w.pw, world: w, reader, registered, again,
            noModule: fresh.registerWatchReader("", reader),
-           noReader: world().pw.registerWatchReader("following", null) };
+           noReader: world().pw.registerWatchReader("following", notAReader) };
 }

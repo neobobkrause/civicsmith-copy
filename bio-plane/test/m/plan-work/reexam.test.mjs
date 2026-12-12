@@ -7,6 +7,7 @@ import { world, by, V, OFFICE, option, choose } from "./fixture.mjs";
 import { REEXAM_SKILL } from "../../../src/plan-work/index.mjs";
 /** @import { Fields, Mark } from '../../../src/plan-work/index.mjs' */
 /** @import { OpenArgs } from '../../../src/ai-runs/index.mjs' */
+/** @import { ResponseNotice } from '../../../src/actions/index.mjs' */
 
 /* A test world (`world()`): its kind left unstated, as the fixture hands it back (it carries action-plans' part). */
 /** A refusal's code, none where the answer carries none. @param {object} r */
@@ -63,7 +64,7 @@ test("R10: at start the module registers with actions' response listener; a reco
   assert.equal(held.length, 2);
   assert.deepEqual(held[0].cause, { action: s.action, ord });
   const kept = w.pw.reexaminations({ plan: w.PL, viewer: V("bob") });
-  if (!("items" in kept)) assert.fail(JSON.stringify(kept));
+  if (!kept.ok) assert.fail(JSON.stringify(kept));
   assert.deepEqual(kept.items[0]?.marks, mine?.marks);
   /* control: dispositions, scenarios, judgements and starts are byte-identical before and after */
   assert.deepEqual(decisions(w), before);
@@ -167,7 +168,7 @@ test("R10: one re-examination run per plan, mode plan, origin reexamination, the
   assert.equal(boundsOf(a).some((b) => (b.bound === "fetches" || b.bound === "subsessions") && Number(b.allowed) > 0), false, "no search");
   assert.equal(w.reexamined(s.action, ord)[0]?.run.opened, true);
   const kept = w.pw.reexaminations({ plan: w.PL, viewer: V("bob") });
-  if (!("items" in kept)) assert.fail(JSON.stringify(kept));
+  if (!kept.ok) assert.fail(JSON.stringify(kept));
   assert.deepEqual(kept.items.map((x) => [x.response, x.run?.opened]),
     [[`${s.action}#${ord}`, true]]);
   /* refused (AI not enabled): kept, and the marks still stand */
@@ -198,6 +199,8 @@ test("R10: the listener never throws: a failing run leaves the response standing
   assert.equal(entries[ord]?.direction, "received", "the entry stands");
   const run = w.reexamined(s.action, ord)[0]?.run;
   assert.equal(run.opened, false); assert.match(run.why, /assistant down/);
-  const bad = await w.pw.onResponse({ action: "nothing", ord: "x", project: null, recorder: null });
+  /* not a notice, as a caller outside the checker could hand it: the notice's stated kind is set aside on purpose */
+  const notANotice = /** @type {ResponseNotice} */ (/** @type {unknown} */ ({ action: "nothing", ord: "x", project: null, recorder: null }));
+  const bad = await w.pw.onResponse(notANotice);
   assert.equal(bad.ok, true);
 });
