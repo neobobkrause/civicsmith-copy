@@ -247,23 +247,33 @@ export async function modelCall(reference, request, { runner, trace, memberRef }
  *  or `refused`; every ending past the meter's first check carries the conversation's summed `usage` and `calls`, the
  *  number of model calls that sum covers (N588), so a caller counts calls, not conversations. Any other tool call
  *  is performed by `onTool` and its result returned to the model. */
+/* What `converse` reads of its arguments, each only read, never written over (so each is `readonly`), and each optional
+ * one present as `undefined` read as absent:
+ *   reference  the account reference (R2): any value, refused unless usable
+ *   runner     the Container Durable Object binding a sign-in needs
+ *   mode       any value; refused `MODE_UNKNOWN` unless a key of `MODEL_FOR_MODE`
+ *   role       `"subsession"` for a check's sub-session (R19)
+ *   meter      the segment's meter, counted in place (R6)
+ *   messages   the transcript, appended to in place
+ *   maxTurns   absent is `CONVERSATION_MAX_TURNS` */
 /**
  * @template [H=never]
- * @typedef {Object} ConverseArgs
- * @property {unknown} [reference] the account reference (R2): any value, refused unless usable
- * @property {unknown} [runner] the Container Durable Object binding a sign-in needs
- * @property {string} mode a key of `MODEL_FOR_MODE`; any other is refused `MODE_UNKNOWN`
- * @property {string} [role] `"subsession"` for a check's sub-session (R19)
- * @property {Meter} meter
- * @property {string | TextBlock[]} [system]
- * @property {Message[]} messages the transcript, appended to in place
- * @property {Readonly<Tool>[]} [tools]
- * @property {string} finalTool
- * @property {OnTool<H>} onTool
- * @property {CheckFinal} [checkFinal]
- * @property {number} [maxTurns] absent is `CONVERSATION_MAX_TURNS`
- * @property {unknown} [trace]
- * @property {unknown} [memberRef]
+ * @typedef {{
+ *   readonly reference?: unknown,
+ *   readonly runner?: unknown,
+ *   readonly mode?: unknown,
+ *   readonly role?: string | undefined,
+ *   readonly meter: Meter,
+ *   readonly system?: string | TextBlock[] | undefined,
+ *   readonly messages: Message[],
+ *   readonly tools?: Readonly<Tool>[] | undefined,
+ *   readonly finalTool: string,
+ *   readonly onTool: OnTool<H>,
+ *   readonly checkFinal?: CheckFinal | undefined,
+ *   readonly maxTurns?: number | undefined,
+ *   readonly trace?: unknown,
+ *   readonly memberRef?: unknown
+ * }} ConverseArgs
  */
 /** @template [H=never] @param {ConverseArgs<H>} args @returns {Promise<ConverseEnd<H>>} */
 export async function converse(args) {
@@ -272,7 +282,9 @@ export async function converse(args) {
   if (out && typeof out === "object" && "usage" in out) {
     const sub = args.role === SUBSESSION_ROLE;
     /* An ending that carries `usage` came past the mode's check, so its mode names a model. */
-    const model = sub ? SUBSESSION_MODEL : isMode(args.mode) ? MODEL_FOR_MODE[args.mode] : null;
+    /* A mode is any value, read as the key it names (as an object's key is read). */
+    const key = String(args.mode);
+    const model = sub ? SUBSESSION_MODEL : isMode(key) ? MODEL_FOR_MODE[key] : null;
     if (model !== null) return { ...out, model, effort: sub ? EFFORT_SUBSESSION : EFFORT_DEFAULT };
   }
   return out;
@@ -284,10 +296,12 @@ async function converseRun({ reference, runner, mode, role, meter, system, messa
   const pre = precheck(reference, runner);
   if ("refusal" in pre) return pre.refusal;
   const ref = pre.ref;
-  if (!isMode(mode)) return refused(null, "MODE_UNKNOWN", localize("agent-model.model.no_model_is_set_for", "no model is set for mode '{String}'", { String: String(String(mode).slice(0, 40)) }));
+  /* A mode is any value, read as the key it names (as an object's key is read). */
+  const modeKey = String(mode);
+  if (!isMode(modeKey)) return refused(null, "MODE_UNKNOWN", localize("agent-model.model.no_model_is_set_for", "no model is set for mode '{String}'", { String: String(modeKey.slice(0, 40)) }));
   /* R19: a sub-session's model and effort, every other conversation's. */
   const sub = role === SUBSESSION_ROLE;
-  const model = sub ? SUBSESSION_MODEL : MODEL_FOR_MODE[mode];
+  const model = sub ? SUBSESSION_MODEL : MODEL_FOR_MODE[modeKey];
   const effort = sub ? EFFORT_SUBSESSION : EFFORT_DEFAULT;
   /* The meter: a request is counted before it is sent, and one that would pass a bound is not sent. */
   /** @type {Charge} */
@@ -481,25 +495,25 @@ export function openRow(messages, step, row, facts) {
 /** The facts a judged row judges over, taken from the table's state: what the row needs and nothing that would
  *  let a judgement reach control flow (it may still try; `applyJudgement` refuses it). */
 /**
- * The table's state, as far as a judged row's facts read it.
+ * The table's state, as far as a judged row's facts read it: every member any JSON value, or absent or `undefined`.
  * @typedef {Object} RowState
- * @property {string} [mode]
- * @property {string} [step]
- * @property {Json} [planDoc]
- * @property {Json} [earlier]
- * @property {Json} [reads]
- * @property {Json} [undetermined]
- * @property {Json} [candidates]
- * @property {Json} [refusal]
- * @property {Json} [refusedSubmission]
- * @property {Json} [pass]
- * @property {Json} [maxPasses]
- * @property {Json} [target]
- * @property {Json} [targetBasis]
- * @property {Json} [resumedFrom]
- * @property {Json} [reports]
- * @property {Json} [reportsRefused]
- * @property {Json} [holdings]
+ * @property {Json | undefined} [mode]
+ * @property {Json | undefined} [step]
+ * @property {Json | undefined} [planDoc]
+ * @property {Json | undefined} [earlier]
+ * @property {Json | undefined} [reads]
+ * @property {Json | undefined} [undetermined]
+ * @property {Json | undefined} [candidates]
+ * @property {Json | undefined} [refusal]
+ * @property {Json | undefined} [refusedSubmission]
+ * @property {Json | undefined} [pass]
+ * @property {Json | undefined} [maxPasses]
+ * @property {Json | undefined} [target]
+ * @property {Json | undefined} [targetBasis]
+ * @property {Json | undefined} [resumedFrom]
+ * @property {Json | undefined} [reports]
+ * @property {Json | undefined} [reportsRefused]
+ * @property {Json | undefined} [holdings]
  */
 /** @typedef {{[fact: string]: Json | undefined}} RowFacts */
 /** @param {RowState} s @param {string[]} [levels] @returns {RowFacts} */
@@ -517,7 +531,7 @@ export function rowFacts(s, levels) {
   switch (s.step) {
     case "plan":
       return { pass: Number(s.pass) + 1, max_passes: s.maxPasses, mode: s.mode, target: s.target ?? null,
-               target_basis: s.targetBasis ?? null, levels, resumed_from: s.resumedFrom };
+               target_basis: s.targetBasis ?? null, levels: levels && levels.map((level) => /** @type {Json} */ (level)), resumed_from: s.resumedFrom };
     case "compose":
       return { target: s.target ?? null, reports: s.reports || [], reports_refused: s.reportsRefused || [],
                holdings: s.holdings ?? null, candidates: s.candidates || [] };
@@ -552,7 +566,8 @@ export function rowFacts(s, levels) {
  *  @typedef {{level?: Json, scope?: Json, returns?: ContractReturns, arms?: string[], [field: string]: Json | undefined}} SpawnContract */
 /** @type {readonly ("level" | "scope" | "returns")[]} */
 const CONTRACT_OWN = Object.freeze(["level", "scope", "returns"]);
-/** @param {SpawnContract | null | undefined} contract @returns {RowFacts} */
+/** The contract's fields this module sets, as the system prompt shows them. @typedef {{level: Json, scope: Json, returns: ContractReturns | null}} ContractOwn */
+/** @param {SpawnContract | null | undefined} contract @returns {ContractOwn} */
 const contractOwn = (contract) => ({ level: contract?.level ?? null, scope: contract?.scope ?? null, returns: contract?.returns ?? null });
 /** @type {readonly string[]} */
 const OWN_NAMES = CONTRACT_OWN;
