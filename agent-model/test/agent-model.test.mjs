@@ -44,7 +44,7 @@ import {
  * @property {{effort: string}} [output_config]
  */
 /** @typedef {{url: string, init: {method: string | undefined, headers: {[name: string]: string}, body: string}, body: SentBody | null}} Captured */
-/** @typedef {{status: number, body: unknown} | {raw: string, status?: number} | {throws: string}} Reply */
+/** @typedef {{status: number, body: unknown} | {raw: string, status?: number} | {throws: string} | {throwsValue: unknown}} Reply */
 /** @typedef {{kind: string, member: string, secret: string}} SentCredential */
 /** @typedef {{id: string, content: string | SentBlock[], is_error?: boolean}} RelayedResult */
 /**
@@ -140,6 +140,7 @@ beforeEach(() => {
     calls.push({ url: String(url), init: { method: init.method, headers, body: text }, body: text ? decodeBody(text) : null });
     const r = replies.shift() ?? json(200, message([{ type: "text", text: "nothing scripted" }]));
     if ("throws" in r) throw new Error(r.throws);
+    if ("throwsValue" in r) throw r.throwsValue;
     if ("raw" in r) return new Response(r.raw, { status: r.status ?? 200 });
     return new Response(JSON.stringify(r.body), { status: r.status });
   };
@@ -484,6 +485,47 @@ test("R3 never throws: a throw or a non-JSON body is silent (detail ≤ 200); a 
   const sc = await converse(conv({ reference: SUB, runner: fakeRunner([() => [{ ok: false, code: "SDK_ERROR", detail: "x" }]]).ns }));
   assert.equal(refusal(sc).type, "SDK_ERROR");
   assert.ok(silentIn(await converse(conv({ reference: SUB, runner: fakeRunner([() => ["close"]]).ns }))));
+});
+
+test("R3 a throw that is not an Error is still silent with what it says: a thrown object's message where it has one, else the thrown value as text; an Error's message as before; on both paths, the secret still scrubbed", async () => {
+  /** @type {[unknown, string][]} the thrown value, and the detail it gives */
+  const thrown = [
+    [{ message: "a plain object's message" }, "a plain object's message"],
+    [new Error("an error's message"), "an error's message"],
+    ["a thrown string", "a thrown string"],
+    [{ code: 7 }, "[object Object]"],
+    [{ message: "" }, "[object Object]"],
+    [{ message: `refused for ${KEY}` }, "refused for [secret]"],
+  ];
+  for (const [value, detail] of thrown) {
+    replies.push({ throwsValue: value });
+    assert.equal(silence(await modelCall(APIKEY, BODY)).detail, detail, "the apikey path");
+    const runner = binding({ fetch: async () => { throw value; } });
+    const expected = detail.replace("[secret]", KEY);
+    assert.equal(silence(await modelCall(SUB, BODY, { runner })).detail, expected, "the signin path: the secret scrubbed is the token, not the key");
+    assert.equal(silence(await converse(conv({ reference: SUB, runner }))).detail, expected, "a conversation alike");
+  }
+  /* The token is scrubbed on the signin path as the key is on the apikey path (R16). */
+  const echo = binding({ fetch: async () => { throw { message: `refused for ${TOKEN}` }; } });
+  assert.equal(silence(await modelCall(SUB, BODY, { runner: echo })).detail, "refused for [secret]");
+});
+
+test("R6 an optional argument handed as undefined reads as absent: maxTurns undefined is the default 12; role, system, tools and checkFinal undefined end on the final tool as without them", async () => {
+  for (let i = 0; i < 20; i += 1) replies.push(json(200, message([{ type: "text", text: "thinking" }])));
+  const n = calls.length;
+  /** @type {ConverseArgs} */
+  const unbounded = { ...conv(), maxTurns: undefined };
+  assert.equal(exhaustedIn(await converse(unbounded)), true);
+  assert.equal(calls.length, n + CONVERSATION_MAX_TURNS);
+  replies.splice(0);
+  replies.push(json(200, message([toolUse("f1", "answer", { v: 2 })])));
+  /** @type {ConverseArgs} */
+  const bare = { ...conv(), role: undefined, system: undefined, tools: undefined, checkFinal: undefined, trace: undefined };
+  const got = await converse(bare);
+  assert.deepEqual(answerIn(got), { v: 2 });
+  /* Control: the request sent no system prompt and no tools, as when they are left out. */
+  const sent = Object.keys(sentBody(-1));
+  assert.deepEqual([sent.includes("system"), sent.includes("tools")], [false, false]);
 });
 
 /* ------------------------------------------------------------------ R4 */

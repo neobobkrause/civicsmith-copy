@@ -8,7 +8,7 @@
  * resident layer sits inside it), and one on the transcript's last message, so a conversation's later turns read
  * its earlier ones from the cache too. Four breakpoints are the API's limit; this uses three. Only uncached input
  * counts toward the input-tokens-per-minute limit (assistant-substrate §4), so the marks also stretch the rate. */
-import { usageOf, silent, refused } from "./outcome.mjs";
+import { usageOf, silent, refused, thrownDetail } from "./outcome.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { CacheMark, Block, Message, Tool, TextBlock, MessagesBody, ModelResult, Outcome } from "./outcome.mjs" */
 /** The API's answer as read here (its own channel, R2): every member it may lack, of any value.
@@ -78,7 +78,7 @@ export async function apikeyTurn(key, serialized) {
       body: serialized,
     });
   } catch (e) {
-    return silent((e instanceof Error && e.message) || e, key);
+    return silent(thrownDetail(e), key);
   }
   /** @type {unknown} */
   let read = null;
