@@ -19,23 +19,24 @@ import { withReading } from "../capture/ops.mjs";
  * @property {{ "content-type": "application/json" }} headers
  * @property {string} body
  */
-/** The Durable Object's stub the op is scoped to, as this module reaches its routes.
+/** The Durable Object's stub the op is scoped to, as this module reaches its routes: its `fetch` answers the store's
+ *  `Response`, which the plane's `doAnswer` reads (a `StoreReply`, as this module's own reader reads it).
  * @typedef {Object} StoreStub
- * @property {(path: string, init?: StorePost) => Promise<StoreReply>} fetch
+ * @property {(path: string, init?: StorePost) => Promise<Response>} fetch
  */
+/** The store's reply as an envelope reader keeps it: its status and its JSON envelope. @typedef {{ status: number, body: object }} StoreKept */
+/** The store's own refusal, and the reply it came in, which is relayed.
+ * @typedef {{answered?: boolean | undefined, refused: true, result?: unknown, reply: StoreKept, correlation?: string | undefined}} StoreRefused */
+/** An answer and its result (the route's own answer, decoded where it is read), or no answer with the store's correlation id when it gave one.
+ * @typedef {{answered?: boolean | undefined, refused?: false | undefined, result?: unknown, reply?: StoreKept | undefined, correlation?: string | undefined}} StoreAnswerOrSilence */
 /** What was read of the store's envelope (control-plane R23, R25): an answer and its result, the store's own refusal
- *  and its reply, or no answer, with the store's correlation id when it gave one.
- * @typedef {Object} StoreRead
- * @property {boolean} [answered]
- * @property {unknown} [result] the route's own answer, decoded where it is read
- * @property {boolean} [refused]
- * @property {{ status: number, body: object }} [reply]
- * @property {string} [correlation]
+ *  and its reply, or no answer, with the store's correlation id when it gave one; a reply is present with every refusal.
+ * @typedef {StoreRefused | StoreAnswerOrSilence} StoreRead
  */
 /** @typedef {(body: object, status: number) => Reply} JsonAnswer the plane's JSON answer */
-/** @typedef {(reply: Promise<StoreReply>) => Promise<StoreRead | null>} DoAnswer the plane's reader of the store's envelope */
-/** @typedef {(read: StoreRead) => Reply} StoreRefusal the plane's relay of the store's own refusal */
-/** @typedef {(op: string, correlation: string | undefined) => Reply} StoreSilent the plane's answer for no answer */
+/** @typedef {(reply: Promise<Response>) => Promise<StoreRead | null>} DoAnswer the plane's reader of the store's envelope, handed the stub's reply */
+/** @typedef {(read: StoreRefused) => Reply} StoreRefusal the plane's relay of the store's own refusal, handed only a refusal with its reply */
+/** @typedef {(op: string, correlation?: string | undefined) => Reply} StoreSilent the plane's answer for no answer, handed the correlation id when the store gave one */
 /** The control plane's envelope helpers and stamps for `op=pdfstructure` and `op=pagetranscribe`.
  * @typedef {Object} ExtractionStamps
  * @property {JsonAnswer} json
@@ -53,11 +54,11 @@ import { withReading } from "../capture/ops.mjs";
  * @property {unknown} [trace] forwarded only when a non-empty string
  * @property {unknown} [memberRef] forwarded only when a non-empty string
  */
-/** The control plane's helpers for the acquire op's reading.
+/** The control plane's helpers for the acquire op's reading: each answers a `Response`, which capture relays as its own op's Response.
  * @typedef {Object} AcquireReadingStamps
- * @property {JsonAnswer} [json] absent is this module's own JSON answer
- * @property {StoreSilent} storeSilent
- * @property {StoreRefusal | null} [storeRefusal]
+ * @property {(body: object, status: number) => Response} [json] absent is this module's own JSON answer
+ * @property {(op: string, correlation?: string | undefined) => Response} storeSilent
+ * @property {((read: StoreRefused) => Response) | null} [storeRefusal]
  * @property {DoAnswer | null} [doAnswer]
  * @property {string | null} [storeName] absent is `bio`
  */
@@ -134,7 +135,7 @@ async function ask(store, path, init, doAnswer, probe = null) {
 /* R64: the answer composed for a caller that hands no `json` (as legacy-index's call of `acquireReadingOp` did, before
    it retired; the plane's door hands its own): the store's envelope as the plane's `json` spells it, without the plane's catalogue
    decoration, which only the plane holds. */
-/** @param {object} o @param {number} [status] @returns {Reply} */
+/** @param {object} o @param {number} [status] @returns {Response} */
 const jsonAnswer = (o, status = 200) => new Response(JSON.stringify(o, null, 1), {
   status, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
 
@@ -142,9 +143,11 @@ const jsonAnswer = (o, status = 200) => new Response(JSON.stringify(o, null, 1),
    sentence, through the caller's `storeRefusal` when it hands one, else as the same answer composed here
    (`json(reply.body, reply.status)`, which is what `storeRefusal` answers); a reply that is no answer, or an answer
    with no result, is `storeSilent(op)` with the correlation id when the store gave one. Null for an answer. */
-/** @param {StoreRead | null} r @param {string} op
- *  @param {{ json: JsonAnswer, storeSilent: StoreSilent, storeRefusal?: StoreRefusal | null | undefined }} plane
- *  @returns {Reply | null} */
+/** @template {object} R the reply the plane's helpers make
+ *  @param {StoreRead | null} r @param {string} op
+ *  @param {{ json: (body: object, status: number) => R, storeSilent: (op: string, correlation?: string | undefined) => R,
+ *            storeRefusal?: ((read: StoreRefused) => R) | null | undefined }} plane
+ *  @returns {R | null} */
 function unanswered(r, op, { json, storeSilent, storeRefusal }) {
   if (r && r.refused && r.reply)
     return typeof storeRefusal === "function" ? storeRefusal(r) : json(r.reply.body, r.reply.status);
@@ -233,7 +236,7 @@ export async function extractionOp(op, url, env, getStore, stamps) {
  *  so the deploy names the cause.
  *  @template {AcquireAnswer} A
  *  @param {A} answer @param {StoreStub} store @param {AcquireReadingStamps} stamps
- *  @returns {Promise<{ response: Reply | null } | { body: A & { reading_pending: true, diag: DeferralDiag } } | { body: A }>} */
+ *  @returns {Promise<{ response: Response | null } | { body: A & { reading_pending: true, diag: DeferralDiag } } | { body: A }>} */
 export async function acquireReadingOp(answer, store, { json = jsonAnswer, storeSilent, storeRefusal, doAnswer, storeName }) {
   /** @type {Probe} */
   const probe = {};

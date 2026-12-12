@@ -26,6 +26,11 @@ import { checkChain, calibrationsOf, isTranscribed, terminalStep, derivationCap,
 import { sha256HexSync } from "../record-grammar/sha256.mjs";
 import { contentMintState } from "../record-grammar/labels.mjs";
 import { EXTRACTION_SCHEMA } from "./schema.mjs";
+/* the rows of this module's tables another module reads (retrieval-browse), each with its reader */
+export { readingsRowOf, readingRefRowOf, captureTextRowOf } from "./schema.mjs";
+/** @typedef {import("./schema.mjs").ReadingsRow} ReadingsRow */
+/** @typedef {import("./schema.mjs").ReadingRefRow} ReadingRefRow */
+/** @typedef {import("./schema.mjs").CaptureTextRow} CaptureTextRow */
 import { REEXTRACT_CHECKS, reextractRow, EXTRACTION_CHECKS, noSha, NO_SHA_DETAIL, TRANSCRIBE_WORDS, fillWords,
          pagesSaid, AGENT_WORKER_REASONS } from "./checks.mjs";
 import { evidenceAbsent } from "../capture/ops.mjs";
@@ -564,7 +569,7 @@ const PART_KEPT_IN = Object.freeze(["readings", "reading_history", "reading_refs
  * @property {string} key
  * @property {(reading: {text_source?: ChainStep[] | unknown} | null | undefined) => boolean} marked
  * @property {(step: ChainStep | null | undefined) => boolean} isLayer
- * @property {(parts: {documentXml?: unknown}) => M | null} renumber
+ * @property {(parts: {documentXml?: unknown, [member: string]: unknown}) => M | null} renumber the entry's parts, read member by member
  * @property {(map: M) => boolean} moves
  * @property {(text: T) => boolean} readable
  * @property {(reading: MigratedReading, map: M) => true | string} oldWalk
@@ -610,15 +615,20 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** A registration taken (R24, R62, R72). @typedef {{ok: true, module: string}} Registered */
 /** The storage's SQL, as this module runs it: `exec` runs one statement with its bindings and answers the rows it read. @typedef {SqlHandle} ExtractionSql */
-/** The object's storage (or a test's stand-in), whose SQL holds this module's tables. @typedef {{sql: ExtractionSql}} ExtractionStorage */
-/** A Durable Object's state (or a test's `{storage}` stand-in), or the storage itself.
- *  @typedef {{storage: ExtractionStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void} | (ExtractionStorage & {storage?: undefined, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void})} ExtractionContext */
-/** The object's state, whose `waitUntil` carries a background run (R66, R68). @typedef {{waitUntil?: (run: Promise<unknown>) => void}} ObjectHost */
+/** The object's storage (or a test's stand-in), whose SQL holds this module's tables; read, never written. @typedef {{readonly sql: ExtractionSql}} ExtractionStorage */
+/** A Durable Object's state (or a test's `{storage}` stand-in), or the storage itself; each member read, never written.
+ *  @typedef {{readonly storage: ExtractionStorage, readonly blockConcurrencyWhile?: unknown, readonly waitUntil?: (run: Promise<unknown>) => void}
+ *            | (ExtractionStorage & {readonly storage?: undefined, readonly blockConcurrencyWhile?: unknown, readonly waitUntil?: (run: Promise<unknown>) => void})} ExtractionContext */
+/** The object's state, whose `waitUntil` carries a background run (R66, R68); read, never written. @typedef {{readonly waitUntil?: (run: Promise<unknown>) => void}} ObjectHost */
 /** The object's bindings this module reads (`VERSION`, the workers it hands the reader). @typedef {{VERSION?: string, [binding: string]: unknown}} ExtractionEnv */
 /** A reading's JSON and the digest of that text (R95). @typedef {{json: string, digest: string}} Serial */
 /** A job a write owes, handed to the registrar (R102). @typedef {{kind: string, sha: string, cursor?: number | null | undefined, pages_left?: number, [member: string]: unknown}} OweEntry */
 /** The registrar a write owes work through: answers `{ok, ...}`, or a promise of it. @typedef {(entry: OweEntry) => unknown} Registrar */
 /** reading-pipeline's `read`, or a test's stand-in of its contract (R-SEAM). @typedef {typeof readDocument} DocumentReader */
+/** reading-pipeline's `read` answer as this module's `read` answers it: with what it owed, when it owed work through the registrar (R102).
+ *  @typedef {ReadAnswer & {owed?: Fields}} ReadAnswerOwed */
+/** @import { ReadAnswer } from "../reading-pipeline/index.mjs" */
+/** @import { HeldPart } from "../acquisition/index.mjs" */
 /**
  * The one transcriber the composition root registers (R72): whether it is deployed, whether a project keeps the AI away,
  * and the transcription it makes for a member.
@@ -653,7 +663,7 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
  * @property {unknown} [stampUnit]
  */
 /** @import { Hid } from "../record-core/index.mjs" */
-/** @import { NoShaRefusal } from "./checks.mjs" */
+/** `noSha`'s refusal (R63), stated in `checks.mjs` and exported here beside `noSha`. @typedef {import("./checks.mjs").NoShaRefusal} NoShaRefusal */
 /** @import { PdfRefusal, PdfTooLarge } from "../pdfstructure.mjs" */
 /** @import { Detection } from "../formats.mjs" */
 /** format-registry's detection over bytes in hand, which it answers at once (a Promise only for a range source, never handed here); a Promise
@@ -664,7 +674,7 @@ const inHand = (d) => (d instanceof Promise ? null : d);
  *  the escalation reached, the membership beside its links and the served text's provenance; the entry's other members as it answered them.
  *  @typedef {{ok: true, text: unknown, notes: string[], tier?: number, provenance?: unknown, links?: (MembershipLink | null)[] | null, [member: string]: unknown}} ServedStructure */
 /** @import { MembershipLink } from "./filemembership.mjs" */
-/** @import { EvidenceStore, EvidenceObject } from "../record-core/index.mjs" */
+/** @import { EvidenceStore, EvidenceObject, EvidenceRange } from "../record-core/index.mjs" */
 /** What a held read answers when it reads nothing (R80): `{ok, read: false, why, ...}`. @typedef {(why: string, more?: Fields) => Fields} Left */
 /**
  * What the index is told beside the units (R22, R90, R111).
@@ -684,35 +694,28 @@ const inHand = (d) => (d instanceof Promise ? null : d);
  */
 /**
  * What `readHeld` is asked (R80, R82, R102).
- * @typedef {Object} ReadHeldCall
- * @property {unknown} [sha]
- * @property {string} [storeName]
- * @property {ExtractionEnv | null} [env]
- * @property {unknown} [viewer]
- * @property {string | null} [kind]
- * @property {boolean} [defer]
- * @property {Registrar | null} [registerJob]
- * @property {(() => unknown) | null} [armJobs]
- * @property {number[] | null} [killedPages]
- * @property {unknown} [killedCursor]
- * @property {unknown} [detail]
- * @property {unknown[] | null} [halfBudgetPages]
- * @property {unknown} [stampUnit]
+ * Every member is read and never written; an absent member and one handed as `undefined` are read alike (each takes its default).
+ * `stampUnit` is handed to the reader only when it is a function.
+ * @typedef {{readonly sha?: unknown, readonly storeName?: string | undefined, readonly env?: ExtractionEnv | null | undefined, readonly viewer?: unknown,
+ *            readonly kind?: string | null | undefined, readonly defer?: boolean | undefined, readonly registerJob?: Registrar | null | undefined,
+ *            readonly armJobs?: (() => unknown) | null | undefined, readonly killedPages?: number[] | null | undefined,
+ *            readonly killedCursor?: unknown, readonly detail?: unknown, readonly halfBudgetPages?: unknown[] | null | undefined,
+ *            readonly stampUnit?: unknown}} ReadHeldCall
  */
 /**
  * The next piece of a text read in pieces (R90), as `readHeld` hands it on.
  * @typedef {{digest: string, document: CaptureDocument, bundleId: string, storeName: string, env: ExtractionEnv, left: Left, call?: RegistrarCall | null,
- *            ledger?: boolean, killedPages?: number[] | null, killedCursor?: unknown, halved?: boolean, stamp?: unknown}} ContinueCall
+ *            ledger?: boolean, killedPages?: number[] | null, killedCursor?: unknown, halved?: boolean, stamp?: Function | null}} ContinueCall
  */
 /**
  * An OCR entry's pass (R82, F9), as `readHeld` hands it on.
  * @typedef {{digest: string, heldReading: ReadingFields | null, bundleId: string, storeName: string, env: ExtractionEnv, left: Left,
- *            call?: RegistrarCall | null, killedPages?: number[] | null, detail?: unknown, halved?: boolean, stamp?: unknown}} ContinueOcrCall
+ *            call?: RegistrarCall | null, killedPages?: number[] | null, detail?: unknown, halved?: boolean, stamp?: Function | null}} ContinueOcrCall
  */
 /**
  * One OCR pass over a stored reading's unread pages (R82, R101).
  * @typedef {{digest: string, basis: ReextractBasis, env: ExtractionEnv, storeName: string, author: unknown, via: string, killedPages?: number[] | null,
- *            call?: RegistrarCall | null, halved?: boolean, stamp?: unknown}} OcrPassCall
+ *            call?: RegistrarCall | null, halved?: boolean, stamp?: Function | null}} OcrPassCall
  */
 /**
  * A re-read composed from a stored reading and the pages read again (R82, R71).
@@ -777,6 +780,10 @@ const inHand = (d) => (d instanceof Promise ? null : d);
 /** R105 (b)'s batch. @typedef {{migration: string, done: boolean, examined: number, registered: number, existed: number, refused: unknown, shapes: ShapeCounts}} ShapesRun */
 /** R105 (a), (c)'s batch. @typedef {{migration: string, done: boolean, examined: number, ocr: number, ods: number, existed: number, refused: unknown}} OwedWorkRun */
 /** R89's batch, with R105's steps that follow it. @typedef {{ok: boolean, migration: string, done: boolean, examined: number, owed: string[], r105?: OwedWorkRun, r105b?: ShapesRun}} RepairRun */
+/** One migration's entry in `migrationCounts` (R110): the readings examined and migrated, whether it is done, when it last ran, whether it will retry,
+ *  and the counts of the shapes it found (numbers as its row holds them, its own channel; R105 (b)'s six named shapes at zero where it has none).
+ *  @typedef {{migration: string, examined: number, migrated: number, done: boolean, at: string | null, retry: boolean, counts: {[shape: string]: unknown}}} MigrationCount */
+/** `migrationCounts`' answer (R110). @typedef {{ok: true, migrations: MigrationCount[]}} MigrationCounts */
 /** R92's batch. @typedef {{ok: boolean, migration: string, done: boolean, examined: number, owed: string[], superseded: string[]}} PartRun */
 /** An op's answer as the plane sends it (`{status, body}`). @typedef {{status: number, body: {[member: string]: unknown}}} OpAnswer */
 /** What a request may read of a capture (R103): absent, over the request's bound (its size), or its bytes. @typedef {{absent?: true, over?: true, size?: number, bytes?: Uint8Array}} RequestBytes */
@@ -804,7 +811,9 @@ const inHand = (d) => (d instanceof Promise ? null : d);
  * @property {() => Promise<void>} arm
  */
 /** A registered listener (R24, R62), run in `MODULE_ORDER`. @typedef {{module: string, fn: (facts: Fields) => unknown, rank: number, seq: number}} Listener */
-/** reading-pipeline's read hooks for this storage (R69): `afterRead` runs once a reading's write commits. @typedef {{afterRead: (facts: Fields) => unknown}} ReadHooks */
+/** reading-pipeline's read hooks for this storage (R69): `afterRead` runs once a reading's write commits (its answer read member by member, `ran` and
+ *  `failed` each kept only where it is a list); `wants`, where the registry has it, says whether any hook runs for a class.
+ *  @typedef {{afterRead: (facts: Fields) => unknown, wants?: (captureClass: string | null) => unknown}} ReadHooks */
 /** An answer that may be a refusal, as this module reads it. @typedef {{ok?: unknown, reason?: unknown} | null | undefined} Answer */
 /**
  * What this module asks of calibration's services (its R10–R12).
@@ -826,7 +835,7 @@ const inHand = (d) => (d instanceof Promise ? null : d);
  * What this module asks of provenance's services (R65).
  * @typedef {Object} ProvenanceSeam
  * @property {(digest: string) => {bundleId?: string | null, bytes?: number | null, [member: string]: unknown} | null | undefined} [homeOf]
- * @property {(digest: string) => DocumentPart[] | null | undefined} [partsOf]
+ * @property {(digest: string) => readonly HeldPart[] | null} [partsOf] the register's parts of a whole (provenance's R78), handed on to `acquisition.readRange` as they are
  * @property {(module: string, spec: {project: (t: TestimonyFacts) => {indexed: number}}) => Answer} [onTestimony]
  */
 /** The testimony path's fields the index reads (R61, R65). @typedef {{bundleId: string, captureSha: string, words: unknown, author: unknown}} TestimonyFacts */
@@ -962,7 +971,7 @@ const instances = new WeakMap();
  * @property {unknown} [failure]
  * @property {(ReadingEntity | null | undefined)[] | undefined} [entities]
  * @property {unknown} [basis]
- * @property {{pages?: number, cursor?: number | null | undefined} | null} [ocr_left]
+ * @property {{pages?: number, cursor?: unknown} | null} [ocr_left] reading-pipeline's states its cursor `unknown`; this module's own writes a page number or null
  * @property {unknown} [tier3_candidate]
  * @property {number | null} [page_count]
  * @property {({page?: number, reason?: unknown} | null)[]} [ocr_refused]
@@ -993,6 +1002,7 @@ const instances = new WeakMap();
  * @property {unknown} [migrated]
  * @property {unknown} [words_read]
  * @property {unknown} [pictures_unread]
+ * @property {unknown} [date] the date a reading states of its document, read by its readers (`readingOf`) as a string where it is one
  */
 /** R30's answer: the stored reading decoded, its chain, page count, container extent, page boxes, text container and capture format.
  *  @typedef {{reading: ReadingFields | null, chain: unknown[] | null, pageCount: number | null, containerExtent?: unknown, pageBoxes?: unknown,
@@ -1090,7 +1100,7 @@ const PLANE_AUTHOR = "plane:pending-work";
 
 /* A Durable Object's own state (the composition root's `ctx`), as against a test's `{storage}` stand-in: what the
    object composes, `provenance` (R65) and the N26 and N439 migrations' background run (R66, R68), is reached only on one. */
-/** @type {(ctx: ExtractionContext) => ctx is {storage: ExtractionStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void}} */
+/** @type {(ctx: ExtractionContext) => ctx is {readonly storage: ExtractionStorage, readonly blockConcurrencyWhile?: unknown, readonly waitUntil?: (run: Promise<unknown>) => void}} */
 const isObjectState = (ctx) => !!ctx && typeof ctx.blockConcurrencyWhile === "function";
 
 /** K61: the one Extraction for this object's storage. `opts` is read on the first call only: `env` (the object's
@@ -1351,10 +1361,11 @@ export class Extraction {
    *  instance's jurisdiction view (R18), and records the digest of the reading it composed (R21).
    *  @param {CaptureDocument} document
    *  @param {ReadCall} [opts]
-   *  @returns {ReturnType<DocumentReader>} */
+   *  @returns {Promise<ReadAnswerOwed>} */
   async read(document, { storeName = "bio", env = null, budget = undefined, pieces = undefined, ocrInvocations = 0, registrar = null, killedPages = null,
                          skipKilled = false, stampUnit = null } = {}) {
     const e = env || this.env || {};
+    /** @type {ReadAnswerOwed} */
     const out = await this.#reader(document, {
       /* (fix round 9, K4904 (1); plan 2c item 8) the window at this cursor killed its reader three times: the reader steps past it, stated */
       ...(skipKilled === true ? { skipKilled: true } : {}),
@@ -1398,7 +1409,7 @@ export class Extraction {
     const left = reading && typeof reading === "object" ? reading.ocr_left : null;
     if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha)) return null;
     if (reading && left && typeof left.pages === "number" && Number.isInteger(left.pages) && left.pages > 0)
-      return { kind: "ocr", sha, cursor: Number.isInteger(left.cursor) ? left.cursor ?? null : null, pages_left: this.#documentUnread(sha, reading, piece, left.pages) };
+      return { kind: "ocr", sha, cursor: typeof left.cursor === "number" && Number.isInteger(left.cursor) ? left.cursor : null, pages_left: this.#documentUnread(sha, reading, piece, left.pages) };
     /* (fix round 9, R100, R102) a reading still wanting OCR (`tier3_candidate`) that states no `ocr_left` (a member that answered some of the pages asked and
        named no rest) owes the pages its units leave without a glyph, less those refused: never left unowed while completeness counts them owed */
     const n = reading && reading.tier3_candidate === true && typeof reading.page_count === "number" && Number.isInteger(reading.page_count) && reading.page_count > 0 ? reading.page_count : 0;
@@ -1602,6 +1613,9 @@ export class Extraction {
     const out = await this.read(reader, { storeName, env, budget: CAPTURE_TEXT_CAPTURE_BOUND, pieces: { cursor: null },
                                           ocrInvocations: ledger ? (halved === true ? HALF_OCR_INVOCATIONS : null) : 0, registrar: false, killedPages, stampUnit: stamp });
     if (out.refused) return left(out.refused.code);
+    /* reading-pipeline's `read` answers a reading wherever it refuses nothing (its R24, R39) */
+    const composed = out.reading;
+    if (!composed) throw new TypeError("reading-pipeline answered neither a reading nor a refusal");
     if (repair && held && notReadAsText(out.reading)) { this.#markRepairTried(homeId, digest, "still"); return left("READING_HELD"); }
     const prof = reader.profile && typeof reader.profile === "object" ? reader.profile : null;
     /* (fix round 9, G126a; R102) the OCR pages the read left are owed in the same transaction as the reading (the registrar's row commits or rolls back
@@ -1613,7 +1627,7 @@ export class Extraction {
       const now = this.#one(`SELECT reading FROM readings WHERE capture_sha=?`, digest);
       if (now && (!held || now.reading !== held.reading)) return null;
       if (!now && held) return null;
-      const w = this.writeReading({ bundleId: homeId, captureSha: digest, reading: out.reading,
+      const w = this.writeReading({ bundleId: homeId, captureSha: digest, reading: composed,
         textUnits: Array.isArray(out.text_units) ? out.text_units : null,
         textUnitsOverBound: out.text_units_over_bound, textUnitsSkipped: out.text_units_skipped,
         profileFormat: prof && prof.format && typeof prof.format.format === "string" ? prof.format.format : null,
@@ -1628,19 +1642,19 @@ export class Extraction {
     /* (fix round 6, G41; R97) a reading too large to keep whole was stored as its small statement: final, owing nothing, and no piece follows */
     if (wrote.stated) return { ok: true, read: true, bundle_id: homeId, found: false, stated: true };
     /* (fix round 9, G172; R82) a reading that ended final (the member refused its page from the header) owes nothing, an OCR member bound or not */
-    const owed = failedTransiently(out.reading) || !!entry || (out.reading.tier3_candidate === true && !!e.OCR_WORKER && out.reading.failure !== "final");
+    const owed = failedTransiently(composed) || !!entry || (composed.tier3_candidate === true && !!e.OCR_WORKER && composed.failure !== "final");
     const ow = oweAnswer ? { registration: oweAnswer } : {};
     /* (fix round 6, G13; R90) the first piece of a text that has more: the ledger goes on at once (plane R77: `more`) */
-    if (out.more === true) return { ok: true, read: true, bundle_id: homeId, found: out.reading.found === true, more: true,
-      detail: { read_through: out.read_through ?? null, total: out.total ?? null }, ...(entry ? { owed: true } : {}), ...ow, ...killedOf(out.reading) };
-    return { ok: true, read: true, bundle_id: homeId, found: out.reading.found === true, ...(owed ? { owed: true } : {}), ...ow, ...killedOf(out.reading) };
+    if (out.more === true) return { ok: true, read: true, bundle_id: homeId, found: composed.found === true, more: true,
+      detail: { read_through: out.read_through ?? null, total: out.total ?? null }, ...(entry ? { owed: true } : {}), ...ow, ...killedOf(composed) };
+    return { ok: true, read: true, bundle_id: homeId, found: composed.found === true, ...(owed ? { owed: true } : {}), ...ow, ...killedOf(composed) };
   }
 
   /** (fix round 9, G128c; reading-pipeline R57) A later piece's completion of the stored reading of a PDF read in ranges, by SQL (the stored reading is never
    *  parsed whole): `text_glyphs` gains the glyphs of the piece's units; `container_extent.images` gains the placements the piece's answer carries
    *  (`reading.container_extent.images`), `images_why` cleared once one is added; at the last piece `words_total`, when the reading states none, is the
    *  words the pieces read (the index state's `words_read`). A reading that is not a PDF's, or not an object, is left as it is. */
-  /** @param {string} digest @param {TextUnit[] | null} units @param {{container_extent?: {images?: unknown[]} | null} | null} pieceReading @param {boolean} last @returns {void} */
+  /** @param {string} digest @param {TextUnit[] | null} units @param {{container_extent?: {images?: unknown[] | null} | null} | null} pieceReading @param {boolean} last @returns {void} */
   #completeStored(digest, units, pieceReading, last) {
     const f = this.#one(`SELECT json_extract(reading, '$.text_container') AS tc, json_type(reading, '$.text_glyphs') AS gt, json_type(reading, '$.words_total') AS wt
                            FROM readings WHERE capture_sha=? AND json_valid(reading) AND json_type(reading)='object'`, digest);
@@ -1833,11 +1847,13 @@ export class Extraction {
   }
 
   /** The tier the stored reading's text layer was read at (its chain's first `layer` step), 1 when it names none. */
-  /** @param {ReadingFields} stored @returns {unknown} */
+  /** @param {ReadingFields} stored @returns {number} */
   static #layerTier(stored) {
     const chain = stored && isStepList(stored.text_source) ? stored.text_source : [];
     const l = chain.find((x) => x && x.step === "layer" && Number.isInteger(x.tier));
-    return l ? l.tier : 1;
+    /* the step found holds an integer tier */
+    const tier = l ? l.tier : 1;
+    return typeof tier === "number" ? tier : 1;
   }
 
   /** (fix round 9, G126e, G132k, R106) One OCR pass over a stored reading (the ledger's), composed and written by R34's rule: tier 3 over
@@ -1970,13 +1986,13 @@ export class Extraction {
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     if (!ev || typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) return ev;
     const parts = () => (this.#provenance && typeof this.#provenance.partsOf === "function" ? this.#provenance.partsOf(digest) : null);
-    /** @param {DocumentPart[] | null | undefined} ps @returns {number | null} */
+    /** @param {readonly DocumentPart[] | null | undefined} ps @returns {number | null} */
     const total = (ps) => (Array.isArray(ps) && ps.length ? ps.reduce((n, p) => n + (p && typeof p.bytes === "number" && Number.isFinite(p.bytes) ? p.bytes : 0), 0) : null);
     const store = this.#rangeStore();
     /** @param {Uint8Array} bytes @param {number} size */
     const object = (bytes, size) => ({ size, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
     /* the store as the wrapper calls it: each call passes on whatever further arguments it was given, which a store taking fewer ignores */
-    /** @type {{head: (key: unknown, ...a: unknown[]) => Promise<unknown>, get: (key: unknown, opts?: {range?: unknown} | null, ...a: unknown[]) => Promise<EvidenceObject | null>}} */
+    /** @type {{head: (key: unknown, ...a: unknown[]) => Promise<unknown>, get: (key: unknown, opts?: {readonly range?: EvidenceRange} | null, ...a: unknown[]) => Promise<EvidenceObject | null>}} */
     const evCalled = ev;
     const own = {
       /** @param {unknown} key @param {...unknown} a */
@@ -1986,7 +2002,7 @@ export class Extraction {
         const size = total(parts());
         return size === null ? h : { key, size };
       },
-      /** @param {unknown} key @param {{range?: unknown} | null} [opts] @param {...unknown} a */
+      /** @param {unknown} key @param {{readonly range?: EvidenceRange} | null} [opts] @param {...unknown} a */
       get: async (key, opts, ...a) => {
         const o = await evCalled.get(key, opts, ...a);
         if (o || key !== digest) return o;
@@ -2375,7 +2391,9 @@ export class Extraction {
              the transaction, nor at all when no hook wants it. Never the string itself, which a hook would read as no reading. */
           const wanted = typeof hooks.wants === "function" ? hooks.wants(captureClass) === true : captureClass !== null;
           const a = await hooks.afterRead({ captureSha, captureClass, reading: wanted ? JSON.parse(json) : null, committed: true });
-          return { ran: Array.isArray(a && a.ran) ? a.ran : [], failed: Array.isArray(a && a.failed) ? a.failed : [] };
+          const got = a && (typeof a === "object" || typeof a === "function") ? a : null;
+          const ran = got && "ran" in got ? got.ran : undefined, failed = got && "failed" in got ? got.failed : undefined;
+          return { ran: Array.isArray(ran) ? ran : [], failed: Array.isArray(failed) ? failed : [] };
         } catch (e) {
           return { ran: [], failed: [{ module: "reading-pipeline", error: String(messageOf(e) ? messageOf(e) : e) }] };
         }
@@ -2978,9 +2996,12 @@ export class Extraction {
     }
     const ats = got.cells.map(cellAddress);
     const asked = { from: r0 ?? 1, to: r1 };
-    return cut(got.cells, { sheet, from_row: got.rows && Number.isInteger(got.rows.from) ? got.rows.from : asked.from,
-                            to_row: got.rows && Number.isInteger(got.rows.to) ? got.rows.to : (asked.to ?? (ats.filter(Boolean).pop() || {}).row ?? asked.from) },
-      ats, CELLS_RANGE_MAX, Number.isInteger(got.next_row) ? got.next_row : null);
+    /* the entry's `rows` (`CellsAnswer` states it `unknown`), read member by member: a member that is no whole number is none */
+    const rows = got.rows && (typeof got.rows === "object" || typeof got.rows === "function") ? got.rows : null;
+    const rowFrom = rows && "from" in rows ? rows.from : undefined, rowTo = rows && "to" in rows ? rows.to : undefined, entryNext = got.next_row;
+    return cut(got.cells, { sheet, from_row: typeof rowFrom === "number" && Number.isInteger(rowFrom) ? rowFrom : asked.from,
+                            to_row: typeof rowTo === "number" && Number.isInteger(rowTo) ? rowTo : (asked.to ?? (ats.filter(Boolean).pop() || {}).row ?? asked.from) },
+      ats, CELLS_RANGE_MAX, typeof entryNext === "number" && Number.isInteger(entryNext) ? entryNext : null);
   }
 
   /** (fix round 6, G38; R94) the stored reading of a capture without its bulky keys: a top-level key whose JSON is over READING_KEY_BYTES is
@@ -3226,7 +3247,8 @@ export class Extraction {
    *  `{migration, examined, migrated, done, at, retry, counts}`: the readings examined and migrated, whether it is done, when it last ran (null for one that
    *  has not), whether it will retry (not done, or candidates waiting for their bytes: R82), and the counts of the shapes it found (R105 (b)'s
    *  `first_range`, `cut_units`, `pages_unread`, `stated_bare`, with `registered` and `existed`; R105 (a), (c)'s `ocr`, `ods` and `existed`; R92's
-   *  `superseded`). It writes nothing and creates no row: a migration that has not run states zeros. Never throws. */
+   *  `superseded`). It writes nothing and creates no row: a migration that has not run states zeros. Never throws.
+   *  @returns {MigrationCounts} */
   migrationCounts() {
     const names = [N26_MIGRATION, N439_MIGRATION, REPAIR_MIGRATION, PART_MIGRATION, OWED_MIGRATION, SHAPE_MIGRATION];
     const shapes = { first_range: 0, cut_units: 0, pages_unread: 0, stated_bare: 0, registered: 0, existed: 0 };
@@ -3626,7 +3648,9 @@ export class Extraction {
       try { const h = await ev.head(sha); size = h && typeof h === "object" && "size" in h && typeof h.size === "number" && Number.isFinite(h.size) && h.size > 0 ? h.size : null; } catch { size = null; }
       doc = { capture: { sha256: sha, ...(size === null ? {} : { bytes: size }) } };
     }
-    const got = await bytesOf(this.#evidenceOf(sha), doc).catch(() => ({ bytes: null }));
+    /* no store reads no bytes, as `bytesOf` refused one (its throw caught here) */
+    const store = this.#evidenceOf(sha);
+    const got = store ? await bytesOf(store, doc).catch(() => ({ bytes: null })) : { bytes: null };
     if (!got.bytes) return { waiting: "the capture's bytes are not held in the evidence store" };
     const entry = getFormat(m.format);
     if (!entry || typeof entry.parts !== "function" || typeof entry.text !== "function")
@@ -4116,10 +4140,11 @@ export class Extraction {
 
 /* (fix round 9, G128c; reading-pipeline R57) The first piece of a PDF read in ranges, completed so far as it can be: `text_glyphs` (null in a ranged reading)
    the glyphs of the units it carries, and, when it is also the last piece, `words_total` the words it read. Every other reading is left as it is. */
-/** @param {{reading: ReadingFields & {words_read?: unknown}, piece?: unknown, more?: unknown, text_units?: TextUnit[] | null}} out @returns {void} */
+/** @param {{reading?: ReadingFields & {words_read?: unknown}, piece?: unknown, more?: unknown, text_units?: TextUnit[] | null}} out @returns {void} */
 function completeFirstPiece(out) {
   const r = out.reading;
-  if (r.text_container !== "pdf" || !out.piece || typeof out.more !== "boolean") return;
+  /* the caller hands only an answer that carries a reading */
+  if (!r || r.text_container !== "pdf" || !out.piece || typeof out.more !== "boolean") return;
   const units = Array.isArray(out.text_units) ? out.text_units : [];
   if (r.text_glyphs == null && units.length) r.text_glyphs = units.reduce((n, u) => n + (u && typeof u.text === "string" ? glyphCount(u.text) : 0), 0);
   if (out.more === false && r.words_total == null && Number.isInteger(r.words_read)) r.words_total = r.words_read;
@@ -4327,7 +4352,7 @@ const isTranscriber = (t) => !!t && typeof t === "object" && typeof t.deployable
  *            readinghistoryclear: () => {ok: true, cleared: string, remaining: number},
  *            reindexnames: () => {ok: true, indexed: number, examined: number, limit: number, remaining: number},
  *            calibrationdrift: () => DriftAnswer,
- *            extractread: () => Promise<ReturnType<DocumentReader>>,
+ *            extractread: () => Promise<ReadAnswerOwed>,
  *            pdfstructure: () => Promise<OpAnswer>,
  *            readheld: () => NoShaRefusal | Promise<Fields>,
  *            pagetranscribe: () => Promise<OpAnswer>}} ExtractionOps

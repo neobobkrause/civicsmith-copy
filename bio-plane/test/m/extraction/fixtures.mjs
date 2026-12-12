@@ -109,8 +109,13 @@ const together = (answers) => {
   for (const a of answers) Object.assign(out, a);
   return out;
 };
+/** The fixture's captures' digests: the scan, the short text, the big text read in pieces, and one nothing holds.
+ *  @typedef {{scan: string, text: string, big: string, unknown: string}} ProgressShas */
+/** What `progressOf()` answers: `shas` the captures' digests, `progressOf(list)` the real answer for the digests listed (each asked of the instance
+ *  that holds it), `answer` the real answer for all four.
+ *  @typedef {{shas: ProgressShas, progressOf: (list: string[]) => Progress, answer: Progress}} ProgressFixture */
 /**
- * @returns {Promise<{shas: {scan: string, text: string, big: string, unknown: string}, progressOf: (list: string[]) => Progress, answer: Progress}>}
+ * @returns {Promise<ProgressFixture>}
  */
 export async function progressOf() {
   const { generate } = await import("../../pdfgen.mjs");
