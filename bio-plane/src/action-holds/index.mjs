@@ -523,9 +523,10 @@ const objectOf = (v) => {
   if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
   return x && typeof x === "object" && !Array.isArray(x) ? /** @type {GivenObject} a caller's own value, each member read as given */ (x) : null;
 };
-/* The host handed on to docket and ratification, left unstated: both take bias's storage, whose rows leave out the
+/* The host handed on to docket, ratification and actions, left unstated: they take bias's (docket, ratification) and
+   duties' (actions) storage, whose rows leave out the
    `Uint8Array` node:sqlite hands back (and workerd's `ArrayBuffer`) that this module's rows state, so the host this module
-   is reached on cannot be stated as theirs until bias states its own code (ARCH: a converted user follows what its
+   is reached on cannot be stated as theirs until bias and duties state their own code (ARCH: a converted user follows what its
    providers now state; a conversion leaves unstated what a provider cannot yet take). No change at run time. */
 /** @param v */
 const unstatedHost = (v) => v;
@@ -577,7 +578,7 @@ export class ActionHolds {
   /** @returns {*} */
   get actions() {
     if (this.#actions === undefined || this.#actions === null) {
-      try { this.#actions = actionsOf(this.#hostOf()); } catch { this.#actions = false; }
+      try { this.#actions = actionsOf(unstatedHost(this.#hostOf())); } catch { this.#actions = false; }
     }
     return this.#actions || null;
   }

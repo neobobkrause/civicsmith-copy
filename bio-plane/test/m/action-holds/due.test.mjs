@@ -5,7 +5,8 @@
    stand-in answering in R27's shapes where a test needs marks (a docket mark needs a published case). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, received } from "./fixture.mjs";
+import { world, V, received, accepted, refused } from "./fixture.mjs";
+/** @import { HoldsDueAnswer } from "../../../src/action-holds/index.mjs" */
 import * as holds from "../../../src/action-holds/index.mjs";
 import { docketEntryRead } from "../docket/fixtures.mjs";
 
@@ -13,6 +14,8 @@ const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
 const M = V("alice"), BOB = V("bob");
 /* the docket's own refusal of an absent or unseen entry, as its real code answers it */
 const NO_ENTRY = docketEntryRead().absent;
+/** `holdsDue`'s answer, which the test reads as a page. @param {HoldsDueAnswer} r */
+const page = (r) => { accepted(r); return r; };
 
 /* `docket` R27's two reads over a list of marks `{mark, entry, case, project, kind, note, at}`, as the plane reads them
    (`docketPressureMarks`) and as a viewer who must see the entry's project at FULL does (`docketPressureOf`). */
@@ -43,10 +46,12 @@ test("R3 holdsDue lists an action's legal mark until a hold is stated at its ent
   const P = w.project("alice");
   w.action(A, [`project: ${P}`, ...received(3)]);
   w.action(B, received(2));
-  for (const [id, ord, kind] of [[A, 0, "legal"], [A, 1, "other"], [A, 2, "legal"], [B, 0, "retaliation"], [B, 1, "legal"]])
+  /** @type {[string, number, string][]} */
+  const marked = [[A, 0, "legal"], [A, 1, "other"], [A, 2, "legal"], [B, 0, "retaliation"], [B, 1, "legal"]];
+  for (const [id, ord, kind] of marked)
     w.mark(id, ord, kind);
   const due = () => w.h.holdsDue({ viewer: M });
-  const r = due();
+  const r = page(due());
   assert.deepEqual(r.items, [
     { action: A, ord: 0, note: "legal 0", marked_by: M, marked_at: "2026-09-28T12:00:00Z", project: P, arrived: { action: A, ord: 0 } },
     { action: A, ord: 2, note: "legal 2", marked_by: M, marked_at: "2026-09-28T12:00:00Z", project: P, arrived: { action: A, ord: 2 } },
@@ -54,17 +59,17 @@ test("R3 holdsDue lists an action's legal mark until a hold is stated at its ent
   assert.deepEqual([r.ok, r.truncated, r.cursor, r.limit], [true, false, null, 500]);
   /* a stated hold, in place or released, takes the mark off the list */
   w.h.actionHoldRelease({ target: A, ord: 2, reason: "never needed", viewer: M, author: M });
-  assert.deepEqual(due().items.map((x) => [x.action, x.ord]), [[A, 0], [B, 1]]);
+  assert.deepEqual(page(due()).items.map((x) => [x.action, x.ord]), [[A, 0], [B, 1]]);
   /* (T45) a hold at the whole action placed from the mark takes it off too */
   assert.equal(w.h.actionHold({ target: A, from: { mark: { target: A, ord: 0 } }, hold: "in_place", reason: "r",
                                 viewer: M, author: M }).ok, true);
-  assert.deepEqual(due().items.map((x) => [x.action, x.ord]), [[B, 1]]);
+  assert.deepEqual(page(due()).items.map((x) => [x.action, x.ord]), [[B, 1]]);
   /* the action's state is not asked: an abandoned action's legal mark is still due */
   assert.equal(w.a.actionMove({ target: B, to: "abandoned", reason: "dropped", viewer: M, author: M }).ok, true);
-  assert.deepEqual(due().items.map((x) => [x.action, x.ord]), [[B, 1]]);
+  assert.deepEqual(page(due()).items.map((x) => [x.action, x.ord]), [[B, 1]]);
   /* an invisible action is never listed; `after` an action id reads past all its marks; the project only where named */
-  assert.deepEqual(w.h.holdsDue({ viewer: "nobody" }).items, []);
-  assert.deepEqual(w.h.holdsDue({ viewer: M, after: A }).items.map((x) => x.action), [B]);
+  assert.deepEqual(page(w.h.holdsDue({ viewer: "nobody" })).items, []);
+  assert.deepEqual(page(w.h.holdsDue({ viewer: M, after: A })).items.map((x) => x.action), [B]);
   /* writes nothing */
   const counts = () => ["action_holds", "action_pressure", "manifest"].map((t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n);
   const was = counts(); due(); assert.deepEqual(counts(), was);
@@ -76,13 +81,13 @@ test("R3 holdsDue pages at 500 in (action id, position) order, with cursor and t
     w.action(id, received(300));
     for (let ord = 0; ord < 300; ord++) w.mark(id, ord, "legal");
   }
-  const p1 = w.h.holdsDue({ viewer: M });
+  const p1 = page(w.h.holdsDue({ viewer: M }));
   assert.deepEqual([p1.items.length, p1.truncated, p1.cursor], [500, true, `${B}#199`]);
   assert.deepEqual([p1.items[0].action, p1.items[0].ord, p1.items[299].ord, p1.items[300].action], [A, 0, 299, B]);
-  const p2 = w.h.holdsDue({ viewer: M, after: p1.cursor });
+  const p2 = page(w.h.holdsDue({ viewer: M, after: p1.cursor }));
   assert.deepEqual([p2.items.length, p2.truncated, p2.cursor, p2.items[0].ord], [100, false, null, 200]);
   assert.equal(new Set([...p1.items, ...p2.items].map((x) => `${x.action}#${x.ord}`)).size, 600, "every mark, once");
-  assert.deepEqual([w.h.holdsDue({ viewer: M, limit: 10 }).items.length, w.h.holdsDue({ viewer: M, limit: 9999 }).limit], [10, 500]);
+  assert.deepEqual([page(w.h.holdsDue({ viewer: M, limit: 10 })).items.length, page(w.h.holdsDue({ viewer: M, limit: 9999 })).limit], [10, 500]);
 });
 
 test("R3 (reconciliation R14) a docket legal mark and a legal pressure record are listed, where the viewer sees the project at FULL, until a hold is placed from each; other kinds never; in one sequence with one cursor", () => {
@@ -142,10 +147,11 @@ test("R3 the real docket on the host is read: with no marks the list is the acti
   const w = world();
   w.action(A, received(1));
   w.mark(A, 0, "legal");
-  assert.deepEqual(w.h.holdsDue({ viewer: M }).items.map((x) => x.arrived), [{ action: A, ord: 0 }], "the real docket, read empty");
+  assert.deepEqual(page(w.h.holdsDue({ viewer: M })).items.map((x) => x.arrived), [{ action: A, ord: 0 }], "the real docket, read empty");
   /* the docket's marks table made unreadable: the read refuses, never a short list */
   w.st.db.exec(`ALTER TABLE docket_marks RENAME TO away`);
   const broken = w.h.holdsDue({ viewer: M });
+  refused(broken);
   assert.deepEqual([broken.ok, broken.reason], [false, "DOCKET_UNREADABLE"]);
   assert.ok(!("items" in broken));
   w.st.db.exec(`ALTER TABLE away RENAME TO docket_marks`);
