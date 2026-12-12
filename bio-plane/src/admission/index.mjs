@@ -136,6 +136,8 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  * @property {boolean} [locked]
  * @property {string[]} [capabilities]
  * @property {boolean} [administer]
+ * @property {string | null} [handle] the member's handle, which the door's `whoami` answers
+ * @property {boolean} [rootOfTrust] whether the session is the root of trust's, which the door's `whoami` answers
  */
 /**
  * What the door's reader makes of a route's answer (control-plane R23): the members this module reads of the answers of
@@ -154,7 +156,7 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
 /**
  * What the door's reader `doAnswer` makes of one store call: whether the store answered, the route's result, and the
  * store's correlation id when it named one.
- * @typedef {{answered: boolean, result?: StoreResult | undefined, correlation?: string | undefined}} StoreRead
+ * @typedef {{answered: boolean, result?: StoreResult | null | undefined, correlation?: string | undefined}} StoreRead
  */
 /** The door's reader of the store's envelope, handed in by the door. @typedef {(asked: Promise<Response>) => Promise<StoreRead>} DoAnswer */
 /** The store's stub, as this module asks it. @typedef {{fetch: (request: Request) => Promise<Response>}} StoreStub */
@@ -226,19 +228,56 @@ import { ADMISSION_CHECKS, NAMESPACE_CHECKS, AI_SCOPE_CHECKS, OPERATOR_FENCE_CHE
  * @typedef {RefusalHead<"DOOR_RATE_LIMITED"> & {detail: string, stated: string, retryAfter: number, minutes: number}} DoorRateLimited
  */
 /**
- * An admitted caller (R4–R11): its class, whether it arrived by a session, the session's halves (`member`, `viewer`,
- * `identity`), its session (`rights`) and capabilities (`caps`, a session's only), the agent credential (an agent's
- * only) and the namespace it lands in.
- * @typedef {Object} Caller
- * @property {CallerClass} cls
- * @property {boolean} viaSession
- * @property {string | null} member
- * @property {string | null} viewer
- * @property {string | null} identity
- * @property {PresentedSession | null} rights
- * @property {Set<string> | null} caps
- * @property {AiCredential | null} aiCred
- * @property {Namespace | undefined} storeName
+ * An admitted caller that arrived by a session (R4–R11): the founder's (`admin`) or a member's, with the session's
+ * halves (`member`, `viewer`, `identity`), the session itself (`rights`), its capabilities (`caps`) and the namespace
+ * it lands in.
+ * @typedef {Object} SessionCaller
+ * @property {SessionKind} cls
+ * @property {true} viaSession
+ * @property {string} member
+ * @property {string} viewer
+ * @property {string} identity
+ * @property {PresentedSession} rights
+ * @property {Set<string>} caps
+ * @property {null} aiCred
+ * @property {Namespace} storeName
+ */
+/**
+ * An admitted caller that presented an agent credential (R6, R10): its credential's row, and the namespace it lands in.
+ * @typedef {Object} AiCaller
+ * @property {"ai"} cls
+ * @property {false} viaSession
+ * @property {null} member
+ * @property {null} viewer
+ * @property {null} identity
+ * @property {null} rights
+ * @property {null} caps
+ * @property {AiCredential} aiCred
+ * @property {Namespace} storeName
+ */
+/**
+ * An admitted caller that presented a binding token (R5, R9): its binding class, and the namespace it lands in.
+ * @typedef {Object} BindingCaller
+ * @property {BindingClass} cls
+ * @property {false} viaSession
+ * @property {null} member
+ * @property {null} viewer
+ * @property {null} identity
+ * @property {null} rights
+ * @property {null} caps
+ * @property {null} aiCred
+ * @property {Namespace} storeName
+ */
+/**
+ * An admitted caller (R4–R11), by how it arrived: by a session, by an agent credential or by a binding token. A session
+ * alone carries the session's halves, its `rights` and `caps`; an agent alone its credential (`aiCred`).
+ * @typedef {SessionCaller | AiCaller | BindingCaller} Caller
+ */
+/**
+ * What `callerViewer` reads of a caller: how it arrived, its class, a session's viewer, and what an agent's viewer is
+ * spelled from. Every `Caller` is one; so is a door's own caller admitted by an ask's grant (control-plane R53).
+ * @template {AiViewerSource} C
+ * @typedef {{readonly viaSession: boolean, readonly cls: string, readonly viewer: string | null, readonly aiCred: C | null}} CallerSeen
  */
 /** R6: the agent credential presented, or a silence. @typedef {{cred: AiCredential | null | undefined, silent?: undefined} | {silent: Silence, cred?: undefined}} AiPresented */
 /** R6: the session presented, or a silence. @typedef {{sess: PresentedSession | null, silent?: undefined} | {silent: Silence, sess?: undefined}} SessionLooked */
@@ -1082,12 +1121,24 @@ export async function admit({ url, env, op, spec, method, presented, doAnswer, t
     }
   }
   const scope = scopeFor(cls, url);
-  if (scope.error) return { refusal: { status: 403, body: { ok: false, reason: "SCOPE_REFUSED", ...admissionRow("SCOPE_REFUSED"),
+  if (scope.error !== undefined) return { refusal: { status: 403, body: { ok: false, reason: "SCOPE_REFUSED", ...admissionRow("SCOPE_REFUSED"),
     error: scope.error, tokenClass: cls } } };
   /* END DEC-49 REGION is-admission */
 
-  return { caller: { cls, viaSession, member: halves.member, viewer: halves.viewer, identity: halves.identity,
-                     rights: sess, caps, aiCred, storeName: scope.name } };
+  /* the caller, by how it arrived: an agent's credential, a session's halves, rights and capabilities, or a binding class alone */
+  const storeName = scope.name;
+  const none = { member: null, viewer: null, identity: null, rights: null, caps: null };
+  if (cls === "ai") {
+    if (aiCred) return { caller: { cls, viaSession: false, ...none, aiCred, storeName } };
+  } else if (viaSession) {
+    const { member, viewer, identity } = halves;
+    if (sess && caps && (cls === "admin" || cls === "member") && member !== null && viewer !== null && identity !== null)
+      return { caller: { cls, viaSession: true, member, viewer, identity, rights: sess, caps, aiCred: null, storeName } };
+  } else if (cls !== "member") {
+    return { caller: { cls, viaSession: false, ...none, aiCred: null, storeName } };
+  }
+  /* no arrival above leaves a class without what it carries */
+  throw new TypeError("admission: a caller admitted by no arrival");
 }
 
 /* R24 — THE OPS A LOCKED SESSION IS ADMITTED TO: its unlocking with the password, the password asked again (which
@@ -1216,13 +1267,19 @@ export function bearerFence(op, caller) {
    pre-flight reads `aiCred` and holds the agent to the machine fences. `carry: false` answers the stamp alone (a query
    parameter is a string). */
 /**
- * @param caller the admitted caller (`admit`'s `caller`)
+ * @template {AiViewerSource} C
+ * @param {CallerSeen<C>} caller the admitted caller (`admit`'s `caller`)
  * @param {{carry?: boolean}} [how]
- * @returns {string | null | {stamp: string, aiCred: AiCredential}}
+ * @returns {string | null | {stamp: string, aiCred: C}}
+ * @throws {TypeError} when a caller of class `ai` carries no credential
  */
 export function callerViewer(caller, { carry = true } = {}) {
   if (caller.viaSession) return caller.viewer;
-  if (caller.cls === "ai") return carry ? { stamp: aiViewerOf(caller.aiCred), aiCred: caller.aiCred } : aiViewerOf(caller.aiCred);
+  if (caller.cls === "ai") {
+    const aiCred = caller.aiCred;
+    if (!aiCred) throw new TypeError("admission: a caller of class ai carries no credential");
+    return carry ? { stamp: aiViewerOf(aiCred), aiCred } : aiViewerOf(aiCred);
+  }
   return `${MACHINE_CLASS_PREFIX}${caller.cls}`;
 }
 
