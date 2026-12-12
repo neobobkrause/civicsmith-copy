@@ -64,7 +64,7 @@ test("R5: never viewer-gated — a retired item inside a project nobody else may
   assert.equal(broken.cit.retiredNotCitable("INFO-2026-0001"), false);
 });
 
-test("R6: a citation exists only in the citing document's bytes — the acts write no refs row and no inquiry_basis row; every row they write is the promotion of the citing document's new bytes (or the selection's last use)", async () => {
+test("R6: a citation exists only in the citing document's bytes — the acts write no refs row and no inquiry_basis row; every row they write is the promotion of the citing document's new bytes (or the selection's last use)", async (t) => {
   const w = world();
   w.info("INFO-2026-0001");
   const q = w.inquiry("INQ-2026-0001");
@@ -80,11 +80,12 @@ test("R6: a citation exists only in the citing document's bytes — the acts wri
   /** @type {string | null} */
   let inside = null;
   const exec = w.st.sql.exec;
-  w.st.sql.exec = (sql, ...args) => {
+  /* the storage's `exec` is stated read-only, so the spy is set through the test's own mock (restored at its end) */
+  t.mock.method(w.st.sql, "exec", (/** @type {string} */ sql, /** @type {unknown[]} */ ...args) => {
     const m = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)/i.exec(sql);
     if (m) writes.push({ table: String(m[1]), inside });
     return exec.call(w.st.sql, sql, ...args);
-  };
+  });
   /* Each spied method runs with `inside` naming it, written out per target. */
   const promote = w.promotion.promote;
   w.promotion.promote = (pkg) => {
@@ -266,7 +267,8 @@ test("K3, R1, R7, R14: the op routes — the control plane's stamps are read fro
 test("R2, R8: the factory's default inquiry services are inquiry's own — its earned registry (R13), leg grammar (R5) and roles (R4)", async () => {
   const w = world();
   w.info("INFO-2026-0001");
-  const k = inquiryOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content });
+  const k = inquiryOf(w.host, { record: w.record, membership: w.membership, content: w.content,
+                               promotion: promotion.promotionOf(w.host, { record: w.record, membership: w.membership }) });
   const s = inquiryServices(k);
   assert.equal(s.checkLegExtentGrammar, checkLegExtentGrammar);
   assert.deepEqual(s.BASIS_ROLES, ["supports", "cuts_against"]);

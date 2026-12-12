@@ -51,6 +51,7 @@ import { contentOf, citationExtent } from "../content/index.mjs";
 import { provenanceOf } from "../provenance/index.mjs";
 import { retrievalOf, answerChanged } from "../retrieval/index.mjs";
 import { inquiryOf, checkLegExtentGrammar, BASIS_ROLES } from "../inquiry/index.mjs";
+/** @import { InquiryPromotion } from "../inquiry/index.mjs" */
 import { importedFindingRef, IMPORTED_FINDING_RE, CALCULATION_REF_RE, OCCURRENCE_REF_RE, DERIVED_CONNECTION_ID_RE } from "../inquiry-grammar/index.mjs";
 import { BASIS_GRADES } from "../record-grammar/grades.mjs";
 import { acceptedWorkOf } from "../accepted-work/index.mjs";
@@ -94,17 +95,17 @@ export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 /** inquiry's services (inquiry R13, R5, R4, R12): the earned registry, the leg-part grammar, the roles, and the leg
  *  projection read back. One lacking any of the first three refuses citing onto a question `INQUIRY_UNAVAILABLE`.
  *  @typedef {Object} InquiryServices
- *  @property {((subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null)} [earned]
+ *  @property {((subject: string | null, targets: readonly Member[], contentIds?: Array<string | null>) => EarnedRegistry | null)} [earned]
  *  @property {((leg: FrontValue | undefined, label: string, checkId: string, findings: Finding[]) => void)} [checkLegExtentGrammar]
  *  @property {string[]} [BASIS_ROLES]
  *  @property {((targetId: string) => RestingOn | null)} [restingOn] */
 /** The services `inquiryServices` wires from an instance and inquiry's exports, each present.
  *  @typedef {Object} WiredInquiry
- *  @property {(subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null} earned
+ *  @property {(subject: string | null, targets: readonly Member[], contentIds?: Array<string | null>) => EarnedRegistry | null} earned
  *  @property {(leg: FrontValue | undefined, label: string, checkId: string, findings: Finding[]) => void} checkLegExtentGrammar
  *  @property {string[]} BASIS_ROLES
  *  @property {(targetId: string) => RestingOn | null} restingOn */
-/** An `inquiry` instance as `inquiryServices` reads it. @typedef {{earned: (subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null, restingOn: (targetId: string) => RestingOn | null}} InquiryInstance */
+/** An `inquiry` instance as `inquiryServices` reads it. @typedef {{earned: (subject: string | null, targets: string[], contentIds?: Array<string | null>) => EarnedRegistry | null, restingOn: (targetId: string) => RestingOn | null}} InquiryInstance */
 /** promotion's write, as this module calls it (promotion R1). @typedef {{readonly promote: (pkg: unknown) => PromoteAnswer}} CitationPromotion */
 /** provenance R4: the document a capture is held in. @typedef {{readonly homeOf?: ((captureSha: unknown) => Home | null) | undefined}} CitationProvenance */
 /** accepted-work R2: the facts at an edition, and the flags open on it. @typedef {{readonly acceptedFinding?: ((args?: unknown) => AcceptedFinding | AcceptedWorkAbsent | AcceptedWorkUnreadable | null) | undefined, readonly openFlagsOn?: ((args?: unknown) => AcceptedWorkAbsent | AcceptedWorkUnreadable | OpenFlags) | undefined}} CitationAcceptedWork */
@@ -117,7 +118,8 @@ export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 /** K61: `citationOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host.
  *  `promotion` is promotion as this module writes through it and hands it on to retrieval, provenance and accepted-work.
  *  @typedef {{readonly record?: RecordCore, readonly membership?: Membership,
- *             readonly promotion?: CitationPromotion & PromotionPort & AcceptedWorkPromotion & RetrievalPromotion, readonly content?: Content,
+ *             readonly promotion?: CitationPromotion & PromotionPort & AcceptedWorkPromotion & RetrievalPromotion & InquiryPromotion,
+ *             readonly content?: Content,
  *             readonly retrieval?: Retrieval, readonly provenance?: CitationProvenance | null, readonly inquiry?: InquiryServices | null,
  *             readonly acceptedWork?: CitationAcceptedWork | null, readonly storage?: CitationStorage | null, readonly now?: (() => number) | null}} CitationDeps */
 /** K61: the host a Citation is made for, the Durable Object's `ctx`, as its providers' factories take it.
@@ -1319,7 +1321,7 @@ export class Citation {
                detail: localize("citation.index.leggrade_not_a_question", "{project} is not a question, and a passage is graded where a question rests on it; nothing was written.", { project: String(project) }) };
     const gr = given(grade) ? String(grade).trim() : "";
     if (!BASIS_GRADES.includes(gr))
-      return { ok: false, reason: "BAD_GRADE", code: "BAD_GRADE", check: CITE_LEG_GRADE_CHECKS.BAD_GRADE.check, translation: CITE_LEG_GRADE_CHECKS.BAD_GRADE.translation, project, got: given(grade) ? String(grade) : null,
+      return { ok: false, reason: "LEG_BAD_GRADE", code: "LEG_BAD_GRADE", check: CITE_LEG_GRADE_CHECKS.LEG_BAD_GRADE.check, translation: CITE_LEG_GRADE_CHECKS.LEG_BAD_GRADE.translation, project, got: given(grade) ? String(grade) : null,
                grades: BASIS_GRADES.slice(),
                detail: localize("citation.index.leggrade_bad_grade", "a grade is one letter, {grades}; nothing was written.", { grades: BASIS_GRADES.join(", ") }) };
     /* END DEC-49 REGION is-leggrade-member */
@@ -1665,7 +1667,9 @@ const instances = new WeakMap(/** @type {[CitationHost, Citation][]} */ ([]));
    `restingOn`; K2132), from its instance and its exports. */
 /** @param {InquiryInstance} k @returns {WiredInquiry} */
 export function inquiryServices(k) {
-  return { earned: (subject, targets, contentIds) => k.earned(subject, targets, contentIds), checkLegExtentGrammar, BASIS_ROLES,
+  /* inquiry's `earned` takes bundle ids as text (its R13): a selection's members are bundle ids, handed on as such. */
+  return { earned: (subject, targets, contentIds) => k.earned(subject, targets.filter((t) => typeof t === "string"), contentIds),
+           checkLegExtentGrammar, BASIS_ROLES,
            restingOn: (targetId) => k.restingOn(targetId) };
 }
 

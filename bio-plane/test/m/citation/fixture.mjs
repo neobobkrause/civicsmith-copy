@@ -10,6 +10,7 @@ import { contentOf } from "../../../src/content/index.mjs";
 import { Citation, citationOf } from "../../../src/citation/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { BASIS_ROLES, checkLegExtentGrammar, inquiryOf } from "../../../src/inquiry/index.mjs";
+import { promotionOf } from "../../../src/promotion/index.mjs";
 /** @import { World, Capture, TestStorage } from "../retrieval/fixture.mjs" */
 /** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
 /** @import { FindItem } from "../../../src/retrieval-browse/findin.mjs" */
@@ -63,8 +64,11 @@ export function world(opts = {}) {
   /* retrieval's world stands in `inquiry_basis` and `connections` with the columns its reads need; a booted inquiry
      makes the real ones (leg-earning's and connections' schemas), so the stand-ins go first. */
   if (opts.inquiry) rw.st.db.exec("DROP TABLE IF EXISTS inquiry_basis; DROP TABLE IF EXISTS connections;");
+  /* inquiry takes promotion whole (its facts among it): the same instance retrieval's world made, as promotion states it
+     (promotion keeps one per host, K61). */
   const booted = opts.inquiry
-    ? inquiryOf(host, { record, membership, promotion, content, provenance: prov, retrieval: rw.retrieval }) : null;
+    ? inquiryOf(host, { record, membership, promotion: promotionOf(host, { record, membership }), content, provenance: prov, retrieval: rw.retrieval })
+    : null;
   /* inquiry's own lazy services and schemas, made and migrated now as the plane's boot does (plane R3), so the tables its
      check and projection read and write exist. */
   if (booted) { booted.connections.migrate(); booted.migrate(); }
