@@ -48,6 +48,13 @@ export { V, sha, T0 };
 export const NOW = Date.parse("2026-09-28T01:02:03Z");
 export const STAMP = "2026-09-28T01:02:03Z";
 
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): inquiry takes its host as leg-earning's, which takes
+   duties' `DutiesHost`, whose `SqlHandle` states rows without the `Uint8Array` record-core's `Row` (and node:sqlite)
+   hands back. Waits on duties (as citation leaves it, index.mjs). */
+/** @param v */
+const unstated = (v) => v;
+
 /** @param {WorldOptions} [opts] @returns {CitationWorld} */
 export function world(opts = {}) {
   const rw = retrievalWorld({ members: ["ann", "vera", "ivy"], admins: ["adm"], ...opts });
@@ -67,7 +74,7 @@ export function world(opts = {}) {
   /* inquiry takes promotion whole (its facts among it): the same instance retrieval's world made, as promotion states it
      (promotion keeps one per host, K61). */
   const booted = opts.inquiry
-    ? inquiryOf(host, { record, membership, promotion: promotionOf(host, { record, membership }), content, provenance: prov, retrieval: rw.retrieval })
+    ? inquiryOf(unstated(host), { record, membership, promotion: promotionOf(host, { record, membership }), content, provenance: prov, retrieval: rw.retrieval })
     : null;
   /* inquiry's own lazy services and schemas, made and migrated now as the plane's boot does (plane R3), so the tables its
      check and projection read and write exist. */

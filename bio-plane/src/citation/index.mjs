@@ -1661,6 +1661,13 @@ export class Citation {
 
 /* ------------------------------------------------------------------ reaching it */
 
+/* A value handed on as it is, its kind left unstated where a provider's stated kind cannot yet carry it (ARCH, "A
+   conversion leaves unstated what a provider cannot yet take"): inquiry takes its host as leg-earning's, which takes
+   duties' `DutiesHost`, whose `SqlHandle` states rows without the `Uint8Array` record-core's `Row` (and node:sqlite)
+   hands back. Waits on duties. */
+/** @param v */
+const unstated = (v) => v;
+
 const instances = new WeakMap(/** @type {[CitationHost, Citation][]} */ ([]));
 
 /* inquiry's services this module builds against (inquiry R13, R5, R4, and R12's leg projection read back for R13,
@@ -1684,7 +1691,7 @@ export function citationOf(host, deps) {
     const promotion = d.promotion || promotionOf(host, { record, membership });
     const content = d.content || contentOf(host, { record, membership });
     const retrieval = d.retrieval || retrievalOf(host, { record, membership, promotion });
-    const inquiry = d.inquiry || inquiryServices(inquiryOf(host, { record, membership, promotion, content }));
+    const inquiry = d.inquiry || inquiryServices(inquiryOf(unstated(host), { record, membership, promotion, content }));
     const provenance = d.provenance || provenanceOf(host, { record, membership, promotion });
     const acceptedWork = d.acceptedWork || acceptedWorkOf(host, { record, promotion });
     const made = new Citation({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, retrieval, provenance, inquiry, acceptedWork });

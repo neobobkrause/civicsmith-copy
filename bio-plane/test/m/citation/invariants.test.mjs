@@ -3,6 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, biasMd, docMd } from "./fixture.mjs";
+/* inquiry takes its host as duties states it, rows without `Uint8Array`: left unstated, waiting on duties (fixture.mjs). */
+/** @param v */
+const unstated = (v) => v;
 import { citationOps, inquiryServices, CITE_CHECKS, CITE_EXTENT_CHECKS } from "../../../src/citation/index.mjs";
 /** @import { CitationActs, CitationRefused } from "../../../src/citation/index.mjs" */
 import { inquiryOf, BASIS_ROLES, checkLegExtentGrammar } from "../../../src/inquiry/index.mjs";
@@ -267,7 +270,7 @@ test("K3, R1, R7, R14: the op routes — the control plane's stamps are read fro
 test("R2, R8: the factory's default inquiry services are inquiry's own — its earned registry (R13), leg grammar (R5) and roles (R4)", async () => {
   const w = world();
   w.info("INFO-2026-0001");
-  const k = inquiryOf(w.host, { record: w.record, membership: w.membership, content: w.content,
+  const k = inquiryOf(unstated(w.host), { record: w.record, membership: w.membership, content: w.content,
                                promotion: promotion.promotionOf(w.host, { record: w.record, membership: w.membership }) });
   const s = inquiryServices(k);
   assert.equal(s.checkLegExtentGrammar, checkLegExtentGrammar);
