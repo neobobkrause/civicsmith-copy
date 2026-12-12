@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7417,
+      "bytes": 7549,
       "header": null,
-      "lines": 68,
+      "lines": 69,
       "last_section": null,
       "homes": [
         {
@@ -465,6 +465,11 @@
           "subject": "A provider states the domain its requirements answer",
           "line": 68,
           "key": "process/decisions/arch.md§a provider states the domain its requirements answer"
+        },
+        {
+          "subject": "A word another module holds a copy of",
+          "line": 69,
+          "key": "process/decisions/arch.md§a word another module holds a copy of"
         }
       ]
     },
@@ -577,6 +582,22 @@
           "subject": "A user states the host its providers accept",
           "line": 1,
           "key": "A user states the host its providers accept"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-word-another-module-holds-a-copy-of-is-reworded-in-order.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2098,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A word another module holds a copy of is reworded in order",
+          "line": 1,
+          "key": "A word another module holds a copy of is reworded in order"
         }
       ]
     },
