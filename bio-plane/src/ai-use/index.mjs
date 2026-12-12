@@ -24,11 +24,11 @@ import { aiAccountsOf, KEPT_AWAY_UNREADABLE, USE_KINDS } from "../ai-accounts/in
 import { connectionsOf } from "../connections/index.mjs";
 import { retrievalOf } from "../retrieval/index.mjs";
 import { AI_RUNS_CHECKS } from "../run-rules/index.mjs";
-import { AI_USE_SCHEMA, AI_USE_TABLES } from "./schema.mjs";
+import { AI_USE_SCHEMA } from "./schema.mjs";
 import { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_WORD, PERIOD_WORD, WHEN_WORD, MONTH_WORD,
   LIMIT_FIELD_WORD, useInlineWord, useNameWord, fillWords } from "./checks.mjs";
 import { localize } from "../setup-words/index.mjs";
-export { AI_USE_SCHEMA, AI_USE_TABLES } from "./schema.mjs";
+export { AI_USE_SCHEMA } from "./schema.mjs";
 export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_WORD, PERIOD_WORD, WHEN_WORD, MONTH_WORD,
   LIMIT_FIELD_WORD, useInlineWord, useNameWord, fillWords } from "./checks.mjs";
 
@@ -37,20 +37,51 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
 /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { AiAccounts, Refusal as AccountsRefusal, UsesAnswer } from "../ai-accounts/index.mjs" */
 /** @import { WhoseKind } from "./checks.mjs" */
-/** @import { TableDecl } from "./schema.mjs" */
+
+/**
+ * R7: one table's declaration to record-core (its R21): its name, the columns keying a row to a project, and its classes.
+ * @typedef {Object} TableDecl
+ * @property {string} name
+ * @property {readonly string[]} keys
+ * @property {string} purge
+ * @property {string} expunge
+ * @property {string} export
+ * @property {string} sight
+ * @property {string} derive
+ * @property {boolean} version_chain
+ */
+const CLASSES = { purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+  version_chain: false };
+
+/* R7: each table's declaration. `keys: []` is cleared by the whole-store purge only; `keys: ["project_id"]` also by the
+   purge of the project the row names. */
+/** @type {readonly TableDecl[]} */
+export const AI_USE_TABLES = Object.freeze([
+  { name: "ai_usage", keys: [] },
+  { name: "ai_use_acts", keys: [] },
+  { name: "ai_use_act_models", keys: [] },
+  { name: "ai_use_migrations", keys: [] },
+  { name: "ai_limits", keys: ["project_id"] },
+  { name: "ai_limit_history", keys: ["project_id"] },
+  { name: "ai_limit_reached", keys: ["project_id"] },
+  { name: "ai_explore_asks", keys: ["project_id"] },
+].map((t) => {
+  /** @type {TableDecl} */
+  const d = { ...t, keys: Object.freeze([...t.keys]), ...CLASSES };
+  return Object.freeze(d);
+}));
 
 /**
  * The storage a Durable Object hands its modules (`ctx.storage`), the part this module and the providers it builds on
- * the same storage read: its SQL handle, as membership states it.
- * @typedef {Object} AiUseStorage
- * @property {SqlHandle} sql
- * @property {<T>(fn: () => T) => T} [transactionSync] the storage's own transaction, where it has one
- * @property {undefined} [storage] a storage holds no storage of its own
+ * the same storage read: its SQL handle, as membership states it (`sql`); the storage's own transaction, where it has
+ * one (`transactionSync`); and no storage of its own (`storage`). The code only reads these members, never writes them.
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} AiUseStorage
  */
 /**
  * What `aiUseOf` and `AiUse` are handed: a Durable Object's context, its storage under `storage` (the host record-core,
  * membership, ai-accounts and retrieval are made on; ARCH's decision "A user states the host its providers accept").
- * @typedef {{storage: AiUseStorage}} AiUseContext
+ * The code only reads `storage`, never writes it.
+ * @typedef {{readonly storage: AiUseStorage}} AiUseContext
  */
 /**
  * What connections answers `citesInto` (its R22), the one read this module makes of it.
@@ -285,8 +316,13 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  */
 /** R5 `limitsReached`'s answer. @typedef {{ok: true, reached: Reached[], unreadable?: true}} ReachedAnswer */
 /**
+ * R6: the label an exploring run is enabled under, which the explorer attaches to what it offers (B9): a machine's,
+ * enabled by the owner whose account pays.
+ * @typedef {{kind: "machine", enabled_by: string}} ExploreLabel
+ */
+/**
  * R6 `exploreAllowed`'s answer when exploring may run, or must be asked for first.
- * @typedef {{ok: true, ask: boolean, owner: string, label?: {kind: "machine", enabled_by: string}}} ExploreGate
+ * @typedef {{ok: true, ask: boolean, owner: string, label?: ExploreLabel}} ExploreGate
  */
 /** R9 `exploreAsk`'s answer. @typedef {{ok: true, key: string, owner: string, day: string, minted: boolean}} AskMade */
 /**
