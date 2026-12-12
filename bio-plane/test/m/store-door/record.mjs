@@ -8,7 +8,6 @@
    (`{module: {check, project}}`) registered beside it, and routes provenance's ops (`op=testify`) with
    provenance-routes' beside them. `go(path, method, body, headers)` asks the door. */
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import "./harness.mjs";
 import { dispatch, controlPlaneRoutes } from "../../../src/store-door/dispatch.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
@@ -42,6 +41,7 @@ import { captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { doorbellOf, doorbellOps } from "../../../src/doorbell/index.mjs";
 import { instanceSetupOf } from "../../../src/setup.mjs";
 import { answersOf } from "../../../src/answers/index.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 /** @import { DoorReply, JsonObject } from "./harness.mjs" */
 /** @import { AgentWorkerBinding } from "../../../src/ai-runs/index.mjs" */
 /** @import { StepCheck, StepProjection } from "../../../src/promotion/index.mjs" */
@@ -143,9 +143,10 @@ function cursor(rows) {
    module's step at the rank `legacy-store`'s step had, after every module of layers 1-10 and before the first module of
    layer 11 in `build/modules.json` (N548), whatever this module's own place in that order. */
 export const STEP = "store-door";
-const LAYERS = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8"));
-export const MODULES = LAYERS.modules || LAYERS;
-export const FIRST_LATER = MODULES.find((m) => m.layer > 10 && m.id !== STEP).id;
+export const MODULES = readModuleList().modules;
+const firstLater = MODULES.find((m) => m.layer > 10 && m.id !== STEP);
+if (!firstLater) throw new Error("build/modules.json names no module of layer 11 or later beside this one");
+export const FIRST_LATER = firstLater.id;
 export const STEP_ORDER = Object.freeze((() => {
   const o = MODULE_ORDER.filter((m) => m !== STEP);
   const at = o.indexOf(FIRST_LATER);

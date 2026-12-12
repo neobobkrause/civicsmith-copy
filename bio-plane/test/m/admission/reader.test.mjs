@@ -8,7 +8,11 @@ import { A, world, gate, urlOf, presenting, doAnswer, aik, hex64 } from "./harne
 test("N407: an admitted caller's viewer is its session's viewer, an agent's principal carrying its credential ({stamp, aiCred}), or class:<cls> for a binding", async () => {
   const { env, S, K } = world();
   /** @param {string | undefined} token @param {{carry?: boolean}} [opts] */
-  const viewer = async (token, opts) => A.callerViewer((await gate(env, { op: "index", token, method: "GET" })).caller, opts);
+  const viewer = async (token, opts) => {
+    const { caller } = await gate(env, { op: "index", token, method: "GET" });
+    assert.ok(caller, "the caller is admitted to index");
+    return A.callerViewer(caller, opts);
+  };
   assert.equal(await viewer(S.ann), "member:ann");
   assert.equal(await viewer(S.founder), "admin");
   /** @type {["ADMIN_TOKEN" | "PROBE_TOKEN", string][]} */
@@ -24,6 +28,42 @@ test("N407: an admitted caller's viewer is its session's viewer, an agent's prin
   /* the stamp alone, for a query parameter */
   assert.equal(await viewer(K.ann, { carry: false }), "member:ann");
   assert.equal(await viewer(S.ann, { carry: false }), "member:ann");
+});
+
+test("R4-R11: an admitted caller is stated by how it arrived — a session carries its halves, its session and its capabilities and no credential; an agent its credential and nothing of a session; a binding class neither; each lands in a namespace", async () => {
+  const { env, S, K } = world();
+  /** @param {string | undefined} token */
+  const admitted = async (token) => {
+    const { caller } = await gate(env, { op: "index", token, method: "GET" });
+    assert.ok(caller, "the caller is admitted to index");
+    return caller;
+  };
+  const session = await admitted(S.ann);
+  assert.deepEqual([session.cls, session.viaSession, session.member, session.viewer, session.identity, session.aiCred, session.storeName],
+    ["member", true, "ann", "member:ann", "member:ann", null, "bio"]);
+  assert.ok(session.viaSession, "a session's caller");
+  assert.equal(session.rights.role, "member:ann");
+  assert.ok(session.caps instanceof Set, "a session's capabilities are a set");
+  const founder = await admitted(S.founder);
+  assert.deepEqual([founder.cls, founder.viaSession, founder.member, founder.viewer, founder.identity], ["admin", true, "admin", "admin", "member:admin"]);
+  const agent = await admitted(K.ann);
+  assert.deepEqual([agent.cls, agent.viaSession, agent.member, agent.viewer, agent.identity, agent.rights, agent.caps, agent.storeName],
+    ["ai", false, null, null, null, null, null, "bio"]);
+  assert.ok(agent.cls === "ai", "an agent's caller");
+  assert.equal(agent.aiCred.tokenId, "agent-ann");
+  const binding = await admitted(env.ADMIN_TOKEN);
+  assert.deepEqual(binding, { cls: "admin", viaSession: false, member: null, viewer: null, identity: null, rights: null, caps: null,
+    aiCred: null, storeName: "bio" });
+});
+
+test("N407 (R30): callerViewer answers a door's own agent caller (an ask's grant, with no credential row) by what its viewer is spelled from, and refuses a caller of class ai that carries no credential with a TypeError that says so; control: a binding class with none is its class", () => {
+  const grant = { tokenId: "grant", principal: "member:ann", grant: "g" };
+  assert.deepEqual(A.callerViewer({ cls: "ai", viaSession: false, viewer: null, aiCred: grant }), { stamp: "member:ann", aiCred: grant });
+  assert.equal(A.callerViewer({ cls: "ai", viaSession: false, viewer: null, aiCred: grant }, { carry: false }), "member:ann");
+  for (const carry of [true, false])
+    assert.throws(() => A.callerViewer({ cls: "ai", viaSession: false, viewer: null, aiCred: null }, { carry }),
+      (e) => e instanceof TypeError && /class ai carries no credential/.test(e.message));
+  assert.equal(A.callerViewer({ cls: "daemon", viaSession: false, viewer: null, aiCred: null }), "class:daemon");
 });
 
 test("R16 (group-public): readerOf answers who is asking for a public op and never refuses — a binding class as class:<cls> only when index admits it in the store read, a session as its viewer, an agent as its principal when in scope, anyone else as no one; a store silence is a silence", async () => {
