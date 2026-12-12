@@ -38,7 +38,6 @@ const drawn = async (shape, file = FILE(), plane = {}) => {
   const p = await openWorld("/app/capture/file", { world: t.world, as: t.mai, plane: { ...scripted, ...plane }, screens: [...SCREENS, DOCUMENT_STUB] });
   fill(p, filled(file));
   await press(p, "captureupload");
-  p.world = t;
   return p;
 };
 const none = (p) => says(p, "screen.document.text.none");

@@ -129,7 +129,9 @@ async function measure(path, width, interact = async () => {}, at = null) {
         if (e.matches("a, button, input, select, textarea, summary, [role=tab]")) {
           out.controls++;
           const t = e.matches("input[type=checkbox], input[type=radio]") && e.closest("label") ? e.closest("label").getBoundingClientRect() : r;
-          if (t.height < 43.5 || t.width < 43.5) out.small.push(e.localName + "." + (e.className || "") + " " + Math.round(t.width) + "x" + Math.round(t.height) + " " + (e.textContent || "").slice(0, 24));
+          /* DEC-412 (4): a link inside running text is exempt from the 44 px rule (a 44 px box would lie over the lines beside it) and keeps about 24 px by its padding */
+          const least = e.matches("p a.cs-ref, li > a.cs-ref:not(:only-child)") ? 23.5 : 43.5;
+          if (t.height < least || t.width < least) out.small.push(e.localName + "." + (e.className || "") + " " + Math.round(t.width) + "x" + Math.round(t.height) + " " + (e.textContent || "").slice(0, 24));
         }
       }
       for (const t of document.querySelectorAll("#cs-main .mk-thumb")) { const r = t.getBoundingClientRect(); out.thumbs.push({ w: Math.round(r.width), h: Math.round(r.height), text: t.textContent.trim().length }); }
@@ -153,14 +155,14 @@ const SCREEN_PATHS = [
 ];
 
 for (const [name, pathOf, interact] of SCREEN_PATHS) {
-  test(`R4 R7 R47 (C81) ${name}: at 390 px nothing runs past the screen and every control is at least 44 px to press; at 1280 px the layout is the desktop's`, { timeout: 300000 }, async () => {
+  test(`R4 R7 R47 (C81) ${name}: at 390 px nothing runs past the screen and every control is at least 44 px to press (a link in running text, 24 px); at 1280 px the layout is the desktop's`, { timeout: 300000 }, async () => {
     const at = await scene();
     const path = pathOf(at);
     const m = await measure(path, 390, interact, at);
     assert.ok(m.controls > 3, "the screen drew its controls: " + m.controls);
     assert.ok(m.mainScroll <= 390, "the main area is no wider than the screen: " + m.mainScroll);
     assert.deepEqual(m.over, [], "nothing past the edge");
-    assert.deepEqual(m.small, [], "every target is at least 44 px");
+    assert.deepEqual(m.small, [], "every target is at least 44 px, a link in running text 24 px");
     for (const t of m.thumbs) assert.ok(t.w >= 44 && t.h >= 44, "Open the file is a 44 px target: " + JSON.stringify(t));
     const d = await measure(path, 1280, interact, at);
     assert.ok(d.mainScroll <= 1280, "control: the desktop page is no wider than the screen");
