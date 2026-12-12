@@ -14,12 +14,16 @@ const codeOf = (r) => { assert(r.ok === false); return r.code; };
 const hb = (v) => { assert(v && "by_when_held" in v); return v.by_when_held; };
 /** The steps a page answers; the answer must be ok. @param {StepsOnAnswer | StepsInAnswer} r @returns {StepView[]} */
 const pageSteps = (r) => { assert(r.ok); return r.steps; };
+/** A registration malformed on purpose, handed as it is: `registerDueHolder` states its arguments as a module's name and
+ *  a holder function, though it refuses any other value itself (R29, through membership's `listenerRefusal`), so the
+ *  value's kind is left unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). @param {any} v @returns {any} */
+function unstated(v) { return v; }
 
 test("R29: registerDueHolder takes one holder, once, through membership.listenerRefusal: a second is LISTENER_DECLARED naming the holder, a malformed one LISTENER_MALFORMED, each registering nothing", () => {
   const w = world();
-  assert.equal(codeOf(w.s.registerDueHolder("action-clocks", "not a function")), "LISTENER_MALFORMED");
+  assert.equal(codeOf(w.s.registerDueHolder("action-clocks", unstated("not a function"))), "LISTENER_MALFORMED");
   assert.equal(codeOf(w.s.registerDueHolder("", () => null)), "LISTENER_MALFORMED");
-  assert.equal(codeOf(w.s.registerDueHolder(null, () => null)), "LISTENER_MALFORMED");
+  assert.equal(codeOf(w.s.registerDueHolder(unstated(null), () => null)), "LISTENER_MALFORMED");
   /* nothing was registered by the refusals: the step's own item stays */
   const id = w.step({ byWhen: { date: "2026-10-01", basis: "law" } });
   assert.deepEqual(w.s.stepsDue({ viewer: ANN, at: AT }).due.map((d) => d.step), [id]);
