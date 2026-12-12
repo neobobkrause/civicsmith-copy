@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7603,
+      "bytes": 7725,
       "header": null,
-      "lines": 70,
+      "lines": 71,
       "last_section": null,
       "homes": [
         {
@@ -475,6 +475,11 @@
           "subject": "A record handed on is stated as what",
           "line": 70,
           "key": "process/decisions/arch.md§a record handed on is stated as what"
+        },
+        {
+          "subject": "A hand-on the checker cannot represent stays unstated",
+          "line": 71,
+          "key": "process/decisions/arch.md§a hand on the checker cannot represent stays"
         }
       ]
     },
@@ -507,6 +512,22 @@
           "subject": "A converted user follows what its providers now state",
           "line": 1,
           "key": "A converted user follows what its providers now state"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-hand-on-the-checker-cannot-represent-stays-unstated.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2430,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A hand-on the checker cannot represent stays unstated",
+          "line": 1,
+          "key": "A hand-on the checker cannot represent stays unstated"
         }
       ]
     },
