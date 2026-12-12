@@ -1848,9 +1848,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 5534,
+      "bytes": 5992,
       "header": null,
-      "lines": 26,
+      "lines": 27,
       "last_section": null,
       "homes": [
         {
@@ -1960,9 +1960,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 17660,
+      "bytes": 18233,
       "header": null,
-      "lines": 58,
+      "lines": 59,
       "last_section": null,
       "homes": [
         {
