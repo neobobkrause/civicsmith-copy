@@ -111,7 +111,6 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** @import { Calculations, CalcHost, InputNotice, ListenerAnswer as CalcListenerAnswer } from "../calculations/index.mjs" */
 /** @import { Standards, VersionsAnswer, Obj as StandardsObj } from "../standards/index.mjs" */
 /** @import { Address, EffectiveAnswer, Addresses, HostRefusal } from "../law-relations/index.mjs" */
-/** @import { Connections } from "../connections/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ReevalFinding, SubjectCode, ActCode } from "./checks.mjs" */
 
@@ -134,7 +133,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {ReevaluationPromotion} [promotion]
  * @property {ReevaluationInquiry | null} [inquiry]
  * @property {ReevaluationContent | null} [content]
- * @property {Connections | null} [connections]
+ * @property {unknown} [connections] not read here: the severance R3 reads comes through inquiry's `restingOn`
  * @property {ReevaluationProvenance | null} [provenance]
  * @property {ReevaluationStrength | null} [strength]
  * @property {ReevaluationBasisVersions | null} [basisVersions]
