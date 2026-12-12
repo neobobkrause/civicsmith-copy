@@ -10,8 +10,7 @@ import { flattenBiasApplied } from "../inquiry-grammar/index.mjs";
 /** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { SqlValue } from "../record-core/index.mjs" */
 
-/** R48: one bias application a conclusion carries, as the caller sent it and the grammar passed it.
- *  @typedef {{readonly statement: FrontValue, readonly effect: FrontValue}} BiasEntry */
+/** @import { BiasEntry } from "./index.mjs" */
 /** R18, R48, R51: a conclusion entry, as `appendConclusionEntry` writes it. `alsoCurrent` (R51) also writes the
  *  project's CURRENT row in the same promotion.
  *  @typedef {{readonly act: "concluded", readonly version: string, readonly claim: string, readonly falsifier: string,

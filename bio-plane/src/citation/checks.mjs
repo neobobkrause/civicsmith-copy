@@ -139,14 +139,16 @@ export const CITE_IMPORTED_CHECKS = {
 
 /* R24 (T51 fix round 10; DEC-439 to DEC-441; K5303) — a member's capture-axis grade on a cited document leg. The five rows
    are the next free ones of the C-33 family (C-33.60 to C-33.64), awaiting the stamp; `legGrade` mints them in the regions
-   is-leggrade-member, is-leggrade-leg and is-leggrade-ceiling. */
+   is-leggrade-member, is-leggrade-leg and is-leggrade-ceiling. A grade outside A to D is `LEG_BAD_GRADE`, not `BAD_GRADE`:
+   strength's C-107.2 holds that code, and the composed catalogue keeps a code's first holder (as intent's
+   `CONDITION_BAD_GRADE`). */
 export const CITE_LEG_GRADE_CHECKS = {
   MACHINE_CANNOT_GRADE_LEG: {
     check: 'C-33.60',
     where: 'src/citation/index.mjs legGrade > is-leggrade-member',
     translation: localize('citation.checks.only_a_member_grades_a_passage', 'Only a named member says how well your team\'s copy shows a passage, and this came from an automated or unnamed credential. Nothing was written.'),
   },
-  BAD_GRADE: {
+  LEG_BAD_GRADE: {
     check: 'C-33.61',
     where: 'src/citation/index.mjs legGrade > is-leggrade-member',
     translation: localize('citation.checks.a_grade_is_a_letter', 'A grade is one letter from A to D. Choose one. Nothing was written.'),

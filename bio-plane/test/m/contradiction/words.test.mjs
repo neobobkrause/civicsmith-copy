@@ -1,9 +1,9 @@
-/* contradiction R1–R4: the judgement's words, driven at the module's interface (the re-exports of `index.mjs`). */
+/* contradiction-words R1–R4: the judgement's words, driven at the module's interface (`contradiction.mjs`). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { CONTRADICTION_LABELS, JUDGEMENT_PROMPT, JUDGEMENT_PROMPT_SHA256, judgementSide, renderJudgementInput }
-  from "../../../src/contradiction/index.mjs";
+  from "../../../src/contradiction.mjs";
 
 test("R1: the labels are exactly world, record, precision, unrelated, undetermined, in that order, and fixed", () => {
   assert.deepEqual([...CONTRADICTION_LABELS], ["world", "record", "precision", "unrelated", "undetermined"]);
