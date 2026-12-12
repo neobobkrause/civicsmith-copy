@@ -15,7 +15,7 @@ import { TESTIMONY_PATH } from "../../../src/provenance/index.mjs";
 import { CONTENT_OP_NAMES } from "../../../src/content/ops.mjs";
 import { checkContentExtent as coreCheck, legExtent as coreLegExtent } from "../../../src/content/extent-core.mjs";
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Refusal, Undetermined, Ctx } from "../../../src/content/extent-core.mjs" */
+/** @import { Refusal, Undetermined, Ctx } from "../../../src/content/extent.mjs" */
 /** @import { ContentExtentKind } from "../../../src/textchain.mjs" */
 /** @import { StepContext } from "../../../src/promotion/index.mjs" */
 /** @import { Hid, Row } from "../../../src/record-core/index.mjs" */

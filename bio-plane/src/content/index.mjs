@@ -65,8 +65,11 @@ export { contentOps } from "./ops.mjs";
 /** @import { RecordCore, RecordStorage, SqlHandle, Row, SqlValue, TableEntry } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { UnitsPage, StoredUnit, HeldCells, HeldReading } from "../extraction/index.mjs" */
-/** @import { Extent, Ctx, Undetermined, Refusal } from "./extent-core.mjs" */
-/** @import { Grade, Held, Cell } from "./notice.mjs" */
+/** @import { Extent, Ctx, Undetermined, Refusal } from "./extent.mjs" */
+/** @import { Grade, Held } from "./notice.mjs" */
+/** A typed cell as a reading holds it, copied field for field (`typedCellsAt`, `cellsAt`, R52; stated here, on the interface, for the callers that read one).
+ *  @typedef {{source: {readonly [k: string]: unknown}, value: unknown, type: unknown, declared: unknown, cached: unknown, formula: unknown}} Cell */
+
 /** @import { Chain, GradeCeiling, Refusal as ChainRefusal } from "../textchain.mjs" */
 /** The members of a capture's reading `contentContextFor` reads, each read defensively (R2: this module's own channel).
  *  @typedef {{readonly text_source: unknown, readonly page_count: unknown, readonly container_extent?: unknown, readonly text_container: unknown,
@@ -85,7 +88,7 @@ export { contentOps } from "./ops.mjs";
  *  extraction states; `extractionOf(host)`'s instance is one.
  *  @typedef {{readingOf: (captureSha: string) => HeldReading | null,
  *             unitsOf: (captureSha: unknown, opts?: {after?: unknown, maxBytes?: unknown}) => UnitsAnswer,
- *             capturesReadFor: (bundleId: string) => ReadonlyArray<{capture_sha: string, at: string | null}>,
+ *             capturesReadFor: (bundleId: string, opts?: {limit?: unknown}) => ReadonlyArray<{capture_sha: string, at: string | null}>,
  *             onReading: (module: string, fn: (e: {captureSha: string, chainAfter?: unknown, unitsBefore?: UnitsGiven | null | undefined}) => {staled: number}) => object,
  *             cellsOf?: (captureSha: SqlValue | undefined, sheet: string, opts: {fromRow: number, toRow: number, fromCol: number, toCol: number}) => Promise<HeldCells | null>}} ExtractionService */
 /** @typedef {{storage?: RecordStorage, record?: RecordCore, membership?: Membership, provenance?: ProvenanceService, extraction?: ExtractionService | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDepsInput deps as a caller may hand them, each optional (the factory fills the rest) */
@@ -103,9 +106,11 @@ export { contentOps } from "./ops.mjs";
 /** The mint label on every surface that shows a content row (R16). @typedef {{by: string | null, state: string, machine_work: boolean, says: unknown}} MintLabel */
 /** R16: a content row as `contentRow` answers it: its columns as stored, the extent and chain read back, its mint label
  *  and the sentence about its standing.
- *  @typedef {{content_id: SqlValue | undefined, capture_sha: SqlValue | undefined, bundle_id: SqlValue | undefined, extent_kind: SqlValue | undefined,
- *             extent: unknown, ref: SqlValue | undefined, chain: unknown, derivation_cap: SqlValue | undefined, page_count: SqlValue | undefined,
- *             minted_by: SqlValue | undefined, at: SqlValue | undefined, stale: boolean, cited_as: SqlValue | undefined, resolves: true,
+ *  Each column is as the `content` table holds it (R45; `CONTENT_SCHEMA`): the NOT NULL text columns are text, the
+ *  derivation cap text or null (undetermined), the page count a whole number or null.
+ *  @typedef {{content_id: string, capture_sha: string, bundle_id: string, extent_kind: string,
+ *             extent: unknown, ref: string, chain: unknown, derivation_cap: string | null, page_count: number | null,
+ *             minted_by: string, at: string, stale: boolean, cited_as: string, resolves: true,
  *             mint: MintLabel, says: string}} ContentRowAnswer */
 /** A stored text attestation's extent on the wire (`attestationShape`).
  *  @typedef {{kind: "document"} | {kind: "page", page: SqlValue | undefined}
@@ -141,6 +146,31 @@ export { contentOps } from "./ops.mjs";
  *       height: number | null, upright: true | null, file_sha256: string, pixels_sha256?: string, bytes_base64: string,
  *       content_id: SqlValue | undefined, capture_sha: SqlValue | undefined, says: string,
  *       reason?: undefined, detail?: undefined, pdf_pixels_reason?: undefined, pdf_pixels_why?: undefined}} CropAnswer */
+/** R19: one attestation as `contentRead` lists it, covering or not. @typedef {{attestor: SqlValue | undefined, at: SqlValue | undefined, extent: TypedScope | AttShape | null, stale: boolean}} ContentReadAttestation */
+/** R17–R19: `contentRead`'s answer: a refusal by name (`FIXED_KEY_ONLY` naming the parameters refused, `NO_ID`,
+ *  `NO_SUCH_CONTENT`), or the row with its label, its axes and the attestations that bear on it.
+ *  @typedef {{ok: boolean, reason: string, rejected: unknown[], detail: string, target?: never}
+ *    | {ok: boolean, reason: string, detail: string, rejected?: never, target?: never}
+ *    | {ok: boolean, reason: string, target: string, detail: string, rejected?: never}
+ *    | {ok: boolean, content_id: SqlValue, bundle_id: SqlValue, capture_sha: SqlValue, extent_kind: SqlValue, extent: Extent, ref: SqlValue,
+ *       part_kind?: string | null, chain: Chain | null, derivation_cap: SqlValue, page_count: SqlValue, minted_by: SqlValue, at: SqlValue,
+ *       stale: boolean, cited_as: SqlValue, mint: MintLabel, transcription: TranscriptionCeiling, attestations_truncated?: true, says: string,
+ *       connection: {determined: boolean, grain: string, grade: null, undetermined_because: string, empty_level: string, why: string},
+ *       capture: {grain: string, from: string, why: string},
+ *       attestations: {why: string, truncated?: boolean, covering: ContentReadAttestation[], all: ContentReadAttestation[], count: number},
+ *       reason?: never, rejected?: never, detail?: never, target?: never}} ContentReadAnswer */
+/** R29–R31, R47: one cited passage's notice against the newer captures of its document, as `noticeForRow` answers it:
+ *  its row's fields as read, the state, the chains read for the viewer, and each candidate with the version it is in.
+ *  @typedef {{content_id: unknown, capture_sha: unknown, bundle_id: unknown, extent_kind: unknown, ref: unknown,
+ *    part_kind: keyof typeof PART_KIND_WORDS | null, state: string, newer: boolean | null, chain_read: boolean, affects: string | null,
+ *    chains: NoticeChain[], addresses_asked: number, addresses_truncated: boolean,
+ *    candidates: Array<Candidate & {bundle_id: string, first_retrieved: unknown}>, says: string | null, why: string | null}} RowNotice */
+/** R29: `passageNotice`'s answer: C-80.3's refusal, or the row's notice with the states and grades it is read against
+ *  and what it did not do (it wrote nothing, it proposes only, the chains are the ones this viewer sees).
+ *  @typedef {{ok: boolean, reason: string, code: string, check: string, translation: string, detail: string, content: string}
+ *    | (RowNotice & {ok: boolean, states: typeof VERSION_NOTICE_STATES, grades: typeof VERSION_NOTICE_GRADES, wrote: boolean,
+ *       proposal_only: boolean, visible_to: string, reason?: never, code?: never, check?: never, translation?: never, detail?: never,
+ *       content?: never})} PassageNoticeAnswer */
 /** `mint`'s answer: a found/minted row id, or an extent refusal (R12, R13). @typedef {(Refusal & {reason?: string}) | {ok: true, content_id: string, minted: boolean, undetermined?: Undetermined}} MintAnswer */
 
 /** The one bound on a typing (R23, C-52.7): the per-unit cap one passage of the text index is stored to
@@ -178,6 +208,32 @@ export const CONTENT_COUNT_KEYS = Object.freeze(["content", "contentStale"]);
 
 /** @param {unknown} v @returns {v is {readonly [k: string]: unknown}} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** R45: one `content` row as a later module read it through the read contract in its own SQL, each column it selected
+ *  as this module's table holds it: the text columns as text, `stale` as 0 or 1, `chain_kind` as text or null (R14:
+ *  undetermined). A column the statement did not select, or one not of its stated type, is absent; a row that is not
+ *  an object reads as none of them.
+ *  @typedef {{content_id?: string, capture_sha?: string, bundle_id?: string, extent_kind?: string, extent?: string,
+ *    ref?: string, stale?: 0 | 1, minted_by?: string, cited_as?: string, chain_kind?: string | null}} ContentColumns */
+/** R45: the reader for a row of the `content` read contract, so a module that joins `content` in its own SQL reads
+ *  the columns through their owner rather than casting them. Pure; never throws.
+ *  @param {unknown} row @returns {ContentColumns} */
+export function contentColumnsOf(row) {
+  /** @type {ContentColumns} */
+  const out = {};
+  if (!isObj(row)) return out;
+  const { content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale, minted_by, cited_as, chain_kind } = row;
+  if (typeof content_id === "string") out.content_id = content_id;
+  if (typeof capture_sha === "string") out.capture_sha = capture_sha;
+  if (typeof bundle_id === "string") out.bundle_id = bundle_id;
+  if (typeof extent_kind === "string") out.extent_kind = extent_kind;
+  if (typeof extent === "string") out.extent = extent;
+  if (typeof ref === "string") out.ref = ref;
+  if (stale === 0 || stale === 1) out.stale = stale;
+  if (typeof minted_by === "string") out.minted_by = minted_by;
+  if (typeof cited_as === "string") out.cited_as = cited_as;
+  if (typeof chain_kind === "string" || chain_kind === null) out.chain_kind = chain_kind;
+  return out;
+}
 /** A list, as `Array.isArray` tells one, its members unread. @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** The notice's per-call memo of captures' units (R47, R55): a caller's Map is used as it is. @param {unknown} v @returns {v is Map<unknown, Held>} */
@@ -344,7 +400,8 @@ export class Content {
 
   /** R37: may `viewer` see bundle `bundleId`? membership's one predicate (its R43) over record-core's `bundles` read
    *  contract (its R37). An absent or unrecognised viewer sees nothing (the predicate's deny arm). */
-  /** @param {string} bundleId @param {unknown} viewer @returns {boolean} */
+  /** @param {SqlValue | undefined} bundleId the bundle's id, or one as a row's column holds it (bound to the statement as it is)
+   *  @param {unknown} viewer @returns {boolean} */
   sees(bundleId, viewer) { return this.#seesBundle(bundleId, viewer); }
 
   /** `sees` for a bundle id as a row holds it (a column's value, bound to the statement as it is).
@@ -937,10 +994,12 @@ export class Content {
     const r = this.#one(`SELECT ${ROW_COLS} FROM content WHERE content_id=?`, contentId);
     if (!r) return null;
     const ext = { kind: r.extent_kind, ...(safeJson(r.extent) || {}) };
-    /* the row's columns in `ROW_COLS`' order, every one of which the statement answers */
-    return { content_id: r.content_id, capture_sha: r.capture_sha, bundle_id: r.bundle_id, extent_kind: r.extent_kind,
-             extent: safeJson(r.extent), ref: r.ref, chain: safeJson(r.chain), derivation_cap: r.derivation_cap,
-             page_count: r.page_count, minted_by: r.minted_by, at: r.at, stale: !!r.stale, cited_as: r.cited_as, resolves: true,
+    /* the row's columns in `ROW_COLS`' order, every one of which the statement answers, each read as the table holds
+       it (R2: this module's own table; `CONTENT_SCHEMA`'s NOT NULL text columns, the nullable cap and page count) */
+    const text = (/** @type {SqlValue | undefined} */ v) => /** @type {string} */ (v);
+    return { content_id: text(r.content_id), capture_sha: text(r.capture_sha), bundle_id: text(r.bundle_id), extent_kind: text(r.extent_kind),
+             extent: safeJson(r.extent), ref: text(r.ref), chain: safeJson(r.chain), derivation_cap: /** @type {string | null} */ (r.derivation_cap),
+             page_count: /** @type {number | null} */ (r.page_count), minted_by: text(r.minted_by), at: text(r.at), stale: !!r.stale, cited_as: text(r.cited_as), resolves: true,
              mint: mintLabel(/** @type {string} */ (r.minted_by)),
              says: r.stale ? staleSays(ext) : word("content.says.record_holds", { ext: String(describeExtent(ext)) }) };
   }
@@ -1125,7 +1184,7 @@ export class Content {
    *  refused BY NAME (declared as the accepted set, never a denylist of predicate spellings). Absent and invisible are
    *  ONE answer: the id is a hash, so an answer that told them apart would confirm a passage exists in a project the
    *  caller was never invited to. */
-  /** @param {{id?: unknown, viewer?: unknown, extras?: unknown}} [args] */
+  /** @param {{id?: unknown, viewer?: unknown, extras?: unknown}} [args] @returns {ContentReadAnswer} */
   contentRead({ id, viewer = null, extras = [] } = {}) {
     const unknown = [...new Set((isList(extras) ? extras : []).filter((k) => typeof k !== "string" || !CONTENT_READ_PARAMS.has(k)))].sort();
     if (unknown.length)
@@ -1528,7 +1587,8 @@ export class Content {
    *  No sight gate and no C-80.3: the caller gates the row (R37). Reevaluation calls it per passage with one `memo` for
    *  its read, because one newer capture is usually asked about by every leg citing it. Writes nothing; never throws:
    *  a row that is not an object, or a read that fails, answers null. */
-  /** @param {unknown} row @param {unknown} viewer @param {unknown} [memo] a Map this module keeps units in between calls; any other value is replaced by a new one */
+  /** @param {unknown} row @param {unknown} viewer @param {unknown} [memo] a Map this module keeps units in between calls; any other value is replaced by a new one
+   *  @returns {RowNotice | null} */
   noticeForRow(row, viewer, memo = newMemo()) {
     if (!isObj(row)) return null;
     try { return this.#noticeForRow(row, viewer, isMemo(memo) ? memo : newMemo()); } catch { return null; }
@@ -1650,7 +1710,7 @@ export class Content {
 
   /** R29–R31: one cited passage against the newer captures of its document, for a viewer. An absent or invisible
    *  passage is C-80.3. The chains are the ones this viewer sees, and the answer says so. */
-  /** @param {{contentId?: unknown, viewer?: unknown}} [args] */
+  /** @param {{contentId?: unknown, viewer?: unknown}} [args] @returns {PassageNoticeAnswer} */
   passageNotice({ contentId = null, viewer = null } = {}) {
     const cid = String(contentId ?? "").trim();
     const r = cid ? this.#one(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as

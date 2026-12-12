@@ -11,7 +11,7 @@ import {
 } from "../../../src/content/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
-/** @import { Ctx, Container, Refusal } from "../../../src/content/extent-core.mjs" */
+/** @import { Ctx, Container, Refusal } from "../../../src/content/extent.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 
 const H = "a".repeat(64);

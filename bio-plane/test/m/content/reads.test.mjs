@@ -6,7 +6,7 @@ import { world, V, LAYER } from "./fixture.mjs";
 import { CONTENT_READ_PARAMS, CONTENT_EARNED_MAX, STALE_GRADED_MAX, canonicalExtent } from "../../../src/content/index.mjs";
 import { listenerRefusal, MODULE_ORDER } from "../../../src/membership/index.mjs";
 
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
 /** @import { StandInUnit } from "./fixture.mjs" */
 /** One row a stale notice tells (R41), as these tests read it. @typedef {{content_id: string, grade: string, affects: string, stale: boolean}} ToldRow */
