@@ -5,7 +5,7 @@
    Each test names the requirement ids it checks in its title. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, MACHINE } from "./fixture.mjs";
+import { world, MACHINE, assertedOf } from "./fixture.mjs";
 import { membershipBeside } from "../../../src/extraction/filemembership.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
@@ -34,7 +34,7 @@ test("R49 R55 R54 (DEC-149, index.mjs:1198): a stored containment's basis is exa
   const ag = await stored(w);
   const [row] = w.k.fileMembership({ captureSha: ag, viewer: MACHINE }).stored;
   assert.equal(row.basis, basisOf(ag));
-  assert.equal(w.k.asserted({ bundleId: "INFO-2026-0011-item1", viewer: MACHINE }).containment[0].basis, basisOf(ag),
+  assert.equal(assertedOf(w.k.asserted({ bundleId: "INFO-2026-0011-item1", viewer: MACHINE })).containment[0]?.basis, basisOf(ag),
                "the same sentence on the other read of it");
   assert.doesNotMatch(row.basis, OLD_NAMES);
 });

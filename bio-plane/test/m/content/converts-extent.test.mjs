@@ -18,7 +18,7 @@ import { getFormat } from "../../../src/formats.mjs";
 import { readReal, readingFacts } from "./realread.mjs";
 
 /** @import { MintAnswer, Content } from "../../../src/content/index.mjs" */
-/** @import { Extent, Ctx, Refusal } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent, Ctx, Refusal } from "../../../src/content/extent.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 /** An extent written out here with its kind, as the tests name it in messages. @typedef {{readonly kind: string, readonly [member: string]: unknown}} KindedExtent */
 /** A citation's flattened leg fields, written out here. @typedef {{readonly target: string, readonly [field: string]: unknown}} Citation */

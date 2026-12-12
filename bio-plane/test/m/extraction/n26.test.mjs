@@ -333,8 +333,9 @@ async function readNow(w, body) {
   const bytes = docx(body);
   const d = await hold(w.evidence, bytes);
   const r = await w.x.read(doc({ digest: d, bytes: bytes.length, ct: DOCX_CT, format: "docx", headers: [["content-type", DOCX_CT]] }));
+  assert.ok(r.reading, "the read answers a reading");
   const cells = Object.values(r.reading.cells || {}).flat();
-  assert.ok(cells.length && cells.every((c) => Array.isArray(c.paras) && c.paras.length), "the reading carries cells with paras");
+  assert.ok(cells.length && cells.every((c) => c !== null && typeof c === "object" && "paras" in c && Array.isArray(c.paras) && c.paras.length), "the reading carries cells with paras");
   assert.equal(renumberingMoves(docxRenumbering(`<w:document><w:body>${body}</w:body></w:document>`)), true,
                "the document holds a branch N26 does not read");
   return { d, r };
@@ -370,6 +371,7 @@ test("R66 (T38, N786): a stored reading carrying a .docx cell's `paras`, its las
     assert.deepEqual([first.done, first.examined], [false, 1]);
     /* the paras reading, written after the cutoff (a promotion after the migration started) */
     const { d, r } = await readNow(w, body);
+    assert.ok(r.reading, "the read answers a reading");
     w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
     /** @type {Fields[]} */
     const notices = [];
@@ -406,6 +408,7 @@ test("R66 (T38, N786): a reading carrying `paras` is never migrated on a store w
     assert.equal(w.one(`SELECT count(*) c FROM reading_history`)?.c, 0);
     bundle(w.s, "INFO-1");
     const { d, r } = await readNow(w, body);
+    assert.ok(r.reading, "the read answers a reading");
     w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
     /* restart: the row stands, done, its cutoff the boot's (taken again, it would hold this reading's row) */
     const x2 = await restart(w);
@@ -423,6 +426,7 @@ test("R66 R23 (T38, N786): every write of a reading carrying `paras` leaves its 
   const w = fresh();
   bundle(w.s, "INFO-1"); bundle(w.s, "INFO-2");
   const { d, r } = await readNow(w, BODY);
+  assert.ok(r.reading, "the read answers a reading");
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [{ capture: { sha256: d }, reading: r.reading,
     text_units: r.text_units, profile: { format: { format: "docx" } } }] }) }];
   w.x.projectPromotion({ bundleId: "INFO-1", files, author: null });

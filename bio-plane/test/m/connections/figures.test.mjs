@@ -3,7 +3,7 @@
    which answers every registered figure, and the module's exported tables and `themeLegFindings`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, refused } from "./fixture.mjs";
+import { world, V, refused, derived } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { CONNECTIONS_COUNT_KEYS, CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, THEME_CHECKS, THEME_ID_RE,
          THEME_REF_RE, THEME_LEG_KEYS, themeLegFindings } from "../../../src/connections/index.mjs";
@@ -20,7 +20,7 @@ function populated() {
   const caps = [A, B, C].map((id, i) => w.doc(id, [`text ${i}`])[0]);
   caps.forEach((c, i) => w.resolve(c, [A, B, C][i], "Ord. 1", E, "B"));
   caps.forEach((c, i) => w.read(c, [A, B, C][i], "Ord. 1", [i]));
-  assert.equal(w.k.derive({ entityId: E }).count, 3);
+  assert.equal(derived(w.k.derive({ entityId: E })).count, 3);
   const ab = w.rows(`SELECT * FROM connections WHERE (a_bundle_id=? AND b_bundle_id=?) OR (a_bundle_id=? AND b_bundle_id=?)`,
                     A, B, B, A)[0];
   const capA = ab.a_bundle_id === A ? ab.a_capture_sha : ab.b_capture_sha, capB = capA === ab.a_capture_sha ? ab.b_capture_sha : ab.a_capture_sha;

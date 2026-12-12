@@ -15,7 +15,7 @@ import { TESTIMONY_PATH } from "../../../src/provenance/index.mjs";
 import { CONTENT_OP_NAMES } from "../../../src/content/ops.mjs";
 import { checkContentExtent as coreCheck, legExtent as coreLegExtent } from "../../../src/content/extent-core.mjs";
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Refusal, Undetermined, Ctx } from "../../../src/content/extent-core.mjs" */
+/** @import { Refusal, Undetermined, Ctx } from "../../../src/content/extent.mjs" */
 /** @import { ContentExtentKind } from "../../../src/textchain.mjs" */
 /** @import { StepContext } from "../../../src/promotion/index.mjs" */
 /** @import { Hid, Row } from "../../../src/record-core/index.mjs" */
@@ -211,8 +211,8 @@ test("R48 (G167, K4985): the core takes a doc-part leg: its part and ref survive
  *  a creation's, read by nothing here. @param {string} bundleId @param {{readonly [member: string]: unknown}} pkg @returns {StepContext} */
 const stepContext = (bundleId, pkg) => ({
   bundleId, pkg, base: null, meta: {}, snapKey: "k", author: null, writer: null, operation: null, replay: false, register: [],
-  state: {}, files: [], head: null, creation: true, promotedType: undefined, promotedTitle: null, promotedState: null,
-  promotedPriorState: null, promotedClosedReason: null, promotedCreated: null, promotedLastUpdated: null, documentType: null,
+  state: {}, files: [], head: null, creation: true, promotedType: undefined, promotedTitle: undefined, promotedState: undefined,
+  promotedPriorState: null, promotedClosedReason: null, promotedCreated: undefined, promotedLastUpdated: undefined, documentType: null,
   envelopeType: null, docFm: null, bundleMd: { path: "bundle.md" },
 });
 /** A promotion's step context on the testimony path, as provenance's slot reads it.

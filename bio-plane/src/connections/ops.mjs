@@ -8,17 +8,16 @@ import { localize } from "../setup-words/index.mjs";
 
 /* The control plane's stamps and envelope reader, handed in (control-plane is later in the order, so its own kinds are
  * declared here as the shapes this module reads). */
-/**
- * @typedef {Object} DoAnswerResult
- * @property {boolean} refused
- * @property {boolean} answered
- * @property {Record<string, unknown>} [result]
- * @property {string} [correlation]
- */
+/** A store's reply as the envelope reader keeps it: its HTTP status and its JSON envelope. @typedef {{status: number, body: object}} StoreReplyRead */
+/** A JSON value as a store's method answers it. @typedef {{readonly [key: string]: unknown} | readonly unknown[] | string | number | boolean | null} StoreResult */
+/** The store answered: its method's answer, and the reply. @typedef {{answered: true, refused?: undefined, result: StoreResult | undefined, reply: StoreReplyRead, correlation?: undefined}} DoAnswered */
+/** The store's own refusal: its reply, relayed by `storeRefusal`. @typedef {{answered: false, refused: true, result: undefined, reply: StoreReplyRead, correlation?: undefined}} DoRefused */
+/** The store did not answer: no reply, and the correlation id of its internal error where it gave one. @typedef {{answered: false, refused?: undefined, result: undefined, reply?: undefined, correlation?: string}} DoSilence */
+/** What the envelope reader `doAnswer` hands back, each of its three answers. @typedef {DoAnswered | DoRefused | DoSilence} DoAnswerResult */
 /**
  * @typedef {Object} OpStamps
  * @property {(body: unknown, status?: number) => Response} json
- * @property {(p: DoAnswerResult) => Response} storeRefusal
+ * @property {(p: DoRefused) => Response} storeRefusal
  * @property {(op: string, correlation?: string) => Response} storeSilent
  * @property {(p: Response | Promise<Response>) => Promise<DoAnswerResult>} doAnswer
  * @property {string} viewer
@@ -55,7 +54,8 @@ export async function linkProjectOp(url, store, { json, doAnswer, storeRefusal, 
     + `&identity=${encodeURIComponent(identity)}`));
   if (p.refused) return storeRefusal(p);
   if (!p.answered) return storeSilent("linkproject", p.correlation);
-  return json({ ok: true, ...p.result });
+  /* projectlinks answers an object; the envelope reader states any JSON value. */
+  return json({ ok: true, .../** @type {object | undefined} */ (p.result) });
 }
 
 /** The control plane's dispatch of this module's op (legacy-index map §4.4, K649 (7)), moved out of `src/index.mjs`

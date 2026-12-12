@@ -351,6 +351,7 @@ test("R68 (T38, N786; K2296): after a whole-store purge a .pptx reading written 
   const d = await hold(w.evidence, bytes);
   const CT = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   const r = await w.x.read(doc({ digest: d, bytes: bytes.length, ct: CT, format: "pptx", headers: [["content-type", CT]] }));
+  assert.ok(r.reading, "the read answers a reading");
   assert.equal(r.reading.text_container, "pptx");
   assert.equal(pptxRenumberingMoves(pptxRenumbering(await pptxEntry.parts(bytes))), true, "the deck holds a branch N439 does not read");
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "pptx" });

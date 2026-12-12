@@ -85,9 +85,9 @@ export async function readReal(bytes, { format, ct, fromText = false }) {
   const held = new Map([[`${PREFIX}${digest}`, Buffer.from(u8)]]);
   /** @param {string} k */
   const get = (k) => { const b = held.get(k); return b !== undefined ? { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) } : null; };
-  /** @param {string} d */
-  const head = async (d) => (held.has(`${PREFIX}${d}`) ? { size: u8.length } : null);
-  const evidence = { head, get: /** @param {string} d */ async (d) => get(`${PREFIX}${d}`),
+  /** @param {unknown} d the digest asked, a string here (reading-pipeline's `ReadStore` takes any) */
+  const head = async (d) => (held.has(`${PREFIX}${String(d)}`) ? { size: u8.length } : null);
+  const evidence = { head, get: /** @param {unknown} d */ async (d) => get(`${PREFIX}${String(d)}`),
                      put: async () => null };
   const document = {
     file: "snapshots/x", locator: "https://a.example/x", retrieved: "2026-09-27T00:00:00Z",
@@ -95,7 +95,7 @@ export async function readReal(bytes, { format, ct, fromText = false }) {
     provenance_chain: [{ who: "instance t", asserts: "served", via: "direct", bound: false }],
     capture: { sha256: digest, bytes: u8.length, content_type: ct, transport: { http_headers: [["content-type", ct]] } },
   };
-  const out = await read(document, { evidence, env: {}, storeName: "bio", view: null, planeVersion: null,
+  const out = await read(document, { evidence, env: {}, storeName: "bio", planeVersion: null,
                                      liveCalibration: null });
   return { ...out, digest };
 }
