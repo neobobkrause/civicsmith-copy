@@ -9,15 +9,16 @@
    reads it by, its help is exactly `word(key)`, and the design's own `reads` list for this module (DEC-258) says which keys those are. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as A from "../../../src/affordances.mjs";
 import * as G from "../../../src/op-grades/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+import { readWordsReads, readDesignText } from "../../../src/setup-words/build.mjs";
 import { T51_DESIGN_OPS, T51_OWED_OPS, T51_LIST_ONLY_OPS as LIST_ONLY_OPS, T51_STANDIN_OPS, T51_STANDIN_HELP, T51_STANDARD_OPS } from "../../../src/affordances/act-help.mjs";
 
-/** @import { Facts, StoreAnswer, UnreadList } from "../../../src/affordances.mjs" */
+/** @import { Facts, StoreAnswer } from "../../../src/affordances.mjs" */
+/** @import { WordsReadsFile } from "../../../src/setup-words/build.mjs" */
 
 const { BROWSER_ACTS, affordancesAnswer } = A;
 /** @type {Readonly<Record<string, string>>} R48's table, each held op to what it does: the very object (R49) */
@@ -26,23 +27,14 @@ const ACT_HELP = A.ACT_HELP;
 const ACT_HELP_KEYS = A.ACT_HELP_KEYS;
 /** @type {readonly string[]} the ops act-help lists without a word-list key of the reads list's (K4376) */
 const T51_LIST_ONLY_OPS = LIST_ONLY_OPS;
-const SCREENS = new URL("../../../../docs/development/ux-substrate/screens/", import.meta.url);
 /** The keys the design's reads list gives this module (`modules.affordances.reads`), each a text; anything else fails the load.
- *  @param {unknown} list the design's reads list as the file holds it @returns {{reads: string[]}} */
+ *  @param {WordsReadsFile} list the design's reads list as setup-words reads it @returns {{reads: string[]}} */
 const readsOf = (list) => {
-  const modules = list !== null && typeof list === "object" && "modules" in list ? list.modules : undefined;
-  const mine = modules !== null && typeof modules === "object" && "affordances" in modules ? modules.affordances : undefined;
-  const given = mine !== null && typeof mine === "object" && "reads" in mine ? mine.reads : undefined;
-  if (!isList(given)) assert.fail("the design's reads list gives this module no list of keys");
-  /** @type {string[]} */
-  const reads = [];
-  for (const k of given) { if (typeof k !== "string") assert.fail(`a key that is no text: ${String(k)}`); reads.push(k); }
-  return { reads };
+  const mine = list.modules.affordances;
+  if (mine === undefined) assert.fail("the design's reads list gives this module no list of keys");
+  return { reads: mine.reads };
 };
-/** A list as the language tells one, its members not yet read. @param {unknown} v @returns {v is UnreadList} */
-const isList = (v) => Array.isArray(v);
-/** @type {unknown} */
-const READS_FILE = JSON.parse(readFileSync(new URL("words-reads.json", SCREENS), "utf8"));
+const READS_FILE = readWordsReads();
 const READS = readsOf(READS_FILE);
 
 /* R65 (T50): the five acts whose ops were owed in T49 are held under their ops, read from the `owed_` words the list holds; no held key starts `owed_` */
@@ -462,7 +454,7 @@ test("R69: the seven browser acts (revisioncompare, hashcopy, linkopen, pubfloor
 });
 
 test("R70: ACT_HELP is re-generated at the design commit `8c5e692e19`: actionhold and holdnoticesent are held with the design's texts, holdnoticeprepare and counselpacket are new entries, each answering its `act.<op>.does` word and the text of mock-acts.js at that commit; R62's four more (noticeprepare, noticepost, signeradd, versionnotice) are held under their own names", () => {
-  const FILE = readFileSync(new URL("mock-acts.js", SCREENS), "utf8");
+  const FILE = readDesignText("screens/mock-acts.js");
   /* the file's entry for an op: `  <op>: '<text>',` with the quote escaped as in a JavaScript string */
   /** @param {string} op @returns {string | null} */
   const fileText = (op) => {
