@@ -18,7 +18,7 @@
 import { decorate } from "../affordances.mjs";
 import { T45_SHARES, T45_FAMILIES } from "./t45.mjs";
 import { T46_SHARES } from "./t46.mjs";
-import { T47_SHARES, T47_FAMILIES, REAUTH_ACTS } from "./t47.mjs";
+import { T47_SHARES, T47_FAMILIES, REAUTH_ACTS as REAUTH_ROWS } from "./t47.mjs";
 import { T48_SHARES, T48_FAMILIES } from "./t48.mjs";
 import { T49_SHARES } from "./t49.mjs";
 import { T50_SHARES, T50_FAMILIES } from "./t50.mjs";
@@ -27,7 +27,26 @@ import { needsRows } from "../op-capabilities/index.mjs";
 import { composeNeeds } from "./compose.mjs";
 import { declaredRows, disagreement, specOf, stampsOf, needsOf, isPublic, needsRequired } from "./declared.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { DeclaredOwners, DeclaredRecord, DeclaredFields } from "./declared.mjs" */
+/** @import { DeclaredRecord } from "./declared.mjs" */
+/* R80: the kinds `registerDeclaredOps` takes and `declaredFields` answers, stated here, in the interface file, so a
+   caller can name them; `declared.mjs` shapes and checks the rows */
+/**
+ * @typedef {Object} DeclaredFields  the body fields an owner's op accepts, and those it requires (R80)
+ * @property {readonly string[]} accepts
+ * @property {readonly (string | readonly string[])[]} requires  a name, or a list of names of which one is required
+ */
+/**
+ * @typedef {Object} DeclaredRow  an owner's row for one op, as it declares it in `DECLARED_OPS` (R80); `weight` and
+ *   `description` are `op-grades`' and are not read here
+ * @property {readonly string[] | null} classes  `null` marks a public op
+ * @property {readonly string[]} [machineClasses]
+ * @property {boolean} mutating
+ * @property {readonly string[]} [stamps]
+ * @property {string | null} [needs]
+ * @property {DeclaredFields} [fields]
+ */
+/** @typedef {{readonly [op: string]: DeclaredRow}} DeclaredRows  one owner's `DECLARED_OPS`: an op's name to its row */
+/** @typedef {{readonly [owner: string]: DeclaredRows} | Array<[string, DeclaredRows]>} DeclaredOwners  an owner to its rows, or a list of pairs */
 
 /**
  * @typedef {{readonly classes: readonly string[] | null, readonly machineClasses?: readonly string[], readonly mutating: boolean}} OpSpec
@@ -66,7 +85,23 @@ import { localize } from "../setup-words/index.mjs";
  */
 /** @typedef {{readonly [owner: string]: OpFamily}} OpFamilies  an owner to its family (`OP_FAMILIES`) */
 /** @typedef {{[owner: string]: OpFamily}} FamilyRows  families while they are built */
-/** @typedef {{readonly member: FrozenSet, readonly admin: FrozenSet}} SessionOps  the ops a member's own session reaches, and the ops the founder's session reaches (R3) */
+/* a session set as its readers see it (R3, R5): it answers `has`, `size` and iteration as a Set does, and its `add`,
+   `delete` and `clear` refuse (each throws a TypeError: a session set is frozen data); `build()` makes each a `FrozenSet` */
+/**
+ * @typedef {{
+ *   readonly has: (x: string) => boolean,
+ *   readonly size: number,
+ *   readonly [Symbol.iterator]: () => SetIterator<string>,
+ *   readonly values: () => SetIterator<string>,
+ *   readonly keys: () => SetIterator<string>,
+ *   readonly entries: () => SetIterator<[string, string]>,
+ *   readonly forEach: (fn: (value: string, key: string, set: SessionSet) => void, self?: unknown) => void,
+ *   readonly add: () => never,
+ *   readonly delete: () => never,
+ *   readonly clear: () => never
+ * }} SessionSet
+ */
+/** @typedef {{readonly member: SessionSet, readonly admin: SessionSet}} SessionOps  the ops a member's own session reaches, and the ops the founder's session reaches (R3) */
 /** @typedef {"session" | "admin-session" | "machine"} GateMode  how an op is reached (R1) */
 /** @typedef {{readonly needs: (id: string) => string | null, readonly mode: (id: string) => GateMode}} ActGate  the act gate (R1) */
 /** @typedef {{readonly reads: readonly string[], readonly writes: readonly string[]}} PlanRunScope  a planning run's reads and writes */
@@ -2977,7 +3012,7 @@ const ACT_HELP_ABSENT = {
       "bearingnote", "bindingadopt", "calibrate", "calibrationsignal", "calibrationsubject",
       "capturerequestplatformmark", "capturerequestplatformunmark", "caseapprove", "caseimportdocument",
       "checkrecord", "checktake", "claimfindstep", "claimfound", "clockstate", "coarchiveset", "comparisonpropose",
-      "contentmint", "contradictionpropose", "contradictionrecommend", "costmessage", "counselpacketexport",
+      "contentmint", "contradictionpropose", "contradictionrecommend", "costmessage",
       "courttreat", "cureunlink", "discretionrecord", "dispose", "docketdecline", "docketpressure", "dutyadopt",
       "dutymatch", "dutypropose", "dutyrevise", "dutytransition", "dutywithdraw", "editacts", "entityidentify",
       "eventattest", "eventgovern", "eventimport", "eventmerge", "eventrelationwithdraw", "eventsplit",
@@ -2986,7 +3021,7 @@ const ACT_HELP_ABSENT = {
       "guidepropose", "guideproposetocivicsmith", "guideretire", "guidereview", "hypothesissetaside",
       "hypothesistakeup", "importflagclear", "importunwatch", "interestcheckdefine", "interestcheckgate",
       "interestcheckswitch", "interviewkeep", "joinlinkoff", "joinlinkreplace", "joinlinkset", "keyedserviceset",
-      "keyedserviceswitch", "lawpropose", "lawwithdraw", "linecurrentthrough", "linkproject", "milestoneitemremove",
+      "keyedserviceswitch", "lawpropose", "lawwithdraw", "linkproject", "milestoneitemremove",
       "milestonereminder", "milestoneremove", "milestonerevise", "milestoneset", "moneycheckparam",
       "moneydetectordefine", "moneydetectorgate", "moneydetectorswitch", "moneyfundtype", "moneyingest",
       "moneysetpropose", "moneywithdraw", "narrativeclaim", "noteshare", "noteunshare", "optionrevise",
@@ -3275,4 +3310,10 @@ export const UNATTENDED_BY_DECISION = lazyTable((t) => t.UNATTENDED_BY_DECISION,
 const ACT_HELP_ABSENT_TARGET = {};
 export const ACT_HELP_ABSENT = lazyTable((t) => t.ACT_HELP_ABSENT, ACT_HELP_ABSENT_TARGET);
 
-export { REAUTH_ACTS, decorateAct };
+/* R58, R62, R63: `t47.mjs`' own frozen literal, declared here under its name so that a caller reads it from the
+   interface file; the same object, built by nothing. An act that asks the password again maps to `null` (every call
+   asks) or to its argument: the body's `field`, else the query's, being one of `values`, or, with `values: null`, given
+   at all (R62). */
+/** @type {Readonly<Record<string, Readonly<{field: string, values: readonly string[] | null}> | null>>} */
+export const REAUTH_ACTS = REAUTH_ROWS;
+export { decorateAct };

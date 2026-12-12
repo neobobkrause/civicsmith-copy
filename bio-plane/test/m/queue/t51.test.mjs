@@ -281,11 +281,11 @@ test("R59: the door passes `answered` on to the store and answers the list as it
   assert.deepEqual(queueAnswer(op, { gate: {} }), { status: 200, result: op }, "no items are added to it");
   /** @type {URL[]} */
   const asked = [];
-  /** @type {DoorStamps<DoorAnswered>} */
+  /** @type {DoorStamps<DoorAnswered, string>} */
   const helpers = { json: (body, status) => ({ body, status }), doAnswer: async () => ({ answered: true, result: op }),
     storeRefusal: (o) => ({ refusal: o }), storeSilent: (o) => ({ silent: o }), gate: { needs: () => null, mode: () => "session" },
     storeName: "bio", cls: "member", member: "alice", viewer: "member:alice" };
-  /** @type {DoorStore} */
+  /** @type {DoorStore<string>} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return "queue"; } };
   const out = await queueFeedOp(new URL("http://plane/?op=queue&answered=true&aside=true&after=abc&limit=5"), store, helpers);
   if (!("status" in out)) assert.fail(`the door did not answer: ${JSON.stringify(out)}`);

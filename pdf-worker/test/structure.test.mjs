@@ -14,9 +14,11 @@ import { extractPdfStructure, openPdfRange } from "../../bio-plane/src/pdfstruct
 import { makePdf, content, image, hex, runner } from "./make-pdf.mjs";
 import { generate } from "../../bio-plane/test/pdfgen.mjs";
 import { BUNDLE } from "./subject.mjs";
+import { readRefusal, readStructureAnswer, readVersionAnswer } from "../src/answer.mjs";
 import fm from "../fleet-member.json" with { type: "json" };
-/** @import { Miniflare as MiniflareInstance } from "miniflare" */
+/** @import { Miniflare as MiniflareInstance, Response as MiniflareResponse } from "miniflare" */
 /** @import { PdfWorkerEnv, CapturesBucket, CaptureObject } from "../src/index.mjs" */
+/** @import { TextRead, EnvelopeRead, RefusalRead, VersionRead } from "../src/answer.mjs" */
 /** @import { RangeArgs, RangeAnswer } from "../../bio-plane/src/pdfstructure.mjs" */
 /** @import { PdfPageTruth } from "../../bio-plane/test/pdfgen.mjs" */
 
@@ -27,9 +29,7 @@ const { Miniflare } = await (async () => {
   return await import(pathToFileURL(createRequire(planePkg).resolve("miniflare")).href);
 })();
 
-/* The fresh build's namespace. R1's calls below hand the member bindings that pdf-worker's stated env (`PdfWorkerEnv`)
-   does not take, though its code refuses them itself, so they are made on this namespace, unstated, until pdf-worker
-   states the env its code accepts. */
+/* The fresh build's namespace. */
 const built = await import(pathToFileURL(BUNDLE).href);
 /** @type {typeof import("../src/index.mjs")} the fresh build of `src/index.mjs`, which exports the same names */
 const bundle = built;
@@ -74,8 +74,53 @@ const newMf = (bindings = {}) => new Miniflare({
  *  @param {string} [path] */
 const post = (mf, body, path = "structure") =>
   mf.dispatchFetch(`http://pdf-worker/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
-/* The member's JSON answer is pdf-worker's data, read here with no reader of pdf-worker's: left unstated until one. */
-const answer = async (res) => [res.status, await res.json()];
+/* The member's JSON answer is pdf-worker's data: compared whole as it came (`answer`), or read through pdf-worker's own
+   readers (`refusal`, `structure`, `textRead`, `envelopeRead`, `versionRead`), never by hand. */
+/** @param {Response | MiniflareResponse} res a response of the member's, node's or miniflare's
+ *  @returns {Promise<[number, unknown]>} the status and the answer as it came */
+const answer = async (res) => {
+  /** @type {unknown} */
+  const raw = await res.json();
+  return [res.status, raw];
+};
+/** @param {Response | MiniflareResponse} res
+ *  @returns {Promise<[number, RefusalRead]>} a named refusal, read */
+const refusal = async (res) => {
+  const [status, raw] = await answer(res);
+  const read = readRefusal(raw);
+  assert.ok(read, "the answer is a refusal of pdf-worker's");
+  return [status, read];
+};
+/** @param {Response | MiniflareResponse} res
+ *  @returns {Promise<[number, TextRead | EnvelopeRead, unknown]>} `POST /structure`'s answer, read, and as it came */
+const structure = async (res) => {
+  const [status, raw] = await answer(res);
+  const read = readStructureAnswer(raw);
+  assert.ok(read && read.ok, "the answer is a structure of pdf-worker's");
+  return [status, read, raw];
+};
+/** @param {Response | MiniflareResponse} res
+ *  @returns {Promise<[number, TextRead, unknown]>} the pages asked, read, and the answer as it came */
+const textRead = async (res) => {
+  const [status, read, raw] = await structure(res);
+  assert.ok(!("failure" in read), "the file was read, not declined over the envelope");
+  return [status, read, raw];
+};
+/** @param {Response | MiniflareResponse} res
+ *  @returns {Promise<[number, EnvelopeRead]>} a file over the envelope, read */
+const envelopeRead = async (res) => {
+  const [status, read] = await structure(res);
+  assert.ok("failure" in read, "the file was declined over the envelope");
+  return [status, read];
+};
+/** @param {Response | MiniflareResponse} res
+ *  @returns {Promise<[number, VersionRead]>} `GET /version`'s answer, read */
+const versionRead = async (res) => {
+  const [status, raw] = await answer(res);
+  const read = readVersionAnswer(raw);
+  assert.ok(read, "the answer is pdf-worker's version");
+  return [status, read];
+};
 
 /** @typedef {{ env: Set<string>, captures: string[] }} SpyLog every env key read and every CAPTURES property touched */
 /* A recording env for the node-imported bundle: every env key read and every
@@ -126,13 +171,13 @@ await bucket.put(`biosmoke/captures/${SHA}`, DOC);
 
 console.log("\n--- R1: no CAPTURES binding ---");
 {
-  /** @type {[string, unknown][]} bindings with no bucket that reads, which pdf-worker's stated env does not take */
+  /** @type {[string, PdfWorkerEnv][]} bindings with no bucket that reads */
   const unconfigured = [["no CAPTURES", {}], ["CAPTURES without get", { CAPTURES: {} }], ["get not a function", { CAPTURES: { get: 1 } }]];
   for (const [label, env] of unconfigured) {
     let pulled = false;
     const body = new ReadableStream({ pull(c) { pulled = true; c.enqueue(new TextEncoder().encode("{not json")); c.close(); } }, { highWaterMark: 0 });
     const req = new Request("http://pdf-worker/structure", { method: "POST", body, duplex: "half" });
-    const [status, out] = await answer(await built.default.fetch(req, env));
+    const [status, out] = await refusal(await worker.fetch(req, env));
     t(`R1 ${label}: 503 R2_NOT_CONFIGURED`, [status, out.ok, out.reason], [503, false, "R2_NOT_CONFIGURED"]);
     t(`R1 ${label}: the body was not read`, [pulled, req.bodyUsed], [false, false]);
   }
@@ -140,7 +185,7 @@ console.log("\n--- R1: no CAPTURES binding ---");
 
 console.log("\n--- R2: capture_sha ---");
 {
-  const [s, o] = await answer(await post(mf, { capture_sha: SHA.toUpperCase(), store: "bio" }));
+  const [s, o] = await textRead(await post(mf, { capture_sha: SHA.toUpperCase(), store: "bio" }));
   t("R2 an upper-case sha is lower-cased and read", [s, o.ok, o.tier], [200, true, 2]);
   /** @type {[string, Ask][]} */
   const badShas = [
@@ -153,13 +198,13 @@ console.log("\n--- R2: capture_sha ---");
     ["empty", { capture_sha: "", store: "bio" }],
   ];
   for (const [label, body] of badShas) {
-    const [st, out] = await answer(await post(mf, body));
+    const [st, out] = await refusal(await post(mf, body));
     t(`R2 capture_sha ${label}: 400 BAD_SHA`, [st, out.ok, out.reason], [400, false, "BAD_SHA"]);
   }
   /** @type {[string, string][]} */
   const raws = [["unparsable JSON", "{capture_sha:"], ["an empty body", ""], ["a JSON array", "[1,2]"]];
   for (const [label, raw] of raws) {
-    const [st, out] = await answer(await post(mf, raw));
+    const [st, out] = await refusal(await post(mf, raw));
     t(`R2 ${label}: 400 BAD_SHA`, [st, out.reason], [400, "BAD_SHA"]);
   }
 }
@@ -176,7 +221,7 @@ console.log("\n--- R3: store must be a string ---");
     ["a boolean", { capture_sha: SHA, store: true }],
   ];
   for (const [label, body] of badStores) {
-    const [st, out] = await answer(await post(mf, body));
+    const [st, out] = await refusal(await post(mf, body));
     t(`R3 store ${label}: 400 BAD_STORE, not NAMESPACE_UNKNOWN`, [st, out.reason], [400, "BAD_STORE"]);
   }
 }
@@ -191,12 +236,12 @@ console.log("\n--- R4: store is exactly bio or scratch ---");
     ["a trailing space", "scratch "], ["a name with a space", "a b"], ["100 chars", long],
   ];
   for (const [label, name] of unknownNames) {
-    const [st, out] = await answer(await post(mf, { capture_sha: SHA, store: name }));
+    const [st, out] = await refusal(await post(mf, { capture_sha: SHA, store: name }));
     t(`R4 store ${label}: 400 NAMESPACE_UNKNOWN with asked and namespaces`,
       [st, out.reason, out.asked, out.namespaces], [400, "NAMESPACE_UNKNOWN", name.slice(0, 80), ["bio", "scratch"]]);
   }
   for (const name of ["bio", "scratch"]) {
-    const [st, out] = await answer(await post(mf, { capture_sha: SHA, store: name }));
+    const [st, out] = await textRead(await post(mf, { capture_sha: SHA, store: name }));
     t(`R4 store ${name} is accepted`, [st, out.ok], [200, true]);
   }
   /* R4: the set equals the plane's own (its `admission` module's). A later module cannot
@@ -223,7 +268,7 @@ console.log("\n--- R5: the R2 key, by .get only; NOT_FOUND ---");
   t("R5 reads the key <store>/captures/<sha>", reads, [`scratch/captures/${"f".repeat(64)}`]);
   t("R5 a missing object: 404 NOT_FOUND with capture_sha and store",
     [st, out], [404, { ok: false, reason: "NOT_FOUND", capture_sha: "f".repeat(64), store: "scratch" }]);
-  const [st2, out2] = await answer(await post(mf, { capture_sha: "e".repeat(64), store: "bio" }));
+  const [st2, out2] = await refusal(await post(mf, { capture_sha: "e".repeat(64), store: "bio" }));
   t("R5 under workerd too", [st2, out2.reason], [404, "NOT_FOUND"]);
 }
 
@@ -236,13 +281,20 @@ const rangeOf = async (bytes, range) => {
   assert.ok("range" in opened, "pdf-reader opens the file");
   return opened.range(range);
 };
+/* The whole answer the member owes for a range: pdf-reader's own fields for it, with the member's `text`, `tier` and
+   `notes` (as its reader read them) in place of pdf-reader's `text` and `notes`. */
 /** @param {Uint8Array} bytes
+ *  @param {TextRead} read the member's answer, read
  *  @param {RangeArgs} [range]
- *  @returns {Promise<unknown>} */
-const rangeFields = async (bytes, range = {}) => {
+ *  @returns {Promise<string>} the JSON text of the answer owed, its members in name order */
+const owedFor = async (bytes, read, range = {}) => {
   const { text: _t, notes: _n, ...rest } = await rangeOf(bytes, range);
-  return JSON.parse(JSON.stringify(rest));
+  return sorted({ ...rest, text: read.text, tier: read.tier, notes: read.notes });
 };
+/** @param {unknown} value a JSON value
+ *  @returns {string} its JSON text, every object's members in name order */
+const sorted = (value) => JSON.stringify(value, (_k, v) =>
+  (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 /** @param {Uint8Array} bytes
  *  @param {RangeArgs} [range]
  *  @returns {Promise<string[]>} */
@@ -253,16 +305,16 @@ console.log("\n--- R6: pdf-reader's refusal, verbatim, at 422 ---");
   const [st, out] = await answer(await post(mf, { capture_sha: NOT_PDF_SHA, store: "bio" }));
   const want = await extractPdfStructure(NOT_PDF);
   t("R6 not a PDF: 422 and exactly extractPdfStructure's answer", [st, out], [422, JSON.parse(JSON.stringify(want))]);
-  t("R6 no tier-2 pass ran (no tier, no text)", [out.tier, out.text], [undefined, undefined]);
+  t("R6 no tier-2 pass ran (no tier, no text): the answer above is pdf-reader's whole, which carries neither",
+    ["tier" in want, "text" in want], [false, false]);
 }
 
 console.log("\n--- R7 and R9: tier 2 replaces .text, everything else passes through ---");
 {
-  const [st, out] = await answer(await post(mf, { capture_sha: SHA, store: "bio" }));
+  const [st, out, raw] = await textRead(await post(mf, { capture_sha: SHA, store: "bio" }));
   t("R7 200 and tier 2", [st, out.ok, out.tier], [200, true, 2]);
-  const { text: _a, tier: _b, notes, ...rest } = out;
-  t("R7 every other field is pdf-reader's own for the range, unchanged", rest, await rangeFields(DOC));
-  t("R7 the notes are pdf-reader's own for the range, none added here", notes, await rangeNotes(DOC));
+  t("R7 every other field is pdf-reader's own for the range, unchanged", sorted(raw), await owedFor(DOC, out));
+  t("R7 the notes are pdf-reader's own for the range, none added here", out.notes, await rangeNotes(DOC));
   t("R9 one entry per page, pages kept separate", out.text.pages.map((p) => [p.page, p.text.trim()]),
     [[0, "First page words"], [1, ""], [2, "Third page words"]]);
   const marker = { page: 1, reason: "no_text_layer", font: null, codes: "", count: 0 };
@@ -279,7 +331,7 @@ console.log("\n--- R8: over the envelope ---");
   const mfSmall = newMf({ MAX_PDF_BYTES: String(DOC.length - 1) });
   const b = await mfSmall.getR2Bucket("CAPTURES");
   await b.put(`bio/captures/${SHA}`, DOC);
-  const [st, out] = await answer(await post(mfSmall, { capture_sha: SHA, store: "bio" }));
+  const [st, out] = await envelopeRead(await post(mfSmall, { capture_sha: SHA, store: "bio" }));
   t("R8 over the env limit: 200, tier 1", [st, out.tier], [200, 1]);
   t("R8 the text is the over_envelope shape", out.text, {
     document: "", pages: [],
@@ -291,7 +343,7 @@ console.log("\n--- R8: over the envelope ---");
   const mfExact = newMf({ MAX_PDF_BYTES: String(DOC.length) });
   const b2 = await mfExact.getR2Bucket("CAPTURES");
   await b2.put(`bio/captures/${SHA}`, DOC);
-  t("R8 exactly at the limit is not over it", (await answer(await post(mfExact, { capture_sha: SHA, store: "bio" })))[1].tier, 2);
+  t("R8 exactly at the limit is not over it", (await structure(await post(mfExact, { capture_sha: SHA, store: "bio" })))[1].tier, 2);
   await mfExact.dispose();
 
   /* The default, 67,108,864 bytes (64 MiB, measured: test/envelope-memory.probe.mjs): the same document padded with a
@@ -307,8 +359,9 @@ console.log("\n--- R8: over the envelope ---");
     const bytes = pad(n);
     const sha = hex(bytes);
     const { env } = spyEnv({ [`bio/captures/${sha}`]: bytes });
-    const [, o] = await answer(await nodeCall(env, { capture_sha: sha, store: "bio" }));
-    t(`R8 ${label} (${n} B): tier ${tier}`, [o.tier, o.text.undetermined[0]?.limit ?? null],
+    const [, o] = await structure(await nodeCall(env, { capture_sha: sha, store: "bio" }));
+    const held = o.text.undetermined[0];
+    t(`R8 ${label} (${n} B): tier ${tier}`, [o.tier, held && "limit" in held ? held.limit : null],
       [tier, tier === 1 ? DEFAULT : null]);
     if (tier === 1)
       t(`R8 ${label}: the decline names the size and the limit`, o.text.undetermined[0],
@@ -346,7 +399,7 @@ console.log("\n--- R8: a 23 MB PDF in WinAnsi fonts with no /ToUnicode is read (
     [tier1.text.counts.chars, tier1.text.undetermined.length > 0, tier1.text.undetermined[0]?.reason], [0, true, "no_tounicode"]);
   const mfWalker = newMf();
   await (await mfWalker.getR2Bucket("CAPTURES")).put(`bio/captures/${sha}`, WALKER);
-  const [st, out] = await answer(await post(mfWalker, { capture_sha: sha, store: "bio" }));
+  const [st, out] = await textRead(await post(mfWalker, { capture_sha: sha, store: "bio" }));
   t("R8 the walker's shape under workerd: 200, tier 2, with its words and nothing undetermined",
     [st, out.tier, out.text.document.includes("Page 20 line 30 budget appropriation fund amount for the record"), out.text.pages.length, out.text.counts.undetermined],
     [200, 2, true, 20, 0]);
@@ -357,7 +410,7 @@ console.log("\n--- R8: a 23 MB PDF in WinAnsi fonts with no /ToUnicode is read (
 console.log("\n--- R10: the tier-2 pass throws ---");
 {
   await bucket.put(`bio/captures/${BROKEN_SHA}`, BROKEN);
-  const [st, out] = await answer(await post(mf, { capture_sha: BROKEN_SHA, store: "bio" }));
+  const [st, out, raw] = await textRead(await post(mf, { capture_sha: BROKEN_SHA, store: "bio" }));
   t("R10 200, tier 1", [st, out.ok, out.tier], [200, true, 1]);
   t("R10 the tier2_extraction_error text", out.text, {
     document: "", pages: [],
@@ -366,8 +419,7 @@ console.log("\n--- R10: the tier-2 pass throws ---");
   const note = out.notes[out.notes.length - 1] || "";
   t("R10 one tier2_error note appended, message at most 80 chars",
     [out.notes.filter((n) => n.startsWith("tier2_error:")).length, /^tier2_error:.{1,80}$/s.test(note)], [1, true]);
-  const { text: _a, tier: _b, notes: _n, ...rest } = out;
-  t("R10 the range's fields are kept", rest, await rangeFields(BROKEN));
+  t("R10 the range's fields are kept", sorted(raw), await owedFor(BROKEN, out));
   t("R10 pdf-reader's own notes are kept, the tier2_error note after them", out.notes.slice(0, -1), await rangeNotes(BROKEN));
 }
 
@@ -387,7 +439,7 @@ console.log("\n--- R10: a file cut before its trailer is read on a repaired view
   };
   await bucket.put(`bio/captures/${sha}`, bytes);
   t("R10 the walker's file is 16,746 bytes and loses pages 23 to 30", [bytes.length, Array.from({ length: 30 }, (_, i) => truthPage(i + 1).unread).filter(Boolean).length], [16746, 8]);
-  const [st, out] = await answer(await post(mf, { capture_sha: sha, store: "bio" }));
+  const [st, out] = await textRead(await post(mf, { capture_sha: sha, store: "bio" }));
   /** @param {string} x @returns {string} */
   const words = (x) => x.replace(/\s+/g, "");
   t("R10 a cut file: 200, tier 2, stated partial", [st, out.ok, out.tier, out.partial, out.notes.includes("pdf_truncated")], [200, true, 2, true, true]);
@@ -399,11 +451,11 @@ console.log("\n--- R10: a file cut before its trailer is read on a repaired view
   t("R10 a cut file: no tier2_extraction_error", out.text.undetermined.some((u) => u.reason === "tier2_extraction_error"), false);
   t("R10 a cut file: the counts", out.text.counts, { chars: out.text.document.length, undetermined: 8 });
   /* the range asked is kept on a cut file (R42) */
-  const [, r] = await answer(await post(mf, { capture_sha: sha, store: "bio", from: 20, count: 4 }));
+  const [, r] = await textRead(await post(mf, { capture_sha: sha, store: "bio", from: 20, count: 4 }));
   t("R10 a cut file, pages 20 to 23: two read, two named", r.text.pages.map((p) => [p.page, p.undetermined.map((u) => u.reason)]),
     [[20, []], [21, []], [22, ["truncated"]], [23, ["truncated"]]]);
   /* a whole file is not partial */
-  const [, whole] = await answer(await post(mf, { capture_sha: SHA, store: "bio" }));
+  const [, whole] = await textRead(await post(mf, { capture_sha: SHA, store: "bio" }));
   t("R10 a whole file is not stated partial", [whole.partial, whole.notes], [undefined, []]);
 }
 
@@ -413,7 +465,7 @@ console.log("\n--- R11: GET /version ---");
   t("R11 the bound VERSION", [st, out], [200, { ok: true, name: "pdf-worker", version: "1.2.3-test" }]);
   const [st2, out2] = await answer(await worker.fetch(new Request("http://pdf-worker/version"), {}));
   t("R11 no VERSION bound: 0.0.0", [st2, out2], [200, { ok: true, name: "pdf-worker", version: "0.0.0" }]);
-  const [st3, out3] = await answer(await worker.fetch(new Request("http://pdf-worker//version"), { VERSION: "7.0.0" }));
+  const [st3, out3] = await versionRead(await worker.fetch(new Request("http://pdf-worker//version"), { VERSION: "7.0.0" }));
   t("R11 leading slashes are one path", [st3, out3.version], [200, "7.0.0"]);
 }
 
