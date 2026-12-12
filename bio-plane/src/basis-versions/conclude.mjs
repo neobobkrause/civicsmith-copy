@@ -16,9 +16,11 @@ import { VERSION_REASON_MAX, drawsOn, LEG_COPY_KEYS } from "./shared.mjs";
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { StatementInForce, StatementInForceArgs } from "../bias/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
-/** @import { BiasEntry, ConclusionEntry } from "./text.mjs" */
+/** @import { ConclusionEntry } from "./text.mjs" */
 /** @import { BasisVersions, HeldBundle, Affirmation, AffirmationIncomplete, AffirmationExtra, BasisVersionsRefusal,
- *            RelayedRefusal, RowFields, MovedAs, RepromoteArgs } from "./index.mjs" */
+ *            RelayedRefusal, RowFields, MovedAs, RepromoteArgs, ConcludeArgs, WithdrawArgs, AdoptedClaim, PriorEntry,
+ *            Commentary, ProjectConclusionReceipt, NoProjectConclusionReceipt, OwnProjectReceipt, OwnNoProjectReceipt,
+ *            OwnReadingPreview, ConclusionReceipt, WithdrawReceipt, OwnReadingBase, ConcludeAnswer, BiasEntry } from "./index.mjs" */
 
 /** The instance's private helpers the family is handed (`k`), each the instance's own.
  *  @typedef {{bv: BasisVersions, visible: (id: string, viewer: unknown) => HeldBundle | null,
@@ -30,53 +32,6 @@ import { VERSION_REASON_MAX, drawsOn, LEG_COPY_KEYS } from "./shared.mjs";
  *            affirmationExtra: (target: string, vname: string, incomplete: AffirmationIncomplete) => AffirmationExtra,
  *            withVersion: (src: string, v: RowFields, grounds: RowFields[] | null | undefined,
  *                          legs: RowFields[] | null | undefined, moved?: MovedAs | null) => string | null}} ConcludeHelpers */
-/** R16–R21, R48, R51: `conclude`'s arguments, as the op hands them (`withdraw: true` enters the withdrawal).
- *  @typedef {{target?: string | null | undefined, conclusion?: unknown, falsifier?: unknown, noFalsifier?: unknown, version?: unknown,
- *            reading?: unknown, affirmed?: unknown, preview?: unknown, project?: unknown, commentary?: unknown,
- *            reason?: unknown, withdraw?: unknown, biasApplied?: unknown, viewer?: unknown, author?: unknown,
- *            identity?: unknown}} ConcludeArgs */
-/** R20: `withdrawConclusion`'s arguments; `who` arrives judged by `conclude`'s machine fence.
- *  @typedef {{target?: string | null | undefined, project?: unknown, reason?: unknown, viewer?: unknown, who?: unknown,
- *            identity?: unknown}} WithdrawArgs */
-/** §7.1: the claim a conclusion adopted. @typedef {{state: "adopted", text: string, version: string}} AdoptedClaim */
-/** R22: the entry a new one follows, as a receipt names it.
- *  @typedef {{act: string, version: string | null | undefined, claim: string | null | undefined, at: string | null,
- *            by: string | null}} PriorEntry */
-/** R18: commentary, the member's words beside the claim, never evidence.
- *  @typedef {{text: string, by: string, at: string, evidence: false}} Commentary */
-/** R18 (§7.1): a project's conclusion: one appended entry adopting its CURRENT's claim; the question does not move.
- *  @typedef {{ok: true, target: string, project: string, relationship: "project", to: "concluded", inquiry_state: string,
- *            inquiry_moved: false, version: string, claim: AdoptedClaim, falsifier: string, basis_legs: number,
- *            falsifier_override: {by: string, at: string} | null, commentary: Commentary | null,
- *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null, history_length: number,
- *            author: string, at: string, weight: "single"}} ProjectConclusionReceipt */
-/** R19 (§7.1 item 6): the no-project relationship's conclusion: the question moves to `concluded`.
- *  @typedef {{ok: true, target: string, from: string, to: "concluded", conclusion: string, falsifier: string,
- *            basis_legs: number, falsifier_override: {by: string, at: string} | null, relationship: "no_project",
- *            project: null, version: string, claim: AdoptedClaim, author: string, at: string,
- *            weight: "single"}} NoProjectConclusionReceipt */
-/** R51: an own reading concluded on for a project, which also stands on it.
- *  @typedef {OwnReadingBase & {project: string, relationship: "project", to: "concluded", inquiry_state: string,
- *            inquiry_moved: false, current: {project: string, version: string}, commentary: Commentary | null,
- *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null,
- *            history_length: number}} OwnProjectReceipt */
-/** R51: an own reading concluded on with no project: the question moves to `concluded`.
- *  @typedef {OwnReadingBase & {from: string, to: "concluded", conclusion: string, relationship: "no_project",
- *            project: null}} OwnNoProjectReceipt */
-/** R14, R51: what an own reading's conclusion would write, asked with `preview`.
- *  @typedef {(OwnProjectReceipt | OwnNoProjectReceipt) & {preview: true, would: "conclude", wrote: false}} OwnReadingPreview */
-/** R16–R19, R51: a conclusion's receipt.
- *  @typedef {ProjectConclusionReceipt | NoProjectConclusionReceipt | OwnProjectReceipt | OwnNoProjectReceipt
- *            | OwnReadingPreview} ConclusionReceipt */
-/** R20: a withdrawal's receipt.
- *  @typedef {{ok: true, target: string, project: string, relationship: "project", act: "withdrawn", to: "withdrawn",
- *            inquiry_moved: false, withdraws: {version: string | null, claim: string | null, at: string | null, by: string | null},
- *            reason: string, history_length: number, author: string, at: string, weight: "single"}} WithdrawReceipt */
-/** R51: what every own-reading receipt carries.
- *  @typedef {{ok: true, target: string, own_reading: true, version: string, author: string, at: string, weight: "single",
- *            claim: AdoptedClaim, basis_legs: number, affirmed: string[] | null, falsifier: string,
- *            falsifier_override: {by: string, at: string} | null}} OwnReadingBase */
-/** R16–R21: the family's answer. @typedef {ConclusionReceipt | WithdrawReceipt | BasisVersionsRefusal | RelayedRefusal} ConcludeAnswer */
 /** R48: the bias applications sent, or the refusal of their shape.
  *  @typedef {{entries: BiasEntry[], refused?: undefined} | {refused: BasisVersionsRefusal, entries?: undefined}} BiasApplied */
 /** R51: what the own-reading arm is handed, every refusal before it already run.
