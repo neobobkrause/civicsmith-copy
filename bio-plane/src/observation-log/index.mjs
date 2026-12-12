@@ -74,7 +74,7 @@ export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } fr
  *  readonly authority?: unknown, readonly level?: unknown, readonly subject_kind?: unknown, readonly subjectKind?: unknown,
  *  readonly subject?: unknown, readonly state?: unknown, readonly governed?: unknown, readonly condition?: unknown,
  *  readonly bound?: unknown, readonly result_kind?: unknown, readonly resultKind?: unknown, readonly result_ref?: unknown,
- *  readonly resultRef?: unknown, readonly detail?: unknown, readonly bundle?: unknown }} ObservationEntry */
+ *  readonly resultRef?: unknown, readonly detail?: unknown, readonly bundle?: unknown }} AppendEntry */
 
 /** An op handler body for one of this module's lead ops. @typedef {Record<string, unknown> | null} OpBody */
 /** A later module's resolver of a `sweep`/`run`/`step` authority (R13): bundle ids, a decision, or null. @typedef {(authority: string, viewer: Viewer) => readonly string[] | boolean | null} Resolver */
@@ -234,9 +234,9 @@ export class ObservationLog {
    *  EVERY REFUSAL IS READ OUT OF THE MAP AND NONE IS TYPED HERE. `checkObservation` is pure and holds the whole
    *  judgement; this method's only job is to put a judged row in. The entry is handed to it in the SHAPE THE TABLE
    *  STORES, so what was judged and what is written are the same object. */
-  /** @param {ObservationEntry | null | undefined} entry @param {string | null} [at] @param {unknown} [terminal] @returns {Refusal | null} */
+  /** @param {AppendEntry | null | undefined} entry @param {string | null} [at] @param {unknown} [terminal] @returns {Refusal | null} */
   observe(entry, at = null, terminal = 0) {
-    /** @type {ObservationEntry} */
+    /** @type {AppendEntry} */
     const e = entry && typeof entry === "object" ? entry : {};
     /** The table's spelling, else the camelCase one, else the default. @param {unknown} snake @param {unknown} camel @param {unknown} [dflt] @returns {unknown} */
     const pick = (snake, camel, dflt = null) =>
