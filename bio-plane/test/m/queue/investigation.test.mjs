@@ -5,7 +5,7 @@
    module through the reader queue registers with it (K2523). Each with a negative control (K874). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, byId, NOW, iso } from "./world.mjs";
+import { world, byId, NOW, iso, alarmStorage } from "./world.mjs";
 import { Queue, QUEUE_ACT_CHECKS, queueOf } from "../../../src/queue/index.mjs";
 import { classOfKind, QUEUE_OBLIGATION_KINDS, QUEUE_FINDING_KINDS } from "../../../src/queuestate.mjs";
 import { world as investigationWorld, ANN, BOB, P1, P2, Q2, Q3 } from "../investigation/fixture.mjs";
@@ -237,10 +237,15 @@ test("R27: no refusal of the project arm depends on how many projects draw on th
   assert.equal(QUEUE_ACT_CHECKS.NO_PROJECT_SCOPE.check, "C-33.50");
 });
 
+/** investigation's test world's host as `queueOf` takes it: the same SQL and transaction, with the storage members the
+ *  scheduler alone uses (`alarmStorage`), which that world's storage does not carry and this test never reaches.
+ *  @param {ReturnType<typeof investigationWorld>} w */
+const queueHost = (w) => ({ storage: { ...w.host.storage, ...alarmStorage() } });
+
 test("R27 (K2523): queue registers its project arm with the real investigation module: a milestone waiting on a question this project set aside reads stuck", () => {
   const w = investigationWorld();
   w.clock = "2026-11-10T18:00:00.000Z";
-  const q = queueOf(w.host, { record: w.record, membership: w.membership, start: false, investigation: w.inv,
+  const q = queueOf(queueHost(w), { record: w.record, membership: w.membership, start: false, investigation: w.inv,
                               now: () => Date.parse(w.clock) });
   q.migrate();
   const set = w.inv.milestoneSet({ project: P1, name: "N", date: "2026-11-20", waitsOn: [Q2], by: ANN });

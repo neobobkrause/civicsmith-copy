@@ -85,9 +85,9 @@ test("R93: the route passes count on, the door passes it to the store, and the c
   assert.deepEqual(queueAnswer(viaRoute, { gate: {} }), { status: 200, result: viaRoute });
   /** @type {URL[]} */
   const asked = [];
-  /** @type {DoorStore} */
+  /** @type {DoorStore<string>} */
   const store = { fetch: (u) => { asked.push(new URL(u)); return "queue"; } };
-  /** @type {DoorStamps<Reply>} */
+  /** @type {DoorStamps<Reply, string>} */
   const stamps = {
     json: (body, status) => ({ body, status }), doAnswer: async () => ({ answered: true, result: viaRoute }),
     storeRefusal: (o) => ({ refusal: o }), storeSilent: (op) => ({ silent: op }), gate: {}, storeName: "bio", cls: "member",
