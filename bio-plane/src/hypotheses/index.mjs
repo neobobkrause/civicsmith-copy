@@ -38,7 +38,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Registry, NeighboursArgs, KindDecl } from "../connection-grammar/index.mjs" */
 /** @import { StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
 /** @import { NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
-/** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
+/** @import { Acceptance } from "../record-grammar/index.mjs" */
 /** @import { HypothesesCode } from "./checks.mjs" */
 
 /* ---- the kinds this module accepts and hands back (S4) ----
@@ -49,10 +49,11 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A row of this module's own tables, column by column, as SQLite hands it back. @typedef {{readonly [column: string]: string | number | bigint | null | Uint8Array | ArrayBuffer}} Row */
 /** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, void, undefined>}} SqlHandle */
 /**
- * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs.
- * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} HypothesesStorage
+ * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs. Read only:
+ * nothing here writes a member of it (store-services #3 flaw, PR 2174).
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} HypothesesStorage
  */
-/** The host this module is reached on (K61): a Durable Object's state. @typedef {{storage: HypothesesStorage}} HypothesesHost */
+/** The host this module is reached on (K61): a Durable Object's state. @typedef {{readonly storage: HypothesesStorage}} HypothesesHost */
 /** R1: one of the five kinds of hypothesis. @typedef {"cause" | "identity" | "relation" | "flow" | "other"} HypothesisKind */
 /** R1: what a hypothesis is about: two ends, or a list of record ids. @typedef {{from: string, to: string} | string[]} About */
 /** R13: what a note may become. @typedef {"observation" | "hunch" | "question"} NoteTurnInto */
