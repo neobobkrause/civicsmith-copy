@@ -160,7 +160,7 @@ export const decodeReferences = (s) => s.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-
    */
   (whole, dec, hex, name) => {
     if (name) return isEntityName(name) ? HTML_ENTITIES[name] : whole;
-    const cp = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+    const cp = dec !== undefined ? Number(dec) : hex !== undefined ? parseInt(hex, 16) : NaN;   /* one of the two is there when the name is not */
     if (!(cp > 0 && cp <= 0x10ffff) || (cp >= 0xd800 && cp <= 0xdfff)) return whole;
     const ch = String.fromCodePoint(cp);
     return /^\s$/.test(ch) ? " " : ch;   /* a referenced space or newline is a space, never a paragraph break */
@@ -203,14 +203,14 @@ const attrOf = (attrs, name) => {
   let re = ATTR_RE.get(name);
   if (!re) ATTR_RE.set(name, re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
   const m = re.exec(attrs);
-  return m ? (m[1] ?? m[2] ?? m[3]) : null;
+  return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
 };
 /**
  * A tag's first role, in lower case, or "".
  * @param {string} attrs
  * @returns {string}
  */
-const roleOf = (attrs) => (attrs.length > 4 && /role/i.test(attrs) ? (attrOf(attrs, "role") ?? "").trim().split(/\s+/)[0].toLowerCase() : "");
+const roleOf = (attrs) => (attrs.length > 4 && /role/i.test(attrs) ? ((attrOf(attrs, "role") ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase() : "");
 /**
  * @param {string} t
  * @returns {string[]}
@@ -303,7 +303,7 @@ function dropHead(html) {
   const tag = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?:"[^"]*"|'[^']*'|[^'">])*>/y;
   let at = open.index + open[0].length;
   for (;;) {
-    const ws = /^\s*/.exec(html.slice(at, at + 1024))[0].length;
+    const ws = /^\s*/.exec(html.slice(at, at + 1024))?.[0].length ?? 0;
     at += ws;
     if (at >= html.length) break;
     if (html.startsWith("<!--", at)) { const e = html.indexOf("-->", at + 4); at = e < 0 ? html.length : e + 3; continue; }
@@ -311,7 +311,9 @@ function dropHead(html) {
     tag.lastIndex = at;
     const m = tag.exec(html);
     if (!m) break;
-    const name = m[2].toLowerCase();
+    const tagName = m[2];
+    if (tagName === undefined) break;   /* never: the name is the pattern's own */
+    const name = tagName.toLowerCase();
     if (m[1] && name === "head") { at = tag.lastIndex; break; }
     if (m[1] || !HEAD_CONTENT.has(name)) break;
     at = tag.lastIndex;
@@ -344,7 +346,7 @@ function* tokenize(html, G) {
     let id = D.nameId.get(name);
     if (id === undefined) {
       id = D.names.length; D.names.push(name); D.nameId.set(name, id);
-      const stem = /^[A-Za-z0-9_]*/.exec(name)[0];   /* `\b` after the name: `p-x` is a `p` */
+      const stem = /^[A-Za-z0-9_]*/.exec(name)?.[0] ?? "";   /* `\b` after the name: `p-x` is a `p` */
       D.isVoid.push(VOID.has(name)); D.block.push(BLOCK.has(stem)); D.cell.push(CELL.has(stem));
     }
     return id;
@@ -354,7 +356,7 @@ function* tokenize(html, G) {
               sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [],
               intern, HR: 0,   /* HR: written just below, `hr` being the first name interned */
               text: (id) => html.slice(D.s[id], D.e[id]),
-              attr: (id) => (D.e[id] - 1 > D.as[id] ? html.slice(D.as[id], D.e[id] - 1) : "") };
+              attr: (id) => { const e = D.e[id], a = D.as[id]; return e !== undefined && a !== undefined && e - 1 > a ? html.slice(a, e - 1) : ""; } };
   D.HR = intern("hr");
   /**
    * @param {number} k
@@ -427,11 +429,18 @@ const nameOf = (D, id) => (id >= 0 ? D.nm[id] : D.HR);
  */
 const attrsOf = (D, id) => (id >= 0 && D.k[id] === K_START ? D.attr(id) : "");
 /**
+ * A token's tag name, or "" where it has none (a stage's GAP and HR).
+ * @param {Tokens} D
+ * @param {number} id
+ * @returns {string}
+ */
+const nameAt = (D, id) => { const nm = D.nm[id]; return nm === undefined ? "" : D.names[nm] ?? ""; };
+/**
  * @param {Tokens} D
  * @param {number} id
  * @returns {boolean}
  */
-const isClosable = (D, id) => id >= 0 && D.k[id] === K_START && !D.sc[id] && !D.isVoid[D.nm[id]];
+const isClosable = (D, id) => { const nm = D.nm[id]; return id >= 0 && D.k[id] === K_START && !D.sc[id] && nm !== undefined && !D.isVoid[nm]; };
 
 /* the pairing of the start and end tags of a name, by a stack per name: `match[i]` is the position of the end tag of a start tag (and the
    reverse), or -1 (a void or self-closing tag, an element never closed, an end tag with nothing to close) */
@@ -445,12 +454,14 @@ function pair(D, ord, m) {
   const match = new Int32Array(m).fill(-1), up = new Int32Array(m), top = new Int32Array(D.names.length).fill(-1);
   for (let i = 0; i < m; i++) {
     const id = ord[i];
+    if (id === undefined) break;
     if (id < 0) continue;
-    const k = D.k[id];
-    if (k === K_START) { if (!D.sc[id] && !D.isVoid[D.nm[id]]) { up[i] = top[D.nm[id]]; top[D.nm[id]] = i; } }
+    const k = D.k[id], nm = D.nm[id];
+    if (nm === undefined) continue;
+    if (k === K_START) { if (!D.sc[id] && !D.isVoid[nm]) { up[i] = top[nm] ?? -1; top[nm] = i; } }
     else if (k === K_END) {
-      const j = top[D.nm[id]];
-      if (j >= 0) { top[D.nm[id]] = up[j]; match[i] = j; match[j] = i; }
+      const j = top[nm];
+      if (j !== undefined && j >= 0) { top[nm] = up[j] ?? -1; match[i] = j; match[j] = i; }
     }
   }
   return match;
@@ -472,9 +483,11 @@ function* dropStage(D, ord, m, match, drop, G) {
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
     const id = ord[i];
+    if (id === undefined) break;
     if (id >= 0 && D.k[id] === K_START && drop(i)) {
       out[o++] = GAP;
-      if (match[i] > i) i = match[i];
+      const j = match[i];
+      if (j !== undefined && j > i) i = j;
       continue;
     }
     out[o++] = id;
@@ -497,12 +510,13 @@ function* contentsOf(D, ord, m, match, nameId, G) {
   const out = []; let found = false;
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i];
-    if (id < 0 || D.k[id] !== K_START || D.nm[id] !== nameId || D.sc[id] || match[i] <= i) continue;
+    const id = ord[i], end = match[i];
+    if (id === undefined || end === undefined) break;
+    if (id < 0 || D.k[id] !== K_START || D.nm[id] !== nameId || D.sc[id] || end <= i) continue;
     if (found) out.push(HR);
     found = true;
-    for (let j = i + 1; j < match[i]; j++) out.push(ord[j]);
-    i = match[i];
+    for (const t of ord.subarray(i + 1, end)) out.push(t);
+    i = end;
   }
   return found ? Int32Array.from(out) : null;
 }
@@ -585,34 +599,43 @@ function* summarize(D, ord, m, match, G) {
   };
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i], top = stack[stack.length - 1];
+    const id = ord[i], top = stack[stack.length - 1], st = match[i];
+    if (id === undefined || top === undefined || st === undefined) break;   /* never: `i` is in the stage, and the whole's frame is never taken off */
     if (id === HR) continue;
     if (id === GAP || D.k[id] === K_TEXT || D.k[id] === K_GAP) {   /* a run of text, the gaps in it spaces: one segment between two tags */
       let j = i, raw = "";
-      while (j < m && (ord[j] === GAP || (ord[j] >= 0 && (D.k[ord[j]] === K_TEXT || D.k[ord[j]] === K_GAP)))) { raw += ord[j] >= 0 && D.k[ord[j]] === K_TEXT ? D.text(ord[j]) : " "; j++; }
+      for (; j < m; j++) {
+        const t = ord[j];
+        if (t === undefined || !(t === GAP || (t >= 0 && (D.k[t] === K_TEXT || D.k[t] === K_GAP)))) break;
+        raw += t >= 0 && D.k[t] === K_TEXT ? D.text(t) : " ";
+      }
       const seg = decodeReferences(raw.replace(/\s+/g, " "));
       if (glyphCount(seg) > 0) addText(top, seg);
       i = j - 1; continue;
     }
     const k = D.k[id];
-    const name = D.names[D.nm[id]];
+    const name = nameAt(D, id);
     if (k === K_START) {
-      if (match[i] > i) { stack.push(fresh(i)); continue; }
+      if (st > i) { stack.push(fresh(i)); continue; }
       /* a start tag never closed (or void): its effect holds to the end of the element it stands in */
       if (name === "a") { top.pl++; top.fl |= F_SEEN_LINK; }
       else if (name === "input") top.fl |= F_SEEN_CTL;
       else if (CONTROL_TAG.has(name)) { top.pc++; if (name !== "label") top.fl |= F_SEEN_CTL; }
       continue;
     }
-    if (k === K_END && match[i] >= 0) {
-      const st = match[i];
-      let f = stack[stack.length - 1];
-      while (stack.length > 1 && f.i !== st) { stack.pop(); f = stack[stack.length - 1]; }   /* crossed elements: the ones inside are folded away */
+    if (k === K_END && st >= 0) {
+      let f = top;
+      while (stack.length > 1 && f.i !== st) {   /* crossed elements: the ones inside are folded away */
+        stack.pop();
+        const g = stack[stack.length - 1];
+        if (g === undefined) break;
+        f = g;
+      }
       if (stack.length > 1 && f.i === st) {
         stack.pop();
         mask[st] = f.mask; fl[st] = f.fl; said[st] = f.fl & F_LONG ? null : f.said; done[st] = 1;
-        const sid = ord[st];
-        merge(stack[stack.length - 1], f, D.names[D.nm[sid]], /^[A-Za-z0-9_]*/.exec(D.names[D.nm[sid]])[0]);
+        const p = stack[stack.length - 1], sid = ord[st];
+        if (p !== undefined && sid !== undefined) { const sn = nameAt(D, sid); merge(p, f, sn, /^[A-Za-z0-9_]*/.exec(sn)?.[0] ?? ""); }
       }
     }
   }
@@ -645,12 +668,12 @@ function* stages(D, G) {
   /* navigation goes with its contents */
   let match = pair(D, ord, m);
   /** @param {number} i @returns {boolean} */
-  const isNav = (i) => { const id = ord[i]; const name = D.names[D.nm[id]]; return name === "nav" || roleOf(attrsOf(D, id)) === "navigation"; };
+  const isNav = (i) => { const id = ord[i]; if (id === undefined) return false; return nameAt(D, id) === "nav" || roleOf(attrsOf(D, id)) === "navigation"; };
   ord = yield* dropStage(D, ord, m, match, isNav, G); m = ord.length;
   /* the page's region: its main, else its article, else its landmark furniture is taken out */
   match = pair(D, ord, m);
   const mainId = D.nameId.get("main"), articleId = D.nameId.get("article");
-  const roleMain = (() => { for (let i = 0; i < m; i++) { const id = ord[i]; if (id >= 0 && D.k[id] === K_START) { const a = attrsOf(D, id); if (a.length > 4 && /\srole\s*=\s*["']?main\b/i.test(a)) return true; } } return false; })();
+  const roleMain = (() => { for (let i = 0; i < m; i++) { const id = ord[i]; if (id !== undefined && id >= 0 && D.k[id] === K_START) { const a = attrsOf(D, id); if (a.length > 4 && /\srole\s*=\s*["']?main\b/i.test(a)) return true; } } return false; })();
   /** @type {Int32Array | null} */
   let region = null;
   if (mainId !== undefined) region = yield* contentsOf(D, ord, m, match, mainId, G);
@@ -658,7 +681,7 @@ function* stages(D, G) {
   const hasRegion = region !== null || roleMain;
   if (!region) {
     /** @param {number} i @returns {boolean} */
-    const isFurn = (i) => { const id = ord[i]; const name = D.names[D.nm[id]]; return FURNITURE_NAME.has(name) || FURNITURE_ROLE.has(roleOf(attrsOf(D, id))); };
+    const isFurn = (i) => { const id = ord[i]; if (id === undefined) return false; const name = nameAt(D, id); return FURNITURE_NAME.has(name) || FURNITURE_ROLE.has(roleOf(attrsOf(D, id))); };
     region = yield* dropStage(D, ord, m, match, isFurn, G);
   }
   ord = region; m = ord.length;
@@ -669,20 +692,24 @@ function* stages(D, G) {
   const holds = needProse ? makeHolds(D, ord, match, 16 * m + 4096) : null;
   /** @param {number} i @returns {boolean} */
   const kept = (i) => {
-    const id = ord[i], name = D.names[D.nm[id]], attrs = attrsOf(D, id);
+    const id = ord[i], end = match[i];
+    if (id === undefined || end === undefined) return false;
+    const nm = D.nm[id];
+    if (nm === undefined) return false;   /* never: `id` is a start tag */
+    const name = nameAt(D, id), attrs = attrsOf(D, id);
     if (isFurnitureByAttribute(name, attrs)) return true;
-    if (NOTICE_CANDIDATE.has(name) && !D.sc[id] && match[i] > i && sum.done[i]) {
-      const f = sum.fl[i], loose = (sum.mask[i] & 1) !== 0 || (f & F_CARD_SEG) !== 0, long = (f & F_LONG) !== 0;
+    if (NOTICE_CANDIDATE.has(name) && !D.sc[id] && end > i && sum.done[i]) {
+      const f = sum.fl[i] ?? 0, loose = ((sum.mask[i] ?? 0) & 1) !== 0 || (f & F_CARD_SEG) !== 0, long = (f & F_LONG) !== 0;
       if (!(loose && long)) {
         const listed = LISTING.has(name) || (f & F_LISTING) !== 0;
         const linksOnly = (f & F_SEEN_LINK) !== 0 && (f & F_SEEN_CTL) === 0;
         if (!loose && (f & (F_SEEN_LINK | F_SEEN_CTL)) !== 0 && BLOCK_CANDIDATE.has(name) && !(linksOnly && listed)) return true;
-        const text = sum.said[i] === null ? null : sum.said[i].replace(/\s+/g, " ").trim();
+        const said = sum.said[i] ?? null, text = said === null ? null : said.replace(/\s+/g, " ").trim();
         if (!long && text && NOTICE_TEXT.some((re) => re.test(text))) return true;
       }
     }
-    if (hasRegion && !NEVER_BY_ATTRIBUTE.has(name) && roleOf(attrs) !== "main" && !D.isVoid[D.nm[id]] && !D.sc[id] && isNamedFurniture(attrs)
-        && match[i] > i && holds !== null && !holds(i)) return true;   /* `holds` is null only where there is no region (`needProse`) */
+    if (hasRegion && !NEVER_BY_ATTRIBUTE.has(name) && roleOf(attrs) !== "main" && !D.isVoid[nm] && !D.sc[id] && isNamedFurniture(attrs)
+        && end > i && holds !== null && !holds(i)) return true;   /* `holds` is null only where there is no region (`needProse`) */
     return false;
   };
   ord = yield* dropStage(D, ord, m, match, kept, G); m = ord.length;
@@ -690,15 +717,16 @@ function* stages(D, G) {
   match = pair(D, ord, m);
   /** @param {number} i @returns {boolean} */
   const isSkip = (i) => {
-    const id = ord[i];
-    if (D.names[D.nm[id]] !== "a" || match[i] <= i) return false;
+    const id = ord[i], end = match[i];
+    if (id === undefined || end === undefined) return false;
+    if (nameAt(D, id) !== "a" || end <= i) return false;
     const href = attrOf(attrsOf(D, id), "href");
     if (href === null || !href.trim().startsWith("#")) return false;
     let said = "";
-    for (let j = i + 1; j < match[i] && j < i + 64 && said.length < 24; j++) {
+    for (let j = i + 1; j < end && j < i + 64 && said.length < 24; j++) {
       const t = ord[j];
       if (t === GAP) said += " ";
-      else if (t >= 0 && (D.k[t] === K_TEXT)) said += D.text(t);
+      else if (t !== undefined && t >= 0 && (D.k[t] === K_TEXT)) said += D.text(t);
     }
     return /^skip to/i.test(decodeReferences(said).replace(/\s+/g, " ").trim());
   };
@@ -712,12 +740,15 @@ function* stages(D, G) {
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
     const id = ord[i];
+    if (id === undefined) break;
     if (id === GAP) { run += " "; continue; }
     if (id === HR) { flush(); out.push("\n\n"); continue; }
     const k = D.k[id];
-    if (k === K_TEXT) { const chunk = D.text(id); if (inCell > 0 && !cellWords && /\S/.test(chunk)) cellWords = true; run += chunk; continue; }
+    if (k === K_TEXT) { const chunk = D.text(id) ?? ""; if (inCell > 0 && !cellWords && /\S/.test(chunk)) cellWords = true; run += chunk; continue; }
     if (k === K_GAP) { run += " "; continue; }
-    const nm = D.nm[id], name = D.names[nm];
+    const nm = D.nm[id];
+    if (nm === undefined) continue;   /* never: every token has a name slot */
+    const name = D.names[nm];
     const rowPart = name === "table" || name === "tr" || name === "thead" || name === "tbody" || name === "tfoot";
     if (inCell > 0 && D.block[nm] && !rowPart) { if (cellWords && run && !/\s$/.test(run)) run += " "; else if (cellWords && !run) run = " "; continue; }
     if (D.cell[nm]) run = run.replace(/\s+$/, "");
@@ -743,16 +774,17 @@ function makeHolds(D, ord, match, budget) {
   let spent = 0;
   return (i) => {
     const j = match[i];
-    if (j <= i) return false;
+    if (j === undefined || j <= i) return false;
     if (spent > budget) return true;
     let text = "";
     for (let q = i + 1; q < j; q++) {
       spent++;
-      const id = ord[q];
+      const id = ord[q], mq = match[q];
+      if (id === undefined || mq === undefined) break;
       if (id < 0) { text += " "; continue; }
       const k = D.k[id];
       if (k === K_TEXT) text += D.text(id);
-      else if (k === K_START && match[q] > q && NON_PROSE.has(D.names[D.nm[id]])) { q = match[q]; text += " "; }
+      else if (k === K_START && mq > q && NON_PROSE.has(nameAt(D, id))) { q = mq; text += " "; }
       else text += " ";
       if (text.length > PROSE_SCAN_MAX) return true;
     }
@@ -785,7 +817,7 @@ function dropHeadStep(html, final) {
   let at = open.index + open[0].length;
   const tag = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?:"[^"]*"|'[^']*'|[^'">])*>/y;
   for (;;) {
-    const ws = /^\s*/.exec(html.slice(at, at + 1024))[0].length;
+    const ws = /^\s*/.exec(html.slice(at, at + 1024))?.[0].length ?? 0;
     at += ws;
     if (at >= html.length) { if (!final) return NEED; break; }
     if (!final && html.length - at < 4 && "<!--".startsWith(html.slice(at))) return NEED;
@@ -805,7 +837,9 @@ function dropHeadStep(html, final) {
       }
       break;
     }
-    const name = m[2].toLowerCase();
+    const tagName = m[2];
+    if (tagName === undefined) break;   /* never: the name is the pattern's own */
+    const name = tagName.toLowerCase();
     if (m[1] && name === "head") { at = tag.lastIndex; break; }
     if (m[1] || !HEAD_CONTENT.has(name)) break;
     at = tag.lastIndex;
@@ -851,7 +885,7 @@ async function* dropHeadStream(chunks) {
     if (r !== NEED) { yield r; state = "pass"; h = ""; }
   }
   if (state === "scan" && carry) yield carry;
-  else if (state === "head") yield dropHeadStep(h, true);
+  else if (state === "head") { const r = dropHeadStep(h, true); yield r === NEED ? h : r; }   /* the whole rest is never NEED */
 }
 
 /**
@@ -867,7 +901,7 @@ function streamTokenizer() {
     let id = D.nameId.get(name);
     if (id === undefined) {
       id = D.names.length; D.names.push(name); D.nameId.set(name, id);
-      const stem = /^[A-Za-z0-9_]*/.exec(name)[0];
+      const stem = /^[A-Za-z0-9_]*/.exec(name)?.[0] ?? "";
       D.isVoid.push(VOID.has(name)); D.block.push(BLOCK.has(stem)); D.cell.push(CELL.has(stem));
     }
     return id;

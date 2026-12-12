@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import * as rp from "../../../src/reading-pipeline/index.mjs";
-import { EVIDENCE_PREFIX, fresh, bucket, evidenceStore, hold, doc, member, withEntry, i2, noText, unreadImage, ocrAnswer, calibration } from "./fixture.mjs";
+import { EVIDENCE_PREFIX, fresh, bucket, evidenceStore, hold, doc, member, withEntry, i2, noText, unreadImage, ocrAnswer, calibration, structureAnswer } from "./fixture.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
@@ -59,7 +59,7 @@ test("R23: the module exports read and every piece the re-read composes, and the
 test("R23 R3 R16: tier2Escalate asks the bound member only when tier 1 read essentially nothing, with the digest and store alone; unbound, failing and not needed are outcomes, never throws; decodeView takes image_unread out of the weighing; pageBoxesFrom reads whole or not at all", async () => {
   const t1 = i2([{ page: 0, text: "", undetermined: [bad(0), bad(0), bad(0)] }]);
   const good = i2([{ page: 0, text: "decoded by tier one" }]);
-  const pdf = member(() => ({ ok: true, text: i2([{ page: 0, text: "decoded by tier two" }]) }));
+  const pdf = member(() => structureAnswer(i2([{ page: 0, text: "decoded by tier two" }])));
   /** @type {Tier2Escalation | undefined} */
   let merged;
   /** @type {Tier2Escalation | undefined} */

@@ -9,7 +9,7 @@ import { world, LAYER } from "./fixture.mjs";
  *  is the bundle's capture sha (or null), `contentContextFor(sha)` the context `{chain, pageCount, pageBoxes, container, ...}`, `mint` the real
  *  mint, `refusedMint()` the real refusal of a mint it is not asked to make (CONTENT_EXTENT_OUT_OF_RANGE: a page past the capture's count), and
  *  `shas` the sha of each named capture. */
-/** @import { Ctx, Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Ctx, Extent } from "../../../src/content/extent.mjs" */
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
 /** A capture to seed: its bundle (default `INFO-2026-<name>`), its reading's chain (default `LAYER`), page count (default 1) and bytes.
  *  @typedef {{bundleId?: string, chain?: unknown[] | null, pageCount?: number | null, text?: string}} CaptureSeed */

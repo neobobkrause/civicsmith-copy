@@ -11,8 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pdfStructureOp, acquireReadingOp } from "../../../src/extraction/ops.mjs";
 import { storageNotConfigured } from "../capture/fixtures.mjs";
-/** @import { DoAnswer, StoreRead, StoreReply, StoreSilent, StoreStub } from "../../../src/extraction/ops.mjs" */
-/** What a relay may be handed of the control plane's helpers. @typedef {{json?: (o: object, status?: number) => Response, storeSilent: StoreSilent, storeRefusal?: (out: StoreRead) => Response, doAnswer?: DoAnswer}} Handed */
+/** @import { DoAnswer, StoreRead, StoreReply, StoreStub } from "../../../src/extraction/ops.mjs" */
+/** What a relay may be handed of the control plane's helpers. @typedef {{json?: (o: object, status?: number) => Response, storeSilent: (op: string, correlation?: string) => Response, storeRefusal?: (out: StoreRead) => Response, doAnswer?: DoAnswer}} Handed */
 /** A relay, called as the control plane calls it, answering a Response. @typedef {(store: StoreStub, h: Handed) => Promise<Response>} Relay */
 /** What each relay may be handed, by how. @typedef {{"every helper": Handed, "doAnswer without storeRefusal": Handed, "as legacy-index handed it": Handed}} HandedSet */
 

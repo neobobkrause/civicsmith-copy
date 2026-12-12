@@ -13,7 +13,7 @@ import { world, bucket, V, sha, MIXED } from "./fixture.mjs";
 import { describeExtent, canonicalExtent, contentIdFor } from "../../../src/content/index.mjs";
 import { mergedChain } from "../../../src/textchain.mjs";
 /** @import { Chain } from "../../../src/textchain.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { Content, MintAnswer } from "../../../src/content/index.mjs" */
 /** @import { ReadingFacts, Storage, Row } from "./fixture.mjs" */
 

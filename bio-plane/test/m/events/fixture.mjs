@@ -20,13 +20,37 @@ import { eventsOf } from "../../../src/events/index.mjs";
 import { promotionOver } from "../promotion/fixtures.mjs";
 
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A cursor over the rows a statement read, as the plane's `sql.exec` answers one. @typedef {{ next(): IteratorResult<SqlRow, undefined>, [Symbol.iterator](): TestCursor, toArray(): SqlRow[] }} TestCursor */
+/** The storage stand-in: node:sqlite at the plane's shape. @typedef {{ db: DatabaseSync, sql: { exec: (q: string, ...args: unknown[]) => TestCursor }, transactionSync: <T>(fn: () => T) => T }} TestStorage */
+/** A value bound to a statement: a test's `undefined` is null and a boolean 1 or 0, as the store binds them.
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`a test bound a value the store cannot hold: ${typeof v}`);
+};
+/** A row as the store answers it, each column copied; the tables these tests read hold no blob.
+ *  @param {{[column: string]: null | number | bigint | string | Uint8Array}} r @returns {SqlRow} */
+const rowOf = (r) => {
+  /** @type {{[column: string]: string | number | bigint | null}} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v instanceof Uint8Array) throw new TypeError(`column ${k} holds a blob, which these tests never store`);
+    out[k] = v;
+  }
+  return out;
+};
+/** @param {SqlRow[]} rows @returns {TestCursor} */
 function cursor(rows) {
   let i = 0;
-  const c = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
-              [Symbol.iterator]() { return c; }, toArray() { const o = rows.slice(i); i = rows.length; return o; } };
+  /** @type {TestCursor} */
+  const c = {
+    next() { const value = rows[i]; if (i < rows.length && value !== undefined) { i++; return { done: false, value }; } return { done: true, value: undefined }; },
+    [Symbol.iterator]() { return c; }, toArray() { const o = rows.slice(i); i = rows.length; return o; } };
   return c;
 }
+/** @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
@@ -36,7 +60,7 @@ export function storage() {
     db,
     sql: { exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map(rowOf) : (st.run(...args.map(bind)), []));
     } },
     transactionSync(fn) {
       const sp = `sp${n++}`;
@@ -45,6 +69,47 @@ export function storage() {
       catch (e) { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); throw e; }
     },
   };
+}
+
+/** @import { Refusal, NoSuchEventRefusal, NoSuchDatedFactRefusal, Events, ReadEventAnswer, EventView, When } from "../../../src/events/index.mjs" */
+/** @import { NoEntityRefusal, NoSuchEntityRefusal, SqlRow } from "../../../src/entities/index.mjs" */
+/** @import { NoShaRefusal } from "../../../src/extraction/checks.mjs" */
+/** @import { TextUnit, ReadingFields } from "../../../src/extraction/index.mjs" */
+/** @import { RecordCore, Row } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Provenance } from "../../../src/provenance/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { ReadHooks } from "../../../src/reading-pipeline/hooks.mjs" */
+/** Every refusal an answer of events may carry: its own and those its providers' checks give. @typedef {Refusal | NoSuchEventRefusal | NoSuchDatedFactRefusal | NoEntityRefusal | NoSuchEntityRefusal | NoShaRefusal} AnyRefusal */
+
+/** The answer of an act or read the test arranged to succeed, its refusals taken off; a refusal fails the test here,
+ *  naming its reason.
+ * @template {{ ok: boolean }} T @param {T | AnyRefusal} r @returns {T} */
+export function answered(r) {
+  if (!r.ok) throw new Error(`events refused: ${"reason" in r ? String(r.reason) : "no reason"}`);
+  return r;
+}
+/** The refusal of an act or read the test arranged to be refused; an answer that is no refusal fails the test here.
+ * @param {{ ok: boolean } | AnyRefusal} r @returns {AnyRefusal} */
+export function refusalOf(r) {
+  if (r.ok || !("reason" in r)) throw new Error("events answered where the test expected a refusal");
+  return r;
+}
+
+/** The event a `readEvent` answer shows, for an event the test arranged to be held and in the viewer's sight; a refusal
+ *  or an event not found fails the test here.
+ * @param {ReadEventAnswer} r @returns {EventView} */
+export function heldEvent(r) {
+  const a = answered(r);
+  if (!a.found) throw new Error(`events found no event ${a.event_id}`);
+  return a.event;
+}
+
+/** The when an event view holds, for an event the test arranged to be placed; "undetermined" or none fails the test here.
+ * @param {EventView} v @returns {When} */
+export function whenOf(v) {
+  if (v.when === null || v.when === "undetermined") throw new Error(`event ${v.event_id} has no placed when: ${String(v.when)}`);
+  return v.when;
 }
 
 export const MACHINE = "class:daemon";
@@ -102,8 +167,26 @@ export function metered(w, fn) {
 }
 const cursorOf = (rows) => cursor(rows);
 
+/** What `capture` is told: the bundle whose register holds it (and the project that bundle belongs to), its reading's
+ *  content type and facts, whether it was fetched direct (capture grade B), its page count, further reading fields,
+ *  and its text units. @typedef {{ bundleId?: string, project?: string, contentType?: string, facts?: unknown, fetched?: boolean, pages?: number | null, extra?: ReadingFields, units?: TextUnit[] | null }} CaptureOptions */
+/** What `event` is told: the event's kind, its date (none: attested by a capture's extent alone), who acts, the capture
+ *  that attests it, the dated fact's kind, and the rest `createEvent` takes.
+ *  @typedef {{ kind?: string, value?: string | null, by?: string, capture?: string | null, dkind?: string, status?: unknown, where?: unknown, concerns?: unknown, participants?: unknown }} EventOptions */
+/** A fresh record with the modules events uses and events over it, with the helpers a test arranges its world by.
+ *  @typedef {{ st: TestStorage, host: { storage: TestStorage }, record: RecordCore, membership: Membership, x: Extraction, prov: Provenance, content: Content, ents: Entities, ev: Events, hooks: ReadHooks,
+ *    rows: (q: string, ...a: unknown[]) => Row[], one: (q: string, ...a: unknown[]) => Row | null,
+ *    bundle: (id: string, opts?: { type?: string, project?: string }) => string,
+ *    project: (id: string, participant?: string) => string,
+ *    capture: (name: string, opts?: CaptureOptions) => string,
+ *    entity: (label: string, kind?: string) => string,
+ *    identify: (entityId: string, scheme: string, id: string | number) => unknown,
+ *    proceeding: (label: string, kind?: string) => string,
+ *    event: (opts?: EventOptions) => import("../../../src/events/index.mjs").CreateEventAnswer }} World */
+
 let clock = 0;
-/** A fresh record with the modules above and events over it. */
+/** A fresh record with the modules above and events over it.
+ *  @param {{ view?: unknown, now?: (() => string) | null, profiles?: boolean }} [opts] @returns {World} */
 export function world({ view = testView(), now = null, profiles = true } = {}) {
   const st = storage();
   const host = { storage: st };
@@ -130,6 +213,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
   ev.migrate();
   for (const [m, role] of [["alice", "member"], ["bob", "member"], ["outsider", "member"], ["root", "admin"]])
     st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', ?, 'active', '2026-01-01', '2026-01-01')`, m, role);
+  /** @type {World} */
   const w = {
     st, host, record, membership, x, prov, content, ents, ev, hooks,
     rows: (q, ...a) => [...st.sql.exec(q, ...a)], one: (q, ...a) => [...st.sql.exec(q, ...a)][0] || null,
@@ -159,7 +243,9 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
       return s;
     },
     entity(label, kind = "person") {
-      return ents.createEntity({ kind, label, note: "a subject the test registers", declaredBy: MEMBER }).entity_id;
+      const r = ents.createEntity({ kind, label, note: "a subject the test registers", declaredBy: MEMBER });
+      if (!r.ok || !("entity_id" in r) || typeof r.entity_id !== "string") throw new Error(`fixture: createEntity refused ${"reason" in r ? String(r.reason) : ""}`);
+      return r.entity_id;
     },
     /* A scheme identifier held on an entity by entities' own act (its R43), on a member's cited source. */
     identify(entityId, scheme, id) {
@@ -172,14 +258,14 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
       const forum = w.entity(`${label}, its forum`, "institution");
       const r = ents.createEntity({ kind: "proceeding", label, note: "a proceeding the test registers", declaredBy: MEMBER,
                                     proceeding: { forum, kind, number: `MC-26-${String(1000 + clock++).slice(-4)}` } });
-      if (!r.ok) throw new Error(`fixture: createEntity refused ${r.reason}: ${r.detail}`);
+      if (!r.ok || !("entity_id" in r) || typeof r.entity_id !== "string") throw new Error(`fixture: createEntity refused ${"reason" in r ? String(r.reason) : ""}`);
       return r.entity_id;
     },
     /* An event attested by one dated fact of a fresh capture (`value` its date) or, with no value, by its extent. */
     event({ kind = "meeting", value = null, by = MEMBER, capture = null, dkind = "meeting", ...rest } = {}) {
       const s = capture || w.capture(`c-${Math.random()}`);
       const att = value === null ? { captureSha: s, extent: { kind: "document" } }
-        : { datedFactId: ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: dkind, value, method: "read by a member", by }).dated_fact.dated_fact_id };
+        : { datedFactId: answered(ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: dkind, value, method: "read by a member", by })).dated_fact.dated_fact_id };
       return ev.createEvent({ kind, attestations: [att], by, ...rest });
     },
   };

@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fresh, hold, doc, member, ocrAnswer, i2 } from "./fixture.mjs";
+import { fresh, hold, doc, member, ocrAnswer, i2, structureAnswer } from "./fixture.mjs";
 import pdfWorker from "../../../../pdf-worker/src/index.mjs";
 import { getFormat } from "../../../src/formats.mjs";
 import { mergeTier2Text, tier2Note, glyphCount } from "../../../src/textchain.mjs";
@@ -150,7 +150,7 @@ test("R3 R10 (tier2-wire): the tier-1 producer marker is carried when the member
                                                cap: null, measured_by: NAMED_ENGINE_SOURCE }]);
 });
 
-test("R3 (tier2-wire): in the merge's wholesale branch (an encrypted document, no pages and no glyph) tier 1's producer is carried onto the member's text, with the real member and with a member that decodes it, through tier2Escalate; a member's own producer stands", async () => {
+test("R3 (tier2-wire): in the merge's wholesale branch (an encrypted document, no pages and no glyph) tier 1's producer is carried onto the member's text, with the real member and with a member that decodes it, through tier2Escalate; the member writes no producer of its own (its answer read through pdf-worker's readStructureAnswer)", async () => {
   const w = fresh();
   const pw = realMember(w);
   const t1 = await tier1(ENCRYPTED);
@@ -165,13 +165,9 @@ test("R3 (tier2-wire): in the merge's wholesale branch (an encrypted document, n
   assert.deepEqual(e0.replaced, [], "no page was replaced, so the wired tier stays 1");
   /* the same branch with a member that decodes it: the member's text whole, tier 1's producer on it */
   const decoded = i2([{ page: 0, text: "decrypted" }]);
-  const e = await tier2Escalate({ PDF_WORKER: member(() => ({ ok: true, text: decoded })) }, { sha: d, storeName: "bio", text: t1 });
+  const e = await tier2Escalate({ PDF_WORKER: member(() => structureAnswer(decoded)) }, { sha: d, storeName: "bio", text: t1 });
   assert.equal(e.outcome, "merged");
   assert.deepEqual(e.text, { ...decoded, producer: t1.producer });
-  const own = { determination: "text", ocr: null, why: null };
-  const e2 = await tier2Escalate({ PDF_WORKER: member(() => ({ ok: true, text: { ...decoded, producer: own } })) }, { sha: d, storeName: "bio", text: t1 });
-  assert.ok(e2.text);
-  assert.deepEqual(e2.text.producer, own);
 });
 
 /* ---------------------------------------------------------------- converted from tier3-layer-parts.test.mjs (REC-102) */
@@ -230,8 +226,7 @@ const ALLSCAN = build(SCAN, SCAN);
    the scripted OCR member transcribes every page asked for. */
 const T2 = runs(20).join("\n");
 const tiers = () => ({
-  PDF_WORKER: member(() => ({ ok: true, tier: 2, notes: [], links: [], structure: {},
-                              text: { document: T2, pages: [{ page: 0, text: T2, undetermined: [] }], undetermined: [], counts: { chars: T2.length, undetermined: 0 } } })),
+  PDF_WORKER: member(() => structureAnswer({ document: T2, pages: [{ page: 0, text: T2, undetermined: [] }], undetermined: [], counts: { chars: T2.length, undetermined: 0 } })),
   OCR_WORKER: member((body) => { assert.ok(body.pages); return ocrAnswer(body.pages); }),
 });
 /** @param {number[] | null} pages */
