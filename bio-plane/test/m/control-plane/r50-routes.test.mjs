@@ -10,12 +10,12 @@ import { O, world, call, opCalls, aik, cred, refused, FORGED, QUERY_STAMPS, BODY
 /** @import { World, Sendable } from "./harness.mjs" */
 /** A session caller: its name, token, the viewer and identity it is stamped with, its proposal label and its class.
  *  @typedef {{name: string, token: string, viewer: string, identity: string, label: string, cls: string}} Caller */
-const { wizardScriptsOps } = await import("../../../src/wizard-scripts/index.mjs");
+const { wizardScriptsOps, wizardScriptsOf } = await import("../../../src/wizard-scripts/index.mjs");
 const { record } = await import("./record.mjs");
 const D = await import("../../../src/store-door/dispatch.mjs");
 
 const { OPS } = O;
-const MAP = Object.keys(wizardScriptsOps(null, new URL("http://do/"), null));
+const MAP = Object.keys(wizardScriptsOps(wizardScriptsOf((await record()).ctx), new URL("http://do/"), null));
 /* op-declarations' own lists (wizard-scripts R15, R20, R28), not a copy of them here */
 const AUTHOR = [...O.WIZARD_SCRIPTS_AUTHOR];
 const APPROVER = O.WIZARD_SCRIPTS_BY.filter((op) => !op.startsWith("wizardeditor"));

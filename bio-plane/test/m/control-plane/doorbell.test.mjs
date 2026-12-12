@@ -341,7 +341,7 @@ test("R27 (N364, N379): the new reads that carry an id and reach a store route a
      as naming no project are the knock, capture and source reads, derived from the owners' declarations, not typed here */
   const U = new URL("http://do/");
   const owned = [...Object.keys((await import("../../../src/doorbell/index.mjs")).doorbellOps(unstated({}), U, null)),
-                 ...Object.keys((await import("../../../src/capture/index.mjs")).captureOps({}, U, null, {})),
+                 ...Object.keys((await import("../../../src/capture/index.mjs")).captureOps(unstated({}), U, null, {})),
                  ...Object.keys((await import("../../../src/sources/index.mjs")).sourcesOps(unstated({}), U, null))];
   const classified = [...new Set(owned)].filter((op) => O.OPS[op]?.mutating === false && Object.hasOwn(NOT, op));
   for (const op of [...O.SOURCE_READS, "knocksof", "lateattestations"]) assert.ok(classified.includes(op), `${op} is classified`);

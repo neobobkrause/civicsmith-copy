@@ -579,6 +579,7 @@ test("R86 a first load settles quickly: the working frame is drawn before the fi
   const ops = [...SHELL_OPS, "bootstrap", "projectdirectory"];
   p = await bootAs(world, me, { screens: ALL, run: false, plane: Object.fromEntries(ops.map((op) => /** @type {const} */ ([op, slow(op)]))) });
   const base = world.now();
+  assert.ok(base !== undefined, "the world keeps a clock");
   const FakeDate = class extends Date { static now() { return base + p.clock.at(); } };
   new Function("window", "setTimeout", "clearTimeout", "Date", scriptOf(p.html, ALL))(p.win, p.clock.setTimeout, p.clock.clearTimeout, FakeDate);
   await settle();

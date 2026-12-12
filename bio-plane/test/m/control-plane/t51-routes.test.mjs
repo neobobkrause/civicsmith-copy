@@ -19,6 +19,9 @@ const { actionClocksOps } = await import("../../../src/action-clocks/index.mjs")
 const here = new URL("http://do/");
 /* no instance: a map is only listed here, and no arm of it is run (as store-assembly's tests list the maps) */
 const NO_INSTANCE = /** @type {never} */ (null);
+/* capture R115: an empty stand-in for capture's instance, which its map sets the environment on; left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take") */
+/** @param v */
+const unstated = (v) => v;
 /** Whether an op's row refuses every machine credential. @param {string} op @returns {boolean} */
 const refusesMachines = (op) => {
   const spec = OPS[op];
@@ -49,7 +52,7 @@ test("R2, R26, R29 (K4364, K4371; money R28): `moneysets` is a route of its owne
 
 /* capture R115: a map handed the store's environment sets it on its owner (an empty stand-in lists the routes) */
 test("R2, R26, R29 (K4364, K4371; capture R101): `captureseenin` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {
-  await routed("captureseenin", "capture R101", () => captureOps({}, here, null, {}), () => captureOps({}, here, null, {}).captureseenin);
+  await routed("captureseenin", "capture R101", () => captureOps(unstated({}), here, null, {}), () => captureOps(unstated({}), here, null, {}).captureseenin);
 });
 
 test("R2, R26, R29 (K4364, K4371; action-clocks R26): `remindersfor` is a route of its owner's map, is declared, and is routed through the door with its declared stamps set from the session and none taken from the caller; the machine credentials its row refuses reach no store (control: a name the owner does not serve is no route)", async () => {

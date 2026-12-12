@@ -20,7 +20,11 @@ import { SCREENS } from "../../../src/screens-intake/index.mjs";
 /* the screens' own page over the interface-shell harness (what screens-intake's `page.mjs` does, without its second registration of the declared ops, which the kit has made) */
 const DOCUMENT_STUB = Object.freeze({ id: "document", reads: () => ({}), render: () => "", acts: Object.freeze([]), words: Object.freeze([]) });
 /** @param {string} path */
-const openPage = async (path, { plane = {}, screens = SCREENS } = {}) => { const p = await boot({ screens, path, plane: { whoami: ok(MEMBER), ...plane } }); await p.settle(); return p; };
+/* screens-intake's SCREENS, handed to the interface-shell page: its stated screens do not meet interface-shell's `Screen` yet, so the hand-on is
+   left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take") */
+/** @param v */
+const unstated = (v) => v;
+const openPage = async (path, { plane = {}, screens = unstated(SCREENS) } = {}) => { const p = await boot({ screens, path, plane: { whoami: ok(MEMBER), ...plane } }); await p.settle(); return p; };
 const main = (p) => p.doc.getElementById("cs-main");
 /** @param {{readonly [id: string]: string}} [values] */
 function fill(p, values = {}) {

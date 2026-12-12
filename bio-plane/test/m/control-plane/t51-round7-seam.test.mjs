@@ -11,7 +11,10 @@ import "../../sandbox.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
@@ -43,7 +46,10 @@ function slowBody(bytes, rate) {
     },
   }, new CountQueuingStrategy({ highWaterMark: 0 }));
 }
+/* the object's storage, kept in a folder of the test's own (under the sandbox's temporary folder), so G60 can write a stored document's history */
+const DO_PERSIST = mkdtempSync(join(tmpdir(), "r7seam-do-"));
 const OPTIONS = {
+  durableObjectsPersist: DO_PERSIST,
   modules: true, modulesRoot: "/", scriptPath: SRC, script: readFileSync(SRC, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
@@ -355,17 +361,20 @@ async function questionOf(auth, project, question) {
   return id;
 }
 
-/* G60: a member's own revision of her filed document under a snap key the history cannot name (a promotion's `snapKey` is any non-blank string; the history
-   files it writes are named by it, and C-12.2 maps each back to a manifest entry by the stamp's shape). The record keeps it; the case gate, which reads each
-   cited member's image at signing, finds it. The revision carries the document's stored bytes by their address, as the screens carry them. */
-async function reviseUnnamed(cs, bundle, size) {
-  const img = R(await cs.call("image", { query: { id: bundle } }));
-  const row = R(await cs.call("list", {})).find((b) => b.bundle_id === bundle);
-  assert.ok(row && row.bundle_sha, "the document's head: " + JSON.stringify(row));
-  const files = Object.keys(img).filter((k) => !k.startsWith("_history/")).map((path) => ({ path,
-    ...(path === "bundle.md" ? { text: img[path] + "\n" } : path.startsWith("snapshots/upload-") ? { blobSha: path.slice(17), sha256: path.slice(17), bytes: size } : { text: img[path] }) }));
-  const done = R(await cs.call("promote", { body: { bundleId: bundle, base: row.bundle_sha, snapKey: "not-a-stamp", meta: { object_type: "information" }, files } }));
-  assert.equal(done.ok, true, "the revision is kept: " + JSON.stringify(done).slice(0, 400));
+/* G60: the stored document's history holds a copy that no manifest entry lists, the incoherence the case gate finds as C-12.2. record-grammar R65 reads a
+   history file's key from the manifest, so every history a member's promote writes is coherent; the test writes the object's own storage instead (record-core's
+   `history` table: a row under a key with no `manifest` row), then restarts the plane so nothing it held in memory hides the row (ARCH #78, 11 Dec 2026). */
+async function unlistedHistory(bundle) {
+  const dir = join(DO_PERSIST, readdirSync(DO_PERSIST).find((d) => d.endsWith("Store")) ?? "");
+  const files = readdirSync(dir).filter((n) => n.endsWith(".sqlite") && n !== "metadata.sqlite");
+  assert.equal(files.length, 1, "one store object: " + files.join(", "));
+  const db = new DatabaseSync(join(dir, files[0]));
+  try {
+    const text = "a copy no promotion recorded\n";
+    db.prepare("INSERT INTO history (bundle_id, snap_key, path, content, blob_sha, sha256, created) VALUES (?, 'unlisted', 'bundle.md', ?, NULL, ?, ?)")
+      .run(bundle, text, sha(te(text)), "2026-10-26T00:00:00Z");
+  } finally { db.close(); }
+  await mf.setOptions(OPTIONS);
 }
 
 /* the owner's own chain to a prepared case edition: a text uploaded and filed in her project, vouched or not, one sentence of it cited in a question she opened and
@@ -394,7 +403,7 @@ async function preparedEdition(handle, tag, { vouch, prepare = true, spoil = fal
     const rel = await cs.call("release", { query: { handle: sel.handle, acknowledgment: "I checked this file is the minutes as filed.", mitigation: "Nothing in it names a private person." } });
     assert.ok(rel.ok !== false && R(rel).ok !== false && R(rel).released.includes(bundle), "vouched: " + JSON.stringify(rel).slice(0, 400));
   }
-  if (spoil) await reviseUnnamed(cs, bundle, bytes.length);
+  if (spoil) await unlistedHistory(bundle);
   const question = await questionOf(auth, project, "Did the clerk stamp the contract before the vote?");
   /* Find in this document (a term), then "Cite in the question" the one sentence found (document.mjs `cite`: project = the question, role, found) */
   const found = R(await cs.call("findin", { body: { scope: { capture: sha(bytes) }, kinds: ["term"], term: "stamped the amended contract" } }));

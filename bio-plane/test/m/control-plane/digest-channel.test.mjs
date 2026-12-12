@@ -10,7 +10,7 @@ import { world, call, opCalls, sha, hex64, FORGED, at, obj } from "./harness.mjs
 /** @import { Review } from "../../../src/review/index.mjs" */
 /** @import { CaseInputs } from "../../../src/case-inputs/index.mjs" */
 /** @import { TemplatesActs } from "../../../src/filing-templates/index.mjs" */
-/** @import { Credentials } from "../../../src/credentials/index.mjs" */
+/** @import { Credentials, MovedServices } from "../../../src/credentials/index.mjs" */
 const { reviewOps } = await import("../../../src/review/index.mjs");
 const { caseInputsOps } = await import("../../../src/case-inputs/index.mjs");
 const { filingTemplatesOps } = await import("../../../src/filing-templates/index.mjs");
@@ -19,7 +19,7 @@ const { credentialsOps } = await import("../../../src/credentials/index.mjs");
 /** What a stand-in reads of the args an owner's map hands it. @typedef {{readonly secretSha?: unknown, readonly act?: unknown}} SeenArgs */
 /** What a stand-in recorded: the route, and the digest the map handed it (null: none). @typedef {{route: string, secretSha: unknown}} Seen */
 /** The four stand-in instances, each in the kind its owner's map takes (a stand-in, as the map asks it).
- *  @typedef {{review: Review, inputs: CaseInputs, templates: TemplatesActs, credentials: Credentials}} StandIns */
+ *  @typedef {{review: Review, inputs: CaseInputs, templates: TemplatesActs, credentials: Credentials & MovedServices}} StandIns */
 
 /** The first of a list, which the test relies on there being. @template T @param {readonly T[]} list @returns {T} */
 function first(list) {
@@ -64,7 +64,7 @@ function owners() {
     review: /** @type {Review} a stand-in, as the map asks it */ (/** @type {unknown} */ (review)),
     inputs: /** @type {CaseInputs} a stand-in, as the map asks it */ (/** @type {unknown} */ (authoring)),
     templates: /** @type {TemplatesActs} a stand-in, as the map asks it */ (/** @type {unknown} */ (templates)),
-    credentials: /** @type {Credentials} a stand-in, as the map asks it */ (/** @type {unknown} */ (credentials)),
+    credentials: /** @type {Credentials & MovedServices} a stand-in, as the map asks it */ (/** @type {unknown} */ (credentials)),
   };
   /** @param {StoreCall} c */
   const answer = (c) => {
@@ -126,7 +126,7 @@ test("R64 (negative control): an owner's map reads no digest from the query — 
       inputs: /** @type {CaseInputs} a stand-in, as the map asks it */ (/** @type {unknown} */ ({ acknowledgeStatement: echo })),
       templates: /** @type {TemplatesActs} a stand-in, as the map asks it */ (/** @type {unknown} */ (Object.fromEntries(["templateRead", "templateComments", "templateReview", "templateComment",
                                                          "templateReviewGrant"].map((k) => [k, echo])))),
-      credentials: /** @type {Credentials} a stand-in, as the map asks it */ (/** @type {unknown} */ ({ aiCredentialMint: echo })),
+      credentials: /** @type {Credentials & MovedServices} a stand-in, as the map asks it */ (/** @type {unknown} */ ({ aiCredentialMint: echo })),
     };
     const arm = armsOf(standIns, url, {}).get(op);
     assert.ok(arm, `${op}: an owner's map serves it`);
