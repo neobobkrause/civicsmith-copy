@@ -45,7 +45,7 @@ import { INVESTIGATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { RecordCore, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
-/** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
+/** @import { Acceptance } from "../record-grammar/index.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
 /** @import { Membership, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
@@ -324,7 +324,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
 /** R18: a project's watch read whole, or why not. @typedef {{watch: WatchSet, unread?: undefined} | {watch: null, unread: string}} WatchRead */
 /** R18: one project a member chose to watch. @typedef {{project: string, since: string, watch: WatchSet | null, watch_unread?: string}} WatchedProject */
 /** R18: a read taken after an arrival, or why it could not be. @typedef {{unread: string}} Unread */
-/** R18: an arrival recorded, with the project's reads taken after it. @typedef {{ok: true, project: string, arrival: {source: string, at: string}, reopened: true, reads: {quiet: ProjectRefusal | QuietState | Unread, standing: ProjectRefusal | IntentRefusal | Standing | Unread, milestones: ProjectRefusal | {ok: true, project: string, milestones: MilestoneView[]} | Unread}}} ArrivalAnswer */
+/** R18: an arrival recorded, with the project's reads taken after it. @typedef {{ok: true, project: string, arrival: {source: string, at: string}, reopened: true, reads: {quiet: ProjectRefusal | QuietState | Unread, standing: ProjectRefusal | IntentRefusal | Standing | Unread, milestones: ProjectRefusal | Milestones | Unread}}} ArrivalAnswer */
 /**
  * R18, R24: a project closed, with the gaps read at the act (intent's `gaps`, which states no type for them yet).
  * @typedef {{ok: true, project: string, closed_reason: string, gaps: unknown, at: string}} Closed
@@ -341,6 +341,65 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
 /** R24: a file of the project's bundle carried into the close's revision: inline text, or a blob by its digest. @typedef {{path: string, text: string, sha256: string} | {path: string, blobSha: string | null, sha256: string, bytes: number}} CarriedFile */
 /** R12 (promotion R39): one finding as `BASIS_REFUSED` carries it. @typedef {{check: string, code: "INTERVIEW_NOT_A_LEG", severity: "error", translation: string, detail: string, ord: number, target: string}} LegFinding */
 /** R12: a leg resting on an interview, refused. @typedef {{ok: false, reason: "BASIS_REFUSED", findings: LegFinding[], detail: string}} BasisRefused */
+/** R1: what `milestoneSet` is handed. @typedef {{project?: string | null, name?: unknown, date?: unknown, waitsOn?: unknown, by?: Viewer}} MilestoneSetArgs */
+/** R1: a milestone set. @typedef {{ok: true, milestone: number, project: string, at: string}} MilestoneSet */
+/** R1: what `milestoneSet` answers. @typedef {Refusal | MilestoneSet} MilestoneSetAnswer */
+/** R1: what `milestoneRevise` is handed; a field absent is left as it is. @typedef {{milestone?: number | string | null, name?: unknown, date?: unknown, waitsOn?: unknown, by?: Viewer}} MilestoneReviseArgs */
+/** R1: a milestone revised. @typedef {{ok: true, milestone: number, at: string}} MilestoneRevised */
+/** R1: what `milestoneRevise` answers. @typedef {Refusal | MilestoneRevised} MilestoneReviseAnswer */
+/** R1: what `milestoneRemove` is handed. @typedef {{milestone?: number | string | null, reason?: unknown, by?: Viewer}} MilestoneRemoveArgs */
+/** R1: a milestone removed. @typedef {{ok: true, milestone: number, removed: true, at: string}} MilestoneRemoved */
+/** R1: what `milestoneRemove` answers. @typedef {Refusal | MilestoneRemoved} MilestoneRemoveAnswer */
+/** R1: what `milestoneItemRemove` is handed. @typedef {{milestone?: number | string | null, item?: unknown, reason?: unknown, by?: Viewer}} MilestoneItemRemoveArgs */
+/** R1: an item taken off a milestone. @typedef {{ok: true, milestone: number, item: Item, removed: true, at: string}} MilestoneItemRemoved */
+/** R1: what `milestoneItemRemove` answers. @typedef {Refusal | MilestoneItemRemoved} MilestoneItemRemoveAnswer */
+/** What a read of one project is handed: the project, and who reads it. @typedef {{project?: string | null, viewer?: Viewer}} ProjectReadArgs */
+/** R1, R2: a project's milestones as read. @typedef {{ok: true, project: string, milestones: MilestoneView[]}} Milestones */
+/** R1, R2: what `milestonesOf` answers. @typedef {ProjectRefusal | Milestones} MilestonesAnswer */
+/** R3, R18: what a read of what is due is handed: who reads it, and when. @typedef {{viewer?: Viewer, at?: unknown}} DueReadArgs */
+/** R3: what `milestonesOverdue` answers. @typedef {{ok: true, due: DueNotice[], undetermined?: true, why?: string}} OverdueAnswer */
+/** R3: what `milestoneReminder` is handed. @typedef {{milestone?: number | string | null, at?: unknown, by?: Viewer}} MilestoneReminderArgs */
+/** R3: a reminder a member asked for. @typedef {{ok: true, milestone: number, day: string, at: string}} MilestoneReminded */
+/** R3: what `milestoneReminder` answers. @typedef {Refusal | MilestoneReminded} MilestoneReminderAnswer */
+/** R6: what `reportDraft` is handed. @typedef {{project?: string | null, question?: string | null, viewer?: Viewer}} ReportDraftArgs */
+/** R6: what `reportDraft` answers. @typedef {Refusal | Undetermined | Draft} ReportDraftAnswer */
+/** R7: what `reportKeep` is handed. @typedef {{project?: string | null, question?: string | null, text?: unknown, since?: unknown, corrects?: number | string | null, by?: Viewer}} ReportKeepArgs */
+/** R7: a report kept. @typedef {{ok: true, report: number, project: string, question: string | null, at: string}} ReportKept */
+/** R7: what `reportKeep` answers. @typedef {Refusal | ReportKept} ReportKeepAnswer */
+/** R7: a project's kept reports. @typedef {{ok: true, project: string, reports: ReportView[]}} Reports */
+/** R7: what `reportsOf` answers. @typedef {ProjectRefusal | Reports} ReportsAnswer */
+/** R11: the interview's one page, by hand. @typedef {{ok: true, project: string, questions: {index: number, question: string}[], path: "by_hand"}} InterviewForm */
+/** R11: what `interviewForm` answers. @typedef {ProjectRefusal | InterviewForm} InterviewFormAnswer */
+/** R12: what `interviewKeep` is handed. @typedef {{project?: string | null, answers?: unknown, from_draft?: unknown, by?: Viewer}} InterviewKeepArgs */
+/** R12: what `interviewKeep` answers. @typedef {Refusal | StepsRefusal | MintExhausted | InterviewKept} InterviewKeepAnswer */
+/** R13: a project's kept interviews. @typedef {{ok: true, project: string, interviews: InterviewView[]}} Interviews */
+/** R13: what `interviewOf` answers. @typedef {ProjectRefusal | Interviews} InterviewsAnswer */
+/** R14: what `narrativeClaim` is handed. @typedef {{project?: string | null, source?: SourceArg | null, text?: unknown, about?: unknown, by?: Viewer}} NarrativeClaimArgs */
+/** R14: what `narrativeClaim` answers. @typedef {Refusal | ClaimKept} NarrativeClaimAnswer */
+/** R14: what `claimFindStep` is handed. @typedef {{claim?: number | string | null, question?: string | null, run?: string | null, by?: Viewer}} ClaimFindStepArgs */
+/** R14: what `claimFindStep` answers. @typedef {Refusal | StepsRefusal | MintExhausted | FindStep} ClaimFindStepAnswer */
+/** R15: what `claimFound` is handed. @typedef {{claim?: number | string | null, record?: unknown, step?: unknown, by?: Viewer}} ClaimFoundArgs */
+/** R15: a claim marked found. @typedef {{ok: true, claim: number, stated_as: "found", record: string, at: string}} ClaimFound */
+/** R15: what `claimFound` answers. @typedef {Refusal | StepsRefusal | ClaimFound} ClaimFoundAnswer */
+/** R15: a project's claims as read. @typedef {{ok: true, project: string, claims: ClaimView[]}} Claims */
+/** R15: what `claimsOf` answers. @typedef {ProjectRefusal | Claims} ClaimsAnswer */
+/** R20: what `planPropose` is handed. @typedef {{project?: string | null, kind?: unknown, text?: unknown, question?: string | null, run?: string | null, by?: Viewer}} PlanProposeArgs */
+/** R20: what `planPropose` answers. @typedef {Refusal | PlanProposed} PlanProposeAnswer */
+/** R20: a project's planning proposals as read. @typedef {{ok: true, project: string, proposals: PlanView[]}} PlanProposals */
+/** R20: what `planProposals` answers. @typedef {ProjectRefusal | PlanProposals} PlanProposalsAnswer */
+/** R20: what `planAccept` is handed. @typedef {{proposal?: number | string | null, form?: unknown, text?: unknown, reason?: unknown, by?: Viewer}} PlanAcceptArgs */
+/** R20: what `planAccept` answers. @typedef {Refusal | StepsRefusal | MintExhausted | PromoteAnswer | PlanAccepted} PlanAcceptAnswer */
+/** R17: what `quietState` answers. @typedef {ProjectRefusal | QuietState} QuietStateAnswer */
+/** R18: what `quietPrompts` answers. @typedef {{ok: true, prompts: QuietPrompt[]}} QuietPromptsAnswer */
+/** R18: what `projectWatch` is handed. @typedef {{project?: string | null, by?: Viewer}} ProjectWatchArgs */
+/** R18: a project a member keeps watching. @typedef {{ok: true, project: string, watching: true, at: string}} Watching */
+/** R18: what `projectWatch` answers. @typedef {Refusal | Watching} ProjectWatchAnswer */
+/** R18: what `watchedProjects` answers. @typedef {{ok: true, projects: WatchedProject[]}} WatchedProjectsAnswer */
+/** R18: what `watchArrival` is handed. @typedef {{project?: string | null, source?: unknown, at?: unknown}} WatchArrivalArgs */
+/** R18: what `watchArrival` answers. @typedef {InvestigationRefusal | ArrivalAnswer} WatchArrivalAnswer */
+/** R18: what `projectCloseWithGaps` is handed. @typedef {{project?: string | null, reason?: unknown, note?: unknown, by?: Viewer}} CloseWithGapsArgs */
+/** R24: what `projectClose` is handed. @typedef {{project?: unknown, reason?: unknown, note?: unknown, by?: Viewer}} CloseArgs */
+/** R19: what `projectStanding` answers. @typedef {ProjectRefusal | IntentRefusal | Standing} StandingAnswer */
 
 /** The module's name: its tables' declarer and its promotion step. */
 export const OWNER = "investigation";
@@ -745,8 +804,8 @@ export class Investigation {
   }
 
   /** R1: `milestoneSet({project, name, date, waitsOn, by})`, by a joined participant; history kept.
-   *  @param {{project?: string | null, name?: unknown, date?: unknown, waitsOn?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, milestone: number, project: string, at: string}} */
+   *  @param {MilestoneSetArgs} [args]
+   *  @returns {MilestoneSetAnswer} */
   milestoneSet({ project = null, name = null, date = null, waitsOn = null, by = null } = {}) {
     const g = this.#memberGate(project, by, "milestoneSet");
     if (g.refusal) return g.refusal;
@@ -781,8 +840,8 @@ export class Investigation {
   }
 
   /** R1: `milestoneRevise({milestone, name?, date?, waitsOn?, by})`: a new name, date or added items, with history.
-   *  @param {{milestone?: number | string | null, name?: unknown, date?: unknown, waitsOn?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, milestone: number, at: string}} */
+   *  @param {MilestoneReviseArgs} [args]
+   *  @returns {MilestoneReviseAnswer} */
   milestoneRevise({ milestone = null, name = undefined, date = undefined, waitsOn = undefined, by = null } = {}) {
     const g = this.#milestoneGate(milestone, by, "milestoneRevise");
     if (g.refusal) return g.refusal;
@@ -812,8 +871,8 @@ export class Investigation {
   }
 
   /** R1: `milestoneRemove({milestone, reason, by})`: it leaves every read; its history stays.
-   *  @param {{milestone?: number | string | null, reason?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, milestone: number, removed: true, at: string}} */
+   *  @param {MilestoneRemoveArgs} [args]
+   *  @returns {MilestoneRemoveAnswer} */
   milestoneRemove({ milestone = null, reason = null, by = null } = {}) {
     const g = this.#milestoneGate(milestone, by, "milestoneRemove");
     if (g.refusal) return g.refusal;
@@ -827,8 +886,8 @@ export class Investigation {
   }
 
   /** R1, R2: `milestoneItemRemove({milestone, item, reason, by})`: a member takes an item off, recorded.
-   *  @param {{milestone?: number | string | null, item?: unknown, reason?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, milestone: number, item: Item, removed: true, at: string}} */
+   *  @param {MilestoneItemRemoveArgs} [args]
+   *  @returns {MilestoneItemRemoveAnswer} */
   milestoneItemRemove({ milestone = null, item = null, reason = null, by = null } = {}) {
     const g = this.#milestoneGate(milestone, by, "milestoneItemRemove");
     if (g.refusal) return g.refusal;
@@ -914,8 +973,8 @@ export class Investigation {
   }
 
   /** R1, R2, R4: `milestonesOf({project, viewer})`: the project's milestones, to a viewer at FULL sight of it.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, milestones: MilestoneView[]}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {MilestonesAnswer} */
   milestonesOf({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -939,8 +998,8 @@ export class Investigation {
   /** R3: `milestonesOverdue({viewer, at})`, for `notice-producers`: each overdue milestone once to each joined
    *  participant (key per milestone and date), and each reminder she asked for, on its day, to her alone. Nothing
    *  else reminds (DEC-94).
-   *  @param {{viewer?: Viewer, at?: unknown}} [args]
-   *  @returns {{ok: true, due: DueNotice[], undetermined?: true, why?: string}} */
+   *  @param {DueReadArgs} [args]
+   *  @returns {OverdueAnswer} */
   milestonesOverdue({ viewer = null, at = null } = {}) {
     const member = this.#memberOf(viewer);
     if (!member) return { ok: true, due: [] };
@@ -970,8 +1029,8 @@ export class Investigation {
   }
 
   /** R3: `milestoneReminder({milestone, at, by})`: a reminder she asked for, answered to her alone on that day.
-   *  @param {{milestone?: number | string | null, at?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, milestone: number, day: string, at: string}} */
+   *  @param {MilestoneReminderArgs} [args]
+   *  @returns {MilestoneReminderAnswer} */
   milestoneReminder({ milestone = null, at = null, by = null } = {}) {
     const g = this.#milestoneGate(milestone, by, "milestoneReminder");
     if (g.refusal) return g.refusal;
@@ -1008,8 +1067,8 @@ export class Investigation {
    *  last report kept for that project (or that question in it): steps taken and ended, with outcomes and learned
    *  lines; what was found; what is waiting. Each line cites its source; only what the viewer sees enters; handles
    *  appear only as attribution, never counted. It writes nothing.
-   *  @param {{project?: string | null, question?: string | null, viewer?: Viewer}} [args]
-   *  @returns {Refusal | Undetermined | Draft} */
+   *  @param {ReportDraftArgs} [args]
+   *  @returns {ReportDraftAnswer} */
   reportDraft({ project = null, question = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1125,8 +1184,8 @@ export class Investigation {
 
   /** R7, R9: `reportKeep({project, question?, text, since, corrects?, by})`, by a joined participant: kept as she keeps
    *  it, dated, with its author, never edited after; a later report may correct it. Nothing requires or schedules one.
-   *  @param {{project?: string | null, question?: string | null, text?: unknown, since?: unknown, corrects?: number | string | null, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, report: number, project: string, question: string | null, at: string}} */
+   *  @param {ReportKeepArgs} [args]
+   *  @returns {ReportKeepAnswer} */
   reportKeep({ project = null, question = null, text = null, since = null, corrects = null, by = null } = {}) {
     const g = this.#memberGate(project, by, "reportKeep");
     if (g.refusal) return g.refusal;
@@ -1155,8 +1214,8 @@ export class Investigation {
   }
 
   /** R7: `reportsOf({project, viewer})`: the kept reports, newest first, to the project's participants.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, reports: ReportView[]}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {ReportsAnswer} */
   reportsOf({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1191,8 +1250,8 @@ export class Investigation {
 
   /** R11: `interviewForm({project, viewer})`: the one page the by-hand path asks, the six questions as `skills` holds
    *  them.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, questions: {index: number, question: string}[], path: "by_hand"}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {InterviewFormAnswer} */
   interviewForm({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1213,8 +1272,8 @@ export class Investigation {
    *  each answer kept in her words as narrative, with whether it began as the assistant's draft and was kept unchanged
    *  or edited (record-grammar R52). The interview is a project-placed step of the project, its record the step's
    *  product, held here.
-   *  @param {{project?: string | null, answers?: unknown, from_draft?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | StepsRefusal | MintExhausted | InterviewKept} */
+   *  @param {InterviewKeepArgs} [args]
+   *  @returns {InterviewKeepAnswer} */
   interviewKeep({ project = null, answers = null, from_draft = null, by = null } = {}) {
     const g = this.#memberGate(project, by, "interviewKeep");
     if (g.refusal) return g.refusal;
@@ -1258,8 +1317,8 @@ export class Investigation {
   }
 
   /** R13: `interviewOf({project, viewer})`: the kept interviews, each labelled as the member's own account.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, interviews: InterviewView[]}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {InterviewsAnswer} */
   interviewOf({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1283,8 +1342,8 @@ export class Investigation {
   /** R14, R22: `narrativeClaim({project, source, text, about?, by})`: a claim in a member's narrative about what a
    *  public body said or did, a quoted span of an interview answer (`{interview, answer}`) or her own words
    *  (`{own: true}`).
-   *  @param {{project?: string | null, source?: SourceArg | null, text?: unknown, about?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | ClaimKept} */
+   *  @param {NarrativeClaimArgs} [args]
+   *  @returns {NarrativeClaimAnswer} */
   narrativeClaim({ project = null, source = null, text = null, about = null, by = null } = {}) {
     const g = this.#memberGate(project, by, "narrativeClaim");
     if (g.refusal) return g.refusal;
@@ -1324,8 +1383,8 @@ export class Investigation {
 
   /** R14, R21: `claimFindStep({claim, question?, run?, by})`: a member creates the "find the record" step, on the
    *  claim's question (one the project draws on) or in the project; the assistant proposes it (`steps` R24).
-   *  @param {{claim?: number | string | null, question?: string | null, run?: string | null, by?: Viewer}} [args]
-   *  @returns {Refusal | StepsRefusal | MintExhausted | FindStep} */
+   *  @param {ClaimFindStepArgs} [args]
+   *  @returns {ClaimFindStepAnswer} */
   claimFindStep({ claim = null, question = null, run = null, by = null } = {}) {
     const c = this.#claimRow(claim);
     const a = this.#actor(by);
@@ -1357,8 +1416,8 @@ export class Investigation {
 
   /** R15: `claimFound({claim, record, by})`: a member ties the record to the claim's find step (`steps` R9) and marks
    *  the claim found.
-   *  @param {{claim?: number | string | null, record?: unknown, step?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | StepsRefusal | {ok: true, claim: number, stated_as: "found", record: string, at: string}} */
+   *  @param {ClaimFoundArgs} [args]
+   *  @returns {ClaimFoundAnswer} */
   claimFound({ claim = null, record = null, step = null, by = null } = {}) {
     const c = this.#claimRow(claim);
     const a = this.#actor(by);
@@ -1391,8 +1450,8 @@ export class Investigation {
 
   /** R15: `claimsOf({project, viewer})`: each claim as recalled until found, with its look; never shown as what the body
    *  said while it is as recalled.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, claims: ClaimView[]}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {ClaimsAnswer} */
   claimsOf({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1440,8 +1499,8 @@ export class Investigation {
 
   /** R20, R21: `planPropose({project, kind, text, question?, run, by})`, from mode `enquire`: a proposed question or step
    *  drawn from a member's words, stored apart and labelled the system's; never a question or step until accepted.
-   *  @param {{project?: string | null, kind?: unknown, text?: unknown, question?: string | null, run?: string | null, by?: Viewer}} [args]
-   *  @returns {Refusal | PlanProposed} */
+   *  @param {PlanProposeArgs} [args]
+   *  @returns {PlanProposeAnswer} */
   planPropose({ project = null, kind = null, text = null, question = null, run = null, by = null } = {}) {
     if (!isMachineIdentity(by)) return refuse("PLAN_NOT_A_MACHINE", "a proposal is the assistant's; a member writes her own");
     const viewer = this.#principal(by, run);
@@ -1482,8 +1541,8 @@ export class Investigation {
   }
 
   /** R20: `planProposals({project, viewer})`: the project's proposals, a set-aside one with her reason.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | {ok: true, project: string, proposals: PlanView[]}} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {PlanProposalsAnswer} */
   planProposals({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1495,8 +1554,8 @@ export class Investigation {
    *  question by her own promotion, a step by `steps` R1 in her name; `own_instead` sets the proposal aside for her own
    *  words. Nothing becomes a question or step without it. R23: a proposal absent or unseen is refused with this
    *  module's own `NO_SUCH_PLANNING_PROPOSAL` (C-146.21), never intent's `NO_SUCH_PROPOSAL`.
-   *  @param {{proposal?: number | string | null, form?: unknown, text?: unknown, reason?: unknown, by?: Viewer}} [args]
-   *  @returns {Refusal | StepsRefusal | MintExhausted | PromoteAnswer | PlanAccepted} */
+   *  @param {PlanAcceptArgs} [args]
+   *  @returns {PlanAcceptAnswer} */
   planAccept({ proposal = null, form = null, text = null, reason = null, by = null } = {}) {
     const p = Number.isSafeInteger(Number(proposal)) && proposal !== null && proposal !== ""
       ? /** @type {PlanRow | null | undefined} decodes its own table */ (this.#one(`SELECT * FROM inv_plan_proposals WHERE proposal_id = ?`, Number(proposal))) : null;
@@ -1531,9 +1590,12 @@ export class Investigation {
   }
 
   /* R20: a question opened by the member's own promotion, at `surfaced`, in her name. */
-  /** @param {string} question @param {PlanRow} p @param {Viewer} by @param {string} viewer @param {string} at @returns {PromoteAnswer} */
+  /** @param {string} question @param {PlanRow} p @param {Viewer} by @param {string} viewer @param {string} at @returns {MintExhausted | PromoteAnswer} */
   #openQuestion(question, p, by, viewer, at) {
-    const id = `${this.#record.allocId("INQ", at.slice(0, 4)).id}-question`;
+    /* `INQ` is a sequential prefix, so record-core answers it an id and never `MINT_EXHAUSTED` (its R76 is opaque prefixes') */
+    const minted = this.#record.allocId("INQ", at.slice(0, 4));
+    if (!("id" in minted)) return minted;
+    const id = `${minted.id}-question`;
     const text = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: ${yamlString(question.slice(0, 120))}`,
       "current_state: surfaced", "prior_state: null", `created: "${at}"`, `last_updated: "${at}"`,
       "produced_by:", "  mode: human", "  capability_tier: session", "references: []", "state_history: []",
@@ -1595,8 +1657,8 @@ export class Investigation {
 
   /** R17: `quietState({project, viewer})`: `quiet: true` when every step of the project and of its questions is ended
    *  or set aside and nothing is awaited; a display, never a stage.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | QuietState} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {QuietStateAnswer} */
   quietState({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
@@ -1613,8 +1675,8 @@ export class Investigation {
   /** R18: `quietPrompts({viewer, at})`, for `notice-producers`: once per quiet spell, to each joined participant, the
    *  objective, its condition, progress and gaps, and the doors open to the members. Nothing more is asked in that
    *  spell once a member acted on it. No member act declares the objective met (H28).
-   *  @param {{viewer?: Viewer, at?: unknown}} [args]
-   *  @returns {{ok: true, prompts: QuietPrompt[]}} */
+   *  @param {DueReadArgs} [args]
+   *  @returns {QuietPromptsAnswer} */
   quietPrompts({ viewer = null, at = null } = {}) {
     void at;
     const member = this.#memberOf(viewer);
@@ -1657,8 +1719,8 @@ export class Investigation {
 
   /** R18: `projectWatch({project, by})`: keep watching the sources `intent` R7 names (`monitoring` reads
    *  `watchedProjects`) and reopen the work when something arrives.
-   *  @param {{project?: string | null, by?: Viewer}} [args]
-   *  @returns {Refusal | {ok: true, project: string, watching: true, at: string}} */
+   *  @param {ProjectWatchArgs} [args]
+   *  @returns {ProjectWatchAnswer} */
   projectWatch({ project = null, by = null } = {}) {
     const g = this.#doorGate(project, by, "projectWatch");
     if (g.refusal) return g.refusal;
@@ -1673,7 +1735,7 @@ export class Investigation {
   /** R18: `watchedProjects()` (in-process, for `monitoring`): each project a member chose to watch, with every source
    *  `intent` R7 names for it, its `cursor` followed to the end (T42, N846). A project whose sources cannot be read
    *  whole answers `watch: null` with `watch_unread` naming why, never a partial set as whole.
-   *  @returns {{ok: true, projects: WatchedProject[]}} */
+   *  @returns {WatchedProjectsAnswer} */
   watchedProjects() {
     /** @type {WatchedProject[]} */
     const out = [];
@@ -1733,8 +1795,8 @@ export class Investigation {
    *  prompts again), and the arrival is answered with the project's reads. A project not watched is refused, writing
    *  nothing. (T42, N846) Once the arrival is written it never throws: each read is taken after the write, one that
    *  fails answered `{unread}` in its place; a refusal, or a failure before the write, records nothing.
-   *  @param {{project?: string | null, source?: unknown, at?: unknown}} [args]
-   *  @returns {InvestigationRefusal | ArrivalAnswer} */
+   *  @param {WatchArrivalArgs} [args]
+   *  @returns {WatchArrivalAnswer} */
   watchArrival({ project = null, source = null, at = null } = {}) {
     const src = typeof source === "string" ? source.trim() : isObj(source) ? json(source) : "";
     if (!src || chars(src) > REASON_MAX || !filled(at) || !ISO.test(at)) return refuse("ARRIVAL_BAD", "an arrival is {project, source, at: an ISO instant}");
@@ -1765,7 +1827,7 @@ export class Investigation {
 
   /** R18: `projectCloseWithGaps({project, reason, note?, by})`: the project closes with `closed_reason` `reason`
    *  (`intent` R29), the gaps read at the act kept beside it as what remains unknown. The quiet path.
-   *  @param {{project?: string | null, reason?: unknown, note?: unknown, by?: Viewer}} [args]
+   *  @param {CloseWithGapsArgs} [args]
    *  @returns {CloseAnswer} */
   projectCloseWithGaps({ project = null, reason = null, note = null, by = null } = {}) {
     const g = this.#doorGate(project, by, "projectCloseWithGaps");
@@ -1777,7 +1839,7 @@ export class Investigation {
   /** R24 (amends R18; C65): `projectClose({project, reason, note?, by})`: the owner's recorded close, whether or not the
    *  work has gone quiet. Refusals are R18's but never `QUIET_NOT_QUIET`, and `PROJECT_ACT_NOT_THE_OWNER` (membership
    *  R122) for a joined participant who does not own the project.
-   *  @param {{project?: unknown, reason?: unknown, note?: unknown, by?: Viewer}} [args]
+   *  @param {CloseArgs} [args]
    *  @returns {CloseAnswer} */
   projectClose({ project = null, reason = null, note = null, by = null } = {}) {
     const g = this.#memberGate(project, by, "projectClose");
@@ -1856,8 +1918,8 @@ export class Investigation {
   /** R19: `projectStanding({project, viewer})`: the objective and its condition, progress (or that it cannot be
    *  computed), each question the project draws on with its legs grouped as supporting or cutting against and this
    *  project's conclusion beside the bar, and the gaps. No score, and no member's share.
-   *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | IntentRefusal | Standing} */
+   *  @param {ProjectReadArgs} [args]
+   *  @returns {StandingAnswer} */
   projectStanding({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
