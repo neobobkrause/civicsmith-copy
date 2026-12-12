@@ -15,10 +15,10 @@ import { caseFiles, keyFor, sha, A, B, C, MINUTES, MINUTES_SHA, OBS } from "./fi
 /** @import { CaseCheck } from "../../../src/case-checker/index.mjs" */
 
 /** The goldens of one case file: its format, its paths, the material not held, its parts' bytes and today's answer.
- *  @typedef {{format: string, paths: string[], unheld: readonly object[], parts_b64: string[], verdict: CaseCheck}} Golden */
-/** `buildCaseFile`'s answer, as its comment states it and as this script reads it.
- *  @typedef {{ok: boolean, manifest: {format: string, parts: readonly object[], files: Array<{path: string}>},
- *  files: Array<{path: string, part: number, content: Uint8Array}>, unheld: readonly object[]}} BuiltCaseFile */
+ *  @typedef {{format: string, paths: (string | null)[], unheld: readonly object[], parts_b64: string[], verdict: CaseCheck}} Golden */
+
+/* a hand-on left unstated, as its callers' partial stand-ins are (listed) */
+const unstated = (v) => v;
 
 /** @param {string} s @returns {Uint8Array} */
 const u8 = (s) => new TextEncoder().encode(s);
@@ -95,8 +95,9 @@ async function build(which) {
   };
   /** @param {string} s */
   const read = async (s) => bucket.get(s) ?? null;
-  /** @type {BuiltCaseFile} `buildCaseFile` states no kind: its answer as its comment states it */
-  const built = await buildCaseFile({ facts, group: "lakeshore-tenants", read });
+  /* `facts` is a partial stand-in for `PublicRead.caseFileFacts`' answer (the parts this writer reads), handed on unstated
+     (ARCH: "A conversion leaves unstated what a provider cannot yet take") */
+  const built = await buildCaseFile({ facts: unstated(facts), group: "lakeshore-tenants", read });
   if (!built.ok) throw new Error(`${which}: ${JSON.stringify(built)}`);
   const n = built.manifest.parts.length;
   const mtext = canonicalJson(built.manifest);
@@ -107,7 +108,8 @@ async function build(which) {
   const parts = [];
   for (let i = 1; i <= n; i++) {
     const z = serialiseContainer([{ name: CG.CASE_FILE_MANIFEST_PATH, bytes: mbytes },
-      ...built.files.filter((f) => f.part === i).map((f) => ({ name: f.path, bytes: new Uint8Array(f.content) }))]);
+      /* a path the format cannot spell builds no case file (`CASE_FILE_NOT_ASSEMBLED`): never met here */
+      ...built.files.flatMap((f) => (f.part === i && f.path !== null ? [{ name: f.path, bytes: new Uint8Array(f.content) }] : []))]);
     if (!z.ok) throw new Error(`${which}: ${z.reason}`);
     /* a container serialised is always its bytes: never met */
     if (!(z.bytes instanceof Uint8Array)) throw new TypeError(`${which}: a container with no bytes`);
