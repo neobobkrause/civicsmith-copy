@@ -283,7 +283,9 @@ test("R26: no row, refusal or block this module writes carries a person's home a
   const { w } = x;
   /* the record holds them, unpublishable */
   const held = w.people.personAt({ entityId: x.P, at: "2026-10-06", viewer: V("alice") });
-  assert.deepEqual([...held.facts, ...held.undetermined].filter((f) => f.publishable === false).map((f) => f.value).sort(), [HOME, PHONE].sort());
+  /* the person as of the date: a refusal or one not registered (people's `PersonAnswer`) holds no facts */
+  assert.ok(held.ok === true && held.found === true, JSON.stringify(held).slice(0, 300));
+  assert.deepEqual([...held.facts, ...held.undetermined].filter((f) => "publishable" in f && f.publishable === false).map((f) => ("value" in f ? f.value : undefined)).sort(), [HOME, PHONE].sort());
   const named = w.cd.peopleNamed(w.prepared([Q]), PARTS(x), V("alice"));
   const ok = w.cd.peopleJudged(named, BASES(x), V("alice"));
   const ties = w.cd.tieAttestationJudged(["alice"], named, named.money_parties, [{ signer: "alice", at: T0 }], V("alice"));
