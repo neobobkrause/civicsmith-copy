@@ -36,7 +36,8 @@ test("R6 bound_cache holds each bound resolved: a value as given, an event bound
   assert.deepEqual(w.record.rebuildAndCompare("lines", "line_bound_cache"), { same: true });
   /* one registration: a second is refused */
   assert.equal(w.l.migrate().already, true);
-  assert.equal(w.ev.onWhenChanged("lines", () => {}).reason, "LISTENER_DECLARED");
+  const again = w.ev.onWhenChanged("lines", () => {});
+  assert.equal("reason" in again ? again.reason : undefined, "LISTENER_DECLARED");
 });
 
 test("R7 a read of a line whose bound_cache differs from its rebuild fails closed: valid undetermined, why 'cache stale', and it is counted by neither structureAt nor holderAt", () => {
@@ -81,7 +82,8 @@ test("R6 (K1563 (1)) linesOf(host) is the one instance per host, wired by defaul
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
   membershipOf(host).migrate();
   provenanceOf(host).migrate();
-  const content = contentOf(host); content.extraction.migrate(); content.migrate();
+  const { extractionOf } = await import("../../../src/extraction/index.mjs");
+  const content = contentOf(host); extractionOf(host).migrate(); content.migrate();
   const ents = entitiesOf(host); ents.migrate();
   const ev = eventsOf(host); ev.migrate();
   const l = linesOf(host);
