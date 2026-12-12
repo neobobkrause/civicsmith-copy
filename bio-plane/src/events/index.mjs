@@ -122,6 +122,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R1, R27, R48, R53: a dated fact as read. `extent` is the capture extent it cites, in `content`'s canonical form read
  *  back; `question` is absent where the viewer may not see the inquiry it names (R48), null where none was given.
  *  @typedef {{ dated_fact_id: string, capture_sha: string, extent: JsonValue, source_row: number | null, kind: string, value: string, precision: string, zone: string | null, method: string, grade: string | null, upper_bound?: true, label?: string, by: string | null, at: string, question?: string | null }} DatedFact */
+/** R1: a dated fact held, or already held (`already`, nothing written). @typedef {{ ok: true, already?: true, dated_fact: DatedFact }} HeldFact */
+/** R1: `recordDatedFact`'s answer: the dated fact held, or a refusal. @typedef {HeldFact | NoShaRefusal | Refusal} RecordDatedFactAnswer */
 /** R27: a capture's dated facts in extent order. `capture_sha` is the digest as asked.
  *  @typedef {{ ok: true, capture_sha: string, count: number, dated_facts: DatedFact[] } | NoShaRefusal} DatedFactsAnswer */
 /** A date an attestation states. @typedef {{ value: string, precision: string | null, zone: string | null }} AttestedDate */
@@ -519,7 +521,8 @@ export class Events {
    * ===================================================================== */
 
   /** R1, R2: a document's own date, cited at its extent.
-   *  @param {{ captureSha?: unknown, extent?: unknown, kind?: unknown, value?: unknown, method?: unknown, question?: unknown, by?: unknown }} [args] */
+   *  @param {{ captureSha?: unknown, extent?: unknown, kind?: unknown, value?: unknown, method?: unknown, question?: unknown, by?: unknown }} [args]
+   *  @returns {RecordDatedFactAnswer} */
   recordDatedFact({ captureSha, extent, kind, value, method, question = null, by = null } = {}) {
     if (!said(captureSha)) return noSha(localize("events.index.a_dated_fact_is_a", "a dated fact is a captured document's own statement, named by its capture sha256"));
     const held = this.#heldCapture(captureSha, by);
@@ -549,6 +552,8 @@ export class Events {
   }
 
   /* R1, R2: one dated fact, inside the caller's transaction; its grade is the capture's own, never above it. */
+  /** @param {{ sha: string, bundleId: string | null, extent: unknown, kind: string, date: DateValue, method: string, by: unknown, sourceRow?: number | null, upperBound?: boolean, question?: string | null }} args
+   *  @returns {HeldFact} */
   #holdFact({ sha, bundleId, extent, kind, date, method, by, sourceRow = null, upperBound = false, question = null }) {
     const ext = canonicalExtent(extent);
     const id = sha256HexSync(canonicalJson([sha, ext, sourceRow, kind, date.value, date.precision, date.zone])).slice(0, 32);
