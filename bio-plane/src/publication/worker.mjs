@@ -27,7 +27,7 @@ import { caseDocumentStatesMemberBlocks } from "../case-grammar/index.mjs";
 import { legReaderOf } from "../public-read/legs.mjs";
 import { rowOf } from "../public-read/checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { DoorAnswer, DoorUnanswered } from "../public-read/door.mjs" */
+/** @import { DoorAnswer, DoorRefused, DoorUnanswered } from "../public-read/door.mjs" */
 /** @import { ServedOrder } from "../public-read/courtorders.mjs" */
 /** @import { CaseFileUnheld, CaseFileNotAssembled } from "../public-read/casefile.mjs" */
 /** @import { InbandQuartet } from "../inband.mjs" */
@@ -39,12 +39,12 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} PublishedPlane
  * @property {(body: object, status: number) => Response} json
  * @property {(reply: Promise<Response>) => Promise<DoorAnswer>} doAnswer
- * @property {(op: string, correlation?: string) => Response} storeSilent
+ * @property {(op: string, correlation?: string | undefined) => Response} storeSilent
  * @property {(op: string, argument: string, shape: string, error?: string) => object} requiredArgument
  * @property {string} STORE_SILENT_REASON
  * @property {string} STORE_SILENT_DETAIL
  * @property {string} PUBLISHED_STORE
- * @property {(out: DoorAnswer) => Response} [storeRefusal]
+ * @property {(out: DoorRefused) => Response} [storeRefusal]
  */
 /** One of the plane's helpers that every binding must carry.
  *  @typedef {"json" | "doAnswer" | "storeSilent" | "requiredArgument" | "STORE_SILENT_REASON" | "STORE_SILENT_DETAIL"

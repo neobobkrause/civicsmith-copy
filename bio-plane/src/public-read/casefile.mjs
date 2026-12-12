@@ -387,7 +387,10 @@ export async function buildCaseFile({ facts, group = null, read: readStore, maxB
     files: files.map((f) => ({ path: f.path, kind: f.kind, sha256: f.sha256, bytes: f.bytes, content: f.content })) });
   const ce = typeof html === "string" ? utf8(html) : html instanceof Uint8Array ? html : utf8("");
   await add(caseFilePath("complete_edition"), "complete_edition", ce);
-  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  /* every path is text here (an unspelled one is refused above, and the complete edition's kind spells one); a null path
+     compares equal to any, as `<` and `>` over null and a path's text both answer false */
+  files.sort((a, b) => (typeof a.path !== "string" || typeof b.path !== "string" ? 0
+    : a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
   /** @param {number[]} assign @param {number} count */
   const manifestOf = (assign, count) => {
