@@ -47,7 +47,7 @@ Everything after a capture comes in: the held captures and the set-aside list, t
 
 #### T49 (T49-23)
 
-- **R23** [met] (T49; D13 **M**; `ratification` R22's entry requirements; amends R1, R2, R4) Two rules: - **The bundle meets `verified`'s entry.** The bundle R1 and R21 compose carries every file `verified`'s entry requirements name: `data/dataset.json`, at least one file under `snapshots/`, and a well-formed `content_hash` (`ratification/release.mjs`:192–197). So `release` of a well-formed capture is not refused `ENTRY_REQUIREMENTS`. - **Refusals in words.** A held row's refusal (`eligible: false`, or a `release` refusal) is drawn by its words (`interface-shell` R61), never as raw catalogue text (`held.mjs`:21).
+- **R23** [met] (T49; D13 **M**; `ratification` R22's entry requirements; amends R1, R2, R4) Two rules: - **The bundle meets `verified`'s entry.** The bundle R1 and R21 compose carries every file `verified`'s entry requirements name: `data/dataset.json`, at least one file under `snapshots/`, and a well-formed `content_hash` (`ratification/release.mjs`:262–267; composed by `promoteDocument`, `screens-intake/capture.mjs`:147). So `release` of a well-formed capture is not refused `ENTRY_REQUIREMENTS`. - **Refusals in words.** A held row's refusal (`eligible: false`, or a `release` refusal) is drawn by its words (`interface-shell` R61), never as raw catalogue text (`held.mjs`:56–66, and `release`'s refusals at :308–320).
 
   Test: a captured address and an upload are each vouched for. Control: a crucial capture is still refused `CRUCIAL_IN_BATCH`, in words.
 

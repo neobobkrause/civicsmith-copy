@@ -12,7 +12,8 @@ import { performStep, performPlanStep } from "./work.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { field, list, member, record as objectOf, spreadOf, stateWith } from "./kinds.mjs";
 /** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
-/** @import { Clocked, Dropped, Drive, DriveOptions, Ended, Host, LogSeq, PlaneCall, PlaneRefusal, Refused, SegmentEnd, Ticked, TraceStep, Wall } from './kinds.mjs' */
+/** @import { LogSeq, PlaneCall, Ticked, Wall } from './kinds.mjs' */
+/** @import { Clocked, Dropped, Drive, DriveOptions, Ended, Host, PlaneRefusal, Refused, SegmentEnd, TraceStep } from './index.mjs' */
 /** @import { RunContext, RunSession } from '../../agent-harness/src/harness.mjs' */
 /** @import { JsonObject as ModelJsonObject, ToolAnswer } from '../../agent-model/src/outcome.mjs' */
 
