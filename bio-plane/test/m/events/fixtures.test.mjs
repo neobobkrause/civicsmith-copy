@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { recordedByMalformedExtent, sequenceUndetermined, timelineAnswer, timelineDatedHidden, timelineRefusal, timelineUndated, usesOf } from "./fixtures.mjs";
+import { refusalOf } from "./fixture.mjs";
 
 test("R49 recordedByMalformedExtent: events' own EXTENT_MALFORMED for an extent that is no object of a known kind, with its code and a reason", () => {
   for (const bad of ["page 1", {}, { kind: "nonsense" }, 5]) {
@@ -19,7 +20,8 @@ test("R31 R51 sequenceUndetermined: the real undetermined answers, with a why ev
   assert.equal(withoutWhy.answer, "undetermined");
   assert.equal("why" in withoutWhy, false);
   assert.equal(disagree.answer, "undetermined");
-  assert.equal(disagree.why.key, "events.why.cited_orders_disagree");
+  const disagreeWhy = disagree.why;
+  assert.equal(typeof disagreeWhy === "object" ? disagreeWhy.key : disagreeWhy, "events.why.cited_orders_disagree");
   assert.equal(disagree.relation_ids.length, 2);
 });
 
@@ -32,8 +34,8 @@ test("R28 timelineAnswer: the real timeline over a world with no events answers 
 
 test("R28 timelineRefusal: NO_SET for an empty set and BAD_DATE for a date that is no date, as events refuses them", () => {
   const { noSet, badDate } = timelineRefusal();
-  assert.deepEqual([noSet.ok, noSet.reason], [false, "NO_SET"]);
-  assert.deepEqual([badDate.ok, badDate.reason], [false, "BAD_DATE"]);
+  assert.deepEqual([noSet.ok, refusalOf(noSet).reason], [false, "NO_SET"]);
+  assert.deepEqual([badDate.ok, refusalOf(badDate).reason], [false, "BAD_DATE"]);
 });
 
 test("R46 usesOf: a world seeded with a discretion, a waiver and an assessment through the real acts; kinds [\"x\"] is KIND_NOT_DISCRETION", () => {

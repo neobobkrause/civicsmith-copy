@@ -5,7 +5,7 @@
    Copied from publication's `stage.test` with the split (K651), its ids renamed to this module's. */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, NOW, SIG } from "./fixture.mjs";
+import { world, stageOp, V, NOW, SIG } from "./fixture.mjs";
 import { STAGE_QUESTIONS_MAX, WORK_PRODUCTS_MAX, READINESS_RUNGS, PROJECT_STAGES, STAGE_NEEDS, STAGE_SENTENCES,
          stageSentence, CLOSED_REASONS, CLOSED_RECORDED_MAX } from "../../../src/project-stage/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
@@ -57,10 +57,11 @@ function setup() {
      legacy word's `→ closed` are declared), so it is set in the rows, beside whatever the last write recorded. */
   /** @param {string} state */
   const legacy = (state) => {
-    const f = w.rows(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, proj)[0];
-    assert.match(f.content, /\ncurrent_state: \w+\n/);
+    const content = w.rows(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, proj)[0]?.content;
+    assert.ok(typeof content === "string", "the project's document is held inline");
+    assert.match(content, /\ncurrent_state: \w+\n/);
     w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='bundle.md'`,
-                  f.content.replace(/\ncurrent_state: \w+\n/, `\ncurrent_state: ${state}\n`), proj);
+                  content.replace(/\ncurrent_state: \w+\n/, `\ncurrent_state: ${state}\n`), proj);
     w.st.sql.exec(`UPDATE bundles SET current_state=? WHERE bundle_id=?`, state, proj);
   };
   return { w, proj, write, stage, legacy };
@@ -130,7 +131,7 @@ test("R2 R5 negative control: a document's own `matured` (or `investigating`) ho
                JSON.stringify(cols.filter((r) => /stage|readiness/.test(r.c))));
   const snap = w.snapshot();
   stage();
-  w.op("projectstage", { project: proj, viewer: V("olive") });
+  stageOp(w.s, "projectstage", { project: proj, viewer: V("olive") });
   assert.deepEqual(w.snapshot(), snap, "a read writes nothing");
 });
 
@@ -232,8 +233,12 @@ test("R1 R8 NO_ID; absent, not a project, hidden and an unrecognised viewer are 
   /* the participant and the machine credential see it whole; so does the op, stamping the viewer */
   assert.equal(stage().ok, true);
   assert.equal(stage("class:daemon").ok, true);
-  assert.equal(w.op("projectstage", { project: proj, viewer: V("olive") }).stage, "forming");
-  assert.equal(w.op("projectstage", { project: proj, viewer: V("bob") }).reason, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  const viaOp = stageOp(w.s, "projectstage", { project: proj, viewer: V("olive") });
+  assert.ok(viaOp.ok);
+  assert.equal(viaOp.stage, "forming");
+  const fencedViaOp = stageOp(w.s, "projectstage", { project: proj, viewer: V("bob") });
+  assert.ok(!fencedViaOp.ok);
+  assert.equal(fencedViaOp.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT");
 });
 
 /* The held-question cap: `n` inquiries written as the record holds them (bundle rows; a leg for those `legged`), all
@@ -569,7 +574,7 @@ test("R4 R5 nothing written: every table's rows are the same before and after ea
     write(opts);
     const snap = w.snapshot();
     stage();
-    w.op("projectstage", { project: proj, viewer: V("olive") });
+    stageOp(w.s, "projectstage", { project: proj, viewer: V("olive") });
     assert.deepEqual(w.snapshot(), snap);
   }
   const held = mock.method(w.basisVersions, "projectQuestions", () => { throw new Error(word("case-disclosures.why.read_failed")); });
@@ -588,7 +593,7 @@ test("R1 R7 R3 never thrown: the cases the project owns unreadable, the answer i
                      [true, "undetermined", "undetermined", null, [], null]);
     assert.equal(s.detail, word("project-stage.cases_project_owns"));
     assert.deepEqual(s.stages, PROJECT_STAGES.map((st) => ({ stage: st, reached: null, earned: null, since: null, needs: null, why: s.detail })));
-    assert.deepEqual(w.op("projectstage", { project: proj, viewer: V("olive") }), s);
+    assert.deepEqual(stageOp(w.s, "projectstage", { project: proj, viewer: V("olive") }), s);
   } finally { w.st.sql.exec(`ALTER TABLE cases_away RENAME TO cases`); }
   assert.equal(stage().stage, "forming");
 });

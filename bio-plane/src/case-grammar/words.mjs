@@ -14,28 +14,8 @@
 import { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5, CASE_DOCUMENT_FORMAT_V4,
          CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY } from "./formats.mjs";
 import { isObject } from "./kinds.mjs";
+/** @import { CaseWords } from "./index.mjs" */
 
-/**
- * R33: one set of the reader's words. A function's arguments are printed as they are handed.
- * @typedef {Object} CaseWords
- * @property {Readonly<{scrutiny: string, inference: string, pattern: string}>} lensKinds R9: each statement kind in plain words
- * @property {readonly string[]} lensClosing R9: the two closing sentences
- * @property {string} notRecorded R27, R28: how a source entry recorded without its value is stated
- * @property {Readonly<{group: string, project: string, cover: string, name: string}>} attributionSaid R2: the attribution section's words
- * @property {string} attributionMember
- * @property {string} noticeGroup R14: the complete edition's words, from here on
- * @property {string} titleGroup
- * @property {(program: unknown) => string} verify
- * @property {string} original
- * @property {string} notRecomputed
- * @property {(program: unknown, spec: unknown) => string} checkerStep
- * @property {string} anotherFinding
- * @property {string} accountIntro
- * @property {(approvers: unknown, setBy: unknown) => string} approvalRule
- * @property {(credit: unknown, at: unknown) => string} attestedMember
- * @property {(by: unknown) => string} vouched
- * @property {<T>(level: T) => T | "team"} levelWord the level as printed: itself, but the team's `group` level, which is "team"
- */
 
 /** R33: the formats whose documents are spelled and rendered in the `group` words: `/7` and every earlier accepted one. */
 /** @type {readonly string[]} */

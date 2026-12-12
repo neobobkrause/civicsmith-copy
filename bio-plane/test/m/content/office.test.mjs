@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { xlsx, readReal, readingFacts } from "./realread.mjs";
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { XlsxCore } from "./realread.mjs" */
 
 /** Fails the test, naming what was expected and what came instead. @param {string} what @param {unknown} got @returns {never} */

@@ -16,7 +16,7 @@ import { compile, FIELDS, PROVENANCE_COLS, FTS_COLUMNS } from "../../../src/quer
 /** @import { CompileArgs, FieldRelation, MeaningOptions, Plan, Relation, Statement } from "../../../src/query.mjs" */
 
 /** A value a test writes into a column or binds to a `?`: the store's own values, and a flag or nothing, which `bind`
- *  turns into one. @typedef {string | number | bigint | boolean | null | undefined | Uint8Array} Cell */
+ *  turns into one, and bytes as `membership`'s `SqlValue` hands them. @typedef {string | number | bigint | boolean | null | undefined | Uint8Array | ArrayBuffer} Cell */
 /** A bundle as a test writes it: its type, its indexed text, its frontmatter (`fm`), and any further column's value, by
  *  the column's name.
  *  @typedef {{type?: string, title?: string, body?: string, meta?: string, locator?: string, authority?: string,
@@ -42,11 +42,12 @@ import { compile, FIELDS, PROVENANCE_COLS, FTS_COLUMNS } from "../../../src/quer
 /** The relations a world holds apart from `bundles` (R25, R26).
  *  @typedef {{projection?: Relation | null, fields?: Readonly<Record<string, FieldRelation>> | null}} WorldOpts */
 
-/** A value as SQLite stores it: a flag as 1 or 0, nothing as NULL; a frontmatter object is not a column's value.
+/** A value as SQLite stores it: a flag as 1 or 0, nothing as NULL, an ArrayBuffer as its bytes; a frontmatter object is not a column's value.
  *  @param {Cell | object} v @returns {string | number | bigint | null | Uint8Array} */
 const bind = (v) => {
   if (v === undefined) return null;
   if (typeof v === "boolean") return v ? 1 : 0;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
   if (v === null || typeof v !== "object" || v instanceof Uint8Array) return v;
   throw new TypeError("Provided value cannot be bound to SQLite parameter.");
 };

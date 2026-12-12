@@ -7,9 +7,9 @@
  * NO TABLE OF ITS OWN (R6): a citation exists only in the citing document's bytes, so this read finds them there. The
  * inquiries are found through `inquiry`'s leg projection (`restingOn`, its R12; K2132) and the projects listed through
  * `record-core` (`listByType`, `head`: R36, R41), no projection holding a case edge's pin; each one's citations are
- * parsed once per version of its bytes, held in memory keyed by its `bundleSha`; a version is never re-read. `by` and `at` come
- * from the citing object's own history (`record-core` `readImage`, R15): the first promotion, in write order, whose
- * `bundle.md` carries the leg or edge (K2126; BOB #136's draft: "the first version whose bytes carry the leg or edge").
+ * parsed once per version of its bytes, held in memory keyed by its `bundleSha`; a version is never re-read. `by` and `at`
+ * come from the citing object's own history (`record-core` `manifestOf` and `readImage`, R15, R16): the first promotion,
+ * in write order, whose `bundle.md` carries the leg or edge (K2126; BOB #136's draft: "the first version whose bytes carry the leg or edge").
  *
  * THE PIN (R2): the leg's or edge's `extent_capture`; else, for a leg naming a `content_id`, that content row's capture;
  * else `content.captureFor(target)`, the capture an unpinned citation of the document addresses (content R11), which is
@@ -25,6 +25,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ContentRowAnswer } from "../content/index.mjs" */
 /** @import { Citation } from "./index.mjs" */
+/** @import { HistoryEntry } from "../record-core/index.mjs" */
 
 /** R13: what a recorded-by read is asked: the capture, the member reading, an extent to relate to, a limit; each read
  *  as given (a refusal names what is missing or malformed). @typedef {{readonly captureSha?: unknown, readonly viewer?: unknown, readonly extent?: unknown, readonly limit?: unknown}} RecordedArgs */
@@ -37,8 +38,6 @@ import { localize } from "../setup-words/index.mjs";
  *  @typedef {{ok: true, module: "citation", capture_sha: string, items: RecordedItem[], truncated: boolean}
  *          | {ok: false, refused: string, code: string, reason: string, why: string}
  *          | {ok: false, reason: string, detail: string}} RecordedAnswer */
-/** A manifest entry of a citing object's history, as record-core writes it into the bundle's image (its R15, R16).
- *  @typedef {{seq: number, key: string, snapshotted?: string[] | null, author?: string | null, created?: string | null}} HistoryEntry */
 /** A citing object, by id, with its type and current digest. @typedef {{id: string, type: string, bundleSha: string}} CitingHead */
 
 /** R13 (events R49): `limit` is clamped to 1–500, 100 by default. */
@@ -125,12 +124,9 @@ export function citationsIn(c, data, type) {
  *  @param {Citation} c @param {string} bundleId @param {string} type @param {ReadonlySet<string>} idents @returns {Map<string, Writer>} */
 export function firstWriters(c, bundleId, type, idents) {
   const img = c.record.readImage(bundleId) || {};
+  /* record-core's manifest entries, read through its one reader (its R15, R16), put in write order. */
   /** @type {HistoryEntry[]} */
-  let entries = [];
-  const manifest = img["_history/manifest.json"] || "{}";
-  /* record-core's manifest, as its image holds it (its R15, R16); `String` keeps JSON.parse's refusal of a blob as it was. */
-  try { entries = /** @type {{entries?: HistoryEntry[]}} */ (JSON.parse(typeof manifest === "string" ? manifest : String(manifest))).entries || []; } catch { entries = []; }
-  entries = entries.slice().sort((a, b) => a.seq - b.seq);
+  const entries = c.record.manifestOf(bundleId).sort((a, b) => a.seq - b.seq);
   const out = new Map(/** @type {[string, Writer][]} */ ([]));
   const parsed = new Map(/** @type {[string, Set<string>][]} */ ([]));
   /** @param {unknown} text @returns {Set<string>} */

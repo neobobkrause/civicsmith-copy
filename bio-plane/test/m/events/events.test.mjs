@@ -2,12 +2,16 @@
    the one-home checks (R39), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, refusalReason, notAFunction, MEMBER, MACHINE } from "./fixture.mjs";
+import { world, sha, answered, refusalOf, refusalReason, notAFunction, MEMBER, MACHINE } from "./fixture.mjs";
 import { EVENT_KINDS, STATUSES } from "../../../src/events/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 
 const doc = { kind: "document" };
+/** @import { ReadEventAnswer, FoundEvent } from "../../../src/events/index.mjs" */
+/** A readEvent answer the test arranged to find its event: refusals and the not-found branch taken off.
+ * @param {ReadEventAnswer} r @returns {FoundEvent} */
+const found = (r) => { const a = answered(r); if (!a.found) throw new Error(`events found no event ${a.event_id}`); return a; };
 const fact = (w, s, value, kind = "meeting") =>
   w.ev.recordDatedFact({ captureSha: s, extent: doc, kind, value, method: "read by a member", by: MEMBER }).dated_fact.dated_fact_id;
 
@@ -16,7 +20,7 @@ test("R6 createEvent refuses in order UNKNOWN_EVENT_KIND, UNKNOWN_STATUS, NO_ATT
   const s = w.capture("r6");
   const p = w.entity("Pat");
   const att = [{ captureSha: s, extent: doc }];
-  const r = (x) => w.ev.createEvent({ kind: "meeting", attestations: att, by: MEMBER, ...x }).reason;
+  const r = (x) => refusalOf(w.ev.createEvent({ kind: "meeting", attestations: att, by: MEMBER, ...x })).reason;
   assert.deepEqual(EVENT_KINDS, ["meeting", "vote", "adoption", "enactment", "signing", "award", "payment", "transfer", "filing", "order",
     "hearing", "issuance", "publication", "statement", "communication", "appointment", "departure", "inspection", "other",
     "discretion", "waiver", "assessment"]);
@@ -34,7 +38,7 @@ test("R6 createEvent refuses in order UNKNOWN_EVENT_KIND, UNKNOWN_STATUS, NO_ATT
   const e = w.ev.createEvent({ kind: "meeting", attestations: att, concerns: [p], participants: [{ entityId: p, role: "present", attestation: 0 }], by: MEMBER });
   assert.equal(e.ok, true);
   assert.match(e.event_id, idPattern("EVT"), "EVT-<year>-<16-char tail>");
-  const v = w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER }).event;
+  const v = found(w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER })).event;
   assert.equal(v.status, "EventScheduled");
   assert.deepEqual(v.concerns, [p]);
   assert.equal(v.participants.length, 1);
@@ -63,7 +67,7 @@ test("R7 an attestation cites a held dated fact (NO_SUCH_DATED_FACT) or a captur
   assert.equal(t.ok, true);
   const f = fact(w, s, "2026-02-03");
   assert.equal(at({ datedFactId: f }).ok, true);
-  const v = w.ev.readEvent({ eventId: e, viewer: MEMBER }).event;
+  const v = found(w.ev.readEvent({ eventId: e, viewer: MEMBER })).event;
   const testimony = v.attestations.find((a) => a.form === "testimony");
   assert.equal(testimony.grade, "D");
   assert.equal(testimony.statement, "I was there on the day");
@@ -77,8 +81,8 @@ test("R8 the first dated attestation governs until a member chooses another; ref
   const s = w.capture("r8");
   const e = w.ev.createEvent({ kind: "hearing", attestations: [{ captureSha: s, extent: doc }, { datedFactId: fact(w, s, "2026-03-01", "hearing") },
                                                             { datedFactId: fact(w, s, "2026-03-04", "hearing") }], by: MEMBER });
-  const [undated, first, second] = e.attestation_ids;
-  assert.equal(w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER }).event.governing, first);
+  const [undated, first, second] = answered(e).attestation_ids;
+  assert.equal(found(w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER })).event.governing, first);
   assert.equal(w.ev.chooseGoverning({ eventId: e.event_id, attestationId: 999, by: MEMBER }).reason, "NO_SUCH_ATTESTATION");
   assert.equal(w.ev.chooseGoverning({ eventId: e.event_id, attestationId: undated, by: MEMBER }).reason, "ATTESTATION_UNDATED");
   assert.equal(w.ev.chooseGoverning({ eventId: "EVT-2026-aaaaaaaaaaaaaaaa", attestationId: first, by: MEMBER }).reason, "NO_SUCH_EVENT");
@@ -86,7 +90,7 @@ test("R8 the first dated attestation governs until a member chooses another; ref
   assert.equal(c.ok, true);
   assert.equal(c.when.value, "2026-03-04");
   w.ev.chooseGoverning({ eventId: e.event_id, attestationId: first, reason: "back again", by: "member:bob" });
-  const v = w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER }).event;
+  const v = found(w.ev.readEvent({ eventId: e.event_id, viewer: MEMBER })).event;
   assert.equal(v.governing, first);
   assert.deepEqual(v.choices.map((x) => [x.attestation_id, x.by, x.reason]),
     [[second, MEMBER, "the later notice corrects the first"], [first, "member:bob", "back again"]], "none is erased");
@@ -96,35 +100,36 @@ test("R9 when is derived only from the governing attestation and rebuilt in the 
   const w = world();
   const s = w.capture("r9");
   const e = w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: s, extent: doc }], by: MEMBER }).event_id;
-  const v0 = w.ev.readEvent({ eventId: e, viewer: MEMBER }).event;
+  const v0 = found(w.ev.readEvent({ eventId: e, viewer: MEMBER })).event;
   assert.equal(v0.when, null);
   assert.deepEqual(v0.why, { key: "events.why.placed_nowhere_attestation", vars: {} });
-  assert.equal(w.one(`SELECT value FROM event_when_cache WHERE event_id=?`, e).value, null);
+  assert.equal(w.one(`SELECT value FROM event_when_cache WHERE event_id=?`, e)?.value, null);
   w.ev.attest({ eventId: e, attestation: { datedFactId: fact(w, s, "2026-05-05T18:30") }, by: MEMBER });
   const row = w.one(`SELECT * FROM event_when_cache WHERE event_id=?`, e);
-  assert.deepEqual([row.value, row.precision, row.zone], ["2026-05-05T18:30", "minute", "America/Halifax"]);
-  assert.equal(row.start, "2026-05-05T21:30:00Z", "the profile's zone, at minute precision");
-  assert.equal(row.end, "2026-05-05T21:31:00Z");
+  assert.deepEqual([row?.value, row?.precision, row?.zone], ["2026-05-05T18:30", "minute", "America/Halifax"]);
+  assert.equal(row?.start, "2026-05-05T21:30:00Z", "the profile's zone, at minute precision");
+  assert.equal(row?.end, "2026-05-05T21:31:00Z");
   /* a day is its whole local day, never its midnight */
   const d = w.event({ value: "2026-11-01" }).event_id;
   const dr = w.one(`SELECT start, end FROM event_when_cache WHERE event_id=?`, d);
-  assert.deepEqual([dr.start, dr.end], ["2026-11-01T03:00:00Z", "2026-11-02T04:00:00Z"], "the day the clocks change is 25 hours");
+  assert.deepEqual([dr?.start, dr?.end], ["2026-11-01T03:00:00Z", "2026-11-02T04:00:00Z"], "the day the clocks change is 25 hours");
   assert.deepEqual(w.record.rebuildAndCompare("events", "event_when_cache"), { same: true });
 });
 
 test("R10 a read whose when_cache differs from its rebuild fails closed: when undetermined, why cache stale, never the stale value", () => {
   const w = world();
-  const e = w.event({ value: "2026-06-01" }).event_id;
+  const e = answered(w.event({ value: "2026-06-01" })).event_id;
   w.st.sql.exec(`UPDATE event_when_cache SET value='2020-01-01', start='2020-01-01T04:00:00Z' WHERE event_id=?`, e);
-  const v = w.ev.readEvent({ eventId: e, viewer: MEMBER }).event;
+  const v = found(w.ev.readEvent({ eventId: e, viewer: MEMBER })).event;
   assert.equal(v.when, "undetermined");
   assert.deepEqual(v.why, { key: "events.why.cache_stale", vars: {} }, "a key with its fills, never English");
-  assert.equal(w.ev.sequence({ a: e, b: w.event({ value: "2027-01-01" }).event_id }).answer, "undetermined");
+  assert.equal(answered(w.ev.sequence({ a: e, b: w.event({ value: "2027-01-01" }).event_id })).answer, "undetermined");
   w.record.rebuildDerived("events", "event_when_cache");
-  assert.equal(w.ev.readEvent({ eventId: e, viewer: MEMBER }).event.when.value, "2026-06-01");
+  const rebuilt = found(w.ev.readEvent({ eventId: e, viewer: MEMBER })).event.when;
+  assert.equal(typeof rebuilt === "object" ? rebuilt?.value : undefined, "2026-06-01");
   /* a mark from record-core's convention is read as stale too */
   w.record.transact(() => w.record.markStale("events", "event_when_cache", e));
-  assert.equal(w.ev.readEvent({ eventId: e, viewer: MEMBER }).event.when, "undetermined");
+  assert.equal(found(w.ev.readEvent({ eventId: e, viewer: MEMBER })).event.when, "undetermined");
 });
 
 test("R15 onWhenChanged: registered once, refused through listenerRefusal; run in MODULE_ORDER inside the transaction with {eventId, before, after}; a throw fails the write", () => {
@@ -152,7 +157,7 @@ test("R15 onWhenChanged: registered once, refused through listenerRefusal; run i
   const w2 = world();
   w2.ev.onWhenChanged("duties", () => { throw new Error("cannot move my bound"); });
   const e2 = w2.event({ value: "2026-07-01" });
-  assert.equal(e2.reason, "LISTENER_FAILED");
+  assert.equal(refusalOf(e2).reason, "LISTENER_FAILED");
   assert.equal(w2.rows(`SELECT * FROM events`).length, 0);
 });
 
@@ -176,11 +181,11 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   assert.equal(got[1].change, "participant_re_resolved");
   assert.deepEqual([got[1].was, got[1].now], [p, p2]);
   /* at: the instant the write stamped on its own rows, the same for every listener told of it */
-  const choice = w.rows(`SELECT at FROM event_choices WHERE event_id=? ORDER BY choice_id`, e.event_id).at(-1).at;
+  const choice = w.rows(`SELECT at FROM event_choices WHERE event_id=? ORDER BY choice_id`, e.event_id).at(-1)?.at;
   assert.equal(got[0].at, choice, "when_moved carries the instant of the choice that moved it");
   const corrected = w.one(`SELECT at, superseded_at FROM event_participants WHERE participant_id=?`, pid);
   const replacement = w.one(`SELECT at FROM event_participants WHERE superseded_by IS NULL AND entity_id=?`, p2);
-  assert.deepEqual([got[1].at, corrected.superseded_at], [replacement.at, replacement.at], "one instant for the whole act");
+  assert.deepEqual([got[1].at, corrected?.superseded_at], [replacement?.at, replacement?.at], "one instant for the whole act");
   assert.match(got[1].at, /^\d{4}-\d{2}-\d{2}T/);
   const w3 = world();
   const seen = { reevaluation: [], monitoring: [] };
@@ -193,7 +198,7 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   assert.deepEqual(seen.monitoring, seen.reevaluation, "every listener is told the same instant");
   /* a refused write tells nothing */
   w.ev.onWhenChanged("lines", () => { throw new Error("no"); });
-  w.ev.chooseGoverning({ eventId: e.event_id, attestationId: e.attestation_ids[0], by: MEMBER });
+  w.ev.chooseGoverning({ eventId: e.event_id, attestationId: answered(e).attestation_ids[0], by: MEMBER });
   assert.equal(got.length, 2);
 });
 
@@ -228,9 +233,9 @@ test("R39 one home per fact at the store's gate: no amount, no payer or payee, n
     ["event_concerns", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", end_id: "HYP-2026-0001" }, "HYPOTHESIS_ID"],
     ["event_participants", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", entity_id: "HYP-2026-0002", role: "actor" }, "HYPOTHESIS_ID"],
   ]) assert.equal(w.record.storeGate("events", table, row, "insert")?.code, code, `${table} ${code}`);
-  assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }], concerns: ["HYP-2026-0001"], by: MEMBER }).reason, "HYPOTHESIS_ID");
-  assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }],
-    participants: [{ entityId: "HYP-2026-0003", role: "actor", attestation: 0 }], by: MEMBER }).reason, "HYPOTHESIS_ID");
+  assert.equal(refusalOf(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }], concerns: ["HYP-2026-0001"], by: MEMBER })).reason, "HYPOTHESIS_ID");
+  assert.equal(refusalOf(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }],
+    participants: [{ entityId: "HYP-2026-0003", role: "actor", attestation: 0 }], by: MEMBER })).reason, "HYPOTHESIS_ID");
   assert.equal(w.ev.createEvent({ kind: "payment", amount: 500, attestations: [{ captureSha: s, extent: doc }], by: MEMBER }).ok, true);
   assert.ok(!w.rows(`PRAGMA table_info(events)`).some((c) => /amount/.test(c.name)), "no column holds an amount");
   for (let i = 0; i < 5; i++) w.event({ value: `2026-0${i + 1}-15` });

@@ -9,9 +9,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { NO_EVENTS_RECORD } from "../../../src/explore/timeline.mjs";
 import { timelineAnswer } from "../events/fixtures.mjs";
 import { membersOf, listOf } from "../../../src/explore/answer.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
-/** @import { Rederived, NoMatch, ChainAnswer } from '../../../src/explore/rederive.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
+/** @import { Rederived, NoMatch, ChainAnswer } from '../../../src/explore/index.mjs' */
 /** @import { FixtureConnection } from './fixtures/owners.mjs' */
+/** @import { JsonValue } from '../../../src/record-grammar/bundle.mjs' */
 
 /** The answer itself, failing the test when it is a refusal. @template {object} T @param {T | Refusal} r @returns {T} */
 const answered = (r) => { if ("refused" in r) return assert.fail(`refused: ${JSON.stringify(r)}`); return r; };
@@ -120,7 +121,7 @@ test("R19 rederive reads the derivation's ends and the hops its inputs name with
   const hunch = conn("hunch_tie", A, C, { id: "HYP-2026-0001-a-hunch" });
   const fenced = conn("line:part_of", A, D, { id: "LIN-2026-0000000000fence1", seen_by: ["bob"] });
   const tie = conn("line:part_of", A, B, { id: "tie-1" });
-  /** @param {unknown[]} inputs @param {string} method */
+  /** @param {JsonValue[]} inputs @param {string} method */
   const mk = (inputs, method) => conn("mentioned_together", A, B, { method, inputs });
   const onHunch = mk(["tie-1", "HYP-2026-0001-a-hunch"], "on-hunch");
   const onFenced = mk(["LIN-2026-0000000000fence1"], "on-fenced");

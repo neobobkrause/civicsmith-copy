@@ -10,7 +10,7 @@ import { ACCOUNT } from "./account.mjs";
 import { world, body, CHECK, SCOPED } from "./world.mjs";
 /** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
 /** @import { HoldingsWithIds } from '../src/holdings.mjs' */
-/** @import { Ended, Refused, TraceStep } from '../src/kinds.mjs' */
+/** @import { Ended, Refused, TraceStep } from '../src/index.mjs' */
 /** @import { WorldConfig } from './world.mjs' */
 
 /**

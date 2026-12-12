@@ -10,6 +10,7 @@ import { compile, meaningVocabulary, MEANING, CHAIN_DOES_NOT_APPLY, CAP_DOES_NOT
 import { normalizeType } from "../../../src/record-grammar/types.mjs";
 import { CONTENT_MINTED_BY_PLANE } from "../../../src/content/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/actors.mjs";
+import { readExtentJson } from "../../../src/textchain.mjs";
 
 const V = "class:member";
 const UNDETERMINED = "undetermined";
@@ -329,10 +330,10 @@ test("R15 R16 R8 (meaningread) a meaning row whose bundle the viewer may not see
 
 /* ---- passage-arm ---- */
 
-/** The page an extent's JSON names. @param {unknown} extent @returns {unknown} */
+/** The page an extent's JSON names, read by text-chain's reader (its R97). @param {unknown} extent @returns {number | null | undefined} */
 function pageOf(extent) {
-  const e = JSON.parse(String(extent));
-  return typeof e === "object" && e !== null && "page" in e ? e.page : undefined;
+  const e = readExtentJson(extent);
+  return e && e.kind === "pdf-page" ? e.page : undefined;
 }
 
 function passageWorld() {
@@ -343,7 +344,7 @@ function passageWorld() {
   w.bundle("UNREAD", { title: "scopeprobe unread" });
   /** @param {string} bundle @param {string} sha @param {number} seq @param {string} text @param {number} [truncated] */
   const unit = (bundle, sha, seq, text, truncated = 0) => w.insert("capture_text", { capture_sha: sha, bundle_id: bundle,
-    extent_kind: "pdf-page", extent: `{"page":${seq}}`, ref: `page ${seq + 1}`, seq, text, truncated, chain_kind: "layer" });
+    extent_kind: "pdf-page", extent: `{"kind":"pdf-page","page":${seq}}`, ref: `page ${seq + 1}`, seq, text, truncated, chain_kind: "layer" });
   unit("PACKET", "s-packet", 0, "the layer read this page as quorum absent and hydrostatic pressure rising");
   unit("PACKET", "s-packet", 1, "and this page as appropriation of the reserve fund");
   unit("PACKET", "s-packet", 2, "a third page that mentions neither term at all");
@@ -353,7 +354,7 @@ function passageWorld() {
   for (const [b, s] of [["PACKET", "s-packet"], ["BIG", "s-big"], ["READ", "s-read"], ["UNREAD", "s-unread"]])
     w.insert("register", { capture_sha: s, bundle_id: b, registered: "t" });
   w.insert("content", { content_id: "cur", capture_sha: "s-big", bundle_id: "BIG", extent_kind: "pdf-page",
-    extent: '{"page":1}', stale: 0, at: "2" });
+    extent: '{"kind":"pdf-page","page":1}', stale: 0, at: "2" });
   return w;
 }
 

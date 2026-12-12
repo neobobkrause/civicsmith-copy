@@ -9,6 +9,7 @@ import { createRegistry, hubBoundOf, derivedId, DECLARED_LABEL, HUNCH_LABEL } fr
 /** @import { Connection, Grade } from "../../../../src/connection-grammar/shape.mjs" */
 /** @import { KindDecl, NeighboursArgs, NeighboursRead, NeighboursAnswer, Registry } from "../../../../src/connection-grammar/index.mjs" */
 /** @import { DateTime, Undetermined, Refusal } from "../../../../src/civil-time/kinds.mjs" */
+/** @import { JsonValue } from "../../../../src/record-grammar/bundle.mjs" */
 
 /** A fixture validity, as `valid` writes it: an open end is null. @typedef {{from: string, to: string | null, precision: string, zone: string}} FixtureValid */
 /** A connection's quantities, by name (e.g. `amount`). @typedef {{[quantity: string]: number}} Quantities */
@@ -29,7 +30,7 @@ import { createRegistry, hubBoundOf, derivedId, DECLARED_LABEL, HUNCH_LABEL } fr
  * @property {Quantities} [quantities]
  * @property {string} [as_of] a derived connection's
  * @property {string} [method] a derived connection's
- * @property {readonly unknown[]} [inputs] a derived connection's
+ * @property {readonly JsonValue[]} [inputs] a derived connection's
  * @property {string} [relation] the relation a step's source backs
  */
 /** Rows by owner. @typedef {{[owner: string]: FixtureConnection[]}} RowsByOwner */

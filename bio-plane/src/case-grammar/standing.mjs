@@ -10,21 +10,8 @@
 import { BASIS_GRADES } from "../record-grammar/index.mjs";
 import { SENTENCES } from "./sentences.mjs";
 import { isObject } from "./kinds.mjs";
-/** @import { Row } from "./kinds.mjs" */
+/** @import { BarAxis, Row, Standing, StandingBar, StandingRole, StandingRoleWords } from "./index.mjs" */
 
-/** R15: an axis a bar declares. @typedef {"capture" | "connection"} BarAxis */
-/** R15: a role a member holds in a case. @typedef {"load_bearing" | "supporting"} StandingRole */
-/** R15: how a line names each role. @typedef {{load_bearing: string, supporting: string}} StandingRoleWords */
-/** R15: a bar, each axis the declared letter or null. @typedef {{capture: string | null, connection: string | null}} StandingBar */
-/**
- * R15: one member's standing against the bar.
- * @typedef {Object} Standing
- * @property {StandingRole | null} role
- * @property {StandingBar} bar
- * @property {boolean | "not_asked" | "no_bar" | null} meets
- * @property {BarAxis[]} short
- * @property {string} line
- */
 
 /** R15: the axes a bar declares, in order (`strength` R14's two).
  *  @type {readonly BarAxis[]} */

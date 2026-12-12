@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7297,
+      "bytes": 7603,
       "header": null,
-      "lines": 67,
+      "lines": 70,
       "last_section": null,
       "homes": [
         {
@@ -357,9 +357,9 @@
           "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
         },
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces,",
+          "subject": "Further providers state their own code — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
           "line": 47,
-          "key": "process/decisions/arch.md§further providers state their own code civil time"
+          "key": "process/decisions/arch.md§further providers state their own code arch further"
         },
         {
           "subject": "Unknown values a module reads from its own",
@@ -460,6 +460,21 @@
           "subject": "A module's tests read only its own files",
           "line": 67,
           "key": "process/decisions/arch.md§a module s tests read only its own"
+        },
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 68,
+          "key": "process/decisions/arch.md§a provider states the domain its requirements answer"
+        },
+        {
+          "subject": "A word another module holds a copy of",
+          "line": 69,
+          "key": "process/decisions/arch.md§a word another module holds a copy of"
+        },
+        {
+          "subject": "A record handed on is stated as what",
+          "line": 70,
+          "key": "process/decisions/arch.md§a record handed on is stated as what"
         }
       ]
     },
@@ -467,7 +482,7 @@
       "path": "process/decisions/arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2473,
+      "bytes": 3370,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -483,7 +498,7 @@
       "path": "process/decisions/arch/a-converted-user-follows-what-its-providers-now-state.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2051,
+      "bytes": 3199,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -544,10 +559,42 @@
       ]
     },
     {
+      "path": "process/decisions/arch/a-provider-states-the-domain-its-requirements-answer.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1909,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A provider states the domain its requirements answer",
+          "line": 1,
+          "key": "A provider states the domain its requirements answer"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1666,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A record handed on is stated as what its receivers state",
+          "line": 1,
+          "key": "A record handed on is stated as what its receivers state"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3082,
+      "bytes": 3793,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -556,6 +603,22 @@
           "subject": "A user states the host its providers accept",
           "line": 1,
           "key": "A user states the host its providers accept"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-word-another-module-holds-a-copy-of-is-reworded-in-order.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2098,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A word another module holds a copy of is reworded in order",
+          "line": 1,
+          "key": "A word another module holds a copy of is reworded in order"
         }
       ]
     },
@@ -739,15 +802,15 @@
       "path": "process/decisions/arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3217,
+      "bytes": 3914,
       "header": null,
-      "lines": 10,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)",
+          "subject": "Further providers state their own code",
           "line": 1,
-          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)"
+          "key": "Further providers state their own code"
         }
       ]
     },
@@ -1027,7 +1090,7 @@
       "path": "process/decisions/arch/stated-types-that-claim-more-than-the-code-hands-back.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1697,
+      "bytes": 2470,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -1459,7 +1522,7 @@
       "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3557,
+      "bytes": 3883,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -1785,9 +1848,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 5420,
+      "bytes": 5534,
       "header": null,
-      "lines": 25,
+      "lines": 26,
       "last_section": null,
       "homes": [
         {

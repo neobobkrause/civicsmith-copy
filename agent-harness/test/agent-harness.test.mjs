@@ -11,7 +11,7 @@ import { readdirSync } from "node:fs";
 
 import * as HARNESS from "../src/harness.mjs";
 import * as SUBSESSION from "../src/subsession.mjs";
-import { DEPLOYED_MODES, RUN_MODES, checkCondition } from "../../bio-plane/src/run-rules/index.mjs";
+import { DEPLOYED_MODES, GATE_ADDRESS, RUN_MODES, checkCondition } from "../../bio-plane/src/run-rules/index.mjs";
 import { CONDITION_KINDS } from "../../bio-plane/src/observation-log/vocabulary.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Json, JsonList, JsonObject, RunState, JudgementResult, FlowTable } from '../src/harness.mjs' */
@@ -153,6 +153,18 @@ test("R2: gate-mode is first: a run with no step starts there, and nothing in it
   assert.equal(CONTROL_FLOW["gate-mode"].judged, null);
   assert.deepEqual(nextStep({ mode: "check", pass: 0, maxPasses: 3 }).step, "resume");
   assert.deepEqual(nextStep({ mode: "investigate" }).bound, "mode-not-deployed");
+});
+
+test("R2: the gate run-rules' GATE_ADDRESS names is this module's: harness.mjs, its MODES, its CONTROL_FLOW's gate-mode row, FIRST_STEP and nextStep", () => {
+  /* The check run-rules' own test made by path moves here, to the module whose file it names: GATE_ADDRESS.file is
+     written from the repository's top, and is this module's own harness.mjs. */
+  assert.equal(new URL(GATE_ADDRESS.file, new URL("../../", import.meta.url)).href, new URL("../src/harness.mjs", import.meta.url).href);
+  assert.deepEqual([GATE_ADDRESS.modes_export, GATE_ADDRESS.table_export, GATE_ADDRESS.row, GATE_ADDRESS.first_step_export,
+                    GATE_ADDRESS.decision_function], ["MODES", "CONTROL_FLOW", "gate-mode", "FIRST_STEP", "nextStep"]);
+  assert.equal(typeof HARNESS.MODES, "object");
+  assert.ok(Object.prototype.hasOwnProperty.call(HARNESS.CONTROL_FLOW, "gate-mode"));
+  assert.equal(HARNESS.FIRST_STEP, "gate-mode");
+  assert.equal(typeof HARNESS.nextStep, "function");
 });
 
 test("R2: the deployed modes are those MODES marks deployed, agreeing with run-rules' DEPLOYED_MODES: check and plan; investigate and extract are not", () => {

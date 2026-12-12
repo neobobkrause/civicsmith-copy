@@ -44,7 +44,7 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md
 - membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md
 - acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets) — arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md
-- Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
+- Further providers state their own code — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
 - Unknown values a module reads from its own channel (R2) — arch/unknown-values-a-module-reads-from-its-own-channel.md
 - A user states the host its providers accept — arch/a-user-states-the-host-its-providers-accept.md
 - A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md
@@ -65,3 +65,6 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - control-plane R105 (G60): a spoiled history written by the test — arch/control-plane-r105-g60-a-spoiled-history-written-by-the-test.md
 - site's pages are checked against the design in the tree — arch/site-s-pages-are-checked-against-the-design-in-the-tree.md
 - A module's tests read only its own files — arch/a-module-s-tests-read-only-its-own-folder-s-files.md
+- A provider states the domain its requirements answer — arch/a-provider-states-the-domain-its-requirements-answer.md
+- A word another module holds a copy of is reworded in order — arch/a-word-another-module-holds-a-copy-of-is-reworded-in-order.md
+- A record handed on is stated as what its receivers state — arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md

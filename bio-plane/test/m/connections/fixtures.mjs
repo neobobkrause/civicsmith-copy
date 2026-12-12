@@ -1,7 +1,7 @@
 /* connections' published fixtures (R44): the answers connections gives its users, made by connections' own code when a test
    runs and never stored. A user's test takes the answer from here and does not write it by hand. `fixtures.test.mjs` checks
    each against the real code. The world is `fixture.mjs`'s (the real modules over a real SQLite database). */
-import { world, V } from "./fixture.mjs";
+import { world, V, readOf } from "./fixture.mjs";
 import { connectionsOps } from "../../../src/connections/index.mjs";
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
@@ -25,8 +25,8 @@ const E = "ENT-2026-0001";
 const CHOOSE_A = "INFO-2026-0001-a", CHOOSE_B = "INFO-2026-0002-b";
 const choose = (w, body) => connectionsOps(w.k, new URL("http://x/?" + new URLSearchParams({ op: "connectionchoose", author: "alice", viewer: V("alice") })),
                                            body, {}).connectionchoose();
-const listedBy = (w, sha) => connectionsOps(w.k, new URL("http://x/?" + new URLSearchParams({ op: "connections", sha256: sha, viewer: V("alice") })),
-                                            null, {}).connections().connections[0].mentions;
+const listedBy = (w, sha) => readOf(connectionsOps(w.k, new URL("http://x/?" + new URLSearchParams({ op: "connections", sha256: sha, viewer: V("alice") })),
+                                            null, {}).connections()).connections[0]?.mentions;
 
 /** A connection between two documents about one subject: the first names it at two places (`Ord. 1` on pages 2 and 5), the
  *  second once, unplaced. Returns the two captures' digests. */

@@ -58,7 +58,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 
 /** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, SqlValue } from "../membership/index.mjs" */
-/** @import { StoreEnv } from "../store-place.mjs" */
+/** @import { StoreBinding } from "../store-place.mjs" */
 /** @import { ManifestBundle, RerunAnswer } from "../bias/index.mjs" */
 /** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
 /** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
@@ -91,11 +91,11 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /** An HTTP answer, the members this module reads. @typedef {{ok: boolean, status: number, json: () => Promise<unknown>}} RunsResponse */
 /** The record object a name reaches (`STORE.get`): answers a request. @typedef {{fetch: (url: string) => Promise<RunsResponse>}} RunsStoreStub */
 /**
- * The record-object binding (`STORE`) as this module's code reads it: `idFromName` only after a `typeof` check (with
- * none, R18's dispatch says it could not name the namespace), its id being the host's own, handed only to `equals` of the
- * object's own id and back to `get`; `get` only inside a `try` (with none, the credential record is silent). Neither is
- * written.
- * @typedef {{readonly idFromName?: (name: string) => unknown, readonly get?: (id: never, options?: {locationHint: string}) => RunsStoreStub}} RunsStoreBinding
+ * The record-object binding (`STORE`) as `runtime-limits`' place reads it (its `StoreBinding`): `idFromName` read here
+ * only after a `typeof` check (with none, R18's dispatch says it could not name the namespace), its id being the host's
+ * own, handed only to `equals` of the object's own id and back to `get`; `get` only inside a `try` (with no binding, the
+ * credential record is silent). Neither is written.
+ * @typedef {StoreBinding<RunsObjectId, RunsStoreStub>} RunsStoreBinding
  */
 /**
  * The `agent-worker` service binding (I8): answers the dispatch of a segment.
@@ -212,13 +212,15 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {string | null} response
  * @property {string | null} untested
  * @property {string | null} project
+ * @property {string | null} [run_use] the use an exploring run is judged and counted under (`explore`); NULL is `run`
+ * @property {string | null} [enabled_by] an exploring run's enabling label (`ai-use` R6), JSON, verbatim; NULL otherwise
  */
 /** A row of `ai_run_bounds` (R38), the figures. @typedef {{bound: string, allowed: number, consumed: number}} BoundRow */
 /** A row of `ai_run_bounds` with its unit, as a read publishes it (R19, R23). @typedef {{bound: string, allowed: number, consumed: number, unit: string | null}} BudgetRow */
 /**
  * The one exit's arguments (R14, R31): what the caller says stopped the run (`offered`), the condition, the instant,
  * whether the lease lapsed, and whether the budget rows are read when nothing is offered.
- * @typedef {{run: string | null | undefined, offered?: unknown, condition?: unknown, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
+ * @typedef {{run: string | null | undefined, offered?: unknown, condition?: unknown, at: string, expired?: boolean, derive?: boolean, stepEnd?: unknown, reason?: unknown}} TerminateArgs
  */
 /** R85: one subject a search half names. @typedef {{id: string, extent: string | null, kind: "leg" | "cited"}} RunSubject */
 /** R85: what a run's search should look at. @typedef {{items: RunSubject[], truncated: boolean}} RunSubjects */
@@ -262,6 +264,8 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {unknown} [work]
  * @property {unknown} [response]
  * @property {unknown} [project]
+ * @property {unknown} [use] an exploring run's use, `explore` (`ai-use` R3); any other value, or none, is the use `run`
+ * @property {unknown} [enabledBy] an exploring run's enabling label, `{kind: "machine", enabled_by}` (`ai-use` R6)
  * @property {unknown} [actor]
  * @property {RunViewer} [viewer]
  */
@@ -305,7 +309,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * `openMany`'s arguments (R74): the steps, each run's mode, bounds, skill version and label, the paying owner, and the
  * door's stamps.
  * @typedef {Object} OpenManyArgs
- * @property {unknown[] | null} [steps]
+ * @property {unknown} [steps] the steps, a list of step ids; any other value is no list (`AI_RUN_NO_CONTEXT`)
  * @property {unknown} [mode]
  * @property {unknown} [owner]
  * @property {RunEntries} [bounds]
@@ -422,6 +426,10 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {unknown} [actor]
  * @property {RunViewer} [viewer]
  * @property {unknown} [caller]
+ * @property {unknown} [stepEnd] how the run's own system step ends (R73; `steps` R5): `ended` or `set_aside`; any other
+ *   value, or none, ends it by the bound (`ended` for `completed`, else `set_aside`)
+ * @property {unknown} [reason] the reason a step set aside carries (`question-explorer` R8, R10), non-empty text; none is
+ *   the stopping bound's or ending's sentence
  */
 /**
  * `close`'s answer: the one exit's, a refusal at the door in its shape, or the ending with the run's cost (ai-use's
@@ -1114,7 +1122,8 @@ export class AiRuns {
   static #aiIso(ms) { return stampInstant("second", ms); }
 
   /** R10, R12, R52, R83 (ARCH's decision "ai-runs counts usage on the store's clock", 10 Dec 2026; `ai-use` R17's order): the
-   *  instant a run's open, tick, close and dispatch read when the caller hands none, in milliseconds: the store's
+   *  instant a run's open, tick, close and dispatch read when the caller hands none (and the surfacing row's, R26, and the
+   *  verification, test-bar and group test records', R75), in milliseconds: the store's
    *  `env.BIO_NOW_MS` where it is set (a world whose clock is pinned), else the wall clock. So a run's lease, and the use
    *  it hands `ai-use`, are dated on the clock `ai-use` reads its period on.
    *  @returns {number}
@@ -1285,7 +1294,7 @@ export class AiRuns {
    *      `finishedBound` is the one function that reads them.
    */
   /** @param {TerminateArgs} args @returns {TerminateAnswer} */
-  #aiRunTerminate({ run, offered = null, condition = null, at, expired = false, derive = true }) {
+  #aiRunTerminate({ run, offered = null, condition = null, at, expired = false, derive = true, stepEnd = null, reason = null }) {
     /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
     if (!row) return { run, found: false,
@@ -1370,7 +1379,7 @@ export class AiRuns {
     /* R14 (T47; N955; credentials R63): the run's ending revokes every segment credential minted for it (R18), after the
        exit has committed; the call never throws, and its answer never changes the exit or its answer. */
     if (done && done.terminated === true) this.#endRunCredentials(run);
-    return done && done.terminated === true && row.step ? { ...done, step_end: this.#endStep(row, bound) } : done;
+    return done && done.terminated === true && row.step ? { ...done, step_end: this.#endStep(row, bound, stepEnd, reason) } : done;
   }
 
   /** R14 (T47): `credentials.aiRunCredentialsEnd({run})`, told and not listened to: whatever it answers or throws, the
@@ -1385,8 +1394,11 @@ export class AiRuns {
   /** R73, R74 (steps R5, R9): each record the run's looks name (a capture, content or lead referent, steps R9's product
    *  kinds) tied to its step; then its own system step `ended` with every outcome undetermined for a completed run, or
    *  `set_aside` with the stopping bound's or ending's sentence for any other, by the run's system identity. Answers what
-   *  steps said, never throws. @param {RunRow} row @param {string} bound @returns {StepEnd} */
-  #endStep(row, bound) {
+   *  steps said, never throws. A close that names the step's end (`stepEnd`, `ended` or `set_aside`) ends it so, a step
+   *  set aside carrying the close's `reason` where it names one (`question-explorer` R8, R10: its own reasons are the
+   *  step's, never the run's condition, R17).
+   *  @param {RunRow} row @param {string} bound @param {unknown} [stepEnd] @param {unknown} [reason] @returns {StepEnd} */
+  #endStep(row, bound, stepEnd = null, reason = null) {
     const st = this.#steps();
     if (!st || typeof st.stepEnd !== "function") return { told: false, reason: word("ai-runs.reason.steps_reachable") };
     const by = AiRuns.systemOf(row.run);
@@ -1404,10 +1416,11 @@ export class AiRuns {
         tied.push({ kind: p.result_kind, record: String(p.result_ref), ok: !!(t && t.ok === true) });
       }
       if (row.own_step !== "1") return { told: true, end: null, products: tied };
-      const completed = bound === "completed";
+      const completed = stepEnd === "ended" || stepEnd === "set_aside" ? stepEnd === "ended" : bound === "completed";
+      const given = typeof reason === "string" && reason.trim() !== "" ? reason.trim() : null;
       const said = st.stepEnd(completed
         ? { step: row.step, end: "ended", by }
-        : { step: row.step, end: "set_aside", reason: /** @type {Words} */ (RUN_BOUNDS)[bound] || /** @type {Words} */ (RUN_ENDINGS)[bound] || bound, by });
+        : { step: row.step, end: "set_aside", reason: given || /** @type {Words} */ (RUN_BOUNDS)[bound] || /** @type {Words} */ (RUN_ENDINGS)[bound] || bound, by });
       return { told: !!(said && said.ok === true), end: completed ? "ended" : "set_aside", products: tied,
                ...(said && said.ok !== true ? { refusal: said.code || said.reason || null } : {}) };
     } catch { return { told: false, reason: word("ai-runs.reason.steps_did_answer") }; }
@@ -1702,6 +1715,9 @@ export class AiRuns {
               /* R89 (T50; N1186): the project a run over a question is opened in, explicit at the open; a run over a project
                  is in that project whatever is sent. */
               project = null,
+              /* An exploring run's use and enabling label (`question-explorer` R3; `ai-use` R3, R6): read only on a run
+                 whose origin is `explore`, judged and counted under `explore` and recorded at the open (R32). */
+              use = null, enabledBy = null,
               /* PL-18 / DEC-63: WHICH MEMBER IS ASKING, stamped server-side by
                  `control-plane` and empty for a machine credential. Never a
                  caller's word — a principal a caller can name is not one, which
@@ -1896,6 +1912,13 @@ export class AiRuns {
     if (!originSaid || originSaid.ok !== true)
       return { run, started: false, code: originSaid.code, check: originSaid.check, translation: originSaid.translation,
                detail: originSaid.detail, note: word("consequences.nothing") };
+    /* question-explorer R3 (ai-use R3, R6): AN EXPLORING RUN'S USE AND ENABLING LABEL. Only a run whose origin is
+       `explore` reads them: its use, when it names `explore`, is the use its limits are judged under (here and at each
+       tick) and its conversations counted under; its label, `{kind, enabled_by}` with both non-empty text, is recorded
+       verbatim. Any other run, and any other value, is the use `run` with no label, as before. */
+    const exploring = runOrigin === "explore";
+    const runUse = exploring && use === "explore" ? "explore" : "run";
+    const enabling = exploring ? AiRuns.#enablingLabel(enabledBy) : null;
     const reexam = runMode === "plan" && runOrigin === "reexamination";
     const responseId = reexam && typeof response === "string" && response.trim() !== "" ? response.trim() : null;
     /* DEC-49 REGION is-airun-open-reexam */
@@ -2030,7 +2053,7 @@ export class AiRuns {
       return { run, started: false, ...(account ? account.refusal : this.#noAccount(accountMember, "A run")) };
     /* R52 (B5): the paying account's limits, judged by `ai-use.useCheck` (its R3) for this member's use `run`, its
        refusal relayed in the open's shape. */
-    const overLimit = this.#useCheck(account.owner, accountMember, nowMs);
+    const overLimit = this.#useCheck(account.owner, accountMember, nowMs, runUse);
     if (overLimit) return { run, started: false, ...AiRuns.#shed(overLimit) };
     /* R73, R74: a system step of its own needs steps, asked before anything is written. */
     if (ownStep && !this.#steps())
@@ -2067,8 +2090,8 @@ export class AiRuns {
         `INSERT INTO ai_runs (run, status, label, mode, context_type, context_id,
            principal_plane, principal_claude, principal_claude_ref, skill_version,
            bias_manifest, standard_pair, created, updated, expires, ticks, state, lens_at_open,
-           rerun_of, plan, step, origin, response, untested, project)
-         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           rerun_of, plan, step, origin, response, untested, project, run_use, enabled_by)
+         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         run, label, runMode, String(contextType), String(contextId),
         /* SK-1: TRIMMED, and the reason is PL-4's measurement one field over —
            a value that survives a falsiness guard while naming nothing reads as
@@ -2091,7 +2114,9 @@ export class AiRuns {
         /* R78: the exception's label, as admitted above */
         untested ? JSON.stringify(untested) : null,
         /* R89: the project the run is opened in, judged above; recorded here and never changed */
-        inProject.project);
+        inProject.project,
+        /* question-explorer R3: an exploring run's use (NULL is `run`) and its enabling label, judged above */
+        runUse === "run" ? null : runUse, enabling ? JSON.stringify(enabling) : null);
       for (const b of Array.isArray(bounds) ? bounds : []) {
         if (!b || !Object.prototype.hasOwnProperty.call(RUN_BOUNDS, String(b.bound))) continue;
         this.sql.exec(
@@ -2378,7 +2403,7 @@ export class AiRuns {
     /* R52 (B5) — THE PAYING ACCOUNT'S LIMITS (`ai-use.useCheck`, its R3), on the use before this tick. The calls this tick
        reports were made and paid for, so they are counted whatever the answer (the counter stays true, J5 (13)); over a
        limit the refusal is then answered and nothing else of the tick is written: no entry, no figure, no lease, no tick. */
-    const overLimit = payer ? this.#useCheck(row.principal_claude, payer, nowMs) : null;
+    const overLimit = payer ? this.#useCheck(row.principal_claude, payer, nowMs, row.run_use || "run") : null;
     if (overLimit) {
       const counted = calls.length ? this.#countTick(row, payer, calls, nowMs) : 0;
       if (counted && typeof counted === "object")
@@ -2532,7 +2557,10 @@ export class AiRuns {
   /** @param {CloseArgs} [args] @returns {Promise<CloseAnswer>} */
   async close({ run, bound = null, condition = null, at = null, actor = null, viewer = null,
                /* REC-152: the caller's PRINCIPAL, stamped server-side — see `aiRunTick`. */
-               caller = null } = {}) {
+               caller = null,
+               /* R73 (question-explorer R8, R10, R17): how the run's own step ends, and the reason a step set aside
+                  carries; read only where the run ends here and works a step of its own. */
+               stepEnd = null, reason = null } = {}) {
     const now = at ? AiRuns.#aiIso(Date.parse(at)) : AiRuns.#aiIso(this.#nowMs());
     /* PL-18 / DEC-63 — THE GATE, AND IT IS HERE RATHER THAN IN
        `#aiRunTerminate` FOR A REASON WORTH STATING: that function is the ONE
@@ -2579,7 +2607,7 @@ export class AiRuns {
                  note: localize("ai-runs.index.closing_a_run_over", "closing a run over a project is licensed by PARTICIPATION IN THAT PROJECT (DEC-63), and the contribute capability is only the floor beneath that. The run is untouched and is still running") };
     }
     /** @type {CloseAnswer} */
-    let ended = this.#aiRunTerminate({ run, offered: bound, condition, at: now, derive: false });
+    let ended = this.#aiRunTerminate({ run, offered: bound, condition, at: now, derive: false, stepEnd, reason });
     /* R76: at close the run answers its actual cost, to its paying account's owners only */
     if (ended && ended.terminated === true) {
       /** @type {{run: string, status: string} | null} */
@@ -2893,7 +2921,7 @@ export class AiRuns {
     const ns = this.env && this.env.STORE;
     if (!ns || typeof ns.idFromName !== "function" || !this.ctx.id || typeof this.ctx.id.equals !== "function")
       return null;
-    for (const name of ["bio", "scratch"]) if (this.ctx.id.equals(storeId(/** @type {StoreEnv<RunsObjectId, RunsStoreStub>} `STORE` was checked above through `ns` */ (this.env), name))) return name;
+    for (const name of ["bio", "scratch"]) if (this.ctx.id.equals(storeId(this.env, name))) return name;
     return null;
   }
 
@@ -2946,7 +2974,7 @@ export class AiRuns {
       try { return credentialsOf(this.ctx).aiCredentialLook({ secretSha: sha }); } catch { return null; }
     }
     try {
-      const res = await storeStub(/** @type {StoreEnv<RunsObjectId, RunsStoreStub>} with no `STORE` the call throws and is caught below */ (this.env || {}), "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
+      const res = await storeStub(this.env || {}, "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
       const out = /** @type {{ok?: unknown, result?: CredentialSeen | null} | null} the `bio` object's `aicredentiallook` answer */ (await res.json().catch(() => null));
       return out && out.ok === true ? out.result : null;
     } catch { return null; }
@@ -3177,8 +3205,8 @@ export class AiRuns {
     if (!minted || typeof minted !== "object") { d.ref = null; return withheld("CREDENTIAL_RECORD_SILENT"); }
     if (minted.ok !== true || typeof minted.token !== "string") {
       d.ref = null;
-      if (typeof minted.code !== "string") return withheld("CREDENTIAL_RECORD_SILENT");
-      const { ok: _ok, token: _t, ...refusal } = minted;
+      if (!("code" in minted) || typeof minted.code !== "string") return withheld("CREDENTIAL_RECORD_SILENT");
+      const { ok: _ok, ...refusal } = minted;
       return { run, found: true, dispatched: false, status: row.status, ...refusal, note: word("ai-runs.note.sent") };
     }
     const outcome = await this.#aiRunDispatch(d, { store, token: minted.token, tokenId: minted.tokenId }, iso);
@@ -4075,28 +4103,42 @@ export class AiRuns {
   /** @returns {AiAccounts} */
   #aiAccounts() { return this.#deps.aiAccounts || aiAccountsOf(this.ctx); }
 
-  /** R52 (B5): `ai-use.useCheck` for the paying `owner` and `member`'s use `run` at `ms`: null, or its refusal relayed as
+  /** R52 (B5): `ai-use.useCheck` for the paying `owner` and `member`'s use `runUse` (`run`, or an exploring run's
+   *  `explore`) at `ms`: null, or its refusal relayed as
    *  it came. A check that cannot be asked refuses (fail closed, as ai-use R3 fails closed).
-   *  @param {unknown} owner @param {string | null} member @param {number} ms */
-  #useCheck(owner, member, ms) {
+   *  @param {unknown} owner @param {string | null} member @param {number} ms @param {string} [runUse] */
+  #useCheck(owner, member, ms, runUse = "run") {
     try {
-      return this.#aiUse().useCheck({ owner, member: `member:${member}`, use: "run", at: AiRuns.#aiIso(ms) }) ?? null;
+      return this.#aiUse().useCheck({ owner, member: `member:${member}`, use: runUse, at: AiRuns.#aiIso(ms) }) ?? null;
     } catch {
       return this.#refuse("AI_NO_ACCOUNT", localize("ai-runs.index.the_use_of_the_account", "The use of the account that would serve this run cannot be judged now. Nothing was started."));
     }
   }
+  /** question-explorer R3 (ai-use R6): an exploring run's enabling label, `{kind, enabled_by}` with both non-empty text
+   *  (each at most 200 characters), copied member by member; anything else is no label.
+   *  @param {unknown} v @returns {{kind: string, enabled_by: string} | null} */
+  static #enablingLabel(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    /** @type {RunFields} a caller's object, read member by member */
+    const f = /** @type {RunFields} */ (v);
+    const kind = f.kind, by = f.enabled_by;
+    if (typeof kind !== "string" || typeof by !== "string") return null;
+    const k = kind.trim(), b = by.trim();
+    return k && b && k.length <= 200 && b.length <= 200 ? { kind: k, enabled_by: b } : null;
+  }
+
 
   /** R52, R72: each conversation of a tick counted through `ai-use.countUsage`, to the run's paying account and member,
-   *  under use `run` and `act` the run's id (R76), inside the caller's transaction. Null, or the first entry's refusal
+   *  under the run's use (`run`, or an exploring run's `explore`) and `act` the run's id (R76), inside the caller's transaction. Null, or the first entry's refusal
    *  (ai-use R1's `AI_RUN_CONSUME_INVALID`), naming which entry. */
-  /** @param {{principal_claude: string, run: string}} row @param {string | null} payer @param {readonly RunItem[]} entries
+  /** @param {{principal_claude: string, run: string, run_use?: string | null}} row @param {string | null} payer @param {readonly RunItem[]} entries
    *  @param {number} ms */
   #countEntries(row, payer, entries, ms) {
     const use = this.#aiUse();
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       const said = e && typeof e === "object" && !Array.isArray(e)
-        ? use.countUsage({ owner: row.principal_claude, member: `member:${payer}`, use: "run", mode: e.mode, model: e.model ?? null,
+        ? use.countUsage({ owner: row.principal_claude, member: `member:${payer}`, use: row.run_use || "run", mode: e.mode, model: e.model ?? null,
                            /* R88: the conversation's effort beside its model, ai-use R15's to judge; null where none is stated */
                            effort: e.effort ?? null, usage: e.usage, calls: e.calls, at: AiRuns.#aiIso(ms), act: String(row.run) })
         : this.#refuse("AI_RUN_CONSUME_INVALID", localize("ai-runs.index.the_entry_is_not", "the entry is not an object {mode, model, usage, calls}."));
@@ -4109,7 +4151,7 @@ export class AiRuns {
 
   /** R52 (J5 (13)): a refused tick's conversations, counted in their own transaction (they were made and paid for): the
    *  number counted, or the refusal of a malformed entry, which counts none. */
-  /** @param {{principal_claude: string, run: string}} row @param {string | null} payer @param {readonly RunItem[]} entries
+  /** @param {{principal_claude: string, run: string, run_use?: string | null}} row @param {string | null} payer @param {readonly RunItem[]} entries
    *  @param {number} ms */
   #countTick(row, payer, entries, ms) {
     const REFUSED = Symbol("refused");
@@ -4242,7 +4284,7 @@ export class AiRuns {
    *  run already recorded answer `existed: true`. The answer carries whether the next mode is now deployable. */
   /** @param {VerificationArgs} [args] @returns {VerificationAnswer} */
   verificationRecord({ mode = null, run = null, evidence = null, by = null, at = null } = {}) {
-    const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
+    const now = AiRuns.#aiIso(at ? Date.parse(at) : this.#nowMs());
     const who = memberIdOf(by);
     const v = { mode, run, verified_by: who ? `member:${who}` : (by ?? null), at: now, evidence };
     const bad = checkVerification(v);
@@ -4274,7 +4316,7 @@ export class AiRuns {
   /** @param {TestBarArgs} [args] @returns {TestBarAnswer} */
   testBarRecord({ part = null, set = null, set_version = null, false_alarm_rate = null, passed = null, graded_by = null,
                   at = null } = {}) {
-    const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
+    const now = AiRuns.#aiIso(at ? Date.parse(at) : this.#nowMs());
     const record = { part, set, set_version, false_alarm_rate, passed, graded_by, at: now };
     const bad = checkTestBarRecord(record);
     if (bad) return bad;
@@ -4316,7 +4358,7 @@ export class AiRuns {
     if (!p || !m || !a || !active)
       return this.#refuse("AI_GROUP_TEST_INVALID", !active ? localize("ai-runs.index.a_teams_test_investigation_is", "a team's test investigation is added by one of its active members. Nothing was added.") : localize("ai-runs.index.a_teams_test_investigation_names", "a team's test investigation names its part, its matter and the answers your members wrote (missing: {filter}). Nothing was added.", { filter: String([!p && "part", !m && "matter", !a && "answers"].filter(Boolean).join(", ")) }));
     /* END DEC-49 REGION is-ai-group-test */
-    const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
+    const now = AiRuns.#aiIso(at ? Date.parse(at) : this.#nowMs());
     this.#transact(() => this.sql.exec(
       `INSERT INTO ai_group_tests (part, matter, answers, by, at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(part, matter) DO UPDATE SET answers = excluded.answers, by = excluded.by, at = excluded.at`,
@@ -4417,7 +4459,7 @@ export class AiRuns {
   #surfacingProject(c) {
     if (!AiRuns.#surfacing(c)) return null;
     const run = String(c.pkg.run).trim(), principal = /** @type {string} `#surfacing` found it a string */ (c.pkg.assistantPrincipal).trim();
-    const at = new Date().toISOString();
+    const at = new Date(this.#nowMs()).toISOString();
     this.#transact(() => {
       this.sql.exec(`INSERT INTO inquiry_run_surfacings (bundle_id, run, principal, at) VALUES (?,?,?,?)`,
         c.bundleId, run, principal, at);
@@ -4508,9 +4550,11 @@ export function aiRunsOps(runs, url, body) {
   /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
   return {
-    airunopen: () => runs.open({ ...(body || {}), principalPlane: q("principal"), actor: q("actor"), viewer: q("viewer") }),
+    /* An exploring run's use and label, and a close's step end and reason, are an in-process caller's
+       (`question-explorer`), never a body's: the door hands none, so its declared fields (R90) are as they were. */
+    airunopen: () => runs.open({ ...(body || {}), use: null, enabledBy: null, principalPlane: q("principal"), actor: q("actor"), viewer: q("viewer") }),
     airuntick: () => runs.tickAndContinue({ ...(body || {}), actor: q("actor"), viewer: q("viewer"), caller: q("principal") }),
-    airunclose: () => runs.close({ ...(body || {}), actor: q("actor"), viewer: q("viewer"), caller: q("principal") }),
+    airunclose: () => runs.close({ ...(body || {}), stepEnd: null, reason: null, actor: q("actor"), viewer: q("viewer"), caller: q("principal") }),
     airun: () => runs.read({ run: q("run"), viewer: q("viewer") }),
     airunlog: () => runs.log({ run: q("run"), viewer: q("viewer"), limit: q("limit") }),
     /* REC-69: the CONTEXT-keyed read, beside the run-id-keyed ones; a caller that could name the viewer could read the

@@ -256,8 +256,9 @@ export function world({ gate = true, now = null, strictConclude = false } = {}) 
   };
   let n = 0;
   /* events (a capture's own dates) and money (its facts and reconciliation), each the real module over this record. */
-  const events = eventsOf(host, { record, membership, extraction: x, content, entities, provenance: prov,
-                                  readHooks: { onRead: () => ({ ok: true }) }, now: tick });
+  /* reading-pipeline's registry with no `onRead` registers nothing, as events states it (its EventsOptions). */
+  const events = eventsOf(host, { record, membership, extraction: x, content, entities, provenance: unstated(prov),
+                                  readHooks: {}, now: tick });
   events.migrate();
   const money = moneyOf(host, { record, membership, entities: unstated(entities), provenance: prov, events: unstated(events), lines: null, now: tick });
   money.migrate();

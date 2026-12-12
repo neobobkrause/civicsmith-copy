@@ -187,6 +187,30 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {undefined} [site_kind]
  */
 /**
+ * R1–R8, R56: the door's fields as a caller in process sends them (`captureRequest`'s first argument). The door reads
+ * each and judges it, and refuses what it does not accept, so it also takes any other value.
+ * @typedef {Object} CaptureRequestFieldsIn
+ * @property {string | null} [run] R1: the running run the request is a production of; absent, a member's own (R56)
+ * @property {unknown} [address] R2: a public https address
+ * @property {string | null} [target] R3: the inquiry the capture is for
+ * @property {unknown} [purpose] R5: a purpose token
+ * @property {unknown} [render] R46: whether to render
+ * @property {string | null} [step] R55: the run's step the request carries
+ * @property {string | null} [lead_inquiry] R3
+ * @property {string | null} [sweep] R45
+ * @property {unknown} [co_archive] R50
+ * @property {unknown} [site_kind] R40
+ * @property {unknown} [lead] R3: `lead_inquiry`'s other name
+ * @property {unknown} [ua_mode] R14
+ * @property {unknown} [uaMode] R14: `ua_mode`'s other name
+ */
+/** The control plane's stamps on a door call, and an in-process caller's stated instant. @typedef {{viewer?: unknown, caller?: unknown, at?: unknown}} CaptureRequestStamps */
+/** R1–R8, R56: the door's answer: a request written or the standing one, or a refusal. @typedef {Refusal | CaptureRequestAnswer} CaptureRequestResult */
+/**
+ * R1–R8, R56: the door as a user module calls it (`CaptureRequests#captureRequest`), for a dependency it is handed.
+ * @typedef {{captureRequest: (a?: CaptureRequestFieldsIn, stamps?: CaptureRequestStamps) => CaptureRequestResult}} CaptureRequestDoor
+ */
+/**
  * One request as every read answers it (R24, R25, R40): its fields less the principals, and the attribution.
  * @typedef {Object} RequestView
  * @property {string} request
@@ -420,7 +444,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * `capture`'s answer to the drain's fire, the parts this module reads.
  * @typedef {Object} CaptureArmBody
  * @property {unknown} [ok]
- * @property {CapturedDocument | null} [document]
+ * @property {CapturedDocument | null | undefined} [document]
  * @property {unknown} [existed]
  * @property {unknown} [held]
  * @property {unknown} [unchanged]
@@ -450,7 +474,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * `capture`'s trusted in-process arm (K58) and its `captured-for` seam (its R83), as this module calls them.
  * @typedef {Object} CaptureArm
  * @property {(body: {}, opts: {cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}) => Promise<{body?: CaptureArmBody | null, status?: unknown} | null | undefined>} acquire
- * @property {(kind: string, module: string, read: (a: CapturedForArgs) => CapturedFor | null) => unknown} [registerReader]
+ * @property {(kind: string, module: string, read: (a: string | CapturedForArgs) => CapturedFor | null) => unknown} [registerReader]
  */
 /**
  * ai-runs' run sight (its R28): the run's facts a producer gates on, or null.
@@ -770,10 +794,10 @@ export class CaptureRequests {
    * Read this function looking for an outbound call and there is none, which is the module's whole claim expressed as
    * an absence: R9's test drives the door with a capture, a governor and credentials that fail the test when touched.
    * ==================================================================== */
-  /** @param {unknown} [a] the request's fields, as the caller sent them
-   *  @param {{viewer?: unknown, caller?: unknown, at?: unknown}} [stamps] the control plane's stamps, and an in-process
+  /** @param {unknown} [a] the request's fields, as the caller sent them (`CaptureRequestFieldsIn`; any other value is judged)
+   *  @param {CaptureRequestStamps} [stamps] the control plane's stamps, and an in-process
    *  caller's stated instant
-   *  @returns {Refusal | CaptureRequestAnswer} */
+   *  @returns {CaptureRequestResult} */
   captureRequest(a = {}, { viewer = null, caller = null, at = null } = {}) {
     /** @type {Args} */
     const args = isArgs(a) ? a : {};
@@ -1714,7 +1738,10 @@ export class CaptureRequests {
       const record = this.#deps.record;
       if (!record) throw new TypeError(`Cannot read properties of ${record} (reading 'transact')`);
       return record.transact(() => {
-        const id = `${record.allocId("INFO", at.slice(0, 4)).id}-${CAPTURE_REQUEST_BUNDLE_SLUG}`;
+        /* record-core's own refusal (its R62) relayed by its code, as the promotion's is below; never minted here. */
+        const minted = record.allocId("INFO", at.slice(0, 4));
+        if ("ok" in minted) return { ok: false, reason: minted.code, detail: String(minted.detail).slice(0, 300) };
+        const id = `${minted.id}-${CAPTURE_REQUEST_BUNDLE_SLUG}`;
         const title = word("capture-requests.requested_capture", { address: String(q.address) }).replace(/[\p{Cc}]+/gu, " ").slice(0, 200);
         const md = ["---",
           `id: ${id}`, "object_type: information", "schema: information@2",
@@ -2667,7 +2694,7 @@ export function captureRequestsOf(host, deps = {}) {
     /* R48 (N587; DEC-141): the seam by which a held document's questions and askers reach `capture`, earlier in the
        order (its R83). A capture with no seam (a test's stand-in) is not asked. */
     if (capture && typeof capture.registerReader === "function")
-      capture.registerReader("captured-for", CAPTURE_REQUESTS_MODULE, (a) => made.capturedFor(a));
+      capture.registerReader("captured-for", CAPTURE_REQUESTS_MODULE, (a) => made.capturedFor(typeof a === "string" ? {} : a));
     /* R55, steps R11: a step's wait on a capture request is answered by this module's rows. */
     if (steps && typeof steps !== "function" && typeof steps.registerArrivalSource === "function")
       steps.registerArrivalSource(CAPTURE_REQUEST_ARRIVAL_KIND, (id) => made.arrived(id), CAPTURE_REQUESTS_MODULE);

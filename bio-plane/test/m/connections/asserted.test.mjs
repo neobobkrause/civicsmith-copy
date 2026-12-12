@@ -3,7 +3,7 @@
    provider the test controls, answered through the real derivation. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, cursor } from "./fixture.mjs";
+import { world, V, MACHINE, cursor, assertedOf } from "./fixture.mjs";
 import { membershipBeside } from "../../../src/extraction/filemembership.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
@@ -26,7 +26,7 @@ test("R31, R53, R54: a member asserts a connection between two held documents wi
   assert.equal(r.connection.established, false);
   assert.equal(w.k.assert({ a: A, b: B, basis: "again", member: "alice", viewer: V("alice") }).wrote, false);
   assert.equal(w.k.assert({ a: A, b: B, basis: "mine too", member: "bob", viewer: V("bob") }).wrote, true);
-  assert.equal(w.k.asserted({ bundleId: A, viewer: V("alice") }).member.length, 2);
+  assert.equal(assertedOf(w.k.asserted({ bundleId: A, viewer: V("alice") })).member.length, 2);
   /* Never rewritten by a derivation, and never read into derived rows. */
   w.entity("ENT-2026-0001");
   w.k.derive({ entityId: "ENT-2026-0001" });
@@ -34,7 +34,7 @@ test("R31, R53, R54: a member asserts a connection between two held documents wi
   assert.equal(w.row(`SELECT basis FROM asserted_connections WHERE author='alice'`).basis, "the same contract, by its number");
   /* A hidden end: refused as not held, and a row whose other end is hidden omitted. */
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, B);
-  assert.equal(w.k.asserted({ bundleId: A, viewer: V("bob") }).member.length, 0);
+  assert.equal(assertedOf(w.k.asserted({ bundleId: A, viewer: V("bob") })).member.length, 0);
   assert.equal(w.k.assert({ a: A, b: B, basis: "x", member: "carl", viewer: V("bob") }).reason, "NO_SUCH_DOCUMENT");
 });
 
@@ -125,7 +125,7 @@ test("R49, R55, R56, R57: stored as a system connection graded C once both docum
     [["confirmed", "alice", "the item's own page lists it"], ["rejected", "bob", "a different meeting's file"]]);
   assert.ok(no.connection.judgements.every((j) => j.at));
   assert.equal(no.connection.grade, "C");
-  assert.equal(w.k.asserted({ bundleId: "INFO-2026-0011-item1", viewer: V("alice") }).containment.length, 1);
+  assert.equal(assertedOf(w.k.asserted({ bundleId: "INFO-2026-0011-item1", viewer: V("alice") })).containment.length, 1);
 });
 
 /* The rows a read of `table` took out of storage, per call: a bound in the SQL is what keeps this at `cap + 1`. */
@@ -151,17 +151,17 @@ test("R54, R33: asserted reads at most limit + 1 rows, sight asked in the read, 
   /* Four of the seven other ends hidden from bob; alice's rows to them stay in storage. */
   for (const o of others.slice(0, 4)) w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, o);
   const spy = spyReads(w, "asserted_connections");
-  const three = w.k.asserted({ bundleId: A, viewer: V("bob"), limit: 3 });
+  const three = assertedOf(w.k.asserted({ bundleId: A, viewer: V("bob"), limit: 3 }));
   assert.deepEqual(three.member.map((r) => r.b_bundle_id), others.slice(4));
   assert.equal(three.truncated, false, "three visible rows at a limit of three: nothing withheld, so nothing cut");
-  const two = w.k.asserted({ bundleId: A, viewer: V("bob"), limit: 2 });
+  const two = assertedOf(w.k.asserted({ bundleId: A, viewer: V("bob"), limit: 2 }));
   assert.deepEqual(two.member.map((r) => r.b_bundle_id), others.slice(4, 6));
   assert.equal(two.truncated, true); assert.equal(two.limit, 2);
-  const one = w.k.asserted({ bundleId: A, viewer: MACHINE, limit: 1 });
+  const one = assertedOf(w.k.asserted({ bundleId: A, viewer: MACHINE, limit: 1 }));
   assert.equal(one.member.length, 1); assert.equal(one.truncated, true);
   spy.stop();
   assert.ok(spy.reads.length >= 3 && spy.reads.every((n) => n <= 4), `rows read per call: ${spy.reads}`);
-  const all = w.k.asserted({ bundleId: A, viewer: MACHINE });
+  const all = assertedOf(w.k.asserted({ bundleId: A, viewer: MACHINE }));
   assert.equal(all.limit, 200); assert.equal(all.member.length, 7); assert.equal(all.truncated, false);
   assert.equal(w.k.asserted({ bundleId: A, viewer: MACHINE, limit: 99999 }).limit, 2000);
 });

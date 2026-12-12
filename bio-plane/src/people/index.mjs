@@ -36,8 +36,9 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 
 /* ---- the kinds this module's interface states (S4) ---- */
 
-/** @import { RecordCore, ExpungeArgs } from "../record-core/index.mjs" */
-/** @import { Membership, NoSuchProjectRefusal } from "../membership/index.mjs" */
+/** @import { RecordCore, ExpungeArgs, MintExhausted, Tombstone, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { Membership, NoSuchProjectRefusal, NotAnAdmin } from "../membership/index.mjs" */
+/** @import { NoSuchEntityRefusal, NoEntityRefusal } from "../entities/index.mjs" */
 /** @import { Lines } from "../lines/index.mjs" */
 /** @import { Sources } from "../sources/index.mjs" */
 /** @import { ProvenanceService } from "../provenance/index.mjs" */
@@ -174,6 +175,53 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
  *    precision: string, zone: string }, evidence: Array<{ source: string, extent: unknown, end: string } | { source: string, statement: string }>,
  *    grade: { assertion: string, ends: string[] }, derived: null, why: string, undetermined?: { why: KeyedWhy | Why } }} Hop */
 /** Who withdrew an act, when and why (R4, R11, R20). @typedef {{ by: string | null, at: string, reason: string | null }} Withdrawn */
+/** A claim `claimIdentity` recorded (R1, R2): its id, kind, the grade its basis earned, the sentence why, and when.
+ *  @typedef {{ ok: true, claim_id: string, kind: string, grade: "A" | "B" | "C" | "D", why: string, at: string }} ClaimRecorded */
+/** R1's `NO_EVIDENCE` for an end whose citation is refused: the end, the citation refusal's detail as it gave it, and
+ *  that refusal's code as `cause`. @typedef {{ ok: false, reason: "NO_EVIDENCE", detail: unknown, end: string, cause: unknown }} EvidenceRefusal */
+/** What `claimIdentity` answers (R1–R3): the claim recorded, or a refusal that wrote nothing (record-core's
+ *  `MINT_EXHAUSTED` among them). @typedef {ClaimRecorded | Refusal | EvidenceRefusal | NoSuchEntityRefusal
+ *  | NoSuchProjectRefusal<string> | MintExhausted} ClaimAnswer */
+/** A fact `recordPersonFact` recorded (R9, R10): as held, its question (R9) as asked, `publishable: false` on an
+ *  address or contact. @typedef {{ ok: true, fact_id: string, person: string, kind: string, value: string,
+ *  valid: StoredValidity, question: {} | null, at: string, publishable?: false }} FactRecorded */
+/** R9's refusal of a citation: `NO_CITATION`, or content's own refusal of the extent as content gave it, with its
+ *  catalogue row where it carries one. @typedef {{ ok: false, reason: unknown, detail: unknown, code?: {},
+ *  check?: unknown, translation?: unknown }} CitationRefused */
+/** What `recordPersonFact` answers (R9, R10): the fact recorded, or a refusal that wrote nothing.
+ *  @typedef {FactRecorded | Refusal | CitationRefused | NoSuchEntityRefusal | MintExhausted} FactAnswer */
+/** A value `expunge` removed (R12): the rows removed, record-core's tombstone, and the reason given.
+ *  @typedef {{ ok: true, removed: number, tombstone: Tombstone, reason: string }} Expunged */
+/** What `expunge` answers (R12): the value removed, or a refusal (this module's, membership's `NOT_AN_ADMIN`, or
+ *  record-core's own) that removed nothing. @typedef {Expunged | Refusal | NotAnAdmin | RecordRefusal} ExpungeAnswer */
+/** A tie `declareTie` recorded (R20). @typedef {{ ok: true, tie_id: string, member: string, entity: string, kind: string,
+ *  attribution: string, at: string }} TieDeclared */
+/** What `declareTie` answers (R20): the tie recorded, or a refusal that wrote nothing.
+ *  @typedef {TieDeclared | Refusal | NoEntityRefusal | NoSuchEntityRefusal | MintExhausted} TieAnswer */
+/** A person not registered, as a read answers it (R14). @typedef {{ ok: true, found: false, entity_id: string }} NotRegistered */
+/** The identity cluster a read states (R13). @typedef {{ state: "linked" | "undetermined", why?: Why, members: string[],
+ *  truncated: boolean }} ClusterStated */
+/** An identity claim as the person read lists it (R39, R43), each column as the claims table holds it.
+ *  @typedef {{ claim_id: SqlValue | undefined, a: SqlValue | undefined, b: SqlValue | undefined, kind: SqlValue | undefined,
+ *  basis: SqlValue | undefined, grade: SqlValue | undefined, why: SqlValue | undefined, by: SqlValue | undefined,
+ *  at: SqlValue | undefined }} ClaimOnPage */
+/** A duty binding the person at the date (R14), as duties answered it, with the cluster member it is held on.
+ *  @typedef {Members & { member: string }} DutyItem */
+/** An item whose validity does not settle the date (R14, R40), with its reason.
+ *  @typedef {(DutyItem | FactView | LineItem) & { undetermined: { why: Why | OwnerWhy } }} UnsettledItem */
+/** A person as of a date (R13, R14, R39, R44, R12). `at` is the date as asked.
+ *  @typedef {{ ok: true, found: true, entity_id: string, at: {}, cluster: ClusterStated, claims: ClaimOnPage[],
+ *  claims_truncated: boolean, names: Array<{ member: string, name: unknown, from: string }>, facts: FactView[],
+ *  withdrawn_facts: FactView[], posts: LineItem[], duties: DutyItem[], undetermined: UnsettledItem[],
+ *  removed: Array<{ ground: string, at: string, by: string }>, truncated: { names: boolean, facts: boolean, posts: boolean,
+ *  duties: boolean, undetermined: boolean, removed: boolean, withdrawn_facts: boolean }, limit: number, detail: string }} PersonRead */
+/** What `personAt` answers (R13, R14): the person as of the date, one not registered, or a refusal.
+ *  @typedef {PersonRead | NotRegistered | Refusal | NoEntityRefusal} PersonAnswer */
+/** A `person_facts` row as `personFactRows` hands it (R33's `person_facts`, export `yes`): the fact's id, person, kind,
+ *  value as the cited document states it, its citing capture, and the cited extent as this module stored it (JSON text).
+ *  @typedef {{ fact_id: string, person: string, kind: string, value: string, capture_sha: string, extent_json: string }} PersonFactRead */
+/** The SQL handle `personFactRows` reads over: a store holding this module's tables, its rows as the store hands them.
+ *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<unknown> }} RowsHandle */
 /** events R49's two own refusals (K2116): their code, and no catalogue row.
  *  @typedef {{ ok: false, refused: string, code: string, reason: string, why: string }} ShapeRefusal */
 /** A result's derivation as `#recordResult` writes it to `derivation_json` and the read decodes it back (R23): the check,
@@ -438,6 +486,32 @@ export function peopleOf(ctx, deps = {}) {
   return p;
 }
 
+/** R33 (`person_facts`, export `yes`; R9, R11): the person facts held of `persons`, of `kinds`, not withdrawn, in fact
+ *  id order, as this module's own table holds them, read over a store's SQL handle for a module that renders the record
+ *  from that store (corpus-export). The contact table (R10, export `never`) is never read. It judges no sight: the caller
+ *  judges each fact's citing capture. Writes nothing; empty `persons` or `kinds` reads nothing.
+ *  @param {RowsHandle} sql a store holding this module's tables
+ *  @param {{ persons: ReadonlyArray<string>, kinds: ReadonlyArray<string> }} args
+ *  @returns {PersonFactRead[]}
+ *  @throws {Error} as the store throws, where it holds no `person_facts` table */
+export function personFactRows(sql, { persons, kinds }) {
+  /** @type {PersonFactRead[]} */
+  const out = [];
+  if (!persons.length || !kinds.length) return out;
+  for (const row of sql.exec(`SELECT fact_id, person, kind, value, capture_sha, extent_json FROM person_facts
+                              WHERE withdrawn_at IS NULL AND person IN (SELECT value FROM json_each(?))
+                                AND kind IN (SELECT value FROM json_each(?)) ORDER BY fact_id`,
+                             JSON.stringify(persons), JSON.stringify(kinds))) {
+    /* this module's own table (its own channel, R2): every column read is NOT NULL text (schema.mjs) */
+    if (!isObj(row)) continue;
+    const { fact_id, person, kind, value, capture_sha, extent_json } = row;
+    if (typeof fact_id === "string" && typeof person === "string" && typeof kind === "string" && typeof value === "string"
+        && typeof capture_sha === "string" && typeof extent_json === "string")
+      out.push({ fact_id, person, kind, value, capture_sha, extent_json });
+  }
+  return out;
+}
+
 /** The options the constructor reads (`peopleOf` makes each when absent): `record`, `membership`, and the `entities`,
  *  `events` and `lines` services this module always reads through, always given.
  *  @typedef {PeopleDeps & { readonly record: RecordCore, readonly membership: Membership, readonly entities: Lazy<Entities>,
@@ -558,7 +632,9 @@ export class People {
       if (this.#has(`SELECT 1 AS x FROM interest_checks WHERE name=? AND machine=1`, c.name)) continue;
       const at = this.#now();
       this.#record.transact(() => {
-        const { id } = this.#record.allocId("CHK", at.slice(0, 4));
+        const minted = this.#record.allocId("CHK", at.slice(0, 4));
+        /* record-core R1, R76: an id handed out, or MINT_EXHAUSTED, which names none (written as none, as it always was) */
+        const id = "id" in minted ? minted.id : undefined;
         this.#sql.exec(`INSERT INTO interest_checks (check_id,version,name,condition_json,denominator,project,machine,by_actor,at)
                         VALUES (?,1,?,?,?,NULL,1,?,?)`, id, c.name, JSON.stringify(c.condition), c.denominator, CHECK_MACHINE, at);
         return { ok: true };
@@ -803,7 +879,7 @@ export class People {
    * ===================================================================== */
 
   /** R1–R3. A claim between two registered entities of one kind, its grade earned from its basis.
-   *  @param {ClaimArgs} [args] */
+   *  @param {ClaimArgs} [args] @returns {ClaimAnswer} */
   claimIdentity({ a, b, kind, basis, evidence = null, project = null, note, by = null } = {}) {
     if (typeof a !== "string" || !filled(a) || typeof b !== "string" || !filled(b)) return refuse("NO_ENDS", "a claim names two person records by id: a and b");
     if (a === b) return refuse("SELF_CLAIM", "a claim is between two distinct person records");
@@ -854,14 +930,17 @@ export class People {
     const stamp = String(by);
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("IDC", at.slice(0, 4));
-      if (!r || ("ok" in r && r.ok === false)) return r;
+      /* record-core R1, R76: only its MINT_EXHAUSTED carries `ok` (false); an id handed out carries none */
+      if (!r || "ok" in r) return r;
       /* allocId's id, text whenever it is not a refusal (record-core R62) */
       const id = String(r.id);
       this.#sql.exec(`INSERT INTO identity_claims (claim_id,a,b,kind,basis,grade,why,evidence_json,note,project,valid_from,valid_to,by_actor,at)
                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, a, b, kind, basis, grade, sentence,
                      hasEvidence ? JSON.stringify(evidence) : null, why, filled(project) ? project : null, vf, vt, stamp, at);
       this.#rebuildCluster();
-      return { ok: true, claim_id: id, kind, grade, why: sentence, at };
+      /** @type {ClaimRecorded} */
+      const recorded = { ok: true, claim_id: id, kind, grade, why: sentence, at };
+      return recorded;
     });
     return out;
   }
@@ -1183,7 +1262,7 @@ export class People {
 
   /** R9, R10. The citation may be an extent a find answered (R73's match); `question`, optional, is an inquiry bundle
    *  the actor may see, kept beside the fact (DEC-164 (5)).
-   *  @param {PersonFactArgs} [args] */
+   *  @param {PersonFactArgs} [args] @returns {FactAnswer} */
   recordPersonFact({ person, kind, value, valid, citation: given, question = null, by = null } = {}) {
     const citation = People.#cited(given);
     if (typeof person !== "string" || !filled(person)) return noSuchEntity(person ?? null);
@@ -1216,7 +1295,8 @@ export class People {
     const table = contact ? "person_contacts" : "person_facts";
     return this.#record.transact(() => {
       const r = this.#record.allocId("PFA", at.slice(0, 4));
-      if (!r || ("ok" in r && r.ok === false)) return r;
+      /* record-core R1, R76: only its MINT_EXHAUSTED carries `ok` (false); an id handed out carries none */
+      if (!r || "ok" in r) return r;
       /* allocId's id, text whenever it is not a refusal (record-core R62) */
       const id = String(r.id);
       this.#sql.exec(`INSERT INTO ${table} (fact_id,person,kind,value,valid_json,capture_sha,extent_json,by_actor,at,question)
@@ -1294,7 +1374,7 @@ export class People {
 
   /** R12 (K1493; record-core R79): a value removed, leaving a tombstone, only on the grounds K1493 lists and only by an
    *  administrator. Any other wish to correct is a withdrawal (R11).
-   *  @param {PersonExpungeArgs} [args] */
+   *  @param {PersonExpungeArgs} [args] @returns {ExpungeAnswer} */
   expunge({ id, ground, demandKind = null, order = null, reason, by = null } = {}) {
     const who = memberOf(by);
     if (!who || !this.#isAdmin(who)) return notAnAdmin(by ?? null, "removing a person fact, claim, tie or source link");
@@ -1549,7 +1629,7 @@ export class People {
   }
 
   /** R13, R14: a person as of a date, over the identity cluster: names, facts, posts held, duties, claims.
-   *  @param {{ entityId?: unknown, at?: unknown, viewer?: unknown }} [args] */
+   *  @param {{ entityId?: unknown, at?: unknown, viewer?: unknown }} [args] @returns {PersonAnswer} */
   personAt({ entityId, at, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a person as of a date");
     if (o.refusal) return o.refusal;
@@ -2042,11 +2122,12 @@ export class People {
    * ===================================================================== */
 
   /** R20: a member's own tie, by their own act; there is no field naming another member.
-   *  @param {{ entity?: unknown, kind?: unknown, note?: unknown, attribution?: unknown, by?: unknown }} [args] */
+   *  @param {{ entity?: unknown, kind?: unknown, note?: unknown, attribution?: unknown, by?: unknown }} [args]
+   *  @returns {TieAnswer} */
   declareTie({ entity, kind, note, attribution, by = null } = {}) {
     const member = memberOf(by);
     if (!member) return refuse("MEMBER_ACT_ONLY", "a tie is declared by the member it is theirs, stamped from their session; the machine declares none");
-    if (!filled(entity)) return noEntity("a tie names the registered entity it is to, by its id");
+    if (typeof entity !== "string" || !filled(entity)) return noEntity("a tie names the registered entity it is to, by its id");
     if (!this.#entities.has(entity)) return noSuchEntity(entity);
     if (!oneOf(TIE_KINDS, kind)) return refuse("UNKNOWN_TIE_KIND", `a tie is one of ${TIE_KINDS.join(", ")}`, { kinds: [...TIE_KINDS] });
     const n = clean(note);
@@ -2056,7 +2137,8 @@ export class People {
     const at = this.#now();
     return this.#record.transact(() => {
       const r = this.#record.allocId("MTI", at.slice(0, 4));
-      if (!r || ("ok" in r && r.ok === false)) return r;
+      /* record-core R1, R76: only its MINT_EXHAUSTED carries `ok` (false); an id handed out carries none */
+      if (!r || "ok" in r) return r;
       /* allocId's id, text whenever it is not a refusal (record-core R62) */
       const id = String(r.id);
       this.#sql.exec(`INSERT INTO member_ties (tie_id,member,entity,kind,note,attribution,at) VALUES (?,?,?,?,?,?,?)`,
@@ -2230,7 +2312,8 @@ export class People {
     }
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("CHK", at.slice(0, 4));
-      if (!r || ("ok" in r && r.ok === false)) return r;
+      /* record-core R1, R76: only its MINT_EXHAUSTED carries `ok` (false); an id handed out carries none */
+      if (!r || "ok" in r) return r;
       /* allocId's id, text whenever it is not a refusal (record-core R62) */
       const id = String(r.id);
       this.#sql.exec(`INSERT INTO interest_checks (check_id,version,name,condition_json,denominator,project,machine,by_actor,at)

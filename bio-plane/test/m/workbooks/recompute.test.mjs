@@ -7,8 +7,7 @@ import { world, seeded, xlsx, V, sha } from "./fixture.mjs";
 import { ENGINE_MEASURE, RECOMPUTE_MEANING } from "../../../src/workbooks/index.mjs";
 import { fixture, makeMember, realEngine, bucket, post, call, ON } from "../../../../sheet-worker/test/helpers.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Member, WorkerEnv } from "../../../../sheet-worker/src/member.mjs" */
-/** @import { Engine } from "../../../../sheet-worker/src/enginecore.mjs" */
+/** @import { Member, WorkerEnv, Engine } from "../../../../sheet-worker/src/contract.mjs" */
 
 /** What a real recompute is given: the member, and the instance's settings. @typedef {{member?: Member, env?: WorkerEnv}} RealOptions */
 /** Where `realRecompute` finds the world once it is made: its evidence store. @typedef {{w?: {ev: {m: Map<string, Uint8Array>}}}} Holder */

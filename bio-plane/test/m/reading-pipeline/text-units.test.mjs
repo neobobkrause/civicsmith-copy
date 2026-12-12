@@ -3,7 +3,7 @@
    place list. Each test names the requirement ids it checks in its title. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fresh, hold, doc, member, withEntry, i2, noText, folio, ocrAnswer, sha } from "./fixture.mjs";
+import { fresh, hold, doc, member, withEntry, i2, noText, folio, ocrAnswer, sha, structureAnswer } from "./fixture.mjs";
 import { checkChain } from "../../../src/textchain.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import * as rp from "../../../src/reading-pipeline/index.mjs";
@@ -589,12 +589,12 @@ async function outwardText() {
   /* tier 2 */
   /** @param {number} n */
   const t1 = (n) => i2([{ page: 0, text: "x", undetermined: Array.from({ length: n }, /** @returns {I2Marker} */ () => ({ page: 0, reason: "no_tounicode", count: 1 })) }]);
-  const t2ok = member(() => ({ ok: true, text: i2([{ page: 0, text: "recovered words here" }]) }));
+  const t2ok = member(() => structureAnswer(i2([{ page: 0, text: "recovered words here" }])));
   /** @type {ReadEnv[]} */
   const pdfEnvs = [{}, { PDF_WORKER: member(() => ({ ok: false })) }, { PDF_WORKER: member(() => new Error("down")) }, { PDF_WORKER: t2ok }];
   for (const env of pdfEnvs)
     say(await pdf(t1(20), env));
-  say(await pdf(t1(20), { PDF_WORKER: member(() => ({ ok: true, text: { document: "", pages: [], undetermined: [], counts: { chars: 0, undetermined: 0 } } })) }));
+  say(await pdf(t1(20), { PDF_WORKER: member(() => structureAnswer({ document: "", pages: [], undetermined: [], counts: { chars: 0, undetermined: 0 } })) }));
   for (const o of ["unbound", "no_improvement", "unavailable", "merged"]) say(rp.tier2FailureNote(o) || "");
   /* tier 3 */
   // fixtures-generic: busy

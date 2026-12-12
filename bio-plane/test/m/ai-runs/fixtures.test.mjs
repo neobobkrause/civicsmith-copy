@@ -8,15 +8,19 @@ const LIMIT = 262144;
 
 test("R18: airunDispatchRefusal gives each dispatch refusal by its code, from the code that really gives it, and none for a code no dispatch gives", async () => {
   const mode = await airunDispatchRefusal("MEMBER_RUN_MODE_NOT_ADMITTED");
+  assert.ok(mode && "dispatched" in mode && "mode" in mode, "the dispatch's refusal names the mode");
   assert.deepEqual([mode.dispatched, mode.code, mode.reason, mode.check, mode.mode],
                    [false, "MEMBER_RUN_MODE_NOT_ADMITTED", "MEMBER_RUN_MODE_NOT_ADMITTED", "C-22.30", "investigate"]);
   assert.equal(mode.translation, AI_RUNS_CHECKS.MEMBER_RUN_MODE_NOT_ADMITTED.translation);
   const principal = await airunDispatchRefusal("AI_RUN_NOT_PRINCIPAL");
+  assert.ok(principal && "dispatched" in principal, "the dispatch's refusal says it did not dispatch");
   assert.deepEqual([principal.dispatched, principal.found, principal.code, principal.check], [false, true, "AI_RUN_NOT_PRINCIPAL", "C-22.12"]);
   const inactive = await airunDispatchRefusal("ACCOUNT_MEMBER_NOT_ACTIVE");
+  assert.ok(inactive && "ok" in inactive && "code" in inactive, "the mint's refusal, with its code");
   assert.deepEqual([inactive.ok, inactive.code, inactive.reason], [false, "ACCOUNT_MEMBER_NOT_ACTIVE", "ACCOUNT_MEMBER_NOT_ACTIVE"]);
   assert.ok(inactive.check && inactive.translation);
   const malformed = await airunDispatchRefusal("AI_RUN_CREDENTIAL_MALFORMED");
+  assert.ok(malformed && "ok" in malformed && "code" in malformed && "what" in malformed, "the mint's refusal names what is malformed");
   assert.deepEqual([malformed.ok, malformed.code, malformed.what], [false, "AI_RUN_CREDENTIAL_MALFORMED", "run"]);
   assert.ok(malformed.check && malformed.translation);
   await assert.rejects(() => airunDispatchRefusal("AI_RUN_NO_SUCH_THING"), /no dispatch refusal/);

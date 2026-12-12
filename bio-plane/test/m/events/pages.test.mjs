@@ -4,7 +4,7 @@
    transaction keeps nothing, so it is the reference: each node computed alone. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, metered, got, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
+import { world, metered, got, answered, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
 import { BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
 
 const doc = { kind: "document" };
@@ -17,7 +17,7 @@ function voters(n) {
   const s = w.capture("term");
   const facts = [];
   for (let d = 0; d < 28; d++)
-    facts.push(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: `2026-02-${String(d + 1).padStart(2, "0")}`, method: "m", by: MEMBER }).dated_fact.dated_fact_id);
+    facts.push(answered(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: `2026-02-${String(d + 1).padStart(2, "0")}`, method: "m", by: MEMBER })).dated_fact.dated_fact_id);
   const value = w.ev.view().vocabulary.vote_values[0].value;
   const meeting = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: facts[0] }], by: MEMBER }).event_id;
   const votes = [];
@@ -100,7 +100,7 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
   /* sight changed by another module's table: a vote attested by a fenced capture */
   w.project("PROJ-2026-0001-f", "alice");
   const fenced = w.capture("fenced", { bundleId: "INFO-2026-0003-f", project: "PROJ-2026-0001-f" });
-  const f = w.ev.recordDatedFact({ captureSha: fenced, extent: doc, kind: "meeting", value: "2026-02-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const f = answered(w.ev.recordDatedFact({ captureSha: fenced, extent: doc, kind: "meeting", value: "2026-02-10", method: "m", by: MEMBER })).dated_fact.dated_fact_id;
   const hidden = w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], by: MEMBER,
     participants: [{ entityId: voter, role: "present", attestation: 0 }] }).event_id;
   assert.equal(ask(w, hidden).items.length, 1);

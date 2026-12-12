@@ -317,5 +317,6 @@ test("R30: a leg the viewer may not see is withheld whole and never corroborates
   assert.deepEqual(seen.legs.map((x) => x.target_id), [OBS2, OBS]);
   assert.equal(seen.out_of_view, undefined);
   const shaped = w.s.strengthOf(INQ, { levels });
+  assert.ok(shaped.ok);
   for (const axis of STRENGTH_AXES) assert.ok(["graded", "unrated", "undetermined"].includes(shaped[axis].state), "the pair is unchanged in shape");
 });

@@ -2,12 +2,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rungOf, sourceOfReads, knockerconsent } from "./fixtures.mjs";
+import { okOf } from "./fixture.mjs";
 import { RUNGS } from "../../../src/sources/index.mjs";
 
 test("R11, R22 the knockerconsent fixture: a pending entry is shown to no one, the knocker's own consent by secret answers ok for it, and once it stands the entry is shown with basis consent", async () => {
   const f = await knockerconsent();
   assert.match(f.source, /^SRC-2026-\d{4}$/, "the source is minted by the real read (R1)");
-  assert.deepEqual(f.before.entries, [], "R8: a pending entry is shown to no one before consent");
+  assert.deepEqual(okOf(f.before).entries, [], "R8: a pending entry is shown to no one before consent");
   assert.equal(f.answer.ok, true, "the knocker's own secret consents (R11)");
   assert.equal(f.answer.entry, f.entry, "the consent names the pending entry");
   assert.equal(f.answer.audience, "group");

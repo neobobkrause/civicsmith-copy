@@ -71,7 +71,8 @@ import { remoteBindings } from "./remote.mjs";
 /** One drive of the member. @typedef {{status: number, type: string | null, text: string, lines: Answer[] | null, out: Answer | null, plane: PlaneCall[], model: ModelCall[]}} Drive */
 /** A frame the member sent the stub runner. @typedef {{tool_result?: unknown, tools?: {name: string}[], prompt?: string, credential?: unknown}} Frame */
 /** The model API's stand-in, as the member calls it through the global `fetch`.
- *  @typedef {(url: string | URL | Request, init?: {method?: string, headers?: Headers | {[name: string]: string}, body?: unknown}) => Promise<Response>} ModelFetch */
+ *  @typedef {(url: string | URL | Request, init?: {method?: string, headers?: SentHeaders, body?: unknown}) => Promise<Response>} ModelFetch */
+/** The headers `fetch` takes, as the host states them. @typedef {Headers | {[name: string]: string} | ReadonlyArray<readonly [string, string]>} SentHeaders */
 /** A listener on the stub runner's socket. @typedef {(ev: {data?: string}) => void} Listener */
 
 /** @param {string} text @returns {PlaneBody | null} */
@@ -91,8 +92,11 @@ function must(v) { if (v == null) throw new TypeError("a value is absent"); retu
 function nth(list, i) { const v = list[i]; if (v === undefined) throw new TypeError(`item ${i} is absent`); return v; }
 /** Whether `list` holds `v`; an absent `v` is held by no list of strings. @param {readonly string[]} list @param {string | null | undefined} v */
 const holds = (list, v) => v != null && list.includes(v);
-/** A header the member set, as a plain object carries it. @param {Headers | {[name: string]: string} | undefined} h @param {string} name */
-const headerOf = (h, name) => (h === undefined || h instanceof Headers ? undefined : h[name]);
+/** A header list of pairs, which `fetch` takes and agent-model never sends (it sends a plain object).
+ *  @param {SentHeaders | undefined} h @returns {h is ReadonlyArray<readonly [string, string]>} */
+const isPairs = (h) => Array.isArray(h);
+/** A header the member set, as a plain object carries it. @param {SentHeaders | undefined} h @param {string} name */
+const headerOf = (h, name) => (h === undefined || h instanceof Headers || isPairs(h) ? undefined : h[name]);
 /** The batch a reading turn holds, if it is one. @param {ReadStep | undefined} step @returns {ScriptCall[] | null} */
 const batchIn = (step) => (step !== undefined && step[0] === "batch" ? step[1] : null);
 /** The tool call a reading turn holds; a batch was answered before. @param {ReadStep | undefined} step @returns {ScriptCall} */

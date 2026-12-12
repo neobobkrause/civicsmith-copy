@@ -1,7 +1,7 @@
 /* connections: edges between bundles (R19–R23), the `refs` read contract (R58) and the link projection (R24–R29, R32). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, answered, inlineText } from "./fixture.mjs";
+import { world, V, MACHINE, answered, refused, assertedOf, inlineText } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { PromotionContext } from "../../../src/connections/index.mjs" */
 
@@ -51,7 +51,7 @@ test("R58 (N213): refs is a stated read contract — bundle_id the citing bundle
   const [tgt] = w.doc("INFO-2026-0010-t", ["the target"]);
   w.receipt("https://example.org/t", tgt);
   w.links(src, "INFO-2026-0009-s", ["https://example.org/t"]);
-  const r = w.k.projectLinks({ sourceCapture: src, viewer: MACHINE });
+  const r = answered(w.k.projectLinks({ sourceCapture: src, viewer: MACHINE }));
   assert.equal(r.projected, 1);
   assert.deepEqual(w.rows(`SELECT bundle_id, target_id, kind FROM refs WHERE kind='links_to'`),
     [{ bundle_id: "INFO-2026-0009-s", target_id: "INFO-2026-0010-t", kind: "links_to" }]);
@@ -162,7 +162,7 @@ test("R24: only a linked link whose target a bundle registered becomes a links_t
   /* A held capture no bundle claims: acquired, not promoted. */
   w.receipt("https://example.org/unclaimed", "9".repeat(64));
   w.links(s, A, ["https://example.org/b", "https://example.org/not-held", "https://example.org/a", "https://example.org/unclaimed"]);
-  const r = w.k.projectLinks({ sourceCapture: s, viewer: MACHINE });
+  const r = answered(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE }));
   assert.equal(r.projected, 1);
   assert.deepEqual(r.edges.map((e) => [e.from, e.to, e.rel, e.asserted_by]), [[A, B, "links_to", "source"]]);
   assert.equal(r.edges[0].address, "https://example.org/b");
@@ -181,7 +181,7 @@ test("R25: a capture not registered to a bundle writes nothing and says so", () 
   w.receipt("https://example.org/loose", loose);
   w.links(loose, null, ["https://example.org/b"]);
   const before = w.snapshot(["refs", "asserted_connections", "bundles"]);
-  const r = w.k.projectLinks({ sourceCapture: loose, viewer: MACHINE });
+  const r = answered(w.k.projectLinks({ sourceCapture: loose, viewer: MACHINE }));
   assert.equal(r.projected, 0);
   assert.equal(r.note, localize("connections.note.capture_registered_record", "this capture is not registered to a record, so there is no canonical source to hang an edge on"));
   assert.deepEqual(w.snapshot(["refs", "asserted_connections", "bundles"]), before);
@@ -202,7 +202,7 @@ test("R26: through the viewer — a hidden source answers as one not held and wr
   w.st.sql.exec(`UPDATE bundles SET object_type='information' WHERE bundle_id=?`, A);
   /* The target hidden: not listed, not counted anywhere. */
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, B);
-  const r = w.k.projectLinks({ sourceCapture: s, viewer: V("bob") });
+  const r = answered(w.k.projectLinks({ sourceCapture: s, viewer: V("bob") }));
   assert.equal(r.projected, 0); assert.equal(r.skipped_unregistered, 0);
   assert.equal(JSON.stringify(r).includes(B), false);
 });
@@ -212,16 +212,16 @@ test("R27, R33: it writes exactly the edges its answer names; a bundle the viewe
   w.member("alice"); w.member("bob");
   const { s } = linked(w);
   const p = w.project("Carol's work", "alice");
-  const refusedHidden = w.k.projectLinks({ sourceCapture: s, sourceBundle: p, viewer: V("bob"), identity: V("bob") });
-  const refusedNone = w.k.projectLinks({ sourceCapture: s, sourceBundle: "INFO-2026-0404-z", viewer: V("bob"), identity: V("bob") });
+  const refusedHidden = refused(w.k.projectLinks({ sourceCapture: s, sourceBundle: p, viewer: V("bob"), identity: V("bob") }));
+  const refusedNone = refused(w.k.projectLinks({ sourceCapture: s, sourceBundle: "INFO-2026-0404-z", viewer: V("bob"), identity: V("bob") }));
   assert.equal(refusedHidden.reason, "NO_SUCH_DOCUMENT"); assert.equal(refusedNone.reason, "NO_SUCH_DOCUMENT");
   assert.deepEqual({ ...refusedHidden, target: 0 }, { ...refusedNone, target: 0 });
   assert.equal(w.count("refs"), 0);
   /* A project source needs the actor to have joined it (REC-134). */
   w.member("carl");
-  const joined = w.k.projectLinks({ sourceCapture: s, sourceBundle: p, viewer: V("alice"), identity: V("carl") });
+  const joined = refused(w.k.projectLinks({ sourceCapture: s, sourceBundle: p, viewer: V("alice"), identity: V("carl") }));
   assert.equal(joined.ok, false); assert.equal(joined.reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
-  const r = w.k.projectLinks({ sourceCapture: s, viewer: V("bob"), identity: V("bob") });
+  const r = answered(w.k.projectLinks({ sourceCapture: s, viewer: V("bob"), identity: V("bob") }));
   assert.deepEqual(w.rows(`SELECT bundle_id, target_id FROM refs WHERE kind='links_to'`).map((x) => x.target_id),
                    r.edges.map((e) => e.to));
 });
@@ -229,7 +229,7 @@ test("R27, R33: it writes exactly the edges its answer names; a bundle the viewe
 test("R28: a projected links_to edge becomes a references[] entry of the source document and survives the source's later promotions", () => {
   const w = world();
   const { s } = linked(w);
-  const r = w.k.projectLinks({ sourceCapture: s, viewer: MACHINE, identity: V("alice") });
+  const r = answered(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE, identity: V("alice") }));
   assert.equal(r.promoted, true); assert.equal(r.references_written, 1);
   const md = inlineText(w.record.readFile(A, "bundle.md"));
   /* C-6.1's links_to arm: the entry is the source's on its face, with the address and a contemporaneity verdict. */
@@ -244,7 +244,7 @@ test("R28: a projected links_to edge becomes a references[] entry of the source 
                                      meta: { object_type: "information" } }).ok, true);
   assert.deepEqual(w.rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, A), [{ target_id: B, kind: "links_to" }]);
   /* Projecting again writes nothing new. */
-  const again = w.k.projectLinks({ sourceCapture: s, viewer: MACHINE });
+  const again = answered(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE }));
   assert.equal(again.promoted, false); assert.equal(again.references_written, 0);
 });
 
@@ -252,7 +252,7 @@ test("R29: when a target is promoted, the resolved links that point at it become
   const w = world();
   const [s] = w.doc(A, ["source"]);
   w.links(s, A, ["https://example.org/later"]);
-  assert.equal(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE }).projected, 0);
+  assert.equal(answered(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE })).projected, 0);
   /* The target is fetched, then promoted: its register row names the capture the link resolves to. */
   const later = "later bytes";
   const { createHash } = await import("node:crypto");
@@ -269,7 +269,7 @@ test("R32, R54: a source's own link between two held documents is an A connectio
   const { s } = linked(w);
   w.k.projectLinks({ sourceCapture: s, viewer: MACHINE });
   assert.equal(w.count("connections"), 0, "kept apart from the system's derived connections");
-  const a = w.k.asserted({ bundleId: A, viewer: MACHINE });
+  const a = assertedOf(w.k.asserted({ bundleId: A, viewer: MACHINE }));
   assert.equal(a.source.length, 1);
   const c = a.source[0];
   assert.equal(c.grade, "A"); assert.equal(c.asserted_by, "source"); assert.equal(c.established, true);
@@ -284,5 +284,5 @@ test("R32, R54: a source's own link between two held documents is an A connectio
   w2.receipt("https://example.org/b", t2, "2026-09-27T00:00:00Z");
   w2.links(s2, A, ["https://example.org/b"]);
   w2.k.projectLinks({ sourceCapture: s2, viewer: MACHINE });
-  assert.equal(w2.k.asserted({ bundleId: B, viewer: MACHINE }).source[0].timing, "contemporaneous");
+  assert.equal(assertedOf(w2.k.asserted({ bundleId: B, viewer: MACHINE })).source[0]?.timing, "contemporaneous");
 });

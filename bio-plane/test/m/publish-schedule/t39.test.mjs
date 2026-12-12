@@ -6,14 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, infoMd } from "./fixture.mjs";
 import { rowOf } from "../../../src/publication/checks.mjs";
-import { pageOf, nth } from "./answers.mjs";
+import { pageOf, nth, held } from "./answers.mjs";
 /** @import { PublishEntry } from "../../../src/publish-schedule/schedule.mjs" */
+/** @import { MarkLapse } from "../../../src/case-carriage/index.mjs" */
 
 const CASE = "CASE-2026-0001";
 const S1 = "ab".repeat(32), S3 = "ef".repeat(32);
-/** @param {string} ref @param {string} sha @param {string} [why] */
+/** @param {string} ref @param {string} sha @param {string} [why] @returns {MarkLapse} */
 const DOC = (ref, sha, why = "stale-document-copy") => ({ ref, sha, kind: "document", why });
-/** @param {string} ref @param {string} sha @param {string} [why] */
+/** @param {string} ref @param {string} sha @param {string} [why] @returns {MarkLapse} */
 const PHOTO = (ref, sha, why = "a mark was withdrawn since the case was prepared") => ({ ref, sha, kind: "photo", why });
 
 function base() {
@@ -39,7 +40,7 @@ test("R2 (T39) publication R57 a waiting edition stopped at its time by C-122.6 
   for (const answer of answers) {
     const { w, proj, roster, cc } = base();
     assert.equal(w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin").ok, true);
-    const doc = w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE);
+    const doc = held(w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE), "the case document");
     const set = w.record.transact(() => w.ps.scheduleEdition({ case: CASE, edition: 1, docSha: doc.doc_sha, signature: "-----BEGIN SSH SIGNATURE-----\nsig1\n-----END SSH SIGNATURE-----",
       signer: "olive", deliveredBy: "member:olive", at: AT, checked: { sources: [], ties: [], holds: [] }, by: "member:olive" }));
     assert.equal(set.ok, true, JSON.stringify(set));
@@ -51,7 +52,7 @@ test("R2 (T39) publication R57 a waiting edition stopped at its time by C-122.6 
         scope: "The question.", roster, sigArmored: entry.signature, attestorKey: "AAAAC3NzaC1lZDI1NTE5AAAAIKEY",
         attestorMember: entry.signer, gateVersion: "plane-gate/test", deliveredBy: entry.delivered_by, at: now }));
       return r.ok ? { published: true, published_at: now }
-        : { stopped: r.refusals.map((/** @type {{check: string, translation: string, code: string}} */ x) => ({ code: "SCHEDULED_CHECK_REFUSED", check: x.check, translation: x.translation,
+        : { stopped: ("refusals" in r ? r.refusals : []).map((/** @type {{check: string, translation: string, code: string}} */ x) => ({ code: "SCHEDULED_CHECK_REFUSED", check: x.check, translation: x.translation,
                                               cause: { code: x.code, translation: x.translation } })) };
     } });
     const before = w.snapshot(["published_cases", "published_case_members", "published_shas", "cases"]);

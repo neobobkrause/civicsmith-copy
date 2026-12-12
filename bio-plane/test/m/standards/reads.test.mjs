@@ -2,7 +2,7 @@
    order (R29) and the tables' declarations (R14, R16) — T33-31. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 import { seeded, world, V, MACHINE, REASON } from "./fixture.mjs";
 import { STANDARDS_TABLES, CONNECTION_KINDS, CONNECTION_OWNER, IN_FORCE_METHOD, connectionOwnerOf, standardsOps }
   from "../../../src/standards/index.mjs";
@@ -84,9 +84,9 @@ test("R21 standardsFor: for a held standard (or an instrument key) every documen
 });
 
 test("R48 resolveCourtCitation, delegated to law-relations (its R4), answers verified only when a held capture the viewer may see states the citation (a court standard's text stating volume, reporter and page), naming the capture and extent; otherwise not verified, refusing nothing; with lookup and the keyed service on it adds the service's matches labelled as the service's and never verified; switched off it says so; it writes nothing", async () => {
-  /** @type {{store: object, text: string, viewer: string}[]} */
+  /** @type {{store: object, text: string, viewer: unknown}[]} */
   const calls = [];
-  /** @param {object} store @param {{text: string, viewer: string}} asked */
+  /** @param {object} store @param {{text: string, viewer: unknown}} asked */
   const lookup = async (store, { text, viewer }) => {
     calls.push({ store, text, viewer });
     if (!("on" in store && store.on)) return { ok: false, reason: "KEYED_SERVICE_OFF" };
@@ -127,7 +127,7 @@ test("R48 resolveCourtCitation, delegated to law-relations (its R4), answers ver
   serviceOn = true;
   const on = await w.s.resolveCourtCitation({ citation: "6 Cal. 4th 100", viewer: V("carol"), lookup: true });
   if (!on.lookup) assert.fail(JSON.stringify(on).slice(0, 300));
-  assert.deepEqual([on.state, on.verified, on.lookup.on, on.lookup.verified, on.lookup.citations[0].matches[0].case_name],
+  assert.deepEqual([on.state, on.verified, on.lookup.on, on.lookup.verified, on.lookup.citations?.[0]?.matches?.[0]?.case_name],
                    ["not verified", false, true, false, "A v. B"], "the service's matches never verify");
   assert.equal(calls.at(-1)?.viewer, V("carol"), "asked with the member viewer (K1551)");
   assert.deepEqual(w.snapshot(), before, "it writes nothing");
@@ -158,6 +158,7 @@ function ownerWorld() {
     out: rel("amends", later, node, st[3], "2023-01-01"),
   };
   const link = w.s.courtLink({ type: "interprets", from: court, to: node, citation: ct, reason: REASON, author: V("bob"), viewer: V("bob") });
+  if (!link.ok || !("link" in link)) assert.fail(JSON.stringify(link).slice(0, 300));
   const linkId = link.link.id;
   const hidden = w.passage();
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, hidden.contentId);
@@ -236,6 +237,7 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
     assert.equal(i.id, derivedId({ kind: i.kind, from: meeting, to: i.to, as_of: day, method: IN_FORCE_METHOD }));
     const f = w.s.inForceAt({ standard: i.to, date: day });
     if (!f.ok) assert.fail(JSON.stringify(f).slice(0, 300));
+    if (!i.in_force) assert.fail(JSON.stringify(i).slice(0, 300));
     assert.equal(i.in_force.state, f.state);
     assert.ok(i.in_force.state !== "not_in_force");
     assert.equal(reg.checkConnection(i).ok, true, JSON.stringify(reg.checkConnection(i)));
@@ -253,7 +255,7 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
 });
 
 test("R29 the move to layer 5 changes no answer: with a promotion step, a projection and a committed listener registered for every module of layers 5–8, a standard's promotion answers the same with the same checks, and the steps run in membership's MODULE_ORDER, standards' own check in its place among them", async () => {
-  const modules = JSON.parse(readFileSync(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
+  const modules = readModuleList().modules;
   const layer58 = modules.filter(/** @param {{readonly layer: number, readonly id: string}} m */ (m) => m.layer >= 5 && m.layer <= 8 && m.id !== "standards").map(/** @param {{readonly id: string}} m */ (m) => m.id);
   assert.ok(layer58.length > 40);
   /** @template T @param {{readonly passage: (name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => {readonly contentId: unknown}, readonly declare: (fields?: Fields) => T}} w @returns {T} */
@@ -311,6 +313,7 @@ test("R14 R16 R48 every table is declared explicitly through record-core.declare
   const b = idOf(s.standardDeclare({ cite: "PEBL § 2", kind: "ordinance", issuer: "S", reason: REASON, text: [t2], author: V("bob"), viewer: V("bob") }));
   const snap = () => Object.fromEntries(["law_relations", "law_withdrawals"].map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
   const r = s.lawRelate({ type: "amends", from: b, to: a, citation: t2, effective: "2020-01-01", reason: REASON, author: V("bob"), viewer: V("bob") });
+  if (!r.ok || !("relation" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
   const one = snap();
   s.lawWithdraw({ relation: r.relation.id, reason: "wrong", author: V("bob") });
   const two = snap();
@@ -337,17 +340,19 @@ test("R20 R21 R48 the ops map holds (the law ops kept, each delegated) the new a
   assert.equal("key" in byKey ? byKey.key : undefined, KEY);
   const rel = ops("", { type: "refers_to", from: b, to: a, citation: u, reason: REASON, author: V("bob") }).lawrelate();
   assert.equal(rel.ok, true, JSON.stringify(rel).slice(0, 200));
-  assert.equal(ops(`id=${a}`).lawrelations().referential.length, 1);
+  const listed = ops(`id=${a}`).lawrelations();
+  if (!listed.ok) assert.fail(JSON.stringify(listed).slice(0, 200));
+  assert.equal(listed.referential.length, 1);
   const forTarget = ops(`target=${a}`).standardsfor();
   assert.equal("of" in forTarget ? forTarget.of : undefined, "standard");
   assert.equal(ops(`key=${encodeURIComponent(KEY)}`).lawaddresses().key, KEY);
   assert.equal(ops("", { relation: rel.relation.id, reason: "x", author: V("bob") }).lawwithdraw().ok, true);
   assert.equal(ops("", { what: "relation", why: "w", proposer: MACHINE }).lawpropose().ok, true);
-  assert.equal(ops("", { type: "applies", from: a, to: b, citation: t, reason: REASON, author: V("bob") }).courtlink().reason, "NOT_A_COURT_STANDARD");
-  assert.equal(ops("", { decision: a, treatment: "affirmed", by_decision: b, citation: u, reason: REASON, author: V("bob") }).courttreat().reason, "NOT_A_COURT_STANDARD");
-  assert.equal(ops(`id=${a}&date=2025-01-01`).stillstanding().reason, "NOT_A_COURT_STANDARD");
+  assert.equal(reasonOf(ops("", { type: "applies", from: a, to: b, citation: t, reason: REASON, author: V("bob") }).courtlink()), "NOT_A_COURT_STANDARD");
+  assert.equal(reasonOf(ops("", { decision: a, treatment: "affirmed", by_decision: b, citation: u, reason: REASON, author: V("bob") }).courttreat()), "NOT_A_COURT_STANDARD");
+  assert.equal(reasonOf(ops(`id=${a}&date=2025-01-01`).stillstanding()), "NOT_A_COURT_STANDARD");
   assert.equal((await ops("citation=5%20Cal.%204th%20100").citationresolve()).state, "not verified");
   /* a viewer in the body never reaches the act: the URL's is read after it */
-  assert.equal(standardsOps(w.s, new URL("https://plane.test/?viewer=nobody"), { type: "refers_to", from: b, to: a, citation: u,
-    reason: REASON, author: V("bob"), viewer: V("bob") }).lawrelate().reason, "NO_SUCH_STANDARD");
+  assert.equal(reasonOf(standardsOps(w.s, new URL("https://plane.test/?viewer=nobody"), { type: "refers_to", from: b, to: a, citation: u,
+    reason: REASON, author: V("bob"), viewer: V("bob") }).lawrelate()), "NO_SUCH_STANDARD");
 });

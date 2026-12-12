@@ -25,37 +25,9 @@ import { resultKey } from "../calc-grammar/index.mjs";
 import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { unexact, exactRowsBlock } from "./facts.mjs";
 import { isList, isRow, objects, textOrNull } from "./kinds.mjs";
-/** @import { JsonMap, Row } from "./kinds.mjs" */
+/** @import { CalculationInputs, CalculationRow, CalculationWritten, Row } from "./index.mjs" */
 
-/**
- * R18: a calculation's inputs, each name's SHA-256.
- * @typedef {{[name: string]: string}} CalculationInputs
- * @bound each value: 64 lowercase hex digits
- */
-/**
- * R18: a `calculations:` row read back (`calculationsOf`); a value the writer could not have written reads null.
- * @typedef {Object} CalculationRow
- * @property {string | null} calc
- * @property {JsonMap | null} recipe
- * @property {CalculationInputs | null} inputs
- * @property {string | null} method_version
- * @property {JsonMap | null} results
- * @property {string | null} result_key 64 lowercase hex digits
- * @property {string | null} recompute one of `RECOMPUTE_STATUSES`
- * @property {string | null} disclosed
- */
 /* A row as the writer spells it, from what it is handed: its recipe and results as handed. */
-/**
- * @typedef {Object} CalculationWritten
- * @property {string | null} calc
- * @property {Row | null} recipe
- * @property {CalculationInputs | null} inputs
- * @property {string | null} method_version
- * @property {Row | null} results
- * @property {string | null} result_key
- * @property {string | null} recompute
- * @property {string | null} disclosed
- */
 
 /** R18: the fields of a `calculations:` row, in the order they are written. */
 export const CALCULATION_FIELDS = Object.freeze(["calc", "recipe", "inputs", "method_version", "results", "result_key",

@@ -27,8 +27,521 @@ import { WHAT_CHANGED_HEAD } from "./edition.mjs";
 import { wordsOfFormat } from "./words.mjs";
 import { SENTENCES } from "./sentences.mjs";
 import { isList, isObject, objectsOrLists } from "./kinds.mjs";
-/** @import { FrontList } from "../record-grammar/frontmatter.mjs" */
-/** @import { Row } from "./kinds.mjs" */
+/** @import { FrontList, FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { GradingFact } from "../strength/index.mjs" */
+
+/* ── The module's kinds. Each is stated here, in its interface file, so every user names it where the module offers it
+   (ARCH, "Further providers state their own code"); the files that compute them import them from here. ── */
+
+/* From ./kinds.mjs — the JSON values and rows every block reads. */
+/**
+ * A value read back from its canonical JSON (`unexact`, `./facts.mjs`), as `JSON.parse` builds it.
+ * @typedef {null | boolean | number | string | JsonList | JsonMap} JsonValue
+ */
+/** A JSON list. @typedef {JsonValue[]} JsonList */
+/** A JSON object. @typedef {{[key: string]: JsonValue}} JsonMap */
+/** A row of a block, or any object handed in, read member by member, each member unknown until it is checked.
+ *  @typedef {{[key: string]: unknown}} Row */
+/** A list handed in, its members not yet read. @typedef {readonly unknown[]} List */
+
+/* From ./words.mjs — R33: the words a case document is spelled in. */
+/**
+ * R33: one set of the reader's words. A function's arguments are printed as they are handed.
+ * @typedef {Object} CaseWords
+ * @property {Readonly<{scrutiny: string, inference: string, pattern: string}>} lensKinds R9: each statement kind in plain words
+ * @property {readonly string[]} lensClosing R9: the two closing sentences
+ * @property {string} notRecorded R27, R28: how a source entry recorded without its value is stated
+ * @property {Readonly<{group: string, project: string, cover: string, name: string}>} attributionSaid R2: the attribution section's words
+ * @property {string} attributionMember
+ * @property {string} noticeGroup R14: the complete edition's words, from here on
+ * @property {string} titleGroup
+ * @property {(program: unknown) => string} verify
+ * @property {string} original
+ * @property {string} notRecomputed
+ * @property {(program: unknown, spec: unknown) => string} checkerStep
+ * @property {string} anotherFinding
+ * @property {string} accountIntro
+ * @property {(approvers: unknown, setBy: unknown) => string} approvalRule
+ * @property {(credit: unknown, at: unknown) => string} attestedMember
+ * @property {(by: unknown) => string} vouched
+ * @property {<T>(level: T) => T | "team"} levelWord the level as printed: itself, but the team's `group` level, which is "team"
+ */
+
+/* From ./sentences.mjs — the sentences the module spells. */
+/**
+ * R14, R9: the sentences, by name. A function's arguments are printed as they are handed.
+ * @typedef {Object} Sentences
+ * @property {string} noMaterials
+ * @property {string} notSearched
+ * @property {string} noMethod
+ * @property {(finding: unknown) => string} noGradingFacts
+ * @property {(finding: unknown) => string} alreadyShown
+ * @property {string} chainStops
+ * @property {string} noAcceptance
+ * @property {string} includedWhole
+ * @property {string} reliesOn
+ * @property {string} onlySupporting
+ * @property {(sha: unknown) => string} textFingerprint
+ * @property {string} recreating
+ * @property {string} noCalculation
+ * @property {string} noOutcome
+ * @property {string} noAccount
+ * @property {string} noReviewComment
+ * @property {string} leftOutUnstated
+ * @property {(n: unknown) => string} leftOut "1 reviewer's comment was", any other count "s were"
+ * @property {string} noApprovalRule
+ * @property {string} noApproval
+ * @property {string} laneEmpty
+ * @property {string} standingUnread
+ * @property {string} noBar
+ * @property {string} caseOwner
+ * @property {(observation: unknown, why: unknown) => string} noLevel
+ * @property {(text: unknown) => string} publisherDisclosure
+ * @property {string} noLevelTail
+ * @property {string} whoElse
+ */
+
+/* From ./blocks.mjs — R1, R27, R28: the captures and sources blocks. */
+/**
+ * R27: one signed account of a capture, read back: its bytes decoded exactly, null where undecodable.
+ * @typedef {{by: FrontValue, at: FrontValue, text: string | null, signature: string | null}} CaptureAccount
+ */
+/**
+ * R27: an acknowledged capture's acknowledgement, read back.
+ * @typedef {{reason: FrontValue, acknowledged_by: FrontValue, at: FrontValue, sentence: FrontValue}} CaptureAcknowledgement
+ */
+/**
+ * R27: one `captures:` row read back, every value as written (`"null"` and an absent field read null; the three flags
+ * true, false or null).
+ * @typedef {Object} CaptureRow
+ * @property {FrontValue} capture
+ * @property {FrontValue} member
+ * @property {FrontValue} grade
+ * @property {FrontValue} grade_basis
+ * @property {boolean | null} co_attested
+ * @property {FrontValue} timestamp_at
+ * @property {FrontValue} co_archive
+ * @property {boolean | null} late
+ * @property {boolean | null} self_attested_only
+ * @property {CaptureAccount[]} accounts
+ * @property {CaptureAcknowledgement} [acknowledgement] only on an acknowledged capture
+ */
+/**
+ * R27: one `sources:` row read back.
+ * @typedef {{capture: FrontValue, stated: FrontValue, basis: FrontValue}} SourceRow
+ */
+/**
+ * R27: the two blocks one case document states, and why one is null when one is.
+ * @typedef {{captures: CaptureRow[] | null, sources: SourceRow[] | null, detail: string | null}} CaseDocumentBlocks
+ */
+/**
+ * R28: a `sources:` row that no longer holds, as it was read.
+ * @typedef {{capture: string | null, stated: string | null, basis: unknown}} FailedSourceRow
+ */
+/**
+ * R28: what `publishable(capture)` answers: every entry `publishableAt` answers now over the sources behind the capture,
+ * and the receipt's time; null when no source stands behind it.
+ * @typedef {(capture: string) => unknown} Publishable
+ */
+/** R28: an answer of `publishable` that can hold a row: an object whose `entries` is a list.
+ *  @typedef {{entries: List, [field: string]: unknown}} PublishableAnswer */
+
+/* From ./tensions.mjs — R1: the tension section. */
+/**
+ * R10: the words of each state a disclosed contradiction is read as.
+ * @typedef {{open: string, explained_not_shown: string, taken_up: string, irreconcilable: string}} TensionStateWords
+ */
+/**
+ * R10: one side of a disclosed contradiction, every value as written.
+ * @typedef {{kind: FrontValue, text: FrontValue, source: FrontValue, date: FrontValue, doctype: FrontValue,
+ *   capture: FrontValue}} TensionSide
+ */
+/** R10: the owner's words on a contradiction, and whose they are. @typedef {{text: string, by: string}} OwnerWords */
+/**
+ * R10: what every disclosed contradiction states.
+ * @typedef {Object} TensionCommon
+ * @property {FrontValue} candidate
+ * @property {FrontValue} finding
+ * @property {string | null} state
+ * @property {number} depth always 1
+ * @property {string} depth_stated
+ * @property {OwnerWords | null} owner_words
+ * @property {FrontValue} acknowledged_by
+ * @property {FrontValue} acknowledged_at
+ */
+/**
+ * R10 (DEC-85): a contradiction with a side the publisher could not see: its seen side and the fixed sentence only.
+ * @typedef {TensionCommon & {unseen_other_side: true, highlighted: true, side: TensionSide, sentence: string}} HighlightedTension
+ */
+/**
+ * R10: a contradiction both of whose sides were seen.
+ * @typedef {TensionCommon & {unseen_other_side: false, highlighted: false, kind: FrontValue,
+ *   sides: {a: TensionSide, b: TensionSide}, explanation: FrontValue}} ShownTension
+ */
+/** R10: one disclosed contradiction. @typedef {HighlightedTension | ShownTension} Tension */
+/**
+ * R10: one sentence attributed to a member.
+ * @typedef {{candidate: FrontValue, template: FrontValue, sentence: FrontValue, highlighted: boolean}} TensionSentence
+ */
+/** R10 (K499): a member's document legs the conflict read could not examine. @typedef {{member: string, legs: FrontValue}} TensionUnread */
+/**
+ * R10: the tensions one case document disclosed.
+ * @typedef {Object} CaseTensions
+ * @property {Tension[] | null} tensions
+ * @property {number | null} highlighted
+ * @property {string | null} depth
+ * @property {{[member: string]: TensionSentence[]}} members
+ * @property {TensionUnread[] | null} unread
+ * @property {string | null} detail
+ */
+
+/* From ./edition.mjs — R8, R9: what changed and the lens. */
+/** A front-matter value read back: as the document states it, `"null"` read as null.
+ *  @typedef {string | number | boolean | FrontList | FrontMap | null} EditionValue */
+/** A printed citation read back: any value but null.
+ *  @typedef {string | number | boolean | FrontList | FrontMap} CitationValue */
+/**
+ * R8: what `whatChangedBlockLines` is handed; each member as handed, absent read as its default.
+ * @typedef {Object} WhatChangedGiven
+ * @property {unknown} [statement] absent is `""`
+ * @property {unknown} [began_as] `member` or `machine_draft`
+ * @property {unknown} [draft]
+ * @property {unknown} [adopted_as_drafted]
+ */
+/**
+ * R8: the statement and its block read back.
+ * @typedef {Object} WhatChanged
+ * @property {string | null} statement null when the block's `statement_sha` does not hash it
+ * @property {EditionValue} began_as
+ * @property {EditionValue} draft
+ * @property {boolean | null} adopted_as_drafted
+ */
+/**
+ * R9: a `lens_statements:` row as the writer writes it.
+ * @typedef {Object} LensRow
+ * @property {string | null} bundle
+ * @property {string | null} id
+ * @property {string | null} kind
+ * @property {string | null} subject
+ * @property {string | null} text
+ * @property {string | null} justification
+ * @property {number} withheld
+ * @bound withheld: whole number, zero or more
+ */
+/**
+ * R9: what `lensSectionLines` is handed; each member as handed, absent read as its default.
+ * @typedef {Object} LensSectionGiven
+ * @property {unknown} [acknowledgement] absent is null
+ * @property {unknown} [statements] as `lensBlockLines` takes them; absent is none
+ * @property {unknown} [inForce] true, false for no manifest, null for undetermined; absent is true
+ * @property {unknown} [stated] what is undetermined, with `inForce` null
+ * @property {unknown} [format] absent is the format in force
+ */
+/**
+ * R9: a statement read back, with its printed citations.
+ * @typedef {Object} LensStatement
+ * @property {EditionValue} bundle
+ * @property {EditionValue} id
+ * @property {EditionValue} kind
+ * @property {EditionValue} subject
+ * @property {EditionValue} text
+ * @property {EditionValue} justification
+ * @property {number | null} withheld null when it is not a count
+ * @property {CitationValue[]} citations
+ * @bound withheld: whole number, zero or more
+ */
+/**
+ * R9: the lens blocks read back.
+ * @typedef {Object} Lens
+ * @property {LensStatement[]} statements
+ */
+/**
+ * R8, R9: both read back from a document's text.
+ * @typedef {Object} EditionStatements
+ * @property {WhatChanged | null} what_changed
+ * @property {Lens | null} lens
+ */
+
+/* From ./materials.mjs — R11, R12, R16, R31: the method, the materials and another group's work. */
+/** A front-matter value read back: as the document states it, `"null"` read as null.
+ *  @typedef {string | number | boolean | FrontList | FrontMap | null} MaterialValue */
+/**
+ * R11: the versions a document states it was graded and checked under.
+ * @typedef {Object} Method
+ * @property {string | null} grading
+ * @property {string | null} checks
+ */
+/**
+ * R12 (T37, T40, T47): a `document` row's copy, read back.
+ * @typedef {Object} ObscuredRead
+ * @property {string | null} copy
+ * @property {string | null} label
+ * @property {boolean} marked
+ * @property {string | null} kind one of `MATERIAL_OBSCURED_KINDS`
+ */
+/**
+ * R12: a `materials:` row read back, each value as written.
+ * @typedef {Object} MaterialRead
+ * @property {MaterialValue} ref
+ * @property {MaterialValue} kind
+ * @property {MaterialValue} sha
+ * @property {MaterialValue} text_sha
+ * @property {MaterialValue} origin
+ * @property {MaterialValue} archived_copy
+ * @property {boolean} included true only when the bytes say true
+ * @property {MaterialValue} rests_under
+ * @property {string | null} title
+ * @property {ObscuredRead | null} obscured
+ */
+/**
+ * R12: a `material_attestations:` row read back, each value as written.
+ * @typedef {Object} AttestationRead
+ * @property {MaterialValue} ref
+ * @property {MaterialValue} by_kind
+ * @property {MaterialValue} by
+ * @property {MaterialValue} level
+ * @property {MaterialValue} at
+ * @property {MaterialValue} signature
+ * @property {MaterialValue} recorded_in
+ * @property {string | null} sha
+ */
+/**
+ * R12: the two blocks read back; a block the document does not carry is null.
+ * @typedef {Object} Materials
+ * @property {MaterialRead[] | null} materials
+ * @property {AttestationRead[] | null} attestations
+ */
+/**
+ * R16: one axis of a pair read back.
+ * @typedef {Object} AxisState
+ * @property {string} state `graded`, `unrated` or `undetermined`
+ * @property {string | null} grade a grade letter, when graded
+ */
+/** R16: a pair read back, by axis: `capture` and `connection` always, `testimony` when written.
+ *  @typedef {{[axis: string]: AxisState}} Pair */
+/**
+ * R16: an `accepted_work:` row read back, each value as written.
+ * @typedef {Object} AcceptedWorkRow
+ * @property {MaterialValue} member
+ * @property {MaterialValue} leg_of
+ * @property {MaterialValue} ref
+ * @property {MaterialValue} group
+ * @property {MaterialValue} case
+ * @property {number | null} edition null when it is not a count
+ * @property {MaterialValue} finding
+ * @property {MaterialValue} manifest_sha
+ * @property {Pair | null} pair
+ * @property {MaterialValue} result
+ * @property {MaterialValue} gaps
+ * @property {MaterialValue} accepted_by
+ * @property {MaterialValue} accepted_at
+ * @property {MaterialValue} reason
+ * @bound edition: whole number, zero or more
+ */
+/**
+ * R16: an `accepted_work_flags:` row read back, each value as written.
+ * @typedef {Object} AcceptedWorkFlag
+ * @property {MaterialValue} ref
+ * @property {number | null} edition null when it is not a count
+ * @property {MaterialValue} flag
+ * @property {MaterialValue} issue
+ * @property {MaterialValue} flagged_at
+ * @property {MaterialValue} words
+ * @property {MaterialValue} acknowledged_by
+ * @property {MaterialValue} acknowledged_at
+ * @bound edition: whole number, zero or more
+ */
+/**
+ * R16: both blocks read back.
+ * @typedef {Object} AcceptedWork
+ * @property {AcceptedWorkRow[]} rows
+ * @property {AcceptedWorkFlag[]} flags
+ */
+
+/* From ./casefile.mjs — R13: the case file and its manifest. */
+/**
+ * R13: what a path spells (`caseFileEntryOf`): its kind, and the finding, ref, capture, attestation name, calculation,
+ * input, archive or member it names.
+ * @typedef {Object} CaseFileEntry
+ * @property {string} kind
+ * @property {string} [finding]
+ * @property {string} [ref]
+ * @property {string} [capture]
+ * @property {string} [name]
+ * @property {string} [calc]
+ * @property {string} [input]
+ * @property {true} [prov]
+ * @property {string} [archive]
+ * @property {string} [member]
+ */
+/** R13 (K1318): a part's fingerprint and size. @typedef {{sha256: string, bytes: number}} CasePartDigest */
+/** R13 (G50): the key of a material row's files, `[ref, sha256]` under its capture, or the plain ref.
+ *  @typedef {string | [string, string | null]} MaterialFileKey */
+/** R13: one way a manifest departs from its format. @typedef {{at: string, rule: string, detail: string}} ManifestDeparture */
+/** R13 (G50): the paths `caseFileFormatFor` reads, each as `caseFileEntryOf` reads it.
+ *  @typedef {Iterable<unknown, unknown, unknown>} CaseFilePaths */
+/** R13 (G50): the refs on several rows, as `refsOnSeveralRows` answers them, read only by `has`.
+ *  @typedef {ReadonlySet<unknown>} SeveralRefs */
+
+/* From ./facts.mjs — R17: the grading facts and passages. */
+/** R17: a field of a `grading_facts:` row: `finding`, `ord`, then each member of strength's `GradingFact` (its R35) the row carries. @typedef {"finding" | "ord" | keyof GradingFact} GradingFactField */
+/**
+ * R17: a block read back, by finding: each finding's rows, every field a value as written (`unexact`).
+ * @typedef {{[finding: string]: JsonMap[]}} RowsByFinding
+ */
+
+/* From ./standing.mjs — R15: a member's standing. */
+/** R15: an axis a bar declares. @typedef {"capture" | "connection"} BarAxis */
+/** R15: a role a member holds in a case. @typedef {"load_bearing" | "supporting"} StandingRole */
+/** R15: how a line names each role. @typedef {{load_bearing: string, supporting: string}} StandingRoleWords */
+/** R15: a bar, each axis the declared letter or null. @typedef {{capture: string | null, connection: string | null}} StandingBar */
+/**
+ * R15: one member's standing against the bar.
+ * @typedef {Object} Standing
+ * @property {StandingRole | null} role
+ * @property {StandingBar} bar
+ * @property {boolean | "not_asked" | "no_bar" | null} meets
+ * @property {BarAxis[]} short
+ * @property {string} line
+ */
+
+/* From ./calculations.mjs — R18: the calculations. */
+/**
+ * R18: a calculation's inputs, each name's SHA-256.
+ * @typedef {{[name: string]: string}} CalculationInputs
+ * @bound each value: 64 lowercase hex digits
+ */
+/**
+ * R18: a `calculations:` row read back (`calculationsOf`); a value the writer could not have written reads null.
+ * @typedef {Object} CalculationRow
+ * @property {string | null} calc
+ * @property {JsonMap | null} recipe
+ * @property {CalculationInputs | null} inputs
+ * @property {string | null} method_version
+ * @property {JsonMap | null} results
+ * @property {string | null} result_key 64 lowercase hex digits
+ * @property {string | null} recompute one of `RECOMPUTE_STATUSES`
+ * @property {string | null} disclosed
+ */
+/**
+ * @typedef {Object} CalculationWritten
+ * @property {string | null} calc
+ * @property {Row | null} recipe
+ * @property {CalculationInputs | null} inputs
+ * @property {string | null} method_version
+ * @property {Row | null} results
+ * @property {string | null} result_key
+ * @property {string | null} recompute
+ * @property {string | null} disclosed
+ */
+
+/* From ./timeline.mjs — R20: the timeline. */
+/**
+ * R20: one timeline item read back, every value as written (`unexact`).
+ * @typedef {{lane: JsonValue, ord: JsonValue, when: JsonValue, label: JsonValue, ref: JsonValue,
+ *   source: JsonValue}} TimelineItem
+ */
+/** R20: the block read back, the lanes apart. @typedef {{they_did: TimelineItem[], we_did: TimelineItem[]}} Timeline */
+
+/* From ./people.mjs — R21: the people and member ties. */
+/**
+ * R21: one `people:` row read back, each field a string or null.
+ * @typedef {{person: string | null, places: string | null, basis: string | null, citation: string | null,
+ *   words: string | null}} PersonRow
+ */
+/**
+ * R21: one `member_ties:` row read back, each field a string or null.
+ * @typedef {{row: string | null, signer: string | null, at: string | null, entity: string | null, kind: string | null,
+ *   level: string | null, shown: string | null}} MemberTieRow
+ */
+
+/* From ./basisversion.mjs — R34: a member's basis version. */
+/**
+ * R34: what the document states for one member: whether it is recorded, and the version's name and identity (both null
+ * when the project stated none, or when undetermined).
+ * @typedef {{recorded: boolean, name: string | null, identity: string | null}} MemberBasisVersion
+ */
+
+/* From ./account.mjs — R23-R26: the account, bias applications, review comments and approvals. */
+/**
+ * R23: what a sentence cites, as read and written: `kind` one of `ACCOUNT_CITE_KINDS`, `ord` a leg's only.
+ * @typedef {Object} Cite
+ * @property {string | null} kind
+ * @property {string | null} ref
+ * @property {number | null} ord
+ * @bound ord: whole number, zero or more
+ */
+/**
+ * R23: an `account:` row as written and read back; a value outside its words is null.
+ * @typedef {Object} AccountRow
+ * @property {number | null} ord
+ * @property {string | null} text
+ * @property {Cite[]} cites
+ * @property {string | null} kind one of `ACCOUNT_KINDS`
+ * @property {string | null} bias_statement
+ * @property {string | null} began_as one of `ACCOUNT_ORIGINS`
+ * @property {string | null} draft null for a sentence that began with the member
+ * @bound ord: whole number, zero or more
+ */
+/**
+ * R24: a `bias_applications:` row as written and read back.
+ * @typedef {Object} BiasApplicationRow
+ * @property {string | null} finding
+ * @property {number | null} ord a leg's only
+ * @property {string | null} target one of `BIAS_APPLICATION_TARGETS`
+ * @property {string | null} statement
+ * @property {string | null} effect one of `BIAS_APPLICATION_EFFECTS`
+ * @property {string | null} from a grade letter, for `grade_lowered` only
+ * @property {string | null} to a grade letter, for `grade_lowered` only
+ * @bound ord: whole number, zero or more
+ */
+/**
+ * R25: a `review_comments:` row as written and read back.
+ * @typedef {Object} ReviewCommentRow
+ * @property {string | null} reviewer
+ * @property {string | null} text
+ * @property {string | null} at
+ */
+/**
+ * R25: the comments and the count left out, read back.
+ * @typedef {Object} ReviewComments
+ * @property {ReviewCommentRow[]} comments
+ * @property {number | null} left_out null when it is not a count
+ * @bound left_out: whole number, zero or more
+ */
+/**
+ * R26: the approval rule in force at signing.
+ * @typedef {Object} ApprovalRule
+ * @property {string[]} approvers each a non-empty sentence
+ * @property {string | null} set_by
+ * @property {string | null} set_at
+ */
+/**
+ * R26: an `approvals:` row as written and read back.
+ * @typedef {Object} ApprovalRow
+ * @property {string | null} by
+ * @property {string | null} at
+ */
+/**
+ * R26: the rule and the approvals, read back.
+ * @typedef {Object} Approvals
+ * @property {ApprovalRule | null} rule null when none was in force
+ * @property {ApprovalRow[]} approvals
+ */
+
+/* From ./outcomes.mjs — R29: the outcomes. */
+/**
+ * R29: an `outcomes:` row as written and read back; a value outside its words is null.
+ * @typedef {Object} OutcomeRow
+ * @property {string | null} outcome
+ * @property {string | null} kind one of `OUTCOME_KINDS`
+ * @property {string | null} text
+ * @property {Cite[]} cites
+ * @property {string | null} on
+ * @property {string | null} carried_by
+ * @property {string | null} carried_at
+ */
+
 
 export { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5, CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3,
          CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY, CASE_DOCUMENT_FORMATS_ACCEPTED,

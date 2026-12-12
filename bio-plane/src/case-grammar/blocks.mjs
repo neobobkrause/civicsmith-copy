@@ -25,49 +25,8 @@ import { caseDocumentRequiresTensionSection } from "./formats.mjs";
 import { WORDS, wordsOfFormat } from "./words.mjs";
 import { isList, isObject, objectsOrLists } from "./kinds.mjs";
 /** @import { FrontMap, FrontList, FrontValue } from "../record-grammar/frontmatter.mjs" */
-/** @import { List, Row } from "./kinds.mjs" */
+/** @import { CaptureAccount, CaptureRow, CaseDocumentBlocks, FailedSourceRow, Publishable, PublishableAnswer, Row } from "./index.mjs" */
 
-/**
- * R27: one signed account of a capture, read back: its bytes decoded exactly, null where undecodable.
- * @typedef {{by: FrontValue, at: FrontValue, text: string | null, signature: string | null}} CaptureAccount
- */
-/**
- * R27: an acknowledged capture's acknowledgement, read back.
- * @typedef {{reason: FrontValue, acknowledged_by: FrontValue, at: FrontValue, sentence: FrontValue}} CaptureAcknowledgement
- */
-/**
- * R27: one `captures:` row read back, every value as written (`"null"` and an absent field read null; the three flags
- * true, false or null).
- * @typedef {Object} CaptureRow
- * @property {FrontValue} capture
- * @property {FrontValue} member
- * @property {FrontValue} grade
- * @property {FrontValue} grade_basis
- * @property {boolean | null} co_attested
- * @property {FrontValue} timestamp_at
- * @property {FrontValue} co_archive
- * @property {boolean | null} late
- * @property {boolean | null} self_attested_only
- * @property {CaptureAccount[]} accounts
- * @property {CaptureAcknowledgement} [acknowledgement] only on an acknowledged capture
- */
-/**
- * R27: one `sources:` row read back.
- * @typedef {{capture: FrontValue, stated: FrontValue, basis: FrontValue}} SourceRow
- */
-/**
- * R27: the two blocks one case document states, and why one is null when one is.
- * @typedef {{captures: CaptureRow[] | null, sources: SourceRow[] | null, detail: string | null}} CaseDocumentBlocks
- */
-/**
- * R28: a `sources:` row that no longer holds, as it was read.
- * @typedef {{capture: string | null, stated: string | null, basis: unknown}} FailedSourceRow
- */
-/**
- * R28: what `publishable(capture)` answers: every entry `publishableAt` answers now over the sources behind the capture,
- * and the receipt's time; null when no source stands behind it.
- * @typedef {(capture: string) => unknown} Publishable
- */
 
 /** R1: the fields of a `captures:` row, in the order they are written. */
 export const CAPTURE_FIELDS = Object.freeze(["capture", "member", "grade", "grade_basis", "co_attested", "timestamp_at",
@@ -249,8 +208,6 @@ export function caseDocumentBlocks(text) {
    has none of the members read here, so it reads them all absent). */
 /** @param {unknown} v @returns {v is Row} */
 const hasFields = (v) => (v !== null && typeof v === "object") || typeof v === "function";
-/** R28: an answer of `publishable` that can hold a row: an object whose `entries` is a list.
- *  @typedef {{entries: List, [field: string]: unknown}} PublishableAnswer */
 /** @param {unknown} f @returns {f is Publishable} */
 const isPublishable = (f) => typeof f === "function";
 /** @param {unknown} p @returns {p is PublishableAnswer} */

@@ -9,12 +9,24 @@ import { provenanceOf, TESTIMONY_PATH } from "../../../src/provenance/index.mjs"
 import { contentOf } from "../../../src/content/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { observationLogOf, AUTHORED_EXTRACTION_DETAIL as DETAIL } from "../../../src/observation-log/index.mjs";
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
 
+/** A promotion's step context as promotion hands it to a registered step (its R39): a creation's, its package as given.
+ *  @param {string} bundleId @param {{readonly [member: string]: unknown}} pkg @returns {StepContext} */
+const stepContext = (bundleId, pkg) => ({
+  bundleId, pkg, base: null, meta: {}, snapKey: "k", author: null, writer: null, operation: null, replay: false, register: [],
+  state: {}, files: [], head: null, creation: true, promotedType: undefined, promotedTitle: undefined, promotedState: undefined,
+  promotedPriorState: null, promotedClosedReason: null, promotedCreated: undefined, promotedLastUpdated: undefined, documentType: null,
+  envelopeType: null, docFm: null, bundleMd: { path: "bundle.md" },
+});
 /** A promotion's step context carrying the testimony path (provenance R28's fields).
  *  @param {string} bundleId @param {string} captureSha @param {string} [author] */
-const testimony = (bundleId, captureSha, author = "alice") => ({ bundleId, pkg: { [TESTIMONY_PATH]: {
-  captureSha, author, observedAt: "2026-09-27T02:00:00Z", recordedAt: "2026-09-27T03:00:00Z", words: "the words" } } });
+const testimony = (bundleId, captureSha, author = "alice") => stepContext(bundleId, { [TESTIMONY_PATH]: {
+  captureSha, author, observedAt: "2026-09-27T02:00:00Z", recordedAt: "2026-09-27T03:00:00Z", words: "the words" } });
 
+/** extraction's notice provider, handed to content as given: its kind left unstated until content's listener takes the
+ *  notice extraction states (ARCH: a conversion leaves unstated what a provider cannot yet take; placed on content). @param v */
+const unstated = (v) => v;
 /** A host built in the order given, so a test can register observation-log before content.
  *  @param {("content" | "obs")[]} order @param {{ content?: boolean }} [opts] */
 function host(order, { content = true } = {}) {
@@ -28,7 +40,7 @@ function host(order, { content = true } = {}) {
   const ex = extractionNotice();
   const now = () => Date.parse("2026-09-27T03:00:00Z");
   const make = {
-    content: () => content && contentOf(h, { record, membership, provenance: prov, extraction: ex, now: () => "2026-09-27T03:00:00Z" }).migrate(),
+    content: () => content && contentOf(h, { record, membership, provenance: prov, extraction: unstated(ex), now: () => "2026-09-27T03:00:00Z" }).migrate(),
     obs: () => observationLogOf(h, { record, membership, provenance: prov, extraction: ex, now }).migrate(),
   };
   for (const m of order) make[m]();
@@ -60,7 +72,7 @@ test("R30 the testimony look: registered once at start in provenance's testimony
   }
   // a promotion without the testimony path runs nothing and writes nothing
   const h = host(["content", "obs"]);
-  assert.equal(h.prov.testimonySlot().project({ bundleId: "INFO-2026-0001", pkg: {} }), null);
+  assert.equal(h.prov.testimonySlot().project(stepContext("INFO-2026-0001", {})), null);
   assert.equal(h.count("observation_log"), 0);
   // registered once: a second registration under this module's name is refused by provenance
   assert.equal(h.prov.onTestimony("observation-log", { project: () => null }).ok, false);
@@ -120,7 +132,9 @@ test("R31 capture's observation rows: registered once at start on capture's obse
   ]);
   // the confirmed verdict with no reused capture is a PRESENT naming nothing: observe refuses it, and capture reports it
   assert.equal(r.observation_refusals.length, 1);
-  assert.deepEqual([r.observation_refusals[0].code, r.observation_refusals[0].check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
+  const [refused] = r.observation_refusals;
+  assert.ok(refused && typeof refused === "object" && "code" in refused && "check" in refused, "a refusal, with its code and check");
+  assert.deepEqual([refused.code, refused.check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
 });
 
 test("R31 the factory registers on capture's observation event when it is handed capture at start", () => {

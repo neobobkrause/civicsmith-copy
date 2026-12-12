@@ -8,11 +8,15 @@
      citers of one target, and a severance that keeps the row. Its source-text arms are dropped. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, projMd, V, MACHINE, answered, inlineText } from "./fixture.mjs";
+import { world, projMd, V, MACHINE, answered, derived, graded, inlineText } from "./fixture.mjs";
+/** @import { PortionAxis } from "../../../src/connections/index.mjs" */
 import { localize, word } from "../../../src/setup-words/index.mjs";
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", C = "INFO-2026-0003-c", D = "INFO-2026-0004-d";
 const E1 = "ENT-2026-0001", E2 = "ENT-2026-0002";
+/* A portion axis's undetermined arm, where the test reads which kind; the determined arm carries none of its keys. */
+/** @param {PortionAxis | undefined} x */
+const undeterminedOf = (x) => (x && "undetermined_because" in x ? x : undefined);
 
 /* A project's bundle.md carrying `refs` as written: `status` undefined writes no `status:` key at all; any other value
    is written verbatim after `status: ` (so a quoted value keeps its quotes). */
@@ -69,10 +73,10 @@ test("R7, R10, R13, R52 (converts content-reads): a document-extent row is reach
   assert.equal(g.why, localize("connections.index.connection_established_reference", "{reaching} connection(s) were established by a reference read inside {ref}; the grade is the strongest of them ({grade}), which states how that connection was established and nothing about how credible either document is", { reaching: "3", ref: g.why.match(/read inside (.+?); the grade/)[1], grade: "B" }));
   assert.equal(g.truncated, false);
   /* Bounded like every read: the first `limit` by grade, truncated measured by one more. */
-  const two = w.k.portionGrade({ contentId: doc, limit: 2, viewer: MACHINE });
+  const two = graded(w.k.portionGrade({ contentId: doc, limit: 2, viewer: MACHINE }));
   assert.deepEqual(two.reaching.map((r) => r.grade), ["B", "C"]); assert.equal(two.truncated, true);
   /* The contrast that makes "every" mean something: a page of the same capture is not reached by them all. */
-  const p7 = w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 7 }), viewer: MACHINE });
+  const p7 = graded(w.k.portionGrade({ contentId: w.mint(A, a, { kind: "pdf-page", page: 7 }), viewer: MACHINE }));
   assert.equal(p7.connection_grade, null); assert.equal(p7.reaching.length, 0);
   /* R13, R52: the set read and the registry's axis answer the same for the document row, narrowed per subject. */
   assert.equal(w.k.portionGrades([doc], V("x"))[doc].grade, "B");
@@ -89,7 +93,7 @@ test("R10, R11, R13, R52 (converts content-reads): a document that is an end of 
   const [a] = w.doc(A, ["the paged document"]);
   /* One document, one subject, resolved at A and read on page 2: a resolution, not a connection. */
   w.resolve(a, A, "ordinance:24680", E1, "A"); w.read(a, A, "ordinance:24680", [1]);
-  assert.equal(w.k.derive({ entityId: E1 }).count, 0);
+  assert.equal(derived(w.k.derive({ entityId: E1 })).count, 0);
   const rows = { doc: w.mint(A, a, { kind: "document" }), p2: w.mint(A, a, { kind: "pdf-page", page: 1 }),
                  p1: w.mint(A, a, { kind: "pdf-page", page: 0 }) };
   const ids = Object.values(rows);
@@ -98,7 +102,7 @@ test("R10, R11, R13, R52 (converts content-reads): a document that is an end of 
   const sets = w.k.portionGrades(ids, V("x"), { entityId: E1 });
   assert.deepEqual(Object.keys(axes).sort(), [...ids].sort());
   for (const id of ids) {
-    const one = w.k.portionGrade({ contentId: id, viewer: V("x") });
+    const one = graded(w.k.portionGrade({ contentId: id, viewer: V("x") }));
     const why = word("connections.document_end_connection", { ref: String(one.ref) });
     /* The whole axis, key for key: no grade, no document grade, the level that is empty named. */
     assert.deepEqual(axes[id], { determined: false, grain: "portion", grade: null, undetermined_because: "NO_CONNECTION",
@@ -124,13 +128,13 @@ test("R10, R11, R13, R52 (converts content-reads): a document that is an end of 
   assert.deepEqual({ ...after[rows.p2], why: 0 },
     { determined: true, grain: "portion", mode: "value", grade: "A", established: true, why: 0 });
   assert.equal(after[rows.doc].grade, "A");
-  assert.equal(after[rows.p1].undetermined_because, "CONNECTION_OUTSIDE_PORTION");
-  assert.equal(after[rows.p1].empty_level, localize("connections.index.empty_level_outside", "connection — every connection of this document was established outside this portion"));
-  assert.equal(after[bRow].undetermined_because, "CONNECTION_PORTION_UNDETERMINED");
-  assert.equal(after[bRow].empty_level, localize("connections.index.empty_level_where_read", "where in the document the determining reference was read, or which mention is on point"));
+  assert.equal(undeterminedOf(after[rows.p1])?.undetermined_because, "CONNECTION_OUTSIDE_PORTION");
+  assert.equal(undeterminedOf(after[rows.p1])?.empty_level, localize("connections.index.empty_level_outside", "connection — every connection of this document was established outside this portion"));
+  assert.equal(undeterminedOf(after[bRow])?.undetermined_because, "CONNECTION_PORTION_UNDETERMINED");
+  assert.equal(undeterminedOf(after[bRow])?.empty_level, localize("connections.index.empty_level_where_read", "where in the document the determining reference was read, or which mention is on point"));
   for (const id of [rows.p1, bRow]) {
     assert.equal(after[id].grade, null); assert.equal(after[id].determined, false);
-    assert.equal(after[id].why, w.k.portionGrade({ contentId: id, viewer: V("x") }).why);
+    assert.equal(after[id].why, graded(w.k.portionGrade({ contentId: id, viewer: V("x") })).why);
   }
 });
 

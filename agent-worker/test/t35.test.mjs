@@ -86,7 +86,11 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {unknown} [plane_status]
  */
 /** One drive's record. @typedef {{status: number, out: Answered | null, events: Answered[], text: string, plane: PlaneCall[], S: PlaneState, model: ModelCall[]}} Driven */
-/** A request the member sent the stub model, as this stub reads it. @typedef {{headers?: {[name: string]: string} | Headers, body?: unknown}} ModelInit */
+/** A request the member sent the stub model, as this stub reads it. @typedef {{headers?: SentHeaders, body?: unknown}} ModelInit */
+/** The headers `fetch` takes, as the host states them. @typedef {Headers | {[name: string]: string} | ReadonlyArray<readonly [string, string]>} SentHeaders */
+/** A header list of pairs, which `fetch` takes and agent-model never sends (it sends a plain object).
+ *  @param {SentHeaders | undefined} h @returns {h is ReadonlyArray<readonly [string, string]>} */
+const isPairs = (h) => Array.isArray(h);
 /** The stub model's fetch, as the stand-in for the global one. @typedef {(url: string | URL | Request, init?: ModelInit) => Promise<Response>} Fetch */
 
 /** @param {string} text @returns {PlaneBody | null} */
@@ -260,7 +264,7 @@ function modelApi(script = {}) {
     const raw = typeof init?.body === "string" ? init.body : "";
     const body = modelBodyOf(raw || "{}");
     const h = init?.headers;
-    calls.push({ url: String(url), key: (h instanceof Headers ? undefined : h?.["x-api-key"]) ?? null, body, raw });
+    calls.push({ url: String(url), key: (h === undefined || h instanceof Headers || isPairs(h) ? undefined : h["x-api-key"]) ?? null, body, raw });
     if (script.refuse) return Response.json({ type: "error", error: { type: "overloaded_error", message: "busy" } }, { status: 529 });
     if (script.silent) return new Response("<html>", { status: 502 });
     const names = (body.tools || []).map((x) => x.name);

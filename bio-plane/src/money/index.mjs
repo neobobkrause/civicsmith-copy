@@ -39,21 +39,21 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** @import { Registry } from "../connection-grammar/index.mjs" */
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 
-/** A value in one of this module's own SQL rows, as `node:sqlite` hands it over. @typedef {string | number | bigint | null} SqlValue */
-/** A value bound to a statement's `?`. @typedef {SqlValue | undefined} SqlBinding */
-/** One row the store's SQL reads, column name to value. @typedef {Readonly<Record<string, SqlValue>>} SqlRow */
-/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
- *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
-/** The storage a Durable Object hands in: its SQL handle. `storage` reads undefined on it, telling it from a state.
- *  @typedef {{ sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined }} Storage */
-/** A Durable Object state. @typedef {{ storage: Storage }} DoState */
+/* A row the store's SQL reads, and a value in it, are record-core's (`Row`, `SqlValue`): `node:sqlite` hands bytes
+   (`Uint8Array`) in a cell as well as text and numbers; the store's SQL handle is record-core's `SqlHandle`. */
+/** @import { Row, SqlValue, SqlHandle } from "../record-core/index.mjs" */
+/** The storage a Durable Object hands in: its SQL handle, only read here. `storage` reads undefined on it, telling it
+ *  from a state. @typedef {{ readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined }} Storage */
+/** A Durable Object state, whose storage is only read here. @typedef {{ readonly storage: Storage }} DoState */
 /** What a caller reaches this module over: a storage, or the state that holds one (K61). @typedef {Storage | DoState} Ctx */
 
 /** @import { JsonValue } from "../record-core/index.mjs" */
 
+/** A figure's sign, as calc-grammar's figures take it. @typedef {"+" | "-"} Sign */
+/** A figure's precision, one of `PRECISIONS`, as calc-grammar's figures take it. @typedef {"exact" | "rounded" | "approximate" | "range"} Precision */
 /** A row of `money_facts` (R19's read contract), as this module wrote it.
  *  @typedef {{ fact_id: string, amount: string | null, amount_low: string | null, amount_high: string | null,
- *    sign: string, precision: string, as_read: string, currency: string, kind: string, phase: string,
+ *    sign: Sign, precision: Precision, as_read: string, currency: string, kind: string, phase: string,
  *    stage: string | null, adjusts: string | null, basis: string,
  *    period_from: string, period_to: string | null, period_precision: string, period_zone: string,
  *    period_start: string, period_end: string | null, period_key: string | null, period_body: string | null,
@@ -85,7 +85,7 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
  *  @storedrows money_set_proposals */
 
 /** The fields a refusal may carry beyond its code and detail. The free-form fields carry the caller's own values.
- *  @typedef {{ check?: string, translation?: string, list?: readonly string[], field?: unknown, scheme?: unknown,
+ *  @typedef {{ check?: string, translation?: string, list?: readonly string[], field?: string, scheme?: unknown,
  *    fund?: string | null, fund_type?: string | null, entity_id?: string, line_id?: string, id?: string,
  *    lacks?: string[], extent_code?: unknown, module?: string, why?: unknown, fact_id?: string,
  *    dimension?: string, facts?: string[], values?: unknown[], end?: string }} RefusalExtra */
@@ -100,22 +100,17 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** A capture's grade as provenance answers it (unconverted provider). @typedef {{ grade?: unknown, route?: unknown, determined?: unknown }} CaptureGradeRead */
 /** The provenance services this module reads a capture's grade through (unconverted provider).
  *  @typedef {{ captureGrade?: (sha: string) => (CaptureGradeRead | null | undefined) }} ProvenanceServices */
-/** The entities services this module resolves parties and concerns through (unconverted provider).
- *  @typedef {{ has(id: string): boolean,
- *    readEntity(args: { entityId: string }): ({ found?: unknown, entity?: { kind?: unknown } | null } | null | undefined),
- *    entityByIdentifier?: (args: { scheme: unknown, id: unknown }) => unknown }} EntitiesServices */
+/* The entities this module resolves parties and concerns through, and the events it reads, are those modules' own
+   kinds (`Entities`, `Events`): money states no narrower service of its own for either. */
+/** @import { Entities } from "../entities/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
 /** One relation of an event as `readEvent` answers it (events R26; unconverted provider).
  *  @typedef {{ kind?: unknown, direction?: unknown, withdrawn?: unknown, from?: unknown, relation_id?: unknown,
  *    attestation?: unknown, grade?: unknown }} EventRelation */
 /** One event as `readEvent` answers it (unconverted provider).
  *  @typedef {{ event_id?: unknown, kind?: unknown, when?: unknown, why?: unknown, governing?: unknown,
  *    attestations?: ReadonlyArray<{ attestation_id?: unknown }> | null, relations?: unknown }} EventRead */
-/** What `readEvent` answers (unconverted provider). @typedef {{ found?: unknown, event?: EventRead | null } | null | undefined} EventAnswer */
-/** The events services this module reads events through (unconverted provider).
- *  @typedef {{ has?: (id: string) => boolean,
- *    readEvent?: (args: { eventId: unknown, viewer: unknown }) => EventAnswer,
- *    eventsFor(args: { entity: string, kinds: string[], limit: number, viewer: unknown }):
- *      ({ events?: ReadonlyArray<{ event_id?: unknown }>, placed_nowhere?: ReadonlyArray<{ event_id?: unknown }> } | null | undefined) }} EventsServices */
+/** What `readEvent` answers (unconverted provider): an event found, none, or its refusal. @typedef {{ ok?: unknown, found?: unknown, event?: EventRead | null } | null | undefined} EventAnswer */
 /** The lines services this module reads a concerned line through. @typedef {{ readLine?: (args: { lineId: string, viewer: string }) => { ok?: unknown, found?: unknown } }} LinesServices */
 /** A binding `calculations` answers for a key (K1563 (6); a later module, injected).
  *  @typedef {{ adopted?: unknown, table?: unknown, capture_sha?: unknown }} Binding */
@@ -124,8 +119,8 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 
 /** The parts a Money is made from (`moneyOf`'s `opts`, read on the first call only).
  *  @typedef {{ readonly record?: RecordCore | null, readonly membership?: Membership | null,
- *    readonly entities?: Lazy<EntitiesServices> | null, readonly provenance?: Lazy<ProvenanceServices> | null,
- *    readonly events?: Lazy<EventsServices | null> | null, readonly lines?: Lazy<LinesServices | null> | null,
+ *    readonly entities?: Lazy<Entities> | null, readonly provenance?: Lazy<ProvenanceServices> | null,
+ *    readonly events?: Lazy<Events | null> | null, readonly lines?: Lazy<LinesServices | null> | null,
  *    readonly calculations?: CalculationsPort | null, readonly now?: (() => string) | null }} MoneyOpts */
 
 /** A change notice (R23): the fact, what changed, and for a set's change the set.
@@ -139,7 +134,7 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** A period read (Terms; R1): as stated, with its start and end instants; a fiscal one names its key and body.
  *  @typedef {{ ok?: undefined, from: string, to: string | null, precision: string, zone: string, start: string | null,
  *    end: string | null, key?: string, body?: string }} Period */
-/** A fact's fields R1 has checked. @typedef {{ sign: "+" | "-", precision: string, as_read: string, currency: string,
+/** A fact's fields R1 has checked. @typedef {{ sign: Sign, precision: Precision, as_read: string, currency: string,
  *    kind: MoneyKind, phase: string, basis: string }} CheckedInput */
 /** A fact's two parties as the caller wrote them, each checked. @typedef {{ from: Record<string, unknown> | null, to: Record<string, unknown> | null }} Parties */
 /** One id a fact concerns, and what it names. @typedef {{ id: string, kind: "duty" | "hypothesis" | "event" | "entity" | "line" }} Ref */
@@ -181,14 +176,28 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** A money fact as every read answers it (R8).
  *  @typedef {{ partial?: true, ingest?: string, partial_says?: string,
  *    fact_id: string, amount: string | null | { low: string | null, high: string | null }, as_read: string, currency: string,
- *    sign: string, precision: string, kind: string, phase: string, stage?: string, adjusts?: string, basis: string,
+ *    sign: Sign, precision: Precision, kind: string, phase: string, stage?: string, adjusts?: string, basis: string,
  *    period: { from: string, to: string | null, precision: string, zone: string, fiscal?: string, body?: string | null },
- *    from: PartyRead | null, to: PartyRead | null, codes: SqlRow[], balance_class?: string, buys?: JsonValue,
+ *    from: PartyRead | null, to: PartyRead | null, codes: Row[], balance_class?: string, buys?: JsonValue,
  *    concerns: string[], source: SourceRead, citation: string, method: string,
  *    grade: { reading: string | null, reading_basis: string | null, parties: { from: SqlValue | undefined, to: SqlValue | undefined } },
  *    by: string | null, at: string,
  *    withdrawn: { by: SqlValue | undefined, at: SqlValue | undefined, reason: SqlValue | undefined } | null,
  *    question: string | null }} FactView */
+/** A money fact as `readFact` answers it (R8): every field, with the facts adjusting it and the facts citing it.
+ *  @typedef {FactView & { adjustments: string[], cited_by: string[] }} FactRead */
+/** What `readFact` answers (R8): a refusal for no id, none held (or seen), or the fact.
+ *  @typedef {Refusal | { ok: true, found: false, fact_id: string, fact: null } | { ok: true, found: true, fact: FactRead }} ReadFactAnswer */
+/** One transfer between two funds among the facts summed, flagged so a city-wide sum can net it (R10).
+ *  @typedef {{ fact_id: string, from_fund: string, to_fund: string, interfund: true, says: string }} Interfund */
+/** What `summable` answers (R10, R31): the refusal naming the first dimension that differs, or that the facts may be
+ *  summed, with their transfers between funds; a fact of an open ingest marks it partial.
+ *  @typedef {Refusal | NoSuchFact | { ok: true, interfund: Interfund[], says: string, partial?: true, ingests?: string[] }} SummableAnswer */
+/** One dimension two facts differ in (R11), with each side's value. @typedef {{ dimension: string, a: DiffValue, b: DiffValue }} Differs */
+/** What `reconcile` answers (R11, R31): a refusal, or the two facts, whether they are consistent, how their amounts
+ *  stand, and each dimension that differs; a fact of an open ingest marks it partial.
+ *  @typedef {Refusal | NoSuchFact | { ok: true, a: string, b: string, consistent: boolean, amounts: string, differs: Differs[],
+ *    says: string, partial?: true, ingests?: string[] }} ReconcileAnswer */
 /** One fact of a side of committed against paid (R14), with why it is there. @typedef {{ r: FactRow, label: string, set_id?: string }} SideEntry */
 /** One fact recorded from a passage (R24), with its order key until the list is cut.
  *  @typedef {{ module: "money", record: string, kind: "money_fact", field: "source", extent: JsonValue,
@@ -281,6 +290,8 @@ const isMember = (by) => filled(by) && !isMachine(by);
 const isOneOf = (words, v) => /** @type {readonly unknown[]} */ (words).includes(v);
 /** @param {unknown} v @returns {v is MoneyKind} */
 const isMoneyKind = (v) => isOneOf(MONEY_KINDS, v);
+/** @param {unknown} v @returns {v is Precision} */
+const isPrecision = (v) => isOneOf(PRECISIONS, v);
 /** @param {unknown} v @returns {v is FundType} */
 const isFundType = (v) => isOneOf(FUND_TYPES, v);
 /** @param {unknown} v @returns {v is readonly unknown[]} */
@@ -356,8 +367,24 @@ function exactDecimal(s) {
 /** @param {string} v @returns {string} */
 const negate = (v) => (/^0(?:\.0+)?$/.test(v) ? v : `-${v}`);
 
+/* The host handed on to a provider whose stated storage does not yet take the rows this one may answer (entities,
+   lines): left unstated, a place outside the standard until the provider states it. */
+/** @param {any} h @returns {any} */
+const unstatedHost = (h) => h;
+
 /** @type {WeakMap<Storage | DoState, Money>} */
 const instances = new WeakMap();
+/* The state this module hands a provider that takes a state, for a caller that handed a bare storage (K61): one for
+   each storage, so the provider keeps one instance for it. */
+/** @type {WeakMap<Storage, DoState>} */
+const states = new WeakMap();
+/** @param {Ctx} ctx @returns {DoState} */
+function stateOf(ctx) {
+  if (ctx.storage) return ctx;
+  let st = states.get(ctx);
+  if (!st) { st = { storage: ctx }; states.set(ctx, st); }
+  return st;
+}
 /* The storages this isolate made a Money for, so the owner's read registered at load can find the one instance when
    the registry passes no host (K1563 (1)). */
 /** @type {Set<Storage | DoState>} */
@@ -375,11 +402,15 @@ export function moneyOf(ctx, opts = {}) {
     const record = opts.record ?? recordOf(ctx);
     const membership = opts.membership ?? membershipOf(ctx, { record });
     m = new Money(storage, { ...opts, record, membership,
-      entities: opts.entities ?? (() => /** @type {EntitiesServices} entities, unconverted */ (entitiesOf(ctx, { record, membership }))),
-      /* provenance states a state as its host; a bare storage handed here reaches it as it always has (reported to ARCH). */
-      provenance: opts.provenance ?? (() => provenanceOf(/** @type {DoState} as provenance states its host */ (ctx))),
-      events: opts.events ?? (() => /** @type {EventsServices} events, unconverted */ (eventsOf(ctx, { record, membership }))),
-      lines: opts.lines ?? (() => linesOf(ctx, { record })) });
+      /* entities, events and lines state a storage whose rows hold no bytes (events also a state, never a bare
+         storage); this host's rows may (record-core's `Row`), as their code reads them, so the host is handed on
+         unstated until they state it (reported to ARCH). */
+      entities: opts.entities ?? (() => entitiesOf(unstatedHost(ctx), { record, membership })),
+      /* provenance takes a state as its host and reads its `storage`: a bare storage reaches it through the one state
+         this module holds for it. */
+      provenance: opts.provenance ?? (() => provenanceOf(stateOf(ctx))),
+      events: opts.events ?? (() => eventsOf(unstatedHost(ctx), { record, membership })),
+      lines: opts.lines ?? (() => linesOf(unstatedHost(ctx), { record })) });
     instances.set(storage, m);
   }
   return m;
@@ -389,9 +420,9 @@ export class Money {
   /** @type {SqlHandle} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {Membership | null} */ #membership;
-  /** @type {Lazy<EntitiesServices> | null} */ #entities;
+  /** @type {Lazy<Entities> | null} */ #entities;
   /** @type {Lazy<ProvenanceServices> | null} */ #provenance;
-  /** @type {Lazy<EventsServices | null> | null} */ #events;
+  /** @type {Lazy<Events | null> | null} */ #events;
   /** @type {Lazy<LinesServices | null> | null} */ #lines;
   /** @type {CalculationsPort | null} */ #calculations;
   /** @type {() => string} */ #now;
@@ -415,9 +446,9 @@ export class Money {
     this.#now = typeof now === "function" ? now : () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   }
 
-  /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
   /** `money_facts` rows, read back from this module's own table. @param {string} q @param {...unknown} a @returns {FactRow[]} */
   #factRows(q, ...a) { return /** @type {FactRow[]} money_facts as #write wrote it */ (storedRows("money_facts", this.#sql, q, ...a)); }
@@ -439,11 +470,11 @@ export class Money {
   #latestAct() { return /** @type {LatestId} */ (storedRows("money_set_acts", this.#sql, `SELECT max(act_id) AS id FROM money_set_acts`)[0]); }
   /** The latest proposal's id (an aggregate answers one row). @returns {LatestProposal} */
   #latestProposal() { return /** @type {LatestProposal} */ (storedRows("money_set_proposals", this.#sql, `SELECT max(proposal_id) AS id FROM money_set_proposals`)[0]); }
-  /** @returns {EntitiesServices} */
-  #ent() { return /** @type {EntitiesServices} wired by moneyOf, or a test's */ (typeof this.#entities === "function" ? (this.#entities = this.#entities()) : this.#entities); }
+  /** @returns {Entities} */
+  #ent() { return /** @type {Entities} wired by moneyOf, or a test's */ (typeof this.#entities === "function" ? (this.#entities = this.#entities()) : this.#entities); }
   /** @returns {ProvenanceServices | null} */
   #prov() { return typeof this.#provenance === "function" ? (this.#provenance = this.#provenance()) : this.#provenance; }
-  /** @returns {EventsServices | null} */
+  /** @returns {Events | null} */
   #ev() { return typeof this.#events === "function" ? (this.#events = this.#events()) : this.#events; }
   /** @returns {LinesServices | null} */
   #ln() { return typeof this.#lines === "function" ? (this.#lines = this.#lines()) : this.#lines; }
@@ -697,7 +728,7 @@ export class Money {
     const sign = input.sign;
     if (sign !== "+" && sign !== "-") return refusal("NO_SIGN", localize("money.index.a_money_facts_sign_is", "a money fact's sign is explicit: + or -"));
     const precision = input.precision;
-    if (!isOneOf(PRECISIONS, precision))
+    if (!isPrecision(precision))
       return refusal("UNKNOWN_PRECISION", localize("money.index.precision_is_one_of_list", "precision is one of {list}", { list: String(list(PRECISIONS)) }), { list: PRECISIONS });
     if ((precision === "range") !== (value === null))
       return refusal("BAD_RANGE", precision === "range" ? localize("money.index.a_range_carries_its_low", "a range carries its low and high as {low, high}")
@@ -952,9 +983,9 @@ export class Money {
     const at = this.#now();
     const { input, by, src, parties } = v;
     const minted = this.#record.allocId("MNY", at.slice(0, 4));
-    if (minted && "ok" in minted && minted.ok === false) return minted;
-    /* record-core's id is text. */
-    if (!minted || !minted.id || typeof minted.id !== "string") return refusal("MINT_EXHAUSTED", localize("money.index.no_money_fact_id_could", "no money fact id could be drawn"));
+    /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (false). */
+    if ("ok" in minted) return minted;
+    if (!minted.id) return refusal("MINT_EXHAUSTED", localize("money.index.no_money_fact_id_could", "no money fact id could be drawn"));
     const id = minted.id;
     /** @param {string} d @returns {string} */
     const signed = (d) => (input.sign === "-" ? negate(d) : d);
@@ -1073,7 +1104,7 @@ export class Money {
 
   /* ---- R8: one fact ---- */
 
-  /** @param {{ factId?: unknown, viewer?: unknown }} [args] */
+  /** @param {{ factId?: unknown, viewer?: unknown }} [args] @returns {ReadFactAnswer} */
   readFact({ factId, viewer } = {}) {
     if (!filled(factId)) return refusal("NO_FACT", localize("money.index.a_money_fact_is_read", "a money fact is read by its id (MNY-...)"));
     const row = this.#factRow(factId, viewer ?? "");
@@ -1280,7 +1311,7 @@ export class Money {
 
   /* ---- R10: the summation rule ---- */
 
-  /** @param {{ factIds?: unknown, viewer?: unknown }} [args] */
+  /** @param {{ factIds?: unknown, viewer?: unknown }} [args] @returns {SummableAnswer} */
   summable({ factIds, viewer } = {}) {
     const got = this.#facts(factIds, viewer);
     if (got.ok === false) return got;
@@ -1297,9 +1328,10 @@ export class Money {
           { dimension: dim, facts: [a.fact_id, b.fact_id], values: [show(a), show(b)] });
       }
     }
-    const interfund = rows.filter((r) => r.kind === "transfer" && r.from_fund && r.to_fund)
-      .map((r) => ({ fact_id: r.fact_id, from_fund: r.from_fund, to_fund: r.to_fund, interfund: true,
-                     says: word("money.says.transfer_between_two") }));
+    /** @type {Interfund[]} */
+    const interfund = rows.flatMap((r) => (r.kind === "transfer" && r.from_fund && r.to_fund
+      ? [{ fact_id: r.fact_id, from_fund: r.from_fund, to_fund: r.to_fund, interfund: true, says: word("money.says.transfer_between_two") }]
+      : []));
     const open = this.#partialKeys(rows);
     return { ok: true, interfund, says: word("money.says.facts_summed_sum"), ...(open.length ? { partial: true, ingests: open } : {}) };
   }
@@ -1322,13 +1354,13 @@ export class Money {
 
   /* ---- R11: reconciliation ---- */
 
-  /** @param {{ a?: unknown, b?: unknown, viewer?: unknown }} [args] */
+  /** @param {{ a?: unknown, b?: unknown, viewer?: unknown }} [args] @returns {ReconcileAnswer} */
   reconcile({ a, b, viewer } = {}) {
     const got = this.#facts([a, b], viewer);
     if (got.ok === false) return got;
     /* Two ids named answer two rows. */
     const [x, y] = /** @type {[FactRow, FactRow]} */ (got.rows);
-    /** @type {{ dimension: string, a: DiffValue, b: DiffValue }[]} */
+    /** @type {Differs[]} */
     const differs = [];
     /** @param {string} dimension @param {DiffValue} va @param {DiffValue} vb */
     const push = (dimension, va, vb) => differs.push({ dimension, a: va, b: vb });
@@ -1375,7 +1407,7 @@ export class Money {
     return this.#record.transact(() => {
       const minted = this.#record.allocId("MSR", at.slice(0, 4));
       /* A sequential prefix is never exhausted: its answer is the id. */
-      const id = typeof minted.id === "string" ? minted.id : undefined;
+      const id = "ok" in minted ? undefined : minted.id;
       this.#sql.exec(`INSERT INTO money_sets (set_id, purpose, label, concerns, by, at) VALUES (?,?,?,?,?,?)`, id, purpose, clip(label), c, by ?? null, at);
       return { ok: true, set_id: id, purpose, label: clip(label), concerns: c, at };
     });
@@ -1604,8 +1636,12 @@ export class Money {
     const ev = this.#ev();
     const unwired = ev ? null : localize("money.index.events_is_not_wired_here", "events is not wired here, so the award and its change orders are not read");
     const committedSide = !ev ? null : (() => {
-      const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v }) || {};
-      const awards = [...(got.events || []), ...(got.placed_nowhere || [])].map((e) => e.event_id);
+      const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v });
+      /* events' refusal names no events: there are none to read. An event's id is text (events R2). */
+      /** @type {string[]} */
+      const awards = got && "events" in got
+        ? [...got.events, ...got.placed_nowhere].flatMap((e) => (typeof e.event_id === "string" ? [e.event_id] : []))
+        : [];
       /** @type {SideEntry[]} */
       const rows = [];
       /** @type {Set<string>} */
@@ -1882,12 +1918,12 @@ function toList(v) {
 }
 /** @param {string} s @returns {unknown} */
 function safeJson(s) { try { return JSON.parse(s); } catch { return s; } }
-/** @param {EntitiesServices} ent @param {string} id @returns {unknown} */
+/** @param {Entities} ent @param {string} id @returns {unknown} */
 function kindOf(ent, id) {
-  try { const r = ent.readEntity({ entityId: id }); return r && r.found && r.entity ? r.entity.kind : null; } catch { return null; }
+  try { const r = ent.readEntity({ entityId: id }); return r.ok && r.found ? r.entity.kind : null; } catch { return null; }
 }
 /* entities' one answer to an unregistered id (its R36), naming where it was named. */
-/** @param {EntitiesServices} _ent @param {unknown} id @param {string} end @returns {HandedRefusal} */
+/** @param {Entities} _ent @param {unknown} id @param {string} end @returns {HandedRefusal} */
 function noSuchEntityAt(_ent, id, end) {
   return handed(noSuchEntity(typeof id === "string" ? id : null, { end }));
 }

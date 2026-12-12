@@ -182,9 +182,9 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  *   holdings?: JsonObject | null | undefined,
  *   candidates?: JsonList | null | undefined,
  *   queue?: JsonList | null | undefined,
- *   submission?: JsonObject | null | undefined,
- *   refusal?: JsonObject | null | undefined,
- *   refusedSubmission?: JsonObject | null | undefined,
+ *   submission?: Json | undefined,
+ *   refusal?: Json | undefined,
+ *   refusedSubmission?: Json | undefined,
  *   adjusted?: Json | undefined,
  *   passAdded?: Json | undefined,
  *   composed?: Json | undefined,
@@ -781,7 +781,7 @@ function nothingWrittenReason(state) {
   const composed = countOf(s.composed);
   const kept = s.kept === undefined || s.kept === null ? composed : countOf(s.kept);
   if (kept <= 0 || Math.max(countOf(s.wrote), countOf(s.written)) > 0) return null;
-  const refused = s.refusal ? localize("agent-harness.harness.the_plane_refused_code", " (the plane refused '{code}')", { code: String(s.refusal.code || s.refusal.reason || "?") }) : "";
+  const refused = s.refusal ? localize("agent-harness.harness.the_plane_refused_code", " (the plane refused '{code}')", { code: String(field(s.refusal, "code") || field(s.refusal, "reason") || "?") }) : "";
   return localize("agent-harness.harness.nothing_written_composed_candidate_s", "nothing written: {composed} candidate(s) composed, {kept} sent to be written, none written{v1}", { composed: String(composed), kept: String(kept), v1: refused });
 }
 
@@ -860,7 +860,7 @@ function tableStep(state) {
 
     case "submit": {
       /* A REFUSAL ROUTES TO `adjust`. Never back here. */
-      if (s.refusal) return { step: "adjust", why: localize("agent-harness.harness.the_plane_refused_string_f10", "the plane refused '{String}'; F10 routes a refusal to an ADJUST step, never to a verbatim retry", { String: String(String(s.refusal.code || s.refusal.reason || "?")) }) };
+      if (s.refusal) return { step: "adjust", why: localize("agent-harness.harness.the_plane_refused_string_f10", "the plane refused '{String}'; F10 routes a refusal to an ADJUST step, never to a verbatim retry", { String: String(String(field(s.refusal, "code") || field(s.refusal, "reason") || "?")) }) };
       const queue = s.queue || [];
       if (queue.length) return { step: "submit", why: localize("agent-harness.harness.length_candidate_s_still_to", "{length} candidate(s) still to write, one at a time", { length: String(queue.length) }) };
       return { step: "next-pass", why: localize("agent-harness.harness.every_candidate_this_pass_formed", "every candidate this pass formed has been written or dropped") };
@@ -1361,7 +1361,7 @@ export function nextPlanStep(state) {
       if (!queue.length) return done(localize("agent-harness.harness.no_candidate_differs_from_what_the_plan", "no candidate differs from what the plan already holds"));
       return { step: "submit", why: localize("agent-harness.harness.length_candidate_s_survived_dedup_2", "{length} candidate(s) survived dedup; they are proposed ONE AT A TIME, in order", { length: String(queue.length) }) };
     case "submit":
-      if (s.refusal) return { step: "adjust", why: localize("agent-harness.harness.the_plane_refused_string_f10_2", "the plane refused '{String}'; F10 routes a refusal to an ADJUST step, never to a verbatim retry", { String: String(String(s.refusal.code || s.refusal.reason || "?")) }) };
+      if (s.refusal) return { step: "adjust", why: localize("agent-harness.harness.the_plane_refused_string_f10_2", "the plane refused '{String}'; F10 routes a refusal to an ADJUST step, never to a verbatim retry", { String: String(String(field(s.refusal, "code") || field(s.refusal, "reason") || "?")) }) };
       if (queue.length) return { step: "submit", why: localize("agent-harness.harness.length_candidate_s_still_to_2", "{length} candidate(s) still to propose, one at a time, in order", { length: String(queue.length) }) };
       return done(localize("agent-harness.harness.every_candidate_this_pass_composed", "every candidate this pass composed has been proposed or dropped"));
     case "adjust":

@@ -13,7 +13,7 @@ import { exploreOf } from "../../../src/explore/index.mjs";
 import { BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
 import { ZONE, valid, ent, evt, conn, world, byOwner } from "./fixtures/owners.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 /** @import { NeighboursArgs } from '../../../src/connection-grammar/index.mjs' */
 /** @import { FixtureConnection } from './fixtures/owners.mjs' */
 /** What a test reads of its context: the diagnostics it prints. @typedef {{diagnostic: (message: string) => void}} Diagnostics */

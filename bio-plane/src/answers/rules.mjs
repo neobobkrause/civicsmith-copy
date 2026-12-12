@@ -12,6 +12,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 /** @import { When, Unsettled, Office } from "../civil-time/kinds.mjs" */
 /** @import { DutiesOfArgs, OccurrencesArgs } from "../duties/index.mjs" */
+/** @import { OwnerAnswer } from "./index.mjs" */
 /** @import { EvaluateArgs } from "../calculations/index.mjs" */
 
 /** A value an ask hands a rule service, as JSON carries it. @typedef {string | number | boolean | null | undefined | AskList | AskRecord} AskValue */
@@ -19,7 +20,6 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{readonly [key: string]: AskValue}} AskRecord */
 
 /** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} Plain */
-/** What an owner answers, read member by member and checked where it is used. @typedef {{readonly [member: string]: unknown}} OwnerAnswer */
 /** A rule service's arguments, as the ask gave them (JSON, as the owners it reads accept). @typedef {AskRecord} RuleArgs */
 /** R7: what a service holds back: the level searched, the reason and the act that would find it.
  *  @typedef {{level: string, reason: string, act: string | null}} NotHeldWhy */

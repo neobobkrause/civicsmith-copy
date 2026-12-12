@@ -3,9 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, world, sha, MACHINE, ANN, BOB, OUTSIDER } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { MONEY_KINDS, PHASES, STAGES, BASES, PRECISIONS, STAGE_FAMILIES, kinds, phases, stages, bases, precisions }
+import { MONEY_KINDS, PHASES, STAGES, BASES, PRECISIONS, STAGE_FAMILIES, kinds, phases, stages, bases, precisions, moneyOf }
   from "../../../src/money/index.mjs";
-/** @import { Money, SqlRow } from "../../../src/money/index.mjs" */
+/** @import { Money } from "../../../src/money/index.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Bound } from "./fixture.mjs" */
 /** @import { MoneyKind } from "../../../src/money/vocab.mjs" */
 
@@ -25,7 +26,7 @@ const foundOf = (r) => ("found" in r ? r.found : undefined);
 /** @param {string} k @returns {k is MoneyKind} */
 const isMoneyKind = (k) => MONEY_KINDS.includes(k);
 
-/** @param {{ one(q: string, ...a: Bound[]): SqlRow | null }} s @param {string} [t] */
+/** @param {{ one(q: string, ...a: Bound[]): Row | null }} s @param {string} [t] */
 const count = (s, t = "money_facts") => s.one(`SELECT count(*) AS n FROM ${t}`)?.n;
 
 test("R1 a fact is written with every axis and read back exactly: a MNY- opaque id, the exact decimal and as_read kept", () => {
@@ -323,4 +324,15 @@ test("R21 sight: a fact follows its source capture's visibility, a fact on a fac
   const purged = s.record.purge({ bundleId: "INFO-H" });
   assert.equal(purged.scope, "INFO-H");
   assert.equal(s.one(`SELECT count(*) AS n FROM money_facts WHERE fact_id IN (?, ?)`, a, b)?.n, 0);
+});
+
+test("R3 money reached over a bare storage (K61) reads its source capture's grade as over the state that holds it", () => {
+  const s = seeded();
+  /* The same store, reached by its storage alone: provenance, which money reaches by default, answers the capture's grade. */
+  const bare = moneyOf(s.st, { record: s.record, membership: s.membership, entities: s.e, events: null, lines: null });
+  const r = bare.recordFact(s.fact());
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.grade.reading, "B");
+  // control: the state that holds the storage answers the same grade
+  assert.equal(factOf(s.m, s.rec(), ANN).grade.reading, "B");
 });

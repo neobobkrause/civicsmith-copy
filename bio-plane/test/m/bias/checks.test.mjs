@@ -8,7 +8,7 @@ import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { FM, S, biasMd, RESIDUE, world } from "./world.mjs";
 /** @import { Inhaled, BiasRefusal } from "../../../src/bias/index.mjs" */
 /** @import { TestFrontMatter } from "./world.mjs" */
-/** @import { GateVerdict } from "../../../src/gate.mjs" */
+/** @import { BiasGateIn } from "../../../src/bias/checks.mjs" */
 
 /** The inhale's proposal, where it answered one; a refusal fails the test here.
  *  @param {Inhaled | BiasRefusal} r @returns {Inhaled} */
@@ -143,13 +143,24 @@ test("R29: C-26.1–C-26.7 run in the audit (record-core R59) and at the ratific
   assert.deepEqual(checkBiasImage(img).map((x) => x.check), ["C-26.5"]);
   assert.deepEqual(checkBiasImage(new Map([["bundle.md", md]])).map((x) => x.check), ["C-26.5"]);
   assert.deepEqual(checkBiasImage({ "bundle.md": { blobSha: "x" } }), [], "a blob-held document is not read");
-  /** @type {GateVerdict} */
+  /** @type {BiasGateIn} promotion's gate verdict, every member present */
   const gate = { gateVersion: "v", ok: true, findings: [], warnings: 0 };
   const g = withBiasChecks(img, gate);
   if (!g) throw new TypeError("Cannot read properties of null (reading 'ok')");
+  assert.notEqual(g, gate, "a copy");
   assert.equal(g.ok, false);
-  assert.deepEqual(g.findings.map((x) => x.check), ["C-26.5"]);
+  assert.deepEqual(g.findings?.map((x) => x.check), ["C-26.5"]);
+  assert.deepEqual([g.gateVersion, g.warnings], ["v", 0], "the rest as given");
   assert.equal(withBiasChecks({ "bundle.md": biasMd(clean()) }, gate), gate, "a clean set leaves the gate's answer as it was");
+  /* the store half's answer, any member absent: the bias error is joined all the same, nothing else is added */
+  /** @type {BiasGateIn} */
+  const bare = {};
+  const b = withBiasChecks(img, bare);
+  if (!b) throw new TypeError("Cannot read properties of null (reading 'ok')");
+  assert.deepEqual(Object.keys(b).sort(), ["findings", "ok"]);
+  assert.equal(b.ok, false);
+  assert.deepEqual(b.findings?.map((x) => x.check), ["C-26.5"]);
+  assert.equal(withBiasChecks(img, null), null, "no gate answers none");
   /* the audit: a bias set written by a replay (so not judged at the write) is found by the audit pass */
   const id = "BIAS-2026-0009-replayed";
   const r = w.promote(id, FM(id, { statements: [S("s1", { text: "The spokesman is a liar." })] }), { replay: true });

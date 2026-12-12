@@ -30,7 +30,7 @@ import { thrownText } from "./sentences.mjs";
 /** @import { Answers, StandingRow, RunRow, UseCheck, StandingAsk, Answerer, StandingListener } from "./index.mjs" */
 /** @import { SqlHandle } from "../record-core/index.mjs" */
 /** @import { AnswersRefusal } from "./checks.mjs" */
-/** @import { OwnerAnswer } from "./rules.mjs" */
+/** @import { OwnerAnswer, CredentialsPort, StandingEntry, AccountLevel } from "./index.mjs" */
 /** @import { Withheld, ShownAnswer } from "./check.mjs" */
 /** @import { SavedQueryForm } from "../query.mjs" */
 /** @import { AiAccounts } from "../ai-accounts/index.mjs" */
@@ -59,8 +59,6 @@ import { thrownText } from "./sentences.mjs";
 /** The ai-accounts services a standing question and an ask read (R19, R26, R30).
  *  @typedef {{accountFor?: (args: {member: unknown, act: Plain}) => Promise<OwnerAnswer | null> | OwnerAnswer | null,
  *    aiKeptAway?: (args: {use: string}) => OwnerAnswer | null, projectsKeptAway?: (args: {use: string}) => unknown}} AccountsPort */
-/** The credentials service a standing question reads (R19): the grant minted for it (its R32).
- *  @typedef {{aiGrantMintStanding: (args: {member: string, question: string}) => Promise<OwnerAnswer | null> | OwnerAnswer | null}} CredentialsPort */
 /** R15, R28: a standing question's arguments, as the act hands them.
  *  @typedef {{author?: unknown, owner?: unknown, question?: unknown, query?: unknown, find?: unknown, cadence?: unknown, ends?: unknown}} StandingSetArgs */
 /** R16, R20: what held the AI half back, or why a run found nothing. @typedef {{[key: string]: unknown, condition: string}} HeldBack */
@@ -69,8 +67,6 @@ import { thrownText } from "./sentences.mjs";
  *    ends_changes: unknown, created_at: string, ended: {at: string, by: string | null} | null, last_run_at: string | null,
  *    next_due: string | null}} QuestionRead */
 /** R17, R28: one run of one question. @typedef {{id: string, ran: true, new_found: boolean, held_back?: HeldBack | null}} RunDone */
-/** R20: one run that found something new, told once. @typedef {{question: {id: string, question: string | null}, run: number,
- *  at: string, finds: unknown, answer: unknown, withheld: unknown, held_back: unknown, label: string, origin?: string}} StandingEntry */
 /** A refusal answered without a catalogue row. @typedef {{ok: false, reason: string, detail: string, code?: string, [key: string]: unknown}} PlainRefusal */
 
 /**
@@ -455,7 +451,7 @@ function accountHeld(r, level) {
 }
 
 /** R19, R30: the paying owner of an account `ai-accounts.accountFor` answered, spelled as `ai-use` R1's. */
-/** @param {OwnerAnswer | null | undefined} account @param {unknown} member @returns {string} */
+/** @param {AccountLevel | null | undefined} account @param {unknown} member @returns {string} */
 export function ownerOf(account, member) {
   if (account && account.level === "project" && account.project) return `project:${account.project}`;
   if (account && account.level === "group") return "group";
@@ -487,7 +483,7 @@ async function heldBack(self, r, at) {
   catch { acct = null; }
   if (!acct || acct.ok !== true) return { held: accountHeld(acct, null) };
   const level = acct.level === "group" ? "group" : acct.level === "project" ? "project" : "member";
-  const owner = ownerOf(acct, author);
+  const owner = ownerOf({ level: acct.level, project: acct.project }, author);
   acct = null;   /* the account's key is used by no caller here (ai-accounts R3, R7; agent-model R8) */
   const check = self.useCheckDep();
   /** @type {OwnerAnswer | null | undefined} */

@@ -178,6 +178,7 @@ test("R73 R71 (T43, N853b): an uploaded JPEG promoted, then a stub transcriber a
     } else {
       const r = await w.x.read(doc({ digest: d, bytes: JPEG.length, ct: "image/jpeg", format: "jpeg", headers: [] }));
       reading = r.reading;
+      assert.ok(reading, "the read answers a reading");
       assert.equal(reading.text_container, "jpeg");
       assert.equal(reading.page_count, 1);
     }

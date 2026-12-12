@@ -13,7 +13,7 @@ import { MEMBER, withAccount } from "./account.mjs";
 import { versionChainNoSuchVersion } from "../../bio-plane/test/m/provenance/fixtures.mjs";
 /** @import { Json, JsonObject } from '../../agent-harness/src/harness.mjs' */
 /** @import { ResolvedCitation, VersionChain } from '../../agent-harness/src/subsession.mjs' */
-/** @import { Refused } from '../src/kinds.mjs' */
+/** @import { Refused } from '../src/index.mjs' */
 /** @import { PlaneInit } from './shell.mjs' */
 
 /**

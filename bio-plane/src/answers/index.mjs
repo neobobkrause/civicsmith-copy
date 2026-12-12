@@ -53,14 +53,24 @@ import { thrownText } from "./sentences.mjs";
 /** @import { AnswersRefusal } from "./checks.mjs" */
 /** @import { Checked } from "./check.mjs" */
 /** @import { Malformed } from "./sentences.mjs" */
-/** @import { RuleService, RuleArgs, RuleContext, RuleDeps, NotHeldWhy, StandardsPort, ContentPort, EventsPort, EntitiesPort, LinesPort, PeoplePort, DutiesPort, CalculationsPort, OwnerAnswer } from "./rules.mjs" */
+/** @import { RuleService, RuleArgs, RuleContext, RuleDeps, NotHeldWhy, StandardsPort, ContentPort, EventsPort, EntitiesPort, LinesPort, PeoplePort, DutiesPort, CalculationsPort } from "./rules.mjs" */
 /** @import { HeldRule } from "./readlog.mjs" */
-/** @import { RetrievalPort, QueryPort, AccountsPort, CredentialsPort, Plain, ShownAnswer } from "./standing.mjs" */
+/** @import { RetrievalPort, QueryPort, AccountsPort, Plain, ShownAnswer } from "./standing.mjs" */
 /** @import { ListenerRefused, NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { AiUseContext, AiUseStorage } from "../ai-use/index.mjs" */
 /** @import { AiAccounts } from "../ai-accounts/index.mjs" */
 /** @import { NotFound } from "./scope.mjs" */
 
+/** What an owner answers, read member by member and checked where it is used. @typedef {{readonly [member: string]: unknown}} OwnerAnswer */
+/** R30: an owner's refusal of the account or of its limit, handed on unchanged, each member read loosely.
+ *  @typedef {{readonly ok: false, readonly [member: string]: unknown}} AccountRefused */
+/** R19, R30: a serving account as `ai-accounts.accountFor` answers it, each member read loosely; `ownerOf` reads its
+ *  `level` and `project`. @typedef {{readonly ok?: unknown, readonly kind?: unknown, readonly level?: unknown,
+ *    readonly project?: unknown, readonly member?: unknown, readonly key?: unknown}} AccountLevel */
+/** The credentials service a standing question reads (R19): the grant minted for it (its R32).
+ *  @typedef {{aiGrantMintStanding: (args: {member: string, question: string}) => Promise<OwnerAnswer | null> | OwnerAnswer | null}} CredentialsPort */
+/** R20: one run that found something new, told once. @typedef {{question: {id: string, question: string | null}, run: number,
+ *  at: string, finds: unknown, answer: unknown, withheld: unknown, held_back: unknown, label: string, origin?: string}} StandingEntry */
 /** A module `deps` names: the object, or a function answering it on first use. @template S @typedef {S | (() => S) | null | undefined} Dep */
 /** The storage a Durable Object hands its modules (`ctx.storage`), as ai-use states it. @typedef {AiUseStorage} AnswersStorage */
 /** What `answersOf` is handed: a Durable Object's context, its storage under `storage` (the host record-core,
@@ -136,6 +146,9 @@ import { thrownText } from "./sentences.mjs";
  * @returns {unknown[]}
  */
 function rowsOf(tables, store, query, ...bindings) { return [...store.exec(query, ...bindings)]; }
+/** R30: an owner's refusal handed on unchanged, the same object, its `ok` read false by the caller just before.
+ *  @param {OwnerAnswer} r @returns {AccountRefused} */
+const refusedAs = (r) => /** @type {AccountRefused} its ok is false, checked by the caller */ (r);
 
 export { ANSWERS_CHECKS, refusal } from "./checks.mjs";
 export { ASK_SCOPE, askAdmits, draftAdmits, scrubRead } from "./scope.mjs";
@@ -437,7 +450,7 @@ export class Answers {
    *  cannot be judged, or an account that cannot be read, refuses with no row (`LIMITS_UNREADABLE`,
    *  `ACCOUNT_UNREADABLE`: the deployment's fault, fail closed). Writes nothing; never throws. */
   /** @param {{member?: unknown, project?: unknown, at?: unknown, kind?: unknown}} [asked]
-   *  @returns {Promise<AnswersRefusal | PlainRefusal | OwnerAnswer | {ok: true, account: OwnerAnswer, owner: string}>} */
+   *  @returns {Promise<AnswersRefusal | PlainRefusal | AccountRefused | {ok: true, account: OwnerAnswer, owner: string}>} */
   async askAccount({ member = null, project = null, at = null, kind = null } = {}) {
     /* (K2508) `kind`: `ask` when absent, or `draft` for a draft; any other is refused as ai-accounts R3 refuses an act
        not the member's own (`NOT_YOUR_ACCOUNT`, its row, ai-accounts R33), before any account is read */
@@ -454,9 +467,9 @@ export class Answers {
     try { account = accounts && typeof accounts.accountFor === "function" ? await accounts.accountFor({ member, act }) : null; }
     catch { account = null; }
     if (!account || account.ok !== true)
-      return account && account.ok === false ? account
+      return account && account.ok === false ? refusedAs(account)
         : { ok: false, reason: "ACCOUNT_UNREADABLE", detail: "the account that would serve this ask could not be read; nothing was used" };
-    const owner = S.ownerOf(account, member);
+    const owner = S.ownerOf({ level: account.level, project: account.project }, member);
     const check = this.useCheckDep();
     /** @type {OwnerAnswer | null | undefined} */
     let limit;
@@ -465,7 +478,7 @@ export class Answers {
     catch { limit = undefined; }
     if (limit === undefined) return { ok: false, reason: "LIMITS_UNREADABLE",
                                       detail: "the limits of the account that would pay for this ask could not be read; nothing was used" };
-    if (limit && limit.ok === false) return limit;
+    if (limit && limit.ok === false) return refusedAs(limit);
     return { ok: true, account, owner };
   }
 
