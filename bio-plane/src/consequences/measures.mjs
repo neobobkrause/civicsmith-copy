@@ -133,6 +133,7 @@ export function passageHolds(text, figure) {
  *  @param {string} op @param {readonly Figure[]} figures @returns {Computed} */
 export function compute(op, figures) {
   const n = figures.length;
+  const [first, second] = figures;
   const need = { difference: 2, ratio: 2 }[op];
   if (!/** @type {readonly string[]} */ (OPS).includes(op)) return { ok: false, code: "op_unknown", why: word("consequences.why.text", { op: String(String(op)), ops: String(OPS.join(", ")) }) };
   if (n === 0 || (need && n < need))
@@ -140,12 +141,19 @@ export function compute(op, figures) {
   if (need && n > need)
     return { ok: false, code: "operands_extra", why: word("consequences.why.takes_exactly_operands", { op: String(op), need: String(need), n: String(n) }) };
   if (op === "count") return { ok: true, figure: { value: String(n), sign: "+", precision: "exact" } };
+  /* Past the checks above every op below has its operands: an absent one is answered as the first check answers it. */
+  /** @type {Computed} */
+  const missing = { ok: false, code: "operand_missing", why: word("consequences.why.needs_operand_given", { op: String(op), one: String(need ? `exactly ${need}` : word("consequences.why.least")), s: String(need ? "s" : ""), n: String(n), were: String(n === 1 ? "was" : "were") }) };
+  if (first === undefined) return missing;
+  /** @type {Arithmetic} the first operand, where the arithmetic starts */
+  const start = first;
   /** @type {Arithmetic} */
   let r;
-  if (op === "sum") r = figures.slice(1).reduce(/** @param {Arithmetic} acc @param {Figure} f @returns {Arithmetic} */ (acc, f) => (acc.refused ? acc : add(acc, f)), figures[0]);
-  else if (op === "product") r = figures.slice(1).reduce(/** @param {Arithmetic} acc @param {Figure} f @returns {Arithmetic} */ (acc, f) => (acc.refused ? acc : multiply(acc, f)), figures[0]);
-  else if (op === "difference") r = subtract(figures[0], figures[1]);
-  else r = divide(figures[0], figures[1], RATIO_ROUNDING);
+  if (op === "sum") r = figures.slice(1).reduce(/** @param {Arithmetic} acc @param {Figure} f @returns {Arithmetic} */ (acc, f) => (acc.refused ? acc : add(acc, f)), start);
+  else if (op === "product") r = figures.slice(1).reduce(/** @param {Arithmetic} acc @param {Figure} f @returns {Arithmetic} */ (acc, f) => (acc.refused ? acc : multiply(acc, f)), start);
+  else if (second === undefined) return missing;
+  else if (op === "difference") r = subtract(first, second);
+  else r = divide(first, second, RATIO_ROUNDING);
   /* calc-grammar's arithmetic refuses by a named code (`UNIT_MISMATCH`, `ROUNDING_UNSTATED`, ...), never an empty one. */
   if (r.refused !== undefined) return { ok: false, refused: r.refused, why: r.why };
   if (r.undetermined) return { ok: false, code: "not_computable", why: word("consequences.why.calc_grammar_answers", { why: String(r.why) }) };
@@ -157,7 +165,11 @@ export function compute(op, figures) {
  *  @param {readonly Measure[]} measures @returns {MeasureSum | null} */
 export function addMeasures(measures) {
   if (!measures.length) return null;
-  const lows = []; const highs = []; let ranged = false;
+  /** @type {string[]} */
+  const lows = [];
+  /** @type {string[]} */
+  const highs = [];
+  let ranged = false;
   for (const m of measures) {
     if (m.range) ranged = true;
     /* Own data: the parts summed are computed or assessed, and each such part's measure holds a value or a range
@@ -167,9 +179,11 @@ export function addMeasures(measures) {
   }
   /** @param {readonly string[]} xs @returns {string} */
   const total = (xs) => {
+    /* `measures` is not empty (above), so neither list is. */
+    const [head = "", ...rest] = xs;
     /** @type {Arithmetic} */
-    let acc = figureOf(xs[0]);
-    for (const x of xs.slice(1)) acc = add(acc, figureOf(x));
+    let acc = figureOf(head);
+    for (const x of rest) acc = add(acc, figureOf(x));
     return signed(acc.value, acc.sign);
   };
   const low = total(lows); const high = total(highs);
