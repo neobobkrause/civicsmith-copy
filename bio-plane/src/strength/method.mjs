@@ -23,7 +23,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
  * @property {unknown} [ord] the leg's place in its basis
  * @property {unknown} [target_id] the leg's target
  * @property {unknown} [role] the leg's role (`supports`, `cuts_against`, …)
- * @property {unknown} [grade] the grade it states, or null
+ * @property {string | null} [grade] the grade it states, or null
  * @property {unknown} [grade_axis] the axis that grade is on, or null
  * @property {unknown} [grade_source] where the grade came from (`hunch` is inert, R5), or null
  * @property {unknown} [ground] its ground label (R4), or null
@@ -71,7 +71,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
 /**
  * A derived leg's capture grade (R36, R38).
  * @typedef {Object} Derived
- * @property {unknown} [grade] the grade it derives; absent or null is inert
+ * @property {Grade | null} [grade] the grade it derives; absent or null is inert
  * @property {unknown} [why] the sentence naming how, or null
  * @property {undefined} [stopped] never set: the derivation finished
  */

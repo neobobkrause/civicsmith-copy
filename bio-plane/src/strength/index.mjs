@@ -124,7 +124,7 @@ export { STRENGTH_SCHEMA, STRENGTH_EXEMPT_TABLES, STRENGTH_PURGED_TABLES, STRENG
    name this module's callers use. */
 export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/index.mjs";
 
-/** @import { AxisAnswer, NamedMember, GroundAnswer, AnotherGroups } from "./arithmetic.mjs" */
+/** @import { Axis, Grade, AxisAnswer, NamedMember, GroundAnswer, AnotherGroups } from "./arithmetic.mjs" */
 /** @import { Inherited, Stopped, Derived, Anonymous } from "./method.mjs" */
 /** @import { TargetKind } from "./legs.mjs" */
 /** @import { RecordCore, HeldRow, TableEntry } from "../record-core/index.mjs" */
@@ -152,7 +152,7 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
  * (`hunch` is inert, R5), `ground` its ground label (R4) or null, `target_edition` (R33) the edition of another group's
  * finding it names, and `why` (R9) why a version's leg is inert, when it is.
  * @typedef {{ readonly ord?: unknown, readonly target_id?: unknown, readonly target_type?: unknown,
- *   readonly role?: unknown, readonly grade?: unknown, readonly grade_axis?: unknown, readonly grade_source?: unknown,
+ *   readonly role?: unknown, readonly grade?: string | null, readonly grade_axis?: unknown, readonly grade_source?: unknown,
  *   readonly ground?: unknown, readonly target_edition?: unknown, readonly why?: unknown }} Leg
  */
 /** @typedef {{ readonly legs: ReadonlyArray<Leg>, readonly truncated: boolean } | { readonly legs: ReadonlyArray<Leg> } | { readonly ok: false } | null | undefined} BasisRead R4: an inquiry's projected legs (bounded, or whole), or a refusal, as the walk reads them */
@@ -219,12 +219,12 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
  * @typedef {{ ord: unknown, target_id: unknown, target_type: unknown, role: unknown, ground: unknown, grade_axis: unknown,
  *   grade_source: string | null, target_edition?: unknown }} VersionLeg
  */
-/** @typedef {VersionLeg & { grade: unknown, why?: string | null | undefined }} VersionMember R9: a version's leg with the grade the record earns for it */
+/** @typedef {VersionLeg & { grade: string | null, why?: string | null | undefined }} VersionMember R9: a version's leg with the grade the record earns for it */
 /**
  * R9, R42: a version's leg as a published list names it: what it rests on, the axis and source it states, the grade it
  * counts at and the letter its author wrote (graded), its role when it cuts against the finding, and why.
  * @typedef {{ target_id: unknown, ord: unknown, ground: unknown, role?: unknown, grade_axis: unknown,
- *   grade_source: string | null, grade?: unknown, authored?: string | null, why: string | null | undefined }} PlacedEntry
+ *   grade_source: string | null, grade?: Grade | null, authored?: string | null, why: string | null | undefined }} PlacedEntry
  */
 /**
  * R9: a version's legs as the walk's members, and the three published lists.
@@ -362,13 +362,13 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {StrengthPair | Refused} StrengthAnswer `strengthOf`'s answer */
 /**
  * R6: a ground's answer with every member the viewer may not see withheld whole, the counts gone when anything was.
- * @typedef {{ ground?: unknown, state: string, grade: unknown, weakest?: NamedMember | null | undefined, load_bearing?: number,
+ * @typedef {{ ground?: unknown, state: string, grade: Grade | null, weakest?: NamedMember | null | undefined, load_bearing?: number,
  *   population?: number, not_load_bearing: NamedMember[], undetermined_at?: NamedMember[] }} RedactedGround
  */
 /**
  * R6: an axis's answer with every member the viewer may not see withheld whole, in the members and the prose, the
  * counts gone when anything was, and `out_of_view` saying only that something was (DEC-36).
- * @typedef {{ axis: string, state: string, grade: unknown, determined: boolean, weakest?: NamedMember | null | undefined,
+ * @typedef {{ axis: Axis, state: string, grade: Grade | null, determined: boolean, weakest?: NamedMember | null | undefined,
  *   load_bearing?: number, population?: number, not_load_bearing: NamedMember[], depth_bound: number, detail: string,
  *   undetermined_at?: NamedMember[], grounds?: RedactedGround[], cutting?: NamedMember[],
  *   out_of_view?: boolean }} RedactedAxis
@@ -384,10 +384,10 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {GatedPair | Refused | NoSuchBundle | NotAnInquiry} InquiryStrengthAnswer */
 /** @typedef {{ ok: false, reason: string, limit: number, detail: string }} BadIds R44: ids that are not a list of record ids */
 /** @typedef {{ ok: true, results: { [id: string]: InquiryStrengthAnswer } } | BadIds | Refused} InquiryStrengthManyAnswer R44 */
-/** @typedef {{ grade: unknown, state: string }} CachedAxis R13: one axis as the cache holds it */
+/** @typedef {{ grade: Grade | null, state: string }} CachedAxis R13: one axis as the cache holds it */
 /** @typedef {{ capture: CachedAxis, connection: CachedAxis, pair: StrengthPair }} CacheEntry R13: the pair the cache holds for an inquiry, beside the pair it was taken from */
 /** @typedef {{ capture: { grade: SqlValue | undefined, state: SqlValue | undefined }, connection: { grade: SqlValue | undefined, state: SqlValue | undefined } }} CachedPair R13: the row the cache wrote */
-/** @typedef {{ bundle_id: string, capture_grade: unknown, capture_state: string, connection_grade: unknown, connection_state: string }} CacheRow R39: one row of `strength_cache`, as its rebuild computes it */
+/** @typedef {{ bundle_id: string, capture_grade: Grade | null, capture_state: string, connection_grade: Grade | null, connection_state: string }} CacheRow R39: one row of `strength_cache`, as its rebuild computes it */
 
 /* The providers this module reads, each as the reads it makes of it (a test may hand in its own). */
 /** @typedef {{ readonly version?: string } | null | undefined} CurrentRead basis-versions R11: the reading a project stands on */
@@ -412,7 +412,7 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
  * calculations R9's grade facts as this module reads them (its R30).
  * @typedef {{ readonly found?: boolean, readonly accepted?: boolean,
  *   readonly inputs?: ReadonlyArray<{ readonly engine?: unknown, readonly engine_measured?: unknown, readonly name?: unknown } | null | undefined>,
- *   readonly capture?: { readonly grade?: unknown, readonly why?: unknown } | null, readonly method?: unknown,
+ *   readonly capture?: { readonly grade?: string | null, readonly why?: unknown } | null, readonly method?: unknown,
  *   readonly then?: unknown } | null | undefined} CalcFactsRead
  */
 /** @typedef {{ gradeFactsOf(args: { calcId: unknown, viewer: unknown }): CalcFactsRead }} CalculationsDep calculations' synchronous read (its R30) */
@@ -437,7 +437,7 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
  * @typedef {{ readDuty(args: { dutyId: string, viewer: Viewer }): DutyRead,
  *   occurrencesOf(args: { dutyId: string, asOf: string, viewer: string }): OccurrencesRead }} DutiesDep
  */
-/** @typedef {{ readonly attestation_id?: unknown, readonly grade?: unknown }} AttestationRead events R26: an attestation of an event */
+/** @typedef {{ readonly attestation_id?: unknown, readonly grade?: string | null }} AttestationRead events R26: an attestation of an event */
 /** @typedef {{ readonly governing?: unknown, readonly attestations?: ReadonlyArray<AttestationRead> }} EventRead events R26: an event as this module reads it */
 /** @typedef {{ readonly ok?: boolean, readonly found?: boolean, readonly event?: EventRead | null } | null | undefined} ReadEventRead */
 /** @typedef {{ readEvent(args: { eventId: unknown, viewer: string }): ReadEventRead }} EventsDep events' read (its R26) */
@@ -1113,7 +1113,7 @@ export class Strength {
     if (engine)
       return { stopped: word("strength.stopped.uses_value_program",
                              { id, input: String(engine.name ?? localize("strength.index.an_input", "an input")) }) };
-    /** @type {{ readonly grade?: unknown, readonly why?: unknown }} */
+    /** @type {{ readonly grade?: string | null, readonly why?: unknown }} */
     const cap = f.capture || {};
     if (!rankOf(cap.grade))
       return { stopped: word("strength.stopped.capture_strength_unknown",
@@ -1160,7 +1160,7 @@ export class Strength {
     const ceil = reg && reg.earned && reg.earned.capture ? reg.earned.capture[standard] : null;
     if (!ceil || !rankOf(ceil.grade))
       return unknown(word("strength.unknown.record_holds_text", { standard, why: ceil && ceil.why ? `: ${ceil.why}` : "" }));
-    /** @type {unknown} */
+    /** @type {string | null | undefined} */
     let grade = ceil.grade;
     let setter = word("strength.setter.text", { standard });
     /** @type {TriggerRead} */
@@ -1478,7 +1478,7 @@ export class Strength {
       };
       /* R42: a cutting leg is listed with its own grade and its role, never as part of the supported answer. */
       const cuts = r.role === "cuts_against";
-      /** @param {unknown} grade @param {string | null | undefined} why @returns {VersionMember} */
+      /** @param {string | null} grade @param {string | null | undefined} why @returns {VersionMember} */
       const carries = (grade, why) => {
         /** @type {PlacedEntry} */
         const entry = { target_id: r.target_id, ord: r.ord, ground: r.ground,
