@@ -277,12 +277,12 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {PartitionOk | PartitionRefusal} PartitionAnswer `op=partitionindependence`'s answer */
 /**
  * R26: a candidate leg as the walk's leg: its position its ord, its type read from its id's prefix, the rest as given.
- * @typedef {{ ord: number, target_id: string, target_type: string, role: string, grade: unknown, grade_axis: unknown,
+ * @typedef {{ ord: number, target_id: string, target_type: string, role: string, grade: string | null, grade_axis: unknown,
  *   grade_source: unknown, ground: string | null, target_edition?: unknown }} CandidateLeg
  */
 /**
  * R26: a candidate leg as a caller gives it: `{target, role, grade, grade_axis, grade_source, ground, target_edition?}`.
- * @typedef {{ readonly target?: unknown, readonly role?: unknown, readonly grade?: unknown, readonly grade_axis?: unknown,
+ * @typedef {{ readonly target?: unknown, readonly role?: unknown, readonly grade?: string | null, readonly grade_axis?: unknown,
  *   readonly grade_source?: unknown, readonly ground?: unknown, readonly target_edition?: unknown }} CandidateInput
  */
 
