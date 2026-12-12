@@ -100,10 +100,9 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { StandardsRefusal } from './checks.mjs' */
 /** @import { NoShaRefusal } from '../extraction/checks.mjs' */
 /** @import { OwnerRegistration, NeighboursArgs, NeighboursRead } from '../connection-grammar/index.mjs' */
-/** @import { NoSuchEntityRefusal, EntitiesStorage } from '../entities/index.mjs' */
+/** @import { NoSuchEntityRefusal } from '../entities/index.mjs' */
 /** @import { PromoteAnswer, StepCheck } from '../promotion/index.mjs' */
-/** @import { CaptureStorage } from '../capture/index.mjs' */
-/** @import { Storage as ProvenanceStorage, Home, Receipt } from '../provenance/index.mjs' */
+/** @import { Home, Receipt } from '../provenance/index.mjs' */
 /** @import { LookupAnswer } from '../law-relations/index.mjs' */
 
 /** A refusal this module answers from its own catalogue (`./checks.mjs` `refusal`, DEC-49): `ok` false, its code, the
@@ -172,7 +171,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string} at
  * @property {Withdrawn | null} withdrawn
  */
-/** @import { NoSuchProjectRefusal, ExistenceRefusal } from '../membership/index.mjs' */
+/** @import { NoSuchProjectRefusal, ExistenceRefusal, StoreContext } from '../membership/index.mjs' */
 /** What R56 answers for a project the viewer does not see whole: membership's R78 or R77 refusal.
  *  @typedef {NoSuchProjectRefusal<string | null> | ExistenceRefusal<string>} ProjectRefused */
 /** One row of this module's own `standard_proposals` (R9, R56), as `SELECT *` reads it back.
@@ -246,10 +245,6 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
 /** A value bound to a statement's `?`. @typedef {unknown} SqlBinding */
-/** What `standardsOf` is handed: a Durable Object's state, whose `storage` holds the SQL this module's tables are in and
- *  which every module it opens over the same host reads (content and the provenance under it, entities, capture), in the
- *  shape each of them states.
- *  @typedef {{readonly storage: StandardsStorage & ProvenanceStorage & EntitiesStorage & CaptureStorage}} StandardsHost */
 /** What this module reads of the combination of the active jurisdiction profiles (`jurisdictions.combine`, or the
  *  provider a caller hands in its place, R3): whether it combined, its view (`./instrument.mjs` `ViewRead`), and each
  *  error's code.
@@ -3717,24 +3712,29 @@ export const connectionOwnerOf = (s) => ({ owner: CONNECTION_OWNER,
 registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ ...k })),
   neighbours: ownerRead });
 
+/* The host's storage, read here and handed on to content, entities and capture: they state it differently from one
+   another (record-core's rows against theirs), so it is left unstated until they agree (ARCH #81). */
+const unstatedHost = (h) => h;
+
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it (R16); it
  *  registers its check with promotion (R39, for R11) and its tables with purge (R14). `deps` are read on the first call
  *  only, each optional; a caller may pass none, or `undefined`.
- *  @param {StandardsHost} host @param {StandardsDeps} [deps] @returns {Standards} */
+ *  @param {StoreContext} host @param {StandardsDeps} [deps] @returns {Standards} */
 export function standardsOf(host, deps) {
   let s = instances.get(host);
   if (!s) {
+    const handed = unstatedHost(host);
     /** @type {StandardsDeps} */
     const d = deps || {};
-    const storage = d.storage || host.storage;
+    const storage = d.storage || handed.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
     s = new Standards({ ...d, storage, record, membership, promotion,
-                        content: d.content || (() => contentOf(host, { record, membership })),
+                        content: d.content || (() => contentOf(handed, { record, membership })),
                         events: d.events || (() => eventsOf(host, { record, membership })),
-                        entities: d.entities || (() => entitiesOf(host, { record, membership })),
-                        capture: d.capture || (() => captureOf(host, { record })) });
+                        entities: d.entities || (() => entitiesOf(handed, { record, membership })),
+                        capture: d.capture || (() => captureOf(handed, { record })) });
     instances.set(host, s);
     current = s;
     constructed++;
