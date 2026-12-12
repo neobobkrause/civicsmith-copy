@@ -22,6 +22,7 @@ import { readingProvenance, describePages, yieldNow } from "./readingprov.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { boundOf, statement } from "../read-bounds.mjs";
 import { decodeText } from "../ooxml.mjs";
+import { readStructureAnswer } from "../../../pdf-worker/src/answer.mjs";
 import { decodeReferences, visibleTextOfHtml, visibleTextOfHtmlYielding, visibleTextOfHtmlStream } from "./html.mjs";
 
 export { visibleTextOfHtml };
@@ -294,9 +295,11 @@ export async function tier2Escalate(env, { sha, storeName, text: given, from, co
                              ...(natural(from) && natural(count) ? { from, count } : undefined) }),
     });
     if (r.status >= 500) out.transient = true;
-    const t2 = await r.json();
-    if (!(r.ok && isSome(t2) && t2.ok && t2.text)) { out.outcome = "no_improvement"; return out; }
-    out.memberNotes = (isList(t2.notes) ? t2.notes : []).filter((n) => typeof n === "string");
+    /* the member's answer read by its own reader (pdf-worker R1-R10, R42): its text, notes and range, or its refusal; an answer
+       not of the member's form is none */
+    const t2 = readStructureAnswer(await r.json());
+    if (!(r.ok && t2 && t2.ok)) { out.outcome = "no_improvement"; return out; }
+    out.memberNotes = [...t2.notes];
     const m = mergeTier2Text(text, t2.text);
     if (m.ok) {
       /* D-251: who made the layer is a fact about the FILE; the member returns no `producer`, so tier 1's is
@@ -2296,8 +2299,9 @@ function blockRows(rows, first, end) {
     const row = rows ? rows[i] : i + 1;
     if (row !== undefined) own.push(row);   /* always: the block's lines are within the sheet's rows */
   }
-  const top = rows ? rows[0] : 1;
-  return first > 0 && top !== undefined ? [top, ...own] : own;
+  if (!(first > 0)) return own;
+  const top = rows ? rows[0] : 1;   /* read only for a later block, as before */
+  return top !== undefined ? [top, ...own] : own;
 }
 /** @param {TextUnit} u @param {SheetOfText | undefined} sheet @returns {TextUnit[]} */
 function sheetBlocks(u, sheet) {
@@ -2878,14 +2882,14 @@ function openRunPiece(region, { c, complete, room, maxUnits, room0 }) {
     const size = utf8Length(piece) + ACQUIRE_TEXT_UNIT_ENVELOPE;
     if (!fits(units, size, room, maxUnits)) break;
     room -= size;
-    const prev = usable[k - 1];
+    const prev = k > 0 ? usable[k - 1] : undefined;
     const lead1 = (k === 0 ? ld : prev !== undefined && continuesWord(prev, piece)) ? 1 : 0;
     units.push(withOwnWords(unitOf(c.p, chunks.length > 1 || c.md ? base + k : null, c.q + units.length, piece), lead1));
     used += piece.length;
   }
   const done = complete && k === usable.length;
-  const next = chunks[k], before = usable[k - 1];
-  const carry = k > 0 && before !== undefined && next !== undefined ? continuesWord(before, next) : ld;
+  const next = chunks[k], before = k > 0 ? usable[k - 1] : undefined;
+  const carry = before !== undefined && next !== undefined ? continuesWord(before, next) : ld;
   return { units, used: done ? region.length : used, done, runs: base + k, ld: carry, room };
 }
 /* A later piece of a text read as text, from the window the cursor names. R50 (fix round 9, G131i): a run with no separator in the window is read in

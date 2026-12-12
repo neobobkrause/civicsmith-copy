@@ -322,7 +322,7 @@ test("R63 R12 R32: a text reading states container_extent.paragraphs equal to th
   assert.ok(first.reading && first.reading.container_extent && first.text_units);
   assert.equal(first.reading.container_extent.paragraphs, 40);
   assert.deepEqual([first.text_units.length, first.more], [5, true], "the first piece holds the five units it was bounded to, more to come");
-  /** @type {number[]} */
+  /** @type {(number | undefined)[]} */
   const paras = first.text_units.map((u) => u.extent.para);
   let at = first, pieces = 1;
   while (at.more) {

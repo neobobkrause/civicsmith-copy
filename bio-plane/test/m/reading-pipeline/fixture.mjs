@@ -271,12 +271,12 @@ export function doc({ digest, bytes = 0, ct = "text/html", format = "html", from
    `readStructureAnswer` reads: the range read (`pages` the document's total, `from` its first page, `count` its pages), the
    member's notes, the tier and the text. A marker in the text is `{page, reason, font, codes, count}`, all the member writes. */
 /**
- * @param {{readonly pages: readonly unknown[]}} text the text the member read
+ * @param {I2Text} text the text the member read
  * @param {{tier?: 1 | 2, pages?: number, from?: number, count?: number, notes?: string[]}} [range] absent: tier 2, the text's pages from 0
- * @returns {{ok: true, tier: 1 | 2, text: {readonly pages: readonly unknown[]}, notes: string[], pages: number, from: number, count: number}}
+ * @returns {{ok: true, tier: 1 | 2, text: I2Text, notes: string[], pages: number, from: number, count: number}}
  */
 export function structureAnswer(text, { tier = 2, pages, from = 0, count, notes = [] } = {}) {
-  const n = text.pages.length;
+  const n = text.pages ? text.pages.length : 0;
   return { ok: true, pages: pages ?? from + n, from, count: count ?? n, notes, text, tier };
 }
 
