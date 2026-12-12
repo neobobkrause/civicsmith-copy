@@ -5,7 +5,7 @@ import { world, block, version, merge, inqMd, V, MACHINE } from "./fixture.mjs";
 import { CONCLUDE_ACT_CHECKS } from "../../../src/basis-versions/index.mjs";
 import { actNoBasis } from "../../../src/inquiry/index.mjs";
 /** @import { World, BlockRow } from "./fixture.mjs" */
-/** @import { ConcludeArgs, ConcludeAnswer, ConclusionReceipt, WithdrawReceipt } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer, ConclusionReceipt, WithdrawReceipt } from "../../../src/basis-versions/index.mjs" */
 /** @import { ConclusionRecordEntry } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";

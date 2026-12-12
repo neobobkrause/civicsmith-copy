@@ -8,7 +8,8 @@ import { RECORDED_NONE_REGISTERED } from "../../../src/retrieval/findin.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { CitationWorld } from "./fixture.mjs" */
-/** @import { RecordedArgs, RecordedAnswer, HistoryEntry } from "../../../src/citation/recorded.mjs" */
+/** @import { RecordedArgs, RecordedAnswer } from "../../../src/citation/recorded.mjs" */
+/** @import { HistoryEntry } from "../../../src/record-core/index.mjs" */
 
 const ANN = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("ann") };
 const VERA = { viewer: V("vera"), owner: "v", author: "member:vera", identity: V("vera") };
@@ -20,10 +21,7 @@ const DOC = C({ kind: "document" });
 /* The manifest entry of `id` written last: who wrote it and when, as the record's history holds them. */
 /** @param {CitationWorld} w @param {string} id @returns {HistoryEntry} */
 const lastEntry = (w, id) => {
-  const img = w.record.readImage(id);
-  if (!img) assert.fail(`${id} holds nothing`);
-  const e = /** @type {{entries: HistoryEntry[]}} */ (JSON.parse(String(img["_history/manifest.json"]))).entries;
-  const last = e.sort((a, b) => a.seq - b.seq).at(-1);
+  const last = w.record.manifestOf(id).sort((a, b) => a.seq - b.seq).at(-1);
   if (!last) assert.fail(`${id} has no manifest entry`);
   return last;
 };

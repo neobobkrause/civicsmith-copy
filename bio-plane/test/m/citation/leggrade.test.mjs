@@ -170,7 +170,7 @@ test("R24: refusals in order, each writing nothing: a machine, the citing object
   for (const bad of ["E", "a", "", "AB", undefined]) {
     const r = grade(c, { grade: bad });
     assert.ok("grades" in r, JSON.stringify(r).slice(0, 400));
-    assert.deepEqual([r.ok, r.reason], [false, "BAD_GRADE"], `grade ${JSON.stringify(bad)}`);
+    assert.deepEqual([r.ok, r.reason], [false, "LEG_BAD_GRADE"], `grade ${JSON.stringify(bad)}`);
     assert.deepEqual(r.grades, ["A", "B", "C", "D"]);
   }
   assert.equal(reasonOf(grade(c, { reason: "  " })), "NO_REASON");
