@@ -34,11 +34,10 @@ test("R14 lines registers once as the connection owner `lines`, one evidentiary 
   const proj = w.project("PROJ-2026-0001", "ann");
   const o = w.ent("office", "Harbour Master"), b = w.ent("body", "Port Board"), p = w.ent("person", "Ada Example");
   const inn = w.say("part_of", o, b, { valid: { from: "2010-01-01", to: "2030-12-31" } });
-  w.say("reports_to", o, b, { role: "functional", valid: { from: "2000-01-01", to: "2009-12-31" } });
-  const outId = w.l.linesOf({ entity: o, kinds: ["reports_to"], viewer: ANN }).lines[0].line_id;
+  const outId = w.say("reports_to", o, b, { role: "functional", valid: { from: "2000-01-01", to: "2009-12-31" } });
   const und = w.say("holds", p, o, { capacity: "elected", valid: { from: "2020-01-01" } });
-  const fenced = w.l.recordLine({ kind: "oversees", from: b, to: o, valid: { from: "2010-01-01", to: "2030-12-31" },
-                                  basis: { statement: "said in the project's own meeting", project: proj }, by: ANN }).line_id;
+  const fenced = w.say("oversees", b, o, { valid: { from: "2010-01-01", to: "2030-12-31" },
+                                           basis: { statement: "said in the project's own meeting", project: proj } });
   const r = ownerConformance({ owner: "lines", neighbours: (a) => w.l.neighbours(a), kinds: [...CONNECTION_KINDS],
     fixture: { node: o, at: AT, in: inn, out: outId, undetermined: und, viewers: { sees, blind }, fenced, expected: [inn, und, fenced] } });
   assert.deepEqual(r, { ok: true, failures: [] });
@@ -149,15 +148,8 @@ test("R14 (K1563 (1)) the owner is registered once at load into the default regi
   assert.equal(R(ownerNeighbours({ node: oa, at: AT, viewer: ANN })).refused, "OWNER_HOST_AMBIGUOUS", "several instances and no host");
   assert.equal(R(ownerNeighbours({ host: { storage: {} }, node: oa, at: AT, viewer: ANN })).refused, "OWNER_HOST_AMBIGUOUS", "a host with no instance");
   /* an isolate with one instance answers without a host */
-  const fixture = fileURLToPath(new URL("./fixture.mjs", import.meta.url));
-  const src = fileURLToPath(new URL("../../../src/connection-grammar/index.mjs", import.meta.url));
-  const out = execFileSync(process.execPath, ["--input-type=module", "-e", `
-    const { world, ANN } = await import(${JSON.stringify(fixture)});
-    const { defaultRegistry } = await import(${JSON.stringify(src)});
-    const w = world(); const o = w.ent("office", "A"), b = w.ent("body", "B");
-    const id = w.say("part_of", o, b, { valid: { from: "2010-01-01", to: "2030-12-31" } });
-    const r = defaultRegistry.neighbours({ owner: "lines", node: o, at: "${AT}", viewer: ANN, scope: null });
-    console.log(JSON.stringify([id, r.items.map((i) => i.id)]));`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const program = fileURLToPath(new URL("./one-isolate.mjs", import.meta.url));
+  const out = execFileSync(process.execPath, [program, AT], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const [one, got] = JSON.parse(out.trim().split("\n").pop());
   assert.deepEqual(got, [one]);
 });
