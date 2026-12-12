@@ -31,6 +31,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Progressions, Declared, Threaded, ProviderRefusal } from "../../../src/progressions/index.mjs" */
 /** @import { Intent } from "../../../src/intent/index.mjs" */
+/** @import { OpenStarted } from "../../../src/ai-runs/index.mjs" */
 /** @import { SelectionArgs, SelectionMade, SelectionRefused, SelectionAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { DisposeArgs, Disposed, ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
@@ -63,7 +64,6 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** inquiry's `personFacts` as asked. @typedef {{text?: string, subject?: string | null, viewer?: string | null}} PersonFactsArgs */
 /** One person a text or subject names, as `personFacts` answers it. @typedef {{entity_id: string, kind: string, label: string, public_role: boolean, named: boolean}} PersonFact */
 /** ai-runs' `open` as asked: a run's fields. @typedef {{[field: string]: unknown}} OpenArgs */
-/** ai-runs' `open` as the stand-in answers it. @typedef {{run: unknown, started: boolean, status: string}} Opened */
 /** A capture request as a test holds it. @typedef {{request: string, state: string, code?: string | null, capture_sha?: string | null, captured_at?: string | null, seenBy?: string[], address?: string, target?: string}} CaptureRequestRow */
 /** capture-requests' list as asked. @typedef {{limit?: number, [field: string]: unknown}} CaptureRequestsArgs */
 /** capture-requests' list as the stand-in answers it. @typedef {{count: number, limit: number | undefined, truncated: boolean, requests: CaptureRequestRow[]}} CaptureRequestsList */
@@ -71,7 +71,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** retrieval's `selectionResolve` as asked. @typedef {{handle?: string | null, viewer?: Viewer, owner?: string | null, weight?: string}} SelectionResolveArgs */
 /** inquiry's stand-in: the persons a text or subject names, and the real `dispose`. @typedef {{personFacts: (a?: PersonFactsArgs) => PersonFact[], dispose: (a: DisposeArgs) => Disposed | ActRefusal}} StandInquiry */
 /** retrieval's selections, the real ones, each creation recorded. @typedef {{selectionCreate: (a: SelectionArgs) => Promise<SelectionMade | SelectionRefused>, selectionResolve: (a: SelectionResolveArgs) => SelectionAnswer | SelectionRefused}} StandRetrieval */
-/** ai-runs' stand-in `open`. @typedef {{open: (a: OpenArgs) => Promise<Opened>}} StandAiRuns */
+/** ai-runs' stand-in `open`. @typedef {{open: (a: OpenArgs) => Promise<OpenStarted>}} StandAiRuns */
 /** capture-requests' stand-in reads; `bundlesOf` a test may set. @typedef {{captureRequests: (a: CaptureRequestsArgs) => CaptureRequestsList, requestById: (a: RequestByIdArgs) => CaptureRequestRow | null, bundlesOf?: (request: string) => {address?: string, target?: string | null} | null}} StandCaptureRequests */
 /**
  * The four stand-ins intent is built with, each recording its calls.
@@ -286,7 +286,14 @@ export function world({ now = NOW, plane = null } = {}) {
     dispose(a) { calls.dispose.push(a); return realInquiry.dispose(a); },
   };
   /** @type {StandAiRuns} */
-  const aiRuns = { open: async (a) => { calls.open.push(a); return { run: a.run ?? null, started: true, status: "running" }; } };
+  /* a run started, as ai-runs answers one (its R9, R10): the run named, its first tick and lease at the clock's time */
+  /** @type {StandAiRuns} */
+  const aiRuns = { open: async (a) => {
+    calls.open.push(a);
+    const at = clock.now;
+    return { run: typeof a.run === "string" ? a.run : "", started: true, status: "running", ticks: 1, created: at, expires: at,
+             untested: null, project: null, projectGate: { applied: undefined, ground: undefined, why: undefined, projects: undefined } };
+  } };
   /* capture-requests' read (its R23): the rows the viewer may see, oldest first, bounded; and its one read by key (its
      R43): a row whose `seenBy` (when set) does not name the viewer answers null, as an unknown one does */
   /** @type {CaptureRequestRow[]} */
