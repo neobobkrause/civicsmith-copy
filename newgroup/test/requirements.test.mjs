@@ -584,20 +584,24 @@ test("R15 `verify`: op=selftest with the probe credential until it answers withi
   /* R66: each lag case's `bootstrap` answer is the store's part from credentials' published fixture and the member entries from instance-setup's, never built by hand. */
   const fleet = await fleetReports();
   const { status: _status, version: _plane, memberVersions: _members, ...storeAbsent } = fleet.storeVersionAbsent;
-  /* Each `bootstrap` passes on the members the fixture hands it (`MemberState`), of which credentials' `bootstrapVersions`
-     states a narrower kind: they are left unstated. */
+  /* Each `bootstrap` passes on the members the fixture hands it (`MemberState`), which credentials' `bootstrapVersions`
+     states as the door answers them; instance-setup's three lagging members are read here, each one answered by its case. */
+  const silentOcr = fleet.silent.memberVersions?.["ocr-worker"];
+  const misnamedPdf = fleet.misnamed.memberVersions?.["pdf-worker"];
+  const unboundOcr = fleet.unbound.memberVersions?.["ocr-worker"];
+  assert.ok(silentOcr && misnamedPdf && unboundOcr, "instance-setup's silent, misnamed and unbound cases each answer their member");
   /** @type {readonly [CopyAnswers, readonly [string, Readonly<Record<string, unknown>>?]][]} */
   const lags = [
     [{ storeVersion: "0.1.0" }, ["installer.lag.store.version", { version: "0.1.0" }]],
     [{ memberVersion: "0.1.0" }, ["installer.lag.member.version", { name: "pdf-worker", version: "0.1.0" }]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres({ ...storeAbsent, version: s.v, memberVersions: s.members }) }, ["installer.lag.store.unreported"]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: null, version: s.v, memberVersions: s.members })) }, ["installer.lag.store.unknown"]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v })) }, ["installer.lag.members.unreported"]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: "0.1.0", memberVersions: s.members })) }, ["installer.lag.address.version", { version: "0.1.0" }]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.silent.memberVersions?.["ocr-worker"] } })) }, ["installer.lag.member.silent.installed", { name: "ocr-worker" }]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "pdf-worker": fleet.misnamed.memberVersions?.["pdf-worker"] } })) }, ["installer.lag.member.misnamed", { name: "pdf-worker", other: "ocr-worker" }]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": fleet.unbound.memberVersions?.["ocr-worker"] } })) }, ["installer.lag.member.unbound", { name: "ocr-worker" }]],
-    [{ bootstrap: async (/** @type {URLSearchParams} */ q, /** @type {{ v: string, members: * }} */ s) => { const mv = { ...s.members }; delete mv["ocr-worker"]; return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: mv })); } }, ["installer.lag.member.unknown", { name: "ocr-worker" }]],
+    [{ bootstrap: async (q, s) => jres({ ...storeAbsent, version: s.v, memberVersions: s.members }) }, ["installer.lag.store.unreported"]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: null, version: s.v, memberVersions: s.members })) }, ["installer.lag.store.unknown"]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v })) }, ["installer.lag.members.unreported"]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: "0.1.0", memberVersions: s.members })) }, ["installer.lag.address.version", { version: "0.1.0" }]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": silentOcr } })) }, ["installer.lag.member.silent.installed", { name: "ocr-worker" }]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "pdf-worker": misnamedPdf } })) }, ["installer.lag.member.misnamed", { name: "pdf-worker", other: "ocr-worker" }]],
+    [{ bootstrap: async (q, s) => jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: { ...s.members, "ocr-worker": unboundOcr } })) }, ["installer.lag.member.unbound", { name: "ocr-worker" }]],
+    [{ bootstrap: async (q, s) => { const mv = { ...s.members }; delete mv["ocr-worker"]; return jres(await bootstrapVersions({ storeVersion: s.v, version: s.v, memberVersions: mv })); } }, ["installer.lag.member.unknown", { name: "ocr-worker" }]],
   ];
   for (const [copy, [key, vars]] of lags) {
     const named = key;

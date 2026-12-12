@@ -11,6 +11,7 @@ import { session, sink, immediateTimers, account, heldCopy, sequence, release, c
 /** @import { Release, Loaded, LoadedMember, MemberLeftOut, FleetResult, FleetCtx, BindOpts, MemberObjects, ContainerClass } from "../../src/steps/kinds.mjs" */
 /** @import { Sink, ReleaseOpts, BuiltRelease, ReleaseExtra, AccountOpts, FakeAccount, FakeApp, ScriptPut, ScriptMeta, HeldBinding, SentCall, Recorder } from "./world.mjs" */
 /** @import { FleetPart } from "../../../bio-plane/src/sshsig.mjs" */
+/** @import { Plan } from "../../src/steps/probes.mjs" */
 
 /** @typedef {{ source?: boolean, status?: number, lasting?: boolean, approveAgain?: boolean, message: string }} Thrown what these
  *  tests read of an error the steps throw: `SourceUnavailable`'s `source`, a not-ok answer's `status`, installer-account's
@@ -23,18 +24,20 @@ import { session, sink, immediateTimers, account, heldCopy, sequence, release, c
 const NAMES = namesFor("grp");
 const ALL = FLEET_BINDINGS.map(([m]) => m);
 /** @type {FleetCtx} */
-const CTX = { names: NAMES, scope: "containers.write", plan: { plan: "paid" } };
+const CTX = { names: NAMES, scope: "containers.write", plan: { plan: "paid", leftover: false } };
 /** @type {() => void} */
 let restoreTimers;
 test.beforeEach(() => { restoreTimers = immediateTimers(); armWith(SIGNER.line); });
 test.afterEach(() => { restoreTimers(); restoreSigners(); globalThis.fetch = realFetch; });
 
+/** @typedef {{ scope?: string | null, plan?: Plan | null, vpc?: string }} CtxBeside what a test hands `installFleet` otherwise
+ *  than `CTX`: the names stay `CTX`'s */
 /* A fleet world: the account serving `rel`, the plane held; the chosen release; the loaded fleet and its install. */
 /**
  * @typedef {Object} FleetOpts how a fleet world is made; every member absent is the good release, installed
  * @property {ReleaseOpts} [rel] the release the repository serves
  * @property {AccountOpts | undefined} [acct] the account, beside the plane held and the release
- * @property {FleetCtx} [ctx] what `installFleet` is handed beside `CTX`
+ * @property {CtxBeside} [ctx] what `installFleet` is handed beside `CTX`
  * @property {boolean} [install] false loads the fleet alone
  * @property {ReleaseExtra} [relOverride] what the chosen release states otherwise than the repository's
  */
@@ -328,7 +331,7 @@ test("R20 control: a docker.io descriptor installs; each container class gets an
 const FRAGMENT = { nopermission: word("installer.fleet.why.nopermission"), permissionunknown: word("installer.fleet.why.permissionunknown"),
   freeplan: word("installer.fleet.why.freeplan"), planunknown: word("installer.fleet.why.planunknown") };
 test("R20: each condition in turn leaves the container members out: no Containers scope, an unreadable Containers API, Workers Free, a plan not verified", async () => {
-  /** @type {{ ctx: FleetCtx, acct?: AccountOpts, why: "nopermission" | "permissionunknown" | "freeplan" | "planunknown" }[]} */
+  /** @type {{ ctx: CtxBeside, acct?: AccountOpts, why: "nopermission" | "permissionunknown" | "freeplan" | "planunknown" }[]} */
   const cases = [
     { ctx: { scope: "workers-scripts.write" }, why: "nopermission" },
     { ctx: { scope: null }, acct: { containers: "read" }, why: "permissionunknown" },

@@ -3,7 +3,7 @@
    decoration (R6–R8, R11–R17, R32–R34, R38–R40). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, byId, NOW, iso, listOf } from "./world.mjs";
+import { world, byId, NOW, iso, listOf, answeredListOf } from "./world.mjs";
 import { feedWithItem } from "./fixtures.mjs";
 import { queueAnswer, QUEUE_MINT_CHECKS, QUEUE_ACT_CHECKS, QUEUE_CLASS_LABELS } from "../../../src/queue/index.mjs";
 import { queueRefusal } from "../../../src/queue/checks.mjs";
@@ -287,7 +287,7 @@ test("R17: the control plane's decoration: every option through affordances.deco
   const r = { ...base, items: [{ ...item, id: "x", options: [{ id: "cite", label: "Cite", weight: "report" }] }, { ...bare, id: "y" }] };
   const a = queueAnswer(r, { gate });
   assert.equal(a.status, 200);
-  const result = listOf(a.result);
+  const result = answeredListOf(a);
   assert.deepEqual(result.items[0]?.options, [decorate({ id: "cite", label: "Cite", weight: "report" }, gate)]);
   assert.deepEqual(result.items[1]?.options, []);
   // K1717, K1863: op=affordances publishes the vocabularies once; the queue's answer attaches none, kinds given or not

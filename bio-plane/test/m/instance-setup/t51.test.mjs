@@ -9,6 +9,7 @@ import { bootstrapReport, bootstrapOp, instanceSetupOps, BOOTSTRAP_FACT_KEYS, RE
 import { CREDENTIALS_SCHEMA } from "../../../src/credentials/schema.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { word, localize, hasWord } from "../../../src/setup-words/index.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { HOSTING_CONTROL, FORGOT_HELP, HOSTING_RECOVERY_DEPLOYER, HOSTING_RECOVERY_DEPLOYER_KEY } from "../../../src/setup-fleet.mjs";
 import { NS_RELEASE_NOTICE, releaseNoticeStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
@@ -185,10 +186,14 @@ const R96_KEYS = [
 test("R96 each of the thirty instance-setup.* keys the parts name is a row of the word list, and the module's source names no key the design's reads list for it lacks (control: the same reading finds an unlisted key)", () => {
   assert.equal(R96_KEYS.length, 30);
   for (const k of R96_KEYS) assert.equal(hasWord(k), true, k);
-  const reads = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules["instance-setup"].reads;
+  /* setup-words' own file, read through its reader (ARCH, "Other modules read setup-words' files through its readers"). */
+  const entry = readWordsReads().modules["instance-setup"];
+  assert.ok(entry, "words-reads.json holds this module's entry");
+  const reads = entry.reads;
   /** @param {string} text */
   const named = (text) => [...text.matchAll(/\bword\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  const mine = ["setup.mjs", "setup-fleet.mjs", "livefire.mjs"].flatMap((f) => named(readFileSync(new URL(`../../../src/${f}`, import.meta.url), "utf8")));
+  const mine = [new URL("../../../src/setup.mjs", import.meta.url), new URL("../../../src/setup-fleet.mjs", import.meta.url),
+                new URL("../../../src/livefire.mjs", import.meta.url)].flatMap((f) => named(readFileSync(f, "utf8")));
   assert.ok(mine.length > 60, "the reading is not vacuous");
   assert.deepEqual([...new Set(mine)].filter((k) => !reads.includes(k)), []);
   for (const k of R96_KEYS) assert.ok(reads.includes(k), `${k} is on the reads list`);

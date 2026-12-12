@@ -44,11 +44,11 @@ function classMigration(heldTag, heldClasses, classes) {
  * @param {string} slug the copy's slug
  * @param {Release} release the release; one without a manifest installs no member (`loadFleet` skips it too)
  * @param {Loaded} loaded what `loadFleet` answered
- * @param {FleetCtx} [ctx] absent is none of its members
+ * @param {FleetCtx} ctx
  * @returns {Promise<FleetResult | undefined>} undefined when the fleet was skipped
  * @throws {Error} only an `approveAgain` or a `lasting` error (R17)
  */
-async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) {
+async function installFleet(emit, token, acct, slug, release, loaded, ctx) {
   await emit.step("fleet", word("installer.step.helpers"));
   if (loaded.skip !== undefined) { emit.ok("fleet", loaded.skip); return; }
   const man = release.man;
@@ -92,7 +92,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       const send = (extra) => {
         if (!held) throw new Error(word("installer.fleet.why.refetch"));
         return uploadMember(token, acct, slug, m, String(man.version), held.bundle, held.partBytes,
-          { ...extra, names, fleet: loaded.fleet, heldTag, objects: own.durable_objects });
+          { ...extra, fleet: loaded.fleet, heldTag, objects: own.durable_objects });
       };
       /* R45: a VPC binding refused (the permission may not reach the service, or the id names none) leaves out that
          binding alone, named; the member is uploaded again without it. */
@@ -120,7 +120,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       if (!box.length) {
         await fetchHeld();
         attempted = true;
-        await upload({ bindings: classOf.get(m.member), limits });
+        await upload({ names, bindings: classOf.get(m.member), limits });
         uploaded = true;
         await schedule();
         done.push(m.member);
@@ -148,7 +148,7 @@ async function installFleet(emit, token, acct, slug, release, loaded, ctx = {}) 
       }
       await fetchHeld();
       attempted = true;
-      await upload({ limits, bindings: [...(classOf.get(m.member) || []), ...selfBinds],
+      await upload({ names, limits, bindings: [...(classOf.get(m.member) || []), ...selfBinds],
         ...(fresh ? { migrations: { new_tag: "v1", new_sqlite_classes: classes.map(/** @param {ContainerClass} d */ (d) => d.class_name) } } : classMigration(heldTag, heldClasses, classes)) });
       uploaded = true;
       for (const d of classes) {

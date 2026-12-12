@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as O from "../../../src/op-declarations/index.mjs";
 /** @import { OpSpec } from "../../../src/op-declarations/index.mjs" */
-/** @import { DeclaredRows, DeclaredFields } from "../../../src/op-declarations/declared.mjs" */
+/** @import { DeclaredRows, DeclaredFields } from "../../../src/op-declarations/index.mjs" */
 
 /** @typedef {{accepts: string[], requires: readonly (string | readonly string[])[]}} Fields  an owner's fields as a fixture writes them */
 /**

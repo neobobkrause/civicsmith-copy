@@ -14,13 +14,14 @@ import { tokenRefusal, doorHeaders } from "./ask.mjs";
 import { renderPageToPixels } from "../../../pdf-worker/src/pagepixels.mjs";
 import { renderPictureToPixels } from "../../../pdf-worker/src/picturepixels.mjs";
 import { readRange } from "../acquisition/index.mjs";
-import { captureOf } from "../capture/index.mjs";
+import { provenanceOf } from "../provenance/index.mjs";
 import { boundOf } from "../read-bounds.mjs";
 import { pendingOf } from "./pending.mjs";
 /** @import { RecordContext } from "../record-core/index.mjs" */
 /** @import { StoreContext, AiAccounts, Refusal as AccountsRefusal } from "../ai-accounts/index.mjs" */
 /** @import { AiUseContext, UseRefusal } from "../ai-use/index.mjs" */
 /** @import { RunsHost, RunsEnv } from "../ai-runs/index.mjs" */
+/** @import { ProvenanceHost } from "../provenance/index.mjs" */
 /** @import { UntestedLabel } from "../run-rules/index.mjs" */
 /** @import { PageRendered, Refusal as PixelsRefusal, RenderOptions } from "../../../pdf-worker/src/pagepixels.mjs" */
 /** @import { PictureRendered, PictureOptions } from "../../../pdf-worker/src/picturepixels.mjs" */
@@ -30,8 +31,9 @@ import { pendingOf } from "./pending.mjs";
  * ===================================================================== */
 /**
  * The Durable Object's state the transcriber is made on (K61): its storage, as each provider it opens on the same state
- * accepts it (record-core, ai-accounts, ai-use, ai-runs; ARCH's decision "A user states the host its providers accept").
- * @typedef {RecordContext & StoreContext & AiUseContext & RunsHost} TranscribeHost
+ * accepts it (record-core, ai-accounts, ai-use, ai-runs, provenance; ARCH's decision "A user states the host its providers
+ * accept").
+ * @typedef {RecordContext & StoreContext & AiUseContext & RunsHost & ProvenanceHost} TranscribeHost
  */
 /** The Worker's bindings the transcriber reads: `agent-worker`'s (`AGENT_WORKER`), and those `ai-runs` reads. @typedef {RunsEnv} TranscribeEnv */
 /** R36: a page's renderer, `pdf-pixels`' page renderer or a caller's stand-in of its contract. @typedef {(bytes: Uint8Array, page: number, options: RenderOptions) => Promise<PageRendered | PixelsRefusal>} PageRenderer */
@@ -118,6 +120,13 @@ export const TRANSCRIBE_PICTURE_EDGE = 1568;
 /** The one picture kind `agent-worker` R63 admits: a PNG Civicsmith rendered itself, never the file's own stream. */
 const PNG = "image/png";
 const USE = "transcribe";
+
+/* The host as it is handed to `pendingOf`, its kind left unstated (ARCH's decision "A conversion leaves unstated what a provider cannot yet
+   take"): the ledger's host is the scheduler's with extraction's and capture's (`PendingHost`), the same Durable Object's state this
+   transcriber is made on, which `TranscribeHost` does not state; stating it there changes what `transcriberOf` accepts, which is ARCH's to
+   decide. */
+/** @param v */
+const unstated = (v) => v;
 
 /** @param {unknown} m @returns {unknown} */
 const idOf = (m) => (typeof m === "string" && m.startsWith("member:") ? m.slice(7) : m);
@@ -211,7 +220,7 @@ function aiPath(ctx, env, { member, at, act, onSha, trace = null, memberRef = nu
     /** @param {number[]} left @returns {boolean | null} */
     const owe = (left) => {
       if (!left.length || !/^[0-9a-f]{64}$/.test(sha)) return null;
-      try { const r = pendingOf(ctx).registerJob({ kind: "ocr", sha, detail: { pages: left, next_page: left[0] }, owed: left.length }); return r && r.ok === true; }
+      try { const r = pendingOf(unstated(ctx)).registerJob({ kind: "ocr", sha, detail: { pages: left, next_page: left[0] }, owed: left.length }); return r && r.ok === true; }
       catch { return false; }
     };
     /** @param {SentPage[]} sent @param {PageRefusal[]} refused */
@@ -225,7 +234,7 @@ function aiPath(ctx, env, { member, at, act, onSha, trace = null, memberRef = nu
                refused: wanted.map((page) => ({ page, reason: OWED })), owed: owed === true ? wanted : [] };
     }
     /* R106: the bytes by ranges of the capture, by its whole digest, whether it is held whole or in parts (acquisition's `readRange`) */
-    const got = await readRange(captureOf(ctx), sha, 0, size).catch(() => null);
+    const got = await readRange({ core: recordOf(ctx), provenance: provenanceOf(ctx) }, sha, 0, size).catch(() => null);
     const bytes = got instanceof Uint8Array && got.length ? got : null;
     if (!bytes) return { ok: false, reason: "EVIDENCE_ABSENT" };
     const { sent: rendered, refused: unrendered } = await renderAsked(bytes, pages);
@@ -278,8 +287,8 @@ async function sizeOf(ctx, sha) {
     const ev = recordOf(ctx).evidenceStore();
     const head = ev && typeof ev.head === "function" ? await ev.head(sha) : null;
     if (head && Number.isSafeInteger(Number(head.size))) return Number(head.size);
-    const prov = captureOf(ctx).provenance;
-    const parts = prov && typeof prov.partsOf === "function" ? prov.partsOf(sha) : null;
+    /* the register's parts are provenance's to name (its R78): asked of provenance's own instance on this storage */
+    const parts = provenanceOf(ctx).partsOf(sha);
     return Array.isArray(parts) && parts.length ? parts.reduce((n, p) => n + (Number(p.bytes) || 0), 0) : null;
   } catch { return null; }
 }

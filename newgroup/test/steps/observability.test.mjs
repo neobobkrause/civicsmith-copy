@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { uploadInstall, uploadUpdate, namesFor, OBSERVABILITY } from "../../src/steps/index.mjs";
 import { word, hasWord } from "../../../bio-plane/src/setup-words/index.mjs";
 import { session, immediateTimers, account, release, chosen, realFetch, CAPABLE_SRC } from "./world.mjs";
-/** @import { Release, Secrets, InstallOpts, UpdateOpts, Note } from "../../src/steps/kinds.mjs" */
+/** @import { Release, Secrets, Note } from "../../src/steps/kinds.mjs" */
 /** @typedef {(rel: Release, opts?: { note?: Note }) => Promise<unknown>} Act an act on the plane: the install or the update, as these tests call it */
 /** @typedef {{ message: string, approveAgain?: boolean }} Refusal what a refused act throws, read for its message and its marker */
 /** @import { AccountOpts } from "./world.mjs" */
@@ -18,9 +18,9 @@ test.afterEach(() => { restoreTimers(); globalThis.fetch = realFetch; });
 const NAMES = namesFor("grp");
 /** @type {Secrets} */
 const SECRETS = { boot: "boot-secret", probe: "probe-secret", daemon: "daemon-secret", seal: "seal-secret" };
-/** @param {Release} rel @param {InstallOpts} [opts] */
+/** @param {Release} rel @param {{ note?: Note }} [opts] */
 const install = (rel, opts = {}) => uploadInstall(session(), "A1", "grp", SECRETS, rel, { names: NAMES, members: [], ...opts });
-/** @param {Release} rel @param {UpdateOpts} [opts] */
+/** @param {Release} rel @param {{ note?: Note }} [opts] */
 const update = (rel, opts = {}) => uploadUpdate(session(), "A1", "grp", true, rel, { names: NAMES, members: [], ...opts });
 const bundle = async () => chosen(await release({ src: CAPABLE_SRC }));
 /** @type {[string, Act, { [script: string]: never[] }][]} each act, and what the account holds before it */
