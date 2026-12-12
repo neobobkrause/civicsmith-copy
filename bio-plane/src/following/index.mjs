@@ -75,21 +75,24 @@ import { followRefusal } from "./checks.mjs";
 /** @import { Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
-/** @import { Events } from "../events/index.mjs" */
+/** @import { Events, EventsForAnswer } from "../events/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
 /** @import { Answers, AnswersContext } from "../answers/index.mjs" */
 /** @import { ActionsHost } from "../actions/index.mjs" */
 /** @import { ActionClocksHost } from "../action-clocks/index.mjs" */
+/** @import { PlanWorkHost } from "../plan-work/index.mjs" */
 /** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
 /** @import { View, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
 
 /**
  * What `followingOf` is handed: a Durable Object's state, its storage under `storage`, stated as the host every
  * provider this module makes on it accepts (record-core, membership, entities, standards, duties, answers, actions,
- * action-clocks, retrieval; ARCH: "A user states the host its providers accept").
- * @typedef {ActionsHost & ActionClocksHost & RetrievalHost & AnswersContext & {storage: EntitiesStorage}} FollowingHost
+ * action-clocks, retrieval, plan-work; ARCH: "A user states the host its providers accept").
+ * @typedef {ActionsHost & ActionClocksHost & RetrievalHost & AnswersContext & PlanWorkHost & {storage: EntitiesStorage}} FollowingHost
  */
+/** R30: a proceeding's dates not read, because `events` gave no answer or threw: the reason alone, with no row.
+ *  @typedef {{ok: false, reason: string}} DatesUnread */
 /** The storage this module runs its own SQL on (`storage.sql`): the host's. @typedef {{readonly sql: SqlHandle}} FollowingStorage */
 /** The module's clock: the instance clock in milliseconds. @typedef {() => number} FollowingClock */
 /** A capture's bytes by its digest, or null when they are not held. @typedef {(sha: string) => Promise<Uint8Array | null> | Uint8Array | null} BytesReader */
@@ -539,10 +542,12 @@ const said = (v) => typeof v === "string" && v.trim() !== "";
 const refuse = (code, detail, extra) => (code === "WATCH_END_REFUSED" ? watchEndRefusal(detail, extra) : followRefusal(code, detail, extra));
 /* R22, R25 (K2871): a watch's end refused with monitoring's own row (C-18.19, its R71), minted there once; this module
    mints none. Answered bare (no row) only on a monitoring that does not hold it. */
-/** @param {string} detail @param {RefusalExtra} [extra] */
+/** @param {string} detail @param {RefusalExtra} [extra] @returns {FollowRefusal & RefusalExtra} */
 function watchEndRefusal(detail, extra = {}) {
-  try { return frequencyRefusal("WATCH_END_REFUSED", detail, extra); }
-  catch { return { ok: false, reason: "WATCH_END_REFUSED", code: "WATCH_END_REFUSED", check: null, translation: null, detail, ...extra }; }
+  try {
+    const r = frequencyRefusal("WATCH_END_REFUSED", detail, extra);
+    return { ok: false, reason: r.reason, code: r.code, check: r.check, translation: r.translation, detail: r.detail, ...extra };
+  } catch { return { ok: false, reason: "WATCH_END_REFUSED", code: "WATCH_END_REFUSED", check: null, translation: null, detail, ...extra }; }
 }
 /** @param {string | null | undefined} v */
 const json = (v) => { try { return v == null ? null : JSON.parse(v); } catch { return null; } };
@@ -1654,8 +1659,8 @@ export class Following {
   #eventDay(eventId, edge) {
     try {
       const r = this.events.readEvent({ eventId, viewer: MACHINE });
-      const w = r && r.event ? r.event.when : null;
-      if (!w || typeof w.zone !== "string") return null;
+      const w = r && "event" in r && r.event ? r.event.when : null;
+      if (!w || typeof w === "string" || typeof w.zone !== "string") return null;
       const at = edge === "end" ? (typeof w.end === "string" ? instant(Date.parse(w.end) - 1000) : null) : w.start;
       return typeof at === "string" ? localDay(at, w.zone) : null;
     } catch { return null; }
@@ -2226,17 +2231,18 @@ export class Following {
       return refuse("BAD_PROCEEDING_DATES", "from and to are calendar days (YYYY-MM-DD), from not after to");
     const nowMs = this.now();
     /* the proceeding's lane */
+    /** @type {EventsForAnswer | DatesUnread} */
     let ev;
     try { ev = this.events.eventsFor({ entity: p.id, from: lo, to: hi, limit: PROCEEDING_LANE_MAX, viewer }); }
     catch (e) { ev = { ok: false, reason: String((e && e.message) || e).slice(0, 160) }; }
-    if (!ev || ev.ok === false) return ev || { ok: false, reason: "NO_ANSWER" };
+    if (!ev || ev.ok === false) return ev || /** @type {DatesUnread} */ ({ ok: false, reason: "NO_ANSWER" });
     const all = [...(ev.events || []), ...(ev.placed_nowhere || [])];
     const items = all.slice(0, PROCEEDING_LANE_MAX).map((e) => this.#laneEvent(e, viewer));
     const own = { items, limit: PROCEEDING_LANE_MAX, truncated: ev.truncated === true || all.length > PROCEEDING_LANE_MAX };
     let status;
     try { status = this.events.proceedingStatusAt({ proceeding: p.id, at: this.#today(nowMs), viewer }); }
     catch (e) { status = { ok: false, reason: String((e && e.message) || e).slice(0, 160) }; }
-    own.status = status && status.ok !== false ? status : { stage: "undetermined", why: (status && (status.detail || status.reason)) || "no answer" };
+    own.status = status && status.ok !== false ? status : { stage: "undetermined", why: (status && (("detail" in status && status.detail) || ("reason" in status && status.reason))) || "no answer" };
     /* the group's lane */
     const group = this.#groupLane(p.id, lo, hi, viewer, nowMs);
     return { ok: true, proceeding: p.id, from: lo, to: hi, lanes: { proceeding: own, group },
@@ -2249,7 +2255,7 @@ export class Following {
     let label = null, captures = [];
     try {
       const r = this.events.readEvent({ eventId: e.event_id, viewer });
-      const v = r && r.found ? r.event : null;
+      const v = r && "found" in r && r.found ? r.event : null;
       if (v) {
         label = said(v.where) ? v.where.trim() : null;
         captures = [...new Set((v.attestations || []).map((a) => a.capture_sha).filter(said))];
