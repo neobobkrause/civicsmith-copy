@@ -1,4 +1,4 @@
-/* interface-shell, fix round 10 (T51; K5308): R134's three re-points and R135's choice controls telling their screen of a change.
+/* interface-shell, fix round 10 (T51; K5308): R134's four ops, each the registry's now, and R135's choice controls telling their screen of a change.
    fixtures-own: a stand-in screen whose render and handlers are the test's own input */
 import "./register.mjs";
 import test from "node:test";
@@ -13,19 +13,22 @@ import { boot } from "./harness.mjs";
 /** @param {string} id @param {string} op @returns {Screen} */
 const screen = (id, op) => ({ id, render: () => "", acts: [{ op }] });
 
-/* R134: each re-point is admitted on its screen, refused on any other, and listed by no registry screen it names */
-for (const [id, op, other] of /** @satisfies {[string, string, string][]} */ ([["setup", "factconfirm", "explore"], ["question", "leggrade", "document"], ["document", "resolve", "explore"], ["queue", "signerknown", "explore"]])) {
-  test(`R134 ${op} is a named re-point of ${id}: ${id} naming it is served; control: ${op} on ${other}, and another unlisted op on ${id}, still throw`, () => {
-    assert.ok(RE_POINTS[id]?.includes(op), `${op} is a re-point of ${id}`);
+/* R134: each of its four ops was a re-point only until the registry listed it on its screen; the registry lists each now
+   (`wizard-library` R54), so it is admitted by the registry and held by no re-point */
+/** @type {readonly (readonly [id: string, op: string, other: string])[]} */
+const R134_OPS = [["setup", "factconfirm", "explore"], ["question", "leggrade", "document"], ["document", "resolve", "explore"], ["queue", "signerknown", "explore"]];
+test("R134 factconfirm on setup, leggrade on question, resolve on document and signerknown on queue are each served, listed by the registry on that screen and so no re-point; control: each on a screen the registry does not list it for, and another unlisted op on its own screen, still throw", () => {
+  for (const [id, op, other] of R134_OPS) {
     const reg = SCREEN_REGISTRY.find((r) => r.id === id);
-    assert.equal(reg.acts.includes(op) || (reg.owed || []).some((o) => o.op === op), false, "the registry lists it nowhere on this screen, so it is a re-point");
-    /* `leggrade` is declared by op-declarations after citation's merge (citation R24); until then OPS refuses the name, as R21 says */
+    assert.ok(reg, `${id} is a registry screen`);
+    assert.ok(reg.acts.includes(op) || (reg.owed || []).some((o) => o.op === op), `the registry lists ${op} on ${id}`);
+    assert.equal((RE_POINTS[id] || []).includes(op), false, `${op} is no re-point of ${id}: a re-point stands only until the registry lists the op`);
     assert.ok(Object.hasOwn(OPS, op), `${op} is an op OPS holds`);
     assert.equal(checkScreens([screen(id, op)]), true);
     assert.throws(() => checkScreens([screen(other, op)]), new RegExp(other + ".*" + op));
     assert.throws(() => checkScreens([screen(id, "stepsourcewithdraw")]), new RegExp(id + ".*stepsourcewithdraw"));
-  });
-}
+  }
+});
 
 /* R135: a radio group and a box tell the screen of a change as a typed field does */
 /** @satisfies {Screen} */

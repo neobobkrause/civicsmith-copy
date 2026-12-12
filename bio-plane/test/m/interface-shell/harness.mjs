@@ -81,6 +81,11 @@ export const pending = Object.freeze({ pending: true });
  * @typedef {{screen: string, op: string, mismatches: FieldMismatchRow[]}} FieldMismatchDetail
  */
 /** An owner's row with its `fields` present, as `isRow` finds it. @typedef {OpDeclaration & {fields: object}} DeclaredRow */
+/**
+ * What the field guard reads of a request (R104): its query and its body, and nothing else of it. The body is the page's own
+ * run-time value, of no kind the module states.
+ * @typedef {{readonly query?: Readonly<{[name: string]: string}>, readonly body?: any}} RequestFields
+ */
 
 /* R104 (K4164 goal 3, K4168): every op request the page makes is compared with the `fields` its owner declares for that op
    (`DECLARED_OPS`: `{accepts: [...], requires: [...]}`, a `requires` entry that is a list satisfied by any one alternative).
@@ -91,7 +96,16 @@ export const pending = Object.freeze({ pending: true });
    fixture rows as `boot({declared})`. */
 export class FieldMismatch extends Error {
   /** @param {string} message @param {FieldMismatchDetail} detail */
-  constructor(message, detail) { super(message); this.name = "FieldMismatch"; Object.assign(this, detail); }
+  constructor(message, detail) {
+    super(message);
+    this.name = "FieldMismatch";
+    /** @type {string} the screen whose page sent the request */
+    this.screen = detail.screen;
+    /** @type {string} the op the request named */
+    this.op = detail.op;
+    /** @type {FieldMismatchRow[]} each way the request disagrees with its owner's declaration */
+    this.mismatches = detail.mismatches;
+  }
 }
 const COLLECTED = await declaredOpsOf(fileURLToPath(new URL("../../../../", import.meta.url)));
 /* the owners' rows, `{op: declaration}`, as `test-support`'s one collector finds them; an op it lists as a duplicate fails (`declared.test.mjs`) */
@@ -115,10 +129,10 @@ export function declaredFit(op, extra = {}) {
 }
 /** @param {OpDeclaration | undefined} r @returns {r is DeclaredRow} */
 const isRow = (r) => !!(r && typeof r === "object" && r.fields && typeof r.fields === "object");
-/** @param {(string | string[])[] | undefined} list @returns {string[]} */
-const flat = (list) => (Array.isArray(list) ? list : []).flatMap((x) => (Array.isArray(x) ? x : [x]));
+/** @param {readonly (string | readonly string[])[] | undefined} list @returns {string[]} */
+const flat = (list) => (Array.isArray(list) ? list : []).flatMap((/** @type {string | readonly string[]} */ x) => (typeof x === "string" ? [x] : x));
 /* the field names a request carries: its query (less the marks the shell adds) and a JSON object body */
-/** @param {PageRequest} req @returns {Set<string>} */
+/** @param {RequestFields} req @returns {Set<string>} */
 export function fieldsOf(req) {
   const names = new Set(Object.keys(req.query || {}).filter((k) => k !== "op" && k !== "background"));
   const b = req.body;
@@ -126,7 +140,7 @@ export function fieldsOf(req) {
   return names;
 }
 /* `[{kind: "unknown" | "missing", field}]` for one request against one owner row */
-/** @param {PageRequest} req @param {DeclaredRow} row @returns {FieldMismatchRow[]} */
+/** @param {RequestFields} req @param {DeclaredRow} row @returns {FieldMismatchRow[]} */
 export function fieldMismatches(req, row) {
   const sent = fieldsOf(req);
   const accepted = new Set([...flat(row.fields.accepts), ...flat(row.fields.requires)]);
