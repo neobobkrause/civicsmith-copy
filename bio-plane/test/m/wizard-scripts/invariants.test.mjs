@@ -40,11 +40,11 @@ test("R18 nothing is deleted: every act appends; every name in attribution is he
   };
   const a = approved(w); grew("approve");
   const p = w.wz.wizardPropose({ script: a.script, steps: STEPS, why: "w", proposer: MACHINE, viewer: MACHINE }); grew("propose");
-  const n2 = w.wz.wizardDraft({ from: okOf(p).proposal.id, author: F, viewer: F }); grew("draft");
+  const n2 = okOf(w.wz.wizardDraft({ from: okOf(p).proposal.id, author: F, viewer: F })); grew("draft");
   w.wz.wizardRevise({ version: n2.version, steps: [STEPS[0]], author: F, viewer: F }); grew("revise");
   w.wz.wizardRetire({ version: n2.version, reason: "r", by: F, viewer: F }); grew("withdraw");
   w.wz.wizardApprove({ version: a.version, widen: true, by: E, viewer: E }); grew("widen");
-  const g = w.wz.wizardEditorGrant({ member: "frank", by: E }); w.wz.wizardEditorRevoke({ grant: g.grant, by: E }); grew("grant");
+  const g = okOf(w.wz.wizardEditorGrant({ member: "frank", by: E })); w.wz.wizardEditorRevoke({ grant: g.grant, by: E }); grew("grant");
   w.wz.wizardRetire({ script: a.script, reason: "r", by: E, viewer: E }); grew("retire");
   w.wz.wizardProgress({ script: a.script, version: a.version, event: "start" }); w.wz.tallyRefusal("x", "Y"); grew("tallies");
   /* names by value: a member's handle changed later leaves the record's names as they were */

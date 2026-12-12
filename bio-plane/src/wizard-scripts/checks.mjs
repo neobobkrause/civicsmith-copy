@@ -14,7 +14,7 @@ import { word } from "../setup-words/index.mjs";
  *  @param {string} fn @param {string} region @param {string} [file] @returns {string} */
 const at = (fn, region, file = "index.mjs") => `src/wizard-scripts/${file} ${fn} > ${region}`;
 
-export const WIZARD_SCRIPTS_CHECKS = Object.freeze({
+const OWN_ROWS = Object.freeze({
   MACHINE_CANNOT_DRAFT_WIZARD: {
     check: "C-131.1", where: at("#machine", "is-wizard-member"),
     translation: word("refusal.MACHINE_CANNOT_DRAFT_WIZARD"),
@@ -187,6 +187,15 @@ export const WIZARD_SCRIPTS_CHECKS = Object.freeze({
     translation: word("refusal.START_RUMOUR_AS_QUESTION"),
   },
 });
+
+/** A code this module answers: one of the table's own keys. @typedef {keyof typeof OWN_ROWS} CheckCode */
+
+/**
+ * R20: this module's rows, each by its code. A code written out names its row; any other text reads a row or nothing,
+ * as the object answers it (the same frozen object as before: nothing changes at run time).
+ * @type {Readonly<Record<string, CheckRow>> & Readonly<Record<CheckCode, CheckRow>>}
+ */
+export const WIZARD_SCRIPTS_CHECKS = OWN_ROWS;
 
 /** The table's rows by code: its own keys, as `hasOwnProperty` reads them. @type {ReadonlyMap<string, CheckRow>} */
 const ROWS = new Map(Object.entries(WIZARD_SCRIPTS_CHECKS));
