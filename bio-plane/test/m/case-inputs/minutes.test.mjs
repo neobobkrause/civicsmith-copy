@@ -4,14 +4,13 @@
    it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 import { world, V } from "./fixture.mjs";
 import { MINUTES_KEYS, minutesLine } from "../../../src/case-inputs/index.mjs";
 /** @import { MinutesProvider, MinutesRow, SourceQuery, SourceRefused, SourceUnread } from "../../../src/case-inputs/index.mjs" */
 /** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+const WORDS = readWordsFile().words;
 /** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
