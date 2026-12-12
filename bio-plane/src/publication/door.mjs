@@ -12,6 +12,7 @@
  * it (or a Promise of it), the control plane's to pass (R73; F1, K1874). */
 
 import { localize } from "../setup-words/index.mjs";
+/** @import { JsonValue } from "../record-core/index.mjs" */
 
 /* R73: the request body's `secret`, a non-empty string, or null: a body that is absent, unreadable or not an object
    carries none. The address is never read for it: a request naming `secret` or `token` there is refused
@@ -32,16 +33,27 @@ export const PUBLICATION_DOOR_OPS = Object.freeze(["caseflags", "casedocument"])
  * @typedef {{ readonly fetch: (url: string, init?: { method: string, headers: { [name: string]: string }, body: string })
  *   => Promise<Response> }} DoorStub
  */
+/** A store's reply as the envelope keeps it: its HTTP status and its JSON envelope. @typedef {{ status: number, body: object }} DoorReply */
+/** The store answered: its answer under `result`. @typedef {{ answered: true, refused?: undefined, result?: JsonValue | undefined,
+ *   reply: DoorReply, correlation?: undefined }} DoorAnswered */
+/** The store's own refusal, relayed at its status. @typedef {{ answered: false, refused: true, result?: undefined, reply: DoorReply,
+ *   correlation?: undefined }} DoorRefused */
+/** The store was silent: the correlation of the silence, where one is known. @typedef {{ answered: false, refused?: undefined,
+ *   result?: undefined, reply?: undefined, correlation?: string | undefined }} DoorSilence */
 /**
- * What the control plane's envelope reader (`doAnswer`) answers: whether the store refused or answered, the
- * correlation of a silence, and the store's answer under `result`.
- * @typedef {{ readonly refused?: unknown, readonly answered?: unknown, readonly correlation?: unknown,
- *   readonly result?: DoorResult | null }} DoorStoreAnswer
+ * What the control plane's envelope reader (`doAnswer`) answers: the store answered, refused, or was silent.
+ * @typedef {DoorAnswered | DoorRefused | DoorSilence} DoorStoreAnswer
  */
 /**
- * The store's answer, as the door reads it: its verdict and the case edition and hash the statement to sign names.
+ * The store's answer to this module's own `op=casedocument`, as the door reads it: its verdict and the case edition and
+ * hash the statement to sign names.
  * @typedef {{ readonly ok?: unknown, readonly case_id: string, readonly edition: number, readonly doc_sha: string,
  *   readonly [field: string]: unknown }} DoorResult
+ */
+/**
+ * The reader's stamp (REC-130): the viewer, or the silence that stands in its place and the silence's correlation.
+ * @typedef {{ readonly silent: string, readonly correlation?: string | undefined, readonly viewer?: undefined }
+ *   | { readonly viewer: string, readonly silent?: undefined, readonly correlation?: undefined }} DoorReader
  */
 /**
  * The request's body (R73): the parsed JSON object, or a function answering it (or a Promise of it); absent, null.
@@ -52,11 +64,10 @@ export const PUBLICATION_DOOR_OPS = Object.freeze(["caseflags", "casedocument"])
  * secret's hash and the statement a member signs (signatures'), and the request's body.
  * @typedef {{
  *   readonly json: (body: object, status?: number) => Response,
- *   readonly storeSilent: (op: string, correlation: unknown) => Response,
- *   readonly storeRefusal: (answer: DoorStoreAnswer) => Response,
+ *   readonly storeSilent: (op: string, correlation?: string) => Response,
+ *   readonly storeRefusal: (answer: { reply: DoorReply }) => Response,
  *   readonly doAnswer: (answer: Promise<Response>) => Promise<DoorStoreAnswer>,
- *   readonly readerOf: () => Promise<{ readonly silent?: string | null, readonly correlation?: unknown,
- *     readonly viewer: string }>,
+ *   readonly readerOf: () => Promise<DoorReader>,
  *   readonly sha256Hex: (text: string) => Promise<string>,
  *   readonly NS_RATIFY: string,
  *   readonly caseRatifyStatement: (caseId: string, edition: string | number, docSha: string) => Uint8Array,
@@ -127,14 +138,14 @@ export async function publicationDoorOp(op, url, stub, { json, storeSilent, stor
     const presented = await bodySecret(body);
     const docSecret = presented !== null ? await sha256Hex(presented) : "";
     const inner = `http://do/casedocument?case=${encodeURIComponent(caseId)}&edition=${encodeURIComponent(ed)}`
-      + `&viewer=${encodeURIComponent(reader.viewer)}`;
+      + `&viewer=${encodeURIComponent(String(reader.viewer))}`;
     const out = await doAnswer(docSecret
       ? stub.fetch(inner, { method: "POST", headers: { "content-type": "application/json" },
                             body: JSON.stringify({ secretSha: docSecret }) })
       : stub.fetch(inner));
     if (out.refused) return storeRefusal(out);
     if (!out.answered) return storeSilent("casedocument", out.correlation);
-    const r = out.result;
+    const r = /** @type {DoorResult | null | undefined} the store's answer to this module's own op (R2: decoded at its own door) */ (out.result);
     /* THE VERDICT IS DECLARED AS A LITERAL, FIRST, rather than inherited
        from the spread. D-240's detector grades a json() site by its first
        boolean-shaped property, and an answer whose verdict arrives only

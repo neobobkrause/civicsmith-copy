@@ -26,8 +26,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { noSelection } from "../retrieval/fixtures.mjs";
 import { standardReadWorld } from "../standards/fixtures.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
-/** @import { Standards } from "../../../src/standards/index.mjs" */
-/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { Standards, Refused, StandardReadAnswer } from "../../../src/standards/index.mjs" */
+/** @import { PublicationStandards, PublicationEntities, PublicationRoster } from "../../../src/publication/index.mjs" */
+/** @import { ContradictionServices } from "../../../src/case-tensions/index.mjs" */
+/** @import { CarriageBucket } from "../../../src/case-carriage/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
 /** @import { ResolveArgs } from "../retrieval/fixtures.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -41,7 +43,7 @@ export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Bu
 let heldNone = null;
 /** @type {Standards | null} */
 let heldStandards = null;
-/** @param {unknown} id @param {string} [viewer] */
+/** @param {unknown} id @param {string} [viewer] @returns {Refused | StandardReadAnswer} standards' own answer to the read */
 export const absentStandard = (id, viewer = "nobody") =>
   (heldStandards ||= standardReadWorld().standards).standardRead({ id: String(id), viewer });
 /** @param {unknown} v @returns {unknown} a binding as node:sqlite takes it: `undefined` as null, a boolean as 1 or 0 */
@@ -170,10 +172,10 @@ const NO_READINGS = {
  * @typedef {Object} WorldOptions
  * @property {string} [group]
  * @property {boolean} [workerd]
- * @property {unknown} [contradiction]
- * @property {Standards | null} [standards]
- * @property {Entities | null} [entities]
- * @property {{bucket?: unknown, store?: unknown} | null} [carriage]
+ * @property {ContradictionServices | null} [contradiction]
+ * @property {PublicationStandards | null} [standards]
+ * @property {PublicationEntities | null} [entities]
+ * @property {{bucket?: CarriageBucket, store?: string} | null} [carriage]
  * @property {boolean} [realRoster]
  */
 /** One unit extraction's stand-in answers (R57), as a test sets it. @typedef {{seq: number, extent: {kind: string} | null, ref: string, text: string, truncated: boolean}} StandInUnit */
@@ -191,6 +193,11 @@ const NO_READINGS = {
 /** An edge a published edition commits, its disclosure absent where a test states none. @typedef {{to: string, kind: string, disclosure?: string}} Edge */
 /** A file hash a published edition commits. @typedef {{sha256: string, path: string, kind: string, bytes: number}} ShaRow */
 
+/* The world's answer is left to the reader, every member's own comment stating its kind, under ARCH's decision "A
+   conversion leaves unstated what a provider cannot yet take": `prepare`, `signCase` and `signFinding` answer what this
+   module's `storeCaseDocument`, `commitCaseEdition` and `commitEdition` answer, which `src/publication/index.mjs` does not
+   yet name, and a named kind of the world cannot be written without them (R20 forbids `ReturnType`); `content` is the
+   unstated stand-in below. Waits on publication's index naming those answers, and on connections. */
 /** This module's tests: the world over storage shaped as workerd's (K316). @param {WorldOptions} [opts] */
 export const planeWorld = (opts = {}) => world({ ...opts, workerd: true });
 
@@ -281,9 +288,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
   const scopes = new Map();
   /** @type {Array<string | null | undefined>} */
   const scopeAsks = [];
-  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": publication
-     states its roster as project-roster's ProjectRoster, a class a stand-in cannot be; waits on project-roster. */
-  /** @type {any} */
+  /** @type {PublicationRoster} */
   const roster = { projectScope: (/** @type {string | null | undefined} */ id) => { scopeAsks.push(id);
     const scope = scopes.get(id);
     return scope !== undefined ? { scope, since: NOW, by: "olive" } : { scope: "none", since: null, by: null }; } };
@@ -385,7 +390,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
     /** @param {string} id @returns {FrontMap | null} its front matter */
     fm: (id) => { const t = w.text(id); return t ? parseFrontmatter(t).data : null; },
     /** A member's firsthand observation, through provenance's `testify`.
-     *  @param {string} author @param {string} [words] */
+     *  @param {string} author @param {string} [words] @returns {string} the observation's bundle id */
     observe(author, words = `I saw it, ${author}.`) {
       const r = prov.testify({ words, observedAt: "2026-09-27", title: `Observation by ${author}`, author });
       if (!r.ok) throw new Error(`fixture testify refused: ${JSON.stringify(r).slice(0, 400)}`);
