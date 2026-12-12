@@ -106,7 +106,7 @@ import { questionExplorerOf } from "../../../src/question-explorer/index.mjs";
 /* A value handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"):
    the bindings, for project-roster's ops (its fourth argument is not the bindings; it waits on project-roster), and
    ratification's `publishSchedule`, for publish-schedule's ops (ratification states its `ScheduleServices`, publish-schedule
-   its class; it waits on ratification and publish-schedule). */
+   its class; it waits on ratification and publish-schedule), and monitoring's factory at its one call (below). */
 /** @param v */
 const unstated = (v) => v;
 
@@ -207,7 +207,9 @@ export const MODULE_MAPS = [
   ["action-plans", (c, u, b) => actionPlansOps(actionPlansOf(c), u, b)],
   ["plan-work", (c, u, b) => planWorkOps(planWorkOf(c), u, b)],   /* R34: directly after action-plans' */
   ["escalation", (c, u, b) => escalationOps(escalationOf(c), u, b)],
-  ["monitoring", (c, u, b) => monitoringOps(monitoringOf(c), u, b)],
+  /* monitoring's factory is left unstated at this call: its `MonitoringHost` is a kind the checker cannot represent ("a union
+     type that is too complex to represent"), so no call of `monitoringOf` as it is stated can be checked; it waits on monitoring */
+  ["monitoring", (c, u, b) => monitoringOps(unstated(monitoringOf)(c), u, b)],
   ["link-sweep", (c, u, b) => linkSweepOps(linkSweepOf(c), u, b)],
   ["following", (c, u, b) => followingOps(followingOf(c), u, b)],
   ["review", (c, u, b) => reviewOps(reviewOf(c), u, b)],
