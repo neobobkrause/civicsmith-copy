@@ -309,7 +309,8 @@ async function caseCeremony(req, stub, ctx, later) {
     /* REC-128 (R12): the SIGNATURE says who authorised (`attestor`, the verified key's member, null when absent and
        never the session); the SESSION ROW says who delivered (a member, or the founder, DEC-33), never the signature
        and never `sessMember`. REC-125's fence above guarantees a session here, so `sessRights` is the row. */
-    const deliveredBy = deliveringPrincipal(sessRights); /* REC-128: op=caseratify */
+    /* unstated: waits on publication stating `deliveringPrincipal`'s session as its code reads it (any value) */
+    const deliveredBy = deliveringPrincipal(unstated(sessRights)); /* REC-128: op=caseratify */
     stated("gate", tGate);
     if (later) {
       /* R40: the store half runs R3's refusals before its commit, publication's commit's own (made and rolled back), R41
@@ -564,7 +565,8 @@ export async function ratifyOp(req, stub, ctx) {
     const f = prep.prepared;
 
     /* REC-128: the deliverer from the SESSION ROW, the signer from the SIGNATURE, each from its one source. */
-    const deliveredBy = deliveringPrincipal(sessRights); /* REC-128: op=ratify */
+    /* unstated: waits on publication stating `deliveringPrincipal`'s session as its code reads it (any value) */
+    const deliveredBy = deliveringPrincipal(unstated(sessRights)); /* REC-128: op=ratify */
     /* REC-53: THE COMMIT, and the last site that may refuse. The fallback below is reached only when the store
        ANSWERED with a result carrying no reason of its own — a description of what the store said rather than of a
        silence. */

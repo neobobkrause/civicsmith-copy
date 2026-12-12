@@ -8,7 +8,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
-import { readFileSync } from "node:fs";
 import { world, plane, newKey, signCase, cleanCase, fmText, CASE_BODY, V, NOW, sha } from "./fixture.mjs";
 import { caseRatifyOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines, rowOf } from "../../../src/ratification/index.mjs";
@@ -16,8 +15,10 @@ import { rowOf as publicationRowOf } from "../../../src/publication/checks.mjs";
 import { materialsLines } from "../../../src/case-grammar/index.mjs";
 import { publishScheduleOf } from "../../../src/publish-schedule/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
 /** @import { CaseDocumentFacts, CaseCommit, MemberStop } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { CarriageRefusal, MarkAnswer } from "../../../src/case-carriage/index.mjs" */
 /** @import { FixtureRow, PlaneReply } from "./fixture.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
@@ -35,10 +36,12 @@ const present = (v) => { assert.ok(v !== undefined && v !== null, "the value rea
 /** A commit's answer the test requires to be refused: its refusal, or the test fails here.
  *  @param {CaseCommit} c */
 const commitRefused = (c) => { const r = present(c); if (r.ok) return assert.fail(`expected a refusal: ${JSON.stringify(r)}`); return r; };
-/** The design stream's words file, as this test reads it. @typedef {{words: {key: string, en: string}[]}} WordsFile */
+/** A mark case-carriage's `obscureMark` made (its R9), which the test requires: its answer, or the test fails here.
+ *  @param {CarriageRefusal | MarkAnswer} m @returns {MarkAnswer} */
+const markMade = (m) => { if (!m.ok) return assert.fail(`mark refused: ${JSON.stringify(m)}`); return m; };
 
-/* DEC-187 (4): the words C-122.6 answers after signing, read by key from the design stream's `words.json` */
-const WORDS = /** @type {WordsFile} the design stream's words, read by key */ (JSON.parse(String(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url)))));
+/* DEC-187 (4): the words C-122.6 answers after signing, read by key from the design stream's `words.json` through setup-words' reader */
+const WORDS = readWordsFile();
 const SIGNED_WORDS = (WORDS.words.find((x) => x.key === "photo.refused.changed.signed") ?? assert.fail("words.json holds the key")).en;
 
 const Q1 = "INQ-2026-0001-first", CASE = "CASE-2026-0001", PHOTO = "INFO-2026-0020-photo";
@@ -105,7 +108,7 @@ async function signedForLater() {
   const { materials, ...doc } = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   assert.deepEqual(materials, []);
   const asCopy = { ref: PHOTO, kind: "document", sha: p, text_sha: null, origin: null, archived_copy: null,
-                   rests_under: "supporting", obscured: { copy: m2.copy.sha256, label: "Parts of this photo are covered." } };
+                   rests_under: "supporting", obscured: { copy: present(markMade(m2).copy).sha256, label: "Parts of this photo are covered." } };
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc), ...materialsLines([asCopy])],
                              body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text);

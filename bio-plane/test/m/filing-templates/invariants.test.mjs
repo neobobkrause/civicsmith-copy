@@ -31,7 +31,7 @@ test("R16 every name in attribution is held by value beside its id: a later chan
   assert.equal(reviewer && "organisation" in reviewer ? reviewer.organisation : undefined, "Legal Aid (test)");
   assert.deepEqual(okOf(w.ft.templateComments({ template: a.template, viewer: A })).comments[0]?.by, { kind: "member", id: "frank", name: "h_frank" });
   /* a new act takes the name at its own time */
-  const two = w.ft.templateDraft({ template: a.template, text: "x {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "x {{group}}", author: A, viewer: A }));
   assert.deepEqual(okOf(w.ft.templateRead({ template: a.template, version: two.version, viewer: A })).version.author, { id: "alice", name: "renamed_alice" });
 });
 
@@ -50,7 +50,7 @@ test("R17 nothing is deleted or rewritten: every act appends to this module's ow
   const d = step(() => draft(w, { notes: "n" }));
   step(() => w.ft.templateRevise({ version: d.version, text: "r {{group}}", notes: "n2", author: B, viewer: B }));
   step(() => w.ft.templatePropose({ template: d.template, text: "p {{group}}", why: "w", proposer: MACHINE, viewer: MACHINE }));
-  const g = step(() => w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret("s"), by: A, viewer: A }));
+  const g = okOf(step(() => w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret("s"), by: A, viewer: A })));
   step(() => w.ft.templateSubmit({ version: d.version, reviewers: ["frank"], author: A, viewer: A }));
   step(() => w.ft.templateReview({ outcome: "no_concerns", scope: "s", secretSha: secret("s") }));
   step(() => w.ft.templateComment({ template: d.template, version: d.version, text: "c", note: true, author: A, viewer: A }));
@@ -58,7 +58,7 @@ test("R17 nothing is deleted or rewritten: every act appends to this module's ow
   step(() => w.ft.templateApprove({ version: d.version, by: B, viewer: B }));
   w.join(w.P, "erin", "invited"); /* D54: an administrator sees the hidden P's template only once invited or joined */
   step(() => assert.equal(w.ft.templateApprove({ version: d.version, widen: true, by: V("erin"), viewer: V("erin") }).ok, true));
-  step(() => { const two = w.ft.templateDraft({ template: d.template, text: "two {{group}}", author: A, viewer: A });
+  step(() => { const two = okOf(w.ft.templateDraft({ template: d.template, text: "two {{group}}", author: A, viewer: A }));
                w.ft.templateRetire({ template: d.template, version: two.version, reason: "r", by: A, viewer: A }); });
   step(() => assert.equal(w.ft.templateRetire({ template: d.template, reason: "r", by: V("erin"), viewer: V("erin") }).ok, true));
   for (const t of ft.FILING_TEMPLATES_TABLES) assert.ok(w.count(t) > 0, `${t} written`);

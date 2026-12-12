@@ -28,7 +28,7 @@ test("R14 templatesFor lists every offered version (approved and updated, of tem
   const w = seeded({ jur: reviewed });
   const a = approved(w);
   w.clock.now = "2026-10-02T00:00:00Z";
-  const two = w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A }));
   w.ft.templateSubmit({ version: two.version, reviewers: ["frank"], author: A, viewer: A });
   w.ft.templateApprove({ version: two.version, reason: "standing", by: B, viewer: B });
   w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A });
@@ -102,7 +102,7 @@ test("R14 templateRead answers one version (the latest approved by default) with
   const p = okOf(w.ft.templatePropose({ kind: "records_request", text: "P {{group}}", why: "w", proposer: MACHINE, viewer: MACHINE, run: "RUN-9" }));
   const a = approved(w, { text: undefined, from: p.proposal.id });
   w.ft.templateComment({ template: a.template, version: a.version, text: "c", author: B, viewer: B });
-  const two = w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A }));
   const r = okOf(w.ft.templateRead({ template: a.template, viewer: A }));
   assert.deepEqual([r.version.id, r.default, r.offered, r.comments], [a.version, true, true, 1]);
   assert.deepEqual(r.version.proposals_adopted.map((x) => x.id), [p.proposal.id]);
@@ -298,7 +298,7 @@ test("R25 offeredVersion answers the version a filing may use with its metadata:
   const d = draft(w, { name: "Never approved" });
   refused(w.ft.offeredVersion({ template: d.template, viewer: A }), "TEMPLATE_NOT_OFFERED");
   const a = approved(w);
-  const two = w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: a.template, text: "Two {{group}}", author: A, viewer: A }));
   refused(w.ft.offeredVersion({ template: a.template, version: two.version, viewer: A }), "TEMPLATE_NOT_OFFERED");
   w.ft.templateSubmit({ version: two.version, reviewers: ["frank"], author: A, viewer: A });
   refused(w.ft.offeredVersion({ template: a.template, version: two.version, viewer: A }), "TEMPLATE_NOT_OFFERED");
@@ -369,7 +369,7 @@ test("R26 offeredVersion takes {name, project?, version?} in place of template: 
   w.ft.templateRetire({ template: shadow.template, reason: "superseded", by: E, viewer: E });
   same(by("@request-under-the-records-act"), "TPL-test-records-request");
   /* version: a named updated version, with updated_by, as for its id */
-  const two = w.ft.templateDraft({ template: own.template, text: "Two {{group}}", author: A, viewer: A });
+  const two = okOf(w.ft.templateDraft({ template: own.template, text: "Two {{group}}", author: A, viewer: A }));
   w.ft.templateSubmit({ version: two.version, reviewers: ["frank"], author: A, viewer: A });
   w.ft.templateApprove({ version: two.version, reason: "r", by: B, viewer: B });
   const old = okOf(by("@records-request", { ...P, version: own.version }));

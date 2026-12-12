@@ -1612,7 +1612,7 @@ export class Actions {
       /* the held entry's speaker, as `held.speaker ?? null` reads it of a truthy entry (none of a list or a scalar) */
       const held = heldLedger[i];
       const heldSpeaker = held && typeof held === "object" && !Array.isArray(held) ? held.speaker ?? null : null;
-      const r = this.#entryFieldRefusal(ledger, i, nextFm.action_kind, who,
+      const r = this.#entryFieldRefusal(ledger, i, e, nextFm.action_kind, who,
         JSON.stringify(e.speaker ?? null) !== JSON.stringify(heldSpeaker));
       if (r) return r;
     }
@@ -1622,13 +1622,10 @@ export class Actions {
   /* R81, R83, R94 (T45): an entry's T45 fields, as the act and the write judge them: a speaker set by a member only and
      naming one (`contactNotAMember`), then action-grammar's R22 over the entry with the governing view's response
      statuses for the action's kind. */
-  /* Its callers hand an entry that is an object (`#t45Fields` asks it of one; `actionCorrespond` of the one it builds), so
-     the guard below is never taken. */
   /** @param {readonly unknown[]} ledger the action's `correspondence[]` @param {number} i the entry's place
+   *  @param {FmRead} e the entry at `i`, an object (`#t45Fields` asks it of one; `actionCorrespond` of the one it builds)
    *  @param {unknown} kind the action's kind @param {string} who @param {boolean} speakerMoved */
-  #entryFieldRefusal(ledger, i, kind, who, speakerMoved) {
-    const e = ledger[i];
-    if (!Actions.#isRead(e)) return null;
+  #entryFieldRefusal(ledger, i, e, kind, who, speakerMoved) {
     if (speakerMoved && e.speaker !== undefined && e.speaker !== null) {
       /* DEC-49 REGION is-machine-contact-speaker */
       if (!who || isMachineIdentity(who))
@@ -2209,10 +2206,11 @@ export class Actions {
                detail: "only an action has an action's state machine." };
 
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
-    if (!liveMd || liveMd.content === null)
+    /* R13: a bundle.md that is no text is no readable document (a column holding bytes or a number included). */
+    if (!liveMd || typeof liveMd.content !== "string")
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its state cannot be moved" };
-    let text = Actions.#documentText(liveMd.content);
+    let text = liveMd.content;
     const fm = parseFrontmatter(text).data || {};
 
     /* THE MAP RULE. The declared spelling first, so a document is judged by the
@@ -2521,12 +2519,13 @@ export class Actions {
                      + "same exchange with no way to tell which was written first." };
 
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
-    if (!liveMd || liveMd.content === null) {
+    /* R15: a bundle.md that is no text is no readable document; the lease is released as on every path (R16). */
+    if (!liveMd || typeof liveMd.content !== "string") {
       this.#releaseLease(target, who);
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so nothing can be appended to it" };
     }
-    const liveText = Actions.#documentText(liveMd.content);
+    const liveText = liveMd.content;
     const fm = parseFrontmatter(liveText).data || {};
     /* R82 (T45; v0.2 rule 6): a body that owes the group no reply is never recorded as not replying. */
     /* DEC-49 REGION is-no-reply-owed */
@@ -2631,7 +2630,8 @@ export class Actions {
     }
     /* R81, R83, R94 (T45): the entry's T45 fields, by action-grammar's R22, then the speaker a member. */
     if (Object.keys(t45.fields).length) {
-      const r = this.#entryFieldRefusal([...ledgerNow, entryFm], ord, fm.action_kind, who, t45.fields.speaker !== undefined);
+      const r = this.#entryFieldRefusal([...ledgerNow, entryFm], ord, entryFm, fm.action_kind, who,
+        t45.fields.speaker !== undefined);
       if (r) { this.#releaseLease(target, who); return { ...r, target }; }
     }
     /* R85 (T45; S1 §C 18, §D 15): a records request's stage is one its law lists, where the profile lists them. */
@@ -2813,7 +2813,7 @@ export class Actions {
         + "is action. Nothing was written." };
     const when = stampInstant("second", this.#nowMs(null));
     const minted = this.record.allocId("ACTN", when.slice(0, 4));
-    const id = minted && minted.id;
+    const id = "id" in minted ? minted.id : null;
     if (!id) return { ok: false, reason: "NO_ID", detail: "no action id could be allocated. Nothing was written." };
     let withId = Actions.#setOrAddScalar(text, "id", id);
     const who = String(author ?? "").trim();
@@ -2871,17 +2871,6 @@ export class Actions {
     }
     if (last === ci || /^\s+entity_id:/m.test(lines.slice(ci + 1, last + 1).join("\n"))) return null;
     return [...lines.slice(0, last + 1), `${indent}entity_id: ${entityId}`, ...lines.slice(last + 1)].join("\n");
-  }
-
-  /* A held `bundle.md`'s `content` (record-core's `files`, its R37), as record-grammar's `parseFrontmatter` reads it: the
-     text itself, or, for a value that is none, the TypeError `parseFrontmatter` throws for it, thrown here at the same
-     step, before anything else is read or written. */
-  /** @param {SqlValue | undefined} content the column as the row hands it @returns {string}
-   *  @throws {TypeError} when it is no text, as `parseFrontmatter` would */
-  static #documentText(content) {
-    /** @copyof record-grammar:parseFrontmatter */
-    if (typeof content !== "string") throw new TypeError("parseFrontmatter: text must be a string");
-    return content;
   }
 
   /**
@@ -2973,10 +2962,11 @@ export class Actions {
       return { ok: false, reason: "NOT_AN_ACTION", target, object_type: b.object_type,
                detail: "governing laws belong to an action: they are the laws its request is made under." };
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
-    if (!liveMd || liveMd.content === null)
+    /* R18: a bundle.md that is no text is no readable document. */
+    if (!liveMd || typeof liveMd.content !== "string")
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its governing laws cannot be set" };
-    const md = Actions.#documentText(liveMd.content);
+    const md = liveMd.content;
     /** @type {FrontMap} */
     const fm = parseFrontmatter(md).data || {};
     /* R64: each named standard is one the author may read (`action-records.standardSeen`, its R9). */
@@ -3091,10 +3081,11 @@ export class Actions {
       return { ok: false, reason: "NOT_AN_ACTION", target, object_type: b.object_type,
                detail: "a risk tier belongs to an action: it is the legal exposure of filing it." };
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
-    if (!liveMd || liveMd.content === null)
+    /* R23: a bundle.md that is no text is no readable document. */
+    if (!liveMd || typeof liveMd.content !== "string")
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its risk tier cannot be revised" };
-    const md = Actions.#documentText(liveMd.content);
+    const md = liveMd.content;
     /** @type {FrontMap} */
     const fm = parseFrontmatter(md).data || {};
     /** @type {1 | 2 | 3 | "undetermined" | null} the held tier, as `riskTierState` answers (null: a value it holds none of) */
@@ -3229,10 +3220,10 @@ export class Actions {
       `SELECT b.bundle_id, b.object_type, b.current_state, f.content
          FROM bundles b JOIN files f ON f.bundle_id=b.bundle_id AND f.path='bundle.md'
         WHERE b.bundle_id=?`, reg.bundle_id);
-    if (!doc || doc.content === null) return null;
-    const md = Actions.#documentText(doc.content);
-    /* record-core's `bundles.bundle_id` is TEXT (its R37), so `String` hands back the id itself. */
-    const docId = String(doc.bundle_id);
+    /* R17: a reply's bundle whose id or bundle.md is no text has no document to add the edge to, and answers nothing. */
+    if (!doc || typeof doc.bundle_id !== "string" || typeof doc.content !== "string") return null;
+    const md = doc.content;
+    const docId = doc.bundle_id;
     /** @type {FrontMap} */
     const fm = parseFrontmatter(md).data || {};
     const refs = Array.isArray(fm.references) ? fm.references : [];
@@ -3499,21 +3490,19 @@ export class Actions {
    *  named instant, the action's own outcome (DEC-14), the ledger, the legs, and what responded. `row` is the
    *  projection row retrieval answers (`bundle_id`, `fm_json`, `action_*` columns); the cached flag is reported beside
    *  the derivation, never in place of it (R35).
-   *  @param {Row | null | undefined} row the projection row as handed in (`actionRead` hands `{ bundle_id }` alone);
-   *    none has no `bundle_id` to read, and the read then throws the TypeError reading it throws
+   *  @param {Row} row the projection row as handed in (`actionRead` hands `{ bundle_id }` alone)
    *  @param {unknown} [nowMs] the as-of, as `#nowMs` reads it (none: the instance clock)
-   *  @param {unknown} [viewer] whose read it is
-   *  @throws {TypeError} when `row` is null or undefined */
+   *  @param {unknown} [viewer] whose read it is */
   derived(row, nowMs = null, viewer = null) {
     /** @type {FrontMap} */
     let fm = {};
     try {
-      fm = row && row.fm_json
+      fm = row.fm_json
         ? /** @type {FrontMap} the projection's front matter as handed in, read by member (ARCH: own argument, case 4) */ (
           JSON.parse(String(row.fm_json)) || {})
         : {};
     } catch { fm = {}; }
-    if ((!fm || !Object.keys(fm).length) && row && row.bundle_id)
+    if ((!fm || !Object.keys(fm).length) && row.bundle_id)
       fm = this.#heldFm(/** @type {string} the action's id as handed in (ARCH: own argument, case 4) */ (row.bundle_id)) || {};
     const now = this.#nowMs(nowMs);
     /* R25, R100: the clock and the lifecycle day are read in the action's zone. */
@@ -3521,8 +3510,6 @@ export class Actions {
     /* R111: each row also carries, from the entry as the record holds it (the table keeps none of these), its stage,
        outcome, exemptions, due date and citation and quote, each null when the entry states none. */
     const held = Array.isArray(fm.correspondence) ? fm.correspondence : [];
-    /* With no row there is no `bundle_id` to read: the read throws here, where reading it threw. */
-    if (row === null || row === undefined) throw new TypeError(`Cannot read properties of ${row} (reading 'bundle_id')`);
     const id = /** @type {string} the action's id as handed in (ARCH: own argument, case 4) */ (row.bundle_id);
     const ledger = /** @type {LedgerRow[]} this module's own `correspondence` rows */ (this.#rows(
       `SELECT ord, direction, at, medium, party, artifact_bundle_id, artifact_sha, account, author, recorded_at
@@ -3766,8 +3753,8 @@ export class Actions {
         try { h = this.lines ? this.lines.holderAt({ office: stated.entity_id, at: date, viewer }) : null; } catch { h = null; }        holder = !h ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} } }
           : h.ok === false ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} },
                                refused: "reason" in h ? h.reason : undefined }
-          : h.holder ? { holder: h.holder, line: h.line ? h.line.line_id : null, capacity: h.capacity ?? null }
-          : { holder: null, undetermined: true, why: h.why, ...(h.lines ? { lines: h.lines } : {}) };
+          : "undetermined" in h ? { holder: null, undetermined: true, why: h.why, ...(h.lines ? { lines: h.lines } : {}) }
+          : { holder: h.holder, line: h.line ? h.line.line_id : null, capacity: h.capacity ?? null };
       }
       addressee = { role: office.role, body: office.body, ...stated,
                     holder_on_date: { ...holder, on: date,
@@ -4360,7 +4347,7 @@ export function actionsOf(host, deps) {
       retrieval.registerProjectionDecoration("actions",
         /** @param {Row | null | undefined} row @param {{ nowMs?: unknown, viewer?: unknown }} [ctx] */
         (row, { nowMs, viewer } = {}) =>
-        (normalizeType(row && row.object_type) === "action" ? { action: made.derived(row, nowMs, viewer ?? null) } : {}));
+        (row && normalizeType(row.object_type) === "action" ? { action: made.derived(row, nowMs, viewer ?? null) } : {}));
     }
     /* R66, R67 (T33-73): the "what we did" source with events and the trigger source with duties, once per host; a
        registration either refuses (this module's already held) leaves the earlier one standing. A host on which either

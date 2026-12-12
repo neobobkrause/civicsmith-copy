@@ -33,7 +33,7 @@ const unstated = (v) => v;
  *  attribution: {reached: string[], legacy: string[], stated: AttrRow[], current: AttrRow[]}, signers: AttestingKey[],
  *  memberBasis: null, priorCase: null}} SteeredFacts */
 /** publish-schedule R1's answer as a test sets it (its own fields beside the ones this module states).
- *  @typedef {ScheduleAnswer & {existed?: boolean, case?: string, edition?: number, state?: string, at?: unknown,
+ *  @typedef {ScheduleAnswer & {existed?: boolean, case?: string, edition?: number, state?: string | null, at?: unknown,
  *    publish_at?: string, detail?: string}} ScheduleReply */
 /** What a test sets on the world for the stand-ins: R1's answer, the hold the reader answers (or a door), the stamps.
  *  @typedef {{scheduleAnswer: ScheduleReply | null, hold: HoldRead | (() => HoldRead), stamps: unknown[] | null}} Controls */

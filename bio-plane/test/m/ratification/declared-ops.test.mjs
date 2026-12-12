@@ -13,7 +13,9 @@ import { contradictionOf } from "../../../src/contradiction/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
 /** @import { Ratification } from "../../../src/ratification/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
- *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here also retrieval's world's host, whose
+ *  storage (record-core's test storage) answers rows of record-core's `SqlValue`, bytes among them, where contradiction's
+ *  `ContradictionHost` and bias's `BiasStorage` (in this module's `RatificationHost`) state rows that hold no bytes. @param v */
 const unstated = (v) => v;
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -41,8 +43,9 @@ const sameCode = (x, y) => { const px = parts(x), py = parts(y);
 /** @returns {Promise<Env>} */
 const mkSelection = async () => {
   const w = retrievalWorld();
-  contradictionOf(w.host).migrate();
-  const r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: unstated(w.promotion), retrieval: w.retrieval, publication: unstated({}) });
+  const host = unstated(w.host);
+  contradictionOf(host).migrate();
+  const r = ratificationOf(host, { storage: w.st, record: w.record, membership: w.membership, promotion: unstated(w.promotion), retrieval: w.retrieval, publication: unstated({}) });
   const id = "INFO-2026-0001-a";
   const text = infoMd(id, { content_hash: HASH }).replace(/\n## Summary[\s\S]*$/, BODY);
   const res = w.promotion.promote({ bundleId: id, base: null, snapKey: "r1", author: WHO, replay: false,

@@ -8,7 +8,7 @@ import { world, V, MACHINE, DEAD, STATEMENT, WORDS } from "./fixture.mjs";
 import { STATEMENT_ACK_CHECKS, statementSha, withheldWriterStated, caseInputsOps, migrateCaseInputs }
   from "../../../src/case-inputs/index.mjs";
 /** @import { World, WorldOptions } from "./fixture.mjs" */
-/** @import { AckArgs, CaseInputsRefusal, CaseDocRow, UnsignedDocRow, CaseDraftRow, WriterAsked, StatementAckRow } from "../../../src/case-inputs/index.mjs" */
+/** @import { AckArgs, AckAnswer, StatementAcked, CaseDocRow, UnsignedDocRow, CaseDraftRow, WriterAsked, StatementAckRow } from "../../../src/case-inputs/index.mjs" */
 /** @import { FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const S1 = "a".repeat(64), S2 = "b".repeat(64), S3 = "c".repeat(64);
@@ -24,9 +24,14 @@ function setup(opts) {
 }
 /** @param {World} w @param {AckArgs} a */
 const ack = (w, a) => w.ci.acknowledgeStatement({ reason: WORDS, ...a });
-/** @param {CaseInputsRefusal} r @param {keyof typeof STATEMENT_ACK_CHECKS} code */
-const refuses = (r, code) => assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
-  [false, code, code, STATEMENT_ACK_CHECKS[code].check, STATEMENT_ACK_CHECKS[code].translation], JSON.stringify(r).slice(0, 300));
+/** R1: the act recorded; any other answer fails the test with what it was. @param {AckAnswer} r @returns {StatementAcked} */
+const done = (r) => ("acknowledgement" in r ? r : assert.fail(`not recorded: ${JSON.stringify(r).slice(0, 300)}`));
+/** R1, R12: the act refused under its C-82 row. @param {AckAnswer} r @param {keyof typeof STATEMENT_ACK_CHECKS} code */
+const refuses = (r, code) => {
+  const f = "acknowledgement" in r ? assert.fail(`recorded, not refused ${code}`) : r;
+  assert.deepEqual([f.ok, f.reason, f.code, f.check, f.translation],
+    [false, code, code, STATEMENT_ACK_CHECKS[code].check, STATEMENT_ACK_CHECKS[code].translation], JSON.stringify(r).slice(0, 300));
+};
 /** @param {World} w @param {string} c @param {number} e */
 const docText = (w, c, e) => /** @type {CaseDocRow} */ (w.docOf(c, e)).text;
 
@@ -51,7 +56,7 @@ test("R1: doors — a recipient through a live grant (a named draft must be the 
     ack(w, { viewer: V("bo"), caseId: "CASE-2026-0404", edition: 1 }),             /* no such document */
   ];
   for (const d of dead) assert.deepEqual(d, DEAD, "the one dead answer, byte for byte");
-  const byGrant = ack(w, { bySecret: true, secretSha: S1 });
+  const byGrant = done(ack(w, { bySecret: true, secretSha: S1 }));
   assert.deepEqual([byGrant.ok, byGrant.acknowledgement.kind, byGrant.acknowledgement.by, byGrant.acknowledgement.recipient,
                     byGrant.acknowledgement.grant_id], [true, "recipient", "RVG-2026-0001", "the auditor", "RVG-2026-0001"]);
   assert.equal(ack(w, { bySecret: true, secretSha: S1, draft: "DRAFT-2026-0001" }).ok, true, "its own draft, named");
@@ -84,7 +89,7 @@ test("R1 (D54): refusals in order — STATEMENT_ACK_NO_SUBJECT (C-82.2), a signe
   w.draft("DRAFT-2026-0003", P, { statement: "A sentence nobody signed for." }, { statementBy: null });
   const und = ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0003" });
   refuses(und, "STATEMENT_ACK_AUTHOR_UNDETERMINED");
-  assert.deepEqual([und.draft, und.author], ["DRAFT-2026-0003", null]);
+  assert.deepEqual(["draft" in und && und.draft, "author" in und && und.author], ["DRAFT-2026-0003", null]);
   w.grant(S1, { grant_id: "RVG-2026-0001", draft_id: "DRAFT-2026-0003", case_id: null, edition: 1, recipient: "r" });
   assert.equal(ack(w, { bySecret: true, secretSha: S1 }).ok, true, "a recipient is never the writer");
   /* the writer undetermined on the case door: a document stating statement_by null */
@@ -95,27 +100,27 @@ test("R1 (D54): refusals in order — STATEMENT_ACK_NO_SUBJECT (C-82.2), a signe
   /* the writer, on the draft door; the writer or the publisher on the case door */
   const own = ack(w, { viewer: V("alice"), draft: "DRAFT-2026-0001" });
   refuses(own, "STATEMENT_ACK_BY_ITS_AUTHOR");
-  assert.equal(own.author, "alice");
+  assert.equal("author" in own && own.author, "alice");
   refuses(ack(w, { viewer: V("alice"), caseId: pub.caseId, edition: 1 }), "STATEMENT_ACK_BY_ITS_AUTHOR");
   w.draft("DRAFT-2026-0005", P, { statement: "Bo wrote this one." }, { statementBy: "bo" });
   const byBo = w.prepare(P, "alice", { statement: "Bo wrote this one.", draft: "DRAFT-2026-0005" });
   const publisher = ack(w, { viewer: V("alice"), caseId: byBo.caseId, edition: 1 });
   refuses(publisher, "STATEMENT_ACK_BY_ITS_AUTHOR");
-  assert.equal(publisher.author, "alice", "the publisher, though bo wrote the sentence");
+  assert.equal("author" in publisher && publisher.author, "alice", "the publisher, though bo wrote the sentence");
   refuses(ack(w, { viewer: V("bo"), caseId: byBo.caseId, edition: 1 }), "STATEMENT_ACK_BY_ITS_AUTHOR");
   assert.equal(ack(w, { viewer: V("cy"), caseId: byBo.caseId, edition: 1 }).ok, true, "control: a third participant");
   /* signed: the list is what the signature covers */
   w.ratify(pub, P);
   const signed = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
   refuses(signed, "STATEMENT_ACK_ALREADY_SIGNED");
-  assert.deepEqual([signed.caseId, signed.edition], [pub.caseId, 1]);
+  assert.deepEqual(["caseId" in signed && signed.caseId, "edition" in signed && signed.edition], [pub.caseId, 1]);
 });
 
 test("R2: keyed by the statement's SHA-256, the project, the case identity and the acknowledger, a repeat answering existed; on an unsigned document it re-authors only that document's list, so its hash moves", () => {
   const { w, P } = setup();
   const pub = w.prepare(P, "alice");
   const before = /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1));
-  const a1 = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
+  const a1 = done(ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }));
   assert.equal(a1.ok, true, JSON.stringify(a1).slice(0, 300));
   assert.deepEqual([a1.existed, a1.acknowledgement.kind, a1.acknowledgement.by, a1.acknowledgement.statement_sha,
                     a1.acknowledgement.case_id, a1.acknowledgement.edition, a1.bound_to_a_case],
@@ -131,15 +136,16 @@ test("R2: keyed by the statement's SHA-256, the project, the case identity and t
   /** @param {string} t */
   const strip = (t) => t.replace(/  statement_sha:[\s\S]*?completeness_excluded:/, "").replace(/\*\*Who else read this statement\.\*\*[\s\S]*?\n\n## What Was Searched/, "");
   assert.equal(strip(after.text), strip(before.text));
-  const again = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
+  const again = done(ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }));
   assert.deepEqual([again.existed, again.acknowledgement.at], [true, a1.acknowledgement.at]);
   assert.equal(w.count("statement_acknowledgements"), 1);
-  assert.deepEqual(again.case_documents[0].reauthored, false, "nothing new to list");
+  assert.deepEqual(again.case_documents[0]?.reauthored, false, "nothing new to list");
   /* a document whose list's prose run is not there (authored before the list was) is left as it was, and says so */
   const old = w.prepare(P, "alice", { statement: "An old document's sentence.", withAckRuns: false });
-  const o = ack(w, { viewer: V("bo"), caseId: old.caseId, edition: 1 });
-  assert.deepEqual([o.ok, o.case_documents[0].reauthored], [true, false]);
-  assert.match(o.case_documents[0].why, /authored before acknowledgements were recorded/);
+  const o = done(ack(w, { viewer: V("bo"), caseId: old.caseId, edition: 1 }));
+  assert.deepEqual([o.ok, o.case_documents[0]?.reauthored], [true, false]);
+  const od = o.case_documents[0];
+  assert.match(od && "why" in od && od.why || "", /authored before acknowledgements were recorded/);
   assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(old.caseId, 1)).doc_sha, old.doc_sha);
 });
 
@@ -149,7 +155,7 @@ test("R2: matched by the identity it was given at, or by the draft named at publ
   w.draft("DRAFT-2026-0001", P, { statement: STATEMENT }, { statementBy: "cy" });
   w.draft("DRAFT-2026-0002", P, { statement: STATEMENT }, { statementBy: "cy" });
   assert.equal(ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0001" }).ok, true);
-  const d2 = ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0002" });
+  const d2 = done(ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0002" }));
   assert.deepEqual([d2.existed, d2.bound_to_a_case], [false, false], "a second draft's reading is its own");
   assert.match(d2.listed, /names no case/);
   /* prepared NAMING draft 1: its reading binds; draft 2's is unbindable, counted and never named */
@@ -163,8 +169,8 @@ test("R2: matched by the identity it was given at, or by the draft named at publ
   /* a reading on the named draft after publication binds to that case and re-authors its unsigned document */
   const linked = ack(w, { viewer: V("ed"), draft: "DRAFT-2026-0001" });
   refuses(linked, "STATEMENT_ACK_NOT_A_PARTICIPANT");
-  const bound = ack(w, { viewer: V("alice"), draft: "DRAFT-2026-0001" });
-  assert.deepEqual([bound.ok, bound.bound_to_a_case, bound.draft_link.case_id, bound.draft_link.signed],
+  const bound = done(ack(w, { viewer: V("alice"), draft: "DRAFT-2026-0001" }));
+  assert.deepEqual([bound.ok, bound.bound_to_a_case, bound.draft_link?.case_id, bound.draft_link?.signed],
     [true, true, pub.caseId, false]);
   assert.match(bound.listed, /now lists this reading/);
   /* a case of a byte-identical statement lists none of another case's readings */
@@ -224,11 +230,11 @@ test("R2: an acknowledgement answers the edition the draft's identity states —
                             WHERE draft_id='DRAFT-2026-0001' ORDER BY ack_id`),
     [{ case_id: null, edition: 1, acknowledger_kind: "participant" }, { case_id: null, edition: 1, acknowledger_kind: "recipient" }],
     "the key still binds at the identity it was given at");
-  const fresh = ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0002" });
+  const fresh = done(ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0002" }));
   assert.deepEqual([fresh.ok, fresh.acknowledgement.edition], [true, 1], "a new case's draft states edition 1");
   const pub = w.prepare(P, "alice"); w.ratify(pub, P);
   w.draft("DRAFT-2026-0003", P, { statement: STATEMENT }, { caseId: pub.caseId, statementBy: "alice" });
-  const named = ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0003" });
+  const named = done(ack(w, { viewer: V("bo"), draft: "DRAFT-2026-0003" }));
   assert.deepEqual([named.ok, named.acknowledgement.case_id, named.acknowledgement.edition], [true, pub.caseId, 2]);
 });
 
@@ -299,7 +305,7 @@ test("R13: every authorship field this module records is a stamp — an acknowle
   const pub = w.prepare(P, "alice", { draft: "DRAFT-2026-0001" });
   assert.equal(pub.writer.by, "bo", "the draft's stamp, never its arguments' copy");
   const au = new URL(`http://do/statementack?case=${pub.caseId}&edition=1&viewer=${encodeURIComponent(V("cy"))}&reason=read`);
-  const a = caseInputsOps(w.ci, au, { viewer: V("mallory"), by: "mallory", acknowledger: "mallory" }).statementack();
+  const a = done(caseInputsOps(w.ci, au, { viewer: V("mallory"), by: "mallory", acknowledger: "mallory" }).statementack());
   assert.deepEqual([a.ok, a.acknowledgement.by], [true, "cy"]);
   assert.deepEqual(w.rows(`SELECT acknowledger FROM statement_acknowledgements`).map((r) => r.acknowledger), ["cy"]);
 });
@@ -351,15 +357,15 @@ test("R1, R12: STATEMENT_ACK_NO_REASON (C-82.8) — a reason absent, not a strin
   const long = w.ci.acknowledgeStatement({ viewer: V("cy"), caseId: pub.caseId, edition: 1, reason: astral.repeat(2000) });
   assert.equal(long.ok, true, JSON.stringify(long).slice(0, 200));
   w.clock.ms = "2026-09-28T01:00:00.001Z";
-  const r = w.ci.acknowledgeStatement({ viewer: V("bo"), caseId: pub.caseId, edition: 1, reason: "  I read it.  " });
+  const r = done(w.ci.acknowledgeStatement({ viewer: V("bo"), caseId: pub.caseId, edition: 1, reason: "  I read it.  " }));
   assert.deepEqual([r.ok, r.existed, r.acknowledgement.reason], [true, false, "  I read it.  "]);
-  const g = w.ci.acknowledgeStatement({ bySecret: true, secretSha: S1, reason: "Read as the auditor." });
+  const g = done(w.ci.acknowledgeStatement({ bySecret: true, secretSha: S1, reason: "Read as the auditor." }));
   assert.deepEqual([g.ok, g.acknowledgement.reason], [true, "Read as the auditor."]);
   /* the list carries each reason */
   const list = w.ci.statementAcknowledgements(P, pub.caseId, 1, STATEMENT);
   assert.deepEqual(list.rows.map((x) => [x.by, x.reason]), [["cy", astral.repeat(2000)], ["bo", "  I read it.  "]]);
   /* a repeat answers existed and keeps the first reason */
-  const again = w.ci.acknowledgeStatement({ viewer: V("bo"), caseId: pub.caseId, edition: 1, reason: "Other words." });
+  const again = done(w.ci.acknowledgeStatement({ viewer: V("bo"), caseId: pub.caseId, edition: 1, reason: "Other words." }));
   assert.deepEqual([again.existed, again.acknowledgement.reason], [true, "  I read it.  "]);
   assert.deepEqual(w.ci.statementAcknowledgements(P, pub.caseId, 1, STATEMENT).rows.map((x) => x.reason),
     [astral.repeat(2000), "  I read it.  "]);
@@ -404,7 +410,7 @@ test("R5: op=statementack takes the grant's secretSha only from the internal req
   assert.deepEqual(caseInputsOps(w.ci, url(`&secretSha=${S1}`), { secretSha: S3 }).statementack(), DEAD);
   assert.deepEqual(w.snapshot(), before, "nothing written by any refused door");
   /* the body's digest opens the grant door; bySecret, the subject and reason are read from the query as before */
-  const ok = caseInputsOps(w.ci, url("&draft=DRAFT-2026-0001"), { secretSha: S1, reason: "a body's words" }).statementack();
+  const ok = done(caseInputsOps(w.ci, url("&draft=DRAFT-2026-0001"), { secretSha: S1, reason: "a body's words" }).statementack());
   assert.deepEqual([ok.ok, ok.acknowledgement.kind, ok.acknowledgement.grant_id, ok.acknowledgement.reason],
     [true, "recipient", "RVG-2026-0001", WORDS]);
   /* bySecret still comes from the query: a body's digest without it is the member door, asked of the viewer stamp */
@@ -422,6 +428,6 @@ test("R2: an acknowledgement and the re-authoring of its unsigned document's lis
   assert.throws(() => ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }), /the splice failed/);
   w.publication.reauthorSection = splice;
   assert.deepEqual(w.snapshot(), before, "nothing written: no row, the document as it was");
-  const ok = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
-  assert.deepEqual([ok.ok, w.count("statement_acknowledgements"), ok.case_documents[0].reauthored], [true, 1, true]);
+  const ok = done(ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }));
+  assert.deepEqual([ok.ok, w.count("statement_acknowledgements"), ok.case_documents[0]?.reauthored], [true, 1, true]);
 });
