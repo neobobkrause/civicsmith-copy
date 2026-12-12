@@ -22,7 +22,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Publication } from "../../../src/publication/index.mjs" */
 /** @import { ActionClocks, PendingClocksAnswer } from "../../../src/action-clocks/index.mjs" */
 /** @import { Escalation } from "../../../src/escalation/index.mjs" */
-/** @import { AcquireOpts } from "../../../src/acquisition/index.mjs" */
+/** @import { AcquireOpts, AcquireBodyIn } from "../../../src/acquisition/index.mjs" */
 /** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /* escalation as its real module answers in a world with no escalation open (its published fixture, R16) */
@@ -49,7 +49,7 @@ const PUB = "https://publisher.example.org/minutes.txt", MIRROR = "https://mirro
 /** @param {string} id @param {{locators?: string[], cadence?: string, status?: string}} [o] @returns {HeldRequest} */
 const req = (id, o) => ({ id, target: { text: `the ${id}` }, locators: [PUB], authority: "Town Clerk", criticality: "crucial",
                           status: "open", ...o });
-/** One call of capture's acquire, its options copied as they were handed. @typedef {{body: unknown, opts: AcquireOpts}} AcquireCall */
+/** One call of capture's acquire, its options copied as they were handed. @typedef {{body: AcquireBodyIn | null | undefined, opts: AcquireOpts}} AcquireCall */
 /** @param {HeldRequest[]} requests */
 function gatheringWorld(requests) {
   const w = world();
@@ -61,7 +61,7 @@ function gatheringWorld(requests) {
   /** @type {AcquireCall[]} */
   const calls = [];
   const real = w.capture.acquire.bind(w.capture);
-  w.capture.acquire = (/** @type {unknown} */ body, /** @type {AcquireOpts} */ opts) => {
+  w.capture.acquire = (/** @type {AcquireBodyIn | null | undefined} */ body, /** @type {AcquireOpts} */ opts) => {
     calls.push({ body, opts: /** @type {AcquireOpts} the options handed, copied as JSON */ (JSON.parse(JSON.stringify(opts))) });
     return real(body, opts);
   };
@@ -274,7 +274,7 @@ test("R28 the cadence tick runs due requests after its batch's addresses, within
   w.m.monitor = /** @type {typeof realMonitor} a stand-in, as the cadence tick asks it */ (/** @type {unknown} */ (
     async (/** @type {MonitorArgs} */ q) => { order.push(["address", q.bundleId]); return { status: 200, body: { ok: true, status: "unchanged" } }; }));
   const realAcquire = w.capture.acquire;
-  w.capture.acquire = (/** @type {unknown} */ body, /** @type {AcquireOpts} */ opts) => {
+  w.capture.acquire = (/** @type {AcquireBodyIn | null | undefined} */ body, /** @type {AcquireOpts} */ opts) => {
     assert.ok(opts.captureRequest, "through the capture-request arm");
     order.push(["request", opts.captureRequest.locator]);
     return realAcquire(body, opts);

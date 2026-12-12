@@ -11,9 +11,6 @@ import { listFormats } from "../../../src/formats.mjs";
 import { captureRequestsOf } from "../../../src/capture-requests/index.mjs";
 /** @import { WorldOptions, SiteEntry } from './fixture.mjs' */
 
-/** A stand-in that is not a provider's kind, handed as it is: its kind left unstated until the provider takes what this file
- *  hands (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
-const unstated = (v) => v;
 
 /** The list's member at `i` (from the end where negative), failing the test where it has none (where reading it would
  *  have thrown). @template T @param {readonly T[]} list @param {number} i @returns {T} */
@@ -166,7 +163,7 @@ test("R12 at construction the module registers with capture-requests the sweep s
   /* with no capture-requests handed in, the check registers with the host's own capture-requests on the first sweep
      service asked (the composition root's, built with its deps), never before */
   const late = world({ captureRequests: null });
-  const cr = captureRequestsOf(late.host, { record: late.record, capture: late.capture, governor: unstated(late.gov), promotion: late.promotion,
+  const cr = captureRequestsOf(late.host, { record: late.record, capture: late.capture, governor: late.gov, promotion: late.promotion,
                                             observations: late.obs });
   late.s.sweepDue(NOW_MS);
   const again = cr.registerSweepScope("zz-probe", () => ({ ok: true, scope: ["https://x.example.org/"] }));

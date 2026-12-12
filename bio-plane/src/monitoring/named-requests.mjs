@@ -301,7 +301,10 @@ export function namedRequestSet(m, a = {}, h) {
       const found = i >= 0 ? list[i] : null;
       /* the request found above, an object by that search */
       const held = isObject(found) ? found : null;
-      const id = held ? held.id : `${m.record.allocId("GATH", at.slice(0, 4)).id}-${slugOf(text)}`;
+      /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (false): relayed, nothing written. */
+      const minted = held ? null : m.record.allocId("GATH", at.slice(0, 4));
+      if (minted && "ok" in minted) return minted;
+      const id = minted ? `${minted.id}-${slugOf(text)}` : held?.id;
       /* a revision keeps what the act does not state: its status, and the instant it was planted */
       const next = { id, target: stated.target, locators, authority, criticality,
                      ...(cadence !== undefined ? { cadence } : {}),
