@@ -27,7 +27,8 @@ import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { caseFilePath, casePartDigest, CASE_FILE_FORMAT, CASE_FILE_MANIFEST_PATH, CALCULATION_FIELDS, biasApplicationsLines,
          biasApplicationsOf, lensBlockLines } from "../../../src/case-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
-/** @import { CaseImport, CaseImportOpsTable, Refusal } from "../../../src/case-import/index.mjs" */
+/** @import { CaseImport, CaseImportOpsTable, Refusal, ImportAnswer, CompleteAnswer, ImportedCases, ImportedCaseAnswer, Accepted, Withdrawn, Flagged,
+ *            Cleared, Watched, Unwatched, RegradeAnswer, RerunStarted, RerunPaired, RerunReadAnswer } from "../../../src/case-import/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { BarOfAnswer, StrengthAnswer } from "../../../src/strength/index.mjs" */
@@ -457,23 +458,23 @@ export function seeded(opts) {
 }
 
 /** Imports a case file as alice (or `who`).
- *  @param {World} w @param {CaseFileBuilt} [file] @param {string} [who] */
+ *  @param {World} w @param {CaseFileBuilt} [file] @param {string} [who] @returns {Promise<ImportAnswer>} */
 export function imp(w, file = caseFile(), who = "alice") {
   return w.ci.importCaseFile({ parts: file.parts, by: V(who), viewer: V(who) });
 }
 
 /** A refusal of this module's own: its code, its row and its translation (R14).
- *  @param {unknown} r @param {keyof typeof CASE_IMPORT_CHECKS} code @returns {void} */
-export const rowOk = (r, code) => {
+ *  @param {unknown} r @param {keyof typeof CASE_IMPORT_CHECKS} code @returns {asserts r is Refusal} */
+export function rowOk(r, code) {
   assert.ok(isObj(r), String(r));
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 300));
   assert.equal(r.reason, code);
   assert.equal(r.code, code);
   assert.equal(r.check, CASE_IMPORT_CHECKS[code].check);
   assert.equal(r.translation, CASE_IMPORT_CHECKS[code].translation);
-};
+}
 /* Refused with nothing written anywhere; then the control, accepted. */
-/** @param {World} w @param {() => unknown} bad @param {() => unknown} good @param {keyof typeof CASE_IMPORT_CHECKS} code @returns {Promise<unknown>} */
+/** @param {World} w @param {() => unknown} bad @param {() => unknown} good @param {keyof typeof CASE_IMPORT_CHECKS} code @returns {Promise<Refusal>} */
 export async function refusedThenAccepted(w, bad, good, code) {
   const before = w.snapshot();
   const r = await bad();
@@ -486,7 +487,9 @@ export async function refusedThenAccepted(w, bad, good, code) {
 }
 
 /** The op as the door runs it (`caseImportOps`): the stamps `viewer` and `by` in the query, every other field in the body. */
-/** @param {World} w @param {keyof CaseImportOpsTable} op @param {{viewer?: string | null, by?: string | null, readonly [field: string]: unknown}} [given] */
+/** @param {World} w @param {keyof CaseImportOpsTable} op @param {{viewer?: string | null, by?: string | null, readonly [field: string]: unknown}} [given]
+ *  @returns {Promise<ImportAnswer> | Promise<CompleteAnswer> | ImportedCases | ImportedCaseAnswer | Refusal | Accepted | Withdrawn | Flagged | Cleared | Watched
+ *            | Unwatched | RegradeAnswer | RerunStarted | RerunPaired | RerunReadAnswer} */
 export function door(w, op, { viewer = null, by = null, ...fields } = {}) {
   const q = new URLSearchParams();
   if (viewer !== null) q.set("viewer", viewer);

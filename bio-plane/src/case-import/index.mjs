@@ -87,7 +87,7 @@ import { basisVersionsOf } from "../basis-versions/index.mjs";
 import { evaluate as evaluateRecipe, resultKey, METHOD as CALC_METHOD } from "../calc-grammar/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlHandle } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, JsonValue } from "../record-core/index.mjs" */
 /** @import { LegEarningHost } from "../leg-earning/index.mjs" */
 /** @import { BasisVersionsHost, BasisVersions } from "../basis-versions/index.mjs" */
 /** @import { BiasHost } from "../bias/index.mjs" */
@@ -128,11 +128,11 @@ const { checkCaseFile, readCaseFile } = caseChecker;
 /** @typedef {{rn: number, project: string, import_id: string, edition: number, source_finding: string, own_finding: string, withdrawn: number, by_member: string, at: string}} PairRow */
 
 /* What this module's own answers hold. */
-/** A finding's result as recorded (R3). @typedef {{finding: string, role: string | null, result: string, missing: unknown[], differs: unknown[], pair: unknown}} FindingRecorded */
-/** A finding's result as recorded, with its published pair (R3, R16). @typedef {FindingRecorded & {published: unknown}} FindingResult */
-/** A calculation as recorded (R21). @typedef {{calc: string, result: string, missing: unknown[], differs: unknown[], recomputed: unknown, source: unknown, checker: unknown}} CalculationView */
-/** R3: the latest recreation, as recorded. @typedef {{check: number, cause: string, document: string | null, checked_at: string, checker: unknown, statement: string, unread?: unknown, findings: FindingRecorded[], calculations: CalculationView[]}} RecreationView */
-/** R9: an acceptance in force for one finding. @typedef {{acceptance: string, by: string, at: string, reason: string, checked: string, gaps: unknown[]}} AcceptanceFor */
+/** A finding's result as recorded (R3). @typedef {{finding: string, role: string | null, result: string, missing: JsonValue[], differs: JsonValue[], pair: JsonValue}} FindingRecorded */
+/** A finding's result as recorded, with its published pair (R3, R16). @typedef {FindingRecorded & {published: JsonValue}} FindingResult */
+/** A calculation as recorded (R21). @typedef {{calc: string, result: string, missing: JsonValue[], differs: JsonValue[], recomputed: JsonValue, source: JsonValue, checker: JsonValue}} CalculationView */
+/** R3: the latest recreation, as recorded. @typedef {{check: number, cause: string, document: string | null, checked_at: string, checker: JsonValue, statement: string, unread?: JsonValue, findings: FindingRecorded[], calculations: CalculationView[]}} RecreationView */
+/** R9: an acceptance in force for one finding. @typedef {{acceptance: string, by: string, at: string, reason: string, checked: string, gaps: JsonValue[]}} AcceptanceFor */
 /** R8, R9: an open flag. @typedef {{flag: string, finding: string | null, issue: string, by: string, at: string}} OpenFlagView */
 /** R4: a finding against a bar (`case-grammar` R15's standing). @typedef {{meets: unknown, bar: unknown, short: unknown}} AgainstBar */
 /** R21: what a missing input or part names. @typedef {{readonly [field: string]: unknown}} MissingEntry */
@@ -221,9 +221,9 @@ const { checkCaseFile, readCaseFile } = caseChecker;
 /** R18: a read that could not be recorded. @typedef {{ok: false, failed: true, detail: string}} DocketReadFailed */
 /** R20: `watchItems`' answer. @typedef {{entries: Obj[], refused: Obj[], unreadable: Obj[], complete?: false}} WatchItems */
 /** R16 (`accepted-work` R1): one imported finding's facts at one edition.
- *  @typedef {{ref: string, import: string, group: string, case: string, edition: number, finding: string, manifest_sha: string, result: string, pair: unknown, acceptance: {by: string, at: string, reason: string, checked: string, gaps: unknown[]} | null}} FindingFacts */
+ *  @typedef {{ref: string, import: string, group: string, case: string, edition: number, finding: string, manifest_sha: string, result: string, pair: JsonValue, acceptance: {by: string, at: string, reason: string, checked: string, gaps: JsonValue[]} | null}} FindingFacts */
 /** R16, R24: a flag on an edition, as `flagHistoryFacts` answers it. @typedef {{flag: string, finding: string | null, issue: string, opened_at: string, cleared_at: string | null}} FlagSpanView */
-/** R16 (`accepted-work` R1's `withdrawals`): one withdrawal. @typedef {{withdrawal: string, import: string, edition: number, refs: unknown, at: string}} WithdrawalView */
+/** R16 (`accepted-work` R1's `withdrawals`): one withdrawal. @typedef {{withdrawal: string, import: string, edition: number, refs: JsonValue, at: string}} WithdrawalView */
 /** R16's page arguments. @typedef {{after?: unknown, limit?: unknown}} PageArgs */
 /** R16's finding arguments. @typedef {{ref?: unknown, edition?: unknown, viewer?: unknown}} FindingArgs */
 /** R4: one edition in full, with its publisher facts. @typedef {EditionView & PublisherFacts} EditionInFull */
@@ -309,8 +309,9 @@ const ID = { acceptance: "IMA", withdrawal: "IMW", flag: "IMF", move: "IMM", rer
 /** R18 check 1: the docket entry's format, one format under two labels, as `docket` spells them (its R6; DEC-124, K1365). */
 export const DOCKET_ENTRY_FORMATS = ENTRY_FORMATS;
 /** R17: the query a watch's docket address carries: the route `public-read` R21 and R25 serve, answering `docket` R24's
- *  public answer (N951). */
-export const docketAddressOf = (/** @type {string} */ publisher, /** @type {string} */ caseId) =>
+ *  public answer (N951).
+ *  @param {string} publisher @param {string} caseId @returns {string} */
+export const docketAddressOf = (publisher, caseId) =>
   `${publisher}?op=docketpublic&case=${encodeURIComponent(caseId)}&captures=omit`;
 /** R18: the two kinds of verified entry that are publisher moves (K1339, K1366 F1). */
 export const MOVE_KINDS = Object.freeze(["edition", "withdrawal"]);
@@ -443,6 +444,12 @@ const isObj = (v) => v !== null && typeof v === "object" && !isList(v);
 /** A JSON column of this module's own, decoded (R2); `dflt` where it does not parse.
  *  @param {unknown} s @param {unknown} [dflt] @returns {unknown} */
 const parse = (s, dflt = null) => { if (s && typeof s === "object") return s; try { return JSON.parse(String(s)); } catch { return dflt; } };
+/** A JSON column of this module's own, decoded as the JSON it holds (R2); `dflt` where it does not parse.
+ *  @param {unknown} s @param {JsonValue} [dflt] @returns {JsonValue} */
+const jsonOf = (s, dflt = null) => /** @type {JsonValue} */ (parse(s, dflt));
+/** A JSON list column of this module's own, decoded (R2); empty where it does not parse.
+ *  @param {unknown} s @returns {JsonValue[]} */
+const jsonListOf = (s) => /** @type {JsonValue[]} */ (parse(s, []));
 /** @param {IdKind} kind @param {unknown} rn @returns {string} */
 const idOf = (kind, rn) => `${ID[kind]}-${rn}`;
 /** @param {IdKind} kind @param {unknown} id @returns {number | null} */
@@ -1017,9 +1024,14 @@ export class CaseImport {
                     { departures: [say("refusal.IMPORT_NOT_A_CASE_FILE.manifest")] });
     /* END DEC-49 REGION is-import-case-file */
     const listed = new Map(CaseImport.#manifestFiles(read.manifest).map((f) => [f.path, f]));
-    /** @param {unknown} f @returns {f is {readonly path: string, readonly kind?: unknown, readonly content: Uint8Array}} */
-    const isCarried = (f) => isObj(f) && !!str(f.path) && f.content instanceof Uint8Array;
-    const files = (isList(read.files) ? read.files : []).filter(isCarried);
+    /* each file the case file carries: a path and its bytes; one with neither is not carried */
+    /** @type {{readonly path: string, readonly kind?: unknown, readonly content: Uint8Array}[]} */
+    const files = [];
+    for (const f of isList(read.files) ? read.files : []) {
+      const path = isObj(f) ? str(f.path) : null;
+      const content = isObj(f) ? f.content : null;
+      if (isObj(f) && path && content instanceof Uint8Array) files.push({ path, kind: f.kind, content });
+    }
     const docFile = files.find((f) => f.kind === "case_document");
     const docBytes = docFile ? docFile.content : null;
     const fm = docBytes ? this.#call(() => parseFrontmatter(new TextDecoder().decode(docBytes)).data, null) : null;
@@ -1101,17 +1113,17 @@ export class CaseImport {
   /** @param {number} rn @returns {FindingResult[]} */
   #results(rn) {
     return /** @type {ResultRow[]} */ (this.#rows(`SELECT * FROM case_import_results WHERE check_rn=? ORDER BY ord`, rn)).map((r) => ({
-      finding: r.finding, role: r.role ?? null, result: r.result, missing: /** @type {unknown[]} */ (parse(r.missing, [])),
-      differs: /** @type {unknown[]} */ (parse(r.differs, [])),
-      pair: r.pair === null ? null : parse(r.pair), published: r.published === null ? null : parse(r.published) }));
+      finding: r.finding, role: r.role ?? null, result: r.result, missing: jsonListOf(r.missing),
+      differs: jsonListOf(r.differs),
+      pair: r.pair === null ? null : jsonOf(r.pair), published: r.published === null ? null : jsonOf(r.published) }));
   }
   /* R21: one recreation's calculations, as recorded. */
   /** @param {number} rn @returns {CalculationView[]} */
   #calculations(rn) {
     return /** @type {CalculationRow[]} */ (this.#rows(`SELECT * FROM case_import_calculations WHERE check_rn=? ORDER BY ord`, rn)).map((c) => ({
-      calc: c.calc, result: c.result, missing: /** @type {unknown[]} */ (parse(c.missing, [])), differs: /** @type {unknown[]} */ (parse(c.differs, [])),
-      recomputed: c.recomputed === null ? null : parse(c.recomputed), source: parse(c.stated, {}),
-      checker: c.checker === null ? null : parse(c.checker) }));
+      calc: c.calc, result: c.result, missing: jsonListOf(c.missing), differs: jsonListOf(c.differs),
+      recomputed: c.recomputed === null ? null : jsonOf(c.recomputed), source: jsonOf(c.stated, {}),
+      checker: c.checker === null ? null : jsonOf(c.checker) }));
   }
   /** @param {string} importId @param {number} edition @returns {CalculationView[]} */
   #calcsOf(importId, edition) {
@@ -1132,8 +1144,8 @@ export class CaseImport {
     if (!c) return null;
     const answer = /** @type {Obj} */ (parse(c.answer, {}));
     return { check: Number(c.rn), cause: c.cause, document: c.document_sha ?? null, checked_at: c.checked_at,
-             checker: parse(c.checker, {}), statement: str(answer.statement) ?? STATEMENT,
-             ...(answer.unread ? { unread: answer.unread } : {}), findings: this.#results(c.rn).map(({ published, ...r }) => r),
+             checker: jsonOf(c.checker, {}), statement: str(answer.statement) ?? STATEMENT,
+             ...(answer.unread ? { unread: /** @type {JsonValue} */ (answer.unread) } : {}), findings: this.#results(c.rn).map(({ published, ...r }) => r),
              calculations: this.#calculations(c.rn) };
   }
 
@@ -1150,10 +1162,10 @@ export class CaseImport {
   #acceptanceFor(importId, edition, finding) {
     const a = this.#acceptancesInForce(importId, edition).filter((x) => /** @type {unknown[]} */ (parse(x.findings, [])).includes(finding)).pop();
     if (!a) return null;
-    const gaps = /** @type {Obj} */ (parse(a.gaps, {}));
+    const gaps = /** @type {{readonly [finding: string]: JsonValue | undefined}} */ (parse(a.gaps, {}));
     const stated = gaps[finding];
     return { acceptance: idOf("acceptance", a.rn), by: a.by_member, at: a.at, reason: a.reason, checked: a.checked,
-             gaps: isList(stated) ? stated : [] };
+             gaps: Array.isArray(stated) ? stated : [] };
   }
   /* R8, R9: the open flags on an edition, the edition's own and its findings', oldest first. */
   /** @param {string} importId @param {number} edition @returns {OpenFlagView[]} */
@@ -2591,7 +2603,7 @@ export class CaseImport {
     const more = rows.length > cap;
     if (more) rows.length = cap;
     return { withdrawals: rows.map((w) => ({ withdrawal: idOf("withdrawal", w.rn), import: w.import_id, edition: Number(w.edition),
-                                             refs: parse(w.refs, []), at: w.at })),
+                                             refs: jsonOf(w.refs, []), at: w.at })),
              cursor: more ? idOf("withdrawal", rows.at(-1)?.rn) : null };
   }
 
