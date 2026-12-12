@@ -10,6 +10,257 @@
 
 import { readOnly, WRITE_HELP, actName, citeOf } from "./send-steps.mjs";
 
+/**
+ * One phase of a scenario as "Lay out a scenario" sends it (R44 (b)): its id (`p1`, `p2`, …), name and chosen options, when it
+ * starts, the days after which its checkpoint is judged, what the checkpoint tests, and the phase each judgement leads to.
+ * @typedef {Object} Phase
+ * @property {string} id
+ * @property {string} name
+ * @property {unknown[]} options the chosen options' ids, as the form holds them
+ * @property {"plan_start" | {after: string} | {branch_of: string, when: "met" | "not_met"}} starts
+ * @property {{after_days: number}} [checkpoint]
+ * @property {string} [condition]
+ * @property {{met?: string, not_met?: string}} [branches]
+ */
+
+// R1, R7: "Add a matter": an inquiry, or a determination's outcome against a standard, with the member's reason.
+const ADD_MATTER = {
+  op: "plansubjectadd", reasonField: "reason",
+  send: function (view, el, cs) {
+    // R18: the reference is picked from the record's lists: `inquiry:<question>` or `outcome:<determination>#<standard>`.
+    const m = /^(inquiry|outcome):([^#]+)(?:#(.*))?$/.exec(String(cs.value("plan-subject-id") || ""));
+    if (!m) return { refuse: "screen.plan.subject.needed" };
+    const subject = m[1] === "outcome" ? { kind: "outcome", determination: m[2], standard: m[3] || "" } : { kind: "inquiry", inquiry: m[2] };
+    return { body: { plan: view.subject, subject: subject, reason: String(cs.value("plan-subject-reason") || "").trim() } };
+  },
+};
+
+// R1, R44 (a): "Add an option": the line, its kind, its matter and, as the member gives them, who it is directed to, the
+// dates that bind it (each with its basis), the tier, the seeking-enforcement mark with the requirement it seeks.
+const ADD_OPTION = {
+  op: "optionadd",
+  refusals: {
+    OPTION_NO_SUMMARY: function (r, cs) { return cs.w("screen.plan.an.option.needs.a.line.saying") + " " + cs.w("screen.plan.write.one.and.add.it.again"); },
+    OPTION_NO_SUBJECT: function (r, cs) { return cs.w("screen.plan.choose.at.least.one.matter.the") + " " + cs.w("screen.plan.an.option.cannot.serve.a.matter"); },
+    TIER_REFUSED: function (r, cs) { return cs.w("screen.plan.a.tier.belongs.only.on.a") + " " + cs.w("screen.plan.change.the.kind.or.clear.the"); },
+    LOBBYING_NO_REQUIREMENT: function (r, cs) { return cs.w("screen.plan.an.option.marked.as.lobbying.must") + " " + cs.w("screen.plan.choose.it.or.clear.the.mark"); },
+    DATE_REFUSED: function (r, cs) { return cs.w("screen.plan.a.date.needs.the.law.order") + " " + cs.w("screen.plan.fix.the.date.and.add.again"); },
+    // R56 (walk E K4; walk C C-M17): the owner's refusal names the empty part; its `detail` is the member's sentence
+    // R59 (DEC-439 K4, C-M17): the empty part is named in the design's words, by the owner's `empty` (its field names)
+    ADDRESSEE_INCOMPLETE: function (r, cs) {
+      const empty = Array.isArray(r.empty) ? r.empty : [];
+      const both = empty.includes("role") && empty.includes("organisation");
+      const key = both ? "both" : empty.length === 1 && empty[0] === "role" ? "role" : empty.length === 1 && empty[0] === "organisation" ? "organisation" : "";
+      return key ? cs.w("screen.plan.press.empty." + key) : cs.esc(typeof r.detail === "string" && r.detail ? r.detail : r.translation || "");
+    },
+    ADDRESSEE_REFUSED: function (r, cs) { return cs.w("screen.plan.an.option.can.be.directed.to") + " " + cs.w("screen.plan.change.who.it.is.for"); },
+  },
+  send: function (view, el, cs) {
+    const summary = String(cs.value("plan-opt-summary") || "").trim();
+    if (!summary) return { refuse: "screen.plan.option.needed" };
+    const detail = String(cs.value("plan-opt-detail") || "").trim();
+    /** @type {{plan: string, summary: string, category: unknown, subjects: unknown[], detail?: string, addressee?: {state: "named", kind: "office", role: string, body: string} | {state: "named", kind: "press" | "organisation", role: string, organisation: string} | {state: "audience", description: string}, dates?: {date: string, basis: string}[], tier?: number, lobbying?: boolean, enforces?: string}} */
+    const body = { plan: view.subject, summary: summary, category: cs.value("plan-opt-category"), subjects: [cs.value("plan-opt-matter")].filter(Boolean) };
+    if (detail) body.detail = detail;
+    /**
+     * @param {string} id the field's id
+     * @returns {string} what the member wrote in it, trimmed
+     */
+    const text = function (id) { return String(cs.value(id) || "").trim(); };
+    const kind = String(cs.value("plan-opt-adk") || "none");
+    if (kind === "office") body.addressee = { state: "named", kind: "office", role: text("plan-opt-arole"), body: text("plan-opt-abody") };
+    else if (kind === "press" || kind === "organisation") body.addressee = { state: "named", kind: kind, role: text("plan-opt-arole"), organisation: text("plan-opt-abody") };
+    else if (kind === "audience") body.addressee = { state: "audience", description: text("plan-opt-adesc") };
+    /** @type {{date: string, basis: string}[]} */
+    const dates = [];
+    for (let i = 0; i < 20; i++) {
+      const d = cs.value("plan-opt-date-" + i);
+      if (d === null || d === undefined) break;
+      const day = String(d).trim(), basis = text("plan-opt-basis-" + i);
+      if (day || basis) dates.push({ date: day, basis: basis });
+    }
+    if (dates.length) body.dates = dates;
+    const tier = String(cs.value("plan-opt-tier") || "");
+    if (tier) body.tier = Number(tier);
+    const lobbying = (cs.value("plan-opt-lobbying") || []).length > 0;
+    if (lobbying) body.lobbying = true;
+    const enforces = String(cs.value("plan-opt-enforces") || "");
+    if (enforces) body.enforces = enforces;
+    return { body: body };
+  },
+};
+
+// R13, R15, R18: "Ask the assistant for options" (`act.planask.label.plan`, explained by `act.planask.does`) starts a
+// planning run for this plan, drawn only while the assistant is reachable (`interface-shell` R55 admits this op); it
+// records no option and no proposal of the member's own. `existed` draws the run already asked; an answer that
+// carries a refusal is drawn as that refusal.
+const ASK = {
+  op: "planask",
+  send: function (view) { return { body: { plan: view.subject } }; },
+  done: function (view, answer, cs) {
+    const a = answer || {};
+    if (view.parts.refused(a)) { cs.set("ask", { refused: view.parts.refusalWords(cs, a) }); return; }
+    if (a.run) { cs.set("askPolls", 0); cs.set("ask", { run: a.run, existed: a.existed === true }); }
+  },
+  rereads: [],
+};
+
+// R1: a suggestion or a standing offer becomes an option only by the member's own act.
+const ADOPT = {
+  op: "optionadopt",
+  rereads: ["plan", "proposals"],
+  send: function (view, el) {
+    const d = el.dataset;
+    return d.proposal ? { body: { proposal: d.proposal } } : { body: { plan: view.subject, offer: { subject: d.subject, kind: d.offer } } };
+  },
+};
+
+// R1: "Choose" or "Decline" (the shell asks the reason, required where declining), one option or the picked ones.
+const DISPOSE = {
+  op: "optiondispose",
+  rereads: ["plan"],
+  refusals: {
+    PLAN_NO_REASON: function (r, cs) { return cs.w("screen.plan.declining.an.option.or.marking.it"); },
+    REMINDER_REFUSED: function (r, cs) {
+      return r && r.disposition ? cs.w("screen.plan.reminders.are.set.only.when.you") + " " + cs.w("screen.plan.choose.it.or.leave.the.reminder")
+        : cs.w("screen.plan.a.reminder.names.a.date.the") + " " + cs.w("screen.plan.pick.one.of.its.dates.or");
+    },
+    NO_SUCH_OPTION: function (r, cs) { return cs.w("screen.plan.pick.at.least.one.option") + " " + cs.w("screen.plan.an.option.that.is.not.in"); },
+    PLAN_CLOSED: function (r, cs) { return cs.w("screen.plan.this.plan.is.closed.so.its") + " " + cs.w("screen.plan.ask.an.owner.to.reopen.it"); },
+  },
+  send: function (view, el, cs, extra) {
+    const options = extra && extra.picked && extra.picked.length ? extra.picked : [el.dataset.option].filter(Boolean);
+    if (!options.length) return { refuse: "screen.plan.pick.at.least.one.option" };
+    /** @type {{plan: string, options: string[], disposition: string, reminders?: {option?: string, date: string, on: string}[]}} */
+    const body = { plan: view.subject, options: options, disposition: el.dataset.disposition };
+    // R44 (c): a reminder, when one is asked: which date of an option, and on what day
+    const at = String(cs.value("plan-rem-date") || ""), on = String(cs.value("plan-rem-on") || "").trim();
+    if (el.dataset.remind) {
+      // C53: "Remind me" on one chosen option keeps the choice and adds this reminder to the ones the record holds
+      const opt = (Array.isArray(view.data.plan && view.data.plan.value && view.data.plan.value.options) ? view.data.plan.value.options : []).find(function (x) { return x.id === options[0]; }) || {};
+      const dates = view.parts.datesOf(opt);
+      const cut = at.lastIndexOf("|");
+      const date = at && at.slice(0, cut) === options[0] ? at.slice(cut + 1) : dates.length === 1 ? dates[0] : "";
+      if (!on || !date) return { refuse: "screen.action.remindon.needed" };
+      body.reminders = view.parts.heldReminders(opt).map(function (r) { return { option: options[0], date: r.date, on: r.on }; }).filter(function (r) { return !(r.date === date && r.on === on); })
+        .concat([{ option: options[0], date: date, on: on }]);
+      return { body: body };
+    }
+    if (at || on) {
+      const cut = at.lastIndexOf("|");
+      if (at) body.reminders = [{ option: at.slice(0, cut), date: at.slice(cut + 1), on: on }];
+      else {
+        // C53-min: a day asked and the date list left blank: each option takes the first date it has; an option with none takes no reminder
+        const all = Array.isArray(view.data.plan && view.data.plan.value && view.data.plan.value.options) ? view.data.plan.value.options : [];
+        const firsts = options.map(function (id) {
+          const dates = view.parts.datesOf(all.find(function (x) { return x.id === id; }));
+          return dates.length ? { option: id, date: dates[0], on: on } : null;
+        }).filter(Boolean);
+        body.reminders = firsts.length ? firsts : [{ date: "", on: on }];
+      }
+    }
+    return { body: body };
+  },
+};
+
+// R1: "Lay out a scenario": its name and one phase of the chosen options, from the plan's start, with a checkpoint.
+const SCENARIO = {
+  op: "scenarioset",
+  refusals: {
+    PHASE_OPTION_NOT_CHOSEN: function (r, cs) { return cs.w("screen.plan.a.phase.can.hold.only.options") + " " + cs.w("screen.plan.choose.the.option.first.or.take"); },
+    PHASE_CYCLE: function (r, cs) { return cs.w("screen.plan.following.when.each.phase.starts.leads") + " " + cs.w("screen.plan.no.phase.can.start.after.itself.2"); },
+    BRANCH_UNKNOWN: function (r, cs) { return cs.w("screen.plan.a.phase.points.to.a.phase") + " " + cs.w("screen.plan.choose.one.that.is.in.it"); },
+    PHASE_MALFORMED: function (r, cs) { return cs.w("screen.plan.a.phase.needs.a.name.the") + " " + cs.w("screen.plan.fill.in.the.one.that.is"); },
+  },
+  // R44 (b): the scenario's phases, each with its name, chosen options, when it starts (the plan's start, after another
+  // phase, when another's checkpoint is met or not met) and which, check-back days, what the checkpoint tests, and where
+  // each judgement goes.
+  send: function (view, el, cs) {
+    const name = String(cs.value("plan-scen-name") || "").trim();
+    if (!name) return { refuse: "screen.plan.scenario.needed" };
+    const n = Math.max(1, Math.min(10, Number(view.ui.scenphases) || 1));
+    /** @type {Phase[]} */
+    const phases = [];
+    for (let k = 0; k < n; k++) {
+      const sf = k ? "-p" + (k + 1) : "";
+      /**
+       * @param {string} id the field's id, the phase's suffix added
+       * @returns {string} what the member wrote in it, trimmed
+       */
+      const text = function (id) { return String(cs.value(id + sf) || "").trim(); };
+      const options = cs.value("plan-scen-options" + sf) || [];
+      const pname = text("plan-scen-pname") || (k === 0 ? name : "");
+      if (!pname || !options.length) return { refuse: "screen.plan.scenario.needed" };
+      const kind = text("plan-scen-start") || "plan_start", which = text("plan-scen-after");
+      /** @type {Phase} */
+      const phase = { id: "p" + (k + 1), name: pname, options: options,
+        starts: kind === "after" ? { after: which } : kind === "met" || kind === "not_met" ? { branch_of: which, when: kind } : "plan_start" };
+      const days = Number(text("plan-scen-days"));
+      if (Number.isInteger(days) && days > 0) phase.checkpoint = { after_days: days };
+      const cond = text("plan-scen-cond");
+      if (cond) phase.condition = cond;
+      const met = text("plan-scen-met"), not = text("plan-scen-not");
+      if (met || not) {
+        /** @type {{met?: string, not_met?: string}} */
+        const branches = {};
+        if (met) branches.met = met;
+        if (not) branches.not_met = not;
+        phase.branches = branches;
+      }
+      phases.push(phase);
+    }
+    return { body: { plan: view.subject, scenario: Number(el.dataset.next) || 1, name: name, phases: phases } };
+  },
+};
+
+const CHECKPOINT = {
+  op: "checkpointrecord",
+  rereads: ["plan"],
+  send: function (view, el, cs) {
+    const d = el.dataset;
+    const note = String(cs.value("plan-judgenote-" + d.scenario + "-" + d.phase) || "").trim();
+    /** @type {{plan: string, scenario: number, phase: string, judged: unknown, note?: string}} */
+    const body = { plan: view.subject, scenario: Number(d.scenario), phase: d.phase, judged: cs.value("plan-judge-" + d.scenario + "-" + d.phase) };
+    if (note) body.note = note;
+    return { body: body };
+  },
+};
+
+// R1: "Start…" opens `start-send` for the option; nothing is read or started here.
+const START_PREVIEW = {
+  op: "optionstartpreview",
+  send: function (view, el, cs) { cs.go("start-send", view.subject + "~" + el.dataset.option); return null; },
+};
+
+// R1 (v0.2 rule 18): "Take this up" routes the item's to-dos to the member; nobody assigns anybody.
+const TAKE_UP = {
+  op: "itemtakeup",
+  send: function (view, el) {
+    const d = el.dataset;
+    const item = d.kind === "checkpoint" ? { kind: "checkpoint", plan: view.subject, scenario: Number(d.scenario), phase: d.phase }
+      : { kind: "escalation_stage", escalation: d.escalation, stage: Number(d.stage) };
+    return { body: { item: item } };
+  },
+  // nothing on the plan changes: the screen says the item is the member's from now on.
+  rereads: [],
+  done: function (view, answer, cs) {
+    const it = answer && answer.item ? answer.item : {};
+    const took = Object.assign({}, view.ui.took || {});
+    took[it.kind === "checkpoint" ? "checkpoint:" + it.scenario + ":" + it.phase : "escalation_stage:" + it.escalation] = true;
+    cs.set("took", took);
+  },
+};
+
+// R1: "Close plan…" with a reason (the shell asks it), and the lessons note when written.
+const CLOSE = {
+  op: "planclose",
+  rereads: ["plan"],
+  send: function (view, el, cs) {
+    const note = String(cs.value("plan-close-note") || "").trim();
+    return { body: note ? { plan: view.subject, note: note } : { plan: view.subject } };
+  },
+};
+
 export const plan = Object.freeze({
   id: "plan",
 
@@ -31,16 +282,15 @@ export const plan = Object.freeze({
       plans: { op: "plans", query: { project: view.subject, limit: "200" }, subject: true, empty: function () { return false; } },
       projects: { op: "list", query: { type: "project", limit: "500" } },
     };
-    const r = {
+    return {
       plan: { op: "plan", query: { id: view.subject }, subject: true },
       projects: { op: "list", query: { type: "project", limit: "500" } },
+      // R1: the assistant's suggestions are read only while it is reachable for this member.
+      ...(view.reachable ? { proposals: {
+        op: "planproposals", query: { plan: view.subject },
+        empty: function (v) { return !v || !Array.isArray(v.proposals) || v.proposals.length === 0; },
+      } } : {}),
     };
-    // R1: the assistant's suggestions are read only while it is reachable for this member.
-    if (view.reachable) r.proposals = {
-      op: "planproposals", query: { plan: view.subject },
-      empty: function (v) { return !v || !Array.isArray(v.proposals) || v.proposals.length === 0; },
-    };
-    return r;
   },
 
   parts: {
@@ -69,6 +319,7 @@ export const plan = Object.freeze({
             return '<p class="cs-state" data-state="loading" role="status"><span class="bar" aria-hidden="true"></span>' + cs.w("state.loading") + "</p>";
           }
         }
+        /** @param {unknown} by who opened it, as the read answers it */
         const who = function (by) { return cs.esc(cs.memberName(String(by || "").replace(/^member:/, ""))); };
         return ro + title + (v.truncated ? '<p class="mk-note">' + cs.w("screen.plan.list.more") + "</p>" : "") + cs.sec("screen.plan.list", cs.sheet(live.concat(closed).map(function (x) {
           const st = ["open", "paused", "closed"].includes(x.state) ? x.state : "closed";
@@ -93,7 +344,15 @@ export const plan = Object.freeze({
       const qm = new Map(qs.items.map(function (q) { return [q.inquiry, typeof q.title === "string" ? q.title : ""]; }));
       // fix round 10 (diagnosis 11 §7a): a determination is named by its act (day and office), a standard by its citation, never by id
       const dm = new Map(ds.items.map(function (d) { return [d.id, P.actName(cs, d)]; }));
+      /**
+       * @param {string} id the standard's id
+       * @returns {string} its citation, or ""
+       */
       const cite = function (id) { return P.citeOf(ss, id); };
+      /**
+       * @param {unknown} k a matter's key, `inquiry:<question>` or `outcome:<determination>#<standard>`
+       * @returns {string} the matter's title, or ""
+       */
       const ofKey = function (k) {
         const m = /^(inquiry|outcome):([^#]+)(?:#(.*))?$/.exec(String(k));
         if (!m) return "";
@@ -102,14 +361,17 @@ export const plan = Object.freeze({
         const c = m[3] ? cite(m[3]) : "";
         return [t, c].filter(Boolean).join(" · ");
       };
-      return { question: function (id) { return qm.get(id) || ""; }, determination: function (id) { return dm.get(id) || ""; }, standard: cite, ofKey: ofKey,
+      return { question: /** @param {unknown} id */ function (id) { return qm.get(id) || ""; }, determination: /** @param {unknown} id */ function (id) { return dm.get(id) || ""; }, standard: cite, ofKey: ofKey,
         questions: qs, determinations: ds };
     },
     // R18: a list the record answers (`projectquestions`, `determinations`), read page after page by its cursor (at most
     // five), each page once and kept in the page's memory.
     paged: function (cs, view, key, op, query) {
+      /** @type {unknown[]} the list's rows so far, as the read answers them */
       const items = [];
-      let after = null, state = "ok";
+      /** @type {unknown} the page's cursor, as the read answers it; null before the first page */
+      let after = null;
+      let state = "ok";
       for (let n = 0; n < 5; n++) {
         const st = view.parts.later(cs, view, key + ":" + n, op, after ? Object.assign({}, query, { after: after }) : query, "");
         if (st.state !== "ok") { state = st.state; break; }
@@ -150,6 +412,7 @@ export const plan = Object.freeze({
       const q = JSON.stringify(query) + "#" + (token || "");
       if (!L[key] || L[key].q !== q) {
         L[key] = { q: q, state: "loading" };
+        /** @param {{state: "ok", value: unknown} | {state: "failed", refusal: {code: string, words: unknown} | null}} o how the read ended */
         const settle = function (o) { L[key] = Object.assign({ q: q }, o); cs.set("later", L); };
         cs.call(op, { query: query }).then(function (a) {
           const r = a && a.result !== undefined ? a.result : a;
@@ -183,10 +446,12 @@ export const plan = Object.freeze({
       if (c.check === "date_before_phase" && opt && ph) {
         if (typeof c.start === "string" && c.start) return cs.w("action-plans.says.regulated_date_falls", { oid: { html: opt }, id: { html: ph }, date: { html: cs.date(c.date) }, start: { html: cs.date(c.start) } });
         if (typeof c.says !== "string" || !c.says) return "";
+        /** @param {string} id */
         const esc = function (id) { return String(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+        /** @type {Object<string, string>} */
         const names = {}; names[String(c.option)] = opt; names[String(c.phase)] = ph;
         const re = new RegExp("(^|[^\\w-])(" + Object.keys(names).map(esc).join("|") + ")(?![\\w-])|\\b(\\d{4}-\\d{2}-\\d{2})\\b", "g");
-        return cs.esc(c.says).replace(re, function (m, pre, id, day) { return day ? cs.date(day) : pre + names[id]; });
+        return cs.esc(c.says).replace(re, /** @param {string} m @param {string} pre @param {string} id @param {string | undefined} day */ function (m, pre, id, day) { return day ? cs.date(day) : pre + names[id]; });
       }
       if (c.check === "date_past" && opt) {
         const d = (Array.isArray(options[at].dates) ? options[at].dates : []).find(function (x) { return x && x.date === c.date; });
@@ -211,10 +476,13 @@ export const plan = Object.freeze({
     // R44: one phase of the scenario form: its name, options, start, check-back days, test and where each judgement goes.
     phaseForm: function (cs, view, k, count, items) {
       const sf = view.parts.sfx(k);
+      /** @type {{value: string, key: string, fills: {n: string}}[]} */
       const others = [];
       for (let j = 0; j < count; j++) if (j !== k) others.push({ value: "p" + (j + 1), key: "screen.plan.phase.unnamed", fills: { n: String(j + 1) } });
       const leads = [{ value: "", key: "screen.plan.phase.none" }].concat(others);
-      const after = [["", "screen.plan.none.this.one.starts.first"]].concat(others);
+      /** @type {Array<string[] | {value: string, key: string, fills: {n: string}}>} */
+      const first = [["", "screen.plan.none.this.one.starts.first"]];
+      const after = first.concat(others);
       return cs.sec("screen.plan.phase.head", (count > 1 ? "<h3>" + cs.w("screen.plan.phase.unnamed", { n: String(k + 1) }) + "</h3>" : "")
         + cs.field("plan-scen-pname" + sf, "screen.plan.name.of.the.phase")
         + cs.checks("plan-scen-options" + sf, "screen.plan.phase.options", items)
@@ -299,7 +567,7 @@ export const plan = Object.freeze({
       const choices = pickable.map(function (o) {
         return o.text ? { value: o.value, text: o.text } : { value: o.value, key: "screen.plan.matter.n", fills: { n: String(o.n) } };
       });
-      const listsState = lists ? ["questions", "determinations"].map(function (k) { return lists[k].state; }) : ["ok"];
+      const listsState = lists ? [lists.questions.state, lists.determinations.state] : ["ok"];
       const addMatter = choices.length
         ? cs.choice("plan-subject-id", "screen.plan.subject.id", choices)
           + cs.field("plan-subject-reason", "screen.plan.subject.reason", { help: "screen.plan.subject.reason.help" })
@@ -369,12 +637,14 @@ export const plan = Object.freeze({
             + cs.act("optiondispose", { label: "screen.plan.dispose.open", data: { disposition: "open" } });
         },
       });
+      /** @param {string} id the field's id */
       const subjectChoice = function (id) {
         return cs.choice(id, "screen.plan.option.matter", subjects.map(function (s, i) {
           const t = titles.ofKey(s.key);
           return t ? { value: s.key, text: t } : { value: s.key, key: "screen.plan.matter.n", fills: { n: String(i + 1) } };
         }));
       };
+      /** @param {string} id the field's id */
       const catChoice = function (id) {
         return cs.choice(id, "screen.plan.option.category", CATS.map(function (c) { return [c, "screen.plan.option.kind." + c]; }));
       };
@@ -458,6 +728,7 @@ export const plan = Object.freeze({
         + cs.w("screen.plan.suggested") + "</p>" + trayIn + "</div>" : "";
 
       // R44 (c): the reminder asked when choosing an option that has dates: which of its dates, and on what day
+      /** @type {{value: string, text: string}[]} */
       const dated = [];
       options.forEach(function (o, i) { (Array.isArray(o.dates) ? o.dates : []).forEach(function (d) { if (d && d.date) dated.push({ value: o.id + "|" + d.date, text: (o.summary ? o.summary : cs.w("screen.plan.option.unnamed", { n: String(i + 1) })) + " · " + cs.date(d.date) }); }); });
       const remind = open && dated.length ? cs.sec("screen.plan.remind.me.as.a.date.comes",
@@ -516,215 +787,7 @@ export const plan = Object.freeze({
     });
   },
 
-  acts: [
-    {
-      // R1, R7: "Add a matter": an inquiry, or a determination's outcome against a standard, with the member's reason.
-      op: "plansubjectadd", reasonField: "reason",
-      send: function (view, el, cs) {
-        // R18: the reference is picked from the record's lists: `inquiry:<question>` or `outcome:<determination>#<standard>`.
-        const m = /^(inquiry|outcome):([^#]+)(?:#(.*))?$/.exec(String(cs.value("plan-subject-id") || ""));
-        if (!m) return { refuse: "screen.plan.subject.needed" };
-        const subject = m[1] === "outcome" ? { kind: "outcome", determination: m[2], standard: m[3] || "" } : { kind: "inquiry", inquiry: m[2] };
-        return { body: { plan: view.subject, subject: subject, reason: String(cs.value("plan-subject-reason") || "").trim() } };
-      },
-    },
-    {
-      // R1, R44 (a): "Add an option": the line, its kind, its matter and, as the member gives them, who it is directed to, the
-      // dates that bind it (each with its basis), the tier, the seeking-enforcement mark with the requirement it seeks.
-      op: "optionadd",
-      refusals: {
-        OPTION_NO_SUMMARY: function (r, cs) { return cs.w("screen.plan.an.option.needs.a.line.saying") + " " + cs.w("screen.plan.write.one.and.add.it.again"); },
-        OPTION_NO_SUBJECT: function (r, cs) { return cs.w("screen.plan.choose.at.least.one.matter.the") + " " + cs.w("screen.plan.an.option.cannot.serve.a.matter"); },
-        TIER_REFUSED: function (r, cs) { return cs.w("screen.plan.a.tier.belongs.only.on.a") + " " + cs.w("screen.plan.change.the.kind.or.clear.the"); },
-        LOBBYING_NO_REQUIREMENT: function (r, cs) { return cs.w("screen.plan.an.option.marked.as.lobbying.must") + " " + cs.w("screen.plan.choose.it.or.clear.the.mark"); },
-        DATE_REFUSED: function (r, cs) { return cs.w("screen.plan.a.date.needs.the.law.order") + " " + cs.w("screen.plan.fix.the.date.and.add.again"); },
-        // R56 (walk E K4; walk C C-M17): the owner's refusal names the empty part; its `detail` is the member's sentence
-        // R59 (DEC-439 K4, C-M17): the empty part is named in the design's words, by the owner's `empty` (its field names)
-        ADDRESSEE_INCOMPLETE: function (r, cs) {
-          const empty = Array.isArray(r.empty) ? r.empty : [];
-          const both = empty.includes("role") && empty.includes("organisation");
-          const key = both ? "both" : empty.length === 1 && empty[0] === "role" ? "role" : empty.length === 1 && empty[0] === "organisation" ? "organisation" : "";
-          return key ? cs.w("screen.plan.press.empty." + key) : cs.esc(typeof r.detail === "string" && r.detail ? r.detail : r.translation || "");
-        },
-        ADDRESSEE_REFUSED: function (r, cs) { return cs.w("screen.plan.an.option.can.be.directed.to") + " " + cs.w("screen.plan.change.who.it.is.for"); },
-      },
-      send: function (view, el, cs) {
-        const summary = String(cs.value("plan-opt-summary") || "").trim();
-        if (!summary) return { refuse: "screen.plan.option.needed" };
-        const detail = String(cs.value("plan-opt-detail") || "").trim();
-        const body = { plan: view.subject, summary: summary, category: cs.value("plan-opt-category"), subjects: [cs.value("plan-opt-matter")].filter(Boolean) };
-        if (detail) body.detail = detail;
-        const text = function (id) { return String(cs.value(id) || "").trim(); };
-        const kind = String(cs.value("plan-opt-adk") || "none");
-        if (kind === "office") body.addressee = { state: "named", kind: "office", role: text("plan-opt-arole"), body: text("plan-opt-abody") };
-        else if (kind === "press" || kind === "organisation") body.addressee = { state: "named", kind: kind, role: text("plan-opt-arole"), organisation: text("plan-opt-abody") };
-        else if (kind === "audience") body.addressee = { state: "audience", description: text("plan-opt-adesc") };
-        const dates = [];
-        for (let i = 0; i < 20; i++) {
-          const d = cs.value("plan-opt-date-" + i);
-          if (d === null || d === undefined) break;
-          const day = String(d).trim(), basis = text("plan-opt-basis-" + i);
-          if (day || basis) dates.push({ date: day, basis: basis });
-        }
-        if (dates.length) body.dates = dates;
-        const tier = String(cs.value("plan-opt-tier") || "");
-        if (tier) body.tier = Number(tier);
-        const lobbying = (cs.value("plan-opt-lobbying") || []).length > 0;
-        if (lobbying) body.lobbying = true;
-        const enforces = String(cs.value("plan-opt-enforces") || "");
-        if (enforces) body.enforces = enforces;
-        return { body: body };
-      },
-    },
-    {
-      // R13, R15, R18: "Ask the assistant for options" (`act.planask.label.plan`, explained by `act.planask.does`) starts a
-      // planning run for this plan, drawn only while the assistant is reachable (`interface-shell` R55 admits this op); it
-      // records no option and no proposal of the member's own. `existed` draws the run already asked; an answer that
-      // carries a refusal is drawn as that refusal.
-      op: "planask",
-      send: function (view) { return { body: { plan: view.subject } }; },
-      done: function (view, answer, cs) {
-        const a = answer || {};
-        if (view.parts.refused(a)) { cs.set("ask", { refused: view.parts.refusalWords(cs, a) }); return; }
-        if (a.run) { cs.set("askPolls", 0); cs.set("ask", { run: a.run, existed: a.existed === true }); }
-      },
-      rereads: [],
-    },
-    {
-      // R1: a suggestion or a standing offer becomes an option only by the member's own act.
-      op: "optionadopt",
-      rereads: ["plan", "proposals"],
-      send: function (view, el) {
-        const d = el.dataset;
-        return d.proposal ? { body: { proposal: d.proposal } } : { body: { plan: view.subject, offer: { subject: d.subject, kind: d.offer } } };
-      },
-    },
-    {
-      // R1: "Choose" or "Decline" (the shell asks the reason, required where declining), one option or the picked ones.
-      op: "optiondispose",
-      rereads: ["plan"],
-      refusals: {
-        PLAN_NO_REASON: function (r, cs) { return cs.w("screen.plan.declining.an.option.or.marking.it"); },
-        REMINDER_REFUSED: function (r, cs) {
-          return r && r.disposition ? cs.w("screen.plan.reminders.are.set.only.when.you") + " " + cs.w("screen.plan.choose.it.or.leave.the.reminder")
-            : cs.w("screen.plan.a.reminder.names.a.date.the") + " " + cs.w("screen.plan.pick.one.of.its.dates.or");
-        },
-        NO_SUCH_OPTION: function (r, cs) { return cs.w("screen.plan.pick.at.least.one.option") + " " + cs.w("screen.plan.an.option.that.is.not.in"); },
-        PLAN_CLOSED: function (r, cs) { return cs.w("screen.plan.this.plan.is.closed.so.its") + " " + cs.w("screen.plan.ask.an.owner.to.reopen.it"); },
-      },
-      send: function (view, el, cs, extra) {
-        const options = extra && extra.picked && extra.picked.length ? extra.picked : [el.dataset.option].filter(Boolean);
-        if (!options.length) return { refuse: "screen.plan.pick.at.least.one.option" };
-        const body = { plan: view.subject, options: options, disposition: el.dataset.disposition };
-        // R44 (c): a reminder, when one is asked: which date of an option, and on what day
-        const at = String(cs.value("plan-rem-date") || ""), on = String(cs.value("plan-rem-on") || "").trim();
-        if (el.dataset.remind) {
-          // C53: "Remind me" on one chosen option keeps the choice and adds this reminder to the ones the record holds
-          const opt = (Array.isArray(view.data.plan && view.data.plan.value && view.data.plan.value.options) ? view.data.plan.value.options : []).find(function (x) { return x.id === options[0]; }) || {};
-          const dates = view.parts.datesOf(opt);
-          const cut = at.lastIndexOf("|");
-          const date = at && at.slice(0, cut) === options[0] ? at.slice(cut + 1) : dates.length === 1 ? dates[0] : "";
-          if (!on || !date) return { refuse: "screen.action.remindon.needed" };
-          body.reminders = view.parts.heldReminders(opt).map(function (r) { return { option: options[0], date: r.date, on: r.on }; }).filter(function (r) { return !(r.date === date && r.on === on); })
-            .concat([{ option: options[0], date: date, on: on }]);
-          return { body: body };
-        }
-        if (at || on) {
-          const cut = at.lastIndexOf("|");
-          if (at) body.reminders = [{ option: at.slice(0, cut), date: at.slice(cut + 1), on: on }];
-          else {
-            // C53-min: a day asked and the date list left blank: each option takes the first date it has; an option with none takes no reminder
-            const all = Array.isArray(view.data.plan && view.data.plan.value && view.data.plan.value.options) ? view.data.plan.value.options : [];
-            const firsts = options.map(function (id) {
-              const dates = view.parts.datesOf(all.find(function (x) { return x.id === id; }));
-              return dates.length ? { option: id, date: dates[0], on: on } : null;
-            }).filter(Boolean);
-            body.reminders = firsts.length ? firsts : [{ date: "", on: on }];
-          }
-        }
-        return { body: body };
-      },
-    },
-    {
-      // R1: "Lay out a scenario": its name and one phase of the chosen options, from the plan's start, with a checkpoint.
-      op: "scenarioset",
-      refusals: {
-        PHASE_OPTION_NOT_CHOSEN: function (r, cs) { return cs.w("screen.plan.a.phase.can.hold.only.options") + " " + cs.w("screen.plan.choose.the.option.first.or.take"); },
-        PHASE_CYCLE: function (r, cs) { return cs.w("screen.plan.following.when.each.phase.starts.leads") + " " + cs.w("screen.plan.no.phase.can.start.after.itself.2"); },
-        BRANCH_UNKNOWN: function (r, cs) { return cs.w("screen.plan.a.phase.points.to.a.phase") + " " + cs.w("screen.plan.choose.one.that.is.in.it"); },
-        PHASE_MALFORMED: function (r, cs) { return cs.w("screen.plan.a.phase.needs.a.name.the") + " " + cs.w("screen.plan.fill.in.the.one.that.is"); },
-      },
-      // R44 (b): the scenario's phases, each with its name, chosen options, when it starts (the plan's start, after another
-      // phase, when another's checkpoint is met or not met) and which, check-back days, what the checkpoint tests, and where
-      // each judgement goes.
-      send: function (view, el, cs) {
-        const name = String(cs.value("plan-scen-name") || "").trim();
-        if (!name) return { refuse: "screen.plan.scenario.needed" };
-        const n = Math.max(1, Math.min(10, Number(view.ui.scenphases) || 1));
-        const phases = [];
-        for (let k = 0; k < n; k++) {
-          const sf = k ? "-p" + (k + 1) : "";
-          const text = function (id) { return String(cs.value(id + sf) || "").trim(); };
-          const options = cs.value("plan-scen-options" + sf) || [];
-          const pname = text("plan-scen-pname") || (k === 0 ? name : "");
-          if (!pname || !options.length) return { refuse: "screen.plan.scenario.needed" };
-          const kind = text("plan-scen-start") || "plan_start", which = text("plan-scen-after");
-          const phase = { id: "p" + (k + 1), name: pname, options: options,
-            starts: kind === "after" ? { after: which } : kind === "met" || kind === "not_met" ? { branch_of: which, when: kind } : "plan_start" };
-          const days = Number(text("plan-scen-days"));
-          if (Number.isInteger(days) && days > 0) phase.checkpoint = { after_days: days };
-          const cond = text("plan-scen-cond");
-          if (cond) phase.condition = cond;
-          const met = text("plan-scen-met"), not = text("plan-scen-not");
-          if (met || not) phase.branches = Object.assign({}, met ? { met: met } : {}, not ? { not_met: not } : {});
-          phases.push(phase);
-        }
-        return { body: { plan: view.subject, scenario: Number(el.dataset.next) || 1, name: name, phases: phases } };
-      },
-    },
-    {
-      op: "checkpointrecord",
-      rereads: ["plan"],
-      send: function (view, el, cs) {
-        const d = el.dataset;
-        const note = String(cs.value("plan-judgenote-" + d.scenario + "-" + d.phase) || "").trim();
-        const body = { plan: view.subject, scenario: Number(d.scenario), phase: d.phase, judged: cs.value("plan-judge-" + d.scenario + "-" + d.phase) };
-        if (note) body.note = note;
-        return { body: body };
-      },
-    },
-    {
-      // R1: "Start…" opens `start-send` for the option; nothing is read or started here.
-      op: "optionstartpreview",
-      send: function (view, el, cs) { cs.go("start-send", view.subject + "~" + el.dataset.option); return null; },
-    },
-    {
-      // R1 (v0.2 rule 18): "Take this up" routes the item's to-dos to the member; nobody assigns anybody.
-      op: "itemtakeup",
-      send: function (view, el) {
-        const d = el.dataset;
-        const item = d.kind === "checkpoint" ? { kind: "checkpoint", plan: view.subject, scenario: Number(d.scenario), phase: d.phase }
-          : { kind: "escalation_stage", escalation: d.escalation, stage: Number(d.stage) };
-        return { body: { item: item } };
-      },
-      // nothing on the plan changes: the screen says the item is the member's from now on.
-      rereads: [],
-      done: function (view, answer, cs) {
-        const it = answer && answer.item ? answer.item : {};
-        const took = Object.assign({}, view.ui.took || {});
-        took[it.kind === "checkpoint" ? "checkpoint:" + it.scenario + ":" + it.phase : "escalation_stage:" + it.escalation] = true;
-        cs.set("took", took);
-      },
-    },
-    {
-      // R1: "Close plan…" with a reason (the shell asks it), and the lessons note when written.
-      op: "planclose",
-      rereads: ["plan"],
-      send: function (view, el, cs) {
-        const note = String(cs.value("plan-close-note") || "").trim();
-        return { body: note ? { plan: view.subject, note: note } : { plan: view.subject } };
-      },
-    },
+  acts: [ADD_MATTER, ADD_OPTION, ASK, ADOPT, DISPOSE, SCENARIO, CHECKPOINT, START_PREVIEW, TAKE_UP, CLOSE,
     // the assistant's help with one own-words field (drawn only while it is reachable)
     WRITE_HELP,
   ],

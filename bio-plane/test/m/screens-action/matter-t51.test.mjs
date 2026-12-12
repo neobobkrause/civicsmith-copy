@@ -8,6 +8,8 @@ import { matterWorld, determine, consequences, escalate, inWorld, FINDING_TITLE 
 import { openIn } from "./world.mjs";
 import { writingHelpDraftHeld, writingHelpUnreachable } from "../wizard-scripts/fixtures.mjs";
 import { open, main, text, ops, press, last, ok, refused, button, beside, choose, W, PAGE, DATA_PLANE, DET, ESC, ESCALATION, STATUS_NONE, PROJECT, ACTION_ID, READER, DETERMINATION, ACTIONS } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
 const AT = `/app/matter/${DET}~${ESC}`;
 const BARE = `/app/matter/${DET}`;
@@ -15,8 +17,13 @@ const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: t
 const STANDARDS = ok({ ok: true, items: [{ id: "STD-1", cite: "Lease §7.2" }, { id: "STD-9", cite: "Lease §9.1" }], truncated: false });
 const PUBLISHED = { publishedlist: ok({ bundles: [], cases: [] }) };
 const QUESTIONS = ok({ ok: true, project: PROJECT, items: [{ inquiry: "INQ-1", title: "Did the adjustments cause the higher rent?" }], cursor: null });
-/** What the act sent less the reason the shell asks of a reasoned act (it is no field of the screen). */
+/** What the act sent less the reason the shell asks of a reasoned act (it is no field of the screen). @param {Page} p @param {string} op */
 const sent = (p, op) => { const { reason, ...rest } = last(p, op).body; return rest; };
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string | boolean}} base @param {{[id: string]: string | boolean}} more @returns {{[id: string]: string | boolean}} */
+const filled = (base, more) => ({ ...base, ...more });
+/** An escalation's `proposed` that proposes no stage. @returns {{from: number, to: number, stage: string, says: string}[]} */
+const noneProposed = () => [];
+/** The plane of an escalation at stage `n`, its other members `o`. @param {number} n @param {{[member: string]: unknown}} [o] */
 const STAGE = (n, o = {}) => ({ ...DATA_PLANE, escalation: ok({ ...ESCALATION, stage: n, ...o }) });
 
 // R36
@@ -25,10 +32,10 @@ test("R36: what is available by tier draws one row per kind of the answer {kinds
   const p = await open(AT, STAGE(5, { available: { ok: true, determination: DET, kinds, determinations: [], says: "the kinds the profile lists" } }));
   const t = text(p);
   assert.ok(t.includes(W("screen.matter.available")));
-  const rows = main(p).querySelectorAll(".cs-row").map((r) => text(p, r));
-  assert.ok(rows.some((r) => r.includes("Complaint to the auditor") && r.includes("tier one words")), "the labelled kind");
-  assert.ok(rows.some((r) => r.includes("grand_jury") && r.includes("tier three words")), "the kind with no label is named by its kind");
-  const blank = main(p).querySelectorAll(".cs-row").filter((r) => text(p, r) === "");
+  const rows = main(p).querySelectorAll(".cs-row").map((/** @type {Element} */ r) => text(p, r));
+  assert.ok(rows.some((/** @type {string} */ r) => r.includes("Complaint to the auditor") && r.includes("tier one words")), "the labelled kind");
+  assert.ok(rows.some((/** @type {string} */ r) => r.includes("grand_jury") && r.includes("tier three words")), "the kind with no label is named by its kind");
+  const blank = main(p).querySelectorAll(".cs-row").filter((/** @type {Element} */ r) => text(p, r) === "");
   assert.equal(blank.length, 0, "no blank row");
   // control: no `available` at all: no such section
   const q = await open(AT, STAGE(5));
@@ -49,12 +56,12 @@ async function heldOf(w) {
 test("R45 (b): a matter with no determination yet draws each act that needs one as unavailable, saying why, and offers to record a determination", async () => {
   const w = await matterWorld();
   const p = await openIn(w.world, w.me, `/app/matter/${w.project}`);
-  assert.equal(p.byOp("determinations")[0].query.project, w.project);
+  assert.equal(p.byOp("determinations")[0]?.query.project, w.project);
   const t = text(p);
   for (const k of ["screen.matter.your_team_has_not_yet_said_whether", "screen.matter.what_a_breach_did_and_every_stage", "screen.matter.needs_a_recorded_determination_that_the_act",
     "screen.matter.saying_what_the_breach_did", "screen.matter.needs_the_same_determination", "screen.matter.attaching_an_action_holding_at_a_stage",
     "screen.matter.needs_an_escalation_which_needs_the_same", "act.escalationopen.label.matter"]) assert.ok(t.includes(W(k)), k);
-  assert.deepEqual(ops(p).filter((o) => o !== "writinghelp"), ["determine"], "the escalation's acts are not drawn, only the way to a determination");
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o !== "writinghelp"), ["determine"], "the escalation's acts are not drawn, only the way to a determination");
   // control: with a determination held there is no such list
   const det = await determine(w);
   const q = await openIn(w.world, w.me, `/app/matter/${w.project}`);
@@ -96,25 +103,29 @@ test("R45 (C6): the event, the passage and the finding are chosen among what the
   /* the project's document naming the events it follows is the plane's (a project's followed events are an owner's act no door arm here makes): it names the
      world's own events and an entity, one reference severed */
   const entity = (await w.me.act("entitycreate", { body: { kind: "office", label: "City Administrator", note: "The office." } })).entity_id;
+  /** The project's document, following the references `refs`. @param {string} refs */
   const image = (refs) => ok({ "bundle.md": `---\nid: ${w.project}\ntitle: Stormwater\n${refs}---\nbody\n` });
   const refs = `references:\n  - target: ${w.events.dated}\n    rel: cites\n  - target: ${entity}\n    rel: cites\n  - target: ${w.events.undated}\n    rel: cites\n    status: severed\n`;
   const plane = { image: image(refs) };
   const path = `/app/matter/${w.project}`;
   const p = await openIn(w.world, w.me, path, plane);
   // the event: the events the project's document follows, severed references and entities left to the timeline's own set
-  assert.equal(p.byOp("timeline")[0].query.set, `${w.events.dated},${entity}`);
-  assert.equal(p.byOp("timeline")[0].query.captures, docs.map((d) => d.sha).join(","), "and the project's captures");
+  assert.equal(p.byOp("timeline")[0]?.query.set, `${w.events.dated},${entity}`);
+  assert.equal(p.byOp("timeline")[0]?.query.captures, docs.map((d) => d.sha).join(","), "and the project's captures");
   // with no reference in the project's document the captures alone are asked
   const bare = await openIn(w.world, w.me, path, { image: ok({ "bundle.md": "---\nid: x\n---\n" }) });
-  assert.equal(bare.byOp("timeline")[0].query.set, undefined);
-  assert.ok(bare.byOp("timeline")[0].query.captures);
-  assert.deepEqual(p.doc.getElementById("mt-d-event").querySelectorAll("option").map((o) => o.getAttribute("value")), ["", w.events.dated, w.events.undated]);
+  assert.equal(bare.byOp("timeline")[0]?.query.set, undefined);
+  assert.ok(bare.byOp("timeline")[0]?.query.captures);
+  assert.deepEqual(p.doc.getElementById("mt-d-event").querySelectorAll("option").map((/** @type {Element} */ o) => o.getAttribute("value")), ["", w.events.dated, w.events.undated]);
   // the passage: the project's documents, each by its title; the findings: its concluded questions only
-  assert.equal(p.byOp("heldcaptures")[0].query.project, w.project);
+  assert.equal(p.byOp("heldcaptures")[0]?.query.project, w.project);
   assert.ok(text(p).includes("Council minutes") && text(p).includes("The lease"));
   assert.ok(text(p).includes("Did the adjustments cause the higher rent?") && !text(p).includes("Who signed the memo?"));
   assert.ok(!main(p).querySelector("textarea#mt-d-evidence") && !main(p).querySelector("input#mt-d-findings") && !main(p).querySelector("input#mt-d-event"), "no box asks for an id");
+  /** @type {{[id: string]: string | boolean}} */
   const all = { "mt-d-role": "City Administrator", "mt-d-body": "City of Oakland", "mt-d-std": w.std.a, "mt-d-req": "x", "mt-d-did": "y", "mt-d-out-0": true };
+  /** Asserts the determination, with `values` filled beside the rest, is refused in the words of `key` and nothing is sent.
+      @param {Readonly<{[id: string]: unknown}>} values @param {string} key */
   const refusedWith = async (values, key) => {
     const q = await openIn(w.world, w.me, path, plane);
     const b = await press(q, "determine", { reason: "r", values: { ...all, ...values } });
@@ -126,7 +137,7 @@ test("R45 (C6): the event, the passage and the finding are chosen among what the
   await refusedWith({ "mt-d-event": w.events.dated, "mt-d-findings-0": true }, "refusal.ACT_INCOMPLETE");
   await refusedWith({ "mt-d-event": w.events.dated, "mt-d-evidence-0": true }, "refusal.NO_FINDINGS");
   // control: all three chosen sends, with the content id the store minted for the chosen document
-  await press(p, "determine", { reason: "r", values: { ...all, "mt-d-event": w.events.undated, "mt-d-evidence-1": true, "mt-d-findings-0": true } });
+  await press(p, "determine", { reason: "r", values: filled(all, { "mt-d-event": w.events.undated, "mt-d-evidence-1": true, "mt-d-findings-0": true }) });
   assert.deepEqual(p.byOp("contentmint").map((r) => r.body), [{ bundleId: docs[1].bundle, extent: { kind: "document" } }]);
   const b = last(p, "determine").body;
   assert.equal(b.act.event, w.events.undated);
@@ -164,6 +175,7 @@ test("R45: the determination's refusals are drawn by their words (refusal.<CODE>
   const det = await determine(w);
   const path = `/app/matter/${det}`;
   // everything chosen, so the owner's own refusal is what the member reads
+  /** @type {{[id: string]: string | boolean}} */
   const chosen = { "mt-d-event": w.events.dated, "mt-d-evidence-0": true, "mt-d-findings-0": true };
   for (const code of ["NO_FINDINGS", "FINDING_NOT_PUBLISHED"]) {
     const p = await openIn(w.world, w.me, path, { determine: refused(code, "the owner's own sentence") });
@@ -213,9 +225,9 @@ test("R50: what the breach did is recorded with the rule it breached, who was af
   const det = await determine(w);
   const p = await openIn(w.world, w.me, `/app/matter/${det}`);
   await choose(p, "mt-mode", "consequencerecord");
-  assert.deepEqual(main(p).querySelectorAll("#mt-c-std option").map((o) => o.value), [w.std.a], "only a rule found noncompliant");
+  assert.deepEqual(main(p).querySelectorAll("#mt-c-std option").map((/** @type {Element} */ o) => o.value), [w.std.a], "only a rule found noncompliant");
   assert.ok(main(p).querySelector(`#mt-c-cause option[value='${w.finding}']`), "the question showing the harm follows is picked from the project's questions");
-  assert.equal(p.byOp("projectquestions")[0].query.project, w.project);
+  assert.equal(p.byOp("projectquestions")[0]?.query.project, w.project);
   await press(p, "consequencerecord", { reason: "recorded", values: { "mt-c-kind": "class", "mt-c-desc": "Households that paid the higher rent", "mt-c-unit": "money", "mt-c-amt": "$38,000",
     "mt-c-from": "2024-01-01", "mt-c-to": "2026-09-30", "mt-c-basis-0": false, "mt-c-basis-1": true, "mt-c-rat": "from the rent roll", "mt-c-cause": w.finding } });
   assert.deepEqual(sent(p, "consequencerecord"), { determination: det, standard: w.std.a, affected: { kind: "class", description: "Households that paid the higher rent" },
@@ -228,7 +240,9 @@ test("R50: what the breach did is recorded with the rule it breached, who was af
   assert.ok(!("causation" in b), "control: no question, no causation");
   assert.equal((await w.me.read("consequencesof", { query: { determination: det } })).parts.length >= 1, true, "the store holds what the page recorded");
   // control: a determination with no noncompliant rule offers no such form
-  const q = await open(AT, { ...DATA_PLANE, determination: ok({ ...DETERMINATION, standards: [{ ...DETERMINATION.standards[1] }] }) });
+  const second = DETERMINATION.standards[1];
+  assert.ok(second);
+  const q = await open(AT, { ...DATA_PLANE, determination: ok({ ...DETERMINATION, standards: [{ ...second }] }) });
   assert.ok(!main(q).querySelector("#mt-mode option[value='consequencerecord']"));
 });
 
@@ -238,7 +252,7 @@ test("R50: a recorded part is revised with the reason, only what was changed sen
   const [c1, c2] = await consequences(w, det);
   const p = await openIn(w.world, w.me, `/app/matter/${det}`);
   await choose(p, "mt-mode", "consequencerevise");
-  assert.deepEqual(main(p).querySelectorAll("#mt-r-part option").map((o) => o.value), [c1, c2]);
+  assert.deepEqual(main(p).querySelectorAll("#mt-r-part option").map((/** @type {Element} */ o) => o.value), [c1, c2]);
   await press(p, "consequencerevise", { values: { "mt-r-part": c1, "mt-r-amt": "41000", "mt-r-why": "the schedules were corrected" } });
   assert.deepEqual(last(p, "consequencerevise").body, { id: c1, reason: "the schedules were corrected", measure: { unit: "money", value: "41000" } });
   await press(p, "consequencerevise", { values: { "mt-r-part": c2, "mt-r-amt": "", "mt-r-desc": "Households on the rent roll", "mt-r-why": "named them" } });
@@ -319,7 +333,7 @@ test("R51: an action is attached to the stage with the member's reason, picked f
   const e = await escalate(w, det, { stage: 2, attach: false });
   const p = await openIn(w.world, w.me, `/app/matter/${det}~${e.esc}`);
   await choose(p, "mt-mode", "escalationattach");
-  assert.equal(p.byOp("actions")[0].query.determination, det);
+  assert.equal(p.byOp("actions")[0]?.query.determination, det);
   assert.ok(main(p).querySelector(`#mt-t-act option[value='${e.spare}']`));
   assert.ok(!main(p).querySelector("#mt-t-purpose"), "no purpose before the political accountability stage");
   await press(p, "escalationattach", { values: { "mt-t-act": e.spare, "mt-t-why": "it states the breach" } });
@@ -331,7 +345,7 @@ test("R51: an action is attached to the stage with the member's reason, picked f
   const e7 = await escalate(w7, det7, { stage: 7 });
   const q = await openIn(w7.world, w7.me, `/app/matter/${det7}~${e7.esc}`);
   await choose(q, "mt-mode", "escalationattach");
-  assert.deepEqual(main(q).querySelectorAll("#mt-t-purpose option").map((o) => o.value), ["official_request", "oversight_request", "audit_request", "testimony", "enforcing_legislation"]);
+  assert.deepEqual(main(q).querySelectorAll("#mt-t-purpose option").map((/** @type {Element} */ o) => o.value), ["official_request", "oversight_request", "audit_request", "testimony", "enforcing_legislation"]);
   await press(q, "escalationattach", { values: { "mt-t-act": e7.spare, "mt-t-why": "asks the council to act", "mt-t-purpose": "oversight_request" } });
   assert.deepEqual(last(q, "escalationattach").body, { id: e7.esc, action: e7.spare, reason: "asks the council to act", purpose: "oversight_request", standards: [w7.std.a] });
   for (const code of ["ALREADY_ATTACHED"]) {
@@ -355,7 +369,7 @@ test("R51: 'Hold at this stage, with a reason' and 'Decline to escalate' are two
   assert.deepEqual(last(p, "escalationdecline").body, { id: e.esc, to: 3, reason: "we wait for the reply" });
   assert.equal((await w.me.read("escalation", { query: { id: e.esc } })).state, "open", "the store keeps the escalation open");
   // control: with nothing proposed there is nothing to hold at
-  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, proposed: [] }) });
+  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, proposed: noneProposed() }) });
   assert.ok(!main(q).querySelector("#mt-mode option[value='escalationdecline']"));
   // and with no escalation the matter offers declining, never holding
   const r = await open(BARE, { ...DATA_PLANE, escalationstatus: ok(STATUS_NONE), declinetoescalate: ok({}) });
@@ -374,7 +388,7 @@ test("R51: pausing sends the reason; a paused escalation proposes nothing and is
   await press(p, "escalationsuspend", { values: { "mt-p-why": "the office asked for a month" } });
   assert.deepEqual(last(p, "escalationsuspend").body, { id: ESC, reason: "the office asked for a month" });
   assert.ok(!main(p).querySelector("#mt-mode option[value='escalationresume']"), "control: an open escalation is not resumed");
-  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: [] }), escalationresume: ok({}) });
+  const q = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: noneProposed() }), escalationresume: ok({}) });
   assert.ok(text(q).includes(W("screen.matter.escstate.suspended")));
   assert.ok(!main(q).querySelector("#mt-mode option[value='escalationsuspend']"), "control: a paused one is not paused again");
   await choose(q, "mt-mode", "escalationresume");
@@ -382,10 +396,15 @@ test("R51: pausing sends the reason; a paused escalation proposes nothing and is
   assert.deepEqual(last(q, "escalationresume").body, { id: ESC }, "no reason: none sent");
   await press(q, "escalationresume", { values: { "mt-u-why": "the month is over" } });
   assert.deepEqual(last(q, "escalationresume").body, { id: ESC, reason: "the month is over" });
-  for (const [op, code, state] of [["escalationsuspend", "ALREADY_SUSPENDED", "open"], ["escalationresume", "NOT_SUSPENDED", "suspended"]]) {
+  /** Each act, the refusal it is answered with, and the escalation's state. @type {[string, string, string][]} */
+  const cases = [["escalationsuspend", "ALREADY_SUSPENDED", "open"], ["escalationresume", "NOT_SUSPENDED", "suspended"]];
+  for (const [op, code, state] of cases) {
     const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state }), [op]: refused(code, "the owner's own sentence") });
     await choose(r, "mt-mode", op);
-    const b = await press(r, op, { values: op === "escalationsuspend" ? { "mt-p-why": "x" } : {} });
+    /** The reason pausing is sent with; resuming is sent with none. @type {{[id: string]: string}} */
+    const values = {};
+    if (op === "escalationsuspend") values["mt-p-why"] = "x";
+    const b = await press(r, op, { values });
     assert.ok(text(r, r.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`)).includes(W(`refusal.${code}`)), code);
   }
 });
@@ -399,10 +418,12 @@ test("R51: the government's response is read at the response evaluation stage, f
   const p = await openIn(w.world, w.me, `/app/matter/${det}~${e.esc}`);
   assert.equal(p.byOp("action").length, 0, "nothing is read before the form is opened");
   await choose(p, "mt-mode", "escalationevaluate");
-  assert.equal(p.byOp("action")[0].query.id, e.action, "the attached action's replies");
-  assert.deepEqual(main(p).querySelectorAll("#mt-e-resp option").map((o) => o.value), ["none", `${e.reply.action}|${e.reply.ord}`]);
-  await press(p, "escalationevaluate", { values: { "mt-e-resp": `${e.reply.action}|${e.reply.ord}`, "mt-e-read": "partial", "mt-e-why": "it answers one of three requests" } });
-  assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "partial", reason: "it answers one of three requests", response: { action: e.reply.action, ord: e.reply.ord } });
+  assert.equal(p.byOp("action")[0]?.query.id, e.action, "the attached action's replies");
+  const reply = e.reply;
+  assert.ok(reply, "the attached action holds a reply received");
+  assert.deepEqual(main(p).querySelectorAll("#mt-e-resp option").map((/** @type {Element} */ o) => o.value), ["none", `${reply.action}|${reply.ord}`]);
+  await press(p, "escalationevaluate", { values: { "mt-e-resp": `${reply.action}|${reply.ord}`, "mt-e-read": "partial", "mt-e-why": "it answers one of three requests" } });
+  assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "partial", reason: "it answers one of three requests", response: { action: reply.action, ord: reply.ord } });
   await press(p, "escalationevaluate", { values: { "mt-e-resp": "none", "mt-e-read": "none", "mt-e-why": "nothing by the deadline" } });
   assert.deepEqual(last(p, "escalationevaluate").body, { id: e.esc, reading: "none", reason: "nothing by the deadline" });
   // control: not at the stage, no such form
@@ -420,7 +441,7 @@ test("R51: stages are named in words, never shown by number: the ladder and the 
   for (const n of [1, 2, 3, 4, 5, 6, 7]) {
     const p = await open(AT, { ...STAGE(n), action: ok({ ...DATA_PLANE.action.json.result }), actions: ok(ACTIONS) });
     assert.equal(main(p).querySelector('[aria-current="step"]').textContent, W(`screen.matter.stage.${n}`));
-    for (const mode of main(p).querySelectorAll("#mt-mode option").map((o) => o.value).filter((v) => v.startsWith("escalation"))) {
+    for (const mode of main(p).querySelectorAll("#mt-mode option").map((/** @type {Element} */ o) => o.value).filter((/** @type {string} */ v) => v.startsWith("escalation"))) {
       await choose(p, "mt-mode", mode);
       const t = text(p);
       const form = t.slice(t.lastIndexOf(W("screen.matter.where_this_matter_stands")));
@@ -431,7 +452,7 @@ test("R51: stages are named in words, never shown by number: the ladder and the 
 
 test("R45, R50, R51: the matter's acts are the registry's; each form's act is drawn only for a member who may do it", async () => {
   const p = await open(AT, { ...DATA_PLANE, standards: STANDARDS, projectquestions: QUESTIONS, actions: ok(ACTIONS) });
-  const offered = main(p).querySelectorAll("#mt-mode option").map((o) => o.value).filter(Boolean);
+  const offered = main(p).querySelectorAll("#mt-mode option").map((/** @type {Element} */ o) => o.value).filter(Boolean);
   assert.deepEqual(offered, ["determine", "consequencerecord", "consequencerevise", "addressedrecord", "successrecord", "escalationattach", "escalationdecline", "escalationsuspend"]);
   const r = await open(AT, { ...DATA_PLANE, whoami: ok(READER) });
   assert.equal(main(r).querySelectorAll("#mt-mode option").length, 0);
@@ -445,10 +466,11 @@ test("R45, R50, R51 (writinghelp): the helper is drawn beside each field the des
     assert.ok(!ops(off).includes("writinghelp"), `${mode}: not while the assistant is unreachable`);
   }
   const on = await open(AT, { ...plane, ...REACH });
+  /** @type {{[mode: string]: number}} */
   const want = { determine: 4, consequencerecord: 2, consequencerevise: 1, addressedrecord: 1, successrecord: 3, escalationattach: 1, escalationdecline: 1, escalationsuspend: 1 };
   for (const [mode, n] of Object.entries(want)) {
     await choose(on, "mt-mode", mode);
-    assert.equal(ops(on).filter((o) => o === "writinghelp").length, n, mode);
+    assert.equal(ops(on).filter((/** @type {string} */ o) => o === "writinghelp").length, n, mode);
   }
   await choose(on, "mt-mode", "escalationdecline");
   const help = await press(on, "writinghelp", { values: { "mt-h-why": "we wait" } });
@@ -476,6 +498,7 @@ test("R45 (writinghelp control): a help button that names no act sends no help r
 });
 
 // R19 through R45, R50, R51: every sentence a form draws is a key of the word table, read through W
+/** @type {{[mode: string]: string[]}} */
 const FORM_KEYS = {
   determine: ["screen.matter.the_earlier_determination_stays_readable_with_a", "screen.matter.it_is_not_edited", "screen.matter.whether_the_act_met_the_rule_with", "screen.matter.the_event_it_was_part_of",
     "screen.matter.f.body", "screen.matter.f.role", "screen.matter.revise", "screen.matter.replaces", "screen.matter.act", "screen.matter.a_new_determination_that_replaces_the_earlier",
@@ -507,7 +530,7 @@ test("R45, R50, R51 (R19): each form draws its sentences by their keys, and ever
     for (const k of keys) assert.ok(t.includes(PAGE(k)), `${mode}: ${k}`);
     assert.ok(button(p, mode).textContent.includes(PAGE(mode === "determine" ? "screen.matter.record_the_revised_determination" : `act.${mode}.label.matter`)), mode);
   }
-  const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: [] }) });
+  const r = await open(AT, { ...DATA_PLANE, escalation: ok({ ...ESCALATION, state: "suspended", proposed: noneProposed() }) });
   await choose(r, "mt-mode", "escalationresume");
   for (const k of ["screen.matter.no_stage_is_proposed_while_it_is", "screen.matter.nothing_already_recorded_is_lost", "screen.matter.why_you_are_resuming_it_optional"]) assert.ok(text(r).includes(PAGE(k)), k);
   assert.ok(button(r, "escalationresume").textContent.includes(PAGE("act.escalationresume.label.matter")));
@@ -515,7 +538,9 @@ test("R45, R50, R51 (R19): each form draws its sentences by their keys, and ever
 
 /* ---------- R45, R50, R51 (DEC-387, B424): the matter's own rows ---------- */
 
-const optText = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+/** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
+const optText = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
+/** The label (or legend) of the field `id`, trimmed. @param {Page} p @param {string} id @returns {string} */
 const labelOf = (p, id) => p.doc.getElementById(id).parentNode.querySelector("label, legend").textContent.trim();
 
 test("R45 (DEC-387): the matter with no determination yet says so and draws the escalation's acts as 'Not available yet'; recording reads 'Record this determination' and the form's own labels", async () => {

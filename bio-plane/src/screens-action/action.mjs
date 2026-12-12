@@ -9,6 +9,11 @@
 import { OPS } from "../op-declarations/index.mjs";
 import { draftsOf, stepOf, readOnly, kindWord, later, officeLine, chosenLawOf, joinFirst, JOIN, WRITE_HELP } from "./send-steps.mjs";
 
+/** A page of pressure marks past the first, as the page keeps it: being read, refused (with the refusal's code and words, or
+ *  none where the read failed outright), or read, with its marks as `pressurefor` answers them and the cursor to the next.
+ * @typedef {{ state: "loading" } | { state: "failed", refusal: { code: string, words: string } | null }
+ *   | { state: "ok", items: unknown[], cursor: unknown }} MarksPage */
+
 // R23: `actioninquiry` is an owed act (`interface-shell` R73): it is registered once `op-declarations` declares it, and the
 // shell draws it as it draws every act (R12).
 const OWED = function (spec) { return Object.hasOwn(OPS, spec.op) ? [spec] : []; };
@@ -56,6 +61,7 @@ export const action = Object.freeze({
     // R16: the laws the profile names for this kind of action (each citation once), with the window the profile gives. C64-law: for a
     // records request they are the profile's records laws, each with the window its own `response` names (`jurisdictions` R96), never
     // the deadlines (a deadline is a rule, an appeal's window is not a law a request goes under).
+    /** @param {unknown} kind the action's kind, as its read answers it */
     lawsOf: function (profiles, kind) {
       const v = profiles && profiles.view ? profiles.view : {};
       if ((kind === "records_request" || kind === "cpra_request") && Array.isArray(v.records_laws) && v.records_laws.length) {
@@ -66,6 +72,7 @@ export const action = Object.freeze({
             amount: d && d.amount ? d.amount : 0, count: d && d.count ? d.count : "" };
         });
       }
+      /** @type {Set<unknown>} the citations already listed */
       const seen = new Set();
       return (Array.isArray(v.deadlines) ? v.deadlines : []).filter(function (d) {
         if (!d || !d.citation || d.applies_to !== kind || seen.has(d.citation)) return false;
@@ -76,6 +83,7 @@ export const action = Object.freeze({
     // C64-law (`jurisdictions` R97): a clock entry whose text is one of the profile's rules is worded by that rule's own label ("answer to a
     // first request"), never by the rule's code; a rule with no label is worded by the entry's own description; an entry that is not one of
     // the rules' (a member's own) is drawn as written.
+    /** @returns {string} the entry's words, as HTML */
     clockWords: function (cs, c, deadlines) {
       const text = typeof c.text === "string" ? c.text.trim() : "";
       const desc = typeof c.description === "string" ? c.description.trim() : "";
@@ -85,13 +93,21 @@ export const action = Object.freeze({
       return cs.esc(text || desc);
     },
     // C94 (R56): a member is named by her handle, never by her id; an agent (`agent:…`) is not a member and is named as the plane names it
+    /**
+     * @param {unknown} by who made it, as its read answers it
+     * @returns {string} her name, as HTML
+     */
     who: function (cs, by) { const id = String(by || "").replace(/^member:/, ""); return id && !/^agent:/.test(id) ? cs.memberName(id) : id; },
     // R38: a word the design holds (`cs.w` answers the escaped key for one it does not); a field or option with none is not drawn
     // and is reported to BOB as a missing key (K3366), never worded here.
+    /**
+     * @returns {boolean} whether the design holds a word for the key (a word key; left unstated, as the screen contract takes it)
+     */
     has: function (cs, key) { return cs.w(key) !== cs.esc(key); },
     // R38: the vocabulary's reply stages (received ones) and outcomes, each as a choice option: the design's words by the key family
     // `screen.action.reply.stage.<token>` / `.outcome.<token>` where one holds them, else the vocabulary's own token as record data;
     // the family's `none` ("Not stated", "Not decided") is the empty choice, which sends nothing (B16).
+    /* `which`, the key family ("stage" or "outcome"), is left unstated, as the screen contract takes it */
     replyChoices: function (cs, view, which) {
       const v = view.data.vocab && view.data.vocab.state === "ok" && view.data.vocab.value && view.data.vocab.value.vocabularies ? view.data.vocab.value.vocabularies : {};
       const fam = "screen.action.reply." + which + ".";
@@ -102,12 +118,13 @@ export const action = Object.freeze({
       }));
     },
     // R38 (B16 b): how a reply came, by the design's tokens (`actions` R13 takes free text of at most 500 characters)
+    /** @returns {string[]} the tokens, in the order drawn */
     mediums: function () { return ["email", "letter", "portal", "person", "other"]; },
     // R38: the earlier entries a reply may follow (`follows`) or a quote answer or revise: each by its place in the correspondence
     // (the ordinal `actions` declares), a sent entry as the request sent on its day, a received one as its kind of reply on its day
     // (an entry with no kind has no word to be offered under).
     entriesOf: function (cs, corr) {
-      return corr.map(function (c, i) {
+      return corr.map(function (c, /** @type {number} */ i) {
         const ord = typeof c.ord === "number" ? c.ord : i;
         const fam = c.direction === "sent" ? "screen.action.sent.stage." : "screen.action.reply.stage.";
         const kind = typeof c.stage === "string" && cs.w(fam + c.stage) !== cs.esc(fam + c.stage) ? String(cs.w(fam + c.stage)).toLowerCase() : "";
@@ -117,9 +134,23 @@ export const action = Object.freeze({
     // C66: the reply as recorded, line by line, each by the design's label for it; a part the entry does not carry is not drawn. The
     // member's words and the office's are record data (escaped), the kind and the decision by the design's key where it holds one.
     shownBack: function (cs, c) {
+      /**
+       * @param {unknown} v a part of the entry, as its read answers it
+       * @returns {boolean} whether the entry carries it
+       */
       const has = function (v) { return typeof v === "string" ? v.trim() !== "" : v !== undefined && v !== null; };
+      /**
+       * @param {string} labelKey the word key of the line's label
+       * @param {string} value the line's value, as HTML
+       * @returns {string} the line, as HTML
+       */
       const line = function (labelKey, value) { return '<span class="meta" data-recorded="' + labelKey.split(".").pop() + '">' + cs.w(labelKey) + ": " + value + "</span>"; };
+      /**
+       * @param {string} fam the key family, ending in its dot
+       * @param {unknown} token the entry's token, as its read answers it
+       */
       const word = function (fam, token) { return cs.w(fam + token) !== cs.esc(fam + token) ? cs.w(fam + token) : cs.esc(token); };
+      /** @type {string[]} */
       const out = [];
       if (has(c.account)) out.push(line("screen.action.reply.account", cs.esc(c.account)));
       if (has(c.stage)) out.push(line("screen.action.what.kind.of.reply", word("screen.action.reply.stage.", c.stage)));
@@ -131,21 +162,33 @@ export const action = Object.freeze({
       return out.join("");
     },
     // The states an action may move to from where it stands (actions' state edges).
+    /** `from`, the state it stands in, is left unstated, as the screen contract takes it.
+     *  @returns {string[]} the states it may move to; none from a resolved or abandoned action */
     moves: function (from) {
-      return { planned: ["active", "abandoned"], active: ["awaiting_response", "resolved", "abandoned"],
-        awaiting_response: ["active", "resolved", "abandoned"] }[from] || [];
+      /** @type {{ [state: string]: string[] }} the states each state may move to */
+      const edges = { planned: ["active", "abandoned"], active: ["awaiting_response", "resolved", "abandoned"],
+        awaiting_response: ["active", "resolved", "abandoned"], resolved: [], abandoned: [] };
+      return edges[from] || [];
     },
+    /** @returns {string} today's day, as YYYY-MM-DD */
     today: function (cs) { return new Date(cs.now()).toISOString().slice(0, 10); },
     // R12: the pressure marks past the first page, read by `after` until no cursor follows (at most 20 pages), kept in the
     // page's memory; answers the marks so far and the state of the page it stopped at.
+    /**
+     * @param {unknown} first the cursor the first page answers
+     * @returns {{ items: unknown[], state: string, page: MarksPage | null }} the marks so far, the state of the page it stopped
+     *   at, and that page where it is not read
+     */
     pressurePages: function (cs, view, first) {
       const L = view.ui.pages || (view.ui.pages = {});
+      /** @type {unknown[]} the marks so far, as `pressurefor` answers them */
       const items = [];
       let cursor = first, state = "ok", n = 0;
       while (cursor && n < 20) {
         const k = String(cursor);
         if (!L[k]) {
           L[k] = { state: "loading" };
+          /** @param {MarksPage} o the page's outcome */
           const settle = function (o) { L[k] = o; cs.set("pages", L); };
           cs.call("pressurefor", { query: { action: view.subject, after: k } }).then(function (a) {
             const r = a && a.result !== undefined ? a.result : a;
@@ -168,12 +211,30 @@ export const action = Object.freeze({
     const P = view.parts;
     const STATES = ["planned", "active", "awaiting_response", "resolved", "abandoned"];
     // R31: a section whose tooltip is two sentences, each its own key (`<section>.tip1`, `.tip2`)
+    /**
+     * @param {string} titleKey the word key of the section's title
+     * @param {string} inner the section's body, as HTML
+     * @param {string} k1 the word key of the tooltip's first sentence
+     * @param {string} k2 the word key of its second
+     * @returns {string} the section, as HTML
+     */
     const tips = function (titleKey, inner, k1, k2) {
       const tip = cs.esc(cs.w(k1) + " " + cs.w(k2));
       return '<section class="cs-section"><h2 tabindex="0" data-level="2" data-tip="' + tip + '">' + cs.w(titleKey) + "</h2>" + inner + "</section>";
     };
+    /**
+     * @param {string} screen the screen it opens
+     * @param {string} id the subject it opens there
+     * @param {string} key the word key of the link's words
+     * @returns {string} the link, as HTML
+     */
     const aLink = function (screen, id, key) { return '<a class="cs-ref" href="/app/' + screen + "/" + encodeURIComponent(id) + '" data-nav>' + cs.w(key) + "</a>"; };
     // a reference to another screen as its card: its name and its purpose (R37, R40, R43)
+    /**
+     * @param {string} screen the screen it opens
+     * @param {string} id the subject it opens there
+     * @returns {string} the card, as HTML
+     */
     const door = function (screen, id) {
       return '<div class="mk-links" data-list="' + screen + '"><a class="cs-ref" href="/app/' + screen + "/" + encodeURIComponent(id) + '" data-nav data-screen="' + screen + '">'
         + cs.w("screen." + screen + ".name") + '</a><span class="mk-small" data-purpose="' + screen + '">' + cs.w("screen." + screen + ".purpose") + "</span></div>";
@@ -225,7 +286,7 @@ export const action = Object.freeze({
       const deadlines = Array.isArray(pfv.deadlines) ? pfv.deadlines : [];
       const rem = view.data.reminders;
       const remHeld = rem && rem.state === "ok" && rem.value && Array.isArray(rem.value.reminders) ? rem.value.reminders : [];
-      const clocks = !clock.length ? "" : cs.sec("screen.action.dates", (rem && rem.state === "failed" ? cs.state(rem) : "") + cs.sheet(clock.map(function (c, i) {
+      const clocks = !clock.length ? "" : cs.sec("screen.action.dates", (rem && rem.state === "failed" ? cs.state(rem) : "") + cs.sheet(clock.map(function (c, /** @type {number} */ i) {
         const st = ["pending", "met", "overdue", "waived"].includes(c.status) ? c.status : "pending";
         const passed = st === "pending" && c.date && String(c.date) < today;
         const says = passed ? cs.w("screen.action.noreplyby", { date: { html: cs.date(c.date) } }) : cs.w("screen.action.clock." + st);
@@ -297,12 +358,29 @@ export const action = Object.freeze({
       }));
       // C64-law: "The city's portal" is not said of a reply to a request under the federal law; the vocabulary's own token stands in for it
       const fedLaw = (P.chosenLawOf(a, view.data.profiles && view.data.profiles.state === "ok" ? view.data.profiles.value : null) || {}).level === "federal";
-      const mediumOpts = [{ value: "", text: "" }].concat(P.mediums().map(function (t) { return t === "portal" && fedLaw ? { value: t, text: t } : { value: t, key: "screen.action.reply.medium." + t }; }));
+      const mediumOpts = [{ value: "", text: "" }].concat(P.mediums().map(function (/** @type {string} */ t) { return t === "portal" && fedLaw ? { value: t, text: t } : { value: t, key: "screen.action.reply.medium." + t }; }));
+      /**
+       * @param {string} summaryKey the word key of the fold's summary
+       * @param {string} inner what it holds, as HTML
+       * @returns {string} the fold, as HTML
+       */
       const fold = function (summaryKey, inner) { return '<details class="mk-details"><summary>' + cs.w(summaryKey) + "</summary>" + inner + "</details>"; };
+      /**
+       * @param {string} key a word key
+       * @returns {string} the note, as HTML
+       */
       const noteOf = function (key) { return '<p class="mk-small">' + cs.w(key) + "</p>"; };
       // the kit's choice draws no help of its own: a choice's help sentences follow it as notes
+      /**
+       * @param {string} id the field's id
+       * @param {string} labelKey the word key of its label
+       * @param {{ value?: string, help?: string | string[] }} [o] the value chosen at first, and the word keys of its help sentences
+       * @returns {string} the choice and its notes, as HTML
+       */
       const pick = function (id, labelKey, options, o) {
-        const help = o && o.help ? [].concat(o.help) : [];
+        /** @type {string[]} */
+        const none = [];
+        const help = o && o.help ? none.concat(o.help) : [];
         return cs.choice(id, labelKey, options, o && o.value !== undefined ? { value: o.value } : {}) + help.map(noteOf).join("");
       };
       const replyForm = pick("reply-dir", "screen.action.what.came.back", [["received", "screen.action.a.reply.came"], ["no_response", "screen.action.no.reply.came.by.the.date"]],
@@ -349,6 +427,7 @@ export const action = Object.freeze({
       const pv = view.data.pressure && view.data.pressure.state === "ok" ? view.data.pressure.value : null;
       const pvMore = pv && pv.truncated && pv.cursor ? P.pressurePages(cs, view, pv.cursor) : { items: [], state: "ok" };
       const pvItems = pv ? (Array.isArray(pv.items) ? pv.items : []).concat(pvMore.items) : [];
+      /** @param {unknown} ord the reply's place in the correspondence, as its read answers it */
       const markOf = function (ord) {
         return pvItems.find(function (m) { return m && m.arrived && m.arrived.action === view.subject && Number(m.arrived.ord) === Number(ord); }) || null;
       };
@@ -458,6 +537,10 @@ export const action = Object.freeze({
         return (LEVELS.includes(l.level) ? cs.w("screen.request.level." + l.level) + " · " : "") + cs.esc(l.citation || "")
           + (d && d.amount ? " · " + cs.w("screen.request.window." + (d.count === "business" ? "business" : "calendar"), { n: String(d.amount) }) : "");
       };
+      /**
+       * @param {string} id the field's id
+       * @returns {string} the choice of a law's level, as HTML
+       */
       const levels = function (id) { return cs.choice(id, "screen.request.level", LEVELS.map(function (k) { return [k, "screen.request.level." + k]; })); };
       const optionsOf = function (list) {
         return list.map(function (d) { return { value: d.citation, text: d.citation }; });
@@ -487,6 +570,10 @@ export const action = Object.freeze({
       // R17: its risk: the tier in its own words, the latest revision, a revision with a reason, and the proposals apart.
       const tier = [1, 2, 3].includes(Number(a.risk_tier)) ? Number(a.risk_tier) : "undetermined";
       const hist = a.risk_tier_history && Array.isArray(a.risk_tier_history.revisions) ? a.risk_tier_history.revisions.filter(function (r) { return r && r.readable; }) : [];
+      /**
+       * @param {unknown} t a tier, as the action's read answers it
+       * @returns {string} its words, as HTML
+       */
       const tierWords = function (t) { return cs.w("risk.tier." + ([1, 2, 3].includes(Number(t)) ? Number(t) : "undetermined")); };
       const latest = hist.length ? hist[hist.length - 1] : null;
       const riskPs = a.risk_tier_proposals && Array.isArray(a.risk_tier_proposals.proposals) ? a.risk_tier_proposals.proposals : [];
@@ -524,10 +611,15 @@ export const action = Object.freeze({
       // them (`actioncorrespond`). A silence takes its day alone.
       op: "actioncorrespond",
       send: function (view, el, cs) {
+        /**
+         * @param {string} id the field's id
+         * @returns {string} what the member entered, trimmed
+         */
         const val = function (id) { return String(cs.value(id) || "").trim(); };
         const at = val("reply-at");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(at)) return { refuse: "screen.action.reply.at.needed" };
         const dir = val("reply-dir") === "no_response" ? "no_response" : "received";
+        /** @type {{ [name: string]: string }} the query `actioncorrespond` is sent, each part as text */
         const q = { target: view.subject, direction: dir, at: at };
         // a silence takes its day alone from the member; `actions` records it as a named account (DEC-13: it requires an account
         // or a capture, and a silence has no bytes), so the account is the design's own sentence for it, read by key
@@ -537,6 +629,11 @@ export const action = Object.freeze({
         const doc = val("reply-doc"), account = val("reply-account");
         if (fromDoc) { if (!doc) return { refuse: "screen.action.a.reply.needs.either.the.document" }; q.artifact_sha = doc; }
         else { if (!account) return { refuse: "screen.action.reply.account.needed" }; q.account = account; }
+        /**
+         * @param {"medium" | "party" | "stage" | "follows" | "outcome" | "exemptions" | "due_cite" | "quote_currency" | "quote_basis"
+         *   | "quote_answers" | "quote_revises"} name the query's part
+         * @param {string} id the field it is read from; an empty one sends nothing
+         */
         const put = function (name, id) { const v = val(id); if (v) q[name] = v; };
         put("medium", "reply-medium"); put("party", "reply-party"); put("stage", "reply-stage"); put("follows", "reply-follows"); put("outcome", "reply-outcome");
         put("exemptions", "reply-exemptions"); put("due_cite", "reply-duecite");
@@ -549,10 +646,16 @@ export const action = Object.freeze({
         const a = view.data.action && view.data.action.state === "ok" ? view.data.action.value : {};
         const parts = { "minutes-meeting": "screen.action.minutes.meeting.label", "minutes-date": "screen.action.minutes.date.label",
           "minutes-doc": "screen.action.minutes.doc.label", "minutes-passage": "screen.action.minutes.passage.label" };
-        if (a.kind === "public_comment" && Object.keys(parts).some(function (id) { return val(id); })) {
-          const need = Object.keys(parts).find(function (id) { return !val(id); });
+        /** @type {("minutes-meeting" | "minutes-date" | "minutes-doc" | "minutes-passage")[]} the four fields, in the order asked */
+        const partIds = ["minutes-meeting", "minutes-date", "minutes-doc", "minutes-passage"];
+        if (a.kind === "public_comment" && partIds.some(function (id) { return val(id); })) {
+          const need = partIds.find(function (id) { return !val(id); });
           if (need) return { refuse: "findin.fieldneeded", fills: { field: { html: cs.w(parts[need]) } } };
           if (!/^\d{4}-\d{2}-\d{2}$/.test(val("minutes-date"))) return { refuse: "screen.action.reply.at.needed" };
+          /**
+           * @param {unknown} s a passage
+           * @returns {string} it with each run of white space as one space, trimmed
+           */
           const flat = function (s) { return String(s).replace(/\s+/g, " ").trim(); };
           const words = flat(val("minutes-passage"));
           const read = view.ui.later && view.ui.later.minread;
@@ -582,6 +685,7 @@ export const action = Object.freeze({
       send: function (view, el, cs) {
         const to = cs.value("move-to");
         if (!to) return null;
+        /** @type {{ [name: string]: string }} the query `actionmove` is sent, each part as text */
         const q = { target: view.subject, to: to };
         if (to === "resolved") q.resolution = cs.value("move-resolution");
         return { query: q, raw: "" };

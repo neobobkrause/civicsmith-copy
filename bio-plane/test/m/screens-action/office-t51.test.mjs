@@ -6,15 +6,23 @@ import assert from "node:assert/strict";
 import { open, main, text, ops, press, last, ok, refused, W, DATA_PLANE, ACTION_ID, PROJECT, PROFILES, ADMIN } from "./page.mjs";
 import { until } from "./real.mjs";
 import { naming, reach, BODY_NAME, DAYS } from "./naming.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 const HUD = "U.S. Department of Housing and Urban Development, San Francisco Regional Office";
 const FOIA = "5 U.S.C. § 552";
 const LAWS = [{ level: "state", name: "California Public Records Act", citation: "Gov. Code § 7920.000" }, { level: "federal", name: "Freedom of Information Act", citation: FOIA }];
+/** A profile's records laws that list none. @returns {{level: string, name: string, citation: string, response: string}[]} */
+const noLaws = () => [];
 const WITH_LAWS = ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: LAWS } });
-/** A world with the team's one body: `{plane, body, path, x}` (naming.mjs). */
+/** A world with the team's one body: `{plane, body, path, x}` (naming.mjs); `base` answers ops beside the real providers', `over` in place of them.
+    @param {Readonly<{[op: string]: unknown}>} [base] @param {Readonly<{[op: string]: unknown}>} [over] */
 const world = (base = {}, over = {}) => { const w = naming({ ...DATA_PLANE, profiles: WITH_LAWS, ...base }); return { ...w, plane: { ...w.plane, ...over } }; };
-/** The world, the request page opened, and the fold that names an office reached. */
+/** The world, the request page opened, and the fold that names an office reached. `base` and `over` as `world` takes them.
+    @param {Readonly<{[op: string]: unknown}>} [base] @param {Readonly<{[op: string]: unknown}>} [over] */
 const start = async (base, over) => { const w = world(base, over); const p = await open(w.path, w.plane); await reach(p, w.body, until); return { ...w, p }; };
 
 test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold, then `entitycreate` with the office, where requests go and the law, the office drawn marked and chosen, and 'Start the request' addressed to it", async () => {
@@ -25,7 +33,7 @@ test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold,
     "screen.request.nameoffice.where.help", "screen.request.nameoffice.law", "screen.request.nameoffice.law.help", "screen.request.nameoffice.use.help",
     "screen.request.nameoffice.role", "screen.request.nameoffice.role.help", "screen.request.nameoffice.why", "screen.request.nameoffice.why.help"]) said(p, k);
   assert.deepEqual(ops(p), ["addresseesuggest", "entitycreate"], "the acts the dead end offers, the name asked about and the office named: no start and no later step");
-  assert.deepEqual(p.doc.getElementById("req-noff-law").querySelectorAll("option").map((o) => o.value), ["0", "1"], "the profile's records laws");
+  assert.deepEqual(p.doc.getElementById("req-noff-law").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["0", "1"], "the profile's records laws");
   assert.equal(p.doc.getElementById("req-what"), null);
   const bare = await press(p, "entitycreate", {});
   assert.equal(p.byOp("entitycreate").length, 0, "no name: refused in place, nothing sent");
@@ -34,13 +42,15 @@ test("R20, R4 (C64, DEC-402): with no office known a member names one: the fold,
   assert.deepEqual(last(p, "entitycreate").body, { kind: "office", label: HUD, contact: { kind: "portal", value: "https://foiaonline.example/hud" }, law: FOIA,
     note: "It answers records requests for HUD in California." });
   assert.ok(main(p).querySelector('[data-named="1"]').textContent.includes(W("screen.request.nameoffice.mark")), "the office is drawn marked as named by a member");
-  assert.ok(text(p).includes(HUD.split(", ")[1]), "the office is chosen for this request, as the owner answers it");
+  assert.ok(text(p).includes(String(HUD.split(", ")[1])), "the office is chosen for this request, as the owner answers it");
   assert.deepEqual(ops(p), ["actioncreate"], "chosen: what is wanted is asked");
   await press(p, "actioncreate", { values: { "req-what": "Records of the regional office's housing inspections", "req-office": "0" }, reason: "x" });
   const doc = last(p, "actioncreate").body.document;
   for (const line of [`role: ${JSON.stringify(HUD)}`, `body: ${JSON.stringify(BODY_NAME)}`, 'action_kind: "records_request"'])
     assert.ok(doc.includes(line), line);
-  assert.match(/entity_id: "(ENT-[^"]+)"/.exec(doc)[1], /^ENT-/, "the office is the entity the team now holds");
+  const entity = /entity_id: "(ENT-[^"]+)"/.exec(doc);
+  assert.ok(entity && entity[1] !== undefined);
+  assert.match(entity[1], /^ENT-/, "the office is the entity the team now holds");
   await until(p, () => /^\/app\/request\/ACTN-/.test(p.location.pathname), "the started request's page");
 });
 
@@ -60,7 +70,7 @@ test("R20 (C64): where requests go is sent as an email, a portal or an address b
   assert.equal(no.doc.getElementById("req-what"), null);
   assert.equal(main(no).querySelector('[data-named="1"]'), null);
   // control: no records law in the profile
-  const { p: bare, body: body_bare } = await start({ profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: [] } }) });
+  const { p: bare, body: body_bare } = await start({ profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: noLaws() } }) });
   assert.equal(bare.doc.getElementById("req-noff-law"), null);
   await press(bare, "entitycreate", { values: { ...DAYS, "req-noff-body": body_bare, "req-noff-name": "Records Office", "req-noff-note": "x" } });
   assert.equal(Object.hasOwn(last(bare, "entitycreate").body, "law"), false);

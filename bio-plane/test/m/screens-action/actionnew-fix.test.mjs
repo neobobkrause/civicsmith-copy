@@ -6,10 +6,17 @@ import { actionWorld, question, answerOf, openIn } from "./world-C.mjs";
 import { open, main, text, press, last, ok, beside, choose, W, DATA_PLANE, ROUTES, ACTION_ID, QUESTION, AFFORDANCES, OFFICES, refusedIn } from "./page.mjs";
 
 const PLANE = { ...DATA_PLANE, addresseesuggest: ok(OFFICES) };
+/** What a test's refusal carries beside its code: the findings, each with what it holds of its check, its detail and its code.
+    @typedef {{findings?: readonly {check?: string, detail?: string, code?: string}[]}} RefusalExtra */
+/** `actioncreate` refused ACTION_BASIS_REFUSED in its result, with `extra`. @param {RefusalExtra} extra */
 const WITH = (extra) => ({ status: 200, json: { ok: true, result: { ok: false, reason: "ACTION_BASIS_REFUSED", code: "ACTION_BASIS_REFUSED", ...extra } } });
+/** The fields a member fills for a request for comment with an advancing leg. @type {{[id: string]: string}} */
 const VALUES = { "an-ask": "Comment on the draft standard", "an-who": "City Administrator", "an-leg": QUESTION, "an-legk": "advances", "an-due-text": "Comments close",
   "an-due-date": "2026-10-30", "an-due-because": "the notice of the draft standard" };
 
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string}} base @param {{[id: string]: string}} more @returns {{[id: string]: string}} */
+const filled = (base, more) => ({ ...base, ...more });
+/** The page after `actioncreate` was pressed and refused with `extra`, and the button pressed. @param {RefusalExtra} extra */
 async function refusedWith(extra) {
   const p = await open(ROUTES.actionnew, { ...PLANE, actioncreate: WITH(extra), affordances: ok(AFFORDANCES) });
   await choose(p, "an-kind", "request_for_comment");
@@ -24,7 +31,7 @@ test("R24, L20 (K4195): a refusal with findings draws each finding's detail afte
   await question(world, me, project);
   const real = await openIn(world, me, ROUTES.actionnew.replace(/[^/]+$/, project));
   await choose(real, "an-kind", "request_for_comment");
-  const rb = await press(real, "actioncreate", { values: { ...VALUES, "an-leg": action }, reason: "x" });
+  const rb = await press(real, "actioncreate", { values: filled(VALUES, { "an-leg": action }), reason: "x" });
   const owner = await answerOf(world, me, "actioncreate", { body: last(real, "actioncreate").body });
   assert.equal(owner.result.reason, "ACTION_BASIS_REFUSED", "the owner refuses a leg onto an action");
   const details = owner.result.findings.map((f) => f.detail).filter(Boolean);

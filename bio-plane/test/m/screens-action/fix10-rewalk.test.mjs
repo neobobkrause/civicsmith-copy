@@ -6,9 +6,15 @@ import assert from "node:assert/strict";
 import { matterWorld, determine } from "./world-A.mjs";
 import { actionWorld, openIn, entityOf, answerOf, question as askedIn } from "./world-C.mjs";
 import { open, main, text, ops, press, last, ok, W, DATA_PLANE, PLAN, PLAN_ID, ROUTES, beside } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
+/** The slot drawn beside the act button `b`. @param {Page} p @param {Element} b */
 const slotOf = (p, b) => p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`);
-const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+/** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
+const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
+/** What `f` answers once it answers something, the page settling between tries; fails naming `what` after 40.
+ *  @template T @param {Page} p @param {() => T} f @param {string} what @returns {Promise<T>} */
 const until = async (p, f, what) => { for (let i = 0; i < 40; i++) { const v = f(); if (v) return v; await p.settle(); } throw new Error("waited for " + what); };
 
 /* ---------- Matter ---------- */
@@ -43,7 +49,7 @@ test("R56 (re-walk 10 N5): the body of an act is chosen among every kind conform
   assert.ok(!shown.includes("Pat Quill"), "a person is no body of an act");
   assert.ok(issuer && movement && office && body && person);
   // chosen, the entity id is what the plane is sent
-  const find = (label) => p.doc.getElementById("mt-d-body").querySelectorAll("option").find((o) => o.textContent.trim() === label).getAttribute("value");
+  const find = (/** @type {string} */ label) => p.doc.getElementById("mt-d-body").querySelectorAll("option").find((/** @type {Element} */ o) => o.textContent.trim() === label).getAttribute("value");
   assert.equal(find("City of Walkton"), issuer);
 });
 
@@ -70,7 +76,7 @@ test("R57, R20, R59 (re-walk 10 N3; DEC-439 N3): the fold that names an office s
   await press(q, "addresseesuggest", { values: { "req-subject": org } });
   await until(q, () => q.doc.getElementById("req-noff-body"), "the fold");
   assert.deepEqual(optionTexts(q, "req-noff-body").filter(Boolean), ["Walkton Records Board"]);
-  assert.equal(q.doc.getElementById("req-noff-body").querySelectorAll("option").find((o) => o.textContent.trim() === "Walkton Records Board").getAttribute("value"), held);
+  assert.equal(q.doc.getElementById("req-noff-body").querySelectorAll("option").find((/** @type {Element} */ o) => o.textContent.trim() === "Walkton Records Board").getAttribute("value"), held);
   assert.equal(q.doc.querySelector("[data-nobody]"), null, "and does not say there is none");
 });
 

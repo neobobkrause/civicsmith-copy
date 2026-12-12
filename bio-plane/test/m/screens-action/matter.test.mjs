@@ -7,20 +7,24 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { open, main, text, ops, press, last, ok, button, W, D, DATA_PLANE, DET, ESC, ESCALATION, STATUS_NONE, CONSEQUENCES, COMPLIANCE_SAYS } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
 
 /* N1073 (K3268): the acts the screen draws are read against the declarations that own them, never a list of them written here:
    the design's registry for this screen and `op-declarations`' `OPS`; a state's acts are then checked one by one. (Reading
    `escalation`'s own ops map takes a `uses` edge to it, which `build/modules.json` does not hold: reported to BOB.) */
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/development/ux-substrate/screens/registry.json"), "utf8"))
   .screens.find((s) => s.id === "matter").acts.map((a) => a.op);
+/** The ops of the acts the page draws, in order. @param {Page} p */
 const drawn = (p) => ops(p);
+/** Whether the page draws the act `op`, which must be one the registry declares for this screen and `OPS` holds.
+    @param {Page} p @param {string} op @returns {boolean} */
 const draws = (p, op) => { assert.ok(REG.includes(op) && OPS[op], `${op} is an act the registry declares for this screen and OPS holds`); return drawn(p).includes(op); };
 const AT = `/app/matter/${DET}~${ESC}`;
 const BARE = `/app/matter/${DET}`;
 
 test("R6: the determination: each standard, what it requires and what the act did, its outcome, compliant recorded with the same care as noncompliant", async () => {
   const p = await open(AT, DATA_PLANE);
-  assert.equal(p.byOp("determination")[0].query.id, DET);
+  assert.equal(p.byOp("determination")[0]?.query.id, DET);
   const t = text(p);
   for (const s of [`vote · ${D("2024-03-01")}`, W("screen.matter.by", { actor: "City Administrator, City" }), W("screen.matter.outcome.noncompliant"), W("screen.matter.outcome.compliant"),
     `${W("screen.matter.requires", { requires: "a council vote" })} · ${W("screen.matter.did", { did: "adjusted without a vote" })}`,
@@ -29,7 +33,7 @@ test("R6: the determination: each standard, what it requires and what the act di
 
 test("R6: the consequences: who or what, the measure and how it is known; an undetermined measure never read as zero, people counted as a class", async () => {
   const p = await open(AT, DATA_PLANE);
-  assert.equal(p.byOp("consequencesof")[0].query.determination, DET);
+  assert.equal(p.byOp("consequencesof")[0]?.query.determination, DET);
   const t = text(p);
   assert.match(t, /Tenants of the district · class/);
   assert.match(t, /38000 USD/);
@@ -43,7 +47,7 @@ test("R6: the consequences: who or what, the measure and how it is known; an und
 
 test("R6: the escalation: the seven stages, the proposed next stage and its trigger, what ends it, the actions attached; its acts by its state", async () => {
   const p = await open(AT, { ...DATA_PLANE, escalationadvance: ok({}), escalationstoppursuing: ok({}) });
-  assert.equal(p.byOp("escalation")[0].query.id, ESC);
+  assert.equal(p.byOp("escalation")[0]?.query.id, ESC);
   const t = text(p);
   for (const s of [1, 2, 3, 4, 5, 6, 7].map((n) => W(`screen.matter.stage.${n}`)).concat([
     `${W("screen.matter.proposed", { stage: W("screen.matter.stage.3") })} · its trigger was met 5 days ago`, W("screen.matter.endswhen"),

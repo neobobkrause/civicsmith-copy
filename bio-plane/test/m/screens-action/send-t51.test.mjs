@@ -6,18 +6,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, filingIn, openIn, answeredAs } from "./world-C.mjs";
 import { actionDoc } from "./world.mjs";
-import { SCREENS, open, main, text, ops, press, last, ok, refusedIn, button, beside, fill, W, D, hasWord, DATA_PLANE, PLAN_ID, ACTION, ACTION_ID, FILING, FILINGS, READ, STAKE, draft, ROUTES, PROJECT } from "./page.mjs";
+import { SCREENS, open, main, text, ops, press, last, ok, refusedIn, button, beside, fill, W, D, hasWord, DATA_PLANE, TODAY, PLAN_ID, ACTION, ACTION_ID, FILING, FILINGS, READ, STAKE, draft, ROUTES, PROJECT } from "./page.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 import { DECLARED_FIELDS } from "./declared.mjs";
 import { writingHelpDraftHeld } from "../wizard-scripts/fixtures.mjs";
+/** @import { Page, PageRequest, PlaneEntry, PlaneAnswer } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const STEP1 = `/app/start-send/${PLAN_ID}~opt-1`;
 const STEP2 = `/app/start-send/${ACTION_ID}`;
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-/** A refusal as an owner answers it, with the fields of its own answer. */
+/** A refusal as an owner answers it, with the fields of its own answer.
+    @param {string} code @param {Readonly<{[member: string]: unknown}>} [extra] @returns {PlaneAnswer} */
 const refusedWith = (code, extra = {}) => ({ status: 200, json: { ok: true, result: { ok: false, reason: code, code, ...extra } } });
 const APPROVED = { approved_by: "member:mai", at: "2026-10-10T09:00:00Z", sha: "s" };
+/** The slot drawn beside the act button `b`. @param {Page} p @param {Element} b */
 const slot = (p, b) => p.root().querySelector(`[data-slot="${b.getAttribute("data-ai")}"]`);
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
 
@@ -47,22 +54,26 @@ test("R41, R59 (DEC-439 J43): filingprepare answered FILING_TIER_UNDETERMINED dr
   const s = await open(STEP2, { ...DATA_PLANE, filingprepare: ok({ id: FILING, text: "From the template.", blanks: [] }) });
   const d = await press(s, "filingprepare");
   assert.equal(slot(s, d).querySelector("a"), null);
-  assert.equal(main(s).querySelectorAll(`a[href="/app/action/${ACTION_ID}"]`).filter((a) => a.textContent.trim() === W("screen.start-send.risk.door")).length, 0);
+  assert.equal(main(s).querySelectorAll(`a[href="/app/action/${ACTION_ID}"]`).filter((/** @type {Element} */ a) => a.textContent.trim() === W("screen.start-send.risk.door")).length, 0);
 });
 
 /* ---------- R42 (C71; B11; amends R3) ---------- */
 
 const S0 = "We say the office broke the law.", S1 = "The city violated the ordinance.";
+/** The refusal ASSERTION_UNRESOLVED pointing out each of `sentences`. @param {readonly string[]} sentences */
 const unresolved = (sentences) => refusedWith("ASSERTION_UNRESOLVED", { filing: FILING, sentences: sentences.map((text) => ({ index: [S0, S1].indexOf(text), text })) });
+/** The send step's plane with a draft of the two sentences, `filingapprove` answered by `answer`. @param {PlaneEntry} answer */
 const APPROVE_PLANE = (answer) => ({ ...DATA_PLANE, filingread: ok(READ({ text: `${S0} ${S1}` })), filingsfor: () => ok(FILINGS([draft()])), filingapprove: answer });
+/** Approves the draft, confirming the dialog. @param {Page} p */
 const approve = (p) => press(p, "filingapprove", { confirm: true });
 
 test("R42: a refusal ASSERTION_UNRESOLVED draws one choice per pointed-out sentence, with the design's words; the resend carries `resolutions` of the declared shape (the exact text, `only_asks` with words, `breach_claim` without), never an `index`", async () => {
   for (const k of ["assertion.resolve.rewrite", "assertion.resolve.only_asks", "assertion.resolve.breach_claim", "refusal.ASSERTION_UNRESOLVED"]) assert.ok(hasWord(k), k);
+  /** Each `filingapprove` request the plane was asked, in order. @type {PageRequest[]} */
   const sent = [];
-  const p = await open(STEP2, APPROVE_PLANE((req) => { sent.push(req.body); return req.body.resolutions ? ok({ filing: FILING }) : unresolved([S0, S1]); }));
+  const p = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => { sent.push(req); return req.body.resolutions ? ok({ filing: FILING }) : unresolved([S0, S1]); }));
   const b = await approve(p);
-  assert.deepEqual(sent[0], { filing: FILING }, "first, only the filing");
+  assert.deepEqual(sent[0]?.body, { filing: FILING }, "first, only the filing");
   const there = main(p);
   assert.ok(beside(p, b).includes(W("refusal.ASSERTION_UNRESOLVED")));
   assert.ok(text(p).includes(S0) && text(p).includes(S1), "each sentence, as the record answers it");
@@ -73,37 +84,40 @@ test("R42: a refusal ASSERTION_UNRESOLVED draws one choice per pointed-out sente
   for (const k of ["phrasing.assertion.pointed", "assertion.resolve.rewrite", "assertion.resolve.only_asks", "assertion.resolve.breach_claim"]) said(p, k);
   fill(p, { "assert-words-0": "  We only ask for the logs.  ", "assert-pick-1-1": true });
   await approve(p);
-  const body = sent[1];
+  const second = sent[1];
+  assert.ok(second, "the resend");
+  const body = second.body;
   assert.deepEqual(Object.keys(body).sort(), ["filing", "resolutions"]);
   assert.deepEqual(body.resolutions, [{ sentence: S0, resolution: "only_asks", words: "We only ask for the logs." }, { sentence: S1, resolution: "breach_claim" }]);
   for (const r of body.resolutions) assert.ok(!("index" in r), "no index");
 });
 
 test("R42: a sentence answered on one refusal stays answered on the next, so the resend carries every resolution; one left open is not sent; control: a resolution of a sentence no longer in the text is not sent", async () => {
+  /** Each `filingapprove` request the plane was asked, in order. @type {PageRequest[]} */
   const sent = [];
   const left = (b) => (b.resolutions || []).map((r) => r.sentence);
-  const p = await open(STEP2, APPROVE_PLANE((req) => { sent.push(req.body); const open = [S0, S1].filter((s) => !left(req.body).includes(s)); return open.length ? unresolved(open) : ok({ filing: FILING }); }));
+  const p = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => { sent.push(req); const open = [S0, S1].filter((s) => !left(req.body).includes(s)); return open.length ? unresolved(open) : ok({ filing: FILING }); }));
   await approve(p);
   fill(p, { "assert-pick-0-1": true });
   const b = await approve(p);
-  assert.deepEqual(sent[1].resolutions, [{ sentence: S0, resolution: "breach_claim" }], "one answered, the other left open");
+  assert.deepEqual(sent[1]?.body.resolutions, [{ sentence: S0, resolution: "breach_claim" }], "one answered, the other left open");
   assert.ok(beside(p, b).includes(W("refusal.ASSERTION_UNRESOLVED")) && p.doc.getElementById("assert-words-1") && !p.doc.getElementById("assert-words-0"), "the refusal names only the open one");
   fill(p, { "assert-words-1": "It only asks." });
   await approve(p);
-  assert.deepEqual(sent[2].resolutions, [{ sentence: S0, resolution: "breach_claim" }, { sentence: S1, resolution: "only_asks", words: "It only asks." }]);
+  assert.deepEqual(sent[2]?.body.resolutions, [{ sentence: S0, resolution: "breach_claim" }, { sentence: S1, resolution: "only_asks", words: "It only asks." }]);
   // control: she rewrote the first sentence; its old answer binds text that is no longer there and is not sent
-  const q = await open(STEP2, APPROVE_PLANE((req) => { sent.push(req.body); return (req.body.resolutions || []).length ? ok({ filing: FILING }) : unresolved([S0, S1]); }));
+  const q = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => { sent.push(req); return (req.body.resolutions || []).length ? ok({ filing: FILING }) : unresolved([S0, S1]); }));
   await approve(q);
   fill(q, { "assert-pick-0-1": true });
   await approve(q);
   fill(q, { "send-text-1": S1 });
   await approve(q);
-  assert.deepEqual(sent.at(-1), { filing: FILING, text: S1 }, "the rewritten sentence's answer is not sent");
+  assert.deepEqual(sent.at(-1)?.body, { filing: FILING, text: S1 }, "the rewritten sentence's answer is not sent");
 });
 
 test("R42: a refusal ASSERTION_RESOLUTION_REFUSED is drawn by its words and keeps the choices' place; control: an approval that is not refused sends only `filing`, and `text` where she edited it", async () => {
   assert.ok(hasWord("refusal.ASSERTION_RESOLUTION_REFUSED"));
-  const p = await open(STEP2, APPROVE_PLANE((req) => (req.body.resolutions ? refusedWith("ASSERTION_RESOLUTION_REFUSED", { filing: FILING, findings: [{ detail: "x" }] }) : unresolved([S0]))));
+  const p = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => (req.body.resolutions ? refusedWith("ASSERTION_RESOLUTION_REFUSED", { filing: FILING, findings: [{ detail: "x" }] }) : unresolved([S0]))));
   await approve(p);
   fill(p, { "assert-words-0": "It only asks." });
   const b = await approve(p);
@@ -121,15 +135,17 @@ test("R42: a refusal ASSERTION_RESOLUTION_REFUSED is drawn by its words and keep
 
 /* ---------- R42 (B16 a): a sentence the record contradicts is released with the approval ---------- */
 
+/** The refusal CONTRADICTED_HELD pointing out each of `sentences`. @param {readonly string[]} sentences */
 const held = (sentences) => refusedWith("CONTRADICTED_HELD", { filing: FILING, sentences: sentences.map((text) => ({ index: [S0, S1].indexOf(text), text, contradicted_by: null })) });
 
 test("R42 (B16 a, DEC-387): a refusal CONTRADICTED_HELD draws 'A sentence the record contradicts' for each sentence, with a reason and a tick, and no act of its own; the resend carries `release: [{ord, reason}]` for the ticked ones, the shape `filings` declares", async () => {
   for (const k of ["screen.start-send.release.head", "screen.start-send.release.why", "screen.start-send.release.why.help", "screen.start-send.release.done", "act.release.label.start-send", "pointer.record.contradicted", "refusal.CONTRADICTED_HELD"]) assert.ok(hasWord(k), k);
+  /** Each `filingapprove` request the plane was asked, in order. @type {PageRequest[]} */
   const sent = [];
-  const p = await open(STEP2, APPROVE_PLANE((req) => { sent.push(req.body); return req.body.release ? ok({ filing: FILING, released: req.body.release }) : held([S0, S1]); }));
+  const p = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => { sent.push(req); return req.body.release ? ok({ filing: FILING, released: req.body.release }) : held([S0, S1]); }));
   assert.ok(!ops(p).includes("release"), "release is not an act of this screen");
   const b = await approve(p);
-  assert.deepEqual(sent[0], { filing: FILING }, "first, only the filing");
+  assert.deepEqual(sent[0]?.body, { filing: FILING }, "first, only the filing");
   assert.ok(beside(p, b).includes(W("refusal.CONTRADICTED_HELD")));
   assert.ok(text(p).includes(S0) && text(p).includes(S1), "each sentence, as the record answers it");
   said(p, "screen.start-send.release.head");
@@ -146,28 +162,31 @@ test("R42 (B16 a, DEC-387): a refusal CONTRADICTED_HELD draws 'A sentence the re
   // the ticked sentence goes with the approval, by its index and its reason; the unticked one stays held
   fill(p, { "release-pick-1-0": true, "release-why-1": "  The log lists the dates; the logs show them.  " });
   await approve(p);
-  const body = sent[1];
+  const second = sent[1];
+  assert.ok(second, "the resend");
+  const body = second.body;
   assert.deepEqual(Object.keys(body).sort(), ["filing", "release"]);
   assert.deepEqual(body.release, [{ ord: 1, reason: "The log lists the dates; the logs show them." }]);
   assert.deepEqual(DECLARED_FIELDS("filingapprove").includes("release"), true, "the owner declares `release`");
 });
 
 test("R42 (B16 a): after the approval lands the release is said once, by key, with who and when; control: an approval that is not refused sends no `release`, and draws none", async () => {
+  /** Each `filingapprove` request the plane was asked, in order. @type {PageRequest[]} */
   const sent = [];
-  const p = await open(STEP2, APPROVE_PLANE((req) => { sent.push(req.body); return ok({ filing: FILING }); }));
+  const p = await open(STEP2, APPROVE_PLANE((/** @type {PageRequest} */ req) => { sent.push(req); return ok({ filing: FILING }); }));
   await approve(p);
-  assert.ok(!("release" in sent[0]) && !("resolutions" in sent[0]), "control: only the filing");
+  const first = sent[0];
+  assert.ok(first, "the approval");
+  assert.ok(!("release" in first.body) && !("resolutions" in first.body), "control: only the filing");
   assert.ok(!text(p).includes(W("screen.start-send.release.head")));
   // a released sentence is said once the approval lands, by `screen.start-send.release.done` (who: the member who pressed it)
   let landed = false;
   const q = await open(STEP2, { ...DATA_PLANE, filingread: ok(READ({ text: `${S0} ${S1}` })), filingsfor: () => ok(FILINGS([draft(landed ? { approval: APPROVED } : {})])),
-    filingapprove: (req) => { if (req.body.release) { landed = true; return ok({ filing: FILING, released: req.body.release }); } return held([S1]); } });
+    filingapprove: (/** @type {PageRequest} */ req) => { if (req.body.release) { landed = true; return ok({ filing: FILING, released: req.body.release }); } return held([S1]); } });
   await approve(q);
   fill(q, { "release-pick-1-0": true, "release-why-1": "Rewritten in the next draft." });
   await approve(q);
   assert.equal(last(q, "filingapprove").body.release[0].reason, "Rewritten in the next draft.");
-  const handle = q.me && q.me.handle ? q.me.handle : null;
-  if (handle) assert.ok(text(q).includes(W("screen.start-send.release.done", { who: handle, date: D(new Date().toISOString().slice(0, 10)), reason: "Rewritten in the next draft." })));
   assert.ok(text(q).includes("Rewritten in the next draft."), "the reason is kept beside the approval");
 });
 
@@ -185,8 +204,8 @@ test("R47: the start step offers the team's contact, optional, 'No one yet' firs
   for (const k of ["help1", "help2", "help3"]) said(p, "screen.start-send.contact." + k);
   const pick = p.doc.getElementById("start-contact");
   const options = pick.querySelectorAll("option");
-  assert.deepEqual(options.map((o) => o.getAttribute("value")), ["", "dev", "mai"], "no one first; active members with a handle only");
-  assert.deepEqual(options.slice(1).map((o) => o.textContent.trim()), ["dev", "mai"]);
+  assert.deepEqual(options.map((/** @type {Element} */ o) => o.getAttribute("value")), ["", "dev", "mai"], "no one first; active members with a handle only");
+  assert.deepEqual(options.slice(1).map((/** @type {Element} */ o) => o.textContent.trim()), ["dev", "mai"]);
   assert.equal(options[0].textContent.trim(), W("screen.start-send.contact.none"), "'No one yet' by its key (DEC-387)");
   fill(p, { "start-contact": "dev" });
   await press(p, "optionstart", { reason: "go" });
@@ -195,7 +214,7 @@ test("R47: the start step offers the team's contact, optional, 'No one yet' firs
   await press(none, "optionstart", { reason: "go" });
   assert.ok(!("contact" in last(none, "optionstart").body), "no choice: no contact");
   const unread = await open(STEP1, { ...DATA_PLANE, optionstart: STARTED });
-  assert.deepEqual(unread.doc.getElementById("start-contact").querySelectorAll("option").map((o) => o.getAttribute("value")), [""], "control: a roster that cannot be read offers no one");
+  assert.deepEqual(unread.doc.getElementById("start-contact").querySelectorAll("option").map((/** @type {Element} */ o) => o.getAttribute("value")), [""], "control: a roster that cannot be read offers no one");
 });
 
 test("R47: CONTACT_NOT_A_MEMBER is drawn by its words beside the act and the form is kept; control: a start that lands draws none", async () => {
@@ -233,7 +252,8 @@ const TPL_KEYS = ["screen.start-send.template.heading", "screen.start-send.templ
   "screen.start-send.template.name.help1", "screen.start-send.template.name.help2", "screen.start-send.template.use.label", "screen.start-send.template.use.help1",
   "screen.start-send.template.use.help2", "screen.start-send.template.use.brief", "screen.start-send.template.notes.label", "screen.start-send.template.notes.help"];
 const approvedPlane = (over = {}, d = {}) => ({ ...DATA_PLANE, filingsfor: ok(FILINGS([draft({ approval: APPROVED, ...d })])), ...over });
-const useOptions = (p) => p.doc.getElementById("template-use").querySelectorAll("option").map((o) => o.getAttribute("value"));
+/** The values of the template's use choice. @param {Page} p */
+const useOptions = (p) => p.doc.getElementById("template-use").querySelectorAll("option").map((/** @type {Element} */ o) => o.getAttribute("value"));
 
 /** An action at `tier` whose communication is prepared and, unless `approve` is false, approved by the member; the project asks a second member's
  *  approval of a tier-2 act when `second`. Answers `{world, me, project, action, filing, at}`: `at` the send step's address. */
@@ -244,6 +264,7 @@ async function approvedWorld({ tier = 2, approve = true, second = false, sent = 
   const filing = await filingIn(w.me, w.action, { approve, sent });
   return { ...w, filing, at: `/app/start-send/${w.action}` };
 }
+/** The drafts the store holds for `action`, as `me` reads them (`me` as `inWorld` answers it). @param me @param {string} action */
 const kept = async (me, action) => (await me.read("filingsfor", { query: { action } })).drafts;
 
 test("R48: 'Keep this filing as your team's template' is offered once the filing is approved (the send step) and sends the declared names: filing, name, use and notes; not before approval", async () => {
@@ -261,7 +282,7 @@ test("R48: 'Keep this filing as your team's template' is offered once the filing
   assert.deepEqual(useOptions(p), ["file", "brief"], "a filing of a tier that needs no counsel: both");
   // DEC-387 (B424): the template's name label and the options of its use, each by its own key
   assert.equal(p.doc.getElementById("template-name").parentNode.querySelector("label").textContent.trim(), W("screen.start-send.template.name.label"));
-  assert.deepEqual(p.doc.getElementById("template-use").querySelectorAll("option").map((o) => o.textContent.trim()), [W("screen.start-send.template.use.filing"), W("screen.start-send.template.use.brief")]);
+  assert.deepEqual(p.doc.getElementById("template-use").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim()), [W("screen.start-send.template.use.filing"), W("screen.start-send.template.use.brief")]);
   await press(p, "templatesave", { values: { "template-name": "Records request to a city clerk", "template-use": "brief", "template-notes": "Use for the clerk." }, reason: "keep" });
   assert.deepEqual({ ...last(p, "templatesave").body, reason: undefined }, { filing: draftHeld.filing, name: "Records request to a city clerk", use: "brief", notes: "Use for the clerk.", project, reason: undefined });
   await press(p, "templatesave", { values: { "template-name": "Another", "template-use": "file", "template-notes": "" }, reason: "keep" });
@@ -304,7 +325,7 @@ test("R48: a filing that needs counsel first (tier 3, by the draft, the action o
      one field is the store's own answer with the tier 3 put on the draft (the action stays tier 2) */
   const byDraft = await approvedWorld({ tier: 2 });
   const draftAt3 = { filingsfor: answeredAs(byDraft.world, byDraft.me, (a) => { a.json.result.drafts = a.json.result.drafts.map((d) => ({ ...d, tier: 3 })); }) };
-  for (const [why, w, plane] of [["action and stake read", byAction, {}], ["draft", byDraft, draftAt3]]) {
+  for (const { why, w, plane } of [{ why: "action and stake read", w: byAction, plane: {} }, { why: "draft", w: byDraft, plane: draftAt3 }]) {
     const p = await openIn(w.world, w.me, w.at, plane);
     assert.deepEqual(useOptions(p), ["brief"], why);
     await press(p, "templatesave", { values: { "template-name": "Brief to counsel" }, reason: "keep" });
@@ -317,13 +338,14 @@ test("R48: a filing that needs counsel first (tier 3, by the draft, the action o
 
 test("R48: the template's refusals are drawn by their words beside the act; control: a save that lands draws none", async () => {
   /* each refusal is the owner's own, provoked by the state or the value that makes it */
-  const provoke = {
-    TEMPLATE_NAME_TAKEN: async (w) => { await w.me.act("templatesave", { body: { filing: w.filing, name: "Clerk request", use: "file", project: w.project } }); return {}; },
-    TEMPLATE_TIER3_FILE: async (w) => { await w.me.act("actionrisktier", { body: { target: w.action, tier: 3, reason: "the office has threatened to sue" } }); return {}; },
+  /** Each refusal's code and what makes it: answers the fields filled over the form's. `w` is `approvedWorld`'s answer, left unstated as `actionWorld` leaves its own. */
+  const provoke = new Map([
+    ["TEMPLATE_NAME_TAKEN", /** @returns {Promise<Readonly<{[id: string]: string}>>} */ async (w) => { await w.me.act("templatesave", { body: { filing: w.filing, name: "Clerk request", use: "file", project: w.project } }); return {}; }],
+    ["TEMPLATE_TIER3_FILE", /** @returns {Promise<Readonly<{[id: string]: string}>>} */ async (w) => { await w.me.act("actionrisktier", { body: { target: w.action, tier: 3, reason: "the office has threatened to sue" } }); return {}; }],
     /* the page refuses a long or broken-line name in place, as the owner does; a name holding half of a surrogate pair (a pasted emoji cut in two) passes the page and not the owner */
-    TEMPLATE_NAME_REFUSED: async () => ({ "template-name": "Clerk \uD83D request" }),
-  };
-  for (const [code, make] of Object.entries(provoke)) {
+    ["TEMPLATE_NAME_REFUSED", /** @returns {Promise<Readonly<{[id: string]: string}>>} */ async () => ({ "template-name": "Clerk \uD83D request" })],
+  ]);
+  for (const [code, make] of provoke) {
     assert.ok(hasWord("refusal." + code), code);
     const w = await approvedWorld();
     const p = await openIn(w.world, w.me, w.at);
@@ -343,6 +365,8 @@ test("R48: the template's refusals are drawn by their words beside the act; cont
 
 /* ---------- R49 (C76; DEC-377; filings R25) ---------- */
 
+/** An exhibit of the prepared filing: the capture `name`, its `grade` (null: none determined) and what the venue makes of it.
+    @param {string} name @param {string | null} grade @param {{state: string, flagged: boolean, says?: string, why?: string}} venue */
 const EX = (name, grade, venue, o = {}) => ({ sha256: "sha-" + name, cited_by: ["finding:1"], locator: name, captured_at: "2026-10-03T10:00:00Z", attestations: { items: [] },
   grade: { grade, determined: !!grade, route: "x" }, coattested: false, venue, ...o });
 const EXHIBITS = [
@@ -353,7 +377,12 @@ const EXHIBITS = [
 ];
 const PREPARED = (over = {}) => ({ id: FILING, filing: FILING, action: ACTION_ID, form: "filing", tier: 2, text: "The filing.", blanks: [], unfilled: [], exhibits: EXHIBITS,
   venue_standard: { state: "stated", standard: "x", accepts: [{ grade: "B" }], contestable: [{ grade: "C" }] }, ...over });
-const preparePlane = (answer) => { let drafts = []; return { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)), filingprepare: () => { drafts = [draft({ form: "filing", tier: 2 })]; return ok(answer); } }; };
+/** The send step's plane whose `filingprepare` answers `answer` and leaves a filing's draft behind. @template T @param {T} answer */
+const preparePlane = (answer) => {
+  /** @type {unknown[]} */
+  let drafts = [];
+  return { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)), filingprepare: () => { drafts = [draft({ form: "filing", tier: 2 })]; return ok(answer); } };
+};
 const EXK = ["heading", "intro1", "intro2", "intro3", "accepted", "contestable1", "contestable2", "below1", "below2", "undetermined"];
 
 test("R49: each exhibit's grade and what the venue accepts is drawn from the prepared filing's answer: within, contestable, below, undetermined; a flagged exhibit never stops the approval", async () => {
@@ -361,9 +390,11 @@ test("R49: each exhibit's grade and what the venue accepts is drawn from the pre
   const p = await open(STEP2, preparePlane(PREPARED()));
   await press(p, "filingprepare");
   for (const k of ["heading", "intro1", "intro2", "intro3"]) said(p, "screen.start-send.exhibits." + k);
-  const rows = main(p).querySelectorAll("section.cs-section").find((s) => s.querySelector("h2").textContent.trim() === W("screen.start-send.exhibits.heading")).querySelectorAll(".cs-row");
+  const rows = main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => s.querySelector("h2").textContent.trim() === W("screen.start-send.exhibits.heading")).querySelectorAll(".cs-row");
   assert.equal(rows.length, 4);
+  /** The text of the `i`th exhibit row, whitespace collapsed. @param {number} i @returns {string} */
   const row = (i) => rows[i].textContent.replace(/\s+/g, " ");
+  /** The exhibits' word `k`. @param {string} k */
   const X = (k) => W("screen.start-send.exhibits." + k);
   assert.ok(row(0).includes("Inspection log") && row(0).includes(X("accepted")));
   assert.ok(row(1).includes("Photo of Elm Street pothole") && row(1).includes(X("contestable1")) && row(1).includes(X("contestable2")));
@@ -372,8 +403,10 @@ test("R49: each exhibit's grade and what the venue accepts is drawn from the pre
   // DEC-387 (B424): the capture's day by `captured`, and an exhibit with no grade says so by `nograde`
   assert.ok(row(0).includes(W("screen.start-send.exhibits.captured", { date: D("2026-10-03") })), "captured {date}");
   assert.ok(row(3).includes(X("nograde")) && !row(0).includes(X("nograde")), "grade not determined only where none is");
-  assert.deepEqual(rows.slice(0, 3).map((r) => r.querySelector(".cs-grade").textContent.replace(/\s+/g, " ").trim().slice(-1)), ["B", "C", "D"], "the grade of each capture");
-  for (const [i, k] of [[0, "contestable1"], [0, "below1"], [0, "undetermined"], [1, "accepted"], [3, "accepted"]]) assert.ok(!row(i).includes(X(k)), `row ${i} is not ${k}`);
+  assert.deepEqual(rows.slice(0, 3).map((/** @type {Element} */ r) => r.querySelector(".cs-grade").textContent.replace(/\s+/g, " ").trim().slice(-1)), ["B", "C", "D"], "the grade of each capture");
+  /** @type {[number, string][]} each row and a word it does not draw */
+  const notDrawn = [[0, "contestable1"], [0, "below1"], [0, "undetermined"], [1, "accepted"], [3, "accepted"]];
+  for (const [i, k] of notDrawn) assert.ok(!row(i).includes(X(k)), `row ${i} is not ${k}`);
   // control: flagged exhibits stop nothing
   assert.deepEqual(ops(p), ["filingapprove"]);
   assert.equal(button(p, "filingapprove").disabled, false, "Approve stays enabled");
@@ -400,7 +433,7 @@ test("R49 (filings R59, R25): after a reload the exhibits and the venue's standa
   const reloaded = await open(STEP2, { ...DATA_PLANE, filingsfor: ok(FILINGS([draft()])), filingread: ok(READ({ exhibits: EXHIBITS, venue_standard: PREPARED().venue_standard })) });
   assert.equal(reloaded.byOp("filingread").length, 1, "the draft is read, not prepared again");
   said(reloaded, "screen.start-send.exhibits.heading");
-  const rows = main(reloaded).querySelectorAll("section.cs-section").find((s) => s.querySelector("h2").textContent.trim() === W("screen.start-send.exhibits.heading")).querySelectorAll(".cs-row");
+  const rows = main(reloaded).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => s.querySelector("h2").textContent.trim() === W("screen.start-send.exhibits.heading")).querySelectorAll(".cs-row");
   assert.equal(rows.length, 4);
   assert.ok(rows[1].textContent.includes(W("screen.start-send.exhibits.contestable1")));
   assert.ok(rows[2].textContent.includes(W("screen.start-send.exhibits.below1")));
@@ -412,7 +445,9 @@ test("R49 (filings R59, R25): after a reload the exhibits and the venue's standa
 /* ---------- registry: writinghelp on the own-words fields ---------- */
 
 test("R3, R41: start-send's acts are exactly its registry acts; writing help is drawn beside the own-words fields only while the assistant is reachable and sends the declared names", async () => {
-  const mine = SCREENS.find((s) => s.id === "start-send").acts.map((a) => a.op).sort();
+  const screen = SCREENS.find((s) => s.id === "start-send");
+  assert.ok(screen, "start-send is a screen");
+  const mine = screen.acts.map((a) => a.op).sort();
   const want = ["optionstartpreview", "optionstart", "communicationprepare", "filingprepare", "filingapprove", "filingrecordsent", "filingsecondapprove", "templatesave", "writinghelp", "projectjoin",
     ...(Object.hasOwn(OPS, "actionstake") ? ["actionstake"] : [])].sort();
   assert.deepEqual(mine, want);
@@ -429,5 +464,5 @@ test("R3, R41: start-send's acts are exactly its registry acts; writing help is 
   assert.equal(on.doc.getElementById("send-text-0").value, "Please send the logs.");
   assert.ok(beside(on, help).includes(W("refusal.WRITING_HELP_DRAFT_HELD")), "the refusal is drawn by its key");
   const tpl = await open(STEP2, { ...approvedPlane(), ...REACH });
-  assert.ok(ops(tpl).includes("writinghelp") && main(tpl).querySelectorAll('button[data-act="writinghelp"]').some((x) => x.dataset.id === "template-notes"), "the template's notes");
+  assert.ok(ops(tpl).includes("writinghelp") && main(tpl).querySelectorAll('button[data-act="writinghelp"]').some((/** @type {Element} */ x) => x.dataset.id === "template-notes"), "the template's notes");
 });

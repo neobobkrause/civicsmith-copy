@@ -10,9 +10,21 @@ import { actionDoc } from "./world.mjs";
 import { until } from "./real.mjs";
 import { naming, reach, BODY_NAME, DAYS } from "./naming.mjs";
 import { open, main, text, ops, press, last, ok, W, D, DATA_PLANE, ROUTES, PLAN, PLAN_ID, DET, PROJECT, PROFILES, PROFILES_WITH_HELP, RECORDS_HELP, ACTION, ACTION_ID, FILING, FILINGS, draft, TEMPLATES, button, READER } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** The page's plane with the plan's members `o` over the fixture plan's. @param {{[member: string]: unknown}} o */
 const withPlan = (o) => ({ ...DATA_PLANE, plan: ok({ ...PLAN, ...o }) });
-const markBtn = (p, option, disposition) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((b) => b.dataset.option === option && b.dataset.disposition === disposition);
+/** The row button that marks `option` as `disposition`. @param {Page} p @param {string} option @param {string} disposition */
+const markBtn = (p, option, disposition) => main(p).querySelectorAll('button[data-act="optiondispose"]').find((/** @type {Element} */ b) => b.dataset.option === option && b.dataset.disposition === disposition);
+
+/** The fields `base` with `more` filled over them. @param {{[id: string]: string}} base @param {{[id: string]: string}} more @returns {{[id: string]: string}} */
+const filled = (base, more) => ({ ...base, ...more });
+/** A profile's records laws that list none. @returns {{level: string, name: string, citation: string, response: string}[]} */
+const noLaws = () => [];
+/** A kind's templates that list no version. @returns {{template: string, name: string, origin: string, state: string, approved_at: string, approved_by: string}[]} */
+const noVersions = () => [];
 
 /* ---------- C53-min: choose without touching the reminder's date ---------- */
 
@@ -39,7 +51,7 @@ test("R44 (c) (C53-min): the picked options chosen together with a day and no da
   const p = await open(ROUTES.plan, { ...TWO_DATES, optiondispose: ok({}) });
   for (const id of ["opt-1", "opt-2", "opt-3"]) await p.click(p.doc.getElementById(`pick-options-${id}`));
   const hold = main(p).querySelector(".cs-hold").querySelectorAll('button[data-act="optiondispose"]');
-  await press(p, hold.find((b) => b.dataset.disposition === "chosen"), { values: { "plan-rem-on": "2026-11-27" }, reason: "all three" });
+  await press(p, hold.find((/** @type {Element} */ b) => b.dataset.disposition === "chosen"), { values: { "plan-rem-on": "2026-11-27" }, reason: "all three" });
   assert.deepEqual(last(p, "optiondispose").body.reminders, [{ option: "opt-1", date: "2026-11-30", on: "2026-11-27" }, { option: "opt-2", date: "2026-12-20", on: "2026-11-27" }]);
 });
 
@@ -51,10 +63,11 @@ const OGIS = "Office of Government Information Services";
    one is registered, so naming twice meets the first entry; `page()` opens the request in the world and reaches the fold that names an office */
 const namingWorld = () => {
   // no law is offered: these tests are of the names, and the real `entities` refuses a law the active profile does not hold
-  const w = naming({ ...DATA_PLANE, profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: [] } }) });
+  const w = naming({ ...DATA_PLANE, profiles: ok({ ...PROFILES, view: { ...PROFILES.view, records_laws: noLaws() } }) });
   return { ...w, page: async () => { const p = await open(w.path, w.plane); await reach(p, w.body, until); return p; } };
 };
-const officeOptions = (p) => p.doc.getElementById("req-office").querySelectorAll("option").map((o) => o.textContent.trim());
+/** The text of each office the request offers, trimmed. @param {Page} p @returns {string[]} */
+const officeOptions = (p) => p.doc.getElementById("req-office").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
 
 test("R20 (C64-more): an office named by its agency alone (no comma, no office within it) is drawn once; the two fields are the agency and the office within it, the entity labelled by both", async () => {
   const w = namingWorld(), { body } = w;
@@ -90,20 +103,26 @@ test("R20 (C64-more): naming the same office again returns the first entry, whic
   await press(first, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": OGIS, "req-noff-note": "x" } });
   await until(first, () => first.doc.getElementById("req-office"), "the office she named to be chosen");
   await press(first, "actioncreate", { values: { "req-what": "A", "req-office": "0" }, reason: "x" });
-  const firstId = /entity_id: "([^"]+)"/.exec(last(first, "actioncreate").body.document)[1];
+  const firstMatch = /entity_id: "([^"]+)"/.exec(last(first, "actioncreate").body.document);
+  assert.ok(firstMatch);
+  const firstId = firstMatch[1];
   const again = await w.page();
   await press(again, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": ` ${OGIS.toUpperCase()} `, "req-noff-note": "x again" } });
   await until(again, () => again.doc.getElementById("req-office"), "the office she named to be chosen");
   assert.equal(again.byOp("entitycreate").length, 1);
   assert.deepEqual(ops(again), ["actioncreate"], "chosen at once: what is wanted is asked");
   await press(again, "actioncreate", { values: { "req-what": "B", "req-office": "0" }, reason: "x" });
-  assert.equal(/entity_id: "([^"]+)"/.exec(last(again, "actioncreate").body.document)[1], firstId, "the first entry, not another");
+  const againMatch = /entity_id: "([^"]+)"/.exec(last(again, "actioncreate").body.document);
+  assert.ok(againMatch);
+  assert.equal(againMatch[1], firstId, "the first entry, not another");
   // control: another office within the same agency is not the first one
   const other = await w.page();
   await press(other, "entitycreate", { values: { ...DAYS, "req-noff-body": body, "req-noff-name": OGIS, "req-noff-role": "FOIA Public Liaison", "req-noff-note": "x" } });
   await until(other, () => other.doc.getElementById("req-office"), "the office she named to be chosen");
   await press(other, "actioncreate", { values: { "req-what": "C", "req-office": "0" }, reason: "x" });
-  assert.notEqual(/entity_id: "([^"]+)"/.exec(last(other, "actioncreate").body.document)[1], firstId);
+  const otherMatch = /entity_id: "([^"]+)"/.exec(last(other, "actioncreate").body.document);
+  assert.ok(otherMatch);
+  assert.notEqual(otherMatch[1], firstId);
 });
 
 /* ---------- C64-template and C64-law: a federal request through its steps (the walker's, K4429) ---------- */
@@ -119,6 +138,7 @@ const FED_VIEW = (over = {}) => ({ ...PROFILES_WITH_HELP().view, ...over,
     { rule: "foia_response", label: "answer to a first request", applies_to: "records_request", units: "days", amount: 20, count: "business", citation: FED_FIRST },
     { rule: "foia_appeal_response", label: "decision on an appeal", applies_to: "records_request", units: "days", amount: 20, count: "business", citation: FED_APPEAL }] });
 const FED_PROFILES = ok({ ...PROFILES, view: FED_VIEW() });
+/** The action's laws as a member stated them: one law, of `level` and `citation`. @param {string} level @param {string} citation */
 const lawsStated = (level, citation) => ({ state: "stated", laws: [{ level, citation }], by: "member:mai", at: "2026-10-01T09:00:00Z", stated: "x" });
 const SENT_ONLY = [{ ord: 1, direction: "sent", at: "2026-10-20", medium: "portal", party: "Office of Government Information Services", author: "member:mai" }];
 const FED_ACTION = { ...ACTION, addressee: { role: OGIS, body: OGIS, entity_id: "ENT-2026-9999999999999999" }, correspondence: SENT_ONLY, entries: [],
@@ -126,9 +146,12 @@ const FED_ACTION = { ...ACTION, addressee: { role: OGIS, body: OGIS, entity_id: 
   clock: [{ text: "foia_response", description: "20 business days from received", date: "2026-11-19", basis: FED_FIRST, status: "pending" }] };
 const fedPlane = (over = {}) => ({ ...DATA_PLANE, action: ok(FED_ACTION), profiles: FED_PROFILES, filingsfor: ok(FILINGS([])), communicationprepare: ok({ id: "FIL-2026-cccccccccccccccc", text: "x" }), ...over });
 const REQUEST = `/app/request/${ACTION_ID}`;
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.replace(/\s+/g, " ").trim());
+/** The text of each option of the choice `id`, whitespace collapsed. @param {Page} p @param {string} id @returns {string[]} */
+const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.replace(/\s+/g, " ").trim());
 
 test("R4, R9 (C64-law): the law picker lists the profile's records laws, each with its own first-request window, never the deadlines; the federal law goes with its level", async () => {
   const p = await open(REQUEST, fedPlane({ actionlaws: ok({}) }));
@@ -203,15 +226,16 @@ test("R9 (C64-law): the action's due dates name the kind in the profile's words,
 
 test("R3, R8 (C64-template): a typed plain request prepares: the period, form and cost are sent only where the text names those blanks; control: a text naming all three sends all three", async () => {
   const p = await open(REQUEST, fedPlane());
+  /** @type {{[id: string]: string}} */
   const boxes = { "req-from": "2025-01-01", "req-to": "2025-12-31", "req-form": "pdf", "req-cost": "$25" };
-  await press(p, "communicationprepare", { values: { ...boxes, "send-text-0": "Please send me the inspection logs for the Oakland field office." }, reason: "ready" });
+  await press(p, "communicationprepare", { values: filled(boxes, { "send-text-0": "Please send me the inspection logs for the Oakland field office." }), reason: "ready" });
   assert.equal(p.byOp("communicationprepare").length, 1, "prepared, not refused in place");
   assert.ok(!("fills" in last(p, "communicationprepare").body), "no blank the text has: no fills");
   const named = await open(REQUEST, fedPlane());
-  await press(named, "communicationprepare", { values: { ...boxes, "send-text-0": "Records for {{period}} in {{ form }}, up to {{cost_limit}}: the inspection logs." }, reason: "ready" });
+  await press(named, "communicationprepare", { values: filled(boxes, { "send-text-0": "Records for {{period}} in {{ form }}, up to {{cost_limit}}: the inspection logs." }), reason: "ready" });
   assert.deepEqual(last(named, "communicationprepare").body.fills, { period: "2025-01-01 – 2025-12-31", form: "pdf", cost_limit: "$25" });
   const some = await open(REQUEST, fedPlane());
-  await press(some, "communicationprepare", { values: { ...boxes, "send-text-0": "Records for {{period}}: the inspection logs." }, reason: "ready" });
+  await press(some, "communicationprepare", { values: filled(boxes, { "send-text-0": "Records for {{period}}: the inspection logs." }), reason: "ready" });
   assert.deepEqual(last(some, "communicationprepare").body.fills, { period: "2025-01-01 – 2025-12-31" }, "only the blank the text names");
   // control: no text is still asked for
   const empty = await open(REQUEST, fedPlane());
@@ -221,10 +245,10 @@ test("R3, R8 (C64-template): a typed plain request prepares: the period, form an
 });
 
 test("R3, R8 (C64-template): when the kind holds no template the request says so in words and never 'Drafted from your team's template'; control: with a template offered it says that", async () => {
-  const none = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: [] }) }));
+  const none = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: noVersions() }) }));
   said(none, "screen.start-send.text.help");
   unsaid(none, "screen.request.text.help");
-  const read = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: [], court_petition: true }) }));
+  const read = await open(REQUEST, fedPlane({ templatesforaction: ok({ ...TEMPLATES, versions: noVersions(), court_petition: true }) }));
   unsaid(read, "screen.request.text.help");
   const offered = await open(REQUEST, fedPlane({ templatesforaction: ok(TEMPLATES) }));
   said(offered, "screen.request.text.help");
@@ -237,7 +261,7 @@ test("R3, R8 (C64-template): when the kind holds no template the request says so
 
 test("R16, R54, R4 (C64-law): 'Change the law…' on a records request lists the records laws and sends the chosen law's own level; a law that states no level asks for one; control: other kinds list their deadlines' laws as before", async () => {
   const p = await open(`/app/action/${ACTION_ID}`, fedPlane({ actionlaws: ok({}) }));
-  assert.deepEqual(p.doc.getElementById("law-pick").querySelectorAll("option").map((o) => o.value), ["Gov. Code § 7922.535(b)", "Mun. Code § 2.20.230", FED], "records_laws, not the appeal's or any other rule's citation");
+  assert.deepEqual(p.doc.getElementById("law-pick").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["Gov. Code § 7922.535(b)", "Mun. Code § 2.20.230", FED], "records_laws, not the appeal's or any other rule's citation");
   assert.equal(p.doc.getElementById("law-level"), null, "every law states its level: none is asked");
   await press(p, "actionlaws", { values: { "law-pick": "Mun. Code § 2.20.230" } });
   assert.deepEqual(last(p, "actionlaws").body.laws, [{ level: "city", citation: "Mun. Code § 2.20.230" }]);
@@ -246,7 +270,7 @@ test("R16, R54, R4 (C64-law): 'Change the law…' on a records request lists the
   await press(plain, "actionlaws", { values: { "law-pick": "Mun. Code § 2.20.230", "law-level": "county" } });
   assert.deepEqual(last(plain, "actionlaws").body.laws, [{ level: "county", citation: "Mun. Code § 2.20.230" }]);
   const other = await open(`/app/action/${ACTION_ID}`, fedPlane({ action: ok({ ...FED_ACTION, kind: "public_comment" }), profiles: ok({ ...PROFILES, view: { ...FED_VIEW(), deadlines: [...FED_VIEW().deadlines, { rule: "agenda", applies_to: "public_comment", amount: 72, citation: "Open meetings law" }] } }) }));
-  assert.deepEqual(other.doc.getElementById("law-pick").querySelectorAll("option").map((o) => o.value), ["Open meetings law"]);
+  assert.deepEqual(other.doc.getElementById("law-pick").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["Open meetings law"]);
 });
 
 /* ---------- C65: "Keep this filing as your team's template" is reachable once the request was sent and answered ---------- */

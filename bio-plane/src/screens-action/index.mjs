@@ -14,6 +14,7 @@ import { actionNew } from "./actionnew.mjs";
 import { hold, holdNotice } from "./hold.mjs";
 import { counsel } from "./counsel.mjs";
 import { dashAction } from "./dash-action.mjs";
+/** @import { ScreenId, KeysByScreen } from "./words.mjs" */
 
 export { SCREEN_WORDS };
 
@@ -27,6 +28,11 @@ const STAKE_ASK = ["stake.ask.title", "stake.ask.says", "stake.ask.help", "stake
   "stake.action.save", "refusal.MACHINE_CANNOT_SET_STAKE", "refusal.STAKE_MALFORMED.action"];
 // An owed act is explained under its `owed_` key until its op is no longer owed (affordances R65).
 const OWED = ["actionstake", "actioninquiry"];
+// Keys a screen draws that do not start with its `screen.<id>.` prefix, by screen id: every screen has its list.
+/** @type {{readonly plan: readonly string[], readonly "start-send": readonly string[], readonly request: readonly string[],
+ *    readonly action: readonly string[], readonly matter: readonly string[], readonly "help-records": readonly string[],
+ *    readonly actionnew: readonly string[], readonly hold: readonly string[], readonly holdnotice: readonly string[],
+ *    readonly counsel: readonly string[], readonly "dash-action": readonly string[]}} */
 const EXTRA = {
   plan: ["plan.offer.document", "plan.offer.document.means", "plan.offer.chancetofix", "plan.offer.chancetofix.means",
     "plan.offer.chancetofix.again", "plan.close.lessons", "mark.due.means"],
@@ -54,6 +60,7 @@ const EXTRA = {
     "act.filingapprove.label.dash-action", "act.actioncreate.label.dash-action", "act.reminderanswer.does", "act.taskresolve.does"],
 };
 // Keys a screen draws under another screen's prefix (one sentence, one key, wherever it is drawn).
+/** @type {KeysByScreen} */
 const BORROWS = {
   plan: ["screen.matter.stage."],
   "start-send": ["screen.plan.support.", "screen.request.", "screen.start-send."],
@@ -64,6 +71,8 @@ const BORROWS = {
     "screen.start-send.kind."],
   "help-records": ["screen.request.window."],
 };
+// Keys of the module's list a screen draws, named one by one, that its own prefix and the prefixes it borrows do not cover.
+/** @type {KeysByScreen} */
 const SHARED_OWN = {
   action: ["act.communicationprepare.label.request", "guide.procedure.legalinfo", "screen.question.name", "action.noreply.question.label",
     "action.noreply.question.field.help", "screen.action.ask.heading", "screen.action.ask.done", "screen.action.pressure.kind"],
@@ -72,15 +81,22 @@ const SHARED_OWN = {
   "start-send": ["act.filingrecordsent.does"],
 };
 
-const wordsOf = (s) => {
-  const id = s.id;
+/**
+ * The keys a screen draws, each once: the shared states, its name and purpose, its acts' labels and explanations, the keys it
+ * draws outside its own prefix, and the module's keys under its prefix, a prefix it borrows, or listed for it alone.
+ * @param {ScreenId} id the screen's id
+ * @param screenActs the screen's acts, as the screen contract holds them
+ * @returns {readonly string[]}
+ */
+const wordsOf = (id, screenActs) => {
   const own = SCREEN_WORDS.filter((k) => k.startsWith(`screen.${id}.`) || (BORROWS[id] || []).some((p) => k.startsWith(p))
     || (SHARED_OWN[id] || []).includes(k));
-  const noun = s.acts.length ? `shell.readonly.noun.${id}` : null;
-  const acts = s.acts.flatMap((a) => [a.label || `act.${a.op}.label.${id}`, OWED.includes(a.op) ? `act.owed_${a.op}.does` : `act.${a.op}.does`]);
+  const noun = screenActs.length ? `shell.readonly.noun.${id}` : null;
+  /** @type {string[]} each act's label key and its explanation's key */
+  const acts = screenActs.flatMap((a) => [a.label || `act.${a.op}.label.${id}`, OWED.includes(a.op) ? `act.owed_${a.op}.does` : `act.${a.op}.does`]);
   return Object.freeze([...new Set([...SHARED, ...(noun ? [noun] : []), `screen.${id}.name`, `screen.${id}.purpose`, ...acts, ...EXTRA[id], ...FIX.flatMap((f) => f.EXTRA[id] || []), ...own])]);
 };
 
 /** The screens, in the order a member meets them: the plan, starting and sending, a records request, one action, one matter, the
  *  records request's help, then (T51) the composer, the litigation hold and its notice, counsel and the dashboard. */
-export const SCREENS = Object.freeze([plan, startSend, request, action, matter, helpRecords, actionNew, hold, holdNotice, counsel, dashAction].map((s) => Object.freeze({ ...s, words: wordsOf(s) })));
+export const SCREENS = Object.freeze([plan, startSend, request, action, matter, helpRecords, actionNew, hold, holdNotice, counsel, dashAction].map((s) => Object.freeze({ ...s, words: wordsOf(s.id, s.acts) })));

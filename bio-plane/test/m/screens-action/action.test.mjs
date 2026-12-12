@@ -4,14 +4,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SCREENS, open, main, crumbs, text, ops, press, last, ok, beside, button, refusedIn, W, D, hasWord, DATA_PLANE, ROUTES, ACTION, FUTURE_ACTION, ACTION_ID, FILINGS, PRESSURE, PROJECT, PROFILES, draft } from "./page.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
+/** @import { Page, PageRequest } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
 const OFFICE = "City Clerk, Office of the City Clerk";
 
 test("R5: reads the action: what it is, to whom (by role, with who holds it today), when and by whom it was sent, its replies; the wait while one is owed", async () => {
   const p = await open(ROUTES.action, DATA_PLANE);
-  assert.equal(p.byOp("action")[0].query.id, ACTION_ID);
+  const [read] = p.byOp("action");
+  assert.ok(read, "the action is read");
+  assert.equal(read.query.id, ACTION_ID);
   said(p, "screen.action.kind.records_request");
   said(p, "screen.action.to", { office: OFFICE });
   said(p, "screen.request.holder", { holder: "Asha Rao" });
@@ -27,7 +34,7 @@ test("R5 (action-producers R1; v0.2 rule 6): each due date is drawn with mark.du
   const p = await open(ROUTES.action, DATA_PLANE);
   const dues = main(p).querySelectorAll(".cs-due");
   assert.equal(dues.length, 2);
-  assert.ok(dues.every((d) => d.getAttribute("data-tip")), "mark.due explains itself");
+  assert.ok(dues.every((/** @type {Element} */ d) => d.getAttribute("data-tip")), "mark.due explains itself");
   assert.ok(main(p).querySelector(`a[href="/app/due-date/${encodeURIComponent(ACTION_ID + "~0")}"]`));
   said(p, "screen.action.noreplyby", { date: D("2026-10-12") });
   unsaid(p, "screen.action.clock.overdue");
@@ -55,7 +62,7 @@ test("R5 (diagnosis 11 §17): a reply marked through `actionpressure` is drawn m
   const p = await open(ROUTES.action, { ...DATA_PLANE, action: ok(two), pressurefor: ok(marked), actionpressure: ok({}) });
   assert.equal(p.doc.getElementById("pressure-kind-2"), null, "ord 2 is marked: no choice to mark it again");
   assert.ok(p.doc.getElementById("pressure-kind-3"), "ord 3 is not marked: it is still offered");
-  const row = main(p).querySelectorAll(".cs-row").find((r) => text(p, r).includes(D("2026-10-03")));
+  const row = main(p).querySelectorAll(".cs-row").find((/** @type {Element} */ r) => text(p, r).includes(D("2026-10-03")));
   assert.ok(text(p, row).includes(W("screen.action.pressure.legal")), "the mark is drawn beside the reply it was made on");
   // control: a mark on another action's reply is not read as this one's
   const other = await open(ROUTES.action, { ...DATA_PLANE, action: ok(two), pressurefor: ok({ ...marked, items: [{ ...marked.items[0], arrived: { action: "ACTN-2026-9999999999999999", ord: 2 } }] }) });
@@ -64,7 +71,7 @@ test("R5 (diagnosis 11 §17): a reply marked through `actionpressure` is drawn m
 
 test("R5: 'Move the action' to a state its edges allow, with the reason in the query actions reads; resolving names how", async () => {
   const p = await open(ROUTES.action, { ...DATA_PLANE, actionmove: ok({}) });
-  const to = p.doc.getElementById("move-to").querySelectorAll("option").map((o) => o.value);
+  const to = p.doc.getElementById("move-to").querySelectorAll("option").map((/** @type {Element} */ o) => o.value);
   assert.deepEqual(to, ["active", "resolved", "abandoned"]);
   await press(p, "actionmove", { values: { "move-to": "resolved", "move-resolution": "complied" }, reason: "the logs came" });
   const r = last(p, "actionmove");
@@ -85,7 +92,7 @@ test("R5: 'Remind me' on a dated entry; confidential or not with a reason, a pub
 test("R10 (DEC-212): an action holding an approved, unsent text offers to pick up where it was left, opening the request at its send step; control: none without one", async () => {
   const p = await open(ROUTES.action, { ...DATA_PLANE, filingsfor: ok(FILINGS([draft({ approval: { approved_by: "member:mai", at: "x", sha: "s" } })])) });
   said(p, "screen.action.unsent");
-  const a = main(p).querySelectorAll("a").find((x) => x.textContent.includes(W("screen.action.pickup")));
+  const a = main(p).querySelectorAll("a").find((/** @type {Element} */ x) => x.textContent.includes(W("screen.action.pickup")));
   assert.equal(a.getAttribute("href"), `/app/request/${ACTION_ID}`);
   const q = await open(ROUTES.action, DATA_PLANE);
   unsaid(q, "screen.action.pickup");
@@ -106,7 +113,9 @@ test("R12: the action heads the screen with its title and its project as a refer
 
 test("R12: the pressure marks from pressurefor are drawn with where each arrived; control: a mark on another action is not drawn", async () => {
   const p = await open(ROUTES.action, DATA_PLANE);
-  assert.equal(p.byOp("pressurefor")[0].query.action, ACTION_ID);
+  const [marks] = p.byOp("pressurefor");
+  assert.ok(marks, "the marks are read");
+  assert.equal(marks.query.action, ACTION_ID);
   said(p, "screen.action.pressuremarks");
   said(p, "screen.action.pressuremark.reply", { ord: "2" });
   // R31 (3): a legal mark is drawn as `screen.action.legalmark` with its note and, while it has no hold, `screen.action.holdnone`
@@ -128,11 +137,15 @@ test("R12: the pressure marks from pressurefor are drawn with where each arrived
 });
 
 test("R12: the marks are paged by `after`: the next page is read from the cursor until none follows", async () => {
+  /** A mark on this action's reply `ord`, its note `note`, as `pressurefor` lists one. @param {number} ord @param {string} note */
   const mark = (ord, note) => ({ arrived: { action: ACTION_ID, ord }, project: PROJECT, kind: "other", note, by: "member:mai", at: "2026-10-04T09:00:00Z" });
-  const pages = { undefined: { ...PRESSURE, items: [mark(2, "first page")], truncated: true, cursor: `${ACTION_ID}#2` },
-    [`${ACTION_ID}#2`]: { ...PRESSURE, items: [mark(3, "second page")], truncated: true, cursor: `${ACTION_ID}#3` },
-    [`${ACTION_ID}#3`]: { ...PRESSURE, items: [mark(4, "third page")], truncated: false, cursor: null } };
-  const p = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: (r) => ok(pages[r.query.after]) });
+  /** @typedef {Readonly<{arrived: Readonly<{action: string, ord: number}>, project: string, kind: string, note: string, by: string, at: string}>} Mark
+      @typedef {Readonly<{ok: boolean, items: readonly Mark[], limit: number, truncated: boolean, cursor: string | null}>} MarksPage */
+  /** Each page of marks by the `after` it is read with (none for the first). @type {Map<string | undefined, MarksPage>} */
+  const pages = new Map([[undefined, { ...PRESSURE, items: [mark(2, "first page")], truncated: true, cursor: `${ACTION_ID}#2` }],
+    [`${ACTION_ID}#2`, { ...PRESSURE, items: [mark(3, "second page")], truncated: true, cursor: `${ACTION_ID}#3` }],
+    [`${ACTION_ID}#3`, { ...PRESSURE, items: [mark(4, "third page")], truncated: false, cursor: null }]]);
+  const p = await open(ROUTES.action, { ...DATA_PLANE, pressurefor: (/** @type {PageRequest} */ r) => ok(pages.get(r.query.after)) });
   for (const s of ["first page", "second page", "third page"]) assert.ok(text(p).includes(s), s);
   assert.deepEqual(p.byOp("pressurefor").map((r) => r.query.after), [undefined, `${ACTION_ID}#2`, `${ACTION_ID}#3`]);
 });
@@ -140,7 +153,8 @@ test("R12: the marks are paged by `after`: the next page is read from the cursor
 /* ---------- R16 (T49; N1093; DEC-239 (1); actions R18, R25; action-records R1): the law it goes under ---------- */
 
 const REACH = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
-const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The main region's section headed by the word `titleKey`, if one is drawn. @param {Page} p @param {string} titleKey */
+const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
 
 test("R16: the law chosen is drawn by level and citation with its window and who stated it, and when; a proposal is drawn apart, never as the law", async () => {
   const p = await open(ROUTES.action, DATA_PLANE);
@@ -172,7 +186,7 @@ test("R16: 'Change the law…' sends actionlaws with the law chosen from those t
   assert.ok(button(p, "actionlaws").textContent.includes(W("law.change")));
   assert.ok(button(p, "actionlawspropose").textContent.includes(W("law.propose")));
   // R54: one list offers the laws of this action's kind the places name, for both acts
-  assert.deepEqual(p.doc.getElementById("law-pick").querySelectorAll("option").map((o) => o.value), ["Gov. Code § 7922.535(b)", "Mun. Code § 2.20.230"]);
+  assert.deepEqual(p.doc.getElementById("law-pick").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["Gov. Code § 7922.535(b)", "Mun. Code § 2.20.230"]);
   assert.equal(p.doc.getElementById("lawp-pick"), null, "no second list");
   await press(p, "actionlaws", { values: { "law-pick": "Mun. Code § 2.20.230" } });
   assert.deepEqual(last(p, "actionlaws").body, { target: ACTION_ID, laws: [{ level: "city", citation: "Mun. Code § 2.20.230" }] });

@@ -3,10 +3,17 @@ import test from "node:test";
 import { actionWorld, clockWorld, correspond, inWorld, openIn, plannedIn } from "./world-B.mjs";
 import assert from "node:assert/strict";
 import { open, main, text, ops, press, last, ok, W, D, DATA_PLANE, ROUTES, ACTION, ACTION_ID, ACTIONS, PLAN, PROJECT, FILINGS, draft, FILING, READER, RO } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
+/** Asserts the page does not draw the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const unsaid = (p, key, vars) => assert.ok(!text(p).includes(W(key, vars)), key);
-const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The main region's section headed by the word `titleKey`, if one is drawn. @param {Page} p @param {string} titleKey */
+const section = (p, titleKey) => main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => (s.querySelector("h2") || { textContent: "" }).textContent.trim() === W(titleKey));
+/** The rows of the dashboard's table. @param {Page} p */
 const rows = (p) => main(p).querySelectorAll("tbody tr");
 const ONE = { ...ACTIONS, items: [ACTIONS.items[0]] };
 // sent on October 2 and not answered: the correspondence holds the sent entry and no reply after it
@@ -86,7 +93,8 @@ test("R30: Needs you lists the member's queue items of Action's kinds, each with
 });
 
 test("R30: 'Start an action' opens the composer on the project chosen and writes nothing; a team with no action draws only that first step", async () => {
-  const p = await open(ROUTES["dash-action"], { ...DATA_PLANE, actions: ok({ ...ACTIONS, items: [] }) });
+  const noActions = { ...ACTIONS, items: [] };
+  const p = await open(ROUTES["dash-action"], { ...DATA_PLANE, actions: ok(noActions) });
   assert.equal(rows(p).length, 0);
   assert.equal(main(p).querySelectorAll(".mk-tiles").length, 0, "no reading drawn at zero");
   assert.equal(section(p, "screen.dash-action.every.heading"), undefined, "no empty table");

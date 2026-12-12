@@ -1,12 +1,16 @@
 /* screens-action R4, R8, R10 (and R7 on `request`): a records request in the flow's order, its period, form and cost
    limit sent as `fills`, the portal's warning and number, and an action opened at the step it has reached. Every sentence is
    asserted by its key through `setup-words` (R19). */
+/** Asserts the page draws the word `key` (with `vars`). @param {Page} p @param {string} key @param {WordVars} [vars] */
 const said = (p, key, vars) => assert.ok(text(p).includes(W(key, vars)), key);
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, filingIn, openIn } from "./world-C.mjs";
 import { open, main, text, ops, press, last, ok, refused, button, beside, W, D, DATA_PLANE, ACTION, ACTION_ID, PROJECT, FILING, FILINGS, READ, STAKE, ADMIN, draft } from "./page.mjs";
 import { frameAnswers } from "../interface-shell/frame-answers.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const NEW = `/app/request/${PROJECT}`;
 const AT = `/app/request/${ACTION_ID}`;
@@ -24,7 +28,7 @@ test("R4, R39: says to look first (a public record is captured instead), asks wh
   assert.equal(p.byOp("addresseesuggest").length, 0, "R39: the plane does not resolve the project's id, so no office is asked on load");
   assert.deepEqual(ops(p), ["addresseesuggest"], "R20: 'Start the request' is not drawn before an office is chosen");
   assert.equal(p.doc.getElementById("req-what"), null);
-  assert.deepEqual(p.doc.getElementById("req-subject").querySelectorAll("option").map((o) => o.value), ["", "ENT-2026-1111111111111111", SUBJECT], "the names the record follows");
+  assert.deepEqual(p.doc.getElementById("req-subject").querySelectorAll("option").map((/** @type {Element} */ o) => o.value), ["", "ENT-2026-1111111111111111", SUBJECT], "the names the record follows");
   await press(p, "addresseesuggest", { values: { "req-subject": SUBJECT } });
   assert.deepEqual(last(p, "addresseesuggest").query, { op: "addresseesuggest", subject: SUBJECT }, "the name she picked, never the project");
   assert.match(text(p), /Director of Public Works, Public Works/);
@@ -87,18 +91,19 @@ test("R20, R39: with no office known the request says so and points an administr
 
 test("R4: the law it goes under is chosen among the laws the profile names for a records request, each with its window", async () => {
   const p = await open(AT, { ...DATA_PLANE, actionlaws: ok({}) });
-  const opts = p.doc.getElementById("req-law").querySelectorAll("option").map((o) => o.textContent);
+  const opts = p.doc.getElementById("req-law").querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent);
   assert.deepEqual(opts, [W("screen.request.law.option", { citation: "Gov. Code § 7922.535(b)", window: W("screen.request.window.calendar", { n: "10" }) }),
     W("screen.request.law.option", { citation: "Mun. Code § 2.20.230", window: W("screen.request.window.business", { n: "3" }) })]);
   await press(p, "actionlaws", { values: { "req-law": "1" } });
   assert.deepEqual(last(p, "actionlaws").body, { target: ACTION_ID, laws: [{ level: "city", citation: "Mun. Code § 2.20.230" }] });
   assert.ok(main(p).querySelector(`a[href="/app/help-records/${ACTION_ID}"]`), "R9: help-records is reached from request, for this action's law");
   // the laws a member stated are `action`'s `governing_laws.laws` (actions R25), drawn above the choice
-  const stated = main(p).querySelectorAll("section.cs-section").find((s) => s.textContent.includes(W("screen.request.step.law")));
+  const stated = main(p).querySelectorAll("section.cs-section").find((/** @type {Element} */ s) => s.textContent.includes(W("screen.request.step.law")));
   assert.ok(stated.querySelector(".cs-sheet").textContent.includes("Gov. Code § 7922.535(b)"));
 });
 
 test("R4, R8: 'Prepare the text' sends communicationprepare with the period, the form and the cost limit, those the text names, as fills; 'Approve this text' then follows", async () => {
+  /** @type {unknown[]} */
   let drafts = [];
   const p = await open(AT, { ...DATA_PLANE, filingsfor: () => ok(FILINGS(drafts)),
     communicationprepare: () => { drafts = [draft()]; return ok({ id: FILING, text: "We request the logs.", blanks: [] }); }, filingapprove: ok({}) });
@@ -108,7 +113,7 @@ test("R4, R8: 'Prepare the text' sends communicationprepare with the period, the
     "send-text-0": "We request the inspection logs for {{period}}, as a {{form}}, at no more than {{cost_limit}}." }, reason: "ready" });
   assert.deepEqual(last(p, "communicationprepare").body.fills, { period: "2025-07-01 – 2026-06-30", form: "spreadsheet", cost_limit: "$25" });
   assert.equal(last(p, "communicationprepare").body.action, ACTION_ID);
-  assert.deepEqual(ops(p).filter((o) => o !== "actionlaws"), ["filingapprove"]);
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o !== "actionlaws"), ["filingapprove"]);
 });
 
 test("R8: the outward warning names that the portal shows the text to anyone; 'I have sent it' takes the portal's request number; control: a malformed number is refused in words", async () => {
@@ -135,10 +140,10 @@ test("R8: the outward warning names that the portal shows the text to anyone; 'I
 test("R10 (DEC-212): an action opened at its address opens at the step it has reached: approved and not sent opens at the send; control: nothing prepared opens at the text", async () => {
   const unsent = draft({ approval: { approved_by: "member:mai", at: "2026-10-09", sha: "s" } });
   const p = await open(AT, { ...DATA_PLANE, filingsfor: ok(FILINGS([unsent])) });
-  assert.deepEqual(ops(p).filter((o) => o !== "actionlaws"), ["filingrecordsent"]);
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o !== "actionlaws"), ["filingrecordsent"]);
   assert.ok(button(p, "filingrecordsent"));
   const q = await open(AT, { ...DATA_PLANE, filingsfor: ok(FILINGS([])) });
-  assert.deepEqual(ops(q).filter((o) => o !== "actionlaws"), ["communicationprepare"]);
+  assert.deepEqual(ops(q).filter((/** @type {string} */ o) => o !== "actionlaws"), ["communicationprepare"]);
 });
 
 test("R4: control: an action already sent draws its sending and offers no act of the flow but the law", async () => {
@@ -152,9 +157,9 @@ test("R4: control: an action already sent draws its sending and offers no act of
 test("R11: a request reloaded between preparing and approving draws the same text and fills; control: nothing is prepared again by reading", async () => {
   const prepared = READ({ text: "We request inspection logs for 2025 – 2026.", blanks: [], unfilled: [] });
   const p = await open(AT, { ...DATA_PLANE, filingsfor: ok(FILINGS([draft()])), filingread: ok(prepared), communicationprepare: ok(prepared) });
-  assert.equal(p.byOp("filingread")[0].query.filing, FILING);
+  assert.equal(p.byOp("filingread")[0]?.query.filing, FILING);
   assert.equal(p.doc.getElementById("send-text-1").value, "We request inspection logs for 2025 – 2026.");
-  assert.deepEqual(ops(p).filter((o) => o === "filingapprove" || o === "communicationprepare"), ["filingapprove"]);
+  assert.deepEqual(ops(p).filter((/** @type {string} */ o) => o === "filingapprove" || o === "communicationprepare"), ["filingapprove"]);
   assert.equal(p.byOp("communicationprepare").length, 0);
 });
 
@@ -165,12 +170,14 @@ const FRAME_ANSWERS = await frameAnswers();
 const TEAM = FRAME_ANSWERS.groupidentity.json.result.display_name;
 const SAID = "Some members rent from landlords the city licenses.";
 const PROJECT_STAKE = "Two members live in buildings on the city's list of slow repairs.";
+/** Asserts the page names where the stake was stated (`from`, the project by default), by whom and when. @param {Page} p @param {string} [from] */
 const stakeSaid = (p, from = "project") => said(p, "stake.source." + from, { who: "dev", date: D("2026-10-09") });
 
 test("R21: request draws 'Sent with' (the team's name and its statement) and 'In this matter' with the stake and its source, above the approval, and no question", async () => {
   const p = await open(AT, { ...DATA_PLANE, ...FRAME_ANSWERS, filingsfor: ok(FILINGS([draft()])), filingread: ok(READ()) });
-  assert.equal(p.byOp("stakeatpreparation")[0].query.action, ACTION_ID);
+  assert.equal(p.byOp("stakeatpreparation")[0]?.query.action, ACTION_ID);
   for (const k of ["stake.sentwith", "stake.inmatter"]) said(p, k);
+  assert.ok(TEAM !== null, "the team's identity names it");
   for (const t of [TEAM, SAID, PROJECT_STAKE]) assert.ok(text(p).includes(t), t);
   stakeSaid(p);
   assert.ok(main(p).innerHTML.indexOf("mk-dl") < main(p).innerHTML.indexOf('data-act="filingapprove"'), "above the approval");
@@ -182,7 +189,7 @@ test("R21: request draws 'Sent with' (the team's name and its statement) and 'In
   // the lines are drawn at the first preparation too, and approving is offered whatever the stake
   const first = await open(AT, DATA_PLANE);
   said(first, "stake.inmatter");
-  assert.deepEqual(ops(first).filter((o) => o !== "actionlaws"), ["communicationprepare"]);
+  assert.deepEqual(ops(first).filter((/** @type {string} */ o) => o !== "actionlaws"), ["communicationprepare"]);
 });
 
 test("R21: the stake shown is the action's own when it has one, else the project's, else 'none beyond the team's'; control: one that cannot be read says so and is never none", async () => {
@@ -195,6 +202,7 @@ test("R21: the stake shown is the action's own when it has one, else the project
   assert.ok(!text(none).includes(W("stake.unreadable")));
   // the team's statement unread, or none: the lines still say what they hold
   const quiet = await open(AT, { ...DATA_PLANE, ...FRAME_ANSWERS, stakeatpreparation: ok(STAKE({ group_stake: null })) });
+  assert.ok(TEAM !== null, "the team's identity names it");
   assert.ok(text(quiet).includes(TEAM) && !text(quiet).includes(SAID));
   // control: unreadable, whichever source, is its own sentence in its fold, open whenever drawn, and not "none"
   for (const matter_stake of [{ stake: "undetermined", set_by: null, set_at: null, source: "action" }, { stake: "undetermined", set_by: null, set_at: null, source: "project" }]) {
@@ -220,5 +228,5 @@ test("R21: nothing waits on the stake on request: preparing, approving and recor
   const approve = await open(AT, { ...DATA_PLANE, stakeatpreparation: failed, filingsfor: ok(FILINGS([draft()])), filingread: ok(READ()) });
   assert.ok(ops(approve).includes("filingapprove"));
   const send = await open(AT, { ...DATA_PLANE, stakeatpreparation: failed, filingsfor: ok(FILINGS([draft({ approval: { approved_by: "member:mai", at: "x", sha: "s" } })])) });
-  assert.deepEqual(ops(send).filter((o) => o !== "actionlaws"), ["filingrecordsent"]);
+  assert.deepEqual(ops(send).filter((/** @type {string} */ o) => o !== "actionlaws"), ["filingrecordsent"]);
 });

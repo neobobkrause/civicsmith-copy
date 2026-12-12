@@ -14,6 +14,8 @@ import { checkScreens, interfacePage, interfaceScript, interfaceScriptHash, scri
 import { nestedTips, accessibleName, controls } from "../interface-shell/harness.mjs";
 import { open, main, crumbs, text, ops, ok, refused, textNodes, wordChecker, servedClasses, MEMBER, DATA_PLANE, ROUTES, PLAN_ID, ACTION_ID, DET, ESC, PROJECT, PLAN, ACTION, DETERMINATION,
   CONSEQUENCES, FILINGS, PROFILES, STATUS_NONE, FILING, W, QUESTION_TITLE, PAGE, ADMIN, STAKE, FUTURE_ACTION, PROFILES_WITH_HELP, draft, COMPLIANCE_SAYS } from "./page.mjs";
+/** @import { Element } from "../interface-shell/dom.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REGISTRY = JSON.parse(readFileSync(join(ROOT, "docs/development/ux-substrate/screens/registry.json"), "utf8")).screens;
@@ -36,7 +38,7 @@ test("R1–R6 (interface-shell R21, R38): each screen's acts are exactly its reg
   // An owed act (`owed:<op> K…`) is that op once declared (wizard-scripts R13): one whose op OPS does not hold is not yet an act
   // (`actionstake`, `actioninquiry`, T50). T51 (FR-31): `writinghelp` is drawn on every screen the registry lists it on, `start-send`,
   // `plan` and `matter` included (the registry test names it, entry 17).
-  const NOT_YET = (a) => a.status === "owed" && !Object.hasOwn(OPS, String(a.op).replace(/^owed:/, "").split(" ")[0]);
+  const NOT_YET = (a) => a.status === "owed" && !Object.hasOwn(OPS, String(a.op).replace(/^owed:/, "").split(" ")[0] ?? "");
   for (const s of SCREENS) {
     const reg = REGISTRY.find((r) => r.id === s.id).acts.filter((a) => !NOT_YET(a)).map((a) => String(a.op).replace(/^owed:/, "").split(" ")[0]);
     const mine = s.acts.map((a) => a.op);
@@ -48,11 +50,19 @@ test("R1–R6 (interface-shell R21, R38): each screen's acts are exactly its reg
   }
   assert.equal(checkScreens(SCREENS), true);
   // R16, R17: the action screen draws the registry's three acts for the law and the risk
-  for (const op of ["actionrisktier", "actionlaws", "actionlawspropose"]) assert.ok(SCREENS.find((s) => s.id === "action").acts.some((a) => a.op === op), op);
+  const action = SCREENS.find((s) => s.id === "action");
+  assert.ok(action, "the action screen is registered");
+  for (const op of ["actionrisktier", "actionlaws", "actionlawspropose"]) assert.ok(action.acts.some((a) => a.op === op), op);
 });
 
 test("R20 to R23, R19: the keys each new requirement names are the module's, each one setup-words holds, on the screen that draws it", () => {
-  const words = (id) => new Set(SCREENS.find((s) => s.id === id).words);
+  /** The keys the screen `id` reads. @param {string} id */
+  const words = (id) => {
+    const screen = SCREENS.find((s) => s.id === id);
+    assert.ok(screen, `${id} is registered`);
+    return new Set(screen.words);
+  };
+  /** @type {{[id: string]: string[]}} */
   const NEED = {
     request: ["screen.request.nooffice", "screen.request.nooffice.admin", "screen.places.name", "screen.places.purpose", "stake.sentwith", "stake.inmatter", "stake.source.project",
       "stake.source.action", "stake.none", "stake.unreadable"],
@@ -86,20 +96,29 @@ test("R19 (setup-words R12, R13): the module holds keys only: SCREEN_WORDS is a 
     assert.ok(hasWord(w) || WORD_KEYS.has(w), `${s.id}: ${w}`);
   }
   // the law and the risk (R16, R17) and the design's words for them
+  const action = SCREENS.find((s) => s.id === "action");
+  assert.ok(action, "the action screen is registered");
   for (const k of ["law.title", "law.help", "law.stated", "law.undetermined", "law.change", "law.proposed", "law.proposal.not", "law.propose",
     "risk.title", "risk.help", "risk.tier", "risk.tier.1", "risk.tier.2", "risk.tier.3", "risk.tier.undetermined", "risk.set", "risk.revise", "risk.proposed",
-    "risk.proposal", "risk.proposal.not"]) assert.ok(SCREENS.find((s) => s.id === "action").words.includes(k), k);
+    "risk.proposal", "risk.proposal.not"]) assert.ok(action.words.includes(k), k);
 });
 
 test("R19: over fixtures, what a screen draws for a sample of its keys equals word(key, vars): the plan's, the action's and the matter's", async () => {
+  /* each sample is a key and the values it is filled with, if any */
+  /** @type {[string, WordVars?][]} */
+  const planKeys = [["screen.plan.options"], ["screen.plan.col.category"], ["screen.plan.matter.n", { n: "2" }], ["screen.plan.category.awareness"]];
+  /** @type {[string, WordVars?][]} */
+  const actionKeys = [["law.title"], ["risk.title"], ["screen.action.dates"], ["screen.action.replies"], ["screen.action.to", { office: "City Clerk, Office of the City Clerk" }]];
+  /** @type {[string, WordVars?][]} */
+  const matterKeys = [["screen.matter.determination"], ["screen.matter.escalation"], ["screen.matter.stage.4"]];
   const plan = await open(ROUTES.plan, DATA_PLANE);
-  for (const [k, v] of [["screen.plan.options"], ["screen.plan.col.category"], ["screen.plan.matter.n", { n: "2" }], ["screen.plan.category.awareness"]])
+  for (const [k, v] of planKeys)
     assert.ok(text(plan).includes(W(k, v)), k);
   const act = await open(ROUTES.action, DATA_PLANE);
-  for (const [k, v] of [["law.title"], ["risk.title"], ["screen.action.dates"], ["screen.action.replies"], ["screen.action.to", { office: "City Clerk, Office of the City Clerk" }]])
+  for (const [k, v] of actionKeys)
     assert.ok(text(act).includes(W(k, v)), k);
   const matter = await open(ROUTES.matter, DATA_PLANE);
-  for (const [k, v] of [["screen.matter.determination"], ["screen.matter.escalation"], ["screen.matter.stage.4"]]) assert.ok(text(matter).includes(W(k, v)), k);
+  for (const [k, v] of matterKeys) assert.ok(text(matter).includes(W(k, v)), k);
   // and a key setup-words does not hold is no word: word() throws, and so no screen can draw it
   assert.throws(() => word("screen.action.noSuchSentence"), /UNKNOWN_WORD/);
 });
@@ -150,11 +169,12 @@ test("R1–R6, R9 (interface-shell R8, R21): the shell serves the six screens: e
 test("R7 (interface-shell R5, R10): every text node each screen draws, with data, empty and failed, is a word (filled) or the record's own data", async () => {
   const isWord = wordChecker(DATA);
   const fail = refused("STORE_DID_NOT_ANSWER", null, 502);
-  const planes = {
-    data: DATA_PLANE,
-    failed: Object.fromEntries(Object.keys(DATA_PLANE).map((k) => [k, fail])),
-  };
-  for (const [state, plane] of Object.entries(planes)) for (const [id, path] of Object.entries(ROUTES)) {
+  /** Each state the screens are drawn in, by its name, with the plane that makes it. @type {[string, object][]} */
+  const planes = [
+    ["data", DATA_PLANE],
+    ["failed", Object.fromEntries(Object.keys(DATA_PLANE).map((k) => [k, fail]))],
+  ];
+  for (const [state, plane] of planes) for (const [id, path] of Object.entries(ROUTES)) {
     const p = await open(path, plane);
     for (const t of textNodes(main(p)).map((n) => n.textContent.trim()).filter((t) => t && !/^[·:,.()›→\s]+$/.test(t)))
       assert.ok(isWord(t), `${id} (${state}) draws "${t}", which is no word`);
@@ -175,7 +195,7 @@ test("R7 (interface-shell R10): a failed read is drawn as failed, never as empty
   const fail = refused("STORE_DID_NOT_ANSWER", null, 502);
   for (const [id, path] of Object.entries(ROUTES)) {
     const p = await open(path, Object.fromEntries(Object.keys(DATA_PLANE).map((k) => [k, fail])));
-    const states = main(p).querySelectorAll("[data-state]").map((e) => e.getAttribute("data-state"));
+    const states = main(p).querySelectorAll("[data-state]").map((/** @type {Element} */ e) => e.getAttribute("data-state"));
     assert.ok(states.includes("failed"), `${id} draws its failed read as failed`);
   }
 });
@@ -186,7 +206,8 @@ test("R7 (interface-shell R12, R15, R22): an act the gate refuses is absent, nev
     assert.equal(main(p).querySelectorAll("button[disabled]").length, 0, id);
     assert.deepEqual(nestedTips(main(p)).map((e) => e.outerHTML.slice(0, 80)), [], `${id}: no explanation inside another`);
     for (const c of controls(main(p))) assert.ok(accessibleName(c, p.doc), `${id}: ${c.outerHTML.slice(0, 80)} has a name`);
-    const shut = await open(path, { ...DATA_PLANE, whoami: ok({ ...MEMBER, capabilities: [] }) });
+    const reader = { ...MEMBER, capabilities: [] };
+    const shut = await open(path, { ...DATA_PLANE, whoami: ok(reader) });
     for (const op of ops(shut)) assert.ok(["itemtakeup", "reminderset", "optionstartpreview", "addresseesuggest"].includes(op), `${id}: ${op} needs contribute`);
   }
 });
@@ -207,10 +228,13 @@ test("R7: after an act the screen re-reads what it changed: an act names only it
 });
 
 test("R1–R6 (interface-shell R8): every working screen is drawn under its path, its project's step named by the project's title as read", async () => {
-  const want = { plan: "Projects › Pothole repairs › Action plan", "start-send": "Projects › Pothole repairs › Action plan › Start and send",
-    request: "Projects › Pothole repairs › Request records", action: "Projects › Pothole repairs › Action", matter: "Projects › Pothole repairs › Matter" };
-  for (const [id, path] of Object.entries(want)) {
-    const p = await open(ROUTES[id], DATA_PLANE);
+  /* each working screen: its id, its route and the path it is drawn under */
+  const want = [{ id: "plan", route: ROUTES.plan, path: "Projects › Pothole repairs › Action plan" },
+    { id: "start-send", route: ROUTES["start-send"], path: "Projects › Pothole repairs › Action plan › Start and send" },
+    { id: "request", route: ROUTES.request, path: "Projects › Pothole repairs › Request records" }, { id: "action", route: ROUTES.action, path: "Projects › Pothole repairs › Action" },
+    { id: "matter", route: ROUTES.matter, path: "Projects › Pothole repairs › Matter" }];
+  for (const { id, route, path } of want) {
+    const p = await open(route, DATA_PLANE);
     const steps = crumbs(p);
     assert.equal(steps.join(" › "), path, id);
   }
@@ -218,6 +242,7 @@ test("R1–R6 (interface-shell R8): every working screen is drawn under its path
 
 /* ---------- R14 (T48; K3250, K3254; walk C1): the common line ---------- */
 
+/** Each plane the classes are read over, with the routes opened over it. @returns {[object, string[]][]} */
 const CLASS_PLANES = () => {
   const reach = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }) };
   const ending = { ...reach, planask: ok({ ok: true, plan: PLAN_ID, run: "RUN-1", started: true }), airun: ok({ found: true, session: { id: "RUN-1", status: "completed" } }) };
@@ -273,19 +298,27 @@ test("R14: every labelled field is the kit's cs.field (or cs.choice): a label si
 });
 
 test("R14: a section, list or reading that holds nothing is not drawn, and no count is drawn at zero: each screen over an empty fixture", async () => {
+  /* each fixture with nothing in its lists, a value of its own made from the fixture's */
+  const noPlan = { ...PLAN, subjects: [], options: [], scenarios: [], offers: [], checks: [] };
+  const noAction = { ...ACTION, clock: [], correspondence: [], entries: [], reply_owed: { owed: false }, governing_laws: { state: "undetermined", laws: [], by: null, at: null, stated: "x" }, governing_laws_proposals: { proposals: [] }, risk_tier: "undetermined", risk_tier_history: { revisions: [] }, risk_tier_proposals: { proposals: [] } };
+  const noDetermination = { ...DETERMINATION, standards: [], outcomes: [] }, noConsequences = { ...CONSEQUENCES, parts: [] };
+  const noProfiles = { ...PROFILES, view: { deadlines: [] } };
   const empty = {
-    plan: ok({ ...PLAN, subjects: [], options: [], scenarios: [], offers: [], checks: [] }),
-    action: ok({ ...ACTION, clock: [], correspondence: [], entries: [], reply_owed: { owed: false }, governing_laws: { state: "undetermined", laws: [], by: null, at: null, stated: "x" }, governing_laws_proposals: { proposals: [] }, risk_tier: "undetermined", risk_tier_history: { revisions: [] }, risk_tier_proposals: { proposals: [] } }),
-    determination: ok({ ...DETERMINATION, standards: [], outcomes: [] }), consequencesof: ok({ ...CONSEQUENCES, parts: [] }),
+    plan: ok(noPlan),
+    action: ok(noAction),
+    determination: ok(noDetermination), consequencesof: ok(noConsequences),
     escalationstatus: ok(STATUS_NONE), escalation: ok({}),
-    profiles: ok({ ...PROFILES, view: { deadlines: [] } }),
+    profiles: ok(noProfiles),
   };
   const reach = { assistantstate: ok({ on: true }), accountreference: ok({ held: true }), planproposals: ok({ plan: PLAN_ID, run: "RUN-1", proposals: [], says: "x" }) };
   const { world, me, action } = await actionWorld();
-  for (const [path, extra] of [[ROUTES.plan, reach], [ROUTES.plan, {}], [ROUTES.action, {}], [ROUTES.matter, {}], [ROUTES["help-records"], {}], [ROUTES.request, {}], [`/app/start-send/${ACTION_ID}`, {}],
-    [`/app/request/${PROJECT}`, { addresseesuggest: ok({ subject: PROJECT, offices: [], suggestion: true }), whoami: ok(ADMIN) }]]) {
+  /** Each path opened, with the answers its plane holds beside the empty ones. @type {[string, object][]} */
+  const paths = [[ROUTES.plan, reach], [ROUTES.plan, {}], [ROUTES.action, {}], [ROUTES.matter, {}], [ROUTES["help-records"], {}], [ROUTES.request, {}], [`/app/start-send/${ACTION_ID}`, {}],
+    [`/app/request/${PROJECT}`, { addresseesuggest: ok({ subject: PROJECT, offices: [], suggestion: true }), whoami: ok(ADMIN) }]];
+  for (const [path, extra] of paths) {
     /* the action's marks are the store's: `pressurefor` is read from the world's real action, which no act has marked (the action's page is opened at its real id) */
-    const p = path === ROUTES.action ? await openIn(world, me, `/app/action/${action}`, { ...DATA_PLANE, ...empty, ...extra, action: ok({ ...empty.action.json.result, id: action }) })
+    const noActionThere = { ...noAction, id: action };
+    const p = path === ROUTES.action ? await openIn(world, me, `/app/action/${action}`, { ...DATA_PLANE, ...empty, ...extra, action: ok(noActionThere) })
       : await open(path, { ...DATA_PLANE, ...empty, ...extra });
     if (path === ROUTES.action) assert.deepEqual(p.byOp("pressurefor").map((r) => r.query.action), [action], "the marks were read from the store");
     for (const sec of main(p).querySelectorAll("section.cs-section")) {
@@ -295,7 +328,8 @@ test("R14: a section, list or reading that holds nothing is not drawn, and no co
     }
     assert.doesNotMatch(text(p), /(^|[\s·(])0($|[\s·).,])/, `${path}: a zero is drawn`);
   }
-  const closed = await open(ROUTES.plan, { ...DATA_PLANE, plan: ok({ ...PLAN, state: "closed", closed: { reason: "done", by: "member:dev", at: "x" }, subjects: [], options: [], scenarios: [], offers: [], checks: [] }) });
+  const closedPlan = { ...PLAN, state: "closed", closed: { reason: "done", by: "member:dev", at: "x" }, subjects: [], options: [], scenarios: [], offers: [], checks: [] };
+  const closed = await open(ROUTES.plan, { ...DATA_PLANE, plan: ok(closedPlan) });
   assert.equal(main(closed).querySelectorAll("section.cs-section").length, 0, "a closed, empty plan draws no section");
   assert.equal(main(closed).querySelectorAll('[data-state="empty"]').length, 1, "its one empty state");
 });

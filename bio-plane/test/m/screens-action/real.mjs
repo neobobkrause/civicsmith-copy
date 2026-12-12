@@ -15,50 +15,76 @@ import { membershipOps } from "../../../src/membership/index.mjs";
 import { projectRosterOps } from "../../../src/project-roster/index.mjs";
 import { boot as bootSetup } from "../instance-setup/fixture.mjs";
 import { open, ok, DATA_PLANE } from "./page.mjs";
+import assert from "node:assert/strict";
+/** @import { Page } from "../interface-shell/harness.mjs" */
 
-/** The real world with the first real profile active (`profile` an id `jurisdictions` holds), the member `olive` the project's owner. */
+/** The real world as `realWorld` answers it: `filings`' test world with the real `action-clocks` on its host (`clocks`).
+ *  @typedef {ReturnType<typeof realWorld>} RealWorld */
+/** A request as an op of `realPlane` reads it: its address and, where it has one, its body, as the page sent them.
+ *  @typedef {{readonly url: string, readonly body?: unknown}} RealRequest */
+/** The ops `realPlane` adds, by name: each answers the request in the door's envelope.
+ *  @typedef {{[op: string]: (req: RealRequest) => Promise<{status: number, json: {ok: boolean, result: unknown}}>}} RealOps */
+
+/** The real world with the first real profile active (`profile` an id `jurisdictions` holds), the member `olive` the project's owner.
+ *  @param {string} [profile] */
 export function realWorld(profile = "oakland-alameda") {
-  const x = world({ profiles: [profile] });
-  x.w.record.setSetting("jurisdiction_profiles", [profile], V("olive"));
+  const made = world({ profiles: [profile] });
+  made.w.record.setSetting("jurisdiction_profiles", [profile], V("olive"));
   /* action-clocks (the due date a member adopts and the reminders), the real one, on the same host */
-  x.clocks = actionClocksOf(x.w.host, { record: x.w.record, membership: x.w.membership, actions: x.actions, conformance: x.conformance,
-    now: () => Date.parse(x.w.clock.now) });
+  const clocks = actionClocksOf(made.w.host, { record: made.w.record, membership: made.w.membership, actions: made.actions, conformance: made.conformance,
+    now: () => Date.parse(made.w.clock.now) });
   /* R57: the lines an office she names is recorded in (`post_in`), the real `lines` on the same host, its tables made as the object does at boot */
-  x.actions.lines.migrate();
-  return x;
+  assert.ok(made.actions.lines, "the world's actions reads the real lines");
+  made.actions.lines.migrate();
+  /* the world's own members (each read by name, none through the world itself), and the clocks beside them */
+  return { ...made, clocks };
 }
 
 /** The door's stamps and envelope around each owner's op: `member` is the session's member (the viewer and the author). With `roster`, the
  *  real `membership` (`projectjoin`) and `project-roster` (`projectlist`, her own `participation` in each project) answer too, the door
- *  stamping `by` (the member's id) for them as it does for a roster act (E9, K4557). */
+ *  stamping `by` (the member's id) for them as it does for a roster act (E9, K4557). `x` is `realWorld`'s answer; `base` the plane's other answers
+ *  (whatever `boot` takes for an op, which states no kind of it).
+ *  @param {RealWorld} x @param {string} [member] @param {Readonly<{[op: string]: unknown}>} [base] @param {{roster?: boolean}} [options]
+ */
 export function realPlane(x, member = V("olive"), base = DATA_PLANE, { roster = false } = {}) {
-  const owners = [(url, body) => filingsOps(x.f, url, body), (url, body) => actionsOps(x.actions, url, body), (url, body) => entitiesOps(x.ents, url, body),
-    (url, body) => actionClocksOps(x.clocks, url, body),
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": filings' world hands its
+     `ents` as connections' EntitiesDep, though the value it holds is entities' own instance, which `entitiesOps` takes. Waits on
+     connections. */
+  /** @type {any} */
+  const ents = x.ents;
+  const owners = [(/** @type {URL} */ url, /** @type {unknown} */ body) => filingsOps(x.f, url, body), (/** @type {URL} */ url, /** @type {unknown} */ body) => actionsOps(x.actions, url, body),
+    (/** @type {URL} */ url, /** @type {unknown} */ body) => entitiesOps(ents, url, body),
+    (/** @type {URL} */ url, /** @type {unknown} */ body) => actionClocksOps(x.clocks, url, body),
     // R57: the lines the Request screen records for an office it names (`post_in`): the real `lines` of the world's host, the instance `actions` reads them from
-    (url, body) => {
-      const l = x.actions.lines, q = (k) => url.searchParams.get(k);
+    (/** @type {URL} */ url, /** @type {unknown} */ body) => {
+      const l = x.actions.lines, q = (/** @type {string} */ k) => url.searchParams.get(k);
+      assert.ok(l, "the world's actions reads the real lines");
+      const kinds = q("kinds");
       return { linerecord: () => l.recordLine(body || {}),
-        linesof: () => l.linesOf({ entity: q("entity"), kinds: q("kinds") ? q("kinds").split(",") : undefined, direction: q("direction") || "both", limit: q("limit"), viewer: q("viewer") }) };
-    }];
-  if (roster) owners.push((url, body) => membershipOps(x.w.membership, url, body, {}), (url, body) => projectRosterOps(x.roster, url, body, {}));
+        linesof: () => l.linesOf({ entity: q("entity"), kinds: kinds ? kinds.split(",") : undefined, direction: q("direction") || "both", limit: q("limit"), viewer: q("viewer") }) };
+    },
+    /* with `roster`, the real `membership` and `project-roster` answer last */
+    ...(roster ? [(/** @type {URL} */ url, /** @type {unknown} */ body) => membershipOps(x.w.membership, url, body, {}),
+      (/** @type {URL} */ url, /** @type {unknown} */ body) => projectRosterOps(x.roster, url, body, {})] : [])];
+  /** @type {RealOps} */
   const plane = {};
+  /** @type {Set<string>} */
   const names = new Set();
   for (const make of owners) for (const op of Object.keys(make(new URL("http://do/"), null))) names.add(op);
   /* the door resolves the name a screen sends to the arm its owner serves (`OP_ALIASES`, op-declarations: `filingrecordsent` is `filingsent`) */
   for (const [al, arm] of Object.entries(OP_ALIASES)) if (names.has(arm)) names.add(al);
   for (const op of names) {
-    plane[op] = async (req) => {
+    plane[op] = async (/** @type {RealRequest} */ req) => {
       const url = new URL(req.url, "http://do");
       url.searchParams.set("viewer", member);
       url.searchParams.set("author", member);
       if (roster) url.searchParams.set("by", String(member).replace(/^member:/, ""));
-      const body = req.body && typeof req.body === "object" ? { ...req.body } : req.body;
-      if (op === "entitycreate" && body && typeof body === "object") body.declaredBy = member;
-      /* the door stamps the author of a line (`lines` R4: the statement is hers) */
-      if (op === "recordline" && body && typeof body === "object") body.by = member;
+      /* the door stamps who declares an entity, and the author of a line (`lines` R4: the statement is hers), on a body that is an object */
+      const stamps = op === "entitycreate" ? { declaredBy: member } : op === "recordline" ? { by: member } : {};
+      const body = req.body && typeof req.body === "object" ? { ...req.body, ...stamps } : req.body;
       for (const make of owners) {
         const ops = make(url, body);
-        const arm = Object.hasOwn(OP_ALIASES, op) ? OP_ALIASES[op] : op;
+        const alias = Object.hasOwn(OP_ALIASES, op) ? OP_ALIASES[op] : undefined, arm = alias === undefined ? op : alias;
         if (Object.hasOwn(ops, arm)) return ok(await ops[arm]());
       }
       throw new Error(`realPlane: no owner serves ${op}`);
@@ -70,7 +96,8 @@ export function realPlane(x, member = V("olive"), base = DATA_PLANE, { roster = 
 export { open, world, V };
 
 /** The real owners answer on their own time: wait, settling the page between looks, until `done()` holds (the page redraws when an answer
- *  lands), never longer than about two seconds. */
+ *  lands), never longer than about two seconds. `what` names what is awaited.
+ *  @param {Page} p @param {() => unknown} done @param {string} what @returns {Promise<void>} */
 export async function until(p, done, what) {
   for (let i = 0; i < 200; i++) {
     if (done()) return;
@@ -80,7 +107,8 @@ export async function until(p, done, what) {
   throw new Error(`waited for ${what}`);
 }
 
-/** The REAL `profiles()` of `instance-setup`, booted as the plane boots it with the first profile chosen: the answer the screens read. */
+/** The REAL `profiles()` of `instance-setup`, booted as the plane boots it with the first profile chosen: the answer the screens read.
+ *  @param {string} [id] */
 export async function realProfiles(id = "oakland-alameda") {
   const s = await bootSetup();
   const set = s.m.profilesSet({ profiles: [id], by: "admin" });
@@ -90,8 +118,10 @@ export async function realProfiles(id = "oakland-alameda") {
 
 /** The `profiles` answer for the active profile `id`, from `jurisdictions.combine` whole: what `instance-setup`'s `profiles()` must carry in
  *  `view` for the screens (`records_laws`, `records_help`, `name`, beside `deadlines`; INSTANCE-SETUP #27, instance-setup R12). It stands in
- *  for `realProfiles` only to prove the rest of the path while that provider has not merged; `seam-t51.test.mjs` runs both. */
+ *  for `realProfiles` only to prove the rest of the path while that provider has not merged; `seam-t51.test.mjs` runs both.
+ *  @param {string} [id] */
 export function profilesOf(id = "oakland-alameda") {
   const p = profileOf(id), c = combine([id]);
+  assert.ok(p, `jurisdictions holds no profile ${id}`);
   return ok({ ok: true, profiles: [{ id, name: p.name, covers: p.covers }], conflicts: [], choices: [], stage_findings: [], view: { ...(c.view || {}), name: p.name } });
 }

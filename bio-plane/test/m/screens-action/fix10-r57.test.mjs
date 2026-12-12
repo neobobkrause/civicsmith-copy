@@ -5,9 +5,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionWorld, openIn, entityOf, answerOf } from "./world-C.mjs";
 import { text, press, last, W, beside } from "./page.mjs";
+/** @import { Page } from "../interface-shell/harness.mjs" */
+/** @import { Element } from "../interface-shell/dom.mjs" */
 
+/** What `f` answers once it answers something, the page settling between tries; fails naming `what` after 40.
+ *  @template T @param {Page} p @param {() => T} f @param {string} what @returns {Promise<T>} */
 const until = async (p, f, what) => { for (let i = 0; i < 40; i++) { const v = f(); if (v) return v; await p.settle(); } throw new Error("waited for " + what); };
-const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((o) => o.textContent.trim());
+/** The text of each option of the choice `id`, trimmed. @param {Page} p @param {string} id @returns {string[]} */
+const optionTexts = (p, id) => p.doc.getElementById(id).querySelectorAll("option").map((/** @type {Element} */ o) => o.textContent.trim());
 
 test("R57 (walk E H1/H3): an office named from Request with its body is recorded with that body, answered as named by the real `actions`, offered and chosen in the same visit, and the request is started to it", async () => {
   const { world, me, project } = await actionWorld();
