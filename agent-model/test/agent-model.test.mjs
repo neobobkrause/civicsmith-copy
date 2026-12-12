@@ -135,8 +135,9 @@ beforeEach(() => {
   replies = [];
   globalThis.fetch = async (url, init = {}) => {
     const text = typeof init.body === "string" ? init.body : "";
-    const h = init.headers;
-    const headers = h === undefined || h instanceof Headers || Array.isArray(h) ? {} : h;
+    /* Every form a request's headers may take, read as one object of names (lower-case, as the module writes them). */
+    /** @type {{[name: string]: string}} */
+    const headers = Object.fromEntries(new Headers(init.headers));
     calls.push({ url: String(url), init: { method: init.method, headers, body: text }, body: text ? decodeBody(text) : null });
     const r = replies.shift() ?? json(200, message([{ type: "text", text: "nothing scripted" }]));
     if ("throws" in r) throw new Error(r.throws);
