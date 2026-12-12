@@ -501,8 +501,9 @@ export function world({ group = "test-group", provider = true, now = null, recor
   const money = moneyOf(handed, { record, membership, entities: unstated(entities), provenance: prov, events: unstated(events), lines,
                                 now: () => clock.now });
   money.migrate();
-  const people = peopleOf(host, { record, membership, entities, provenance: prov, content, sources, events, lines, money,
-                                  duties: { dutiesOf: () => ({ ok: true, duties: [] }) }, now: () => clock.now });
+  const people = peopleOf(handed, { record, membership, entities, provenance: prov, content, sources, events, lines, money,
+                                  /* a stand-in answering no duties, for the one member people reads (`dutiesOf`): handed unstated */
+                                  duties: unstated({ dutiesOf: () => ({ ok: true, duties: [] }) }), now: () => clock.now });
   people.migrate();
   /* `standards`, when a test gives one, answers `standardRead` and `bindsAt` (standards R5, R43) for inquiry's legs and
      publication's criteria (R61, publication R75); else each reaches the real module on this host. */
@@ -539,7 +540,7 @@ export function world({ group = "test-group", provider = true, now = null, recor
                                             now: () => clock.now });
   /* publish-schedule (layer 8, after publication; N823): the waiting editions R58 and R59 read (its R1, R7), the real
      one on this host, which registers its waiting source with publication (its R8). */
-  const publishSchedule = publishScheduleOf(host, { record, membership, publication: unstated(publication), now: () => clock.now });
+  const publishSchedule = publishScheduleOf(handed, { record, membership, publication: unstated(publication), now: () => clock.now });
   const ratification = ratificationOf(handed, { record, membership, promotion: joined, provenance: prov, inquiry, basisVersions,
                                               publication: unstated(publication) });
   /* contradiction (layer 6), on this host; the runs its gate answers for are the test's: {status, principal}. */
