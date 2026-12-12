@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { world, V, WORDS, STATEMENT } from "./fixture.mjs";
 import * as publicationModule from "../../../src/publication/index.mjs";
 /** @import { World } from "./fixture.mjs" */
-/** @import { AckArgs, UnsignedDocRow } from "../../../src/case-inputs/index.mjs" */
+/** @import { AckArgs, AckAnswer, AckReauthored, UnsignedDocRow } from "../../../src/case-inputs/index.mjs" */
 
 function setup() {
   const w = world();
@@ -18,6 +18,9 @@ function setup() {
 }
 /** @param {World} w @param {AckArgs} a */
 const ack = (w, a) => w.ci.acknowledgeStatement({ reason: WORDS, ...a });
+/** R2: the act recorded, and the first document it re-authored (or left); any other answer fails the test.
+ *  @param {AckAnswer} r @returns {AckReauthored} */
+const firstDoc = (r) => ("acknowledgement" in r && r.case_documents[0]) || assert.fail(`no document answered: ${JSON.stringify(r).slice(0, 300)}`);
 
 test("R2 G47: a splice publication refuses as too large is answered refused, with its `why` and `too_large`; control: a splice that works answers neither", () => {
   const { w, P } = setup();
@@ -27,14 +30,15 @@ test("R2 G47: a splice publication refuses as too large is answered refused, wit
   const refusal = { ok: true, case_id: pub.caseId, edition: 1, doc_sha: held.doc_sha, reauthored: false,
                     too_large: { bytes: 1572900, bound: 1572864 }, why: "a stand-in reason the splice states" };
   w.publication.reauthorSection = () => refusal;
-  const refused = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }).case_documents[0];
+  const refused = firstDoc(ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }));
   w.publication.reauthorSection = splice;
-  assert.deepEqual([refused.reauthored, refused.doc_sha, refused.too_large, refused.why],
+  assert.deepEqual([refused.reauthored, "doc_sha" in refused ? refused.doc_sha : undefined,
+                    "too_large" in refused ? refused.too_large : undefined, "why" in refused ? refused.why : undefined],
     [false, held.doc_sha, refusal.too_large, refusal.why], "refused, the hash unmoved, the refusal's own facts");
-  assert.equal(refused.read, undefined, "no read of a re-authored document is offered");
+  assert.equal("read" in refused ? refused.read : undefined, undefined, "no read of a re-authored document is offered");
   assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1)).text, held.text, "the stored text is unchanged");
 
-  const ok = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }).case_documents[0];
+  const ok = firstDoc(ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }));
   assert.equal(ok.reauthored, true);
   assert.equal("too_large" in ok || "why" in ok, false, "a splice that worked states no refusal");
 });
@@ -49,13 +53,14 @@ test("R2 G47 (seam, publication R21's bound): through the real publication, an a
   const big = w.prepare(P, "alice", { statement });
   const held = /** @type {UnsignedDocRow} */ (w.docOf(big.caseId, 1));
   assert.ok(Buffer.byteLength(held.text) <= bound && bound - Buffer.byteLength(held.text) < 64, "the stored document sits at the bound");
-  const refused = ack(w, { viewer: V("bo"), caseId: big.caseId, edition: 1 }).case_documents[0];
+  const refused = firstDoc(ack(w, { viewer: V("bo"), caseId: big.caseId, edition: 1 }));
   assert.equal(refused.reauthored, false);
-  assert.equal(typeof refused.why, "string");
-  assert.equal(typeof refused.too_large?.bytes, "number");
-  assert.equal(refused.too_large.bound, bound);
+  assert.equal(typeof ("why" in refused ? refused.why : undefined), "string");
+  const tooLarge = "too_large" in refused ? refused.too_large : undefined;
+  assert.equal(typeof tooLarge?.bytes, "number");
+  assert.equal(tooLarge?.bound, bound);
   assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(big.caseId, 1)).text, held.text, "the stored text is unchanged");
 
   const small = w.prepare(P, "alice", { statement: STATEMENT });
-  assert.equal(ack(w, { viewer: V("bo"), caseId: small.caseId, edition: 1 }).case_documents[0].reauthored, true);
+  assert.equal(firstDoc(ack(w, { viewer: V("bo"), caseId: small.caseId, edition: 1 })).reauthored, true);
 });
